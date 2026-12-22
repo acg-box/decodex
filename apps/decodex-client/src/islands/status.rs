@@ -90,6 +90,7 @@ enum Action {
 	Accounts,
 	Open(String),
 	Work(String),
+	Outcome(String),
 }
 
 #[derive(Clone, PartialEq)]
@@ -232,6 +233,20 @@ fn requests(
 				"A question needs your decision.",
 				Tone::Warning,
 				Action::Work(decision.work_id.clone()),
+			)
+			.identified(key),
+		);
+	}
+	if enabled && let Some(review) = &snapshot.work_status.review {
+		let key =
+			serde_json::json!([snapshot.runtime_source, "review", review.work_id, review.sequence])
+				.to_string();
+		notices.push(
+			Notice::new(
+				"Work",
+				"An outcome is due for review.",
+				Tone::Info,
+				Action::Outcome(review.work_id.clone()),
 			)
 			.identified(key),
 		);
@@ -440,6 +455,7 @@ fn row(
 		Action::Accounts => "Accounts",
 		Action::Open(_) => "Open conversation",
 		Action::Work(_) => "Review decision",
+		Action::Outcome(_) => "Review outcome",
 	};
 	item = item.child(
 		view().flex_row().child(
@@ -454,7 +470,8 @@ fn row(
 						Action::Install => client.connect(true),
 						Action::Accounts => client.section.set(Section::Accounts),
 						Action::Open(work) => client.open(work.clone()),
-						Action::Work(id) => crate::work::open_work(client, id.clone()),
+						Action::Work(id) | Action::Outcome(id) =>
+							crate::work::open_work(client, id.clone()),
 					}
 				}),
 		),

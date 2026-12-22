@@ -39,13 +39,19 @@ pub struct WorkStatus {
 	/// The newest unanswered question on active Work.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub decision: Option<WorkNotice>,
+	/// Oldest scheduled review due on the user's calendar.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub review: Option<WorkNotice>,
+	/// Refresh the open list at the start of each local day, even without a mutation.
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub local_day: String,
 }
 
 /// A local navigation target for the notification center. The snapshot carries no Work text.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkNotice {
-	/// Open this Work to read the current question.
+	/// Open this Work to read the current request.
 	pub work_id: String,
 	/// Local row identity so dismissing a question does not hide a new one.
 	pub sequence: i64,
@@ -55,6 +61,8 @@ pub struct WorkNotice {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkFilter {
+	/// A planned comparison is due, independent of delivery state.
+	Due,
 	/// Check an input that can affect the current outcome.
 	Inputs,
 	/// Only current decisions that need the user.
@@ -106,6 +114,9 @@ pub enum WorkNext {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkCard {
+	/// Earliest outstanding comparison date that has arrived. Only for the user and owner.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub review_due_on: Option<String>,
 	/// A bounded preview of a pending choice. Never shown to a summary-only viewer.
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub question: Option<String>,
@@ -136,6 +147,7 @@ impl WorkFilter {
 	pub fn matches(self, row: &WorkCard) -> bool {
 		match self {
 			Self::All => true,
+			Self::Due => row.review_due_on.is_some(),
 			Self::Inputs => row.next == WorkNext::Inputs,
 			Self::Decision => row.next == WorkNext::Decision,
 			Self::Open => row.state == WorkState::Open && row.next != WorkNext::Paused,

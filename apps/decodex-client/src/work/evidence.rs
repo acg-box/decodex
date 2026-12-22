@@ -39,12 +39,7 @@ pub(super) fn reader(client: Client, selected: Signal<Option<String>>) -> impl I
 		selection.get();
 	});
 	let detail = resource(
-		move || {
-			Some((
-				selection.get()?,
-				client.snapshot.with(|s| s.as_ref().map(|s| s.work_status.revision))?,
-			))
-		},
+		move || Some((selection.get()?, super::version(client)?)),
 		|(key, _), _| async move {
 			let ((profile, _), id) = &key;
 			let data = load(profile.clone(), id.clone()).await?;
@@ -132,13 +127,16 @@ fn contents(
 		));
 	}
 	page = page.child(controls);
+	if let Some(panel) = super::feedback::pending(client, work, portfolio) {
+		page = page.child(panel);
+	}
 	if let Some(panel) = super::inputs::panel(client, work, portfolio, disclosure) {
 		page = page.child(panel);
 	}
 	if let Some(panel) = super::review::panel(client, work, portfolio, drafts) {
 		page = page.child(panel);
 	}
-	if let Some(history) = assessment::delivery(work, portfolio) {
+	if let Some(history) = assessment::delivery(client, work, portfolio) {
 		page = page.child(history);
 	}
 	let mut results = group().child(heading("Results"));

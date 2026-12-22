@@ -38,23 +38,27 @@ impl SqliteStore {
 		self.run(move |c| page(c, &query, Viewer::Assistant(&actor), None)).await
 	}
 
-	/// Read one navigation target and the Work change counter together, without evidence bodies.
+	/// Read local navigation targets, calendar day and change counter without evidence bodies.
 	pub async fn work_status(&self) -> Result<WorkStatus, StoreError> {
 		self.run(|c| {
             c.query_row(
-                "SELECT rev.value,d.work_id,d.rowid FROM (SELECT coalesce(max(rowid),0) AS value FROM work_commands) rev
+                "SELECT rev.value,d.work_id,d.rowid,review.work_id,review.sequence,date('now','localtime')
+                 FROM (SELECT coalesce(max(rowid),0) AS value FROM work_commands) rev
                  LEFT JOIN work_decisions d ON d.rowid=(
                     SELECT q.rowid FROM work_decisions q JOIN works w ON w.id=q.work_id
                     WHERE q.answer IS NULL AND q.requirements_id=w.requirements_id
                       AND w.state IN ('open','blocked') AND NOT w.user_hold
                     ORDER BY q.rowid DESC LIMIT 1
-                 )",[],|row|{
-                    let sequence:Option<i64>=row.get(2)?;
-                    let notice=match sequence {
-                        Some(sequence)=>Some(WorkNotice{work_id:row.get(1)?,sequence}),
-                        None=>None
+                 )
+                 LEFT JOIN (SELECT work_id,sequence FROM due_work_reviews ORDER BY review_on,sequence LIMIT 1) review ON TRUE",
+                 [],|row|{
+                    let target=|index:usize| -> rusqlite::Result<Option<WorkNotice>> {
+                        Ok(match row.get(index+1)? {
+                            Some(sequence)=>Some(WorkNotice{work_id:row.get(index)?,sequence}),
+                            None=>None
+                        })
                     };
-                    Ok(WorkStatus{revision:row.get(0)?,decision:notice})
+                    Ok(WorkStatus{revision:row.get(0)?,decision:target(1)?,review:target(3)?,local_day:row.get(5)?})
                 },
             ).map_err(|e|error::sqlite_error(e).into())
         }).await
@@ -104,6 +108,9 @@ pub(super) fn page(
 		  AND (?2 IS NULL OR w.owner_agent_id=?2 OR w.id IN (SELECT work_id FROM grants) OR g.assistant_id IS NOT NULL)
 	), evidence AS (
 		SELECT w.id,w.project_id,w.owner_agent_id,w.title,w.requirements_id,w.state,w.user_hold,owned,
+          CASE WHEN owned THEN (
+             SELECT min(r.review_on) FROM due_work_reviews r WHERE r.work_id=w.id
+          ) END AS review_due_on,
           CASE WHEN (owned OR shared) THEN (
               SELECT min(CASE i.status WHEN 'review' THEN 1 ELSE 2 END) FROM active_work_inputs i
               WHERE i.work_id=w.id AND i.status IN('review','waiting')
@@ -137,7 +144,9 @@ pub(super) fn page(
            WHEN needs_input=2 THEN 4
 	       WHEN result_id IS NOT NULL THEN 1
 	       WHEN waiting THEN 4 ELSE 3 END AS priority,CASE WHEN owned THEN pending_question END
-	FROM evidence ORDER BY priority,id"
+	,review_due_on
+    FROM evidence ORDER BY CASE WHEN review_due_on IS NOT NULL AND priority>0 THEN 0 ELSE priority END,
+        review_due_on,priority,id"
 	);
 	let mut statement = c.prepare(&sql).map_err(error::sqlite_error)?;
 	let mut rows = statement
@@ -183,6 +192,7 @@ fn excerpt(text: Option<String>) -> Option<String> {
 
 fn card(row: &rusqlite::Row<'_>) -> Result<WorkCard, StoreError> {
 	Ok(WorkCard {
+		review_due_on: row.get(11).map_err(error::sqlite_error)?,
 		question: excerpt(row.get(10).map_err(error::sqlite_error)?),
 		id: row.get(0).map_err(error::sqlite_error)?,
 		project_id: row.get(1).map_err(error::sqlite_error)?,
@@ -276,6 +286,7 @@ pub(super) fn details(
 ) -> Result<(), StoreError> {
 	let selected = selected(p)?;
 	super::review::read(c, p, actor, &selected)?;
+	super::feedback::read(c, p, actor, &selected)?;
 	super::inputs::read(c, p, actor, &selected)?;
 	for header in &mut p.works {
 		if actor.is_none_or(|agent| agent == header.owner_agent_id) {

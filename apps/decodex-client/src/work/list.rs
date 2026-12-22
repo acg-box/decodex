@@ -19,13 +19,7 @@ pub(crate) fn work_pages(
 	query: impl Fn() -> Option<WorkQuery> + 'static,
 ) -> Resource<WorkPage, &'static str> {
 	let session = source(client);
-	let key = computed(move || {
-		Some((
-			session.get()?,
-			client.snapshot.with(|s| s.as_ref().map(|s| s.work_status.revision))?,
-			query()?,
-		))
-	});
+	let key = computed(move || Some((session.get()?, super::version(client)?, query()?)));
 	resource(
 		move || key.get(),
 		|((profile, _), _, query), _| async move {
@@ -49,8 +43,7 @@ pub(super) fn panel(
 ) -> impl IntoElement {
 	let cursors = signal(Vec::<String>::new());
 	let session = source(client);
-	let revision =
-		computed(move || client.snapshot.with(|s| s.as_ref().map(|s| s.work_status.revision)));
+	let revision = computed(move || super::version(client));
 	effect(move || {
 		revision.get();
 		filter.get();
@@ -150,6 +143,10 @@ fn work_list(
 			let id = work.id.clone();
 			let owner = agent_name(snapshot, &work.owner_agent_id);
 			let status = status(work.next, work.state);
+			let label = match work.review_due_on.as_ref() {
+				Some(date) => format!("{} ({status}) Review due {date}", work.title),
+				None => format!("{} ({status})", work.title),
+			};
 			let attention = matches!(
 				work.next,
 				WorkNext::Decision
@@ -159,10 +156,7 @@ fn work_list(
 					| WorkNext::Paused
 			);
 			section = section.child(
-				control(format!("{} ({status})", work.title), move || {
-					selected.set(Some(id.clone()))
-				})
-				.child(
+				control(label, move || selected.set(Some(id.clone()))).child(
 					view()
 						.flex_row()
 						.items_center()
@@ -175,6 +169,12 @@ fn work_list(
 								.gap(px(2.))
 								.child(body(work.title.clone()).font_weight(FontWeight::MEDIUM))
 								.child(note(format!("Owner: {owner}")))
+								.when_some(work.review_due_on.as_ref(), |v, on| {
+									v.child(
+										note(format!("Review due {on}"))
+											.text_color(|| rgb(accent())),
+									)
+								})
 								.when_some(
 									work.question.as_ref().or(work.reason.as_ref()),
 									|v, reason| v.child(note(reason).number_of_lines(2)),

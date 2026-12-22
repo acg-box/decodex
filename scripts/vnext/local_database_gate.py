@@ -93,6 +93,8 @@ REQUIRED_TABLES = frozenset(
         "work_overview_grants",
         "work_decisions",
         "work_acceptances",
+        "work_review_points",
+        "work_feedback",
         "work_links",
         "work_input_checks",
         "collaboration_requests",

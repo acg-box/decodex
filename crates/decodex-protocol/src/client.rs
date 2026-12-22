@@ -1724,6 +1724,8 @@ impl AgentClient {
 						.any(|row| row.work_id != expected || row.input_work_id == expected)
 					|| view.input_gates.iter().any(|row| row.work_id != expected)
 					|| view.decisions.iter().any(|row| row.work_id != expected)
+					|| view.review_points.iter().any(|row| row.point.work_id != expected)
+					|| view.feedback.iter().any(|row| row.work_id != expected)
 					|| view.acceptances.iter().any(|row| {
 						row.work_id != expected
 							|| row.requirements.id != row.assessment.requirements_id

@@ -1,6 +1,7 @@
 //! Durable Work ownership. Transactions fence requirements, requests and assessments.
 mod collaboration;
 mod commands;
+mod feedback;
 mod inputs;
 mod overview;
 mod review;

@@ -28,7 +28,7 @@ pub(super) fn list_schema() -> Value {
 		"properties":{
 			"search":{"type":"string"},"project_id":{"type":"string"},
 			"after":{"type":"string","description":"Pass next_after from the previous Work page."},
-			"filter":{"type":"string","enum":["all","decision","inputs","open","paused","blocked","ready","waiting","review","completed","cancelled"]}
+			"filter":{"type":"string","enum":["all","decision","due","inputs","open","paused","blocked","ready","waiting","review","completed","cancelled"]}
 		}
 	})
 }
@@ -109,6 +109,9 @@ impl AgentCoordinator {
 		if matches!(
 			command,
 			WorkCommand::KeepResponse { .. }
+				| WorkCommand::PlanReview { .. }
+				| WorkCommand::CancelReview { .. }
+				| WorkCommand::RecordFeedback { .. }
 				| WorkCommand::LinkInput { .. }
 				| WorkCommand::UnlinkInput { .. }
 				| WorkCommand::CheckInput { .. }

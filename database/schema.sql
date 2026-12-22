@@ -1458,3 +1458,39 @@ CREATE VIEW active_work_inputs AS
  LEFT JOIN work_input_checks k ON k.link_id=l.id
      AND k.requirements_id=w.requirements_id AND k.input_requirements_id=s.requirements_id
  WHERE l.removed_at_micros IS NULL;
+
+-- User-requested reviews refer to an accepted revision, including when it reused earlier evidence.
+CREATE TABLE work_review_points (
+ id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 1 AND 512),
+ work_id TEXT NOT NULL,
+ requirements_id TEXT NOT NULL,
+ result_id TEXT NOT NULL REFERENCES work_results(id),
+ review_on TEXT NOT NULL CHECK(length(review_on)=10 AND date(review_on,'+0 days') IS review_on),
+ expected TEXT NOT NULL CHECK(length(expected) BETWEEN 1 AND 16384),
+ created_at_micros INTEGER NOT NULL CHECK(created_at_micros>0),
+ cancelled_at_micros INTEGER CHECK(cancelled_at_micros>=created_at_micros),
+ UNIQUE(id,work_id,requirements_id,result_id),
+ FOREIGN KEY(work_id,requirements_id) REFERENCES work_acceptances(work_id,requirements_id)
+) STRICT;
+CREATE INDEX work_reviews_by_date ON work_review_points(review_on) WHERE cancelled_at_micros IS NULL;
+CREATE INDEX work_reviews_by_work ON work_review_points(work_id,review_on) WHERE cancelled_at_micros IS NULL;
+
+CREATE TABLE work_feedback (
+ id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 1 AND 512),
+ work_id TEXT NOT NULL,
+ requirements_id TEXT NOT NULL,
+ result_id TEXT NOT NULL REFERENCES work_results(id),
+ review_id TEXT UNIQUE,
+ record_json TEXT NOT NULL CHECK(json_valid(record_json)),
+ recorded_at_micros INTEGER NOT NULL CHECK(recorded_at_micros>0),
+ FOREIGN KEY(work_id,requirements_id) REFERENCES work_acceptances(work_id,requirements_id),
+ FOREIGN KEY(review_id,work_id,requirements_id,result_id)
+    REFERENCES work_review_points(id,work_id,requirements_id,result_id)
+) STRICT;
+CREATE INDEX work_feedback_by_work ON work_feedback(work_id);
+
+CREATE VIEW due_work_reviews AS
+ SELECT r.rowid AS sequence, r.id, r.work_id, r.review_on
+ FROM work_review_points r
+ WHERE r.cancelled_at_micros IS NULL AND r.review_on<=date('now','localtime')
+ AND NOT EXISTS(SELECT 1 FROM work_feedback f WHERE f.review_id=r.id);

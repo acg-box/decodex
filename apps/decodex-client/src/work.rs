@@ -4,6 +4,7 @@ pub(crate) use automations::link::{Delivery, marker as schedule_marker};
 mod assessment;
 mod context;
 mod evidence;
+mod feedback;
 pub(crate) mod keep;
 mod list;
 mod review;
@@ -248,6 +249,12 @@ fn source(client: Client) -> Memo<Option<(ClientProfile, Option<EntityId>)>> {
 	})
 }
 
+fn version(client: Client) -> Option<(i64, String)> {
+	client
+		.snapshot
+		.with(|s| s.as_ref().map(|s| (s.work_status.revision, s.work_status.local_day.clone())))
+}
+
 pub(crate) fn open_work(client: Client, id: String) {
 	batch(|| {
 		client.work_detail.set(Some(id));
@@ -295,9 +302,10 @@ fn portfolio(client: Client) -> View {
 }
 
 const STATUS_KEY: &str = "DecodexWorkListStatus";
-const STATUSES: [&str; 11] = [
+const STATUSES: [&str; 12] = [
 	"All statuses",
 	"Needs your decision",
+	"Review due",
 	"Review inputs",
 	"Open",
 	"Blocked",
@@ -312,6 +320,7 @@ const STATUSES: [&str; 11] = [
 fn status_filter(label: &str) -> WorkFilter {
 	match label {
 		"Needs your decision" => WorkFilter::Decision,
+		"Review due" => WorkFilter::Due,
 		"Review inputs" => WorkFilter::Inputs,
 		"Open" => WorkFilter::Open,
 		"Blocked" => WorkFilter::Blocked,

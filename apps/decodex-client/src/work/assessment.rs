@@ -316,7 +316,7 @@ fn choice(chosen: Signal<BTreeSet<String>>, id: String, text: String) -> View {
 	))
 }
 
-pub(super) fn delivery(w: &Work, p: &WorkPortfolio) -> Option<View> {
+pub(super) fn delivery(client: Client, w: &Work, p: &WorkPortfolio) -> Option<View> {
 	if p.acceptances.is_empty() && w.assessment.is_none() {
 		return None;
 	}
@@ -331,16 +331,25 @@ pub(super) fn delivery(w: &Work, p: &WorkPortfolio) -> Option<View> {
 		let by = if accepted.by_user { "you" } else { "the owner" };
 		let label = if current { "Accepted" } else { "Earlier delivery accepted" };
 		let stamp = crate::catalog::timestamp(accepted.accepted_at_micros);
+		let has_feedback =
+			p.feedback.iter().any(|entry| entry.requirements_id == accepted.requirements.id);
 		let details = view()
 			.gap(px(4.))
 			.child(heading(format!("{label} by {by}")))
-			.child(note(stamp))
+			.child(note(if has_feedback {
+				format!("Original assessment ({stamp})")
+			} else {
+				stamp
+			}))
 			.when(!current, |v| {
 				v.child(body(&accepted.requirements.goal).selectable(true)).child(
 					note(format!("Criteria: {}", accepted.requirements.criteria)).selectable(true),
 				)
 			})
-			.child(summary(&accepted.assessment));
+			.child(summary(&accepted.assessment))
+			.when_some(super::feedback::delivery(client, w, p, accepted), |v, followup| {
+				v.child(followup)
+			});
 		page = page.child(details);
 	}
 	Some(page)

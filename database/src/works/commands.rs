@@ -16,6 +16,9 @@ pub(super) fn apply(
 	user: bool,
 ) -> Result<(), StoreError> {
 	match command {
+		command @ (WorkCommand::PlanReview { .. }
+		| WorkCommand::CancelReview { .. }
+		| WorkCommand::RecordFeedback { .. }) => works::feedback::apply(c, actor, command, user),
 		command @ (WorkCommand::LinkInput { .. }
 		| WorkCommand::CheckInput { .. }
 		| WorkCommand::UnlinkInput { .. }) => works::inputs::apply(c, actor, command, user),

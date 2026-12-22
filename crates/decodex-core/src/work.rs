@@ -1,4 +1,6 @@
 //! Project Work and Collaboration contracts. Native execution has a separate lifecycle.
+mod feedback;
+pub use feedback::{Comparison, FeedbackKind, ReviewPoint, SavedReviewPoint, WorkFeedback};
 mod inputs;
 mod overview;
 pub use inputs::{InputEvidence, InputState, WorkInputCheck, WorkInputGate, WorkLink};
@@ -341,6 +343,12 @@ impl NativeAssignmentProof {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkPortfolio {
+	/// User-planned comparisons with the original accepted evidence.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub review_points: Vec<SavedReviewPoint>,
+	/// Later outcomes, factual corrections and preferences.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub feedback: Vec<WorkFeedback>,
 	/// Current action from the same authorized projection as the list. Only for exact reads.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub next: Option<WorkNext>,
@@ -388,6 +396,25 @@ pub struct WorkPortfolio {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WorkCommand {
+	/// Ask to revisit an accepted result on a local calendar day.
+	PlanReview {
+		/// Expected effect and comparison date.
+		point: ReviewPoint,
+	},
+	/// Cancel only this outstanding comparison.
+	CancelReview {
+		/// Selected outcome.
+		work_id: String,
+		/// The original accepted requirements.
+		requirements_id: String,
+		/// Checkpoint to cancel.
+		review_id: String,
+	},
+	/// Append a personal preference, factual correction or observation.
+	RecordFeedback {
+		/// User-supplied evidence about the original result.
+		entry: WorkFeedback,
+	},
 	/// Link a source to a consumer. Linking does not authorize a new action or grant access.
 	LinkInput {
 		/// New link identity.

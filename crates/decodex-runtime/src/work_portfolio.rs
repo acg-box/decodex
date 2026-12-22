@@ -12,6 +12,9 @@ pub(crate) fn local(command: &WorkCommand) -> bool {
 	matches!(
 		command,
 		WorkCommand::Create { .. }
+			| WorkCommand::PlanReview { .. }
+			| WorkCommand::CancelReview { .. }
+			| WorkCommand::RecordFeedback { .. }
 			| WorkCommand::LinkInput { .. }
 			| WorkCommand::UnlinkInput { .. }
 			| WorkCommand::CheckInput { evidence: InputEvidence::Decision { .. }, .. }

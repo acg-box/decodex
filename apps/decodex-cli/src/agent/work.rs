@@ -1,6 +1,6 @@
 //! Explicit Work reads use the desktop service and never start a model.
 use super::{AgentClient, CommandOutput, EntityId, OutputFormat, Path, Value};
-use decodex_protocol::work::{WorkFilter, WorkPage, WorkPortfolio, WorkQuery};
+use decodex_protocol::work::{FeedbackKind, WorkFilter, WorkPage, WorkPortfolio, WorkQuery};
 use std::fmt::Write as _;
 
 #[derive(Clone, Debug, Eq, PartialEq, clap::Args)]
@@ -14,8 +14,8 @@ pub struct Lookup {
 	/// Limit the list to this project ID.
 	#[arg(long)]
 	project: Option<String>,
-	/// Select all, decision, inputs, open, blocked, paused, completed, cancelled, review, ready or
-	/// waiting.
+	/// Select all, decision, due, inputs, open, blocked, paused, completed, cancelled, review,
+	/// ready or waiting.
 	#[arg(long, value_parser=parse_filter)]
 	filter: Option<WorkFilter>,
 	/// Continue from next_after in the previous response.
@@ -41,6 +41,9 @@ fn summary(page: &WorkPage) -> String {
 			plain(&work.owner_agent_id),
 			plain(&work.requirements_id)
 		);
+		if let Some(due) = work.review_due_on.as_deref() {
+			let _ = writeln!(text, "  Review due  {}", plain(due));
+		}
 		if let Some(question) = work.question.as_deref() {
 			let _ = writeln!(text, "  Question  {}", plain(question));
 		}
@@ -116,6 +119,45 @@ fn detail(p: &WorkPortfolio) -> String {
 			plain(&delivery.assessment.summary),
 			plain(&delivery.requirements.criteria)
 		);
+	}
+	for r in &p.review_points {
+		let status = if r.feedback_id.is_some() {
+			"Reviewed"
+		} else if r.cancelled_at_micros.is_some() {
+			"Cancelled"
+		} else if r.due {
+			"Due"
+		} else {
+			"Planned"
+		};
+		let _ = write!(
+			text,
+			"\nReview {} ({status})  {}\nRequirements {}  Result {}\nExpected  {}",
+			plain(&r.point.id),
+			plain(&r.point.review_on),
+			plain(&r.point.requirements_id),
+			plain(&r.point.result_id),
+			plain(&r.point.expected)
+		);
+	}
+	for f in &p.feedback {
+		let label = match &f.feedback {
+			FeedbackKind::Outcome { review_id, comparison } =>
+				format!("Review {} ({comparison:?})", plain(review_id)),
+			FeedbackKind::Preference => "Preference".into(),
+			FeedbackKind::Correction => "Correction".into(),
+		};
+		let _ = write!(
+			text,
+			"\n{label}  {}\nRequirements {}  Result {}\nFinding  {}",
+			plain(&f.observed_on),
+			plain(&f.requirements_id),
+			plain(&f.result_id),
+			plain(&f.finding)
+		);
+		if let Some(source) = &f.source {
+			let _ = write!(text, "\nSource  {}", plain(source));
+		}
 	}
 	for check in &p.reuses {
 		let _ = write!(
