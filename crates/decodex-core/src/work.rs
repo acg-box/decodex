@@ -1,5 +1,7 @@
 //! Project Work and Collaboration contracts. Native execution has a separate lifecycle.
 mod overview;
+mod review;
+pub use review::{WorkDecision, WorkOverviewGrant};
 
 pub use overview::{WORK_PAGE_SIZE, WorkCard, WorkFilter, WorkNext, WorkPage, WorkQuery};
 use serde::{Deserialize, Serialize};
@@ -332,6 +334,12 @@ impl NativeAssignmentProof {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkPortfolio {
+	/// Decision history for the selected outcomes, only for the user and the owner.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub decisions: Vec<WorkDecision>,
+	/// Current user grants for the selected outcomes. Visible only to the local user.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub overview_grants: Vec<WorkOverviewGrant>,
 	/// Open Works with current returned evidence that still needs an owner assessment.
 	pub awaiting_assessment: Vec<String>,
 	/// This view contains Work headers only. Read the selected Work before using its evidence.
@@ -355,6 +363,39 @@ pub struct WorkPortfolio {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WorkCommand {
+	/// Share the current header with the selected personal Assistant or withdraw access.
+	ShareOverview {
+		/// Exact existing outcome.
+		work_id: String,
+		/// The user's grant never extends to changed requirements.
+		expected_requirements: String,
+		/// The personal Assistant shown to the user.
+		assistant_id: String,
+		/// True to grant the overview, false to withdraw it.
+		shared: bool,
+	},
+	/// Record a question requiring the user's choice before completion.
+	AskDecision {
+		/// Stable question identity.
+		id: String,
+		/// Existing outcome.
+		work_id: String,
+		/// Current requirements identity.
+		expected_requirements: String,
+		/// The choice and its consequences.
+		question: String,
+	},
+	/// Save the user's answer without granting permission for an external action.
+	AnswerDecision {
+		/// Exact pending question.
+		id: String,
+		/// Existing outcome.
+		work_id: String,
+		/// Current requirements identity.
+		expected_requirements: String,
+		/// The local user's answer.
+		answer: String,
+	},
 	/// Save attribution intent before using native spawn or follow-up; creates no executor.
 	PrepareSubagent {
 		/// Native contribution intent, saved before dispatch.

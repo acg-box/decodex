@@ -26,7 +26,7 @@ pub(super) fn list_schema() -> Value {
 		"properties":{
 			"search":{"type":"string"},"project_id":{"type":"string"},
 			"after":{"type":"string","description":"Pass next_after from the previous Work page."},
-			"filter":{"type":"string","enum":["all","open","paused","blocked","ready","waiting","review","completed","cancelled"]}
+			"filter":{"type":"string","enum":["all","decision","open","paused","blocked","ready","waiting","review","completed","cancelled"]}
 		}
 	})
 }

@@ -10,6 +10,7 @@ use nsh_core::prelude::{
 	AnyElement, Element, FluentBuilder, IntoElement, ParentElement, Signal, Styled, View, computed,
 	dynamic, px, resource, signal, view, when,
 };
+use std::sync::Arc;
 
 use super::{
 	action, actions, agent_name, body, files, group, heading, note, rows, source, state, usage,
@@ -18,24 +19,38 @@ use crate::Client;
 
 pub(super) fn reader(client: Client, selected: Signal<Option<String>>) -> impl IntoElement {
 	let session = source(client);
+	let drafts = super::review::Drafts::new(session, selected);
 
-	let selection = computed(move || {
-		Some((
-			session.get()?,
-			selected.get()?,
-			client.snapshot.with(|s| s.as_ref().map(|s| s.work_revision))?,
-		))
-	});
+	let selection = computed(move || Some((session.get()?, selected.get()?)));
 	let detail = resource(
-		move || selection.get(),
-		|((profile, _), id, _), _| async move {
+		move || {
+			Some((selection.get()?, client.snapshot.with(|s| s.as_ref().map(|s| s.work_revision))?))
+		},
+		|(key, _), _| async move {
+			let ((profile, _), id) = &key;
 			let id = EntityId::new(id).map_err(|_| "The Work identity is unavailable.")?;
-			crate::background(async move { AgentClient::new(profile).work_detail(id).await })
+			let reader = AgentClient::new(profile.clone());
+			let value = crate::background(async move { reader.work_detail(id).await })
 				.await
 				.map_err(|_| "Work could not be loaded.")?
-				.map_err(|_| "Work changed or is unavailable. Refresh to try again.")
+				.map_err(|_| "Work changed or is unavailable. Refresh to try again.")?;
+			Ok((key, Arc::new(value)))
 		},
 	);
+	// Keep the mounted editor when another outcome changes. Never show a previous
+	// selection, a previous service's data or a failed read as the current one.
+	let visible = computed(move || {
+		let key = selection.get().ok_or("Connect to read Work.")?;
+		if let Some(error) = detail.error() {
+			return Err(error);
+		}
+		detail.with(|value| {
+			value
+				.filter(|(origin, _)| origin == &key)
+				.map(|(_, p)| p.clone())
+				.ok_or("Reading Work…")
+		})
+	});
 	when(
 		move || selected.get().is_some(),
 		move || {
@@ -47,31 +62,20 @@ pub(super) fn reader(client: Client, selected: Signal<Option<String>>) -> impl I
 						.child(action("Back to Work", move || selected.set(None)))
 						.child(action("Refresh Work", move || detail.refetch())),
 				)
-				.child(rows(dynamic(move || {
-					let Some((_, id, _)) = selection.get() else {
-						return view().child(note("Connect to read Work."));
-					};
-					if detail.loading() {
-						return view().child(note("Reading Work…"));
-					}
-					if let Some(error) = detail.error() {
-						return view().child(note(error));
-					}
-					detail.with(|portfolio| {
-						if let Some(portfolio) = portfolio
-							&& let Some(work) = portfolio.works.iter().find(|work| work.id == id)
-						{
-							return contents(client, work, portfolio);
-						}
-						view()
-							.child(note("Work changed. Refresh to read its current requirements."))
-					})
+				.child(rows(dynamic(move || match visible.get() {
+					Ok(portfolio) => contents(client, &portfolio.works[0], &portfolio, drafts),
+					Err(message) => view().child(note(message)),
 				})))
 		},
 	)
 }
 
-fn contents(client: Client, work: &Work, portfolio: &WorkPortfolio) -> View {
+fn contents(
+	client: Client,
+	work: &Work,
+	portfolio: &WorkPortfolio,
+	drafts: super::review::Drafts,
+) -> View {
 	let owner = work.owner_agent_id.clone();
 	let snapshot = client.snapshot.get_untracked();
 	let display = |id: &str| snapshot.as_ref().map(|s| agent_name(s, id)).unwrap_or(id).to_owned();
@@ -107,7 +111,11 @@ fn contents(client: Client, work: &Work, portfolio: &WorkPortfolio) -> View {
 			"Pausing stops new assignments and completion. Running actions can still return results.",
 		));
 	}
-	page = page.child(controls).child(usage::recorded(client, work));
+	page = page.child(controls);
+	if let Some(panel) = super::review::panel(client, work, portfolio, drafts) {
+		page = page.child(panel);
+	}
+	page = page.child(usage::recorded(client, work));
 	if let Some(assessment) = &work.assessment {
 		page = page.child(
 			group()
@@ -328,12 +336,11 @@ pub(super) fn native_item(client: Client, request: Option<ItemContextRequest>) -
 
 #[cfg(test)]
 mod tests {
+	use super::hold_action;
 	use decodex_protocol::{
 		AgentActionDto,
 		work::{Work, WorkCommand, WorkRequirements, WorkState},
 	};
-
-	use super::hold_action;
 
 	#[test]
 	fn pausing_only_changes_the_selected_outcome_and_revision() {

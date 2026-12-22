@@ -34,6 +34,8 @@ impl WorkQuery {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkFilter {
+	/// Only current decisions that need the user.
+	Decision,
 	/// All visible outcomes.
 	#[default]
 	All,
@@ -59,6 +61,8 @@ pub enum WorkFilter {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkNext {
+	/// The user must answer one or more questions.
+	Decision,
 	/// An explicit user hold remains in effect.
 	Paused,
 	/// The accountable Agent must assess returned evidence.
@@ -77,6 +81,9 @@ pub enum WorkNext {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkCard {
+	/// A bounded preview of a pending choice. Never shown to a summary-only viewer.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub question: Option<String>,
 	/// Stable Work identity.
 	pub id: String,
 	/// Project that contains the outcome, if any.
@@ -104,6 +111,7 @@ impl WorkFilter {
 	pub fn matches(self, row: &WorkCard) -> bool {
 		match self {
 			Self::All => true,
+			Self::Decision => row.next == WorkNext::Decision,
 			Self::Open => row.state == WorkState::Open && row.next != WorkNext::Paused,
 			Self::Blocked => row.next == WorkNext::Blocked,
 			Self::Paused => row.next == WorkNext::Paused,

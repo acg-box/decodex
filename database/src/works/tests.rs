@@ -1,3 +1,5 @@
+mod review;
+
 use decodex_core::work::{WorkFilter, WorkNext, WorkQuery};
 use serde_json::Value;
 use tempfile::TempDir;

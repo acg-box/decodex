@@ -6,10 +6,17 @@ use rusqlite::{Connection, params};
 
 use super::{PAGE_SIZE, SqliteStore, StoreError, error, invalid, parse_work_state};
 
+pub(super) enum Viewer<'a> {
+	User,
+	Agent(&'a str),
+	Turn(&'a str, &'a str),
+	Assistant(&'a str),
+}
+
 impl SqliteStore {
 	/// Read a local user's Work without opening any native conversations.
 	pub async fn work_page(&self, query: WorkQuery) -> Result<WorkPage, StoreError> {
-		self.run(move |c| page(c, &query, None, None, None)).await
+		self.run(move |c| page(c, &query, Viewer::User, None)).await
 	}
 
 	/// Only owned Work and current grants are visible to an Agent.
@@ -18,7 +25,16 @@ impl SqliteStore {
 		actor: String,
 		query: WorkQuery,
 	) -> Result<WorkPage, StoreError> {
-		self.run(move |c| page(c, &query, Some(&actor), None, None)).await
+		self.run(move |c| page(c, &query, Viewer::Agent(&actor), None)).await
+	}
+
+	/// Only the explicit Assistant overview may include user-shared headers.
+	pub async fn assistant_work_page(
+		&self,
+		actor: String,
+		query: WorkQuery,
+	) -> Result<WorkPage, StoreError> {
+		self.run(move |c| page(c, &query, Viewer::Assistant(&actor), None)).await
 	}
 
 	/// Cheap invalidation for local list and detail readers. No content travels in the chat
@@ -49,10 +65,15 @@ pub(super) const GRANTS: &str = "WITH grants AS (
 pub(super) fn page(
 	c: &Connection,
 	query: &WorkQuery,
-	actor: Option<&str>,
+	viewer: Viewer<'_>,
 	exact: Option<&str>,
-	events: Option<&str>,
 ) -> Result<WorkPage, StoreError> {
+	let (actor, events, overview) = match viewer {
+		Viewer::User => (None, None, false),
+		Viewer::Agent(a) => (Some(a), None, false),
+		Viewer::Turn(a, e) => (Some(a), Some(e), false),
+		Viewer::Assistant(a) => (Some(a), None, true),
+	};
 	if !query.is_valid() {
 		return Err(invalid("invalid Work list query"));
 	}
@@ -61,16 +82,22 @@ pub(super) fn page(
 	let sql = format!(
 		"{GRANTS},
 	visible AS (
-		SELECT w.*, (?2 IS NULL OR w.owner_agent_id=?2) AS owned
-		FROM works w
+		SELECT w.*, (?2 IS NULL OR w.owner_agent_id=?2) AS owned, g.assistant_id IS NOT NULL AS shared
+        FROM works w LEFT JOIN work_overview_grants g
+            ON ?5 AND g.work_id=w.id AND g.requirements_id=w.requirements_id
+            AND g.assistant_id=?2 AND EXISTS(SELECT 1 FROM agents a WHERE a.id=?2 AND a.assistant=1)
 		WHERE (?1 IS NULL OR w.id=?1) AND (?4 IS NULL OR w.project_id=?4)
 		  AND (?3 IS NULL OR w.state IN ('open','blocked'))
-		  AND (?2 IS NULL OR w.owner_agent_id=?2 OR w.id IN (SELECT work_id FROM grants))
+		  AND (?2 IS NULL OR w.owner_agent_id=?2 OR w.id IN (SELECT work_id FROM grants) OR g.assistant_id IS NOT NULL)
 	), evidence AS (
-		SELECT w.id,w.project_id,w.owner_agent_id,w.title,w.requirements_id,w.state,w.user_hold,
+		SELECT w.id,w.project_id,w.owner_agent_id,w.title,w.requirements_id,w.state,w.user_hold,owned,
+          CASE WHEN (owned OR shared) AND w.state IN ('open','blocked') THEN (
+            SELECT substr(d.question,1,193) FROM work_decisions d WHERE d.work_id=w.id
+              AND d.requirements_id=w.requirements_id AND d.answer IS NULL ORDER BY d.rowid DESC LIMIT 1
+          ) END AS pending_question,
 		  CASE WHEN owned THEN substr(w.reason,1,193) END AS reason,
 		  CASE WHEN owned THEN substr(w.resume_condition,1,193) END AS resume_condition,
-		  CASE WHEN owned AND w.state='open' THEN (
+		  CASE WHEN (owned OR shared) AND w.state='open' THEN (
 			SELECT r.id FROM work_results r WHERE r.work_id=w.id AND (
 				r.requirements_id=w.requirements_id OR EXISTS(
 					SELECT 1 FROM work_result_reuse u WHERE u.work_id=w.id
@@ -78,21 +105,22 @@ pub(super) fn page(
 				)
 			) ORDER BY r.rowid DESC LIMIT 1
 		  ) END AS result_id,
-		  owned AND EXISTS(SELECT 1 FROM collaboration_requests q
+		  (owned OR shared) AND EXISTS(SELECT 1 FROM collaboration_requests q
 			WHERE q.work_id=w.id AND q.required=1 AND q.state<>'closed') AS waiting
 		FROM visible w
 	)
-	SELECT id,project_id,owner_agent_id,title,requirements_id,state,reason,resume_condition,result_id,
+	SELECT id,project_id,owner_agent_id,title,requirements_id,state,reason,resume_condition,CASE WHEN owned THEN result_id END,
 	  CASE WHEN state IN ('completed','cancelled') THEN 5
 	       WHEN user_hold THEN 0
+            WHEN pending_question IS NOT NULL THEN -1
 	       WHEN state='blocked' THEN 2
 	       WHEN result_id IS NOT NULL THEN 1
-	       WHEN waiting THEN 4 ELSE 3 END AS priority
+	       WHEN waiting THEN 4 ELSE 3 END AS priority,CASE WHEN owned THEN pending_question END
 	FROM evidence ORDER BY priority,id"
 	);
 	let mut statement = c.prepare(&sql).map_err(error::sqlite_error)?;
 	let mut rows = statement
-		.query(params![exact, actor, events, query.project_id])
+		.query(params![exact, actor, events, query.project_id, overview])
 		.map_err(error::sqlite_error)?;
 	let mut page = WorkPage::default();
 	let mut started = query.after.is_none();
@@ -134,6 +162,7 @@ fn excerpt(text: Option<String>) -> Option<String> {
 
 fn card(row: &rusqlite::Row<'_>) -> Result<WorkCard, StoreError> {
 	Ok(WorkCard {
+		question: excerpt(row.get(10).map_err(error::sqlite_error)?),
 		id: row.get(0).map_err(error::sqlite_error)?,
 		project_id: row.get(1).map_err(error::sqlite_error)?,
 		owner_agent_id: row.get(2).map_err(error::sqlite_error)?,
@@ -144,6 +173,7 @@ fn card(row: &rusqlite::Row<'_>) -> Result<WorkCard, StoreError> {
 		resume_condition: excerpt(row.get(7).map_err(error::sqlite_error)?),
 		result_id: row.get(8).map_err(error::sqlite_error)?,
 		next: match row.get::<_, i32>(9).map_err(error::sqlite_error)? {
+			-1 => WorkNext::Decision,
 			0 => WorkNext::Paused,
 			1 => WorkNext::Review,
 			2 => WorkNext::Blocked,
@@ -191,7 +221,7 @@ pub(super) fn selected(p: &WorkPortfolio) -> Result<String, StoreError> {
 		.map_err(|_| invalid("invalid Work selection"))
 }
 
-fn cap<T>(items: &mut Vec<T>, has_more: &mut bool) {
+pub(super) fn cap<T>(items: &mut Vec<T>, has_more: &mut bool) {
 	*has_more |= items.len() > PAGE_SIZE;
 	items.truncate(PAGE_SIZE);
 }
@@ -223,6 +253,7 @@ pub(super) fn details(
 	actor: Option<&str>,
 ) -> Result<(), StoreError> {
 	let selected = selected(p)?;
+	super::review::read(c, p, actor, &selected)?;
 	for header in &mut p.works {
 		if actor.is_none_or(|agent| agent == header.owner_agent_id) {
 			*header = super::read_work(c, &header.id)?;

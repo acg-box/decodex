@@ -49,7 +49,9 @@ pub(super) fn panel(
 ) -> impl IntoElement {
 	let cursors = signal(Vec::<String>::new());
 	let session = source(client);
+	let revision = computed(move || client.snapshot.with(|s| s.as_ref().map(|s| s.work_revision)));
 	effect(move || {
+		revision.get();
 		filter.get();
 		session.get();
 		cursors.set(Vec::new());
@@ -106,6 +108,7 @@ pub(super) fn panel(
 
 fn status(card: &WorkCard) -> &'static str {
 	match card.next {
+		WorkNext::Decision => "Needs your decision",
 		WorkNext::Paused => "Paused",
 		WorkNext::Review => "Open (awaiting assessment)",
 		WorkNext::Blocked => "Blocked",
@@ -145,8 +148,10 @@ fn work_list(
 			let id = work.id.clone();
 			let owner = agent_name(snapshot, &work.owner_agent_id);
 			let status = status(work);
-			let attention =
-				matches!(work.next, WorkNext::Review | WorkNext::Blocked | WorkNext::Paused);
+			let attention = matches!(
+				work.next,
+				WorkNext::Decision | WorkNext::Review | WorkNext::Blocked | WorkNext::Paused
+			);
 			section = section.child(
 				control(format!("{} ({status})", work.title), move || {
 					selected.set(Some(id.clone()))
@@ -164,9 +169,10 @@ fn work_list(
 								.gap(px(2.))
 								.child(body(work.title.clone()).font_weight(FontWeight::MEDIUM))
 								.child(note(format!("Owner: {owner}")))
-								.when_some(work.reason.as_ref(), |v, reason| {
-									v.child(note(reason).number_of_lines(2))
-								}),
+								.when_some(
+									work.question.as_ref().or(work.reason.as_ref()),
+									|v, reason| v.child(note(reason).number_of_lines(2)),
+								),
 						)
 						.child(note(status).when(attention, |t| t.text_color(|| rgb(accent()))))
 						.child(icon("forward", 12., muted)),

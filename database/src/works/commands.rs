@@ -16,6 +16,18 @@ pub(super) fn apply(
 	user: bool,
 ) -> Result<(), StoreError> {
 	match command {
+		WorkCommand::ShareOverview { work_id, expected_requirements, assistant_id, shared } => {
+			let w = works::owner(c, &work_id, actor, &expected_requirements)?;
+			works::review::share(c, &w, &assistant_id, shared, user)
+		},
+		WorkCommand::AskDecision { id, work_id, expected_requirements, question } => {
+			let w = works::owner(c, &work_id, actor, &expected_requirements)?;
+			works::review::ask(c, &w, &id, &question)
+		},
+		WorkCommand::AnswerDecision { id, work_id, expected_requirements, answer } => {
+			let w = works::owner(c, &work_id, actor, &expected_requirements)?;
+			works::review::answer(c, &w, &id, &answer, user)
+		},
 		WorkCommand::PrepareSubagent { contribution: b } => prepare_subagent(c, actor, b),
 		WorkCommand::BindSubagent {
 			contribution_id,
@@ -321,6 +333,9 @@ fn complete(
 
 	works::active(&w)?;
 
+	if works::review::pending(c, &w)? {
+		return Err(works::invalid("A current decision still needs the user"));
+	}
 	if assessment.requirements_id != expected_requirements
 		|| assessment.result_ids.is_empty()
 		|| assessment.result_ids.len() > 100

@@ -56,6 +56,11 @@ fn local_work_survives_restart_without_a_model_or_account() {
 		save("create", create.clone());
 		save("create", create);
 		save(
+			"ask",
+			json!({"operation":"ask_decision","id":"capacity","work_id":"field-trip","expected_requirements":"r1","question":"How many students?"}),
+		);
+
+		save(
 			"block",
 			json!({"operation":"set_state","work_id":"field-trip",
             "expected_requirements":"r1","state":"blocked",
@@ -79,6 +84,16 @@ fn local_work_survives_restart_without_a_model_or_account() {
 		save(
 			"resume",
 			json!({"operation":"set_hold","work_id":"field-trip","expected_requirements":"r1","held":false}),
+		);
+		let choices = agent(&home, &["work", "--filter", "decision"]);
+		assert_eq!(choices["works"][0]["question"], "How many students?");
+		save(
+			"answer",
+			json!({"operation":"answer_decision","id":"capacity","work_id":"field-trip","expected_requirements":"r1","answer":"Include all 80 students."}),
+		);
+		assert_eq!(
+			agent(&home, &["work", "--id", "field-trip"])["decisions"][0]["answer"],
+			"Include all 80 students."
 		);
 		let blocked = agent(&home, &["work", "--filter", "blocked"]);
 		assert_eq!(blocked["works"][0]["resume_condition"], "Confirm the new capacity.");

@@ -1713,6 +1713,11 @@ impl AgentClient {
 				if view.summary_only
 					|| view.works.len() != 1
 					|| view.works[0].id != expected
+					|| view.decisions.iter().any(|row| row.work_id != expected)
+					|| view.overview_grants.iter().any(|row| {
+						row.work_id != expected
+							|| row.requirements_id != view.works[0].requirements.id
+					})
 					|| view.results.iter().any(|row| row.work_id != expected)
 					|| view.materials.iter().any(|row| row.work_id != expected)
 					|| view.collaborations.iter().any(|row| row.work_id != expected)

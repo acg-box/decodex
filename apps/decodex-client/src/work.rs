@@ -4,6 +4,7 @@ pub(crate) use automations::link::{Delivery, marker as schedule_marker};
 mod context;
 mod evidence;
 mod list;
+mod review;
 pub(crate) use list::work_pages;
 mod exchanges;
 mod files;
@@ -301,8 +302,9 @@ fn portfolio(client: Client) -> View {
 }
 
 const STATUS_KEY: &str = "DecodexWorkListStatus";
-const STATUSES: [&str; 9] = [
+const STATUSES: [&str; 10] = [
 	"All statuses",
+	"Needs your decision",
 	"Open",
 	"Blocked",
 	"Paused",
@@ -315,6 +317,7 @@ const STATUSES: [&str; 9] = [
 
 fn status_filter(label: &str) -> WorkFilter {
 	match label {
+		"Needs your decision" => WorkFilter::Decision,
 		"Open" => WorkFilter::Open,
 		"Blocked" => WorkFilter::Blocked,
 		"Paused" => WorkFilter::Paused,

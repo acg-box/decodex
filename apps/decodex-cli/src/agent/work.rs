@@ -14,7 +14,8 @@ pub struct Lookup {
 	/// Limit the list to this project ID.
 	#[arg(long)]
 	project: Option<String>,
-	/// Select all, open, blocked, paused, completed, cancelled, review, ready or waiting.
+	/// Select all, decision, open, blocked, paused, completed, cancelled, review, ready or
+	/// waiting.
 	#[arg(long, value_parser=parse_filter)]
 	filter: Option<WorkFilter>,
 	/// Continue from next_after in the previous response.
@@ -40,6 +41,9 @@ fn summary(page: &WorkPage) -> String {
 			plain(&work.owner_agent_id),
 			plain(&work.requirements_id)
 		);
+		if let Some(question) = work.question.as_deref() {
+			let _ = writeln!(text, "  Question  {}", plain(question));
+		}
 		if let Some(reason) = work.reason.as_deref() {
 			let _ = writeln!(text, "  {}", plain(reason));
 		}
@@ -67,6 +71,18 @@ fn detail(p: &WorkPortfolio) -> String {
 		plain(&work.owner_agent_id),
 		plain(&work.requirements.id)
 	);
+	for choice in &p.decisions {
+		let _ = write!(
+			text,
+			"\nQuestion {} ({})  {}",
+			plain(&choice.id),
+			plain(&choice.requirements_id),
+			plain(&choice.question)
+		);
+		if let Some(answer) = &choice.answer {
+			let _ = write!(text, "\nAnswer  {}", plain(answer));
+		}
+	}
 	for result in &p.results {
 		let _ = write!(text, "\nResult {}  {}", plain(&result.id), plain(&result.summary));
 	}

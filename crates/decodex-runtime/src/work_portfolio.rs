@@ -12,6 +12,9 @@ pub(crate) fn local(command: &WorkCommand) -> bool {
 	matches!(
 		command,
 		WorkCommand::Create { .. }
+			| WorkCommand::ShareOverview { .. }
+			| WorkCommand::AskDecision { .. }
+			| WorkCommand::AnswerDecision { .. }
 			| WorkCommand::Revise { .. }
 			| WorkCommand::SetState { .. }
 			| WorkCommand::SetHold { .. }

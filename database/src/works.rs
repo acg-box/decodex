@@ -1,8 +1,8 @@
 //! Durable Work ownership. Transactions fence requirements, requests and assessments.
 mod collaboration;
 mod commands;
-
 mod overview;
+mod review;
 
 use rusqlite::{Connection, OptionalExtension as _, Params, TransactionBehavior};
 use serde::{Serialize, de::DeserializeOwned};
@@ -44,7 +44,12 @@ impl SqliteStore {
 		self.run(move |c| {
 			let tx = c.transaction().map_err(error::sqlite_error)?;
 			let actor = actor.as_deref();
-			let page = overview::page(&tx, &WorkQuery::default(), actor, work_id.as_deref(), None)?;
+			let page = overview::page(
+				&tx,
+				&WorkQuery::default(),
+				actor.map_or(overview::Viewer::User, overview::Viewer::Agent),
+				work_id.as_deref(),
+			)?;
 			let mut p = overview::headers(page);
 			p.summary_only = false;
 			if !p.works.is_empty() {
@@ -129,8 +134,12 @@ impl SqliteStore {
 		let events = encode(&events)?;
 		self.run(move |c| {
 			let tx = c.transaction().map_err(error::sqlite_error)?;
-			let page =
-				overview::page(&tx, &WorkQuery::default(), Some(&agent), None, Some(&events))?;
+			let page = overview::page(
+				&tx,
+				&WorkQuery::default(),
+				overview::Viewer::Turn(&agent, &events),
+				None,
+			)?;
 			let mut overview = overview::headers(page);
 			if overview.works.is_empty() {
 				let assistant: bool = tx
