@@ -15,7 +15,7 @@ use nsh_core::{
 	},
 };
 
-use super::super::{Client, Key, Row, caption, control, ink, response};
+use super::super::{Client, Item, Key, Kind, Row, caption, control, ink, process, response};
 use crate::tabs::find;
 
 type Reference = Rc<ConversationMatch>;
@@ -23,7 +23,14 @@ type Reference = Rc<ConversationMatch>;
 #[derive(Clone, Copy)]
 struct Direct(Signal<Option<Reference>>);
 
+// An activity inside this reader already has its surrounding messages.
+#[derive(Clone, Copy)]
+struct InsideTurn;
+
 pub(in crate::timeline) fn show_context(hit: Reference) -> Option<View> {
+	if use_context::<InsideTurn>().is_some() {
+		return None;
+	}
 	let Direct(direct) = use_context()?;
 	Some(command("Show in conversation", move || direct.set(Some(hit.clone()))))
 }
@@ -155,7 +162,13 @@ impl Reader {
 						.inset_0()
 						.mr(move || px(offset.get().max(0.)))
 						.ml(move || px((-offset.get()).max(0.)))
-						.child(contents(source, request, hit.snippet.clone()))
+						.child(contents(
+							client,
+							source,
+							request,
+							hit.snippet.clone(),
+							self.direct.get_untracked().is_some().then(|| target.clone()),
+						))
 						.child(self.navigation(client, rows, target))
 				}))
 			}))
@@ -259,7 +272,16 @@ impl Reader {
 	}
 }
 
-fn contents(profile: ClientProfile, request: Request, snippet: String) -> impl IntoElement {
+fn contents(
+	client: Client,
+	profile: ClientProfile,
+	request: Request,
+	snippet: String,
+	disclosed: Option<Key>,
+) -> impl IntoElement {
+	provide_context(InsideTurn);
+	let expanded = signal(disclosed.into_iter().collect::<HashSet<_>>());
+	let thread = request.thread_id.clone();
 	let anchor = request.item_id.clone();
 	let page = signal(request);
 	let window = signal(Window::default());
@@ -326,7 +348,7 @@ fn contents(profile: ClientProfile, request: Request, snippet: String) -> impl I
 					move |row, _| {
 						let item = row.get_untracked();
 						let selected = id(&item).is_some_and(|(_, item)| item == anchor.as_str());
-						block(&item).when(selected, |v| {
+						block(client, thread.as_str(), &item, expanded).when(selected, |v| {
 							v.border_l(px(2.))
 								.border_color(|| rgb(crate::settings::palette().blue))
 								.element_ref(&target)
@@ -368,10 +390,21 @@ fn excerpt(snippet: &str) -> View {
 	)
 }
 
-fn block(item: &Content) -> View {
+fn block(client: Client, thread: &str, item: &Content, expanded: Signal<HashSet<Key>>) -> View {
 	let Content::Item { kind, text: body, activity, truncated, attachments, .. } = item else {
 		return view();
 	};
+	if activity.is_some()
+		&& let Some(tool) = Item::native(thread, item)
+		&& tool.kind == Kind::Tool
+	{
+		return view()
+			.px(px(8.))
+			.py(px(4.))
+			.child(process::activity(client, &tool, expanded))
+			.children(attachments.iter().map(|a| caption(&a.label).selectable(true)))
+			.when(*truncated, |v| v.child(caption("This message is incomplete.")));
+	}
 	let label = match kind.as_str() {
 		"userMessage" => "You",
 		"agentMessage" => "Assistant",

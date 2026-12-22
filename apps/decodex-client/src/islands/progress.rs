@@ -181,9 +181,12 @@ pub(super) fn observe(client: Client) -> Roster {
 	let selected = computed(move || {
 		(client.visible.get() && client.connected.get()).then(|| client.selected.get()).flatten()
 	});
-	// Opening the graph, agent inspector or browser requests the roster. Keep
-	// known children visible when the reader returns to this conversation.
-	let inspecting = computed(move || crate::workspace::inspecting_agents(client));
+	// Each surface that shows agents can request the same roster. An ordinary
+	// chat need not read descendants until a surface actually needs them.
+	let inspecting = computed(move || {
+		crate::workspace::inspecting_agents(client)
+			|| nsh_core::prelude::global::<super::Expansion>().get().active(super::Kind::Work)
+	});
 	let requested = signal(None);
 	effect(move || {
 		let owner = selected.get();
@@ -411,6 +414,50 @@ mod tests {
 	use super::{AgentWorkItemDto, Dispatch, Status, rows};
 	use crate::islands::fixtures::{child, item, snapshot};
 	use decodex_protocol::AgentPendingEventDto;
+
+	#[test]
+	fn requesting_the_title_bar_summary_reads_children_without_opening_the_graph() {
+		use crate::islands::{Expansion, Kind};
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+		struct Summary;
+		impl Component for Summary {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let client = crate::Client::new();
+				client.connected.set(true);
+				client.selected.set(Some("route".into()));
+				let roster = super::observe(client);
+				view()
+					.role(AccessibilityRole::Button)
+					.label("Read activity")
+					.on_press(move |_: &PressEvent| {
+						global::<Expansion>().set(Expansion::Preview(Kind::Work))
+					})
+					.child(text(move || roster.1.get().unwrap_or_default()))
+			}
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(480.), px(480.)));
+		core.mount_root(&Root::new::<Summary>(|| ()));
+		let closed = core.commit().expect("summary");
+		let requested = |batch: &nsh_core::MountBatch| {
+			batch.items.iter().any(|i| matches!(i,MountItem::Text{text,..} if text.text=="route"))
+		};
+		assert!(!requested(&closed));
+		let trigger = closed
+			.items
+			.iter()
+			.find_map(|i| match i {
+				MountItem::ViewProps { id, props }
+					if props.accessibility.label.as_deref() == Some("Read activity") =>
+					Some(*id),
+				_ => None,
+			})
+			.unwrap();
+		assert!(core.component_event(trigger, EventKind::Press, &EventPayload::None));
+		assert!(requested(&core.commit().expect("open activity")));
+	}
 
 	#[test]
 	fn progress_keeps_requested_input_first_and_excludes_unrelated_or_finished_tasks() {

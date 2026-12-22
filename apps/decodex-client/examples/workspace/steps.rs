@@ -66,7 +66,7 @@ pub(super) fn review(
 	let mut item = operation(turn, "review", "Read review instructions".into(), 12);
 	if let AgentTimelineContent::Item { activity: Some(activity), .. } = &mut item {
 		activity.review = Some(step);
-		activity.retained_output_lines = None;
+		activity.retained_output_lines = Some(1);
 	}
 	item
 }
@@ -160,6 +160,9 @@ pub(super) fn output(
         return AgentActivityDetailResult::Unavailable;
     }
 	let body = match id {
+		"turn-live-review" =>
+			"Check the route for obstacles and ask the reviewer for a step-free approach.",
+		"approach-review" => "Verify the slope and note the access ramp.",
 		"turn-1-table" => "09:12   3.2 m\n15:26   0.8 m",
 		"turn-1-locations" => "Chart station 12\nHeights in metres, times at the station",
 		"turn-live-table" => "Start at Praça do Comércio\nWalk east to Alfama",

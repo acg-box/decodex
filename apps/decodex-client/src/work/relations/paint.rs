@@ -617,7 +617,7 @@ pub(super) fn selection(stage: Stage) -> View {
 				.flex_row()
 				.items_start()
 				.pointer_events(PointerEvents::BoxNone)
-				.opacity(layout.card_presence())
+				.opacity(layout.label_opacity())
 				.child(
 					view()
 						.flex_row()

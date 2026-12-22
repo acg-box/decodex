@@ -112,6 +112,45 @@ impl Item {
 		self.attachments = attachments.iter().map(|a| a.label.clone()).collect();
 	}
 
+	pub(super) fn native(thread: &str, content: &AgentTimelineContent) -> Option<Self> {
+		let AgentTimelineContent::Item {
+			turn_id,
+			item_id,
+			kind,
+			phase,
+			text,
+			truncated,
+			attachments,
+			activity,
+			collaboration,
+			..
+		} = content
+		else {
+			return None;
+		};
+		let key =
+			Key::Native(Turn { thread: thread.into(), turn: turn_id.clone() }, item_id.clone());
+		let role = native_kind(kind, phase.as_deref(), activity.is_some());
+		let mut item = Self::new(key, role, text);
+		if kind == "userMessage"
+			&& attachments.is_empty()
+			&& let Some(value) = handoff(text)
+		{
+			item.text = value;
+		}
+		if role == Kind::Notice {
+			item.label.clone_from(kind);
+		} else if kind == "sleep" {
+			item.label = "Wait".into();
+		}
+		item.activity = activity.clone().map(Box::new);
+		item.collaboration = collaboration.clone().map(Rc::new);
+		item.truncated = *truncated;
+		item.media(attachments);
+
+		Some(item)
+	}
+
 	fn from_history(entry: &AgentHistoryEntryDto) -> Self {
 		let key = match &entry.native_source {
 			Some(source) => Key::Native(
@@ -293,37 +332,10 @@ impl Native {
 					);
 				},
 				AgentTimelineContent::TurnBoundary { .. } => {},
-				AgentTimelineContent::Item {
-					turn_id,
-					item_id,
-					kind,
-					phase,
-					text,
-					truncated,
-					attachments,
-					activity,
-					collaboration,
-					..
-				} => {
-					let key = Key::Native(turn(turn_id), item_id.clone());
-					let role = native_kind(kind, phase.as_deref(), activity.is_some());
-					let mut item = Item::new(key, role, text);
-					if kind == "userMessage"
-						&& attachments.is_empty()
-						&& let Some(value) = handoff(text)
-					{
-						item.text = value;
+				AgentTimelineContent::Item { .. } => {
+					if let Some(item) = Item::native(thread, &entry.content) {
+						self.put(item);
 					}
-					if role == Kind::Notice {
-						item.label.clone_from(kind);
-					} else if kind == "sleep" {
-						item.label = "Wait".into();
-					}
-					item.activity = activity.clone().map(Box::new);
-					item.collaboration = collaboration.clone().map(Rc::new);
-					item.truncated = *truncated;
-					item.media(attachments);
-					self.put(item);
 				},
 				AgentTimelineContent::VoiceBoundary { .. }
 				| AgentTimelineContent::Speech { .. } => {},

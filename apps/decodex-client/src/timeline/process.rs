@@ -281,12 +281,15 @@ pub(super) fn activity(client: Client, item: &Item, expanded: Signal<HashSet<Key
 	let heading =
 		progress.map_or_else(|| label.to_string(), |progress| format!("{label} ({progress})"));
 	let lines = activity.and_then(|a| a.retained_output_lines);
+	let elapsed = activity.and_then(|a| a.duration_ms).map(metrics::activity_elapsed);
 	let source = detail_source(item);
 	let expandable = source.is_some() || !details.is_empty();
 	let mut row = if !expandable {
 		view().flex_row().items_center()
 	} else {
-		control(label)
+		let accessible =
+			elapsed.as_ref().map_or_else(|| heading.clone(), |time| format!("{heading} ({time})"));
+		control(&accessible)
 			.accessibility_state(move || AccessibilityState {
 				expanded: Some(open.get()),
 				..Default::default()
@@ -322,8 +325,8 @@ pub(super) fn activity(client: Client, item: &Item, expanded: Signal<HashSet<Key
 	if let Some(n) = lines {
 		row = row.child(when(move || !open.get(), move || caption(format!("Output lines ({n})"))));
 	}
-	if let Some(ms) = activity.and_then(|a| a.duration_ms) {
-		row = row.child(caption(metrics::activity_elapsed(ms)).tabular_nums());
+	if let Some(elapsed) = elapsed {
+		row = row.child(caption(elapsed).tabular_nums());
 	}
 	if !expandable {
 		return row;

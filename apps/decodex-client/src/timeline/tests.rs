@@ -376,11 +376,14 @@ fn the_native_list_expands_steps_without_remounting_the_reply_actions() {
 				dependencies: Vec::new(),
 				pending_events: Vec::new(),
 			})));
+			let mut step = message("visit", "step", "webSearch", "Checked timetable");
+			let Content::Item { activity: entry, .. } = &mut step else { unreachable!() };
+			*entry = Some(AgentActivityDto { duration_ms: Some(32), ..activity("step") });
 			client.timeline.set(Rc::new(vec![local_page(
 				"thread".into(),
 				vec![
 					message("visit", "ask", "userMessage", "When?"),
-					message("visit", "step", "functionCallOutput", "Checked timetable"),
+					step,
 					message("visit", "reply", "agentMessage", "At 9:15."),
 					done("visit"),
 				],
@@ -436,12 +439,14 @@ fn the_native_list_expands_steps_without_remounting_the_reply_actions() {
 		batch
 			.items
 			.iter()
-			.any(|item| matches!(item,MountItem::Text{text,..} if text.text=="Tool result"))
+			.any(|item| matches!(item,MountItem::Text{text,..} if text.text=="Checked notices"))
 	};
 	assert!(!shows_tool(&first));
 	assert!(core.component_event(trigger, EventKind::Press, &EventPayload::None));
 	let expanded = core.commit().expect("expanded steps");
 	assert!(shows_tool(&expanded));
+	assert!(expanded.items.iter().any(|item|matches!(item,
+		MountItem::ViewProps{props,..} if props.accessibility.label.as_deref()==Some("Checked notices (32ms)"))));
 	assert!(
 		!expanded.items.iter().any(|item| matches!(item,MountItem::Delete { id } if *id==copy))
 	);
