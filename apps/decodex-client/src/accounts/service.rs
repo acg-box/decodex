@@ -8,10 +8,10 @@ use crate::background;
 use decodex_protocol::{
 	AccountClient, AccountCommandRejectionDto, AccountCommandResponse, AccountDto,
 	AccountLoginStatus, AccountProfileErrorDto, AccountProfileResult, AccountRoutingControlDto,
-	AccountsResult, ClientProfile, CodexAuthProjectionResult, CommandError, CommandPayload,
-	DeferredCodexAccountSwitchDto, DeferredCodexAccountSwitchState, EntityId, EntityRevision,
-	IdempotencyKey, ResetCardClient, ResetCardDescriptorDto, ResetCardInventoryResult,
-	ResetCardOperationResult, Sha256Digest,
+	AccountsResult, ClientFailure, ClientProfile, CodexAuthProjectionResult, CommandError,
+	CommandPayload, DeferredCodexAccountSwitchDto, DeferredCodexAccountSwitchState, EntityId,
+	EntityRevision, IdempotencyKey, ResetCardClient, ResetCardDescriptorDto,
+	ResetCardInventoryResult, ResetCardOperationResult, Sha256Digest,
 };
 use futures_util::{StreamExt as _, stream};
 use nsh_core::prelude::{Owner, Signal, Stored, signal, spawn, stored, timer};
@@ -63,10 +63,38 @@ impl UnconfirmedSwitch {
 	}
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ListError {
+	Offline,
+	Stale,
+	Unavailable,
+	Refused,
+}
+
+impl ListError {
+	fn read_failed(error: ClientFailure, cached: bool) -> Self {
+		match error {
+			ClientFailure::ProtocolViolation | ClientFailure::ProtocolMalformed => Self::Refused,
+			ClientFailure::ProtocolTimeout | ClientFailure::ProtocolBackpressure if cached =>
+				Self::Stale,
+			ClientFailure::ProtocolTimeout | ClientFailure::ProtocolBackpressure =>
+				Self::Unavailable,
+			_ => Self::Offline,
+		}
+	}
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum Load {
+	#[default]
+	Loading,
+	Ready,
+	Failed(ListError),
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct State {
-	pub loaded: bool,
-	pub offline: bool,
+	pub load: Load,
 	pub busy: bool,
 	pub readback: bool,
 	pub login: Option<AccountLoginStatus>,
@@ -219,7 +247,7 @@ impl Controller {
 	}
 
 	pub fn begin(self, message: &str) -> bool {
-		if self.state.with_untracked(|s| s.busy || s.offline) {
+		if self.state.with_untracked(|s| s.busy || s.load != Load::Ready) {
 			return false;
 		}
 		// Invalidate every outstanding list and profile read before admitting a mutation.
@@ -316,10 +344,13 @@ impl Controller {
 			)) = result
 			else {
 				self.state.update(|s| {
-					s.loaded = true;
+					s.load = Load::Failed(match result {
+						Ok((Err(error), ..)) =>
+							ListError::read_failed(error, !s.accounts.is_empty()),
+						_ => ListError::Unavailable,
+					});
 					s.readback = false;
 					s.busy = false;
-					s.offline = true;
 					s.current = None;
 					s.review = None;
 					s.emails = None;
@@ -331,8 +362,7 @@ impl Controller {
 				accounts.sort_by_key(|a| order.order.iter().position(|id| id == &a.account_id));
 			}
 			self.state.update(|s| {
-				s.offline = false;
-				s.loaded = true;
+				s.load = Load::Ready;
 				s.readback = false;
 				s.busy = false;
 				s.current = match current {
@@ -564,6 +594,17 @@ pub(crate) fn account_rejection_label(rejection: AccountCommandRejectionDto) -> 
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn account_read_errors_distinguish_reconnecting_from_retrying_the_list() {
+		use ClientFailure::*;
+		for cached in [true, false] {
+			assert_eq!(ListError::read_failed(ProtocolDisconnected, cached), ListError::Offline);
+			assert_eq!(ListError::read_failed(ProtocolMalformed, cached), ListError::Refused);
+		}
+		assert_eq!(ListError::read_failed(ProtocolTimeout, true), ListError::Stale);
+		assert_eq!(ListError::read_failed(ProtocolTimeout, false), ListError::Unavailable);
+	}
 
 	#[test]
 	fn closing_a_surface_also_clears_email_from_unavailable_profiles() {

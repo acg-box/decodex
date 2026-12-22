@@ -5,7 +5,7 @@ use decodex_protocol::{
 	NativeProcessDiagnostics, ProtocolVersion,
 };
 use nsh_core::prelude::{
-	AnyElement, ClipboardWrite, ComponentBuilder, FluentBuilder, FontWeight, IntoElement,
+	AnyElement, ClipboardWrite, ComponentBuilder, Element, FluentBuilder, FontWeight, IntoElement,
 	ParentElement, Styled, View, dynamic, px, relative, rgb, rgba, set_clipboard_text, signal,
 	spawn, untracked, view,
 };
@@ -77,7 +77,7 @@ fn session(client: Client, connected: bool) -> View {
 	};
 	refresh();
 	let copy = move || {
-		let state = report_state(connected, request);
+		let state = report_state(client, request);
 		let value = request.data.with_untracked(|r| report_text(state, r.as_ref()));
 		spawn(async move {
 			match set_clipboard_text(value).await {
@@ -100,7 +100,15 @@ fn session(client: Client, connected: bool) -> View {
 			.min_w(px(84.))
 		}))
 		.child(dynamic(move || {
-			let enabled = connected && !request.active();
+			if !connected {
+				let error = client.connection_error.get().unwrap_or_default();
+				let recovery = crate::startup::recovery(&error);
+				return choice_button(recovery.label, recovery.label, false, move || {
+					client.connect(recovery.install)
+				})
+				.disabled(client.connecting.get());
+			}
+			let enabled = !request.active();
 			if !enabled {
 				return choice_button("Run checks", "Run diagnostic checks", false, refresh)
 					.disabled(true);
@@ -141,8 +149,10 @@ fn session(client: Client, connected: bool) -> View {
 	let content = scroll().flex_1().min_h(px(0.)).child(
 		view().w_full().px(px(24.)).pt(px(16.)).pb(px(24.)).items_center().child(dynamic(
 			move || {
-				let state = report_state(connected, request);
-				request.data.with(|r| report_content(state, r.as_ref()))
+				let state = report_state(client, request);
+				request.data.with(|r| {
+					report_content(state, r.as_ref(), client.connection_error.get().as_deref())
+				})
 			},
 		)),
 	);
@@ -152,13 +162,19 @@ fn session(client: Client, connected: bool) -> View {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
 	Offline,
+	Reconnecting,
+	Connecting,
 	Loading,
 	Refused,
 	Ready,
 }
 
-fn report_state(connected: bool, request: Request<DoctorReport>) -> State {
-	if !connected {
+fn report_state(client: Client, request: Request<DoctorReport>) -> State {
+	if client.connecting.get() {
+		State::Connecting
+	} else if client.reconnecting() {
+		State::Reconnecting
+	} else if !client.connected.get() {
 		State::Offline
 	} else if request.active() {
 		State::Loading
@@ -192,8 +208,8 @@ fn codex_checks() -> Vec<DoctorComponent> {
 		.collect()
 }
 
-fn report_content(state: State, report: Option<&DoctorReport>) -> View {
-	let mut sections = column().max_w(px(620.)).child(connection(state, report));
+fn report_content(state: State, report: Option<&DoctorReport>, error: Option<&str>) -> View {
+	let mut sections = column().max_w(px(620.)).child(connection(state, report, error));
 	let mut versions = vec![
 		value_row("App version", env!("CARGO_PKG_VERSION").into()),
 		value_row("App protocol", protocol_version(CURRENT_VERSION)),
@@ -213,22 +229,25 @@ fn report_content(state: State, report: Option<&DoctorReport>) -> View {
 	sections.child(section("Versions and identity", divided(versions)))
 }
 
-fn connection(state: State, report: Option<&DoctorReport>) -> View {
-	let (label, tone) = if state == State::Offline {
-		("Reconnecting", Tone::Warning)
-	} else {
-		("Online", Tone::Success)
+fn connection(state: State, report: Option<&DoctorReport>, error: Option<&str>) -> View {
+	let (label, tone) = match state {
+		State::Connecting => ("Connecting", Tone::Warning),
+		State::Reconnecting => ("Reconnecting", Tone::Warning),
+		State::Offline => ("Disconnected", Tone::Warning),
+		_ => ("Online", Tone::Success),
 	};
 	let mut rows = vec![row("Service connection", "", badge(label, tone)).into_element()];
 	let status = match state {
-		State::Offline =>
-			Some("Cannot connect to local services. Restart Decodex, then check again."),
+		State::Connecting => Some("Decodex is connecting to the local service."),
+		State::Reconnecting =>
+			Some(error.unwrap_or("Work may still be running. Decodex will retry the connection.")),
+		State::Offline => Some(error.unwrap_or("Decodex could not reach the local service.")),
 		State::Loading => Some("Running checks…"),
 		State::Refused => Some("Could not update the report. Run checks again."),
 		State::Ready => None,
 	};
 	if let Some(message) = status {
-		rows.push(body(message).py(px(7.)).into_element());
+		rows.push(body(message).selectable(true).py(px(7.)).into_element());
 	} else if let Some(report) = report {
 		for (title, detail) in issues(report) {
 			rows.push(super::label(title, detail).py(px(6.)).into_element());

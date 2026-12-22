@@ -8,8 +8,8 @@ pub(crate) use activity::warning_for;
 use crate::motion::scroll;
 use decodex_protocol::{
 	AccountCommandRejectionDto, AccountDto, AccountLifecycleReadinessDto, AccountLoginMethod,
-	AccountProfileEmailDto, AccountProfileResult, ClientProfile, CommandPayload,
-	DeferredCodexAccountSwitchState, EntityId, EntityRevision,
+	AccountProfileEmailDto, AccountProfileResult, CommandPayload, DeferredCodexAccountSwitchState,
+	EntityId, EntityRevision,
 };
 use nsh_base::{ButtonElement, button, switch};
 use nsh_core::{
@@ -24,18 +24,25 @@ use nsh_core::{
 
 use self::{
 	login::{account_needs_login, account_readiness_status, codex_switch_available},
-	service::{Controller, Review, State, Surface, account_rejection_label},
+	service::{Controller, ListError, Load, Review, State, Surface, account_rejection_label},
 };
 
-pub(crate) fn panel(profile: Option<ClientProfile>) -> impl IntoElement {
-	let inner = if let Some(profile) = profile {
-		let controller = crate::menu::accounts(profile);
-		controller.reload();
-		cleanup(move || controller.hide_emails());
-		dynamic(move || content(controller))
-	} else {
-		note("The local service is unavailable. Reconnect to manage accounts.").into_element()
-	};
+pub(crate) fn panel(client: crate::Client) -> impl IntoElement {
+	let inner = dynamic(move || {
+		if client.connected.get()
+			&& let Some(profile) = client.profile.get()
+		{
+			let controller = crate::menu::accounts(profile);
+			controller.reload();
+			cleanup(move || controller.hide_emails());
+			return dynamic(move || content(client, controller));
+		}
+		if client.connecting.get() {
+			loading_row().into_element()
+		} else {
+			unavailable(client, None, ListError::Offline).into_element()
+		}
+	});
 	view()
 		.w_full()
 		.flex_1()
@@ -163,8 +170,7 @@ pub(crate) fn menu(
 	let mut card = view().flex_none().px(px(10.)).py(px(8.)).gap(px(6.)).child(menu_toolbar(c, &s));
 	let panel = view().w_full().min_w_0().max_h(room).p(px(6.)).gap(px(8.));
 	if let Some(controller) = c
-		&& s.loaded
-		&& !s.offline
+		&& s.load == Load::Ready
 		&& !s.accounts.is_empty()
 	{
 		card = card.child(overview);
@@ -173,14 +179,16 @@ pub(crate) fn menu(
 			.child(compact_card(card, 18.))
 			.child(scroll().min_h_0().flex_shrink(1.).child(list));
 	}
-	let title = if loading || (c.is_some() && !s.loaded) {
-		"Loading accounts…"
-	} else if c.is_none() {
-		"Accounts unavailable"
-	} else if s.offline {
-		"Couldn’t load accounts"
-	} else {
-		"No accounts yet"
+	let load = match c {
+		Some(_) => s.load,
+		None if loading => Load::Loading,
+		None => Load::Failed(ListError::Offline),
+	};
+	let title = match load {
+		Load::Loading => "Loading accounts…",
+		Load::Failed(ListError::Offline) => "Accounts unavailable",
+		Load::Failed(_) => "Couldn’t load accounts",
+		Load::Ready => "No accounts yet",
 	};
 	let mut empty = view().items_center().px(px(10.)).py(px(8.)).gap(px(4.)).child(
 		text(title)
@@ -189,19 +197,15 @@ pub(crate) fn menu(
 			.text_color(|| rgb(ink()))
 			.opacity(0.78_f32),
 	);
-	if let Some(controller) = c {
-		if s.offline {
-			empty = empty.child(action("Reload accounts", false, move || controller.reload()));
-		}
-	} else if !loading {
-		empty = empty.child(action("Open Decodex", false, crate::menu::open_workspace));
+	if let Load::Failed(problem) = load {
+		empty = empty.child(recover(problem, c, "Reload accounts", crate::menu::open_diagnostics));
 	}
 	card = card.child(crate::menu::empty_overview()).child(empty);
 	panel.child(compact_card(card, 18.))
 }
 
 fn menu_toolbar(c: Option<Controller>, s: &State) -> View {
-	let available = c.is_some() && s.loaded && !s.offline && !s.busy;
+	let available = c.is_some() && s.load == Load::Ready && !s.busy;
 	let visible = s.emails == Some(Surface::Menu);
 	let title = if visible { "Hide email addresses" } else { "Show email addresses" };
 	let bar = view()
@@ -243,7 +247,7 @@ fn menu_toolbar(c: Option<Controller>, s: &State) -> View {
 
 fn feedback(mut root: View, s: &State) -> View {
 	if let Some(message) = &s.message {
-		root = root.child(note(message));
+		root = root.child(note(message).selectable(true));
 	}
 	if let Some(prompt) = s.login.as_ref().and_then(|login| login.prompt.as_ref()) {
 		root = root.child(
@@ -254,26 +258,81 @@ fn feedback(mut root: View, s: &State) -> View {
 	root
 }
 
-fn content(c: Controller) -> View {
+impl ListError {
+	pub(crate) fn title(self) -> &'static str {
+		match self {
+			Self::Offline => "Account service offline",
+			Self::Unavailable => "Accounts unavailable",
+			Self::Refused => "Could not load accounts",
+			Self::Stale => "Account list needs a refresh",
+		}
+	}
+
+	fn detail(self) -> &'static str {
+		match self {
+			Self::Offline => "Decodex could not reach the account service.",
+			Self::Unavailable => "The account service could not load your accounts.",
+			Self::Refused => "The account service returned an invalid response.",
+			Self::Stale => "Reload accounts to see their current status.",
+		}
+	}
+}
+
+fn recover(
+	problem: ListError,
+	controller: Option<Controller>,
+	retry: &'static str,
+	diagnostics: impl Fn() + 'static,
+) -> ButtonElement {
+	if problem != ListError::Offline
+		&& let Some(controller) = controller
+	{
+		return action(retry, false, move || controller.reload());
+	}
+	action("Open Diagnostics", false, diagnostics)
+}
+
+fn status_row() -> View {
+	group().min_h(px(40.)).px(px(12.)).py(px(6.)).flex_row().items_center().flex_wrap().gap(px(8.))
+}
+
+fn loading_row() -> View {
+	status_row()
+		.child(crate::motion::loading("Loading accounts…", muted()))
+		.child(label("Loading accounts…"))
+}
+
+fn unavailable(client: crate::Client, controller: Option<Controller>, problem: ListError) -> View {
+	let icon = if problem == ListError::Refused {
+		crate::icon("bell-error", 14., warning)
+	} else {
+		crate::icon("account-warning-amber", 14., 0xe0bc88_u32)
+	};
+	status_row()
+		.child(icon)
+		.child(
+			view()
+				.flex_1()
+				.min_w(px(110.))
+				.gap(px(2.))
+				.child(label(problem.title()).selectable(true))
+				.child(note(problem.detail()).selectable(true)),
+		)
+		.child(recover(problem, controller, "Retry", move || {
+			crate::settings::open_diagnostics(client)
+		}))
+}
+
+fn content(client: crate::Client, c: Controller) -> View {
 	let s = c.state.get();
 	let mut root = view().w_full().flex_1().min_h_0().min_w_0().gap(px(16.));
-	if !s.loaded {
-		return root.child(note("Loading accounts…"));
-	}
-	if s.offline {
-		return root
-			.child(note("Could not load accounts. Check the local service."))
-			.child(actions().child(action("Retry", false, move || c.reload())));
+	match s.load {
+		Load::Loading => return root.child(loading_row()),
+		Load::Failed(problem) => return root.child(unavailable(client, Some(c), problem)),
+		Load::Ready => {},
 	}
 	if s.accounts.is_empty() {
-		let empty = group()
-			.min_h(px(40.))
-			.px(px(12.))
-			.py(px(6.))
-			.flex_row()
-			.items_center()
-			.flex_wrap()
-			.gap(px(8.))
+		let empty = status_row()
 			.child(crate::icon("team-members", 14., crate::settings::muted))
 			.child(label("No accounts added").flex_1().min_w(px(110.)))
 			.child(login_controls(c, &s));

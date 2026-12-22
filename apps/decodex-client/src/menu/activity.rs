@@ -8,7 +8,7 @@ use nsh_core::prelude::{
 };
 use time::{Date, Duration, format_description::well_known::Iso8601};
 
-use crate::accounts::service::State;
+use crate::accounts::service::{Load, State};
 
 const DAYS: usize = 36;
 const HEIGHT: f32 = 16.;
@@ -48,7 +48,7 @@ impl Overview {
 		// Keep the last complete total through a revision refresh for this same pool.
 		if let Some(next) = Self::at_open(state) {
 			*self = next;
-		} else if state.offline
+		} else if state.load != Load::Ready
 			|| self.roster.len() != state.accounts.len()
 			|| state.accounts.iter().any(|a| !self.roster.contains(&a.account_id))
 			|| state.accounts.iter().all(|a| state.details.contains_key(&a.account_id))
@@ -64,7 +64,7 @@ impl Overview {
 }
 
 fn overview(state: &State) -> Option<Activity> {
-	if state.offline || state.accounts.is_empty() {
+	if state.load != Load::Ready || state.accounts.is_empty() {
 		return None;
 	}
 	let mut activity = Activity::default();
@@ -356,7 +356,7 @@ mod tests {
 			five_hour_quota: quota(300),
 			seven_day_quota: quota(10_080),
 		};
-		let mut state = State { accounts: vec![row], ..State::default() };
+		let mut state = State { load: Load::Ready, accounts: vec![row], ..State::default() };
 
 		assert!(Overview::at_open(&state).is_none());
 		state.details.insert(
@@ -367,6 +367,9 @@ mod tests {
 			},
 		);
 		let mut summary = Overview::at_open(&state).unwrap();
+		state.load = Load::Failed(crate::accounts::service::ListError::Stale);
+		assert!(Overview::at_open(&state).is_none());
+		state.load = Load::Ready;
 
 		state.details.clear();
 		state.accounts[0].account_revision = EntityRevision(2);

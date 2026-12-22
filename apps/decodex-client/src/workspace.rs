@@ -841,7 +841,7 @@ fn alerts(client: Client) -> impl IntoElement {
 	dynamic(move || {
 		let offline = client.connection_error.get();
 		let Some(message) = offline.clone().or_else(|| client.alert.get()) else { return view() };
-		let install = message.starts_with(startup::INSTALL_CODEX);
+		let recovery = startup::recovery(&message);
 		let mut banner = view()
 			.flex_none()
 			.flex_row()
@@ -858,11 +858,9 @@ fn alerts(client: Client) -> impl IntoElement {
 					.role(AccessibilityRole::Button)
 					.focusable(true)
 					.cursor_pointer()
-					.child(
-						text(if install { startup::INSTALL_CODEX } else { "Retry" })
-							.text_size(px(12.)),
-					)
-					.on_press(move || client.connect(install)),
+					.label(recovery.label)
+					.child(text(recovery.label).text_size(px(12.)))
+					.on_press(move || client.connect(recovery.install)),
 			);
 		} else {
 			banner = banner.child(tile("close", "Dismiss error", move || client.alert.set(None)))

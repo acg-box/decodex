@@ -85,8 +85,7 @@ impl Tone {
 #[derive(Clone, PartialEq)]
 enum Action {
 	None,
-	Connect,
-	Install,
+	Connect(startup::Recovery),
 	Accounts,
 	Open(String),
 	Work(String),
@@ -272,11 +271,7 @@ fn requests(
 fn collect(client: Client, questions: Stored<Questions>) -> Vec<Notice> {
 	let mut notices = Vec::new();
 	if let Some(message) = client.connection_error.get() {
-		let action = if message.starts_with(startup::INSTALL_CODEX) {
-			Action::Install
-		} else {
-			Action::Connect
-		};
+		let action = Action::Connect(startup::recovery(&message));
 		notices.push(Notice::new("Disconnected", message, Tone::Error, action));
 	} else if client.connecting.get() {
 		notices.push(Notice::new(
@@ -298,11 +293,15 @@ fn collect(client: Client, questions: Stored<Questions>) -> Vec<Notice> {
 	}
 	if let Some(controller) = menu::active_accounts() {
 		controller.state.with(|state| {
-			if state.offline {
+			if let accounts::service::Load::Failed(problem) = state.load {
 				notices.push(Notice::new(
 					"Accounts",
-					"Reconnect to update accounts.",
-					Tone::Warning,
+					problem.title(),
+					if problem == accounts::service::ListError::Refused {
+						Tone::Error
+					} else {
+						Tone::Warning
+					},
 					Action::Accounts,
 				));
 			}
@@ -450,8 +449,7 @@ fn row(
 		);
 	let label = match notice.action {
 		Action::None => return item,
-		Action::Connect => "Retry",
-		Action::Install => startup::INSTALL_CODEX,
+		Action::Connect(recovery) => recovery.label,
 		Action::Accounts => "Accounts",
 		Action::Open(_) => "Open conversation",
 		Action::Work(_) => "Review decision",
@@ -466,8 +464,7 @@ fn row(
 					open.set(false);
 					match &notice.action {
 						Action::None => {},
-						Action::Connect => client.connect(false),
-						Action::Install => client.connect(true),
+						Action::Connect(recovery) => client.connect(recovery.install),
 						Action::Accounts => client.section.set(Section::Accounts),
 						Action::Open(work) => client.open(work.clone()),
 						Action::Work(id) | Action::Outcome(id) =>

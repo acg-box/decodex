@@ -24,7 +24,7 @@ use nsh_core::{
 
 use crate::{
 	Client, Section,
-	accounts::service::{Controller, Surface},
+	accounts::service::{Controller, Load, Surface},
 };
 pub(crate) use activity::{empty_overview, metrics};
 
@@ -193,7 +193,7 @@ fn watch_pending() {
 		let current = status.get();
 		let Some((event, started)) = current.pending else { return };
 		let waiting = match active_accounts() {
-			Some(controller) => !controller.state.with(|s| s.loaded),
+			Some(controller) => controller.state.with(|s| s.load == Load::Loading),
 			None => current.client.is_some_and(|client| client.connecting.get()),
 		};
 
@@ -219,12 +219,20 @@ fn destination(title: &'static str, section: Section, client: Client) -> MenuIte
 }
 
 fn settings_item(client: Client, title: &'static str, open: fn(Client)) -> MenuItem {
-	MenuItem::new(title).on_select(move || {
-		dismiss();
-		client.show_workspace();
-		client.search.set(false);
-		open(client);
-	})
+	MenuItem::new(title).on_select(move || open_settings(client, open))
+}
+
+fn open_settings(client: Client, open: fn(Client)) {
+	dismiss();
+	client.show_workspace();
+	client.search.set(false);
+	open(client);
+}
+
+pub(crate) fn open_diagnostics() {
+	if let Some(client) = global::<Status>().get_untracked().client {
+		open_settings(client, crate::settings::open_diagnostics);
+	}
 }
 
 fn application_menu(client: Client, side_chat: bool, can_find: bool) {
@@ -417,15 +425,15 @@ fn open(event: TrayClickEvent) {
 fn panel(width: Points, room: Points) -> View {
 	// The spaces around and between cards belong to the transparent status window.
 	view().w(width).max_h(room).overflow_hidden().child(dynamic(move || {
-		let Some(controller) = active_accounts() else {
-			let loading = global::<Status>()
-				.get_untracked()
-				.client
-				.is_some_and(|client| client.connecting.get());
+		let status = global::<Status>().get_untracked();
+		let controller =
+			active_accounts().filter(|_| status.client.is_none_or(|client| client.connected.get()));
+		let Some(controller) = controller else {
+			let loading = status.client.is_some_and(|client| client.connecting.get());
 			return crate::accounts::menu(None, None, room, loading);
 		};
 
-		if global::<Status>().get_untracked().show_emails {
+		if status.show_emails {
 			controller.state.update(|state| state.emails = Some(Surface::Menu));
 		}
 		controller.reload();
@@ -514,6 +522,64 @@ fn status_icon() -> &'static str {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn open_diagnostics_from_accounts_or_the_menu_when_the_service_is_offline() {
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+		struct Recovery<const MENU: bool>;
+		impl<const MENU: bool> Component for Recovery<MENU> {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let menu = MENU;
+				let client = Client::new();
+				client.section.set(Section::Accounts);
+				client.visible.set(!menu);
+				global::<Status>().set(Status { client: Some(client), ..Default::default() });
+				dynamic(move || {
+					if client.section.get() == Section::Settings && client.visible.get() {
+						return crate::settings::panel(client).into_element();
+					}
+					if menu {
+						panel(px(322.), px(520.)).into_element()
+					} else {
+						crate::accounts::panel(client).into_element()
+					}
+				})
+			}
+		}
+		for menu in [false, true] {
+			let mut core = Core::new(ApproxTextEngine, size(px(920.), px(680.)));
+			let root = if menu {
+				Root::new::<Recovery<true>>(|| ())
+			} else {
+				Root::new::<Recovery<false>>(|| ())
+			};
+			core.mount_root(&root);
+			let find = |batch: &nsh_core::MountBatch, label: &str| {
+				batch.items.iter().find_map(|item| match item {
+					MountItem::ViewProps { id, props }
+						if props.accessibility.label.as_deref() == Some(label) =>
+						Some(*id),
+					_ => None,
+				})
+			};
+			let start = core.commit().unwrap();
+			let opener = find(&start, "Open Diagnostics").expect("offline recovery");
+			assert!(find(&start, "Reload accounts").is_none());
+			assert!(core.component_event(opener, EventKind::Press, &EventPayload::None));
+			let opened = core.commit().unwrap();
+			assert!(find(&opened, "Copy report").is_some(), "menu={menu}");
+			assert!(find(&opened, "Retry").is_some(), "menu={menu}");
+			assert!(
+				opened.items.iter().any(
+					|item| matches!(item,MountItem::Text{text,..} if text.text=="Disconnected")
+				)
+			);
+		}
+	}
+
 	use nsh_core::{
 		ApproxTextEngine, Command, Core, MountItem, PayloadValue, ROOT_ID,
 		desktop::{DesktopCommand, DisplayId, MenuItem as NativeItem, Shortcut, WindowRequest},

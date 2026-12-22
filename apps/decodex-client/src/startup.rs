@@ -22,6 +22,18 @@ use tokio::runtime::Builder;
 const PROFILE_ROOT: &str = "DECODEX_CLIENT_PROFILE";
 pub(crate) const INSTALL_CODEX: &str = "Install Codex App Server";
 
+/// Show an installation action only for the explicit component setup prompt.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Recovery {
+	pub label: &'static str,
+	pub install: bool,
+}
+
+pub(crate) fn recovery(message: &str) -> Recovery {
+	let install = message.starts_with(INSTALL_CODEX);
+	Recovery { label: if install { INSTALL_CODEX } else { "Retry" }, install }
+}
+
 pub(crate) struct Connection {
 	pub profile: ClientProfile,
 }

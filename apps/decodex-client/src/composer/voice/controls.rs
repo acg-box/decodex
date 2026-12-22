@@ -1,8 +1,8 @@
 //! The waveform shares the toolbar during dictation and replaces the editor during Live.
 use nsh_core::prelude::{
 	AccessibilityRole, Accessible, Bounds, FluentBuilder, Interactive, IntoElement, Painter,
-	ParentElement, Points, Styled, View, bounds, canvas, dynamic, point, px, reduce_motion, rgb,
-	rgba, signal, size, text, view,
+	ParentElement, Points, Styled, View, bounds, canvas, dynamic, point, px, rgb, rgba, signal,
+	size, text, view,
 };
 
 use super::{Panel, State, cancel_dictation, dictation, live};
@@ -138,15 +138,7 @@ fn toolbar(client: Client, panel: &Panel) -> View {
 }
 
 fn loading(label: &'static str) -> View {
-	view()
-		.role(AccessibilityRole::Status)
-		.label(label)
-		.size(px(13.))
-		.rounded_full()
-		.border(px(1.6))
-		.border_color(rgb(muted()))
-		.border_r_color(rgba(0))
-		.when(!reduce_motion(), |spinner| spinner.animate_spin())
+	crate::motion::loading(label, muted())
 }
 
 fn dictation_controls(client: Client, panel: &Panel) -> View {

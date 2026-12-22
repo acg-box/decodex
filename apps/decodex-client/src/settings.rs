@@ -412,7 +412,7 @@ fn page(client: Client, selected: Tab, animate: bool) -> View {
 						.items_center()
 						.child(view().w_full().max_w(px(620.)).child(page_title(selected))),
 				)
-				.child(crate::accounts::panel(client.profile.get())),
+				.child(crate::accounts::panel(client)),
 		Tab::Agents => agents::panel(client),
 		Tab::Appearance => general::appearance(),
 		Tab::Shortcuts => shortcuts::panel(),

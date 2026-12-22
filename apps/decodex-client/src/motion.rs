@@ -113,6 +113,21 @@ fn interpolate(from: f32, to: f32, t: f32) -> f32 {
 	to + (from - to) * (1. - t).powi(3)
 }
 
+pub(crate) fn loading(label: &'static str, color: u32) -> View {
+	use nsh_core::prelude::{
+		AccessibilityRole, Accessible, FluentBuilder, reduce_motion, rgb, rgba,
+	};
+	view()
+		.role(AccessibilityRole::Status)
+		.label(label)
+		.size(px(13.))
+		.rounded_full()
+		.border(px(1.6))
+		.border_color(rgb(color))
+		.border_r_color(rgba(0))
+		.when(!reduce_motion(), |spinner| spinner.animate_spin())
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;

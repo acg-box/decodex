@@ -16,6 +16,13 @@ use super::{
 	view::{Source, View},
 };
 
+/// A service can answer a read even when it cannot return the workspace.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SnapshotFailure {
+	Transport(ClientFailure),
+	Workspace(&'static str),
+}
+
 pub(super) async fn run(
 	profile: ClientProfile,
 	mut commands: mpsc::UnboundedReceiver<Command>,
@@ -46,15 +53,15 @@ pub(super) async fn run(
 					}
 					force = false;
 				},
-				Err(message) => {
+				Err(problem) => {
 					// Keep already displayed history. Discard all authority to update it.
 					snapshot = None;
 					view = None;
 					events.clear_output();
-					if previous_error.as_ref() != Some(&message) || force {
-						events.publish(Event::Error(message.clone()));
+					if previous_error != Some(problem) || force {
+						events.publish(Event::SnapshotFailed(problem));
 					}
-					previous_error = Some(message);
+					previous_error = Some(problem);
 					force = false;
 				},
 			},
@@ -138,23 +145,24 @@ fn bind(
 
 async fn poll_snapshot(
 	client: Arc<AgentClient>,
-	updates: mpsc::Sender<Result<AgentSnapshotDto, String>>,
+	updates: mpsc::Sender<Result<AgentSnapshotDto, SnapshotFailure>>,
 	refresh: Arc<Notify>,
 ) {
 	loop {
+		use SnapshotFailure::{Transport, Workspace};
 		let result = match client.query().await {
 			Ok(AgentSnapshotResult::Available(snapshot)) => Ok(snapshot),
 			Ok(AgentSnapshotResult::AccountQuotaRecovery(AgentAccountQuotaRecovery::Exhausted)) =>
-				Err("The account reached its usage limit. Check Accounts.".into()),
+				Err(Workspace("The account reached its usage limit. Check Accounts.")),
 			Ok(AgentSnapshotResult::AccountQuotaRecovery(
 				AgentAccountQuotaRecovery::Unavailable,
-			)) => Err("Could not verify usage limits. Check Accounts.".into()),
+			)) => Err(Workspace("Could not verify usage limits. Check Accounts.")),
 			Ok(AgentSnapshotResult::Unavailable) =>
-				Err("The workspace is unavailable. Check your connection and Accounts.".into()),
-			Ok(AgentSnapshotResult::CapacityExceeded { .. }) =>
-				Err("The workspace exceeds the service limit. A complete list is unavailable."
-					.into()),
-			Err(failure) => Err(connection_error(failure)),
+				Err(Workspace("The workspace is unavailable. Check your connection and Accounts.")),
+			Ok(AgentSnapshotResult::CapacityExceeded { .. }) => Err(Workspace(
+				"The workspace exceeds the service limit. A complete list is unavailable.",
+			)),
+			Err(failure) => Err(Transport(failure)),
 		};
 		let delay = if result.is_err() { 3 } else { 1 };
 		if updates.send(result).await.is_err() {
@@ -167,7 +175,7 @@ async fn poll_snapshot(
 	}
 }
 
-pub(super) fn connection_error(failure: ClientFailure) -> String {
+pub(crate) fn connection_error(failure: ClientFailure) -> String {
 	match failure {
 		ClientFailure::ServiceVersionMismatch =>
 			"The app and service versions differ. Restart the service with the current app.".into(),

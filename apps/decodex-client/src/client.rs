@@ -2,7 +2,7 @@
 //! completion.
 use crate::{
 	composer, menu, request_id,
-	service::{Event as Update, Message, Service},
+	service::{Event as Update, Message, Service, SnapshotFailure, connection_error},
 	settings, startup,
 };
 use decodex_protocol::{
@@ -11,7 +11,7 @@ use decodex_protocol::{
 };
 use nsh_core::{
 	element::desktop,
-	prelude::{Signal, Stored, batch, signal, spawn, stored},
+	prelude::{Owner, Signal, Stored, batch, signal, spawn, stored},
 };
 use std::{
 	collections::{HashMap, HashSet},
@@ -80,8 +80,11 @@ enum Completion {
 	Refresh,
 }
 
+type ConnectionResult = Result<(Service, ClientProfile, crate::drafts::Loaded), String>;
+
 #[derive(Clone, Copy)]
 pub(crate) struct Client {
+	owner: Owner,
 	pub profile: Stored<Option<ClientProfile>>,
 	pub snapshot: Signal<Option<Rc<AgentSnapshotDto>>>,
 	pub selected: Signal<Option<String>>,
@@ -126,6 +129,7 @@ pub(crate) struct Client {
 impl Client {
 	pub fn new() -> Self {
 		Self {
+			owner: Owner::current(),
 			profile: stored(None),
 			native: crate::work::transcript::Inputs::new(),
 			book: crate::drafts::Book::new(),
@@ -182,6 +186,12 @@ impl Client {
 		if self.connecting.get_untracked() || self.connected.get_untracked() {
 			return;
 		}
+		// The live poller already retries service failures. A manual retry only
+		// wakes it up. Do not create a second worker or replay a pending turn.
+		if let Some(service) = self.service.get() {
+			service.refresh();
+			return;
+		}
 		self.connecting.set(true);
 		self.connection_error.set(None);
 		let (tx, rx) = tokio::sync::oneshot::channel();
@@ -203,55 +213,62 @@ impl Client {
 			self.connecting.set(false);
 			return;
 		}
-		spawn(async move {
-			let result =
-				rx.await.unwrap_or_else(|_| Err("The local service could not start.".into()));
-			self.connecting.set(false);
-			let (service, profile, drafts) = match result {
-				Ok(value) => value,
-				Err(err) => {
-					self.connection_error.set(Some(err));
-					return;
-				},
-			};
-			let service = Rc::new(service);
-			let updates = service.updates();
-			self.service.replace(Some(service.clone()));
-			self.profile.replace(Some(profile.clone()));
-			self.book.attach(self, drafts);
-			self.connected.set(true);
-			menu::connected(Some(profile));
-			service.select(self.selected.get_untracked().as_deref());
-			loop {
-				updates.notified().await;
-				let closed = batch(|| {
-					loop {
-						match service.try_recv() {
-							Ok(event) => self.receive(event),
-							Err(TryRecvError::Empty) => return false,
-							Err(TryRecvError::Disconnected) => return true,
-						}
+		self.observe_connection(rx);
+	}
+
+	fn observe_connection(self, rx: tokio::sync::oneshot::Receiver<ConnectionResult>) {
+		// Retry can come from a transient alert, tab or menu. Removing that
+		// control must not cancel startup or the service notification loop.
+		self.owner.run(|| drop(spawn(self.follow_service(rx))));
+	}
+
+	async fn follow_service(self, rx: tokio::sync::oneshot::Receiver<ConnectionResult>) {
+		let result = rx.await.unwrap_or_else(|_| Err("The local service could not start.".into()));
+		self.connecting.set(false);
+		let (service, profile, drafts) = match result {
+			Ok(value) => value,
+			Err(err) => {
+				self.connection_error.set(Some(err));
+				return;
+			},
+		};
+		let service = Rc::new(service);
+		let updates = service.updates();
+		self.service.replace(Some(service.clone()));
+		self.profile.replace(Some(profile.clone()));
+		self.book.attach(self, drafts);
+		self.connected.set(true);
+		menu::connected(Some(profile));
+		service.select(self.selected.get_untracked().as_deref());
+		loop {
+			updates.notified().await;
+			let closed = batch(|| {
+				loop {
+					match service.try_recv() {
+						Ok(event) => self.receive(event),
+						Err(TryRecvError::Empty) => return false,
+						Err(TryRecvError::Disconnected) => return true,
 					}
-				});
-				if closed {
-					break;
 				}
+			});
+			if closed {
+				break;
 			}
-			self.service.replace(None);
-			self.profile.replace(None);
-			self.connected.set(false);
-			menu::connected(None);
-			let abandoned = self.receipts.with(std::mem::take);
-			for (_, completion) in abandoned {
-				if let Completion::Tracked(done) = completion {
-					done(ActionResult::Unknown);
-				}
+		}
+		self.service.replace(None);
+		self.profile.replace(None);
+		self.connected.set(false);
+		menu::connected(None);
+		let abandoned = self.receipts.with(std::mem::take);
+		for (_, completion) in abandoned {
+			if let Completion::Tracked(done) = completion {
+				done(ActionResult::Unknown);
 			}
-			self.navigation.with(|nav| nav.registration = None);
-			self.busy.set(false);
-			self.pending.set(None);
-			self.connection_error.set(Some("The service stopped. Check conversation history before sending a pending message again.".into()));
-		});
+		}
+		self.navigation.with(|nav| nav.registration = None);
+		self.busy.set(false);
+		self.pending.set(None);
+		self.connection_error.set(Some("The service stopped. Check conversation history before sending a pending message again.".into()));
 	}
 
 	pub(crate) fn restore_chat(
@@ -680,10 +697,34 @@ impl Client {
 		completion
 	}
 
+	pub fn reconnecting(self) -> bool {
+		!self.connected.get() && self.service.get().is_some()
+	}
+
+	fn reachable(self) {
+		if !self.connected.get_untracked() {
+			self.connected.set(true);
+			self.connection_error.set(None);
+		}
+	}
+
 	fn receive(self, update: Update) {
 		let current = self.location();
 		match update {
-			Update::Snapshot(snapshot) => self.update_snapshot(Rc::from(snapshot)),
+			Update::Snapshot(snapshot) => {
+				self.reachable();
+				self.update_snapshot(Rc::from(snapshot));
+			},
+			Update::SnapshotFailed(SnapshotFailure::Transport(error)) => {
+				// Preserve the displayed history and drafts. Disable actions that
+				// require the service until it answers another read.
+				self.connected.set(false);
+				self.connection_error.set(Some(connection_error(error)));
+			},
+			Update::SnapshotFailed(SnapshotFailure::Workspace(message)) => {
+				self.reachable();
+				self.error(message.to_owned());
+			},
 			Update::Accepted { key, work } => {
 				match self.take_receipt(&key) {
 					Some(Completion::Tracked(done)) => done(ActionResult::Accepted(work)),
@@ -802,6 +843,76 @@ mod tests {
 		let (owner, client) = create_root(Client::new);
 		check(client);
 		owner.dispose();
+	}
+
+	#[test]
+	fn a_retry_outlives_the_button_that_started_it() {
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+		struct Retry;
+		impl Component for Retry {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let client = Client::new();
+				client.connecting.set(true);
+				let (tx, rx) = tokio::sync::oneshot::channel();
+				let (button, ()) = create_root(|| client.observe_connection(rx));
+				button.dispose();
+				assert!(tx.send(Err("Service disconnected".to_owned())).is_ok());
+				text(move || {
+					client.connection_error.get().unwrap_or_else(|| "Connecting".to_owned())
+				})
+			}
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(600.), px(450.)));
+		core.mount_root(&Root::new::<Retry>(|| ()));
+		let mut messages = vec![];
+		for _ in 0..2 {
+			if let Some(batch) = core.commit() {
+				for item in batch.items {
+					if let MountItem::Text { text, .. } = item {
+						messages.push(text.text.to_string());
+					}
+				}
+			}
+			core.run_component_tasks();
+		}
+		assert_eq!(
+			messages.last().map(String::as_str),
+			Some("Service disconnected"),
+			"{messages:?}"
+		);
+	}
+
+	#[test]
+	fn a_transport_loss_keeps_history_and_drafts_until_the_service_responds() {
+		use crate::service::SnapshotFailure;
+		use decodex_protocol::ClientFailure;
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["active"])));
+			client.selected.set(Some("active".into()));
+			client.draft.set("Keep my notes".into());
+			let lost = || {
+				client.receive(Update::SnapshotFailed(SnapshotFailure::Transport(
+					ClientFailure::ProtocolDisconnected,
+				)))
+			};
+			lost();
+			assert!(!client.connected.get());
+			assert!(client.connection_error.get().is_some());
+			assert!(client.snapshot.get().is_some());
+			assert_eq!(client.draft.get(), "Keep my notes");
+			client.receive(Update::Snapshot(snapshot(&["active"])));
+			assert!(client.connected.get());
+			assert!(client.connection_error.get().is_none());
+			assert_eq!(client.draft.get(), "Keep my notes");
+			lost();
+			client.receive(Update::SnapshotFailed(SnapshotFailure::Workspace("Check Accounts.")));
+			assert!(client.connected.get());
+			assert!(client.connection_error.get().is_none());
+			assert_eq!(client.alert.get().as_deref(), Some("Check Accounts."));
+		});
 	}
 
 	fn snapshot(ids: &[&str]) -> Box<AgentSnapshotDto> {
