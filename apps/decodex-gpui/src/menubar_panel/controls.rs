@@ -13,18 +13,19 @@ use crate::{
 		menubar_panel::{
 			AnyElement, App, Context, Div, FluentBuilder, FontWeight, InteractiveElement,
 			IntoElement, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled,
-			Window, modal::Layer, notice::NOTICE_ICON, workspace_symbols,
+			Window, modal::Layer, workspace_symbols,
 		},
 		workspace_symbols::Symbol,
 	},
-	ui_motion::{self, Tween},
+	ui_feedback::Tone,
+	ui_motion::{self, HoverHint as _, Tween},
 	ui_theme::{self, HOVER_FILL},
 };
 
 #[derive(Clone, Copy)]
 pub(super) enum Artwork {
 	Symbol(Symbol, f32, Option<Rgba>),
-	Notice(Rgba),
+	Notice(Tone, Rgba),
 	#[cfg(test)]
 	Swatch(Rgba),
 }
@@ -35,7 +36,7 @@ impl Artwork {
 		let (opacity, scale) = match self {
 			Self::Symbol(PowerOn | PowerOff | AccountSignIn | AccountLogout | Confirm, ..) =>
 				(0.85 + 0.15 * hover, 0.94),
-			Self::Symbol(AccountSwitch, ..) | Self::Notice(_) => (1., 0.94),
+			Self::Symbol(AccountSwitch, ..) | Self::Notice(..) => (1., 0.94),
 			#[cfg(test)]
 			Self::Swatch(_) => (1., 0.94),
 			Self::Symbol(Close, ..) => (1., 0.9),
@@ -48,7 +49,7 @@ impl Artwork {
 	pub(super) fn tint(self, color: Rgba) -> Self {
 		match self {
 			Self::Symbol(s, size, _) => Self::Symbol(s, size, Some(color)),
-			Self::Notice(_) => Self::Notice(color),
+			Self::Notice(tone, _) => Self::Notice(tone, color),
 			#[cfg(test)]
 			Self::Swatch(_) => Self::Swatch(color),
 		}
@@ -57,7 +58,7 @@ impl Artwork {
 	fn same_symbol(self, other: Self) -> bool {
 		match (self, other) {
 			(Self::Symbol(a, _, _), Self::Symbol(b, _, _)) => a as usize == b as usize,
-			(Self::Notice(_), Self::Notice(_)) => true,
+			(Self::Notice(a, _), Self::Notice(b, _)) => a == b,
 			#[cfg(test)]
 			(Self::Swatch(_), Self::Swatch(_)) => true,
 			_ => false,
@@ -71,11 +72,8 @@ impl Artwork {
 			Self::Symbol(s, size, None) => workspace_symbols::icon_sized(s, size * scale),
 			#[cfg(test)]
 			Self::Swatch(color) => gpui::div().size(gpui::px(12. * scale)).bg(color).into_any_element(),
-			Self::Notice(color) => gpui::svg()
-				.data(NOTICE_ICON)
-				.size(gpui::px(12. * scale))
-				.text_color(color)
-				.into_any_element(),
+			Self::Notice(tone, color) =>
+				tone.icon().size(gpui::px(13. * scale)).text_color(color).into_any_element(),
 		}
 	}
 }
@@ -305,6 +303,7 @@ impl State {
 struct Identity {
 	name: SharedString,
 	reveal_email: bool,
+	expanded: bool,
 }
 impl RenderOnce for Identity {
 	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -329,6 +328,12 @@ impl RenderOnce for Identity {
 		};
 
 		gpui::div()
+			.id("menu-account-identity")
+			.status_hint(if self.expanded {
+				"Hide activity and reset cards"
+			} else {
+				"Show activity and reset cards"
+			})
 			.relative()
 			.min_w_0()
 			.overflow_hidden()
@@ -370,8 +375,8 @@ impl IdentityState {
 	}
 }
 
-pub(super) fn identity(name: String, reveal_email: bool) -> impl IntoElement {
-	Identity { name: name.into(), reveal_email }
+pub(super) fn identity(name: String, reveal_email: bool, expanded: bool) -> impl IntoElement {
+	Identity { name: name.into(), reveal_email, expanded }
 }
 
 #[cfg(test)]

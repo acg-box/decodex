@@ -855,7 +855,9 @@ pub(crate) fn hover_origin(
 /// Native child controls can place hints in the screen area outside their drawable.
 pub(crate) fn hover_viewport(window: &Window) -> Bounds<Pixels> {
 	#[cfg(all(target_os = "macos", not(test)))]
-	if let Some(bounds) = crate::ui_theme::native_material_panel::hover_viewport(window) {
+	if native_popover::available()
+		&& let Some(bounds) = crate::ui_theme::native_material_panel::hover_viewport(window)
+	{
 		return bounds;
 	}
 

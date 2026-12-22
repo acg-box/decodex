@@ -1,73 +1,89 @@
-//! Account feedback stays beside the affected account and shares the form notice style.
+//! Put account feedback beside the account or operation it describes.
 use gpui::{
-	self, App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, SharedString,
-	Window,
+	Div, InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, Stateful,
+	StatefulInteractiveElement as _, Styled as _,
 };
 
 use crate::{
-	account_profile,
+	account_profile::{self, AccountProfileLoadState},
 	shell::{self, Shell},
-	ui_feedback::{self, Feedback, Tone},
-	ui_theme::{ERROR, INFO, SUCCESS, TEXT_MUTED, WARNING},
+	ui_feedback::Feedback,
+	ui_theme::typography,
 };
 use decodex_protocol::{AccountDto, AccountLifecycleReadinessDto, AccountObservedStateDto};
 
-#[derive(IntoElement)]
-pub(super) struct AccountFeedback {
-	pub id: SharedString,
-	pub selector: String,
-	pub text: String,
-	pub color: u32,
+/// Account details share one icon column. Keep the glyph on the first line of wrapped text.
+pub(super) fn detail(
+	id: String,
+	text: impl Into<SharedString>,
+	icon: impl IntoElement,
+) -> Stateful<Div> {
+	let text = text.into();
+	let line = typography::text_size(14.);
+
+	gpui::div()
+		.id(SharedString::from(id.clone()))
+		.debug_selector(move || id.clone())
+		.role(Role::Status)
+		.aria_label(text.clone())
+		.w_full()
+		.min_w_0()
+		.flex()
+		.items_start()
+		.gap(gpui::px(4.))
+		.text_size(typography::text_size(10.5))
+		.line_height(line)
+		.child(
+			gpui::div()
+				.h(line)
+				.w(gpui::px(12.))
+				.flex_none()
+				.flex()
+				.items_center()
+				.justify_center()
+				.child(icon),
+		)
+		.child(gpui::div().min_w_0().flex_1().child(text))
 }
-impl RenderOnce for AccountFeedback {
-	fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-		let mut feedback = Feedback::neutral(self.text);
 
-		feedback.tone = match self.color {
-			ERROR => Tone::Error,
-			INFO => Tone::Info,
-			SUCCESS => Tone::Success,
-			TEXT_MUTED => Tone::Neutral,
-			_ => Tone::Warning,
-		};
-
-		gpui::div().id(self.id).children(ui_feedback::inline_feedback(self.selector, "", &feedback))
-	}
-}
-
-pub(super) fn for_account(shell: &Shell, account: &AccountDto) -> Option<(String, u32)> {
+pub(super) fn for_account(shell: &Shell, account: &AccountDto) -> Option<Feedback> {
 	if shell::account_needs_login(account) {
-		return Some(("Sign in again.".into(), ERROR));
+		return Some(Feedback::error("Sign in again."));
 	}
 
-	if let Some(error) = shell
-		.account_activity
-		.get(&account.account_id)
-		.and_then(|activity| activity.current(account))
+	let activity = shell.account_activity.get(&account.account_id).and_then(|a| a.current(account));
+
+	if let Some(error) = activity
 		.and_then(|snapshot| snapshot.result.as_ref())
 		.and_then(account_profile::refresh_warning)
 	{
 		return Some(if account_profile::requires_login(error) {
-			("Sign in again to update activity.".into(), ERROR)
+			Feedback::error("Sign in again to update activity.")
 		} else {
-			("Could not update activity.".into(), WARNING)
+			Feedback::warning("Could not update activity.")
 		});
 	}
 
 	match account.lifecycle_readiness {
 		AccountLifecycleReadinessDto::StoreUnavailable =>
-			Some(("Could not access saved sign-ins. Open Diagnostics.".into(), WARNING)),
+			Some(Feedback::warning("Could not access saved sign-ins. Open Diagnostics.")),
 		AccountLifecycleReadinessDto::StoreMismatch =>
-			Some(("Saved sign-in changed. Sign in again.".into(), ERROR)),
+			Some(Feedback::error("Saved sign-in changed. Sign in again.")),
 		AccountLifecycleReadinessDto::ProviderMismatch =>
-			Some(("Saved sign-in belongs to a different account. Sign in again.".into(), ERROR)),
+			Some(Feedback::error("Saved sign-in belongs to a different account. Sign in again.")),
 		AccountLifecycleReadinessDto::OperationUnsettled =>
-			Some(("Updating account…".into(), INFO)),
+			Some(Feedback::info("Updating account…")),
 		_ => match account.observed_state {
 			AccountObservedStateDto::PluginUnready =>
-				Some(("Account provider unavailable. Open Diagnostics.".into(), WARNING)),
-			AccountObservedStateDto::Unavailable => Some(("Account unavailable.".into(), ERROR)),
-			_ => None,
+				Some(Feedback::warning("Account provider unavailable. Open Diagnostics.")),
+			AccountObservedStateDto::Unavailable => Some(Feedback::error("Account unavailable.")),
+			_ => match activity.map(|a| a.load) {
+				Some(AccountProfileLoadState::Offline) =>
+					Some(Feedback::warning("Reconnect to update activity.")),
+				Some(AccountProfileLoadState::Refused) =>
+					Some(Feedback::warning("Could not load activity. Try again later.")),
+				_ => None,
+			},
 		},
 	}
 }
@@ -79,7 +95,7 @@ mod tests {
 	use crate::{
 		client_lifecycle::ConnectionView,
 		shell::{Destination, Shell, account_feedback, account_feedback::shell},
-		ui_theme::{ERROR, WARNING},
+		ui_feedback::Feedback,
 	};
 	use decodex_protocol::{
 		AccountCommandRejectionDto, AccountLifecycleReadinessDto, AccountObservedStateDto,
@@ -161,7 +177,7 @@ mod tests {
 				});
 
 				let warning = (error == AccountProfileErrorDto::ProviderUnavailable)
-					.then(|| ("Could not update activity.".into(), WARNING));
+					.then(|| Feedback::warning("Could not update activity."));
 
 				assert_eq!(account_feedback::for_account(s, &account), warning);
 			}
@@ -187,7 +203,7 @@ mod tests {
 
 			assert_eq!(
 				account_feedback::for_account(s, &account),
-				Some(("Sign in again to update activity.".into(), ERROR))
+				Some(Feedback::error("Sign in again to update activity."))
 			);
 
 			account.account_revision = EntityRevision(account.account_revision.0 + 1);
@@ -202,7 +218,7 @@ mod tests {
 
 			assert_eq!(
 				account_feedback::for_account(s, &account),
-				Some(("Sign in again.".into(), ERROR))
+				Some(Feedback::error("Sign in again."))
 			);
 		});
 	}

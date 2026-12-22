@@ -11,12 +11,14 @@ use crate::{
 	ui_layout,
 	ui_motion::PopoverContent,
 	ui_theme::{
-		self, COMPACT_BODY_LINE_HEIGHT, COMPACT_BODY_SIZE, POPOVER_RADIUS, TEXT, typography,
+		self, COMPACT_BODY_LINE_HEIGHT, COMPACT_BODY_SIZE, CONTROL_MARGIN, POPOVER_PADDING,
+		POPOVER_RADIUS, TEXT, typography,
 	},
 };
 
 pub(crate) trait HoverHint {
 	fn hover_hint(self, text: impl Into<SharedString>) -> Self;
+	fn status_hint(self, text: impl Into<SharedString>) -> Self;
 }
 
 impl<T> HoverHint for T
@@ -33,6 +35,14 @@ where
 				.absolute()
 				.inset_0(),
 		)
+	}
+
+	fn status_hint(self, text: impl Into<SharedString>) -> Self {
+		// GPUI retains the builder from the start of a dwell. Give changing
+		// hints their own lifetime without replacing the focused control.
+		let text = text.into();
+
+		self.child(gpui::div().id(text.clone()).absolute().inset_0().hover_hint(text))
 	}
 }
 
@@ -51,7 +61,10 @@ impl RenderOnce for HintText {
 					lines.iter().map(|line| line.wrap_boundaries().len() + 1).sum::<usize>()
 				})
 		};
-		let max = gpui::px(343.);
+		// A native hint can use the screen. An inline hint must fit its window.
+		let available = super::hover_viewport(window).size.width - gpui::px(2. * CONTROL_MARGIN);
+		let max =
+			(available.min(gpui::px(360.)) - gpui::px(2. * POPOVER_PADDING + 1.)).max(gpui::px(1.));
 		let mut width = max;
 
 		if let Ok(target) = rows(max) {
@@ -157,7 +170,7 @@ fn build_hint(
 					.text_color(ui_theme::rgb(TEXT))
 					.text_size(typography::text_size(COMPACT_BODY_SIZE))
 					.line_height(typography::text_size(COMPACT_BODY_LINE_HEIGHT))
-					.px(gpui::px(8.))
+					.px(gpui::px(POPOVER_PADDING))
 					.py(gpui::px(6.))
 					.max_w(gpui::px(360.))
 					.child(content(window, cx))
@@ -198,7 +211,7 @@ mod tests {
 					.w(gpui::px(80.))
 					.h(gpui::px(28.))
 					.child("Copy")
-					.hover_hint(text)
+					.status_hint(text)
 					.on_click(cx.listener(|owner, _, _, _| owner.clicks += 1))
 			}))
 		}
@@ -256,6 +269,38 @@ mod tests {
 		visual.update(crate::ui_frame::draw_current_frame);
 
 		assert_eq!(owner.read_with(visual, |owner, _| owner.clicks), 1);
+	}
+
+	#[gpui::test]
+	fn changing_status_discards_the_previous_hint_before_the_pointer_moves(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let (owner, visual) = cx.add_window_view(|_, _| HintOwner {
+			mounted: true,
+			clicks: 0,
+			text: "Click twice to use one card.",
+		});
+
+		visual.update(crate::ui_frame::draw_current_frame);
+
+		let trigger = visual.debug_bounds("hint-trigger").unwrap();
+
+		visual.simulate_mouse_move(trigger.center(), None, Default::default());
+
+		settle(visual, Duration::from_millis(500));
+
+		assert!(visual.debug_bounds("hover-hint-surface").is_some());
+
+		owner.update(visual, |owner, cx| {
+			owner.text = "Click again to confirm.";
+
+			cx.notify();
+		});
+
+		settle(visual, Duration::from_millis(16));
+
+		assert!(visual.debug_bounds("hover-hint-surface").is_none());
+		assert_eq!(visual.debug_bounds("hint-trigger"), Some(trigger));
 	}
 
 	#[gpui::test]
@@ -317,6 +362,33 @@ mod tests {
 
 		assert!(hint.size.width <= gpui::px(360.));
 		assert!(hint.size.height > gpui::px(60.));
+	}
+
+	#[gpui::test]
+	fn a_reset_hint_wraps_inside_the_menu_when_no_native_panel_is_available(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let (_, visual) = cx.add_window_view(|_, _| HintOwner {
+			mounted: true,
+			clicks: 0,
+			text: "Click twice within five seconds to reset this account’s limits with one card.",
+		});
+		let size = gpui::size(gpui::px(288.), gpui::px(300.));
+
+		visual.simulate_resize(size);
+		visual.update(crate::ui_frame::draw_current_frame);
+
+		let trigger = visual.debug_bounds("hint-trigger").expect("trigger");
+
+		visual.simulate_mouse_move(trigger.center(), None, Default::default());
+
+		settle(visual, Duration::from_millis(500));
+
+		let hint = visual.debug_bounds("hover-hint-surface").expect("reset hint");
+		let margin = gpui::px(crate::ui_theme::CONTROL_MARGIN);
+
+		assert!(hint.left() >= margin && hint.right() <= size.width - margin, "{hint:?}");
+		assert!(hint.top() > trigger.bottom());
 	}
 
 	#[gpui::test]

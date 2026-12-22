@@ -29,7 +29,8 @@ use std::{
 use gpui::{
 	self, AnyElement, App, Div, ElementId, FontWeight, HighlightStyle, InteractiveElement as _,
 	IntoElement, ParentElement as _, RenderOnce, Role, SharedString, Stateful,
-	StatefulInteractiveElement as _, Styled as _, StyledText, Window, prelude::FluentBuilder as _,
+	StatefulInteractiveElement as _, Styled as _, StyledText, Svg, Window,
+	prelude::FluentBuilder as _,
 };
 
 use crate::{
@@ -76,7 +77,7 @@ impl Tone {
 		}
 	}
 
-	pub(crate) fn icon(self) -> impl IntoElement {
+	pub(crate) fn icon(self) -> Svg {
 		let data: &'static [u8] = match self {
 			Self::Neutral | Self::Info => br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><g fill="none" stroke="white" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 7v4M8 4.7v.1"/></g></svg>"#,
 			Self::Success => br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><g fill="none" stroke="white" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="m5 8 2 2 4-4"/></g></svg>"#,

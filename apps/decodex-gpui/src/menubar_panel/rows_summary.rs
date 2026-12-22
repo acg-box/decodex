@@ -1,7 +1,10 @@
 //! The account summary has its own view identity and an intrinsic height independent of disclosure.
 use std::cell::Cell;
 
-use gpui::{AppContext as _, Entity, Render, RenderOnce, StyleRefinement};
+use gpui::{
+	AppContext as _, Entity, FocusHandle, InteractiveElement as _, Render, RenderOnce,
+	StyleRefinement,
+};
 
 use crate::{
 	shell::menubar_panel::{
@@ -50,7 +53,7 @@ impl Summaries {
 		let dates = self.dates.get_or_insert_with(|| Rc::new(layout.dates.clone())).clone();
 		let owner = cx.weak_entity();
 		let view = self.rows.entry(id.clone()).or_insert_with(|| {
-			cx.new(|_| Summary {
+			cx.new(|cx| Summary {
 				id: id.clone(),
 				owner,
 				panel: layout.panel.clone(),
@@ -58,6 +61,7 @@ impl Summaries {
 				colors: layout.colors,
 				dates: dates.clone(),
 				height: Rc::default(),
+				focus: cx.focus_handle().tab_stop(false),
 			})
 		});
 
@@ -87,6 +91,7 @@ struct Summary {
 	colors: MenuColors,
 	row: RowState,
 	height: Rc<Cell<Option<Pixels>>>,
+	focus: FocusHandle,
 }
 impl Render for Summary {
 	fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -115,14 +120,24 @@ impl Render for Summary {
 			})
 			.unwrap_or_else(|_| gpui::div().into_any_element());
 		let height = self.height.clone();
+		let focus = self.focus.clone();
 
-		gpui::div().flex_none().w_full().flex().flex_col().child(content).on_children_prepainted(
-			move |children, _, _| {
+		gpui::div()
+			.track_focus(&self.focus)
+			.flex_none()
+			.w_full()
+			.flex()
+			.flex_col()
+			.child(content)
+			.on_children_prepainted(move |children, w, cx| {
 				if let Some(bounds) = children.first() {
 					height.set(Some(bounds.size.height));
+
+					if w.last_input_was_keyboard() && focus.contains_focused(w, cx) {
+						w.request_autoscroll(*bounds);
+					}
 				}
-			},
-		)
+			})
 	}
 }
 

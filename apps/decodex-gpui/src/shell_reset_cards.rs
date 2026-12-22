@@ -23,11 +23,12 @@ use tokio::runtime::Builder;
 use crate::{
 	accounts,
 	shell::{
-		self, Destination, Shell, WB_TEXT_MUTED,
+		self, Destination, Shell, WB_TEXT_MUTED, account_feedback,
 		quota_meter::{self, ResetFill},
 		workspace_symbols::{self, Symbol},
 	},
-	ui_feedback::{self, Feedback},
+	ui_feedback::{self, Feedback, Tone},
+	ui_loading,
 	ui_motion::HoverHint as _,
 	ui_theme::{self, ColorScheme, SETTINGS_HELP_SIZE, TEXT, TEXT_MUTED, WARNING, typography},
 };
@@ -68,10 +69,19 @@ impl ResetCardsPanel {
 		self.confirmation = None;
 	}
 
+	pub(super) fn cancel_confirmation_for(&mut self, account: &EntityId) -> bool {
+		self.confirmation.take_if(|c| &c.account == account).is_some()
+	}
+
+	/// Keep active operations discoverable when the card strip is folded away.
+	pub(super) fn summary_feedback(&self, account: &EntityId) -> Option<Feedback> {
+		self.rows.get(account)?.action_feedback()
+	}
+
 	pub(super) fn recheck_menu_warnings(&mut self) {
 		// Keep the card and quota snapshot while its warning waits for a fresh reply.
 		for (account, row) in &mut self.rows {
-			if !row.operation_warning && row.availability_warning().is_some() {
+			if row.availability_warning().is_some() {
 				row.checked = None;
 
 				if let Some(ResetWork::Read { account: reading, obsolete_warning }) =
@@ -143,10 +153,10 @@ impl MenuPalette {
 		let ink = match phase {
 			ChipPhase::Available => self.date,
 			ChipPhase::Armed => self.warning,
-			ChipPhase::Using | ChipPhase::Used => self.accent,
+			ChipPhase::Using | ChipPhase::Checking | ChipPhase::Used => self.accent,
 		};
 		let (fill, border) = match phase {
-			ChipPhase::Using | ChipPhase::Armed => (
+			ChipPhase::Using | ChipPhase::Checking | ChipPhase::Armed => (
 				ink.opacity(if dark { 0.12 } else { 0.09 }),
 				ink.opacity(if dark { 0.72 } else { 0.62 }),
 			),
@@ -157,8 +167,8 @@ impl MenuPalette {
 		gpui::div()
 			.id(("reset-card", index))
 			.role(Role::Button)
-			.h(gpui::px(20.))
-			.px(gpui::px(4.))
+			.h(typography::control_height(20.))
+			.px(gpui::px(7.))
 			.flex_none()
 			.flex()
 			.items_center()
@@ -170,13 +180,34 @@ impl MenuPalette {
 			.bg(fill)
 			.font_family(typography::text_family())
 			.text_size(typography::text_size(11.))
-			.text_color(ink.opacity(if phase == ChipPhase::Using { 0.75 } else { 1. }))
-			.opacity(if enabled || phase == ChipPhase::Using { 1. } else { 0.46 })
+			.text_color(ink)
+			.opacity(if enabled || phase != ChipPhase::Available { 1. } else { 0.55 })
 			.when(enabled, |b| {
 				b.cursor_pointer()
 					.active(|s| s.opacity(0.76))
 					.focus_visible(move |s| s.border_color(self.accent))
 			})
+	}
+}
+
+/// Dispatch has its own progress indicator. Only a separate problem or an
+/// unresolved receipt needs an explanation below the cards.
+#[derive(Default)]
+enum CardStatus {
+	#[default]
+	Ready,
+	Using,
+	Unavailable,
+	Pending(Option<ResetCardOperationResult>),
+	Blocked(String),
+}
+impl CardStatus {
+	fn blocked(&self) -> bool {
+		!matches!(self, Self::Ready)
+	}
+
+	fn needs_attention(&self) -> bool {
+		matches!(self, Self::Pending(_) | Self::Blocked(_))
 	}
 }
 
@@ -187,16 +218,67 @@ struct CardRow {
 	checked: Option<Instant>,
 	availability_pending_since: Option<Instant>,
 	observation_generation: u64,
-	blocked: bool,
-	operation_warning: bool,
+	status: CardStatus,
 	pending_key: Option<IdempotencyKey>,
 	pending_fill: Option<ResetFill>,
-	used: Option<(ResetCardDescriptorDto, Instant)>,
-	used_visible: bool,
-	consuming: Option<ResetCardDescriptorDto>,
-	message: String,
+	used: Option<(ResetCardDescriptorDto, usize)>,
+	no_credit: Option<ResetCardDescriptorDto>,
+	receipt: Option<(ResetCardOperationResult, Instant)>,
+	consuming: Option<(ResetCardDescriptorDto, usize)>,
 }
 impl CardRow {
+	fn usable(&self, account: &AccountDto, descriptor: ResetCardDescriptorDto) -> bool {
+		!self.status.blocked()
+			&& !self.was_used(descriptor)
+			&& self.no_credit != Some(descriptor)
+			&& !expired(descriptor)
+			&& !shell::account_needs_login(account)
+			&& matches!(self.inventory, Some(ResetCardInventoryResult::Available {
+				account_revision, details_complete: true, ..
+			}) if account_revision == account.account_revision)
+	}
+
+	fn contains(&self, descriptor: ResetCardDescriptorDto) -> bool {
+		matches!(
+			&self.inventory,
+			Some(ResetCardInventoryResult::Available { cards, .. })
+				if cards.iter().any(|card| card.descriptor == descriptor)
+		)
+	}
+
+	fn was_used(&self, descriptor: ResetCardDescriptorDto) -> bool {
+		self.used.is_some_and(|(used, _)| used == descriptor)
+	}
+
+	fn visible_cards(&self) -> Option<(EntityRevision, Vec<ResetCardDescriptorDto>)> {
+		let Some(ResetCardInventoryResult::Available { cards, account_revision, .. }) =
+			&self.inventory
+		else {
+			return None;
+		};
+		let mut descriptors = cards
+			.iter()
+			.map(|c| c.descriptor)
+			.filter(|card| !self.was_used(*card))
+			.collect::<Vec<_>>();
+
+		// The provider can remove the card before the success animation starts.
+		if let Some((used, slot)) = self.used
+			&& self.used_visible()
+		{
+			descriptors.insert(slot.min(descriptors.len()), used);
+		}
+
+		Some((*account_revision, descriptors))
+	}
+
+	fn used_visible(&self) -> bool {
+		matches!(
+			self.receipt,
+			Some((ResetCardOperationResult::Completed { outcome: ResetCardOutcome::Reset }, _))
+		)
+	}
+
 	fn accept_availability(
 		&mut self,
 		inventory: Option<ResetCardInventoryResult>,
@@ -224,11 +306,12 @@ impl CardRow {
 		self.availability_pending_since.is_some_and(|since| now - since < INVENTORY_WARMUP)
 	}
 
-	fn availability_warning(&self) -> Option<&str> {
-		if self.blocked {
-			return Some(&self.message);
+	fn availability_warning(&self) -> Option<&'static str> {
+		match self.status {
+			CardStatus::Ready => {},
+			CardStatus::Unavailable => return Some("Could not check reset card status. Retrying…"),
+			_ => return None,
 		}
-
 		match &self.inventory {
 			Some(ResetCardInventoryResult::Available { details_complete: false, .. })
 			| Some(ResetCardInventoryResult::ObservationFailed {
@@ -237,29 +320,112 @@ impl CardRow {
 			})
 			| Some(ResetCardInventoryResult::Unavailable {
 				error: ResetCardError::InventoryIncomplete,
-			}) => Some("The provider returned incomplete card details."),
+			}) => Some("Reset card details are incomplete. Retrying…"),
 			Some(
 				ResetCardInventoryResult::ObservationFailed { .. }
 				| ResetCardInventoryResult::Unavailable { .. },
-			) => Some("Could not load reset cards for this account."),
+			) => Some("Could not load reset cards. Retrying…"),
 			_ => None,
 		}
 	}
 
-	fn warning(&self, menu: bool, now: Instant) -> Option<&str> {
-		if self.operation_warning {
-			return Some(&self.message);
+	fn action_feedback(&self) -> Option<Feedback> {
+		match &self.status {
+			CardStatus::Using => Some(Feedback::info("Using a reset card…")),
+			CardStatus::Pending(state) => Some(operation_feedback(*state)),
+			CardStatus::Blocked(message) => Some(Feedback::warning(message)),
+			CardStatus::Ready | CardStatus::Unavailable =>
+				self.receipt.map(|(result, _)| operation_feedback(Some(result))),
 		}
+	}
+
+	fn feedback(&self, menu: bool, now: Instant) -> Option<Feedback> {
+		// The strip already shows progress and success on the selected card.
+		let on_chip = match self.status {
+			CardStatus::Using => true,
+			CardStatus::Pending(Some(ResetCardOperationResult::Prepared)) =>
+				self.consuming.is_some_and(|(card, _)| self.contains(card)),
+			CardStatus::Ready | CardStatus::Unavailable =>
+				self.used_visible()
+					&& matches!(self.inventory, Some(ResetCardInventoryResult::Available { .. })),
+			_ => false,
+		};
+
+		if on_chip {
+			return None;
+		}
+
+		if let Some(result) = self.action_feedback() {
+			return Some(result);
+		}
+
 		if (menu && self.checked.is_none()) || self.availability_warming(now) {
 			return None;
 		}
 
-		self.availability_warning()
+		self.availability_warning().map(Feedback::warning)
+	}
+
+	fn apply(&mut self, update: Update, obsolete_warning: bool, now: Instant) -> Option<ResetFill> {
+		let mut fill = None;
+		// A refusal can arrive before the inventory refresh. Only a new inventory
+		// can make this credit selectable again.
+		let mut no_credit = match update.inventory {
+			Some(ResetCardInventoryResult::Available { .. }) => None,
+			_ => self.no_credit,
+		};
+
+		// Service reads can include a historical receipt. Acknowledge only the
+		// exact action started here, and never restart its feedback on a reread.
+		if let Some((key, result)) = update.receipt
+			&& let Some(pending) = &self.pending_key
+		{
+			if pending != &key {
+				return None;
+			}
+
+			if let Some((card, slot)) = self.consuming.take() {
+				self.receipt = Some((result, now));
+
+				if let ResetCardOperationResult::Completed { outcome } = result {
+					match outcome {
+						ResetCardOutcome::Reset | ResetCardOutcome::AlreadyRedeemed => {
+							self.used = Some((card, slot));
+
+							if outcome == ResetCardOutcome::Reset {
+								fill = self.pending_fill.take();
+							}
+						},
+						ResetCardOutcome::NoCredit => no_credit = Some(card),
+						ResetCardOutcome::NothingToReset => {},
+					}
+				}
+			}
+		}
+
+		update.pending_key.apply(&mut self.pending_key);
+
+		if self.pending_key.is_none() {
+			self.pending_fill = None;
+			self.consuming = None;
+		}
+
+		self.accept_availability(
+			update.inventory,
+			matches!(update.status, CardStatus::Unavailable),
+			now,
+		);
+
+		self.status = update.status;
+		self.no_credit = no_credit;
+		self.checked = (!obsolete_warning || self.availability_warning().is_none()).then_some(now);
+
+		fill
 	}
 
 	fn read_due(&self, revision: EntityRevision, generation: u64, now: Instant) -> bool {
 		if self.source_revision != Some(revision)
-			|| (!self.blocked
+			|| (!self.status.blocked()
 				&& self.observation_generation != generation
 				&& matches!(
 					self.inventory,
@@ -271,9 +437,9 @@ impl CardRow {
 			return true;
 		}
 
-		let interval = if self.availability_warming(now) && !self.operation_warning {
+		let interval = if self.availability_warming(now) && !self.status.needs_attention() {
 			INVENTORY_WARMUP_RETRY
-		} else if self.blocked {
+		} else if self.status.blocked() {
 			Duration::from_secs(5)
 		} else {
 			Duration::from_secs(30)
@@ -304,71 +470,63 @@ impl Confirmation {
 }
 
 struct Update {
-	completed_reset: Option<(EntityId, IdempotencyKey)>,
+	receipt: Option<(IdempotencyKey, ResetCardOperationResult)>,
 	inventory: Option<ResetCardInventoryResult>,
-	blocked: bool,
-	operation_warning: bool,
+	status: CardStatus,
 	pending_key: PendingKeyUpdate,
-	message: String,
 }
 impl Update {
 	#[cfg(target_os = "macos")]
-	fn recovery_blocked() -> Self {
+	fn recovery_blocked(state: Option<ResetCardOperationResult>) -> Self {
+		let mut message = String::new();
+
+		if let Some(state) = state {
+			message.push_str(&operation_feedback(Some(state)));
+			message.push(' ');
+		}
+
+		message.push_str(
+			"Resets are blocked. Decodex can’t verify reset-card-pending-v1.json and will check again. Keep the file.",
+		);
+
 		Self {
-			completed_reset: None,
+			receipt: None,
 			inventory: None,
-			blocked: true,
-			operation_warning: true,
+			status: CardStatus::Blocked(message),
 			pending_key: PendingKeyUpdate::Preserve,
-			message: "Could not read or update the last reset record. Further resets are blocked. Keep the recovery journal for support.".into(),
 		}
 	}
 
 	fn observed(
-		account: EntityId,
 		inventory: Option<ResetCardInventoryResult>,
 		state: Option<ResetCardOperationResult>,
 		key: Option<IdempotencyKey>,
 	) -> Self {
-		let (operation_blocked, message) = operation_presentation(state, key.is_some());
-		let blocked = operation_blocked || inventory.is_none();
-		let operation_warning = operation_blocked && key.is_some();
-		let message = if blocked && !operation_warning {
-			"Could not load reset card status."
+		let settled = state.is_some_and(terminal)
+			|| (key.is_none() && state == Some(ResetCardOperationResult::NotFound));
+		let status = if !settled && key.is_some() {
+			CardStatus::Pending(state)
+		} else if !settled || inventory.is_none() {
+			CardStatus::Unavailable
 		} else {
-			message
+			CardStatus::Ready
 		};
-		let completed_reset = match (&state, &key) {
-			(
-				Some(ResetCardOperationResult::Completed { outcome: ResetCardOutcome::Reset }),
-				Some(key),
-			) => Some((account, key.clone())),
-			_ => None,
-		};
-		let pending_key = if operation_blocked {
-			key.map_or(PendingKeyUpdate::Preserve, PendingKeyUpdate::Set)
-		} else {
+		let receipt = state.filter(|s| terminal(*s)).and_then(|s| key.clone().map(|k| (k, s)));
+		let pending_key = if settled {
 			PendingKeyUpdate::Clear
+		} else {
+			key.map_or(PendingKeyUpdate::Preserve, PendingKeyUpdate::Set)
 		};
 
-		Self {
-			inventory,
-			blocked,
-			operation_warning,
-			pending_key,
-			message: message.into(),
-			completed_reset,
-		}
+		Self { inventory, status, pending_key, receipt }
 	}
 
 	fn not_accepted(message: &str) -> Self {
 		Self {
-			completed_reset: None,
+			receipt: None,
 			inventory: None,
-			blocked: true,
-			operation_warning: true,
+			status: CardStatus::Blocked(message.into()),
 			pending_key: PendingKeyUpdate::Clear,
-			message: message.into(),
 		}
 	}
 }
@@ -378,7 +536,7 @@ struct CardRowView<'a> {
 	account: &'a AccountDto,
 	state: &'a CardRow,
 	revision: EntityRevision,
-	details_complete: bool,
+	explanation: Option<&'a str>,
 	menu: Option<MenuPalette>,
 }
 impl CardRowView<'_> {
@@ -388,85 +546,84 @@ impl CardRowView<'_> {
 		descriptor: ResetCardDescriptorDto,
 		cx: &mut Context<Shell>,
 	) -> Chip {
-		let Self { shell, account, state, revision, details_complete, menu } = *self;
+		let Self { shell, account, state, revision, explanation, menu } = *self;
 		let account_id = account.account_id.clone();
-		let armed = shell
-			.reset_cards
-			.confirmation
-			.as_ref()
-			.filter(|c| c.matches(&account_id, descriptor, revision));
-		let used = state.used.is_some_and(|(card, _)| card == descriptor);
-		let pending = state.consuming == Some(descriptor) && state.pending_key.is_some();
+		let valid = state.usable(account, descriptor);
+		let ready = valid && shell.reset_cards.permits_confirmation(&account_id);
+		let enabled = shell.accounts.can_manage && ready;
+		let busy = shell.accounts.controls_busy();
+		// A refresh only pauses confirmation. Retain the last valid appearance.
+		let refreshing =
+			valid && !ready && matches!(shell.reset_cards.working, Some(ResetWork::Read { .. }));
 		let expiry =
 			descriptor.expires_at_unix_seconds().map(date).unwrap_or_else(|| "No expiry".into());
-		let title = if used {
-			"✓ Used".into()
-		} else if pending {
-			"Using…".into()
-		} else if let Some(c) = armed {
-			format!(
-				"Use card ({}s)",
-				CONFIRMATION_WINDOW.as_secs().saturating_sub(c.started.elapsed().as_secs())
-			)
+		let selected = state.consuming.is_some_and(|(card, _)| card == descriptor);
+		let (phase, title) = if state.was_used(descriptor) {
+			(ChipPhase::Used, "✓ Used".into())
+		} else if selected && matches!(state.status, CardStatus::Using) {
+			(ChipPhase::Using, "Using…".into())
+		} else if selected && let CardStatus::Pending(operation) = state.status {
+			if operation == Some(ResetCardOperationResult::Prepared) {
+				(ChipPhase::Checking, "Pending…".into())
+			} else {
+				(ChipPhase::Checking, "Checking…".into())
+			}
+		} else if expired(descriptor) {
+			(ChipPhase::Available, "Expired".into())
+		} else if valid
+			&& let Some(c) = &shell.reset_cards.confirmation
+			&& c.matches(&account_id, descriptor, revision)
+		{
+			let remaining =
+				CONFIRMATION_WINDOW.as_secs().saturating_sub(c.started.elapsed().as_secs());
+
+			(ChipPhase::Armed, format!("Confirm ({remaining}s)"))
 		} else {
-			expiry.clone()
+			(ChipPhase::Available, expiry.clone())
 		};
-		let valid_card = !shell::account_needs_login(account)
-			&& !state.blocked
-			&& details_complete
-			&& account.account_revision == revision
-			&& !used
-			&& descriptor
-				.expires_at_unix_seconds()
-				.is_none_or(|expiry| expiry > OffsetDateTime::now_utc().unix_timestamp());
-		let ready = valid_card && shell.reset_cards.permits_confirmation(&account.account_id);
-		let enabled = shell.accounts.can_manage && ready;
-		let controls_busy = shell.accounts.controls_busy();
-		// An inventory read only blocks confirmation. Keep the last valid card's appearance.
-		let refreshing = valid_card
-			&& (shell.accounts.can_manage || controls_busy)
-			&& !state.operation_warning
-			&& state.pending_key.is_none()
-			&& matches!(
-				&shell.reset_cards.working,
-				Some(ResetWork::Read { account: reading, .. }) if reading == &account_id
-			);
-		let tip = if used {
-			"Card used.".to_owned()
-		} else if pending {
-			"Using reset card…".to_owned()
-		} else if state.blocked {
-			state.message.clone()
-		} else if !enabled {
-			"This reset card is unavailable.".to_owned()
-		} else if armed.is_some() {
-			"Click again to use this reset card.".to_owned()
-		} else {
-			"Click twice within five seconds to use this reset card.".to_owned()
+		let tip = match phase {
+			ChipPhase::Used => "Card used.",
+			ChipPhase::Using => "Using reset card…",
+			ChipPhase::Checking => explanation.unwrap_or("The reset request is pending."),
+			_ if matches!(state.status, CardStatus::Using)
+				|| (valid && matches!(shell.reset_cards.working, Some(ResetWork::Consume))) =>
+				"Wait for the current reset to finish.",
+			_ if shell::account_needs_login(account) => "Sign in again to use reset cards.",
+			_ if state.no_credit == Some(descriptor) => "This reset card is unavailable.",
+			_ if expired(descriptor) => "This reset card has expired.",
+			_ if !valid => explanation.unwrap_or("Checking reset card availability…"),
+			_ if refreshing => "Checking reset card availability…",
+			_ if !enabled => "This reset card is unavailable.",
+			ChipPhase::Armed => "Confirm to use one card. Press Esc to cancel.",
+			_ =>
+				"Click twice within five seconds to reset this account’s Codex limits with one card.",
 		};
-		let accessible = if descriptor.expires_at_unix_seconds().is_some() {
-			format!("Reset card, expires {expiry}")
+		let validity = if expired(descriptor) {
+			format!("Expired {expiry}")
+		} else if descriptor.expires_at_unix_seconds().is_some() {
+			format!("Expires {expiry}")
 		} else {
-			"Reset card, no expiry".into()
+			"No expiry".into()
 		};
-		let phase = if used {
-			ChipPhase::Used
-		} else if pending {
-			ChipPhase::Using
-		} else if armed.is_some() {
-			ChipPhase::Armed
-		} else {
-			ChipPhase::Available
+		let name = account.alias.as_str();
+		let confirmation =
+			(phase == ChipPhase::Armed).then(|| format!("Reset limits for {name}?\n{validity}."));
+		let hint = match &confirmation {
+			Some(target) => format!("{target}\n{tip}"),
+			None if phase == ChipPhase::Available && valid => format!("{validity}. {tip}"),
+			_ => tip.to_owned(),
 		};
 		let palette = menu.unwrap_or_else(MenuPalette::settings);
 		let key_account = account_id.clone();
 		let button = palette
 			.chip(index, phase, enabled)
-			.when(refreshing || (ready && controls_busy), |button| button.opacity(1.))
-			.aria_label(accessible)
-			.aria_description(tip.clone())
+			.when((refreshing && shell.accounts.can_manage) || (valid && busy), |button| {
+				button.opacity(1.)
+			})
+			.aria_label(format!("Reset card for {name}. {validity}."))
+			.aria_description(tip.to_owned())
 			.when(menu.is_none(), |button| {
-				button.h(gpui::px(24.)).px_2().tab_index(0).tab_stop(enabled)
+				button.h(typography::control_height(24.)).px_2().tab_index(0).tab_stop(enabled)
 			})
 			.id(SharedString::from(format!("reset-card-{}-{index}", account_id.as_str())))
 			.debug_selector({
@@ -474,26 +631,33 @@ impl CardRowView<'_> {
 
 				move || format!("reset-card-{}-{index}", id.as_str())
 			})
-			.hover_hint(tip)
-			.child(chip_label(expiry, title))
+			.status_hint(hint)
+			.child(chip_label(expiry, title, phase))
 			.on_click(cx.listener(move |shell, _, _, cx| {
 				cx.stop_propagation();
 
 				if enabled {
-					shell.tap_reset_card(account_id.clone(), descriptor, revision, cx);
+					shell.tap_reset_card(account_id.clone(), (descriptor, index), revision, cx);
 				}
 			}))
 			.on_key_down(cx.listener(move |shell, event: &KeyDownEvent, _, cx| {
+				if phase == ChipPhase::Armed && event.keystroke.key == "escape" {
+					cx.stop_propagation();
+					shell.reset_cards.cancel_confirmation();
+					cx.notify();
+
+					return;
+				}
 				if enabled
 					&& !event.is_held
 					&& ["enter", "space"].contains(&event.keystroke.key.as_str())
 				{
 					cx.stop_propagation();
-					shell.tap_reset_card(key_account.clone(), descriptor, revision, cx);
+					shell.tap_reset_card(key_account.clone(), (descriptor, index), revision, cx);
 				}
 			}));
 
-		(descriptor, enabled, button)
+		Chip { card: descriptor, enabled, confirmation, button }
 	}
 }
 
@@ -522,6 +686,7 @@ enum ChipPhase {
 	Available,
 	Armed,
 	Using,
+	Checking,
 	Used,
 }
 
@@ -580,29 +745,49 @@ impl Shell {
 			.cloned()
 	}
 
+	fn eligible_reset_account(
+		&self,
+		account: &EntityId,
+		descriptor: ResetCardDescriptorDto,
+		revision: EntityRevision,
+	) -> Option<&AccountDto> {
+		let row = self.reset_cards.rows.get(account)?;
+
+		self.accounts.accounts.iter().find(|a| {
+			&a.account_id == account
+				&& a.account_revision == revision
+				&& row.usable(a, descriptor)
+				&& row.contains(descriptor)
+		})
+	}
+
 	fn tap_reset_card(
 		&mut self,
 		account: EntityId,
-		descriptor: ResetCardDescriptorDto,
+		(descriptor, slot): (ResetCardDescriptorDto, usize),
 		revision: EntityRevision,
 		cx: &mut Context<Self>,
 	) {
-		let eligible = self.accounts.can_manage && self.reset_cards.rows.get(&account).is_some_and(|row| {
-            !row.blocked && self.reset_cards.permits_confirmation(&account)
-                && matches!(&row.inventory, Some(ResetCardInventoryResult::Available { account_revision, details_complete: true, cards, .. })
-                    if *account_revision == revision && cards.iter().any(|card| card.descriptor == descriptor))
-        }) && self.accounts.accounts.iter().any(|row| row.account_id == account && row.account_revision == revision && !shell::account_needs_login(row))
-            && descriptor.expires_at_unix_seconds().is_none_or(|expiry| expiry > OffsetDateTime::now_utc().unix_timestamp());
-
-		if !eligible {
+		if !self.accounts.can_manage || !self.reset_cards.permits_confirmation(&account) {
 			return;
 		}
+
+		let Some(target) = self.eligible_reset_account(&account, descriptor, revision) else {
+			return;
+		};
+
 		if !self
 			.reset_cards
 			.confirmation
 			.as_ref()
 			.is_some_and(|c| c.matches(&account, descriptor, revision))
 		{
+			if let Some(row) = self.reset_cards.rows.get_mut(&account)
+				&& !row.used_visible()
+			{
+				row.receipt = None;
+			}
+
 			self.reset_cards.confirmation =
 				Some(Confirmation { account, descriptor, revision, started: Instant::now() });
 
@@ -614,6 +799,7 @@ impl Shell {
 		let Some(profile) = self.reset_cards.profile.clone() else {
 			return;
 		};
+		let initial = self.account_quota_windows(target).map(|(_, q)| q);
 
 		self.reset_cards.confirmation = None;
 
@@ -622,23 +808,15 @@ impl Shell {
 		else {
 			return;
 		};
-		let fill = self
-			.accounts
-			.accounts
-			.iter()
-			.find(|row| row.account_id == account && row.account_revision == revision)
-			.map(|row| ResetFill {
-				revision,
-				initial: self.account_quota_windows(row).map(|(_, q)| q),
-				started: Instant::now(),
-				confirmed_at_micros: 0,
-			});
 		let row = self.reset_cards.rows.get_mut(&account).expect("eligible row");
 
-		row.pending_fill = fill;
+		row.pending_fill =
+			Some(ResetFill { revision, initial, started: Instant::now(), confirmed_at_micros: 0 });
 		row.pending_key = Some(key.clone());
-		row.consuming = Some(descriptor);
-		row.blocked = true;
+		// Retain the display position even if a pending read drops the card.
+		row.consuming = Some((descriptor, slot));
+		row.status = CardStatus::Using;
+		row.receipt = None;
 		// Continue reconciling this intent even if the account disappears on reconnect.
 		#[cfg(target_os = "macos")]
 		{
@@ -664,7 +842,7 @@ impl Shell {
 			if let Err(_) | Ok(ResetCardConsumeResponse::Rejected { .. }) = result {
 				#[cfg(target_os = "macos")]
 				if dispatch.retire().is_none() {
-					return Update::recovery_blocked();
+					return Update::recovery_blocked(None);
 				}
 
 				return Update::not_accepted(if result.is_err() {
@@ -708,7 +886,7 @@ impl Shell {
 				.reset_cards
 				.rows
 				.get(account)
-				.is_some_and(|row| row.operation_warning || row.pending_key.is_some()),
+				.is_some_and(|row| row.status.needs_attention() || row.pending_key.is_some()),
 		};
 
 		// An explicitly confirmed card takes priority over another account's inventory read.
@@ -720,12 +898,14 @@ impl Shell {
 				let result = match Builder::new_current_thread().enable_all().build() {
 					Ok(runtime) => runtime.block_on(work),
 					Err(_) => Update {
-						completed_reset: None,
+						receipt: None,
 						inventory: None,
-						blocked: true,
-						operation_warning,
+						status: if operation_warning {
+							CardStatus::Blocked("Reset cards are unavailable. Retrying…".into())
+						} else {
+							CardStatus::Unavailable
+						},
 						pending_key: failure_pending,
-						message: "Reset cards unavailable.".into(),
 					},
 				};
 				let _ = sender.send((account, result));
@@ -807,45 +987,16 @@ impl Shell {
 				self.reset_cards.working.take(),
 				Some(ResetWork::Read { obsolete_warning: true, .. })
 			);
+			let now = Instant::now();
 
-			if let Some(row) = self.reset_cards.rows.get_mut(&account) {
-				if let Some((_, key)) = &update.completed_reset
-					&& row.pending_key.as_ref() == Some(key)
-					&& let Some(mut fill) = row.pending_fill.take()
-				{
-					fill.started = Instant::now();
-					fill.confirmed_at_micros =
-						(OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000) as i64;
+			if let Some(row) = self.reset_cards.rows.get_mut(&account)
+				&& let Some(mut fill) = row.apply(update, obsolete_warning, now)
+			{
+				fill.started = now;
+				fill.confirmed_at_micros =
+					(OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000) as i64;
 
-					self.reset_cards.fills.insert(account.clone(), fill);
-
-					row.used = row.consuming.take().map(|card| (card, Instant::now()));
-					row.used_visible = row.used.is_some();
-				}
-
-				if !update.blocked {
-					row.pending_fill = None;
-					row.consuming = None;
-				}
-
-				let now = Instant::now();
-
-				row.accept_availability(
-					update.inventory,
-					update.blocked && !update.operation_warning,
-					now,
-				);
-
-				row.blocked = update.blocked;
-				row.operation_warning = update.operation_warning;
-
-				update.pending_key.apply(&mut row.pending_key);
-
-				row.message = update.message;
-				row.checked = (!obsolete_warning
-					|| row.operation_warning
-					|| row.availability_warning().is_none())
-				.then_some(now);
+				self.reset_cards.fills.insert(account, fill);
 			}
 
 			cx.notify();
@@ -903,11 +1054,7 @@ impl Shell {
 		if self.reset_cards.confirmation.is_some() {
 			if self.reset_cards.confirmation.as_ref().is_some_and(|c| {
 				c.started.elapsed() >= CONFIRMATION_WINDOW
-					|| !self
-						.accounts
-						.accounts
-						.iter()
-						.any(|a| a.account_id == c.account && a.account_revision == c.revision)
+					|| self.eligible_reset_account(&c.account, c.descriptor, c.revision).is_none()
 			}) {
 				self.reset_cards.confirmation = None;
 			}
@@ -916,10 +1063,14 @@ impl Shell {
 		}
 
 		for row in self.reset_cards.rows.values_mut() {
-			if row.used_visible
-				&& row.used.is_some_and(|(_, time)| time.elapsed() >= Duration::from_millis(350))
-			{
-				row.used_visible = false;
+			let duration = if row.used_visible() {
+				Duration::from_millis(1_200)
+			} else {
+				Duration::from_secs(5)
+			};
+
+			if row.receipt.is_some_and(|(_, time)| time.elapsed() >= duration) {
+				row.receipt = None;
 
 				cx.notify();
 			}
@@ -951,7 +1102,7 @@ pub(super) fn menu_row(
 	render_row(shell, account, Some(palette), cx)
 }
 
-fn chip_label(expiry: String, title: String) -> Div {
+fn chip_label(expiry: String, title: String, phase: ChipPhase) -> Div {
 	// Reserve both labels in one cell, as in the menu bar reset card.
 	let label = || gpui::div().col_start(1).row_start(1).whitespace_nowrap();
 
@@ -961,8 +1112,20 @@ fn chip_label(expiry: String, title: String) -> Div {
 		.text_center()
 		.font_features(ui_theme::tabular_figures())
 		.child(label().invisible().child(expiry))
-		.child(label().invisible().child(format!("Use card ({}s)", CONFIRMATION_WINDOW.as_secs())))
-		.child(label().child(title))
+		.child(label().invisible().child(format!("Confirm ({}s)", CONFIRMATION_WINDOW.as_secs())))
+		.child(
+			label()
+				.flex()
+				.items_center()
+				.justify_center()
+				.gap(gpui::px(3.))
+				.children(match phase {
+					ChipPhase::Using => Some(ui_loading::progress("Using reset card")),
+					ChipPhase::Checking => Some(ui_loading::progress("Checking reset card")),
+					_ => None,
+				})
+				.child(title),
+		)
 }
 
 fn render_row(
@@ -972,45 +1135,63 @@ fn render_row(
 	cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
 	let state = shell.reset_cards.rows.get(&account.account_id)?;
+	let feedback = state.feedback(menu.is_some(), Instant::now());
 	let notice = || {
-		let feedback = Feedback::warning(state.warning(menu.is_some(), Instant::now())?.to_owned());
+		let feedback = feedback.as_ref()?;
+		let id = format!("reset-card-feedback-{}", account.account_id.as_str());
 
-		ui_feedback::inline_feedback(
-			format!("reset-card-feedback-{}", account.account_id.as_str()),
-			"Reset cards",
-			&feedback,
-		)
-		.map(|notice| notice.into_any_element())
-	};
-	let Some(ResetCardInventoryResult::Available {
-		cards, details_complete, account_revision, ..
-	}) = &state.inventory
-	else {
-		return notice();
-	};
-	let mut descriptors: Vec<_> = cards
-		.iter()
-		.map(|card| card.descriptor)
-		.filter(|card| state.used_visible || !state.used.is_some_and(|(used, _)| used == *card))
-		.collect();
+		if let Some(palette) = menu {
+			let ink = match feedback.tone {
+				Tone::Warning | Tone::Error => palette.date,
+				_ => palette.accent,
+			};
+			let icon = feedback.tone.icon().size(gpui::px(12.)).text_color(ink);
 
-	if let Some((used, _)) = state.used
-		&& state.used_visible
-		&& !descriptors.contains(&used)
-	{
-		descriptors.push(used);
-	}
+			return Some(
+				account_feedback::detail(id, feedback.message.clone(), icon)
+					.text_color(palette.secondary)
+					.into_any_element(),
+			);
+		}
+
+		ui_feedback::inline_feedback(id, "", feedback).map(|notice| notice.into_any_element())
+	};
+	let Some((account_revision, descriptors)) = state.visible_cards() else { return notice() };
 
 	if descriptors.is_empty() {
-		return notice();
+		return notice().or_else(|| {
+			let empty = matches!(
+				state.inventory,
+				Some(ResetCardInventoryResult::Available {
+					details_complete: true,
+					reported_available_count: Some(0),
+					..
+				})
+			) && matches!(state.status, CardStatus::Ready)
+				&& account_revision == account.account_revision
+				&& !shell::account_needs_login(account);
+
+			empty.then(|| {
+				let ink = menu.unwrap_or_else(MenuPalette::settings).secondary;
+				let icon = workspace_symbols::icon_sized(Symbol::ResetCards, 11.);
+
+				account_feedback::detail(
+					format!("reset-cards-empty-{}", account.account_id.as_str()),
+					"No reset cards available.",
+					icon,
+				)
+				.text_color(ink)
+				.into_any_element()
+			})
+		});
 	}
 
 	let row = CardRowView {
 		shell,
 		account,
 		state,
-		revision: *account_revision,
-		details_complete: *details_complete,
+		revision: account_revision,
+		explanation: feedback.as_deref(),
 		menu,
 	};
 	let chips = descriptors
@@ -1038,7 +1219,7 @@ fn render_row(
 					.child(workspace_symbols::icon(Symbol::ResetCards))
 					.child("Reset cards"),
 			)
-			.children(chips.into_iter().map(|(_, _, chip)| chip))
+			.children(chips.into_iter().map(|chip| chip.button))
 			.into_any_element()
 	};
 
@@ -1048,6 +1229,7 @@ fn render_row(
 			.w_full()
 			.flex()
 			.flex_col()
+			.gap(gpui::px(if menu.is_some() { 4. } else { 8. }))
 			.child(strip)
 			.children(notice())
 			.into_any_element(),
@@ -1062,29 +1244,31 @@ fn terminal(state: ResetCardOperationResult) -> bool {
 	)
 }
 
-fn operation_presentation(
-	state: Option<ResetCardOperationResult>,
-	known_request: bool,
-) -> (bool, &'static str) {
+fn operation_feedback(state: Option<ResetCardOperationResult>) -> Feedback {
 	match state {
-		Some(ResetCardOperationResult::NotFound) if !known_request =>
-			(false, "Click twice within five seconds to use a card."),
 		Some(ResetCardOperationResult::Completed { outcome: ResetCardOutcome::Reset }) =>
-			(false, "Limits reset. Card used."),
+			Feedback::success("Limits reset. Card used."),
 		Some(ResetCardOperationResult::Completed {
 			outcome: ResetCardOutcome::AlreadyRedeemed,
-		}) => (false, "Selected card already used. No other card used."),
+		}) => Feedback::warning("This reset card was already used. No other card was used."),
 		Some(ResetCardOperationResult::Completed { outcome: ResetCardOutcome::NothingToReset }) =>
-			(false, "Nothing to reset. Card unused."),
+			Feedback::info("Codex found no limit to reset. The card was not used."),
 		Some(ResetCardOperationResult::Completed { outcome: ResetCardOutcome::NoCredit }) =>
-			(false, "Selected card unavailable. No other card used."),
+			Feedback::warning("This card is unavailable. No card was used."),
 		Some(ResetCardOperationResult::FailedBeforeEffect { .. }) =>
-			(false, "Stopped before redemption. Checking availability…"),
-		Some(ResetCardOperationResult::Prepared) => (true, "Request queued. Checking result…"),
+			Feedback::warning("The reset failed before the card was used."),
+		Some(ResetCardOperationResult::Prepared) => Feedback::info("The reset request is pending."),
 		Some(ResetCardOperationResult::EffectAmbiguous) =>
-			(true, "Checking the reset. Decodex won’t submit it again."),
-		_ => (true, "Checking the previous reset before another card can be used."),
+			Feedback::warning("The reset is unconfirmed. Decodex won’t submit it again."),
+		_ =>
+			Feedback::warning("Decodex is checking the last reset. Wait before using another card."),
 	}
+}
+
+fn expired(descriptor: ResetCardDescriptorDto) -> bool {
+	descriptor
+		.expires_at_unix_seconds()
+		.is_some_and(|expiry| expiry <= OffsetDateTime::now_utc().unix_timestamp())
 }
 
 fn date(seconds: i64) -> String {
@@ -1115,7 +1299,7 @@ async fn load(
 	let client = ResetCardClient::new(profile.clone());
 	#[cfg(target_os = "macos")]
 	let Some(path) = journal_path() else {
-		return Update::recovery_blocked();
+		return Update::recovery_blocked(None);
 	};
 	#[cfg(target_os = "macos")]
 	let journal = journal::load(&path);
@@ -1130,7 +1314,7 @@ async fn load(
 
 	#[cfg(target_os = "macos")]
 	if journal.blocked && known_key.is_none() {
-		return Update::recovery_blocked();
+		return Update::recovery_blocked(None);
 	}
 
 	let inventory = client.list(account.clone()).await.ok();
@@ -1151,12 +1335,7 @@ async fn load(
 		|| (state.is_some_and(terminal)
 			&& saved.as_ref().is_some_and(|attempt| attempt.retire(&path).is_none()))
 	{
-		let mut update = Update::recovery_blocked();
-
-		if let Some(state) = state {
-			update.message =
-				format!("{} {}", operation_presentation(Some(state), true).1, update.message);
-		}
+		let mut update = Update::recovery_blocked(state);
 
 		update.inventory = inventory;
 		update.pending_key = key.map_or(PendingKeyUpdate::Preserve, PendingKeyUpdate::Set);
@@ -1164,7 +1343,7 @@ async fn load(
 		return update;
 	}
 
-	Update::observed(account, inventory, state, key)
+	Update::observed(inventory, state, key)
 }
 
 #[cfg(test)]
@@ -1181,6 +1360,7 @@ mod tests {
 		client_lifecycle::ConnectionView,
 		shell::{
 			Shell,
+			menubar_panel::tests,
 			reset_cards::{
 				self,
 				ChipPhase::{Armed, Available, Used, Using},
@@ -1221,7 +1401,7 @@ mod tests {
 				(
 					Using,
 					false,
-					palette.accent.opacity(0.75),
+					palette.accent,
 					palette.accent.opacity(active_border),
 					palette.accent.opacity(active_fill),
 					1.,
@@ -1232,7 +1412,7 @@ mod tests {
 					palette.accent,
 					primary.opacity(idle_border),
 					primary.opacity(0.),
-					0.46,
+					1.,
 				),
 			] {
 				let mut chip = palette.chip(0, phase, enabled);
@@ -1244,6 +1424,245 @@ mod tests {
 				assert_eq!(style.opacity, Some(opacity));
 			}
 		}
+	}
+
+	#[gpui::test]
+	fn confirming_a_card_shows_only_current_progress_in_both_account_views(
+		cx: &mut TestAppContext,
+	) {
+		let (shell, visual) =
+			cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
+
+		shell.update(visual, |s, cx| {
+			s.visual_accounts_and_health();
+
+			let account = s.accounts.accounts[0].clone();
+			let id = account.account_id.clone();
+			let inventory = s.reset_cards.rows[&id].inventory.clone();
+			let Some(ResetCardInventoryResult::Available { cards, .. }) = &inventory else {
+				panic!("fixture reset cards");
+			};
+			let card = cards[0].descriptor;
+			let (sender, receiver) = mpsc::channel();
+
+			sender
+				.send((
+					id.clone(),
+					Update::observed(inventory, Some(ResetCardOperationResult::NotFound), None),
+				))
+				.unwrap();
+
+			s.reset_cards.updates = Some(receiver);
+
+			s.poll_reset_cards(cx);
+
+			s.reset_cards.profile = Some(tests::fixture_profile());
+
+			for _ in 0..2 {
+				s.tap_reset_card(id.clone(), (card, 0), account.account_revision, cx);
+			}
+
+			let row = &s.reset_cards.rows[&id];
+
+			assert!(row.pending_key.is_some());
+			assert_eq!(row.consuming, Some((card, 0)));
+
+			for menu in [true, false] {
+				assert_eq!(row.feedback(menu, Instant::now()), None);
+			}
+		});
+	}
+
+	#[gpui::test]
+	fn a_new_confirmation_replaces_the_last_result_and_requires_current_inventory(
+		cx: &mut TestAppContext,
+	) {
+		let (shell, visual) =
+			cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
+
+		shell.update(visual, |s, cx| {
+			s.visual_accounts_and_health();
+
+			let account = s.accounts.accounts[0].clone();
+			let id = account.account_id.clone();
+			let row = s.reset_cards.rows.get_mut(&id).unwrap();
+			let card = ResetCardDescriptorDto::new(1, 4_102_444_800).unwrap();
+			let key = IdempotencyKey::new("current-reset").unwrap();
+			let result =
+				ResetCardOperationResult::Completed { outcome: ResetCardOutcome::NothingToReset };
+			let now = Instant::now();
+
+			row.consuming = Some((card, 0));
+			row.pending_key = Some(key.clone());
+
+			row.apply(Update::observed(None, Some(result), Some(key)), false, now);
+
+			assert!(row.feedback(true, now).unwrap().contains("card was not used"));
+
+			let available = row.inventory.clone();
+
+			row.apply(
+				Update::observed(available, Some(ResetCardOperationResult::NotFound), None),
+				false,
+				now,
+			);
+			s.tap_reset_card(id.clone(), (card, 0), account.account_revision, cx);
+
+			assert!(s.reset_cards.confirmation.is_some());
+
+			let row = s.reset_cards.rows.get_mut(&id).unwrap();
+
+			assert!(row.feedback(true, now).is_none());
+
+			row.inventory = None;
+
+			s.reconcile_reset_card_selection(cx);
+
+			assert!(s.reset_cards.confirmation.is_none());
+		});
+	}
+
+	#[test]
+	fn only_the_current_request_can_finish_or_restart_its_feedback() {
+		let key = IdempotencyKey::new("current-reset").unwrap();
+		let old = IdempotencyKey::new("earlier-reset").unwrap();
+		let card = ResetCardDescriptorDto::new(1, 4_102_444_800).unwrap();
+		let result = ResetCardOperationResult::Completed { outcome: ResetCardOutcome::Reset };
+		let mut row = super::CardRow {
+			consuming: Some((card, 0)),
+			status: super::CardStatus::Using,
+			pending_key: Some(key.clone()),
+			..Default::default()
+		};
+		let now = Instant::now();
+
+		row.apply(Update::observed(None, Some(result), Some(old)), false, now);
+
+		assert_eq!(row.pending_key.as_ref(), Some(&key));
+		assert_eq!(row.consuming, Some((card, 0)));
+		assert!(row.receipt.is_none());
+
+		for (state, tone) in [
+			(ResetCardOperationResult::Prepared, crate::ui_feedback::Tone::Info),
+			(ResetCardOperationResult::EffectAmbiguous, crate::ui_feedback::Tone::Warning),
+		] {
+			row.apply(Update::observed(None, Some(state), Some(key.clone())), false, now);
+
+			assert_eq!(row.feedback(true, now).unwrap().tone, tone);
+			assert_eq!(row.pending_key.as_ref(), Some(&key));
+			assert!(row.status.blocked());
+		}
+
+		row.apply(Update::observed(None, Some(result), Some(key.clone())), false, now);
+
+		assert!(row.was_used(card));
+		assert!(row.used_visible());
+		assert_eq!(row.feedback(true, now).unwrap().tone, crate::ui_feedback::Tone::Success);
+
+		row.receipt = None;
+
+		row.apply(Update::observed(None, Some(result), Some(key)), false, now);
+
+		assert!(row.receipt.is_none());
+		assert!(row.was_used(card));
+	}
+
+	#[gpui::test]
+	fn a_removed_card_shows_success_in_its_original_position(cx: &mut TestAppContext) {
+		let (shell, visual) =
+			cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
+
+		shell.update(visual, |s, _| {
+			s.visual_accounts_and_health();
+
+			for (slot, account) in s.accounts.accounts.iter().take(2).enumerate() {
+				let row = s.reset_cards.rows.get_mut(&account.account_id).unwrap();
+				let key = IdempotencyKey::new("completed-card").unwrap();
+				let result =
+					ResetCardOperationResult::Completed { outcome: ResetCardOutcome::Reset };
+				let original = row.visible_cards().unwrap();
+				let mut inventory = row.inventory.clone();
+				let Some(ResetCardInventoryResult::Available { cards, .. }) = &mut inventory else {
+					panic!("fixture inventory");
+				};
+				let card = cards.remove(slot).descriptor;
+
+				row.consuming = Some((card, slot));
+				row.pending_key = Some(key.clone());
+
+				row.apply(
+					Update::observed(inventory, Some(result), Some(key)),
+					false,
+					Instant::now(),
+				);
+
+				assert_eq!(row.visible_cards().unwrap(), original);
+				assert!(!row.usable(account, card));
+
+				row.receipt = None;
+
+				assert_eq!(row.visible_cards().unwrap().1, [original.1[1 - slot]]);
+			}
+		});
+	}
+
+	#[gpui::test]
+	fn a_refused_card_waits_for_fresh_inventory_without_blocking_its_neighbor(
+		cx: &mut TestAppContext,
+	) {
+		let (shell, visual) =
+			cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
+
+		shell.update(visual, |s, cx| {
+			s.visual_accounts_and_health();
+
+			let account = s.accounts.accounts[0].clone();
+			let id = account.account_id.clone();
+			let row = s.reset_cards.rows.get_mut(&id).unwrap();
+			let inventory = row.inventory.clone();
+			let card = ResetCardDescriptorDto::new(1, 4_102_444_800).unwrap();
+			let other = ResetCardDescriptorDto::new(2, 4_105_123_200).unwrap();
+			let key = IdempotencyKey::new("refused-card").unwrap();
+			let now = Instant::now();
+			let result =
+				ResetCardOperationResult::Completed { outcome: ResetCardOutcome::NoCredit };
+
+			row.pending_key = Some(key.clone());
+			row.consuming = Some((card, 0));
+
+			row.apply(
+				Update::observed(
+					inventory.clone(),
+					Some(ResetCardOperationResult::Prepared),
+					Some(key.clone()),
+				),
+				false,
+				now,
+			);
+
+			assert!(row.feedback(true, now).is_none(), "the card already shows progress");
+			assert!(!row.usable(&account, other));
+
+			row.apply(Update::observed(inventory.clone(), Some(result), Some(key)), false, now);
+
+			assert!(row.feedback(true, now).unwrap().contains("unavailable"));
+			assert!(!row.usable(&account, card));
+			assert!(row.usable(&account, other));
+
+			s.tap_reset_card(id.clone(), (card, 0), account.account_revision, cx);
+
+			assert!(s.reset_cards.confirmation.is_none());
+
+			let row = s.reset_cards.rows.get_mut(&id).unwrap();
+
+			row.apply(
+				Update::observed(inventory, Some(ResetCardOperationResult::NotFound), None),
+				false,
+				now,
+			);
+
+			assert!(row.usable(&account, card));
+		});
 	}
 
 	#[gpui::test]
@@ -1342,10 +1761,8 @@ mod tests {
 			s.reset_cards.rows.insert(
 				third.account_id.clone(),
 				super::CardRow {
-					blocked: true,
-					operation_warning: true,
+					status: super::CardStatus::Pending(None),
 					pending_key: Some(key.clone()),
-					message: "Checking the reset.".into(),
 					checked: Some(now),
 					..Default::default()
 				},
@@ -1375,13 +1792,12 @@ mod tests {
 
 			assert!(super::menu_row(s, third, palette, cx).is_some());
 			assert_eq!(s.reset_cards.rows[&third.account_id].pending_key.as_ref(), Some(&key));
-			assert!(s.reset_cards.rows[&third.account_id].blocked);
+			assert!(s.reset_cards.rows[&third.account_id].status.blocked());
 
 			sender
 				.send((
 					second.account_id.clone(),
 					Update::observed(
-						second.account_id.clone(),
 						Some(failure.clone()),
 						Some(ResetCardOperationResult::NotFound),
 						None,
@@ -1398,12 +1814,7 @@ mod tests {
 				sender
 					.send((
 						account.account_id.clone(),
-						Update::observed(
-							account.account_id.clone(),
-							inventory,
-							Some(ResetCardOperationResult::NotFound),
-							None,
-						),
+						Update::observed(inventory, Some(ResetCardOperationResult::NotFound), None),
 					))
 					.unwrap();
 
@@ -1414,11 +1825,11 @@ mod tests {
 				assert!(super::menu_row(s, first, palette, cx).is_some());
 
 				let second_warning =
-					s.reset_cards.rows[&second.account_id].warning(true, Instant::now());
+					s.reset_cards.rows[&second.account_id].feedback(true, Instant::now());
 
 				assert_eq!(
-					second_warning,
-					(account == second).then_some("The provider returned incomplete card details.")
+					second_warning.as_deref(),
+					(account == second).then_some("Reset card details are incomplete. Retrying…")
 				);
 			}
 		});
@@ -1453,7 +1864,7 @@ mod tests {
 				row.pending_key.is_none(),
 				"a rejected request cannot have a durable receipt to poll"
 			);
-			assert!(row.blocked, "fresh account availability is still required");
+			assert!(row.status.blocked(), "fresh account availability is still required");
 			assert!(s.reset_cards.fills.is_empty());
 			assert!(s.reset_cards.updates.is_none(), "polling must not resend the command");
 
@@ -1463,12 +1874,7 @@ mod tests {
 			sender
 				.send((
 					account.clone(),
-					Update::observed(
-						account.clone(),
-						inventory,
-						Some(ResetCardOperationResult::NotFound),
-						None,
-					),
+					Update::observed(inventory, Some(ResetCardOperationResult::NotFound), None),
 				))
 				.unwrap();
 
@@ -1477,7 +1883,7 @@ mod tests {
 			s.poll_reset_cards(cx);
 
 			assert!(
-				!s.reset_cards.rows[&account].blocked,
+				!s.reset_cards.rows[&account].status.blocked(),
 				"a fresh inventory and no operation restore explicit confirmation"
 			);
 			assert!(s.reset_cards.rows[&account].pending_key.is_none());
@@ -1509,7 +1915,6 @@ mod tests {
 
 	#[test]
 	fn failed_or_uncertain_status_reads_keep_the_exact_request() {
-		let account = EntityId::new("21000000-0000-4000-8000-000000000099").unwrap();
 		let key = IdempotencyKey::new("uncertain-request").unwrap();
 
 		for state in [
@@ -1517,10 +1922,10 @@ mod tests {
 			Some(ResetCardOperationResult::NotFound),
 			Some(ResetCardOperationResult::EffectAmbiguous),
 		] {
-			let update = Update::observed(account.clone(), None, state, Some(key.clone()));
+			let update = Update::observed(None, state, Some(key.clone()));
 
-			assert!(update.blocked);
-			assert!(update.operation_warning);
+			assert!(update.status.blocked());
+			assert!(update.status.needs_attention());
 			assert!(
 				matches!(update.pending_key, PendingKeyUpdate::Set(ref current) if current == &key)
 			);
@@ -1529,49 +1934,50 @@ mod tests {
 
 	#[test]
 	fn missing_inventory_keeps_redemption_blocked() {
-		let account = EntityId::new("21000000-0000-4000-8000-000000000099").unwrap();
-
 		for state in [Some(ResetCardOperationResult::NotFound), None] {
-			let update = Update::observed(account.clone(), None, state, None);
+			let update = Update::observed(None, state, None);
 
-			assert!(update.blocked, "a failed inventory read must not re-enable stale cards");
-			assert!(!update.operation_warning);
+			assert!(
+				update.status.blocked(),
+				"a failed inventory read must not re-enable stale cards"
+			);
+			assert!(!update.status.needs_attention());
 
 			let now = Instant::now();
-			let mut row = super::CardRow {
-				blocked: update.blocked,
-				message: update.message,
-				checked: Some(now),
-				..Default::default()
-			};
+			let mut row =
+				super::CardRow { status: update.status, checked: Some(now), ..Default::default() };
 
 			row.accept_availability(update.inventory, true, now);
 
-			assert_eq!(row.warning(true, now), None);
+			assert_eq!(row.feedback(true, now), None);
 			assert_eq!(
-				row.warning(true, now + super::INVENTORY_WARMUP),
-				Some("Could not load reset card status.")
+				row.feedback(true, now + super::INVENTORY_WARMUP).as_deref(),
+				Some("Could not check reset card status. Retrying…")
 			);
 		}
 	}
 
 	#[test]
 	fn missing_or_ambiguous_receipts_block_new_redemption() {
-		assert!(reset_cards::operation_presentation(None, false).0);
-		assert!(
-			reset_cards::operation_presentation(
-				Some(ResetCardOperationResult::EffectAmbiguous),
-				true
-			)
-			.0
-		);
-		assert!(
-			reset_cards::operation_presentation(Some(ResetCardOperationResult::NotFound), true).0
-		);
-		assert!(
-			!reset_cards::operation_presentation(Some(ResetCardOperationResult::NotFound), false).0
-		);
+		let inventory = Some(ResetCardInventoryResult::Unavailable {
+			error: ResetCardError::ProviderUnavailable,
+		});
+
+		for state in [
+			None,
+			Some(ResetCardOperationResult::EffectAmbiguous),
+			Some(ResetCardOperationResult::NotFound),
+		] {
+			let key = IdempotencyKey::new("existing-reset").unwrap();
+
+			assert!(Update::observed(inventory.clone(), state, Some(key)).status.blocked());
+			assert_eq!(
+				Update::observed(inventory.clone(), state, None).status.blocked(),
+				state != Some(ResetCardOperationResult::NotFound)
+			);
+		}
 	}
+
 	#[test]
 	fn confirmation_is_bound_to_account_card_revision_and_deadline() {
 		let id = EntityId::new("21000000-0000-4000-8000-000000000099").unwrap();
@@ -1592,6 +1998,7 @@ mod tests {
 
 		assert!(!c.matches(&id, card, EntityRevision(1)));
 	}
+
 	#[test]
 	fn completed_receipt_reports_the_exact_outcome() {
 		let state =
@@ -1599,24 +2006,242 @@ mod tests {
 
 		assert!(reset_cards::terminal(state));
 
-		let (blocked, message) = reset_cards::operation_presentation(Some(state), true);
+		let feedback = reset_cards::operation_feedback(Some(state));
 
-		assert!(!blocked);
-		assert!(message.contains("Card unused"));
+		assert!(feedback.contains("card was not used"));
 	}
 }
 #[cfg(test)]
 mod render_tests {
-	use std::{thread, time::Duration};
+	use std::{
+		cell::RefCell,
+		rc::Rc,
+		thread,
+		time::{Duration, Instant},
+	};
 
 	use gpui::{self, Modifiers, MouseButton, TestAppContext};
 
 	use crate::{
 		client_lifecycle::ConnectionView,
-		shell::{Destination, Shell},
+		shell::{Destination, Shell, menubar_panel::MenuBarPanel},
 		ui_frame,
 	};
-	use decodex_protocol::AccountQuotaStateDto;
+	use decodex_protocol::{
+		AccountQuotaStateDto, ResetCardDescriptorDto, ResetCardInventoryResult,
+		ResetCardOperationResult, ResetCardOutcome,
+	};
+
+	#[gpui::test]
+	fn empty_label_requires_a_confirmed_zero_count(cx: &mut TestAppContext) {
+		let (shell, w) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
+		let id = shell.update(w, |s, cx| {
+			s.open_settings(Destination::Accounts, cx);
+			s.visual_accounts_and_health();
+			s.accounts.accounts.truncate(1);
+
+			let id = s.accounts.accounts[0].account_id.clone();
+
+			s.expanded_accounts.insert(id.clone());
+
+			id
+		});
+
+		w.simulate_resize(gpui::size(gpui::px(1_200.), gpui::px(900.)));
+
+		let selector = "reset-cards-empty-70000000-0000-4000-8000-000000000001";
+
+		for (count, complete, visible) in
+			[(Some(0), true, true), (None, true, false), (Some(0), false, false)]
+		{
+			shell.update(w, |s, cx| {
+				let row = s.reset_cards.rows.get_mut(&id).unwrap();
+				let Some(ResetCardInventoryResult::Available {
+					cards,
+					reported_available_count,
+					details_complete,
+					..
+				}) = &mut row.inventory
+				else {
+					panic!("missing inventory fixture");
+				};
+
+				cards.clear();
+
+				*reported_available_count = count;
+				*details_complete = complete;
+
+				cx.notify();
+			});
+
+			settle(w);
+
+			assert_eq!(w.debug_bounds(selector).is_some(), visible);
+		}
+	}
+
+	#[gpui::test]
+	fn menu_progress_keeps_the_chip_and_next_account_in_place(cx: &mut TestAppContext) {
+		let (shell, _) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
+		let frames = Rc::new(RefCell::new(Vec::new()));
+		let record = frames.clone();
+		let (_panel, w) = cx.add_window_view(|_, cx| {
+			MenuBarPanel::new(shell.downgrade(), cx).with_layout(Rc::new(move |_, layout| {
+				record.replace(layout.cards.iter().map(|c| c.bounds).collect());
+			}))
+		});
+
+		shell.update(w, |s, cx| {
+			s.visual_accounts_and_health();
+
+			s.menu_accounts.visible = true;
+
+			cx.notify();
+		});
+
+		settle(w);
+
+		let pointer = frames.borrow()[1].origin + gpui::point(gpui::px(35.), gpui::px(14.));
+
+		w.simulate_click(pointer, Default::default());
+
+		settle(w);
+
+		let selector = "reset-card-70000000-0000-4000-8000-000000000001-0";
+		let detail = "reset-card-feedback-70000000-0000-4000-8000-000000000001";
+		let chip = w.debug_bounds(selector).unwrap();
+		let original = frames.borrow().clone();
+
+		w.simulate_click(chip.center(), Default::default());
+
+		settle(w);
+
+		assert!(shell.read_with(w, |s, _| s.reset_cards.confirmation.is_some()));
+		assert_eq!(w.debug_bounds(selector), Some(chip));
+
+		w.simulate_keystrokes("escape");
+
+		settle(w);
+
+		assert!(shell.read_with(w, |s, _| s.reset_cards.confirmation.is_none()));
+		assert_eq!(w.debug_bounds(selector), Some(chip));
+
+		w.simulate_click(chip.center(), Default::default());
+
+		settle(w);
+
+		assert!(shell.read_with(w, |s, _| s.reset_cards.confirmation.is_some()));
+
+		w.simulate_click(pointer, Default::default());
+
+		settle(w);
+
+		assert!(shell.read_with(w, |s, _| s.reset_cards.confirmation.is_none()));
+
+		w.simulate_click(pointer, Default::default());
+
+		settle(w);
+
+		for phase in [super::ChipPhase::Using, super::ChipPhase::Used] {
+			shell.update(w, |s, cx| {
+				let card = ResetCardDescriptorDto::new(1, 4_102_444_800).unwrap();
+				let id = &s.accounts.accounts[0].account_id;
+				let row = s.reset_cards.rows.get_mut(id).unwrap();
+
+				s.reset_cards.confirmation = None;
+
+				if phase == super::ChipPhase::Using {
+					row.status = super::CardStatus::Using;
+					row.consuming = Some((card, 0));
+				} else {
+					row.status = super::CardStatus::Ready;
+					row.consuming = None;
+					row.used = Some((card, 0));
+					row.receipt = Some((
+						ResetCardOperationResult::Completed { outcome: ResetCardOutcome::Reset },
+						Instant::now(),
+					));
+				}
+
+				cx.notify();
+			});
+
+			settle(w);
+
+			assert_eq!(w.debug_bounds(selector), Some(chip));
+			assert!(w.debug_bounds(detail).is_none());
+			assert_eq!(*frames.borrow(), original);
+		}
+
+		shell.update(w, |s, cx| {
+			let id = &s.accounts.accounts[0].account_id;
+			let row = s.reset_cards.rows.get_mut(id).unwrap();
+
+			row.status = super::CardStatus::Blocked(
+				"Decodex cannot verify this reset. Keep the recovery file for support.".into(),
+			);
+			row.receipt = None;
+			row.used = None;
+
+			cx.notify();
+		});
+
+		settle(w);
+
+		let message = w.debug_bounds(detail).unwrap();
+		let cards = frames.borrow().clone();
+
+		assert!(message.top() > chip.bottom());
+		assert!(message.left() >= cards[1].left() && message.right() <= cards[1].right());
+		assert!(message.bottom() < cards[1].bottom() && cards[1].bottom() < cards[2].top());
+
+		verify_folded_warning(shell, w, pointer);
+	}
+
+	fn settle(w: &mut gpui::VisualTestContext) {
+		w.update(ui_frame::draw_current_frame);
+		w.executor().advance_clock(Duration::from_millis(260));
+		w.update(ui_frame::draw_frame);
+	}
+
+	fn verify_folded_warning(
+		shell: gpui::Entity<Shell>,
+		w: &mut gpui::VisualTestContext,
+		pointer: gpui::Point<gpui::Pixels>,
+	) {
+		let trigger = "menu-account-notice-70000000-0000-4000-8000-000000000001";
+
+		assert!(w.debug_bounds(trigger).is_none(), "the expanded warning is already visible");
+
+		w.simulate_click(pointer, Default::default());
+
+		settle(w);
+
+		let warning = w.debug_bounds(trigger).expect("a folded account keeps its reset warning");
+
+		w.simulate_resize(gpui::size(gpui::px(288.), warning.bottom() + gpui::px(16.)));
+		w.update(ui_frame::draw_current_frame);
+		w.simulate_click(warning.center(), Default::default());
+
+		settle(w);
+
+		let popup = w.debug_bounds("menu-notice-detail").expect("folded reset warning");
+
+		assert!(popup.bottom() <= warning.top(), "leave the notice button visible");
+
+		shell.update(w, |s, cx| {
+			let id = &s.accounts.accounts[0].account_id;
+
+			s.reset_cards.rows.get_mut(id).unwrap().status = super::CardStatus::Ready;
+
+			cx.notify();
+		});
+
+		settle(w);
+
+		assert!(w.debug_bounds(trigger).is_none());
+		assert!(w.debug_bounds("menu-notice-detail").is_none());
+	}
 
 	#[gpui::test]
 	fn quota_rows_align_reset_values_and_hide_inapplicable_windows(cx: &mut TestAppContext) {
@@ -1851,8 +2476,9 @@ mod render_tests {
 		assert!(visual.debug_bounds("reset-card-70000000-0000-4000-8000-000000000002-0").is_some());
 
 		shell.update(visual, |s, cx| {
-			s.reset_cards.confirmation = None;
-			s.reset_cards.rows.get_mut(&second).unwrap().blocked = true;
+			assert!(s.reset_cards.confirmation.is_none(), "collapsing cancels confirmation");
+
+			s.reset_cards.rows.get_mut(&second).unwrap().status = super::CardStatus::Unavailable;
 
 			cx.notify();
 		});
