@@ -1,6 +1,6 @@
 //! Keep fixed ink, live actor pixels, and accessible targets in separate layers.
 use super::{
-	Camera, ConnectionLabel, GRID, Layout, Node, Presentation, Stage,
+	Camera, ConnectionLabel, GRID, Layout, Node, Stage,
 	camera::Target,
 	card,
 	geometry::lines,
@@ -292,35 +292,23 @@ fn links(stage: Stage, clock: Signal<Instant>, start: Instant) -> Painter {
 	let mut p = Painter::new();
 	let graph = stage.picture.get().0;
 	let c = stage.camera.get();
-	let picked = stage.picked.get().key().to_owned();
-	let context = stage.hover.get().unwrap_or(picked);
-	let together = stage.options.get().presentation == Presentation::Together;
-	let focus = groups::focus(&graph, (!context.is_empty()).then_some(&context));
+	let picked = stage.picked.get();
+	let context = stage.hover.get().unwrap_or_else(|| picked.key().to_owned());
 	let pos = |(x, y): (f32, f32)| (x * c.zoom + c.pan.0, y * c.zoom + c.pan.1);
 	let pt = |q| {
 		let (x, y) = pos(q);
 		point(px(x), px(y))
 	};
-	for edge in graph.connections() {
-		let Some(route) = graph.paths.get(&edge.id).filter(|r| r.is_visible()) else { continue };
-		let fact = graph.current_edge(&edge);
+	for link in graph.links(
+		c,
+		&context,
+		&picked,
+		stage.options.get().presentation,
+		stage.client.connected.get(),
+	) {
+		let super::links::Link { base: edge, fact, route, active, local, alpha: a, label } = link;
 		let reverse = (fact.from != edge.from).then(|| route.reversed());
 		let path = reverse.as_ref().unwrap_or(route);
-		let Some(target) = graph.nodes.iter().find(|n| n.key == fact.to) else { continue };
-		let active = fact.executing(target, stage.client.connected.get());
-		let local = edge.from == context || edge.to == context;
-		let detail = local || active;
-		let related = focus.get(&edge.id).copied();
-		if (together && related.is_none() || !edge.kind.hierarchy()) && !detail {
-			continue;
-		}
-		let a = related.unwrap_or(if local {
-			0.95
-		} else if !context.is_empty() {
-			0.19
-		} else {
-			0.66
-		});
 		let color = if local {
 			palette().blue
 		} else if active {
@@ -379,18 +367,14 @@ fn links(stage: Stage, clock: Signal<Instant>, start: Instant) -> Painter {
 				p = p.stroke().restore();
 			}
 		}
-		if local
-			&& graph.layout.full_detail()
-			&& let Some(b) = graph.connection_label_bounds(&edge, path)
-		{
-			let label = graph.connection_label(&edge);
-			let (x, y) = pos(((b[0] + b[2]) / 2., (b[1] + b[3]) / 2.));
-			p = typeface(p, ConnectionLabel::FONT_SIZE)
+		if let Some((label, r)) = label {
+			let (x, y) = (r.x + r.width / 2., r.y + r.height / 2.);
+			p = typeface(p, ConnectionLabel::FONT_SIZE * c.zoom)
 				.begin_path()
-				.round_rect(box_at(x - label.width / 2., y - 9., label.width, 18.), px(6.))
+				.round_rect(box_at(r.x, r.y, r.width, r.height), px(3. * c.zoom))
 				.fill_color(rgba(palette().surface_overlay_material))
 				.fill()
-				.fill_color(rgb(ink()))
+				.fill_color(rgb(fact.color))
 				.fill_text(&label.text, x, y);
 		}
 	}
@@ -515,6 +499,23 @@ fn targets(stage: Stage) -> View {
 					.accessibility_description(last.text.clone());
 			}
 			result = result.child(control.on_press(move || stage.pick(&key, false)));
+		}
+		for link in graph.links(
+			camera,
+			&focus,
+			&picked,
+			stage.options.get().presentation,
+			stage.client.connected.get(),
+		) {
+			let r = link.target(camera);
+			if r.x > width || r.y > height || r.x + r.width < 0. || r.y + r.height < 0. {
+				continue;
+			}
+			let edge = link.base.clone();
+			result = result.child(
+				target(r.x, r.y, r.width, r.height, graph.describe(&edge))
+					.on_press(move || stage.inspect(&edge)),
+			);
 		}
 		if !graph.layout.points() {
 			for scope in &graph.scopes {

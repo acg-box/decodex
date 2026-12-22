@@ -1,0 +1,148 @@
+//! Use the same visible route and caption for painting, keyboard access and pointer hits.
+use super::{
+	Camera, ConnectionLabel, Edge, Graph, Inspection, Presentation, Route, card::Rect, groups,
+};
+
+pub(super) struct Link<'a> {
+	pub base: &'a Edge,
+	pub fact: &'a Edge,
+	pub route: &'a Route,
+	pub active: bool,
+	pub local: bool,
+	pub alpha: f32,
+	pub label: Option<(ConnectionLabel, Rect)>,
+}
+
+impl Link<'_> {
+	pub fn target(&self, camera: Camera) -> Rect {
+		if let Some((_, rect)) = &self.label {
+			return *rect;
+		}
+		// A hierarchy route has no caption until selected. A keyboard user
+		// can still focus the line at its midpoint and open its records.
+		let (x, y) = self.route.at(0.5);
+		Rect {
+			x: x * camera.zoom + camera.pan.0 - 9.,
+			y: y * camera.zoom + camera.pan.1 - 9.,
+			width: 18.,
+			height: 18.,
+		}
+	}
+
+	pub fn contains(&self, camera: Camera, x: f32, y: f32) -> bool {
+		if self.label.as_ref().is_some_and(|(_, rect)| rect.contains(x, y)) {
+			return true;
+		}
+		// Test the actual painted curves. Samples can be more than a click target apart.
+		let (x, y, r) =
+			((x - camera.pan.0) / camera.zoom, (y - camera.pan.1) / camera.zoom, 5. / camera.zoom);
+		self.route.ink.iter().any(|c| c.intersects_bounds([x - r, y - r, x + r, y + r]))
+	}
+}
+
+impl Graph {
+	pub(super) fn links(
+		&self,
+		camera: Camera,
+		context: &str,
+		picked: &Inspection,
+		presentation: Presentation,
+		connected: bool,
+	) -> Vec<Link<'_>> {
+		let focus = groups::focus(self, (!context.is_empty()).then_some(context));
+		self.bases()
+			.into_iter()
+			.filter_map(|base| {
+				let route = self.paths.get(&base.id).filter(|r| r.is_visible())?;
+				let selected = matches!(picked,Inspection::Connection{from,to,..}
+				if (&base.from==from && &base.to==to)||(&base.from==to && &base.to==from));
+				let local = selected || base.from == context || base.to == context;
+				let related = focus.get(&base.id).copied();
+				let running = if connected {
+					self.edges.iter().rev().find(|e| e.in_progress && e.same_pair(base)).or_else(
+						|| {
+							let target = self.nodes.iter().find(|n| n.key == base.to)?;
+							base.executing(target, true).then_some(base)
+						},
+					)
+				} else {
+					None
+				};
+				let active = running.is_some();
+				if !local
+					&& !active
+					&& (!base.kind.hierarchy()
+						|| (presentation == Presentation::Together && related.is_none()))
+				{
+					return None;
+				}
+				let fact = running
+					.or_else(|| {
+						self.edges.iter().rev().find(|e| !e.kind.hierarchy() && e.same_pair(base))
+					})
+					.unwrap_or(base);
+				let alpha = related.unwrap_or(if local {
+					0.95
+				} else if context.is_empty() {
+					0.66
+				} else {
+					0.19
+				});
+				let label = if (selected || (!base.kind.hierarchy() && (local || active)))
+					&& !self.layout.points()
+					&& presentation == Presentation::Links
+				{
+					self.connection_label_bounds(base, route).map(|[x, y, right, bottom]| {
+						let label = self.connection_label(base);
+						let rect = Rect {
+							x: x * camera.zoom + camera.pan.0,
+							y: y * camera.zoom + camera.pan.1,
+							width: (right - x) * camera.zoom,
+							height: (bottom - y) * camera.zoom,
+						};
+						(label, rect)
+					})
+				} else {
+					None
+				};
+				Some(Link { base, fact, route, active, local, alpha, label })
+			})
+			.collect()
+	}
+
+	fn title_for(&self, key: &str) -> &str {
+		self.nodes.iter().find(|n| n.key == key).map_or("Agent", |n| n.title.as_str())
+	}
+
+	pub(super) fn describe(&self, edge: &Edge) -> String {
+		let count = self.edges.iter().filter(|e| e.same_pair(edge)).count();
+		let (a, b) = (self.title_for(&edge.from), self.title_for(&edge.to));
+		if count > 1 {
+			format!("Relationship records for {a} and {b} ({count})")
+		} else {
+			format!("{} from {a} to {b}", edge.label)
+		}
+	}
+
+	pub(super) fn inspect(&self, edge: &Edge) -> Inspection {
+		inspect(&self.edges, edge, |key| self.title_for(key))
+	}
+}
+
+pub(super) fn inspect<'a>(
+	edges: &[Edge],
+	edge: &Edge,
+	title: impl Fn(&str) -> &'a str,
+) -> Inspection {
+	let records = edges
+		.iter()
+		.filter(|e| e.same_pair(edge))
+		.map(|e| super::super::Record {
+			direction: format!("{} → {}", title(&e.from), title(&e.to)),
+			label: e.label.clone(),
+			detail: e.detail.clone(),
+			source: e.source.clone(),
+		})
+		.collect();
+	Inspection::Connection { from: edge.from.clone(), to: edge.to.clone(), records }
+}

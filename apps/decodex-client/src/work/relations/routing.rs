@@ -1018,8 +1018,64 @@ mod tests {
 			kind: Kind::Assigned,
 			color: 0,
 			label: "Owner".into(),
+			source: None,
 			detail: String::new(),
 		}
+	}
+
+	#[test]
+	fn one_route_exposes_both_directions_and_its_entire_click_target() {
+		use crate::work::relations::{Camera, Graph, Inspection, Layout, Presentation};
+		let camera = Camera { zoom: 0.85, pan: (32., 16.) };
+		let nodes = vec![node("parent", 0., 0.), node("child", 640., 0.)];
+		let start = edge("parent", "child");
+		let mut reply = edge("child", "parent");
+		reply.kind = Kind::Returned;
+		reply.label = "Result available".into();
+		reply.detail = "A short note.".into();
+		let paths = Cache::default().paths(&nodes, std::slice::from_ref(&start), &[]);
+		let graph = Graph {
+			layout: Layout::new(camera.zoom),
+			nodes,
+			edges: vec![start, reply],
+			paths,
+			scopes: vec![],
+		};
+		let overview = Inspection::Overview;
+		assert!(graph.links(camera, "", &overview, Presentation::Together, true).is_empty());
+		let lines = graph.links(camera, "", &overview, Presentation::Links, true);
+		assert_eq!(lines.len(), 1);
+		let line = &lines[0];
+		assert!(line.label.is_none());
+		let target = line.target(camera);
+		assert!(line.contains(camera, target.x + target.width / 2., target.y + target.height / 2.));
+		assert_eq!(graph.describe(line.base), "Relationship records for parent and child (2)");
+		let (a, b) = line
+			.route
+			.samples
+			.windows(2)
+			.find_map(|p| ((p[1].1 - p[0].1) * camera.zoom > 10.).then_some((p[0].0, p[1].0)))
+			.unwrap();
+		let x = (a.0 + b.0) * camera.zoom / 2. + camera.pan.0;
+		let y = (a.1 + b.1) * camera.zoom / 2. + camera.pan.1;
+		assert!(line.contains(camera, x, y));
+		assert!(!line.contains(camera, x, y + 14.));
+		let picked = graph.inspect(line.base);
+		let Inspection::Connection { records, .. } = &picked else {
+			panic!("expected a selected connection")
+		};
+		assert_eq!(records.len(), 2);
+		assert_eq!(records[0].direction, "parent → child");
+		assert_eq!(records[1].direction, "child → parent");
+		assert_eq!(records[1].detail, "A short note.");
+		let visible = graph.links(camera, "child", &picked, Presentation::Links, true);
+		let (label, rect) = visible[0].label.as_ref().unwrap();
+		assert_eq!(label.text, "2");
+		assert!((rect.width - camera.zoom * label.width).abs() < 0.01);
+		assert!((rect.height - camera.zoom * super::super::ConnectionLabel::height()).abs() < 0.01);
+		let together = graph.links(camera, "child", &picked, Presentation::Together, true);
+		assert!(together[0].label.is_none());
+		assert!(visible[0].contains(camera, rect.x + 1., rect.y + 1.));
 	}
 
 	#[test]

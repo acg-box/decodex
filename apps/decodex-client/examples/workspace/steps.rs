@@ -59,6 +59,44 @@ fn operation(turn: &str, key: &str, label: String, duration: u64) -> AgentTimeli
 	entry
 }
 
+pub(super) fn exchanges() -> impl Iterator<Item = AgentTimelineContent> {
+	["started", "interacted", "completed", "interacted"].into_iter().enumerate().map(
+		|(i, event)| {
+			let mut entry = super::item("turn-live", "subAgentActivity", "");
+			if let AgentTimelineContent::Item { item_id, activity, collaboration, .. } = &mut entry
+			{
+				*item_id = format!("viewpoint-{}", i + 1);
+				*activity = Some(AgentActivityDto {
+					turn_id: "turn-live".into(),
+					item_id: item_id.clone(),
+					label: "Subagent".into(),
+					kind: "subAgentActivity".into(),
+					status: "completed".into(),
+					detail: "/root/viewpoint".into(),
+					duration_ms: None,
+					native_timestamp_ms: None,
+					retained_output_lines: None,
+					review: None,
+					mcp_progress: None,
+					plugin_id: None,
+					read_only_hint: None,
+				});
+				*collaboration = Some(decodex_protocol::AgentCollaborationDto {
+					sender_thread_id: "lisbon-thread".into(),
+					receiver_thread_ids: vec!["viewpoint-thread".into()],
+					tool: format!("subAgentActivity/{event}"),
+					status: event.into(),
+					prompt: String::new(),
+					model: (i == 0).then(|| super::SAMPLE_MODEL.into()),
+					reasoning_effort: (i == 0).then(|| "medium".into()),
+					results: vec![],
+				});
+			}
+			entry
+		},
+	)
+}
+
 pub(super) fn sample(
 	turn: &str,
 	source: &str,

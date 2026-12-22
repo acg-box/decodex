@@ -381,7 +381,7 @@ fn speed(client: Client) -> (ServiceTier, &'static str) {
 	(current.unwrap_or_else(ServiceTier::standard), label)
 }
 
-fn speed_label(id: &str) -> &str {
+pub(crate) fn speed_label(id: &str) -> &str {
 	match id {
 		"default" => "Standard",
 		"priority" => "Fast",

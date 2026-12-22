@@ -22,7 +22,7 @@ mod usage;
 mod viewer;
 
 pub(crate) use exchanges::collaboration;
-pub(crate) use graph::native_descendants;
+pub(crate) use graph::{creation_label, native_descendants};
 pub(crate) use projects::add_project;
 
 use crate::motion::scroll;
@@ -98,6 +98,14 @@ fn reference_header(title: impl Into<String>, back: Option<impl Fn() + 'static>)
 		)
 }
 
+#[derive(Clone, PartialEq)]
+pub(crate) struct Record {
+	direction: String,
+	label: String,
+	detail: String,
+	source: Option<std::rc::Rc<str>>,
+}
+
 pub(crate) fn inspector(client: Client) -> View {
 	let picked = nsh_core::prelude::global::<Inspection>();
 	view().flex_1().min_h_0().min_w_0().overflow_hidden().child(dynamic(move || {
@@ -114,6 +122,36 @@ pub(crate) fn inspector(client: Client) -> View {
 						.child(exchanges::empty("This chat’s draft is unavailable.", None));
 				}
 				panel.child(pane().child(rows(crate::composer::speed_panel(client))))
+			},
+			Inspection::Connection { records, .. } => {
+				let title = if records.len() == 1 {
+					records[0].label.clone()
+				} else {
+					format!("Relationship records ({})", records.len())
+				};
+				let show = signal(false);
+				let details = view()
+					.when(records.iter().any(|r| r.source.is_some()), |v| {
+						v.child(actions().child(action(
+							move || if show.get() { "Hide sources" } else { "Show sources" },
+							move || show.update(|s| *s = !*s),
+						)))
+					})
+					.children(records.iter().map(|r| {
+						group()
+							.when(records.len() > 1, |v| v.child(heading(&r.label)))
+							.child(note(&r.direction).selectable(true))
+							.when(!r.detail.is_empty(), |v| {
+								v.child(body(&r.detail).selectable(true))
+							})
+							.when_some(r.source.clone(), |v, s| {
+								v.child(when(
+									move || show.get(),
+									move || note(s.to_string()).selectable(true),
+								))
+							})
+					}));
+				content(title).child(pane().child(rows(details)))
 			},
 			Inspection::Edge { title, detail, .. } =>
 				content(title).child(pane().child(rows(body(detail).selectable(true)))),

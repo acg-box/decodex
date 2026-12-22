@@ -97,8 +97,10 @@ pub(super) fn panel(
 	let Some(item) = snapshot.work_items.iter().find(|i| i.id == work) else {
 		return view().child(note("This conversation is no longer available."));
 	};
-	let name =
-		native.map_or_else(|| super::actor_title(&snapshot, item).to_owned(), |n| n.title.clone());
+	let name = native.map_or_else(
+		|| super::actor_title(&snapshot, item).to_owned(),
+		|n| format!("{} ({})", n.title, n.status),
+	);
 	let slot = snapshot.agent_slots.get(&key).copied();
 	let mut reader = view().gap(px(4.)).child(
 		view()
@@ -118,6 +120,9 @@ pub(super) fn panel(
 	let Some(root) = item.codex_thread_id.clone() else {
 		return reader;
 	};
+	if let Some(child) = native {
+		reader = reader.child(note(super::graph::child_detail(child)).selectable(true));
+	}
 	let thread = native.map_or_else(|| root.clone(), |n| n.thread_id.clone());
 	let Ok(owner) = EntityId::new(&work) else {
 		return reader;
@@ -202,8 +207,7 @@ pub(super) fn panel(
 	}));
 	if let Some(agent) = native {
 		reader = reader.child(transcript::reader(client, &owner, agent));
-	}
-	if snapshot.agents.iter().any(|a| a.id == work) {
+	} else if snapshot.agents.iter().any(|a| a.id == work) {
 		reader = reader.child(usage::agent(client, &work));
 	}
 	reader

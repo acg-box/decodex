@@ -12,6 +12,7 @@
 //! Add --long for a scrollable, multi-turn field notebook.
 //! Add --metrics to populate a mix of recorded counter values and unknowns.
 //! Add --steps to compare the same read-only activity in active and saved conversations.
+//! Add --exchanges with --team to inspect several native records on a single route.
 //! Add --fleet with --team to exercise the overview and shared references.
 //! Add --suggestions to return a canned native sample without a model call.
 
@@ -429,6 +430,9 @@ impl Workspace {
 			and the arch on its north side leads straight into Baixa.",
 		);
 		live.push(item("turn-live", "userMessage", "Add a short detour for a view of the city."));
+		if std::env::args().any(|s| s == "--exchanges") && std::env::args().any(|s| s == "--team") {
+			live.extend(steps::exchanges());
+		}
 		if std::env::args().any(|s| s == "--steps") {
 			saved.splice(
 				1..1,

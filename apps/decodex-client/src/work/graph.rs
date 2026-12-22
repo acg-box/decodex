@@ -29,6 +29,38 @@ pub(crate) async fn native_descendants(
 	Ok((list, true))
 }
 
+/// A creation event records resolved settings. A collaboration request can only
+/// describe what the caller asked for. Neither is the child's current configuration.
+pub(crate) fn creation_label(call: &decodex_protocol::AgentCollaborationDto) -> Option<String> {
+	if call.model.is_none() && call.reasoning_effort.is_none() {
+		return None;
+	}
+	let kind =
+		if call.tool.starts_with("subAgentActivity/") { "Created with" } else { "Spawn requested" };
+	let model = call.model.as_deref().unwrap_or("model unknown");
+	let effort = call
+		.reasoning_effort
+		.as_deref()
+		.map(|value| format!("{value} effort"))
+		.unwrap_or_else(|| "effort unknown".into());
+	Some(format!("{kind} {model} ({effort})"))
+}
+
+pub(super) fn child_detail(child: &NativeAgentDto) -> String {
+	let model = child.model.as_deref().unwrap_or("Model unknown");
+	let effort = child
+		.reasoning_effort
+		.as_deref()
+		.map(|e| format!("{e} effort"))
+		.unwrap_or_else(|| "effort unknown".into());
+	let task = if child.task.is_empty() {
+		"The initial task description is unavailable."
+	} else {
+		&child.task
+	};
+	format!("{task}\n\nLast reported model  {model} ({effort})")
+}
+
 #[cfg(test)]
 mod tests {
 	use super::{Dispatch, Status, ready};

@@ -40,6 +40,11 @@ pub(crate) enum Inspection {
 		key: String,
 		native: Option<Box<decodex_protocol::NativeAgentDto>>,
 	},
+	Connection {
+		from: String,
+		to: String,
+		records: Rc<[super::super::Record]>,
+	},
 	Edge {
 		target: String,
 		title: String,
@@ -50,6 +55,7 @@ impl Inspection {
 	pub fn key(&self) -> &str {
 		match self {
 			Self::Actor { key, .. } => key,
+			Self::Connection { to, .. } => to,
 			Self::Edge { target, .. } => target,
 			_ => "",
 		}
@@ -223,6 +229,26 @@ impl Stage {
 		let zoom = computed(move || stage.camera.get().zoom);
 		let presence = crate::motion::extent(move || Layout::new(zoom.get()).card_presence(), 200.);
 		stage.bind_actors();
+		effect(move || {
+			let current = source.get();
+			let Inspection::Connection { from, to, .. } = stage.picked.get_untracked() else {
+				return;
+			};
+			// Keep an open record list current when another reply arrives.
+			// Layout, camera motion and the animation clock do not change these records.
+			if let Some(edge) = current
+				.edges
+				.iter()
+				.find(|e| (e.from == from && e.to == to) || (e.from == to && e.to == from))
+			{
+				let title = |key: &str| {
+					current.rows.iter().find(|r| r.key == key).map_or("Agent", |r| r.title.as_str())
+				};
+				stage.picked.set(super::links::inspect(&current.edges, edge, title));
+			} else if !current.rows.is_empty() && !to.starts_with("resource:") {
+				stage.picked.set(Inspection::Overview);
+			}
+		});
 		effect(move || {
 			let source = source.get();
 			let viewport = stage.viewport.get();
@@ -535,30 +561,30 @@ impl Stage {
 					return;
 				}
 			}
-			for edge in graph.connections() {
-				let focus = self.picked.get_untracked();
-				if !edge.kind.hierarchy()
-					&& !graph.current_edge(&edge).in_progress
-					&& ![&edge.from, &edge.to].iter().any(|k| k.as_str() == focus.key())
-				{
-					continue;
-				}
-				if let Some(path) = graph.paths.get(&edge.id)
-					&& path.samples.iter().any(|((u, v), _)| {
-						(x - u * camera.zoom - camera.pan.0)
-							.hypot(y - v * camera.zoom - camera.pan.1)
-							< 5.
-					}) {
-					self.picked.set(Inspection::Edge {
-						target: edge.to,
-						title: edge.label,
-						detail: edge.detail,
-					});
-					crate::workspace::examine_graph();
+			let picked = self.picked.get_untracked();
+			let context = self.hover.get_untracked().unwrap_or_else(|| picked.key().to_owned());
+			for link in graph.links(
+				camera,
+				&context,
+				&picked,
+				self.options.get_untracked().presentation,
+				self.client.connected.get_untracked(),
+			) {
+				if link.contains(camera, x, y) {
+					self.inspect(link.base);
 					return;
 				}
 			}
 			self.picked.set(Inspection::default());
+		}
+	}
+
+	pub(super) fn inspect(self, edge: &super::Edge) {
+		let graph = self.picture.get_untracked().0;
+		if let Some(current) = graph.edges.iter().find(|e| e.id == edge.id) {
+			self.fixed.replace(true);
+			self.picked.set(graph.inspect(current));
+			crate::workspace::examine_graph();
 		}
 	}
 

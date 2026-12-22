@@ -343,13 +343,15 @@ fn native_calls(client: Client) -> View {
 			list = list.child(heading("In this chat"));
 		}
 		let show = signal(false);
-		let label = format!("{} ({})", call.tool, call.status);
+		let label = super::relations::data::native_label(call).to_owned();
 		let value = call.clone();
 		list = list
 			.child(
 				control(label.clone(), move || show.update(|s| *s = !*s))
 					.child(body(label))
-					.child(note(&call.prompt).number_of_lines(2)),
+					.when(!call.prompt.is_empty(), |v| {
+						v.child(note(&call.prompt).number_of_lines(2))
+					}),
 			)
 			.child(when(
 				move || show.get(),
@@ -358,13 +360,20 @@ fn native_calls(client: Client) -> View {
 						.gap(px(4.))
 						.child(
 							note(format!(
-								"Sender: {}\nRecipients: {}",
+								"Event  {} ({})\nSender  {}\nRecipients  {}",
+								value.tool,
+								value.status,
 								value.sender_thread_id,
 								value.receiver_thread_ids.join(", ")
 							))
 							.selectable(true),
 						)
-						.child(body(&value.prompt).selectable(true))
+						.when_some(super::creation_label(&value), |v, text| {
+							v.child(note(text).selectable(true))
+						})
+						.when(!value.prompt.is_empty(), |v| {
+							v.child(body(&value.prompt).selectable(true))
+						})
 						.children(value.results.iter().map(|result| {
 							note(format!(
 								"{} ({})\n{}",

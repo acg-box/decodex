@@ -32,6 +32,7 @@ use nsh_core::{
 
 use crate::{Client, icon, motion::extent, service::Message};
 use options::initial_request;
+pub(crate) use options::speed_label;
 pub(crate) use welcome::{empty, welcome};
 
 #[derive(Clone, Copy, PartialEq)]

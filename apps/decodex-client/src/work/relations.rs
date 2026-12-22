@@ -5,6 +5,7 @@ mod card;
 pub(super) mod data;
 mod groups;
 mod layout;
+mod links;
 mod minimap;
 mod resources;
 mod routing;
@@ -51,6 +52,7 @@ pub(super) struct Edge {
 	pub(super) in_progress: bool,
 	pub(super) label: String,
 	pub(super) detail: String,
+	pub(super) source: Option<std::rc::Rc<str>>,
 }
 impl Edge {
 	fn executing(&self, target: &Node, connected: bool) -> bool {
@@ -173,25 +175,22 @@ impl Graph {
 			|| self.edges.iter().any(|e| e.kind == Kind::Resource && e.from == focus && e.to == key)
 	}
 
-	fn current_edge<'a>(&'a self, base: &'a Edge) -> &'a Edge {
-		self.edges.iter().rev().find(|e| e.in_progress && e.same_pair(base)).unwrap_or(base)
+	fn bases(&self) -> Vec<&Edge> {
+		let mut connections: Vec<&Edge> = Vec::new();
+		for edge in &self.edges {
+			if let Some(existing) = connections.iter_mut().find(|e| e.same_pair(edge)) {
+				if edge.kind.hierarchy() && !existing.kind.hierarchy() {
+					*existing = edge;
+				}
+			} else {
+				connections.push(edge);
+			}
+		}
+		connections
 	}
 
 	fn connections(&self) -> Vec<Edge> {
-		let mut connections: Vec<Edge> = Vec::new();
-
-		for edge in &self.edges {
-			if let Some(existing) = connections.iter_mut().find(|existing| existing.same_pair(edge))
-			{
-				if edge.kind.hierarchy() && !existing.kind.hierarchy() {
-					*existing = edge.clone();
-				}
-			} else {
-				connections.push(edge.clone());
-			}
-		}
-
-		connections
+		self.bases().into_iter().cloned().collect()
 	}
 
 	fn connection_label(&self, edge: &Edge) -> ConnectionLabel {

@@ -57,7 +57,7 @@ impl Cache {
 		let indices: BTreeMap<_, _> =
 			graph.nodes.iter().enumerate().map(|(i, n)| (n.key.as_str(), i)).collect();
 		let label_gap = graph
-			.connections()
+			.bases()
 			.iter()
 			.filter(|edge| edge.kind.hierarchy())
 			.map(|edge| graph.connection_label(edge).width + 16.)

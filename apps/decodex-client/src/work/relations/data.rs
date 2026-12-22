@@ -32,16 +32,14 @@ pub(crate) struct Brief {
 	turn: String,
 	task: String,
 	operation: Option<Operation>,
-	calls: Vec<Call>,
+	calls: Vec<std::sync::Arc<calls::Call>>,
 }
-#[derive(Clone, Debug, PartialEq)]
-struct Call {
-	source: String,
-	target: String,
-	tool: String,
-	running: bool,
-	prompt: String,
+mod calls;
+
+pub(in crate::work) fn native_label(call: &decodex_protocol::AgentCollaborationDto) -> &str {
+	calls::Call::kind(call).1
 }
+
 impl Brief {
 	pub(crate) fn read<'a>(entries: impl IntoIterator<Item = &'a Content>) -> Self {
 		let mut brief = Self::default();
@@ -60,15 +58,7 @@ impl Brief {
 					..
 				} => {
 					if let Some(call) = collaboration {
-						for target in &call.receiver_thread_ids {
-							brief.calls.push(Call {
-								source: call.sender_thread_id.clone(),
-								target: target.clone(),
-								tool: call.tool.clone(),
-								running: matches!(call.status.as_str(), "running" | "inProgress"),
-								prompt: wording::message(&call.prompt),
-							});
-						}
+						brief.calls.push(calls::Call::new(turn_id, item_id, call));
 					}
 					if turn_id != &brief.turn {
 						brief.turn.clone_from(turn_id);
@@ -287,39 +277,44 @@ fn connect(snapshot: &AgentSnapshotDto, rows: &[Row], edges: &mut Vec<Edge>) {
 	let keys: BTreeSet<_> = rows.iter().map(|r| &r.key).collect();
 	let threads: BTreeMap<_, _> =
 		rows.iter().filter_map(|r| Some((r.thread.as_ref()?, &r.key))).collect();
+	calls::connect(rows, edges);
 	for row in rows {
 		if let Some(child) = &row.native
 			&& let Some(from) = threads.get(&child.parent_thread_id)
+			&& !edges.iter().any(|e| e.kind == Kind::Spawned && &e.from == *from && e.to == row.key)
 		{
-			edges.push(Edge::new(from, &row.key, Kind::Spawned, "Spawned", &child.task));
-		}
-		for call in &row.brief.calls {
-			let (Some(from), Some(to)) = (threads.get(&call.source), threads.get(&call.target))
-			else {
-				continue;
-			};
-			let (kind, label) = match call.tool.as_str() {
-				"wait" => (Kind::Wait, "Wait"),
-				"spawnAgent" => (Kind::Spawned, "Spawned"),
-				"sendInput" | "subAgentActivity/interacted" => (Kind::Message, "Message"),
-				"resumeAgent" => (Kind::Control, "Resume"),
-				"closeAgent" => (Kind::Control, "Close"),
-				_ => (Kind::Returned, "Result"),
-			};
-			let mut edge = Edge::new(from, to, kind, label, &call.prompt);
-			edge.in_progress = call.running;
-			edges.push(edge);
+			edges.push(Edge::new(
+				from,
+				&row.key,
+				Kind::Spawned,
+				"Started agent",
+				&format!(
+					"{} ({})\n{}",
+					child.title,
+					child.status,
+					super::super::graph::child_detail(child)
+				),
+			));
 		}
 	}
 	for e in &snapshot.context_references {
 		if threads.get(&e.source_thread_id).is_some_and(|k| *k == &e.source_work_id) {
-			edges.push(Edge::new(
+			let label =
+				if e.delivery_turn_id.is_some() { "Shared context" } else { "Context queued" };
+			let turn = e.delivery_turn_id.as_deref().unwrap_or("Not delivered");
+			let mut edge = Edge::new(
 				&e.source_work_id,
 				&e.recipient_work_id,
 				Kind::Context,
-				"Context",
-				"Shared conversation context",
-			));
+				label,
+				&format!(
+					"Source thread  {}\nInput receipt  {}\nReceiving turn  {turn}\n\nRead status and content version are unknown.",
+					e.source_thread_id, e.event_id
+				),
+			);
+			edge.id =
+				format!("context:{}:{}:{}", e.event_id, e.recipient_work_id, e.source_thread_id);
+			edges.push(edge);
 		}
 	}
 	for e in &snapshot.dependencies {
@@ -368,6 +363,7 @@ impl Edge {
 			in_progress: false,
 			label: label.into(),
 			detail: detail.into(),
+			source: None,
 		}
 	}
 }
@@ -578,6 +574,88 @@ mod tests {
 	}
 	fn edge(from: &str, to: &str) -> AgentDependencyDto {
 		AgentDependencyDto { depends_on_id: from.into(), work_item_id: to.into() }
+	}
+
+	#[test]
+	fn a_native_child_keeps_distinct_calls_replies_and_its_own_configuration() {
+		use decodex_protocol::{AgentCollaborationDto, AgentCollaborationResultDto};
+		let mut s = snapshot();
+		s.work_items[0].codex_thread_id = Some("main".into());
+		let child = NativeAgentDto {
+			thread_id: "worker".into(),
+			parent_thread_id: "main".into(),
+			title: "Check sample".into(),
+			task: "Verify counts.".into(),
+			status: "idle".into(),
+			model: Some("saved model".into()),
+			reasoning_effort: None,
+		};
+		let call = |item: &str, tool: &str, prompt: &str| Content::Item {
+			item_id: item.into(),
+			turn_id: "turn".into(),
+			kind: "subAgentActivity".into(),
+			phase: None,
+			text: String::new(),
+			truncated: false,
+			activity: None,
+			attachments: Vec::new(),
+			collaboration: Some(AgentCollaborationDto {
+				sender_thread_id: "main".into(),
+				receiver_thread_ids: vec!["worker".into()],
+				tool: tool.into(),
+				status: "completed".into(),
+				prompt: prompt.into(),
+				model: tool.ends_with("started").then(|| "creation model".into()),
+				reasoning_effort: None,
+				results: if tool == "wait" {
+					vec![AgentCollaborationResultDto {
+						thread_id: "worker".into(),
+						status: "completed".into(),
+						message: "Observed reply".into(),
+					}]
+				} else {
+					vec![]
+				},
+			}),
+		};
+		let items = [
+			call("one", "subAgentActivity/started", ""),
+			call("two", "sendMessage", "Check numerator"),
+			call("three", "sendMessage", "Check denominator"),
+			call("three", "sendMessage", "Check denominator"),
+			call("four", "wait", ""),
+			call("five", "subAgentActivity/completed", ""),
+			call("six", "subAgentActivity/interrupted", ""),
+		];
+		let data = project(
+			&s,
+			&BTreeMap::from([("owner".into(), vec![child])]),
+			&HashMap::from([("main".into(), Brief::read(&items))]),
+		);
+		let edges: Vec<_> = data
+			.edges
+			.iter()
+			.filter(|e| e.from.starts_with("native:") || e.to.starts_with("native:"))
+			.collect();
+		assert_eq!(edges.len(), 7);
+		let spawn = edges.iter().find(|e| e.kind == Kind::Spawned).unwrap();
+		assert_eq!(spawn.label, "Started agent");
+		assert!(!spawn.detail.contains("subAgentActivity"));
+		let source = spawn.source.as_deref().unwrap();
+		assert!(source.contains("subAgentActivity/started") && source.contains("one"));
+		let messages: Vec<_> = edges.iter().filter(|e| e.kind == Kind::Message).collect();
+		assert_eq!(messages[0].detail, "Check numerator");
+		assert_eq!(messages[1].detail, "Check denominator");
+		assert_ne!(messages[0].source, messages[1].source);
+		for part in ["saved model", "creation model", "Verify counts.", "unknown"] {
+			assert!(spawn.detail.contains(part), "{}", spawn.detail);
+		}
+		assert_eq!(edges.iter().filter(|e| e.kind == Kind::Message).count(), 2);
+		assert!(edges.iter().any(|e| e.kind == Kind::Control && e.label == "Interrupted"));
+		let returned: Vec<_> = edges.iter().filter(|e| e.kind == Kind::Returned).collect();
+		assert_eq!(returned.len(), 2);
+		assert!(returned.iter().all(|e| e.to == "owner"));
+		assert!(returned.iter().any(|e| e.detail.contains("Observed reply")));
 	}
 
 	#[test]

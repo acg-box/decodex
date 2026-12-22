@@ -12,7 +12,7 @@ use decodex_protocol::{
 use nsh_core::{
 	element::input,
 	prelude::{
-		Accessible, Composition, IntoElement, Memo, ParentElement, Signal, Stored, Styled,
+		Accessible, Composition, Element, IntoElement, Memo, ParentElement, Signal, Stored, Styled,
 		SubmitBehavior, View, computed, dynamic, px, resource, rgb, rgba, signal, stored, view,
 	},
 };
@@ -104,19 +104,35 @@ enum Reply {
 	Parent,
 	Direct(Option<WireText>),
 }
-fn capability(target: &Target, observation: NativeAgentsResult) -> Option<Reply> {
-	let NativeAgentsResult::Conversation { thread_id, can_input, active_turn, .. } = observation
+fn capability(target: &Target, observation: NativeAgentsResult) -> Option<(Reply, String)> {
+	let NativeAgentsResult::Conversation {
+		thread_id,
+		can_input,
+		active_turn,
+		model,
+		reasoning_effort,
+		permission_mode,
+		service_tier,
+	} = observation
 	else {
 		return None;
 	};
 	if thread_id != target.thread.as_str() {
 		return None;
 	}
-	Some(match can_input {
+	let permissions = permission_mode.map_or("Permissions not reported", |mode| mode.label());
+	let speed = service_tier.as_deref().map_or("Speed not reported", crate::composer::speed_label);
+	let description = format!(
+		"{} ({}, {permissions}, {speed})",
+		model.as_deref().unwrap_or("Model unknown"),
+		reasoning_effort.as_deref().unwrap_or("Effort unknown")
+	);
+	let reply = match can_input {
 		None => Reply::Connect,
 		Some(false) => Reply::Parent,
 		Some(true) => Reply::Direct(active_turn.map(WireText::new).transpose().ok()?),
-	})
+	};
+	Some((reply, description))
 }
 
 pub(super) fn editor(
@@ -159,11 +175,14 @@ pub(super) fn editor(
 					*actual == key && *r == revision.get() && observed.error().is_none()
 				})
 				.and_then(|(_, _, r)| capability(&key, r));
-			match reply {
-				None => panel
+			let Some((reply, description)) = reply else {
+				return panel
 					.child(note("Input access is unavailable."))
-					.child(action("Check again", move || observed.refetch())),
-				Some(Reply::Connect) => panel.child(
+					.child(action("Check again", move || observed.refetch()));
+			};
+			let panel = panel.child(note(description).selectable(true));
+			match reply {
+				Reply::Connect => panel.child(
 					action("Connect to reply", move || {
 						if target.get_untracked().as_ref() != Some(&key)
 							|| client.busy.get_untracked()
@@ -181,9 +200,8 @@ pub(super) fn editor(
 					})
 					.disabled(move || client.busy.get()),
 				),
-				Some(Reply::Parent) =>
-					panel.child(note("Send follow-ups through the parent agent.")),
-				Some(Reply::Direct(_)) if uncertain.get() =>
+				Reply::Parent => panel.child(note("Send follow-ups through the parent agent.")),
+				Reply::Direct(_) if uncertain.get() =>
 					panel.child(action("I checked the transcript", move || {
 						state.drafts.with(|d| {
 							if let Some(s) = d.get_mut(&key) {
@@ -193,7 +211,7 @@ pub(super) fn editor(
 						});
 						state.changed.update(|v| *v += 1);
 					})),
-				Some(Reply::Direct(turn)) => {
+				Reply::Direct(turn) => {
 					let focus = focus.replace(None).as_ref() == Some(&key);
 					panel.child(composer(client, target, key, turn, focus))
 				},
@@ -325,20 +343,36 @@ mod tests {
 				service_tier: None,
 			};
 		assert!(capability(&target, observation("sibling", Some(true), None)).is_none());
+		assert_eq!(
+			capability(&target, observation("child", Some(true), None)).unwrap().1,
+			"Model unknown (Effort unknown, Permissions not reported, Speed not reported)"
+		);
+		let mut observed = observation("child", Some(true), None);
+		if let NativeAgentsResult::Conversation { model, reasoning_effort, service_tier, .. } =
+			&mut observed
+		{
+			*model = Some("child model".into());
+			*reasoning_effort = Some("medium".into());
+			*service_tier = Some("priority".into());
+		}
+		assert_eq!(
+			capability(&target, observed).unwrap().1,
+			"child model (medium, Permissions not reported, Fast)"
+		);
 		assert!(matches!(
 			capability(&target, observation("child", Some(false), None)),
-			Some(Reply::Parent)
+			Some((Reply::Parent, _))
 		));
 		assert!(matches!(
 			capability(&target, observation("child", None, None)),
-			Some(Reply::Connect)
+			Some((Reply::Connect, _))
 		));
 		assert!(matches!(
 			capability(&target, observation("child", Some(true), None)),
-			Some(Reply::Direct(None))
+			Some((Reply::Direct(None), _))
 		));
 		assert!(
-			matches!(capability(&target,observation("child",Some(true),Some("now"))),Some(Reply::Direct(Some(id))) if id.as_str()=="now")
+			matches!(capability(&target,observation("child",Some(true),Some("now"))),Some((Reply::Direct(Some(id)),_)) if id.as_str()=="now")
 		);
 	}
 }

@@ -62,6 +62,7 @@ pub(super) fn append(source: &Source, graph: &mut Graph) {
 				color: Kind::Resource.color(),
 				label: "Attached".into(),
 				detail,
+				source: None,
 			});
 		}
 	}

@@ -261,6 +261,9 @@ pub(super) fn activity(client: Client, item: &Item, expanded: Signal<HashSet<Key
 	let running = matches!(status, "running" | "inProgress" | "waiting");
 	let glyph = symbol(activity);
 	let mut details = Vec::<String>::new();
+	if let Some(creation) = item.collaboration.as_deref().and_then(crate::work::creation_label) {
+		details.push(creation);
+	}
 	if let Some(a) = activity {
 		if !a.detail.is_empty()
 			&& a.detail != label
