@@ -22,6 +22,7 @@ pub(super) struct Turn {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Key {
 	Native(Turn, String),
+	Technical(Turn, String),
 	Voice(String, String),
 	Local(i64),
 	Unsent(i64),

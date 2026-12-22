@@ -20,10 +20,20 @@ use super::{
 
 pub(super) fn toggle(expanded: Signal<HashSet<Key>>, key: &Key) {
 	expanded.update(|keys| {
-		if !keys.remove(key) {
+		if !close_item(keys, key) {
 			keys.insert(key.clone());
 		}
 	});
+}
+
+fn close_item(keys: &mut HashSet<Key>, key: &Key) -> bool {
+	if !keys.remove(key) {
+		return false;
+	}
+	if let Key::Native(turn, id) = key {
+		keys.remove(&Key::Technical(turn.clone(), id.clone()));
+	}
+	true
 }
 
 pub(super) fn arrow(open: Memo<bool>) -> View {
@@ -144,7 +154,7 @@ fn toggle_group(keys: &mut HashSet<Key>, row: &Row) {
 	}
 	let (Body::Tools { items, .. } | Body::Steps(items)) = &row.body else { return };
 	for item in items {
-		keys.remove(&item.key);
+		close_item(keys, &item.key);
 		if let Key::Native(turn, id) = &item.key {
 			keys.remove(&Key::Tools(turn.clone(), id.clone()));
 		}
@@ -336,6 +346,7 @@ pub(super) fn activity(client: Client, item: &Item, expanded: Signal<HashSet<Key
 	view().min_w_0().child(row.child(arrow(open))).child(tool_detail(
 		client,
 		item,
+		expanded,
 		open,
 		source,
 		details.join("\n"),
@@ -345,6 +356,7 @@ pub(super) fn activity(client: Client, item: &Item, expanded: Signal<HashSet<Key
 fn tool_detail(
 	client: Client,
 	item: &Item,
+	expanded: Signal<HashSet<Key>>,
 	open: Memo<bool>,
 	source: Option<(String, WireText, WireText)>,
 	detail: String,
@@ -371,7 +383,13 @@ fn tool_detail(
 						body.child(read_output(client, None, source.clone(), markdown)).when_some(
 							metadata.clone(),
 							|body, data| {
-								body.child(details::references(client, source, &data, &recipients))
+								body.child(details::references(
+									client,
+									source,
+									&data,
+									&recipients,
+									expanded,
+								))
 							},
 						)
 					}),
@@ -517,17 +535,36 @@ mod tests {
 	};
 
 	#[test]
+	fn closing_a_command_clears_only_its_own_technical_details() {
+		crate::client::tests::run(|_| {
+			let turn = Turn { thread: "alpha".into(), turn: "first".into() };
+			let command = Key::Native(turn.clone(), "one".into());
+			let detail = Key::Technical(turn.clone(), "one".into());
+			let other = Key::Technical(turn, "two".into());
+			let keys = signal(HashSet::from([other.clone()]));
+			toggle(keys, &command);
+			toggle(keys, &detail);
+			assert!(keys.get().contains(&detail));
+			toggle(keys, &command);
+			assert_eq!(keys.get(), HashSet::from([other.clone()]));
+			toggle(keys, &command);
+			assert_eq!(keys.get(), HashSet::from([command, other]));
+		});
+	}
+
+	#[test]
 	fn closing_a_group_stays_closed_after_list_recycling_without_touching_other_turns() {
 		let turn = Turn { thread: "alpha".into(), turn: "first".into() };
 		let id = Key::Native(turn.clone(), "one".into());
 		let batch = Key::Tools(turn.clone(), "one".into());
+		let detail = Key::Technical(turn.clone(), "one".into());
 		let other = Key::Native(Turn { turn: "next".into(), ..turn.clone() }, "one".into());
 		let group = Row {
 			key: Key::Process(turn),
 			compact: false,
 			body: Body::Steps(vec![Rc::new(Item::new(id.clone(), Kind::Tool, ""))]),
 		};
-		let mut keys = HashSet::from([group.key.clone(), batch, id, other.clone()]);
+		let mut keys = HashSet::from([group.key.clone(), batch, id, detail, other.clone()]);
 		toggle_group(&mut keys, &group);
 		assert_eq!(keys, HashSet::from([other.clone()]));
 		toggle_group(&mut keys, &group);

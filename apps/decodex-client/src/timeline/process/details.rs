@@ -1,13 +1,13 @@
 //! A tool disclosure links to its exact turn and the recorded recipients of a native call.
-use std::rc::Rc;
+use std::{collections::HashSet, rc::Rc};
 
 use decodex_protocol::{AgentActivityDto, ConversationMatch, EntityId, WireText};
 use nsh_core::prelude::{
-	AccessibilityState, Accessible, FluentBuilder, Interactive, ParentElement, Styled, View,
-	computed, dynamic, px, signal, use_context, view,
+	AccessibilityState, Accessible, FluentBuilder, Interactive, ParentElement, Signal, Styled,
+	View, computed, dynamic, px, use_context, view,
 };
 
-use super::{Client, arrow, caption, control, output, reveal};
+use super::{super::model::Turn, Client, Key, arrow, caption, control, output, reveal, toggle};
 use crate::islands::Roster;
 
 pub(super) fn references(
@@ -15,12 +15,17 @@ pub(super) fn references(
 	(thread, turn_id, item_id): (String, WireText, WireText),
 	data: &AgentActivityDto,
 	recipients: &[String],
+	expanded: Signal<HashSet<Key>>,
 ) -> View {
 	let hit = EntityId::new(&thread).ok().map(|thread_id| {
 		Rc::new(ConversationMatch { thread_id, turn_id, item_id, snippet: data.label.clone() })
 	});
-	let expanded = signal(false);
-	let open = computed(move || expanded.get());
+	let key = Key::Technical(
+		Turn { thread: thread.clone(), turn: data.turn_id.clone() },
+		data.item_id.clone(),
+	);
+	let owner = key.clone();
+	let open = computed(move || expanded.with(|keys| keys.contains(&owner)));
 	let detail = metadata(data);
 	view()
 		.gap(px(4.))
@@ -45,7 +50,7 @@ pub(super) fn references(
 						})
 						.child(caption("Technical details"))
 						.child(arrow(open))
-						.on_press(move || expanded.update(|shown| *shown = !*shown)),
+						.on_press(move || toggle(expanded, &key)),
 				),
 		)
 		.child(reveal::disclosure(open, None, move || output(detail.clone())))
