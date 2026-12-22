@@ -4,13 +4,15 @@ title: "OpenWiki quickstart"
 description: "Task entrypoints for current native conversations, account routing, product scope and evidence."
 tags: ["decodex", "architecture"]
 verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-21T13:15:44.108Z
+  - by: openwiki/0.11.0
+    at: 2026-12-22T19:46:01.701Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
   - id: openwiki-source-230c7c1843682509316cd745
     resource: repo://apps/decodex-cli/tests/account_route_process.rs
+  - id: openwiki-source-fecafeb22abda7dad3877372
+    resource: repo://apps/decodex-gpui/src/account_feedback.rs
   - id: openwiki-source-7ae74e50dfed52e1206b6e48
     resource: repo://apps/decodex-gpui/src/agent_archive_catalog.rs
   - id: openwiki-source-bf03f317e64cfefd11f6ea83

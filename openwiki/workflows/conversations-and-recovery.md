@@ -4,8 +4,8 @@ title: "Conversation input, history and recovery"
 description: "Explicit native branches, same-thread edits, canonical drafts, complete export and uncertain result recovery."
 tags: ["decodex", "architecture"]
 verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-21T05:39:46.595Z
+  - by: openwiki/0.11.0
+    at: 2026-12-22T19:46:01.701Z
 sources:
   - id: openwiki-source-7ae74e50dfed52e1206b6e48
     resource: repo://apps/decodex-gpui/src/agent_archive_catalog.rs

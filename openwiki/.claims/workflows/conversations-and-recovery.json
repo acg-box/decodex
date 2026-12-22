@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:88a4d4c6c3403d74a158818dadcc4e9caa25233f3151abebc3ddc3be276aa185",
+  "pageVersion": "sha256:336b1b876ee55b35830e500ebe0327e1fe8d016f10ec74fd629718184341550b",
   "claims": [
     {
       "id": "claim_3881a280a4044cdca9e8599100f0a4f0",
@@ -472,7 +472,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/shell.rs",
-          "version": "repo-file-v1:sha256:439574137fada9743749097011cd93008a3b45f56853eb4617d22bbc4e45fb9d"
+          "version": "repo-file-v1:sha256:dc341241e07b097b579b572c5af845f71d85b1b5bac01c6226d0e1c59ad9b540"
         }
       ]
     },
@@ -588,7 +588,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/shell.rs",
-          "version": "repo-file-v1:sha256:439574137fada9743749097011cd93008a3b45f56853eb4617d22bbc4e45fb9d"
+          "version": "repo-file-v1:sha256:dc341241e07b097b579b572c5af845f71d85b1b5bac01c6226d0e1c59ad9b540"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/prompt_edit.rs",
@@ -1043,7 +1043,7 @@
           "version": "repo-lines-v1:sha256:6d2010920e8becfef4af4b191f2c9308b8f73fcdfcb3aa98d5f839cd1422b91a:eyJzZWxlY3RlZExpbmVDb3VudCI6OTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNhZDIxYTY0MjIxZmE2M2I4NDc0MWFmMGM4OTlmMWQ4Mzk5Y2ZmZDZiMDMyM2UwOWZjMmNkZmQwMWI0YWQ4M2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJhZDZkY2IxN2FjYjM0MzRkNDg2ZmZjZWI4OTczOGQ4YjhiMzQyNjA4OTIwMDk5NjIwZDBkZTRjYWUxZmJjNmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBkNDg5NzY0NWM1NjcyZWI5Nzc0OWVkYzYyZDhkMTRhOTdjMTZmNDk2MTMxYzMwMWU1MTg0YjljMTI5MzM3YWMifQ"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/shell.rs#L2767-L2767",
+          "resource": "repo://apps/decodex-gpui/src/shell.rs#L2773-L2773",
           "version": "repo-lines-v1:sha256:c474ff1ca1969de0190b228d31d0e51e3ba17a9f0db78356b13966511c851cbb:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzQ3NGZmMWNhMTk2OWRlMDE5MGIyMjhkMzFkMGU1MWUzYmExN2E5ZjBkYjc4MzU2YjEzOTY2NTExYzg1MWNiYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYzQ3NGZmMWNhMTk2OWRlMDE5MGIyMjhkMzFkMGU1MWUzYmExN2E5ZjBkYjc4MzU2YjEzOTY2NTExYzg1MWNiYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzU0Y2ExMmFkMGYxNjQxODI5Yjc0MTAxZDRlMTE0OGM3MTA3OWQzZTRlN2M3NDI4MTA3OGYwMzdmNGNhZmFlYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODc1N2Q1NzIzNzQxOTRlZDg0NzFjMzBkZDk5ZDQwOWI5OWJlOGVjMGYwNTViZDdkZmRjNTY0ZTcyNjcyNzM2MSJ9"
         }
       ]
@@ -1266,7 +1266,7 @@
     }
   ],
   "verification": {
-    "by": "openwiki/0.10.1",
-    "at": "2026-12-21T05:39:46.595Z"
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-22T19:46:01.701Z"
   }
 }

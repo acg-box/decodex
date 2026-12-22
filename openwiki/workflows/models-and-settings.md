@@ -4,8 +4,8 @@ title: "Model selection and settings ownership"
 description: "Native model, Goal and search settings, source-bound writes and memory observation."
 tags: ["decodex", "architecture"]
 verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-21T05:39:46.595Z
+  - by: openwiki/0.11.0
+    at: 2026-12-22T19:46:01.701Z
 sources:
   - id: openwiki-source-b243cfb8ae3053f8047fdab0
     resource: repo://apps/decodex-gpui/src/agent_capabilities.rs
@@ -93,6 +93,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/shell_diagnostics.rs
   - id: openwiki-source-fd0cf685c94c2b0b4e780d3d
     resource: repo://apps/decodex-gpui/src/shell_overlay.rs
+  - id: openwiki-source-4b6e253ef76717138b4dd66e
+    resource: repo://apps/decodex-gpui/src/shell_reset_cards.rs
   - id: openwiki-source-1291f5243fa6c9cb52149bda
     resource: repo://apps/decodex-gpui/src/shell.rs
   - id: openwiki-source-fe671b38d0336d4630edcd46
@@ -215,7 +217,7 @@ sources:
     resource: repo://database/src/usage_evidence.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-19T16:04:48.314Z" }
+generated: { by: "codex", at: "2026-12-22T19:46:01.701Z" }
 ---
 
 # Model selection and settings ownership
@@ -253,7 +255,7 @@ Appearance uses one page scroll area for all theme previews. Preview cards wrap 
 
 In **Appearance > Materials**, choose **Thin**, **Classic Glass** or **Liquid Glass** independently for the window, input bar and overlays. Menu bar cards offer **Thin** and **Liquid Glass**. The Thin window uses an opaque matte from the selected theme. Classic Glass uses macOS blur. **Frosted** applies the full effect. **Soft** lets more of the background show through while keeping text and controls at full opacity. The input bar shows its blur control when Classic Glass is selected. Window, overlay and menu bar Liquid Glass finishes offer **Regular** and **Clear**.
 
-Use Escape, Command-W or a click outside the Settings overlay to close it and return to the workspace.
+Use Escape, Command-W or a click outside the Settings overlay to close it and return to the workspace. If a Reset Card is awaiting confirmation in Accounts, Escape first cancels that selection. It leaves Settings open.
 
 In the **Permissions** menu, arrow keys cycle through the options. Escape closes the menu and returns focus to **Permissions**. Tab and Shift-Tab close the menu and continue navigation.
 
@@ -320,7 +322,7 @@ Plugin installation and selection are configured in Codex. Maintenance of the cu
 
 Settings labels and control text use 11.5-point text, help uses 10.5-point text, section headings use 12-point text and page titles use 14-point text. Expanded account metrics use muted keys and primary-color values. Fast uses one lightning bolt; Ultrafast uses two overlapping bolts in the composer and shared speed controls.
 
-Accounts separates account selection from list actions. The New conversations row explains automatic selection or names the selected account. Choose automatically returns to automatic selection. Show emails is a text action beside the account-list controls.
+In Accounts, **Codex sign-in** explains the arrows beside each account. Use the arrows to switch the shared Codex sign-in. Decodex chooses an enabled account automatically. **Show emails** is beside the account list controls. Expand an account to see activity and [Reset Cards](../operations/reset-cards.md#find-and-use-a-card).
 
 Context defaults shows a quiet connection explanation before a conversation has a native binding. It does not issue a doomed read or show a Retry warning in that state. Once connected, a read failure uses one setting row with its explanation and adjacent Retry action.
 

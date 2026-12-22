@@ -4,15 +4,13 @@ title: "Desktop workspace and native glass"
 description: "Workspace ownership, native menu focus, compositor motion, and consistent status presentation."
 tags: [decodex, architecture, desktop, presentation]
 verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-21T05:39:46.595Z
+  - by: openwiki/0.11.0
+    at: 2026-12-22T19:46:01.701Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
   - id: openwiki-source-d068f53533c6de1d60fc61fd
     resource: repo://apps/decodex-cli/tests/signal_shutdown.rs
-  - id: openwiki-source-fecafeb22abda7dad3877372
-    resource: repo://apps/decodex-gpui/src/account_feedback.rs
   - id: openwiki-source-7ae74e50dfed52e1206b6e48
     resource: repo://apps/decodex-gpui/src/agent_archive_catalog.rs
   - id: openwiki-source-6512b631b67649d924c16ba3
@@ -69,6 +67,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_portfolio.rs
   - id: openwiki-source-b2084dffd07b4229957a0f94
     resource: repo://apps/decodex-gpui/src/agent_prompt_edit.rs
+  - id: openwiki-source-5a8dc90f0ef71bb0e29946cb
+    resource: repo://apps/decodex-gpui/src/agent_reference_reader.rs
   - id: openwiki-source-eaafddc6420cb2e60f559a55
     resource: repo://apps/decodex-gpui/src/agent_relation_layout.rs
   - id: openwiki-source-a94720ef223006f5ecee5f55
@@ -111,16 +111,24 @@ sources:
     resource: repo://apps/decodex-gpui/src/component_runtime.rs
   - id: openwiki-source-8baa689fd9c859a6d9a120d5
     resource: repo://apps/decodex-gpui/src/frame_trace.rs
+  - id: openwiki-source-1049f8499c027376ea1eb74b
+    resource: repo://apps/decodex-gpui/src/menu_reset_card_strip.rs
   - id: openwiki-source-e35edd5b1333ca6cac9d3365
     resource: repo://apps/decodex-gpui/src/menubar_panel.rs
+  - id: openwiki-source-80ec6f0056f9ccae9d3c912e
+    resource: repo://apps/decodex-gpui/src/menubar_panel/account.rs
   - id: openwiki-source-494b57dc3d8d67907c8bc8c2
     resource: repo://apps/decodex-gpui/src/menubar_panel/notice.rs
   - id: openwiki-source-8763063821309f18fc87c39f
     resource: repo://apps/decodex-gpui/src/menubar_panel/rows_disclosure.rs
   - id: openwiki-source-37fcfcc24d9e985b61247eab
     resource: repo://apps/decodex-gpui/src/menubar_panel/rows_summary.rs
+  - id: openwiki-source-e562da3de3c1f2b6b787d166
+    resource: repo://apps/decodex-gpui/src/menubar_panel/rows.rs
   - id: openwiki-source-fca3688e96d92c09b7ba015f
     resource: repo://apps/decodex-gpui/src/native_material_panel.rs
+  - id: openwiki-source-9d711254570d577c97c88bbf
+    resource: repo://apps/decodex-gpui/src/quota_meter.rs
   - id: openwiki-source-a2f254020dd8eaabd6366c91
     resource: repo://apps/decodex-gpui/src/session_settings.rs
   - id: openwiki-source-0813b2e35e2133631c0aa4db
@@ -177,8 +185,6 @@ sources:
     resource: repo://apps/decodex-gpui/src/ui_theme.rs
   - id: openwiki-source-fa218a67bba67197ecf88d7b
     resource: repo://apps/decodex-gpui/src/ui_viewport_clip.rs
-  - id: openwiki-source-35beef376e748f87821e9639
-    resource: repo://apps/decodex-gpui/src/workspace_symbols.rs
   - id: openwiki-source-e3a073e3cde9638037d0df75
     resource: repo://crates/decodex-codex/src/app_server_client/projects.rs
   - id: openwiki-source-69e9fd7efd8c3cd616184e27
@@ -217,7 +223,7 @@ sources:
     resource: repo://database/src/works/commands.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-20T03:00:36.006Z" }
+generated: { by: "codex", at: "2026-12-22T19:46:01.701Z" }
 ---
 
 # Desktop workspace and native glass
@@ -268,7 +274,7 @@ In Archived, the search text, date groups and conversation titles share a left e
 
 An idle conversation can be restored or deleted after its original execution process exits. The service verifies the exact local conversation and its native thread. A replacement host can manage a conversation last attached to a dead process from the same account.
 
-Collaboration shows **Needs you** before **Between agents**. Pending native requests, unanswered questions and explicit user decisions need a response; a returned result still needs its original assessment and is not automatically accepted. Opening an exchange's details keeps the active conversation and draft. Explicit **Open request**, **Open question** and **Open review** actions lead to the owning conversation, where its native response controls retain authority. Its fixed-size toolbar icon keeps a pending-count badge when the right panel is closed, with its name in the tooltip. The Graph remains available through its existing control and shortcut, but starts closed.
+Collaboration shows **Needs your input** before the discussion. Pending native requests, unanswered questions and explicit user decisions need a response; a returned result still needs its original assessment and is not automatically accepted. Opening an exchange's details keeps the active conversation and draft. Explicit **Open request**, **Open question** and **Open review** actions lead to the owning conversation, where its native response controls retain authority. The toolbar shows the Collaboration icon with its name in the tooltip. The Graph remains available through its existing control and shortcut, but starts closed.
 
 The Settings sections are General, Accounts, Agents, Appearance, Shortcuts, Components and Diagnostics. They use the same 620-point content column and shared rows. General contains the app version and native Check for updates action; Updates has no separate navigation entry. New conversations uses two setting rows: Permissions shows the selected mode's meaning and opens the shared permission menu, and Speed reuses the existing segmented control with usage for the selected speed. General groups automatic recaps and sleep prevention under Background.
 
@@ -280,7 +286,7 @@ Settings section changes use the shared motion policy. User-triggered disclosure
 
 Settings and conversation disclosures animate their open proportion. The first opening frame resolves the available width at zero height. During motion, the component measures current content at that width before laying out siblings and clips both prepaint and paint to the revealed bounds. The same flow box includes child margins during measurement and settled layout. It does not reuse a previous frame's content height. Already open details mount at full height. Settled content uses normal layout, so nested size changes do not replay expansion. Completed collapse removes the element from layout, including parent gaps. Measurements do not notify the model. Motion uses the GPUI clock, can reverse from the displayed position and respects reduced motion. Arrival on other workspace destinations changes opacity without moving content or hit targets.
 
-Ordinary preferences use shared group surfaces and one divided-row helper. Accounts uses one surface for its compact list. Each account summary places its identity, a fixed-width quota column and management actions on one compact row. One or two quota windows use the same summary height. Only the summary has the disclosure click target and hand cursor; expanded reading areas keep the ordinary cursor. Not-applicable quota windows are omitted; unknown usage retains its row. Expanded activity keeps two columns of labels and values, with current and best streak together, followed by the daily chart and a separate Reset cards area. Metric labels and values share the quota text size and muted color; values use tabular figures without extra size or weight. The daily chart uses a subdued accent. Component names, versions and lifecycle actions share one row in a divided list. Version rows retain the complete reported value, including its original prefix, punctuation, build metadata and commit suffix. Receipts and the UI retain the server value directly. Expanded component, MCP and Diagnostics content uses an inset detail surface with distinct headings, values and guidance. Feedback stays with the operation that owns it.
+Ordinary preferences use shared group surfaces and one divided-row helper. Accounts uses one surface for its compact list. Each account summary puts the identity and management actions on one line. The applicable quota meters and any credit balance appear below them. Only the summary has the disclosure click target and hand cursor; expanded reading areas keep the ordinary cursor. Not-applicable quota windows are omitted; unknown usage retains its row. Expanded activity keeps two columns of labels and values, with current and best streak together, followed by the daily chart and a separate Reset cards area. Metric labels and values share the quota text size. Labels use muted text. Values use the primary text color and tabular figures. The daily chart uses a subdued accent. Component names, versions and lifecycle actions share one row in a divided list. Version rows retain the complete reported value, including its original prefix, punctuation, build metadata and commit suffix. Receipts and the UI retain the server value directly. Expanded component, MCP and Diagnostics content uses an inset detail surface with distinct headings, values and guidance. Feedback stays with the operation that owns it.
 
 Diagnostics first shows one status line in normal Settings text and three group summaries. An unchecked Codex status does not add a second caption that repeats the visible Run checks action. Necessary connection and recovery information stays in the same text flow or the specific issue notice. Technical details retains every individual result and cached-report warning. A uniform group shows its state once beside the heading; mixed groups keep per-item states. Missing and unchecked results remain explicit. Current summaries do not use stale reports. Native process values use aligned columns with explicit missing-value labels.
 
@@ -350,6 +356,8 @@ The menu-bar controller opens a borderless nonactivating `NSPanel` and makes tha
 
 The GPUI Menu Bar disclosure measures its content and animates the visible row height and the surrounding list together. The native host reserves room for the expanded content while the disclosure is moving and anchors the panel to the status item. The animation can retarget from its displayed height and respects reduced motion.
 
+Keyboard navigation scrolls the account list to show the focused summary or Reset Card. If the summary scrolls out of view, the confirmation above the card identifies the account and the expiry. It leaves the card in place so a second key press confirms the same target. Escape closes an open status explanation first. If no explanation is open, Escape cancels a pending confirmation even after focus moves. In Accounts settings, this cancellation keeps the settings window open.
+
 See [Accounts and routing](../operations/accounts-and-routing.md) and [Reset Cards](../operations/reset-cards.md) for row actions and independent account details.
 
 ## Reading and input
@@ -372,7 +380,7 @@ A failed send stays beside its own message in the scrolling transcript, with Not
 
 ## Consistent status presentation
 
-GPUI uses the shared `ui_feedback` presentation for account problems and operation notices. Persistent and animated local feedback share a compact inset row, with a quiet tone fill, icon and explicit wording. Text, icons and recovery actions align vertically at the center. Titles and explanations flow together. Login-item and system-sleep recovery buttons stay in the affected feedback row. Account problems appear beside the affected account without requiring a popup. The native menu-bar feedback control keeps its compact icon and explanatory popover.
+GPUI uses the shared `ui_feedback` presentation for account problems and operation notices. Persistent and animated local feedback share a compact inset row, with a quiet tone fill, icon and explicit wording. Text, icons and recovery actions align vertically at the center. Titles and explanations flow together. Login-item and system-sleep recovery buttons stay in the affected feedback row. Account problems appear beside the affected account without requiring a popup. Menu Bar uses a compact status icon. Select it to read the explanation. Closing the popover preserves the underlying condition. A change to the message or removal of the account closes an obsolete popover. In expanded details, show reset progress on the card and align any additional explanation with the first line of text.
 
 Place nonblocking conversation feedback and recovery in the band above the composer, field and operation failures beside their control, and app-wide events in the notification center. Keep send restrictions and archive status inside the disabled composer. History retry and summary notices reuse the shared inline feedback component. Use the shared status text and button styles. A whole-page startup failure uses the same status row when no workspace is available. Keep the native menu-bar counterpart compact.
 
@@ -388,7 +396,7 @@ Use **Fork** for conversation actions in lists, locked conversations and provide
 
 Fork, Retry and Unarchive use the same bordered `settings_button` base, including height, padding, radius and interaction feedback. Status text wraps within the conversation rail; an inline title and its explanation flow as one text block. Clicking Fork starts creation after source preparation, with no second confirmation or Cancel control. Conversation progress and recovery use the band above the composer. Creation sends no message.
 
-Reserve `arrow.triangle.branch` for Fork. Account routing uses `point.topleft.down.to.point.bottomright.curvepath` in GPUI and Menu Bar. New local Agent records use `(Fork)` or `(Side chat)` as identity suffixes. Native conversation topics update separately. The source tab is **Main**, or **Assistant** for the built-in Assistant. Eligible conversations use the same **+** button to open a Side chat. Side chat tabs use the current topic, with numbered names until a title is available.
+Reserve `arrow.triangle.branch` for Fork. The account switch uses `arrow.left.arrow.right` in Settings and Menu Bar. New local Agent records use `(Fork)` or `(Side chat)` as identity suffixes. Native conversation topics update separately. The source tab is **Main**, or **Assistant** for the built-in Assistant. Eligible conversations use the same **+** button to open a Side chat. Side chat tabs use the current topic, with numbered names until a title is available.
 
 ## Verification
 
