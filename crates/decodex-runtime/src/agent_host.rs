@@ -498,7 +498,9 @@ impl AgentHost {
 
 			if !page.data.is_empty() || next.is_none() || page_number == MAX_NATIVE_PAGES {
 				page.next_cursor = next
-					.map(|(n, c)| WireText::new(context_cursor(thread, &n, c.as_deref())))
+					.map(|(n, c)| {
+						WireText::new(AgentTimelinePage::assistant_cursor(thread, &n, c.as_deref()))
+					})
 					.transpose()
 					.ok()?;
 
@@ -1300,15 +1302,9 @@ impl AgentHost {
 		thread: &str,
 		cursor: Option<&str>,
 	) -> Option<(String, Option<String>)> {
-		let Some(encoded) = cursor.and_then(|c| c.strip_prefix("assistant:")) else {
-			return Some((thread.to_owned(), cursor.map(str::to_owned)));
-		};
-		let (root, native, cursor): (String, String, Option<String>) =
-			serde_json::from_str(encoded).ok()?;
-
-		if root != thread
-			|| (native != thread
-				&& !self.store.agent_previous_threads(work.into()).await.ok()?.contains(&native))
+		let (native, cursor) = AgentTimelinePage::cursor_source(thread, cursor)?;
+		if native != thread
+			&& !self.store.agent_previous_threads(work.into()).await.ok()?.contains(&native)
 		{
 			return None;
 		}
@@ -1387,7 +1383,9 @@ impl AgentHost {
 				.map(|c| (native.clone(), Some(c.clone())))
 				.or_else(|| previous.map(|p| (p, None)));
 
-			page.next_cursor = next.as_ref().map(|(n, c)| context_cursor(thread, n, c.as_deref()));
+			page.next_cursor = next
+				.as_ref()
+				.map(|(n, c)| AgentTimelinePage::assistant_cursor(thread, n, c.as_deref()));
 
 			if let Some(newer) = combined.as_mut() {
 				page.entries.append(&mut newer.entries);
@@ -3573,10 +3571,6 @@ fn scheduled_occurrence(
 		instruction,
 		instruction_truncated,
 	})
-}
-
-fn context_cursor(root: &str, thread: &str, cursor: Option<&str>) -> String {
-	format!("assistant:{}", serde_json::json!([root, thread, cursor]))
 }
 
 fn request_is_live_on(client: &AppServerClient, payload: &Value) -> bool {

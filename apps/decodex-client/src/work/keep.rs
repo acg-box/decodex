@@ -40,7 +40,9 @@ fn answer<'a>(
 			closed.extend(
 				page.terminal_turns
 					.iter()
-					.filter(|(_, v)| v.status == "completed")
+					.filter(|(id, v)| {
+						v.status == "completed" && page.turn_source(id) == Some(thread)
+					})
 					.map(|(turn, _)| turn.as_str()),
 			);
 		}

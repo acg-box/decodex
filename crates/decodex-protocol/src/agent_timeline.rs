@@ -362,6 +362,40 @@ pub struct AgentTimelinePage {
 	pub active_realtime_session_at_page_start: Option<String>,
 }
 
+impl AgentTimelinePage {
+	/// Identify the source of turn-level metadata on a page that can span Assistant contexts.
+	/// The wire keys contain only a turn ID. Ignore missing or ambiguous owners on a joined page.
+	pub fn turn_source(&self, id: &str) -> Option<&str> {
+		if self.source_threads.is_empty() {
+			return Some(&self.thread_id);
+		}
+		let mut matches = self.entries.iter().filter_map(|entry| match &entry.content {
+			AgentTimelineContent::Item { turn_id, .. }
+			| AgentTimelineContent::TurnBoundary { turn_id, .. }
+				if turn_id == id =>
+				Some(self.source_threads.get(&entry.position).unwrap_or(&self.thread_id).as_str()),
+			_ => None,
+		});
+		let source = matches.next()?;
+		matches.all(|other| other == source).then_some(source)
+	}
+
+	/// Wrap an opaque native cursor in the current Assistant history binding.
+	pub fn assistant_cursor(root: &str, thread: &str, cursor: Option<&str>) -> String {
+		format!("assistant:{}", serde_json::json!([root, thread, cursor]))
+	}
+
+	/// Resolve the owning source of an older-page cursor. The service checks membership separately.
+	pub fn cursor_source(root: &str, cursor: Option<&str>) -> Option<(String, Option<String>)> {
+		let Some(encoded) = cursor.and_then(|c| c.strip_prefix("assistant:")) else {
+			return Some((root.to_owned(), cursor.map(str::to_owned)));
+		};
+		let (bound, source, token): (String, String, Option<String>) =
+			serde_json::from_str(encoded).ok()?;
+		(bound == root).then_some((source, token))
+	}
+}
+
 /// A native turn outcome without an invented timeline position.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -537,6 +571,19 @@ mod tests {
 			AgentTimelinePage, AgentTimelineResult, AgentTimelineTurnOutcome, EntityId, WireText,
 		},
 	};
+
+	#[test]
+	fn assistant_cursor_keeps_the_original_token_and_rejects_the_wrong_root() {
+		let token = r#"opaque:☺["1",null]"#;
+		let from = AgentTimelinePage::cursor_source;
+		assert_eq!(from("current", Some(token)), Some(("current".into(), Some(token.into()))));
+		let cursor = AgentTimelinePage::assistant_cursor("fresh", "current", Some(token));
+		assert_eq!(from("fresh", Some(&cursor)), Some(("current".into(), Some(token.into()))));
+		assert_eq!(from("current", Some(&cursor)), None);
+		assert_eq!(from("fresh", Some("assistant:broken")), None);
+		let boundary = AgentTimelinePage::assistant_cursor("fresh", "current", None);
+		assert_eq!(from("fresh", Some(&boundary)), Some(("current".into(), None)));
+	}
 
 	#[test]
 	fn assistant_source_threads_survive_the_tagged_timeline_wire_result() {

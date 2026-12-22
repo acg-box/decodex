@@ -129,6 +129,7 @@ pub(crate) struct Client {
 	pub prompt: crate::prompt::State,
 	pub history: Signal<Option<Rc<AgentHistoryResult>>>,
 	pub timeline_mode: Signal<crate::timeline::Mode>,
+	pub reading_view: Signal<u64>,
 	pub timeline: Signal<Rc<Vec<AgentTimelinePage>>>,
 	pub live: Signal<Rc<Vec<AgentLiveMessageDto>>>,
 	pub request: Signal<Option<(i64, Rc<AgentRequestResult>)>>,
@@ -177,6 +178,7 @@ impl Client {
 			history: signal(None),
 			timeline: signal(Rc::default()),
 			timeline_mode: signal(crate::timeline::Mode::Native),
+			reading_view: signal(0),
 			live: signal(Rc::default()),
 			request: signal(None),
 			question_timers: stored(Default::default()),
@@ -484,7 +486,7 @@ impl Client {
 				nav.draft_threads.remove(&work);
 				nav.drafts.retain(|loc, _| loc.work.as_ref() != Some(&work));
 			});
-			self.detach(&work);
+			self.detach(&work, false);
 			self.composer.forget_references(&work);
 			self.native.forget(&work);
 			self.book.forget(self, work, thread);
@@ -511,7 +513,7 @@ impl Client {
 		}
 	}
 
-	fn detach_rebound_drafts(self, snapshot: &AgentSnapshotDto) {
+	fn detach_rebound_drafts(self, snapshot: &AgentSnapshotDto, same_runtime: bool) {
 		let current = self.selected.get_untracked();
 		let changed = self.navigation.with(|nav| {
 			let mut changed = Vec::new();
@@ -520,9 +522,18 @@ impl Client {
 				if previous == item.codex_thread_id.as_ref() {
 					continue;
 				}
-				if previous.is_some() {
-					nav.drafts.retain(|location, _| location.work.as_ref() != Some(&item.id));
-					changed.push(&item.id);
+				if let Some(previous) = previous {
+					let renewed = same_runtime
+						&& crate::drafts::continuation(
+							snapshot,
+							&item.id,
+							previous,
+							item.codex_thread_id.as_deref(),
+						);
+					if !renewed {
+						nav.drafts.retain(|location, _| location.work.as_ref() != Some(&item.id));
+					}
+					changed.push((&item.id, renewed));
 				}
 				if let Some(thread) = &item.codex_thread_id {
 					nav.draft_threads.insert(item.id.clone(), thread.clone());
@@ -532,18 +543,21 @@ impl Client {
 			}
 			changed
 		});
-		for id in changed {
-			self.detach(id);
+		for (id, renewed) in changed {
+			self.detach(id, renewed);
 			if current.as_ref() == Some(id) {
-				composer::voice::cancel_dictation(self);
 				self.pending.set(None);
-				self.draft.set(String::new());
+				if !renewed {
+					composer::voice::cancel_dictation(self);
+					self.draft.set(String::new());
+				}
 			}
 		}
 	}
 
-	fn detach(self, id: &str) {
-		self.composer.detach(id);
+	// Receipts from a retired thread must never clear the new editor, even for identical text.
+	fn detach(self, id: &str, keep_draft: bool) {
+		self.composer.detach(id, keep_draft);
 		self.receipts.with(|receipts| {
 			for completion in receipts.values_mut() {
 				if matches!(completion, Completion::Sent(origin, _) if origin.work.as_deref() == Some(id))
@@ -555,28 +569,38 @@ impl Client {
 	}
 
 	fn update_snapshot(self, snapshot: Rc<AgentSnapshotDto>) {
-		let current = self.location();
-		if let Some(old) = self.snapshot.get_untracked() {
-			let thread = |snapshot: &AgentSnapshotDto| {
-				snapshot
-					.work_items
-					.iter()
-					.find(|item| current.work.as_ref() == Some(&item.id))
-					.and_then(|item| item.codex_thread_id.clone())
-			};
-			if old.runtime_source != snapshot.runtime_source || thread(&old) != thread(&snapshot) {
-				self.clear_view();
-			}
-		}
-		if !snapshot.connection_initializing {
-			self.detach_rebound_drafts(&snapshot);
-		}
-		self.snapshot.set(Some(snapshot.clone()));
 		if snapshot.connection_initializing {
+			self.snapshot.set(Some(snapshot));
 			return;
 		}
+		let selected = self.selected.get_untracked();
+		let previous = self.navigation.with(|nav| nav.ready.clone());
+		let same_runtime =
+			previous.as_ref().is_some_and(|old| old.runtime_source == snapshot.runtime_source);
+		if let Some(old) = &previous {
+			let thread = |s: &AgentSnapshotDto| {
+				s.work_items
+					.iter()
+					.find(|w| Some(&w.id) == selected.as_ref())
+					.and_then(|w| w.codex_thread_id.clone())
+			};
+			let (prior, current) = (thread(old), thread(&snapshot));
+			if !same_runtime || prior != current {
+				if same_runtime
+					&& let (Some(id), Some(prior), Some(current)) = (&selected, &prior, &current)
+					&& crate::drafts::continuation(&snapshot, id, prior, Some(current))
+					&& crate::timeline::renew(self, prior, current)
+				{
+					self.clear_ephemeral();
+				} else {
+					self.clear_view();
+				}
+			}
+		}
+		self.detach_rebound_drafts(&snapshot, same_runtime);
+		self.snapshot.set(Some(snapshot.clone()));
 		self.book.restore(self, &snapshot);
-		let previous = self.navigation.with(|nav| nav.ready.replace(snapshot.clone()));
+		self.navigation.with(|nav| nav.ready = Some(snapshot.clone()));
 		// Only a previously visible conversation can disappear. New work may be
 		// accepted while an older snapshot is already on the way to this window.
 		let visible: HashSet<_> = snapshot
@@ -599,7 +623,7 @@ impl Client {
 			let parent = self.receipts.with(|pending| {
 				pending.values().find_map(|receipt| match receipt {
 					Completion::Remove { work, parent: Some(parent), .. }
-						if current.work.as_ref() == Some(work) && visible.contains(parent) =>
+						if selected.as_ref() == Some(work) && visible.contains(parent) =>
 						Some(Location::chat(parent.clone(), Some(&snapshot))),
 					_ => None,
 				})
@@ -622,8 +646,13 @@ impl Client {
 	}
 
 	fn clear_view(self) {
+		self.reading_view.update(|id| *id = id.wrapping_add(1));
 		self.timeline_mode.set(crate::timeline::Mode::Native);
 		self.timeline.set(Rc::default());
+		self.clear_ephemeral();
+	}
+
+	fn clear_ephemeral(self) {
 		self.history.set(None);
 		self.live.set(Rc::default());
 		self.awaiting.replace(None);
@@ -799,10 +828,10 @@ impl Client {
 	fn receive(self, update: Update) {
 		let current = self.location();
 		match update {
-			Update::Snapshot(snapshot) => {
+			Update::Snapshot(snapshot) => batch(|| {
 				self.reachable();
 				self.update_snapshot(Rc::from(snapshot));
-			},
+			}),
 			Update::SnapshotFailed(SnapshotFailure::Transport(error)) => {
 				// Preserve the displayed history and drafts. Disable actions that
 				// require the service until it answers another read.
@@ -907,7 +936,7 @@ impl Client {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
 	use decodex_protocol::{
 		AgentActionDto, AgentDispatchStateDto, AgentSnapshotDto, AgentWorkItemDto,
 		AgentWorkKindDto, AgentWorkStatusDto, EntityId, MAX_HISTORY_INLINE_BYTES, WireText,
@@ -917,7 +946,7 @@ mod tests {
 
 	use super::{Client, Completion, Location, Section, SideChatSource, Update, quoted_passage};
 
-	fn run(check: impl FnOnce(Client)) {
+	pub(crate) fn run(check: impl FnOnce(Client)) {
 		let runtime = Runtime::default();
 		let _entered = runtime.enter();
 		let (owner, client) = create_root(Client::new);
@@ -995,7 +1024,7 @@ mod tests {
 		});
 	}
 
-	fn snapshot(ids: &[&str]) -> Box<AgentSnapshotDto> {
+	pub(crate) fn snapshot(ids: &[&str]) -> Box<AgentSnapshotDto> {
 		Box::new(AgentSnapshotDto {
 			assistant: Default::default(),
 			agents: Default::default(),
@@ -1724,6 +1753,98 @@ mod tests {
 			client.open("second".into());
 			assert_eq!(client.draft.get_untracked(), "Second draft");
 		});
+	}
+
+	#[test]
+	fn assistant_renewal_keeps_the_editable_draft_and_the_original_page_sources() {
+		use decodex_protocol::AgentTimelinePage;
+		use serde_json::json;
+		run(|client| {
+			let mut initial = snapshot(&["personal", "other"]);
+			initial.assistant.agent_id = Some("personal".into());
+			let mut next = initial.clone();
+			next.work_items[0].codex_thread_id = Some("fresh".into());
+			next.assistant.previous_thread_ids = vec!["thread-personal".into()];
+			client.receive(Update::Snapshot(initial));
+			client.open("personal".into());
+			let text = "Compare the revised forecasts.";
+			client.draft.set(text.into());
+			client.composer.restore(crate::composer::Draft {
+				cwd: Some("/tmp/notes".into()),
+				..Default::default()
+			});
+			let sent = Completion::Sent(client.location(), text.into());
+			client.receipts.with(|entries| entries.insert("key".into(), sent));
+			let page: AgentTimelinePage = serde_json::from_value(json!({
+				"thread_id":"thread-personal","next_cursor":"original-page","thread_token_total":421,
+				"entries":[{"position":5,"content":{
+					"type":"item","kind":"agentMessage","item_id":"id","turn_id":"t",
+					"text":"Forecast","attachments":[],"truncated":false
+				}}],
+				"weather":{}
+			}))
+			.unwrap();
+			client
+				.timeline_mode
+				.set(crate::timeline::Mode::Timeline(EntityId::new("owner").unwrap()));
+			client.timeline.set(std::rc::Rc::new(vec![page]));
+			let reader = client.reading_view.get_untracked();
+			let mut connecting = snapshot(&[]);
+			connecting.connection_initializing = true;
+			connecting.runtime_source = None;
+			client.receive(Update::Snapshot(connecting));
+			client.receive(Update::Snapshot(next.clone()));
+			assert_eq!(client.reading_view.get_untracked(), reader);
+			assert_eq!(client.draft.get_untracked(), text);
+			assert_eq!(client.composer.current().cwd.as_deref(), Some("/tmp/notes"));
+			assert!(client.bound_draft("personal", "fresh"));
+			let pages = client.timeline.get_untracked();
+			assert_eq!(pages.len(), 1);
+			assert_eq!(pages[0].source_threads[&5], "thread-personal");
+			assert_eq!(pages[0].thread_id, "fresh");
+			assert_eq!(pages[0].thread_token_total, None);
+			assert_eq!(
+				pages[0].next_cursor,
+				Some(format!("assistant:{}", json!(["fresh", "thread-personal", "original-page"])))
+			);
+			accept(client, "personal");
+			assert_eq!(client.draft.get_untracked(), text);
+			client.open("other".into());
+			next.work_items[0].codex_thread_id = Some("third".into());
+			next.assistant.previous_thread_ids.insert(0, "fresh".into());
+			client.receive(Update::Snapshot(next));
+			client.open("personal".into());
+			assert_eq!(client.draft.get_untracked(), text);
+			assert!(client.bound_draft("personal", "third"));
+		});
+	}
+
+	#[test]
+	fn assistant_renewal_requires_a_confirmed_lineage_and_the_same_runtime() {
+		for invalid in ["missing", "runtime", "wrong-owner", "retired"] {
+			run(|client| {
+				let mut first = snapshot(&["personal", "other"]);
+				first.assistant.agent_id = Some("personal".into());
+				let mut second = first.clone();
+				second.work_items[0].codex_thread_id = Some("new-thread".into());
+				second.assistant.previous_thread_ids = vec!["thread-personal".into()];
+				match invalid {
+					"missing" => second.assistant.previous_thread_ids.clear(),
+					"runtime" =>
+						second.runtime_source = Some(EntityId::new("another-runtime").unwrap()),
+					"wrong-owner" => second.assistant.agent_id = Some("other".into()),
+					"retired" => second.assistant.previous_thread_ids.push("new-thread".into()),
+					_ => unreachable!(),
+				}
+				client.receive(Update::Snapshot(first));
+				client.open("personal".into());
+				let reader = client.reading_view.get_untracked();
+				client.draft.set("private".into());
+				client.receive(Update::Snapshot(second));
+				assert!(client.draft.get_untracked().is_empty());
+				assert_ne!(client.reading_view.get_untracked(), reader);
+			});
+		}
 	}
 
 	#[test]

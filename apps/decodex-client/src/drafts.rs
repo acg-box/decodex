@@ -86,6 +86,21 @@ impl Chat {
 	}
 }
 
+/// The same personal Assistant can acquire a fresh native thread. Ordinary rebindings
+/// and unconfirmed thread changes must keep their drafts isolated.
+pub(crate) fn continuation(
+	snapshot: &AgentSnapshotDto,
+	work: &str,
+	previous: &str,
+	current: Option<&str>,
+) -> bool {
+	snapshot.assistant.agent_id.as_deref() == Some(work)
+		&& current.is_some_and(|next| {
+			next != previous && !snapshot.assistant.previous_thread_ids.iter().any(|id| id == next)
+		})
+		&& snapshot.assistant.previous_thread_ids.iter().any(|id| id == previous)
+}
+
 fn restore_chats(mut profile: Profile, snapshot: &AgentSnapshotDto) -> Vec<Chat> {
 	let mut chats = vec![];
 	for (project, chat) in profile.new_chats {
@@ -106,10 +121,15 @@ fn restore_chats(mut profile: Profile, snapshot: &AgentSnapshotDto) -> Vec<Chat>
 	if let Some(work) = &profile.composer.work_id {
 		profile.parked.insert(work.as_str().to_owned(), profile.composer);
 	}
-	for (id, content) in profile.parked {
+	for (id, mut content) in profile.parked {
 		let Some(owner) = snapshot.work_items.iter().find(|item| item.id == id) else { continue };
-		if content.thread_id.as_ref().map(WireText::as_str) != owner.codex_thread_id.as_deref() {
-			continue;
+		let thread = owner.codex_thread_id.as_deref();
+		let saved = content.thread_id.as_ref().map(WireText::as_str);
+		if saved != thread {
+			if !saved.is_some_and(|old| continuation(snapshot, &id, old, thread)) {
+				continue;
+			}
+			content.thread_id = thread.and_then(|value| WireText::new(value).ok());
 		}
 		let project =
 			snapshot.projects.iter().find(|p| p.agent_ids.contains(&id)).map(|p| p.id.clone());
@@ -283,5 +303,34 @@ impl Book {
 				client.error(message.into());
 			}
 		});
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{Chat, Profile, restore_chats};
+
+	#[test]
+	fn a_parked_draft_follows_only_its_assistants_recorded_history_after_restart() {
+		let mut profile = Profile::default();
+		let mut state = crate::client::tests::snapshot(&["personal", "other"]);
+		state.assistant.agent_id = Some("personal".into());
+		for owner in ["personal", "other"] {
+			Chat {
+				work: Some(owner.into()),
+				thread: Some("retired".into()),
+				text: format!("Draft for {owner}"),
+				..Default::default()
+			}
+			.apply(&mut profile);
+		}
+		assert!(restore_chats(profile.clone(), &state).is_empty());
+		state.assistant.previous_thread_ids = vec!["second".into(), "retired".into()];
+		let chats = restore_chats(profile.clone(), &state);
+		assert_eq!(chats.len(), 1);
+		assert_eq!(chats[0].text, "Draft for personal");
+		assert_eq!(chats[0].thread.as_deref(), Some("thread-personal"));
+		state.work_items[0].codex_thread_id = None;
+		assert!(restore_chats(profile, &state).is_empty());
 	}
 }

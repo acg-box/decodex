@@ -15,7 +15,7 @@ mod pages;
 mod process;
 mod rail;
 mod reveal;
-pub(crate) use pages::{Mode, completed_answer, latest_discussion, latest_input, receive};
+pub(crate) use pages::{Mode, completed_answer, latest_discussion, latest_input, receive, renew};
 mod batches;
 mod rich_text;
 mod step_labels;
@@ -84,20 +84,11 @@ fn action(label: &'static str) -> View {
 }
 
 pub(crate) fn panel(client: Client, offset: Memo<f32>) -> impl IntoElement {
-	// Disclosure state, selections and tool detail reads belong to an exact source.
+	// A confirmed Assistant renewal keeps the same reader, selection and scroll anchor.
+	// A different account or an unrelated binding creates a new reader.
 	let owner = computed(move || {
-		let selected = client.selected.get();
-		let snapshot = client.snapshot.get();
-		let runtime = snapshot.as_ref().and_then(|s| s.runtime_source.clone());
-		let thread = snapshot.as_ref().and_then(|s| {
-			s.work_items
-				.iter()
-				.find(|work| Some(&work.id) == selected.as_ref())?
-				.codex_thread_id
-				.clone()
-		});
 		let account = client.timeline_mode.with(|mode| mode.account().cloned());
-		(selected, runtime, thread, account)
+		(client.selected.get(), client.reading_view.get(), account)
 	});
 	view().flex_1().min_h_0().min_w_0().child(dynamic(move || {
 		let (selected, ..) = owner.get();
@@ -588,27 +579,37 @@ fn user_bubble(client: Client, initial: &Item, body: View) -> View {
 		&& !initial.streaming
 	{
 		let (turn, id) = (turn.clone(), id.clone());
-		bubble = bubble.child(
-			action("Edit message")
-				.size(px(22.))
-				.absolute()
-				.right(relative(1.))
-				.mr(px(4.))
-				.top(px(4.))
-				.opacity(0.)
-				.group_hover_named("reply", |s| s.opacity(1.))
-				.focus_visible(|s| s.opacity(1.))
-				.on_press(move || crate::prompt::open(client, &turn.thread, &turn.turn, &id))
-				.child(
-					nsh_core::prelude::canvas(|| {
-						nsh_core::prelude::Painter::new()
-							.stroke_color(rgb(muted()))
-							.line_width(1.1)
-							.stroke_svg("M2 9L9 2L12 5L5 12L1 13ZM7 4L10 7")
-					})
-					.size(px(14.)),
-				),
-		);
+		let thread = turn.thread.clone();
+		bubble = bubble.child(when(
+			move || {
+				client
+					.timeline
+					.with(|pages| pages.last().is_some_and(|page| page.thread_id == thread))
+					&& client.connected.get()
+			},
+			move || {
+				let (turn, id) = (turn.clone(), id.clone());
+				action("Edit message")
+					.size(px(22.))
+					.absolute()
+					.right(relative(1.))
+					.mr(px(4.))
+					.top(px(4.))
+					.opacity(0.)
+					.group_hover_named("reply", |s| s.opacity(1.))
+					.focus_visible(|s| s.opacity(1.))
+					.on_press(move || crate::prompt::open(client, &turn.thread, &turn.turn, &id))
+					.child(
+						nsh_core::prelude::canvas(|| {
+							nsh_core::prelude::Painter::new()
+								.stroke_color(rgb(muted()))
+								.line_width(1.1)
+								.stroke_svg("M2 9L9 2L12 5L5 12L1 13ZM7 4L10 7")
+						})
+						.size(px(14.)),
+					)
+			},
+		));
 	}
 	bubble.child(body)
 }
@@ -625,7 +626,7 @@ fn footer_actions(
 	content: impl Fn() -> String + Clone + 'static,
 ) -> View {
 	let copied = signal(false);
-	let owner = untracked(move || crate::tabs::SideChatSource::current(client));
+	let source = computed(move || crate::tabs::creation_source(client));
 	let value = content.clone();
 	let copy = action(label)
 		.label(move || if copied.get() { "Copied" } else { label })
@@ -650,19 +651,18 @@ fn footer_actions(
 				icon("copy", 14., muted)
 			}
 		}));
-	let ask = when(
-		move || crate::tabs::can_create(client),
-		move || {
-			let owner = owner.clone();
-			let content = content.clone();
+	let ask = dynamic(move || {
+		let owner = source.get()?;
+		let content = content.clone();
+		Some(
 			action("Ask in side chat")
 				.on_press(move || {
-					if crate::tabs::SideChatSource::current(client) == owner {
+					if crate::tabs::creation_source(client).as_ref() == Some(&owner) {
 						client.ask_in_side_chat(&content());
 					}
 				})
-				.child(icon("ask-side-chat", 16., muted))
-		},
-	);
+				.child(icon("ask-side-chat", 16., muted)),
+		)
+	});
 	view().flex_row().items_center().flex_none().child(copy).child(ask)
 }

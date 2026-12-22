@@ -123,9 +123,11 @@ pub(crate) fn marker(client: Client, thread: &str, turn: &str) -> View {
 					|| client.selected.get_untracked().as_deref() != Some(request.work.as_str())
 					|| client.section.get_untracked() != Section::Chat
 					|| !client.timeline.with_untracked(|pages| {
-						pages
-							.iter()
-							.any(|p| p.scheduled_followup_turns.contains(request.turn.as_str()))
+						pages.iter().any(|p| {
+							p.scheduled_followup_turns.contains(request.turn.as_str())
+								&& p.turn_source(request.turn.as_str())
+									== Some(request.thread.as_str())
+						})
 					}) {
 					return;
 				}

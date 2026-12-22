@@ -111,6 +111,38 @@ fn one_reply_keeps_its_key_until_the_exact_saved_turn_owns_the_footer() {
 }
 
 #[test]
+fn assistant_renewal_matches_terminal_activity_and_scheduled_markers_by_source() {
+	let mut page = local_page(
+		"current".into(),
+		vec![
+			message("visit", "reply", "agentMessage", "Earlier forecast."),
+			message("fresh", "ask", "userMessage", "Next forecast?"),
+		],
+	);
+	page.source_threads.insert(0, "earlier".into());
+	page.terminal_turns.insert(
+		"visit".into(),
+		decodex_protocol::AgentTimelineTurnOutcome { status: "completed".into(), error: None },
+	);
+	page.observed_activities.push(activity("extra"));
+	page.scheduled_followup_turns.insert("visit".into());
+	let mut live = vec![draft("Current response")];
+	retire(&mut live, &page);
+	assert_eq!(live.len(), 1);
+	let rows = Saved::read(std::slice::from_ref(&page), None, None).rows;
+	assert!(rows.iter().any(|row| matches!(&row.key,Key::Scheduled(t) if t.thread=="earlier")));
+	assert!(rows.iter().any(|row| matches!(&row.key,Key::Process(t) if t.thread=="earlier")));
+	assert!(rows.iter().any(|row| matches!(&row.key,Key::Native(t,_) if t.thread=="earlier")
+		&& shown(row).metrics.is_some()));
+	page.entries[1].content = message("visit", "ask", "userMessage", "Different context");
+	assert!(page.turn_source("visit").is_none());
+	retire(&mut live, &page);
+	assert_eq!(live.len(), 1);
+	let rows = Saved::read(&[page], None, None).rows;
+	assert!(!rows.iter().any(|row| matches!(row.key, Key::Scheduled(_) | Key::Process(_))));
+}
+
+#[test]
 fn worker_wakes_fold_once_and_a_late_tool_stays_with_its_original_prompt() {
 	let mut page = local_page(
 		"thread".into(),
@@ -220,6 +252,43 @@ fn overlapping_refresh_keeps_older_messages_but_a_gap_resets_the_window() {
 	assert!(merge(&mut pages, None, page(&["z"], "gap"), false));
 	assert_eq!(pages.len(), 1);
 	assert_eq!(pages[0].next_cursor.as_deref(), Some("gap"));
+}
+
+#[test]
+fn assistant_renewal_preserves_only_a_contiguous_loaded_prefix_across_pages() {
+	let page = |positions: &[u64]| {
+		let mut page = local_page(
+			"fresh".into(),
+			positions
+				.iter()
+				.map(|n| message(&n.to_string(), "answer", "agentMessage", &n.to_string()))
+				.collect(),
+		);
+		for (entry, position) in page.entries.iter_mut().zip(positions) {
+			entry.position = *position;
+			if *position < 5 {
+				page.source_threads.insert(*position, "previous".into());
+			}
+		}
+		page.next_cursor = Some(format!("before-{}", positions[0]));
+		page
+	};
+	let old = vec![page(&[1, 2]), page(&[3, 4])];
+	let mut pages = old.clone();
+	assert!(merge(&mut pages, None, page(&[2, 3, 4, 5]), true));
+	assert_eq!(pages[0].next_cursor.as_deref(), Some("before-1"));
+	assert_eq!(
+		pages.iter().flat_map(|p| p.entries.iter().map(|e| e.position)).collect::<Vec<_>>(),
+		[1, 2, 3, 4, 5]
+	);
+	let mut other = page(&[2, 3, 4, 5]);
+	other.source_threads.insert(3, "unrelated".into());
+	for head in [page(&[2, 4, 5]), other] {
+		let mut pages = old.clone();
+		assert!(merge(&mut pages, None, head, true));
+		assert_eq!(pages[0].next_cursor.as_deref(), Some("before-2"));
+		assert_eq!(pages.len(), 1);
+	}
 }
 
 #[test]

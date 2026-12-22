@@ -131,6 +131,36 @@ impl Mode {
 	}
 }
 
+/// Keep loaded native positions and their origin while the Assistant's new head loads.
+/// Saved pages use local layout indices, so they must be read again.
+pub(crate) fn renew(client: Client, old: &str, new: &str) -> bool {
+	if !matches!(client.timeline_mode.get_untracked(), Mode::Timeline(_)) {
+		return false;
+	}
+	let mut pages = client.timeline.get_untracked();
+	if pages.is_empty() || pages.iter().any(|p| p.thread_id != old) {
+		return false;
+	}
+	for page in Rc::make_mut(&mut pages) {
+		if let Some(cursor) = page.next_cursor.as_deref() {
+			let Some((source, token)) = Page::cursor_source(old, Some(cursor)) else {
+				return false;
+			};
+			page.next_cursor = Some(Page::assistant_cursor(new, &source, token.as_deref()));
+		}
+		for entry in &page.entries {
+			page.source_threads.entry(entry.position).or_insert_with(|| old.to_owned());
+		}
+		page.thread_id = new.to_owned();
+		page.thread_token_total = None;
+		page.thread_token_breakdown = None;
+		page.thread_metrics = None;
+		page.safety_buffering_turn_id = None;
+	}
+	client.timeline.set(pages);
+	true
+}
+
 fn local_page(thread_id: String, items: Vec<Content>) -> Page {
 	// These indices are solely for layout. Only the service's opaque cursor is returned to it.
 	let entries = items
@@ -271,6 +301,27 @@ fn same_item(old: &Page, a: &Entry, new: &Page, b: &Entry, native: bool) -> bool
 					== new.source_threads.get(&b.position).unwrap_or(&new.thread_id))
 }
 
+fn overlap(pages: &[Page], page: &Page, native: bool) -> Option<(usize, usize)> {
+	let first = page.entries.first()?;
+	let (index, at) = pages.iter().enumerate().rev().find_map(|(i, old)| {
+		let at = old.entries.iter().position(|item| same_item(old, item, page, first, native))?;
+		Some((i, at))
+	})?;
+	let mut incoming = page.entries.iter();
+	for (offset, old) in pages[index..].iter().enumerate() {
+		let start = if offset == 0 { at } else { 0 };
+		if old.thread_id != page.thread_id {
+			return None;
+		}
+		for item in &old.entries[start..] {
+			if !same_item(old, item, page, incoming.next()?, native) {
+				return None;
+			}
+		}
+	}
+	Some((index, at))
+}
+
 fn merge(pages: &mut Vec<Page>, cursor: Option<&str>, page: Page, native: bool) -> bool {
 	if let Some(cursor) = cursor {
 		let Some(first) = pages.first() else { return false };
@@ -294,21 +345,12 @@ fn merge(pages: &mut Vec<Page>, cursor: Option<&str>, page: Page, native: bool) 
 		return true;
 	}
 
-	// Retain the loaded prefix only if the incoming page proves an unbroken overlap.
-	let overlap = pages.last().filter(|last| last.thread_id == page.thread_id).and_then(|last| {
-		let first = page.entries.first()?;
-		let at =
-			last.entries.iter().position(|item| same_item(last, item, &page, first, native))?;
-		let tail = &last.entries[at..];
-		(tail.len() <= page.entries.len()
-			&& tail.iter().zip(&page.entries).all(|(a, b)| same_item(last, a, &page, b, native)))
-		.then_some(at)
-	});
-	if let Some(at) = overlap {
-		if at == 0 {
-			pages.pop();
-		} else if let Some(last) = pages.last_mut() {
-			last.entries.truncate(at);
+	// A fresh Assistant head may overlap several loaded pages. Keep the prefix only
+	// when all overlapping entries agree, including native positions and origins.
+	if let Some((index, at)) = overlap(pages, &page, native) {
+		pages.truncate(index + usize::from(at > 0));
+		if at > 0 {
+			pages[index].entries.truncate(at);
 		}
 	} else {
 		pages.clear();
@@ -319,7 +361,8 @@ fn merge(pages: &mut Vec<Page>, cursor: Option<&str>, page: Page, native: bool) 
 
 fn retire(live: &mut Vec<AgentLiveMessageDto>, page: &Page) {
 	live.retain(|message| {
-		!page.terminal_turns.contains_key(&message.turn_id)
+		!(page.terminal_turns.contains_key(&message.turn_id)
+			&& page.turn_source(&message.turn_id) == Some(&page.thread_id))
 			&& !page.entries.iter().any(|entry| {
 				matches!(&entry.content, Content::TurnBoundary { turn_id, completed: true, .. }
 					if *turn_id == message.turn_id && page.source_threads.get(&entry.position)

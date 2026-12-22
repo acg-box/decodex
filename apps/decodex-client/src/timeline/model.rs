@@ -228,10 +228,12 @@ impl Native {
 	}
 
 	fn read(&mut self, page: &AgentTimelinePage, voice: &History) {
-		let turn = |id: &str| Turn { thread: page.thread_id.clone(), turn: id.to_owned() };
-		self.scheduled.extend(page.scheduled_followup_turns.iter().map(|id| turn(id)));
+		let turn =
+			|id: &str| Some(Turn { thread: page.turn_source(id)?.to_owned(), turn: id.to_owned() });
+		self.scheduled.extend(page.scheduled_followup_turns.iter().filter_map(|id| turn(id)));
 		for (id, outcome) in &page.terminal_turns {
-			self.outcomes.entry(turn(id)).or_insert_with(|| Outcome {
+			let Some(source) = turn(id) else { continue };
+			self.outcomes.entry(source).or_insert_with(|| Outcome {
 				metrics: Metrics { status: Some(outcome.status.clone()), ..Metrics::default() },
 				error: outcome.error.as_ref().map(|e| e.message.clone()),
 			});
@@ -344,7 +346,8 @@ impl Native {
 
 	fn add_observations(&mut self, page: &AgentTimelinePage) {
 		for activity in &page.observed_activities {
-			let turn = Turn { thread: page.thread_id.clone(), turn: activity.turn_id.clone() };
+			let Some(thread) = page.turn_source(&activity.turn_id) else { continue };
+			let turn = Turn { thread: thread.to_owned(), turn: activity.turn_id.clone() };
 			let key = Key::Native(turn.clone(), activity.item_id.clone());
 			if self.indices.contains_key(&key) || !self.outcomes.contains_key(&turn) {
 				continue;

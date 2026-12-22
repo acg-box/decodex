@@ -249,10 +249,13 @@ impl State {
 		});
 	}
 
-	pub(crate) fn detach(self, id: &str) {
+	pub(crate) fn detach(self, id: &str, keep_draft: bool) {
+		self.sent.with(|d| d.retain(|(owner, _), _| owner.as_deref() != Some(id)));
+		if keep_draft {
+			return;
+		}
 		self.selections.with(|d| d.retain(|(owner, _), _| owner.as_deref() != Some(id)));
 		self.drafts.with(|d| d.retain(|(owner, _), _| owner.as_deref() != Some(id)));
-		self.sent.with(|d| d.retain(|(owner, _), _| owner.as_deref() != Some(id)));
 		if self.active.get().0.as_deref() == Some(id) {
 			self.imports.reset();
 			self.menu.set(None);
