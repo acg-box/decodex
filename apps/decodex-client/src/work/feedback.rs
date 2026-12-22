@@ -11,7 +11,7 @@ use decodex_protocol::{
 	},
 };
 use nsh_core::prelude::{
-	ClipboardWrite, Element, FluentBuilder, ParentElement, Signal, Styled, View, dynamic, px,
+	ClipboardWrite, Element, FluentBuilder, ParentElement, Signal, Styled, View, px,
 	set_clipboard_text, signal, spawn, view, when,
 };
 
@@ -40,9 +40,9 @@ fn verdict(value: Comparison) -> &'static str {
 fn preference(client: Client, value: String) -> View {
 	let copied = signal(false);
 	actions()
-		.child(dynamic(move || {
-			let value = value.clone();
-			action(if copied.get() { "Copied" } else { "Copy preference" }, move || {
+		.child(action(
+			move || if copied.get() { "Copied" } else { "Copy preference" },
+			move || {
 				let value = value.clone();
 				spawn(async move {
 					match set_clipboard_text(value).await {
@@ -59,8 +59,8 @@ fn preference(client: Client, value: String) -> View {
 						ClipboardWrite::Requested => {},
 					}
 				});
-			})
-		}))
+			},
+		))
 		.child(note("Saved for this result only. Paste it into a future request to reuse it."))
 }
 
@@ -242,4 +242,76 @@ fn check(client: Client, target: Target, point: ReviewPoint, open: Signal<Option
 					))
 			},
 		))
+}
+
+#[cfg(test)]
+mod tests {
+	use std::{
+		sync::Arc,
+		time::{Duration, SystemTime},
+	};
+
+	use nsh_core::{
+		ApproxTextEngine, Core, MountItem,
+		clipboard::{ClipboardBackend, MemoryClipboard},
+		element::Root,
+		prelude::*,
+		time::Clock,
+	};
+
+	use super::{Client, preference};
+
+	#[test]
+	fn copying_a_preference_restores_the_label_without_replacing_the_button() {
+		struct Probe;
+		impl Component for Probe {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				preference(Client::new(), "Use original units".into())
+			}
+		}
+		let clock = Clock::manual(SystemTime::UNIX_EPOCH);
+		let _clock = clock.enter();
+		let clipboard = Arc::new(MemoryClipboard::default());
+		let mut core = Core::new(ApproxTextEngine, size(px(512.), px(510.)));
+		core.set_clipboard(Some(clipboard.clone()));
+		core.mount_root(&Root::new::<Probe>(|| ()));
+		let button = core
+			.commit()
+			.unwrap()
+			.items
+			.into_iter()
+			.find_map(|item| match item {
+				MountItem::ViewProps { id, props }
+					if props.accessibility.label.as_deref() == Some("Copy preference") =>
+					Some(id),
+				_ => None,
+			})
+			.unwrap();
+		assert!(core.component_event(button, EventKind::Press, &EventPayload::None));
+		let change = |core: &mut Core<_>| {
+			for _ in 0..3 {
+				core.run_component_tasks();
+				if let Some(batch) = core.commit() {
+					for item in batch.items {
+						match item {
+							MountItem::AccessibilityLabel { id, label } if id == button =>
+								return label,
+							MountItem::ViewProps { id, props } if id == button =>
+								return props.accessibility.label,
+							_ => {},
+						}
+					}
+				}
+			}
+			None
+		};
+		assert_eq!(change(&mut core).as_deref(), Some("Copied"));
+		assert_eq!(clipboard.text().as_deref(), Some("Use original units"));
+		core.run_component_tasks();
+		clock.advance_to(clock.now() + Duration::from_secs(2));
+		assert_eq!(change(&mut core).as_deref(), Some("Copy preference"));
+	}
 }

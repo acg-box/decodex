@@ -33,8 +33,8 @@ use decodex_protocol::{
 use nsh_base::{ButtonElement, MenuButtonItem, button, input, menu_button};
 use nsh_core::prelude::{
 	Accessible, AnyElement, ComponentBuilder, Element, FluentBuilder, FontWeight, Input,
-	IntoElement, Memo, ParentElement, Scroll, SharedString, Signal, Styled, Text, View, batch,
-	computed, dynamic, px, rgb, rgba, signal, text, view, when,
+	IntoElement, IntoReactive, Memo, ParentElement, Scroll, SharedString, Signal, Styled, Text,
+	View, batch, computed, dynamic, px, rgb, rgba, signal, text, view, when,
 };
 
 use crate::{Client, Section, icon};
@@ -181,9 +181,9 @@ fn note(value: impl Into<String>) -> Text {
 	text(value.into()).text_size(px(11.5)).line_height(px(16.)).text_color(|| rgb(muted()))
 }
 
-fn control(name: impl Into<String>, press: impl Fn() + 'static) -> ButtonElement {
+fn control(name: impl IntoReactive<SharedString>, press: impl Fn() + 'static) -> ButtonElement {
 	button()
-		.accessibility_label(name.into())
+		.accessibility_label(name.into_reactive().map(Some))
 		.cursor_pointer()
 		.rounded(px(6.))
 		.min_h(px(28.))
@@ -196,7 +196,10 @@ fn control(name: impl Into<String>, press: impl Fn() + 'static) -> ButtonElement
 		.on_press(press)
 }
 
-fn action(label: &'static str, press: impl Fn() + 'static) -> ButtonElement {
+fn action(
+	label: impl IntoReactive<SharedString> + Copy,
+	press: impl Fn() + 'static,
+) -> ButtonElement {
 	control(label, press)
 		.bg(rgba(tint()))
 		.child(text(label).text_size(px(11.5)).line_height(px(16.)).text_color(|| rgb(ink())))
