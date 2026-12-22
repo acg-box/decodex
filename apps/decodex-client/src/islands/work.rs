@@ -197,7 +197,7 @@ fn provide_observations(
 			for t in &visible {
 				if !t.native && Some(&t.work) == selected.as_ref() {
 					if let Some(page) = active.last().filter(|p| p.thread_id == t.thread) {
-						let mut brief = Brief::read(page.entries.iter().map(|e| &e.content));
+						let mut brief = Brief::from_page(page);
 						brief.breakdown = page.thread_token_breakdown;
 						brief.metrics(
 							Sample::read(page).counts[0],
@@ -277,10 +277,7 @@ pub(super) fn observe(client: Client, roster: Roster) -> Memo<Option<Readout>> {
 								Ok(AgentTimelineResult::Available { work_id, page, .. })
 									if work_id.as_str() == source.work
 										&& page.thread_id == source.thread =>
-									(
-										Sample::read(&page),
-										Brief::read(page.entries.iter().map(|e| &e.content)),
-									),
+									(Sample::read(&page), Brief::from_page(&page)),
 								// An offline summary is not a live native observation.
 								_ => Default::default(),
 							};

@@ -59,6 +59,18 @@ fn operation(turn: &str, key: &str, label: String, duration: u64) -> AgentTimeli
 	entry
 }
 
+pub(super) fn review(
+	turn: &str,
+	step: decodex_protocol::AgentReviewActivity,
+) -> AgentTimelineContent {
+	let mut item = operation(turn, "review", "Read review instructions".into(), 12);
+	if let AgentTimelineContent::Item { activity: Some(activity), .. } = &mut item {
+		activity.review = Some(step);
+		activity.retained_output_lines = None;
+	}
+	item
+}
+
 pub(super) fn exchanges() -> impl Iterator<Item = AgentTimelineContent> {
 	["started", "interacted", "completed", "interacted"].into_iter().enumerate().map(
 		|(i, event)| {

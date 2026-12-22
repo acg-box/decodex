@@ -103,9 +103,14 @@ pub(crate) fn collaboration(client: Client) -> View {
 		chosen.set(None);
 	});
 	let records = exchanges(client, session, cursors, chosen);
+	let reviews = super::relations::data::reviews::current(client);
 	let overview = computed(move || chosen.get().is_none() && cursors.get().is_empty());
 	let no_items = computed(move || {
-		if !overview.get() || records.error().is_some() || !client.connected.get() {
+		if !overview.get()
+			|| records.error().is_some()
+			|| !client.connected.get()
+			|| !reviews.with(Vec::is_empty)
+		{
 			return false;
 		}
 		let Some((_, Some(runtime))) = session.get() else { return false };
@@ -182,6 +187,7 @@ pub(crate) fn collaboration(client: Client) -> View {
 											.get()
 											.map(|snapshot| requests(client, &snapshot))
 									}))
+									.child(dynamic(move || review_entries(client, reviews.get())))
 									.child(dynamic(move || native_calls(client)))
 							},
 						))
@@ -333,6 +339,21 @@ fn question_row(
 			v.child(note(format!("Reply: {}", reply.text)).selectable(true))
 				.when(reply.truncated, |v| v.child(note("Open the chat to read the full reply.")))
 		})
+}
+
+fn review_entries(client: Client, reviews: Vec<super::relations::data::reviews::Entry>) -> View {
+	view().gap(px(4.)).children(reviews.into_iter().map(|entry| {
+		let label = format!("{} ({})", entry.title, entry.phase);
+		control(label.clone(), move || {
+			if let Some(agent) = entry.agent.clone() {
+				super::open_child(entry.work.clone(), agent);
+			} else {
+				client.open(entry.work.clone());
+			}
+		})
+		.child(body(label))
+		.child(note(entry.summary).number_of_lines(2))
+	}))
 }
 
 fn native_calls(client: Client) -> View {

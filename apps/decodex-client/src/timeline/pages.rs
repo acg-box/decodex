@@ -187,7 +187,7 @@ fn local_page(thread_id: String, items: Vec<Content>) -> Page {
 
 // Pages can start with items inherited from the parent of a native fork.
 // Progress, the collaboration pane and suggestions all refer to this chat.
-fn own_entries<'a>(
+pub(crate) fn own_entries<'a>(
 	pages: &'a [Page],
 	thread: &'a str,
 ) -> impl DoubleEndedIterator<Item = &'a Content> {

@@ -32,16 +32,33 @@ pub(crate) struct Brief {
 	turn: String,
 	task: String,
 	operation: Option<Operation>,
+	review: Option<decodex_protocol::AgentReviewActivity>,
 	calls: Vec<std::sync::Arc<calls::Call>>,
 }
 mod calls;
+pub(in crate::work) mod reviews;
 
 pub(in crate::work) fn native_label(call: &decodex_protocol::AgentCollaborationDto) -> &str {
 	calls::Call::kind(call).1
 }
 
 impl Brief {
-	pub(crate) fn read<'a>(entries: impl IntoIterator<Item = &'a Content>) -> Self {
+	// A fork can inherit entries from another owner. They remain readable in history,
+	// but cannot establish the current Agent’s role, task or collaboration events.
+	pub(crate) fn from_page(page: &decodex_protocol::AgentTimelinePage) -> Self {
+		Self::read(
+			crate::timeline::own_entries(std::slice::from_ref(page), &page.thread_id),
+			|turn| {
+				page.terminal_turns.get(turn).is_some_and(|state| state.status == "completed")
+					&& page.turn_source(turn) == Some(page.thread_id.as_str())
+			},
+		)
+	}
+
+	fn read<'a>(
+		entries: impl IntoIterator<Item = &'a Content>,
+		completed: impl FnOnce(&str) -> bool,
+	) -> Self {
 		let mut brief = Self::default();
 		let mut final_message = None;
 		let mut answer = None;
@@ -63,12 +80,19 @@ impl Brief {
 					if turn_id != &brief.turn {
 						brief.turn.clone_from(turn_id);
 						brief.operation = None;
+						brief.review = None;
 						answer = None;
 						final_message = None;
 					}
 					if kind == "userMessage" {
 						brief.task = wording::purpose(text);
 					} else if let Some(a) = activity {
+						if let Some(step) = &a.review
+							&& a.turn_id == *turn_id
+							&& a.item_id == *item_id
+						{
+							brief.review = Some(step.clone());
+						}
 						if !a.label.trim().is_empty() {
 							brief.operation = Some(Operation {
 								id: item_id.clone(),
@@ -100,13 +124,20 @@ impl Brief {
 				_ => {},
 			}
 		}
-		if let Some(answer) = answer {
+		if let Some(mut answer) = answer {
+			if completed(&brief.turn) {
+				answer.kind = OperationKind::Result;
+			}
 			brief.operation = Some(answer);
 			if let Some(text) = final_message {
 				brief.citations = super::super::context::citations(text);
 			}
 		}
 		brief
+	}
+
+	fn has_question(&self) -> bool {
+		self.operation.as_ref().is_some_and(|op| op.kind == OperationKind::Question)
 	}
 
 	pub(crate) fn metrics(&mut self, tokens: Option<u64>, stats: Option<AgentThreadMetrics>) {
@@ -197,7 +228,10 @@ fn project(
 		let thread = w.codex_thread_id.as_deref().unwrap_or(&w.id);
 		let mut brief = briefs.get(thread).cloned().unwrap_or_default();
 		if w.active_turn_id.as_ref().is_some_and(|turn| turn != &brief.turn) {
-			brief.operation = None;
+			if !brief.has_question() {
+				brief.operation = None;
+			}
+			brief.review = None;
 			brief.turn = w.active_turn_id.clone().unwrap_or_default();
 		}
 		let scope = format!("{thread}:{}", brief.turn);
@@ -248,6 +282,7 @@ fn project(
 			let brief = briefs.get(&child.thread_id).cloned().unwrap_or_default();
 			let state = match child.status.as_str() {
 				"running" | "active" | "inProgress" => "Running",
+				"waitingOnApproval" | "waitingOnUserInput" => "Needs you",
 				"failed" | "error" => "Failed",
 				"stopped" | "cancelled" | "interrupted" => "Stopped",
 				"waiting" | "pendingInit" => "Waiting",
@@ -269,6 +304,7 @@ fn project(
 			});
 		}
 	}
+	reviews::annotate(&mut rows, briefs, children);
 	connect(snapshot, &rows, &mut edges);
 	Source { rows, edges, projects: snapshot.projects.clone(), resources: BTreeMap::new() }
 }
@@ -495,6 +531,15 @@ pub(in crate::work) fn native_key(work: &str, thread: &str) -> String {
 	format!("native:{work}:{thread}")
 }
 
+fn has_request(client: Client, id: &str) -> bool {
+	client.request.with(|r| {
+		r.as_ref().is_some_and(|(_, req)| {
+			matches!(req.as_ref(),
+			decodex_protocol::AgentRequestResult::Available{work_id,..} if work_id==id)
+		})
+	})
+}
+
 pub(super) fn observe(client: Client) -> Memo<Rc<Source>> {
 	let observations = use_context::<Observations>();
 	let roster = use_context::<Roster>();
@@ -515,9 +560,13 @@ pub(super) fn observe(client: Client) -> Memo<Rc<Source>> {
 			&& let Some(thread) = &work.codex_thread_id
 		{
 			let brief = briefs.entry(thread.clone()).or_default();
-			if client.request.with(|r|r.as_ref().is_some_and(|(_,req)|matches!(req.as_ref(),decodex_protocol::AgentRequestResult::Available{work_id,..} if work_id==&selected))){
-                brief.operation=Some(Operation{id:"question".into(),text:"Input needed".into(),kind:OperationKind::Question});
-            }
+			if has_request(client, &selected) {
+				brief.operation = Some(Operation {
+					id: "question".into(),
+					text: "Input needed".into(),
+					kind: OperationKind::Question,
+				});
+			}
 		}
 		let mut source = project(&snapshot, &children, &briefs);
 		source.resources = discovered.with(|saved| {
@@ -536,7 +585,7 @@ mod tests {
 	use super::*;
 	use decodex_protocol::{AgentDependencyDto, AgentWorkItemDto, AgentWorkKindDto};
 
-	fn snapshot() -> AgentSnapshotDto {
+	pub(super) fn snapshot() -> AgentSnapshotDto {
 		let work_items = ["owner", "source", "result", "finished", "other"]
 			.into_iter()
 			.map(|id| AgentWorkItemDto {
@@ -634,7 +683,7 @@ mod tests {
 		let data = project(
 			&s,
 			&BTreeMap::from([("owner".into(), vec![child])]),
-			&HashMap::from([("main".into(), Brief::read(&items))]),
+			&HashMap::from([("main".into(), Brief::read(&items, |_| false))]),
 		);
 		let edges: Vec<_> = data
 			.edges
