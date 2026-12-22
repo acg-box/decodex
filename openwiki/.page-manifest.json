@@ -9,11 +9,11 @@
       "completedRunId": "e38e38a3-b7a4-441e-b31e-bf9ddb469ea2"
     },
     "/openwiki/architecture/conversation-presentation.md": {
-      "pageVersion": "sha256:98611655a61c970ec2ce41cd7763c87fd0942a87ec574e9a4965ab6ca914139b",
+      "pageVersion": "sha256:4e1c5c8b586205e0394e2316c89c441fe9a84b4f1ff43f31b691c0ae7a950a68",
       "completedBy": "codex",
-      "completedRunId": "0a6ae4fb-2644-40b2-8787-da85394e1994",
-      "gitHead": "0429e577c061475a660860cf5467fd5a8b7c6767",
-      "sourceFingerprint": "sha256:be375049679ea81b0176faded311765cf40ec5109fe276eadb0a9d3a0ce75eb4"
+      "completedRunId": "2fed62c1-f2fb-4332-82a2-e069d881efed",
+      "gitHead": "66357b7c6cb583ddd27b6489e1746240c935cd21",
+      "sourceFingerprint": "sha256:b8c2fa5088c4a514962db41be8ad62e6ce4f5f283d265fc905ff41c5154a5ff6"
     },
     "/openwiki/architecture/design-language.md": {
       "gitHead": "6625e35a3f9ac11ebb3dc8b0129c0d0b8a429911",
@@ -23,11 +23,11 @@
       "completedRunId": "e38e38a3-b7a4-441e-b31e-bf9ddb469ea2"
     },
     "/openwiki/architecture/desktop-workspace.md": {
+      "gitHead": "0429e577c061475a660860cf5467fd5a8b7c6767",
+      "sourceFingerprint": "sha256:be375049679ea81b0176faded311765cf40ec5109fe276eadb0a9d3a0ce75eb4",
       "pageVersion": "sha256:8a817b6cd37b60f88d9aa6ea9349c5b8c5bf8bc57bbb5632725aac4ee5fd8ade",
       "completedBy": "codex",
-      "completedRunId": "0a6ae4fb-2644-40b2-8787-da85394e1994",
-      "gitHead": "0429e577c061475a660860cf5467fd5a8b7c6767",
-      "sourceFingerprint": "sha256:be375049679ea81b0176faded311765cf40ec5109fe276eadb0a9d3a0ce75eb4"
+      "completedRunId": "0a6ae4fb-2644-40b2-8787-da85394e1994"
     },
     "/openwiki/architecture/runtime-architecture.md": {
       "gitHead": "82873db461289c5023ac31847154ca495f43c33e",
