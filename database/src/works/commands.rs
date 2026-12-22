@@ -16,6 +16,7 @@ pub(super) fn apply(
 	user: bool,
 ) -> Result<(), StoreError> {
 	match command {
+		WorkCommand::KeepResponse { response } => keep_response(c, actor, response, user),
 		WorkCommand::ShareOverview { work_id, expected_requirements, assistant_id, shared } => {
 			let w = works::owner(c, &work_id, actor, &expected_requirements)?;
 			works::review::share(c, &w, &assistant_id, shared, user)
@@ -364,4 +365,68 @@ fn complete(
 	c.execute("UPDATE works SET state='completed',reason=NULL,resume_condition=NULL,assessment_json=?2 WHERE id=?1",rusqlite::params![work_id,works::encode(&assessment)?]).map_err(error::sqlite_error)?;
 
 	Ok(())
+}
+
+/// Bind the Work and Result together. A changed project or a rebound thread
+/// between native readback and commit must not leave a partial outcome.
+fn keep_response(
+	c: &Connection,
+	actor: &str,
+	response: decodex_core::work::KeptResponse,
+	user: bool,
+) -> Result<(), StoreError> {
+	use decodex_core::work::{ResultSource, WorkRequirements};
+	if !user {
+		return Err(works::invalid("Keeping a response requires an explicit user action"));
+	}
+	works::text(&response.excerpt, 2560)?;
+	for id in [&response.thread_id, &response.turn_id, &response.item_id] {
+		works::text(id, 512)?;
+	}
+	let current: bool = c
+		.query_row(
+			"SELECT EXISTS(SELECT 1 FROM agent_work_items a
+        LEFT JOIN project_agents p ON p.agent_id=a.id
+        WHERE a.id=?1 AND a.codex_thread_id=?2 AND p.project_id IS ?3)",
+			rusqlite::params![actor, response.thread_id, response.project_id],
+			|r| r.get(0),
+		)
+		.map_err(crate::error::sqlite_error)?;
+	if !current {
+		return Err(works::conflict());
+	}
+	let work = Work {
+		id: response.id.clone(),
+		project_id: response.project_id,
+		owner_agent_id: actor.into(),
+		title: response.title.clone(),
+		requirements: WorkRequirements {
+			id: "r1".into(),
+			goal: response.title,
+			criteria: response.criteria,
+			source: "user".into(),
+		},
+		state: WorkState::Open,
+		reason: None,
+		resume_condition: None,
+		user_hold: false,
+		assessment: None,
+	};
+	let result = WorkResult {
+		id: response.id,
+		work_id: work.id.clone(),
+		requirements_id: work.requirements.id.clone(),
+		summary: response.excerpt,
+		agent_id: actor.into(),
+		native_contribution_id: None,
+		instruction_id: None,
+		limits: "Saved response excerpt. Open the original message for the full answer.".into(),
+		source: ResultSource::NativeItem {
+			thread_id: response.thread_id,
+			turn_id: response.turn_id,
+			item_id: response.item_id,
+		},
+	};
+	create(c, actor, work, user)?;
+	record_result(c, actor, result)
 }

@@ -1040,7 +1040,125 @@ async fn check(
 			home,
 		)
 		.await;
+	} else {
+		qualify_kept_response(client, &work, &thread, requests).await;
 	}
+}
+
+async fn qualify_kept_response(
+	client: &AgentClient,
+	agent: &EntityId,
+	thread: &str,
+	requests: &std::sync::atomic::AtomicUsize,
+) {
+	use decodex_core::work::{
+		KeptResponse, ResultSource, WorkCommand, WorkFilter, WorkQuery, WorkState,
+	};
+	use decodex_protocol::{ItemContextRequest, ItemContextResult};
+	let count = requests.load(Ordering::Acquire);
+	let AgentSnapshotResult::Available(snapshot) = client.query().await.expect("snapshot") else {
+		panic!("workspace unavailable")
+	};
+	let project = snapshot
+		.projects
+		.iter()
+		.find(|project| project.agent_ids.iter().any(|a| a == agent.as_str()))
+		.map(|project| project.id.clone());
+	let thread_id = EntityId::new(thread).expect("thread id");
+	let AgentTimelineResult::Available { page, .. } =
+		client.timeline(agent.clone(), thread_id.clone(), None).await.expect("read history")
+	else {
+		panic!("saved parent's history unavailable")
+	};
+	let (turn_id, item_id, excerpt) = page
+		.entries
+		.iter()
+		.rev()
+		.find_map(|entry| match &entry.content {
+			AgentTimelineContent::Item { turn_id, item_id, text, kind, phase, .. }
+				if kind == "agentMessage"
+					&& phase.as_deref() != Some("commentary")
+					&& !text.trim().is_empty() =>
+				Some((turn_id.clone(), item_id.clone(), KeptResponse::excerpt(text))),
+			_ => None,
+		})
+		.expect("public completed response");
+	let id = EntityId::new("review-trip").expect("outcome");
+	let command = AgentActionDto::ManageWork {
+		agent_id: agent.clone(),
+		command: WorkCommand::KeepResponse {
+			response: KeptResponse {
+				id: id.as_str().into(),
+				project_id: project,
+				title: "Review trip options".into(),
+				criteria: "Check the source response".into(),
+				thread_id: thread.into(),
+				turn_id: turn_id.clone(),
+				item_id: item_id.clone(),
+				excerpt: excerpt.clone(),
+			},
+		},
+	};
+	let mut altered = command.clone();
+	if let AgentActionDto::ManageWork { command: WorkCommand::KeepResponse { response }, .. } =
+		&mut altered
+	{
+		response.excerpt.push_str(" altered");
+	}
+	assert!(matches!(
+		client
+			.execute(
+				altered,
+				IdempotencyKey::new("reject-stale-excerpt").expect("rejected save key")
+			)
+			.await
+			.expect("check a different excerpt"),
+		AgentCommandResponse::Rejected { .. }
+	));
+	accepted(client, command.clone(), "keep-saved-response").await;
+	accepted(client, command, "keep-saved-response").await;
+	let view = client
+		.work_page(WorkQuery {
+			search: "Review trip options".into(),
+			filter: WorkFilter::Review,
+			..Default::default()
+		})
+		.await
+		.expect("read Work")
+		.expect("authorized page");
+	assert_eq!(view.works.len(), 1);
+	assert_eq!(view.works[0].id, id.as_str());
+	let detail = client.work_detail(id).await.expect("selected Work");
+	assert_eq!(detail.results.len(), 1);
+	assert_eq!(detail.works[0].state, WorkState::Open);
+	assert_eq!(detail.results[0].summary, excerpt);
+	assert_eq!(
+		detail.results[0].source,
+		ResultSource::NativeItem {
+			thread_id: thread.into(),
+			turn_id: turn_id.clone(),
+			item_id: item_id.clone()
+		}
+	);
+	let source = ItemContextRequest {
+		work_id: agent.clone(),
+		thread_id,
+		turn_id: WireText::new(&turn_id).expect("recorded turn"),
+		item_id: WireText::new(&item_id).expect("recorded item"),
+		cursor: None,
+		before: false,
+	};
+	let ItemContextResult::Available { items, .. } =
+		client.item_context(source).await.expect("open original response")
+	else {
+		panic!("original item window is unavailable")
+	};
+	assert!(items.iter().any(|i|matches!(i,AgentTimelineContent::Item{turn_id:t,item_id:id,text,..} if t==&turn_id && id==&item_id && KeptResponse::excerpt(text)==excerpt)));
+	assert_eq!(
+		requests.load(Ordering::Acquire),
+		count,
+		"capture and reopening must not prompt the model"
+	);
 }
 
 async fn qualify_prompt_selection(

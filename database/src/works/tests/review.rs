@@ -189,3 +189,74 @@ async fn only_the_user_can_answer_and_the_answer_does_not_complete_or_dispatch()
 	assert!(store.list_agent_wake_events("sage".into(), 100).await.unwrap().is_empty());
 	apply(&store, "sage", "finish", finish).await;
 }
+
+#[tokio::test]
+async fn keeping_a_response_is_user_only_atomic_and_never_dispatches() {
+	use decodex_core::work::KeptResponse;
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	let source = KeptResponse {
+		id: "response".into(),
+		project_id: None,
+		title: "Review venue".into(),
+		criteria: "Check the seating plan".into(),
+		thread_id: "sage".into(),
+		turn_id: "turn".into(),
+		item_id: "answer".into(),
+		excerpt: "The hall has 78 seats".into(),
+	};
+	let command = || WorkCommand::KeepResponse { response: source.clone() };
+	assert!(
+		store
+			.apply_work_command("sage".into(), "automatic".into(), command(), false)
+			.await
+			.is_err()
+	);
+	assert!(
+		store.apply_work_command("iris".into(), "other".into(), command(), true).await.is_err()
+	);
+	assert!(
+		store
+			.apply_work_command(
+				"sage".into(),
+				"wrong-project".into(),
+				WorkCommand::KeepResponse {
+					response: KeptResponse { project_id: Some("other".into()), ..source.clone() }
+				},
+				true
+			)
+			.await
+			.is_err()
+	);
+	assert!(store.work_page(WorkQuery::default()).await.unwrap().works.is_empty());
+	apply(&store, "sage", "keep", command()).await;
+	apply(&store, "sage", "keep", command()).await;
+	let view = store.work_portfolio(Some("response".into())).await.unwrap();
+	assert_eq!(view.works.len(), 1);
+	assert_eq!(view.results.len(), 1);
+	assert_eq!(view.awaiting_assessment, ["response"]);
+	assert_eq!(view.results[0].summary, source.excerpt);
+	assert!(store.list_agent_wake_events("sage".into(), 10).await.unwrap().is_empty());
+	// Force a Result ID collision after the Work insert. The insert must roll back too.
+	apply(
+		&store,
+		"sage",
+		"old-result",
+		WorkCommand::RecordResult { result: result("occupied", "response", "r1", "sage", None) },
+	)
+	.await;
+	assert!(
+		store
+			.apply_work_command(
+				"sage".into(),
+				"collision".into(),
+				WorkCommand::KeepResponse {
+					response: KeptResponse { id: "occupied".into(), ..source }
+				},
+				true
+			)
+			.await
+			.is_err()
+	);
+	assert!(store.work_portfolio(Some("occupied".into())).await.unwrap().works.is_empty());
+}

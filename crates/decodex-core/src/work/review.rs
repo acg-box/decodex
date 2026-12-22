@@ -32,3 +32,32 @@ pub struct WorkDecision {
 	/// Acceptance time of the answer.
 	pub answered_at_micros: Option<i64>,
 }
+
+/// A user's request to keep one completed public response as evidence for a new outcome.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeptResponse {
+	/// Stable new outcome identity.
+	pub id: String,
+	/// Actual project at the time the user opened the form.
+	pub project_id: Option<String>,
+	/// The user-visible goal.
+	pub title: String,
+	/// How the user intends to judge the saved response.
+	pub criteria: String,
+	/// Original native conversation.
+	pub thread_id: String,
+	/// Original completed native turn.
+	pub turn_id: String,
+	/// Exact public answer in that turn.
+	pub item_id: String,
+	/// A short prefix for offline inspection. The original message remains authoritative.
+	pub excerpt: String,
+}
+
+impl KeptResponse {
+	/// Use the same bounded excerpt when displaying and verifying a public reply.
+	pub fn excerpt(text: &str) -> String {
+		text.trim().chars().take(640).collect()
+	}
+}

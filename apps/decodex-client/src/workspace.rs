@@ -459,6 +459,7 @@ fn shell(client: Client) -> View {
 		.child(arrival.feedback())
 		.child(settings_dialog(client))
 		.child(sidebar::search(client))
+		.child(crate::work::keep::dialog(client))
 }
 
 fn destination(client: Client, left_space: Memo<f32>, right_space: Memo<f32>) -> View {

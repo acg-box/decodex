@@ -1,7 +1,7 @@
 //! Project Work and Collaboration contracts. Native execution has a separate lifecycle.
 mod overview;
 mod review;
-pub use review::{WorkDecision, WorkOverviewGrant};
+pub use review::{KeptResponse, WorkDecision, WorkOverviewGrant};
 
 pub use overview::{WORK_PAGE_SIZE, WorkCard, WorkFilter, WorkNext, WorkPage, WorkQuery};
 use serde::{Deserialize, Serialize};
@@ -363,6 +363,11 @@ pub struct WorkPortfolio {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WorkCommand {
+	/// Keep a selected completed reply. This is an explicit user operation.
+	KeepResponse {
+		/// Verified native source and the user's goal.
+		response: KeptResponse,
+	},
 	/// Share the current header with the selected personal Assistant or withdraw access.
 	ShareOverview {
 		/// Exact existing outcome.

@@ -8,7 +8,7 @@ use std::{
 use sha2::{Digest as _, Sha256};
 
 use crate::agent::{self, AgentCoordinator, AgentError, AgentWorkItem, Value, native_subagents};
-use decodex_core::work::{ResultSource, WorkCommand, WorkQuery, WorkResult};
+use decodex_core::work::{KeptResponse, ResultSource, WorkCommand, WorkQuery, WorkResult};
 
 pub(super) fn list_query(args: &Value) -> Result<WorkQuery, AgentError> {
 	match args.get("query") {
@@ -104,6 +104,18 @@ impl AgentCoordinator {
 			"recorded":true,
 			"completion":"Only a current owner assessment completes Work. Native delivery, acceptance and returned evidence remain separate."
 		});
+		if matches!(
+			command,
+			WorkCommand::KeepResponse { .. }
+				| WorkCommand::AnswerDecision { .. }
+				| WorkCommand::SetHold { .. }
+				| WorkCommand::ShareOverview { .. }
+		) {
+			return Err(AgentError::Rejected(
+				"This choice must come directly from the user".into(),
+			));
+		}
+
 		if let WorkCommand::PrepareSubagent { contribution } = &command {
 			receipt["nativePrompt"] = contribution.native_prompt().into();
 			receipt["nativeTaskName"] = contribution.native_task_name().into();
@@ -127,6 +139,19 @@ impl AgentCoordinator {
 		actor: &str,
 		command: &WorkCommand,
 	) -> Result<(), AgentError> {
+		if let WorkCommand::KeepResponse { response } = command {
+			let source = self.store.get_agent_work_item(actor.into()).await?;
+			if source.codex_thread_id.as_ref() != Some(&response.thread_id) {
+				return Err(AgentError::Rejected("Select the original conversation".into()));
+			}
+			let history =
+				self.client.thread_read_turn(&response.thread_id, &response.turn_id).await?;
+			if !matches_kept_response(&history, response) {
+				return Err(AgentError::Rejected(
+					"The completed response could not be verified".into(),
+				));
+			}
+		}
 		if let WorkCommand::Complete { work_id, assessment, .. } = command {
 			let portfolio =
 				self.store.agent_work_portfolio(actor.into(), Some(work_id.clone())).await?;
@@ -662,5 +687,71 @@ fn assignment_activity(
 			&& matches!(item["kind"].as_str(), Some("started" | "interacted" | "completed"))
 			&& item["agentThreadId"] == child
 			&& delivered
+	}
+}
+
+fn matches_kept_response(history: &Value, response: &KeptResponse) -> bool {
+	let thread = &history["thread"];
+	if thread["id"].as_str() != Some(&response.thread_id) {
+		return false;
+	}
+	let Some(turns) = thread["turns"].as_array() else { return false };
+	let mut found = turns.iter().filter(|t| t["id"].as_str() == Some(&response.turn_id));
+	let Some(turn) = found.next() else { return false };
+	if found.next().is_some() || turn["status"] != "completed" {
+		return false;
+	}
+	let Some(items) = turn["items"].as_array() else { return false };
+	let mut found = items.iter().filter(|i| i["id"].as_str() == Some(&response.item_id));
+	let Some(item) = found.next() else { return false };
+	found.next().is_none()
+		&& item["type"] == "agentMessage"
+		&& item["phase"] != "commentary"
+		&& !response.excerpt.is_empty()
+		&& crate::agent_message_history::assistant_text(item)
+			.is_some_and(|text| KeptResponse::excerpt(text) == response.excerpt)
+}
+
+#[cfg(test)]
+mod kept_response_tests {
+	use super::*;
+	use serde_json::json;
+
+	#[test]
+	fn keep_requires_a_unique_completed_public_reply_in_the_exact_thread_and_turn() {
+		let capture = KeptResponse {
+			id: "outcome".into(),
+			project_id: None,
+			title: "Forecast".into(),
+			criteria: "Check the next filing".into(),
+			thread_id: "primary".into(),
+			turn_id: "turn".into(),
+			item_id: "answer".into(),
+			excerpt: "Expected growth".into(),
+		};
+		let history = json!({"thread":{"id":"primary","turns":[{"id":"turn","status":"completed","items":[
+			{"id":"answer","type":"agentMessage","phase":"final_answer","text":"Expected growth"}
+		]}]}});
+		assert!(matches_kept_response(&history, &capture));
+		for (path, value) in [
+			("/thread/id", "foreign"),
+			("/thread/turns/0/status", "inProgress"),
+			("/thread/turns/0/status", "failed"),
+			("/thread/turns/0/id", "other"),
+			("/thread/turns/0/items/0/id", "other"),
+			("/thread/turns/0/items/0/phase", "commentary"),
+			("/thread/turns/0/items/0/type", "userMessage"),
+			("/thread/turns/0/items/0/text", "Changed reply"),
+		] {
+			let mut invalid = history.clone();
+			*invalid.pointer_mut(path).unwrap() = json!(value);
+			assert!(!matches_kept_response(&invalid, &capture), "{path}");
+		}
+		let mut duplicate = history.clone();
+		duplicate["thread"]["turns"][0]["items"]
+			.as_array_mut()
+			.unwrap()
+			.push(history["thread"]["turns"][0]["items"][0].clone());
+		assert!(!matches_kept_response(&duplicate, &capture));
 	}
 }

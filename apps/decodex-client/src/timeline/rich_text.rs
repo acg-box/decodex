@@ -9,8 +9,8 @@ use nsh_core::{
 	prelude::{
 		AccessibilityRole, Accessible, AdaptiveColor, AnyElement, Element, FontWeight, Interactive,
 		IntoElement, IntoReactive, ParentElement, SharedString, Styled, TextSelectionEvent, View,
-		open_url, provide_context, px, reveal_path, rgb, rgba, signal, spawn, stored, text, view,
-		when,
+		computed, open_url, provide_context, px, reveal_path, rgb, rgba, signal, spawn, stored,
+		text, view, when,
 	},
 };
 
@@ -27,9 +27,25 @@ pub(super) fn live_response(
 	markdown: impl Fn() -> String + 'static,
 	streaming: impl Fn() -> bool + 'static,
 	client: Client,
+	item: nsh_core::prelude::Memo<std::rc::Rc<super::model::Item>>,
 ) -> AnyElement {
 	let body = reply(move || Some(SharedString::from(markdown())), move || options(streaming()));
 	let Some(source) = client.selected.get_untracked() else { return body.into_element() };
+	let completed = computed(move || {
+		item.with(|current| {
+			let super::model::Key::Native(turn, id) = &current.key else {
+				return None;
+			};
+			let metrics = current.metrics.as_deref()?;
+			if current.streaming
+				|| current.kind != super::model::Kind::Answer
+				|| metrics.status.as_deref().is_some_and(|status| status != "completed")
+			{
+				return None;
+			}
+			Some((turn.clone(), id.clone()))
+		})
+	});
 	let passage = stored(String::new());
 
 	// The outer selectable view owns the native menu. Let NSH retain its standard Copy action.
@@ -39,14 +55,32 @@ pub(super) fn live_response(
 				passage.with(|value| value.clone_from(&selection.text));
 			}
 		})
-		.selection_menu(vec![MenuItem::new("Ask in side chat").on_select(move || {
-			let selected = client.selected.get_untracked();
-			let text = passage.get();
-
-			if selected.as_deref() == Some(source.as_str()) && !text.trim().is_empty() {
-				client.ask_in_side_chat(text);
+		.selection_menu(move || {
+			let origin = source.clone();
+			let mut menu = vec![MenuItem::new("Ask in side chat").on_select(move || {
+				let text = passage.get();
+				if client.selected.get_untracked().as_deref() == Some(origin.as_str())
+					&& !text.trim().is_empty()
+				{
+					client.ask_in_side_chat(text);
+				}
+			})];
+			if let Some((turn, id)) = completed.get() {
+				let origin = source.clone();
+				menu.push(MenuItem::new("Save response as Work…").on_select(move || {
+					if client.selected.get_untracked().as_ref() == Some(&origin) {
+						crate::work::keep::selected(
+							client,
+							&turn.thread,
+							&turn.turn,
+							&id,
+							&passage.get(),
+						);
+					}
+				}));
 			}
-		})])
+			menu
+		})
 		.into_element()
 }
 

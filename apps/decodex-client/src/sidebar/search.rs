@@ -42,6 +42,8 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 			api.focus();
 		}
 	});
+	let keep = crate::work::keep::capture(client, None, "");
+	let can_keep = keep.is_some();
 	let commands = quick_search(close)
 		.component_ref(&palette)
 		.items(move || {
@@ -51,6 +53,7 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 					client,
 					&query,
 					archived,
+					can_keep,
 					page.filter(|_| {
 						!work.loading() && work.error().is_none() && client.connected.get()
 					}),
@@ -83,6 +86,7 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 					"accounts" => client.section.set(Section::Accounts),
 					"projects" => client.section.set(Section::Projects),
 					"work" => client.section.set(Section::Work),
+					"keep-response" => client.keep_response.set(keep.clone()),
 					"automations" => client.section.set(Section::Automations),
 					"graph" => crate::workspace::show_graph(client),
 					_ =>
@@ -198,6 +202,7 @@ fn commands(
 	client: Client,
 	query: &str,
 	archived: Signal<Vec<Chat>>,
+	can_keep: bool,
 	work: Option<&decodex_protocol::work::WorkPage>,
 ) -> Vec<CommandItem> {
 	let mut choices = Vec::new();
@@ -230,6 +235,11 @@ fn commands(
 		("graph", "Graph", "Agent relationships"),
 	] {
 		choices.push(entry(id, title, detail).group("Commands"));
+	}
+	if can_keep {
+		choices.push(
+			entry("keep-response", "Save last response as Work…", "Current chat").group("Commands"),
+		);
 	}
 	if !query.is_empty() {
 		archived.with(|rows| {

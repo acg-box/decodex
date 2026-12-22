@@ -65,6 +65,7 @@ pub(super) fn reply(item: Memo<Rc<Item>>, client: crate::Client, track: Track) -
 			move || item.with(|i| i.text.clone()),
 			move || item.with(|i| i.streaming),
 			client,
+			item,
 		));
 	}
 	let start = if !initial.streaming || track.resumed(&initial.key) {
@@ -78,6 +79,7 @@ pub(super) fn reply(item: Memo<Rc<Item>>, client: crate::Client, track: Track) -
 		move || item.with(|i| i.text.get(..end.get()).unwrap_or(&i.text).to_owned()),
 		move || streaming.get(),
 		client,
+		item,
 	);
 	let size = signal((0_f32, 0_f32, false));
 	let height =
