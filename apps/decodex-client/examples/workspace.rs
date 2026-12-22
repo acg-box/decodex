@@ -10,6 +10,7 @@
 //! Add --reviews for a two-page saved decision that cannot execute anything.
 //! Add --recovery for a paused turn, failed send, pending retry and unconfirmed inputs.
 //! Add --long for a scrollable, multi-turn field notebook.
+//! Add --reports for local Markdown, text and missing file links in the notebook.
 //! Add --metrics to populate a mix of recorded counter values and unknowns.
 //! Add --steps to compare the same read-only activity in active and saved conversations.
 //! Add --exchanges with --team to inspect several native records on a single route.
@@ -84,6 +85,30 @@ async fn listen(
 	let project = home.path().join("Field Notes");
 	fs::create_dir(&project)?;
 	let mut workspace = Workspace::new(project.display().to_string());
+	if std::env::args().any(|arg| arg == "--reports") {
+		let report = project.join("Tide observations.md");
+		let log = project.join("Readings.txt");
+		let absent = project.join("Next visit.md");
+		fs::write(
+			&report,
+			"# Tide observations\n\n## East pier\n\nThe team photographed the gauge at **09:20**. All heights use the chart datum.\n\n- Measured height 1.4 m\n- Forecast height 1.3 m\n\n## Next visit\n\nUse the same reference point and record the time zone in the field notebook.",
+		)?;
+		fs::write(
+			&log,
+			"Station A1\n09:20    1.4 m\n09:50    1.5 m\n\n# Keep this line as plain text.",
+		)?;
+		let link = |p: &std::path::Path| p.to_string_lossy().replace(' ', "%20");
+		workspace.threads.get_mut("tides").expect("field notebook").extend(exchange(
+			"reports",
+			"Where are the field notes?",
+			&format!(
+				"[Tide observations]({})\n\n[Raw readings]({})\n\n[Next visit]({})",
+				link(&report),
+				link(&log),
+				link(&absent)
+			),
+		));
+	}
 	if std::env::args().any(|a| a == "--team") {
 		workspace.add_team();
 	}

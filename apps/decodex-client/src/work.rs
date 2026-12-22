@@ -10,7 +10,7 @@ mod list;
 mod review;
 pub(crate) use list::work_pages;
 mod exchanges;
-mod files;
+pub(crate) mod files;
 mod graph;
 mod relations;
 pub(crate) use relations::{Inspection, data::Brief};

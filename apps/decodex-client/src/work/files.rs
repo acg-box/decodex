@@ -7,14 +7,16 @@ use std::{
 };
 
 use nsh_core::prelude::{
-	Element, FluentBuilder, ParentElement, Styled, View, batch, blocking, dynamic, open_url, px,
-	resource, reveal_path, signal, spawn, view, when,
+	AccessibilityRole, Accessible, Element, FluentBuilder, FontWeight, Interactive, IntoElement,
+	ParentElement, Signal, Styled, View, blocking, dynamic, open_url, provide_context, px,
+	resource, reveal_path, signal, spawn, use_context, view, when,
 };
 use sha2::{Digest as _, Sha256};
 
 use crate::{
 	Client,
 	work::{action, actions, body, note, viewer},
+	workspace::{Dialog, dialog},
 };
 
 pub(super) fn reference(client: Client, reference: &str, digest: Option<&str>) -> View {
@@ -43,11 +45,8 @@ pub(super) fn reference(client: Client, reference: &str, digest: Option<&str>) -
 	{
 		return panel;
 	}
-	let plain = file.extension().is_some_and(|s| s.eq_ignore_ascii_case("txt"));
-	let readable = plain
-		|| file
-			.extension()
-			.is_some_and(|s| s.eq_ignore_ascii_case("md") || s.eq_ignore_ascii_case("markdown"));
+	let readable = document(&file);
+	let reader = use_context::<Reader>();
 	let reveal = file.clone();
 	let mut buttons = actions().child(action("Show in Finder", move || {
 		let path = reveal.clone();
@@ -61,84 +60,165 @@ pub(super) fn reference(client: Client, reference: &str, digest: Option<&str>) -
 		return panel.child(buttons);
 	};
 	let confirm = signal(false);
-	let open = signal(false);
-	let digest = digest.map(str::to_owned);
+	let hash = digest.map(str::to_owned);
+	let versioned = hash.is_some();
 	buttons = buttons.child(action(verb, move || confirm.set(true)));
-	let path = file.clone();
-	let versioned = digest.is_some();
-	panel
-		.child(buttons)
-		.child(when(
-			move || confirm.get(),
-			move || {
-				view()
-					.gap(px(4.))
-					.child(note(format!("Open this file on your Mac?\n{}", path.display())))
-					.when(!readable && versioned, |v| {
-						v.child(note(
-							"The viewer opens the current file. Its content may have changed.",
-						))
-					})
-					.child(actions().child(action("Cancel", move || confirm.set(false))).child(
-						action(
-							if readable { "Read in Decodex" } else { "Open in viewer" },
-							move || {
-								batch(|| {
-									confirm.set(false);
-									open.set(true);
-								});
-							},
-						),
-					))
-			},
-		))
-		.child(when(
-			move || open.get(),
-			move || {
-				let file = file.clone();
-				let digest = digest.clone();
-				let preview = resource(
-					|| Some(()),
-					move |(), _| {
-						let path = file.clone();
-						let hash = digest.clone();
-						async move {
-							blocking(move || {
-								if readable {
-									read_document(&path, hash.as_deref()).map(Some)
-								} else if viewer::open(&path) {
-									Ok(None)
-								} else {
-									Err(
-										"This file could not open in an approved viewer. Use Show in Finder.",
-									)
-								}
-							})
-							.await
-							.map_err(|_| "The reader was interrupted. Try again.")?
-						}
-					},
-				);
-				dynamic(move || {
-					if preview.loading() {
-						return view().child(note("Opening file…"));
-					}
-					let mut result = view().gap(px(6.));
-					if let Some(error) = preview.error() {
-						result = result.child(note(error));
+	panel.child(buttons).child(when(confirm, move || {
+		let file = file.clone();
+		let hash = hash.clone();
+		view()
+			.gap(px(4.))
+			.child(
+				note(format!("Open this file on your Mac?\n{}", file.display())).selectable(true),
+			)
+			.when(!readable && versioned, |v| {
+				v.child(note("The viewer opens the current file. Its content may have changed."))
+			})
+			.child(actions().child(action("Cancel", move || confirm.set(false))).child(action(
+				if readable { "Read in Decodex" } else { "Open in viewer" },
+				move || {
+					confirm.set(false);
+					let path = file.clone();
+					if readable && let Some(reader) = reader {
+						reader.show(path, hash.clone());
 					} else {
-						result = preview.with(|value| match value {
-							Some(Some(text)) if text.trim().is_empty() =>
-								result.child(note("This document is empty.")),
-							Some(Some(text)) if plain => result.child(body(text).selectable(true)),
-							Some(Some(text)) => result.child(crate::timeline::response(text)),
-							_ => result.child(note("The viewer accepted this file.")),
+						spawn(async move {
+							if !open_file(None, path).await {
+								client.error(
+									"Cannot open this file. Check its path and permissions.".into(),
+								);
+							}
 						});
 					}
-					result.child(actions().child(action("Close", move || open.set(false))))
-				})
+				},
+			)))
+	}))
+}
+
+fn document(path: &Path) -> bool {
+	path.is_absolute()
+		&& path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
+			["txt", "md", "markdown"].iter().any(|allowed| ext.eq_ignore_ascii_case(allowed))
+		})
+}
+
+/// Markdown links and Work use the same viewer allowlist. Opening a link is an explicit action.
+pub(crate) async fn open_file(reader: Option<Reader>, path: PathBuf) -> bool {
+	if !path.is_absolute() {
+		return false;
+	}
+	if document(&path)
+		&& let Some(reader) = reader
+	{
+		reader.show(path, None);
+		return true;
+	}
+	if viewer::action(&path).is_some() {
+		let target = path.clone();
+		if blocking(move || viewer::open(&target)).await.unwrap_or(false) {
+			return true;
+		}
+	}
+	reveal_path(path).await.is_ok()
+}
+
+#[derive(Clone, PartialEq)]
+struct Report {
+	path: PathBuf,
+	digest: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Reader(Signal<Option<Report>>);
+
+impl Reader {
+	pub(crate) fn install() -> Self {
+		let reader = Self(signal(None));
+		provide_context(reader);
+		reader
+	}
+
+	fn show(self, path: PathBuf, digest: Option<String>) {
+		self.0.set(Some(Report { path, digest }));
+	}
+
+	pub(crate) fn dialog(self, client: Client) -> impl IntoElement {
+		dynamic(move || {
+			let report = self.0.get()?;
+			let close = move || self.0.set(None);
+			Some(dialog("Document", Dialog::Report, close, Self::page(client, report)))
+		})
+	}
+
+	fn page(client: Client, report: Report) -> View {
+		let path = report.path.clone();
+		let plain = path.extension().is_some_and(|s| s.eq_ignore_ascii_case("txt"));
+		let title = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+		let preview = resource(
+			|| Some(()),
+			move |(), _| {
+				let report = report.clone();
+				async move {
+					blocking(move || read_document(&report.path, report.digest.as_deref()))
+						.await
+						.map_err(|_| "The reader was interrupted. Try again.")?
+				}
 			},
-		))
+		);
+		let reading = dynamic(move || {
+			let mut article = view()
+				.test_id("document-content")
+				.w_full()
+				.min_w_0()
+				.max_w(px(780.))
+				.self_center()
+				.gap(px(4.))
+				.pb(px(28.));
+			if !preview.with(|value| {
+				!plain && value.is_some_and(|text| text.trim_start().starts_with("# "))
+			}) {
+				article = article.child(
+					body(title.clone())
+						.role(AccessibilityRole::Header)
+						.font_weight(FontWeight::SEMIBOLD)
+						.py(px(5.))
+						.selectable(true),
+				);
+			}
+			if preview.loading() {
+				article = article.child(note("Opening document…"));
+			} else if let Some(error) = preview.error() {
+				article = article
+					.child(note(error).role(AccessibilityRole::Alert).selectable(true))
+					.child(actions().child(action("Try again", move || preview.refetch())));
+			} else {
+				article = preview.with(|value| match value {
+					Some(text) if text.trim().is_empty() =>
+						article.child(note("This document is empty.")),
+					Some(text) if plain => article.child(body(text).selectable(true)),
+					Some(text) => article.child(crate::timeline::response(text)),
+					None => article,
+				});
+			}
+			let file = path.clone();
+			article.child(actions().child(action("Show in Finder", move || {
+				let file = file.clone();
+				spawn(async move {
+					if reveal_path(file).await.is_err() {
+						client.error("Finder could not locate this file. Check its path.".into());
+					}
+				});
+			})))
+		});
+		view().size_full().min_h_0().min_w_0().pt(px(36.)).child(
+			crate::motion::scroll()
+				.test_id("document-viewport")
+				.flex_1()
+				.min_h_0()
+				.px(px(24.))
+				.child(reading),
+		)
+	}
 }
 
 fn read_document(path: &Path, digest: Option<&str>) -> Result<String, &'static str> {
@@ -172,7 +252,27 @@ fn read_document(path: &Path, digest: Option<&str>) -> Result<String, &'static s
 
 #[cfg(test)]
 mod tests {
-	use super::read_document;
+	use super::{document, read_document};
+
+	#[test]
+	fn the_reader_preserves_text_and_checks_the_size_before_rendering() -> std::io::Result<()> {
+		let folder = tempfile::tempdir()?;
+		let file = folder.path().join("Field notes.TXT");
+		assert!(document(&file));
+		assert!(document(&file.with_extension("Markdown")));
+		assert!(!document(&file.with_extension("html")));
+		assert!(!document(std::path::Path::new("draft.md")));
+		let text = "# Details\nCafé 地图";
+		let digest = "3B549A7AF94FBBDB065906574F9CB15F10B7099302653FFD46C211C877E69627";
+		assert!(read_document(&file, None).is_err());
+		std::fs::write(&file, text)?;
+		assert_eq!(read_document(&file, Some(digest)).as_deref(), Ok(text));
+		std::fs::write(&file, [0xff])?;
+		assert!(read_document(&file, None).unwrap_err().contains("UTF-8"));
+		std::fs::File::create(&file)?.set_len((2 << 20) + 1)?;
+		assert!(read_document(&file, None).unwrap_err().contains("2 MB"));
+		Ok(())
+	}
 
 	#[test]
 	fn stale_and_linked_reports_cannot_replace_recorded_evidence() -> std::io::Result<()> {

@@ -189,6 +189,7 @@ fn settings_dialog(client: Client) -> impl IntoElement {
 #[derive(Clone, Copy)]
 pub(crate) enum Dialog {
 	Settings,
+	Report,
 	Catalog,
 	Palette,
 }
@@ -199,6 +200,11 @@ pub(crate) fn dialog(
 	close: impl Fn() + Copy + 'static,
 	content: impl IntoElement,
 ) -> impl IntoElement {
+	// The workspace binds Escape for its floating panes. A dialog without a focused
+	// input must take precedence too. Settings handles its own nested shortcuts.
+	if !matches!(size, Dialog::Settings) {
+		on_key("escape", move |_| close());
+	}
 	let radius = if matches!(size, Dialog::Palette) { 12. } else { 18. };
 	nsh_core::element::modal()
 		.animation(|| {
@@ -234,7 +240,7 @@ pub(crate) fn dialog(
 						.h(move || {
 							let height = nsh_core::element::window().height.0;
 							px((height - 72.).min(match size {
-								Dialog::Settings => 720.,
+								Dialog::Settings | Dialog::Report => 720.,
 								Dialog::Catalog => (height * 0.62).clamp(352., 480.),
 								Dialog::Palette => 420.,
 							}))
@@ -348,6 +354,7 @@ fn navigation(
 }
 
 fn shell(client: Client) -> View {
+	let reports = crate::work::files::Reader::install();
 	islands::install(client);
 	panes::bind(client);
 	crate::menu::search_keys(client);
@@ -460,6 +467,7 @@ fn shell(client: Client) -> View {
 		.child(settings_dialog(client))
 		.child(sidebar::search(client))
 		.child(crate::work::keep::dialog(client))
+		.child(reports.dialog(client))
 }
 
 fn destination(client: Client, left_space: Memo<f32>, right_space: Memo<f32>) -> View {

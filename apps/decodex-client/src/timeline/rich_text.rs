@@ -9,8 +9,8 @@ use nsh_core::{
 	prelude::{
 		AccessibilityRole, Accessible, AdaptiveColor, AnyElement, Element, FontWeight, Interactive,
 		IntoElement, IntoReactive, ParentElement, SharedString, Styled, TextSelectionEvent, View,
-		computed, open_url, provide_context, px, reveal_path, rgb, rgba, signal, spawn, stored,
-		text, view, when,
+		computed, open_url, provide_context, px, rgb, rgba, signal, spawn, stored, text,
+		use_context, view, when,
 	},
 };
 
@@ -96,6 +96,7 @@ fn reply(
 	provide_context(MarkdownPlugins::new().with(super::math::ReplyMath).with(ReplyLinks));
 
 	let notice = signal("");
+	let reader = use_context::<crate::work::files::Reader>();
 	let document = text_view()
 		.markdown(markdown.into_reactive())
 		.options(mode.into_reactive())
@@ -104,6 +105,7 @@ fn reply(
 			// NSH also binds a reactive system foreground on the text view. Resolve
 			// the app's ink at the class layer so it wins on appearance changes.
 			root: Some(format!("text-[#{:06x}]", ink()).into()),
+			link: Some(format!("text-[#{:06x}]", accent()).into()),
 			// The column has a 14 pt gap. Allow 24 pt above a heading and 8 pt below.
 			heading: Some("mt-[10px] first:mt-0 -mb-[6px] last:mb-0".into()),
 			..Default::default()
@@ -119,8 +121,8 @@ fn reply(
 						notice.set("The link could not open. Right-click to copy its address.");
 					}
 				} else if let Some(path) = local_markdown_path(&url) {
-					if reveal_path(path).await.is_err() {
-						notice.set("Finder could not locate this file. Check the path.");
+					if !crate::work::files::open_file(reader, path).await {
+						notice.set("This file could not open. Check the path and permissions.");
 					}
 				} else {
 					notice.set("This link cannot open here. Right-click to copy its address.");
@@ -228,7 +230,7 @@ fn typography() -> TextViewParts {
 		.part(Part::Heading2, |s| s.text_size(px(16.)).line_height(px(23.)))
 		.part(Part::Heading3, |s| s.text_size(px(14.)))
 		.part(Part::Strong, |s| s.font_weight(FontWeight::MEDIUM))
-		.part(Part::Link, |s| s.text_color(rgb(accent())).no_underline().cursor_pointer())
+		.part(Part::Link, |s| s.no_underline().cursor_pointer())
 		.part(Part::List, |s| s.gap(px(3.)))
 		.part(Part::ListItem, |s| s.ps(px(14.)))
 		.part(Part::OrderedList, |s| s.ps(px(6.)))
