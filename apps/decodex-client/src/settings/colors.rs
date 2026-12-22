@@ -15,6 +15,11 @@ pub(super) const PRESETS: [(&str, &str, &Palette, &Palette); 14] = [
 	("tokyo-night", "Tokyo Night", &TOKYO_NIGHT, &TOKYO_DAY),
 ];
 
+/// The account controls and menu use the same chart ink in every workspace theme.
+pub(crate) fn usage_chart_ink(dark: bool) -> u32 {
+	if dark { DECODEX_DARK.blue } else { DECODEX_LIGHT.status_info }
+}
+
 // Decodex uses one low-chroma blue scale from the frame to the reading surfaces.
 // Brighter blues mark actions; nearby blue-gray steps distinguish content and controls.
 // Solid controls have a separate foreground; text accents do not set button brightness.
@@ -30,6 +35,7 @@ const DECODEX_DARK: Palette = Palette {
 	composer_material: 0x2a3342f8,
 	message_material: 0x3a4452ff,
 	surface_overlay_material: 0x2b3443fa,
+	dialog_tint: 0x293446c0,
 	surface_hover: 0x333c4d,
 	selection_fill: 0x2e4568e8,
 	selection_hover: 0x39567aed,
@@ -74,6 +80,7 @@ const DECODEX_LIGHT: Palette = Palette {
 	composer_material: 0xffffff88,
 	message_material: 0xdbdfe6ff,
 	surface_overlay_material: 0xffffff70,
+	dialog_tint: 0xf4f6fab0,
 	surface_hover: 0xe0e6f0,
 	selection_fill: 0x2e63c224,
 	selection_hover: 0x2e63c230,
@@ -320,6 +327,7 @@ pub(crate) struct Palette {
 	pub(crate) composer_material: u32,
 	pub(crate) message_material: u32,
 	pub(crate) surface_overlay_material: u32,
+	pub(crate) dialog_tint: u32,
 	pub(crate) surface_hover: u32,
 	pub(crate) selection_fill: u32,
 	pub(crate) selection_hover: u32,
@@ -350,6 +358,22 @@ pub(crate) struct Palette {
 	pub(crate) mascot_bases: [u32; 12],
 }
 impl Palette {
+	pub(crate) fn navigation_icon(&self, slot: usize) -> u32 {
+		mix(self.navigation_bases[slot], self.text, 18)
+	}
+
+	pub(crate) fn hover_fill(&self) -> u32 {
+		(self.text << 8) | 0x0c
+	}
+
+	pub(crate) fn pressed_fill(&self) -> u32 {
+		(self.text << 8) | 0x18
+	}
+
+	pub(crate) fn primary_hover(&self) -> u32 {
+		mix(self.primary_fill, 0xffffff, 8)
+	}
+
 	// A light editor accent may be suitable on white but unreadable on panels.
 	// Each entry supplies the light family's own surfaces and inks. Adjust the
 	// semantic colors toward dark ink for readable controls, links and statuses.
@@ -359,6 +383,7 @@ impl Palette {
 		let mut palette =
 			Self::from_colors([canvas, sidebar, raised, message], foregrounds, accents);
 
+		palette.dialog_tint = (raised << 8) | 0xb0;
 		palette.text_body = mix(palette.text, palette.text_muted, 25);
 		palette.text_muted = shade(palette.text_muted, 14);
 		palette.blue = shade(palette.blue, 15);
@@ -394,6 +419,7 @@ impl Palette {
 			composer_material: (raised << 8) | 0x88,
 			message_material: (message << 8) | 0xff,
 			surface_overlay_material: (raised << 8) | 0xd8,
+			dialog_tint: (raised << 8) | 0xc0,
 			surface_hover: raised,
 			selection_fill: (accent << 8) | 0x1c,
 			selection_hover: (accent << 8) | 0x24,
@@ -460,4 +486,59 @@ pub(crate) const fn mix(a: u32, b: u32, percent: u32) -> u32 {
 // Preserve the source hue when an editor color needs more contrast for a UI role.
 const fn shade(source: u32, percent: u32) -> u32 {
 	mix(source, 0x000000, percent)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn luminance(color: u32) -> f32 {
+		let linear = |shift: u32| {
+			let value = ((color >> shift) & 255) as f32 / 255.;
+			if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
+		};
+		0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
+	}
+
+	fn contrast(ink: u32, fill: u32) -> f32 {
+		let (a, b) = (luminance(ink), luminance(fill));
+		(a.max(b) + 0.05) / (a.min(b) + 0.05)
+	}
+
+	#[test]
+	fn navigation_and_selected_labels_keep_their_contrast_in_every_theme() {
+		for (theme, _, dark, light) in PRESETS {
+			for colors in [dark, light] {
+				let sidebar = colors.sidebar_material >> 8;
+				assert!(contrast(colors.text, sidebar) >= 4.5, "{theme} sidebar");
+				for slot in 0..colors.navigation_bases.len() {
+					assert!(
+						contrast(colors.navigation_icon(slot), sidebar) >= 3.,
+						"{theme} icon {slot}"
+					);
+				}
+				for surface in
+					[colors.canvas, colors.surface_overlay_material >> 8, colors.dialog_tint >> 8]
+				{
+					for fill in [
+						colors.selection_fill,
+						colors.selection_hover,
+						colors.control_selected_fill,
+						colors.control_selected_hover,
+					] {
+						let blended = mix(surface, fill >> 8, (fill & 255) * 100 / 255);
+						assert!(
+							contrast(colors.text, blended) >= 4.5,
+							"{theme} selection {fill:x}"
+						);
+					}
+				}
+				assert!(contrast(colors.on_primary, colors.primary_fill) >= 3., "{theme} send");
+				assert!(
+					contrast(colors.on_primary, colors.primary_hover()) >= 3.,
+					"{theme} send hover"
+				);
+			}
+		}
+	}
 }

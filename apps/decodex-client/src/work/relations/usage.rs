@@ -6,20 +6,22 @@ use crate::{
 };
 use nsh_base::{PopoverEvent, popover};
 use nsh_core::prelude::{
-	AccessibilityRole, Accessible, Align, FontWeight, Interactive, IntoElement, MouseEvent,
-	ParentElement, Placement, ReadSignal, Styled, View, computed, dynamic, each, px, rgb, rgba,
-	signal, text, view, when,
+	AccessibilityRole, Accessible, Align, Element, FontWeight, Interactive, IntoElement,
+	MouseEvent, ParentElement, Placement, ReadSignal, Styled, View, computed, dynamic, each, px,
+	rgb, rgba, signal, text, view, when,
 };
 
 pub(super) fn options(stage: Stage) -> impl IntoElement {
 	let prefs = stage.options;
 	let show = stage.menu;
+	let choices = [nsh_core::prelude::element_ref(), nsh_core::prelude::element_ref()];
 	popover()
 		.placement(Placement::Bottom)
 		.align(Align::End)
 		.margin(px(8.))
 		.offset(px(4.))
 		.open(move || Some(show.get()))
+		.on_open(move || choices[usize::from(prefs.get_untracked().metric == 1)].focus())
 		.on_open_change(move |event: &PopoverEvent| {
 			if let PopoverEvent::OpenChange(open, _) = event {
 				show.set(*open);
@@ -68,6 +70,7 @@ pub(super) fn options(stage: Stage) -> impl IntoElement {
 					},
 				)
 				.w_full()
+				.element_ref(&choices[i])
 				.flex_row()
 				.justify_between()
 				.px(px(8.))

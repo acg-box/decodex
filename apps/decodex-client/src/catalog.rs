@@ -1,5 +1,5 @@
 //! Shared geometry for the native conversation, archive and schedule catalogs.
-use crate::settings::{accent_fill, control_size, ink, muted, reduced_motion, tint};
+use crate::settings::{control_size, ink, muted, palette, reduced_motion};
 use nsh_core::prelude::{
 	AccessibilityRole, AccessibilityState, Accessible, Bounds, Element, FluentBuilder, FontWeight,
 	Interactive, IntoElement, ParentElement, Points, Signal, Styled, Text, View, px, relative, rgb,
@@ -102,9 +102,10 @@ pub(crate) fn row(label: impl Into<String>, selected: bool, action: impl Fn() + 
 		.transition_colors()
 		.duration(|| if reduced_motion() { 0. } else { 150_f32 })
 		.ease_out()
-		.when(selected, |v| v.bg(rgba(accent_fill(0x49))))
-		.hover(|s| s.bg(rgba(if selected { accent_fill(0x5a) } else { tint() })))
-		.focus_visible(|s| s.bg(rgba(accent_fill(0x50))))
+		.when(selected, |v| v.bg(|| rgba(palette().selection_fill)))
+		.hover(|s| s.bg(|| rgba(palette().hover_fill())))
+		.focus_visible(|s| s.bg(|| rgba(palette().hover_fill())))
+		.active(|s| s.bg(|| rgba(palette().pressed_fill())))
 		.on_press(action)
 }
 

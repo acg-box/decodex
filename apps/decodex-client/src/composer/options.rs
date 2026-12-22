@@ -49,6 +49,7 @@ impl State {
 #[derive(Clone, Default, PartialEq)]
 struct Catalog {
 	initial: bool,
+	memory_enabled: Option<bool>,
 	models: Vec<AgentModelDto>,
 	settings: InitialExecutionDefaults,
 }
@@ -183,7 +184,7 @@ async fn read_catalog(
 	remembered: InitialExecutionDefaults,
 ) -> Option<Catalog> {
 	let initial = source.initial.is_some();
-	let (mut models, settings) = if let Some(request) = source.initial {
+	let (mut models, settings, memory_enabled) = if let Some(request) = source.initial {
 		let directory = request.working_directory.clone();
 		let InitialModelCatalogResult::Available {
 			defaults,
@@ -207,7 +208,7 @@ async fn read_catalog(
 				&remembered,
 			)
 		});
-		(models, settings)
+		(models, settings, None)
 	} else {
 		let id = EntityId::new(source.work?).ok()?;
 		let mut settings = InitialExecutionDefaults::default();
@@ -230,14 +231,19 @@ async fn read_catalog(
 				.and_then(|tier| ServiceTier::new(tier.as_str()).ok())
 				.or_else(|| Some(ServiceTier::standard()));
 		}
-		let models = match service.capabilities().await {
-			Ok(AgentCapabilitiesResult::Available { models, .. }) => models,
-			_ => vec![],
+		let (models, memory_enabled) = match service.capabilities().await {
+			Ok(AgentCapabilitiesResult::Available { models, memory_enabled }) =>
+				(models, memory_enabled),
+			_ => (vec![], None),
 		};
-		(models, settings)
+		(models, settings, memory_enabled)
 	};
 	models.sort_by_key(|entry| Reverse(version(entry.model.as_str())));
-	Some(Catalog { initial, models, settings })
+	Some(Catalog { initial, models, settings, memory_enabled })
+}
+
+pub(crate) fn memory_enabled(client: Client) -> Option<bool> {
+	client.composer.options.catalog.with(|catalog| catalog.memory_enabled)
 }
 
 fn version(model: &str) -> Vec<u32> {

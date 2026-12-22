@@ -327,6 +327,9 @@ fn browser(client: Client, profile: ClientProfile) -> View {
 							linked.visible.set(false);
 							picked.set(Some(key.clone()))
 						})
+						.when_some(task.due, |row, next| {
+							row.accessibility_description(format!("Next run {}", timestamp(next)))
+						})
 						.min_h(px(38.))
 						.py(px(4.))
 						.gap(px(0.))

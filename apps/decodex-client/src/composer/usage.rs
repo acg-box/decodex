@@ -88,13 +88,11 @@ fn context(client: Client) -> Option<(String, String, f32)> {
 
 fn context_ring(fraction: f32) -> impl IntoElement {
 	canvas(move || {
-		let color = match (fraction, crate::dark()) {
-			(0.9.., true) => 0xe19fa4,
-			(0.9.., false) => 0xae3843,
-			(0.7.., true) => 0xd6b99a,
-			(0.7.., false) => 0x86581a,
-			(_, true) => 0x9eb8df,
-			(_, false) => 0x2d62a6,
+		let colors = crate::settings::palette();
+		let color = match fraction {
+			0.9.. => colors.status_error,
+			0.7.. => colors.status_warning,
+			_ => colors.status_info,
 		};
 		Painter::new()
 			.line_width(1.6f32)

@@ -22,17 +22,17 @@ use nsh_base::{OpenChangeReason, PopoverEvent, popover};
 use nsh_core::{
 	element::input,
 	prelude::{
-		AccessibilityRole, Accessible, Align, Bounds, Composition, FileDropEvent, FluentBuilder,
-		Hsla, Interactive, IntoElement, IntoReactive, KeyEvent, Owner, Painter, ParentElement,
-		PasteEvent, Placement, Points, Selection, SharedString, Signal, Stored, Styled,
-		SubmitBehavior, View, batch, canvas, computed, dynamic, px, rgb, rgba, set_timeout, signal,
-		stored, text, view, when,
+		AccessibilityRole, Accessible, Align, Bounds, Composition, Element, ElementRef,
+		FileDropEvent, FluentBuilder, Hsla, Interactive, IntoElement, IntoReactive, KeyEvent,
+		Owner, Painter, ParentElement, PasteEvent, Placement, Points, Selection, SharedString,
+		Signal, Stored, Styled, SubmitBehavior, View, batch, canvas, computed, dynamic, px, rgb,
+		rgba, set_timeout, signal, stored, text, view, when,
 	},
 };
 
 use crate::{Client, icon, motion::extent, service::Message};
 use options::initial_request;
-pub(crate) use options::speed_label;
+pub(crate) use options::{memory_enabled, speed_label};
 pub(crate) use welcome::{empty, welcome};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -290,7 +290,7 @@ impl State {
 	}
 }
 
-use crate::settings::{accent, ink, muted};
+use crate::settings::{accent, ink, muted, palette};
 
 fn glass(radius: f32) -> View {
 	crate::material(
@@ -322,7 +322,7 @@ fn button(label: impl Into<String>) -> View {
 		.transition_all()
 		.duration(motion_ms)
 		.ease_out()
-		.hover(|s| s.opacity(1.).bg(rgba(if crate::dark() { 0xffffff0c } else { 0x252c3910 })))
+		.hover(|s| s.opacity(1.).bg(rgba(palette().hover_fill())))
 		.active(|s| s.opacity(0.90).bg(rgba(0x8090ab33)))
 		.focus_visible(|s| s.bg(rgba(0x8090ab33)))
 }
@@ -368,6 +368,7 @@ fn popup(client: Client, menu: Menu, trigger: View) -> impl IntoElement {
 	let selection = move || state.menu.get().filter(|active| active.trigger() == menu);
 	let is_open = move || selection().is_some();
 	let project = menu == Menu::Project;
+	let panel = nsh_core::prelude::element_ref();
 	let width = extent(move || selection().unwrap_or(menu).width(), 160.);
 	popover()
 		.placement(if project { Placement::Bottom } else { Placement::Top })
@@ -384,6 +385,15 @@ fn popup(client: Client, menu: Menu, trigger: View) -> impl IntoElement {
 		.popup_starting_class("opacity-0")
 		.popup_ending_class("opacity-0")
 		.open(move || Some(is_open()))
+		.on_open(move || {
+			// Searchable lists already focus their own editor.
+			if matches!(
+				selection(),
+				Some(Menu::Actions | Menu::Permissions | Menu::Model | Menu::Details)
+			) {
+				panel.focus();
+			}
+		})
 		.on_open_change(move |event: &PopoverEvent| {
 			if let PopoverEvent::OpenChange(open, reason) = event {
 				if *open {
@@ -402,17 +412,22 @@ fn popup(client: Client, menu: Menu, trigger: View) -> impl IntoElement {
 			}
 		})
 		.trigger(trigger.bg(move || rgba(if is_open() { 0x8090ab33 } else { 0 })))
-		.child(glass(12.).w(move || px(width.get())).p(px(6.)).child(dynamic(move || {
-			match selection().unwrap_or(menu) {
-				Menu::Project => welcome::projects(client).into_element(),
-				Menu::Actions => actions(client).into_element(),
-				Menu::Skills => attachments::skills(client).into_element(),
-				Menu::References => attachments::references(client).into_element(),
-				Menu::Details => details::panel(client).into_element(),
-				Menu::Model => options::model_menu(client).into_element(),
-				Menu::Permissions => options::permissions(client).into_element(),
-			}
-		})))
+		.child(
+			glass(12.)
+				.element_ref(&panel)
+				.focusable(!project)
+				.w(move || px(width.get()))
+				.p(px(6.))
+				.child(dynamic(move || match selection().unwrap_or(menu) {
+					Menu::Project => welcome::projects(client).into_element(),
+					Menu::Actions => actions(client, panel).into_element(),
+					Menu::Skills => attachments::skills(client).into_element(),
+					Menu::References => attachments::references(client).into_element(),
+					Menu::Details => details::panel(client).into_element(),
+					Menu::Model => options::model_menu(client).into_element(),
+					Menu::Permissions => options::permissions(client).into_element(),
+				})),
+		)
 }
 
 pub(crate) fn open_details(client: Client) {
@@ -431,7 +446,7 @@ pub(crate) fn speed_panel(client: Client) -> View {
 	options::subagent_speed(client)
 }
 
-fn actions(client: Client) -> View {
+fn actions(client: Client, panel: ElementRef) -> View {
 	let state = client.composer;
 	fn item(name: &str, label: &str, action: impl Fn() + 'static) -> View {
 		button(label)
@@ -453,7 +468,14 @@ fn actions(client: Client) -> View {
 		.child(separator())
 		.child(when(
 			move || client.selected.get().is_some(),
-			move || item("bell-info", "Conversation details", move || open_details(client)),
+			move || {
+				item("bell-info", "Conversation details", move || {
+					// The same popover stays open as the focused action leaves.
+					open_details(client);
+					panel.focus();
+				})
+				.disabled(move || welcome::blocked(client) || voice::active(client))
+			},
 		))
 		.child(item("navigation-assistant", "Manage Assistant speed…", move || {
 			state.menu.set(None);
@@ -981,8 +1003,9 @@ fn primary(client: Client, diameter: Signal<f32>) -> impl IntoElement {
 	};
 	let waveform =
 		view().size(px(16.)).flex_row().gap(px(2.)).items_center().justify_center().children(
-			[4., 8., 12., 8., 4.]
-				.map(|height| view().w(px(1.5)).h(px(height)).rounded_full().bg(rgb(0xffffff))),
+			[4., 8., 12., 8., 4.].map(|height| {
+				view().w(px(1.5)).h(px(height)).rounded_full().bg(|| rgb(palette().on_primary))
+			}),
 		);
 	button("Send")
 		.test_id("composer-send")
@@ -990,10 +1013,10 @@ fn primary(client: Client, diameter: Signal<f32>) -> impl IntoElement {
 		.tooltip(hint(move || current.get().label()))
 		.size(move || px(diameter.get()))
 		.rounded_full()
-		.bg(|| rgb(if crate::dark() { 0x426fbf } else { 0x4766b8 }))
-		.hover(|s| s.opacity(1.).bg(rgb(if crate::dark() { 0x517bc4 } else { 0x5672be })))
-		.focus_visible(|s| s.bg(rgb(if crate::dark() { 0x517bc4 } else { 0x5672be })))
-		.active(|s| s.opacity(0.90).bg(rgb(if crate::dark() { 0x426fbf } else { 0x4766b8 })))
+		.bg(|| rgb(palette().primary_fill))
+		.hover(|s| s.opacity(1.).bg(|| rgb(palette().primary_hover())))
+		.focus_visible(|s| s.bg(|| rgb(palette().primary_hover())))
+		.active(|s| s.opacity(0.90).bg(|| rgb(palette().primary_fill)))
 		.disabled(move || current.get() == Primary::Starting)
 		.on_press(move || match current.get() {
 			Primary::Live => voice::start(client),
@@ -1009,7 +1032,7 @@ fn primary(client: Client, diameter: Signal<f32>) -> impl IntoElement {
 			layer(Primary::Send).child(
 				canvas(|| {
 					Painter::new()
-						.stroke_color(rgb(0xffffff))
+						.stroke_color(rgb(palette().on_primary))
 						.line_width(1.5f32)
 						.stroke_svg("M8 13V3 M3 8L8 3L13 8")
 				})
@@ -1019,7 +1042,11 @@ fn primary(client: Client, diameter: Signal<f32>) -> impl IntoElement {
 		.child(layer(Primary::Stop).child(
 			view().size(px(9.)).rounded(px(2.)).transition_colors().duration(motion_ms).bg(
 				move || {
-					rgb(if client.composer.armed.get().is_some() { 0xd6b99a } else { 0xffffff })
+					rgb(if client.composer.armed.get().is_some() {
+						palette().status_warning
+					} else {
+						palette().on_primary
+					})
 				},
 			),
 		))

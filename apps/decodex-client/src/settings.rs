@@ -307,10 +307,10 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 									.h(|| px(control_size(30.)))
 									.rounded(px(6.))
 									.bg(move || {
-										rgba(if crate::dark() && tab.get() != Tab::Accounts {
-											0x2e4568e8
+										rgba(if tab.get() == Tab::Accounts {
+											(crate::menu::menu_accent() << 8) | 0x26
 										} else {
-											accent_fill(0x24)
+											palette().selection_fill
 										})
 									})
 									.pointer_events(PointerEvents::None),

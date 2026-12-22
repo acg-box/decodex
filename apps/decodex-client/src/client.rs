@@ -1048,6 +1048,85 @@ mod tests {
 	}
 
 	#[test]
+	fn conversation_settings_move_focus_with_the_visible_page() {
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+		struct Conversation;
+		impl Component for Conversation {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let client = Client::new();
+				client.receive(Update::Snapshot(snapshot(&["main"])));
+				client.selected.set(Some("main".into()));
+				view().size_full().child(crate::tabs::panel(client)).child(
+					view().label("Update conversations").on_press(move || {
+						client.receive(Update::Snapshot(snapshot(&["main", "other"])))
+					}),
+				)
+			}
+		}
+
+		let window = size(px(820.), px(565.));
+		let mut app = Core::new(ApproxTextEngine, window);
+		app.set_environment(Environment {
+			window,
+			pixel_ratio: 2.,
+			os: nsh_core::platform::Os::MacOs,
+			..Default::default()
+		});
+		app.mount_root(&Root::new::<Conversation>(|| ()));
+		let mut buttons = std::collections::HashMap::new();
+		let mut focus = None;
+		for (expected, press) in [
+			(None, "Conversation settings"),
+			(Some("Conversation details…"), "Memory summary (read-only)"),
+			(Some("Back to conversation settings"), "Back to conversation settings"),
+			(Some("Memory summary (read-only)"), "Update conversations"),
+			(Some("Memory summary (read-only)"), ""),
+		] {
+			for _ in 0..2 {
+				app.run_component_tasks();
+				// NSH commits the views before a popover can focus its content.
+				let batch = app.commit();
+				app.take_events(&mut Vec::new());
+				let Some(batch) = batch else { continue };
+				for item in batch.items {
+					match item {
+						MountItem::ViewProps { id, props } => {
+							if let Some(label) = props.accessibility.label {
+								buttons.insert(label.to_string(), id);
+							}
+						},
+						MountItem::Command { id, command: nsh_core::Command::Focus } =>
+							focus = Some(id),
+						MountItem::Delete { id } if focus == Some(id) => focus = None,
+						MountItem::Frame { id, frame } => {
+							app.component_event(
+								id,
+								EventKind::Layout,
+								&EventPayload::Layout(frame),
+							);
+						},
+						_ => {},
+					}
+				}
+			}
+			if let Some(label) = expected {
+				assert_eq!(
+					focus,
+					Some(buttons[label]),
+					"Focus should move to {label} before {press}"
+				);
+			}
+			if !press.is_empty() {
+				assert!(app.component_event(buttons[press], EventKind::Press, &EventPayload::None));
+			}
+		}
+	}
+
+	#[test]
 	fn find_observes_the_first_query_when_the_service_connects_after_mount() {
 		use crate::tabs::find;
 		use decodex_core::{DecodexClientConfig, DecodexRoot};

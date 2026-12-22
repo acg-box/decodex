@@ -1,8 +1,8 @@
 //! Keep the shared navigation preferences, including drafts and unknown fields, intact.
 use nsh_base::{PopoverEvent, popover};
 use nsh_core::prelude::{
-	AccessibilityRole, AccessibilityState, Accessible, Align, Cursor, FluentBuilder, Interactive,
-	IntoElement, ParentElement, Placement, Signal, Styled, px, rgb, view,
+	AccessibilityRole, AccessibilityState, Accessible, Align, Cursor, Element, FluentBuilder,
+	Interactive, IntoElement, ParentElement, Placement, Signal, Styled, px, rgb, view,
 };
 use serde_json::Value;
 
@@ -88,6 +88,7 @@ impl Sidebar {
 			.hover(|v| v.bg(hover()))
 			.focus_visible(|v| v.bg(hover()))
 			.child(icon("navigation-sort", 14., muted));
+		let first = nsh_core::prelude::element_ref();
 		let mut menu = view().w(px(176.)).p(px(4.)).rounded(px(9.)).bg(rgb(settings::canvas()));
 		for (name, checked, value) in [
 			(
@@ -115,6 +116,9 @@ impl Sidebar {
 					self.set_preference(group, value);
 				})
 				.px(px(7.))
+				.when(checked && value.auto_scroll == preference.auto_scroll, |item| {
+					item.element_ref(&first)
+				})
 				.accessibility_state(AccessibilityState { selected: checked, ..Default::default() })
 				.child(label(name, ink()).flex_1())
 				.when(checked, |v| v.child(icon("confirm", 12., ink))),
@@ -126,6 +130,7 @@ impl Sidebar {
 			.offset(px(4.))
 			.margin(px(8.))
 			.open(move || Some(open.get()))
+			.on_open(move || first.focus())
 			.on_open_change(move |event: &PopoverEvent| {
 				if let PopoverEvent::OpenChange(value, _) = event {
 					open.set(*value);

@@ -488,7 +488,9 @@ pub(crate) fn panel(client: Client, status: Signal<bool>) -> impl IntoElement {
 	let notices = computed(move || {
 		dismissed.with(|keys| visible(source.get(), keys, settings::accounts_visible(client)))
 	});
+	let first = nsh_core::prelude::element_ref();
 	let popup = popover()
+		.on_open(move || first.focus())
 		.placement(Placement::Bottom)
 		.align(Align::End)
 		.margin(px(8.))
@@ -536,12 +538,13 @@ pub(crate) fn panel(client: Client, status: Signal<bool>) -> impl IntoElement {
 			}
 			header = header
 				.child(
-					control("Notification settings").child(icon("settings", 13., muted)).on_press(
-						move || {
+					control("Notification settings")
+						.element_ref(&first)
+						.child(icon("settings", 13., muted))
+						.on_press(move || {
 							status.set(false);
 							settings::open_general(client);
-						},
-					),
+						}),
 				)
 				.child(
 					control("Close notifications")

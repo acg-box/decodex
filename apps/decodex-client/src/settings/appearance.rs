@@ -305,13 +305,14 @@ impl FontRole {
 }
 
 fn popup(open: Signal<bool>, trigger: View, show: impl Fn() -> View + 'static) -> AnyElement {
-	settings_popup(open, trigger, 260., show)
+	settings_popup(open, trigger, 260., None, show)
 }
 
 pub(super) fn settings_popup(
 	open: Signal<bool>,
 	trigger: View,
 	width: f32,
+	first: Option<nsh_core::prelude::ElementRef>,
 	show: impl Fn() -> View + 'static,
 ) -> AnyElement {
 	popover()
@@ -329,6 +330,11 @@ pub(super) fn settings_popup(
 		.popup_starting_class("opacity-0")
 		.popup_ending_class("opacity-0")
 		.open(move || Some(open.get()))
+		.on_open(move || {
+			if let Some(first) = first {
+				first.focus()
+			}
+		})
 		.on_open_change(move |event: &PopoverEvent| {
 			if let PopoverEvent::OpenChange(value, _) = event {
 				open.set(*value)

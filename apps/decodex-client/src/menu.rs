@@ -458,7 +458,7 @@ pub(crate) fn open_workspace() {
 }
 
 pub(crate) fn menu_accent() -> u32 {
-	if crate::dark() { 0x89b2f7 } else { 0x2d62a6 }
+	crate::settings::colors::usage_chart_ink(crate::dark())
 }
 
 pub(crate) fn heading() -> View {

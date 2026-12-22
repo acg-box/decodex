@@ -209,9 +209,9 @@ fn dictation_controls(client: Client, panel: &Panel) -> View {
 						.child(
 							control("Finish dictation and send (Enter)")
 								.test_id("composer-send")
-								.bg(rgb(if crate::dark() { 0x426fbf } else { 0x4766b8 }))
+								.bg(|| rgb(crate::settings::palette().primary_fill))
 								.on_press(move || dictation::finish(client, true))
-								.child(icon("send", 16., 0xffffff)),
+								.child(icon("send", 16., || crate::settings::palette().on_primary)),
 						)
 				}),
 		)

@@ -11,7 +11,7 @@ use nsh_core::{
 	element::input,
 	platform::Lifecycle,
 	prelude::{
-		AccessibilityRole, Accessible, Align, ComponentBuilder, Interactive, IntoElement,
+		AccessibilityRole, Accessible, Align, ComponentBuilder, Element, Interactive, IntoElement,
 		IntoReactive, Owner, ParentElement, Placement, SharedString, Signal, Styled, Text, View,
 		computed, dynamic, lifecycle, px, relative, rgb, rgba, scroll, signal, spawn, text, timer,
 		untracked, view, when,
@@ -136,12 +136,14 @@ fn microphone_picker(test: Test) -> impl IntoElement {
 	let active_input = move || device_label(&selected.get()).to_owned();
 	let opened = signal(false);
 	let inputs = signal(None::<Result<Vec<String>, String>>);
+	let panel = nsh_core::prelude::element_ref();
 	popover()
 		.placement(Placement::Bottom)
 		.align(Align::End)
 		.offset(px(4.))
 		.margin(px(8.))
 		.open(move || Some(opened.get()))
+		.on_open(move || panel.focus())
 		.on_open_change(move |event: &PopoverEvent| {
 			if let PopoverEvent::OpenChange(open, _) = event {
 				opened.set(*open);
@@ -175,29 +177,37 @@ fn microphone_picker(test: Test) -> impl IntoElement {
 				)
 				.child(icon("chevron-down", 10., muted)),
 		)
-		.child(glass(12.).w(px(252.)).p(px(6.)).child(dynamic(move || {
-			let selected_name = selected.get();
-			let mut devices = vec![String::new()];
-			let message = match inputs.get() {
-				None => Some("Checking microphones…".to_owned()),
-				Some(Err(error)) => Some(error),
-				Some(Ok(available)) => {
-					devices.extend(available);
-					(!devices.contains(&selected_name))
-						.then(|| "The selected microphone is unavailable.".to_owned())
-				},
-			};
-			view().children(message.map(|m| note(m).p(px(6.)))).child(
-				scroll().max_h(px(168.)).children(devices.into_iter().map(|name| {
-					row(device_label(&name).to_owned(), name == selected_name, move || {
-						test.stop();
-						preference(INPUT, Some(&name));
-						selected.set(name.clone());
-						opened.set(false);
-					})
+		.child(
+			glass(12.)
+				.element_ref(&panel)
+				.focusable(true)
+				.label("Microphone inputs")
+				.w(px(252.))
+				.p(px(6.))
+				.child(dynamic(move || {
+					let selected_name = selected.get();
+					let mut devices = vec![String::new()];
+					let message = match inputs.get() {
+						None => Some("Checking microphones…".to_owned()),
+						Some(Err(error)) => Some(error),
+						Some(Ok(available)) => {
+							devices.extend(available);
+							(!devices.contains(&selected_name))
+								.then(|| "The selected microphone is unavailable.".to_owned())
+						},
+					};
+					view().children(message.map(|m| note(m).p(px(6.)))).child(
+						scroll().max_h(px(168.)).children(devices.into_iter().map(|name| {
+							row(device_label(&name).to_owned(), name == selected_name, move || {
+								test.stop();
+								preference(INPUT, Some(&name));
+								selected.set(name.clone());
+								opened.set(false);
+							})
+						})),
+					)
 				})),
-			)
-		})))
+		)
 }
 
 pub(crate) fn preferences(client: Client) -> impl IntoElement {

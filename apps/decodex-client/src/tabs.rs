@@ -25,7 +25,7 @@ use crate::{
 	composer::voice,
 	icon,
 	motion::extent,
-	settings::{accent, ink, muted, reduced_motion, shortcut_label},
+	settings::{ink, muted, palette, reduced_motion, shortcut_label},
 };
 
 const MAX_TAB_WIDTH: f32 = 156.;
@@ -88,37 +88,64 @@ impl Family {
 		Some(Self { runtime, main, children })
 	}
 
-	fn branches(&self, result: AttachedBranchesResult) -> Option<Vec<Branch>> {
-		let AttachedBranchesResult::Available { branches, .. } = result else { return None };
-		// The service returns newest first. Keep tab positions stable when another is created.
-		Some(
-			branches
-				.into_iter()
-				.rev()
-				.filter_map(|branch| {
-					if branch.work_id != self.main.work
-						|| branch.thread_id != self.main.thread
-						|| branch.phase != PromptForkPhase::Forked
-						|| !branch.boundary.is_side_chat()
-					{
-						return None;
-					}
-					let target =
-						Target { work: branch.target_work_id, thread: branch.target_thread_id? };
-					self.children.contains(&target).then_some(Branch {
-						target,
-						temporary: branch.boundary == PromptForkBoundary::TemporarySideChat,
-					})
-				})
-				.collect(),
-		)
+	fn branches(&self, result: AttachedBranchesResult) -> Option<Branches> {
+		let AttachedBranchesResult::Available { branches, truncated } = result else { return None };
+		let receipts = branches
+			.into_iter()
+			.filter(|r| {
+				r.work_id == self.main.work
+					&& r.thread_id == self.main.thread
+					&& r.boundary.is_side_chat()
+			})
+			.map(|r| {
+				let target = r
+					.target_thread_id
+					.map(|thread| Target { work: r.target_work_id, thread })
+					.filter(|target| {
+						r.phase == PromptForkPhase::Forked && self.children.contains(target)
+					});
+				let kind = if r.boundary == PromptForkBoundary::TemporarySideChat {
+					Kind::Temporary
+				} else {
+					Kind::Saved
+				};
+				Receipt { target, kind, phase: r.phase }
+			})
+			.collect();
+		Some(Branches { receipts, truncated })
 	}
 }
 
-#[derive(Clone, PartialEq, Eq)]
-struct Branch {
-	target: Target,
-	temporary: bool,
+struct Branches {
+	receipts: Vec<Receipt>,
+	truncated: bool,
+}
+
+// Keep incomplete attempts visible for recovery. Only a matching saved attachment can be opened.
+struct Receipt {
+	target: Option<Target>,
+	kind: Kind,
+	phase: PromptForkPhase,
+}
+
+impl Receipt {
+	fn tab<'a>(&self, tabs: &'a [Tab]) -> Option<&'a Tab> {
+		let target = self.target.as_ref()?;
+		tabs.iter().find(|tab| &tab.target == target && tab.kind == self.kind)
+	}
+
+	fn message(&self) -> &'static str {
+		match self.phase {
+			PromptForkPhase::Uncertain =>
+				"This side chat may already exist. Refresh to check its status and avoid creating a duplicate.",
+			PromptForkPhase::Acknowledged =>
+				"Codex created this side chat. Refresh to check whether it is ready to open.",
+			PromptForkPhase::Rejected =>
+				"Could not create the side chat. Your original conversation is unchanged.",
+			PromptForkPhase::Forked =>
+				"Side chat unavailable. If it was archived, restore it from Archived.",
+		}
+	}
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -240,7 +267,8 @@ struct Strip {
 	open: Signal<OpenTabs>,
 	ready: Memo<bool>,
 	opening: Signal<bool>,
-	branches: Resource<(Family, Vec<Branch>), ()>,
+	inspecting: Signal<bool>,
+	branches: Resource<(Family, Branches), ()>,
 }
 
 pub(crate) fn panel(client: Client) -> impl IntoElement {
@@ -272,8 +300,16 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 			}
 		});
 	});
+	// Do not read history for an ordinary chat until the user asks. The settings
+	// panel and the tab strip use the same receipts and refresh together.
+	let inspecting = signal(false);
 	let branches = resource(
-		move || Some((client.profile.get()?, family.get().filter(|f| !f.children.is_empty())?)),
+		move || {
+			Some((
+				client.profile.get()?,
+				family.get().filter(|f| !f.children.is_empty() || inspecting.get())?,
+			))
+		},
 		|(profile, current), _| async move {
 			let work = current.main.work.clone();
 			let response = crate::background(async move {
@@ -292,22 +328,30 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 		else {
 			return Vec::new();
 		};
-		let tab = |target, kind| {
+		let tab = |target: &Target, kind| {
 			open.with(|open| Tab::new(&snapshot, target, kind, &selected, &open.ids))
 		};
 		let Some(main) = tab(&current.main, Kind::Main) else { return Vec::new() };
 		let mut result = vec![main];
-		if let Some((loaded, children)) = branches.get()
-			&& loaded == current
-		{
-			result.extend(children.iter().filter_map(|child| {
-				let kind = if child.temporary { Kind::Temporary } else { Kind::Saved };
-				tab(&child.target, kind)
-			}));
-		}
+
+		branches.with(|data| {
+			if let Some((loaded, children)) = data
+				&& *loaded == current
+			{
+				// The service returns newest first. Keep tab positions stable when another is
+				// created.
+				result.extend(
+					children
+						.receipts
+						.iter()
+						.rev()
+						.filter_map(|record| tab(record.target.as_ref()?, record.kind)),
+				);
+			}
+		});
 		result
 	});
-	let strip = Strip { client, family, tabs, open, branches, ready, opening };
+	let strip = Strip { client, family, tabs, open, branches, ready, opening, inspecting };
 	header(strip)
 }
 
@@ -354,7 +398,7 @@ fn header(strip: Strip) -> impl IntoElement {
 					.child(dynamic(move || adopt.get().map(|id| adoption(client, id))))
 					.child(when(
 						move || strip.family.get().is_some(),
-						move || options::button(client),
+						move || options::button(strip),
 					))
 					.child(panel_controls(client))
 			},
@@ -449,6 +493,12 @@ fn adoption(client: Client, id: String) -> View {
 }
 
 impl Strip {
+	fn select(self, tab: &Tab) {
+		if self.tabs.with_untracked(|current| current.contains(tab)) {
+			self.client.open(tab.target.work.as_str().into());
+		}
+	}
+
 	fn hide(self, tab: &Tab) {
 		if tab.kind == Kind::Temporary {
 			self.mutate(tab);
@@ -717,8 +767,7 @@ impl Strip {
 				let Some((verb, id)) = id.split_once(':') else { return };
 				let Some(tab) = tabs.iter().find(|t| t.target.work.as_str() == id) else { return };
 				match verb {
-					"open" if self.tabs.with_untracked(|current| current.contains(tab)) =>
-						self.client.open(id.into()),
+					"open" => self.select(tab),
 					"archive" if tab.kind == Kind::Saved => self.mutate(tab),
 					_ => {},
 				}
@@ -732,13 +781,13 @@ fn reveal(tab: ElementRef) {
 }
 
 fn selected_fill() -> Rgba {
-	rgba(if crate::dark() && ink() == 0xdee2ea { 0x9faec638 } else { (ink() << 8) | 0x18 })
+	rgba(palette().control_selected_fill)
 }
 
 fn indicator(status: &'static str) -> View {
 	let dot = view().size(px(5.)).rounded_full().flex_none();
 	if !matches!(status, "Starting" | "Running") {
-		return dot.bg(rgb(if crate::dark() { 0xd6b99a } else { 0x845823 }));
+		return dot.bg(|| rgb(palette().status_warning));
 	}
 	let intensity = signal(1_f32);
 	effect(move || {
@@ -754,7 +803,7 @@ fn indicator(status: &'static str) -> View {
 			}
 		});
 	});
-	dot.bg(rgb(if crate::dark() { 0x9eb8df } else { accent() })).opacity(move || intensity.get())
+	dot.bg(|| rgb(palette().status_info)).opacity(move || intensity.get())
 }
 
 fn control(label: impl Into<String>) -> View {
@@ -870,24 +919,48 @@ mod tests {
 		let attached =
 			|branch| AttachedBranchesResult::Available { branches: vec![branch], truncated: false };
 		let confirmed = family.branches(attached(receipt.clone())).expect("available");
-		assert!(matches!(confirmed.as_slice(),[tab] if tab.target == side && tab.temporary));
+
+		let tabs =
+			[Tab::new(&snapshot, &side, Kind::Temporary, "source", &Default::default()).unwrap()];
+		assert_eq!(confirmed.receipts.len(), 1);
+		assert!(confirmed.receipts[0].tab(&tabs).is_some());
+		assert!(
+			confirmed.receipts[0].tab(&[Tab { kind: Kind::Saved, ..tabs[0].clone() }]).is_none()
+		);
+		for other in [
+			PromptForkStatus { boundary: PromptForkBoundary::BeforeInput, ..receipt.clone() },
+			PromptForkStatus { work_id: EntityId::new("unrelated").unwrap(), ..receipt.clone() },
+			PromptForkStatus { thread_id: WireText::new("other").unwrap(), ..receipt.clone() },
+		] {
+			assert!(family.branches(attached(other)).unwrap().receipts.is_empty());
+		}
+		for (phase, expected) in [
+			(PromptForkPhase::Uncertain, "may already exist"),
+			(PromptForkPhase::Acknowledged, "ready to open"),
+			(PromptForkPhase::Rejected, "unchanged"),
+			(PromptForkPhase::Forked, "Archived"),
+		] {
+			let attempt = PromptForkStatus { phase, target_thread_id: None, ..receipt.clone() };
+			let history = family.branches(attached(attempt)).unwrap();
+			assert_eq!(history.receipts.len(), 1);
+			assert!(history.receipts[0].message().contains(expected));
+			assert!(history.receipts[0].tab(&tabs).is_none());
+		}
 		for bad in [
 			PromptForkStatus { phase: PromptForkPhase::Uncertain, ..receipt.clone() },
-			PromptForkStatus { boundary: PromptForkBoundary::BeforeInput, ..receipt.clone() },
-			PromptForkStatus {
-				thread_id: WireText::new("other").expect("thread"),
-				..receipt.clone()
-			},
-			PromptForkStatus { target_thread_id: None, ..receipt.clone() },
-			PromptForkStatus { target_thread_id: WireText::new("other").ok(), ..receipt },
+			PromptForkStatus { target_thread_id: WireText::new("other").ok(), ..receipt.clone() },
 		] {
-			assert!(family.branches(attached(bad)).expect("available").is_empty());
+			assert!(family.branches(attached(bad)).unwrap().receipts[0].tab(&tabs).is_none());
 		}
 		snapshot.runtime_source = EntityId::new("account-b").ok();
 		assert!(Family::selected(&snapshot, "side").as_ref() != Some(&family));
 		snapshot.archived_work_ids.insert("side".into());
 		assert!(Family::selected(&snapshot, "side").is_none());
-		assert!(Family::selected(&snapshot, "source").expect("main").children.is_empty());
+		let main = Family::selected(&snapshot, "source").unwrap();
+		assert!(main.children.is_empty());
+		let archived = main.branches(attached(receipt)).unwrap();
+		assert!(archived.receipts[0].tab(&tabs).is_none());
+		assert!(archived.receipts[0].message().contains("Archived"));
 	}
 
 	#[test]

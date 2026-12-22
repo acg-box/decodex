@@ -80,9 +80,7 @@ pub(super) fn panel(
 ) -> View {
 	let value = match result {
 		Err(message) => return group().child(note(*message).selectable(true)),
-		Ok(None) =>
-			return group()
-				.child(note("No summary is available. Codex memory may be off or empty.")),
+		Ok(None) => return group().child(note("No summary is available for this conversation.")),
 		Ok(Some(value)) => value,
 	};
 	let content = value.clone();

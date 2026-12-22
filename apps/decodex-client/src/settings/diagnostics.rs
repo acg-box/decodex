@@ -10,9 +10,7 @@ use nsh_core::prelude::{
 	spawn, untracked, view,
 };
 
-use super::{
-	Client, Request, actions, body, card, choice_button, column, divided, muted, note, row,
-};
+use super::{Client, Request, actions, body, card, choice_button, column, divided, note, row};
 use crate::motion::scroll;
 
 const HEALTH_CORE_COMPONENTS: [DoctorComponent; 8] = [
@@ -315,15 +313,13 @@ fn process(value: Option<&NativeProcessDiagnostics>) -> View {
 
 fn badge(label: &'static str, tone: Tone) -> View {
 	let color = move || {
-		rgb(match (tone, crate::dark()) {
-			(Tone::Neutral, _) => muted(),
-			(Tone::Info, _) => super::accent(),
-			(Tone::Success, true) => 0x9bc7ab,
-			(Tone::Success, false) => 0x2b6e4f,
-			(Tone::Warning, true) => 0xd6b99a,
-			(Tone::Warning, false) => 0x86581a,
-			(Tone::Error, true) => 0xe19fa4,
-			(Tone::Error, false) => 0xae3843,
+		let colors = super::palette();
+		rgb(match tone {
+			Tone::Neutral => colors.text_muted,
+			Tone::Info => colors.status_info,
+			Tone::Success => colors.status_success,
+			Tone::Warning => colors.status_warning,
+			Tone::Error => colors.status_error,
 		})
 	};
 	actions()

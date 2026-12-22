@@ -46,11 +46,13 @@ fn permission_picker(current: Signal<PermissionMode>) -> AnyElement {
 				.w(px(174. * font_scale().max(1.)))
 				.child(body(mode.label()).flex_1().number_of_lines(1))
 				.child(crate::icon("chevron-down", 10., super::muted));
-		super::appearance::settings_popup(open, trigger, 350., move || {
+		let target = nsh_core::prelude::element_ref();
+		super::appearance::settings_popup(open, trigger, 350., Some(target), move || {
 			view().gap(px(3.)).children(PermissionMode::ALL.map(|value| {
 				let row = view()
 					.role(AccessibilityRole::Button)
 					.label(format!("Default permissions ({})", value.label()))
+					.when(mode == value, |item| item.element_ref(&target))
 					.focusable(true)
 					.cursor_pointer()
 					.rounded(px(7.))

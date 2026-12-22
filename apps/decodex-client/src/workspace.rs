@@ -252,7 +252,7 @@ pub(crate) fn dialog(
 							view()
 								.absolute()
 								.inset_0()
-								.bg(|| rgba(if dark() { 0x293446c0 } else { 0xf4f6fab0 })),
+								.bg(|| rgba(settings::palette().dialog_tint)),
 						)
 						.child(content),
 				),
@@ -718,7 +718,7 @@ fn group() -> View {
 		.px(px(4.))
 		.gap(px(4.))
 		.rounded(px(8.))
-		.bg(|| rgba(if dark() { 0x1c2431ff } else { 0xf0f2f6ff }))
+		.bg(|| rgb(settings::palette().topbar_material >> 8))
 		.border(px(1.))
 		.border_color(|| rgba(if dark() { 0xffffff12 } else { 0x00000012 }))
 }

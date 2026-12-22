@@ -1,4 +1,5 @@
 //! Read conversation settings only when the user opens the corresponding section.
+#[path = "branches.rs"] mod branches;
 #[path = "edits.rs"] mod edits;
 #[path = "memory.rs"] mod memory;
 #[path = "transcript.rs"] mod transcript;
@@ -10,9 +11,10 @@ use decodex_protocol::{
 };
 use nsh_base::{PopoverEvent, popover};
 use nsh_core::prelude::{
-	AccessibilityState, Accessible, Align, FluentBuilder, FontWeight, Interactive, IntoElement,
-	Memo, Owner, ParentElement, Placement, Signal, Styled, Text, View, computed, deg, dynamic,
-	effect, px, resource, rgb, rgba, scroll, signal, text, view, when, window,
+	AccessibilityState, Accessible, Align, Bounds, Element, ElementRef, FluentBuilder, FontWeight,
+	Interactive, IntoElement, Memo, Owner, ParentElement, Placement, Points, Signal, Stored,
+	Styled, Text, View, computed, deg, dynamic, effect, element_ref, px, resource, rgb, rgba,
+	scroll, signal, stored, text, view, when, window,
 };
 
 use super::{Client, caption, control, icon, ink, muted, visible};
@@ -51,6 +53,7 @@ enum Page {
 	Models,
 	Live,
 	Hooks,
+	Branches,
 	Memory,
 	Transcript,
 }
@@ -66,6 +69,7 @@ impl Page {
 			Self::Models => "Model for future turns",
 			Self::Live => "Current turn",
 			Self::Hooks => "Hooks",
+			Self::Branches => "Side chats",
 			Self::Memory => "Memory summary (read-only)",
 			Self::Transcript => "Export transcript",
 		}
@@ -96,7 +100,7 @@ async fn load(profile: ClientProfile, page: Page, source: Source) -> Result<Revi
 		Page::Hooks => client.hook_settings(work).await.map(Review::Hooks),
 		Page::Memory => return Ok(Review::Memory(memory::read(&client, work, thread).await)),
 		Page::Transcript => client.transcript(work, thread).await.map(Review::Transcript),
-		Page::Main | Page::Connections => return Err(()),
+		Page::Main | Page::Connections | Page::Branches => return Err(()),
 	})
 	.map_err(|_| ())
 }
@@ -104,17 +108,35 @@ async fn load(profile: ClientProfile, page: Page, source: Source) -> Result<Revi
 #[derive(Clone, Copy)]
 struct Panel {
 	client: Client,
+	strip: super::Strip,
+	entry: ElementRef,
+	return_to: Stored<Page>,
+	back: ElementRef,
 	page: Signal<Page>,
 	open: Signal<bool>,
 	source: Memo<Option<Source>>,
 	owner: Owner,
 }
 
-pub(super) fn button(client: Client) -> impl IntoElement {
+pub(super) fn button(strip: super::Strip) -> impl IntoElement {
+	let client = strip.client;
 	let source = computed(move || Source::selected(client));
 	let open = signal(false);
 	let page = signal(Page::Main);
-	let panel = Panel { client, source, page, open, owner: Owner::current() };
+	let entry = element_ref();
+	let panel = Panel {
+		client,
+		strip,
+		source,
+		entry,
+		return_to: stored(Page::Main),
+		back: element_ref(),
+		page,
+		open,
+		owner: Owner::current(),
+	};
+	effect(move || strip.inspecting.set(open.get() && page.get() == Page::Branches));
+	nsh_core::prelude::cleanup(move || strip.inspecting.set(false));
 	effect(move || {
 		source.get();
 		open.set(false);
@@ -128,9 +150,11 @@ pub(super) fn button(client: Client) -> impl IntoElement {
 		.popup_starting_class("opacity-0")
 		.popup_ending_class("opacity-0")
 		.open(move || Some(open.get()))
+		.on_open(move || entry.focus())
 		.on_open_change(move |event: &PopoverEvent| {
 			if let PopoverEvent::OpenChange(shown, _) = event {
 				if *shown {
+					panel.return_to.replace(Page::Main);
 					page.set(Page::Main);
 				}
 				open.set(*shown);
@@ -154,10 +178,11 @@ pub(super) fn button(client: Client) -> impl IntoElement {
 
 impl Panel {
 	fn contents(self) -> View {
+		let has_turn = computed(move || self.turn().is_some());
 		let request = resource(
 			move || {
 				let page = self.page.get();
-				if matches!(page, Page::Main | Page::Connections) {
+				if matches!(page, Page::Main | Page::Connections | Page::Branches) {
 					return None;
 				}
 				Some((self.client.profile.get()?, page, self.source.get()?))
@@ -192,9 +217,10 @@ impl Panel {
 					move || self.page.get() != Page::Main,
 					move || {
 						control("Back to conversation settings")
+							.element_ref(&self.back)
 							.size(px(22.))
 							.child(icon("chevron-left", 12., muted))
-							.on_press(move || self.page.set(Page::Main))
+							.on_press(move || self.navigate(Page::Main))
 					},
 				))
 				.child(
@@ -210,16 +236,34 @@ impl Panel {
 						control("Refresh")
 							.size(px(22.))
 							.child(icon("restore", 12., muted))
-							.disabled(move || request.loading())
-							.on_press(move || request.refetch())
+							.disabled(move || {
+								if self.page.get() == Page::Branches {
+									self.strip.branches.loading()
+								} else {
+									request.loading()
+								}
+							})
+							.on_press(move || {
+								if self.page.get() == Page::Branches {
+									self.strip.branches.refetch()
+								} else {
+									request.refetch()
+								}
+							})
 					},
 				)),
 		)
 		.child(
-			scroll().max_h(move || px((window().height.0 - 165.).clamp(108., 480.))).child(
-				dynamic(move || {
+			scroll()
+				.max_h(move || {
+					// Let the overview include its usage footer at normal window heights.
+					let limit = if self.page.get() == Page::Main { 560. } else { 480. };
+					px((window().height.0 - 165.).clamp(108., limit))
+				})
+				.child(dynamic(move || {
 					match self.page.get() {
-						Page::Main => return self.overview(),
+						Page::Main => return self.overview(has_turn.get()),
+						Page::Branches => return branches::panel(self),
 						Page::Connections =>
 							return settings::conversation_connections(self.client),
 						_ => {},
@@ -238,12 +282,29 @@ impl Panel {
 					request.with(|v| {
 						v.as_ref().map_or_else(unavailable, |review| self.review(&source, review))
 					})
-				}),
-			),
+				})),
 		)
 	}
 
-	fn overview(self) -> View {
+	fn navigate(self, page: Page) {
+		self.return_to.replace(self.page.get_untracked());
+		self.page.set(page);
+		if page != Page::Main {
+			nsh_core::element::after_render(move || self.back.focus());
+		}
+	}
+
+	fn entry_row(self, row: View) -> View {
+		row.element_ref(&self.entry).on_layout(move |_: &Bounds<Points>| {
+			// A returning row inside the resized scroll view can take focus
+			// once AppKit has its frame. Later resizes must not move focus.
+			if self.return_to.replace(Page::Main) != Page::Main {
+				self.entry.focus();
+			}
+		})
+	}
+
+	fn overview(self, has_turn: bool) -> View {
 		let client = self.client;
 		let link = move |title: &'static str, go: fn(Client)| {
 			row(title, move || {
@@ -251,8 +312,22 @@ impl Panel {
 				go(client);
 			})
 		};
+		let active = composer::voice::active(client);
+		// Returning from a setting keeps the keyboard on the row that opened it.
+		// The current turn may have ended while its page was visible.
+		let target = match self.return_to.get() {
+			Page::Live if !has_turn => Page::Main,
+			page => page,
+		};
+		let target = if target == Page::Main && active { Page::Connections } else { target };
+		let section = move |page: Page| {
+			row(page.title(), move || self.navigate(page))
+				.when(page == target, |item| self.entry_row(item))
+				.child(view().rotate(deg(180.)).child(icon("chevron-left", 10., muted)))
+		};
 		let mut menu = group().child(
 			link("Conversation details…", composer::open_details)
+				.when(target == Page::Main, |item| self.entry_row(item))
 				.disabled(move || composer::voice::active(client)),
 		);
 		for page in [
@@ -262,23 +337,22 @@ impl Panel {
 			Page::Models,
 			Page::Live,
 			Page::Hooks,
+			Page::Branches,
 			Page::Memory,
 			Page::Transcript,
 		] {
-			if page == Page::Live && self.turn().is_none() {
+			if page == Page::Live && !has_turn {
 				continue;
 			}
-			menu = menu.child(
-				row(page.title(), move || self.page.set(page))
-					.child(view().rotate(deg(180.)).child(icon("chevron-left", 10., muted))),
-			);
+			menu = menu.child(section(page));
 		}
 		menu.child(view().h(px(0.5)).bg(rgba(0x80879744)).my(px(6.)))
 			.child(caption("Defaults", 11., muted()).px(px(6.)))
-			.child(
-				row(Page::Search.title(), move || self.page.set(Page::Search))
-					.child(view().rotate(deg(180.)).child(icon("chevron-left", 10., muted))),
-			)
+			.child(dynamic(move || {
+				let enabled = composer::memory_enabled(client)?;
+				Some(note(if enabled { "Codex memory (On)" } else { "Codex memory (Off)" }))
+			}))
+			.child(section(Page::Search))
 			.child(link("Agent and context settings…", settings::open_assistant_speed))
 			.child(link("Voice and microphone…", settings::open_general))
 			.child(link("Assistant memory…", settings::open_components))

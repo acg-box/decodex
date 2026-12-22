@@ -13,7 +13,7 @@ use nsh_core::{
 	},
 };
 
-use super::{Group, Sidebar, ink, label, model, settings, tone};
+use super::{Group, Sidebar, ink, label, model, settings};
 use crate::motion::extent;
 
 const MOTION_MS: f32 = 200.;
@@ -121,10 +121,10 @@ fn pulse<T: Element>(glyph: T, period: f32, shift: f32, depth: f32) -> T {
 
 pub(super) fn initial_ink(status: &str) -> u32 {
 	match status {
-		"Running" | "Starting" | "Result ready" => tone(0x2d62a6, 0x9eb8df),
+		"Running" | "Starting" | "Result ready" => settings::palette().status_info,
 		"Permission needed" | "Answer needed" | "Needs attention" | "Needs you" | "Blocked" =>
-			tone(0x86581a, 0xd6b99a),
-		"Failed" => tone(0xae3843, 0xe19fa4),
+			settings::palette().status_warning,
+		"Failed" => settings::palette().status_error,
 		_ => ink(),
 	}
 }

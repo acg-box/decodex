@@ -154,38 +154,26 @@ impl Group {
 
 	fn info(self) -> (&'static str, &'static str, u32, &'static str) {
 		match self {
-			Self::Pinned => ("Pinned", "navigation-pin", tone(0x796541, 0xc7b591), "No pins yet."),
-			Self::Projects =>
-				("Projects", "navigation-projects", tone(0x476d6c, 0x93bfbb), "No projects yet."),
-			Self::Chats => ("Chats", "navigation-chats", tone(0x586847, 0xb5c0a3), "No chats yet."),
+			Self::Pinned =>
+				("Pinned", "navigation-pin", settings::palette().navigation_icon(3), "No pins yet."),
+			Self::Projects => (
+				"Projects",
+				"navigation-projects",
+				settings::palette().navigation_icon(1),
+				"No projects yet.",
+			),
+			Self::Chats => (
+				"Chats",
+				"navigation-chats",
+				settings::palette().navigation_icon(2),
+				"No chats yet.",
+			),
 		}
 	}
 }
 
-fn tone(light: u32, dark: u32) -> u32 {
-	if crate::dark() { dark } else { light }
-}
-
-fn selection_fill(hovered: bool) -> Rgba {
-	rgba(match ink() {
-		0xdee2ea =>
-			if hovered {
-				0x39567aed
-			} else {
-				0x2e4568e8
-			},
-		0x252c39 =>
-			if hovered {
-				0x2e63c230
-			} else {
-				0x2e63c224
-			},
-		_ => settings::accent_fill(if hovered { 0x30 } else { 0x24 }),
-	})
-}
-
 fn hover() -> Rgba {
-	rgba(tone(0x252c3910, 0xffffff0c))
+	rgba(settings::palette().hover_fill())
 }
 
 fn tip(label: impl Into<String>) -> View {
@@ -199,7 +187,7 @@ fn tip(label: impl Into<String>) -> View {
 }
 
 fn row(selected: bool, label: impl Into<String>, activate: impl Fn() + 'static) -> View {
-	let over = if selected { selection_fill(true) } else { hover() };
+	let over = if selected { rgba(settings::palette().selection_hover) } else { hover() };
 	view()
 		.group()
 		.role(AccessibilityRole::Button)
@@ -213,10 +201,10 @@ fn row(selected: bool, label: impl Into<String>, activate: impl Fn() + 'static) 
 		.rounded(px(5.))
 		.overflow_hidden()
 		.cursor(Cursor::Pointer)
-		.when(selected, |v| v.bg(selection_fill(false)))
+		.when(selected, |v| v.bg(|| rgba(settings::palette().selection_fill)))
 		.hover(|v| v.bg(over))
 		.focus_visible(|v| v.bg(over))
-		.active(|v| v.bg(if selected { over } else { rgba(tone(0x252c3918, 0xffffff18)) }))
+		.active(|v| v.bg(if selected { over } else { rgba(settings::palette().pressed_fill()) }))
 		.on_press(activate)
 }
 
@@ -508,7 +496,9 @@ impl Sidebar {
 		let mut v = self
 			.entry(id.is_some_and(|id| self.selected(id)), "Assistant", move || client.assistant())
 			.test_id("navigation-section-assistant")
-			.child(slot().child(icon("navigation-assistant", 16., tone(0x436081, 0x9eb8d7))));
+			.child(slot().child(icon("navigation-assistant", 16., || {
+				settings::palette().navigation_icon(0)
+			})));
 		v = v.tooltip(tip("Assistant"));
 		v = v.child(
 			label("Assistant", ink())
