@@ -60,6 +60,10 @@ fn influence(index: usize, hover: Option<usize>) -> f32 {
 	hover.map_or(0., |pos| (1. - index.abs_diff(pos) as f32 / 3.).max(0.).powi(2))
 }
 
+const LATEST_SIZE: f32 = 28.;
+const LATEST_INSET: f32 = 8.;
+pub(super) const LATEST_CLEARANCE: f32 = LATEST_SIZE + 2. * LATEST_INSET;
+
 /// Mount the material only while it is visible. The working indicator owns its frame loop.
 pub(super) fn latest(
 	offset: Memo<f32>,
@@ -85,10 +89,10 @@ pub(super) fn latest(
 				.translate_x(move || px(-offset.get() / 2.))
 				.absolute()
 				.self_center()
-				.bottom(px(8.))
-				.w(move || px(28. * (1. + progress.get())))
-				.h(px(28.))
-				.rounded(px(14.))
+				.bottom(px(LATEST_INSET))
+				.w(move || px(LATEST_SIZE * (1. + progress.get())))
+				.h(px(LATEST_SIZE))
+				.rounded(px(LATEST_SIZE / 2.))
 				.opacity(opacity)
 				.on_press(move || target.scroll_to_end(!reduced_motion()));
 			material(surface, settings::overlay_material(), settings::overlay_clear_glass())

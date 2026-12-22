@@ -4,7 +4,8 @@ mod context;
 pub(super) use context::show_context;
 use decodex_protocol::{ConversationMatch, ConversationSearchMatcher, ConversationSearchOptions};
 use nsh_core::prelude::{
-	ElementRef, Memo, Percentage, Signal, computed, effect, px, stored, untracked,
+	Element, ElementRef, Memo, Percentage, Signal, Stored, View, computed, effect, element_ref, px,
+	signal, spawn, stored, untracked,
 };
 use std::{collections::HashSet, rc::Rc};
 
@@ -102,13 +103,66 @@ impl Matches {
 	}
 }
 
+// A process and all its command batches occupy one virtual list row. First
+// mount that row if necessary, then align the requested child exactly once.
+#[derive(Clone, Copy)]
+pub(super) struct Selection {
+	pub key: Signal<Option<Key>>,
+	group: Option<ElementRef>,
+	pending: Stored<Option<u32>>,
+	list: ElementRef,
+}
+
+fn child_offset(viewport: f32, top: f32, height: f32) -> f32 {
+	let free = viewport - super::rail::LATEST_CLEARANCE - height;
+	(free * 0.35).max(8.) - top
+}
+
+impl Selection {
+	pub fn in_group(self, group: ElementRef) -> Self {
+		Self { group: Some(group), ..self }
+	}
+
+	pub fn locate(self, highlight: Memo<bool>, body: View) -> View {
+		let Some(group) = self.group else { return body };
+		let item = element_ref();
+		effect(move || {
+			if !highlight.get() {
+				return;
+			}
+			let Some(index) = self.pending.replace(None) else { return };
+			spawn(async move {
+				let list = self.list.measure();
+				let row = group.measure();
+				let child = item.measure();
+				let (Some(list), Some(row), Some(child)) = (list.await, row.await, child.await)
+				else {
+					return;
+				};
+				let offset = child_offset(
+					list.frame.size.height.0,
+					child.page.y.0 - row.page.y.0,
+					child.frame.size.height.0,
+				);
+				self.list.scroll_to_index(
+					index,
+					Percentage(0.),
+					px(offset),
+					!crate::settings::reduced_motion(),
+				);
+			});
+		});
+		body.element_ref(&item)
+	}
+}
+
 pub(super) fn selected(
 	client: Client,
 	rows: Memo<Vec<Rc<Row>>>,
 	expanded: Signal<HashSet<Key>>,
 	target: ElementRef,
 	cursor: Memo<Option<String>>,
-) -> (Memo<Option<Key>>, context::Reader) {
+) -> (Selection, context::Reader) {
 	let terms = computed(move || (find::query(client), find::options(client)));
 	let local = computed(move || {
 		let (query, options) = terms.get();
@@ -154,30 +208,67 @@ pub(super) fn selected(
 		}
 		current.get()
 	});
+	let pending = stored(None);
+	let key = signal(None);
 	effect(move || {
-		let Some(hit) = focused.get() else { return };
-		if hit.process.is_some() || hit.open {
+		pending.replace(None);
+		let Some(hit) = focused.get() else {
+			key.set(None);
+			return;
+		};
+
+		let nested = hit.process.is_some();
+		if nested || hit.open {
 			expanded.update(|keys| {
 				keys.extend(hit.process);
 				keys.extend(hit.batch);
 				if hit.open {
-					keys.insert(hit.item);
+					keys.insert(hit.item.clone());
 				}
 			});
 		}
-		target.scroll_to_index(
-			hit.index as u32,
-			Percentage(0.35),
-			px(0.),
-			!crate::settings::reduced_motion(),
-		);
+		let index = hit.index as u32;
+		let scroll = move || {
+			target.scroll_to_index(
+				index,
+				Percentage(0.35),
+				px(0.),
+				!crate::settings::reduced_motion(),
+			)
+		};
+		if nested {
+			pending.replace(Some(index));
+			nsh_core::element::after_render(move || {
+				if pending.get().is_some() {
+					scroll();
+				}
+			});
+		} else {
+			scroll();
+		}
+		// Publish the selection after the row can claim the pending jump.
+		key.set(Some(hit.item));
 	});
-	(computed(move || focused.get().map(|hit| hit.item)), reader)
+	(Selection { key, group: None, pending, list: target }, reader)
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn a_jump_places_the_selected_tool_above_the_latest_message_button() {
+		// The row can be much taller than the reading area after groups open.
+		for top in [28., 228., 2400.] {
+			let viewport = 392.;
+			let height = 155.;
+			let y = top + child_offset(viewport, top, height);
+			assert!((y - 67.55).abs() < 0.01);
+			assert!(y + height < viewport - super::super::rail::LATEST_CLEARANCE);
+		}
+		// For an oversized result keep the command header readable.
+		assert_eq!(child_offset(260., 1200., 580.) + 1200., 8.);
+	}
 
 	#[test]
 	fn folded_commands_are_searchable_in_reading_order() {

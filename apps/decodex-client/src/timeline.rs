@@ -397,7 +397,7 @@ fn reading_row(
 	client: Client,
 	row: ReadSignal<Rc<Row>>,
 	expanded: Signal<HashSet<Key>>,
-	selected_hit: Memo<Option<Key>>,
+	selected_hit: find::Selection,
 	track: Track,
 	first: impl Fn() -> bool + 'static,
 ) -> View {
@@ -412,8 +412,13 @@ fn reading_row(
 		})
 	});
 	let body = match &initial.body {
-		Body::Steps(_) | Body::Tools { .. } =>
-			container.child(process::group(client, row, expanded, selected_hit, track)),
+		Body::Steps(_) | Body::Tools { .. } => {
+			let group = element_ref();
+			let selection = selected_hit.in_group(group);
+			container
+				.element_ref(&group)
+				.child(process::group(client, row, expanded, selection, track))
+		},
 		Body::Message(_) => {
 			let item = computed(move || {
 				row.with(|r| match &r.body {
@@ -436,16 +441,18 @@ fn message(
 	client: Client,
 	item: Memo<Rc<Item>>,
 	expanded: Signal<HashSet<Key>>,
-	selected_hit: Memo<Option<Key>>,
+	selected_hit: find::Selection,
 	track: Track,
 ) -> View {
-	let highlight = move || selected_hit.with(|hit| item.with(|i| Some(&i.key) == hit.as_ref()));
-	view()
+	let highlight =
+		computed(move || selected_hit.key.with(|hit| item.with(|i| Some(&i.key) == hit.as_ref())));
+	let body = view()
 		.min_w_0()
-		.border_l(move || px(if highlight() { 2. } else { 0. }))
-		.pl(move || px(if highlight() { 8. } else { 0. }))
+		.border_l(move || px(if highlight.get() { 2. } else { 0. }))
+		.pl(move || px(if highlight.get() { 8. } else { 0. }))
 		.border_color(|| rgb(crate::settings::palette().blue))
-		.child(message_body(client, item, expanded, track))
+		.child(message_body(client, item, expanded, track));
+	selected_hit.locate(highlight, body)
 }
 
 fn attachments(item: Memo<Rc<Item>>) -> impl IntoElement {

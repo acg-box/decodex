@@ -55,7 +55,7 @@ pub(super) fn group(
 	client: Client,
 	row: ReadSignal<Rc<Row>>,
 	expanded: Signal<HashSet<Key>>,
-	selected_hit: Memo<Option<Key>>,
+	selected_hit: super::find::Selection,
 	track: super::Track,
 ) -> View {
 	let key = row.with_untracked(|r| r.key.clone());
@@ -174,7 +174,7 @@ fn tools(
 	client: Client,
 	row: ReadSignal<Rc<Row>>,
 	expanded: Signal<HashSet<Key>>,
-	selected_hit: Memo<Option<Key>>,
+	selected_hit: super::find::Selection,
 	track: super::Track,
 	live: bool,
 ) -> View {
