@@ -306,8 +306,8 @@ sources:
     resource: repo://scripts/vnext/run_native_regression.py
 generated: { by: "codex", at: "2026-12-21T15:16:35.274Z" }
 verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-21T05:39:46.595Z
+  - by: openwiki/0.11.0
+    at: 2026-12-21T20:47:33.442Z
 ---
 
 # Upstream integration acceptance boundaries
