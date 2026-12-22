@@ -1,0 +1,361 @@
+//! Review the exact evidence before accepting delivery or changing the criteria.
+use super::{action, actions, body, group, heading, note, search};
+use crate::Client;
+use decodex_protocol::{
+	AgentActionDto, EntityId,
+	work::{
+		CollaborationState, Work, WorkAssessment, WorkCommand, WorkPortfolio, WorkRequirements,
+		WorkResult, WorkState,
+	},
+};
+use nsh_core::prelude::{
+	Element, FluentBuilder, ParentElement, Signal, Styled, View, dynamic, px, signal, view, when,
+};
+use std::collections::BTreeSet;
+
+#[derive(Clone)]
+struct Target {
+	owner: EntityId,
+	work_id: String,
+	revision: String,
+}
+impl Target {
+	fn new(work: &Work) -> Option<Self> {
+		Some(Self {
+			owner: EntityId::new(&work.owner_agent_id).ok()?,
+			work_id: work.id.clone(),
+			revision: work.requirements.id.clone(),
+		})
+	}
+
+	fn submit(&self, client: Client, command: WorkCommand) {
+		client.action(AgentActionDto::ManageWork { agent_id: self.owner.clone(), command });
+	}
+}
+
+fn too_long(value: Signal<String>) -> bool {
+	value.with(|s| s.trim().len() > 16_384)
+}
+
+fn empty(value: Signal<String>) -> bool {
+	value.with(|s| s.trim().is_empty())
+}
+
+pub(super) fn revise(client: Client, work: &Work) -> Option<View> {
+	if work.state == WorkState::Cancelled {
+		return None;
+	}
+	let target = Target::new(work)?;
+	let previous = work.requirements.clone();
+	let edit = signal(false);
+	let goal = signal(previous.goal.clone());
+	let criteria = signal(previous.criteria.clone());
+	let original = previous.clone();
+	let blocked = move || {
+		client.busy.get()
+			|| empty(goal)
+			|| empty(criteria)
+			|| too_long(goal)
+			|| too_long(criteria)
+			|| (goal.with(|s| s.trim() == original.goal.trim())
+				&& criteria.with(|s| s.trim() == original.criteria.trim()))
+	};
+	let panel = move || {
+		let target = target.clone();
+		let previous = previous.clone();
+		let blocked = blocked.clone();
+		let disabled = blocked.clone();
+		let save = action("Save revision", move || {
+			if blocked() {
+				return;
+			}
+			let requirements = WorkRequirements {
+				id: crate::request_id(),
+				goal: goal.get_untracked().trim().into(),
+				criteria: criteria.get_untracked().trim().into(),
+				source: "user".into(),
+			};
+			target.submit(
+				client,
+				WorkCommand::Revise {
+					work_id: target.work_id.clone(),
+					expected_requirements: target.revision.clone(),
+					requirements,
+				},
+			);
+		})
+		.disabled(disabled);
+		let cancel = action("Cancel", move || {
+			goal.set(previous.goal.clone());
+			criteria.set(previous.criteria.clone());
+			edit.set(false);
+		});
+		let explanation = note(
+			"This reopens the Work and keeps earlier decisions and accepted results on record. Check any evidence you want to reuse.",
+		);
+		let limit = when(
+			move || too_long(goal) || too_long(criteria),
+			|| note("Shorten each entry to 16 KiB or less."),
+		);
+		view()
+			.gap(px(6.))
+			.child(heading("Goal"))
+			.child(search("Updated goal", goal))
+			.child(heading("Completion criteria"))
+			.child(search("Updated criteria", criteria))
+			.child(explanation)
+			.child(limit)
+			.child(actions().child(save).child(cancel))
+	};
+	Some(editor("Revise requirements…", edit, panel))
+}
+
+fn applies(work: &Work, p: &WorkPortfolio, r: &WorkResult) -> bool {
+	r.work_id == work.id
+		&& (r.requirements_id == work.requirements.id
+			|| p.reuses.iter().any(|check| {
+				check.work_id == work.id
+					&& check.result_id == r.id
+					&& check.requirements_id == work.requirements.id
+			}))
+}
+
+fn active(w: &Work) -> bool {
+	w.state == WorkState::Open && !w.user_hold
+}
+
+pub(super) fn earlier(
+	client: Client,
+	work: &Work,
+	p: &WorkPortfolio,
+	r: &WorkResult,
+) -> Option<View> {
+	if r.requirements_id == work.requirements.id || r.work_id != work.id {
+		return None;
+	}
+	if let Some(check) = p.reuses.iter().find(|c| {
+		c.work_id == work.id && c.requirements_id == work.requirements.id && c.result_id == r.id
+	}) {
+		return Some(
+			view().child(note(format!("Checked again: {}", check.assessment)).selectable(true)),
+		);
+	}
+	let label = view().gap(px(5.)).child(note("Result from earlier requirements"));
+	if !active(work) {
+		return Some(label);
+	}
+	let target = Target::new(work)?;
+	let id = r.id.clone();
+	let show = signal(false);
+	let reason = signal(String::new());
+	let blocked = move || client.busy.get() || empty(reason) || too_long(reason);
+	Some(
+		label
+			.child(actions().child(action("Check for reuse…", move || show.update(|v| *v = !*v))))
+			.child(when(
+				move || show.get(),
+				move || {
+					let target = target.clone();
+					let id = id.clone();
+					view()
+						.gap(px(5.))
+						.child(search("Why does this result still apply?", reason))
+						.child(when(
+							move || too_long(reason),
+							|| note("Shorten the reason to 16 KiB or less."),
+						))
+						.child(
+							actions()
+								.child(
+									action("Use for these requirements", move || {
+										if blocked() {
+											return;
+										}
+										target.submit(
+											client,
+											WorkCommand::ReuseResult {
+												work_id: target.work_id.clone(),
+												expected_requirements: target.revision.clone(),
+												result_id: id.clone(),
+												assessment: reason.get_untracked().trim().into(),
+											},
+										);
+									})
+									.disabled(blocked),
+								)
+								.child(action("Cancel", move || {
+									reason.set(String::new());
+									show.set(false);
+								})),
+						)
+				},
+			)),
+	)
+}
+
+pub(super) fn review(client: Client, w: &Work, p: &WorkPortfolio) -> Option<View> {
+	if !active(w) {
+		return None;
+	}
+	let target = Target::new(w)?;
+	let options: Vec<_> = p
+		.results
+		.iter()
+		.filter(|r| applies(w, p, r))
+		.map(|r| (r.id.clone(), r.summary.clone()))
+		.collect();
+	if options.is_empty() {
+		return None;
+	}
+	if p.decisions
+		.iter()
+		.any(|q| q.work_id == w.id && q.requirements_id == w.requirements.id && q.answer.is_none())
+	{
+		return Some(view().child(note("Record your decision before accepting these results.")));
+	}
+	if p.collaborations
+		.iter()
+		.any(|c| c.work_id == w.id && c.required && c.state != CollaborationState::Closed)
+	{
+		return Some(
+			view().child(note("Review the required contributions before accepting these results.")),
+		);
+	}
+	let edit = signal(false);
+	let summary = signal(String::new());
+	let limits = signal(String::new());
+	let initial: BTreeSet<_> =
+		if options.len() == 1 { BTreeSet::from([options[0].0.clone()]) } else { BTreeSet::new() };
+	let chosen = signal(initial.clone());
+	let blocked = move || {
+		client.busy.get()
+			|| chosen.with(BTreeSet::is_empty)
+			|| empty(summary)
+			|| too_long(summary)
+			|| too_long(limits)
+	};
+	let panel = move || {
+		let target = target.clone();
+		let initial = initial.clone();
+		let mut form = group().child(heading("Accept delivery")).child(note(
+			"Select the evidence you checked. This records delivery without authorizing any other action.",
+		));
+		for (id, text) in &options {
+			form = form.child(choice(chosen, id.clone(), text.clone()));
+		}
+		let save = action("Mark complete", move || {
+			if blocked() {
+				return;
+			}
+			let assessment = WorkAssessment {
+				requirements_id: target.revision.clone(),
+				result_ids: chosen.get_untracked().into_iter().collect(),
+				summary: summary.get_untracked().trim().into(),
+				limits: limits.get_untracked().trim().into(),
+			};
+			target.submit(
+				client,
+				WorkCommand::Complete {
+					work_id: target.work_id.clone(),
+					expected_requirements: target.revision.clone(),
+					assessment,
+				},
+			);
+		})
+		.disabled(blocked);
+		let cancel = action("Cancel", move || {
+			summary.set(String::new());
+			limits.set(String::new());
+			chosen.set(initial.clone());
+			edit.set(false);
+		});
+		form.child(search("How does this meet the criteria?", summary))
+			.child(search("Limits or open risks (optional)", limits))
+			.child(when(
+				move || too_long(summary) || too_long(limits),
+				|| note("Shorten each entry to 16 KiB or less."),
+			))
+			.child(actions().child(save).child(cancel))
+	};
+	Some(editor("Review results…", edit, panel))
+}
+
+fn editor(label: &'static str, edit: Signal<bool>, panel: impl Fn() -> View + 'static) -> View {
+	let toggle = action(label, move || edit.update(|v| *v = !*v));
+	view().gap(px(6.)).child(actions().child(toggle)).child(when(move || edit.get(), panel))
+}
+
+fn choice(chosen: Signal<BTreeSet<String>>, id: String, text: String) -> View {
+	view().gap(px(4.)).child(body(&text).number_of_lines(3).selectable(true)).child(dynamic(
+		move || {
+			let included = chosen.with(|ids| ids.contains(&id));
+			let key = id.clone();
+			let label = if included { "Exclude result" } else { "Include result" };
+			let toggle = action(label, move || {
+				chosen.update(|ids| {
+					if !ids.remove(&key) {
+						ids.insert(key.clone());
+					}
+				})
+			});
+			actions().child(toggle).child(note(if included { "Included" } else { "Excluded" }))
+		},
+	))
+}
+
+pub(super) fn delivery(w: &Work, p: &WorkPortfolio) -> Option<View> {
+	if p.acceptances.is_empty() && w.assessment.is_none() {
+		return None;
+	}
+	let mut page = group();
+	if let Some(a) = &w.assessment
+		&& !p.acceptances.iter().any(|old| old.requirements.id == w.requirements.id)
+	{
+		page = page.child(heading("Delivery accepted")).child(summary(a));
+	}
+	for accepted in &p.acceptances {
+		let current = accepted.requirements.id == w.requirements.id;
+		let by = if accepted.by_user { "you" } else { "the owner" };
+		let label = if current { "Accepted" } else { "Earlier delivery accepted" };
+		let stamp = crate::catalog::timestamp(accepted.accepted_at_micros);
+		let details = view()
+			.gap(px(4.))
+			.child(heading(format!("{label} by {by}")))
+			.child(note(stamp))
+			.when(!current, |v| {
+				v.child(body(&accepted.requirements.goal).selectable(true)).child(
+					note(format!("Criteria: {}", accepted.requirements.criteria)).selectable(true),
+				)
+			})
+			.child(summary(&accepted.assessment));
+		page = page.child(details);
+	}
+	Some(page)
+}
+
+fn summary(value: &WorkAssessment) -> View {
+	let ids = format!(
+		"Requirements: {}\nResults: {}",
+		value.requirements_id,
+		value.result_ids.join(", ")
+	);
+	view()
+		.gap(px(4.))
+		.child(body(&value.summary).selectable(true))
+		.when(!value.limits.is_empty(), |v| {
+			v.child(note(format!("Limits: {}", value.limits)).selectable(true))
+		})
+		.child(identities("Evidence identifiers", ids))
+}
+
+pub(super) fn identities(label: &'static str, data: String) -> View {
+	let open = signal(false);
+	view()
+		.gap(px(4.))
+		.child(actions().child(dynamic(move || {
+			action(if open.get() { "Hide identifiers" } else { label }, move || {
+				open.update(|v| *v = !*v)
+			})
+		})))
+		.child(when(move || open.get(), move || note(&data).selectable(true)))
+}

@@ -1714,6 +1714,15 @@ impl AgentClient {
 					|| view.works.len() != 1
 					|| view.works[0].id != expected
 					|| view.decisions.iter().any(|row| row.work_id != expected)
+					|| view.acceptances.iter().any(|row| {
+						row.work_id != expected
+							|| row.requirements.id != row.assessment.requirements_id
+							|| row.accepted_at_micros <= 0
+					})
+					|| view.reuses.iter().any(|row| {
+						row.work_id != expected
+							|| row.requirements_id != view.works[0].requirements.id
+					})
 					|| view.overview_grants.iter().any(|row| {
 						row.work_id != expected
 							|| row.requirements_id != view.works[0].requirements.id

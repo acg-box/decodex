@@ -61,3 +61,33 @@ impl KeptResponse {
 		text.trim().chars().take(640).collect()
 	}
 }
+
+/// An assessment of a specific revision. Later revisions leave the original judgment intact.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkAcceptance {
+	/// The selected Work.
+	pub work_id: String,
+	/// Requirements as they were when the outcome was delivered.
+	pub requirements: super::WorkRequirements,
+	/// Reason for acceptance, evidence identities and any limits.
+	pub assessment: super::WorkAssessment,
+	/// False when the owner submitted the assessment through a managed tool.
+	pub by_user: bool,
+	/// Local service receipt time.
+	pub accepted_at_micros: i64,
+}
+
+/// A Result checked again against the selected requirements.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkReuse {
+	/// The selected Work.
+	pub work_id: String,
+	/// Requirements for which this check applies.
+	pub requirements_id: String,
+	/// A Result from another revision of this same Work.
+	pub result_id: String,
+	/// Why this Result still applies.
+	pub assessment: String,
+}

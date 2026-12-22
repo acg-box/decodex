@@ -1391,3 +1391,13 @@ CREATE TABLE work_decisions (
 ) STRICT;
 
 CREATE INDEX work_decisions_by_revision ON work_decisions(work_id,requirements_id,answered_at_micros);
+
+CREATE TABLE work_acceptances (
+ work_id TEXT NOT NULL,
+ requirements_id TEXT NOT NULL,
+ command_id TEXT NOT NULL UNIQUE REFERENCES work_commands(id),
+ by_user INTEGER NOT NULL CHECK(by_user IN(0,1)),
+ accepted_at_micros INTEGER NOT NULL CHECK(accepted_at_micros>0),
+ PRIMARY KEY(work_id,requirements_id),
+ FOREIGN KEY(work_id,requirements_id) REFERENCES work_requirements(work_id,id)
+) STRICT;

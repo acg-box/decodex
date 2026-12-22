@@ -260,3 +260,93 @@ async fn keeping_a_response_is_user_only_atomic_and_never_dispatches() {
 	);
 	assert!(store.work_portfolio(Some("occupied".into())).await.unwrap().works.is_empty());
 }
+
+#[tokio::test]
+async fn keep_the_original_acceptance_when_criteria_change_and_only_reuse_checked_results() {
+	let (home, store) = persistent_store();
+	agents(&store).await;
+	apply(&store, "sage", "create", WorkCommand::Create { work: work("venue", "sage") }).await;
+	apply(
+		&store,
+		"sage",
+		"evidence",
+		WorkCommand::RecordResult { result: result("plan", "venue", "r1", "sage", None) },
+	)
+	.await;
+	let accept = |revision: &str, ids: &[&str]| WorkCommand::Complete {
+		work_id: "venue".into(),
+		expected_requirements: revision.into(),
+		assessment: assessment(revision, ids),
+	};
+	assert!(
+		store
+			.apply_work_command("sage".into(), "dup".into(), accept("r1", &["plan", "plan"]), true)
+			.await
+			.is_err()
+	);
+	let command = accept("r1", &["plan"]);
+	apply(&store, "sage", "accepted", command.clone()).await;
+	apply(&store, "sage", "accepted", command).await;
+	let mut revised = requirements("r2");
+	revised.criteria = "Verify seating for 80".into();
+	apply(
+		&store,
+		"sage",
+		"revise",
+		WorkCommand::Revise {
+			work_id: "venue".into(),
+			expected_requirements: "r1".into(),
+			requirements: revised.clone(),
+		},
+	)
+	.await;
+	let mut request = transport_request();
+	if let WorkCommand::Request { request } = &mut request {
+		request.instruction.requirements_id = "r2".into();
+		request.required = false;
+	}
+	apply(&store, "sage", "ask", request).await;
+	let collaborator =
+		store.agent_work_portfolio("iris".into(), Some("venue".into())).await.unwrap();
+	assert_eq!(collaborator.works.len(), 1);
+	assert!(collaborator.acceptances.is_empty());
+	let w = store.work_portfolio(Some("venue".into())).await.unwrap();
+	assert_eq!(w.acceptances.len(), 1);
+	assert_eq!(w.acceptances[0].requirements, requirements("r1"));
+	assert_eq!(w.acceptances[0].assessment, assessment("r1", &["plan"]));
+	assert!(w.acceptances[0].by_user);
+	assert!(w.works[0].assessment.is_none());
+	assert_eq!(w.works[0].requirements, revised);
+	assert!(w.reuses.is_empty());
+	apply(
+		&store,
+		"sage",
+		"reassess",
+		WorkCommand::ReuseResult {
+			work_id: "venue".into(),
+			expected_requirements: "r2".into(),
+			result_id: "plan".into(),
+			assessment: "The floor plan includes 90 seats.".into(),
+		},
+	)
+	.await;
+	let collaborator =
+		store.agent_work_portfolio("iris".into(), Some("venue".into())).await.unwrap();
+	assert!(collaborator.reuses.is_empty());
+	drop(store);
+	let store = SqliteStore::open_test(&home.path().join("work.db")).unwrap();
+	let detail = store.agent_work_portfolio("sage".into(), Some("venue".into())).await.unwrap();
+	assert_eq!(detail.acceptances, w.acceptances);
+	assert_eq!(detail.reuses.len(), 1);
+	assert_eq!(detail.reuses[0].result_id, "plan");
+	assert_eq!(detail.reuses[0].requirements_id, "r2");
+	store
+		.apply_work_command("sage".into(), "second".into(), accept("r2", &["plan"]), false)
+		.await
+		.unwrap();
+	let latest = store.work_portfolio(Some("venue".into())).await.unwrap();
+	assert_eq!(latest.acceptances.len(), 2);
+	assert!(!latest.acceptances[0].by_user);
+	assert_eq!(latest.acceptances[0].requirements, revised);
+	assert_eq!(latest.acceptances[1], w.acceptances[0]);
+}

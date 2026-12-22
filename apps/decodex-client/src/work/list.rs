@@ -130,7 +130,7 @@ fn work_list(
 		return list.child(note(if filtered {
 			"No matching Work."
 		} else {
-			"Discuss your goal with an Agent to create Work."
+			"Use ⌘K in a chat to save a completed response as Work."
 		}));
 	}
 	// Order project sections by their first result. A missing project name must not hide a Work.

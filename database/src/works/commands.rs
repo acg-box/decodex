@@ -304,8 +304,8 @@ fn reuse_result(
 
 	let belongs = c
 		.query_row(
-			"SELECT EXISTS(SELECT 1 FROM work_results WHERE id=?1 AND work_id=?2)",
-			rusqlite::params![result_id, work_id],
+			"SELECT EXISTS(SELECT 1 FROM work_results WHERE id=?1 AND work_id=?2 AND requirements_id<>?3)",
+			rusqlite::params![result_id, work_id, expected_requirements],
 			|r| r.get::<_, bool>(0),
 		)
 		.map_err(error::sqlite_error)?;
@@ -340,6 +340,9 @@ fn complete(
 	if assessment.requirements_id != expected_requirements
 		|| assessment.result_ids.is_empty()
 		|| assessment.result_ids.len() > 100
+		|| assessment.result_ids.iter().collect::<std::collections::HashSet<_>>().len()
+			!= assessment.result_ids.len()
+		|| assessment.limits.len() > 16_384
 	{
 		return Err(works::conflict());
 	}

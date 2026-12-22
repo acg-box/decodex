@@ -83,10 +83,32 @@ fn detail(p: &WorkPortfolio) -> String {
 			let _ = write!(text, "\nAnswer  {}", plain(answer));
 		}
 	}
+	for delivery in &p.acceptances {
+		let reviewer = if delivery.by_user { "user" } else { "owner" };
+		let _ = write!(
+			text,
+			"\nAccepted {} by {} (Unix microseconds {})  {}\nCriteria  {}",
+			plain(&delivery.requirements.id),
+			reviewer,
+			delivery.accepted_at_micros,
+			plain(&delivery.assessment.summary),
+			plain(&delivery.requirements.criteria)
+		);
+	}
+	for check in &p.reuses {
+		let _ = write!(
+			text,
+			"\nChecked Result {}  {}",
+			plain(&check.result_id),
+			plain(&check.assessment)
+		);
+	}
 	for result in &p.results {
 		let _ = write!(text, "\nResult {}  {}", plain(&result.id), plain(&result.summary));
 	}
-	if let Some(assessment) = &work.assessment {
+	if let Some(assessment) = &work.assessment
+		&& !p.acceptances.iter().any(|a| a.requirements.id == work.requirements.id)
+	{
 		let _ = write!(text, "\nAssessment  {}", plain(&assessment.summary));
 	}
 	text

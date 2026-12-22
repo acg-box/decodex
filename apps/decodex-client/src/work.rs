@@ -1,6 +1,7 @@
 //! Views of saved outcomes, conversations and scheduled deliveries.
 mod automations;
 pub(crate) use automations::link::{Delivery, marker as schedule_marker};
+mod assessment;
 mod context;
 mod evidence;
 pub(crate) mod keep;

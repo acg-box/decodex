@@ -13,7 +13,8 @@ use nsh_core::prelude::{
 use std::sync::Arc;
 
 use super::{
-	action, actions, agent_name, body, files, group, heading, note, rows, source, state, usage,
+	action, actions, agent_name, assessment, body, files, group, heading, note, rows, source,
+	state, usage,
 };
 use crate::Client;
 
@@ -84,13 +85,10 @@ fn contents(
 	let mut page = view()
 		.gap(px(8.))
 		.child(heading(format!("{} ({})", work.title, state(work))))
-		.child(note(format!(
-			"Owner: {}\nRequirements: {}\nSource: {}",
-			display(&work.owner_agent_id),
-			work.requirements.id,
-			work.requirements.source
-		)))
-		.child(body(&work.requirements.goal).selectable(true))
+		.child(note(format!("Owner: {}", display(&work.owner_agent_id))))
+		.when(work.requirements.goal != work.title, |v| {
+			v.child(body(&work.requirements.goal).selectable(true))
+		})
 		.child(
 			body(format!("Completion criteria: {}", work.requirements.criteria)).selectable(true),
 		)
@@ -115,29 +113,33 @@ fn contents(
 	if let Some(panel) = super::review::panel(client, work, portfolio, drafts) {
 		page = page.child(panel);
 	}
-	page = page.child(usage::recorded(client, work));
-	if let Some(assessment) = &work.assessment {
-		page = page.child(
-			group()
-				.child(heading("Owner assessment"))
-				.child(body(&assessment.summary).selectable(true))
-				.child(note(format!(
-					"Requirements: {}\nResults: {}",
-					assessment.requirements_id,
-					assessment.result_ids.join(", ")
-				)))
-				.when(!assessment.limits.is_empty(), |v| {
-					v.child(note(format!("Limits: {}", assessment.limits)))
-				}),
-		);
+	if let Some(history) = assessment::delivery(work, portfolio) {
+		page = page.child(history);
 	}
 	let mut results = group().child(heading("Results"));
 	let mut empty = true;
 	for result in portfolio.results.iter().filter(|r| r.work_id == work.id) {
 		empty = false;
-		results = results.child(result_view(client, result, display(&result.agent_id)));
+		let mut row = result_view(client, result, display(&result.agent_id));
+		if let Some(check) = assessment::earlier(client, work, portfolio, result) {
+			row = row.child(check);
+		}
+		results = results.child(row);
 	}
 	page = page.child(results.when(empty, |v| v.child(note("No Results have been recorded."))));
+	if let Some(panel) = assessment::review(client, work, portfolio) {
+		page = page.child(panel);
+	}
+	if let Some(revise) = assessment::revise(client, work) {
+		page = page.child(revise);
+	}
+	page = page.child(usage::recorded(client, work)).child(assessment::identities(
+		"Work details",
+		format!(
+			"Work: {}\nRequirements: {}\nSource: {}",
+			work.id, work.requirements.id, work.requirements.source
+		),
+	));
 	for material in portfolio.materials.iter().filter(|m| m.work_id == work.id) {
 		page = page.child(
 			group()
@@ -215,14 +217,18 @@ fn hold_action(work: &Work) -> Option<AgentActionDto> {
 }
 
 fn result_view(client: Client, result: &WorkResult, contributor: String) -> View {
+	let mut ids = format!("Result: {}\nRequirements: {}", result.id, result.requirements_id);
+	if let ResultSource::NativeItem { thread_id, turn_id, item_id } = &result.source {
+		ids.push_str(&format!("\nThread: {thread_id}\nTurn: {turn_id}\nItem: {item_id}"));
+	}
 	let mut panel = view()
 		.gap(px(5.))
 		.child(body(&result.summary).selectable(true))
-		.child(note(format!(
-			"Result: {}\nAgent: {contributor}\nRequirements: {}",
-			result.id, result.requirements_id
-		)))
-		.when(!result.limits.is_empty(), |v| v.child(note(format!("Limits: {}", result.limits))));
+		.child(note(format!("From {contributor}")))
+		.when(!result.limits.is_empty(), |v| {
+			v.child(note(format!("Limits: {}", result.limits)).selectable(true))
+		})
+		.child(assessment::identities("Source details", ids));
 	match &result.source {
 		ResultSource::Artifact { path, sha256 } =>
 			panel.child(files::reference(client, path, Some(sha256))),
@@ -240,25 +246,18 @@ fn result_view(client: Client, result: &WorkResult, contributor: String) -> View
 				.unwrap_or_else(|| agent.clone());
 			let request = item_request(&work, thread_id, turn_id, item_id);
 			let show = signal(false);
-			panel = panel
-				.child(
-					note(format!("Thread: {thread_id}\nTurn: {turn_id}\nItem: {item_id}"))
-						.selectable(true),
-				)
-				.child(
-					actions()
-						.child(action("Open contributing Agent", move || {
-							client.open(agent.clone())
+			panel = panel.child(
+				actions()
+					.child(action("Open contributing Agent", move || client.open(agent.clone())))
+					.when(request.is_some(), |v| {
+						v.child(dynamic(move || {
+							action(
+								if show.get() { "Hide source" } else { "Read source" },
+								move || show.update(|open| *open = !*open),
+							)
 						}))
-						.when(request.is_some(), |v| {
-							v.child(dynamic(move || {
-								action(
-									if show.get() { "Hide source" } else { "Read source" },
-									move || show.update(|open| *open = !*open),
-								)
-							}))
-						}),
-				);
+					}),
+			);
 			panel.child(when(move || show.get(), move || native_item(client, request.clone())))
 		},
 	}

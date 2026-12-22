@@ -1,7 +1,7 @@
 //! Project Work and Collaboration contracts. Native execution has a separate lifecycle.
 mod overview;
 mod review;
-pub use review::{KeptResponse, WorkDecision, WorkOverviewGrant};
+pub use review::{KeptResponse, WorkAcceptance, WorkDecision, WorkOverviewGrant, WorkReuse};
 
 pub use overview::{WORK_PAGE_SIZE, WorkCard, WorkFilter, WorkNext, WorkPage, WorkQuery};
 use serde::{Deserialize, Serialize};
@@ -334,6 +334,12 @@ impl NativeAssignmentProof {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkPortfolio {
+	/// Accepted deliveries in reverse order. The user and the owner can read these.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub acceptances: Vec<WorkAcceptance>,
+	/// Earlier Results checked for use with the selected requirements.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub reuses: Vec<WorkReuse>,
 	/// Decision history for the selected outcomes, only for the user and the owner.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub decisions: Vec<WorkDecision>,

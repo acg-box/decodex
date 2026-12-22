@@ -127,5 +127,25 @@ pub(super) fn read(
 		.collect::<Result<Vec<_>, _>>()
 		.map_err(error::sqlite_error)?;
 	overview::cap(&mut p.decisions, &mut p.has_more);
+	let bindings = params![selected, actor, super::PAGE_SIZE as i64 + 1];
+	// The command receipt holds the exact accepted assessment. No second copy can drift.
+	p.acceptances = super::json_rows(c,
+        "SELECT json_object('work_id',a.work_id,'by_user',json(iif(a.by_user,'true','false')),
+            'accepted_at_micros',a.accepted_at_micros,
+            'requirements',json_object('id',r.id,'goal',r.goal,'criteria',r.criteria,'source',r.source),
+            'assessment',json_extract(cmd.command_json,'$.assessment'))
+         FROM work_acceptances a JOIN work_commands cmd ON cmd.id=a.command_id
+         JOIN work_requirements r ON r.work_id=a.work_id AND r.id=a.requirements_id
+         JOIN works w ON w.id=a.work_id
+         WHERE a.work_id IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR w.owner_agent_id=?2)
+         ORDER BY a.rowid DESC LIMIT ?3", bindings)?;
+	overview::cap(&mut p.acceptances, &mut p.has_more);
+	p.reuses=super::json_rows(c,
+        "SELECT json_object('work_id',u.work_id,'requirements_id',u.requirements_id,
+            'result_id',u.result_id,'assessment',u.assessment)
+         FROM work_result_reuse u JOIN works w ON w.id=u.work_id AND w.requirements_id=u.requirements_id
+         WHERE u.work_id IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR w.owner_agent_id=?2)
+         ORDER BY u.rowid DESC LIMIT ?3",bindings)?;
+	overview::cap(&mut p.reuses, &mut p.has_more);
 	Ok(())
 }

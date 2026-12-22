@@ -92,6 +92,7 @@ REQUIRED_TABLES = frozenset(
         "work_commands",
         "work_overview_grants",
         "work_decisions",
+        "work_acceptances",
         "collaboration_requests",
         "collaboration_instructions",
         "native_work_contributions",

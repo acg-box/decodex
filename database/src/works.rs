@@ -85,7 +85,11 @@ impl SqliteStore {
 				return Ok(());
 			}
 
-			let changed_work = match &command {
+			let acceptance = match &command {
+                WorkCommand::Complete {work_id,expected_requirements,..}=>Some((work_id.clone(),expected_requirements.clone())),
+                _=>None,
+            };
+            let changed_work = match &command {
 				WorkCommand::SetState { work_id, .. } | WorkCommand::SetHold { work_id, .. }
 				| WorkCommand::Revise { work_id, .. }
 				| WorkCommand::Complete { work_id, .. } => Some(work_id.clone()),
@@ -113,8 +117,13 @@ impl SqliteStore {
 			tx.execute(
 				"INSERT INTO work_commands VALUES(?1,?2,?3)",
 				rusqlite::params![command_id, actor, json],
-			)
-			.map_err(crate::error::sqlite_error)?;
+            )
+            .map_err(crate::error::sqlite_error)?;
+            if let Some((work, requirements)) = acceptance {
+                tx.execute("INSERT INTO work_acceptances(work_id,requirements_id,command_id,by_user,accepted_at_micros)
+                    VALUES(?1,?2,?3,?4,?5)",rusqlite::params![work,requirements,command_id,user_authority,crate::unix_micros()?])
+                    .map_err(crate::error::sqlite_error)?;
+            }
 			tx.commit().map_err(crate::error::sqlite_error)?;
 
 			Ok(())
