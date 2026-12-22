@@ -32,9 +32,9 @@
     {
       "id": "explicit-project-trust-on-start",
       "upstream_commits": ["aa70f0b65f2cffbd9cce9196f133bfcc6055eccd"],
-      "status": "excluded_by_user",
+      "status": "case_by_case_confirmation",
       "implementation_enabled": false,
-      "decision_status": "Follow the Codex app-server default for project trust on thread/start. Omit disableImplicitProjectTrust. The user declined a separate Decodex prompt and does not want this choice raised again."
+      "decision_status": "Ask the user to confirm each specific project trust choice. The current omission of disableImplicitProjectTrust gives no standing approval to follow future server defaults or to override them."
     },
     {
       "id": "managed-human-command-approval-compatibility",
