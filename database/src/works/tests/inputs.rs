@@ -1,7 +1,7 @@
 mod observations;
 
 use super::*;
-use decodex_core::work::{InputEvidence, InputState};
+use decodex_core::work::{InputEvidence, InputState, WorkMapQuery, WorkScope};
 
 fn link(target: &str, source: &str, required: bool) -> WorkCommand {
 	WorkCommand::LinkInput {
@@ -51,6 +51,66 @@ async fn refuse(store: &SqliteStore, actor: &str, id: &str, cmd: WorkCommand) {
 		store.apply_work_command(actor.into(), id.into(), cmd, true).await.is_err(),
 		"accepted {id}"
 	);
+}
+
+#[tokio::test]
+async fn work_map_limits_to_the_authorized_scope_before_paging_and_never_invents_an_edge() {
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	for i in 0..101 {
+		let id = format!("article-{i:03}");
+		apply(&store, "iris", &id, WorkCommand::Create { work: work(&id, "iris") }).await;
+	}
+	for id in ["survey", "text", "charts"] {
+		apply(&store, "sage", id, WorkCommand::Create { work: work(id, "sage") }).await;
+	}
+	apply(&store, "sage", "use-data", link("charts", "survey", true)).await;
+	apply(&store, "sage", "context", link("text", "survey", false)).await;
+	apply(&store, "sage", "other-source", link("charts", "article-000", true)).await;
+	let query = WorkMapQuery { scope: WorkScope::Owner("sage".into()), after: None };
+	let map = store.work_map(query.clone()).await.unwrap();
+	assert!(map.matches_query(&query));
+	assert_eq!(map.page.works.len(), 3);
+	assert_eq!(map.page.next_after, None);
+	assert_eq!(map.links.len(), 2);
+	assert_eq!(map.links[0].input_work_id, "survey");
+	assert_eq!(map.links[0].work_id, "charts");
+	assert_eq!(map.links[0].state, InputState::Waiting);
+	assert_eq!(map.links[1].state, InputState::Reference);
+	assert!(map.more_links);
+	assert!(!serde_json::to_string(&map).unwrap().contains("article-"));
+	let by_project = WorkMapQuery { scope: WorkScope::Project("elsewhere".into()), after: None };
+	assert!(store.work_map(by_project.clone()).await.unwrap().page.works.is_empty());
+	assert!(!map.matches_query(&by_project));
+	let first = store.work_map(Default::default()).await.unwrap();
+	assert_eq!(first.page.works.len(), 100);
+	// Show the active chain before unrelated ready items, but don't change
+	// the user's regular list or promote optional references.
+	assert_eq!(first.links.len(), 2);
+	assert!(first.links.iter().all(|link| link.state == InputState::Waiting));
+	assert!(first.page.works.iter().any(|w| w.id == "charts"));
+	assert!(!first.page.works.iter().any(|w| w.id == "text"));
+	let ordinary = store.work_page(Default::default()).await.unwrap();
+	assert!(!ordinary.works.iter().any(|w| w.id == "charts"));
+	assert!(first.more_links);
+	let rest = WorkMapQuery { scope: WorkScope::All, after: first.page.next_after };
+	let second = store.work_map(rest.clone()).await.unwrap();
+	assert!(second.matches_query(&rest));
+	assert_eq!(second.page.works.len(), 4);
+	assert!(second.more_links);
+	assert!(second.links.is_empty());
+	assert!(
+		store
+			.work_map(WorkMapQuery { after: Some("unknown".into()), ..query.clone() })
+			.await
+			.is_err()
+	);
+	let mut invalid = map.clone();
+	invalid.links.push(map.links[0].clone());
+	assert!(!invalid.matches_query(&query));
+	let mut invalid = map;
+	invalid.links[0].input_work_id = "missing".into();
+	assert!(!invalid.matches_query(&query));
 }
 
 #[tokio::test]
@@ -104,6 +164,9 @@ async fn a_required_input_blocks_a_selected_assignment_until_the_user_checks_an_
 	assert!(pending().await.unwrap().is_empty());
 	let p = selected(&s, "venue").await;
 	assert_eq!(p.links[0].state, InputState::Review);
+	let map = s.work_map(Default::default()).await.unwrap();
+	assert_eq!(map.links[0].state, InputState::Review);
+	assert_eq!(map.page.works[0].next, WorkNext::Inputs);
 	refuse(
 		&s,
 		"sage",
@@ -116,6 +179,7 @@ async fn a_required_input_blocks_a_selected_assignment_until_the_user_checks_an_
 	assert!(selected(&s, "capacity").await.links[0].downstream);
 	let p = selected(&s, "venue").await;
 	assert_eq!(p.links[0].state, InputState::Checked);
+	assert_eq!(s.work_map(Default::default()).await.unwrap().links[0].state, InputState::Checked);
 	assert_eq!(p.input_checks[0].id, checked(&p)[0]);
 	let private = s.agent_work_portfolio("sage".into(), Some("venue".into())).await.unwrap();
 	assert!(

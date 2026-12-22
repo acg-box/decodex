@@ -1,7 +1,7 @@
 //! Apply the viewer and the current assignment before ranking, searching or paging Work.
 use decodex_core::work::{
-	Work, WorkCard, WorkNext, WorkNotice, WorkPage, WorkPortfolio, WorkQuery, WorkRequirements,
-	WorkStatus,
+	WORK_MAP_LINK_LIMIT, Work, WorkCard, WorkDependency, WorkMap, WorkMapQuery, WorkNext,
+	WorkNotice, WorkPage, WorkPortfolio, WorkQuery, WorkRequirements, WorkScope, WorkStatus,
 };
 use rusqlite::{Connection, params};
 
@@ -9,6 +9,7 @@ use super::{PAGE_SIZE, SqliteStore, StoreError, error, invalid, parse_work_state
 
 pub(super) enum Viewer<'a> {
 	User,
+	Map(Option<&'a str>),
 	Agent(&'a str),
 	Turn(&'a str, &'a str),
 	Assistant(&'a str),
@@ -18,6 +19,53 @@ impl SqliteStore {
 	/// Read a local user's Work without opening any native conversations.
 	pub async fn work_page(&self, query: WorkQuery) -> Result<WorkPage, StoreError> {
 		self.run(move |c| page(c, &query, Viewer::User, None)).await
+	}
+
+	/// Read headers and dependency states together, without loading any Work evidence.
+	pub async fn work_map(&self, query: WorkMapQuery) -> Result<WorkMap, StoreError> {
+		if !query.is_valid() {
+			return Err(invalid("invalid Work map selection"));
+		}
+		self.run(move |c| {
+			let tx = c.transaction().map_err(error::sqlite_error)?;
+			let owner = match &query.scope {
+				WorkScope::Owner(id) => Some(id.as_str()),
+				_ => None,
+			};
+			let page = page(&tx, &query.list(), Viewer::Map(owner), None)?;
+			let mut map = WorkMap { page, ..WorkMap::default() };
+			if !map.page.works.is_empty() {
+				let ids = map.page.works.iter().map(|w| w.id.as_str()).collect::<Vec<_>>();
+				let selected =
+					serde_json::to_string(&ids).map_err(|_| invalid("invalid Work selection"))?;
+				// In-page requirements come first. A crossing link is reported as
+				// incomplete coverage without returning the other endpoint.
+				let links: Vec<WorkDependency> = super::json_rows(
+					&tx,
+					"WITH visible(id) AS (SELECT value FROM json_each(?1))
+					 SELECT json_object('input_work_id',input_work_id,'work_id',work_id,
+					        'changed',json(iif(changed_feedback_id IS NULL,'false','true')),'state',status)
+					 FROM active_work_inputs
+					 WHERE work_id IN visible OR input_work_id IN visible
+					 ORDER BY (work_id IN visible AND input_work_id IN visible) DESC,
+					          required DESC, work_id, input_work_id LIMIT ?2",
+					params![selected, WORK_MAP_LINK_LIMIT as i64 + 1],
+				)?;
+				for edge in links {
+					if map.links.len() == WORK_MAP_LINK_LIMIT
+						|| !ids.contains(&edge.work_id.as_str())
+						|| !ids.contains(&edge.input_work_id.as_str())
+					{
+						map.more_links = true;
+						break;
+					}
+					map.links.push(edge);
+				}
+			}
+			tx.commit().map_err(error::sqlite_error)?;
+			Ok(map)
+		})
+		.await
 	}
 
 	/// Only owned Work and current grants are visible to an Agent.
@@ -86,11 +134,12 @@ pub(super) fn page(
 	exact: Option<&str>,
 ) -> Result<WorkPage, StoreError> {
 	let (actor, events, overview) = match viewer {
-		Viewer::User => (None, None, false),
+		Viewer::User | Viewer::Map(_) => (None, None, false),
 		Viewer::Agent(a) => (Some(a), None, false),
 		Viewer::Turn(a, e) => (Some(a), Some(e), false),
 		Viewer::Assistant(a) => (Some(a), None, true),
 	};
+	let owner = if let Viewer::Map(id) = viewer { id } else { None };
 	if !query.is_valid() {
 		return Err(invalid("invalid Work list query"));
 	}
@@ -104,6 +153,7 @@ pub(super) fn page(
             ON ?5 AND g.work_id=w.id AND g.requirements_id=w.requirements_id
             AND g.assistant_id=?2 AND EXISTS(SELECT 1 FROM agents a WHERE a.id=?2 AND a.assistant=1)
 		WHERE (?1 IS NULL OR w.id=?1) AND (?4 IS NULL OR w.project_id=?4)
+		  AND (?6 IS NULL OR w.owner_agent_id=?6)
 		  AND (?3 IS NULL OR w.state IN ('open','blocked'))
           AND (?3 IS NULL OR w.owner_agent_id<>?2 OR NOT EXISTS(
               SELECT 1 FROM work_commands c WHERE json_extract(c.command_json,'$.operation')='keep_response'
@@ -114,6 +164,10 @@ pub(super) fn page(
               SELECT 1 FROM native_work_contributions n WHERE n.work_id=w.id AND n.requirements_id=w.requirements_id
           ))
 		  AND (?2 IS NULL OR w.owner_agent_id=?2 OR w.id IN (SELECT work_id FROM grants) OR g.assistant_id IS NOT NULL)
+	), chain AS (
+		SELECT l.work_id,l.input_work_id
+		FROM work_links l JOIN works w ON w.id=l.work_id
+		WHERE ?7 AND l.required AND l.removed_at_micros IS NULL AND w.state IN ('open','blocked')
 	), evidence AS (
 		SELECT w.id,w.project_id,w.owner_agent_id,w.title,w.requirements_id,w.state,w.user_hold,owned,
           CASE WHEN owned THEN (
@@ -153,12 +207,27 @@ pub(super) fn page(
 	       WHEN result_id IS NOT NULL THEN 1
 	       WHEN waiting THEN 4 ELSE 3 END AS priority,CASE WHEN owned THEN pending_question END
 	,review_due_on
-    FROM evidence ORDER BY CASE WHEN review_due_on IS NOT NULL AND priority>0 THEN 0 ELSE priority END,
+    FROM evidence ORDER BY CASE
+        WHEN review_due_on IS NOT NULL AND priority>0 THEN 0
+        -- On the local map, keep active required inputs and their consumers
+        -- ahead of unrelated ready items. Preserve each item's real status.
+        WHEN ?7 AND priority>=3 AND id IN (
+            SELECT work_id FROM chain UNION ALL SELECT input_work_id FROM chain
+        ) THEN 2
+        ELSE priority END,
         review_due_on,priority,id"
 	);
 	let mut statement = c.prepare(&sql).map_err(error::sqlite_error)?;
 	let mut rows = statement
-		.query(params![exact, actor, events, query.project_id, overview])
+		.query(params![
+			exact,
+			actor,
+			events,
+			query.project_id,
+			overview,
+			owner,
+			matches!(viewer, Viewer::Map(_))
+		])
 		.map_err(error::sqlite_error)?;
 	let mut page = WorkPage::default();
 	let mut started = query.after.is_none();

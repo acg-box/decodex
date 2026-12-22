@@ -526,6 +526,50 @@ impl ServiceApplication {
 			| QueryPayload::GetCodexAuthProjection
 			| QueryPayload::GetDeferredCodexAccountSwitch
 			| QueryPayload::WaitForAccountObservation { .. } => self.query_accounts(payload).await,
+			QueryPayload::GetWorkMap(query) => QueryResultPayload::WorkMap(match &self.store {
+				ProductStore::Available(store) => store.work_map(query.clone()).await.ok(),
+				ProductStore::Unavailable(_) => None,
+			}),
+			QueryPayload::ListWork(query) => QueryResultPayload::WorkPage(match &self.store {
+				ProductStore::Available(store) => store.work_page(query.clone()).await.ok(),
+				ProductStore::Unavailable(_) => None,
+			}),
+			QueryPayload::GetWorkDetail { work_id, digest, offset } => {
+				let result = match &self.store {
+					ProductStore::Available(store) =>
+						work_portfolio::read(
+							store,
+							work_id.as_str(),
+							digest.as_ref().map(|d| d.as_str()),
+							*offset,
+						)
+						.await,
+					ProductStore::Unavailable(_) => WorkDetailResult::Unavailable,
+				};
+
+				QueryResultPayload::WorkDetail(result)
+			},
+			QueryPayload::GetPrivateReviewDetails {
+				reviewer_thread_id,
+				reviewer_turn_id,
+				item_id,
+				offset,
+			} => {
+				let result = match &self.store {
+					ProductStore::Available(store) =>
+						agent_guardian::private_detail(
+							store,
+							reviewer_thread_id.as_str(),
+							reviewer_turn_id.as_str(),
+							item_id.as_str(),
+							*offset,
+						)
+						.await,
+					ProductStore::Unavailable(_) => PrivateReviewDetailsResult::Unavailable,
+				};
+
+				QueryResultPayload::PrivateReviewDetails(result)
+			},
 			_ => unreachable!("product-state dispatch accepts only product-state queries"),
 		}
 	}
@@ -3058,15 +3102,15 @@ impl Application for ServiceApplication {
 				self.query_native_agents(work_id, thread_id.as_ref(), cursor.as_ref()).await,
 			QueryPayload::GetAgentArchiveState { .. }
 			| QueryPayload::GetAgentInstallState { .. } => self.query_native_lifecycle(&query.payload).await,
-			QueryPayload::ListWork(_)
-			| QueryPayload::GetWorkDetail { .. }
-			| QueryPayload::GetPrivateReviewDetails { .. } =>
-				query_work_evidence(&self.store, &query.payload).await,
 			QueryPayload::GetAgentGuardianReviews { .. }
 			| QueryPayload::GetAgentGuardianDetail { .. } => self.query_guardian(&query.payload).await,
 			QueryPayload::GetAgentSnapshot => self.query_agent_snapshot(false).await,
 			QueryPayload::GetAgentArchiveCatalog => self.query_agent_snapshot(true).await,
-			QueryPayload::GetDesktopSettings
+			QueryPayload::ListWork(_)
+			| QueryPayload::GetWorkMap(_)
+			| QueryPayload::GetWorkDetail { .. }
+			| QueryPayload::GetPrivateReviewDetails { .. }
+			| QueryPayload::GetDesktopSettings
 			| QueryPayload::ListConversations { .. }
 			| QueryPayload::GetConversation { .. }
 			| QueryPayload::GetDoctorStatus
@@ -6002,52 +6046,6 @@ async fn query_agent_usage(store: &SqliteStore, id: &str) -> Option<AgentUsageDt
 	let usage = agent::observed_usage(&params)?;
 
 	serde_json::from_value(usage).ok()
-}
-
-async fn query_work_evidence(store: &ProductStore, query: &QueryPayload) -> QueryResultPayload {
-	match query {
-		QueryPayload::ListWork(query) => QueryResultPayload::WorkPage(match store {
-			ProductStore::Available(store) => store.work_page(query.clone()).await.ok(),
-			ProductStore::Unavailable(_) => None,
-		}),
-		QueryPayload::GetWorkDetail { work_id, digest, offset } => {
-			let result = match store {
-				ProductStore::Available(store) =>
-					work_portfolio::read(
-						store,
-						work_id.as_str(),
-						digest.as_ref().map(|d| d.as_str()),
-						*offset,
-					)
-					.await,
-				ProductStore::Unavailable(_) => WorkDetailResult::Unavailable,
-			};
-
-			QueryResultPayload::WorkDetail(result)
-		},
-		QueryPayload::GetPrivateReviewDetails {
-			reviewer_thread_id,
-			reviewer_turn_id,
-			item_id,
-			offset,
-		} => {
-			let result = match store {
-				ProductStore::Available(store) =>
-					agent_guardian::private_detail(
-						store,
-						reviewer_thread_id.as_str(),
-						reviewer_turn_id.as_str(),
-						item_id.as_str(),
-						*offset,
-					)
-					.await,
-				ProductStore::Unavailable(_) => PrivateReviewDetailsResult::Unavailable,
-			};
-
-			QueryResultPayload::PrivateReviewDetails(result)
-		},
-		_ => QueryResultPayload::WorkDetail(WorkDetailResult::Unavailable),
-	}
 }
 
 async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSnapshotResult {

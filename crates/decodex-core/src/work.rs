@@ -2,6 +2,8 @@
 mod feedback;
 pub use feedback::{Comparison, FeedbackKind, ReviewPoint, SavedReviewPoint, WorkFeedback};
 mod inputs;
+mod map;
+pub use map::{WORK_MAP_LINK_LIMIT, WorkDependency, WorkMap, WorkMapQuery, WorkScope};
 mod overview;
 pub use inputs::{InputEvidence, InputState, WorkInputCheck, WorkInputGate, WorkLink};
 mod review;

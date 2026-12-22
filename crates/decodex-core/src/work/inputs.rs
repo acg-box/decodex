@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The item the user checked in an upstream revision.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum InputEvidence {
 	/// One of the Results named by the accepted assessment.

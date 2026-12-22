@@ -1128,6 +1128,15 @@ async fn qualify_kept_response(
 		.expect("authorized page");
 	assert_eq!(view.works.len(), 1);
 	assert_eq!(view.works[0].id, id.as_str());
+	let map = client
+		.work_map(decodex_core::work::WorkMapQuery {
+			scope: decodex_core::work::WorkScope::Owner(agent.as_str().to_owned()),
+			after: None,
+		})
+		.await
+		.expect("read the local Work map")
+		.expect("available map");
+	assert!(map.page.works.contains(&view.works[0]));
 	let detail = client.work_detail(id).await.expect("selected Work");
 	assert_eq!(detail.results.len(), 1);
 	assert_eq!(detail.works[0].state, WorkState::Open);

@@ -57,7 +57,7 @@ use crate::{
 	RetainedSessionFailure, ServerId, ServerMessage, Sha256Digest, TRANSCRIPT_CHUNK_BYTES,
 	TaskRecapStatus, WireText, WorkDetailResult,
 	local_transport::{LocalTransportAuthority, LocalTransportRefusal, LocalTransportStream},
-	work::{WorkPage, WorkPortfolio, WorkQuery},
+	work::{WorkMap, WorkMapQuery, WorkPage, WorkPortfolio, WorkQuery},
 };
 use decodex_core::{
 	BlobHash, ConfigError, DecodexClientConfig, DecodexPaths, DecodexRoot,
@@ -1655,6 +1655,27 @@ impl AgentClient {
 			QueryResultPayload::WorkPage(page)
 				if page.as_ref().is_none_or(|p| p.matches_query(&query)) =>
 				Ok(page),
+			_ => Err(ClientFailure::ProtocolMalformed),
+		}
+	}
+
+	/// Fetch the local inspector and Work graph in a single, scoped read.
+	pub async fn work_map(&self, query: WorkMapQuery) -> Result<Option<WorkMap>, ClientFailure> {
+		self.transport.require_local_profile()?;
+		if !query.is_valid() {
+			return Err(ClientFailure::ProtocolMalformed);
+		}
+		let completed = time::timeout(
+			CLIENT_TIMEOUT,
+			self.transport.query_inner("decodex-work-map", QueryPayload::GetWorkMap(query.clone())),
+		)
+		.await
+		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+		close_one_shot_socket(completed.socket).await;
+		match completed.value {
+			QueryResultPayload::WorkMap(map)
+				if map.as_ref().is_none_or(|m| m.matches_query(&query)) =>
+				Ok(map),
 			_ => Err(ClientFailure::ProtocolMalformed),
 		}
 	}
