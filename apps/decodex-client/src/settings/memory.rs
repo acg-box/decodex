@@ -10,13 +10,56 @@ use decodex_protocol::{
 };
 use nsh_base::input;
 use nsh_core::prelude::{
-	Accessible, AnyElement, Memo, ParentElement, Prop, Signal, Styled, View, computed, dynamic,
-	effect, px, rgb, rgba, signal, view,
+	Accessible, AnyElement, Element, FluentBuilder, Memo, ParentElement, Prop, Signal, Stored,
+	Styled, View, computed, dynamic, effect, px, rgb, rgba, signal, stored, view,
 };
 
 use super::{
 	Client, Request, action, actions, agents, body, components::header, note, row, toggle, worker,
 };
+
+/// Keep credentials out of the reactive model summary and the editor defaults.
+#[derive(Clone)]
+struct Summary {
+	base: String,
+	extraction: String,
+	embedding: String,
+	key_saved: bool,
+}
+
+impl From<Models> for Summary {
+	fn from(models: Models) -> Self {
+		Self {
+			base: models.extraction.base_url,
+			extraction: models.extraction.model,
+			embedding: models.embedding.model,
+			key_saved: !models.extraction.api_key.is_empty(),
+		}
+	}
+}
+
+impl Summary {
+	fn rows(&self) -> View {
+		let key = if self.key_saved { "Saved" } else { "Not set" };
+		view().min_w_0().children(
+			[
+				("Base URL", self.base.as_str()),
+				("Extraction model", self.extraction.as_str()),
+				("Embedding model", self.embedding.as_str()),
+				("API key", key),
+			]
+			.map(|(label, value)| {
+				view()
+					.flex_row()
+					.items_center()
+					.min_h(px(26.))
+					.py(px(3.))
+					.child(note(label).w(px(120.)).flex_none())
+					.child(body(value).flex_1().min_w_0().truncate().selectable(true))
+			}),
+		)
+	}
+}
 
 #[derive(Clone)]
 struct Status {
@@ -24,7 +67,7 @@ struct Status {
 	installed: bool,
 	running: bool,
 	version: String,
-	models: Option<(String, String, String)>,
+	models: Option<Summary>,
 	memory: Option<MemorySetup>,
 }
 
@@ -35,9 +78,7 @@ impl Status {
 			installed: item.installed,
 			url: item.url,
 			version: item.version,
-			models: item
-				.models
-				.map(|m| (m.extraction.base_url, m.extraction.model, m.embedding.model)),
+			models: item.models.map(Summary::from),
 			memory: item.memory,
 		}
 	}
@@ -62,11 +103,11 @@ impl Fields {
 	}
 
 	fn reset(self, status: &Status) {
-		let (base, extraction, embedding) = status.models.clone().unwrap_or_default();
-		self.base.set(base);
+		let saved = status.models.as_ref();
+		self.base.set(saved.map(|s| s.base.clone()).unwrap_or_default());
 		self.key.set(String::new());
-		self.extraction.set(extraction);
-		self.embedding.set(embedding);
+		self.extraction.set(saved.map(|s| s.extraction.clone()).unwrap_or_default());
+		self.embedding.set(saved.map(|s| s.embedding.clone()).unwrap_or_default());
 	}
 
 	fn models(self) -> Models {
@@ -90,6 +131,7 @@ enum Operation {
 struct Editor {
 	client: Client,
 	current: Request<Option<Status>>,
+	setup: Stored<Option<(ClientProfile, String)>>,
 	fields: Fields,
 	expanded: Signal<bool>,
 	editing: Signal<bool>,
@@ -101,6 +143,7 @@ pub(super) fn panel(client: Client) -> AnyElement {
 	let editor = Editor {
 		client,
 		current: Request::new(),
+		setup: stored(None),
 		fields: Fields::new(),
 		expanded: signal(false),
 		editing: signal(false),
@@ -126,13 +169,18 @@ pub(super) fn panel(client: Client) -> AnyElement {
 		))
 	});
 	effect(move || {
-		let connected = binding.get().is_some();
+		let source = binding.get();
+		let pending = editor.setup.replace(None);
 		editor.fields.key.set(String::new());
 		editor.editing.set(false);
 		editor.confirm.set(None);
 		editor.current.data.set(None);
-		if connected {
-			editor.load(Operation::Inspect);
+		if let Some((_, owner)) = source {
+			// Continue only the requested install, after the service confirms this identity.
+			let setup = pending.is_some_and(|(profile, id)| {
+				client.profile.get().as_ref() == Some(&profile) && owner.as_ref() == Some(&id)
+			});
+			editor.load(if setup { Operation::Apply(Action::Install) } else { Operation::Inspect });
 		}
 	});
 	dynamic(move || editor.contents())
@@ -148,6 +196,12 @@ impl Editor {
 		let owner = self.client.snapshot.with_untracked(|s| s.as_ref()?.assistant.agent_id.clone());
 		let prior =
 			self.client.snapshot.with_untracked(|s| s.as_ref()?.assistant.settings.ragflow.clone());
+		let install = matches!(operation, Operation::Apply(Action::Install));
+		if install && owner.is_none() {
+			let id = agents::create_assistant(self.client);
+			self.setup.replace(Some((profile, id)));
+			return;
+		}
 		let message = match &operation {
 			Operation::Inspect => "Checking RAGFlow…",
 			Operation::Apply(Action::Uninstall) => "Stopping RAGFlow and keeping the saved data…",
@@ -177,6 +231,13 @@ impl Editor {
 			if configure {
 				self.editing.set(false);
 				self.fields.key.set(String::new());
+				if install
+					&& let Some(item) =
+						status.as_ref().filter(|s| s.installed && s.running && s.models.is_none())
+				{
+					self.fields.reset(item);
+					self.editing.set(true);
+				}
 				if let Some(owner) = owner {
 					self.sync(&profile, &owner, status.as_ref(), prior);
 				}
@@ -260,7 +321,7 @@ impl Editor {
 				self.expanded,
 				button,
 			))
-			.child(self.current.feedback());
+			.child(dynamic(move || self.current.feedback()));
 		if !self.expanded.get() {
 			return content;
 		}
@@ -274,27 +335,26 @@ impl Editor {
 			if self.editing.get() {
 				content = content.child(self.form(busy));
 			} else {
-				let detail = status.models.as_ref().map_or_else(
-					|| "Set up the models for Assistant Memory.".into(),
-					|(base, extraction, embedding)| {
-						format!(
-							"Base URL: {base}\nExtraction model: {extraction}\nEmbedding model: {embedding}"
-						)
+				let source = status.clone();
+				let button = action(
+					if status.models.is_some() { "Edit" } else { "Set up models" },
+					move || {
+						self.current.error.set(None);
+						self.fields.reset(&source);
+						self.editing.set(true);
 					},
-				);
-				content = content.child(row(
-					"Models",
-					detail,
-					action(if status.models.is_some() { "Edit" } else { "Set up models" }, {
-						let source = status.clone();
-						move || {
-							self.fields.reset(&source);
-							self.confirm.set(None);
-							self.editing.set(true);
-						}
-					})
-					.disabled(busy),
-				));
+				)
+				.disabled(busy);
+				if let Some(summary) = &status.models {
+					content =
+						content.child(summary.rows()).child(actions().justify_end().child(button));
+				} else {
+					content = content.child(row(
+						"Models",
+						"Set up the models for Assistant Memory.",
+						button,
+					));
+				}
 				if let Some(memory) = &status.memory {
 					content = content
 						.child(self.connection_controls(owner, settings, import, memory, busy));
@@ -399,12 +459,14 @@ impl Editor {
 	fn form(self, busy: bool) -> View {
 		let fields = self.fields;
 		let inputs = [
-			("Base URL", fields.base, false),
-			("API key (optional)", fields.key, true),
-			("Extraction model", fields.extraction, false),
-			("Embedding model", fields.embedding, false),
+			[("Base URL", fields.base, false), ("API key (optional)", fields.key, true)],
+			[
+				("Extraction model", fields.extraction, false),
+				("Embedding model", fields.embedding, false),
+			],
 		];
 		let cancel = action("Cancel", move || {
+			self.current.error.set(None);
 			fields.key.set(String::new());
 			self.editing.set(false);
 		})
@@ -416,27 +478,45 @@ impl Editor {
 					.any(|field| field.with(|value| value.trim().is_empty()))
 			}),
 		);
+		let field = |(name, value, secret): (&'static str, Signal<String>, bool)| {
+			let input = input()
+				.label(name)
+				.masked(secret)
+				.value(move || value.get())
+				.on_change(move |text: &str| {
+					value.set(text.to_owned());
+					self.current.error.set(None);
+				})
+				.readonly(busy)
+				.auto_correct(false)
+				.text_color(|| rgb(super::ink()))
+				.text_size(px(12.5))
+				.h(px(28.))
+				.px(px(8.))
+				.bg(rgba(super::tint()))
+				.rounded(px(6.));
+			view().flex_1().min_w(px(148.)).gap(px(3.)).child(body(name)).child(input)
+		};
+		let saved = self.current.data.with(|current| {
+			current.as_ref().and_then(Option::as_ref).is_some_and(|s| s.models.is_some())
+		});
+		let rows =
+			inputs.map(|pair| view().flex_row().flex_wrap().gap(px(12.)).children(pair.map(field)));
+		let help = note(
+			"Save verifies both models without sending your chats. New Memory connections learn from completed Assistant conversations.",
+		);
 		view()
-			.gap(px(6.))
+			.gap(px(8.))
 			.py(px(8.))
-			.children(inputs.map(|(name, value, secret)| {
-				let input = input()
-					.label(name)
-					.masked(secret)
-					.value(move || value.get())
-					.on_change(move |text: &str| value.set(text.to_owned()))
-					.readonly(busy)
-					.auto_correct(false)
-					.text_color(|| rgb(super::ink()))
-					.text_size(px(12.5))
-					.h(px(28.))
-					.px(px(8.))
-					.bg(rgba(super::tint()))
-					.rounded(px(6.));
-				view().gap(px(3.)).child(body(name)).child(input)
-			}))
-			.child(note("Use one OpenAI-compatible endpoint. A blank key keeps the saved key only for an unchanged URL."))
-			.child(note("Save verifies both models without sending your chats. New Memory connections learn from completed Assistant conversations."))
+			.child(note("Both models use the same OpenAI-compatible API connection."))
+			.children(rows)
+			.when(saved, |v| {
+				v.child(note("A blank key keeps the saved key only for an unchanged URL."))
+			})
+			.child(note(
+				"The extraction model saves facts. The embedding model makes them searchable.",
+			))
+			.child(help)
 			.child(actions().justify_end().child(cancel).child(save))
 	}
 }
@@ -486,6 +566,41 @@ fn connection(target: &MemorySetup, previous: Option<&RagflowConnection>) -> Rag
 #[cfg(test)]
 mod tests {
 	use super::{MemorySetup, ModelEndpoint, Models, connection, retain_key};
+
+	#[test]
+	fn a_saved_model_summary_shows_only_key_status_and_never_prefills_the_editor() {
+		use super::{Fields, Status, Summary};
+		crate::client::tests::run(|_| {
+			let fields = Fields::new();
+			for key in ["fixture", ""] {
+				let endpoint = |name: &str| ModelEndpoint {
+					base_url: "http://localhost:4040".into(),
+					api_key: key.into(),
+					model: name.into(),
+				};
+				let models = Summary::from(Models {
+					extraction: endpoint("extraction"),
+					embedding: endpoint("embedding"),
+				});
+				assert_eq!(models.key_saved, !key.is_empty());
+				let status = Status {
+					url: "http://localhost:4321".into(),
+					installed: true,
+					running: true,
+					version: "example".into(),
+					models: Some(models),
+					memory: None,
+				};
+				fields.key.set("unsaved".into());
+				fields.reset(&status);
+				let draft = fields.models();
+				assert!(draft.extraction.api_key.is_empty() && draft.embedding.api_key.is_empty());
+				assert_eq!(draft.extraction.model, "extraction");
+				assert_eq!(draft.embedding.model, "embedding");
+				assert_eq!(draft.extraction.base_url, draft.embedding.base_url);
+			}
+		});
+	}
 
 	#[test]
 	fn model_key_stays_on_the_saved_endpoint() {

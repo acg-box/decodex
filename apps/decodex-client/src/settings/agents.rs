@@ -224,7 +224,7 @@ fn speed() -> AnyElement {
 	})
 }
 
-fn create_assistant(client: Client) -> String {
+pub(super) fn create_assistant(client: Client) -> String {
 	let id = format!("assistant-{}", crate::request_id());
 	let agent_id = EntityId::new(id.clone()).expect("generated Agent ID");
 	client.action(AgentActionDto::CreateAssistant { agent_id });
