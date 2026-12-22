@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:e5ae25328f73385631f844bb2ba705803c9e3593fd4722dcaa343c68a107be05",
+  "pageVersion": "sha256:4d613c40f9c4a3a7a1656cb2212a4f608fdda76539c3e8506a7c642377aca03e",
   "claims": [
     {
       "id": "claim_8d60aaceeea74d6189e3d7b0b3ed21fe",
@@ -268,7 +268,7 @@
         },
         {
           "resource": "repo://automations/upstream/retained-contracts.json",
-          "version": "repo-file-v1:sha256:2bb94a0b044b4c9c739e3f331dd86770ded238621eb0f3f60d0490fbfd5bc483"
+          "version": "repo-file-v1:sha256:33a8c55d20837884c596e81cc728349bac96631b867fba9667219dee8c9de5ea"
         },
         {
           "resource": "repo://crates/decodex-codex/src/app_server_client/thread_fork.rs",
@@ -300,7 +300,7 @@
       "evidence": [
         {
           "resource": "repo://automations/upstream/retained-contracts.json",
-          "version": "repo-file-v1:sha256:2bb94a0b044b4c9c739e3f331dd86770ded238621eb0f3f60d0490fbfd5bc483"
+          "version": "repo-file-v1:sha256:33a8c55d20837884c596e81cc728349bac96631b867fba9667219dee8c9de5ea"
         }
       ]
     },
@@ -390,7 +390,7 @@
       "evidence": [
         {
           "resource": "repo://automations/upstream/retained-contracts.json",
-          "version": "repo-file-v1:sha256:2bb94a0b044b4c9c739e3f331dd86770ded238621eb0f3f60d0490fbfd5bc483"
+          "version": "repo-file-v1:sha256:33a8c55d20837884c596e81cc728349bac96631b867fba9667219dee8c9de5ea"
         }
       ]
     },
@@ -412,7 +412,7 @@
         },
         {
           "resource": "repo://automations/upstream/retained-contracts.json",
-          "version": "repo-file-v1:sha256:2bb94a0b044b4c9c739e3f331dd86770ded238621eb0f3f60d0490fbfd5bc483"
+          "version": "repo-file-v1:sha256:33a8c55d20837884c596e81cc728349bac96631b867fba9667219dee8c9de5ea"
         }
       ]
     },
@@ -444,7 +444,7 @@
         },
         {
           "resource": "repo://automations/upstream/retained-contracts.json",
-          "version": "repo-file-v1:sha256:2bb94a0b044b4c9c739e3f331dd86770ded238621eb0f3f60d0490fbfd5bc483"
+          "version": "repo-file-v1:sha256:33a8c55d20837884c596e81cc728349bac96631b867fba9667219dee8c9de5ea"
         }
       ]
     },
@@ -458,7 +458,7 @@
         },
         {
           "resource": "repo://automations/upstream/retained-contracts.json",
-          "version": "repo-file-v1:sha256:2bb94a0b044b4c9c739e3f331dd86770ded238621eb0f3f60d0490fbfd5bc483"
+          "version": "repo-file-v1:sha256:33a8c55d20837884c596e81cc728349bac96631b867fba9667219dee8c9de5ea"
         }
       ]
     },
@@ -492,7 +492,7 @@
       "evidence": [
         {
           "resource": "repo://automations/upstream/retained-contracts.json",
-          "version": "repo-file-v1:sha256:2bb94a0b044b4c9c739e3f331dd86770ded238621eb0f3f60d0490fbfd5bc483"
+          "version": "repo-file-v1:sha256:33a8c55d20837884c596e81cc728349bac96631b867fba9667219dee8c9de5ea"
         }
       ]
     },
@@ -740,11 +740,11 @@
     },
     {
       "id": "claim_fc6e0c776a55462295da2ccecd1d3038",
-      "statement": "Decodex omits disableImplicitProjectTrust on thread/start and follows the Codex app-server default without a separate project trust prompt.",
+      "statement": "Decodex currently omits disableImplicitProjectTrust on thread/start. Each proposed change to project trust requires separate user confirmation, including a change to the app-server default.",
       "evidence": [
         {
           "resource": "repo://automations/upstream/retained-contracts.json#L32-L38",
-          "version": "repo-lines-v1:sha256:392f75bacfaa771dc49705b955fad1934f4ab669df043c12089f51cc0fd60a77:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjljYTg5MWJmZjdhYzFmN2NlYWFlNDBlZjA1MTA2NmJlOWVmZTQ3YjRlNDI4MWU4NmMzMTliZTJjNTVlYmNlNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMWYwY2RiOTcyYTdiZmI3ZWQyNDZmOWZmNjcyMzg1ZTU1ZjQ5NjhmYzExMDQzZGM1YjY4NGQ1MWRmYTMxZGJjYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNWExYzEwMzdhM2RjYmM3OTE0Y2I1MGFhY2VmNDY1NWM4YmY3M2Y4MmEyYjkyY2UyOTIxZjc5ODVjNmQ5NWViOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDY1ODVlOTk1Y2E5NGZlMmE0N2Q1NGZiNzdjZTk4NjIwYTBjZjE4OWI3MTRkZTg2NGJkYzFlZWY5N2Q5NGM1YyJ9"
+          "version": "repo-lines-v1:sha256:8570d44015f5ef97ecb9167885fff3d848d8e2e5219aa13a3b52c094d3258f93:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjljYTg5MWJmZjdhYzFmN2NlYWFlNDBlZjA1MTA2NmJlOWVmZTQ3YjRlNDI4MWU4NmMzMTliZTJjNTVlYmNlNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMWYwY2RiOTcyYTdiZmI3ZWQyNDZmOWZmNjcyMzg1ZTU1ZjQ5NjhmYzExMDQzZGM1YjY4NGQ1MWRmYTMxZGJjYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNWExYzEwMzdhM2RjYmM3OTE0Y2I1MGFhY2VmNDY1NWM4YmY3M2Y4MmEyYjkyY2UyOTIxZjc5ODVjNmQ5NWViOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDY1ODVlOTk1Y2E5NGZlMmE0N2Q1NGZiNzdjZTk4NjIwYTBjZjE4OWI3MTRkZTg2NGJkYzFlZWY5N2Q5NGM1YyJ9"
         },
         {
           "resource": "repo://crates/decodex-codex/src/app_server_client.rs#L802-L804",
@@ -763,6 +763,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-22T06:26:05.223Z"
+    "at": "2026-12-22T06:52:11.872Z"
   }
 }

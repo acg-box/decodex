@@ -144,10 +144,10 @@ sources:
     resource: repo://database/src/agent.rs
   - id: openwiki-source-7c1fe4a0f054521cb1d94e08
     resource: repo://database/src/agent/collaboration.rs
-generated: { by: "codex", at: "2026-12-22T06:26:05.223Z" }
+generated: { by: "codex", at: "2026-12-22T06:52:11.872Z" }
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T06:26:05.223Z
+    at: 2026-12-22T06:52:11.872Z
 ---
 
 # Product scope and native ownership
@@ -166,7 +166,7 @@ The default coordination surface uses `work_read` and `work_manage`. Users creat
 
 Permission changes use the selected native conversation's supported profile and reviewer settings. Existing child captures and pending human approvals retain native ownership. Optional private details retain bounded assistant output and terminal metadata without raw reasoning. Exact action associations are unavailable in the selected runtime and remain explicit. This does not select the separate native Guardian V3 experiment.
 
-Codex app-server owns project trust when a conversation starts. Decodex [follows the server default](../../automations/upstream/retained-contracts.json) and omits `disableImplicitProjectTrust` on `thread/start`. This keeps the trust decision with the service that applies the project configuration. Decodex adds no separate trust prompt.
+Decodex currently omits `disableImplicitProjectTrust` on `thread/start`. The Codex app-server applies its default without a separate Decodex prompt. Project trust can affect which configuration Codex loads. [Confirm each proposed change with the user](../../automations/upstream/retained-contracts.json) after explaining which projects it affects and what Codex would trust. This includes changes to the server default.
 
 The current schema and protocol 4.32 store the business model directly. Native Projects provide catalog identity and directory context; Decodex retains Work and responsibility associations. A native Project entry does not prove synchronization with desktop saved Projects. Work association is not a new execution sandbox or automatic directory switch.
 
