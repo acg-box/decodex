@@ -31,7 +31,7 @@ use nsh_core::{
 	},
 };
 
-use crate::{Client, icon, motion::extent, service::Message};
+use crate::{Client, icon, motion::extent, requests::Answer, service::Message};
 use options::initial_request;
 pub(crate) use options::{memory_enabled, speed_label};
 pub(crate) use welcome::{blocked, empty, welcome};
@@ -662,7 +662,7 @@ fn delete_to_end_of_line() {
 	}));
 }
 
-fn editor(client: Client) -> View {
+fn editor(client: Client, answer: Option<Answer>) -> View {
 	use nsh_core::{
 		keymap::When,
 		prelude::{Element, KeyOptions, clipboard_text, effect, on_key_with, spawn},
@@ -671,8 +671,22 @@ fn editor(client: Client) -> View {
 	let focused = state.focused;
 	let editor = nsh_core::prelude::element_ref();
 	let handoff = typeahead::Handoff::new(client, editor);
-	state.restore_selection(client, editor);
-	let hint = suggestions::Hint::new(client, focused, editor);
+	let hint = answer.is_none().then(|| {
+		state.restore_selection(client, editor);
+		suggestions::Hint::new(client, focused, editor)
+	});
+	nsh_core::prelude::cleanup(move || {
+		state.composing.try_set(false);
+	});
+	let send = move |value: &str| {
+		if let Some(answer) = answer {
+			answer.submit();
+		} else if voice::active(client) {
+			voice::submit(client);
+		} else {
+			submit(client, value);
+		}
+	};
 	effect(move || {
 		if state.refocus.get() != 0 {
 			editor.focus();
@@ -713,25 +727,25 @@ fn editor(client: Client) -> View {
 			on_key_with(shortcut, keys(), move |_| editor.insert_text("\n"));
 		}
 		on_key_with("mod+enter", keys(), move |_| {
-			if voice::active(client) {
-				voice::submit(client);
-			} else {
-				submit(client, &client.draft.get_untracked());
-			}
+			send(&client.draft.get_untracked());
 		});
 	});
 	let input = crate::settings::composer_input(
 		focused,
-		move |range| state.remember_selection(range),
+		move |range| {
+			if answer.is_none() {
+				state.remember_selection(range)
+			}
+		},
 		input()
 			.element_ref(&editor)
 			.font_family(crate::settings::font_family)
 			.test_id("composer-editor-area")
-			.label("Message")
+			.label(if answer.is_some() { "Question answer" } else { "Message" })
 			.w_full()
 			.min_h(move || {
 				px((LINE_HEIGHT * nsh_core::prelude::font_scale() + EDITOR_INSETS)
-					.max(hint.height()))
+					.max(hint.map_or(0., |hint| hint.height())))
 			})
 			.max_h(move || px(6. * LINE_HEIGHT * nsh_core::prelude::font_scale() + EDITOR_INSETS))
 			.px(px(9.))
@@ -743,29 +757,35 @@ fn editor(client: Client) -> View {
 			.multiline(true)
 			.auto_focus(true)
 			.auto_correct(false)
-			.placeholder(
-				move || if hint.visible() { String::new() } else { welcome::placeholder(client) },
-			)
+			.placeholder(move || match hint {
+				None => "Type your own answer…".to_owned(),
+				Some(hint) if hint.visible() => String::new(),
+				Some(_) => welcome::placeholder(client),
+			})
 			.placeholder_color(|| Hsla::from(rgb(muted())))
-			.value(move || handoff.displayed())
-			.on_change(move |value: &str| handoff.change(value))
+			.value(move || answer.map_or_else(|| handoff.displayed(), |a| a.text.get()))
+			.on_change(move |value: &str| match answer {
+				Some(answer) => answer.change(value),
+				None => handoff.change(value),
+			})
 			.on_composition_change(move |event: &Composition| state.composing.set(event.composing))
-			.on_paste(move |event: &PasteEvent| attachments::paste(client, event))
-			.submit_behavior(SubmitBehavior::Submit)
-			.on_submit(move |value: &str| {
-				if voice::active(client) {
-					voice::submit(client);
-				} else {
-					submit(client, value);
+			.on_paste(move |event: &PasteEvent| {
+				if answer.is_none() {
+					attachments::paste(client, event)
 				}
-			}),
+			})
+			.submit_behavior(SubmitBehavior::Submit)
+			.on_submit(send),
 	);
-	hint.overlay(input)
+	match hint {
+		Some(hint) => hint.overlay(input),
+		None => input,
+	}
 }
 
 // Keep the native text view at its measured height. Animate only the surrounding
 // clip so line wrapping and insertion geometry do not feed back into the animation.
-fn draft_area(client: Client) -> View {
+fn draft_area(client: Client, answer: Option<Answer>) -> View {
 	let height = signal(LINE_HEIGHT + EDITOR_INSETS);
 	let visible = extent(move || height.get(), TRANSITION);
 	view().w_full().flex_none().h(move || px(visible.get())).overflow_hidden().child(
@@ -775,8 +795,8 @@ fn draft_area(client: Client) -> View {
 			.on_layout(move |bounds: &Bounds<Points>| {
 				height.set(bounds.size.height.0.max(LINE_HEIGHT + EDITOR_INSETS))
 			})
-			.child(attachments::chips(client))
-			.child(editor(client)),
+			.when(answer.is_none(), |v| v.child(attachments::chips(client)))
+			.child(editor(client, answer)),
 	)
 }
 
@@ -794,6 +814,12 @@ pub(crate) fn input_surface() -> View {
 
 pub(crate) fn panel(client: Client) -> impl IntoElement {
 	options::observe(client);
+	let question =
+		computed(
+			move || {
+				if voice::active(client) { None } else { crate::requests::question(client) }
+			},
+		);
 	view()
 		.w_full()
 		.flex_none()
@@ -814,7 +840,11 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 				.p(px(8.))
 				.pb(px(15.))
 				.justify_end()
-				.on_file_drop(move |event: &FileDropEvent| attachments::drop_files(client, event))
+				.on_file_drop(move |event: &FileDropEvent| {
+					if question.get().is_none() {
+						attachments::drop_files(client, event)
+					}
+				})
 				.on_key_down(move |event: &KeyEvent| {
 					if !event.repeat && event.key.as_str() == "Escape" {
 						escape(client);
@@ -823,18 +853,25 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 				.child(
 					when(move || welcome::blocked(client), move || welcome::notice(client))
 						.otherwise(move || {
-							view()
-								.child(when(
-									move || !voice::live(client),
-									move || draft_area(client),
-								))
-								.child(
-									when(
-										move || voice::active(client),
-										move || voice::controls(client),
-									)
-									.otherwise(move || toolbar(client)),
-								)
+							dynamic(move || {
+								let target = question.get();
+								nsh_core::prelude::untracked(|| {
+									let answer = target.map(|q| Answer::new(client, q));
+									view()
+										.when_some(answer, |v, a| v.child(a.card()))
+										.child(when(
+											move || !voice::live(client),
+											move || draft_area(client, answer),
+										))
+										.child(
+											when(
+												move || voice::active(client),
+												move || voice::controls(client),
+											)
+											.otherwise(move || toolbar(client, answer)),
+										)
+								})
+							})
 						}),
 				),
 		)
@@ -858,7 +895,7 @@ fn toolbar_fit(width: f32, label_width: f32) -> ToolbarFit {
 	}
 }
 
-fn toolbar(client: Client) -> impl IntoElement {
+fn toolbar(client: Client, answer: Option<Answer>) -> impl IntoElement {
 	let width = signal(880.);
 	let label_width = computed(move || options::model_width(client));
 	let fit = computed(move || toolbar_fit(width.get(), label_width.get()));
@@ -896,13 +933,13 @@ fn toolbar(client: Client) -> impl IntoElement {
 								.justify_center()
 								.child(model())
 								.child(options::permission_button(client))
-								.child(dictate()),
+								.when(answer.is_none(), |v| v.child(dictate())),
 						)
 						.child(
 							row()
 								.justify_between()
-								.child(attach())
-								.child(primary(client, diameter)),
+								.when(answer.is_none(), |v| v.child(attach()))
+								.child(primary(client, diameter, answer)),
 						)
 				},
 			)
@@ -918,7 +955,7 @@ fn toolbar(client: Client) -> impl IntoElement {
 							.flex_row()
 							.items_center()
 							.gap(px(4.))
-							.child(attach())
+							.when(answer.is_none(), |v| v.child(attach()))
 							.child(model())
 							.child(options::permission_button(client)),
 					)
@@ -934,8 +971,8 @@ fn toolbar(client: Client) -> impl IntoElement {
 									.flex_row()
 									.items_center()
 									.gap(px(8.))
-									.child(dictate())
-									.child(primary(client, diameter)),
+									.when(answer.is_none(), |v| v.child(dictate()))
+									.child(primary(client, diameter, answer)),
 							),
 					)
 			}),
@@ -991,8 +1028,10 @@ fn mode(client: Client) -> Primary {
 	}
 }
 
-fn primary(client: Client, diameter: Signal<f32>) -> impl IntoElement {
-	let current = computed(move || mode(client));
+fn primary(client: Client, diameter: Signal<f32>, answer: Option<Answer>) -> impl IntoElement {
+	let current = computed(move || if answer.is_some() { Primary::Send } else { mode(client) });
+	let label =
+		move || if answer.is_some() { "Send answer (Enter)" } else { current.get().label() };
 	// All three marks share one hit area. Reversals start from their current opacity.
 	let layer = move |mode| {
 		let opacity = extent(
@@ -1014,18 +1053,24 @@ fn primary(client: Client, diameter: Signal<f32>) -> impl IntoElement {
 		);
 	button("Send")
 		.test_id("composer-send")
-		.label(move || current.get().label())
-		.tooltip(hint(move || current.get().label()))
+		.label(label)
+		.tooltip(hint(label))
 		.size(move || px(diameter.get()))
 		.rounded_full()
 		.bg(|| rgb(palette().primary_fill))
 		.hover(|s| s.opacity(1.).bg(|| rgb(palette().primary_hover())))
 		.focus_visible(|s| s.bg(|| rgb(palette().primary_hover())))
 		.active(|s| s.opacity(0.90).bg(|| rgb(palette().primary_fill)))
-		.disabled(move || current.get() == Primary::Starting)
+		.disabled(move || {
+			current.get() == Primary::Starting
+				|| answer.is_some_and(|a| client.busy.get() || a.text.with(|t| t.trim().is_empty()))
+		})
 		.on_press(move || match current.get() {
 			Primary::Live => voice::start(client),
-			Primary::Send => submit(client, &client.draft.get()),
+			Primary::Send => match answer {
+				Some(answer) => answer.submit(),
+				None => submit(client, &client.draft.get()),
+			},
 			Primary::Stop => {
 				client.composer.armed.set(None);
 				client.stop();

@@ -2,6 +2,7 @@
 mod approvals;
 mod forms;
 mod history;
+pub(crate) use history::{Answer, reconcile_answers, selected as question};
 mod recovery;
 mod reviews;
 pub(crate) use recovery::recovery;
@@ -17,8 +18,8 @@ use decodex_protocol::{
 };
 use nsh_base::{ButtonElement, button, input};
 use nsh_core::prelude::{
-	Accessible, ComponentBuilder, FontWeight, Input, IntoElement, ParentElement, Signal, Styled,
-	Text, View, computed, dynamic, effect, px, rgb, rgba, signal, text, view, when,
+	Accessible, ComponentBuilder, FluentBuilder, FontWeight, Input, IntoElement, ParentElement,
+	Signal, Styled, Text, View, computed, dynamic, effect, px, rgb, rgba, signal, text, view, when,
 };
 use serde_json::Value;
 
@@ -85,7 +86,6 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 	// A change elsewhere in the snapshot must not reset a draft or start another read.
 	let pending = computed(move || selected_request(client));
 	let question = computed(move || history::selected(client));
-	let drafts = history::drafts(client);
 	timeout::prune(client);
 	effect(move || {
 		if let Some(current) = pending.get() {
@@ -100,10 +100,8 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 		))
 		.child(dynamic(move || {
 			let Some(target) = pending.get() else {
-				return question.get().map_or_else(
-					|| view().child(recovery::paused(client)),
-					|question| question.render(client, drafts),
-				);
+				return view()
+					.when(question.get().is_none(), |v| v.child(recovery::paused(client)));
 			};
 			let event = target.event.id;
 			let Some((_, details)) = client.request.get().filter(|(id, _)| *id == event) else {

@@ -152,6 +152,8 @@ pub(crate) struct Book {
 	writer: Stored<Option<Writer>>,
 	loaded: Stored<Option<Profile>>,
 	ready: Signal<bool>,
+	pub questions: Stored<Vec<decodex_protocol::DesktopQuestionDraft>>,
+	pub submitted: Signal<std::collections::HashSet<(String, String, String)>>,
 	pub edits: Signal<BTreeMap<String, Rc<Edit>>>,
 	pub messages: Signal<BTreeMap<Key, Rc<DesktopMessage>>>,
 }
@@ -165,6 +167,8 @@ impl Book {
 			writer: stored(None),
 			loaded: stored(None),
 			ready: signal(false),
+			questions: stored(vec![]),
+			submitted: signal(Default::default()),
 			edits: signal(BTreeMap::new()),
 			messages: signal(BTreeMap::new()),
 		}
@@ -174,6 +178,8 @@ impl Book {
 		self.ready.set(false);
 		self.writer.replace(None);
 		self.loaded.replace(None);
+		self.questions.replace(vec![]);
+		self.submitted.set(Default::default());
 		self.messages.set(BTreeMap::new());
 		self.edits.set(BTreeMap::new());
 		match loaded {
@@ -193,6 +199,7 @@ impl Book {
 				.map(|(key, draft)| (key, Rc::new(draft)))
 				.collect(),
 		);
+		self.questions.replace(std::mem::take(&mut profile.questions));
 		let messages = std::mem::take(&mut profile.messages);
 		self.messages.set(
 			messages
@@ -271,7 +278,41 @@ impl Book {
 		true
 	}
 
+	pub(crate) fn save_questions(self, client: Client, work: &str, thread: &str, recovered: bool) {
+		let answers = self.questions.with(|items| {
+			items
+				.iter()
+				.filter(|item| item.work_id.as_str() == work && item.thread_id.as_str() == thread)
+				.cloned()
+				.collect()
+		});
+		// Removing expired questions and appending their text form one draft revision.
+		let editor = recovered.then(|| {
+			Box::new(Chat {
+				work: Some(work.to_owned()),
+				thread: Some(thread.to_owned()),
+				project: client.project.get_untracked(),
+				text: client.draft.get_untracked(),
+				options: client.composer.current(),
+			})
+		});
+		self.write(
+			client,
+			store::Change::Answers {
+				work: work.to_owned(),
+				thread: thread.to_owned(),
+				answers,
+				editor,
+			},
+		);
+	}
+
 	pub(crate) fn observe(self, client: Client) {
+		effect(move || {
+			if self.ready.get() {
+				crate::requests::reconcile_answers(client);
+			}
+		});
 		let current = computed(move || {
 			if !self.ready.get() || client.composer.is_composing() {
 				return None;
@@ -362,6 +403,8 @@ impl Book {
 
 	pub(crate) fn forget(self, client: Client, work: String, thread: Option<String>) {
 		self.edits.update(|edits| edits.retain(|_, e| e.work_id.as_str() != work));
+		self.questions.with(|items| items.retain(|item| item.work_id.as_str() != work));
+		self.submitted.update(|ids| ids.retain(|(owner, _, _)| owner != &work));
 		self.messages.update(|messages| {
 			messages.retain(|_, m| m.owner.as_ref().is_none_or(|id| id.as_str() != work))
 		});

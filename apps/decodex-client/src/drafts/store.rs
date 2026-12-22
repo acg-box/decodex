@@ -43,10 +43,26 @@ impl Submission {
 
 pub(super) enum Change {
 	Stage(Box<Submission>),
-	Resolve { key: IdempotencyKey, failure: Option<(DesktopMessageState, String)> },
+	Resolve {
+		key: IdempotencyKey,
+		failure: Option<(DesktopMessageState, String)>,
+	},
 	Chat(Box<Chat>),
-	Edit { old: Option<String>, new: Option<Box<Edit>>, barrier: bool },
-	Forget { work: String, thread: Option<String> },
+	Answers {
+		work: String,
+		thread: String,
+		answers: Vec<decodex_protocol::DesktopQuestionDraft>,
+		editor: Option<Box<Chat>>,
+	},
+	Edit {
+		old: Option<String>,
+		new: Option<Box<Edit>>,
+		barrier: bool,
+	},
+	Forget {
+		work: String,
+		thread: Option<String>,
+	},
 	Flush,
 }
 
@@ -58,6 +74,7 @@ impl Change {
 	) -> Result<bool, &'static str> {
 		let thread = match &self {
 			Self::Chat(chat) => chat.thread.as_deref(),
+			Self::Answers { thread, .. } => Some(thread.as_str()),
 			Self::Stage(job) => job.message.thread_id.as_ref().map(|t| t.as_str()),
 			Self::Edit { new: Some(d), .. } => Some(d.thread_id.as_str()),
 			_ => None,
@@ -78,6 +95,15 @@ impl Change {
 				}
 			},
 			Self::Chat(chat) => chat.apply(profile),
+			Self::Answers { work, thread, answers, editor } => {
+				profile.questions.retain(|item| {
+					item.work_id.as_str() != work || item.thread_id.as_str() != thread
+				});
+				profile.questions.extend(answers);
+				if let Some(editor) = editor {
+					editor.apply(profile);
+				}
+			},
 			Self::Edit { old, new, .. } => {
 				if let Some(old) = old {
 					profile.prompt_edits.remove(&old);
@@ -135,8 +161,12 @@ fn start(store: ClientDraftStore, scope: String) -> Loaded {
 				loop {
 					let (change, reply) = next;
 					let profile = document.profiles.entry(scope.clone()).or_default();
-					let defer =
-						matches!(change, Change::Chat(_) | Change::Edit { barrier: false, .. });
+					let defer = matches!(
+						change,
+						Change::Chat(_)
+							| Change::Answers { editor: None, .. }
+							| Change::Edit { barrier: false, .. }
+					);
 					// A failed confirmation must not be committed by a later autosave.
 					// A barrier ends the batch. Keep all preceding edits on rollback.
 					if matches!(change, Change::Stage(_) | Change::Edit { barrier: true, .. }) {

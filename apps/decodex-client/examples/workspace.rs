@@ -11,6 +11,8 @@
 //! Add --recovery for a paused turn, failed send, pending retry and unconfirmed inputs.
 //! Add --refuse-once to refuse the first text message.
 //! Add --late-receipt to drop the first reply and confirm it only on a later receipt read.
+//! Add --question for an asynchronous tide question. Add --expire-question to end
+//! its source turn when the Lisbon conversation is opened.
 //! Add --long for a scrollable, multi-turn field notebook.
 //! Add --reports for local Markdown, text and missing file links in the notebook.
 //! Add --metrics to populate a mix of recorded counter values and unknowns.
@@ -401,6 +403,8 @@ fn exchange(turn: &str, prompt: &str, reply: &str) -> Vec<AgentTimelineContent> 
 }
 
 struct Workspace {
+	question: Option<decodex_protocol::AgentAsyncQuestionDto>,
+	expired: Option<String>,
 	refuse: bool,
 	defer: bool,
 	delayed: Option<(String, CommandPayload, bool)>,
@@ -505,6 +509,15 @@ impl Workspace {
 			));
 		}
 		Self {
+			expired: None,
+			question: std::env::args().any(|s| s == "--question").then(|| {
+				decodex_protocol::AgentAsyncQuestionDto {
+					arrived_live: true,
+					id: decodex_protocol::agent_async_question_id("station", 0),
+					title: "Which station should we check on Friday?".into(),
+					options: vec!["East pier".into(), "Harbor entrance".into()],
+				}
+			}),
 			refuse: std::env::args().any(|arg| arg == "--refuse-once"),
 			defer: std::env::args().any(|arg| arg == "--late-receipt"),
 			delayed: None,
@@ -758,6 +771,12 @@ impl Workspace {
 	}
 
 	fn query(&mut self, server_id: &ServerId, payload: QueryPayload) -> Option<QueryResultPayload> {
+		if matches!(&payload, QueryPayload::GetAgentHistory { work_id, .. } if work_id.as_str() == "lisbon")
+			&& std::env::args().any(|s| s == "--expire-question")
+			&& let Some(question) = self.question.take()
+		{
+			self.expired = Some(question.id);
+		}
 		Some(match payload {
 			QueryPayload::GetAgentMessageReceipt { work_id, key } => {
 				let (expected, command, seen) = self.delayed.as_mut()?;
@@ -968,10 +987,12 @@ impl Workspace {
 				)),
 			QueryPayload::GetAgentHistory { work_id, .. }
 				if self.threads.contains_key(work_id.as_str()) =>
+			{
+				let tides = work_id.as_str() == "tides";
 				QueryResultPayload::AgentHistory(AgentHistoryResult::Available {
 					missing_folder: None,
-					questions: vec![],
-					expired_question_ids: vec![],
+					questions: self.question.iter().filter(|_| tides).cloned().collect(),
+					expired_question_ids: self.expired.iter().filter(|_| tides).cloned().collect(),
 					questions_truncated: false,
 					questions_recovering: false,
 					misalignment: self
@@ -988,7 +1009,8 @@ impl Workspace {
 					has_more: false,
 					next_before: None,
 					live: vec![],
-				}),
+				})
+			},
 			QueryPayload::GetAgentTimeline { work_id, thread_id, cursor: None }
 				if thread_id.as_str() == format!("{}-thread", work_id.as_str())
 					|| (work_id.as_str() == "lisbon"
@@ -1185,6 +1207,21 @@ impl Workspace {
 	fn send(&mut self, payload: CommandPayload, request: &str) -> Option<EntityId> {
 		let CommandPayload::Agent { action } = payload else { return None };
 		let (id, text) = match *action {
+			AgentActionDto::AnswerQuestion { work_id, question_id, answer }
+				if work_id.as_str() == "tides"
+					&& self.question.as_ref()?.id == question_id.as_str() =>
+			{
+				self.question = None;
+				(work_id, answer)
+			},
+			AgentActionDto::SkipQuestion { work_id, thread_id, question_id }
+				if work_id.as_str() == "tides"
+					&& thread_id.as_str() == "tides-thread"
+					&& self.question.as_ref()?.id == question_id.as_str() =>
+			{
+				self.question = None;
+				return Some(work_id);
+			},
 			AgentActionDto::GenerateSample { work_id, thread_id, prompt } => {
 				let turn =
 					self.threads.get(work_id.as_str())?.iter().rev().find_map(

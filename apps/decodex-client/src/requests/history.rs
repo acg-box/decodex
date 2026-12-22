@@ -1,17 +1,20 @@
 //! History questions have native question IDs and do not own inbox events.
+mod drafts;
 use decodex_protocol::{
 	AgentActionDto, AgentAsyncQuestionDto, AgentHistoryResult, ClientProfile, EntityId,
 	HistoryText, WireText, agent_async_question_reply,
 };
+pub(crate) use drafts::reconcile_answers;
 use nsh_core::prelude::{
-	ParentElement, Stored, Styled, View, effect, px, rgba, signal, stored, view, when,
+	Accessible, Element, Interactive, ParentElement, Signal, Stored, Styled, View, element_ref, px,
+	rgba, signal, spawn, stored, view,
 };
 
-use super::{control, field, heading, note, row, selected_request, surface};
+use super::{control, copy, heading, note, selected_request, tint};
 use crate::Client;
 
 #[derive(Clone, PartialEq)]
-pub(super) struct Question {
+pub(crate) struct Question {
 	profile: ClientProfile,
 	source: Option<EntityId>,
 	work: EntityId,
@@ -19,33 +22,8 @@ pub(super) struct Question {
 	prompt: AgentAsyncQuestionDto,
 }
 
-pub(super) type Drafts = Vec<(Question, String)>;
-
-pub(super) fn drafts(client: Client) -> Stored<Drafts> {
-	let drafts = stored(Drafts::new());
-	effect(move || {
-		let (Some(work), Some(history)) = (client.selected.get(), client.history.get()) else {
-			return;
-		};
-		let AgentHistoryResult::Available {
-			questions,
-			questions_recovering: false,
-			questions_truncated: false,
-			misalignment: None,
-			..
-		} = &*history
-		else {
-			return;
-		};
-		drafts.with(|items| {
-			items.retain(|(q, _)| q.work.as_str() != work || questions.contains(&q.prompt));
-		});
-	});
-	drafts
-}
-
-pub(super) fn selected(client: Client) -> Option<Question> {
-	if !client.connected.get() {
+pub(crate) fn selected(client: Client) -> Option<Question> {
+	if !client.connected.get() || selected_request(client).is_some() {
 		return None;
 	}
 	let history = client.history.get()?;
@@ -59,87 +37,155 @@ pub(super) fn selected(client: Client) -> Option<Question> {
 	else {
 		return None;
 	};
-	let prompt = questions.iter().find(|question| !expired_question_ids.contains(&question.id))?;
 	let selected = client.selected.get()?;
 	let snapshot = client.snapshot.get()?;
 	if snapshot.connection_initializing || snapshot.archived_work_ids.contains(&selected) {
 		return None;
 	}
 	let item = snapshot.work_items.iter().find(|item| item.id == selected)?;
+	let thread = item.codex_thread_id.as_deref()?;
+	let prompt = client.book.submitted.with(|submitted| {
+		questions.iter().find(|question| {
+			!expired_question_ids.contains(&question.id)
+				&& !submitted.contains(&(selected.clone(), thread.into(), question.id.clone()))
+		})
+	})?;
 	Some(Question {
 		profile: client.profile.get()?,
 		source: snapshot.runtime_source.clone(),
 		work: EntityId::new(selected).ok()?,
-		thread: WireText::new(item.codex_thread_id.as_deref()?).ok()?,
+		thread: WireText::new(thread).ok()?,
 		prompt: prompt.clone(),
 	})
 }
 
-impl Question {
-	pub(super) fn render(self, client: Client, drafts: Stored<Drafts>) -> View {
-		let text = drafts.with(|items| {
-			items
-				.iter()
-				.find(|(q, _)| q == &self)
-				.map(|(_, answer)| answer.clone())
-				.unwrap_or_default()
-		});
-		let input = signal(text);
-		let owner = self.clone();
-		effect(move || {
-			let answer = input.get();
-			drafts.with(|items| {
-				items.retain(|(q, _)| q != &owner);
-				if !answer.is_empty() {
-					items.push((owner.clone(), answer));
-				}
-			});
-		});
+/// A mounted answer uses the same keyboard and smooth input as a normal message.
+/// It never owns the parked conversation editor or its attachments.
+#[derive(Clone, Copy)]
+pub(crate) struct Answer {
+	client: Client,
+	target: Stored<Question>,
+	pub text: Signal<String>,
+}
 
-		let sent = signal(false);
-		let action = |label, skip: bool| {
-			let target = self.clone();
-			control(label, move || {
-				if client.busy.get_untracked()
-					|| sent.get_untracked()
-					|| selected_request(client).is_some()
-					|| selected(client).as_ref() != Some(&target)
-				{
-					return;
-				}
-				let value = (!skip).then(|| input.get_untracked());
-				match response(&target.work, &target.thread, &target.prompt, value.as_deref()) {
-					Ok(reply) => {
-						client.action(reply);
-						sent.set(client.busy.get_untracked());
-					},
-					Err(message) => client.error(message),
-				}
-			})
-			.disabled(move || client.busy.get() || sent.get())
-		};
-		let mut body = view().gap(px(7.)).child(heading(&self.prompt.title));
-		for option in &self.prompt.options {
-			let selected = option.clone();
-			let value = option.clone();
-			body = body.child(
-				control(option, move || input.set(value.clone()))
-					.selected(move || input.get() == selected)
-					.selected_style(|s| s.bg(rgba(0xe49a7045))),
-			);
+impl Answer {
+	pub(crate) fn new(client: Client, question: Question) -> Self {
+		let text = signal(question.load(client));
+		Self { client, target: stored(question), text }
+	}
+
+	pub(crate) fn change(self, value: &str) {
+		let target = self.target.get();
+		if selected(self.client).as_ref() == Some(&target) {
+			self.text.set(value.into());
+			target.save(self.client, value);
 		}
-		surface(
-			body.child(field(&self.prompt.title, input, false))
-				.child(row().child(action("Send answer", false)).child(action("Skip", true)))
-				.child(when(
-					move || sent.get() && !client.busy.get(),
-					move || {
-						row()
-							.child(note("Check the conversation before replying again."))
-							.child(control("Review answer", move || sent.set(false)))
-					},
-				)),
-		)
+	}
+
+	pub(crate) fn submit(self) {
+		let value = self.text.get_untracked();
+		if !value.trim().is_empty() {
+			self.respond(Some(&value));
+		}
+	}
+
+	fn respond(self, value: Option<&str>) {
+		let client = self.client;
+		let target = self.target.get();
+		if client.busy.get_untracked()
+			|| client.composer.is_composing()
+			|| selected(client).as_ref() != Some(&target)
+		{
+			return;
+		}
+		match response(&target.work, &target.thread, &target.prompt, value) {
+			Ok(reply) => {
+				let identity = target.identity();
+				client.book.submitted.update(|items| {
+					items.insert(identity.clone());
+				});
+				client.track(reply, move |result| {
+					if matches!(result, crate::client::ActionResult::Rejected) {
+						client.book.submitted.update(|items| {
+							items.remove(&identity);
+						});
+					}
+				});
+				if !client.busy.get_untracked() {
+					client.book.submitted.update(|items| {
+						items.remove(&target.identity());
+					});
+				}
+			},
+			Err(message) => client.error(message),
+		}
+	}
+
+	pub(crate) fn card(self) -> View {
+		let question = self.target.get();
+		let viewport = element_ref();
+		let mut content = view().w_full().gap(px(2.)).child(
+			view()
+				.flex_row()
+				.items_start()
+				.gap(px(12.))
+				.px(px(8.))
+				.child(
+					heading(&question.prompt.title)
+						.text_size(px(12.5))
+						.selectable(true)
+						.flex_1()
+						.min_w_0(),
+				)
+				.child(
+					control("Skip", move || self.respond(None))
+						.disabled(move || self.client.busy.get()),
+				),
+		);
+		for (i, option) in question.prompt.options.into_iter().enumerate() {
+			let item = element_ref();
+			let label = format!("Send: {option}");
+			let mut row = view()
+				.flex_row()
+				.gap(px(8.))
+				.py(px(6.))
+				.px(px(8.))
+				.min_h(px(32.))
+				.items_start()
+				.rounded(px(6.))
+				.hover(|s| s.bg(rgba(tint())))
+				.focus_visible(|s| s.bg(rgba(tint())))
+				.transition_colors()
+				.duration(150.)
+				.ease_out()
+				.role(nsh_core::prelude::AccessibilityRole::Button)
+				.cursor_pointer()
+				.focusable(true)
+				.label(label)
+				.element_ref(&item)
+				.child(note((i + 1).to_string()).w(px(16.)))
+				.child(copy(&option).text_size(px(12.5)).min_w_0().flex_1());
+			row = row.on_press(move || {
+				let option = option.clone();
+				spawn(async move {
+					let bounds = viewport.measure();
+					let frame = item.measure();
+					let (Some(visible), Some(row)) = (bounds.await, frame.await) else { return };
+					if row.page.y.0 + 0.5 < visible.page.y.0
+						|| row.page.y.0 + row.frame.size.height.0
+							> visible.page.y.0 + visible.frame.size.height.0 + 0.5
+					{
+						self.client.error("Review the full answer before sending.".into());
+						return;
+					}
+					self.respond(Some(&option));
+				});
+			});
+			content = content.child(row);
+		}
+		view()
+			.w_full()
+			.child(crate::motion::scroll().element_ref(&viewport).max_h(px(240.)).child(content))
 	}
 }
 
