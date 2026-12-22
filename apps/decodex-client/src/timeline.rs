@@ -194,7 +194,7 @@ fn conversation(
 		busy.get().is_some() || speech.with(|lines| !lines.is_empty()) || receipts.showing()
 	});
 	let target = element_ref();
-	let selected_hit = find::selected(client, rows, expanded, target);
+	let (selected_hit, indexed) = find::selected(client, rows, expanded, target);
 	let away = signal(false);
 	let visible = signal(None);
 	let arrival = cloudlet::Arrival::new(false, move || {
@@ -271,7 +271,7 @@ fn conversation(
 			header(client, &saved.get(), archive)
 		}
 	}));
-	view()
+	let original = view()
 		.flex_1()
 		.min_h_0()
 		.min_w_0()
@@ -293,7 +293,8 @@ fn conversation(
 			move || rows.with(Vec::is_empty) && !tail.get() && !voice::live(client),
 			move || dynamic(move || empty(client)),
 		))
-		.child(when(away, move || jump_to_latest(offset, target)))
+		.child(when(away, move || jump_to_latest(offset, target)));
+	find::reader(client, indexed, offset, original)
 }
 
 fn empty(client: Client) -> View {

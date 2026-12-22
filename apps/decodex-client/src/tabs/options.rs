@@ -1,5 +1,6 @@
 //! Read conversation settings only when the user opens the corresponding section.
 #[path = "edits.rs"] mod edits;
+#[path = "memory.rs"] mod memory;
 #[path = "transcript.rs"] mod transcript;
 
 use decodex_protocol::{
@@ -50,6 +51,7 @@ enum Page {
 	Models,
 	Live,
 	Hooks,
+	Memory,
 	Transcript,
 }
 
@@ -64,6 +66,7 @@ impl Page {
 			Self::Models => "Model for future turns",
 			Self::Live => "Current turn",
 			Self::Hooks => "Hooks",
+			Self::Memory => "Memory summary (read-only)",
 			Self::Transcript => "Export transcript",
 		}
 	}
@@ -77,6 +80,7 @@ enum Review {
 	Models(Box<AgentModelSelectionState>),
 	Live(AgentLiveReviewerState),
 	Hooks(AgentHookSettingsState),
+	Memory(Result<Option<String>, &'static str>),
 	Transcript(String),
 }
 
@@ -90,6 +94,7 @@ async fn load(profile: ClientProfile, page: Page, source: Source) -> Result<Revi
 		Page::Models => client.model_selection(work).await.map(|v| Review::Models(Box::new(v))),
 		Page::Live => client.live_settings(work, true).await.map(Review::Live),
 		Page::Hooks => client.hook_settings(work).await.map(Review::Hooks),
+		Page::Memory => return Ok(Review::Memory(memory::read(&client, work, thread).await)),
 		Page::Transcript => client.transcript(work, thread).await.map(Review::Transcript),
 		Page::Main | Page::Connections => return Err(()),
 	})
@@ -257,6 +262,7 @@ impl Panel {
 			Page::Models,
 			Page::Live,
 			Page::Hooks,
+			Page::Memory,
 			Page::Transcript,
 		] {
 			if page == Page::Live && self.turn().is_none() {
@@ -366,6 +372,7 @@ impl Panel {
 			Review::Models(state) => edits::models(self, source, state),
 			Review::Live(state) => edits::live(self, source, state),
 			Review::Hooks(state) => edits::hooks(self, source, state),
+			Review::Memory(summary) => memory::panel(self, source, summary),
 			Review::Transcript(body) => transcript::export(self, body, false),
 			_ => unavailable(),
 		}

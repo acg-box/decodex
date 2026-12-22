@@ -84,7 +84,8 @@ type ConnectionResult = Result<(Service, ClientProfile, crate::drafts::Loaded), 
 #[derive(Clone, Copy)]
 pub(crate) struct Client {
 	owner: Owner,
-	pub profile: Stored<Option<ClientProfile>>,
+	// Mounted readers must observe first connection and release their source on disconnect.
+	pub profile: Signal<Option<ClientProfile>>,
 	pub snapshot: Signal<Option<Rc<AgentSnapshotDto>>>,
 	pub selected: Signal<Option<String>>,
 	pub project: Signal<Option<String>>,
@@ -129,7 +130,7 @@ impl Client {
 	pub fn new() -> Self {
 		Self {
 			owner: Owner::current(),
-			profile: stored(None),
+			profile: signal(None),
 			native: crate::work::transcript::Inputs::new(),
 			book: crate::drafts::Book::new(),
 			prompt: crate::prompt::State::new(),
@@ -234,9 +235,11 @@ impl Client {
 		let service = Rc::new(service);
 		let updates = service.updates();
 		self.service.replace(Some(service.clone()));
-		self.profile.replace(Some(profile.clone()));
-		self.book.attach(self, drafts);
-		self.connected.set(true);
+		batch(|| {
+			self.profile.set(Some(profile.clone()));
+			self.book.attach(self, drafts);
+			self.connected.set(true);
+		});
 		menu::connected(Some(profile));
 		service.select(self.selected.get_untracked().as_deref());
 		loop {
@@ -255,8 +258,10 @@ impl Client {
 			}
 		}
 		self.service.replace(None);
-		self.profile.replace(None);
-		self.connected.set(false);
+		batch(|| {
+			self.profile.set(None);
+			self.connected.set(false);
+		});
 		menu::connected(None);
 		let abandoned = self.receipts.with(std::mem::take);
 		for (_, completion) in abandoned {
@@ -1040,6 +1045,68 @@ mod tests {
 			client.search.set(true);
 			assert!(!find::available(client));
 		});
+	}
+
+	#[test]
+	fn find_observes_the_first_query_when_the_service_connects_after_mount() {
+		use crate::tabs::find;
+		use decodex_core::{DecodexClientConfig, DecodexRoot};
+		use decodex_protocol::ClientProfile;
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+		struct Search;
+		impl Component for Search {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let client = Client::new();
+				let home = tempfile::TempDir::new_in("/private/tmp").unwrap();
+				let root = DecodexRoot::from_home(home.path()).unwrap();
+				DecodexClientConfig::load_or_initialize_local(&root.paths()).unwrap();
+				let profile = ClientProfile::load(root.as_path(), None).unwrap();
+				cleanup(move || drop(home));
+				view()
+					.size_full()
+					.child(find::panel(client, |_| {}))
+					.child(view().label("Connect").on_press(move || {
+						client.profile.set(Some(profile.clone()));
+						client.receive(Update::Snapshot(snapshot(&["selected"])));
+						client.selected.set(Some("selected".into()));
+					}))
+					.child(view().label("Search").on_press(move || {
+						find::open(client);
+						find::edit("earliest result");
+					}))
+			}
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(850.), px(450.)));
+		core.mount_root(&Root::new::<Search>(|| ()));
+		let first = core.commit().unwrap();
+		let mut observed = Vec::new();
+		for name in ["Connect", "Search"] {
+			let id = first
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::ViewProps { id, props }
+						if props.accessibility.label.as_deref() == Some(name) =>
+						Some(*id),
+					_ => None,
+				})
+				.unwrap();
+			assert!(core.component_event(id, EventKind::Press, &EventPayload::None));
+			for _ in 0..3 {
+				core.run_component_tasks();
+				if let Some(batch) = core.commit() {
+					for item in batch.items {
+						if let MountItem::Text { text, .. } = item {
+							observed.push(text.text.to_string());
+						}
+					}
+				}
+			}
+		}
+		assert!(observed.iter().any(|value| value == "Searching…"), "{observed:?}");
 	}
 
 	#[test]

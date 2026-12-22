@@ -6,7 +6,7 @@ use super::{
 };
 use crate::timeline::model::{Body, Item, Key, Kind, Row, Saved};
 
-fn message(turn: &str, item: &str, kind: &str, value: &str) -> Content {
+pub(in crate::timeline) fn message(turn: &str, item: &str, kind: &str, value: &str) -> Content {
 	Content::Item {
 		turn_id: turn.into(),
 		item_id: item.into(),

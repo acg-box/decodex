@@ -159,7 +159,8 @@ pub(crate) fn install(client: Client) {
 			desktop::set_tray(None);
 			return;
 		}
-		if let Some(profile) = client.profile.get() {
+		// Connection changes are handled by connected(). Only a visibility change needs a tray.
+		if let Some(profile) = client.profile.get_untracked() {
 			accounts(profile);
 		}
 		desktop::set_tray(

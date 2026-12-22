@@ -390,4 +390,4 @@ pub(crate) fn receive(
 
 #[cfg(test)]
 #[path = "tests.rs"]
-mod tests;
+pub(super) mod tests;

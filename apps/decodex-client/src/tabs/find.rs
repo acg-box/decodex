@@ -1,5 +1,9 @@
 //! The timeline owns row matching and scrolling. The editor stays mounted while results change.
-use decodex_protocol::ConversationSearchOptions;
+mod search;
+
+use std::rc::Rc;
+
+use decodex_protocol::{ConversationMatch, ConversationSearchOptions};
 use nsh_base::{MenuButtonItem, menu_button};
 use nsh_core::{
 	element::input,
@@ -22,9 +26,16 @@ struct Find {
 	focus: u64,
 	select_query: bool,
 	options: ConversationSearchOptions,
+	messages: search::Messages,
 }
 
 impl Find {
+	fn restart(&mut self) {
+		self.index = 0;
+		self.count = 0;
+		self.messages = search::Messages::default();
+	}
+
 	fn step(&mut self, previous: bool) {
 		if self.count == 0 {
 			return;
@@ -40,9 +51,19 @@ impl Find {
 		if self.text.trim().is_empty() {
 			String::new()
 		} else if self.count == 0 {
-			"No matches".into()
+			if self.messages.loading {
+				"Searching…"
+			} else if self.messages.cursor.is_some() {
+				"No matches yet"
+			} else if self.messages.failed {
+				"No local matches"
+			} else {
+				"No matches"
+			}
+			.into()
 		} else {
-			format!("{} of {}", self.index + 1, self.count)
+			let suffix = if self.messages.cursor.is_some() { "+" } else { "" };
+			format!("{} of {}{suffix}", self.index + 1, self.count)
 		}
 	}
 }
@@ -100,9 +121,11 @@ pub(crate) fn active(client: Client) -> bool {
 
 pub(crate) fn edit(text: &str) {
 	global::<Find>().update(|find| {
+		if find.text.trim() != text.trim() {
+			find.restart();
+		}
 		find.text = text.into();
 		find.select_query = false;
-		find.index = 0;
 	});
 }
 
@@ -125,12 +148,19 @@ pub(crate) fn index(client: Client) -> usize {
 	if active(client) { global::<Find>().with(|state| state.index) } else { 0 }
 }
 
-pub(crate) fn set_count(client: Client, count: usize) {
+pub(crate) fn messages(client: Client) -> Vec<Rc<ConversationMatch>> {
+	if active(client) { global::<Find>().with(|s| s.messages.data.clone()) } else { vec![] }
+}
+
+pub(crate) fn set_count(client: Client, count: usize, selected: Option<usize>) {
 	let state = global::<Find>();
-	if untracked(|| active(client)) && state.with_untracked(|find| find.count != count) {
+	if untracked(|| active(client))
+		&& state
+			.with_untracked(|find| find.count != count || selected.is_some_and(|i| i != find.index))
+	{
 		state.update(|find| {
 			find.count = count;
-			find.index = find.index.min(count.saturating_sub(1));
+			find.index = selected.unwrap_or(find.index).min(count.saturating_sub(1));
 		});
 	}
 }
@@ -176,7 +206,7 @@ fn options_menu(state: Signal<Find>) -> impl IntoElement {
 					"word" => find.options.whole_word = !find.options.whole_word,
 					_ => return,
 				}
-				find.index = 0;
+				find.restart();
 			})
 		})
 		.child(dynamic(move || {
@@ -286,6 +316,7 @@ pub(crate) fn panel(
 ) -> impl IntoElement {
 	let state = global::<Find>();
 	let owner = computed(move || selection(client));
+	search::observe(client, state);
 	effect(move || {
 		let work = owner.get();
 		if state.with_untracked(|s| s.target.is_some() && s.target != work) {
@@ -369,19 +400,32 @@ pub(crate) fn panel(
 						.max_w(px(880.))
 						.gap(px(4.))
 						.child(row)
-						.child(view().h(px(28.)).justify_center().child(dynamic(move || {
-							let cursor =
-								client.timeline.with(|pages| pages.first()?.next_cursor.clone())?;
-							Some(
-								control("Search earlier activity")
-									.test_id("find-earlier")
-									.h(px(24.))
-									.px(px(6.))
-									.self_start()
-									.child(caption("Search earlier activity", 11.5, muted()))
-									.on_press(move || load_earlier(cursor.clone())),
-							)
-						}))),
+						.child(
+							view()
+								.h(px(28.))
+								.flex_row()
+								.items_center()
+								.gap(px(8.))
+								.child(dynamic(move || {
+									let cursor = client
+										.timeline
+										.with(|pages| pages.first()?.next_cursor.clone())?;
+									Some(
+										control("Search earlier activity")
+											.test_id("find-earlier")
+											.h(px(24.))
+											.px(px(6.))
+											.self_start()
+											.child(caption(
+												"Search earlier activity",
+												11.5,
+												muted(),
+											))
+											.on_press(move || load_earlier(cursor.clone())),
+									)
+								}))
+								.child(search::controls(state)),
+						),
 				)
 		},
 	))

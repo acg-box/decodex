@@ -1,6 +1,11 @@
-//! Search the loaded transcript, including the messages inside closed disclosures.
-use decodex_protocol::{ConversationSearchMatcher, ConversationSearchOptions};
-use nsh_core::prelude::{ElementRef, Memo, Percentage, Signal, computed, effect, px, untracked};
+//! Loaded messages (including closed disclosures) come first. Native matches can refer to an
+//! older context that has never been loaded into this viewport.
+mod context;
+pub(super) use context::reader;
+use decodex_protocol::{ConversationMatch, ConversationSearchMatcher, ConversationSearchOptions};
+use nsh_core::prelude::{
+	ElementRef, Memo, Percentage, Signal, computed, effect, px, stored, untracked,
+};
 use std::{collections::HashSet, rc::Rc};
 
 use super::{Body, Client, Item, Key, Kind, Row};
@@ -59,24 +64,80 @@ fn matches(query: &str, options: ConversationSearchOptions, rows: &[Rc<Row>]) ->
 	hits
 }
 
+fn key(hit: &ConversationMatch) -> Key {
+	Key::Native(
+		super::Turn {
+			thread: hit.thread_id.as_str().to_owned(),
+			turn: hit.turn_id.as_str().to_owned(),
+		},
+		hit.item_id.as_str().to_owned(),
+	)
+}
+
+#[derive(PartialEq)]
+struct Matches {
+	loaded: Vec<Hit>,
+	indexed: Vec<Rc<ConversationMatch>>,
+}
+
+impl Matches {
+	fn new(loaded: Vec<Hit>, mut indexed: Vec<Rc<ConversationMatch>>) -> Self {
+		let mut seen: HashSet<_> = loaded.iter().map(|hit| hit.item.clone()).collect();
+		indexed.retain(|entry| seen.insert(key(entry)));
+		Self { loaded, indexed }
+	}
+
+	fn keys(&self) -> Vec<Key> {
+		self.loaded
+			.iter()
+			.map(|hit| hit.item.clone())
+			.chain(self.indexed.iter().map(|item| key(item)))
+			.collect()
+	}
+}
+
 pub(super) fn selected(
 	client: Client,
 	rows: Memo<Vec<Rc<Row>>>,
 	expanded: Signal<HashSet<Key>>,
 	target: ElementRef,
-) -> Memo<Option<Key>> {
-	let hits = computed(move || {
-		let query = find::query(client);
+) -> (Memo<Option<Key>>, Memo<Option<Rc<ConversationMatch>>>) {
+	let terms = computed(move || (find::query(client), find::options(client)));
+	let local = computed(move || {
+		let (query, options) = terms.get();
 		if query.is_empty() {
 			return Vec::new();
 		}
-		rows.with(|rows| matches(&query, find::options(client), rows))
+		rows.with(|rows| matches(&query, options, rows))
 	});
+	let indexed = computed(move || find::messages(client));
+	let hits = computed(move || Matches::new(local.get(), indexed.get()));
+	// Preserve the exact selection when preceding activity arrives, even when an indexed hit
+	// now has its own row on screen. Never carry an old index into a different query.
+	let previous = stored(None::<((String, ConversationSearchOptions), Vec<Key>)>);
 	effect(move || {
-		let count = hits.with(Vec::len);
-		untracked(move || find::set_count(client, count));
+		let scope = terms.get();
+		let keys = hits.with(Matches::keys);
+		let count = keys.len();
+		let position = untracked(|| find::index(client));
+		let selected = previous.with(|old| {
+			let (before, list) = old.as_ref()?;
+			if before != &scope {
+				return None;
+			}
+			let wanted = list.get(position)?;
+			keys.iter().position(|id| id == wanted)
+		});
+		previous.replace(Some((scope, keys)));
+		untracked(move || find::set_count(client, count, selected));
 	});
-	let current = computed(move || hits.with(|hits| hits.get(find::index(client)).cloned()));
+	let current = computed(move || hits.with(|all| all.loaded.get(find::index(client)).cloned()));
+	let remote = computed(move || {
+		hits.with(|all| {
+			let index = find::index(client).checked_sub(all.loaded.len())?;
+			all.indexed.get(index).cloned()
+		})
+	});
 	effect(move || {
 		let Some(hit) = current.get() else { return };
 		if hit.process.is_some() || hit.open {
@@ -95,7 +156,7 @@ pub(super) fn selected(
 			!crate::settings::reduced_motion(),
 		);
 	});
-	computed(move || current.get().map(|hit| hit.item))
+	(computed(move || current.get().map(|hit| hit.item)), remote)
 }
 
 #[cfg(test)]
@@ -125,5 +186,28 @@ mod tests {
 		assert_eq!(hits.len(), 1);
 		assert_eq!(hits[0].process, Some(key));
 		assert_eq!(hits[0].item, step.key);
+	}
+
+	#[test]
+	fn search_keeps_repeated_text_from_distinct_turns_or_earlier_assistant_contexts() {
+		use decodex_protocol::{EntityId, WireText};
+		let hit = |thread: &str, turn: &str| {
+			Rc::new(ConversationMatch {
+				thread_id: EntityId::new(thread).unwrap(),
+				turn_id: WireText::new(turn).unwrap(),
+				item_id: WireText::new("reply").unwrap(),
+				snippet: "The same answer".into(),
+			})
+		};
+		let here = hit("current", "one");
+		let loaded =
+			vec![Hit { index: 0, process: None, batch: None, item: key(&here), open: false }];
+		let items =
+			vec![here.clone(), hit("current", "two"), hit("retired", "one"), hit("retired", "one")];
+		let results = Matches::new(loaded, items);
+		assert_eq!(
+			results.keys(),
+			vec![key(&here), key(&hit("current", "two")), key(&hit("retired", "one"))]
+		);
 	}
 }
