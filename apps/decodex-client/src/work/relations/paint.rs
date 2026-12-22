@@ -120,6 +120,43 @@ fn counters(mut p: Painter, hud: &super::data::Brief, l: Layout, center: f32, to
 	p
 }
 
+fn overview_point(
+	mut p: Painter,
+	node: &Node,
+	camera: Camera,
+	layout: Layout,
+	focused: bool,
+) -> Painter {
+	let (x, y) = node.connection_center();
+	let center = (x * camera.zoom + camera.pan.0, y * camera.zoom + camera.pan.1);
+	let radius = layout.point_size() * camera.zoom / 2.;
+	p = p
+		.save()
+		.global_alpha(1. - layout.card_presence())
+		.begin_path()
+		.fill_color(rgb(node.color))
+		.arc(center.0, center.1, radius, 0., TAU)
+		.fill();
+	if focused {
+		p = p
+			.begin_path()
+			.arc(center.0, center.1, radius + 1.5, 0., TAU)
+			.line_width(1.)
+			.stroke_color(rgb(palette().blue))
+			.stroke();
+	}
+	if layout.points()
+		&& let Some([_, top, _, _]) = node.identity
+		&& let Some(row) = &node.row
+	{
+		let y = (node.y + top) * camera.zoom + camera.pan.1 + layout.title_line() / 2.;
+		p = typeface(p, layout.title_size())
+			.fill_color(rgb(if focused { ink() } else { muted() }))
+			.fill_text(&row.number, center.0, y);
+	}
+	p.restore()
+}
+
 fn foreground(stage: Stage) -> Painter {
 	let cam = stage.camera.get();
 	let mut p = Painter::new();
@@ -161,23 +198,15 @@ fn foreground(stage: Stage) -> Painter {
 		};
 		let selected = node.key == picked.key();
 		let hovered = node.key == focus;
-		let [a, b, c, d] = node.connection_bounds();
+		let [a, _, c, _] = node.connection_bounds();
 		let center = (a + c) * scale / 2. + pan.0;
 		let (_, origin_y) = l.header_origin(node.activity.height / LINE);
 		let top = rect.y + origin_y * scale;
 		if l.card_presence() < 1. {
-			let radius = l.point_size() * scale / 2.;
-			p = p
-				.save()
-				.global_alpha(1. - l.card_presence())
-				.begin_path()
-				.fill_color(rgb(node.color))
-				.arc(center, (b + d) * scale / 2. + pan.1, radius, 0., TAU)
-				.fill()
-				.restore();
-		}
-		if l.points() {
-			continue;
+			p = overview_point(p, node, cam, l, selected || hovered);
+			if l.points() {
+				continue;
+			}
 		}
 		if selected || hovered {
 			p = p
@@ -410,7 +439,7 @@ fn actors(stage: Stage, time: Signal<Instant>) -> Painter {
 		return p;
 	}
 	let reduced = settings::reduced_motion();
-	let travel = stage.travel.get();
+	let travel = stage.travel.with(|t| t.as_ref().map(|m| m.start));
 	stage.actors.with(|actors| {
 		for node in &graph.nodes {
 			let Some(sprite) = actors.get(&node.key) else { continue };
@@ -552,6 +581,9 @@ pub(super) fn selection(stage: Stage) -> View {
 				return view();
 			};
 			let graph = stage.picture.get().0;
+			if graph.layout.points() {
+				return view();
+			}
 			let Some(node) = graph.nodes.iter().find(|n| n.key == key) else {
 				return view();
 			};

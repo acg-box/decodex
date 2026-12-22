@@ -12,7 +12,7 @@ use nsh_base::{ButtonElement, button};
 use nsh_core::{
 	element::{LayoutAnimation, LayoutCurve, LayoutTransition},
 	prelude::{
-		ComponentBuilder, FontWeight, IntoElement, Memo, ParentElement, ReadSignal, Styled,
+		ComponentBuilder, FontWeight, IntoElement, Memo, ParentElement, ReadSignal, Signal, Styled,
 		animate_layout, computed, deg, each, effect, px, resource, rgb, rgba, scroll, signal,
 		spawn, text, timer, use_context, view, when, window,
 	},
@@ -338,10 +338,9 @@ fn detail(client: Client, row: ReadSignal<Row>) -> ButtonElement {
 		)
 }
 
-pub(crate) fn progress(client: Client) -> impl IntoElement {
+pub(crate) fn progress(client: Client, expanded: Signal<bool>) -> impl IntoElement {
 	let rows = progress_rows(client);
 	let count = computed(move || rows.with(Vec::len));
-	let expanded = signal(false);
 	when(
 		move || count.get() > 0,
 		move || {

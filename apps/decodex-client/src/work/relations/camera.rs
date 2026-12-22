@@ -43,19 +43,27 @@ impl Camera {
 		max_zoom: f32,
 		mut build: impl FnMut(Layout) -> Graph,
 	) {
-		if w <= 48. || h <= 48. {
+		if w < 1. || h < 1. {
 			return;
 		}
+		// A resized Dock with a two-line legend can be shorter than 48 points.
+		// Scale the inset there and keep the origin in the current viewport.
+		let inset_y = FRAME_INSET.min(h / 8.);
 		for zoom in [1., 0.6, AVATAR_ZOOM, MIN_ZOOM] {
 			let layout = Layout::new(zoom.min(max_zoom));
-			let graph = build(layout.with_presence(1., false));
+			// Fit the point representation against its own footprint. Reserving
+			// full cards at 5% makes a short Dock shrink its contents twice.
+			let graph = build(layout);
 			let Some([min_x, min_y, max_x, max_y]) = frame_bounds(&graph, target) else { return };
-			let caption = if !graph.scopes.is_empty() && !matches!(target, Target::Team(_)) {
+			let caption = if !layout.points()
+				&& !graph.scopes.is_empty()
+				&& !matches!(target, Target::Team(_))
+			{
 				CAPTION_HEIGHT / 2.
 			} else {
 				0.
 			};
-			let usable_height = (h - 2. * FRAME_INSET - caption).max(1.);
+			let usable_height = (h - 2. * inset_y - caption).max(1.);
 			let width = (max_x - min_x).max(1.);
 			let height = (max_y - min_y).max(1.);
 			let fitted = ((w - 2. * FRAME_INSET) / width).min(usable_height / height);
@@ -70,7 +78,7 @@ impl Camera {
 			self.zoom = scale;
 			self.pan = (
 				(w - width * scale) / 2. - min_x * scale,
-				FRAME_INSET + (usable_height - height * scale) / 2. - min_y * scale,
+				inset_y + (usable_height - height * scale) / 2. - min_y * scale,
 			);
 
 			break;

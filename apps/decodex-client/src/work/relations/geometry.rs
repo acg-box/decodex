@@ -192,10 +192,11 @@ impl Cache {
 			if let Some(b) = &mut identity {
 				let w = task.iter().map(|s| width(s, native.title_size())).fold(0., f32::max);
 				let total = (width(&row.number, native.title_size())
-					+ 7.
+					+ if native.points() { 0. } else { 7. }
 					+ if w > 0. { 6. + w } else { 0. })
 					/ layout.zoom;
-				b[0] = (layout.world_width() - total) / 2.;
+				// The identity follows its portrait through the point transition.
+				b[0] = (attachment[0] + attachment[2] - total) / 2.;
 				b[2] = b[0] + total;
 			}
 			let mut speech = native.speech_bounds(rows);

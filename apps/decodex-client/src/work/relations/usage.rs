@@ -6,12 +6,12 @@ use crate::{
 };
 use nsh_base::{PopoverEvent, popover};
 use nsh_core::prelude::{
-	AccessibilityRole, Accessible, Align, Element, FontWeight, Interactive, IntoElement,
+	AccessibilityRole, Accessible, Align, Element, FontWeight, Interactive, IntoElement, Memo,
 	MouseEvent, ParentElement, Placement, ReadSignal, Styled, View, computed, dynamic, each, px,
 	rgb, rgba, signal, text, view, when,
 };
 
-pub(super) fn options(stage: Stage) -> impl IntoElement {
+pub(super) fn options(stage: Stage, show_layout: Memo<bool>, wide: Memo<bool>) -> impl IntoElement {
 	let prefs = stage.options;
 	let show = stage.menu;
 	let choices = [nsh_core::prelude::element_ref(), nsh_core::prelude::element_ref()];
@@ -46,7 +46,7 @@ pub(super) fn options(stage: Stage) -> impl IntoElement {
 				.items_center()
 				.justify_center()
 				.cursor_pointer()
-				.label("Usage display")
+				.label(move || if wide.get() { "Usage display" } else { "Graph options" })
 				.focusable(true)
 				.role(AccessibilityRole::Button)
 				.hover(|v| v.bg(rgba(0x8897ad35)))
@@ -54,10 +54,34 @@ pub(super) fn options(stage: Stage) -> impl IntoElement {
 		)
 		.child(
 			crate::material(
-				view().rounded(px(10.)).w(px(184.)).p(px(6.)),
+				view()
+					.rounded(px(10.))
+					.w(move || {
+						px(if show_layout.get() {
+							184.
+						} else {
+							settings::control_size(180.) + 18.
+						})
+					})
+					.p(px(6.)),
 				settings::overlay_material(),
 				settings::overlay_clear_glass(),
 			)
+			.child(when(
+				move || !wide.get(),
+				move || {
+					view()
+						.items_center()
+						.gap(px(5.))
+						.pb(px(6.))
+						.child(when(
+							move || !show_layout.get(),
+							move || super::controls::layout(stage),
+						))
+						.child(super::controls::presentation(stage))
+						.child(view().w_full().h(px(0.5)).bg(rgba(0x88888844)))
+				},
+			))
 			.children(["Tokens", "Agent time"].into_iter().enumerate().map(move |(i, name)| {
 				button(
 					if i == 0 { "Compare agent tokens" } else { "Compare agent time" },

@@ -206,7 +206,15 @@ impl Layout {
 	}
 
 	pub(super) fn identity_bounds(self, actions: f32, title_lines: usize) -> Option<[f32; 4]> {
-		(self.labels() && !self.points()).then(|| {
+		if self.points() {
+			// Keep the slot number while one line still fits in the overview
+			// row. Denser views retain a single point per agent.
+			let dot = self.point_size();
+			let top = dot + 2. / self.zoom;
+			let bottom = top + self.title_line() / self.zoom;
+			return (bottom <= OVERVIEW_HEIGHT).then_some([0., top, dot, bottom]);
+		}
+		self.labels().then(|| {
 			let (left, top) = self.header_origin(actions);
 			let top = top
 				+ (self.spacing(PORTRAIT_HEIGHT)
@@ -368,6 +376,16 @@ impl Rect {
 #[cfg(test)]
 mod tests {
 	use super::Layout;
+	#[test]
+	fn point_labels_follow_the_available_row_height() {
+		assert!(Layout::new(0.10).identity_bounds(0., 0).is_none());
+		let compact = Layout::new(0.24);
+		assert!(compact.points());
+		let [_, top, _, bottom] = compact.identity_bounds(0., 0).expect("a readable slot number");
+		assert!(top > compact.point_size() && bottom <= super::OVERVIEW_HEIGHT);
+		assert!(compact.with_text_scale(3.).identity_bounds(0., 0).is_none());
+	}
+
 	#[test]
 	fn small_labels_are_legible_during_the_dot_to_avatar_transition() {
 		let compact = Layout::new(0.32);

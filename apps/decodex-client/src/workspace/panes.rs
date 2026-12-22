@@ -3,8 +3,8 @@ use super::{RAIL, motion, settings};
 use nsh_core::{
 	Cursor,
 	prelude::{
-		Accessible, Interactive, KeyEvent, MouseButton, MouseEvent, ParentElement, PressEvent,
-		Signal, Styled, View, global, px, rgba, view, window,
+		Accessible, Interactive, KeyEvent, ParentElement, PointerEvents, PressEvent,
+		ResponderEvent, Signal, Styled, TouchClaim, View, global, px, rgba, stored, view,
 	},
 };
 
@@ -69,11 +69,11 @@ impl Panels {
 		if self.dragging.is_some() { 0. } else { motion() }
 	}
 
-	fn resize(&mut self, x: f32, y: f32, w: f32, _h: f32) {
+	fn resize(&mut self, start: f32, dx: f32, dy: f32) {
 		match self.dragging {
-			Some(Pane::Navigation) => self.left = (x - 4.).clamp(160., 480.),
-			Some(Pane::Collaboration) => self.right = (w - x - 4.).clamp(160., 480.),
-			Some(Pane::Dock) => self.bottom = (y - 40.).clamp(120., 640.),
+			Some(Pane::Navigation) => self.left = (start + dx).clamp(160., 480.),
+			Some(Pane::Collaboration) => self.right = (start - dx).clamp(160., 480.),
+			Some(Pane::Dock) => self.bottom = (start + dy).clamp(120., 640.),
 			None => {},
 		}
 	}
@@ -143,25 +143,17 @@ pub(super) fn bind(client: crate::Client) {
 	});
 }
 
-pub(super) fn track_drag(event: &MouseEvent) {
-	let panels = global::<Panels>();
-	if panels.get_untracked().dragging.is_none() {
-		return;
-	}
-	let pos = event.page_position;
-	let size = window();
-	panels.update(|p| {
-		if event.pressed_button == Some(MouseButton::Left) {
-			p.resize(pos.x.0, pos.y.0, size.width.0, size.height.0)
-		} else {
-			p.dragging = None
-		}
-	})
-}
-
 pub(super) fn divider(pane: Pane, visible: Signal<f32>) -> View {
 	let panels = global::<Panels>();
 	let horizontal = pane == Pane::Dock;
+	let initial = stored(0.);
+	let resize = move |e: &ResponderEvent| {
+		// The gesture delta stops at the last move. The mouse can travel
+		// further before the release arrives.
+		let origin = e.gesture.origin;
+		panels
+			.update(|p| p.resize(initial.get(), e.page.x.0 - origin.x.0, e.page.y.0 - origin.y.0));
+	};
 	let label = match pane {
 		Pane::Navigation => "Resize sidebar",
 		Pane::Collaboration => "Resize Collaboration",
@@ -194,13 +186,28 @@ pub(super) fn divider(pane: Pane, visible: Signal<f32>) -> View {
 		.focus_visible(|v| v.bg(rgba(0x719bdf60)))
 		.child(
 			view()
+				.pointer_events(PointerEvents::None)
 				.w(px(if horizontal { 32. } else { 2. }))
 				.h(px(if horizontal { 3. } else { 28. }))
 				.rounded_full()
 				.bg(rgba(0x80889824)),
 		)
-		.on_press_down(move |e: &PressEvent| {
-			focus(Some(pane));
+		.claim_touches(TouchClaim::on_start())
+		.keep_touches(true)
+		.on_responder_grant(move |_: &ResponderEvent| {
+			initial.replace(visible.get_untracked());
+			panels.update(|p| {
+				p.focused = Some(pane);
+				p.dragging = Some(pane);
+			});
+		})
+		.on_responder_move(resize)
+		.on_responder_release(move |e: &ResponderEvent| {
+			resize(e);
+			panels.update(|p| p.dragging = None);
+		})
+		.on_responder_terminate(move |_: &ResponderEvent| panels.update(|p| p.dragging = None))
+		.on_press(move |e: &PressEvent| {
 			if e.clicks == 2 {
 				let defaults = Panels::default();
 				panels.update(|p| match pane {
@@ -208,11 +215,8 @@ pub(super) fn divider(pane: Pane, visible: Signal<f32>) -> View {
 					Pane::Collaboration => p.right = defaults.right,
 					Pane::Dock => p.bottom = defaults.bottom,
 				})
-			} else {
-				panels.update(|p| p.dragging = Some(pane))
 			}
-		})
-		.on_press_up(move || panels.update(|p| p.dragging = None));
+		});
 	match pane {
 		Pane::Navigation => v.top(px(8.)).bottom(px(8.)).w(px(8.)).left(move || px(visible.get())),
 		Pane::Collaboration =>
@@ -275,12 +279,87 @@ mod tests {
 		assert_eq!(p.right_slot(672., false), 248.);
 	}
 	#[test]
+	fn a_dock_drag_uses_the_release_position_outside_the_handle() {
+		use nsh_core::{
+			ApproxTextEngine, Core, MountItem, PointerType, ROOT_ID, TouchEvent, TouchPhase,
+			TouchPoint, element::Root, prelude::*,
+		};
+		struct Dock;
+		impl Component for Dock {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let panels = global::<Panels>();
+				view().child(divider(Pane::Dock, signal(320.))).child(text(move || {
+					let p = panels.get();
+					format!("{} {:?}", p.bottom, p.dragging)
+				}))
+			}
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(900.), px(650.)));
+		core.mount_root(&Root::new::<Dock>(|| ()));
+		let batch = core.commit().expect("mounted Dock");
+		let target = batch
+			.items
+			.iter()
+			.find_map(|item| match item {
+				MountItem::ViewProps { id, props, .. }
+					if props.accessibility.label.as_deref() == Some("Resize Dock") =>
+					Some(*id),
+				_ => None,
+			})
+			.expect("Dock divider");
+		for (phase, dt, dy, expected) in [
+			(TouchPhase::Start, 0., 0., "320 Some(Dock)"),
+			(TouchPhase::Move, 15., -27., "293 Some(Dock)"),
+			(TouchPhase::Move, 30., -60., "260 Some(Dock)"),
+			(TouchPhase::End, 45., -70., "250 None"),
+		] {
+			let touch = TouchEvent {
+				phase,
+				timestamp: dt,
+				modifiers: Default::default(),
+				activated: None,
+				points: vec![TouchPoint {
+					id: 1,
+					target,
+					path: if phase == TouchPhase::Start { vec![target] } else { vec![] },
+					page: point(px(450.), px(356. + dy)),
+					location: point(px(450.), px(4. + dy)),
+					changed: true,
+					pointer_type: PointerType::Mouse,
+					pressure: 0.5,
+					tilt_x: 0.,
+					tilt_y: 0.,
+					coalesced: vec![],
+					eraser: false,
+					barrel: false,
+				}],
+			};
+			core.component_event(ROOT_ID, EventKind::Touch, &EventPayload::Touch(Box::new(touch)));
+			let updates = core.commit().expect("drag update");
+			assert!(
+				updates
+					.items
+					.iter()
+					.any(|item| matches!(item, MountItem::Text{text,..} if text.text == expected)),
+				"expected {expected} at {phase:?}"
+			);
+		}
+	}
+
+	#[test]
 	fn drag_does_not_resize_neighbors() {
 		let mut p = Panels { dragging: Some(Pane::Navigation), ..Default::default() };
-		p.resize(300., 600., 1200., 900.);
+		p.resize(240., 56., 600.);
 		assert_eq!((p.left, p.right, p.bottom), (296., 240., 320.));
 		p.dragging = Some(Pane::Dock);
-		p.resize(500., 200., 1200., 900.);
+		p.resize(320., 500., -160.);
 		assert_eq!((p.left, p.right, p.bottom), (296., 240., 160.));
+		p.dragging = Some(Pane::Collaboration);
+		p.resize(240., 16., 175.);
+		p.resize(240., 40., 195.);
+		assert_eq!((p.left, p.right, p.bottom), (296., 200., 160.));
 	}
 }

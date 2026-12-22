@@ -78,7 +78,13 @@ impl Graph {
 				left - GRID,
 				top - GRID,
 				right + GRID,
-				bottom + GRID + CAPTION_HEIGHT / (2. * self.layout.zoom),
+				bottom
+					+ GRID
+					+ if self.layout.points() {
+						0.
+					} else {
+						CAPTION_HEIGHT / (2. * self.layout.zoom)
+					},
 			];
 
 			if let Some(scope) = self.scopes.iter_mut().find(|g| &g.id == project) {

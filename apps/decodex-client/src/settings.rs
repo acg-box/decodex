@@ -33,10 +33,10 @@ use nsh_core::{
 	prelude::{
 		AccessibilityRole, AccessibilityState, Accessible, AnyElement, ComponentBuilder, Element,
 		ElementRef, FluentBuilder, FontWeight, Interactive, IntoElement, KeyOptions, Owner,
-		ParentElement, PointerEvents, PressEvent, Signal, SignalEquals, Stored, Styled, Text, View,
-		batch, dynamic, effect, element_ref, font_scale, global, measure_text, next_frame,
-		on_key_with, provide_context, px, rgb, rgba, signal, signal_with, spawn, stored, text,
-		untracked, use_context, view,
+		ParentElement, PointerEvents, PressEvent, ResponderEvent, Signal, SignalEquals, Stored,
+		Styled, Text, TouchClaim, View, batch, dynamic, effect, element_ref, font_scale, global,
+		measure_text, next_frame, on_key_with, provide_context, px, rgb, rgba, signal, signal_with,
+		spawn, stored, text, untracked, use_context, view,
 	},
 };
 use objc2_foundation::{NSString, NSUserDefaults};
@@ -666,16 +666,6 @@ pub(crate) fn segmented<T: Copy + PartialEq + 'static>(
 	};
 	let skip_click = stored(false);
 	view()
-		.on_mouse_move(move |event: &nsh_core::prelude::MouseEvent| {
-			if let Some(mut state) = drag.get_untracked() {
-				if event.pressed_button == Some(nsh_core::prelude::MouseButton::Left) {
-					state.place(event.page_position.x.0, width, last);
-					drag.set(Some(state));
-				} else {
-					drag.set(None);
-				}
-			}
-		})
 		.flex_row()
 		.relative()
 		.flex_none()
@@ -719,16 +709,23 @@ pub(crate) fn segmented<T: Copy + PartialEq + 'static>(
 				.ease_out()
 				.hover(|s| s.bg(rgba(tint())))
 				.focus_visible(|s| s.bg(rgba(accent_fill(0x50))))
-				.on_press_down(move |event: &PressEvent| {
+				.claim_touches(TouchClaim::on_start())
+				.keep_touches(true)
+				.on_responder_grant(move |event: &ResponderEvent| {
 					skip_click.replace(false);
-					if event.clicks > 0 {
-						drag.set(Some(SegmentDrag::new(event.page_position.x.0, index)));
+					drag.set(Some(SegmentDrag::new(event.page.x.0, index)));
+				})
+				.on_responder_move(move |event: &ResponderEvent| {
+					if let Some(mut gesture) = drag.get_untracked() {
+						gesture.place(event.page.x.0, width, last);
+						drag.set(Some(gesture));
 					}
 				})
-				.on_press_up(move |event: &PressEvent| {
+				.on_responder_terminate(move |_: &ResponderEvent| drag.set(None))
+				.on_responder_release(move |event: &ResponderEvent| {
 					if let Some(mut gesture) = drag.get_untracked() {
 						drag.set(None);
-						gesture.place(event.page_position.x.0, width, last);
+						gesture.place(event.page.x.0, width, last);
 						if gesture.moved {
 							skip_click.replace(true);
 							choose(gesture.value.round() as usize);

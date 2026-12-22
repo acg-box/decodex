@@ -438,7 +438,6 @@ fn shell(client: Client) -> View {
 		.text_color(|| rgb(settings::ink()))
 		.relative()
 		.overflow_hidden()
-		.on_mouse_move(panes::track_drag)
 		.child(backdrop())
 		.child(
 			arrival.reveal(
@@ -574,6 +573,36 @@ fn backdrop() -> View {
 		}))
 }
 
+fn work_progress(
+	client: Client,
+	progress: Signal<f32>,
+	progress_height: Signal<f32>,
+) -> impl IntoElement {
+	// Opening the graph unmounts the panel, but does not change the user's choice.
+	let progress_expanded = signal(false);
+	when(
+		move || progress.get() > 0.,
+		move || {
+			view()
+				.flex_none()
+				.overflow_hidden()
+				.max_h(move || {
+					if progress.get() < 1. {
+						px(progress_height.get() * progress.get())
+					} else {
+						nsh_core::element::window().height
+					}
+				})
+				.child(
+					view()
+						.flex_none()
+						.on_layout(move |b: &Bounds<Points>| progress_height.set(b.size.height.0))
+						.child(islands::progress(client, progress_expanded)),
+				)
+		},
+	)
+}
+
 fn chat(client: Client, left: Memo<f32>, right: Memo<f32>) -> View {
 	let offset = computed(move || {
 		panes::column_inset(nsh_core::element::window().width.0, left.get(), right.get())
@@ -603,6 +632,9 @@ fn chat(client: Client, left: Memo<f32>, right: Memo<f32>) -> View {
 		}
 	};
 	let dock_height = extent(move || if docked.get() { dock_size() } else { 0. });
+	// Clip progress as the Dock opens. Hiding it first would briefly grow the
+	// list, putting a reader near the end back into automatic end following.
+	let progress = extent(move || if docked.get() { 0. } else { 1. });
 	let column = move || {
 		view()
 			.min_w_0()
@@ -674,17 +706,7 @@ fn chat(client: Client, left: Memo<f32>, right: Memo<f32>) -> View {
 						.child(requests::panel(client))
 						.child(crate::prompt::panel(client)),
 				)
-				.child(when(
-					move || !docked.get(),
-					move || {
-						view()
-							.flex_none()
-							.on_layout(move |b: &Bounds<Points>| {
-								progress_height.set(b.size.height.0)
-							})
-							.child(islands::progress(client))
-					},
-				))
+				.child(work_progress(client, progress, progress_height))
 				.child(
 					view()
 						.flex_none()

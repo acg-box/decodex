@@ -263,8 +263,8 @@ impl Input {
 			forest.into_iter().flatten().collect()
 		};
 		let available = (
-			(self.viewport.0 - 2. * FRAME_INSET).max(self.width),
-			(self.viewport.1 - 2. * FRAME_INSET).max(320.),
+			(self.viewport.0 - 2. * FRAME_INSET).max(1.),
+			(self.viewport.1 - 2. * FRAME_INSET).max(1.),
 		);
 		let block = match self.mode {
 			Mode::Tree | Mode::Grouped => Block::pack(
@@ -305,9 +305,18 @@ impl Input {
 		let mut blocks = Vec::new();
 		let mut directions = Vec::new();
 		let branch_groups = self.grouped_branches(branches);
+		// With two independent teams the radial axis is arbitrary. Use the
+		// long axis of a shallow Dock so the names can stay in view.
+		let start =
+			if root.is_none() && branch_groups.len() == 2 && self.viewport.0 > 2. * self.viewport.1
+			{
+				-2. * FRAC_PI_2
+			} else {
+				-FRAC_PI_2
+			};
 
 		for (index, group) in branch_groups.iter().enumerate() {
-			let angle = -FRAC_PI_2 + index as f32 * TAU / branch_groups.len() as f32;
+			let angle = start + index as f32 * TAU / branch_groups.len() as f32;
 			let (x, y) = (angle.cos(), angle.sin());
 			let horizontal = x.abs() > y.abs();
 			let mut block = Block::siblings(
@@ -669,6 +678,32 @@ mod tests {
 		positions.iter().fold((0_f32, 0_f32), |(w, h), &(i, x, y)| {
 			(w.max(x + WIDTH), h.max(y + f32::from_bits(input.nodes[i].2)))
 		})
+	}
+
+	#[test]
+	fn two_radial_groups_use_the_long_axis_in_a_short_dock() {
+		let mut input = Input {
+			mode: Mode::Radial,
+			nodes: (0..6)
+				.map(|i| {
+					(format!("A{i}"), (i >= 2).then(|| "Field Notes".into()), 112_f32.to_bits())
+				})
+				.collect(),
+			edges: vec![(0, 1), (2, 3), (2, 4), (2, 5)],
+			viewport: (768., 198.),
+			..Input::default()
+		};
+		let groups = |p: &[(usize, f32, f32)]| {
+			let xy = |i| p.iter().find(|&&(n, _, _)| n == i).unwrap();
+			let a = xy(0);
+			let b = xy(2);
+			((a.1 - b.1).abs(), (a.2 - b.2).abs())
+		};
+		let (x, y) = groups(&input.arrange());
+		assert!(x > y);
+		input.viewport = (768., 730.);
+		let (x, y) = groups(&input.arrange());
+		assert!(y > x);
 	}
 
 	#[test]

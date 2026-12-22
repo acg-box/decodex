@@ -6,7 +6,7 @@ use crate::{
 };
 use nsh_core::prelude::{
 	AccessibilityRole, Accessible, FontWeight, Interactive, Painter, ParentElement, PointerEvents,
-	Styled, View, canvas, computed, dynamic, px, rgb, rgba, text, view, when,
+	Signal, Styled, View, canvas, computed, dynamic, px, rgb, rgba, text, view, when,
 };
 
 pub(super) fn button(label: &'static str, click: impl Fn() + 'static) -> View {
@@ -41,10 +41,43 @@ fn group() -> View {
 		.rounded(px(9.))
 		.bg(|| rgba(if crate::dark() { 0xffffff08 } else { 0x26193008 }))
 }
+pub(super) fn layout(s: Stage) -> impl nsh_core::prelude::IntoElement {
+	let current = computed(move || s.options.get().mode);
+	dynamic(move || {
+		settings::segmented(
+			"Graph layout",
+			&Mode::ALL.map(|m| (m, m.label())),
+			current.get(),
+			Some(60.),
+			move |mode, _| {
+				s.switch_layout(mode);
+				s.menu.set(false);
+			},
+		)
+	})
+}
+pub(super) fn presentation(s: Stage) -> impl nsh_core::prelude::IntoElement {
+	let current = computed(move || s.options.get().presentation);
+	dynamic(move || {
+		settings::segmented(
+			"Agent view",
+			&[(Presentation::Links, "Links"), (Presentation::Together, "Together")],
+			current.get(),
+			Some(60.),
+			move |mode, _| {
+				s.switch_presentation(mode);
+				s.menu.set(false);
+			},
+		)
+	})
+}
+
 pub(super) fn toolbar(s: Stage) -> View {
 	let width = computed(move || s.viewport.get().0);
-	let option = computed(move || s.options.get().mode);
-	let presentation = computed(move || s.options.get().presentation);
+	// Keep Frame agents and zoom within reach. Move only the segmented
+	// controls that cannot fit into the existing settings popover.
+	let wide = computed(move || width.get() >= 354. + settings::control_size(300.));
+	let show_layout = computed(move || width.get() >= 300. + settings::control_size(180.));
 	let client = s.client;
 	view()
 		.w_full()
@@ -52,43 +85,13 @@ pub(super) fn toolbar(s: Stage) -> View {
 		.flex_none()
 		.flex_row()
 		.items_center()
-		.gap(px(8.))
+		.gap(move || px(if wide.get() { 8. } else { 6. }))
 		.px(px(8.))
 		.test_id("relations-toolbar")
+		.child(when(show_layout, move || layout(s)))
+		.child(when(wide, move || presentation(s)))
 		.child(when(
-			move || width.get() >= 376.,
-			move || {
-				dynamic(move || {
-					settings::segmented(
-						"Graph layout",
-						&Mode::ALL.map(|m| (m, m.label())),
-						option.get(),
-						Some(60.),
-						move |mode, _| {
-							s.switch_layout(mode);
-						},
-					)
-				})
-			},
-		))
-		.child(when(
-			move || width.get() >= 654.,
-			move || {
-				dynamic(move || {
-					settings::segmented(
-						"Agent view",
-						&[(Presentation::Links, "Links"), (Presentation::Together, "Together")],
-						presentation.get(),
-						Some(60.),
-						move |mode, _| {
-							s.switch_presentation(mode);
-						},
-					)
-				})
-			},
-		))
-		.child(when(
-			move || width.get() >= 692.,
+			move || width.get() >= 392. + settings::control_size(300.),
 			move || {
 				dynamic(move || {
 					let picked = s.picked.get();
@@ -112,22 +115,19 @@ pub(super) fn toolbar(s: Stage) -> View {
 			},
 		))
 		.child(view().flex_1())
-		.child(when(
-			move || width.get() >= 530.,
-			move || {
-				group()
-					.child(tile("arrange", "Restore automatic layout", move || s.arrange()))
-					.child(tile("fit", "Frame agents (minimum 5%)", move || s.fit(Target::All)))
-					.child(dynamic(move || {
-						tile(
-							if s.options.get().legend { "eye-slash" } else { "eye" },
-							if s.options.get().legend { "Hide legend" } else { "Show legend" },
-							move || s.options.update(|p| p.legend = !p.legend),
-						)
-					}))
-					.child(super::usage::options(s))
-			},
-		))
+		.child(
+			group()
+				.child(tile("arrange", "Restore automatic layout", move || s.arrange()))
+				.child(tile("fit", "Frame agents (minimum 5%)", move || s.fit(Target::All)))
+				.child(dynamic(move || {
+					tile(
+						if s.options.get().legend { "eye-slash" } else { "eye" },
+						if s.options.get().legend { "Hide legend" } else { "Show legend" },
+						move || s.options.update(|p| p.legend = !p.legend),
+					)
+				}))
+				.child(super::usage::options(s, show_layout, wide)),
+		)
 		.child(
 			group()
 				.child(
@@ -209,25 +209,38 @@ fn legend_lights() -> View {
 	)
 }
 
-pub(super) fn legend(stage: Stage) -> View {
+pub(super) fn legend(stage: Stage, height: Signal<f32>) -> View {
+	let compact = computed(move || height.get() < 400.);
+	let short = computed(move || height.get() < super::MIN_DISTRIBUTION_HEIGHT);
 	let open = computed(move || stage.options.get().legend);
-	view()
-		.absolute()
-		.left(px(12.))
-		.right(px(12.))
-		.bottom(px(12.))
-		.pointer_events(PointerEvents::None)
-		.child(crate::motion::disclosure(open, None, move || {
+	let metrics = computed(move || {
+		!short.get()
+			&& (!compact.get()
+				|| stage.source.with(|s| {
+					s.rows.iter().any(|r| r.brief.tokens.is_some() || r.brief.time().is_some())
+				}))
+	});
+	view().flex_none().w_full().px(px(12.)).pointer_events(PointerEvents::None).child(
+		crate::motion::disclosure(open, None, move || {
 			view()
 				.w_full()
 				.min_w_0()
 				.flex_none()
 				.items_end()
-				.gap(px(5.))
+				.style_when(compact, |s| s.flex_row().flex_wrap().justify_end().items_center())
+				.pb(px(8.))
+				.gap_x(px(12.))
+				.gap_y(px(5.))
+				.style_when(short, |s| s.gap_y(px(2.)).pb(px(2.)))
 				.child(legend_links())
 				.child(dynamic(legend_lights))
-				.child(legend_text("Bars: tokens, time, speed"))
-				.child(legend_text("Scales: tokens 2M, time 30 min, speed 100 tok/s"))
-				.child(legend_text("Display scales show neither limits nor completion"))
-		}))
+				.child(when(metrics, || {
+					vec![
+						legend_text("Bars: tokens, time, speed"),
+						legend_text("Scales: tokens 2M, time 30 min, speed 100 tok/s"),
+						legend_text("Display scales show neither limits nor completion"),
+					]
+				}))
+		}),
+	)
 }

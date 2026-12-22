@@ -83,6 +83,27 @@ pub(super) struct Sprite {
 	pub drawing: Drawing,
 	pub theme: ColorScheme,
 }
+// A refit can change the zoom and rerun layout during the same switch.
+// Preserve the screen positions and clock across those updates.
+#[derive(PartialEq)]
+pub(super) struct Travel {
+	pub start: Instant,
+	origins: BTreeMap<String, (f32, f32)>,
+}
+impl Travel {
+	fn new(graph: &Graph, camera: Camera, start: Instant) -> Self {
+		let origins = graph
+			.nodes
+			.iter()
+			.map(|n| {
+				let (x, y) = n.connection_center();
+				(n.key.clone(), (x * camera.zoom + camera.pan.0, y * camera.zoom + camera.pan.1))
+			})
+			.collect();
+		Self { start, origins }
+	}
+}
+
 struct ZoomAnchor {
 	key: String,
 	at: (f32, f32),
@@ -96,6 +117,30 @@ struct Drag {
 	clicks: u32,
 	node: Option<String>,
 }
+// Share only the camera and manual placements across Dock mounts. Discovery,
+// actors, the layout cache and frame callbacks stop when the Dock closes.
+#[derive(Clone, Copy)]
+struct Arrangement {
+	camera: Signal<Camera>,
+	viewport: Signal<(f32, f32)>,
+	positions: Signal<Positions>,
+	parked: Stored<Positions>,
+	layout_viewport: Stored<(f32, f32)>,
+	fixed: Stored<bool>,
+}
+impl Default for Arrangement {
+	fn default() -> Self {
+		Self {
+			camera: signal(Camera::default()),
+			viewport: signal((0., 0.)),
+			positions: signal(Positions::new()),
+			parked: stored(Positions::new()),
+			layout_viewport: stored((0., 0.)),
+			fixed: stored(false),
+		}
+	}
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Stage {
 	pub client: Client,
@@ -107,7 +152,7 @@ pub(super) struct Stage {
 	pub picked: Signal<Inspection>,
 	pub hover: Signal<Option<String>>,
 	pub actors: Stored<BTreeMap<String, Sprite>>,
-	pub travel: Signal<Option<Instant>>,
+	pub travel: Signal<Option<Rc<Travel>>>,
 	pub positions: Signal<Positions>,
 	parked: Stored<Positions>,
 	pub menu: Signal<bool>,
@@ -121,8 +166,9 @@ pub(super) struct Stage {
 	last_modes: Stored<Option<(Mode, Presentation)>>,
 }
 impl Stage {
-	fn new(client: Client) -> Self {
-		let source = data::observe(client);
+	fn new(client: Client, source: Memo<Rc<Source>>) -> Self {
+		let Arrangement { camera, viewport, positions, parked, layout_viewport, fixed } =
+			global::<Arrangement>().get_untracked();
 		let empty = Graph {
 			layout: Layout::new(1.),
 			nodes: vec![],
@@ -134,20 +180,20 @@ impl Stage {
 			client,
 			source,
 			options: global::<Preferences>(),
-			camera: signal(Camera::default()),
-			viewport: signal((0., 0.)),
+			camera,
+			viewport,
 			picture: signal(Frame(Rc::new(empty))),
 			picked: global::<Inspection>(),
 			hover: signal(None),
 			actors: stored(BTreeMap::new()),
 			travel: signal(None),
-			positions: signal(Positions::new()),
-			parked: stored(Positions::new()),
+			positions,
+			parked,
 			menu: signal(false),
 			placement: stored(Cache::default()),
-			layout_viewport: stored((0., 0.)),
+			layout_viewport,
 			expanded: stored(crate::workspace::dock_expanded()),
-			fixed: stored(false),
+			fixed,
 			drag: stored(None),
 			zoom_anchor: stored(None),
 			frame_id: signal(0),
@@ -160,36 +206,32 @@ impl Stage {
 	fn travel(
 		self,
 		mut graph: Graph,
-		previous: Frame,
 		source: Rc<Source>,
-		camera: Camera,
+		motion: Rc<Travel>,
 		presentation: Presentation,
-		now: Instant,
 	) {
 		let stage = self;
-		stage.travel.set(Some(now));
-		let pan = stage.camera.get_untracked().pan;
+		let target = stage.camera.get_untracked();
 		let starts: Vec<_> = graph
 			.nodes
 			.iter()
 			.map(|node| {
-				let Some(old) = previous.0.nodes.iter().find(|n| n.key == node.key) else {
+				let Some(&(x, y)) = motion.origins.get(&node.key) else {
 					return node.navigation;
 				};
-				let a = old.connection_center();
-				let b = node.connection_center();
+				let (cx, cy) = node.connection_center();
 				(
-					node.x + a.0 - b.0 + (camera.pan.0 - pan.0) / camera.zoom,
-					node.y + a.1 - b.1 + (camera.pan.1 - pan.1) / camera.zoom,
+					node.x + (x - target.pan.0) / target.zoom - cx,
+					node.y + (y - target.pan.1) / target.zoom - cy,
 				)
 			})
 			.collect();
 		let duration = if presentation == Presentation::Together { 0.56 } else { 0.20 };
 		spawn(async move {
-			loop {
-				let t = ((next_frame().await.saturating_duration_since(now).as_secs_f32())
-					/ duration)
-					.min(1.);
+			let mut now = Instant::now();
+			while stage.travel.with_untracked(Option::is_some) {
+				let t =
+					(now.saturating_duration_since(motion.start).as_secs_f32() / duration).min(1.);
 				let p = 1. - (1. - t).powi(3);
 				for (n, from) in graph.nodes.iter_mut().zip(&starts) {
 					n.x = from.0 + (n.navigation.0 - from.0) * p;
@@ -203,6 +245,7 @@ impl Stage {
 					stage.travel.set(None);
 					break;
 				}
+				now = next_frame().await;
 			}
 		});
 	}
@@ -288,9 +331,6 @@ impl Stage {
 				let changed = prior.is_some_and(|v| v != (mode, presentation));
 				let gather = prior.is_some_and(|(_, p)| p != presentation);
 				let camera = stage.camera.get_untracked();
-				if changed && !previous.0.nodes.is_empty() {
-					stage.fixed.replace(true);
-				}
 				let fit = !stage.fixed.get() || stage.layout_viewport.get() == (0., 0.);
 				if fit {
 					stage.layout_viewport.replace(viewport);
@@ -328,6 +368,7 @@ impl Stage {
 					});
 				}
 				if changed
+					&& !fit
 					&& let Some(old) = stage.anchor(&previous.0, viewport, gather)
 					&& let Some(new) = graph.nodes.iter().find(|n| n.key == old.key)
 				{
@@ -345,10 +386,14 @@ impl Stage {
 					}
 					stage.camera.set(target);
 				}
-				if changed && !reduced && !previous.0.nodes.is_empty() {
-					stage.travel(graph, previous, source, camera, presentation, now);
-				} else {
+				if reduced || previous.0.nodes.is_empty() {
 					stage.travel.set(None);
+				} else if changed {
+					stage.travel.set(Some(Rc::new(Travel::new(&previous.0, camera, now))));
+				}
+				if let Some(motion) = stage.travel.get_untracked() {
+					stage.travel(graph, source, motion, presentation);
+				} else {
 					stage.placement.with(|cache| cache.connect(&mut graph));
 					let moving = graph.nodes.iter().any(|n| n.activity.moving);
 					stage.picture.set(Frame(Rc::new(graph)));
@@ -409,15 +454,19 @@ impl Stage {
 		let next = (bounds.size.width.0, bounds.size.height.0);
 		let previous = self.viewport.get_untracked();
 		let expanded = crate::workspace::dock_expanded();
-		// Expanding an untouched Dock still uses automatic framing. Only a
-		// camera the user moved needs its anchor held across the resize.
-		if previous != next && self.expanded.replace(expanded) != expanded && self.fixed.get() {
+		let toggled = self.expanded.replace(expanded) != expanded;
+		if previous != next && self.fixed.get() {
+			// Keep the same world point at the center as the inspector, window or
+			// legend changes size. Expanding the Dock follows the chosen agent.
 			let graph = self.picture.get_untracked();
-			if let Some(node) = self.anchor(&graph.0, previous, false) {
-				self.camera.update(|camera| {
-					camera.center((node.x + node.width() / 2., node.y + node.height() / 2.), next)
-				});
+			let mut camera = self.camera.get_untracked();
+			if toggled && let Some(node) = self.anchor(&graph.0, previous, false) {
+				camera.center((node.x + node.width() / 2., node.y + node.height() / 2.), next);
+			} else {
+				camera.pan.0 += (next.0 - previous.0) / 2.;
+				camera.pan.1 += (next.1 - previous.1) / 2.;
 			}
+			self.camera.set(camera);
 		}
 		self.viewport.set(next);
 	}
@@ -432,12 +481,16 @@ impl Stage {
 	}
 
 	pub fn fit(self, target: Target<'_>) {
-		let options = self.options.get_untracked();
+		self.travel.set(None);
 		if matches!(target, Target::All) {
-			self.layout_viewport.replace(self.viewport.get_untracked());
+			// Keep fitting on the next resize or layout switch without undoing drags.
+			self.fixed.replace(false);
+			self.frame_id.update(|id| *id += 1);
+			return;
 		}
+		let options = self.options.get_untracked();
 		let positions = self.positions.get_untracked();
-		self.fixed.replace(true);
+		self.manual();
 		self.frame(
 			&self.source.get_untracked(),
 			Plan {
@@ -455,23 +508,43 @@ impl Stage {
 		self.frame_id.update(|id| *id += 1);
 	}
 
-	pub fn pan_to(self, center: (f32, f32)) {
+	fn manual(self) {
 		self.fixed.replace(true);
+		if self.travel.with_untracked(Option::is_some) {
+			self.travel.set(None);
+			self.frame_id.update(|id| *id += 1);
+		}
+	}
+
+	pub fn pan_to(self, center: (f32, f32)) {
+		self.manual();
 		let viewport = self.viewport.get_untracked();
 		self.camera.update(|c| c.center(center, viewport));
 	}
 
 	pub fn arrange(self) {
 		self.positions.set(Positions::new());
-		self.fixed.replace(false);
-		self.frame_id.update(|id| *id += 1);
+		self.fit(Target::All);
 	}
 
 	pub fn zoom(self, next: f32, around: Option<(f32, f32)>) {
-		self.fixed.replace(true);
+		self.manual();
 		let (w, h) = self.viewport.get_untracked();
 		let at = around.unwrap_or((w / 2., h / 2.));
 		let old = self.camera.get_untracked();
+		let picked = self.picked.get_untracked();
+		if around.is_none() && !picked.key().is_empty() && next >= super::card::MAX_ZOOM {
+			// The toolbar has no pointer anchor. At full size keep the selection
+			// visible even when the old overview consisted of points.
+			self.zoom_anchor.replace(Some(ZoomAnchor {
+				key: picked.key().into(),
+				at,
+				relative: (0.5, 0.5),
+			}));
+			self.camera.update(|camera| camera.zoom_around(next, at));
+			self.frame_id.update(|id| *id += 1);
+			return;
+		}
 		let before = Layout::new(old.zoom);
 		let after = Layout::new(next.clamp(super::card::MIN_ZOOM, super::card::MAX_ZOOM));
 		// A tier change expands or collapses each actor's layout envelope.
@@ -535,7 +608,7 @@ impl Stage {
 				return;
 			}
 			drag.moved = true;
-			self.fixed.replace(true);
+			self.manual();
 			let Camera { zoom, pan } = drag.camera;
 			if let Some((key, (x, y))) = &drag.target {
 				self.positions.update(|map| {
@@ -600,7 +673,6 @@ impl Stage {
 	pub(super) fn inspect(self, edge: &super::Edge) {
 		let graph = self.picture.get_untracked().0;
 		if let Some(current) = graph.edges.iter().find(|e| e.id == edge.id) {
-			self.fixed.replace(true);
 			self.picked.set(graph.inspect(current));
 			crate::workspace::examine_graph();
 		}
@@ -635,7 +707,6 @@ impl Stage {
 				crate::workspace::expand_dock();
 			}
 		} else {
-			self.fixed.replace(true);
 			self.picked.set(Inspection::Actor {
 				key: row.key.clone(),
 				work: row.work.clone(),
@@ -648,7 +719,8 @@ impl Stage {
 
 pub(super) fn panel(client: Client) -> View {
 	crate::settings::retain_controls();
-	let stage = Stage::new(client);
+	let stage = Stage::new(client, data::observe(client));
+	let panel_height = signal(0_f32);
 	let time = signal(Instant::now());
 	effect(move || {
 		if !client.visible.get() || reduced_motion() {
@@ -695,7 +767,7 @@ pub(super) fn panel(client: Client) -> View {
 					Some((e.position.x.0, e.position.y.0)),
 				);
 			} else {
-				stage.fixed.replace(true);
+				stage.manual();
 				stage.camera.update(|c| {
 					c.pan.0 -= d.x.0;
 					c.pan.1 -= d.y.0;
@@ -730,17 +802,25 @@ pub(super) fn panel(client: Client) -> View {
 				_ => {},
 			}
 		})
-		.child(paint::layers(stage, time))
-		.child(controls::legend(stage));
+		.child(paint::layers(stage, time));
 	view()
 		.flex_1()
 		.min_h_0()
 		.min_w_0()
 		.relative()
 		.overflow_hidden()
+		.on_layout(move |bounds: &Bounds<Points>| panel_height.set(bounds.size.height.0))
 		.child(controls::toolbar(stage))
 		.child(canvas)
 		.child(paint::selection(stage))
 		.child(super::minimap::panel(stage))
-		.child(when(move || !stage.options.get().usage, move || super::usage::distribution(stage)))
+		.child(controls::legend(stage, panel_height))
+		.child(when(
+			move || {
+				!stage.options.get().usage && panel_height.get() >= super::MIN_DISTRIBUTION_HEIGHT
+			},
+			move || super::usage::distribution(stage),
+		))
 }
+
+#[cfg(test)] mod tests;

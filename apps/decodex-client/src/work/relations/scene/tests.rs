@@ -1,0 +1,136 @@
+use super::{
+	Client, Inspection, Stage, controls,
+	data::{Row, Source},
+};
+use nsh_core::{ApproxTextEngine, Core, MountBatch, MountItem, element::Root, prelude::*};
+use std::rc::Rc;
+
+struct Dock;
+impl Component for Dock {
+	type Event = NoEvent;
+	type Props = ();
+
+	fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+		let client = Client::new();
+		let open = signal(true);
+		let source = computed(|| {
+			Rc::new(Source {
+				rows: (1..=6)
+					.map(|n| {
+						let key = format!("A{n}");
+						Row {
+							key: key.clone(),
+							number: key.clone(),
+							work: key.clone(),
+							title: key.clone(),
+							task: key,
+							scope: String::new(),
+							workspace: None,
+							thread: None,
+							native: None,
+							brief: Default::default(),
+							status: "Idle".into(),
+						}
+					})
+					.collect(),
+				..Source::default()
+			})
+		});
+		view().child(controls::button("Toggle", move || open.update(|b| *b = !*b))).child(when(
+			open,
+			move || {
+				let stage = Stage::new(client, source);
+				stage.viewport.set((388., 180.));
+				stage.picked.set(Inspection::Actor {
+					key: "A6".into(),
+					work: "A6".into(),
+					native: None,
+				});
+				view()
+					.child(controls::toolbar(stage))
+					.child(controls::button("Enlarge", move || {
+						crate::workspace::expand_dock();
+						stage
+							.measure(&Bounds::new(point(px(0.), px(0.)), size(px(388.), px(520.))));
+					}))
+					.child(controls::button("Shorten", move || {
+						stage.viewport.set((340., 44.));
+					}))
+					.child(text(move || {
+						let (width, height) = stage.viewport.get();
+						let camera = stage.camera.get();
+						let frame = stage.picture.get();
+						if camera.zoom == 1. {
+							let Some(node) = frame.0.nodes.iter().find(|n| n.key == "A6") else {
+								return "Loading";
+							};
+							let rect = node.screen_rect(camera.zoom, camera.pan);
+							if (rect.x + rect.width / 2. - width / 2.).abs() < 1.
+								&& (rect.y + rect.height / 2. - height / 2.).abs() < 1.
+							{
+								if height > 500. {
+									"Focused in expanded Dock"
+								} else {
+									"Focused reviewer"
+								}
+							} else {
+								"Wrong agent"
+							}
+						} else if frame.0.nodes.len() == 6
+							&& frame.0.nodes.iter().all(|node| {
+								let (x, y) = node.connection_center();
+								(0. ..=width).contains(&(x * camera.zoom + camera.pan.0))
+									&& (0. ..=height).contains(&(y * camera.zoom + camera.pan.1))
+							}) {
+							if height < 48. {
+								"Visible above the legend"
+							} else {
+								"All six visible"
+							}
+						} else {
+							"Missing agents"
+						}
+					}))
+			},
+		))
+	}
+}
+
+#[test]
+fn a_narrow_dock_keeps_its_zoom_target_across_reopening_and_can_frame_everyone() {
+	let mut core = Core::new(ApproxTextEngine, size(px(388.), px(250.)));
+	core.mount_root(&Root::new::<Dock>(|| ()));
+	let first = core.commit().expect("open Dock");
+	let has = |batch: &MountBatch, expected: &str| {
+		batch
+			.items
+			.iter()
+			.any(|item| matches!(item,MountItem::Text{text,..} if text.text == expected))
+	};
+	let mut press = |batch: &MountBatch, label: &str| {
+		let id = batch
+			.items
+			.iter()
+			.find_map(|item| match item {
+				MountItem::ViewProps { id, props, .. }
+					if props.accessibility.label.as_deref() == Some(label) =>
+					Some(*id),
+				_ => None,
+			})
+			.unwrap_or_else(|| panic!("missing {label}"));
+		assert!(core.component_event(id, EventKind::Press, &EventPayload::None));
+		core.commit().expect("toolbar change")
+	};
+	assert!(has(&first, "All six visible"));
+	let focused = press(&first, "Reset zoom to 100%");
+	assert!(has(&focused, "Focused reviewer"));
+	press(&first, "Toggle");
+	let restored = press(&first, "Toggle");
+	assert!(has(&restored, "Focused reviewer"));
+	let enlarged = press(&restored, "Enlarge");
+	assert!(has(&enlarged, "Focused in expanded Dock"));
+	let framed = press(&restored, "Frame agents (minimum 5%)");
+	assert!(has(&framed, "All six visible"));
+	let short = press(&restored, "Shorten");
+	assert!(has(&short, "Visible above the legend"));
+}

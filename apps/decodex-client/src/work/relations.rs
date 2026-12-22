@@ -42,6 +42,8 @@ pub(super) fn panel(client: Client) -> View {
 
 const GRID: f32 = 16.;
 const FRAME_INSET: f32 = 16.;
+// Below this height the graph takes priority over usage bars and their scale.
+const MIN_DISTRIBUTION_HEIGHT: f32 = 170.;
 #[derive(Clone, PartialEq)]
 pub(super) struct Edge {
 	pub(super) id: String,

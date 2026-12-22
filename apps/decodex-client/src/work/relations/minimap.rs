@@ -2,9 +2,9 @@
 use super::{BTreeMap, BTreeSet, Graph, Mode, Node, Presentation, Stage, card};
 use crate::settings;
 use nsh_core::prelude::{
-	AccessibilityRole, Accessible, Interactive, IntoElement, MouseButton, MouseEvent, Painter,
-	ParentElement, PointerEvents, PressEvent, Styled, View, canvas, computed, dynamic, px, rgb,
-	rgba, stored, text, view, when,
+	AccessibilityRole, Accessible, Interactive, IntoElement, Painter, ParentElement, PointerEvents,
+	ResponderEvent, Styled, TouchClaim, View, canvas, computed, dynamic, px, rgb, rgba, stored,
+	text, view, when,
 };
 
 const WIDTH: f32 = 184.;
@@ -23,8 +23,8 @@ impl Projection {
 		let (width, height) = (bounds[2] - bounds[0], bounds[3] - bounds[1]);
 
 		if agents < MIN_AGENTS
-			|| viewport.0 <= 0.
-			|| viewport.1 <= 0.
+			|| viewport.0 < WIDTH + 2. * INSET
+			|| viewport.1 < HEIGHT + 2. * INSET
 			|| (width * zoom <= viewport.0 - 24. && height * zoom <= viewport.1 - 24.)
 		{
 			return None;
@@ -252,7 +252,15 @@ pub(super) fn panel(stage: Stage) -> impl IntoElement {
 	when(
 		move || project.with(Option::is_some),
 		move || {
-			let drag = stored(None::<(f32, f32)>);
+			let drag = stored(None::<((f32, f32), f32)>);
+			let pan = move |e: &ResponderEvent| {
+				let Some(((x, y), scale)) = drag.get() else { return };
+				let dx = e.page.x.0 - e.gesture.origin.x.0;
+				let dy = e.page.y.0 - e.gesture.origin.y.0;
+				if dx.hypot(dy) >= 3. {
+					stage.pan_to((x + dx / scale, y + dy / scale));
+				}
+			};
 			view()
 				.absolute()
 				.left(px(INSET))
@@ -266,40 +274,44 @@ pub(super) fn panel(stage: Stage) -> impl IntoElement {
 				.overflow_hidden()
 				.label("Graph overview. Click an area or drag the view rectangle to move.")
 				.test_id("relations-minimap")
-				.on_press_down(move |e: &PressEvent| {
-					let Some(p) = project.get_untracked() else {
-						return;
-					};
-					let pos = p.world((e.position.x.0, e.position.y.0));
-					let (w, h) = stage.viewport.get_untracked();
-					let c = stage.camera.get_untracked();
-					let offset =
-						((w / 2. - c.pan.0) / c.zoom - pos.0, (h / 2. - c.pan.1) / c.zoom - pos.1);
-					if offset.0.abs() < w / c.zoom / 2. && offset.1.abs() < h / c.zoom / 2. {
-						drag.replace(Some(offset));
-					} else {
-						stage.pan_to(pos);
-						drag.replace(Some((0., 0.)));
-					}
-				})
-				.on_mouse_move(move |e: &MouseEvent| {
-					if e.pressed_button != Some(MouseButton::Left) {
-						drag.replace(None);
-						return;
-					}
-					if let (Some(offset), Some(p)) = (drag.get(), project.get_untracked()) {
-						let (x, y) = p.world((e.position.x.0, e.position.y.0));
-						stage.pan_to((x + offset.0, y + offset.1));
-					}
-				})
-				.on_press_up(move || {
-					drag.replace(None);
-				})
 				.child(
 					canvas(move || project.get().map_or_else(Painter::new, |p| draw(stage, p)))
 						.absolute()
 						.inset_0()
 						.pointer_events(PointerEvents::None),
+				)
+				// Keep the map and its shortcut buttons as siblings. A label has
+				// its own local origin and must not also start a map drag.
+				.child(
+					view()
+						.absolute()
+						.inset_0()
+						.claim_touches(TouchClaim::on_start())
+						.keep_touches(true)
+						.on_responder_grant(move |e: &ResponderEvent| {
+							let Some(p) = project.get_untracked() else { return };
+							let pos = p.world((e.location.x.0, e.location.y.0));
+							let (w, h) = stage.viewport.get_untracked();
+							let c = stage.camera.get_untracked();
+							let center = ((w / 2. - c.pan.0) / c.zoom, (h / 2. - c.pan.1) / c.zoom);
+							let inside = (center.0 - pos.0).abs() < w / c.zoom / 2.
+								&& (center.1 - pos.1).abs() < h / c.zoom / 2.;
+							let start = if inside {
+								center
+							} else {
+								stage.pan_to(pos);
+								pos
+							};
+							drag.replace(Some((start, p.scale)));
+						})
+						.on_responder_move(pan)
+						.on_responder_release(move |e: &ResponderEvent| {
+							pan(e);
+							drag.replace(None);
+						})
+						.on_responder_terminate(move |_: &ResponderEvent| {
+							drag.replace(None);
+						}),
 				)
 				.child(dynamic(move || project.get().map_or_else(view, |p| targets(stage, p))))
 		},
@@ -318,6 +330,7 @@ mod tests {
 		assert!(Projection::new(bounds, 24, 1., (1_000., 700.)).is_some());
 		assert!(Projection::new(bounds, 103, 0.25, (1_000., 700.)).is_none());
 		assert!(Projection::new(bounds, 103, 1., (0., 0.)).is_none());
+		assert!(Projection::new(bounds, 36, 1., (900., 72.)).is_none());
 	}
 
 	#[test]
