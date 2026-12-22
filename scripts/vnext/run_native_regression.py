@@ -43,6 +43,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="dx-native-", dir="/tmp") as directory:
         fixture = Path(directory).resolve()
         (fixture / ".decodex-recap-fixture").write_text("isolated-recap\n")
+        (fixture / ".decodex-cold-settings-fixture").write_text("isolated-native-settings\n")
         (fixture / ".decodex-startup-config-fixture").write_text("isolated-native\n")
         environment.update(
             HOME=str(fixture),
@@ -60,6 +61,9 @@ def main() -> int:
         result = subprocess.run(command, cwd=ROOT, env=preparation, check=False)
         if result.returncode:
             return result.returncode
+        # The native CLI can refresh its plugin catalog on startup. Keep remote
+        # Git helpers out of account teardown and allow local fixture repositories.
+        (fixture / ".gitconfig").write_text('[protocol]\n\tallow = never\n[protocol "file"]\n\tallow = always\n')
         if args.desktop:
             environment["DECODEX_TEST_DESKTOP_APP"] = str(args.desktop.resolve(strict=True))
         if args.provider_recovery:

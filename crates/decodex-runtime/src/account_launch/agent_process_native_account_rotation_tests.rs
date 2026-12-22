@@ -49,7 +49,7 @@ impl Scenario<'_> {
 		let refill_ms = self.refill(&thread, &second, count).await;
 		let requests = self.requests;
 		let report = serde_json::json!({
-			"qualification_format":4,
+			"qualification_format":5,
 			"provider":"local_synthetic",
 			"native_runtime":"installed_codex",
 			"initial_start_to_completion_ms":initial_ms,
@@ -63,7 +63,7 @@ impl Scenario<'_> {
 			"requested_speed":"ultrafast",
 			"effective_speed_after_handover":"priority",
 			"effective_speed_after_refill":"ultrafast",
-			"native_speed_preference_preserved":true,
+			"native_speed_follows_target_default":true,
 			"quota_error":"usageLimitExceeded",
 			"quota_error_precedes_observation":true,
 			"disconnect_before_quota_refresh_preserves_queued_input":true,
@@ -358,8 +358,8 @@ impl Scenario<'_> {
 
 		assert_eq!(
 			settings.service_tier.as_deref(),
-			Some("ultrafast"),
-			"per-turn fallback must preserve the conversation preference"
+			Some("priority"),
+			"the native thread must use the new account's supported default"
 		);
 
 		let AgentCapabilitiesResult::Available { models, .. } =
@@ -553,6 +553,9 @@ fn set_tiers(home: &Path, tiers: &[&str]) {
 		serde_json::from_slice(&fs::read(&path).expect("account handover fixture"))
 			.expect("account handover fixture");
 
+	// The target offers Fast as its default. Availability alone does not select it.
+	catalog["models"][0]["default_service_tier"] =
+		serde_json::json!((tiers == ["priority"]).then_some("priority"));
 	catalog["models"][0]["service_tiers"] = serde_json::json!(
 		tiers
 			.iter()

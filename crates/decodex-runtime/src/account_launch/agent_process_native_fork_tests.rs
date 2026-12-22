@@ -513,7 +513,12 @@ async fn qualify_native_fork(binary: &OsStr, history_mode: &str) {
 
 	time::timeout(Duration::from_secs(30), async {
 		let client = &session.client;
-		let started = client.thread_start(serde_json::json!({"cwd":home.path(),"historyMode":history_mode,"approvalPolicy":"on-request","permissions":":workspace","runtimeWorkspaceRoots":roots})).await.expect("native fork fixture");
+		// Keep the native cwd and workspace roots in the same spelling. On macOS
+		// /var and /private/var refer to the same folder but yield different sandbox projections.
+		let started = client.thread_start(serde_json::json!({
+			"cwd":roots[0],"historyMode":history_mode,"approvalPolicy":"on-request",
+			"permissions":":workspace","runtimeWorkspaceRoots":roots
+		})).await.expect("native fork fixture");
 
 		assert_eq!(started["runtimeWorkspaceRoots"], roots);
 
@@ -547,7 +552,10 @@ async fn qualify_native_fork(binary: &OsStr, history_mode: &str) {
 
 			assert_eq!(fork["modelProvider"], "fixture");
 			assert_eq!(fork["runtimeWorkspaceRoots"], roots);
-			assert_eq!(fork["sandbox"], started["sandbox"]);
+			assert_eq!(fork["activePermissionProfile"], started["activePermissionProfile"]);
+			assert_eq!(fork["approvalPolicy"], started["approvalPolicy"]);
+			assert_eq!(fork["approvalsReviewer"], started["approvalsReviewer"]);
+			assert_eq!(fork["sandbox"], started["sandbox"], "source {history_mode}, boundary {mode}");
 
 			let read = client.thread_read(serde_json::json!({"threadId":fork["thread"]["id"],"includeTurns":false})).await.expect("native fork fixture");
 
