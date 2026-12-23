@@ -30,7 +30,10 @@ use crate::{
 	ui_feedback::{self, Feedback, Tone},
 	ui_loading,
 	ui_motion::HoverHint as _,
-	ui_theme::{self, ColorScheme, SETTINGS_HELP_SIZE, TEXT, TEXT_MUTED, WARNING, typography},
+	ui_theme::{
+		self, ColorScheme, PROCESS_ICON_SIZE, SETTINGS_HELP_SIZE, TEXT, TEXT_MUTED, WARNING,
+		typography,
+	},
 };
 #[cfg(any(test, feature = "visual-capture"))] use decodex_protocol::ResetCardObservationDto;
 use decodex_protocol::{
@@ -262,17 +265,20 @@ impl CardRow {
 		else {
 			return None;
 		};
+		// The inventory can change before the receipt arrives. Keep the selected
+		// descriptor in its original slot as a status, never as a second action.
+		let pinned =
+			self.consuming.or(self.used).filter(|(card, _)| self.progress(*card).is_some());
 		let mut descriptors = cards
 			.iter()
 			.map(|c| c.descriptor)
-			.filter(|card| !self.was_used(*card))
+			.filter(|card| {
+				!self.was_used(*card) && pinned.is_none_or(|(active, _)| *card != active)
+			})
 			.collect::<Vec<_>>();
 
-		// The provider can remove the card before the success animation starts.
-		if let Some((used, slot)) = self.used
-			&& self.used_visible()
-		{
-			descriptors.insert(slot.min(descriptors.len()), used);
+		if let Some((active, slot)) = pinned {
+			descriptors.insert(slot.min(descriptors.len()), active);
 		}
 
 		Some((*account_revision, descriptors))
@@ -349,14 +355,13 @@ impl CardRow {
 		// Do not repeat progress or success when the selected card can show it inline.
 		let inline = match self.status {
 			CardStatus::Using | CardStatus::Pending(Some(ResetCardOperationResult::Prepared)) =>
-				self.consuming.is_some_and(|(card, _)| self.contains(card)),
+				self.consuming.is_some(),
 			CardStatus::Ready | CardStatus::Unavailable =>
-				self.used_visible()
-					&& matches!(self.inventory, Some(ResetCardInventoryResult::Available { .. })),
+				self.used_visible() && self.used.is_some(),
 			_ => false,
 		};
 
-		if inline {
+		if inline && matches!(self.inventory, Some(ResetCardInventoryResult::Available { .. })) {
 			return None;
 		}
 
@@ -712,15 +717,28 @@ impl Progress {
 	}
 
 	fn inline(self, palette: MenuPalette, compact: bool) -> Div {
-		let text = match self {
-			Self::Resetting if compact => "Resetting…",
-			Self::Pending if compact => "Pending…",
-			Self::Checking if compact => "Checking…",
-			Self::Used if compact => "Used",
-			_ => self.label(),
+		// Measure every short label in one cell so the icon and text stay put.
+		let caption = if compact {
+			let labels = [
+				(Self::Resetting, "Resetting…"),
+				(Self::Pending, "Pending…"),
+				(Self::Checking, "Checking…"),
+				(Self::Used, "Used"),
+			];
+
+			gpui::div().grid().grid_cols_max_content(1).children(labels.map(|(phase, text)| {
+				gpui::div()
+					.col_start(1)
+					.row_start(1)
+					.when(phase != self, |label| label.invisible())
+					.child(text)
+			}))
+		} else {
+			gpui::div().child(self.label())
 		};
 
 		gpui::div()
+			.debug_selector(|| "reset-progress-content".into())
 			.flex()
 			.items_center()
 			.gap(gpui::px(4.))
@@ -730,13 +748,13 @@ impl Progress {
 			.child(if self == Self::Used {
 				Tone::Success
 					.icon()
-					.size(gpui::px(12.))
+					.size(gpui::px(PROCESS_ICON_SIZE))
 					.text_color(palette.accent)
 					.into_any_element()
 			} else {
 				ui_loading::progress(self.label()).into_any_element()
 			})
-			.child(text)
+			.child(caption.debug_selector(|| "reset-progress-caption".into()).text_left())
 	}
 
 	fn line(self, account: &AccountDto, menu: Option<MenuPalette>) -> AnyElement {
@@ -1619,7 +1637,7 @@ mod tests {
 	}
 
 	#[gpui::test]
-	fn a_removed_card_shows_success_in_its_original_position(cx: &mut TestAppContext) {
+	fn a_removed_card_keeps_its_position_until_the_receipt_expires(cx: &mut TestAppContext) {
 		let (shell, visual) =
 			cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
 
@@ -1640,6 +1658,21 @@ mod tests {
 
 				row.consuming = Some((card, slot));
 				row.pending_key = Some(key.clone());
+
+				row.apply(
+					Update::observed(
+						inventory.clone(),
+						Some(ResetCardOperationResult::Prepared),
+						Some(key.clone()),
+					),
+					false,
+					Instant::now(),
+				);
+
+				assert_eq!(row.visible_cards().unwrap(), original);
+				assert!(row.feedback(true, Instant::now()).is_none());
+				assert!(!row.contains(card));
+				assert!(!row.usable(account, card));
 
 				row.apply(
 					Update::observed(inventory, Some(result), Some(key)),
@@ -2229,13 +2262,7 @@ mod render_tests {
 			super::Progress::Checking,
 			super::Progress::Used,
 		] {
-			shell.update(w, |s, cx| {
-				set_progress(s, phase);
-
-				cx.notify();
-			});
-
-			settle(w);
+			show_progress(&shell, w, phase, 0);
 
 			assert!(w.debug_bounds("reset-card-symbol").is_none());
 			assert!(w.debug_bounds(action).is_none());
@@ -2279,17 +2306,15 @@ mod render_tests {
 
 		let neighbor = "reset-card-70000000-0000-4000-8000-000000000001-1";
 		let next = w.debug_bounds(neighbor).unwrap();
+		let mut initial = None;
 
 		for phase in [super::Progress::Resetting, super::Progress::Checking, super::Progress::Used]
 		{
-			shell.update(w, |s, cx| {
-				set_progress(s, phase);
+			show_progress(&shell, w, phase, 0);
 
-				cx.notify();
-			});
+			let origin = progress_origins(w);
 
-			settle(w);
-
+			assert_eq!(*initial.get_or_insert(origin), origin);
 			assert_eq!(w.debug_bounds(neighbor), Some(next));
 		}
 	}
@@ -2327,7 +2352,6 @@ mod render_tests {
 		let detail = "reset-card-feedback-70000000-0000-4000-8000-000000000001";
 		let chip = w.debug_bounds(selector).unwrap();
 		let neighbor = "reset-card-70000000-0000-4000-8000-000000000001-1";
-		let next = w.debug_bounds(neighbor).unwrap();
 		let original = frames.borrow().clone();
 
 		w.simulate_click(chip.center(), Default::default());
@@ -2360,19 +2384,34 @@ mod render_tests {
 
 		settle(w);
 
-		for phase in [super::Progress::Resetting, super::Progress::Pending, super::Progress::Used] {
-			shell.update(w, |s, cx| {
-				set_progress(s, phase);
+		for slot in [0, 1] {
+			if slot == 1
+				&& let Some(arrow) = w.debug_bounds("reset-cards-next")
+			{
+				w.simulate_click(arrow.center(), Default::default());
 
-				cx.notify();
-			});
+				settle(w);
+			}
 
-			settle(w);
+			let first = w.debug_bounds(selector).unwrap();
+			let second = w.debug_bounds(neighbor).unwrap();
+			let selected = if slot == 0 { first } else { second };
+			let mut initial = None;
 
-			assert_eq!(w.debug_bounds(selector), Some(chip));
-			assert_eq!(w.debug_bounds(neighbor), Some(next));
-			assert!(w.debug_bounds(detail).is_none());
-			assert_eq!(*frames.borrow(), original);
+			for phase in
+				[super::Progress::Resetting, super::Progress::Pending, super::Progress::Used]
+			{
+				show_progress(&shell, w, phase, slot);
+
+				let origin = progress_origins(w);
+
+				assert!(selected.contains(&origin.0), "slot {slot}: {origin:?} in {selected:?}");
+				assert_eq!(*initial.get_or_insert(origin), origin);
+				assert_eq!(w.debug_bounds(selector), Some(first));
+				assert_eq!(w.debug_bounds(neighbor), Some(second));
+				assert!(w.debug_bounds(detail).is_none());
+				assert_eq!(*frames.borrow(), original);
+			}
 		}
 
 		shell.update(w, |s, cx| {
@@ -2400,28 +2439,52 @@ mod render_tests {
 		verify_folded_warning(shell, w, pointer);
 	}
 
-	fn set_progress(s: &mut Shell, phase: super::Progress) {
-		let id = &s.accounts.accounts[0].account_id;
-		let row = s.reset_cards.rows.get_mut(id).unwrap();
-		let card = row.visible_cards().unwrap().1[0];
+	fn progress_origins(
+		w: &mut gpui::VisualTestContext,
+	) -> (gpui::Point<gpui::Pixels>, gpui::Point<gpui::Pixels>) {
+		let icon = w.debug_bounds("reset-progress-content").unwrap();
+		let caption = w.debug_bounds("reset-progress-caption").unwrap();
 
-		row.consuming = Some((card, 0));
-		row.status = match phase {
-			super::Progress::Resetting => super::CardStatus::Using,
-			super::Progress::Pending =>
-				super::CardStatus::Pending(Some(ResetCardOperationResult::Prepared)),
-			super::Progress::Checking => super::CardStatus::Pending(None),
-			super::Progress::Used => {
-				row.consuming = None;
-				row.used = Some((card, 0));
-				row.receipt = Some((
-					ResetCardOperationResult::Completed { outcome: ResetCardOutcome::Reset },
-					Instant::now(),
-				));
+		(icon.origin, caption.origin)
+	}
 
-				super::CardStatus::Ready
-			},
-		};
+	fn show_progress(
+		shell: &gpui::Entity<Shell>,
+		w: &mut gpui::VisualTestContext,
+		phase: super::Progress,
+		slot: usize,
+	) {
+		shell.update(w, |s, cx| {
+			let id = &s.accounts.accounts[0].account_id;
+			let row = s.reset_cards.rows.get_mut(id).unwrap();
+
+			row.receipt = None;
+			row.used = None;
+
+			let card = row.visible_cards().unwrap().1[slot];
+
+			row.consuming = Some((card, slot));
+			row.status = match phase {
+				super::Progress::Resetting => super::CardStatus::Using,
+				super::Progress::Pending =>
+					super::CardStatus::Pending(Some(ResetCardOperationResult::Prepared)),
+				super::Progress::Checking => super::CardStatus::Pending(None),
+				super::Progress::Used => {
+					row.consuming = None;
+					row.used = Some((card, slot));
+					row.receipt = Some((
+						ResetCardOperationResult::Completed { outcome: ResetCardOutcome::Reset },
+						Instant::now(),
+					));
+
+					super::CardStatus::Ready
+				},
+			};
+
+			cx.notify();
+		});
+
+		settle(w);
 	}
 
 	fn settle(w: &mut gpui::VisualTestContext) {
