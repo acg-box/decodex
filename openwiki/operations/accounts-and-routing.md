@@ -5,7 +5,7 @@ description: "Service-owned account routing, usage credits, quota recovery, and 
 tags: [decodex, accounts, operations, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T07:00:26.063Z
+    at: 2026-12-23T16:10:33.870Z
 sources:
   - id: openwiki-source-96374b161003fb4874b09534
     resource: repo://apps/decodex-cli/src/account.rs
@@ -37,8 +37,12 @@ sources:
     resource: repo://apps/decodex-client/src/menu.rs
   - id: openwiki-source-c30500a5d892c38cf45a897b
     resource: repo://apps/decodex-client/src/menu/activity.rs
+  - id: openwiki-source-f21273b83aef6dc615d7972b
+    resource: repo://apps/decodex-client/src/menu/status_item.rs
   - id: openwiki-source-3b9c0cb292d18736307c4d76
     resource: repo://apps/decodex-client/src/service/actor.rs
+  - id: openwiki-source-1331fe651a07e4582a41e69c
+    resource: repo://apps/decodex-client/src/settings/general.rs
   - id: openwiki-source-2048a7c98ac2a88b4366b88b
     resource: repo://apps/decodex-client/src/settings/shortcuts.rs
   - id: openwiki-source-2ef958201f21653cb495a5a4
@@ -87,7 +91,7 @@ sources:
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-c149198a5b43c9fffa1c7640
     resource: repo://database/tests/conversation_restart.rs
-generated: { by: "codex", at: "2026-12-23T07:00:26.063Z" }
+generated: { by: "codex", at: "2026-12-23T16:10:33.870Z" }
 ---
 
 # Account routing and recovery
@@ -184,7 +188,7 @@ When Menu Bar is enabled, Decodex prepares the overview after the service connec
 
 The overview adds the daily token counts from the latest readable profiles in the account pool. A ready total appears on the first frame of the menu. If the initial reads are still in progress, the total can appear the next time the menu opens, so the account rows stay in place as those reads finish. Once the total appears, the overview keeps it visible while usage reloads for the same profile and account pool. A different profile or account pool requires a new total. Open an account to see its own usage. Each chart covers the 36 calendar days through its latest record. A short mark indicates a day with zero or missing usage. Hover over a bar to see its date and exact token count. A profile without daily records has no chart.
 
-Run `cargo +stable test --locked -p decodex-client --bin decodex-client menu::`. Verify popup sizing, placement on each display, sparse usage days and changes to the account pool. Check first opening and reopening with the native status item.
+Run `cargo +stable test --locked -p decodex-client --bin decodex-client menu::`. Verify popup sizing, placement on each display, sparse usage days and changes to the account pool. Select **Show in menu bar** in General settings. Click the cloud to open the account summary. Click it again to close the summary. Right-click or Control-click the cloud to open the shortcut menu. Select **Accounts…** to open account settings. Turn the status item off and on. Check that only one cloud appears.
 
 ## Saved activity status
 

@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T15:11:33.251Z
+    at: 2026-12-23T16:10:33.870Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -57,15 +57,15 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/links.rs
   - id: openwiki-source-fe484c91671dfa1f398a9464
     resource: repo://apps/decodex-client/src/work/relations/paint.rs
-  - id: openwiki-source-199e00786e2c26fc264555d2
-    resource: repo://apps/decodex-client/src/work/relations/paint/connections.rs
+  - id: openwiki-source-5d44ed29e7888587b4195dfe
+    resource: repo://apps/decodex-client/src/work/relations/routing.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-c6e0e4cd68ea12207ac54b8a
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-23T15:11:33.251Z" }
+generated: { by: "codex", at: "2026-12-23T16:10:33.870Z" }
 ---
 
 # Interface geometry and motion
@@ -94,9 +94,9 @@ Measure the cloud body against the text. The transparent part of the canvas, mov
 
 ## Composer edges
 
-At the default text size, check the visible edges against the glass outline. The target inset is 15 points. The plus occupies about 10 points of its 24-point button. Its left edge sets the reference for the first attachment, the first line of text and the right and bottom edges of the primary button. The editor and the suggestion use the same text insets. Glyph bearings vary with the font.
+Check the button frames against the glass outline. Leave 8 points to the left of the attachment button and 8 points to the right of and below the primary button. Hover over the plus to see the full 24-point target. The 10-point symbol starts 15 points from the left edge. Align the text and the first attachment with that symbol. Use the same text insets for the editor and the suggestion. Glyph bearings vary with the font.
 
-The single-line composer starts at 80 points. Its toolbar keeps a 28-point row when the primary button becomes compact. Adding attachments increases the draft height above the toolbar. Keep 4 points between attachments on both axes. Reserve the preview and remove controls before truncating a file name.
+At the default text size, the single-line composer starts at 71 points. Its toolbar keeps a 28-point row when the primary button becomes compact. Adding attachments increases the draft height above the toolbar. Keep 4 points between attachments on both axes. Reserve the preview and remove controls before truncating a file name.
 
 ## Conversation start
 
@@ -110,7 +110,7 @@ Keep Assistant, Automations and Work above the scrolling directory. Pinned, Proj
 
 Keep the animated Agents Dock and Up next controls beside the shared activity area. Use the same two icon buttons at every width. Show the name and shortcut on hover. Expose the expanded state to assistive technology. Opening Work must not replace the actors with a map of dependencies.
 
-When zoom reveals the identifier and its status dot, fade the large dot at the same rate. At an intermediate zoom, check that selected names mask the connecting lines. Keep a connection label at 10 points and its target at 18 points high. If no position on the route fits, leave the caption off. The route remains selectable.
+When zoom reveals the identifier and its status dot, fade the large dot at the same rate. At an intermediate zoom, check that selected names mask the connecting lines. Use 10-point text for a connection label and an 18-point target height. Move the label and its target together along the route. Leave at least 4 points between the label and the edge of the visible graph. If the full label cannot fit, omit it and keep the route selectable.
 
 A running conversation can use three pulsing dots. A result ready for attention has a distinct marker. The reduced-motion variant stays legible without movement. A long title can reveal its remaining text when the group preference permits it. Keep the complete name accessible.
 

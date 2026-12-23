@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:a8e0ab415a561ac4401d2a58138fb7e5164be103e32a15b5dcc710266c18ca42",
+  "pageVersion": "sha256:353ec00b2ec9e1f8bcce0a2172660b1d450e1913641ef1112081f42c68ff58ae",
   "claims": [
     {
       "id": "claim_070657bf065541118dc7ae41cdeffc2c",
@@ -197,8 +197,8 @@
       "statement": "The client tests measure mounted composer bounds and check the first fitted graph and the transition back from repeated zoom. The desktop benchmark measures zoom separately from sustained motion.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L1232-L1323",
-          "version": "repo-lines-v1:sha256:635f93a4be3843a2ddff773f05f582c40d1f0787550b4fc4d54bc4670d454355:eyJzZWxlY3RlZExpbmVDb3VudCI6OTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzNWI0ZmQ2YjE3MDRhMzdhYzRiYjQxNGNhM2ZmN2Y1MTEwNmFiYTVlMDE4NTdlOTM2ZGI0MzlmZTA4NzY0MzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk4NGEzZDcxYmQ3MDhlNjVlYzU3NjQ2YjY2NjJjYmU3ODRjYTcyYzU4ZTc0MThjYzBjYTM1OTVhZjQ5YWMxMzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVmZWI0OTgzOWYyYTRhZGE3NTVlMzc3OWEwOWFhMDY1MjFjZThlMTMzODZlNWI4NzBiNTZmNjJmYTQ3NWE2NmMifQ"
+          "resource": "repo://apps/decodex-client/src/composer.rs#L1231-L1325",
+          "version": "repo-lines-v1:sha256:1bb01a448c27daee00fbb9671b9b5ca211ec0a3bc49273d0401b101e336566e0:eyJzZWxlY3RlZExpbmVDb3VudCI6OTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNiOGQ3NzUxM2JiMmUyMjMyOGZjODEyMmRlNjM0NzhiZDNiMDU2NDllZmExMWE3NzZmMmJmNWE1YzA2ZmNiZDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZiNGM0MzA3ZDIzODA2ZGYzMjRmYWU3ZmE0MzQwYzlmZTJiMWY0ZjhjY2VmZGQyNzEwMmFkNmU2MWI0NDkwZjYifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/work/relations/paint/animation.rs#L224-L269",
@@ -213,10 +213,24 @@
           "version": "repo-lines-v1:sha256:a871949b37e4800624fdd52e2653d8897685a7520216da241f98a201fe15c517:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlmZmQ1ZjgyMGQ4NzY1MjIxOTgxMDQ0ZGNlZDc0ZGZmZThlYjI0ZmEyZWFhOTk0MTU3YWNmMzYzOThkZjU0NmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFkODVhZmUzYjlhMTUwNzU5ZjczODg4YWVmNjgzZDIzZjQxYjFkNzg2ZjgxOWZmODk4Y2Y5MzZkYzczMzY1ZDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZmNDE3MmIyODhjZWExMWEzOWIxZDJlMTcyOTc0NDRhNTQ0MDBlOTRkYmIzYmFlODQxMDI2ZWRiYTc0MTJiNTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYifQ"
         }
       ]
+    },
+    {
+      "id": "claim_945ea1ea63c44e5d8f83f6f200dbfe78",
+      "statement": "The routing test checks label position and the click target when the inspector reduces the visible width.",
+      "evidence": [
+        {
+          "resource": "repo://apps/decodex-client/src/work/relations/links.rs#L17-L44",
+          "version": "repo-lines-v1:sha256:0af0f7c9223cae77c8747778384281e6221358e9efe167cfac6c901b9113a300:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI4YmM5ODE4Njg0YWZjY2JhNWI1OWM3OTBjYzllODdmMDQ5NGI2YjcxNDg5MTM4NmRmMTc2MWU3ZmQ1NGI2YjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYwOTE5OGJjYjI3YTVlOTczNjNiZDA3NmZkNjA3MGVjNGU4NDIxNzU4ZTNiZmRjMjlhNDMyYTUzODY1OTI4MDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcxNzQ2ZTBkN2VkZGI2YmFiNWQ2YWM5M2E4ODg2NDI4MTE4YjllZGI2MGFjODlhN2MxZjQ3MGRlYjg3NWE4ZjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA2YTIxOGYwMmM2ZGJhNjYyNzE4MDk3MTc1OWU1MTQzNjMyNTk2N2ZiODQxZmQ3MzJlMDhkNTJlZjJlZWMyN2IifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-client/src/work/relations/routing.rs#L1162-L1198",
+          "version": "repo-lines-v1:sha256:a94a7dcb735aafb765cc6cf2881bef602c920be14b2ed17ac114dfbf335cfb8b:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ0NWY4NmY5MTZlOGY2MGE5NDU2OGU2YjExNmU1ODE5MzkyOThmYTA3YzNkZTU1NGNmZDkzOTExMjA3MGJjZDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU3YmU0YmE3ZjY4MGQxMWEyZmVmZDA2Y2QwNDYzMmMzZjVjYmZlNDIxMWViYzI2ZGY0MzRiZjg3OTM4ZmYzNGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIwYTk2ZGJjMDMyY2U3YWQ1NTQzOTgxODE5YTA1MzRhNjUxZTEwYzJjYTU3N2E3Y2M4YzFkNDdhZDk2ZGIyNDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRjNGZiNjIxNzViMmY4NTk5Y2Q2YmRiNmZjNTdkYzc3OWNlMTQ5NDY4M2MwYTdlOTkwOTdmNGFhOTY0NDMyZWUifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T15:11:33.251Z"
+    "at": "2026-12-23T16:10:33.870Z"
   }
 }

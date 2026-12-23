@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T15:11:33.251Z
+    at: 2026-12-23T16:10:33.870Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -45,6 +45,8 @@ sources:
     resource: repo://apps/decodex-client/src/main.rs
   - id: openwiki-source-11b45efed81072ca9b970974
     resource: repo://apps/decodex-client/src/menu.rs
+  - id: openwiki-source-f21273b83aef6dc615d7972b
+    resource: repo://apps/decodex-client/src/menu/status_item.rs
   - id: openwiki-source-6b21da5bb6efaf63c2d410b5
     resource: repo://apps/decodex-client/src/motion.rs
   - id: openwiki-source-0065b7ba52ef388a466ae5a2
@@ -129,8 +131,6 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/data.rs
   - id: openwiki-source-966c6f45ebfd665507e5d3e7
     resource: repo://apps/decodex-client/src/work/relations/links.rs
-  - id: openwiki-source-d461817575794a2f35eee68e
-    resource: repo://apps/decodex-client/src/work/relations/minimap.rs
   - id: openwiki-source-fe484c91671dfa1f398a9464
     resource: repo://apps/decodex-client/src/work/relations/paint.rs
   - id: openwiki-source-64e4d277e427e27f51ec8bd2
@@ -169,7 +169,7 @@ sources:
     resource: repo://database/src/works/overview.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-generated: { by: "codex", at: "2026-12-23T15:11:33.251Z" }
+generated: { by: "codex", at: "2026-12-23T16:10:33.870Z" }
 ---
 
 # Desktop workspace and native glass
@@ -192,7 +192,7 @@ The Work map and Up next share a scoped page. Use **All work** for the searchabl
 
 A dotted line in **Links** shows an unfinished prerequisite. The arrow points to the task that needs it. Select a connection to inspect its direction and records. Open **Agent messages** for requests and exchanges. **No exchanges yet** applies to that list. Use **Show latest reply** to read a child’s latest answer separately from its earlier messages. See [Agent coordination](chief-coordination.md).
 
-Use **Frame agents** to fit the graph. Switching between Tree, Radial and Grouped fits the agents into the Dock and restores any positions you set in that layout and view. Use **Reset zoom to 100%** to read a name. In a narrow Dock, open **Graph options** for layout choices. **Show legend** adds a key below the graph. Connections, agents, the legend and the overview use the current appearance.
+Use **Frame agents** to fit the graph. Switching between Tree, Radial and Grouped fits the agents into the Dock and restores any positions you set in that layout and view. Select an agent and use **Reset zoom to 100%** to center it. **Frame agents** returns to the whole graph. Both actions use the main canvas. In a narrow Dock, open **Graph options** for layout choices. **Show legend** adds a key below the graph. Connections, agents and the legend use the current appearance.
 
 Usage is hidden by default. Open **Graph options** to show one recorded metric. A metric without samples is disabled. An agent with no measurement has no counter. The share bar appears only when at least two agents have positive token counts or durations and there is room for it.
 
@@ -243,6 +243,8 @@ Keep the chat draft with its originating conversation or project. When a search 
 Choose **Settings → Agents → New conversations → Permissions** to change the starting permission for a blank chat or an idle Assistant with no native thread. The shield reflects the new setting immediately. A choice in the composer belongs to that draft, even before you type. The hint identifies it as a draft choice. Changing the default leaves that choice and active native conversations intact.
 
 ## Menu focus and account motion
+
+AppKit loads the 22-point template for the menu bar. NSH 0.11 fits tray icons into 18 points, which reduces the size of this artwork. Only the status item and its context menu need this AppKit integration. NSH owns the account popup and navigation.
 
 Keep the account header visible when the menu bar roster scrolls. Use the [account routing guide](../operations/accounts-and-routing.md) to check changes to account selection. The service owns credentials and command receipts.
 

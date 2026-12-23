@@ -5,7 +5,7 @@ description: Behavior-first test ownership, useful architecture checks, and the 
 tags: [testing, maintenance]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T15:11:33.251Z
+    at: 2026-12-23T16:10:33.870Z
 sources:
   - id: openwiki-source-95772fa38252ded838ec3a2f
     resource: repo://.config/nextest.toml
@@ -27,8 +27,12 @@ sources:
     resource: repo://apps/decodex-client/src/motion.rs
   - id: openwiki-source-added8a8a6668440f9e62256
     resource: repo://apps/decodex-client/src/timeline/tests.rs
+  - id: openwiki-source-966c6f45ebfd665507e5d3e7
+    resource: repo://apps/decodex-client/src/work/relations/links.rs
   - id: openwiki-source-64e4d277e427e27f51ec8bd2
     resource: repo://apps/decodex-client/src/work/relations/paint/animation.rs
+  - id: openwiki-source-5d44ed29e7888587b4195dfe
+    resource: repo://apps/decodex-client/src/work/relations/routing.rs
   - id: openwiki-source-b4ed5751d63cafcaf979a896
     resource: repo://apps/decodex-client/src/work/relations/scene/tests.rs
   - id: openwiki-source-bc99e2ed516798ae8cac5ece
@@ -49,7 +53,7 @@ sources:
     resource: repo://Makefile.toml
   - id: openwiki-source-5b64299c5e2f5b3bebd5f240
     resource: repo://scripts/vnext/local_database_gate.py
-generated: { by: "codex", at: "2026-12-23T15:11:33.251Z" }
+generated: { by: "codex", at: "2026-12-23T16:10:33.870Z" }
 ---
 
 # Test quality and coverage
@@ -93,7 +97,7 @@ Small local fixtures can be clearer than a shared test framework. Share setup wh
 
 Motion tests should use controlled times where possible. Fixed intermediate wall-clock samples do not establish smooth animation. Installed-app review is still needed for material, clipping, alignment and scrolling.
 
-The composer layout test measures mounted NSH controls at several widths. It checks the visible insets, the space for the file name and the position of the primary button. Check glyphs, glass and attachment previews in the running app. For the Dock, check the initial fit, the zoom transition and sustained motion separately. Pair the [Mac benchmark](../operations/commands-and-validation.md#compare-mac-client-performance) with a visual check of the same agents. Update counts alone cannot prove that each frame reached the display.
+The composer layout test measures mounted NSH controls at several widths. It checks the visible insets, the space for the file name and the position of the primary button. Check glyphs, glass and attachment previews in the running app. For the Dock, check the initial fit, the zoom transition and sustained motion separately. Open the inspector next to a selected relationship. Check that the complete label fits and that the new label position opens the same relationship. Pair the [Mac benchmark](../operations/commands-and-validation.md#compare-mac-client-performance) with a visual check of the same agents. Update counts alone cannot prove that each frame reached the display.
 
 ## Cleanup evidence
 
