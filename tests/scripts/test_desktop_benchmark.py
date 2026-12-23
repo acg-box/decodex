@@ -75,6 +75,27 @@ class DesktopBenchmarkTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "working"):
                 bench.refresh_metrics("working", dict(trace, **change))
 
+    def test_fresh_and_saved_reports_show_long_gaps_even_when_median_is_zero(self):
+        host = dict(refresh_hz=100)
+        samples = []
+        for end in (25_000, 25_001, 25_000):
+            times = [0, 10_000, end]
+            trace = dict(wall_us=4_000_000, updates_us=times, refresh_hz=100, monitor=False,
+                         frames_us=[[t, t] for t in times])
+            samples.append(dict(sample(), refresh=dict.fromkeys(bench.REFRESH, trace)))
+        report = dict(renderer="NSH", suite=bench.SUITE, environment=host, samples=samples,
+                      median=bench.medians(samples), refresh=bench.refresh_summary(samples))
+        self.assertEqual(report["refresh"]["graph"]["long_pct"], 0)
+        with redirect_stdout(StringIO()) as live:
+            bench.show_refresh(report)
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()) as history:
+            path = Path(tmp) / "20250101T120000Z-timing.json"
+            path.write_text(json.dumps(report))
+            bench.history(path.parent, host)
+        for output in (live, history):
+            self.assertIn("Long/total", output.getvalue())
+            self.assertEqual(output.getvalue().count("1/6"), 4)
+
     def test_history_verifies_display_summaries_against_all_passes(self):
         host = dict(refresh_hz=100)
         trace = dict(wall_us=4_000_000, updates_us=list(range(0, 4_000_000, 10_000)),

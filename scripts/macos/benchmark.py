@@ -208,6 +208,20 @@ def run_once(binary, server, monitor=False, refresh_hz=None):
     return run, records("FRAME ")
 
 
+def long_gaps(trace):
+    times = trace["updates_us"]
+    hz = trace["refresh_hz"]
+    return sum((b - a) * hz > 1_500_000 for a, b in zip(times, times[1:]))
+
+
+def gap_totals(samples, name):
+    """A median percentage can hide every pause if most passes are smooth."""
+    traces = [sample["refresh"][name] for sample in samples]
+    count = sum(long_gaps(trace) for trace in traces)
+    total = sum(len(trace["updates_us"]) - 1 for trace in traces)
+    return f"{count}/{total}"
+
+
 def refresh_metrics(name, trace):
     """Count actual canvas evaluations or changed offsets, independently of whole-window FPS."""
     elapsed = trace["wall_us"]
@@ -228,7 +242,7 @@ def refresh_metrics(name, trace):
     stats = dict(updates_s=len(times) * 1_000_000 / elapsed, refresh_hz=hz,
                  p95_ms=gaps[math.ceil(len(gaps) * 0.95) - 1] / 1000,
                  max_gap_ms=gaps[-1] / 1000,
-                 long_pct=100 * sum(gap * hz > 1_500_000 for gap in gaps) / len(gaps))
+                 long_pct=100 * long_gaps(trace) / len(gaps))
     if "nsh_fps" in trace:
         # Older reports used an always-running display link. Keep them identifiable in history.
         if not math.isfinite(trace["nsh_fps"]) or trace["nsh_fps"] < 0 or not 0 <= trace["over_budget"] <= 1:
@@ -443,6 +457,7 @@ def history(directory, host):
             print("  Updates/s   " + "   ".join(f"{k} {report['refresh'][k]['updates_s']:.1f}" for k in REFRESH))
             print("  Lowest/s    " + "   ".join(f"{k} {lowest_rate(samples, k):.1f}" for k in REFRESH))
             print("  Max gap ms  " + "   ".join(f"{k} {report['refresh'][k]['max_gap_ms']:.2f}" for k in REFRESH))
+            print("  Long/total  " + "   ".join(f"{k} {gap_totals(samples, k)}" for k in REFRESH))
 
 
 def show(current, baseline, runs=()):
@@ -472,19 +487,20 @@ def show_refresh(report):
     baseline = report.get("baseline", {})
     rates = baseline.get("refresh")
     hz = report["environment"]["refresh_hz"]
-    print(f"Display passes at a target of {hz} Hz with the NSH monitor off. Medians except Lowest/s and Max gap.")
-    print("Lowest/s is the slowest complete pass. Long gaps exceed 1.5 target periods. Counts do not measure display FPS.")
+    print(f"Display passes at a target of {hz} Hz with the NSH monitor off. Rates and P95 are medians.")
+    print("Lowest/s is the slowest complete pass. Max gap and Long/total cover all passes.")
+    print("Long gaps exceed 1.5 target periods. Counts do not measure display FPS.")
     if rates:
         print(f"Base/s shows {baseline.get('renderer', 'prior')} component updates.")
         if baseline.get("renderer") == "GPUI":
             print("GPUI can skip unchanged graph pixels. Scroll counts use list offsets at different rendering stages.")
     column = "    Base/s" if rates else ""
-    print(f"Component      Updates/s{column}   Lowest/s    Gap P95 ms   Max gap ms   Long gaps   Callbacks/s")
+    print(f"Component      Updates/s{column}   Lowest/s    Gap P95 ms   Max gap ms    Long/total   Callbacks/s")
     for name, row in report["refresh"].items():
         low = lowest_rate(report["samples"], name)
         previous = f"{rates[name]['updates_s']:>10.1f}" if rates else ""
         print(f"{name:<14}{row['updates_s']:>10.1f}{previous}{low:>11.1f}"
-              f"{row['p95_ms']:>14.2f}{row['max_gap_ms']:>13.2f}{row['long_pct']:>11.1f}%"
+              f"{row['p95_ms']:>14.2f}{row['max_gap_ms']:>13.2f}{gap_totals(report['samples'], name):>14}"
               f"{row['callbacks_s']:>14.1f}")
     if detail := longest_gap(report["samples"]):
         print(detail)
