@@ -156,42 +156,52 @@ pub(super) fn delivery(
 	Some(panel.child(editor::start(client, results)))
 }
 
+// If a single review is due, the inspector's Compare action can open it
+// directly. Do not compete with a pending user decision or pick between cases.
+fn inspector_review(p: &WorkPortfolio) -> Option<String> {
+	if matches!(p.next, Some(decodex_protocol::work::WorkNext::Decision)) {
+		return None;
+	}
+	let mut due = p.review_points.iter().filter(|r| r.due);
+	let only = due.next()?;
+	due.next().is_none().then(|| only.point.id.clone())
+}
+
 // Put every pending check in reach, even when the original acceptance is older than the detail
 // page.
-pub(super) fn pending(client: Client, w: &Work, p: &WorkPortfolio) -> Option<View> {
+pub(super) fn pending(client: Client, w: &Work, p: &WorkPortfolio, due_only: bool) -> Option<View> {
 	let owner = EntityId::new(&w.owner_agent_id).ok()?;
 	let mut panel = group();
 	let mut visible = false;
-	let open = signal(None::<String>);
-	for saved in p
-		.review_points
-		.iter()
-		.filter(|r| r.feedback_id.is_none() && r.cancelled_at_micros.is_none())
-	{
+	let open = signal(if due_only { inspector_review(p) } else { None });
+	let today = editor::today(client);
+	for saved in p.review_points.iter().filter(|r| {
+		r.feedback_id.is_none() && r.cancelled_at_micros.is_none() && (!due_only || r.due)
+	}) {
 		visible = true;
 		let point = &saved.point;
-		let label = if saved.due { "Review due" } else { "Review on" };
-		let mut row = view().gap(px(4.)).child(heading(format!("{label} {}", point.review_on)));
-		if let Some(methods) = point.methods.as_ref() {
-			row = row.child(methods::summary(methods, &point.expected));
-			if let Some(basis) = p.feedback.iter().find(|f| f.id == methods.feedback_id) {
-				row =
-					row.child(note(format!("Earlier finding: {}", basis.finding)).selectable(true));
-			}
+		let label = if point.review_on == today {
+			"Review due today".into()
+		} else if saved.due {
+			format!("Review due {}", point.review_on)
 		} else {
-			row = row.child(body(&point.expected).selectable(true));
-		}
+			format!("Review on {}", point.review_on)
+		};
+		let mut row = view().gap(px(5.)).child(heading(label));
 		if point.requirements_id != w.requirements.id {
 			row = row.child(note("This review applies to an earlier delivery."));
 		}
-		if let Some(r) = p.results.iter().find(|r| r.id == point.result_id) {
-			row = row.child(
-				note(format!("Original result: {}", r.summary)).number_of_lines(3).selectable(true),
-			);
+		let original =
+			p.results.iter().find(|r| r.id == point.result_id).map(|r| r.summary.clone());
+		if let Some(methods) = point.methods.as_ref() {
+			row = row.child(methods::summary(methods, &point.expected));
+			let basis =
+				p.feedback.iter().find(|f| f.id == methods.feedback_id).map(|f| f.finding.clone());
+			row = row.child(background(original, basis));
 		} else {
-			row = row.child(note(
-				"The original result is outside this page. Check the original evidence before comparing.",
-			));
+			row = row
+				.child(body(&point.expected).selectable(true))
+				.child(original_result(original.as_deref()));
 		}
 		let target = Target {
 			owner: owner.clone(),
@@ -202,6 +212,35 @@ pub(super) fn pending(client: Client, w: &Work, p: &WorkPortfolio) -> Option<Vie
 		panel = panel.child(row.child(check(client, target, saved.clone(), open)));
 	}
 	visible.then_some(panel)
+}
+
+fn original_result(summary: Option<&str>) -> View {
+	let Some(summary) = summary else {
+		return view().child(note(
+			"Open the original delivery before comparing. Its result is outside this page.",
+		));
+	};
+	view().child(note(format!("Original result: {summary}")).selectable(true))
+}
+
+fn background(original: Option<String>, basis: Option<String>) -> View {
+	let open = signal(false);
+	view()
+		.gap(px(4.))
+		.child(actions().child(action(
+			move || if open.get() { "Hide original evidence" } else { "Show original evidence" },
+			move || open.update(|v| *v = !*v),
+		)))
+		.child(when(
+			move || open.get(),
+			move || {
+				original_result(original.as_deref())
+					.gap(px(5.))
+					.when_some(basis.as_deref(), |v, s| {
+						v.child(note(format!("Earlier finding: {s}")).selectable(true))
+					})
+			},
+		))
 }
 
 fn check(

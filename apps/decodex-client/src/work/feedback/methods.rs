@@ -32,7 +32,7 @@ pub(super) fn summary(m: &MethodCheck, criterion: &str) -> View {
 		.child(note(format!("Applies to: {}", m.scope)).selectable(true))
 		.child(body(format!("Current: {}", m.baseline)).selectable(true))
 		.child(body(format!("Proposed: {}", m.proposed)).selectable(true))
-		.child(note(format!("Compare by: {criterion}")).selectable(true))
+		.child(note(format!("Criterion: {criterion}")).selectable(true))
 }
 
 pub(super) fn conclusion(feedback: &FeedbackKind) -> Option<View> {
@@ -41,7 +41,7 @@ pub(super) fn conclusion(feedback: &FeedbackKind) -> Option<View> {
 		MethodDecision::Undecided => "Decision pending".into(),
 		MethodDecision::Keep => "Keep the change within this scope.".into(),
 		MethodDecision::Retire => "Retire the change for these cases.".into(),
-		MethodDecision::Narrow { scope } => format!("Use the change only for: {scope}"),
+		MethodDecision::Narrow { scope } => format!("Limited to: {scope}"),
 	};
 	Some(view().child(body(text).selectable(true)))
 }
@@ -274,7 +274,11 @@ pub(super) fn record(
 		)
 	};
 	let limited = move || comparable() && decision.get() == Some(Choice::Narrow);
-	let date_label = format!("Observation date (from {planned_on} through today)");
+	let date_hint = if planned_on == today {
+		format!("Use today’s date ({today}).")
+	} else {
+		format!("Enter a date from {planned_on} through today (YYYY-MM-DD).")
+	};
 	let date_error = move || {
 		day.with(|s| {
 			!editor::calendar(s.trim())
@@ -344,16 +348,14 @@ pub(super) fn record(
 			note(if source_needed() { "Source (required)" } else { "Source (optional)" })
 		}))
 		.child(search("Source or reference", source))
-		.child(note(date_label))
+		.child(note("Observation date"))
 		.child(search("Observation date (YYYY-MM-DD)", day))
-		.child(when(invalid, || note("Enter a date in this range (YYYY-MM-DD).")))
+		.child(when(invalid, move || note(date_hint.clone())))
 		.child(when(comparable, move || choice("What should change?", DECISIONS, decision)))
 		.child(when(limited, move || response("Where should the change apply?", scope)))
 		.child(when(move || unchanged.get(), || note("Describe a narrower scope for the change.")))
 		.child(when(long, || note("Shorten the finding, source or scope.")))
-		.child(note(
-			"This records your conclusion for these cases. It does not change Agent instructions.",
-		))
+		.child(note("Agent instructions stay unchanged."))
 		.child(
 			actions()
 				.child(
@@ -395,6 +397,23 @@ mod tests {
 			due: false,
 			cancelled_at_micros: None,
 		}
+	}
+
+	#[test]
+	fn the_inspector_compares_the_only_due_case_and_never_guesses_between_requests() {
+		let mut p = WorkPortfolio {
+			review_points: vec![point("later", None), point("today", None)],
+			..WorkPortfolio::default()
+		};
+		let selected = super::super::inspector_review;
+		assert!(selected(&p).is_none());
+		p.review_points[1].due = true;
+		assert_eq!(selected(&p).as_deref(), Some("today"));
+		p.next = Some(decodex_protocol::work::WorkNext::Decision);
+		assert!(selected(&p).is_none());
+		p.next = None;
+		p.review_points[0].due = true;
+		assert!(selected(&p).is_none());
 	}
 
 	#[test]

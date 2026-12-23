@@ -537,7 +537,7 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 		.when_some(work.reason.as_ref(), |v, why| v.child(body(why).selectable(true)))
 		.when_some(work.resume_condition.as_ref(), |v, when| v.child(note(when).selectable(true)));
 	if data.review_points.iter().any(|r| r.due) {
-		page = page.children(crate::work::feedback::pending(client, work, data));
+		page = page.children(crate::work::feedback::pending(client, work, data, true));
 	} else {
 		page = page.children(crate::work::assessment::preview(client, work, data));
 	}

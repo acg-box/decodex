@@ -150,7 +150,7 @@ fn contents(
 		));
 	}
 	page = page.child(controls);
-	if let Some(panel) = super::feedback::pending(client, work, portfolio) {
+	if let Some(panel) = super::feedback::pending(client, work, portfolio, false) {
 		page = page.child(panel);
 	}
 	if let Some(panel) = super::inputs::panel(client, work, portfolio, disclosure) {
