@@ -28,13 +28,14 @@ pub(super) struct Chip {
 	pub card: ResetCardDescriptorDto,
 	pub enabled: bool,
 	pub confirmation: Option<String>,
-	pub button: Stateful<Stateful<Div>>,
+	pub content: Stateful<Div>,
 }
 
 #[derive(IntoElement)]
 pub(super) struct Strip {
 	pub account: SharedString,
 	pub chips: Vec<Chip>,
+	pub progress: Option<usize>,
 	pub palette: MenuPalette,
 }
 impl RenderOnce for Strip {
@@ -48,41 +49,18 @@ impl RenderOnce for Strip {
 		state.update(cx, |s, cx| s.advance(now, w, cx));
 
 		let arrows = state.read(cx).arrows;
+		let short = state.read(cx).short_label;
 		let owner = w.current_view();
-		let wheel = state.clone();
-		let stop = state.clone();
 		let count = self.chips.len();
-		let natural = Rc::new(Cell::new(gpui::px(4. * count.saturating_sub(1) as f32)));
+		let can_choose = self.chips.iter().any(|chip| chip.enabled);
+		let gap = gpui::px(4. * count.saturating_sub(1) as f32);
+		let natural = Rc::new(Cell::new((gap, gpui::px(0.))));
 		let mut focused = None;
 		let mut confirmation = None;
-		let mut viewport = gpui::div()
-			.id("reset-card-viewport")
-			.debug_selector(|| "reset-card-viewport".into())
-			.min_w_0()
-			.flex_1()
-			.h_full()
-			.flex()
-			.items_center()
-			.when(!arrows, |v| v.gap(gpui::px(4.)))
-			.overflow_hidden()
-			.track_scroll(&scroll)
-			.capture_any_mouse_down(move |e, _, cx| {
-				if stop.update(cx, |s, cx| s.interrupt(e, count, cx.background_executor().now())) {
-					cx.stop_propagation();
-					cx.notify(owner);
-				}
-			})
-			.on_scroll(move |e, _, cx| {
-				let now = cx.background_executor().now();
-
-				if wheel.update(cx, |s, _| s.wheel(e, now)) {
-					cx.stop_propagation();
-					cx.notify(owner);
-				}
-			});
+		let mut viewport = viewport(&state, count, owner, cx);
 
 		for (ix, chip) in self.chips.into_iter().enumerate() {
-			let Chip { card, enabled, button, .. } = chip;
+			let Chip { card, enabled, content, .. } = chip;
 			let key = SharedString::from(format!(
 				"reset-chip-{account}-{}-{:?}",
 				card.granted_at_unix_seconds(),
@@ -105,10 +83,13 @@ impl RenderOnce for Strip {
 				.items_center()
 				.justify_center()
 				.when(arrows, |v| v.w_full())
-				.child(button.when(enabled, |b| b.track_focus(&focus)))
+				.child(content.when(enabled, |b| b.track_focus(&focus)))
 				.on_children_prepainted(move |children, _, _| {
 					if let Some(bounds) = children.first() {
-						measured.set(measured.get() + bounds.size.width);
+						let (total, widest) = measured.get();
+						let width = bounds.size.width;
+
+						measured.set((total + width, widest.max(width)));
 					}
 				});
 
@@ -128,25 +109,42 @@ impl RenderOnce for Strip {
 			.flex_none()
 			.flex()
 			.items_center()
+			.child(
+				strip_label(count, short)
+					.id("reset-card-symbol")
+					.debug_selector(|| "reset-card-symbol".into())
+					.text_color(palette.secondary)
+					.when(can_choose, |label| {
+						label.hover_hint(
+							"Choose a card by its expiry date to reset this account’s limits.",
+						)
+					}),
+			)
+			.children(short.then(|| strip_label(count, false).absolute().invisible()))
 			.children(confirmation.filter(|_| w.last_input_was_keyboard()).map(keyboard_target))
-			.child(strip_label(count, palette))
 			.children(arrows.then(|| page_button(true, back, state.clone(), owner, palette)))
 			.child(viewport)
 			.children(arrows.then(|| page_button(false, next, state.clone(), owner, palette)))
-			.on_children_prepainted(move |_, w, cx| {
+			.on_children_prepainted(move |children, w, cx| {
 				if focused.is_some() && w.last_input_was_keyboard() {
 					w.request_autoscroll(scroll.bounds());
 				}
 
-				let available = scroll.bounds().size.width
-					+ gpui::px(if arrows { 2. * ARROW_WIDTH } else { 0. });
-				let overflow = count > 1 && natural.get() > available;
+				// Always measure against the full label, even after shortening it.
+				let reserved = match children.as_slice() {
+					[visible, full, ..] if short => full.size.width - visible.size.width,
+					_ => gpui::px(0.),
+				};
+				let arrow_space = |visible| gpui::px(if visible { 2. * ARROW_WIDTH } else { 0. });
+				let available = scroll.bounds().size.width + arrow_space(arrows) - reserved;
+				let (total, widest) = natural.get();
+				let overflow = count > 1 && total > available;
+				let shorten = widest + arrow_space(overflow) > available;
 				let endpoints_changed = back != (scroll.offset().x < gpui::px(-0.5))
 					|| next != (scroll.offset().x + scroll.max_offset().x > gpui::px(0.5));
+				let changed = group.update(cx, |s, _| s.fit(overflow, shorten, self.progress, now));
 
-				if arrows != overflow || (arrows && endpoints_changed) {
-					group.update(cx, |s, _| s.arrows = overflow);
-
+				if changed || (arrows && endpoints_changed) {
 					w.request_animation_frame();
 				}
 			})
@@ -161,9 +159,36 @@ struct State {
 	scroll: ScrollHandle,
 	motion: Option<ui_scroll::Motion>,
 	arrows: bool,
+	short_label: bool,
+	progress: Option<usize>,
 	focused: Option<ResetCardDescriptorDto>,
 }
 impl State {
+	fn fit(
+		&mut self,
+		arrows: bool,
+		short_label: bool,
+		progress: Option<usize>,
+		now: Instant,
+	) -> bool {
+		if self.arrows != arrows || self.short_label != short_label {
+			self.arrows = arrows;
+			self.short_label = short_label;
+			self.progress = None;
+
+			return true;
+		}
+		if self.progress == progress {
+			return false;
+		}
+
+		// Wait for the paged layout before revealing an in-flight reset or its receipt.
+		// Reveal it only once so the user can still browse other dates.
+		self.progress = progress;
+
+		arrows && self.focused.is_none() && progress.is_some_and(|ix| self.reveal(ix, None, now))
+	}
+
 	fn follow_focus(&mut self, focused: Option<(ResetCardDescriptorDto, usize)>, now: Instant) {
 		if let Some((card, ix)) = focused
 			&& self.focused != Some(card)
@@ -301,10 +326,40 @@ fn keyboard_target(text: String) -> impl IntoElement {
 	))
 }
 
-fn strip_label(count: usize, palette: MenuPalette) -> impl IntoElement {
+fn viewport(state: &Entity<State>, count: usize, owner: EntityId, cx: &App) -> Stateful<Div> {
+	let wheel = state.clone();
+	let stop = state.clone();
+	let layout = state.read(cx);
+
 	gpui::div()
-		.id("reset-card-symbol")
-		.debug_selector(|| "reset-card-symbol".into())
+		.id("reset-card-viewport")
+		.debug_selector(|| "reset-card-viewport".into())
+		.min_w_0()
+		.flex_1()
+		.h_full()
+		.flex()
+		.items_center()
+		.when(!layout.arrows, |v| v.gap(gpui::px(4.)))
+		.overflow_hidden()
+		.track_scroll(&layout.scroll)
+		.capture_any_mouse_down(move |e, _, cx| {
+			if stop.update(cx, |s, cx| s.interrupt(e, count, cx.background_executor().now())) {
+				cx.stop_propagation();
+				cx.notify(owner);
+			}
+		})
+		.on_scroll(move |e, _, cx| {
+			let now = cx.background_executor().now();
+
+			if wheel.update(cx, |s, _| s.wheel(e, now)) {
+				cx.stop_propagation();
+				cx.notify(owner);
+			}
+		})
+}
+
+fn strip_label(count: usize, short: bool) -> Div {
+	gpui::div()
 		.mr(gpui::px(4.))
 		.flex_none()
 		.flex()
@@ -312,10 +367,16 @@ fn strip_label(count: usize, palette: MenuPalette) -> impl IntoElement {
 		.gap(gpui::px(3.))
 		.whitespace_nowrap()
 		.text_size(typography::text_size(10.5))
-		.text_color(palette.secondary)
-		.hover_hint("Choose a card by its expiry date to reset this account’s limits.")
-		.child(workspace_symbols::icon_sized(Symbol::ResetCards, 11.))
-		.child(if count == 1 { "Reset card" } else { "Cards" })
+		.when(count == 1 && !short, |label| {
+			label.child(workspace_symbols::icon_sized(Symbol::ResetCards, 11.))
+		})
+		.child(if short {
+			"Reset"
+		} else if count == 1 {
+			"Reset card"
+		} else {
+			"Reset cards"
+		})
 }
 
 fn page_button(
@@ -385,6 +446,7 @@ mod tests {
 
 	struct Fixture {
 		width: f32,
+		progress: Option<usize>,
 		parent_wheel: Rc<Cell<usize>>,
 		clicks: Rc<Cell<usize>>,
 	}
@@ -399,8 +461,7 @@ mod tests {
 						card: ResetCardDescriptorDto::new(n, 300 + n).unwrap(),
 						enabled: true,
 						confirmation: None,
-						button: gpui::div()
-							.id(("chip", n as usize))
+						content: gpui::div()
 							.id(("card", n as usize))
 							.flex_none()
 							.debug_selector(move || format!("card-{n}"))
@@ -420,6 +481,7 @@ mod tests {
 				.child(Strip {
 					account: "fixture".into(),
 					chips,
+					progress: self.progress,
 					palette: MenuPalette {
 						primary: gpui::rgb(0xffffff),
 						secondary: gpui::rgb(0xaaaaaa),
@@ -432,10 +494,40 @@ mod tests {
 	}
 
 	#[gpui::test]
+	fn reopening_reveals_the_active_card_once_and_still_allows_paging(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let (_view, w) = cx.add_window_view(|_, _| Fixture {
+			width: 188.,
+			progress: Some(2),
+			parent_wheel: Rc::default(),
+			clicks: Rc::default(),
+		});
+
+		w.update(ui_frame::draw_current_frame);
+		w.update(ui_frame::draw_frame);
+		w.update(ui_frame::draw_frame);
+
+		let viewport = w.debug_bounds("reset-card-viewport").unwrap();
+		let active = w.debug_bounds("card-2").unwrap();
+		let previous = w.debug_bounds("reset-cards-previous").unwrap();
+
+		assert_eq!(active.intersect(&viewport), active);
+
+		w.simulate_click(previous.center(), Default::default());
+		w.executor().advance_clock(Duration::from_millis(350));
+		w.update(ui_frame::draw_frame);
+		w.update(ui_frame::draw_frame);
+
+		assert_eq!(w.debug_bounds("card-1"), Some(active));
+	}
+
+	#[gpui::test]
 	fn clicking_a_clipped_date_only_reveals_the_card(cx: &mut gpui::TestAppContext) {
 		let clicks = Rc::new(Cell::new(0));
 		let (_view, w) = cx.add_window_view(|_, _| Fixture {
 			width: 188.,
+			progress: None,
 			parent_wheel: Rc::default(),
 			clicks: clicks.clone(),
 		});
@@ -483,6 +575,7 @@ mod tests {
 	) {
 		let (_view, w) = cx.add_window_view(|_, _| Fixture {
 			width: 220.,
+			progress: None,
 			parent_wheel: Rc::default(),
 			clicks: Rc::default(),
 		});
@@ -531,6 +624,7 @@ mod tests {
 		let parent_wheel = Rc::new(Cell::new(0));
 		let (view, w) = cx.add_window_view(|_, _| Fixture {
 			width: 220.,
+			progress: None,
 			parent_wheel: parent_wheel.clone(),
 			clicks: Rc::default(),
 		});
