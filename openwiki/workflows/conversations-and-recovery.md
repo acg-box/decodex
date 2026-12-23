@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T04:56:08.007Z
+    at: 2026-12-23T06:00:21.263Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -91,6 +91,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/data.rs
   - id: openwiki-source-2b5b6afba37d8ecfcda2a965
     resource: repo://apps/decodex-client/src/work/relations/geometry.rs
+  - id: openwiki-source-fe484c91671dfa1f398a9464
+    resource: repo://apps/decodex-client/src/work/relations/paint.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-b1948e1beb6e361503aa2db1

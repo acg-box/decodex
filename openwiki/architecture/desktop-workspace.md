@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T05:44:39.123Z
+    at: 2026-12-23T06:00:21.263Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -109,12 +109,18 @@ sources:
     resource: repo://apps/decodex-client/src/work/overview/plans.rs
   - id: openwiki-source-8a460625c5629bcdcf173026
     resource: repo://apps/decodex-client/src/work/overview/tasks.rs
+  - id: openwiki-source-69ba46c538946493545e3d8e
+    resource: repo://apps/decodex-client/src/work/relations.rs
   - id: openwiki-source-efd36d51d8ea105486b0b857
     resource: repo://apps/decodex-client/src/work/relations/controls.rs
   - id: openwiki-source-d3150ae619c8c781abd42785
     resource: repo://apps/decodex-client/src/work/relations/data.rs
   - id: openwiki-source-966c6f45ebfd665507e5d3e7
     resource: repo://apps/decodex-client/src/work/relations/links.rs
+  - id: openwiki-source-d461817575794a2f35eee68e
+    resource: repo://apps/decodex-client/src/work/relations/minimap.rs
+  - id: openwiki-source-fe484c91671dfa1f398a9464
+    resource: repo://apps/decodex-client/src/work/relations/paint.rs
   - id: openwiki-source-5d44ed29e7888587b4195dfe
     resource: repo://apps/decodex-client/src/work/relations/routing.rs
   - id: openwiki-source-ff8a789414eb0a20a4031ce6
@@ -141,7 +147,7 @@ sources:
     resource: repo://database/src/agent_process/tests/restoration.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
     resource: repo://database/src/works/overview.rs
-generated: { by: "codex", at: "2026-12-23T05:44:39.123Z" }
+generated: { by: "codex", at: "2026-12-23T06:00:21.263Z" }
 ---
 
 # Desktop workspace and native glass
@@ -164,7 +170,7 @@ The Work map and Up next share a scoped page. Use **All work** for the searchabl
 
 A dotted line in **Links** shows an unfinished prerequisite. The arrow points to the task that needs it. Select a connection to inspect its direction and records. Open **Agent messages** for requests and exchanges. **No exchanges yet** applies to that list. Use **Show latest reply** to read a child’s latest answer separately from its earlier messages. See [Agent coordination](chief-coordination.md).
 
-Use **Frame agents** to fit the graph. Switching between Tree, Radial and Grouped fits the agents into the Dock and restores any positions you set in that layout and view. Use **Reset zoom to 100%** to read a name. In a narrow Dock, open **Graph options** for layout choices. **Show legend** adds a key below the graph.
+Use **Frame agents** to fit the graph. Switching between Tree, Radial and Grouped fits the agents into the Dock and restores any positions you set in that layout and view. Use **Reset zoom to 100%** to read a name. In a narrow Dock, open **Graph options** for layout choices. **Show legend** adds a key below the graph. Connections, agents, the legend and the overview use the current appearance.
 
 Usage is hidden by default. Open **Graph options** to show one recorded metric. A metric without samples is disabled. An agent with no measurement has no counter. The share bar appears only when at least two agents have positive token counts or durations and there is room for it.
 
