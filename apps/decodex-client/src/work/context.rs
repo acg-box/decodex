@@ -3,8 +3,8 @@ use decodex_protocol::{
 	AgentClient, AgentThreadTokenBreakdown as Tokens, EntityId, NativeAgentDto, NativeBoardPost,
 };
 use nsh_core::prelude::{
-	Element, FluentBuilder, FontWeight, ParentElement, Styled, View, dynamic, px, resource, rgb,
-	signal, use_context, view, when,
+	Element, FluentBuilder, FontWeight, ParentElement, Styled, View, dynamic, px, resource, signal,
+	use_context, view, when,
 };
 use pulldown_cmark::{Event, Parser, Tag};
 use std::{
@@ -12,7 +12,7 @@ use std::{
 	path::PathBuf,
 };
 
-use super::{body, files, group, heading, muted, note, source, transcript, usage};
+use super::{body, files, group, heading, note, source, transcript, usage};
 use crate::{Client, cloudlet, islands::Observations};
 
 pub(super) fn citations(text: &str) -> Vec<PathBuf> {
@@ -182,9 +182,7 @@ pub(super) fn panel(
 			.and_then(|data| data.0.with(|map| map.get(&thread).cloned()))
 			.unwrap_or_default();
 		let mut info = view().gap(px(7.));
-		let mut present = false;
 		if !brief.citations.is_empty() {
-			present = true;
 			info = info.child(heading("Cited files")).children(
 				brief
 					.citations
@@ -196,26 +194,18 @@ pub(super) fn panel(
 			if let Some(posts) = page
 				&& posts.iter().any(|p| p.posted_by_thread.as_deref() == Some(&thread))
 			{
-				present = true;
 				info = info.child(topics(posts, &thread));
 			}
 			if let Some(tokens) = brief
 				.breakdown
 				.filter(|t| t.input_tokens > 0 && t.cached_input_tokens <= t.input_tokens)
 			{
-				present = true;
 				info = info.child(token_usage(tokens));
 			}
 			if board.error().is_some() {
 				info = info
 					.child(note("Could not read the board."))
 					.child(super::action("Retry", move || board.refetch()));
-			} else if !present && !board.loading() {
-				info = info.child(
-					body("No cited files or shared discussions yet.")
-						.text_color(|| rgb(muted()))
-						.selectable(true),
-				);
 			}
 			info
 		})

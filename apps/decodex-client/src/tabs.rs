@@ -182,6 +182,7 @@ impl Tab {
 		let label = match kind {
 			Kind::Main if snapshot.assistant.agent_id.as_ref() == Some(&item.id) =>
 				"Assistant".into(),
+			Kind::Main if item.parent_goal_id.is_some() => recipient(snapshot, item),
 			Kind::Main => "Main".into(),
 			_ => snapshot
 				.conversation_titles
@@ -389,6 +390,16 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 	header(strip)
 }
 
+// A delegated conversation can have neither a row in the sidebar nor a
+// side-chat tab. Name its recipient in the same space as the tabs.
+fn recipient(snapshot: &AgentSnapshotDto, item: &AgentWorkItemDto) -> String {
+	let name = crate::work::actor_title(snapshot, item);
+	match snapshot.agent_slots.get(&item.id) {
+		Some(n) => format!("A{n} {name}"),
+		None => name.to_owned(),
+	}
+}
+
 fn header(strip: Strip) -> impl IntoElement {
 	let client = strip.client;
 	let compact = signal(false);
@@ -397,6 +408,14 @@ fn header(strip: Strip) -> impl IntoElement {
 		let snapshot = client.snapshot.get()?;
 		let work = visible(&snapshot, &selected)?;
 		Some((Target::of(work)?, snapshot.runtime_source.clone()?))
+	});
+	let standalone = computed(move || {
+		if strip.family.get().is_some() {
+			return None;
+		}
+		let snapshot = client.snapshot.get()?;
+		let item = visible(&snapshot, &client.selected.get()?)?;
+		Some(recipient(&snapshot, item))
 	});
 	let adopt = computed(move || {
 		let work = client.selected.get()?;
@@ -425,10 +444,22 @@ fn header(strip: Strip) -> impl IntoElement {
 					.on_layout(move |frame: &Bounds<Points>| {
 						compact.set(frame.size.width < px(320.))
 					})
-					.child(view().flex_1().min_w_0().child(when(
-						move || strip.tabs.with(|tabs| !tabs.is_empty()),
-						move || strip.bar(compact),
-					)))
+					.child(
+						view()
+							.flex_1()
+							.min_w_0()
+							.child(when(
+								move || strip.tabs.with(|tabs| !tabs.is_empty()),
+								move || strip.bar(compact),
+							))
+							.child(dynamic(move || {
+								standalone.get().map(|name| {
+									caption(&name, 12., ink())
+										.truncate()
+										.test_id("conversation-recipient")
+								})
+							})),
+					)
 					.child(dynamic(move || adopt.get().map(|id| adoption(client, id))))
 					.child(when(
 						move || strip.family.get().is_some(),
@@ -995,6 +1026,20 @@ mod tests {
 		let archived = main.branches(attached(receipt)).unwrap();
 		assert!(archived.receipts[0].tab(&tabs).is_none());
 		assert!(archived.receipts[0].message().contains("Archived"));
+	}
+
+	#[test]
+	fn a_standalone_task_names_the_recipient_without_creating_side_chats() {
+		let mut snapshot = snapshot();
+		let item = &mut snapshot.work_items[0];
+		item.parent_goal_id = Some("project".into());
+		item.kind = AgentWorkKindDto::Task;
+		item.title = "Station data".into();
+		assert!(Family::selected(&snapshot, "source").is_none());
+		let caption = |s: &AgentSnapshotDto| super::recipient(s, &s.work_items[0]);
+		assert_eq!(caption(&snapshot), "Station data");
+		snapshot.agent_slots.insert("source".into(), 3);
+		assert_eq!(caption(&snapshot), "A3 Station data");
 	}
 
 	#[test]

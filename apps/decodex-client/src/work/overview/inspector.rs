@@ -319,27 +319,14 @@ fn queue(client: Client, context: Context, can_save: bool) -> View {
 		pane = pane.children(map.proposals.iter().map(|plan| super::plans::summary(client, plan)));
 	}
 	if activity.is_none() && map.page.works.is_empty() && map.proposals.is_empty() {
-		let can = can_save;
+		if can_save {
+			return pane;
+		}
 		return pane.child(
-			view()
-				.gap(px(7.))
-				.px(px(4.))
-				.pt(px(6.))
-				.child(heading(if can {
-					"Keep track of this reply"
-				} else {
-					"Nothing needs you yet"
-				}))
-				.child(note(if can {
-					"Save the reply to follow up on it or compare it with new evidence."
-				} else {
-					"Track a goal to see open questions and what’s waiting for you."
-				}))
-				.when(!can, |v| {
-					v.child(actions().child(crate::work::primary("Track a goal…", move || {
-						keep::create(client)
-					})))
-				}),
+			view().gap(px(7.)).px(px(4.)).pt(px(6.)).child(heading("Nothing needs you yet")).child(
+				actions()
+					.child(crate::work::primary("Track a goal…", move || keep::create(client))),
+			),
 		);
 	}
 	let requests = map.page.works.iter().filter(|w| section(w) == "Needs you").collect::<Vec<_>>();
@@ -356,7 +343,7 @@ fn queue(client: Client, context: Context, can_save: bool) -> View {
 		pane = pane.child(
 			view().gap(px(7.)).children(requests.into_iter().map(|w| request(client, w, &map))),
 		);
-	} else if saved.is_empty()
+	} else if map.page.works.iter().all(|w| section(w) == "Finished")
 		&& context.cursors.with(Vec::is_empty)
 		&& map.page.next_after.is_none()
 		&& map.proposals.is_empty()

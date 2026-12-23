@@ -136,7 +136,7 @@ pub(crate) fn collaboration(client: Client) -> View {
 			if chosen.get().is_some() {
 				reference_header("Exchange", Some(move || chosen.set(None)))
 			} else {
-				reference_header("Collaboration", Some(super::reset_inspector))
+				reference_header("Agent messages", Some(super::reset_inspector))
 			}
 		}))
 		.child(when(

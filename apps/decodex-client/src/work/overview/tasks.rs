@@ -7,7 +7,9 @@ use crate::{
 		progress::{self, Group},
 	},
 	settings,
-	work::{action, actions, body, graph, group, heading, note, open_child},
+	work::{
+		action, actions, body, graph, group, heading, note, open_child, relations::data::reviews,
+	},
 };
 use decodex_protocol::{AgentSnapshotDto, AgentWorkItemDto as Item, NativeAgentDto};
 use nsh_core::prelude::{
@@ -75,12 +77,17 @@ fn reply(item: &Item) -> Option<String> {
 		.with(|observed| observed.get(thread)?.reply().map(str::to_owned))
 }
 
+fn review(item: &Item, status: &str) -> Option<reviews::OwnerReview> {
+	matches!(status, "Running" | "Starting").then(|| reviews::owner_review(item))?
+}
+
 fn task(snapshot: &AgentSnapshotDto, item: &Item) -> View {
 	let id = item.id.clone();
 	let (status, color) = match progress::task_state(snapshot, item) {
 		Some((group, "Not running")) if reply(item).is_some() =>
 			("Reply received".into(), tint(group)),
-		Some((group, label)) => (detail(snapshot, item, label), tint(group)),
+		Some((group, label)) =>
+			(detail(snapshot, item, review(item, label).map_or(label, |r| r.status)), tint(group)),
 		None if graph::ready(item.dispatch_state, item.status) =>
 			("Resolved".into(), settings::palette().status_success),
 		None => ("Not running".into(), settings::muted()),
@@ -94,17 +101,31 @@ pub(in crate::work) fn relationships(client: Client, s: &AgentSnapshotDto, item:
 	let state = progress::task_state(s, item).map(|(_, status)| status).unwrap_or_else(|| {
 		if graph::ready(item.dispatch_state, item.status) { "Resolved" } else { "Not running" }
 	});
+	let latest = reply(item);
+	let state = if state == "Not running" && latest.is_some() { "Reply received" } else { state };
+	let review = review(item, state);
+	let state = review.as_ref().map_or(state, |r| r.status);
 	let mut panel = view()
 		.gap(px(5.))
 		.when_some(assignment, |v, title| v.child(body(title).selectable(true)))
 		.when(state != "Waiting on work", |v| v.child(note(state)))
-		.when_some(reply(item), |v, text| {
+		.when_some(latest, |v, text| {
 			v.child(
 				group()
 					.child(heading("Latest reply"))
 					.child(body(text).number_of_lines(4).selectable(true)),
 			)
 		});
+	if let Some(review) = review {
+		for (child, name) in review.waiting_on {
+			let owner = id.clone();
+			let slot = s.agent_slots.get(&child.display_slot_key(&id));
+			let label = slot.map_or_else(|| name.clone(), |n| format!("A{n} {name}"));
+			panel = panel.child(row(&label, "", settings::palette().blue, move || {
+				open_child(owner.clone(), child.clone())
+			}));
+		}
+	}
 	for (label, downstream, done) in [
 		("Waiting for", false, false),
 		("Satisfied dependencies", false, true),
