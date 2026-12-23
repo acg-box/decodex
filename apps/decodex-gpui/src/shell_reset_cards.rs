@@ -563,16 +563,11 @@ struct CardRowView<'a> {
 	explanation: Option<&'a str>,
 	hint_area: Option<&'a HintArea>,
 	menu: Option<MenuPalette>,
-	multiple: bool,
 }
 impl CardRowView<'_> {
 	fn slot(&self, index: usize) -> Stateful<Div> {
 		let id = format!("reset-card-{}-{index}", self.account.account_id.as_str());
-		let (height, inset, size) = match self.menu {
-			None => (24., 8., 11.),
-			Some(_) if self.multiple => (20., 4., 10.5),
-			Some(_) => (20., 7., 11.),
-		};
+		let (height, inset) = if self.menu.is_some() { (20., 5.) } else { (24., 8.) };
 
 		gpui::div()
 			.id(SharedString::from(id.clone()))
@@ -585,7 +580,7 @@ impl CardRowView<'_> {
 			.justify_center()
 			.whitespace_nowrap()
 			.font_family(typography::text_family())
-			.text_size(typography::text_size(size))
+			.text_size(typography::text_size(11.))
 	}
 
 	fn chip(
@@ -1176,6 +1171,23 @@ pub(super) fn menu_row(
 	render_row(shell, account, Some(palette), cx)
 }
 
+fn card_label(menu: bool) -> Div {
+	let (height, gap, size) = if menu { (22., 3., 10.5) } else { (24., 4., SETTINGS_HELP_SIZE) };
+	let icon = if menu {
+		workspace_symbols::icon_sized(Symbol::ResetCards, 11.)
+	} else {
+		workspace_symbols::icon(Symbol::ResetCards)
+	};
+
+	gpui::div()
+		.flex()
+		.items_center()
+		.min_h(typography::control_height(height))
+		.gap(gpui::px(gap))
+		.text_size(typography::text_size(size))
+		.child(gpui::div().flex_none().debug_selector(|| "reset-card-icon".into()).child(icon))
+}
+
 fn chip_label(expiry: String, title: impl IntoElement) -> Div {
 	let label = || gpui::div().col_start(1).row_start(1).whitespace_nowrap();
 
@@ -1235,15 +1247,17 @@ fn render_row(
 
 			empty.then(|| {
 				let ink = menu.unwrap_or_else(MenuPalette::settings).secondary;
-				let icon = workspace_symbols::icon_sized(Symbol::ResetCards, 11.);
+				let id = format!("reset-cards-empty-{}", account.account_id.as_str());
+				let message = "No reset cards available.";
 
-				account_feedback::detail(
-					format!("reset-cards-empty-{}", account.account_id.as_str()),
-					"No reset cards available.",
-					icon,
-				)
-				.text_color(ink)
-				.into_any_element()
+				card_label(menu.is_some())
+					.id(SharedString::from(id.clone()))
+					.debug_selector(move || id.clone())
+					.role(Role::Status)
+					.aria_label(message)
+					.text_color(ink)
+					.child(gpui::div().min_w_0().child(message))
+					.into_any_element()
 			})
 		});
 	}
@@ -1257,7 +1271,6 @@ fn render_row(
 		explanation: feedback.as_deref(),
 		hint_area: hint_area.as_ref(),
 		menu,
-		multiple: descriptors.len() > 1,
 	};
 	let chips = descriptors
 		.iter()
@@ -1286,14 +1299,7 @@ fn render_row(
 			.gap_2()
 			.text_size(typography::text_size(SETTINGS_HELP_SIZE))
 			.text_color(ui_theme::rgb(WB_TEXT_MUTED))
-			.child(
-				gpui::div()
-					.flex()
-					.items_center()
-					.gap_1()
-					.child(workspace_symbols::icon(Symbol::ResetCards))
-					.child("Reset cards"),
-			)
+			.child(card_label(false).child("Reset cards"))
 			.children(chips.into_iter().map(|chip| chip.content))
 			.into_any_element()
 	};
@@ -2384,6 +2390,7 @@ mod render_tests {
 		let original = frames.borrow().clone();
 		let button = w.debug_bounds(action).unwrap();
 		let label = w.debug_bounds("reset-card-symbol").unwrap();
+		let icon = w.debug_bounds("reset-card-icon").unwrap();
 		let mut initial = None;
 
 		w.simulate_click(button.center(), Default::default());
@@ -2402,6 +2409,7 @@ mod render_tests {
 			show_progress(&shell, w, phase, 0);
 
 			assert_eq!(w.debug_bounds("reset-card-symbol"), Some(label));
+			assert_eq!(w.debug_bounds("reset-card-icon"), Some(icon));
 			assert_eq!(w.debug_bounds(action), Some(button));
 
 			let origin = progress_origins(w, button);
@@ -2439,19 +2447,11 @@ mod render_tests {
 
 		assert_eq!(w.debug_bounds(action), Some(button));
 
-		shell.update(w, |s, cx| {
-			let id = &s.accounts.accounts[0].account_id;
-			let row = s.reset_cards.rows.get_mut(id).unwrap();
-
-			row.receipt.as_mut().unwrap().at = Instant::now() - Duration::from_millis(1_200);
-
-			s.reconcile_reset_card_selection(cx);
-		});
-
-		settle(w);
+		expire_success(&shell, w);
 
 		assert!(w.debug_bounds(action).is_none());
 		assert!(w.debug_bounds("reset-card-symbol").is_none());
+		assert_eq!(w.debug_bounds("reset-card-icon"), Some(icon));
 		assert!(w.debug_bounds("reset-cards-empty-70000000-0000-4000-8000-000000000001").is_some());
 	}
 
@@ -2727,6 +2727,8 @@ mod render_tests {
 		let selector = "reset-card-70000000-0000-4000-8000-000000000001-0";
 		let detail = "reset-card-feedback-70000000-0000-4000-8000-000000000001";
 		let chip = w.debug_bounds(selector).unwrap();
+		let icon = w.debug_bounds("reset-card-icon").unwrap();
+		let paged = w.debug_bounds("reset-cards-next").is_some();
 		let neighbor = "reset-card-70000000-0000-4000-8000-000000000001-1";
 		let original = frames.borrow().clone();
 
@@ -2782,6 +2784,7 @@ mod render_tests {
 				let origin = progress_origins(w, selected);
 
 				assert_eq!(*initial.get_or_insert(origin), origin);
+				assert_eq!(w.debug_bounds("reset-card-icon"), Some(icon));
 				assert_eq!(w.debug_bounds(selector), Some(first));
 				assert_eq!(w.debug_bounds(neighbor), Some(second));
 				assert!(w.debug_bounds(detail).is_none());
@@ -2789,20 +2792,20 @@ mod render_tests {
 			}
 		}
 
-		shell.update(w, |s, cx| {
-			let id = &s.accounts.accounts[0].account_id;
-			let row = s.reset_cards.rows.get_mut(id).unwrap();
+		expire_success(&shell, w);
 
-			row.status = super::CardStatus::Blocked(
-				"Decodex cannot verify this reset. Keep the recovery file for support.".into(),
-			);
-			row.receipt = None;
-			row.used = None;
+		let remaining = w.debug_bounds(selector).unwrap();
 
-			cx.notify();
-		});
+		assert!(w.debug_bounds(neighbor).is_none());
+		assert_eq!(w.debug_bounds("reset-card-icon"), Some(icon));
+		assert_eq!(remaining.size, chip.size);
+		assert_eq!(*frames.borrow(), original);
 
-		settle(w);
+		if !paged {
+			assert_eq!(remaining, chip);
+		}
+
+		show_blocked_warning(&shell, w);
 
 		let message = w.debug_bounds(detail).unwrap();
 		let cards = frames.borrow().clone();
@@ -2812,6 +2815,35 @@ mod render_tests {
 		assert!(message.bottom() < cards[1].bottom() && cards[1].bottom() < cards[2].top());
 
 		verify_folded_warning(shell, w, pointer);
+	}
+
+	fn expire_success(shell: &gpui::Entity<Shell>, w: &mut gpui::VisualTestContext) {
+		shell.update(w, |s, cx| {
+			let id = &s.accounts.accounts[0].account_id;
+			let row = s.reset_cards.rows.get_mut(id).unwrap();
+
+			row.receipt.as_mut().unwrap().at = Instant::now() - Duration::from_millis(1_200);
+
+			s.reconcile_reset_card_selection(cx);
+		});
+
+		settle(w);
+	}
+
+	fn show_blocked_warning(shell: &gpui::Entity<Shell>, w: &mut gpui::VisualTestContext) {
+		shell.update(w, |s, cx| {
+			let id = &s.accounts.accounts[0].account_id;
+			let row = s.reset_cards.rows.get_mut(id).unwrap();
+
+			row.status = super::CardStatus::Blocked(
+				"Decodex cannot verify this reset. Keep the recovery file for support.".into(),
+			);
+			row.used = None;
+
+			cx.notify();
+		});
+
+		settle(w);
 	}
 
 	fn progress_origins(
