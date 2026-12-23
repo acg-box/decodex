@@ -15,9 +15,9 @@ use decodex_protocol::{
 use nsh_base::{ButtonElement, button, switch};
 use nsh_core::prelude::{
 	AccessibilityRole, Accessible, CanDrop, ComponentBuilder, DragEvent, DragValue, Element,
-	FluentBuilder, FontWeight, Interactive, IntoElement, KeyEvent, MouseEvent, ParentElement,
-	Points, ReadSignal, Styled, Text, View, cleanup, computed, dynamic, each, open_url, px, rgb,
-	rgba, set_clipboard_text, text, view,
+	FluentBuilder, FontWeight, Interactive, IntoElement, IntoReactive, KeyEvent, MouseEvent,
+	ParentElement, Points, ReadSignal, SharedString, Styled, Text, View, cleanup, computed,
+	dynamic, each, open_url, px, rgb, rgba, set_clipboard_text, text, view,
 };
 
 use self::{
@@ -114,13 +114,14 @@ fn action(title: impl Into<String>, primary: bool, press: impl Fn() + 'static) -
 		.on_press(press)
 }
 
-fn hint(title: impl Into<String>) -> View {
-	view()
-		.rounded(px(5.))
-		.p(px(6.))
-		.max_w(px(256.))
-		.bg(rgb(ink()))
-		.child(note(title).text_color(rgb(if crate::dark() { 0x1a1720 } else { 0xffffff })))
+fn hint(title: impl IntoReactive<SharedString>) -> View {
+	view().rounded(px(5.)).p(px(6.)).max_w(px(256.)).bg(rgb(ink())).child(
+		text(title).text_size(px(11.5)).line_height(px(16.5)).text_color(rgb(if crate::dark() {
+			0x1a1720
+		} else {
+			0xffffff
+		})),
+	)
 }
 
 fn icon_button(
@@ -401,13 +402,13 @@ fn rows(c: Controller, compact: bool) -> View {
 			let hovering = nsh_core::prelude::signal(false);
 			let summary = account_row(c, row, compact, hovering);
 			let details = move || {
-				view().child(dynamic(move || {
-					c.state.with(|s| {
-						row.with(|r| {
-							activity::details(c, s, r, s.details.get(&r.account_id), compact)
+				view()
+					.child(dynamic(move || {
+						c.state.with(|s| {
+							row.with(|r| activity::details(s.details.get(&r.account_id), compact))
 						})
-					})
-				}))
+					}))
+					.child(cards::strip(c, row, compact))
 			};
 			let item = view()
 				.min_w_0()
@@ -587,8 +588,7 @@ fn account_row(
 	let status = computed(move || {
 		c.state.with(|s| {
 			row.with(|row| {
-				let action = if s.target.as_ref() == Some(&row.account_id) && s.resetting.is_none()
-				{
+				let action = if s.target.as_ref() == Some(&row.account_id) {
 					s.message.clone()
 				} else {
 					None
@@ -620,7 +620,11 @@ fn account_row(
 			}
 		})
 		.child(dynamic(move || {
-			row.with(|row| (!account_needs_login(row)).then(|| activity::quota(row, compact)))
+			row.with(|row| {
+				(!account_needs_login(row)).then(|| {
+					c.state.with(|s| activity::quota(row, s.details.get(&row.account_id), compact))
+				})
+			})
 		}))
 		.when(!compact, |v| {
 			v.child(dynamic(move || {
@@ -650,7 +654,25 @@ fn row_notice(s: &State, row: &AccountDto, needs_login: bool) -> Option<&'static
 			"Sign in again."
 		});
 	}
-	warning_for(row, s.details.get(&row.account_id))
+	let detail = s.details.get(&row.account_id);
+	if !s.expanded.contains(&row.account_id)
+		&& let Some(d) = detail
+	{
+		match d.receipt {
+			activity::Receipt::Known(_, decodex_protocol::ResetCardOperationResult::Prepared) =>
+				return Some("The reset request is pending."),
+			activity::Receipt::Unconfirmed
+			| activity::Receipt::Known(
+				_,
+				decodex_protocol::ResetCardOperationResult::EffectAmbiguous,
+			) =>
+				return Some(
+					"The reset is unconfirmed. Check this account before using another card.",
+				),
+			_ => {},
+		}
+	}
+	warning_for(row, detail)
 }
 
 fn menu_notice(message: String) -> View {

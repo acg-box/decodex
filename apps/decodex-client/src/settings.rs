@@ -255,7 +255,11 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 		"escape",
 		KeyOptions { when: nsh_core::keymap::When::Always, ..KeyOptions::default() },
 		move |_| {
-			if !shortcuts::cancel() && !client.search.get_untracked() && !crate::islands::dismiss()
+			if !shortcuts::cancel()
+				&& !client.search.get_untracked()
+				&& !crate::islands::dismiss()
+				&& !crate::menu::active_accounts()
+					.is_some_and(|c| c.cancel_card(crate::accounts::service::Surface::Settings))
 			{
 				crate::workspace::close_settings(client);
 			}

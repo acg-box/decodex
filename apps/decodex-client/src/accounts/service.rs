@@ -28,6 +28,8 @@ pub(crate) struct Details {
 	pub cards: Option<ResetCardInventoryResult>,
 	pub receipt: super::activity::Receipt,
 	pub waiting_since: Option<Instant>,
+	pub submission: Option<super::cards::Submission>,
+	pub refused: Option<decodex_protocol::ResetCardDescriptorDto>,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -101,7 +103,6 @@ pub(crate) struct State {
 	pub cancelling: bool,
 	pub message: Option<String>,
 	pub target: Option<EntityId>,
-	pub resetting: Option<decodex_protocol::ResetCardDescriptorDto>,
 	pub accounts: Vec<AccountDto>,
 	pub weekly: Option<decodex_protocol::DesktopSettingsDto>,
 	pub routing: Option<AccountRoutingControlDto>,
@@ -128,21 +129,22 @@ impl State {
 					| DeferredCodexAccountSwitchState::Applying
 			)
 		}) || self.details.iter().any(|(id, d)| {
-			self.expanded.contains(id)
-				&& (d.warming(Instant::now())
-					|| matches!(d.receipt.state(), Some(ResetCardOperationResult::Prepared))
-					|| matches!(
-						d.profile.as_ref(),
-						Some(
-							AccountProfileResult::Cached {
-								refresh_error: AccountProfileErrorDto::ObservationPending,
-								..
-							} | AccountProfileResult::Unavailable {
-								error: AccountProfileErrorDto::ObservationPending,
-								..
-							}
-						)
-					))
+			d.checking_reset()
+				|| matches!(d.receipt.state(), Some(ResetCardOperationResult::Prepared))
+				|| self.expanded.contains(id)
+					&& (d.warming(Instant::now())
+						|| matches!(
+							d.profile.as_ref(),
+							Some(
+								AccountProfileResult::Cached {
+									refresh_error: AccountProfileErrorDto::ObservationPending,
+									..
+								} | AccountProfileResult::Unavailable {
+									error: AccountProfileErrorDto::ObservationPending,
+									..
+								}
+							)
+						))
 		})
 	}
 
@@ -188,7 +190,7 @@ pub(crate) struct Controller {
 }
 
 impl Controller {
-	pub fn new(profile: ClientProfile) -> Self {
+	pub(super) fn bind(profile: ClientProfile) -> Self {
 		let this = Self {
 			owner: Owner::current(),
 			profile: stored(profile),
@@ -197,6 +199,11 @@ impl Controller {
 			generation: stored(0),
 		};
 		this.observe_cards();
+		this
+	}
+
+	pub fn new(profile: ClientProfile) -> Self {
+		let this = Self::bind(profile);
 		this.reload();
 		this.run(async move {
 			let mut latest = 0;
@@ -265,7 +272,6 @@ impl Controller {
 			s.show_login_choices = false;
 			s.review = None;
 			s.target = target.cloned();
-			s.resetting = None;
 			s.message = Some(message.to_owned());
 		});
 		true
@@ -276,7 +282,6 @@ impl Controller {
 			s.readback = true;
 			s.cancelling = false;
 			s.login = None;
-			s.resetting = None;
 			s.message = message.map(str::to_owned);
 		});
 		self.reload();
@@ -426,43 +431,49 @@ impl Controller {
 
 	async fn reload_details(self, profile: ClientProfile, generation: u64) {
 		let snapshot = self.state.get_untracked();
-		let accounts = snapshot.accounts.into_iter().map(move |a| {
-			let expanded = snapshot.expanded.contains(&a.account_id);
+		let details = background(async move {
+			// Recover pending requests even when all rows start closed.
+			let saved = super::activity::saved_resets();
+			let accounts = snapshot.accounts.into_iter().map(|a| {
+				let journal = saved.as_ref();
+				let expanded = snapshot.expanded.contains(&a.account_id)
+					|| snapshot.details.get(&a.account_id).is_some_and(Details::checking_reset);
 
-			let profile = profile.clone();
-			async move {
-				let id = a.account_id;
-				let client = AccountClient::new(profile.clone());
-				let cards = ResetCardClient::new(profile.clone());
-				let (activity, inventory, receipt) = tokio::join!(
-					client.profile(id.clone(), snapshot.emails.is_some()),
-					async { if expanded { cards.list(id.clone()).await.ok() } else { None } },
-					async {
-						if expanded {
-							super::activity::previous_reset(&profile, &id).await
-						} else {
-							super::activity::Receipt::Unchecked
-						}
-					}
-				);
-				let profile = activity.ok().filter(|p| match p {
-					AccountProfileResult::Current(p)
-					| AccountProfileResult::Cached { profile: p, .. } => p.account_revision == a.account_revision,
-					AccountProfileResult::Unavailable { .. } => true,
-				});
-				(id, Details { profile, cards: inventory, receipt, waiting_since: None })
-			}
-		});
-		let details =
-			background(stream::iter(accounts).buffer_unordered(4).collect::<Vec<_>>()).await;
+				let check_latest = expanded
+					|| snapshot.details.get(&a.account_id).is_some_and(|d| {
+						matches!(d.receipt.state(), Some(ResetCardOperationResult::Prepared))
+					});
+				let profile = profile.clone();
+				async move {
+					let id = a.account_id;
+					let client = AccountClient::new(profile.clone());
+					let cards = ResetCardClient::new(profile.clone());
+					let (activity, inventory, (receipt, key)) = tokio::join!(
+						client.profile(id.clone(), snapshot.emails.is_some()),
+						async { if expanded { cards.list(id.clone()).await.ok() } else { None } },
+						super::activity::previous_reset(&profile, &id, journal, check_latest)
+					);
+					let profile = activity.ok().filter(|p| match p {
+						AccountProfileResult::Current(p)
+						| AccountProfileResult::Cached { profile: p, .. } => p.account_revision == a.account_revision,
+						AccountProfileResult::Unavailable { .. } => true,
+					});
+					(id, Details { profile, cards: inventory, receipt, ..Default::default() }, key)
+				}
+			});
+			stream::iter(accounts).buffer_unordered(4).collect::<Vec<_>>().await
+		})
+		.await;
 		if self.generation.get() == generation
 			&& let Ok(details) = details
 		{
 			self.state.update(|s| {
 				s.opening_menu = false;
 				let now = Instant::now();
-				for (id, mut next) in details {
-					next.observe(s.details.get(&id), now);
+				for (id, mut next, key) in details {
+					let previous = s.details.get(&id);
+					next.observe(previous, now);
+					next.reconcile(previous, key.as_ref(), now);
 					s.details.insert(id, next);
 				}
 			});
@@ -658,6 +669,25 @@ mod tests {
 			state.details[&id].profile,
 			Some(AccountProfileResult::Unavailable { email: AccountProfileEmailDto::Redacted, .. })
 		));
+	}
+
+	#[test]
+	fn a_pending_reset_keeps_checking_after_the_row_closes() {
+		use super::super::activity::Receipt;
+		let id = EntityId::new("north").unwrap();
+		let card = decodex_protocol::ResetCardDescriptorDto::new(1, 2).unwrap();
+		let mut state = State::default();
+		state.details.insert(
+			id.clone(),
+			Details {
+				receipt: Receipt::Known(card, ResetCardOperationResult::Prepared),
+				..Default::default()
+			},
+		);
+		assert!(state.expanded.is_empty());
+		assert!(state.needs_refresh());
+		state.details.get_mut(&id).unwrap().receipt = Receipt::Idle;
+		assert!(!state.needs_refresh());
 	}
 
 	#[test]

@@ -424,6 +424,11 @@ fn open(event: TrayClickEvent) {
 }
 
 fn panel(width: Points, room: Points) -> View {
+	nsh_core::prelude::on_key("escape", move |_| {
+		if !active_accounts().is_some_and(|c| c.cancel_card(Surface::Menu)) {
+			dismiss();
+		}
+	});
 	// The spaces around and between cards belong to the transparent status window.
 	view().w(width).max_h(room).overflow_hidden().child(dynamic(move || {
 		let status = global::<Status>().get_untracked();

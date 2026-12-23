@@ -7,6 +7,7 @@ use decodex_protocol::{
 	AccountsResult, CodexAuthProjectionResult, CommandPayload as Command,
 	DeferredCodexAccountSwitchDto as Pending, DeferredCodexAccountSwitchState as SwitchState,
 	EntityId, EntityRevision, IdempotencyKey, QueryPayload as Query, QueryResultPayload as Reply,
+	ResetCardOperationResult as Operation, ResetCardOperationView, ResetCardOutcome as Outcome,
 	ResultPayload, Sha256Digest, WireText,
 };
 use std::time::{Duration, Instant};
@@ -21,6 +22,7 @@ pub(super) struct Fixture {
 	settings_revision: u64,
 	routing_revision: u64,
 	first_card_read: std::sync::OnceLock<Instant>,
+	resets: Vec<(ResetCardOperationView, Instant)>,
 }
 
 impl Fixture {
@@ -71,6 +73,27 @@ impl Fixture {
 		{
 			self.active = i;
 			self.pending = None;
+			self.generation += 1;
+		}
+		for (request, at) in &mut self.resets {
+			if request.state != Operation::Prepared || Instant::now() < *at {
+				continue;
+			}
+			let Some(row) = self.rows.iter_mut().find(|r| r.account_id == request.account_id)
+			else {
+				continue;
+			};
+			let outcome = if row.alias.as_str() == "North Lab" {
+				for window in [&mut row.five_hour_quota, &mut row.seven_day_quota] {
+					if let AccountQuotaStateDto::Current { used_percent, .. } = &mut window.result {
+						*used_percent = 0;
+					}
+				}
+				Outcome::Reset
+			} else {
+				Outcome::NoCredit
+			};
+			request.state = Operation::Completed { outcome };
 			self.generation += 1;
 		}
 		self.generation
@@ -149,6 +172,16 @@ impl Fixture {
 							)
 							.expect("fixture card"),
 						})
+						.filter(|c| {
+							!self.resets.iter().any(|(r, _)| {
+								r.account_id == account_id
+									&& r.descriptor == c.descriptor
+									&& matches!(
+										r.state,
+										Operation::Completed { outcome: Outcome::Reset }
+									)
+							})
+						})
 						.collect::<Vec<_>>()
 				} else {
 					vec![]
@@ -163,8 +196,21 @@ impl Fixture {
 					seven_day_quota: row.seven_day_quota,
 				})
 			},
-			Query::GetAccountResetCardOperation { .. } => Reply::AccountResetCardOperation(
-				decodex_protocol::AccountResetCardOperationResult::NotFound,
+			Query::GetAccountResetCardOperation { account_id } => {
+				use decodex_protocol::AccountResetCardOperationResult as Result;
+				Reply::AccountResetCardOperation(
+					self.resets
+						.iter()
+						.rev()
+						.find(|(r, _)| r.account_id == account_id)
+						.map_or(Result::NotFound, |(r, _)| Result::Found(r.clone())),
+				)
+			},
+			Query::GetResetCardOperation { idempotency_key } => Reply::ResetCardOperation(
+				self.resets
+					.iter()
+					.find(|(r, _)| r.idempotency_key == idempotency_key)
+					.map_or(Operation::NotFound, |(r, _)| r.state),
 			),
 			Query::GetDeferredCodexAccountSwitch =>
 				Reply::DeferredCodexAccountSwitch(self.pending.as_ref().map(|(p, _)| p.clone())),
@@ -182,6 +228,43 @@ impl Fixture {
 	) -> Option<ResultPayload> {
 		self.observe();
 		match command {
+			Command::ConsumeResetCard { account_id, descriptor }
+				if std::env::args().any(|s| s == "--sample-resets") =>
+			{
+				let Reply::ResetCards(decodex_protocol::ResetCardInventoryResult::Available {
+					account_revision,
+					cards,
+					..
+				}) = self.query(Query::GetResetCards { account_id: account_id.clone() })?
+				else {
+					return None;
+				};
+				if expected != Some(account_revision)
+					|| !cards.iter().any(|c| c.descriptor == descriptor)
+					|| self
+						.resets
+						.iter()
+						.any(|(r, _)| r.idempotency_key == key || r.state == Operation::Prepared)
+				{
+					return None;
+				}
+				let state = Operation::Prepared;
+				self.resets.push((
+					ResetCardOperationView {
+						account_id: account_id.clone(),
+						account_revision,
+						descriptor,
+						idempotency_key: key,
+						state,
+					},
+					Instant::now() + Duration::from_millis(750),
+				));
+				return Some(ResultPayload::ResetCardOperationAccepted {
+					account_id,
+					descriptor,
+					state,
+				});
+			},
 			Command::SetAccountOrder { order }
 				if expected == Some(EntityRevision(self.routing_revision))
 					&& order.len() == self.rows.len()

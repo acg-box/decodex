@@ -1,7 +1,9 @@
 //! A confirmation belongs to one visible card, account revision and surface.
+mod receipt;
+mod strip;
 use super::{
 	accent,
-	activity::{Receipt, local_date_time, reset_message},
+	activity::{Receipt, local_date_time, terminal},
 	login::account_needs_login,
 	muted, note,
 	service::{Controller, Details, State, Surface},
@@ -9,13 +11,15 @@ use super::{
 };
 use decodex_protocol::{
 	AccountDto, EntityId, EntityRevision, ResetCardDescriptorDto as Card, ResetCardError,
-	ResetCardInventoryResult as Inventory,
+	ResetCardInventoryResult as Inventory, ResetCardOperationResult as Operation, ResetCardOutcome,
 };
 use nsh_core::prelude::{
-	AccessibilityRole, Accessible, Element, Interactive, ParentElement, Styled, View, computed,
-	effect, px, rgb, rgba, signal, spawn, text, timer, view,
+	AccessibilityRole, Accessible, Interactive, ParentElement, Styled, View, computed, effect, px,
+	rgb, rgba, signal, spawn, text, timer, view,
 };
+pub(crate) use receipt::Submission;
 use std::time::{Duration, Instant};
+pub(super) use strip::strip;
 
 const WINDOW: Duration = Duration::from_secs(5);
 const WARMUP: Duration = Duration::from_secs(20);
@@ -36,6 +40,34 @@ impl Details {
 		self.waiting_since.is_some_and(|t| now.saturating_duration_since(t) < WARMUP)
 	}
 
+	fn dates(&self, row: &AccountDto) -> Option<Vec<Card>> {
+		if let Some(p) = &self.submission
+			&& self.showing_progress()
+		{
+			return Some(p.dates.clone());
+		}
+		let Inventory::Available {
+			account_id,
+			account_revision,
+			details_complete: true,
+			cards,
+			reported_available_count,
+			..
+		} = self.cards.as_ref()?
+		else {
+			return None;
+		};
+		if *account_id != row.account_id || *account_revision != row.account_revision {
+			return None;
+		}
+		let dates = cards
+			.iter()
+			.map(|c| c.descriptor)
+			.filter(|card| !self.receipt.spent(*card))
+			.collect::<Vec<_>>();
+		(!dates.is_empty() || *reported_available_count == Some(0)).then_some(dates)
+	}
+
 	fn loading(&self, now: Instant) -> bool {
 		self.receipt == Receipt::Unchecked
 			|| (self.warming(now)
@@ -43,18 +75,27 @@ impl Details {
 				&& !matches!(self.cards, Some(Inventory::Available { .. })))
 	}
 
-	fn notice(&self, opening: bool, now: Instant) -> Option<&'static str> {
+	fn notice(&self, opening: bool, now: Instant) -> Option<String> {
+		if self.showing_progress() {
+			return None;
+		}
 		match self.receipt {
 			Receipt::Unchecked => return None,
-			Receipt::Unconfirmed => return Some(reset_message(None)),
-			Receipt::Known(_, status) => return Some(reset_message(Some(status))),
-			Receipt::Idle | Receipt::Unavailable => {},
+			Receipt::Unconfirmed => return Some(
+				"Could not verify the previous reset. Check the account before using another card."
+					.into(),
+			),
+			Receipt::Known(card, status) if !terminal(status) || self.submission.is_some() =>
+				return Some(operation_feedback(card, status)),
+			_ => {},
 		}
 		if opening || self.warming(now) {
 			return None;
 		}
 		if self.receipt == Receipt::Unavailable {
-			return Some("Could not check the last reset. Check again before using another card.");
+			return Some(
+				"Could not check the last reset. Check again before using another card.".into(),
+			);
 		}
 		match self.cards {
 			Some(Inventory::Available { details_complete: true, .. }) => None,
@@ -62,8 +103,8 @@ impl Details {
 				Inventory::Available { .. }
 				| Inventory::ObservationFailed { error: ResetCardError::InventoryIncomplete, .. }
 				| Inventory::Unavailable { error: ResetCardError::InventoryIncomplete },
-			) => Some("The provider returned incomplete card details."),
-			_ => Some("Could not load reset cards for this account."),
+			) => Some("The provider returned incomplete card details.".into()),
+			_ => Some("Could not load reset cards for this account.".into()),
 		}
 	}
 }
@@ -100,7 +141,8 @@ fn available(s: &State, row: &AccountDto, card: Card, now: i64) -> bool {
 		return false;
 	}
 	let Some(detail) = s.details.get(&row.account_id) else { return false };
-	detail.receipt.permits(card)
+	!detail.blocked(card)
+		&& detail.receipt.permits(card)
 		&& matches!(&detail.cards,Some(Inventory::Available{account_id,account_revision,details_complete:true,cards,..})
 			if account_id==&row.account_id && *account_revision==row.account_revision && cards.iter().any(|c| c.descriptor==card))
 }
@@ -111,6 +153,7 @@ fn now() -> i64 {
 
 impl Controller {
 	pub(super) fn observe_cards(self) {
+		self.expire_receipts();
 		effect(move || {
 			let Some(armed) = self.armed.get() else { return };
 			let valid = self.state.with(|s| {
@@ -123,6 +166,14 @@ impl Controller {
 				self.armed.set(None);
 			}
 		});
+	}
+
+	pub(crate) fn cancel_card(self, surface: Surface) -> bool {
+		if self.armed.with_untracked(|s| s.as_ref().is_some_and(|a| a.surface == surface)) {
+			self.armed.set(None);
+			return true;
+		}
+		false
 	}
 
 	fn tap_card(self, row: &AccountDto, card: Card, surface: Surface) {
@@ -169,6 +220,7 @@ enum Phase {
 	Available,
 	Unavailable,
 	Using,
+	Waiting,
 	Used,
 }
 
@@ -176,17 +228,55 @@ impl Phase {
 	fn hint(self) -> &'static str {
 		match self {
 			Self::Available =>
-				"Press the same card twice within five seconds to use it. You cannot undo this action.",
+				"Press twice within five seconds to reset limits. This cannot be undone.",
 			Self::Unavailable => "This reset card is unavailable.",
 			Self::Using => "Using reset card…",
+			Self::Waiting => "Waiting for confirmation.",
 			Self::Used => "This reset card was used.",
 		}
 	}
 }
 
-fn chip(c: Controller, row: &AccountDto, card: Card, surface: Surface, phase: Phase) -> View {
+fn operation_feedback(card: Card, status: Operation) -> String {
+	let selected = match card.expires_at_unix_seconds() {
+		None => "The card with no expiry".to_owned(),
+		Some(at) => local_date_time(at)
+			.map_or_else(|| "The selected card".into(), |d| format!("The card expiring {d}")),
+	};
+	match status {
+		Operation::Completed { outcome: ResetCardOutcome::NothingToReset } =>
+			format!("Nothing to reset. {selected} was not used."),
+		Operation::Completed { outcome: ResetCardOutcome::AlreadyRedeemed } =>
+			format!("{selected} was already used. No other card was used."),
+		Operation::Completed { outcome: ResetCardOutcome::NoCredit } =>
+			format!("{selected} was unavailable. No card was used."),
+		Operation::FailedBeforeEffect { .. } =>
+			format!("The reset failed. {selected} was not used."),
+		Operation::Prepared => "The reset request is pending.".into(),
+		Operation::Completed { outcome: ResetCardOutcome::Reset } =>
+			"Limits reset. Card used.".into(),
+		_ => "The reset is unconfirmed. Check the account before trying again.".into(),
+	}
+}
+
+pub(super) fn identify(card: Card, message: &str) -> String {
+	let expiry = card
+		.expires_at_unix_seconds()
+		.and_then(local_date_time)
+		.map_or_else(|| "No expiry".to_string(), |d| format!("Expires {d}"));
+	format!("Reset card ({expiry})\n{message}")
+}
+
+fn chip(
+	c: Controller,
+	row: &AccountDto,
+	card: Card,
+	surface: Surface,
+	phase: Phase,
+	reveal: impl Fn() -> bool + Copy + 'static,
+) -> View {
 	let enabled = phase == Phase::Available;
-	let busy = matches!(phase, Phase::Using | Phase::Used);
+	let busy = matches!(phase, Phase::Using | Phase::Waiting | Phase::Used);
 	let date = card.expires_at_unix_seconds().map_or_else(
 		|| "No expiry".into(),
 		|t| local_date_time(t).unwrap_or_else(|| "Unknown expiry".into()),
@@ -205,7 +295,7 @@ fn chip(c: Controller, row: &AccountDto, card: Card, surface: Surface, phase: Ph
 		let remaining = until.saturating_duration_since(Instant::now());
 		seconds.set(remaining.as_secs_f32().ceil() as u64);
 		spawn(async move {
-			loop {
+			while deadline.get_untracked() == Some(until) {
 				let left = until.saturating_duration_since(Instant::now());
 				let ticks = left.as_secs_f32().ceil() as u64;
 				seconds.set(ticks);
@@ -223,18 +313,30 @@ fn chip(c: Controller, row: &AccountDto, card: Card, surface: Surface, phase: Ph
 		date.clone()
 	};
 	let title = format!("Reset card for {} ({expiry})", row.alias.as_str());
-	let tip = format!("{expiry}. {}", phase.hint());
+	let help = move || {
+		if armed() { "Press again to reset limits. Press Esc to cancel." } else { phase.hint() }
+	};
+	let caption = format!("Confirm reset for {} ({expiry})", row.alias.as_str());
+	let tip = move || format!("{expiry}. {}", help());
+	let compact = surface == Surface::Menu;
 	let row = row.clone();
-	view()
+	let button = view()
 		.flex_none()
-		.h(px(20.))
-		.px(px(4.))
-		.min_w(px(83.))
+		.h(move || px(crate::settings::control_size(if compact { 20. } else { 24. })))
+		.px(px(if compact { 5. } else { 8. }))
+		.min_w(px(87.))
 		.rounded(px(6.))
 		.role(AccessibilityRole::Button)
-		.label(move || if armed() { format!("Use reset card ({expiry})") } else { title.clone() })
-		.accessibility_description(phase.hint())
-		.tooltip(super::hint(tip))
+		.label(move || {
+			if armed() {
+				caption.clone()
+			} else if busy {
+				format!("{title}. {}", phase.hint())
+			} else {
+				title.clone()
+			}
+		})
+		.accessibility_description(help)
 		.focusable(enabled)
 		.disabled(!enabled)
 		.cursor_pointer()
@@ -247,101 +349,52 @@ fn chip(c: Controller, row: &AccountDto, card: Card, surface: Surface, phase: Ph
 		.justify_center()
 		.items_center()
 		.child(
-			note(date).number_of_lines(1).opacity(move || if armed() || busy { 0. } else { 1_f32 }),
+			note(date)
+				.text_size(px(11.))
+				.number_of_lines(1)
+				.opacity(move || if armed() || busy { 0. } else { 1_f32 }),
 		)
-		.child(
-			view().absolute().inset_0().items_center().justify_center().child(
+		.child({
+			let overlay =
+				view().absolute().inset_0().flex_row().gap(px(4.)).items_center().justify_center();
+			let overlay = match phase {
+				Phase::Using | Phase::Waiting =>
+					overlay.child(crate::motion::loading(phase.hint(), accent()).size(px(11.))),
+				Phase::Used =>
+					overlay.child(text("✓").text_size(px(11.)).text_color(rgb(accent())).w(px(11.))),
+				_ => overlay,
+			};
+			overlay.child(
 				text(move || {
 					if phase == Phase::Used {
-						"✓ Used".into()
+						"Used".into()
 					} else if phase == Phase::Using {
 						"Using…".into()
+					} else if phase == Phase::Waiting {
+						"Wait…".into()
 					} else if armed() {
-						format!("Use card ({}s)", seconds.get())
+						format!("Confirm ({}s)", seconds.get())
 					} else {
 						String::new()
 					}
 				})
 				.number_of_lines(1)
 				.text_color(rgb(if busy { accent() } else { warning() }))
-				.text_size(px(11.5)),
-			),
-		)
-		.on_press(move || c.tap_card(&row, card, surface))
+				.text_size(px(11.)),
+			)
+		})
+		.on_focus(move || {
+			reveal();
+		})
+		.on_press(move || {
+			if !reveal() {
+				c.tap_card(&row, card, surface)
+			}
+		});
+	view().flex_none().tooltip(super::hint(tip)).child(button)
 }
 
-pub(super) fn append(
-	mut body: View,
-	c: Controller,
-	s: &State,
-	row: &AccountDto,
-	detail: &Details,
-	compact: bool,
-) -> View {
-	if let Some(Inventory::Available {
-		account_id,
-		account_revision,
-		details_complete: true,
-		cards,
-		..
-	}) = &detail.cards
-		&& account_id == &row.account_id
-		&& *account_revision == row.account_revision
-		&& !cards.is_empty()
-	{
-		let surface = if compact { Surface::Menu } else { Surface::Settings };
-		let now = now();
-		let strip =
-			view().flex_row().gap(px(8.)).items_center().children(cards.iter().map(|item| {
-				let card = item.descriptor;
-				let phase = if detail.receipt.spent(card) {
-					Phase::Used
-				} else if s.target.as_ref() == Some(&row.account_id) && s.resetting == Some(card) {
-					Phase::Using
-				} else if available(s, row, card, now) {
-					Phase::Available
-				} else {
-					Phase::Unavailable
-				};
-				chip(c, row, card, surface, phase)
-			}));
-		body = body.child(if compact {
-			view()
-				.w_full()
-				.min_w_0()
-				.h(px(26.))
-				.child(crate::motion::scroll().horizontal().child(strip))
-		} else {
-			let caption = view()
-				.flex_row()
-				.items_center()
-				.gap(px(4.))
-				.child(crate::icon("reset-cards", 12., muted))
-				.child(note("Reset card expiry"));
-			view()
-				.flex_row()
-				.flex_wrap()
-				.items_center()
-				.gap(px(8.))
-				.child(caption)
-				.child(strip.min_w_0().flex_shrink(1.).flex_wrap())
-		});
-	} else if detail.loading(Instant::now()) && !account_needs_login(row) {
-		body = body.child(
-			view()
-				.h(px(if compact { 26. } else { 20. }))
-				.justify_center()
-				.child(note("Checking reset cards…")),
-		);
-	}
-	if let Some(message) = detail.notice(compact && s.opening_menu, Instant::now())
-		&& !(s.target.as_ref() == Some(&row.account_id)
-			&& (s.resetting.is_some() || s.message.as_deref() == Some(message)))
-	{
-		body = body.child(note(message).selectable(true));
-	}
-	body
-}
+#[cfg(test)] mod checks;
 
 #[cfg(test)]
 mod tests {
