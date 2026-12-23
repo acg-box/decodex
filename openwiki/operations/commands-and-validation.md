@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T09:05:24.022Z
+    at: 2026-12-23T09:11:02.200Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -151,6 +151,8 @@ sources:
     resource: repo://rust-toolchain.toml
   - id: openwiki-source-71e5c6c8f7942137cf8d519e
     resource: repo://scripts/lint_rust_workspace.py
+  - id: openwiki-source-b0e93f56a96a9f0d754e4047
+    resource: repo://scripts/macos/benchmark_motion.swift
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
   - id: openwiki-source-e8c30c6f5849a5077d7b4aa5
@@ -183,7 +185,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-23T09:05:24.022Z" }
+generated: { by: "codex", at: "2026-12-23T09:11:02.200Z" }
 ---
 
 # Commands and validation
@@ -632,13 +634,15 @@ Run `scripts/macos/test_native_app.sh` to test the Swift package in `apps/decode
 
 Run `cargo make benchmark` in a macOS desktop session. The dedicated Cargo profile inherits the release settings. Each launch uses a private profile, a local workspace and a 1280 by 850 point window behind the desktop. It needs no account or model request. The runner discards one warm-up and measures five launches. Use `--samples 9` for a longer run. Keep the display and power settings constant. Stop other builds before you compare results.
 
-The runner saves each report under `target/benchmarks` by default. Set `DECODEX_BENCHMARK_DIR` to a persistent directory outside the checkout to keep a series across worktrees and build cleanups. Run `cargo make benchmark --history` to list matching reports without launching the client. The table marks revisions with local changes with an asterisk. The worst P95 is the highest per-launch scroll response P95 in the run.
+The runner saves each report under `target/benchmarks` by default. Set `DECODEX_BENCHMARK_DIR` to a persistent directory outside the checkout to keep a series across worktrees and build cleanups. Run `cargo make benchmark --history` to list matching reports without launching the client. An asterisk identifies local changes. The worst P95 is the highest per-launch scroll response P95 in the run. The runner recalculates NSH medians from the samples and skips inconsistent local reports.
 
 The default comparison uses the latest valid NSH report for the same environment and workload. Use `cargo make benchmark --baseline gpui` for the recorded GPUI measurements or pass a report path to `--baseline`. The GPUI reference contains six launches on one Mac. The task builds only NSH. Explicit comparisons warn about OS and Rust changes and reject incompatible hardware or display settings. Use `--output` to write a separate file at a new path.
 
 The workspace contains 35 work items. The saved conversation has 101 turns and 303 entries. Missing fixture replies or incomplete interactions invalidate a run. Read the medians and ranges together. The client CPU counters exclude the service. One fully used core is 100%. Memory is the physical footprint at the end of a phase. Compare the peak before the Dock opens with the peak through the final graph view.
 
 `workspace_ms` ends at the first full workspace snapshot. `history_layout_ms` ends when the history entries and the scrolled viewport are ready. Neither measures first paint. `scroll_ack_p95_ms` measures the time from each scheduled scroll to the UI reply. A late reply exceeds the 60 Hz input interval. Draft changes exercise the editor state without the keyboard or an input method.
+
+Use `cargo make benchmark --motion` to check visible scrolling during the excluded warm-up. This option needs Screen Recording permission. The observer selects only the temporary app window. It compares the transcript region in memory and saves no images. The report gives the number of complete samples, the number of changes and the P95 gap between changes for each direction. History shows the larger of the two gaps in milliseconds. Several updates can share one sample. Do not interpret this measurement as display FPS.
 
 ## Repository and auxiliary checks
 
