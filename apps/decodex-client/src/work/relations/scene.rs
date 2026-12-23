@@ -13,9 +13,10 @@ use crate::{
 	settings::reduced_motion,
 };
 use nsh_core::prelude::{
-	Accessible, Bounds, Interactive, KeyEvent, Memo, MouseButton, MouseEvent, ParentElement,
-	PinchEvent, Point, Points, PressEvent, Signal, Stored, Styled, View, WheelEvent, computed,
-	effect, global, next_frame, pixel_ratio, px, signal, spawn, stored, untracked, view, when,
+	Accessible, Bounds, Interactive, KeyEvent, Memo, MouseEvent, ParentElement, PinchEvent, Point,
+	Points, PressEvent, ResponderEvent, Signal, Stored, Styled, TouchClaim, View, WheelEvent,
+	computed, effect, global, next_frame, pixel_ratio, px, signal, spawn, stored, untracked, view,
+	when,
 };
 use std::{
 	collections::BTreeMap,
@@ -600,15 +601,13 @@ impl Stage {
 		}));
 	}
 
-	fn movement(self, e: &MouseEvent) {
-		if e.pressed_button != Some(MouseButton::Left) {
-			self.hover.set(self.hit(e.position).map(|h| h.0));
-			return;
-		}
+	fn movement(self, e: &ResponderEvent) {
 		self.drag.with(|state| {
 			let Some(drag) = state.as_mut() else { return };
-			let dx = e.position.x.0 - drag.start.x.0;
-			let dy = e.position.y.0 - drag.start.y.0;
+			// The graph can move under the pointer. Measure motion in window
+			// coordinates and keep the original actor until release.
+			let dx = e.page.x.0 - e.gesture.origin.x.0;
+			let dy = e.page.y.0 - e.gesture.origin.y.0;
 			if !drag.moved && dx.hypot(dy) < 3. {
 				return;
 			}
@@ -754,13 +753,21 @@ pub(super) fn panel(client: Client) -> View {
 		.label("Agent relationships")
 		.focusable(true)
 		.on_layout(move |b: &Bounds<Points>| stage.measure(b))
+		.claim_touches(TouchClaim::on_start())
+		.keep_touches(true)
 		.on_press_down(move |e: &PressEvent| stage.press(e))
-		.on_mouse_up(move |_: &MouseEvent| stage.release(false))
-		.on_mouse_move(move |e: &MouseEvent| stage.movement(e))
-		.on_mouse_leave(move |_: &MouseEvent| {
-			stage.hover.set(None);
-			stage.release(true);
+		.on_responder_move(move |e: &ResponderEvent| stage.movement(e))
+		.on_responder_release(move |e: &ResponderEvent| {
+			stage.movement(e);
+			stage.release(false);
 		})
+		.on_responder_terminate(move |_: &ResponderEvent| stage.release(true))
+		.on_mouse_move(move |e: &MouseEvent| {
+			if e.pressed_button.is_none() {
+				stage.hover.set(stage.hit(e.position).map(|h| h.0));
+			}
+		})
+		.on_mouse_leave(move |_: &MouseEvent| stage.hover.set(None))
 		.on_pinch(move |e: &PinchEvent| {
 			stage.zoom(
 				stage.camera.get_untracked().zoom * (1. + e.delta.0),

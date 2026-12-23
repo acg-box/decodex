@@ -462,13 +462,7 @@ pub(crate) fn panel(client: Client, reveal: Memo<f32>) -> impl IntoElement {
 				move || crate::work::open_list(client),
 			)
 		}))
-		.child(
-			scroll()
-				.flex_1()
-				.min_h(px(0.))
-				.my(px(12.))
-				.child(dynamic(move || sidebar.directory(sections))),
-		)
+		.child(scroll().flex_1().min_h(px(0.)).my(px(12.)).child(sidebar.directory(sections)))
 		.child(destination("Codex conversations", "document", Browser::List(Origin::Native)))
 		.child(destination("Archived", "archive", Browser::List(Origin::Archive)))
 }
@@ -526,77 +520,98 @@ impl Sidebar {
 	}
 
 	fn directory(self, sections: [Disclosure; 3]) -> View {
-		let snapshot = self.client.snapshot.get();
-		let chats = snapshot.as_deref().map(model::conversations).unwrap_or_default();
-		let draft = self.has_draft(None);
+		// The popovers and keyboard focus of the three section headers outlive
+		// any snapshot. Only their rows and empty hints track the directory.
+		let chats = computed(move || {
+			Rc::new(
+				self.client
+					.snapshot
+					.with(|s| s.as_deref().map(model::conversations).unwrap_or_default()),
+			)
+		});
 		let mut list = view().w_full();
 		for group in Group::ALL {
 			let disclosure = sections[group as usize];
-			let alpha = self.preferences.get()[group as usize].alphabetical;
-			let mut entries = Vec::new();
-			let mut hint = group.info().3;
-			if disclosure.present.get()
-				&& let Some(s) = snapshot.as_ref()
-			{
-				match group {
-					Group::Projects => entries = self.project_rows(&s.projects, &chats, alpha),
-					Group::Pinned => match self.pinned.get() {
-						None => hint = "Loading…",
-						Some(Err(_)) => hint = "Unavailable",
-						Some(Ok(pins)) => {
-							let mut rows = Vec::new();
-							for candidate in pins.iter() {
-								if let Some(w) = s.work_items.iter().find(|w| {
-									w.codex_thread_id.as_ref() == Some(&candidate.thread_id)
-								}) {
-									if !s.side_chat_sources.contains_key(&w.id)
-										&& !s.archived_work_ids.contains(&w.id)
-									{
-										rows.push(Chat::saved(s, w, None));
+			let empty_hint = signal(None);
+			let rows = dynamic(move || {
+				let snapshot = self.client.snapshot.get();
+				let chats = chats.get();
+				let alpha = self.preferences.get()[group as usize].alphabetical;
+				let mut entries = Vec::new();
+				let mut hint = group.info().3;
+				if disclosure.present.get()
+					&& let Some(s) = snapshot.as_ref()
+				{
+					match group {
+						Group::Projects => entries = self.project_rows(&s.projects, &chats, alpha),
+						Group::Pinned => match self.pinned.get() {
+							None => hint = "Loading…",
+							Some(Err(_)) => hint = "Unavailable",
+							Some(Ok(pins)) => {
+								let mut rows = Vec::new();
+								for candidate in pins.iter() {
+									if let Some(w) = s.work_items.iter().find(|w| {
+										w.codex_thread_id.as_ref() == Some(&candidate.thread_id)
+									}) {
+										if !s.side_chat_sources.contains_key(&w.id)
+											&& !s.archived_work_ids.contains(&w.id)
+										{
+											rows.push(Chat::saved(s, w, None));
+										}
+									} else {
+										rows.push(Chat::native(candidate));
 									}
-								} else {
-									rows.push(Chat::native(candidate));
 								}
-							}
-							Chat::sort(&mut rows, alpha);
-							entries.extend(rows.into_iter().map(|c| self.chat(c, group, "Pinned")));
+								Chat::sort(&mut rows, alpha);
+								entries.extend(
+									rows.into_iter().map(|c| self.chat(c, group, "Pinned")),
+								);
+							},
 						},
-					},
-					Group::Chats => {
-						if draft {
-							entries.push(self.new_draft(None));
-						}
-						let mut rows: Vec<_> =
-							chats.iter().filter(|c| c.project.is_none()).cloned().collect();
-						Chat::sort(&mut rows, alpha);
-						entries.extend(rows.into_iter().map(|c| self.chat(c, group, "Chats")));
-					},
+						Group::Chats => {
+							if self.has_draft(None) {
+								entries.push(self.new_draft(None));
+							}
+							let mut rows: Vec<_> =
+								chats.iter().filter(|c| c.project.is_none()).cloned().collect();
+							Chat::sort(&mut rows, alpha);
+							entries.extend(rows.into_iter().map(|c| self.chat(c, group, "Chats")));
+						},
+					}
 				}
-			}
-			let empty = disclosure.open.get() && entries.is_empty() && snapshot.is_some();
-			list = list.child(self.heading(group, disclosure, empty.then_some(hint)));
-			if !entries.is_empty() {
-				list = list.child(disclosure.clip(view().w_full().flex_none().children(entries)));
-			}
+				let empty = disclosure.open.get() && entries.is_empty() && snapshot.is_some();
+				empty_hint.set(empty.then_some(hint));
+				(!entries.is_empty())
+					.then(|| disclosure.clip(view().w_full().flex_none().children(entries)))
+			});
+			list = list.child(self.heading(group, disclosure, empty_hint)).child(rows);
 		}
 		list
 	}
 
-	fn heading(self, group: Group, disclosure: Disclosure, hint: Option<&str>) -> View {
-		let (title, symbol, color, _) = group.info();
-		let open = disclosure.open.get();
+	fn heading(
+		self,
+		group: Group,
+		disclosure: Disclosure,
+		hint: Signal<Option<&'static str>>,
+	) -> View {
+		let (title, symbol, _, _) = group.info();
 		let index = group as usize;
 		let client = self.client;
 		let row = self
 			.entry(false, title, move || {
-				self.open.update(|s| s[index] = !s[index]);
-				if group == Group::Pinned && !open {
+				let opening = !disclosure.open.get_untracked();
+				self.open.update(|s| s[index] = opening);
+				if group == Group::Pinned && opening {
 					self.pins(None);
 				}
 			})
 			.test_id(&format!("navigation-section-{}", group.key()))
-			.accessibility_state(AccessibilityState { expanded: Some(open), ..Default::default() })
-			.child(slot().child(icon(symbol, 16., color)));
+			.accessibility_state(move || AccessibilityState {
+				expanded: Some(disclosure.open.get()),
+				..Default::default()
+			})
+			.child(slot().child(icon(symbol, 16., move || group.info().2)));
 		let row = row.tooltip(tip(title));
 		let motion = RowActions::new(self.client.compact);
 		let row = motion.track(row);
@@ -624,7 +639,12 @@ impl Sidebar {
 				.flex_none()
 				.clip_path(move || self.text_clip(0.)),
 		)
-		.child(view().flex_1().min_w(px(0.)).when_some(hint, |v, h| v.child(caption(h).ml(px(6.)))))
+		.child(
+			view()
+				.flex_1()
+				.min_w(px(0.))
+				.child(dynamic(move || hint.get().map(|h| caption(h).ml(px(6.))))),
+		)
 		.child(motion.strip(if group == Group::Pinned { 1 } else { 2 }, actions))
 		.child(chevron(disclosure.progress))
 	}

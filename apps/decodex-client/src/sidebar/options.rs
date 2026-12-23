@@ -74,7 +74,6 @@ impl Sidebar {
 	}
 
 	pub(super) fn options(self, group: Group, open: Signal<bool>) -> impl IntoElement {
-		let preference = self.preferences.get()[group as usize];
 		let trigger = view()
 			.test_id(&format!("navigation-options-{}", group.key()))
 			.role(AccessibilityRole::Button)
@@ -89,43 +88,6 @@ impl Sidebar {
 			.focus_visible(|v| v.bg(hover()))
 			.child(icon("navigation-sort", 14., muted));
 		let first = nsh_core::prelude::element_ref();
-		let keys = crate::option_keys::OptionKeys::new(first);
-		let mut menu = view().w(px(176.)).p(px(4.)).rounded(px(9.)).bg(rgb(settings::canvas()));
-		for (name, checked, value) in [
-			(
-				"Last updated",
-				!preference.alphabetical,
-				Preference { alphabetical: false, ..preference },
-			),
-			(
-				"Alphabetical",
-				preference.alphabetical,
-				Preference { alphabetical: true, ..preference },
-			),
-			(
-				"Scroll titles when idle",
-				preference.auto_scroll,
-				Preference { auto_scroll: !preference.auto_scroll, ..preference },
-			),
-		] {
-			if value.auto_scroll != preference.auto_scroll {
-				menu = menu.child(view().mx(px(4.)).my(px(3.)).h(px(1.)).bg(hover()));
-			}
-			menu = menu.child(
-				keys.attach(
-					row_body(false, name),
-					checked && value.auto_scroll == preference.auto_scroll,
-					move || {
-						open.set(false);
-						self.set_preference(group, value);
-					},
-				)
-				.px(px(7.))
-				.accessibility_state(AccessibilityState { selected: checked, ..Default::default() })
-				.child(label(name, ink()).flex_1())
-				.when(checked, |v| v.child(icon("confirm", 12., ink))),
-			);
-		}
 		popover()
 			.placement(Placement::Bottom)
 			.align(Align::End)
@@ -139,7 +101,51 @@ impl Sidebar {
 				}
 			})
 			.trigger(trigger)
-			.child(menu)
+			.child(nsh_core::prelude::dynamic(move || {
+				let preference = self.preferences.get()[group as usize];
+				let keys = crate::option_keys::OptionKeys::new(first);
+				let mut menu =
+					view().w(px(176.)).p(px(4.)).rounded(px(9.)).bg(rgb(settings::canvas()));
+				for (name, checked, value) in [
+					(
+						"Last updated",
+						!preference.alphabetical,
+						Preference { alphabetical: false, ..preference },
+					),
+					(
+						"Alphabetical",
+						preference.alphabetical,
+						Preference { alphabetical: true, ..preference },
+					),
+					(
+						"Scroll titles when idle",
+						preference.auto_scroll,
+						Preference { auto_scroll: !preference.auto_scroll, ..preference },
+					),
+				] {
+					if value.auto_scroll != preference.auto_scroll {
+						menu = menu.child(view().mx(px(4.)).my(px(3.)).h(px(1.)).bg(hover()));
+					}
+					menu = menu.child(
+						keys.attach(
+							row_body(false, name),
+							checked && value.auto_scroll == preference.auto_scroll,
+							move || {
+								open.set(false);
+								self.set_preference(group, value);
+							},
+						)
+						.px(px(7.))
+						.accessibility_state(AccessibilityState {
+							selected: checked,
+							..Default::default()
+						})
+						.child(label(name, ink()).flex_1())
+						.when(checked, |v| v.child(icon("confirm", 12., ink))),
+					);
+				}
+				menu
+			}))
 	}
 }
 

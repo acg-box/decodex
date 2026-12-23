@@ -111,7 +111,7 @@ pub(super) fn add_input(client: Client, work: &Work, data: &WorkPortfolio) -> Op
 	target.editable.then(|| {
 		view()
 			.gap(px(6.))
-			.child(actions().child(action("Add input…", move || add.update(|v| *v = !*v))))
+			.child(actions().child(action("Add dependency…", move || add.update(|v| *v = !*v))))
 			.child(picker(client, target, &data.links, add))
 	})
 }
@@ -143,7 +143,7 @@ pub(super) fn panel(
 		}));
 	}
 	if target.editable {
-		row = row.child(action("Add input…", move || {
+		row = row.child(action("Add dependency…", move || {
 			disclosure.expanded.set(Some(true));
 			add.update(|open| *open = !*open);
 		}));

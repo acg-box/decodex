@@ -314,7 +314,7 @@ fn application_menu(client: Client, side_chat: bool, can_find: bool) {
 					.shortcut(&crate::settings::shortcut("mod+e"))
 					.disabled(!visible)
 					.on_select(move || crate::workspace::toggle_sidebar(client)),
-				MenuItem::new("Toggle Dock")
+				MenuItem::new("Toggle Agents Dock")
 					.shortcut(&crate::settings::shortcut("mod+j"))
 					.disabled(!visible)
 					.on_select(move || crate::workspace::toggle_dock(client)),
