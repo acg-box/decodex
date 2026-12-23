@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T09:53:49.619Z
+    at: 2026-12-23T10:43:25.546Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -195,7 +195,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-23T09:53:49.619Z" }
+generated: { by: "codex", at: "2026-12-23T10:43:25.546Z" }
 ---
 
 # Commands and validation
@@ -642,11 +642,13 @@ Run `scripts/macos/test_native_app.sh` to test the Swift package in `apps/decode
 
 ### Compare Mac client performance
 
-Run `cargo make benchmark` in a macOS desktop session. The dedicated Cargo profile inherits the release settings. Each launch uses a private profile, a local workspace and a 1280 by 850 point window behind the desktop. It needs no account or model request. The runner discards one warm-up and measures five launches. Use `--samples 9` for a longer run. Keep the display and power settings constant. Stop other builds before you compare results.
+Run `cargo make benchmark` on an unlocked Mac. The dedicated Cargo profile inherits the release settings. Each launch uses a private profile, a local workspace and a 1280 by 850 point window behind the desktop. It needs no account or model request. The runner discards one warm-up and measures five launches. Use `--samples 9` for a longer run.
+
+Stop other builds and keep the display and power settings constant. During sampling, `caffeinate -d` prevents idle display sleep. The runner checks the session before measurement and after each launch. If it detects a locked or inactive desktop, unlock the Mac and repeat the run. You can still read saved reports with `--history`.
 
 The runner saves each report under `target/benchmarks` by default. Set `DECODEX_BENCHMARK_DIR` to a persistent directory outside the checkout to keep a series across worktrees and build cleanups. Run `cargo make benchmark --history` to list matching reports without launching the client. An asterisk identifies local changes. The worst P95 is the highest per-launch scroll response P95 in the run. The runner recalculates NSH medians from the samples and skips inconsistent local reports.
 
-The default comparison uses the latest valid NSH report for the same environment and workload. Use `cargo make benchmark --baseline gpui` for the recorded GPUI measurements or pass a report path to `--baseline`. The GPUI reference contains six launches on one Mac. The task builds only NSH. Explicit comparisons warn about OS and Rust changes and reject incompatible hardware or display settings. Use `--output` to write a separate file at a new path.
+The default comparison uses the latest valid NSH report for the same environment and workload. Use `cargo make benchmark --baseline gpui` for the recorded GPUI measurements or pass a report path to `--baseline`. The task builds only NSH. Explicit comparisons warn about OS and Rust changes and reject incompatible hardware or display settings. Use `--output` to write a separate file at a new path.
 
 The workspace contains 35 work items. The saved conversation has 101 turns and 303 entries. Missing fixture replies or incomplete interactions invalidate a run. Read the medians and ranges together. The client CPU counters exclude the service. One fully used core is 100%. Memory is the physical footprint at the end of a phase. Compare the peak before the Dock opens with the peak through the final graph view.
 
@@ -656,9 +658,13 @@ Use `cargo make benchmark --motion` to check visible scrolling during the exclud
 
 Use `cargo make benchmark --refresh` to check high refresh rates. Each measured launch runs four additional passes after the standard measurements. The client counts updates to the actor layer in the expanded graph at 100% zoom and to the Working indicator. It then scrolls the transcript at 600 and 1,800 points per second on display callbacks and counts changes to the list offset. This test does not use a physical scroll wheel or screen capture. If Reduce Motion or VoiceOver is on, run the standard test without `--refresh`.
 
-Read the component update rate with the P95 interval and the longest interval across all launches. A long interval exceeds 1.5 display refresh periods. The lowest rate is the average for the slowest complete pass. The NSH columns show a snapshot of recent activity in the whole window at the end of each pass. The share over budget counts frames whose main-thread work took longer than one refresh period. Component updates do not prove that the display presented each frame. Use `--history` to compare rates and the longest intervals across runs.
+Only the excluded warm-up uses the hidden NSH monitor. It can keep the display link active between frame requests. For `--refresh`, the runner first looks for the latest matching report with the monitor off during the display passes. If it finds none, it compares only the standard measurements. History identifies older reports that used the monitor.
 
-For the longest update gap, the runner identifies the launch, the component and the start time within the pass. It counts NSH frame callbacks issued and resumed during that interval. The maximum delivery delay measures the wait from the platform timestamp to the resumption of the application task. The two counts can differ when a callback crosses an interval boundary. Use the `frames_us` pairs and `updates_us` in the JSON report to inspect other gaps.
+Use `cargo make benchmark --refresh --baseline gpui` to compare update rates with the archived client. The reference has six standard launches and six separate launches for display timing on the same Mac. `Base/s` gives the median rate from the selected baseline. GPUI counts paints and changed scroll offsets before paint. NSH counts canvas evaluations and offset changes on the list. GPUI can skip a paint if the actor pixels did not change. These counts do not measure the frames that the screen presented.
+
+Compare updates per second with callbacks per second, the P95 gap and the longest gap across all launches. A long gap exceeds 1.5 periods at the target display rate. The lowest rate is the average for the slowest complete pass. Use `--history` to check changes across runs.
+
+For the longest update gap, check the launch, component and start time. The runner counts NSH callbacks issued and resumed during the gap. A callback can cross a gap boundary. The longest callback interval uses successive platform timestamps when the second timestamp is in the gap. The maximum delivery delay measures the wait from the platform timestamp until the application task resumes. Use `frames_us` and `updates_us` in the JSON report to inspect other gaps.
 
 ## Repository and auxiliary checks
 
