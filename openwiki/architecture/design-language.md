@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T03:37:50.699Z
+    at: 2026-12-23T03:56:54.377Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -133,7 +133,7 @@ sources:
     resource: repo://apps/decodex-gpui/src/window_chrome.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-22T19:36:49.167Z" }
+generated: { by: "codex", at: "2026-12-23T03:56:54.377Z" }
 ---
 
 # Interface geometry and motion
@@ -280,7 +280,7 @@ Passive hints follow **Overlay material** and **Overlay glass style**, as do ric
 
 The menu bar shares the GPUI event loop and `HoverHint` implementation. Use hints to explain actions such as dragging an account to reorder it, or to show the value of a usage bar.
 
-Use `status_hint` when the text can change while the pointer stays on the control. For example, the first click on a Reset Card replaces the initial instruction with the account, expiry and confirmation action. The old hint closes immediately. The control keeps keyboard focus. In a narrow window without a native hint panel, wrap the text within the available width.
+Use `status_hint` when the text can change while the pointer stays on the control. For example, the first click on a Reset Card replaces the initial instruction with the account, expiry and confirmation action. The old hint closes immediately. The control keeps keyboard focus. When a Reset Card shows an explanation below the dates, `status_hint_in` uses the combined height of the cards and the explanation. This keeps the result visible when you check the expiry. In a narrow window without a native hint panel, wrap the text within the available width.
 
 Interactive history and metrics previews retain their existing `Popover` and `HoverIntent` owners, content widths and entry dwell. The pointer can enter these previews to inspect their contents. Activity-island and navigation expansion retain the shared sizing and motion contracts. Ordinary hover ink and inline control feedback stay with the control.
 
