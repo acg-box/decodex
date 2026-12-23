@@ -25,6 +25,9 @@ mod assistant_speed;
 #[path = "agent_process_native_history_recovery_tests.rs"] mod history_recovery;
 #[path = "agent_process_native_hook_settings_tests.rs"] mod hook_settings;
 #[path = "agent_process_native_image_storage_tests.rs"] mod image_storage;
+#[cfg(target_os = "macos")]
+#[path = "agent_process_native_layerfs_tests.rs"]
+mod layerfs;
 #[path = "agent_process_native_lookup_tests.rs"] mod lookup;
 #[path = "agent_process_native_mcp_output_tests.rs"] mod mcp_output;
 #[path = "agent_process_native_mcp_progress_tests.rs"] mod mcp_progress;
