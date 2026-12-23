@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T16:10:33.870Z
+    at: 2026-12-23T17:30:09.920Z
 sources:
   - id: openwiki-source-084dda009fcdfaf0e961968c
     resource: repo://apps/decodex-client/src/catalog.rs
@@ -129,7 +129,7 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-23T15:11:33.251Z" }
+generated: { by: "codex", at: "2026-12-23T17:30:09.920Z" }
 ---
 
 # Conversation presentation and motion
@@ -184,7 +184,7 @@ A title can summarize the first completed exchange. After seven more completed u
 
 The reading column has an 880-point maximum and 16-point horizontal insets. Ordinary rows have a 24-point gap. Related compact rows use 6 points. The current operation determines the cloud's pose. The cloud and its label share a centered row and an animation clock. The inline offset applies to the whole cloud so its gestures can move freely.
 
-The composer measures the draft and adapts the toolbar to its width. Only the surrounding clip animates as the draft grows or shrinks. The native text view keeps its measured height, marked text and selection. Editor shortcuts must preserve an active composition.
+The composer adapts the toolbar to the available width. The native text view keeps its measured height, marked text and selection while the clip around it changes height. Attachments open above the draft. The last line stays next to the toolbar. NSH measures the text at full width. The editor enables the native scroll bar only when the text exceeds six lines. Editor shortcuts must preserve an active composition.
 
 To check the [input geometry](design-language.md), attach a folder, an image and a file with a long name. The folder and document symbols share the same space as the image preview. Narrow the window. The file name must shorten before the remove symbol leaves the attachment. Additional rows scroll after the third row.
 

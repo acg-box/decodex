@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T16:10:33.870Z
+    at: 2026-12-23T17:30:09.920Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -59,13 +59,17 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/paint.rs
   - id: openwiki-source-5d44ed29e7888587b4195dfe
     resource: repo://apps/decodex-client/src/work/relations/routing.rs
+  - id: openwiki-source-ff8a789414eb0a20a4031ce6
+    resource: repo://apps/decodex-client/src/work/relations/scene.rs
+  - id: openwiki-source-6589bddf4c026fe93831a833
+    resource: repo://apps/decodex-client/src/work/relations/scopes.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-c6e0e4cd68ea12207ac54b8a
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-23T16:10:33.870Z" }
+generated: { by: "codex", at: "2026-12-23T17:30:09.920Z" }
 ---
 
 # Interface geometry and motion
@@ -82,7 +86,7 @@ Only one activity expands at a time. Entering the target starts an 80 ms dwell. 
 
 The default window is 1280 by 850 points. Its minimum is 480 by 360. The hidden system title bar reserves 40 points. NSH positions the native controls with a 13-point offset on both axes. Keep the history buttons together and preserve space for the title activities.
 
-The panel allocator reserves 360 points for conversation content and uses 8-point gutters. The default side width is 240 points. When both full sidebars cannot fit, use the 40-point navigation rail. If necessary, reduce the overview to a minimum of 160 points. Below 592 points of window width, show the overview as an overlay. These temporary changes preserve the preferred widths. A floating navigation preview keeps the main column in place.
+The panel allocator reserves 360 points for conversation content and uses 8-point gutters. The default side width is 240 points. When both full sidebars cannot fit, use the 40-point navigation rail. If necessary, reduce the overview to a minimum of 160 points. Below 592 points of window width, show the overview as an overlay. These temporary changes preserve the preferred widths. A floating navigation preview keeps the main column in place. Dismiss it when a graph inspector opens.
 
 During resizing the divider follows the pointer without a transition. Keep the navigation divider available until release, even if the drag crosses the threshold for the rail. Other reveals can reverse while in progress. Clip the retained sidebar and preserve its material through the last visible frame. Check both edges at narrow widths and during a rapid reversal. Cover the window during an opening or closing transition. A timer lets the transition finish if macOS suspends frame delivery. Reversing the transition cancels the earlier wait.
 
@@ -94,9 +98,11 @@ Measure the cloud body against the text. The transparent part of the canvas, mov
 
 ## Composer edges
 
-Check the button frames against the glass outline. Leave 8 points to the left of the attachment button and 8 points to the right of and below the primary button. Hover over the plus to see the full 24-point target. The 10-point symbol starts 15 points from the left edge. Align the text and the first attachment with that symbol. Use the same text insets for the editor and the suggestion. Glyph bearings vary with the font.
+Use the glass outline as the reference. The center of the first attachment preview, the plus and the send button are each 19 points from their adjacent edges. This leaves 7 points outside a 24-point target and 5 points outside the 28-point send button. A single line and the full toolbar use 64 points at the default text size.
 
-At the default text size, the single-line composer starts at 71 points. Its toolbar keeps a 28-point row when the primary button becomes compact. Adding attachments increases the draft height above the toolbar. Keep 4 points between attachments on both axes. Reserve the preview and remove controls before truncating a file name.
+Align the draft, the suggestion and the ends of the divider with the visible plus, about 13 points from the sides. Check visible text against the top and bottom edges. TextKit adds space within each line. The bearings of Chinese characters and Latin letters can differ.
+
+Keep files, folders, skills and references above the draft at every width. The header can wrap without moving items into the toolbar when usage changes. Separate the header from the draft with a one-pixel rule. Leave 4 points between items on both axes. Shorten the name before hiding the preview or remove control. Show import progress in the attachment button so it takes no extra row.
 
 ## Conversation start
 
@@ -110,7 +116,9 @@ Keep Assistant, Automations and Work above the scrolling directory. Pinned, Proj
 
 Keep the animated Agents Dock and Up next controls beside the shared activity area. Use the same two icon buttons at every width. Show the name and shortcut on hover. Expose the expanded state to assistive technology. Opening Work must not replace the actors with a map of dependencies.
 
-When zoom reveals the identifier and its status dot, fade the large dot at the same rate. At an intermediate zoom, check that selected names mask the connecting lines. Use 10-point text for a connection label and an 18-point target height. Move the label and its target together along the route. Leave at least 4 points between the label and the edge of the visible graph. If the full label cannot fit, omit it and keep the route selectable.
+Cross-fade the large and small status markers during zoom. Keep visible agent numbers and navigation controls readable. Check that selected names mask the connecting lines. Show only complete lines of text on a resource. When no line fits, use a marker. Hover to read the name and type. Exclude hidden project titles from hit testing and routing.
+
+Use 10-point text for a connection label and an 18-point target height. Move the label and its target together along the route. Leave at least 4 points between the label and the edge of the visible graph. If the full label cannot fit, omit it and keep the route selectable.
 
 A running conversation can use three pulsing dots. A result ready for attention has a distinct marker. The reduced-motion variant stays legible without movement. A long title can reveal its remaining text when the group preference permits it. Keep the complete name accessible.
 

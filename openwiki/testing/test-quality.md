@@ -5,7 +5,7 @@ description: Behavior-first test ownership, useful architecture checks, and the 
 tags: [testing, maintenance]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T16:10:33.870Z
+    at: 2026-12-23T17:30:09.920Z
 sources:
   - id: openwiki-source-95772fa38252ded838ec3a2f
     resource: repo://.config/nextest.toml
@@ -29,12 +29,16 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/tests.rs
   - id: openwiki-source-966c6f45ebfd665507e5d3e7
     resource: repo://apps/decodex-client/src/work/relations/links.rs
+  - id: openwiki-source-fe484c91671dfa1f398a9464
+    resource: repo://apps/decodex-client/src/work/relations/paint.rs
   - id: openwiki-source-64e4d277e427e27f51ec8bd2
     resource: repo://apps/decodex-client/src/work/relations/paint/animation.rs
   - id: openwiki-source-5d44ed29e7888587b4195dfe
     resource: repo://apps/decodex-client/src/work/relations/routing.rs
   - id: openwiki-source-b4ed5751d63cafcaf979a896
     resource: repo://apps/decodex-client/src/work/relations/scene/tests.rs
+  - id: openwiki-source-6589bddf4c026fe93831a833
+    resource: repo://apps/decodex-client/src/work/relations/scopes.rs
   - id: openwiki-source-bc99e2ed516798ae8cac5ece
     resource: repo://apps/decodex-client/src/workspace/benchmark/refresh.rs
   - id: openwiki-source-f7ecbc6c02d8c1b7873858d6
@@ -53,7 +57,7 @@ sources:
     resource: repo://Makefile.toml
   - id: openwiki-source-5b64299c5e2f5b3bebd5f240
     resource: repo://scripts/vnext/local_database_gate.py
-generated: { by: "codex", at: "2026-12-23T16:10:33.870Z" }
+generated: { by: "codex", at: "2026-12-23T17:30:09.920Z" }
 ---
 
 # Test quality and coverage
@@ -97,7 +101,11 @@ Small local fixtures can be clearer than a shared test framework. Share setup wh
 
 Motion tests should use controlled times where possible. Fixed intermediate wall-clock samples do not establish smooth animation. Installed-app review is still needed for material, clipping, alignment and scrolling.
 
-The composer layout test measures mounted NSH controls at several widths. It checks the visible insets, the space for the file name and the position of the primary button. Check glyphs, glass and attachment previews in the running app. For the Dock, check the initial fit, the zoom transition and sustained motion separately. Open the inspector next to a selected relationship. Check that the complete label fits and that the new label position opens the same relationship. Pair the [Mac benchmark](../operations/commands-and-validation.md#compare-mac-client-performance) with a visual check of the same agents. Update counts alone cannot prove that each frame reached the display.
+Use a fixed draft when you measure the mounted NSH controls. A random welcome quote can wrap. Check the first frame after you remove the last attachment. The editor must stay next to the toolbar. Narrow the editor until it scrolls, then widen it until exactly six lines fit. Compare this width with a fresh draft. The scroll bar must release the space it used.
+
+In the running app, compare visible glyphs with the glass outline. Button frames include invisible space. Check the divider and the primary action with one attachment and several. Repeat after you cancel a selection and after you change the text size.
+
+For the Dock, check the initial fit, the zoom transition and sustained motion separately. Open the inspector next to a selected relationship. Check that the complete label fits and that the new label position opens the same relationship. Test the nearest stroke where links overlap. Zoom out until a resource cannot show a line of text. Check its marker and hover information. A hidden project title must have no click target. Pair the [Mac benchmark](../operations/commands-and-validation.md#compare-mac-client-performance) with a visual check of the same agents. Update counts alone cannot prove that each frame reached the display.
 
 ## Cleanup evidence
 

@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T16:10:33.870Z
+    at: 2026-12-23T17:30:09.920Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -125,6 +125,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/projects.rs
   - id: openwiki-source-69ba46c538946493545e3d8e
     resource: repo://apps/decodex-client/src/work/relations.rs
+  - id: openwiki-source-e8019af4119369e103f60e31
+    resource: repo://apps/decodex-client/src/work/relations/card.rs
   - id: openwiki-source-efd36d51d8ea105486b0b857
     resource: repo://apps/decodex-client/src/work/relations/controls.rs
   - id: openwiki-source-d3150ae619c8c781abd42785
@@ -169,7 +171,7 @@ sources:
     resource: repo://database/src/works/overview.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-generated: { by: "codex", at: "2026-12-23T16:10:33.870Z" }
+generated: { by: "codex", at: "2026-12-23T17:30:09.920Z" }
 ---
 
 # Desktop workspace and native glass
@@ -184,7 +186,7 @@ Press Command-B to open **Up next**. The first cards show questions, inputs that
 
 The Assistant view covers the local user's work. In a project, the overview follows the project. A child conversation uses its recorded manager or parent to find the scope. Other chats use their owner. In Work, the project filter sets the scope. Switching scope clears the selection and returns to the first page. A global view for the user does not grant the Assistant access to more evidence.
 
-Press Command-J for **Agents**. The Dock shows animated agents, even when you have saved goals. Select one to inspect it without changing your chat. Double-click a conversation node or choose **Open conversation** to switch chats. A task without tabs shows its agent number and name in the conversation header when the number is available. Drag an actor to move it. Drag empty space to pan.
+Press Command-J for **Agents**. The Dock shows animated agents, even when you have saved goals. Select one to inspect it without changing your chat. Select a native agent in the task list above the composer to open its graph at 100% zoom. This centers the agent once. Subsequent pans and zooms stay under your control. Double-click a conversation node or choose **Open conversation** to switch chats. A task without tabs shows its agent number and name in the conversation header when the number is available. Drag an actor to move it. Drag empty space to pan.
 
 Open **Work → Map** or **View work map** in Up next to see required inputs, parallel tasks and independent goals. This map uses vertical space in narrow windows. References appear in the details and cannot block the next task. Select a goal to inspect it in the sidebar. Use **Open in Work** for the full record.
 
@@ -192,7 +194,7 @@ The Work map and Up next share a scoped page. Use **All work** for the searchabl
 
 A dotted line in **Links** shows an unfinished prerequisite. The arrow points to the task that needs it. Select a connection to inspect its direction and records. Open **Agent messages** for requests and exchanges. **No exchanges yet** applies to that list. Use **Show latest reply** to read a child’s latest answer separately from its earlier messages. See [Agent coordination](chief-coordination.md).
 
-Use **Frame agents** to fit the graph. Switching between Tree, Radial and Grouped fits the agents into the Dock and restores any positions you set in that layout and view. Select an agent and use **Reset zoom to 100%** to center it. **Frame agents** returns to the whole graph. Both actions use the main canvas. In a narrow Dock, open **Graph options** for layout choices. **Show legend** adds a key below the graph. Connections, agents and the legend use the current appearance.
+Use **Frame agents** to fit the graph. Switching between Tree, Radial and Grouped fits the agents into the Dock and restores any positions you set in that layout and view. Select an agent and use **Reset zoom to 100%** to center it. **Frame agents** returns to the whole graph. Both actions use the main canvas. In a narrow Dock, open **Graph options** for layout choices. **Show legend** adds a key below the graph. Connections, agents and the legend use the current appearance. Select a label or the nearest visible line to inspect a connection. A label takes priority over a line that crosses it.
 
 Usage is hidden by default. Open **Graph options** to show one recorded metric. A metric without samples is disabled. An agent with no measurement has no counter. The share bar appears only when at least two agents have positive token counts or durations and there is room for it.
 
@@ -224,11 +226,11 @@ Center the reading column and composer on the window. Clamp them to the availabl
 
 The Work page and command palette use the same service query. A search can locate an outcome beyond the current page. Select an outcome to load its evidence. Choose **New Work…** to record a goal, an owner and completion criteria. To keep an answer, choose **Save reply as Work…** in Up next or **Save last response as Work…** in the command palette. From a goal, use **Add dependency…** for a prerequisite or a reference. See [Review and reuse Work](../workflows/work-review-and-reuse.md).
 
-Use NSH file dialogs for a single file or folder and for transcript export. A message can include both files and folders in one selection. The composer presents an AppKit open panel on the NSH window for this case. Cancel must leave the draft intact. Verify [attachment layout](design-language.md#composer-edges) before and after resizing.
+Use NSH file dialogs for a single file or folder and for transcript export. A message can include both files and folders in one selection. The composer presents an AppKit open panel on the NSH window for this case. Cancel preserves the draft. When the same draft is still active, the composer requests keyboard focus again after either selection or cancellation. Verify [attachment layout](design-language.md#composer-edges) before and after resizing.
 
 ## Retained presentation and drafts
 
-Keep rows mounted while the sidebar opens or closes. Each icon or initial has a 28-point slot between two 6-point insets. After an 80 ms hover, a temporary preview covers content without relocating the column. A panel travels for 200 ms with quadratic ease-in and ease-out. Reverse from the displayed edge. Preserve the floating material through the last closing frame. Honor reduced motion.
+Keep rows mounted while the sidebar opens or closes. Each icon or initial has a 28-point slot between two 6-point insets. After an 80 ms hover, a temporary preview covers content without relocating the column. Opening the graph inspector dismisses the preview. A panel travels for 200 ms with quadratic ease-in and ease-out. Reverse from the displayed edge. Preserve the floating material through the last closing frame. Honor reduced motion.
 
 Use the Smooth scrolling setting in Appearance to animate mouse wheel steps. NSH handles precise trackpad motion. The system setting to reduce motion takes precedence.
 

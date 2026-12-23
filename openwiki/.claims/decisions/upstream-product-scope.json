@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b8537ea288833ea11b3d6412164a22f108d0dca7cb19e1fac1176811f2974fd1",
+  "pageVersion": "sha256:a7b0e45b7b685cc441da5811be1275f0e11d28f324255e115d26a52870960f8d",
   "claims": [
     {
       "id": "claim_8d60aaceeea74d6189e3d7b0b3ed21fe",
@@ -31,7 +31,7 @@
       "statement": "The skill picker projects only enabled native skills for the selected workspace, preserves exact skill paths, and does not install or enable plugin candidates.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer/attachments.rs#L409-L494",
+          "resource": "repo://apps/decodex-client/src/composer/attachments.rs#L516-L601",
           "version": "repo-lines-v1:sha256:9fd58c1b0d694bfdf706fc416c584706ff0080d9bace628672eda607aad79702:eyJzZWxlY3RlZExpbmVDb3VudCI6ODYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc0ZmY4MzJjODVlYjEwM2I4NWUwMjJlNmQ2OWFhMTcyMmFlMDAzYmIyNTMwZmU4OWJmZGJiMTVmZGUwMGVmYmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkOTYyODg0MzEzMTc1YzU2MDgyMjZmYzZhNDgzZmMxNWQ0YjJlOWYwNjAyNjIxZWZmMWVlMjZmMjA3ZWM4MWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY2ZDAwM2RiODUwNWQzYWI5NWM1YTQ4NDkyNTA0MTM0NzE3ZDgyMGFlODI1ZTAzY2Y4MDRiZTc3NTc4MmZmMGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdkZmM5ZWVjNjNmMDU0M2I3Y2EzZTBmNDllMTc3MGRkZGE0YjI2MjhiZWZhZDMwMGY2MDYyZGUzNDM5NjQyZGEifQ"
         },
         {
@@ -273,12 +273,8 @@
           "version": "repo-lines-v1:sha256:4f936d5693080a63b78cd8c18f5a5fff0c578d26e31af97422f74db23cad1eec:eyJzZWxlY3RlZExpbmVDb3VudCI6NzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwZDFlOGVjNGFhNjczODlkNmIwNzliNzE4MmQ2NzAyOTU1MDM5OTE3MWU0MTFmMmQ0NTkwMzVlNjk2MTdlOWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJhOGUyNjhhMTA2YTNhMzZlMWZhNDQ0ZGIzMGQwMGQ4MTFlYzZmNjVmZDRjNzViYmJkZTRiYzE1Y2FkNjc5M2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyOTY0MDc5YzNjNWM4MTUyMGVmMzNhMmI5ZDJlMTVhMWI4NGQ3MjgwZGI4NTkwZGNkNjU3NDdlM2UwMTJhNDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE1MjE2MDRiMzVmYzQwYWYwMGNiYTRlZWEyZmQ1ZTJjM2FmMTg2M2IzOTExODVkN2JmNGJiMDllNzJkMGM4YjMifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/work/relations.rs#L1-L62",
-          "version": "repo-lines-v1:sha256:3a7a867493950ac95af421674fb8053f632fcd1e7ec0b5e2251f367ea4aa9783:eyJzZWxlY3RlZExpbmVDb3VudCI6NjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVmYTNiNDE3MGFiZjFhZTExMTU4NDA5MmE3ZWM3MmMwNjE2OTY5NzAxY2NkMDdlOGNmNDZjNzM2YjA3NmIyNWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI5MmU5MjA5MjhiZWE5M2FhN2FhYTVkYzk3NTQxYTVlYzdhNzdmNzZmY2IxOGQzZDRjYzZlYzQxNjA2Mzk5MDQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYwZGExYTMzNTRiZmZmMWI3NWI0ZmJjZTMxNTVlMDNmYmMyMDBkYzlmZTc3M2I0NzRmOTIwYzQ4OTFiNWNkMDgifQ"
-        },
-        {
-          "resource": "repo://apps/decodex-client/src/work/relations/links.rs#L145-L162",
-          "version": "repo-lines-v1:sha256:c70d1a2319b6281878afebb6df259eeb1dd852349d1c7e09c5920753de82f618:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM4YTc2M2EwNWQ0YWI4Y2UxNWE2YjYxNGViMzBjYzBlMDAzNmE0MWQ0NDVlNjBkYTJlODQyMTNkN2FjZmY4NzIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJmYTI3MjI1NWVhNDAyMWNmMTQyNTk5MjhiYWRhNGM4NjdkNDZhNTBjYjZkYTI5YTNjNTE1Y2RiZDY2MWE4MWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU4YTcyNzE1NTQ3N2M1YzBjNDg1NzUzNTk1ODEwNzY3M2IxNTc5Y2RiNWU4NzdjMjU4NzMwNzI5YzE3YzVmNjgifQ"
+          "resource": "repo://apps/decodex-client/src/work/relations/data.rs#L38-L96",
+          "version": "repo-lines-v1:sha256:c729a8b9383d8cae75edb15f6f9533681bb53e951bdbc63c5eddfeec0835cf43:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIwNzhiZDkwMTExOGUwMDRiNWQ1MThlM2Q0N2RlYWNkMjMzYjFkYjdiNTM4Y2E4NWY2YzFmYTczMzE4MGFjZDIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEwZGY4MWIwNDZmNTgwNjU5MzhkNDk0ZWFlMTJlNTdjMDQwMmRlZTU1NjYwZjYwZDM2MDk0NjA2OGVlYzIzYzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZkNmVmYmE3NjE4YmJkMWU4MDVlZTc2MTM0MDA5NzlmODFlNGJmZDhlYTgwMTNmMDE4ZWFmNjgyNjYyODJmODUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ2MDI0ZGNjYmUyZGVlM2Q2OGQxMTIxODI1NjFlYWIxNTA0Y2Q1ODM0YjBiMmQ0NmZlOWRmZGVkMWIwNDRlMWMifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/work/usage.rs#L61-L143",
@@ -583,11 +579,11 @@
       "statement": "Ask in side chat stages a passage from a response or selection in a temporary Side chat draft. The source draft remains separate. The manual Ask separately surface is retired.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L1161-L1235",
+          "resource": "repo://apps/decodex-client/src/client.rs#L1165-L1239",
           "version": "repo-lines-v1:sha256:29b7d43e56c24d930fd5952730e0dd5959d26ccdd7ca1b3ae1f9c50a1d48d049:eyJzZWxlY3RlZExpbmVDb3VudCI6NzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmYzE5NWZjODRlYzQ0NDQ2NDM4MDNjYTVjZjY0MzI4YWMzZGQ0ZjlhNmRiZDFkY2U4ZjU5YjhiOGYwZDg5MWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjViYzU1ODNiM2EwN2FjYTIwNDMwMGY1ODhkZTBlNDcxODMxMDMxM2VkNmZkNTQxYWMxOWM0NjJlNTA1NDc0NjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY5OTUzOTExYWExYmVmNTA3MTRjNmRlMGJiN2FmODk2NTA5MjM5MzE3YmRjMDhmZmVmNTg5ZmM2OTI5YjQ0ODcifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L759-L799",
+          "resource": "repo://apps/decodex-client/src/client.rs#L763-L803",
           "version": "repo-lines-v1:sha256:9a49cbcf1c046d6fbd22d1a5d20c7ee7b815c6daf4a851c71055f4892bedf1f5:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU0MDk0MzI1ZDY4YTU5ZGVkMzI5NjI4MWJmZTViNGExMTE4YjUxMGE5Zjk2MzNjMDYzODAyOTZkZmNmYzM1NjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI5Y2JmNmRlYzRiNjk2YmI2MDM0Y2YwYjExNjFlYTEwZWMxZjE2MTcyZWJkZjc4MWQzODIxODdjODY4NDQxYTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcyNzdkZWY0ZDNkMjM3ZWIzOWU3ZDk4NjMxNGUyZGE3ZmM5ZTJlNDU0MDY4OWY4Y2ZiYzE4MTliZDgyZjBlYTEifQ"
         }
       ]
@@ -875,6 +871,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T07:00:26.063Z"
+    "at": "2026-12-23T16:33:36.483Z"
   }
 }
