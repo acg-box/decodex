@@ -31,14 +31,12 @@ fn dollars(micros: u64) -> String {
 }
 
 fn cost(work: &str, thread: &str, result: AgentUsageEstimateResult) -> Option<Cost> {
-	let unavailable =
-		|| Cost { label: "$–".into(), detail: "Conversation cost is not available.".into() };
 	match result {
 		AgentUsageEstimateResult::Available { work_id, estimate, .. } => {
 			if work_id.as_str() != work || estimate.thread_id != thread {
 				return None;
 			}
-			let Some(amount) = estimate.reported_usd_micros() else { return Some(unavailable()) };
+			let amount = estimate.reported_usd_micros()?;
 			let prefix = if estimate.native_usage_usd_micros.is_some() { "" } else { "≈ " };
 			Some(Cost {
 				label: format!("{prefix}{}", currency(amount)),
@@ -68,7 +66,7 @@ fn cost(work: &str, thread: &str, result: AgentUsageEstimateResult) -> Option<Co
 				),
 			})
 		},
-		_ => Some(unavailable()),
+		_ => None,
 	}
 }
 
@@ -234,9 +232,6 @@ mod tests {
 		assert!(cost("other", "forecast", result(Some(100))).is_none());
 		assert_eq!(cost("research", "forecast", result(Some(0))).unwrap().label, "$0.00");
 		assert_eq!(cost("research", "forecast", result(None)).unwrap().label, "≈ $1.23");
-		assert_eq!(
-			cost("research", "forecast", AgentUsageEstimateResult::Unavailable).unwrap().label,
-			"$–"
-		);
+		assert!(cost("research", "forecast", AgentUsageEstimateResult::Unavailable).is_none());
 	}
 }

@@ -92,14 +92,7 @@ fn price(spend: &AgentSpendDto) -> String {
 	if spend.estimated && !value.starts_with('<') { format!("≈ {value}") } else { value }
 }
 
-fn reported<T>(value: Option<T>, format: impl FnOnce(T) -> String) -> String {
-	value.map_or_else(|| "—".into(), format)
-}
-
 fn metric(path: &'static str, value: String) -> View {
-	// Round the unavailable value up to one full icon cell. Fractional
-	// advances otherwise pull each subsequent counter slightly to the left.
-	let minimum = if value == "—" { 11. } else { 0. };
 	view()
 		.flex_none()
 		.flex_row()
@@ -119,12 +112,7 @@ fn metric(path: &'static str, value: String) -> View {
 			.flex_none(),
 		)
 		.child(
-			text(value)
-				.min_w(px(minimum))
-				.tabular_nums()
-				.text_size(px(10.5))
-				.line_height(px(14.))
-				.number_of_lines(1),
+			text(value).tabular_nums().text_size(px(10.5)).line_height(px(14.)).number_of_lines(1),
 		)
 }
 
@@ -133,16 +121,16 @@ pub(super) fn preview(metrics: Option<&Metrics>, steps: usize) -> View {
 	let cells = [
 		(
 			"M5.5 1.25a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 1 1 0-8.5M5.5 3v2.5H3",
-			reported(metrics.and_then(|m| m.started_at_micros), crate::sidebar::age),
+			metrics.and_then(|m| m.started_at_micros).map(crate::sidebar::age),
 		),
-		(CLOCK, reported(metrics.and_then(|m| m.duration_ms), duration)),
-		("M1 2h9M1 5.5h9M1 9h9", steps.to_string()),
-		(INPUT, reported(usage.map(|u| u.input_tokens), compact)),
-		(OUTPUT, reported(usage.map(|u| u.output_tokens), compact)),
+		(CLOCK, metrics.and_then(|m| m.duration_ms).map(duration)),
+		("M1 2h9M1 5.5h9M1 9h9", Some(steps.to_string())),
+		(INPUT, usage.map(|u| compact(u.input_tokens))),
+		(OUTPUT, usage.map(|u| compact(u.output_tokens))),
 	];
 	view().flex_row().w_full().mt(px(8.)).text_color(|| rgb(muted())).children(
-		cells.into_iter().map(|(glyph, value)| {
-			view().flex_1().min_w_0().items_center().child(metric(glyph, value))
+		cells.into_iter().filter_map(|(glyph, value)| {
+			Some(view().flex_1().min_w_0().items_center().child(metric(glyph, value?)))
 		}),
 	)
 }
@@ -172,18 +160,27 @@ fn record(
 ) -> AnyElement {
 	let active = signal(None);
 	let usage = metrics.usage.as_ref();
-	let input = usage.map(|u| u.input_tokens);
-	let output = usage.map(|u| u.output_tokens);
-	let (glyph, title, elapsed) = match (metrics.duration_ms, &metrics.status) {
-		(None, Some(status)) => (STATUS, "Status", status.clone()),
-		(ms, _) => (CLOCK, "Duration", reported(ms, duration)),
-	};
-	let cost = reported(spend, price);
-	let label = format!(
-		"{source}. {title} {elapsed}. Input {}. Output {}. Spend {cost}.",
-		reported(input, tokens),
-		reported(output, tokens)
-	);
+	let mut label = format!("{source}.");
+	let mut cells = Vec::new();
+	if let Some(ms) = metrics.duration_ms {
+		let elapsed = duration(ms);
+		label.push_str(&format!(" Duration {elapsed}."));
+		cells.push((CLOCK, elapsed));
+	} else if let Some(status) = &metrics.status {
+		label.push_str(&format!(" Status {status}."));
+		cells.push((STATUS, status.clone()));
+	}
+	if let Some(usage) = usage {
+		let (input, output) = (usage.input_tokens, usage.output_tokens);
+		label.push_str(&format!(" Input {}. Output {}.", tokens(input), tokens(output)));
+		cells.push((INPUT, compact(input)));
+		cells.push((OUTPUT, compact(output)));
+	}
+	if let Some(spend) = spend {
+		let cost = price(spend);
+		label.push_str(&format!(" Spend {cost}."));
+		cells.push((SPEND, cost));
+	}
 	let trigger = |end: bool, label: String, content: View| {
 		let metrics = metrics.clone();
 		let spend = spend.cloned();
@@ -232,11 +229,13 @@ fn record(
 				}
 			}))
 	};
-	let totals = view()
-		.child(metric(glyph, elapsed))
-		.child(metric(INPUT, reported(input, compact)))
-		.child(metric(OUTPUT, reported(output, compact)))
-		.child(metric(SPEND, cost));
+	let totals = (!cells.is_empty()).then(|| {
+		trigger(
+			false,
+			label,
+			view().children(cells.into_iter().map(|(glyph, value)| metric(glyph, value))),
+		)
+	});
 	let ended = metrics.completed_at_micros.and_then(|at| {
 		let clock = crate::catalog::reply_end(at, false)?;
 		let full = crate::catalog::reply_end(at, true)?;
@@ -258,7 +257,7 @@ fn record(
 		.items_center()
 		.gap(px(6.))
 		.flex_wrap()
-		.child(trigger(false, label, totals))
+		.children(totals)
 		.children(actions)
 		.children(ended)
 		.into_element()
@@ -356,22 +355,24 @@ fn details(metrics: &Metrics, spend: Option<&AgentSpendDto>) -> View {
 		.flat_map(activity)
 		.map(|(label, value)| subrow(label).child(text(value).tabular_nums()));
 	let totals = view()
-		.child(row(("Duration", reported(metrics.duration_ms, duration))))
+		.children(metrics.duration_ms.map(|ms| row(("Duration", duration(ms)))))
+		.when(metrics.duration_ms.is_none(), |v| {
+			v.children(metrics.status.clone().map(|label| row(("Status", label))))
+		})
 		.children(activity_rows)
 		.children(
 			measured
 				.and_then(|details| details.responses)
 				.map(|calls| row(("Model calls", calls.to_string()))),
 		)
-		.child(row(("Input", reported(usage.map(|u| u.input_tokens), tokens))))
+		.children(usage.map(|u| row(("Input", tokens(u.input_tokens)))))
 		.children(cached.map(|share| share.row("Cached")))
 		.children(cached.map(|share| share.uncached().row("Uncached")))
-		.child(row(("Output", reported(usage.map(|u| u.output_tokens), tokens))))
+		.children(usage.map(|u| row(("Output", tokens(u.output_tokens)))))
 		.children(usage.and_then(Share::reasoning).map(|share| share.row("Reasoning")))
-		.child(row((
-			if spend.is_some_and(|s| s.estimated) { "Estimated spend" } else { "Spend" },
-			reported(spend, amount),
-		)))
+		.children(
+			spend.map(|s| row((if s.estimated { "Estimated spend" } else { "Spend" }, amount(s)))),
+		)
 		.children(
 			metrics
 				.completed_at_micros
@@ -455,6 +456,7 @@ mod tests {
 				.any(|item| matches!(item, MountItem::Text { text, .. } if text.text == value))
 		};
 		assert!(shows(&initial, "1.3K"));
+		assert!(!shows(&initial, "—"));
 		assert!(!shows(&initial, "1,280 tok"));
 		assert!(core.component_event(trigger, EventKind::Press, &EventPayload::None));
 		let pinned = core.commit().expect("pinned details");
@@ -476,7 +478,6 @@ mod tests {
 			partial: false,
 			explanation: String::new(),
 		};
-		assert_eq!(super::reported(None, super::price), "—");
 		assert_eq!(super::price(&spend), "$0.00");
 		spend.usd_micros = 7_500;
 		assert_eq!(super::price(&spend), "< $0.01");
@@ -544,7 +545,6 @@ mod tests {
 			super::activity(&timing),
 			[("Generating", "1.5s".into()), ("Review", "42ms".into())]
 		);
-		assert_eq!(super::reported(None, super::duration), "—");
 		assert_eq!(super::duration(0), "0s");
 		assert_eq!(super::duration(123 * 3_600_000 + 45 * 60_000), "5d 3h");
 	}

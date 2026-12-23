@@ -133,7 +133,13 @@ mod tests {
 				})
 				.unwrap_or_else(|| panic!("Missing {prefix}"))
 		};
-		let trigger = control("Voice call. Duration 1m 36s. Input —. Output —. Spend ≈ $0.08.");
+		let trigger = control("Voice call. Duration 1m 36s. Spend ≈ $0.08.");
+		assert!(
+			!initial
+				.items
+				.iter()
+				.any(|item| matches!(item, MountItem::Text { text, .. } if text.text == "—"))
+		);
 		assert!(core.listens(control("Copy voice transcript"), EventKind::Press));
 		assert!(core.listens(control("Show voice transcript"), EventKind::Press));
 		assert!(core.component_event(trigger, EventKind::Press, &EventPayload::None));

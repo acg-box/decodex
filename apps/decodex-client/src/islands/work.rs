@@ -61,9 +61,9 @@ impl Sample {
 	}
 }
 
-fn total(samples: &[Sample], index: usize) -> String {
+fn total(samples: &[Sample], index: usize) -> Option<String> {
 	let count = samples.iter().try_fold(0_u64, |acc, s| acc.checked_add(s.counts[index]?));
-	count.map_or_else(|| "—".into(), compact)
+	count.map(compact)
 }
 
 #[derive(Clone, PartialEq)]
@@ -125,17 +125,19 @@ fn threads(snapshot: &AgentSnapshotDto, children: Option<&Children>) -> Vec<Thre
 	rows
 }
 
-fn speed(samples: &[Sample]) -> String {
-	let rate = samples.iter().try_fold(0., |sum, sample| Some(sum + sample.generation()?));
-	match rate {
-		Some(v) if v >= 1_000. => format!("{:.1}K tok/s", v / 1_000.),
-		Some(v) => format!("{v:.1} tok/s"),
-		None => "— tok/s".into(),
+fn speed(samples: &[Sample]) -> Option<String> {
+	let rate = samples.iter().try_fold(0., |sum, sample| Some(sum + sample.generation()?))?;
+	if rate >= 1_000. {
+		Some(format!("{:.1}K tok/s", rate / 1_000.))
+	} else if rate > 0. {
+		Some(format!("{rate:.1} tok/s"))
+	} else {
+		None
 	}
 }
 
-fn summary(rows: &[Thread], samples: &[Sample], partial: bool) -> Readout {
-	let count = total(samples, 0);
+fn summary(rows: &[Thread], samples: &[Sample], partial: bool) -> Option<Readout> {
+	let count = total(samples, 0).map(|value| format!("{value} tok"));
 	let mut live = Vec::new();
 	for (thread, sample) in rows.iter().zip(samples).filter(|(t, _)| t.active) {
 		let name = match (thread.slot, thread.name.is_empty()) {
@@ -158,18 +160,19 @@ fn summary(rows: &[Thread], samples: &[Sample], partial: bool) -> Readout {
 	}
 	let label = if partial { "Observed" } else { "Total" }.into();
 	let (value, live_total) = if live.is_empty() {
-		(format!("{count} tok"), None)
+		(count?, None)
 	} else {
-		let tokens = if count == "—" { count } else { format!("{count} tok") };
-		(speed(samples), Some(tokens))
+		// Waiting for tools or missing samples do not establish a measured
+		// generation speed. The active count still opens the same live list.
+		(speed(samples).unwrap_or_else(|| format!("{} active", live.len())), count)
 	};
 	let fields = ["Input", "Output", "Cached input", "Reasoning"]
 		.into_iter()
 		.enumerate()
-		.map(|(i, name)| (name, total(samples, i + 1)))
+		.filter_map(|(i, name)| Some((name, total(samples, i + 1)?)))
 		.collect();
 
-	Readout { label, value, live_total, fields, live, history: vec![] }
+	Some(Readout { label, value, live_total, fields, live, history: vec![] })
 }
 
 #[derive(Clone, PartialEq)]
@@ -329,7 +332,7 @@ pub(super) fn observe(client: Client, roster: Roster) -> Memo<Option<Readout>> {
 				.collect()
 		});
 		let partial = children.with(|data| data.as_ref().is_some_and(|c| c.partial));
-		Some(summary(&visible, &samples, partial))
+		summary(&visible, &samples, partial)
 	})
 }
 
@@ -366,11 +369,15 @@ mod tests {
 		assert_eq!(rows[0].thread, "bus");
 		assert!(rows[0].active);
 		let sample = Sample { counts: [Some(2); 5], ..Default::default() };
-		let readout = summary(&rows, &[sample; 3], children.partial);
+		let readout = summary(&rows, &[sample; 3], children.partial).unwrap();
 		assert_eq!(readout.label, "Observed");
 		assert_eq!(readout.live, [("A4  Planner".into(), "Active".into())]);
 		assert_eq!(readout.live_total.as_deref(), Some("6 tok"));
-		assert_eq!(readout.value, "0.0 tok/s");
+		assert_eq!(readout.value, "1 active");
+		let unknown = summary(&rows, &[Sample::default(); 3], false).unwrap();
+		assert!(unknown.fields.is_empty() && unknown.live_total.is_none());
+		assert_eq!(unknown.value, "1 active");
+		assert!(summary(&rows[1..], &[Sample::default(); 2], false).is_none());
 		state.archived_work_ids.insert("event".into());
 		assert_eq!(threads(&state, Some(&children)).len(), 1);
 	}
@@ -378,10 +385,10 @@ mod tests {
 	#[test]
 	fn totals_require_complete_counts_without_aliasing_overflow_to_zero() {
 		let mut sample = Sample { counts: [Some(0); 5], ..Default::default() };
-		assert_eq!(total(&[sample], 0), "0");
-		assert_eq!(total(&[sample, Sample::default()], 0), "—");
+		assert_eq!(total(&[sample], 0).as_deref(), Some("0"));
+		assert_eq!(total(&[sample, Sample::default()], 0), None);
 		sample.counts[0] = Some(u64::MAX);
-		assert_eq!(total(&[sample, sample], 0), "—");
+		assert_eq!(total(&[sample, sample], 0), None);
 	}
 
 	#[test]
@@ -398,10 +405,10 @@ mod tests {
 			AgentThreadMetrics { rate: Some(rate), generating: true, ..Default::default() };
 		let measure = |m| Sample { metrics: Some(m), ..Default::default() }.generation();
 		let sample = |m| Sample { metrics: Some(m), ..Default::default() };
-		assert_eq!(speed(&[Sample::default()]), "0.0 tok/s");
-		assert_eq!(speed(&[sample(stats), Sample::default()]), "100.0 tok/s");
-		assert_eq!(speed(&[sample(stats); 12]), "1.2K tok/s");
-		assert_eq!(speed(&[sample(AgentThreadMetrics { rate: None, ..stats })]), "— tok/s");
+		assert_eq!(speed(&[Sample::default()]), None);
+		assert_eq!(speed(&[sample(stats), Sample::default()]).as_deref(), Some("100.0 tok/s"));
+		assert_eq!(speed(&[sample(stats); 12]).as_deref(), Some("1.2K tok/s"));
+		assert_eq!(speed(&[sample(AgentThreadMetrics { rate: None, ..stats })]), None);
 		assert_eq!(measure(stats), Some(100.));
 		stats.generating = false;
 		assert_eq!(measure(stats), Some(0.));
