@@ -168,7 +168,9 @@ fn legend_links() -> View {
 		]
 		.map(|(kind, label)| {
 			let line = move || {
-				let mut p = Painter::new().line_width(1.2).stroke_color(rgb(kind.color()));
+				let mut p = Painter::new()
+					.line_width(1.2)
+					.stroke_color(rgb(kind.color(settings::palette())));
 				if let Some((on, off)) = kind.pattern() {
 					p = p.line_dash(&[px(on), px(off)]);
 				}

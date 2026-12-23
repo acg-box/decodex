@@ -287,7 +287,7 @@ impl Ink {
 #[derive(Default)]
 pub(super) struct Cache {
 	cards: Vec<Card>,
-	edges: Vec<(String, String, Kind, u32)>,
+	edges: Vec<(String, String, Kind)>,
 	paths: Vec<Rc<Route>>,
 }
 impl Cache {
@@ -354,8 +354,7 @@ impl Cache {
 			bounds: [left - 4., top - 4., right + 4., bottom + 4.],
 		}));
 
-		let pairs: Vec<_> =
-			edges.iter().map(|e| (e.from.clone(), e.to.clone(), e.kind, e.color)).collect();
+		let pairs: Vec<_> = edges.iter().map(|e| (e.from.clone(), e.to.clone(), e.kind)).collect();
 
 		if self.cards != cards || self.edges != pairs {
 			let mut paths: Vec<_> = edges
@@ -371,11 +370,13 @@ impl Cache {
 						.unwrap_or_else(|| avoid_cards(route(a, b), a, b, &cards))
 				})
 				.collect();
-			let mut ink = BTreeMap::<u32, Ink>::new();
+			let mut ink = BTreeMap::<Kind, Ink>::new();
 
 			for (edge, path) in edges.iter().zip(&mut paths) {
 				if edge.kind.pattern().is_none() {
-					ink.entry(edge.color).or_default().retain(path);
+					// Assigned and spawned children can share one ownership rail.
+					let kind = if edge.kind.hierarchy() { Kind::Assigned } else { edge.kind };
+					ink.entry(kind).or_default().retain(path);
 				}
 			}
 
@@ -995,7 +996,6 @@ mod tests {
 			title: key.into(),
 			assignment: String::new(),
 			status: String::new(),
-			color: 0,
 			row: None,
 			activity: Default::default(),
 			size: (224., 48.),
@@ -1016,7 +1016,6 @@ mod tests {
 			from: from.into(),
 			to: to.into(),
 			kind: Kind::Assigned,
-			color: 0,
 			label: "Owner".into(),
 			source: None,
 			detail: String::new(),
@@ -1450,7 +1449,7 @@ mod tests {
 		let mut cache = Cache::default();
 		let first = cache.paths(&nodes, &edges, &[]);
 
-		edges[0].color = 0x123456;
+		edges[0].kind = Kind::Message;
 
 		let colored = cache.paths(&nodes, &edges, &[]);
 

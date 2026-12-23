@@ -57,7 +57,7 @@ impl Graph {
 				let selected = matches!(picked,Inspection::Connection{from,to,..}
 				if (&base.from==from && &base.to==to)||(&base.from==to && &base.to==from));
 				let local = selected || base.from == context || base.to == context;
-				let related = focus.get(&base.id).copied();
+				let related = focus.contains(base.id.as_str());
 				let running = if connected {
 					self.edges.iter().rev().find(|e| e.in_progress && e.same_pair(base)).or_else(
 						|| {
@@ -73,8 +73,8 @@ impl Graph {
 				// neither a permanent caption nor a running-call animation.
 				let pending = presentation == Presentation::Links
 					&& matches!(base.kind, Kind::Dependency { pending: true });
-				let ownership = base.kind.hierarchy()
-					&& (presentation == Presentation::Links || related.is_some());
+				let ownership =
+					base.kind.hierarchy() && (presentation == Presentation::Links || related);
 				if !local && !active && !pending && !ownership {
 					return None;
 				}
@@ -84,13 +84,17 @@ impl Graph {
 						self.edges.iter().rev().find(|e| !e.kind.hierarchy() && e.same_pair(base))
 					})
 					.unwrap_or(base);
-				let alpha = related.unwrap_or(if local {
+				let alpha = if local {
 					0.95
 				} else if context.is_empty() {
-					0.66
+					0xd0 as f32 / 255.
+				} else if related {
+					0.58
+				} else if ownership {
+					0.49
 				} else {
 					0.19
-				});
+				};
 				let label = if (selected || (!base.kind.hierarchy() && (local || active)))
 					&& !self.layout.points()
 					&& presentation == Presentation::Links

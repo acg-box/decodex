@@ -238,7 +238,6 @@ impl Cache {
 				title: row.title.clone(),
 				assignment: task,
 				status: row.status.clone(),
-				color: row.color(),
 				row: Some(row.clone()),
 				activity,
 				size: (layout.world_width(), height),

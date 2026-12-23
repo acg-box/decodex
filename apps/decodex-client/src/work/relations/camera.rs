@@ -117,7 +117,7 @@ fn frame_bounds(graph: &Graph, target: Target<'_>) -> Option<[f32; 4]> {
 		let rect = graph
 			.nodes
 			.iter()
-			.filter(|node| members.contains_key(&node.key))
+			.filter(|node| members.contains(node.key.as_str()))
 			.map(|node| node.screen_rect(1., (0., 0.)))
 			.reduce(union)?;
 

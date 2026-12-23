@@ -51,7 +51,6 @@ pub(super) struct Edge {
 	pub(super) from: String,
 	pub(super) to: String,
 	pub(super) kind: Kind,
-	color: u32,
 	pub(super) in_progress: bool,
 	pub(super) label: String,
 	pub(super) detail: String,
@@ -76,7 +75,6 @@ pub(super) struct Node {
 	title: String,
 	assignment: String,
 	status: String,
-	color: u32,
 	row: Option<Row>,
 	activity: Frame,
 	pub(super) size: (f32, f32),
@@ -95,6 +93,20 @@ pub(super) struct Node {
 	pub(super) y: f32,
 }
 impl Node {
+	fn color(&self) -> u32 {
+		let p = crate::settings::palette();
+		if self.row.is_none() {
+			return Kind::Resource.color(p);
+		}
+		match self.status.as_str() {
+			"Running" | "Starting" => p.blue,
+			"Needs you" | "Waiting" | "Paused" => p.status_warning,
+			"Failed" | "Stopped" => p.status_error,
+			"Marked complete" => p.status_success,
+			_ => p.text_muted,
+		}
+	}
+
 	fn screen_rect(&self, scale: f32, pan: (f32, f32)) -> card::Rect {
 		card::Rect {
 			x: self.x * scale + pan.0,
@@ -249,7 +261,7 @@ impl Graph {
 		bounds
 	}
 }
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum Kind {
 	Assigned,
 	Spawned,
@@ -270,16 +282,14 @@ impl Kind {
 		matches!(self, Self::Assigned | Self::Spawned)
 	}
 
-	fn color(self) -> u32 {
+	// Keep the route independent of appearance. Resolve its ink when drawing.
+	fn color(self, p: &crate::settings::colors::Palette) -> u32 {
 		match self {
-			Self::Assigned | Self::Spawned => 0xb5b2bd,
-			Self::Dependency { .. } | Self::Wait => 0xdaa520,
-			Self::Context => 0xb0a0d8,
-			Self::Resource => 0x9cbacb,
-			Self::Message => 0x8b9fff,
-			Self::Control => 0xaaa4af,
-
-			Self::Returned => 0x2e8b57,
+			Self::Assigned | Self::Spawned | Self::Control => p.text_muted,
+			Self::Dependency { .. } | Self::Wait => p.status_warning,
+			Self::Context => p.accent,
+			Self::Resource | Self::Message => p.blue,
+			Self::Returned => p.status_success,
 		}
 	}
 }

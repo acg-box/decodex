@@ -95,9 +95,10 @@ fn positions(graph: &Graph, project: Projection) -> BTreeMap<String, (f32, f32)>
 fn draw(stage: Stage, project: Projection) -> Painter {
 	let graph = stage.picture.get().0;
 	let points = positions(&graph, project);
+	let colors = settings::palette();
 	let mut p = Painter::new();
 	if stage.options.get().presentation == Presentation::Links {
-		p = p.begin_path().line_width(0.75).stroke_color(rgba(0xffffff40));
+		p = p.begin_path().line_width(0.75).stroke_color(rgba((colors.text_muted << 8) | 0x4a));
 		for link in graph.edges.iter().filter(|e| e.kind.hierarchy()) {
 			if let (Some(&(x, y)), Some(&(a, b))) = (points.get(&link.from), points.get(&link.to)) {
 				p = p.move_to(x, y).line_to(a, b);
@@ -115,11 +116,11 @@ fn draw(stage: Stage, project: Projection) -> Painter {
 		nsh_core::prelude::size(px(w), px(h)),
 	);
 	p = p
-		.fill_color(rgba(0x8baaf70a))
+		.fill_color(rgba((colors.blue << 8) | 0x0a))
 		.fill_rect(x, y, w, h)
 		.begin_path()
 		.round_rect(area, px(3.))
-		.stroke_color(rgba(0xb0c6f3b0))
+		.stroke_color(rgba((colors.blue << 8) | 0xb0))
 		.line_width(1.)
 		.stroke();
 	for n in &graph.nodes {
@@ -127,7 +128,7 @@ fn draw(stage: Stage, project: Projection) -> Painter {
 			p = p
 				.begin_path()
 				.arc(x, y, 1.75, 0., std::f32::consts::TAU)
-				.fill_color(rgb(n.color))
+				.fill_color(rgb(n.color()))
 				.fill();
 		}
 	}
@@ -218,8 +219,8 @@ fn targets(stage: Stage, project: Projection) -> View {
 				.items_center()
 				.justify_center()
 				.rounded(px(3.))
-				.hover(|v| v.bg(rgba(0xffffff12)))
-				.focus_visible(|v| v.bg(rgba(0x8baaf740)))
+				.hover(|v| v.bg(rgba((settings::ink() << 8) | 0x12)))
+				.focus_visible(|v| v.bg(rgba((settings::palette().blue << 8) | 0x40)))
 				.on_press(move || stage.pan_to(center))
 				.child(
 					text(label)
@@ -230,7 +231,7 @@ fn targets(stage: Stage, project: Projection) -> View {
 							rgb(if stage.picked.get().key() == key {
 								settings::palette().blue
 							} else {
-								0xf0f0f0
+								settings::ink()
 							})
 						}),
 				),
@@ -269,8 +270,8 @@ pub(super) fn panel(stage: Stage) -> impl IntoElement {
 				.h(px(HEIGHT))
 				.rounded(px(7.))
 				.border(px(1.))
-				.border_color(rgba(0xffffff24))
-				.bg(rgb(0x464646))
+				.border_color(|| rgba((settings::ink() << 8) | 0x24))
+				.bg(|| rgb(settings::palette().surface_hover))
 				.overflow_hidden()
 				.label("Graph overview. Click an area or drag the view rectangle to move.")
 				.test_id("relations-minimap")

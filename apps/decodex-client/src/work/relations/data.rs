@@ -8,7 +8,6 @@ use super::{
 use crate::{
 	Client,
 	islands::{Observations, Roster},
-	settings,
 };
 use decodex_protocol::{
 	AgentClient, AgentDispatchStateDto as Dispatch, AgentResourceDto, AgentResourcesResult,
@@ -180,17 +179,6 @@ pub(super) struct Row {
 	pub brief: Brief,
 }
 impl Row {
-	pub fn color(&self) -> u32 {
-		let palette = settings::palette();
-		match self.status.as_str() {
-			"Running" | "Starting" => palette.blue,
-			"Needs you" | "Waiting" | "Paused" => palette.status_warning,
-			"Failed" | "Stopped" => palette.status_error,
-			"Marked complete" => palette.status_success,
-			_ => palette.text_muted,
-		}
-	}
-
 	pub fn operations(&self) -> &[Operation] {
 		self.brief.operation.as_slice()
 	}
@@ -418,7 +406,6 @@ impl Edge {
 			from: from.into(),
 			to: to.into(),
 			kind,
-			color: kind.color(),
 			in_progress: false,
 			label: label.into(),
 			detail: detail.into(),

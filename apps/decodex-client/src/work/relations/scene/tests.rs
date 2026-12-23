@@ -5,6 +5,28 @@ use super::{
 use nsh_core::{ApproxTextEngine, Core, MountBatch, MountItem, element::Root, prelude::*};
 use std::rc::Rc;
 
+#[test]
+fn link_strokes_and_legend_use_the_current_appearance() {
+	use super::super::Kind;
+	for (theme, _, dark, light) in crate::settings::colors::PRESETS {
+		for p in [light, dark] {
+			for (kind, ink) in [
+				(Kind::Assigned, p.text_muted),
+				(Kind::Spawned, p.text_muted),
+				(Kind::Control, p.text_muted),
+				(Kind::Dependency { pending: true }, p.status_warning),
+				(Kind::Wait, p.status_warning),
+				(Kind::Returned, p.status_success),
+				(Kind::Message, p.blue),
+				(Kind::Context, p.accent),
+				(Kind::Resource, p.blue),
+			] {
+				assert_eq!(kind.color(p), ink, "{theme} {kind:?} on canvas #{:06x}", p.canvas);
+			}
+		}
+	}
+}
+
 struct Dock;
 impl Component for Dock {
 	type Event = NoEvent;

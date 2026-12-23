@@ -35,8 +35,7 @@ fn grid(stage: Stage) -> Painter {
 	let (w, h) = stage.viewport.get();
 	let d = pixel_ratio().max(1.);
 	let step = GRID * cam.zoom * (8. / (GRID * cam.zoom)).max(1.).log2().ceil().exp2();
-	let mut p =
-		Painter::new().fill_color(rgba(if crate::dark() { 0xffffff18 } else { 0x252c3918 }));
+	let mut p = Painter::new().fill_color(rgba((ink() << 8) | 0x18));
 	let mut x = cam.pan.0.rem_euclid(step);
 	while x < w {
 		let mut y = cam.pan.1.rem_euclid(step);
@@ -108,7 +107,7 @@ fn overview_point(
 		.save()
 		.global_alpha(1. - layout.card_presence())
 		.begin_path()
-		.fill_color(rgb(node.color))
+		.fill_color(rgb(node.color()))
 		.arc(center.0, center.1, radius, 0., TAU)
 		.fill();
 	if focused {
@@ -211,7 +210,7 @@ fn foreground(stage: Stage) -> Painter {
 			p = typeface(p.save(), l.title_size())
 				.global_alpha(l.label_opacity())
 				.begin_path()
-				.fill_color(rgb(node.color))
+				.fill_color(rgb(node.color()))
 				.arc(start + 2., y, 2., 0., TAU)
 				.fill()
 				.text_align(CanvasTextAlign::Left)
@@ -282,6 +281,7 @@ fn links(stage: Stage, clock: Signal<Instant>, start: Instant) -> Painter {
 		let (x, y) = pos(q);
 		point(px(x), px(y))
 	};
+	let colors = palette();
 	for link in graph.links(
 		c,
 		&context,
@@ -293,17 +293,17 @@ fn links(stage: Stage, clock: Signal<Instant>, start: Instant) -> Painter {
 		let reverse = (fact.from != edge.from).then(|| route.reversed());
 		let path = reverse.as_ref().unwrap_or(route);
 		let color = if local {
-			palette().blue
+			colors.blue
 		} else if active {
-			fact.color
+			fact.kind.color(colors)
 		} else {
-			edge.color
+			edge.kind.color(colors)
 		};
-		p = p.save().global_alpha(a).stroke_color(rgb(color)).line_width(if local {
-			1.6
-		} else {
-			1.
-		});
+		p = p
+			.save()
+			.global_alpha(a)
+			.stroke_color(rgb(color))
+			.line_width(if local || !edge.kind.hierarchy() { 1.6 } else { 1.1 });
 		if let Some((on, off)) = fact.kind.pattern() {
 			p = p.line_dash(&[px(on), px(off)]);
 		}
@@ -357,7 +357,7 @@ fn links(stage: Stage, clock: Signal<Instant>, start: Instant) -> Painter {
 				.round_rect(box_at(r.x, r.y, r.width, r.height), px(3. * c.zoom))
 				.fill_color(rgba(palette().surface_overlay_material))
 				.fill()
-				.fill_color(rgb(fact.color))
+				.fill_color(rgb(fact.kind.color(colors)))
 				.fill_text(&label.text, x, y);
 		}
 	}
@@ -651,7 +651,7 @@ pub(super) fn selection(stage: Stage) -> View {
 						.flex_row()
 						.items_center()
 						.gap(px(3.))
-						.child(view().size(px(4.)).rounded(px(2.)).bg(rgb(node.color)))
+						.child(view().size(px(4.)).rounded(px(2.)).bg(rgb(node.color())))
 						.child(label(row.number.clone(), palette().blue)),
 				)
 				.when_some(parent, |v, parent| {

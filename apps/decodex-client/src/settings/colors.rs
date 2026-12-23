@@ -1,4 +1,4 @@
-pub(super) const PRESETS: [(&str, &str, &Palette, &Palette); 14] = [
+pub(crate) const PRESETS: [(&str, &str, &Palette, &Palette); 14] = [
 	("decodex", "Decodex", &DECODEX_DARK, &DECODEX_LIGHT),
 	("one-dark", "Atom One", &ONE_DARK, &ONE_LIGHT),
 	("ayu-dark", "Ayu", &AYU_DARK, &AYU_LIGHT),
