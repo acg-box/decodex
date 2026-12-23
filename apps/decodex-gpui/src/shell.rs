@@ -46,7 +46,8 @@ use gpui::{
 	Animation, AnimationExt, AnyElement, AnyWindowHandle, App, AppContext as _, AsyncApp,
 	BackgroundExecutor, BoxShadow, ClipboardItem, Context, CursorStyle, Div, Entity, FocusHandle,
 	Focusable, FontWeight, Global, Hsla, KeyBinding, KeyDownEvent, MouseButton, Render, Rgba, Role,
-	SharedString, Stateful, Subscription, Task, WeakEntity, Window, WindowControlArea,
+	ScrollHandle, SharedString, Stateful, Subscription, Task, WeakEntity, Window,
+	WindowControlArea,
 	accesskit::Toggled,
 	ease_in_out,
 	prelude::{
@@ -4216,7 +4217,7 @@ fn account_login_feedback(shell: &Shell) -> Option<Feedback> {
 	})
 }
 
-fn accounts_content(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
+fn accounts_content(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
 	let snapshot = &shell.accounts;
 	let has_accounts = !snapshot.accounts.is_empty();
 	let show_management = has_accounts
@@ -4251,15 +4252,15 @@ fn accounts_content(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
 				.children(operation_feedback)
 				.children(account_login_progress(shell))
 				.when(has_accounts, |content| {
+					let scroll = window
+						.use_keyed_state("account-list-scroll", cx, |_, _| ScrollHandle::new())
+						.read(cx)
+						.clone();
+
 					content.child(
-						gpui::div()
-							.id("account-list")
+						account_feedback::list("account-list", &scroll)
 							.debug_selector(|| "account-list".into())
 							.flex_initial()
-							.min_h_0()
-							.overflow_y_scroll()
-							.flex()
-							.flex_col()
 							.gap(gpui::px(8.))
 							.children(account_pool_rows(shell, cx)),
 					)
@@ -6632,7 +6633,7 @@ fn settings_workspace_content(
 				),
 			)
 			.child(if selected == Destination::Accounts {
-				accounts_content(shell, cx)
+				accounts_content(shell, window, cx)
 			} else {
 				diagnostics::content(shell)
 			})

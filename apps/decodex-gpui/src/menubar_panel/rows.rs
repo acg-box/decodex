@@ -15,7 +15,7 @@ use gpui::{
 
 use crate::{
 	shell::{
-		AccountDrag,
+		AccountDrag, account_feedback,
 		menubar_panel::{
 			AnyElement, App, Bounds, Context, DisclosureFrame, InteractiveElement, IntoElement,
 			MenuBarPanel, MenuCard, MenuColors, ParentElement, Pixels, Rc, RefCell, Role,
@@ -253,18 +253,10 @@ impl Rows {
 		self.summaries.finish();
 
 		let duplicate = raised.as_ref().map(|_| self.duplicate_row(&layout, owner));
-		let scroll = layout.scroll.clone();
-		let mut list = gpui::div()
-			.on_children_prepainted(move |_, w, _| reveal_focus(&scroll, w))
-			.id("menu-account-list")
+		let mut list = account_feedback::list("menu-account-list", layout.scroll)
 			.p(gpui::px(1.))
 			.role(Role::List)
 			.aria_label("Decodex accounts")
-			.min_h_0()
-			.flex()
-			.flex_col()
-			.overflow_y_scroll()
-			.track_scroll(layout.scroll)
 			.child(Stack {
 				rows,
 				raised,
@@ -508,24 +500,6 @@ pub(in crate::shell) fn menu_value(
 	}
 
 	value
-}
-
-/// A tab stop can be below a tall disclosure, even in the first account.
-fn reveal_focus(scroll: &ScrollHandle, w: &mut Window) {
-	let Some(target) = w.take_autoscroll() else { return };
-	let viewport = scroll.bounds();
-	let target = target.dilate(gpui::px(6.));
-	let delta =
-		(viewport.bottom() - target.bottom()).min(gpui::px(0.)).max(viewport.top() - target.top());
-	let mut offset = scroll.offset();
-	let next = (offset.y + delta).clamp(-scroll.max_offset().y, gpui::px(0.));
-
-	if next != offset.y {
-		offset.y = next;
-
-		scroll.set_offset(offset);
-		w.request_animation_frame();
-	}
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 //! Put account feedback beside the account or operation it describes.
 use gpui::{
-	Div, InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, Stateful,
-	StatefulInteractiveElement as _, Styled as _,
+	Div, InteractiveElement as _, IntoElement, ParentElement as _, Role, ScrollHandle,
+	SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
 };
 
 use crate::{
@@ -85,6 +85,37 @@ pub(super) fn for_account(shell: &Shell, account: &AccountDto) -> Option<Feedbac
 				_ => None,
 			},
 		},
+	}
+}
+
+pub(super) fn list(id: &'static str, scroll: &ScrollHandle) -> Stateful<Div> {
+	let tracked = scroll.clone();
+
+	gpui::div()
+		.on_children_prepainted(move |_, w, _| reveal_target(&tracked, w))
+		.id(id)
+		.min_h_0()
+		.flex()
+		.flex_col()
+		.overflow_y_scroll()
+		.track_scroll(scroll)
+}
+
+/// A tall disclosure can push a focused control or a new result below the list.
+fn reveal_target(scroll: &ScrollHandle, w: &mut Window) {
+	let Some(target) = w.take_autoscroll() else { return };
+	let viewport = scroll.bounds();
+	let target = target.dilate(gpui::px(6.));
+	let delta =
+		(viewport.bottom() - target.bottom()).min(gpui::px(0.)).max(viewport.top() - target.top());
+	let mut offset = scroll.offset();
+	let next = (offset.y + delta).clamp(-scroll.max_offset().y, gpui::px(0.));
+
+	if next != offset.y {
+		offset.y = next;
+
+		scroll.set_offset(offset);
+		w.request_animation_frame();
 	}
 }
 

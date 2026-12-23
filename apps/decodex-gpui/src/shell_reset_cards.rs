@@ -200,6 +200,13 @@ impl CardStatus {
 	}
 }
 
+#[derive(Clone, Copy)]
+struct CardReceipt {
+	card: ResetCardDescriptorDto,
+	result: ResetCardOperationResult,
+	at: Instant,
+}
+
 #[derive(Default)]
 struct CardRow {
 	inventory: Option<ResetCardInventoryResult>,
@@ -212,7 +219,7 @@ struct CardRow {
 	pending_fill: Option<ResetFill>,
 	used: Option<ResetCardDescriptorDto>,
 	no_credit: Option<ResetCardDescriptorDto>,
-	receipt: Option<(ResetCardOperationResult, Instant)>,
+	receipt: Option<CardReceipt>,
 	consuming: Option<ResetCardDescriptorDto>,
 	// Preserve the displayed dates through the receipt, never their eligibility.
 	submitted_cards: Option<(EntityRevision, Vec<ResetCardDescriptorDto>)>,
@@ -287,7 +294,10 @@ impl CardRow {
 	fn used_visible(&self) -> bool {
 		matches!(
 			self.receipt,
-			Some((ResetCardOperationResult::Completed { outcome: ResetCardOutcome::Reset }, _))
+			Some(CardReceipt {
+				result: ResetCardOperationResult::Completed { outcome: ResetCardOutcome::Reset },
+				..
+			})
 		)
 	}
 
@@ -344,10 +354,10 @@ impl CardRow {
 	fn action_feedback(&self) -> Option<Feedback> {
 		match &self.status {
 			CardStatus::Using => Some(Feedback::info(Progress::Resetting.label())),
-			CardStatus::Pending(state) => Some(operation_feedback(*state)),
+			CardStatus::Pending(state) => Some(operation_feedback(*state, self.consuming)),
 			CardStatus::Blocked(message) => Some(Feedback::warning(message)),
 			CardStatus::Ready | CardStatus::Unavailable =>
-				self.receipt.map(|(result, _)| operation_feedback(Some(result))),
+				self.receipt.map(|r| operation_feedback(Some(r.result), Some(r.card))),
 		}
 	}
 
@@ -395,7 +405,7 @@ impl CardRow {
 			}
 
 			if let Some(card) = self.consuming.take() {
-				self.receipt = Some((result, now));
+				self.receipt = Some(CardReceipt { card, result, at: now });
 
 				if let ResetCardOperationResult::Completed { outcome } = result {
 					match outcome {
@@ -495,7 +505,7 @@ impl Update {
 		let mut message = String::new();
 
 		if let Some(state) = state {
-			message.push_str(&operation_feedback(Some(state)));
+			message.push_str(&operation_feedback(Some(state), None));
 			message.push(' ');
 		}
 
@@ -1132,7 +1142,7 @@ impl Shell {
 				Duration::from_secs(5)
 			};
 
-			if row.receipt.is_some_and(|(_, time)| time.elapsed() >= duration) {
+			if row.receipt.is_some_and(|receipt| receipt.at.elapsed() >= duration) {
 				row.receipt = None;
 				row.submitted_cards = None;
 
@@ -1287,10 +1297,9 @@ fn render_row(
 			.children(chips.into_iter().map(|chip| chip.content))
 			.into_any_element()
 	};
-	let reveal = menu.is_some()
-		&& (state.receipt.is_some()
-			|| state.consuming.is_some()
-			|| matches!(state.status, CardStatus::Blocked(_)));
+	let reveal = state.receipt.is_some()
+		|| state.consuming.is_some()
+		|| matches!(state.status, CardStatus::Blocked(_));
 
 	Some(
 		gpui::div()
@@ -1306,7 +1315,7 @@ fn render_row(
 	)
 }
 
-/// Keep hints clear of the cards and their result. A short menu can also
+/// Keep hints clear of the cards and their result. A short account list can also
 /// reveal a new result once, then leave subsequent scrolling to the user.
 fn position_result(row: Div, area: HintArea, reveal: bool, account: &AccountDto) -> Div {
 	let key = SharedString::from(format!("reset-result-{}", account.account_id.as_str()));
@@ -1329,7 +1338,7 @@ fn position_result(row: Div, area: HintArea, reveal: bool, account: &AccountDto)
 
 		let clip = w.content_mask().bounds;
 
-		if !clip.intersects(cards) || cards.top() < clip.top() || notice.bottom() <= clip.bottom() {
+		if !clip.intersects(cards) || notice.bottom() <= clip.bottom() {
 			done.set(true);
 
 			return;
@@ -1344,7 +1353,8 @@ fn position_result(row: Div, area: HintArea, reveal: bool, account: &AccountDto)
 			return;
 		}
 
-		w.request_autoscroll(area.get());
+		// A wrapped group can be taller than the list. Prioritize the result.
+		w.request_autoscroll(*notice);
 	})
 }
 
@@ -1356,17 +1366,29 @@ fn terminal(state: ResetCardOperationResult) -> bool {
 	)
 }
 
-fn operation_feedback(state: Option<ResetCardOperationResult>) -> Feedback {
+fn operation_feedback(
+	state: Option<ResetCardOperationResult>,
+	card: Option<ResetCardDescriptorDto>,
+) -> Feedback {
+	// The user can page to a different card while this result is still visible.
+	let selected = || match card {
+		Some(card) => match card.expires_at_unix_seconds() {
+			Some(expiry) => format!("The card expiring {}", date(expiry)),
+			None => "The card with no expiry".to_owned(),
+		},
+		None => "The selected card".to_owned(),
+	};
+
 	match state {
 		Some(ResetCardOperationResult::Completed { outcome: ResetCardOutcome::Reset }) =>
 			Feedback::success("Limits reset. Card used."),
 		Some(ResetCardOperationResult::Completed {
 			outcome: ResetCardOutcome::AlreadyRedeemed,
-		}) => Feedback::warning("This reset card was already used. No other card was used."),
+		}) => Feedback::warning(format!("{} was already used. No other card was used.", selected())),
 		Some(ResetCardOperationResult::Completed { outcome: ResetCardOutcome::NothingToReset }) =>
 			Feedback::info("Codex found no limit to reset. The card was not used."),
 		Some(ResetCardOperationResult::Completed { outcome: ResetCardOutcome::NoCredit }) =>
-			Feedback::warning("This card is unavailable. No card was used."),
+			Feedback::warning(format!("{} was unavailable. No card was used.", selected())),
 		Some(ResetCardOperationResult::FailedBeforeEffect { .. }) =>
 			Feedback::warning("The reset failed before the card was used."),
 		Some(ResetCardOperationResult::Prepared) => Feedback::info("The reset request is pending."),
@@ -1811,7 +1833,15 @@ mod tests {
 
 			row.apply(Update::observed(inventory.clone(), Some(result), Some(key)), false, now);
 
-			assert!(row.feedback(true, now).unwrap().contains("unavailable"));
+			let expiry = super::date(card.expires_at_unix_seconds().unwrap());
+
+			for menu in [false, true] {
+				let result = row.feedback(menu, now).unwrap();
+
+				assert!(result.contains("unavailable"));
+				assert!(result.contains(&expiry), "the user can already be on another date");
+			}
+
 			assert!(!row.usable(&account, card));
 			assert!(row.usable(&account, other));
 
@@ -2172,7 +2202,7 @@ mod tests {
 
 		assert!(reset_cards::terminal(state));
 
-		let feedback = reset_cards::operation_feedback(Some(state));
+		let feedback = reset_cards::operation_feedback(Some(state), None);
 
 		assert!(feedback.contains("card was not used"));
 	}
@@ -2393,7 +2423,7 @@ mod render_tests {
 			let id = &s.accounts.accounts[0].account_id;
 			let row = s.reset_cards.rows.get_mut(id).unwrap();
 
-			row.receipt.as_mut().unwrap().1 = Instant::now() - Duration::from_millis(1_200);
+			row.receipt.as_mut().unwrap().at = Instant::now() - Duration::from_millis(1_200);
 
 			s.reconcile_reset_card_selection(cx);
 		});
@@ -2523,6 +2553,51 @@ mod render_tests {
 		assert_eq!(w.debug_bounds("hover-hint-surface"), Some(hint));
 		assert_eq!(w.debug_bounds(trigger), Some(control));
 		assert_eq!(w.debug_bounds(detail), Some(message));
+	}
+
+	#[gpui::test]
+	fn accounts_reveals_a_new_reset_result_below_the_last_visible_date(cx: &mut TestAppContext) {
+		let (shell, w) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
+
+		shell.update(w, |s, cx| {
+			s.open_settings(Destination::Accounts, cx);
+			s.visual_accounts_and_health();
+			s.expanded_accounts.insert(s.accounts.accounts[0].account_id.clone());
+			cx.notify();
+		});
+		w.simulate_resize(gpui::size(gpui::px(942.), gpui::px(480.)));
+
+		settle(w);
+
+		let action = "reset-card-70000000-0000-4000-8000-000000000001-1";
+		let detail = "reset-card-feedback-70000000-0000-4000-8000-000000000001";
+		let viewport = w.debug_bounds("account-list").unwrap();
+		let card = w.debug_bounds(action).unwrap();
+		let delta = viewport.bottom() - gpui::px(4.) - card.bottom();
+
+		w.simulate_event(gpui::ScrollEvent {
+			position: viewport.center(),
+			delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), delta)),
+			..Default::default()
+		});
+
+		settle(w);
+
+		let card = w.debug_bounds(action).unwrap();
+
+		assert!(viewport.contains(&card.center()), "{card:?} in {viewport:?}");
+
+		show_progress(&shell, w, super::Progress::Resetting, 1);
+
+		assert_eq!(w.debug_bounds(action), Some(card));
+
+		show_progress(&shell, w, super::Progress::Checking, 1);
+		settle(w);
+
+		let warning = w.debug_bounds(detail).unwrap();
+
+		assert!(w.debug_bounds(action).unwrap().top() >= viewport.top());
+		assert!(warning.bottom() <= viewport.bottom(), "{warning:?} in {viewport:?}");
 	}
 
 	#[gpui::test]
@@ -2759,10 +2834,13 @@ mod render_tests {
 				super::Progress::Used => {
 					row.consuming = None;
 					row.used = Some(card);
-					row.receipt = Some((
-						ResetCardOperationResult::Completed { outcome: ResetCardOutcome::Reset },
-						Instant::now(),
-					));
+					row.receipt = Some(super::CardReceipt {
+						card,
+						result: ResetCardOperationResult::Completed {
+							outcome: ResetCardOutcome::Reset,
+						},
+						at: Instant::now(),
+					});
 
 					super::CardStatus::Ready
 				},
