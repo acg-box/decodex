@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:aab2c6f0a6082ed2e6de8b650c2084407b32a639b464cf848859656ff2b84a22",
+  "pageVersion": "sha256:f23d3d041db633da18870436eeda05229b6e1e10b20ab9146dae57a9b9b2a85b",
   "claims": [
     {
       "id": "claim_b70a9c3fa68642d29871a42ed05c1114",
@@ -1199,8 +1199,12 @@
       "statement": "A changing status hint uses a separate child keyed by its current text. Changing that text releases a stale tooltip without replacing the focused control.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-gpui/src/shell_reset_cards.rs#L609-L655",
-          "version": "repo-lines-v1:sha256:9ea8cf1ab8b75beb682d6f830f38147b111cf030b343e0d8c874b0c9f03a8c55:eyJzZWxlY3RlZExpbmVDb3VudCI6NDcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZlMjM1NDkwNmM4ZGNhZmU0ZjU0MTkwY2Y0YzE5MzhjNjk2M2ZkNWJmNjhjY2Y1M2MzYTg5ZjU5M2UwZWNiYTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3YWQwZTU1YjZjMjBkOTVjMjM4ODQwZWQxODM2MjgyZDg0MGUzZjEwZDAwNjNmNTdmY2Y5ODUwNzljYWZhOWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg5ZDI2OWNhY2UyNGU5ZmYzNzIzMTVhZjgxZGU0ZDcxZWMwZDA2OTVlNGZjN2U4MWIxMjM5ZDdlZmFhNDczZDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc2OGQwMDAxYjk2ZmVmMDgyMjIwNzYzZGEyYjIzZDNlNDU2ZGY3YjE3YjU3ZmE3ZDgzMzQ3Mjk1NmI1MTcwNDAifQ"
+          "resource": "repo://apps/decodex-gpui/src/shell_reset_cards.rs#L606-L614",
+          "version": "repo-lines-v1:sha256:94b8ae08eefa579dccfa6823dcde3c51e5a75b9542417410ddc853887a5c532c:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOWY0NDg1NGEyOGM2Zjc3NDA0ZjliYjQ2MzdiODg0ZjU5MWI3Y2MxYzY4YTA0ZDYwNjljZTA4ZTIyNmJkZTExNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzU4ODMwNmQ5N2FjZDBjMTRkYTEwNzRhODZkZjQ3NThkYzBmZTg4YjY2OTJjNmNhNTk4NzBhNDUxMjQ5NDQ1MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTIxZGZlMDc2YjRiY2JlOTg3ODZiMzlkZmYzZTI1Mjc5NTMzMmYxZDFjYzc3YWYzZmZmNWZiNzQ4OWQyMDU5OSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMGE1NjUyNTIwNzhhNGJlN2YzMmZkZTgyMzAwMWFhYjQ5MzhmN2E4NDJhNTIzOTg1MzU5YWE3MGM2MDhiYzY4MiJ9"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/shell_reset_cards.rs#L617-L663",
+          "version": "repo-lines-v1:sha256:82ead96156505f2dcee4143351e8f8cd876670f1b2eb109bcae2379a3778012d:eyJzZWxlY3RlZExpbmVDb3VudCI6NDcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZlMjM1NDkwNmM4ZGNhZmU0ZjU0MTkwY2Y0YzE5MzhjNjk2M2ZkNWJmNjhjY2Y1M2MzYTg5ZjU5M2UwZWNiYTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3YWQwZTU1YjZjMjBkOTVjMjM4ODQwZWQxODM2MjgyZDg0MGUzZjEwZDAwNjNmNTdmY2Y5ODUwNzljYWZhOWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg5ZDI2OWNhY2UyNGU5ZmYzNzIzMTVhZjgxZGU0ZDcxZWMwZDA2OTVlNGZjN2U4MWIxMjM5ZDdlZmFhNDczZDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc2OGQwMDAxYjk2ZmVmMDgyMjIwNzYzZGEyYjIzZDNlNDU2ZGY3YjE3YjU3ZmE3ZDgzMzQ3Mjk1NmI1MTcwNDAifQ"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_tooltip.rs#L275-L304",
@@ -1233,6 +1237,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T02:49:30.336Z"
+    "at": "2026-12-23T03:37:50.699Z"
   }
 }
