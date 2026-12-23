@@ -123,6 +123,8 @@ impl Fixture {
 				accounts: self.rows.clone(),
 				routing: (!self.rows.is_empty()).then(|| self.routing()),
 			}),
+			Query::GetCodexAuthProjection if self.rows.is_empty() =>
+				Reply::CodexAuthProjection(CodexAuthProjectionResult::Unmanaged),
 			Query::GetCodexAuthProjection => {
 				let row = self.rows.get(self.active)?;
 				Reply::CodexAuthProjection(CodexAuthProjectionResult::Current {

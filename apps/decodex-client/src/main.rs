@@ -96,20 +96,26 @@ impl Component for Decodex {
 		menu::install(client);
 		desktop::on_reopen(move || client.show_workspace());
 		client.connect(false);
+		#[cfg(feature = "desktop-benchmark")]
+		workspace::benchmark::start(client);
 		workspace::window(client)
 	}
 }
 
 fn main() -> ExitCode {
+	#[cfg(feature = "desktop-benchmark")]
+	if let Err(error) = workspace::benchmark::validate_launch() {
+		eprintln!("{error}");
+		return ExitCode::FAILURE;
+	}
 	run_app(
 		AppSource::Rust(Root::new::<Decodex>(|| ())),
 		AppOptions {
 			app_id: "box.acg.decodex".into(),
 			title: "Decodex".into(),
 			keep_alive_on_close: true,
-			// NativeShell can composite the real test window below the desktop without
-			// taking focus. Release builds always launch normally.
-			#[cfg(debug_assertions)]
+			// Only development and benchmark builds can run below the desktop.
+			#[cfg(any(debug_assertions, feature = "desktop-benchmark"))]
 			headless: std::env::args_os().any(|arg| arg == "--headless"),
 			..Default::default()
 		},

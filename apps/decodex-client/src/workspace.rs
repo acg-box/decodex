@@ -1,4 +1,5 @@
 //! The workspace is one retained NSH window. Geometry changes clip the existing sidebar.
+#[cfg(feature = "desktop-benchmark")] pub(crate) mod benchmark;
 mod panes;
 use panes::{Pane, Panels, divider, extent};
 

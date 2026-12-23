@@ -182,6 +182,10 @@ fn conversation(
 		busy.get().is_some() || speech.with(|lines| !lines.is_empty()) || receipts.showing(client)
 	});
 	let target = element_ref();
+	#[cfg(feature = "desktop-benchmark")]
+	if archive.is_none() {
+		client.benchmark_list.replace(Some(target));
+	}
 	let cursor = computed(move || saved.with(|saved| saved.cursor.clone()));
 	let (selected_hit, contexts) = find::selected(client, rows, expanded, target, cursor);
 	let away = signal(false);

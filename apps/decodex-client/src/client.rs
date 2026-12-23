@@ -149,6 +149,8 @@ pub(crate) struct Client {
 	pub connecting: Signal<bool>,
 	pub visible: Signal<bool>,
 	pub window: Stored<Option<desktop::WindowRef>>,
+	#[cfg(feature = "desktop-benchmark")]
+	pub benchmark_list: Stored<Option<nsh_core::prelude::ElementRef>>,
 	pub can_back: Signal<bool>,
 	pub can_forward: Signal<bool>,
 	navigation: Stored<Navigation>,
@@ -201,6 +203,8 @@ impl Client {
 			connection_error: signal(None),
 			alert: signal(None),
 			window: stored(None),
+			#[cfg(feature = "desktop-benchmark")]
+			benchmark_list: stored(None),
 			visible: signal(true),
 			can_back: signal(false),
 			can_forward: signal(false),

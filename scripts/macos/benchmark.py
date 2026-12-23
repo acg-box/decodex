@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""Run the macOS workspace benchmark in fresh profiles and compare compatible reports."""
+
+from __future__ import annotations
+
+import argparse
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import fcntl
+import json
+import math
+import os
+from pathlib import Path
+import platform
+import plistlib
+import select
+import shutil
+import signal
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+ROOT = Path(__file__).resolve().parents[2]
+# Change the suite when workloads, phase boundaries or measurement units change.
+SUITE = "macos-workspace-v1"
+REFERENCE = Path(__file__).parent / "fixtures" / "gpui-benchmark.json"
+CLIENT = "decodex-client"
+PROFILE = "DECODEX_CLIENT_PROFILE"
+CLEAN_ENV = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "en_US.UTF-8", "TMPDIR": "/private/tmp"}
+MIB = 1 << 20
+PHASES = ("idle", "history", "reading", "scroll", "draft", "sidebar", "dock", "live", "graph")
+STATIONARY = ("idle", "reading", "live", "graph")
+INTERACTIONS = ("scroll", "draft", "sidebar", "dock")
+METRICS = {
+    "workspace_ms", "history_layout_ms", "scroll_ack_p95_ms", "scroll_late_pct",
+    "pre_dock_peak_mib", "peak_mib",
+    *(f"{phase}_{unit}" for phase in STATIONARY for unit in ("mib", "cpu_pct")),
+    *(f"{phase}_cpu_ms" for phase in INTERACTIONS),
+}
+
+
+def output(*cmd):
+    return subprocess.check_output(cmd, cwd=ROOT, text=True).strip()
+
+
+def environment():
+    display = json.loads(output("swift", "-e", """
+        import Cocoa
+        guard let screen = NSScreen.main else { fatalError("A macOS display is required.") }
+        let state: [String: Any] = [
+            "refresh_hz": screen.maximumFramesPerSecond,
+            "scale": screen.backingScaleFactor,
+            "reduce_motion": NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            "voice_over": NSWorkspace.shared.isVoiceOverEnabled,
+            "low_power": ProcessInfo.processInfo.isLowPowerModeEnabled,
+        ]
+        FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: state))
+    """))
+    return {
+        **display,
+        "chip": output("sysctl", "-n", "machdep.cpu.brand_string"),
+        "memory_bytes": int(output("sysctl", "-n", "hw.memsize")),
+        "macos": output("sw_vers", "-buildVersion"),
+        "arch": platform.machine(),
+        "rust": output("rustc", "+stable", "--version"),
+    }
+
+
+def target_directory():
+    metadata = output("cargo", "+stable", "metadata", "--locked", "--no-deps", "--format-version", "1")
+    return Path(json.loads(metadata)["target_directory"])
+
+
+def build(target):
+    subprocess.run([
+        "cargo", "+stable", "build", "--profile", "desktop-benchmark", "--locked", "-p", CLIENT,
+        "--bin", CLIENT, "--features", "desktop-benchmark", "--example", "workspace",
+    ], cwd=ROOT, check=True)
+    return target / "desktop-benchmark" / CLIENT, target / "desktop-benchmark/examples/workspace"
+
+
+@contextmanager
+def application(client):
+    """Use a private bundle identifier. A signed bundle is needed for native material and fonts."""
+    domain = f"box.acg.decodex-benchmark-{uuid.uuid4().hex}"
+    defaults = Path.home() / "Library/Preferences" / (domain + ".plist")
+    with tempfile.TemporaryDirectory(prefix="decodex-bench-", dir="/private/tmp") as tmp:
+        app = Path(tmp) / "Decodex Benchmark.app"
+        contents = app / "Contents"
+        binary = contents / "MacOS" / CLIENT
+        binary.parent.mkdir(parents=True)
+        shutil.copy2(client, binary)
+        info = dict(CFBundleName="Decodex Benchmark", CFBundleIdentifier=domain,
+                    CFBundleExecutable=CLIENT, CFBundleVersion="1", CFBundlePackageType="APPL",
+                    NSHighResolutionCapable=True, LSUIElement=True, NSAppSleepDisabled=True)
+        (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+        subprocess.run(["codesign", "--sign", "-", "--force", app], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        try:
+            yield binary
+        finally:
+            # AppKit may write an empty preferences file outside CFFIXED_USER_HOME.
+            subprocess.run(["defaults", "delete", domain], capture_output=True)
+            if not defaults.is_symlink() and defaults.is_file() and not plistlib.loads(defaults.read_bytes()):
+                defaults.unlink(missing_ok=True)
+
+
+@contextmanager
+def workspace(server):
+    with subprocess.Popen(
+        [server, "--long", "--team", "--fleet", "--benchmark"],
+        env=CLEAN_ENV, stdout=subprocess.PIPE, text=True,
+    ) as service:
+        try:
+            if not select.select([service.stdout], [], [], 15)[0]:
+                raise RuntimeError("The benchmark fixture did not start.")
+            name, _, value = service.stdout.readline().strip().partition("=")
+            root = Path(value)
+            home = root.parent
+            if (name != PROFILE or root.name != ".decodex" or home.parent != Path("/private/tmp")
+                    or not home.name.startswith(".tmp") or root.resolve() != root or not root.is_dir()
+                    or home.stat().st_uid != os.getuid()):
+                raise RuntimeError("The fixture did not supply an isolated profile.")
+            (home / ".desktop-benchmark").touch(exist_ok=False)
+            yield home
+        finally:
+            if service.poll() is None:
+                service.send_signal(signal.SIGINT)
+                try:
+                    service.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    service.kill()
+                    raise
+        # A missing background reply may trigger reconnects even when the
+        # transcript loads. Never record the resulting delay as rendering work.
+        problems = service.stdout.read().strip()
+        if problems or service.returncode:
+            raise RuntimeError(problems or f"Fixture exited with code {service.returncode}.")
+
+
+def run_once(binary, server, monitor=False):
+    with workspace(server) as home:
+        env = {**CLEAN_ENV, "HOME": str(home), "CFFIXED_USER_HOME": str(home),
+               "CODEX_HOME": str(home / ".codex"), PROFILE: str(home / ".decodex")}
+        if monitor:
+            env["NSH_FPS"] = "hidden"
+        load = os.getloadavg()[0]
+        start = time.time_ns() // 1000
+        result = subprocess.run(
+            [binary, "--headless", "--desktop-benchmark", "-DecodexMenuBarVisible", "hidden"],
+            cwd=home, env=env, text=True, capture_output=True, timeout=90, check=True,
+        )
+
+    def records(prefix):
+        return [json.loads(s[len(prefix):]) for s in result.stdout.splitlines() if s.startswith(prefix)]
+
+    runs, windows = records("BENCHMARK "), records("WINDOW ")
+    if len(runs) != 1 or len(windows) != 1:
+        raise ValueError(f"Expected one run and one window. Got {len(runs)} runs and {len(windows)} windows. "
+                         + result.stderr)
+    run = runs[0]
+    run["window"] = windows[0]
+    run["load_1m"] = load
+    run["workspace_us"] = run.pop("ready_unix_us") - start
+    metrics(run)
+    return run, records("FRAME ")
+
+
+def metrics(run):
+    """Keep per-process CPU separate from elapsed time and the UI queue separate from display FPS."""
+    lag = run["scroll_lag_us"]
+    window = run["window"]
+    if (window["width"], window["height"]) != (1280, 850) or window["scale"] <= 0:
+        raise ValueError(f"Expected a 1280 by 850 point window. Got {window}.")
+    if ((run["tasks"], run["entries"], len(lag)) != (35, 303, 480)
+            or any(type(t) is not int or t < 0 for t in lag)
+            or not 0 < run["workspace_us"] < 90_000_000):
+        raise ValueError("The workload did not reach the required state.")
+    values = {
+        "workspace_ms": run["workspace_us"] / 1000,
+        "history_layout_ms": run["history"]["wall_us"] / 1000,
+        "scroll_ack_p95_ms": sorted(lag)[math.ceil(len(lag) * 0.95) - 1] / 1000,
+        "scroll_late_pct": 100 * sum(t > 1_000_000 / 60 for t in lag) / len(lag),
+        "pre_dock_peak_mib": run["sidebar"]["peak_bytes"] / MIB,
+        "peak_mib": run["graph"]["peak_bytes"] / MIB,
+    }
+    peak = 0
+    for key in PHASES:
+        phase = run[key]
+        if (phase["wall_us"] <= 0 or phase["footprint_bytes"] <= 0 or phase["cpu_us"] < 0
+                or phase["peak_bytes"] < max(peak, phase["footprint_bytes"])):
+            raise ValueError(f"Invalid {key} sample.")
+        peak = phase["peak_bytes"]
+        if key in STATIONARY:
+            values[key + "_mib"] = phase["footprint_bytes"] / MIB
+            values[key + "_cpu_pct"] = 100 * phase["cpu_us"] / phase["wall_us"]
+        elif key in INTERACTIONS:
+            values[key + "_cpu_ms"] = phase["cpu_us"] / 1000
+    return values
+
+
+def medians(runs):
+    if not runs:
+        raise ValueError("No measured launches.")
+    data = [metrics(run) for run in runs]
+    return {key: round(statistics.median(d[key] for d in data), 3) for key in data[0]}
+
+
+def compare(reference, host):
+    if not isinstance(reference, dict) or reference.get("suite") != SUITE:
+        raise ValueError("The workload version differs from the baseline.")
+    environment = reference.get("environment")
+    baseline = reference.get("median")
+    if (not isinstance(environment, dict) or not isinstance(baseline, dict) or baseline.keys() != METRICS
+            or any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in baseline.values())):
+        raise ValueError("Missing or invalid baseline measurements.")
+    changed = {k for k in host if environment.get(k) != host[k]}
+    if changed:
+        message = "Baseline environment differs in " + ", ".join(sorted(changed)) + "."
+        if changed - {"rust", "macos"}:
+            raise ValueError(message)
+        print("Warning. " + message, file=sys.stderr)
+    return baseline
+
+
+def find_baseline(option, directory, host):
+    if option:
+        path = REFERENCE if option == "gpui" else Path(option)
+        report = json.loads(path.read_text())
+        compare(report, host)
+        return path, report
+    # A previous result is useful only when all recorded conditions still match.
+    for path in sorted(directory.glob("????????T??????Z-*.json"), reverse=True):
+        try:
+            report = json.loads(path.read_text())
+            if isinstance(report, dict) and report.get("renderer") == "NSH" and report.get("environment") == host:
+                compare(report, host)
+                return path, report
+        except (OSError, ValueError):
+            continue
+    return None, None
+
+
+def show(current, baseline, runs=()):
+    samples = [metrics(run) for run in runs]
+    header = f"{'Metric':<24}{'Median':>12}"
+    if len(samples) > 1:
+        header += f"{'Min':>11}{'Max':>11}"
+    if baseline is not None:
+        header += f"{'Baseline':>14}{'Change':>11}"
+    print(header)
+    for name, value in current.items():
+        item = f"{name:<24}{value:>12.2f}"
+        if len(samples) > 1:
+            column = [s[name] for s in samples]
+            item += f"{min(column):>11.2f}{max(column):>11.2f}"
+        if baseline is not None:
+            before = baseline[name]
+            if name.endswith("_pct"):
+                change = f"{value - before:+.2f} pp"
+            else:
+                change = f"{value / before - 1:+.1%}" if before else "n/a"
+            item += f"{before:>14.2f}{change:>11}"
+        print(item)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--samples", type=int, default=5, help="Measured launches after one warm-up")
+    parser.add_argument("--baseline", help="Prior JSON report or gpui. Defaults to the last matching local report")
+    parser.add_argument("--output", type=Path, help="Write a new JSON file instead of the timestamped default")
+    args = parser.parse_args()
+    if args.samples < 1:
+        parser.error("Use at least one measured launch.")
+    if sys.platform != "darwin":
+        parser.error("Run on macOS with a desktop session.")
+    host = environment()
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    commit = output("git", "rev-parse", "HEAD")
+    directory = target_directory()
+    path, baseline = find_baseline(args.baseline, directory / "benchmarks", host)
+    dest = args.output or directory / "benchmarks" / f"{stamp}-{commit[:10]}.json"
+    if dest.exists():
+        parser.error(f"{dest} already exists.")
+    report = dict(suite=SUITE, renderer="NSH", revision=commit, started=stamp,
+                  dirty=bool(output("git", "status", "--porcelain")), environment=host, samples=[])
+    if baseline:
+        print("Baseline", path, flush=True)
+        # Keep the comparison interpretable even if the original report moves.
+        report["baseline"] = {k: baseline[k] for k in ("renderer", "revision", "dirty", "started", "median")
+                              if k in baseline}
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / ".desktop-benchmark.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("A desktop benchmark is already running in this target directory.") from None
+        client, server = build(directory)
+        with application(client) as binary:
+            print("Warm-up with the hidden NSH monitor", flush=True)
+            _, report["warmup_frames"] = run_once(binary, server, monitor=True)
+            if not report["warmup_frames"]:
+                print("Warning. The NSH monitor did not report any frames.", file=sys.stderr)
+            for index in range(args.samples):
+                print(f"Sample {index+1} of {args.samples}", flush=True)
+                result, _ = run_once(binary, server)
+                report["samples"].append(result)
+    if environment() != host or any(run["window"]["scale"] != host["scale"] for run in report["samples"]):
+        raise ValueError("The display or system settings changed during the run.")
+    report["median"] = medians(report["samples"])
+    dest.parent.mkdir(exist_ok=True, parents=True)
+    data = json.dumps(report, separators=(",", ":"), allow_nan=False)
+    with dest.open("x") as stream:
+        stream.write(data + "\n")
+    show(report["median"], baseline["median"] if baseline else None, report["samples"])
+    print(dest)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+        if getattr(exc, "stderr", None):
+            print(exc.stderr, file=sys.stderr)
+        sys.exit(str(exc))

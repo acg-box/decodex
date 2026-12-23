@@ -8,6 +8,9 @@ name                 = "decodex-client"
 repository.workspace = true
 version.workspace    = true
 
+[features]
+desktop-benchmark = []
+
 [lints]
 workspace = true
 

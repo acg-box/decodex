@@ -87,5 +87,9 @@ unicode-segmentation     = { version = "~1.14" }
 [profile.release]
 lto = "thin"
 
+# Keep the instrumented client out of the app staging directory.
+[profile.desktop-benchmark]
+inherits = "release"
+
 [patch.crates-io]
 webrtc-sys-build = { path = "build-support/webrtc-sys-build" }

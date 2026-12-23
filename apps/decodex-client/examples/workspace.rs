@@ -20,6 +20,7 @@
 //! Add --question for an asynchronous tide question. Add --expire-question to end
 //! its source turn when the Lisbon conversation is opened.
 //! Add --long for a scrollable, multi-turn field notebook.
+//! Add --benchmark with --long for the 101-turn performance fixture.
 //! Add --reports for local Markdown, text and missing file links in the notebook.
 //! Add --metrics to populate a mix of recorded counter values and unknowns.
 //! Add --steps to compare the same read-only activity in active and saved conversations.
@@ -216,7 +217,12 @@ async fn serve(
 		match serde_json::from_str(frame.to_text()?)? {
 			ClientMessage::Query(query) => {
 				wait_for_update(&state, &query.payload).await;
-				let Some(payload) = state.lock().await.query(&id, query.payload) else { break };
+				let Some(payload) = state.lock().await.query(&id, query.payload) else {
+					if std::env::args().any(|s| s == "--benchmark") {
+						println!("Unhandled benchmark query {}", query.query_id.as_str());
+					}
+					break;
+				};
 				write(
 					&mut socket,
 					ServerMessage::QueryResult(QueryResultEnvelope {
@@ -430,6 +436,7 @@ struct Workspace {
 impl Workspace {
 	fn new(directory: String) -> Self {
 		let time = now();
+		let benchmark = std::env::args().any(|s| s == "--benchmark");
 		let snapshot = AgentSnapshotDto {
 			assistant: Default::default(),
 			agents: Default::default(),
@@ -471,6 +478,7 @@ impl Workspace {
 			If high tide reaches 3.2 m and low tide falls to 0.8 m, the tidal range is **2.4 m**.",
 		);
 		if std::env::args().any(|s| s == "--long") {
+			let prompts = if benchmark { 100 } else { 10 };
 			for (i,(question,answer)) in [
                 ("What does the zero line represent?", "It is the **chart datum**, the reference for all plotted water levels. Check the legend for the local convention."),
                 ("Which station should I use?", "Choose a station near the site and on the same body of water. A headland or a narrow inlet can change the timing."),
@@ -482,7 +490,7 @@ impl Workspace {
                 ("What do I record for the next visit?", "Keep the reference point, instrument and sampling interval the same. Photograph the gauge from the marked position."),
                 ("How should I label the photographs?", "Use a short station name, date and time, for example `east-pier_0920.jpg`. Add the time zone to the notebook index."),
                 ("Summarize the changes to the notebook.", "The first page now identifies the station and datum. The log has columns for observed height, local time, weather and a photograph reference."),
-            ].into_iter().enumerate() {
+            ].into_iter().cycle().take(prompts).enumerate() {
                 saved.extend(exchange(&format!("entry-{i}"),question,answer));
             }
 		}
@@ -540,7 +548,8 @@ impl Workspace {
 			} else {
 				recovery::Recovery::default()
 			},
-			samples: std::env::args().any(|arg| arg == "--suggestions").then(HashMap::new),
+			samples: (benchmark || std::env::args().any(|arg| arg == "--suggestions"))
+				.then(HashMap::new),
 			threads: HashMap::from([("tides".into(), saved), ("lisbon".into(), live)]),
 		}
 	}
@@ -1178,6 +1187,13 @@ impl Workspace {
 					reasoning_effort: WireText::new("medium").ok(),
 					service_tier: None,
 				}),
+			QueryPayload::GetAgentPermissionProfiles { .. } =>
+				QueryResultPayload::AgentPermissionProfiles(
+					decodex_protocol::AgentPermissionState::NotConnected,
+				),
+			QueryPayload::GetAgentUsageEstimate { .. } => QueryResultPayload::AgentUsageEstimate(
+				decodex_protocol::AgentUsageEstimateResult::NotReported,
+			),
 			other => return self.accounts.query(other),
 		})
 	}
