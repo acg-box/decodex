@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:7018d5b5943f8b5c30e355d12eb3649c12558e88f3d94ff715ef7a04b915e086",
+  "pageVersion": "sha256:40b27f01e3063f1db06dab7657e0c6a598cd488b08d2d636262dc1e9b8b44610",
   "claims": [
     {
       "id": "claim_93b99ffbc7b84692b730b24680f83bd2",
@@ -492,15 +492,23 @@
     },
     {
       "id": "claim_d14c41fd1d074071a0065f0dd0ff48bd",
-      "statement": "Live and ordinary replies share Time, Input, Output and Spend footers. Live Spend is an integer-microdollar estimate of local authorization-to-closure time at the published desktop Voice rate of $0.05 per minute, checked November 14, 2026. Details identify elapsed-time estimation and separate backend model work; unreported call token counts remain unknown.",
+      "statement": "The shared footer omits unavailable call token counts. The details identify the elapsed-time estimate. The runtime applies the stored desktop Voice rate to the interval from authorization to closure. Backend model work is separate.",
       "evidence": [
+        {
+          "resource": "repo://apps/decodex-client/src/timeline/call.rs#L115-L152",
+          "version": "repo-lines-v1:sha256:04840fb45c1203595b72acd142c569f8f4077e53b834c924ac49407844073113:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzNWI0ZmQ2YjE3MDRhMzdhYzRiYjQxNGNhM2ZmN2Y1MTEwNmFiYTVlMDE4NTdlOTM2ZGI0MzlmZTA4NzY0MzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjllYTE2ZTBjMzRiYzI2ZTU3ZGZmNzcyYTNjOTliNzJlMjZlNGM3NGY5NDM2MzViMjFiZWIxOTQ3N2U2Yzg1YzciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRhMjgyN2EzMjkxZTA5NTc2M2E3ZTdiODRlYTQ0MDYxOTFkNmZlNjVhZTk1OTdjY2Q1MDUyMTc5N2E3NDNkZjMifQ"
+        },
         {
           "resource": "repo://apps/decodex-client/src/timeline/call.rs#L14-L86",
           "version": "repo-lines-v1:sha256:807c9026597d636b5ecf619b958bfc2df8dd98146626d55b18d8d4860203581e:eyJzZWxlY3RlZExpbmVDb3VudCI6NzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjViYmZiYTBhNmZmYjU5ODVjYjJkYWMzMTc5NzE4NjQ0ZGIyODlkMTBhMjc4ODgzYmZmMGY5MTdiOTdjNWFkZGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ0N2VmOGQ2ODZkZjZjMmM2NWQyMzY1OThjNDY2ODMzZmRkN2EwMDY0ZGQ1M2Y4NjIxOTIwY2MxZDVjNDBkZWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYwZGU4NWFjN2JlNDQzYTNjMjhmOGJjYmE1MzdhNjhkMWQyYmYwZTMyMTg5YTExOTg3NmFjMDM5NTIwMmM1ZmYifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/timeline/metrics.rs#L144-L162",
-          "version": "repo-lines-v1:sha256:2e021ba2e515c4201444575f502b3382ceaca306dfc2a12a011a2f1925515415:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ3Yzc2MTYwNzkzZjk0NDI3Mjk5ZmM4YWJiNTUwZDcwZGYyYWVkNDkwYTM3MTcwNGM4MzRkZTMzNWRlNDI4ZjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjllNzk2MGU1YTVlNjA2MjA3NGExYjE2MTg3Y2FlNTY2MjUwNDQ3MjY5ZjExMzc5ZmEyNjJjYmI5NmMwZmZkNTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg5OGQ2ZDI2MDViNjQzZmFlMzA3YzhjYjFhODQyODIzNTA1ZWUyM2UxYWFjZjU0ODA0M2NhMzdhNGZhYjE4M2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgwMDZjZjE0MDFkMTk1YTNkZDFlZjZkZmQ0MmY0NWZjNzNiMWFkNmFhYjZjYmM0ZTk4ZWUzMWU2NGZkZjliYmUifQ"
+          "resource": "repo://apps/decodex-client/src/timeline/metrics.rs#L138-L188",
+          "version": "repo-lines-v1:sha256:9ec97fe81dd0f88a0e16a2938bba3e7bf894a34a8cf613dc8a2037ad169d4669:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIzZTRhYTZmZmJlMWFhNDg0NzZhZDk2MDdjMDZmMGRiYmExMWI4OTMyOWI1NGFjN2VjNzhmNzMyZGViNzVjNDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk4NjU3MzU2MmQxMTkwODQzN2ZiYjQ2YTJhODdmNDJmOGZjZGI0YzBjYjYxNzhkZGM3MmU1YWYyMWFhM2JmYWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNhZTcxN2NiZmJjNWNlY2RlMGQyM2M5MmY0YzU1NWE0MjZjYWJhMmQ1OTg1YWU4MTI4MjJlMjNiOTQyNzkyMjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlkYjFkNWYyZmZkODBjZjhiYTY2MDA5Y2VjZjNkMGU3MzUxNjdkYzA1Y2RlM2NhN2RiMTZhYWU0NDIyNzllZTAifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-client/src/timeline/metrics.rs#L348-L403",
+          "version": "repo-lines-v1:sha256:b7a2b925d5867f66ada2a9a95e86957a65cbec3050edf6f37c92e06258ad3813:eyJzZWxlY3RlZExpbmVDb3VudCI6NTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJiNTdkMWQwNjRkNjgzNDZmZjcwZGRkODhlNDA0OTY4ZDc5ZDQ2N2ViYTc4NjQzMDU2ZTU0YjlhOGIxYzJhYzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyYTM0NjFjZTFlNWYzYmUxNmE3NmM0NDM1NjFmMjdmN2FiY2YzNmE3OGNhYTcwNjBmMTU3YTA2NWUzODhkZTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE4N2Y0NDAxODczYjU0NGJlYjYwMzczN2ZhNzA0ZDViMTg5ZGM3MDVhMTVlOWIyYzI4MTQxN2Q5ZjFjODdlNTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRkNzBhNjRmNjJjYzNlMmI3NWQ4NDliMjA3NjQ0ZjA2NGMzMDkwNGViMjI1ZGQxMjRjMDM2YjcwOTg3ZGI2ODgifQ"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_voice_presentation.rs#L5-L54",
@@ -607,6 +615,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-22T09:51:36.151Z"
+    "at": "2026-12-23T04:56:08.007Z"
   }
 }

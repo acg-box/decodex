@@ -5,7 +5,7 @@ description: "Native subscription audio ownership, per-call voice settings and o
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T09:51:36.151Z
+    at: 2026-12-23T04:56:08.007Z
 sources:
   - id: openwiki-source-95772fa38252ded838ec3a2f
     resource: repo://.config/nextest.toml
@@ -93,7 +93,7 @@ sources:
     resource: repo://scripts/macos/run_native_voice_tests.py
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-23T04:56:08.007Z" }
 ---
 
 # Subscription dictation and live voice
@@ -162,9 +162,9 @@ A folded Live record shows a preview of its original transcript. The desktop use
 
 The preview is available directly from the loaded transcript. Opening the record replaces the preview with the complete loaded speaker transcript. Call history reads attach only recorded timing and estimated spend; they do not schedule model inference, generate an overview or persist new summary metadata. Earlier overview fields are ignored by the current receipt projection, and legacy overview events remain excluded from transcript messages.
 
-Live uses the same Time, Input, Output and Spend footer as ordinary replies in either disclosure state, with shared details and transcript copy. Time is the local authorization-to-closure interval. Spend estimates this interval at the [published desktop Voice rate](https://learn.chatgpt.com/docs/pricing#how-much-does-voice-cost) of $0.05 per minute, checked November 14, 2026. It uses integer USD millionths and displays the shared estimate mark. Backend model work has separate token-based pricing. The detail text identifies this scope and elapsed-time basis. The interval is an estimate rather than a provider-reported billed duration.
+Live uses the ordinary reply footer in both disclosure states. It shows the recorded duration and the estimated spend when available. Open the details or copy the transcript from the same row. Time is the local authorization-to-closure interval. Spend estimates this interval at the [published desktop Voice rate](https://learn.chatgpt.com/docs/pricing#how-much-does-voice-cost) of $0.05 per minute, checked November 14, 2026. It uses integer USD millionths and displays the shared estimate mark. Backend model work has separate token-based pricing. The detail text identifies this scope and elapsed-time basis. The provider does not report a billed duration for this estimate.
 
-The current call projection has no independent token receipts, so Input and Output stay unknown and the common details explain why. Task-turn counts, thread totals and transcript character counts do not fill those fields. Database checks cover timing after reopen and retained late speech. Verify folded copy and the expanded speakers in the client. This check does not establish physical microphone quality.
+A call has no independent token counts. The footer omits Input and Output. The details explain why. Task-turn counts, thread totals and transcript character counts do not fill those fields. Database checks cover timing after reopen and retained late speech. Verify folded copy and the expanded speakers in the client. This check does not establish physical microphone quality.
 
 ## Call ownership while navigating
 

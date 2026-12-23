@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T04:09:26.741Z
+    at: 2026-12-23T04:56:08.007Z
 sources:
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs
@@ -145,7 +145,7 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
+generated: { by: "codex", at: "2026-12-23T04:56:08.007Z" }
 ---
 
 # Model selection and settings ownership
@@ -326,13 +326,13 @@ Only the native read method is admitted through the retained bridge. This view d
 
 ## Conversation cost estimates
 
-The composer shows conversation cost beside **Context**. A native dollar amount has priority and uses `$`. If the native provider returns an estimated dollar amount, it uses `≈ $`. If neither is available, the service can calculate an API-equivalent text-token amount from recorded usage and official OpenAI prices. This amount also uses `≈ $`. Hover identifies the estimate basis, the number of observed responses and the price-check date. A trailing `+` identifies incomplete coverage. Missing estimates remain `$—`; a reported zero remains zero.
+The composer shows conversation cost beside **Context**. A native dollar amount has priority and uses `$`. If the native provider returns an estimated dollar amount, it uses `≈ $`. If neither is available, the service can calculate an API-equivalent text-token amount from recorded usage and official OpenAI prices. This amount also uses `≈ $`. Hover identifies the estimate basis, the number of observed responses and the price-check date. A trailing `+` identifies incomplete coverage. The composer hides the cost if no amount is available. A reported zero shows `$0.00`.
 
 The API calculation uses each recorded request's model selection, service tier, input tokens, cached input tokens, cache-write tokens and output tokens. The estimator retains the speed recorded at turn admission, so a later settings change does not reprice that turn. It uses the long-context rate when the request crosses the published threshold. Repeated cumulative counters do not add a second charge. Missing history, unknown model prices and gaps in the counters mark coverage incomplete. Cache writes use the published 30-minute rate and mark the unspecified retention cost as incomplete. Tool charges and subscription fees are outside this text-token estimate. It does not measure consumed subscription allowance.
 
-Completed ordinary replies and Live records share one Time, Input, Output and Spend footer. Ordinary reply Spend uses the same API calculation grouped by exact native turn. The runtime reads only cost metadata for the current native context or a recorded prior context belonging to that conversation. Each native timeline entry retains its source thread when contexts are combined. Optional spend enrichment leaves native content and existing token counters intact. Missing model, speed, rates or receipts leave Spend unknown rather than using the currently selected model. Reply details show the amount and explain missing inputs or partial coverage when applicable.
+Completed ordinary replies and Live records share a footer. It shows duration or status, token counts and spend when available. Ordinary reply Spend uses the same API calculation grouped by exact native turn. The runtime reads only cost metadata for the current native context or a recorded prior context belonging to that conversation. Each native timeline entry retains its source thread when contexts are combined. Optional spend enrichment leaves native content and existing token counters intact. Without a recorded model, speed, rates or receipts, the footer omits Spend. Reply details show the amount and explain missing inputs or partial coverage when applicable.
 
-Live Spend estimates the local call interval at the published desktop Voice minute rate. It remains separate from backend task model work. The installed call projection has no independent input/output token receipts, so those shared fields remain unknown. See [call previews and metrics](../integrations/subscription-voice.md#call-previews) for the rate and elapsed-time basis. These response estimates use the existing money formatting and do not create a second billing service.
+Live Spend estimates the local call interval at the published desktop Voice minute rate. It remains separate from backend task model work. The installed call projection has no independent input/output token receipts, so the footer omits those fields. See [call previews and metrics](../integrations/subscription-voice.md#call-previews) for the rate and elapsed-time basis. These response estimates use the existing money formatting and do not create a second billing service.
 
 The price catalog is a versioned data file included with the application. The service reads a local cache beside its database and uses that data immediately. A background request checks the official Markdown price table when the cache is more than one day old. A failed request or invalid table retains the last valid prices and permits another attempt after one hour. Price refresh does not block chat startup or require another model request. The catalog date remains available in the estimate explanation.
 

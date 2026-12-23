@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T04:09:26.741Z
+    at: 2026-12-23T04:56:08.007Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -53,6 +53,8 @@ sources:
     resource: repo://apps/decodex-client/src/sidebar/search.rs
   - id: openwiki-source-802da11858733f8575cc8ecf
     resource: repo://apps/decodex-client/src/startup.rs
+  - id: openwiki-source-35e85a1805673e76fe8570af
+    resource: repo://apps/decodex-client/src/tabs.rs
   - id: openwiki-source-b76d5e856dde6839194b9f78
     resource: repo://apps/decodex-client/src/tabs/find.rs
   - id: openwiki-source-633426c21cddfc21a460d82c
@@ -111,6 +113,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/scene.rs
   - id: openwiki-source-b4ed5751d63cafcaf979a896
     resource: repo://apps/decodex-client/src/work/relations/scene/tests.rs
+  - id: openwiki-source-db2c9154b87902c3676d646d
+    resource: repo://apps/decodex-client/src/work/relations/usage.rs
   - id: openwiki-source-d4e968c1024860db46d0974a
     resource: repo://apps/decodex-client/src/work/review.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
@@ -129,7 +133,7 @@ sources:
     resource: repo://database/src/agent_process/tests/restoration.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
     resource: repo://database/src/works/overview.rs
-generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
+generated: { by: "codex", at: "2026-12-23T04:56:08.007Z" }
 ---
 
 # Desktop workspace and native glass
@@ -144,15 +148,17 @@ Press Command-B to open **Up next**. The first cards show questions, inputs that
 
 The Assistant view covers the local user's work. In a project, the overview follows the project. A child conversation uses its recorded manager or parent to find the scope. Other chats use their owner. In Work, the project filter sets the scope. Switching scope clears the selection and returns to the first page. A global view for the user does not grant the Assistant access to more evidence.
 
-Press Command-J for **Agents**. The Dock always opens the animated Agent graph, including when you have saved goals. Select an Agent to inspect its activity. Double-click a conversation node to open its conversation. Drag an actor to move it, or drag empty space to pan. Both use the same camera. The actor stays under the pointer as the layout moves.
+Press Command-J for **Agents**. The Dock shows animated agents, even when you have saved goals. Select one to inspect it without changing your chat. Double-click a conversation node or choose **Open conversation** to switch chats. A task without tabs shows its agent number and name in the conversation header when the number is available. Drag an actor to move it. Drag empty space to pan.
 
 Open **Work → Map** or **View work map** in Up next to see required inputs, parallel tasks and independent goals. This map uses vertical space in narrow windows. References appear in the details and cannot block the next task. Select a goal to inspect it in the sidebar. Use **Open in Work** for the full record.
 
 The Work map and Up next share a scoped page. Use **All work** for the searchable list. A saved plan opens on its own map. A saved plan has no assignments until the user starts it. **Assigned** means that Decodex recorded an assignment. Check **Agent activity** for execution status. A required input or pause can still delay dispatch.
 
-Select an Agent connection to inspect its direction and recorded messages. For a dependency, the connection runs from the prerequisite to the task that depends on it. Open **Collaboration** for requests and exchanges. **No exchanges yet** applies to that list. Use **Show latest reply** to read a child’s latest answer separately from its earlier messages. See [Agent coordination](chief-coordination.md).
+A dotted line in **Links** shows an unfinished prerequisite. The arrow points to the task that needs it. Select a connection to inspect its direction and records. Open **Agent messages** for requests and exchanges. **No exchanges yet** applies to that list. Use **Show latest reply** to read a child’s latest answer separately from its earlier messages. See [Agent coordination](chief-coordination.md).
 
-Use **Frame agents** to fit the graph. Use **Reset zoom to 100%** to read an agent card. In a narrow Dock, open **Graph options** for layout choices. The legend has its own space below the graph. Zoom in or expand the Dock to read names in a dense graph.
+Use **Frame agents** to fit the graph. Switching between Tree, Radial and Grouped fits the agents into the Dock and restores any positions you set in that layout and view. Use **Reset zoom to 100%** to read a name. In a narrow Dock, open **Graph options** for layout choices. **Show legend** adds a key below the graph.
+
+Usage is hidden by default. Open **Graph options** to show one recorded metric. A metric without samples is disabled. An agent with no measurement has no counter. The share bar appears only when at least two agents have positive token counts or durations and there is room for it.
 
 Command-J reopens the split Dock. The Agents graph keeps your zoom and manual placements. The task disclosure above the composer returns to its previous state when the Dock closes. Its height changes with the Dock so the conversation can keep its position during the transition. When the expanded Dock covers the conversation, assistive technologies skip the covered controls and keep the composer accessible.
 

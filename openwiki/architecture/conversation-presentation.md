@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T04:09:26.741Z
+    at: 2026-12-23T04:56:08.007Z
 sources:
   - id: openwiki-source-084dda009fcdfaf0e961968c
     resource: repo://apps/decodex-client/src/catalog.rs
@@ -17,10 +17,14 @@ sources:
     resource: repo://apps/decodex-client/src/cloudlet.rs
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs
+  - id: openwiki-source-b1483c83d4b69a58308453be
+    resource: repo://apps/decodex-client/src/composer/usage.rs
   - id: openwiki-source-f2bcfedd8f5feda3c04a1444
     resource: repo://apps/decodex-client/src/composer/voice/history.rs
   - id: openwiki-source-7569f1e88ffea82b376e4fbf
     resource: repo://apps/decodex-client/src/composer/welcome.rs
+  - id: openwiki-source-350ef4e07d325550f8ed30ac
+    resource: repo://apps/decodex-client/src/islands/work.rs
   - id: openwiki-source-6b21da5bb6efaf63c2d410b5
     resource: repo://apps/decodex-client/src/motion.rs
   - id: openwiki-source-a3724d960bbabd58038454ae
@@ -123,7 +127,7 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-22T18:12:18.558Z" }
+generated: { by: "codex", at: "2026-12-23T04:56:08.007Z" }
 ---
 
 # Conversation presentation and motion
@@ -148,7 +152,9 @@ When the answer is ready, the process moves under a step count and a horizontal 
 
 ### Observed turn activity
 
-The compact footer puts duration or status first and the completion date or time last. A same-day reply shows the local clock. Earlier replies show the month and day. A reply from another year shows the year and keeps the time in details. Hover or press the footer for the activity, model calls, input, output and spend that were actually recorded. Missing values stay unknown. Short operations show milliseconds. Longer operations use seconds, minutes, hours or days. The cost uses cents. A positive price below one cent shows **< $0.01**.
+The compact footer puts duration or status first and the completion date or time last. A same-day reply shows the local clock. Earlier replies show the month and day. A reply from another year shows the year and keeps the time in details. Hover or press the footer for the activity, model calls, input, output and spend that were actually recorded. If Codex reports no token count or price, the footer omits that field. The composer omits an unknown conversation cost. A recorded zero still shows **$0.00**. Short operations show milliseconds. Longer operations use seconds, minutes, hours or days. The cost uses cents. A positive price below one cent shows **< $0.01**.
+
+The activity indicator shows the output rate during generation. When work is active without a measured rate, it shows the number of active agents. Open it to see who is working. If nothing is active and no total is available, the indicator stays hidden.
 
 The cached share uses cached input divided by total input for the turn. The reasoning share uses reasoning output divided by total output for the turn. A single response count cannot fill either gap. Incomplete coverage or a counter reset can leave these details unavailable. The reply estimate uses API-equivalent prices. Live voice uses its own elapsed-time estimate.
 

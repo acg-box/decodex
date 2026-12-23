@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:fa541eaf70ed23374c9f508166e836bfecf8a142dda6ee2598bebadf330a30e1",
+  "pageVersion": "sha256:974df12ce14f745322a256393170698449a39db92840baf53e5b05cabc9ed47a",
   "claims": [
     {
       "id": "claim_b70a9c3fa68642d29871a42ed05c1114",
@@ -126,11 +126,15 @@
     },
     {
       "id": "claim_2737a4abcd3e4225a5f41689220b1787",
-      "statement": "The header keeps the Dock and Up next controls beside the shared activity area and preserves their button names when labels no longer fit.",
+      "statement": "The header uses icon buttons for Agents Dock and Up next at all widths. Each button exposes its name, shortcut and expanded state.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/workspace.rs#L864-L940",
-          "version": "repo-lines-v1:sha256:bd392856ce749ab4baee9a0f1c8e2a7862576b7071b5c4ce86142587a4d12487:eyJzZWxlY3RlZExpbmVDb3VudCI6NzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRlYzEwMTQ4MWRmZTMyYjRjYTk5OTQ2NzAyNmM4NDBjNmUyNWQzYmE5YWUzZWJiMDIwMGNmMjkzNDIzM2U0ZmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4MmJlZGFiYjNmZjAzNmEzYjU5MmU1OTA1ZTM4YzcwYWFkOWZlMjU5NjAyZWE4ZTU4NjQ5NGI3ZGJmYjgwYTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMyNGRhNDEyNzI2N2ZkMTAwMmFhODkzZTNkNTczNjZhZWQ1MGM4OGVjYjM0NjE5MjVmYTBlNDFjNmM4MmQ0MTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBjOGQ5YzkzNWFiMWJkN2VjZjYxZmNkMWMyN2VjOGUwYjAyMTY2YTBkNTM0ZmM2OWFkODA1ZjBiNTA1NDI2MmEifQ"
+          "resource": "repo://apps/decodex-client/src/workspace.rs#L746-L768",
+          "version": "repo-lines-v1:sha256:23673bb73795b18b564d3bce98854d61f918ec55c08dd3e52748c663f64e2dff:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRlNjc3MDFjZDU3Y2Y3N2JjY2MzMGQ4N2IxNDgwZDAwMDU2YWJiMDNjNmE2NDM5ZTQ1ZGQ4YjYyMTNkYzE5YzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjllMzg1MjM3OGMwMGMzYmE1MjkzZjg3YTE2MmQxZGEzMTFlOGM4MTlkOTJjNWJjZDQ4NTM4MDE2MDBmM2RhM2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM3YWVhZTM2ZjcxNWM3ZGM1ZGE3YjdhMjhhZTM2MmFkMjBkYWM4NzVjODYwMTNmZmU1NGM3MGExZjFlMzQ2NGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY2OGVkMmJiOGIwN2ZmNGFlNjc3YmU1NGU3YmQ4NTdmMTdlN2Y0ODdjYjJiYjA5NTFmNjY1ZTBiNTQwYmNhMGQifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-client/src/workspace.rs#L879-L912",
+          "version": "repo-lines-v1:sha256:7eeec6108b30caa7157ecc47bf6142a45e9299ad2c1294d78625c3cfe32fc976:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzZGU4ZjE0NDhiOWRhNjA3MGRiYTExMjQxMTRkZTc5MTExYjFjMjVmOWFlZTNjMjczNDNmOTAwMzY5MDI0OWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY4MDVkYzA3MzkxZThiZmNlYjJkZTE4NWNhNTNmYjk5YjRlNWMxZDQ2ZjU2Yzg4OWE3ZTA4YzcxMzA5NDQyMjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBkMTAwZjliMWZlOTA5MjdmYWRkNDhlYmQyMjIyMjNmOGU1MjRlMjliNTQyYTgxY2E1ZDNlNjcxOGQzNWQ3NmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRiNmFmZTFkZDY3OGZhMDM2YTY0N2FhYjFkNTk0MzY0MWQyZjY1YmYzOGU5NGMyYTliMzUwOWIzYmI4OTU2MjcifQ"
         }
       ]
     },
@@ -203,8 +207,8 @@
           "version": "repo-lines-v1:sha256:bc0ff8ed0b325ec4c2305dfd69d22bad6f005eb44f0ebf4df78d9637bc50ce82:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDE3OTY4M2E1MDI1NDkwODYzMGE2MzYzYzJhNmNlNWZlMzFkZTFhMmFiMWY2NzUxYTk3YmJhNWVlNmMwZjZmMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzEyNTg1ZmYyZTg1ZmM4M2Y2MjQ5YTc4ZDc2ZDVjYjM3ZDljMTExZDUxMGQ3MTQ1MzBjNzFkNDU5MjViZjJhZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjNjZjM2YTE3ZjdiOWEzNWZkOWVjNTUzZDAyYmI1NTc3MjgwMTRiYjhkMjUxMzgzMTg4NmM1MDI1MDg5NjM4YSJ9"
         },
         {
-          "resource": "repo://apps/decodex-client/src/timeline/metrics.rs#L206-L237",
-          "version": "repo-lines-v1:sha256:b929509f0cdf028d45a501fe38889478f2be968c64a37506e3f22f0a2e642946:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMwZWM0NmM2OGU1NjFmYzY4YzRlNmI2YTg5MmY3NDZhZGM0NDA3MTU1MWQ3ZTdiY2QyYzQ2NjJjNjM0MWRiOTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1OTI3MTA3NzcxN2FkNTRkYjcyYWEwMmZiMTAwNjdkZDIwOTYxMzNhZTY0MWI4N2M5M2NkNzgwZWVjZTFhNDUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQyNDAxNDNmMWY4MzcwNDdiNWJjNWUxMjI2ODliYjA0OGI2OThkMjU0MmYwMGU5YmZjNWNiYTBlOWEwNzEyMmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjllNDVlOTEzMjFiOTc1MjAzMmZkOTVmYWIxODIxZTE4Mjc5YjYzMTBmNTMzNTBlNGRkZDUxYjRjZGY1NGRlMTcifQ"
+          "resource": "repo://apps/decodex-client/src/timeline/metrics.rs#L216-L231",
+          "version": "repo-lines-v1:sha256:812c0ccf1b09c2973f3a11ba53529242c40611780bbdf3362a081b75e656b14e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjliZGZlYWI4Nzc4ZDUwYzU2MmJmOTEyYWNjZTk4MDg2NTE0YTk3OWQ0NmE1MzBkN2RjZTJmMmM5ZjYyM2U0OGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNjM2EyMDc3NGQ1YzJiYjRjNzkwYzE4ODkwYTljNDk0Y2NiNTEwZmM4ZThjMDllYzc0NTE5YmMxNjRmYzc4NGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkYmExYjVlMzNlZjYxYWNiMGRhZGM4NjI1MDA1MTY5YzI5OWQwMWY3OTg3YjBlMzQxMzA4MDVmMGJhZjU4MzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY1YzUwZjM4NDMyYjJmMzE2NzkwYjZlYjhlZjk3N2RhY2U3ZGYwNTdjMDZjNDMxMmY0NmIyZjk4NzUwYzJkMGQifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/timeline/rail.rs#L220-L238",
@@ -411,6 +415,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T04:09:26.741Z"
+    "at": "2026-12-23T04:56:08.007Z"
   }
 }

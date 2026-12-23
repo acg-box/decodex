@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:becb2dbbeb88e1b1b58fbd50f68a13573208d5a515eac0414ba4ad4acc208b89",
+  "pageVersion": "sha256:02b89a262805f83d23720bbaa21a9e8780465649dc7045ed4fc4d75bed270315",
   "claims": [
     {
       "id": "claim_8fa9284d970947ab9981d4144ecb9648",
@@ -1099,8 +1099,8 @@
       "statement": "Method comparisons preserve the original assessment and can retain narrower use across a restart.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/work/feedback/methods.rs#L249-L366",
-          "version": "repo-lines-v1:sha256:5ab81c6714c08b784ca81c3c42c8e0e67df802cf2966a8770312b3624e178133:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE4LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIxYTc0ZTZlYmU1ZTc5YTNiMDI4ZjVkYzc1ZDc1ODk2Njc5ZjQ1NzhlNzZmOWQ1YjJlMDVkODZkNzJjZjRiMzdlIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIxMmNiZTBmMGZiZmJkOTk3ZDRiY2ZjOTlhMzU4ZWEwYjg2NTQ3NzFkYzAzZWZiOTY2Y2UyNjQxMDNiMjk3ZmMyIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI2NGNhOGM0OTc5NzQwNTdkYWYxNDVjNGY4MjE5MGYzOGIzNDI5OTU1MjEzNTk5MjFjZDUxOGJmZjg4ZTc2YjlmIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIyM2NjN2FjNjU4MzNlZTQ0NjRkMDBlZjI5ZTJjY2M0ZGQ5ODZhOWMzNTU0YTc0YmQ4NWNlYzRhNDNlY2E1MDllIn0"
+          "resource": "repo://apps/decodex-client/src/work/feedback/methods.rs#L249-L371",
+          "version": "repo-lines-v1:sha256:1cf2b54f8f232aa104e0d8f446fe4b3a088f4625ae80356e44ff9cd20cbd5342:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIxYTc0ZTZlYmU1ZTc5YTNiMDI4ZjVkYzc1ZDc1ODk2Njc5ZjQ1NzhlNzZmOWQ1YjJlMDVkODZkNzJjZjRiMzdlIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIxMmNiZTBmMGZiZmJkOTk3ZDRiY2ZjOTlhMzU4ZWEwYjg2NTQ3NzFkYzAzZWZiOTY2Y2UyNjQxMDNiMjk3ZmMyIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI2NGNhOGM0OTc5NzQwNTdkYWYxNDVjNGY4MjE5MGYzOGIzNDI5OTU1MjEzNTk5MjFjZDUxOGJmZjg4ZTc2YjlmIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIyM2NjN2FjNjU4MzNlZTQ0NjRkMDBlZjI5ZTJjY2M0ZGQ5ODZhOWMzNTU0YTc0YmQ4NWNlYzRhNDNlY2E1MDllIn0"
         },
         {
           "resource": "repo://apps/decodex-client/src/work/feedback/methods.rs#L79-L116",
@@ -1123,6 +1123,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T04:09:26.741Z"
+    "at": "2026-12-23T04:56:08.007Z"
   }
 }

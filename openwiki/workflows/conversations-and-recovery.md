@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T04:09:26.741Z
+    at: 2026-12-23T04:56:08.007Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -87,6 +87,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/overview/inspector.rs
   - id: openwiki-source-8a460625c5629bcdcf173026
     resource: repo://apps/decodex-client/src/work/overview/tasks.rs
+  - id: openwiki-source-d3150ae619c8c781abd42785
+    resource: repo://apps/decodex-client/src/work/relations/data.rs
   - id: openwiki-source-2b5b6afba37d8ecfcda2a965
     resource: repo://apps/decodex-client/src/work/relations/geometry.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
@@ -197,7 +199,7 @@ sources:
     resource: repo://database/src/agent/deletion.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
+generated: { by: "codex", at: "2026-12-23T04:56:08.007Z" }
 ---
 
 # Conversation input, history and recovery
@@ -313,7 +315,7 @@ Archived Side chats can show **From** and the source name when available. Select
 
 ## Open Side chats in tabs
 
-The conversation header groups the source and its Side chats in one tab strip. The source tab is **Main**, or **Assistant** for the built-in Assistant. Use **+** beside the tabs or press Option-Command-S to open a temporary Side chat from the source's current native context. Decodex opens it without a second confirmation or a message send.
+The conversation header groups the source and its Side chats in one tab strip. A top-level source tab reads **Main**, or **Assistant** for the personal Assistant. A delegated task identifies the recipient by name and by the agent number when available. If the task has no tab strip, its name stays in the conversation header. Use **+** beside the tabs or press Option-Command-S to open a temporary Side chat from the source's current native context. Decodex opens it without a second confirmation or a message send.
 
 Side chats use their native conversation titles when available. Otherwise they use numbered names such as **Side chat 1** and **Side chat 2**. Active Side chats use the same name on the tab and in the source's **Conversation settings**. Archiving a Side chat preserves its name in **Archived**. For each source, saved chats count in creation order, including archived chats. Temporary Side chats get numbers after the saved ones. Discarding a temporary Side chat leaves saved numbers unchanged.
 

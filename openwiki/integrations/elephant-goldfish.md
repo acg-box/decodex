@@ -5,7 +5,7 @@ description: "Set up optional native components and use the original design, ind
 tags: ["components", "egm", "plugins", "review"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T04:09:26.741Z
+    at: 2026-12-23T04:56:08.007Z
 sources:
   - id: openwiki-source-0065b7ba52ef388a466ae5a2
     resource: repo://apps/decodex-client/src/settings.rs
@@ -23,6 +23,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/exchanges.rs
   - id: openwiki-source-86484951f673922b6bf72d8a
     resource: repo://apps/decodex-client/src/work/overview/inspector.rs
+  - id: openwiki-source-8a460625c5629bcdcf173026
+    resource: repo://apps/decodex-client/src/work/overview/tasks.rs
   - id: openwiki-source-6a49e92963dfdd9773ae23eb
     resource: repo://apps/decodex-client/src/work/relations/data/reviews.rs
   - id: openwiki-source-391187cccb682abbbe41cf12
@@ -41,7 +43,7 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/review_activity.rs
   - id: openwiki-source-fc1953f5b3c611122b91ca17
     resource: repo://crates/decodex-runtime/src/agent/skill_usage.md
-generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
+generated: { by: "codex", at: "2026-12-23T04:56:08.007Z" }
 ---
 
 # Elephant–Goldfish and Archify
@@ -64,7 +66,7 @@ The coordinating Agent reads the original EGM resources, gives Goldfish the curr
 
 ## Follow a review in the workspace
 
-Open the **Agents** Dock (Command-J) to inspect the native reviewer and source conversation. In **Up next** (Command-B), open **Agent messages** to see exchanges and returned findings. A finished Subagent has ended its turn. The owner must still check the findings against the task.
+Open the **Agents** Dock (Command-J) to inspect the native reviewer and source conversation. When the owner is waiting for review, select the reviewer in the owner's details to inspect the assignment. In **Up next** (Command-B), open **Agent messages** to see exchanges and returned findings. A finished Subagent has ended its turn. The owner must still check the findings against the task.
 
 The adapter recognizes supported successful reads of installed EGM instructions, including a limited plain multi-file `cat` command. A launch, a failed read or a message containing the skill name cannot establish a review. The timeline keeps classified review activity out of ordinary command batches.
 
