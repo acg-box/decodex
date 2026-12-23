@@ -7,6 +7,7 @@ use std::{
 
 use nsh_core::prelude::{self, ElementRef};
 
+use super::scenario::Usage;
 use crate::{Client, settings, workspace};
 
 thread_local! {
@@ -22,7 +23,7 @@ pub(crate) enum Probe {
 impl Probe {
 	pub(crate) fn updated(self) {
 		self.observe(|trace| {
-			trace.updates.push(trace.start.elapsed().as_micros() as u64);
+			trace.updates.push(trace.start.at.elapsed().as_micros() as u64);
 		});
 	}
 
@@ -30,8 +31,8 @@ impl Probe {
 	// on the engine thread without scheduling more frames or starting another clock.
 	pub(crate) fn frame(self, at: Instant) {
 		self.observe(|trace| {
-			let issued = at.saturating_duration_since(trace.start).as_micros() as u64;
-			let resumed = trace.start.elapsed().as_micros() as u64;
+			let issued = at.saturating_duration_since(trace.start.at).as_micros() as u64;
+			let resumed = trace.start.at.elapsed().as_micros() as u64;
 
 			trace.frames.push([issued, resumed]);
 		});
@@ -53,28 +54,31 @@ struct ResetZoom(bool);
 
 struct Trace {
 	source: Probe,
-	start: Instant,
+	start: Usage,
 	updates: Vec<u64>,
 	frames: Vec<[u64; 2]>,
 }
 impl Trace {
-	fn begin(source: Probe) {
+	fn begin(source: Probe) -> Result<(), &'static str> {
 		ACTIVE.set(Some(Self {
 			source,
-			start: Instant::now(),
+			start: Usage::read().map_err(|_| "Cannot read process usage.")?,
 			updates: Vec::with_capacity(1_600),
 			frames: Vec::with_capacity(1_600),
 		}));
+		Ok(())
 	}
 
 	fn finish(name: &str) -> Result<(), &'static str> {
 		let trace = ACTIVE.take().ok_or("No active trace.")?;
-		let duration = trace.start.elapsed().as_micros() as u64;
+		let usage = trace.start.finish().map_err(|_| "Cannot read process usage.")?;
 
 		println!(
 			"REFRESH {}",
 			serde_json::json!({
-				"name": name, "wall_us": duration, "updates_us": trace.updates,
+				"name": name, "wall_us": usage.wall_us, "updates_us": trace.updates,
+				"cpu_us": usage.cpu_us, "footprint_bytes": usage.footprint_bytes,
+				"peak_bytes": usage.peak_bytes,
 				"frames_us": trace.frames, "monitor": prelude::fps_enabled(),
 			})
 		);
@@ -109,7 +113,7 @@ pub(super) async fn run(client: Client) -> Result<(), &'static str> {
 	// Observe both animations passively. Requesting frames here would distort idle behavior.
 	for (source, name) in [(Probe::Actors, "graph"), (Probe::Working, "working")] {
 		prelude::timer(Duration::from_secs(1)).await;
-		Trace::begin(source);
+		Trace::begin(source)?;
 		prelude::timer(Duration::from_secs(4)).await;
 		Trace::finish(name)?;
 
@@ -160,7 +164,7 @@ async fn scroll(list: ElementRef, speed: u32) -> Result<(), &'static str> {
 	// Use elapsed time so a missed callback cannot slow the requested travel.
 	let start = prelude::next_frame().await;
 
-	Trace::begin(Probe::Scroll);
+	Trace::begin(Probe::Scroll)?;
 
 	loop {
 		let now = prelude::next_frame().await;

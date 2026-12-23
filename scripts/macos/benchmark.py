@@ -250,6 +250,13 @@ def refresh_metrics(name, trace):
         return dict(stats, nsh_fps=trace["nsh_fps"], over_pct=100 * trace["over_budget"])
     if trace.get("monitor") is not False or "frames_us" not in trace:
         raise ValueError(f"Missing unmonitored {name} display callbacks.")
+    # Older traces end their process measurements before the 100% graph pass.
+    if {"footprint_bytes", "peak_bytes", "cpu_us"}.intersection(trace):
+        footprint, peak, cpu = (trace.get(k) for k in ("footprint_bytes", "peak_bytes", "cpu_us"))
+        if (any(type(v) is not int for v in (footprint, peak, cpu))
+                or not 0 < footprint <= peak or cpu < 0):
+            raise ValueError(f"Invalid {name} process usage.")
+        stats.update(end_mib=footprint / MIB, peak_through_mib=peak / MIB, cpu_pct=100 * cpu / elapsed)
     return dict(stats, callbacks_s=len(trace["frames_us"]) * 1_000_000 / elapsed)
 
 
@@ -259,12 +266,22 @@ def refresh_summary(samples):
     for name in REFRESH:
         rows = [refresh_metrics(name, sample["refresh"][name]) for sample in samples]
         keys = keys or rows[0].keys()
-        if any(row.keys() != keys for row in rows):
+        if any(("nsh_fps" in row) != ("nsh_fps" in keys) for row in rows):
             raise ValueError("The NSH monitor setting changed between launches.")
+        if any(row.keys() != keys for row in rows):
+            raise ValueError("Missing process measurements in a display pass.")
         result[name] = {}
         for key in keys:
             aggregate = max if key == "max_gap_ms" else statistics.median
             result[name][key] = round(aggregate(r[key] for r in rows), 3)
+    if "peak_through_mib" in result["graph"]:
+        for run in samples:
+            peak = run["graph"]["peak_bytes"]
+            for name in REFRESH:
+                current = run["refresh"][name]["peak_bytes"]
+                if current < peak:
+                    raise ValueError(f"The lifetime peak decreased in {name}.")
+                peak = current
     return result
 
 
@@ -458,6 +475,17 @@ def history(directory, host):
             print("  Lowest/s    " + "   ".join(f"{k} {lowest_rate(samples, k):.1f}" for k in REFRESH))
             print("  Max gap ms  " + "   ".join(f"{k} {report['refresh'][k]['max_gap_ms']:.2f}" for k in REFRESH))
             print("  Long/total  " + "   ".join(f"{k} {gap_totals(samples, k)}" for k in REFRESH))
+            show_graph_usage(report)
+
+
+def show_graph_usage(report):
+    row = report["refresh"]["graph"]
+    if "peak_through_mib" not in row:
+        return
+    # macOS reports a lifetime high-water mark. An earlier peak can carry into a later pass.
+    peaks = [run["refresh"]["graph"]["peak_bytes"] / MIB for run in report["samples"]]
+    print(f"  Graph at 100%   CPU {row['cpu_pct']:.1f}%   End {row['end_mib']:.1f} MiB   "
+          f"Peak through pass {row['peak_through_mib']:.1f} MiB (max {max(peaks):.1f} MiB)")
 
 
 def show(current, baseline, runs=()):
@@ -504,6 +532,7 @@ def show_refresh(report):
               f"{row['callbacks_s']:>14.1f}")
     if detail := longest_gap(report["samples"]):
         print(detail)
+    show_graph_usage(report)
 
 
 def main():

@@ -75,6 +75,34 @@ class DesktopBenchmarkTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "working"):
                 bench.refresh_metrics("working", dict(trace, **change))
 
+    def test_zoomed_graph_keeps_the_lifetime_peak_separate_from_the_fitted_graph(self):
+        host = dict(refresh_hz=100)
+        trace = dict(wall_us=4_000_000, updates_us=[0, 10_000], refresh_hz=100, monitor=False,
+                     frames_us=[[0, 0], [10_000, 10_000]], cpu_us=1_000_000, footprint_bytes=11 * bench.MIB)
+        rows = [dict(sample(), refresh={name: dict(trace, peak_bytes=p * bench.MIB)
+                                       for name in bench.REFRESH}) for p in (12, 100, 14)]
+        report = dict(renderer="NSH", suite=bench.SUITE, environment=host, samples=rows,
+                      median=bench.medians(rows), refresh=bench.refresh_summary(rows))
+        self.assertEqual(bench.compare(report, host)["peak_mib"], 10)
+        self.assertEqual(report["refresh"]["graph"]["peak_through_mib"], 14)
+        with redirect_stdout(StringIO()) as live:
+            bench.show_refresh(report)
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()) as history:
+            folder = Path(tmp)
+            (folder / "20250101T120000Z-graph.json").write_text(json.dumps(report))
+            bench.history(folder, host)
+        for text in (live.getvalue(), history.getvalue()):
+            self.assertIn("Graph at 100%", text)
+            self.assertIn("CPU 25.0%", text)
+            self.assertIn("End 11.0 MiB", text)
+            self.assertIn("Peak through pass 14.0 MiB (max 100.0 MiB)", text)
+        for change in (dict(peak_bytes=1), dict(cpu_us=-1), dict(footprint_bytes=None), {}):
+            with self.assertRaisesRegex(ValueError, "process usage"):
+                bench.refresh_metrics("graph", {**trace, **change})
+        rows[1]["refresh"]["working"]["peak_bytes"] -= 1
+        with self.assertRaisesRegex(ValueError, "lifetime peak"):
+            bench.refresh_summary(rows)
+
     def test_fresh_and_saved_reports_show_long_gaps_even_when_median_is_zero(self):
         host = dict(refresh_hz=100)
         samples = []

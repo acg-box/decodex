@@ -36,14 +36,14 @@ pub(super) struct Request {
 	pub reply: SyncSender<i64>,
 }
 
-struct Usage {
-	at: Instant,
+pub(super) struct Usage {
+	pub(super) at: Instant,
 	cpu_us: i64,
 	footprint: u64,
 	peak: u64,
 }
 impl Usage {
-	fn read() -> Result<Self, String> {
+	pub(super) fn read() -> Result<Self, String> {
 		let mut r = MaybeUninit::<rusage>::uninit();
 		let mut info = MaybeUninit::<rusage_info_v4>::uninit();
 		// SAFETY: The buffers match the requested flavor and are read only on success.
@@ -67,7 +67,7 @@ impl Usage {
 		})
 	}
 
-	fn finish(self) -> Result<Phase, String> {
+	pub(super) fn finish(self) -> Result<Phase, String> {
 		let end = Self::read()?;
 
 		Ok(Phase {
@@ -80,11 +80,11 @@ impl Usage {
 }
 
 #[derive(Serialize)]
-struct Phase {
-	wall_us: u64,
-	cpu_us: i64,
-	footprint_bytes: u64,
-	peak_bytes: u64,
+pub(super) struct Phase {
+	pub(super) wall_us: u64,
+	pub(super) cpu_us: i64,
+	pub(super) footprint_bytes: u64,
+	pub(super) peak_bytes: u64,
 }
 
 #[derive(Serialize)]
