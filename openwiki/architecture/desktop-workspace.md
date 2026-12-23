@@ -5,12 +5,14 @@ description: "Workspace ownership, native menu focus, compositor motion, and con
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T19:46:01.701Z
+    at: 2026-12-23T02:49:30.336Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
   - id: openwiki-source-d068f53533c6de1d60fc61fd
     resource: repo://apps/decodex-cli/tests/signal_shutdown.rs
+  - id: openwiki-source-fecafeb22abda7dad3877372
+    resource: repo://apps/decodex-gpui/src/account_feedback.rs
   - id: openwiki-source-7ae74e50dfed52e1206b6e48
     resource: repo://apps/decodex-gpui/src/agent_archive_catalog.rs
   - id: openwiki-source-6512b631b67649d924c16ba3
@@ -223,7 +225,7 @@ sources:
     resource: repo://database/src/works/commands.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-22T19:46:01.701Z" }
+generated: { by: "codex", at: "2026-12-23T02:49:30.336Z" }
 ---
 
 # Desktop workspace and native glass
@@ -380,7 +382,9 @@ A failed send stays beside its own message in the scrolling transcript, with Not
 
 ## Consistent status presentation
 
-GPUI uses the shared `ui_feedback` presentation for account problems and operation notices. Persistent and animated local feedback share a compact inset row, with a quiet tone fill, icon and explicit wording. Text, icons and recovery actions align vertically at the center. Titles and explanations flow together. Login-item and system-sleep recovery buttons stay in the affected feedback row. Account problems appear beside the affected account without requiring a popup. Menu Bar uses a compact status icon. Select it to read the explanation. Closing the popover preserves the underlying condition. A change to the message or removal of the account closes an obsolete popover. In expanded details, show reset progress on the card and align any additional explanation with the first line of text.
+GPUI uses the shared `ui_feedback` presentation for account problems and operation notices. Persistent and animated local feedback share a compact inset row, with a quiet tone fill, icon and explicit wording. Text, icons and recovery actions align vertically at the center. Titles and explanations flow together. Login-item and system-sleep recovery buttons stay in the affected feedback row. Account problems appear beside the affected account without requiring a popup. Menu Bar uses a compact status icon. Select it to read the explanation. Closing the popover preserves the underlying condition. A change to the message or removal of the account closes an obsolete popover.
+
+After confirmation, replace the reset button with a status so the user can see that the action is complete or in progress. With one card, use one line below the chart. With several cards, keep the other dates in place. In a paged menu, reveal the selected status once so the user can still browse. Align a warning icon with the first line of its explanation.
 
 Place nonblocking conversation feedback and recovery in the band above the composer, field and operation failures beside their control, and app-wide events in the notification center. Keep send restrictions and archive status inside the disabled composer. History retry and summary notices reuse the shared inline feedback component. Use the shared status text and button styles. A whole-page startup failure uses the same status row when no workspace is available. Keep the native menu-bar counterpart compact.
 

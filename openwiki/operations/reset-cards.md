@@ -34,10 +34,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_observation.rs
   - id: openwiki-source-b931569075c8af059aefa4d2
     resource: repo://database/src/reset_cards.rs
-generated: { by: "codex", at: "2026-12-22T19:46:01.701Z" }
+generated: { by: "codex", at: "2026-12-23T02:49:30.336Z" }
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T19:46:01.701Z
+    at: 2026-12-23T02:49:30.336Z
 ---
 
 > Current scope: Reset Card redemption is available in Accounts and the explicit CLI, with durable account-scoped recovery. The embedded schema owns the redemption ledger and separate weekly activation records. The source/release comparison below is a version-bound implementation receipt, not a statement of the currently installed Codex version. Quota refill animation displays confirmed results; it does not redeem a card. See [Weekly activation](quota-activation.md).
@@ -51,13 +51,18 @@ Managed Repository or GitHub effect layers.
 
 In Accounts or Menu Bar, click the account summary to open its details. The activity graph and Reset Cards share this disclosure. Expanded reading areas keep the normal cursor. Settings labels the Reset Cards below the chart, and Menu Bar puts them in a compact strip. Multiple accounts can stay open at the same time. Drag the separate handle to change account order. Only the account summary toggles its details.
 
-Each card shows its expiry. On macOS, expiry and quota-reset labels use the system locale, hour-cycle preference and time zone. Single-digit calendar days use a digit-width space so dates keep their columns. This keeps the original expiry time.
+Before you choose a card, the button shows its expiry or **No expiry**. On macOS, expiry and quota-reset labels use the system locale, hour-cycle preference and time zone. Single-digit calendar days use a digit-width space so dates keep their columns. This keeps the original expiry time.
 
 1. Find the date on the card. In a narrow menu, use the arrows or scroll horizontally to see the other dates. A click on a partly visible card first brings the date into view.
 2. Click the date or press Space or Enter on the focused card. Check the account and expiry. The button shows a five-second countdown. Press Esc to cancel, even after you move focus. If a status explanation is open, Esc closes it first. Collapsing the account, leaving Accounts or waiting for the countdown to end also cancels the selection.
 3. Activate the same card again before the countdown ends. Decodex checks the account, revision, card and eligibility again before it sends the request.
 
-The button shows **Using…** in the same space. After dispatch, Esc does not cancel or repeat the request. A confirmed reset shows **✓ Used** for 1.2 seconds in the selected position, even if the provider has already removed the card. Only a matching result can start the quota fill animation. Reading an old receipt does not repeat the animation.
+After you confirm, the button becomes a status. You can close the menu. Esc cannot cancel or repeat a submitted request.
+
+- With one card, **Resetting limits…** appears below the chart. A checkmark and **Limits reset.** confirm success.
+- With several cards, **Resetting…** appears in the selected position. The other dates stay in place. A checkmark and **Used** confirm success. If the dates need more than one page, the menu brings the selected status into view once. You can still browse the other dates.
+
+Success stays visible for 1.2 seconds, even if the provider already removed the card. Only a matching result starts the quota fill animation. Reading an old receipt does not repeat the animation.
 
 If no reset was necessary, Decodex tells you that the card was not used. If the provider reports that the selected card is unavailable, it stays disabled until a new inventory arrives. Other eligible cards stay available. Decodex shows **No reset cards available** only when a complete inventory for the current account confirms a count of zero.
 
@@ -67,7 +72,7 @@ Inventory requests read the daemon cache. If the cache is empty before the first
 
 When the Menu Bar opens, it waits for a fresh read before it shows any cached Reset Card availability warning. If a read already in progress returns an availability warning for one of these accounts, the desktop reads that account again before showing the warning. The desktop keeps any cached card and quota information while the read is pending. Warnings about a known unresolved reset or a recovery journal problem are visible immediately.
 
-Settings shows account feedback inline. Menu Bar shows general feedback behind a status icon. When details are open, the card shows progress and success. A short message below it explains failures and uncertain results. When details are closed, the status icon can still show an unresolved operation. Closing the explanation leaves the operation intact. See [account presentation](accounts-and-routing.md#account-rows-and-details) and [menu focus and motion](../architecture/desktop-workspace.md#menu-focus-and-account-motion).
+Settings shows account feedback inline. Menu Bar shows general feedback behind a status icon. If the reset is unconfirmed, do not retry. Decodex continues to check the original request. With one card, the explanation replaces the progress line. With several cards, it appears below the dates. When details are closed, the status icon can still show an unresolved operation. Closing the explanation leaves the operation intact. See [account presentation](accounts-and-routing.md#account-rows-and-details) and [menu focus and motion](../architecture/desktop-workspace.md#menu-focus-and-account-motion).
 
 ## Ownership and safety
 

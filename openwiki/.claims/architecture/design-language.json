@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:25045c3842e1477671443e6765e3e5c7934a91104179c4277ff5f5b9c38d1981",
+  "pageVersion": "sha256:aab2c6f0a6082ed2e6de8b650c2084407b32a639b464cf848859656ff2b84a22",
   "claims": [
     {
       "id": "claim_b70a9c3fa68642d29871a42ed05c1114",
@@ -1199,8 +1199,8 @@
       "statement": "A changing status hint uses a separate child keyed by its current text. Changing that text releases a stale tooltip without replacing the focused control.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-gpui/src/shell_reset_cards.rs#L588-L635",
-          "version": "repo-lines-v1:sha256:b5999aa7eb4abd4d0157264a315886a4e994d979567aa1fae3b24aee8f11d754:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI0YjlkNDk5ZGEyZWE5N2QzMThhNTE1ZjVhOTI0OWY3YTFjNzBkN2QyNDY4MjdlMjBiOTU3OTU3NWVmMDIzNzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ1OTg3ZTc2MmEwN2YzNGExZmYwODIwMGIyZjYxM2E2MzY4MGVhMGVlMjg1Yjk5MzM5YzZmNTgwYjUwMDBhNGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU3MjlmZmZmNGM3MTYyYjllZmNlNjZjYjBlZTVlZjY2YmI1YjA2YjJiOTk1MTg4YjI4NmFjY2M0ZjEwMDY3NGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc2OGQwMDAxYjk2ZmVmMDgyMjIwNzYzZGEyYjIzZDNlNDU2ZGY3YjE3YjU3ZmE3ZDgzMzQ3Mjk1NmI1MTcwNDAifQ"
+          "resource": "repo://apps/decodex-gpui/src/shell_reset_cards.rs#L609-L655",
+          "version": "repo-lines-v1:sha256:9ea8cf1ab8b75beb682d6f830f38147b111cf030b343e0d8c874b0c9f03a8c55:eyJzZWxlY3RlZExpbmVDb3VudCI6NDcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZlMjM1NDkwNmM4ZGNhZmU0ZjU0MTkwY2Y0YzE5MzhjNjk2M2ZkNWJmNjhjY2Y1M2MzYTg5ZjU5M2UwZWNiYTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3YWQwZTU1YjZjMjBkOTVjMjM4ODQwZWQxODM2MjgyZDg0MGUzZjEwZDAwNjNmNTdmY2Y5ODUwNzljYWZhOWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg5ZDI2OWNhY2UyNGU5ZmYzNzIzMTVhZjgxZGU0ZDcxZWMwZDA2OTVlNGZjN2U4MWIxMjM5ZDdlZmFhNDczZDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc2OGQwMDAxYjk2ZmVmMDgyMjIwNzYzZGEyYjIzZDNlNDU2ZGY3YjE3YjU3ZmE3ZDgzMzQ3Mjk1NmI1MTcwNDAifQ"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_tooltip.rs#L275-L304",
@@ -1233,6 +1233,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-22T19:46:01.701Z"
+    "at": "2026-12-23T02:49:30.336Z"
   }
 }
