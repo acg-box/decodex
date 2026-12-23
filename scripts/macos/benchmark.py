@@ -47,11 +47,15 @@ def output(*cmd):
     return subprocess.check_output(cmd, cwd=ROOT, text=True).strip()
 
 
-def environment():
+def environment(*, history=False):
     display = json.loads(output("swift", "-e", """
         import Cocoa
         guard let screen = NSScreen.main else { fatalError("A macOS display is required.") }
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
         let state: [String: Any] = [
+            "active": session?[kCGSessionOnConsoleKey as String] as? Bool == true
+                && session?["CGSSessionScreenIsLocked"] as? Bool != true
+                && CGDisplayIsAsleep(CGMainDisplayID()) == 0,
             "refresh_hz": screen.maximumFramesPerSecond,
             "scale": screen.backingScaleFactor,
             "reduce_motion": NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
@@ -60,6 +64,8 @@ def environment():
         ]
         FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: state))
     """))
+    if not display.pop("active") and not history:
+        raise RuntimeError("The Mac desktop is locked, inactive or asleep. Unlock the Mac and run the benchmark again.")
     return {
         **display,
         "chip": output("sysctl", "-n", "machdep.cpu.brand_string"),
@@ -68,6 +74,24 @@ def environment():
         "arch": platform.machine(),
         "rust": output("rustc", "+stable", "--version"),
     }
+
+
+@contextmanager
+def active_display(host):
+    """Prevent idle display sleep during sampling. Leave manual locking and settings alone."""
+    def check():
+        if environment() != host:
+            raise RuntimeError("The display or system settings changed during the run.")
+
+    check()
+    with subprocess.Popen(["/usr/bin/caffeinate", "-d", "-w", str(os.getpid())]) as assertion:
+        try:
+            yield check
+        except subprocess.TimeoutExpired:
+            check()
+            raise
+        finally:
+            assertion.terminate()
 
 
 def target_directory():
@@ -248,9 +272,12 @@ def longest_gap(samples):
     # A callback can start before the gap or resume after it. Keep both counts.
     sent = sum(start < a <= start + gap for a, _ in frames)
     waits = [b - a for a, b in frames if start < b <= start + gap]
+    intervals = [c - a for (a, _), (c, _) in zip(frames, frames[1:]) if start < c <= start + gap]
     delay = f"{max(waits) / 1000:.2f} ms" if waits else "n/a"
-    return (f"Longest update gap {gap / 1000:.2f} ms in {name}, sample {index+1} at {start / 1e6:.3f} s. "
-            f"NSH callbacks issued {sent}, resumed {len(waits)}, maximum delivery delay {delay}.")
+    interval = f"{max(intervals) / 1000:.2f} ms" if intervals else "n/a"
+    return (f"Longest update gap {gap / 1000:.2f} ms in {name}, sample {index+1} at {start / 1e6:.3f} s.\n"
+            f"NSH callbacks issued {sent}, resumed {len(waits)}, maximum delivery delay {delay}, "
+            f"longest callback interval {interval}.")
 
 
 def motion_summary(bounds, frames):
@@ -481,7 +508,7 @@ def main():
     count = args.samples or 5
     if sys.platform != "darwin":
         parser.error("Run on macOS with a desktop session.")
-    host = environment()
+    host = environment(history=args.history)
     if args.refresh and (host["reduce_motion"] or host["voice_over"]):
         parser.error("Reduce Motion or VoiceOver disables the animations. Run without --refresh.")
     directory = target_directory()
@@ -514,7 +541,7 @@ def main():
         except BlockingIOError:
             raise RuntimeError("A desktop benchmark is already running in this target directory.") from None
         client, server = build(directory)
-        with application(client) as binary:
+        with application(client) as binary, active_display(host) as check:
             print("Warm-up with the hidden NSH monitor", flush=True)
             if args.motion:
                 report["warmup_frames"], report["warmup_motion"] = observe_warmup(binary, server)
@@ -525,11 +552,13 @@ def main():
                 _, report["warmup_frames"] = run_once(binary, server, monitor=True)
             if not report["warmup_frames"]:
                 print("Warning. The NSH monitor did not report any frames.", file=sys.stderr)
+            check()
             for index in range(count):
                 print(f"Sample {index+1} of {count}", flush=True)
                 result, _ = run_once(binary, server, refresh_hz=host["refresh_hz"] if args.refresh else None)
+                check()
                 report["samples"].append(result)
-    if environment() != host or any(run["window"]["scale"] != host["scale"] for run in report["samples"]):
+    if any(run["window"]["scale"] != host["scale"] for run in report["samples"]):
         raise ValueError("The display or system settings changed during the run.")
     report["median"] = medians(report["samples"])
     if args.refresh:

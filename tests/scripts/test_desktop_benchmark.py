@@ -26,6 +26,34 @@ def sample(ready=100_000):
 
 
 class DesktopBenchmarkTests(unittest.TestCase):
+    def test_inactive_desktop_allows_history_but_cannot_start_a_measurement(self):
+        state = json.dumps(dict(active=False, scale=2, refresh_hz=165))
+        with patch.object(bench, "output", side_effect=[state, state, "test", "100", "test", "test", "test"]):
+            with self.assertRaisesRegex(RuntimeError, "Unlock the Mac"):
+                bench.environment()
+            history = bench.environment(history=True)
+        self.assertNotIn("active", history)
+        self.assertEqual(history["refresh_hz"], 165)
+
+    def test_display_assertion_ends_when_settings_change_or_the_app_times_out(self):
+        host = dict(refresh_hz=165)
+        with patch.object(bench, "environment") as probe, patch.object(subprocess, "Popen") as start:
+            probe.side_effect = RuntimeError("locked")
+            with self.assertRaisesRegex(RuntimeError, "locked"), bench.active_display(host):
+                self.fail("The locked display entered the measurement.")
+            start.assert_not_called()
+            probe.side_effect = [host, host, dict(refresh_hz=60)]
+            with self.assertRaisesRegex(RuntimeError, "settings changed"), bench.active_display(host) as check:
+                check()
+                check()
+            start.assert_called_once_with(["/usr/bin/caffeinate", "-d", "-w", str(bench.os.getpid())])
+            assertion = start.return_value.__enter__.return_value
+            assertion.terminate.assert_called_once()
+            probe.side_effect = [host, RuntimeError("locked")]
+            with self.assertRaisesRegex(RuntimeError, "locked"), bench.active_display(host):
+                raise subprocess.TimeoutExpired("client", 90)
+            self.assertEqual(assertion.terminate.call_count, 2)
+
     def test_high_refresh_counts_component_updates_independently_of_surface_fps(self):
         trace = dict(wall_us=4_000_000, updates_us=list(range(0, 4_000_000, 20_000)),
                      refresh_hz=100, nsh_fps=99, over_budget=0.018)
@@ -303,6 +331,7 @@ class DesktopBenchmarkTests(unittest.TestCase):
             patch.object(bench, "output", side_effect=["a" * 40, ""]),
             patch.object(bench, "build", return_value=("client", "server")),
             patch.object(bench, "application", return_value=nullcontext("signed")),
+            patch.object(bench, "active_display", return_value=nullcontext(lambda: None)),
             patch.object(bench, "run_once", side_effect=result) as run,
             redirect_stdout(StringIO()), redirect_stderr(StringIO()),
         ):
@@ -347,6 +376,9 @@ class DesktopBenchmarkTests(unittest.TestCase):
         detail = bench.longest_gap(samples)
         self.assertIn("40.00 ms in graph, sample 1 at 0.015 s", detail)
         self.assertIn("issued 2, resumed 2, maximum delivery delay 15.00 ms", detail)
+        self.assertIn("longest callback interval 22.00 ms", detail)
+        trace["frames_us"] = [[10_000, 13_000], [56_000, 61_000]]
+        self.assertIn("longest callback interval n/a", bench.longest_gap(samples))
         for frames in ([], [[0, 1], [5, 4]], [[2, 4], [1, 8]], [[0, 1], [5, 4_100_000]]):
             with self.assertRaisesRegex(ValueError, "callback timing"):
                 bench.refresh_metrics("graph", dict(trace, frames_us=frames))
