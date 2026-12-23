@@ -330,6 +330,67 @@ mod tests {
 	}
 
 	#[test]
+	fn opening_an_inspector_does_not_carry_a_sidebar_hover_onto_the_rail() {
+		use crate::workspace::{NarrowPreview, bind_preview, examine_graph};
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+		struct Tiled;
+		impl Component for Tiled {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let client = crate::Client::new();
+				client.collapsed.set(false);
+				let panels = global::<Panels>();
+				let docked = computed(move || !panels.get().narrow(854., true));
+				let hovering = signal(false);
+				let preview = signal(false);
+				bind_preview(client, preview, hovering, docked, computed(|| false));
+				view()
+					.label("Inspect")
+					.role(AccessibilityRole::Button)
+					.on_press(move |_: &PressEvent| {
+						hovering.set(true);
+						examine_graph();
+					})
+					.child(text(move || {
+						if docked.get() {
+							"Docked"
+						} else if hovering.get()
+							|| preview.get()
+							|| global::<NarrowPreview>().get().0
+						{
+							"Overlay"
+						} else {
+							"Rail"
+						}
+					}))
+			}
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(854.), px(680.)));
+		core.mount_root(&Root::new::<Tiled>(|| ()));
+		let first = core.commit().expect("docked navigation");
+		let id = first
+			.items
+			.iter()
+			.find_map(|item| match item {
+				MountItem::ViewProps { id, props }
+					if props.accessibility.label.as_deref() == Some("Inspect") =>
+					Some(*id),
+				_ => None,
+			})
+			.expect("inspect");
+		assert!(core.component_event(id, EventKind::Press, &EventPayload::None));
+		let inspected = core.commit().expect("open right pane");
+		assert!(
+			inspected
+				.items
+				.iter()
+				.any(|item| matches!(item, MountItem::Text { text,.. } if text.text == "Rail"))
+		);
+	}
+
+	#[test]
 	fn resizing_reserves_the_whole_overview_while_it_can_fit_beside_the_rail() {
 		for (left, right) in [(160., 160.), (240., 240.), (480., 480.), (280., 340.)] {
 			let p = Panels { show_right: true, left, right, ..Default::default() };

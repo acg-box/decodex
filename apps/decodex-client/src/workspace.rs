@@ -293,6 +293,13 @@ fn bind_preview(
 	effect(move || {
 		let collapsed = client.collapsed.get();
 		settings::preference("SidebarCollapsed", Some(if collapsed { "true" } else { "false" }));
+	});
+	effect(move || {
+		// Entering the full sidebar must not count as hovering the rail that
+		// replaces it when an inspector opens in a tiled window.
+		docked.get();
+		client.collapsed.get();
+		pinned.set(NarrowPreview(false));
 		preview.set(false);
 		hovering.set(false);
 	});
@@ -813,6 +820,7 @@ pub(crate) fn expand_dock() {
 }
 pub(crate) fn show_graph(client: Client) {
 	panel_surface(client);
+	global::<NarrowPreview>().set(NarrowPreview(false));
 	global::<Panels>().update(|p| {
 		p.expanded = false;
 		p.show_bottom = true;
@@ -821,6 +829,7 @@ pub(crate) fn show_graph(client: Client) {
 }
 
 pub(crate) fn examine_graph() {
+	global::<NarrowPreview>().set(NarrowPreview(false));
 	global::<Panels>().update(|p| {
 		p.expanded = false;
 		p.show_right = true;

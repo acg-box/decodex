@@ -30,15 +30,29 @@ impl Link<'_> {
 		}
 	}
 
-	pub fn contains(&self, camera: Camera, x: f32, y: f32) -> bool {
+	fn hit_distance(&self, camera: Camera, x: f32, y: f32) -> Option<u8> {
 		if self.label.as_ref().is_some_and(|(_, rect)| rect.contains(x, y)) {
-			return true;
+			return Some(0);
 		}
-		// Test the actual painted curves. Samples can be more than a click target apart.
-		let (x, y, r) =
-			((x - camera.pan.0) / camera.zoom, (y - camera.pan.1) / camera.zoom, 5. / camera.zoom);
-		self.route.ink.iter().any(|c| c.intersects_bounds([x - r, y - r, x + r, y + r]))
+		let (x, y) = ((x - camera.pan.0) / camera.zoom, (y - camera.pan.1) / camera.zoom);
+		// Keep a five-point target for thin lines. Only rank nearby strokes,
+		// in half-point steps, against their actual painted curves.
+		let hit = |step: u8| {
+			let r = f32::from(step) * 0.5 / camera.zoom;
+			self.route.ink.iter().any(|c| c.intersects_bounds([x - r, y - r, x + r, y + r]))
+		};
+		hit(10).then(|| (1..10).find(|&step| hit(step)).unwrap_or(10))
 	}
+}
+
+pub(super) fn nearest<'a>(links: &[Link<'a>], camera: Camera, x: f32, y: f32) -> Option<&'a Edge> {
+	// Captions win over lines. On a tie prefer the last painted stroke.
+	links
+		.iter()
+		.rev()
+		.filter_map(|link| Some((link.hit_distance(camera, x, y)?, link.base)))
+		.min_by_key(|(distance, _)| *distance)
+		.map(|(_, edge)| edge)
 }
 
 impl Graph {

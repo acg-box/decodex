@@ -12,7 +12,7 @@ mod scopes;
 mod stream;
 mod usage;
 mod wording;
-pub(crate) use scene::Inspection;
+pub(crate) use scene::{Inspection, show_thread_in_graph};
 mod controls;
 pub(super) use controls::button as dock_button;
 mod geometry;

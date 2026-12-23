@@ -115,6 +115,7 @@ struct Drag {
 #[derive(Clone, Copy)]
 struct Arrangement {
 	camera: Signal<Camera>,
+	requested_thread: Signal<Option<String>>,
 	viewport: Signal<(f32, f32)>,
 	positions: Signal<Positions>,
 	parked: Stored<BTreeMap<(Mode, Presentation), Positions>>,
@@ -125,6 +126,7 @@ impl Default for Arrangement {
 	fn default() -> Self {
 		Self {
 			camera: signal(Camera::default()),
+			requested_thread: signal(None),
 			viewport: signal((0., 0.)),
 			positions: signal(Positions::new()),
 			parked: stored(BTreeMap::new()),
@@ -132,6 +134,11 @@ impl Default for Arrangement {
 			fixed: stored(false),
 		}
 	}
+}
+
+pub(crate) fn show_thread_in_graph(client: Client, thread: String) {
+	global::<Arrangement>().get_untracked().requested_thread.set(Some(thread));
+	crate::workspace::show_graph(client);
 }
 
 #[derive(Clone, Copy)]
@@ -160,8 +167,15 @@ pub(super) struct Stage {
 }
 impl Stage {
 	fn new(client: Client, source: Memo<Rc<Source>>) -> Self {
-		let Arrangement { camera, viewport, positions, parked, layout_viewport, fixed } =
-			global::<Arrangement>().get_untracked();
+		let Arrangement {
+			camera,
+			requested_thread,
+			viewport,
+			positions,
+			parked,
+			layout_viewport,
+			fixed,
+		} = global::<Arrangement>().get_untracked();
 		let empty = Graph {
 			layout: Layout::new(1.),
 			nodes: vec![],
@@ -193,6 +207,21 @@ impl Stage {
 			last_modes: stored(None),
 		};
 		stage.bind_layout();
+		// The task list and graph share the current roster. Resolve the thread
+		// once the Dock has a size, then leave subsequent camera moves alone.
+		effect(move || {
+			let Some(thread) = requested_thread.get() else { return };
+			let (width, height) = viewport.get();
+			if width < 1. || height < 1. {
+				return;
+			}
+			requested_thread.set(None);
+			let source = source.get_untracked();
+			if let Some(row) = source.rows.iter().find(|r| r.thread.as_ref() == Some(&thread)) {
+				stage.pick(&row.key, false);
+				stage.zoom(super::card::MAX_ZOOM, None);
+			}
+		});
 		#[cfg(feature = "desktop-benchmark")]
 		crate::workspace::benchmark::refresh::on_zoom(move || stage.zoom(1., None));
 
@@ -702,19 +731,18 @@ impl Stage {
 			}
 			let picked = self.picked.get_untracked();
 			let context = self.hover.get_untracked().unwrap_or_else(|| picked.key().to_owned());
-			for link in graph.links(
+			let links = graph.links(
 				Some((camera, self.viewport.get_untracked())),
 				&context,
 				&picked,
 				self.options.get_untracked().presentation,
 				self.client.connected.get_untracked(),
-			) {
-				if link.contains(camera, x, y) {
-					self.inspect(link.base);
-					return;
-				}
+			);
+			if let Some(edge) = super::links::nearest(&links, camera, x, y) {
+				self.inspect(edge);
+			} else {
+				self.picked.set(Inspection::default());
 			}
-			self.picked.set(Inspection::default());
 		}
 	}
 

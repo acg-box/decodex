@@ -41,7 +41,7 @@ fn actors(count: usize) -> Memo<Rc<Source>> {
 						task: key,
 						scope: String::new(),
 						workspace: None,
-						thread: None,
+						thread: Some(format!("thread-{n}")),
 						native: None,
 						brief: Default::default(),
 						status: "Idle".into(),
@@ -81,6 +81,66 @@ fn first_graph_uses_the_measured_zoom_before_any_animation_tick() {
 	assert!(batch.items.iter().any(
 		|item| matches!(item, MountItem::Text { text, .. } if text.text == "Fitted overview")
 	));
+}
+
+#[test]
+fn showing_a_thread_from_the_task_list_centers_it_once_on_a_cold_dock() {
+	struct TaskList;
+	impl Component for TaskList {
+		type Event = NoEvent;
+		type Props = ();
+
+		fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+			let client = Client::new();
+			super::show_thread_in_graph(client, "thread-35".into());
+			let stage = Stage::new(client, actors(35));
+			stage.viewport.set((510., 400.));
+			view().child(controls::button("Frame", move || stage.fit(super::Target::All))).child(
+				text(move || {
+					let camera = stage.camera.get();
+					let frame = stage.picture.get();
+					if stage.picked.get().actor_key() != Some("A35") {
+						return "No selection";
+					}
+					let Some(node) = frame.0.nodes.iter().find(|n| n.key == "A35") else {
+						return "Loading";
+					};
+					let rect = node.screen_rect(camera.zoom, camera.pan);
+					if camera.zoom < 1. {
+						"Framed"
+					} else if (rect.x + rect.width / 2. - 255.).abs() < 1.
+						&& (rect.y + rect.height / 2. - 200.).abs() < 1.
+					{
+						"Centered"
+					} else {
+						"Outside"
+					}
+				}),
+			)
+		}
+	}
+	let mut core = Core::new(ApproxTextEngine, size(px(510.), px(400.)));
+	core.mount_root(&Root::new::<TaskList>(|| ()));
+	let first = core.commit().expect("open agent");
+	let has = |batch: &MountBatch, expected: &str| {
+		batch
+			.items
+			.iter()
+			.any(|item| matches!(item, MountItem::Text { text,.. } if text.text == expected))
+	};
+	assert!(has(&first, "Centered"));
+	let button = first
+		.items
+		.iter()
+		.find_map(|item| match item {
+			MountItem::ViewProps { id, props }
+				if props.accessibility.label.as_deref() == Some("Frame") =>
+				Some(*id),
+			_ => None,
+		})
+		.expect("frame button");
+	assert!(core.component_event(button, EventKind::Press, &EventPayload::None));
+	assert!(has(&core.commit().expect("frame all"), "Framed"));
 }
 
 struct Dock;

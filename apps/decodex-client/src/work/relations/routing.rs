@@ -1109,8 +1109,41 @@ mod tests {
 	}
 
 	#[test]
+	fn the_nearest_painted_line_wins_when_zoomed_out_hit_areas_overlap() {
+		use crate::work::relations::{
+			Camera, Graph, Inspection, Layout, Presentation, links::nearest,
+		};
+		let camera = Camera { zoom: 0.16, pan: (10., 50.) };
+		let edges = vec![edge("A1", "A3"), edge("A1", "A4")];
+		let paths = edges
+			.iter()
+			.zip([0., 20.])
+			.map(|(e, y)| {
+				let line = Curve::line((0., y), (500., y));
+				(e.id.clone(), Rc::new(Route::from_curves(vec![line])))
+			})
+			.collect();
+		let graph = Graph {
+			layout: Layout::new(camera.zoom),
+			nodes: vec![node("A1", 0., 0.), node("A3", 500., 0.), node("A4", 500., 20.)],
+			edges,
+			paths,
+			scopes: vec![],
+		};
+		let mut lines = graph.links(None, "", &Inspection::Overview, Presentation::Links, true);
+		for _ in 0..2 {
+			assert_eq!(nearest(&lines, camera, 50., 50.1).unwrap().to, "A3");
+			assert_eq!(nearest(&lines, camera, 50., 53.).unwrap().to, "A4");
+			assert!(nearest(&lines, camera, 50., 59.).is_none());
+			lines.reverse();
+		}
+	}
+
+	#[test]
 	fn one_route_exposes_both_directions_and_its_entire_click_target() {
-		use crate::work::relations::{Camera, Graph, Inspection, Layout, Presentation};
+		use crate::work::relations::{
+			Camera, Graph, Inspection, Layout, Presentation, links::nearest,
+		};
 		let camera = Camera { zoom: 0.85, pan: (32., 16.) };
 		let nodes = vec![node("parent", 0., 0.), node("child", 640., 0.)];
 		let start = edge("parent", "child");
@@ -1134,7 +1167,10 @@ mod tests {
 		let line = &lines[0];
 		assert!(line.label.is_none());
 		let target = line.target(camera);
-		assert!(line.contains(camera, target.x + target.width / 2., target.y + target.height / 2.));
+		assert!(
+			nearest(&lines, camera, target.x + target.width / 2., target.y + target.height / 2.)
+				.is_some()
+		);
 		assert_eq!(graph.describe(line.base), "Relationship records for parent and child (2)");
 		let (a, b) = line
 			.route
@@ -1144,8 +1180,8 @@ mod tests {
 			.unwrap();
 		let x = (a.0 + b.0) * camera.zoom / 2. + camera.pan.0;
 		let y = (a.1 + b.1) * camera.zoom / 2. + camera.pan.1;
-		assert!(line.contains(camera, x, y));
-		assert!(!line.contains(camera, x, y + 14.));
+		assert!(nearest(&lines, camera, x, y).is_some());
+		assert!(nearest(&lines, camera, x, y + 14.).is_none());
 		let picked = graph.inspect(line.base);
 		assert_eq!(picked.key(), line.base.to);
 		assert_eq!(picked.actor_key(), None, "a selected link must keep both painted names");
@@ -1171,7 +1207,7 @@ mod tests {
 			graph.links(Some((camera, (right, 540.))), "child", &picked, Presentation::Links, true);
 		let (_, moved) = narrow[0].label.as_ref().unwrap();
 		assert!(moved.x + moved.width <= right - 4.);
-		assert!(narrow[0].contains(camera, moved.x + 1., moved.y + 1.));
+		assert!(nearest(&narrow, camera, moved.x + 1., moved.y + 1.).is_some());
 		let tiny =
 			graph.links(Some((camera, (20., 540.))), "child", &picked, Presentation::Links, true);
 		assert!(tiny[0].label.is_none());
@@ -1180,10 +1216,10 @@ mod tests {
 			graph.links(Some((distant, (920., 540.))), "child", &picked, Presentation::Links, true);
 		let target = zoomed[0].target(distant);
 		assert_eq!((target.width, target.height), (rect.width, rect.height));
-		assert!(zoomed[0].contains(distant, target.x + 1., target.y + 1.));
+		assert!(nearest(&zoomed, distant, target.x + 1., target.y + 1.).is_some());
 		let together = graph.links(viewport, "child", &picked, Presentation::Together, true);
 		assert!(together[0].label.is_none());
-		assert!(visible[0].contains(camera, rect.x + 1., rect.y + 1.));
+		assert!(nearest(&visible, camera, rect.x + 1., rect.y + 1.).is_some());
 	}
 
 	#[test]

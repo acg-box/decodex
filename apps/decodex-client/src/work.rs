@@ -15,7 +15,7 @@ mod exchanges;
 pub(crate) mod files;
 mod graph;
 mod relations;
-pub(crate) use relations::{Inspection, data::Brief};
+pub(crate) use relations::{Inspection, data::Brief, show_thread_in_graph};
 mod guardian;
 mod inputs;
 mod projects;

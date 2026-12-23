@@ -333,7 +333,7 @@ fn detail(client: Client, row: ReadSignal<Row>) -> ButtonElement {
 		.on_press(move || {
 			let r = row.get_untracked();
 			if r.native {
-				crate::workspace::show_graph(client);
+				crate::work::show_thread_in_graph(client, r.id);
 			} else {
 				client.open(r.id);
 			}
