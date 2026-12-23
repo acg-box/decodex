@@ -94,10 +94,15 @@ class DesktopBenchmarkTests(unittest.TestCase):
             other = folder / "20250102T120000Z-abcdef.json"
             other.write_text(json.dumps(dict(report, environment=dict(host, refresh_hz=120))))
             (folder / "20250103T120000Z-abcdef.json").write_text("{")
-            (folder / "20250104T120000Z-abcdef.json").write_text(json.dumps(dict(report, samples=[sample(123)])))
+            invalid = folder / "20250104T120000Z-abcdef.json"
+            invalid.write_text(json.dumps(dict(report, samples=[sample(123)])))
             self.assertEqual(bench.find_baseline(None, folder, host), (good, report))
             with self.assertRaisesRegex(ValueError, "refresh_hz"):
                 bench.find_baseline(other, folder, host)
+            with self.assertRaisesRegex(ValueError, "saved medians"):
+                bench.find_baseline(invalid, folder, host)
+            with self.assertRaisesRegex(ValueError, "Incomplete baseline"):
+                bench.compare(dict(report, samples=[{}]), host)
         for change in (dict(suite="older"), dict(median={}), dict(median=dict(report["median"], peak_mib=-1))):
             with self.assertRaises(ValueError):
                 bench.compare(dict(report, **change), host)
@@ -120,8 +125,9 @@ class DesktopBenchmarkTests(unittest.TestCase):
             patch.object(bench, "build") as build,
             redirect_stdout(StringIO()) as out,
         ):
-            for day in (1, 2):
-                (Path(tmp) / f"2025010{day}T120000Z-abcdef.json").write_text(json.dumps(report))
+            for day, probe in enumerate(({}, {"forward": {"gap_p95_ms": 43}, "reverse": {"gap_p95_ms": 53}}), 1):
+                saved = dict(report, warmup_motion=probe)
+                (Path(tmp) / f"2025010{day}T120000Z-abcdef.json").write_text(json.dumps(saved))
             bench.main()
             build.assert_not_called()
             text = out.getvalue()
@@ -129,6 +135,7 @@ class DesktopBenchmarkTests(unittest.TestCase):
             self.assertIn("abcdef*", text)
             self.assertIn("16.67", text)
             self.assertIn("47.00", text)
+            self.assertIn("53.00", text)
 
     def test_reference_uses_the_current_metric_set_and_records_its_origin(self):
         report = json.loads(bench.REFERENCE.read_text())

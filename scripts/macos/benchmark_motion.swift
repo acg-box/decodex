@@ -48,13 +48,15 @@ private enum MotionProbe {
 			let id = bundle.bundleIdentifier, id.hasPrefix("box.acg.decodex-benchmark-"),
 			let binary = bundle.executableURL
 		else { fail("Expected a private benchmark app.") }
+		// Initialize the display connection before creating a standalone window filter.
+		guard NSScreen.main != nil else { fail("A desktop session is required.") }
 		guard CGPreflightScreenCaptureAccess() else {
 			fail("Screen Recording permission is required for --motion. Run without it to measure CPU and memory.")
 		}
 		do {
 			for _ in 0..<100 {
 				if let app = NSRunningApplication.runningApplications(withBundleIdentifier: id)
-					.first(where: { $0.executableURL == binary }) {
+					.first(where: { $0.executableURL?.resolvingSymlinksInPath() == binary.resolvingSymlinksInPath() }) {
 					let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
 					if let window = content.windows.first(where: {
 						$0.owningApplication?.processID == app.processIdentifier && $0.frame.size == CGSize(width: 1_280, height: 850)

@@ -253,6 +253,13 @@ def compare(reference, host):
     if (not isinstance(environment, dict) or not isinstance(baseline, dict) or baseline.keys() != METRICS
             or any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in baseline.values())):
         raise ValueError("Missing or invalid baseline measurements.")
+    if reference.get("renderer") == "NSH":
+        try:
+            recorded = medians(reference["samples"])
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError("Incomplete baseline samples.") from error
+        if recorded != baseline:
+            raise ValueError("The saved medians do not match the baseline samples.")
     changed = {k for k in host if environment.get(k) != host[k]}
     if changed:
         message = "Baseline environment differs in " + ", ".join(sorted(changed)) + "."
@@ -269,8 +276,8 @@ def local_reports(directory, host):
             report = json.loads(path.read_text())
             if not isinstance(report, dict) or report.get("renderer") != "NSH" or report.get("environment") != host:
                 continue
-            if compare(report, host) == medians(report["samples"]):
-                yield path, report
+            compare(report, host)
+            yield path, report
         except (KeyError, OSError, TypeError, ValueError):
             continue
 
@@ -285,15 +292,18 @@ def find_baseline(option, directory, host):
 
 
 def history(directory, host):
-    print(f"Matching NSH runs in {directory} (UTC, * for local changes)")
+    print(f"Matching NSH runs in {directory} (UTC, P95 in ms, * for local changes)")
     print("Run                          N  History ms   Ack P95  Worst P95  Scroll CPU ms  Reading MiB  Peak MiB  Gap P95")
     for path, report in local_reports(directory, host):
         name = path.stem + ("*" if report.get("dirty") else "")
         values = report["median"]
         samples = report["samples"]
         worst = max(metrics(run)["scroll_ack_p95_ms"] for run in samples)
-        motion = report.get("warmup_motion")
-        gap = f"{max(p['gap_p95_ms'] for p in motion.values()):.2f}" if motion else "-"
+        try:
+            motion = report["warmup_motion"]
+            gap = f"{max(motion[k]['gap_p95_ms'] for k in ('forward', 'reverse')):.2f}"
+        except (KeyError, TypeError, ValueError):
+            gap = "-"
         print(f"{name:<28}{len(samples):>2}{values['history_layout_ms']:>12.2f}"
               f"{values['scroll_ack_p95_ms']:>9.2f}{worst:>11.2f}{values['scroll_cpu_ms']:>15.1f}"
               f"{values['reading_mib']:>13.1f}{values['peak_mib']:>10.1f}{gap:>9}")
