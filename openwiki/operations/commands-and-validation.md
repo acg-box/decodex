@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T09:42:50.587Z
+    at: 2026-12-23T09:53:49.619Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -195,7 +195,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-23T09:42:50.587Z" }
+generated: { by: "codex", at: "2026-12-23T09:53:49.619Z" }
 ---
 
 # Commands and validation
@@ -657,6 +657,8 @@ Use `cargo make benchmark --motion` to check visible scrolling during the exclud
 Use `cargo make benchmark --refresh` to check high refresh rates. Each measured launch runs four additional passes after the standard measurements. The client counts updates to the actor layer in the expanded graph at 100% zoom and to the Working indicator. It then scrolls the transcript at 600 and 1,800 points per second on display callbacks and counts changes to the list offset. This test does not use a physical scroll wheel or screen capture. If Reduce Motion or VoiceOver is on, run the standard test without `--refresh`.
 
 Read the component update rate with the P95 interval and the longest interval across all launches. A long interval exceeds 1.5 display refresh periods. The lowest rate is the average for the slowest complete pass. The NSH columns show a snapshot of recent activity in the whole window at the end of each pass. The share over budget counts frames whose main-thread work took longer than one refresh period. Component updates do not prove that the display presented each frame. Use `--history` to compare rates and the longest intervals across runs.
+
+For the longest update gap, the runner identifies the launch, the component and the start time within the pass. It counts NSH frame callbacks issued and resumed during that interval. The maximum delivery delay measures the wait from the platform timestamp to the resumption of the application task. The two counts can differ when a callback crosses an interval boundary. Use the `frames_us` pairs and `updates_us` in the JSON report to inspect other gaps.
 
 ## Repository and auxiliary checks
 

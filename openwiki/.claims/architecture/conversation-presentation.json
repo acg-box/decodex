@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:608d88c1cd5cd6d8693cbaeb9d47feeb85ca359d4da22b08c8e9c0631c3c42fa",
+  "pageVersion": "sha256:698a2117ade1ef0de46946d3f2e9c5573d55f8e15683e5ef3071641631edea35",
   "claims": [
     {
       "id": "claim_36b9a49ffa87416e8add8befc7d10efe",
@@ -277,8 +277,8 @@
       "statement": "The working label and animated cloud share a centered row. The activity determines the current pose.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/cloudlet.rs#L461-L586",
-          "version": "repo-lines-v1:sha256:262ccbe8d7a1458a4cc0f512b283bbc1d9764757dda96f801496d012199901b9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTI2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwNjFiZTY2ZjM4ODdmZjBhYmQ2MGE0NWU5YjMzZDA5MzhiZDc5YmM5NWE3OGFhZmI1NTk5ODg0OGNmMDI4YTM0IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIzMmQ1ZTRjY2I0MDM5OWU4NTk2MWQwOTA3NDg5MWYzMzA1YjBiNTNlMGNkNjAzNDA0NWJkOGQ2MjNkOTA5MDU5IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI0N2IxMGJlNGJhNzcxYzk3NzkzYjg0YmNjYjAxMzVkN2E0MzY1OTc4ZWUxNWFlZmI5M2UxNTliZjU4NTQzYzQ1In0"
+          "resource": "repo://apps/decodex-client/src/cloudlet.rs#L461-L590",
+          "version": "repo-lines-v1:sha256:57b74895e2c65205dd2fd24100dd8b67ba4244a1da1ca6a439219aa54eb0ccf8:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwNjFiZTY2ZjM4ODdmZjBhYmQ2MGE0NWU5YjMzZDA5MzhiZDc5YmM5NWE3OGFhZmI1NTk5ODg0OGNmMDI4YTM0IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIzMmQ1ZTRjY2I0MDM5OWU4NTk2MWQwOTA3NDg5MWYzMzA1YjBiNTNlMGNkNjAzNDA0NWJkOGQ2MjNkOTA5MDU5IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI0N2IxMGJlNGJhNzcxYzk3NzkzYjg0YmNjYjAxMzVkN2E0MzY1OTc4ZWUxNWFlZmI5M2UxNTliZjU4NTQzYzQ1In0"
         },
         {
           "resource": "repo://apps/decodex-client/src/timeline.rs#L386-L400",
@@ -779,6 +779,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T09:34:18.510Z"
+    "at": "2026-12-23T09:53:49.619Z"
   }
 }
