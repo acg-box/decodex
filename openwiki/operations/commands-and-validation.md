@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T09:11:02.200Z
+    at: 2026-12-23T09:34:18.510Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -15,6 +15,8 @@ sources:
     resource: repo://apps/decodex-client/examples/workspace.rs
   - id: openwiki-source-3c5e1a0ed2740513f09c215a
     resource: repo://apps/decodex-client/native/Package.swift
+  - id: openwiki-source-de14c6c71c4b00022d360313
+    resource: repo://apps/decodex-client/src/cloudlet.rs
   - id: openwiki-source-648e2b0fc142f6c5925300f0
     resource: repo://apps/decodex-client/src/composer/voice/native_voice_online_tests.rs
   - id: openwiki-source-64277aeed315f914a96a92a9
@@ -29,8 +31,14 @@ sources:
     resource: repo://apps/decodex-client/src/settings/memory.rs
   - id: openwiki-source-bda336dd60fd8a79b9eba391
     resource: repo://apps/decodex-client/src/work/feedback/methods.rs
+  - id: openwiki-source-fe484c91671dfa1f398a9464
+    resource: repo://apps/decodex-client/src/work/relations/paint.rs
+  - id: openwiki-source-ff8a789414eb0a20a4031ce6
+    resource: repo://apps/decodex-client/src/work/relations/scene.rs
   - id: openwiki-source-cc99c7c7d71b23057909713c
     resource: repo://apps/decodex-client/src/workspace/benchmark.rs
+  - id: openwiki-source-bc99e2ed516798ae8cac5ece
+    resource: repo://apps/decodex-client/src/workspace/benchmark/refresh.rs
   - id: openwiki-source-efbd36cf173e77c20577450e
     resource: repo://apps/decodex-client/src/workspace/benchmark/scenario.rs
   - id: openwiki-source-f7ecbc6c02d8c1b7873858d6
@@ -185,7 +193,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-23T09:11:02.200Z" }
+generated: { by: "codex", at: "2026-12-23T09:34:18.510Z" }
 ---
 
 # Commands and validation
@@ -643,6 +651,10 @@ The workspace contains 35 work items. The saved conversation has 101 turns and 3
 `workspace_ms` ends at the first full workspace snapshot. `history_layout_ms` ends when the history entries and the scrolled viewport are ready. Neither measures first paint. `scroll_ack_p95_ms` measures the time from each scheduled scroll to the UI reply. A late reply exceeds the 60 Hz input interval. Draft changes exercise the editor state without the keyboard or an input method.
 
 Use `cargo make benchmark --motion` to check visible scrolling during the excluded warm-up. This option needs Screen Recording permission. The observer selects only the temporary app window. It compares the transcript region in memory and saves no images. The report gives the number of complete samples, the number of changes and the P95 gap between changes for each direction. History shows the larger of the two gaps in milliseconds. Several updates can share one sample. Do not interpret this measurement as display FPS.
+
+Use `cargo make benchmark --refresh` to check high refresh rates. Each measured launch runs four additional passes after the standard measurements. The client counts updates to the actor layer in the expanded graph at 100% zoom and to the Working indicator. It then scrolls the transcript at 600 and 1,800 points per second on display callbacks and counts changes to the list offset. This test needs motion enabled. It does not use a physical scroll wheel or screen capture.
+
+Read the component update rate with the P95 interval and the longest interval across all launches. A long interval exceeds 1.5 display refresh periods. The NSH frame rate and share of frames over budget describe the whole window during the last second of each pass. Component updates do not prove that the display presented each frame. Use `--history` to compare rates and the longest intervals across runs.
 
 ## Repository and auxiliary checks
 
