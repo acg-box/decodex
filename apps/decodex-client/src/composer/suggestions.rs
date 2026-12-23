@@ -361,9 +361,9 @@ impl Hint {
 				let origin = signal(None::<(f32, f32)>);
 				view()
 					.absolute()
-					.left(px(9.))
-					.top(px(5.))
-					.right(px(9.))
+					.left(px(super::TEXT_INSET))
+					.top(px(super::TEXT_TOP))
+					.right(px(super::TEXT_INSET))
 					.on_layout(move |b: &Bounds<Points>| self.height.set(b.size.height.0))
 					.child(
 						text(move || self.message.get().unwrap_or_default())

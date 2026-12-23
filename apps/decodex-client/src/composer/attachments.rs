@@ -18,12 +18,14 @@ use nsh_core::{
 	prelude::{
 		Accessible as _, AnyElement, FileDropEvent, Input, Interactive as _, IntoElement, KeyEvent,
 		ParentElement as _, PasteEvent, Signal, Styled as _, SubmitBehavior, Text, View, blocking,
-		computed, dynamic, image, px, resource, rgb, rgba, run_on_main_thread, scroll, signal,
-		spawn, text, view,
+		computed, dynamic, each, image, px, resource, rgb, rgba, run_on_main_thread, scroll,
+		signal, spawn, text, view, when,
 	},
 };
 
-use super::{button, hint, initial_request, ink, muted, row};
+use super::{
+	GAP, ICON_INSET, TEXT_BOTTOM, TEXT_TOP, button, hint, initial_request, ink, muted, row,
+};
 use crate::Client;
 
 const LIMIT: usize = 16;
@@ -265,17 +267,24 @@ fn tint() -> u32 {
 	if crate::dark() { 0xffffff0a } else { 0x2619300d }
 }
 
+const CHIP_HEIGHT: f32 = 28.;
+const PREVIEW: f32 = 20.;
+const THREE_ROWS: f32 = 3. * CHIP_HEIGHT + 2. * GAP;
+
 fn chip(
 	label: String,
 	detail: String,
-	preview: Option<String>,
+	preview: Option<AnyElement>,
 	remove: impl Fn() + Clone + 'static,
 ) -> View {
 	button(format!("Remove {label}"))
-		.gap(px(4.))
-		.h(px(28.))
+		.gap(px(GAP))
+		.h(px(CHIP_HEIGHT))
+		.flex_shrink(1.)
+		.min_w(px(0.))
 		.max_w(px(220.))
-		.px(px(8.))
+		.pl(px(if preview.is_some() { (CHIP_HEIGHT - PREVIEW) / 2. } else { 8. }))
+		.pr(px(6.))
 		.bg(rgba(tint()))
 		.tooltip(hint(detail))
 		.on_press(remove.clone())
@@ -284,50 +293,106 @@ fn chip(
 				remove();
 			}
 		})
-		.children(preview.map(|src| image(src).size(px(20.)).rounded(px(4.)).flex_none()))
-		.child(text(label).text_color(|| rgb(ink())).text_size(px(11.)).flex_shrink(1.).truncate())
-		.child(text("×").text_color(|| rgb(muted())).text_size(px(12.)).flex_none())
+		.children(preview.map(|preview| {
+			view().size(px(PREVIEW)).items_center().justify_center().flex_none().child(preview)
+		}))
+		.child(
+			text(label)
+				.text_color(|| rgb(ink()))
+				.text_size(px(11.))
+				.line_height(px(16.))
+				.flex_shrink(1.)
+				.min_w(px(0.))
+				.truncate(),
+		)
+		.child(view().flex_none().child(crate::icon("close", 12., muted)))
+}
+
+fn file_chip(client: Client, file: AgentAttachmentDto) -> View {
+	let path = file.path.as_str();
+	let label = file.skill_name.as_ref().map_or_else(
+		|| Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned(),
+		|name| format!("Skill ({})", name.as_str()),
+	);
+	let preview = if file.image {
+		Some(image(path.to_owned()).size(px(PREVIEW)).rounded(px(4.)).into_element())
+	} else if file.skill_name.is_none() {
+		// A restored draft carries the path, but not its kind. Resolve it once
+		// per mounted path off the UI thread without changing the chip width.
+		let path = PathBuf::from(path);
+		let folder = resource(
+			move || Some(path.clone()),
+			|path, _| async move { blocking(move || path.is_dir()).await },
+		);
+		Some(
+			dynamic(move || {
+				crate::icon(
+					if folder.get() == Some(true) { "navigation-folder" } else { "document" },
+					16.,
+					muted,
+				)
+			})
+			.into_element(),
+		)
+	} else {
+		None
+	};
+	chip(label, path.into(), preview, move || {
+		if client.pending.get().is_none() {
+			client.composer.attachments.update(|files| files.retain(|f| f != &file));
+		}
+	})
 }
 
 pub(super) fn chips(client: Client) -> impl IntoElement {
-	dynamic(move || {
-		let state = client.composer;
-		let mut items = view().flex_row().flex_wrap().gap(px(4.)).px(px(9.));
-		let files = state.attachments.get();
-		let references = state.references.get();
-		if files.is_empty() && references.is_empty() && !state.imports.busy() {
-			return None;
-		}
-		for file in files {
-			let path = file.path.as_str();
-			let label = file.skill_name.as_ref().map_or_else(
-				|| Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned(),
-				|name| format!("Skill ({})", name.as_str()),
-			);
-			items = items.child(chip(
-				label,
-				path.into(),
-				file.image.then(|| path.to_owned()),
-				move || {
-					if client.pending.get().is_none() {
-						state.attachments.update(|files| files.retain(|f| f != &file));
-					}
-				},
-			));
-		}
-		for reference in references {
-			let label = format!("@{}", reference.title.as_str());
-			items = items.child(chip(label, reference.work_id.as_str().into(), None, move || {
-				if client.pending.get().is_none() {
-					state.references.update(|refs| refs.retain(|r| r != &reference));
-				}
-			}));
-		}
-		if state.imports.busy() {
-			items = items.child(note("Loading attachments…"));
-		}
-		Some(scroll().max_h(px(92.)).mb(px(4.)).child(items))
-	})
+	let state = client.composer;
+	when(
+		move || state.has_attachments_or_references() || state.imports.busy(),
+		move || {
+			let items = view()
+				.w_full()
+				.flex_row()
+				.flex_wrap()
+				.items_center()
+				.gap(px(GAP))
+				.px(px(ICON_INSET))
+				.child(each(
+					state.attachments,
+					|file| (file.path.as_str().to_owned(), file.image, file.skill_name.clone()),
+					move |file, _| file_chip(client, file.get_untracked()),
+				))
+				.child(each(
+					state.references,
+					|r| (r.work_id.clone(), r.thread_id.clone(), r.title.clone()),
+					move |item, _| {
+						let reference = item.get_untracked();
+						let label = format!("@{}", reference.title.as_str());
+						chip(label, reference.work_id.as_str().into(), None, move || {
+							if client.pending.get().is_none() {
+								state.references.update(|refs| refs.retain(|r| r != &reference));
+							}
+						})
+					},
+				))
+				.child(when(
+					move || state.imports.busy(),
+					|| {
+						view()
+							.h(px(CHIP_HEIGHT))
+							.justify_center()
+							.child(note("Loading attachments…"))
+					},
+				));
+			// Keep the row gutter outside the scroll clip. The editor supplies the
+			// rest of the space above its first line.
+			scroll()
+				.w_full()
+				.max_h(px(THREE_ROWS))
+				.mt(px(ICON_INSET))
+				.mb(px(TEXT_BOTTOM - TEXT_TOP))
+				.child(items)
+		},
+	)
 }
 
 fn note(label: impl Into<String>) -> Text {

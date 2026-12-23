@@ -16,7 +16,8 @@ use nsh_core::prelude::{
 };
 
 use super::{
-	Client, Menu, accent, button, creation_defaults, hint, icon, ink, muted, popup, row, separator,
+	CONTROL, Client, GAP, Menu, accent, button, creation_defaults, hint, icon, ink, muted, popup,
+	row, separator,
 };
 
 #[derive(Clone, Copy)]
@@ -507,7 +508,7 @@ pub(super) fn model_width(client: Client) -> f32 {
 		.map_or(0., |level| 6. + measure_text(&font, &effort_label(&level)).0.ceil());
 	let symbol =
 		if matches!(speed(client).0.as_str(), "priority" | "ultrafast") { 18. } else { 0. };
-	(8. + symbol + name + effort).clamp(24., 220.)
+	(2. * GAP + symbol + name + effort).clamp(CONTROL, 220.)
 }
 
 pub(super) fn model_button(
@@ -517,17 +518,17 @@ pub(super) fn model_button(
 	diameter: Signal<f32>,
 ) -> impl IntoElement {
 	let width = crate::motion::extent(
-		move || if compact.get() { 24. } else { label_width.get() },
+		move || if compact.get() { CONTROL } else { label_width.get() },
 		super::TRANSITION,
 	);
 	let available = move || !client.composer.options.catalog.get().models.is_empty();
 	let trigger = button("Model and reasoning for the next turn")
 		.test_id("composer-model")
 		.h(move || px(diameter.get()))
-		.min_w(px(24.))
+		.min_w(px(CONTROL))
 		.w(move || px(width.get()))
 		.overflow_hidden()
-		.px(px(4.))
+		.px(px(GAP))
 		.gap(px(6.))
 		.disabled(move || !available())
 		.opacity(move || if available() { 1.0f32 } else { 0.35f32 })
@@ -769,7 +770,7 @@ pub(super) fn permission_button(client: Client) -> impl IntoElement {
 	let label = move || permission_label(client);
 	let trigger = button("Permissions")
 		.test_id("composer-permissions")
-		.size(px(24.))
+		.size(px(CONTROL))
 		.label(label)
 		.tooltip(hint(label))
 		.child(dynamic(move || {

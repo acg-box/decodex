@@ -341,8 +341,21 @@ fn glass(radius: f32) -> View {
 }
 
 const TRANSITION: f32 = 200.;
+const CONTROL: f32 = 24.;
+const PRIMARY: f32 = 28.;
+const GAP: f32 = 4.;
+const PADDING: f32 = 8.;
+// Match the visible 10-point plus inside its larger hit area on all four edges.
+const ICON_INSET: f32 = (CONTROL - 10.) / 2.;
+const EDGE: f32 = PADDING + ICON_INSET;
+// TextKit adds a glyph bearing and leading within the 19-point line box.
+const TEXT_INSET: f32 = ICON_INSET - 1.;
+const TEXT_TOP: f32 = ICON_INSET - 5.;
+const TEXT_BOTTOM: f32 = 8.;
 const LINE_HEIGHT: f32 = 19.;
-const EDITOR_INSETS: f32 = 8.;
+const EDITOR_INSETS: f32 = TEXT_TOP + TEXT_BOTTOM;
+const EDITOR_MIN: f32 = LINE_HEIGHT + EDITOR_INSETS;
+const COMPOSER_MIN: f32 = PADDING + EDITOR_MIN + PRIMARY + EDGE;
 
 fn motion_ms() -> f32 {
 	if crate::settings::reduced_motion() { 0. } else { TRANSITION }
@@ -376,7 +389,7 @@ fn hint(label: impl IntoReactive<SharedString>) -> View {
 }
 
 fn symbol_button(name: &str, label: &str, size: f32) -> View {
-	button(label).size(px(24.)).tooltip(hint(label.to_owned())).child(icon(name, size, muted))
+	button(label).size(px(CONTROL)).tooltip(hint(label.to_owned())).child(icon(name, size, muted))
 }
 
 fn row(label: impl Into<String>, checked: bool, action: impl Fn() + 'static) -> View {
@@ -797,13 +810,13 @@ fn editor(client: Client, answer: Option<Answer>) -> View {
 			.label(if answer.is_some() { "Question answer" } else { "Message" })
 			.w_full()
 			.min_h(move || {
-				px((LINE_HEIGHT * nsh_core::prelude::font_scale() + EDITOR_INSETS)
+				px((LINE_HEIGHT * nsh_core::prelude::font_scale().max(1.) + EDITOR_INSETS)
 					.max(hint.map_or(0., |hint| hint.height())))
 			})
 			.max_h(move || px(6. * LINE_HEIGHT * nsh_core::prelude::font_scale() + EDITOR_INSETS))
-			.px(px(9.))
-			.pt(px(5.))
-			.pb(px(3.))
+			.px(px(TEXT_INSET))
+			.pt(px(TEXT_TOP))
+			.pb(px(TEXT_BOTTOM))
 			.text_size(px(12.5))
 			.line_height(px(LINE_HEIGHT))
 			.text_color(|| rgb(ink()))
@@ -839,14 +852,14 @@ fn editor(client: Client, answer: Option<Answer>) -> View {
 // Keep the native text view at its measured height. Animate only the surrounding
 // clip so line wrapping and insertion geometry do not feed back into the animation.
 fn draft_area(client: Client, answer: Option<Answer>) -> View {
-	let height = signal(LINE_HEIGHT + EDITOR_INSETS);
+	let height = signal(EDITOR_MIN);
 	let visible = extent(move || height.get(), TRANSITION);
 	view().w_full().flex_none().h(move || px(visible.get())).overflow_hidden().child(
 		view()
 			.flex_none()
 			.w_full()
 			.on_layout(move |bounds: &Bounds<Points>| {
-				height.set(bounds.size.height.0.max(LINE_HEIGHT + EDITOR_INSETS))
+				height.set(bounds.size.height.0.max(EDITOR_MIN))
 			})
 			.when(answer.is_none(), |v| v.child(attachments::chips(client)))
 			.child(editor(client, answer)),
@@ -889,9 +902,9 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 				.test_id("agent-composer")
 				.w_full()
 				.max_w(px(880.))
-				.min_h(px(80.))
-				.p(px(8.))
-				.pb(px(15.))
+				.min_h(px(COMPOSER_MIN))
+				.p(px(PADDING))
+				.pb(px(EDGE))
 				.justify_end()
 				.on_file_drop(move |event: &FileDropEvent| {
 					if question.get().is_none() {
@@ -938,12 +951,12 @@ struct ToolbarFit {
 }
 
 fn toolbar_fit(width: f32, label_width: f32) -> ToolbarFit {
-	// Three 24-point slots, a 28-point primary, group spacing and the trailing inset.
-	let available = width - (3. * 24. + 28. + 20. + 7.);
+	let spacing = 5. * GAP + ICON_INSET;
+	let available = width - (3. * CONTROL + PRIMARY + spacing);
 	ToolbarFit {
 		compact: available < label_width,
 		// The compact primary is also 24 points. Wrap only when all five icons no longer fit.
-		wrapped: width < 5. * 24. + 20. + 7.,
+		wrapped: width < 5. * CONTROL + spacing,
 		usage_space: available - label_width,
 	}
 }
@@ -955,7 +968,7 @@ fn toolbar(client: Client, answer: Option<Answer>) -> impl IntoElement {
 	let compact = computed(move || fit.get().compact);
 	let wrapped = computed(move || fit.get().wrapped);
 	let room = computed(move || fit.get().usage_space);
-	let diameter = extent(move || if compact.get() { 24. } else { 28. }, TRANSITION);
+	let diameter = extent(move || if compact.get() { CONTROL } else { PRIMARY }, TRANSITION);
 	let attach = move || {
 		popup(
 			client,
@@ -973,14 +986,16 @@ fn toolbar(client: Client, answer: Option<Answer>) -> impl IntoElement {
 		.on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0))
 		.test_id("composer-action-row")
 		.w_full()
-		.pr(px(7.))
+		.min_h(px(PRIMARY))
+		.justify_end()
+		.pr(px(ICON_INSET))
 		.child(
 			when(
 				move || wrapped.get(),
 				move || {
-					let row = || view().flex_row().flex_wrap().gap(px(4.)).items_center();
+					let row = || view().flex_row().flex_wrap().gap(px(GAP)).items_center();
 					view()
-						.gap(px(4.))
+						.gap(px(GAP))
 						.child(
 							row()
 								.justify_center()
@@ -1001,13 +1016,13 @@ fn toolbar(client: Client, answer: Option<Answer>) -> impl IntoElement {
 					.flex_row()
 					.items_center()
 					.justify_between()
-					.gap(px(4.))
+					.gap(px(GAP))
 					.h(move || px(diameter.get()))
 					.child(
 						view()
 							.flex_row()
 							.items_center()
-							.gap(px(4.))
+							.gap(px(GAP))
 							.when(answer.is_none(), |v| v.child(attach()))
 							.child(model())
 							.child(options::permission_button(client)),
@@ -1017,13 +1032,13 @@ fn toolbar(client: Client, answer: Option<Answer>) -> impl IntoElement {
 							.flex_row()
 							.flex_none()
 							.items_center()
-							.gap(px(4.))
+							.gap(px(GAP))
 							.child(usage::line(client, room))
 							.child(
 								view()
 									.flex_row()
 									.items_center()
-									.gap(px(8.))
+									.gap(px(2. * GAP))
 									.when(answer.is_none(), |v| v.child(dictate()))
 									.child(primary(client, diameter, answer)),
 							),
@@ -1211,6 +1226,103 @@ mod tests {
 			path: ConversationWorkingDirectory::new(path).expect("fixture path"),
 			image: false,
 			skill_name: None,
+		}
+	}
+
+	#[test]
+	fn the_composer_keeps_its_visible_gutters_when_content_wraps() {
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+		const FIRST: &str = "Long attachment name that must truncate 0.txt";
+
+		#[derive(Clone, PartialEq, Props)]
+		struct DraftProps {
+			count: usize,
+		}
+
+		struct Composer;
+		impl Component for Composer {
+			type Event = NoEvent;
+			type Props = DraftProps;
+
+			fn view(DraftProps { count }: DraftProps, _: Scope<NoEvent>) -> impl IntoElement {
+				let client = crate::Client::new();
+				client.composer.attachments.set(
+					(0..count)
+						.map(|i| {
+							file(&format!("/tmp/Long attachment name that must truncate {i}.txt"))
+						})
+						.collect(),
+				);
+				view().size_full().child(super::panel(client))
+			}
+		}
+
+		for (width, count) in [(912., 0), (912., 1), (352., 6), (208., 4), (184., 1)] {
+			let window = size(px(width), px(480.));
+			let mut core = Core::new(ApproxTextEngine, window);
+			core.set_environment(Environment {
+				window,
+				reduce_motion: true,
+				pixel_ratio: 2.,
+				os: nsh_core::platform::Os::MacOs,
+				..Default::default()
+			});
+			core.mount_root(&Root::new::<Composer>(move || DraftProps { count }));
+			let mut nodes = std::collections::HashMap::new();
+			// Forward the native layout events until the draft clip and toolbar settle.
+			for _ in 0..5 {
+				core.run_component_tasks();
+				let Some(batch) = core.commit() else { break };
+				for item in batch.items {
+					match item {
+						MountItem::ViewProps { id, props } => {
+							if let Some(key) = props.test_id.or(props.accessibility.label) {
+								nodes.insert(key.to_string(), id);
+							}
+						},
+						MountItem::Text { id, text, .. } if text.text == FIRST => {
+							nodes.insert(FIRST.to_owned(), id);
+						},
+						MountItem::Frame { id, frame } => {
+							core.component_event(
+								id,
+								EventKind::Layout,
+								&EventPayload::Layout(frame),
+							);
+						},
+						_ => {},
+					}
+				}
+			}
+			let bounds = |name: &str| {
+				let item = core.measure(nodes[name]).expect("mounted control");
+				Bounds::new(item.page, item.frame.size)
+			};
+			let surface = bounds("agent-composer");
+			let attach = bounds("composer-attach");
+			let send = bounds("composer-send");
+			let editor = bounds("composer-editor-area");
+			assert_eq!(attach.size, size(px(24.), px(24.)));
+			assert_eq!(attach.left() + px(7.) - surface.left(), px(15.));
+			assert_eq!(surface.right() - send.right(), px(15.));
+			assert_eq!(surface.bottom() - send.bottom(), px(15.));
+			assert_eq!(attach.center().y, send.center().y);
+			assert_eq!(editor.bottom(), bounds("composer-action-row").top());
+			if count == 0 {
+				assert_eq!(surface.size.height, px(80.));
+			} else {
+				let first = bounds(&format!("Remove {FIRST}"));
+				let filename = bounds(FIRST);
+				assert_eq!(first.left() - surface.left(), px(15.));
+				assert_eq!(first.top() - surface.top(), px(15.));
+				assert!(filename.left() >= first.left());
+				assert!(filename.right() <= first.right() - px(18.));
+				assert!(
+					first.right() <= surface.right() - px(15.),
+					"At {width} pt, {first:?} extends past {surface:?}"
+				);
+			}
 		}
 	}
 

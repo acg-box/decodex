@@ -8,7 +8,7 @@ use nsh_core::prelude::{
 use super::{Panel, State, cancel_dictation, dictation, live};
 use crate::{
 	Client,
-	composer::{accent, button, hint, ink, muted},
+	composer::{ICON_INSET, PRIMARY, accent, button, hint, ink, muted},
 	icon,
 };
 
@@ -109,8 +109,8 @@ fn toolbar(client: Client, panel: &Panel) -> View {
 		.items_center()
 		.justify_end()
 		.gap(px(8.))
-		.h(px(28.))
-		.pr(px(7.))
+		.h(px(PRIMARY))
+		.pr(px(ICON_INSET))
 		.child(
 			view()
 				.test_id("voice-status")
@@ -165,10 +165,10 @@ fn dictation_controls(client: Client, panel: &Panel) -> View {
 	view()
 		.test_id("dictation-controls")
 		.flex_row()
-		.h(px(28.))
+		.h(px(PRIMARY))
 		.items_center()
 		.gap(px(8.))
-		.pr(px(7.))
+		.pr(px(ICON_INSET))
 		.child(view().flex_1().min_w(px(0.)).child(meter))
 		.child(
 			view()
