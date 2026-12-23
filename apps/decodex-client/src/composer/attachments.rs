@@ -16,18 +16,14 @@ use nsh_core::{
 	access::file_url_path,
 	element::input,
 	prelude::{
-		Accessible as _, AnyElement, Bounds, FileDropEvent, Input, Interactive as _, IntoElement,
-		KeyEvent, Memo, ParentElement as _, PasteEvent, Points, Signal, Styled as _,
-		SubmitBehavior, Text, View, blocking, cleanup, computed, dynamic, each, font_scale, image,
-		measure_text, px, resource, rgb, rgba, run_on_main_thread, scroll, signal, spawn, text,
-		view, when,
+		Accessible as _, AnyElement, FileDropEvent, Input, Interactive as _, IntoElement, KeyEvent,
+		ParentElement as _, PasteEvent, Signal, Styled as _, SubmitBehavior, Text, View, blocking,
+		computed, dynamic, each, image, pixel_ratio, px, resource, rgb, rgba, run_on_main_thread,
+		scroll, signal, spawn, text, view, when,
 	},
 };
 
-use super::{
-	CONTROL, GAP, TEXT_BOTTOM, TEXT_INSET, TEXT_TOP, button, hint, initial_request, ink, muted,
-	palette, row,
-};
+use super::{CONTROL, GAP, TEXT_INSET, button, hint, initial_request, ink, muted, palette, row};
 use crate::Client;
 
 const LIMIT: usize = 16;
@@ -107,7 +103,10 @@ pub(super) fn pick(client: Client) {
 				return;
 			}
 			match result {
-				Ok(paths) => import(client, paths.into_iter().map(Source::Path)),
+				Ok(paths) => {
+					import(client, paths.into_iter().map(Source::Path));
+					super::restore_editor_focus(client);
+				},
 				Err(error) => client.error(format!("Could not open the file picker. {error}")),
 			}
 		});
@@ -278,58 +277,10 @@ const LEADING: f32 = (CHIP_HEIGHT - PREVIEW) / 2.;
 const TRAILING: f32 = 6.;
 const THREE_ROWS: f32 = 3. * CHIP_HEIGHT + 2. * GAP;
 
-// Let NSH allocate the model, usage and send controls first. Only a single
-// complete file name can use the remaining space. Never displace those controls.
-#[derive(Clone, Copy)]
-pub(super) struct Placement {
-	space: Signal<f32>,
-	inline: Memo<Option<AgentAttachmentDto>>,
-}
-
-impl Placement {
-	pub(super) fn new(client: Client) -> Self {
-		let state = client.composer;
-		let space = signal(0.);
-		let candidate = computed(move || {
-			state.attachments.with(|files| {
-				let [file] = files.as_slice() else { return None };
-				if file.skill_name.is_some() || state.references.with(|refs| !refs.is_empty()) {
-					return None;
-				}
-				let font =
-					format!("{}px {}", LABEL_SIZE * font_scale(), crate::settings::font_family());
-				let title = measure_text(&font, &file_label(file)).0.ceil();
-				let width = LEADING + PREVIEW + 2. * GAP + title + REMOVE + TRAILING;
-				(width <= MAX_WIDTH).then(|| (file.clone(), width))
-			})
-		});
-		let inline = computed(move || {
-			let (file, width) = candidate.get()?;
-			(space.get() >= width + 3. * GAP && !super::voice::active(client)).then_some(file)
-		});
-		Self { space, inline }
-	}
-
-	pub(super) fn toolbar(self, client: Client) -> View {
-		cleanup(move || self.space.set(0.));
-		view()
-			.flex_1()
-			.min_w_0()
-			.h(px(CONTROL))
-			.items_end()
-			.overflow_hidden()
-			.on_layout(move |bounds: &Bounds<Points>| self.space.set(bounds.size.width.0))
-			.child(dynamic(move || {
-				self.inline.get().map(|file| file_chip(client, file, true).mr(px(GAP)))
-			}))
-	}
-}
-
 fn chip(
 	label: String,
 	detail: String,
 	preview: Option<AnyElement>,
-	inline: bool,
 	remove: impl Fn() + Clone + 'static,
 ) -> View {
 	button(format!("Remove {label}"))
@@ -340,7 +291,6 @@ fn chip(
 		.max_w(px(MAX_WIDTH))
 		.pl(px(if preview.is_some() { LEADING } else { 8. }))
 		.pr(px(TRAILING))
-		.bg(move || rgba(if inline { (palette().blue << 8) | 0x24 } else { 0 }))
 		.tooltip(hint(detail))
 		.on_press(remove.clone())
 		.on_key_down(move |event: &KeyEvent| {
@@ -353,7 +303,7 @@ fn chip(
 		}))
 		.child(
 			text(label)
-				.text_color(move || rgb(if inline { ink() } else { muted() }))
+				.text_color(|| rgb(muted()))
 				.text_size(px(LABEL_SIZE))
 				.line_height(px(16.))
 				.flex_shrink(1.)
@@ -376,7 +326,7 @@ fn file_label(file: &AgentAttachmentDto) -> String {
 	)
 }
 
-fn file_chip(client: Client, file: AgentAttachmentDto, inline: bool) -> View {
+fn file_chip(client: Client, file: AgentAttachmentDto) -> View {
 	let path = file.path.as_str();
 	let preview = if file.image {
 		Some(image(path.to_owned()).size(px(PREVIEW)).rounded(px(4.)).into_element())
@@ -401,17 +351,17 @@ fn file_chip(client: Client, file: AgentAttachmentDto, inline: bool) -> View {
 	} else {
 		None
 	};
-	chip(file_label(&file), path.into(), preview, inline, move || {
+	chip(file_label(&file), path.into(), preview, move || {
 		if client.pending.get().is_none() {
 			client.composer.attachments.update(|files| files.retain(|f| f != &file));
 		}
 	})
 }
 
-pub(super) fn chips(client: Client, placement: Placement) -> impl IntoElement {
+pub(super) fn chips(client: Client) -> impl IntoElement {
 	let state = client.composer;
 	when(
-		move || placement.inline.with(Option::is_none) && state.has_attachments_or_references(),
+		move || state.has_attachments_or_references(),
 		move || {
 			let items = view()
 				.w_full()
@@ -422,7 +372,7 @@ pub(super) fn chips(client: Client, placement: Placement) -> impl IntoElement {
 				.child(each(
 					state.attachments,
 					|file| (file.path.as_str().to_owned(), file.image, file.skill_name.clone()),
-					move |file, _| file_chip(client, file.get_untracked(), false),
+					move |file, _| file_chip(client, file.get_untracked()),
 				))
 				.child(each(
 					state.references,
@@ -430,7 +380,7 @@ pub(super) fn chips(client: Client, placement: Placement) -> impl IntoElement {
 					move |item, _| {
 						let reference = item.get_untracked();
 						let label = format!("@{}", reference.title.as_str());
-						chip(label, reference.work_id.as_str().into(), None, false, move || {
+						chip(label, reference.work_id.as_str().into(), None, move || {
 							if client.pending.get().is_none() {
 								state.references.update(|refs| refs.retain(|r| r != &reference));
 							}
@@ -439,10 +389,10 @@ pub(super) fn chips(client: Client, placement: Placement) -> impl IntoElement {
 				));
 			view().child(scroll().w_full().max_h(px(THREE_ROWS)).child(items)).child(
 				view()
-					.h(px(0.5))
+					.test_id("composer-attachment-divider")
+					.h(|| px(1. / pixel_ratio().max(1.)))
 					.mx(px(TEXT_INSET))
-					.mt(px(TEXT_BOTTOM - TEXT_TOP))
-					.mb(px(TEXT_BOTTOM))
+					.my(px(GAP / 2.))
 					.bg(|| rgb(muted()).alpha(0.2)),
 			)
 		},

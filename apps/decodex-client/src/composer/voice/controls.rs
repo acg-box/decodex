@@ -8,7 +8,7 @@ use nsh_core::prelude::{
 use super::{Panel, State, cancel_dictation, dictation, live};
 use crate::{
 	Client,
-	composer::{ICON_INSET, PRIMARY, accent, button, hint, ink, muted},
+	composer::{PRIMARY, accent, button, hint, ink, muted},
 	icon,
 };
 
@@ -91,7 +91,7 @@ fn label_button(label: &'static str, tip: &'static str, action: impl Fn() + 'sta
 	button(tip)
 		.tooltip(hint(tip))
 		.h(px(26.))
-		.px(px(6.))
+		.px(px(8.))
 		.on_press(action)
 		.child(text(label).text_size(px(12.)).text_color(|| rgb(ink())))
 }
@@ -110,7 +110,6 @@ fn toolbar(client: Client, panel: &Panel) -> View {
 		.justify_end()
 		.gap(px(8.))
 		.h(px(PRIMARY))
-		.pr(px(ICON_INSET))
 		.child(
 			view()
 				.test_id("voice-status")
@@ -168,7 +167,6 @@ fn dictation_controls(client: Client, panel: &Panel) -> View {
 		.h(px(PRIMARY))
 		.items_center()
 		.gap(px(8.))
-		.pr(px(ICON_INSET))
 		.child(view().flex_1().min_w(px(0.)).child(meter))
 		.child(
 			view()

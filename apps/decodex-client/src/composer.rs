@@ -344,18 +344,20 @@ const TRANSITION: f32 = 200.;
 const CONTROL: f32 = 24.;
 const PRIMARY: f32 = 28.;
 const GAP: f32 = 4.;
-// Attachment and button frames share the same gutter on all four sides.
-// Align the first glyph with the visible plus inside the button.
-const PADDING: f32 = 6.;
+// Center the first preview, plus and send controls on the same corner axes.
+// The primary circle is larger, so its frame needs a smaller inset.
+const CORNER_CENTER: f32 = 19.;
+const PADDING: f32 = CORNER_CENTER - CONTROL / 2.;
+const PRIMARY_INSET: f32 = CORNER_CENTER - PRIMARY / 2.;
 const ICON_INSET: f32 = (CONTROL - 10.) / 2.;
 // TextKit adds a glyph bearing and leading within the 19-point line box.
 const TEXT_INSET: f32 = ICON_INSET - 1.;
-const TEXT_TOP: f32 = 1.;
-const TEXT_BOTTOM: f32 = 3.;
+const TEXT_TOP: f32 = 3.;
+const TEXT_BOTTOM: f32 = 2.;
 const LINE_HEIGHT: f32 = 19.;
 const EDITOR_INSETS: f32 = TEXT_TOP + TEXT_BOTTOM;
 const EDITOR_MIN: f32 = LINE_HEIGHT + EDITOR_INSETS;
-const COMPOSER_MIN: f32 = PADDING * 2. + EDITOR_MIN + PRIMARY;
+const COMPOSER_MIN: f32 = PADDING + EDITOR_MIN + PRIMARY + PRIMARY_INSET;
 
 fn motion_ms() -> f32 {
 	if crate::settings::reduced_motion() { 0. } else { TRANSITION }
@@ -664,7 +666,11 @@ fn submit(client: Client, text: &str) {
 
 fn dismiss_menu(client: Client) {
 	client.composer.menu.set(None);
-	// Let the popover finish returning keyboard focus before the editor takes it.
+	restore_editor_focus(client);
+}
+
+fn restore_editor_focus(client: Client) {
+	// Let the popover or file panel finish returning keyboard focus.
 	set_timeout(Duration::ZERO, move || {
 		if client.composer.menu.get().is_none()
 			&& !client.search.get()
@@ -728,37 +734,13 @@ fn delete_to_end_of_line() {
 	}));
 }
 
-fn editor(client: Client, answer: Option<Answer>) -> View {
+fn editor_shortcuts(client: Client, editor: ElementRef, send: impl Fn(&str) + Copy + 'static) {
 	use nsh_core::{
 		keymap::When,
-		prelude::{Element, KeyOptions, clipboard_text, effect, on_key_with, spawn},
+		prelude::{KeyOptions, clipboard_text, effect, on_key_with, spawn},
 	};
 	let state = client.composer;
 	let focused = state.focused;
-	let editor = nsh_core::prelude::element_ref();
-	let handoff = typeahead::Handoff::new(client, editor);
-	let hint = answer.is_none().then(|| {
-		state.restore_selection(client, editor);
-		suggestions::Hint::new(client, focused, editor)
-	});
-	nsh_core::prelude::cleanup(move || {
-		state.composing.try_set(false);
-	});
-	let send = move |value: &str| {
-		if let Some(answer) = answer {
-			answer.submit();
-		} else if voice::active(client) {
-			voice::submit(client);
-		} else {
-			submit(client, value);
-		}
-	};
-	effect(move || {
-		if state.refocus.get() != 0 {
-			editor.focus();
-		}
-	});
-
 	effect(move || {
 		if !focused.get()
 			|| state.composing.get()
@@ -796,6 +778,42 @@ fn editor(client: Client, answer: Option<Answer>) -> View {
 			send(&client.draft.get_untracked());
 		});
 	});
+}
+
+fn editor(client: Client, answer: Option<Answer>) -> View {
+	use nsh_core::prelude::effect;
+
+	let state = client.composer;
+	let focused = state.focused;
+	let editor = nsh_core::prelude::element_ref();
+	let handoff = typeahead::Handoff::new(client, editor);
+	let hint = answer.is_none().then(|| {
+		state.restore_selection(client, editor);
+		suggestions::Hint::new(client, focused, editor)
+	});
+	nsh_core::prelude::cleanup(move || {
+		state.composing.try_set(false);
+	});
+	let send = move |value: &str| {
+		if let Some(answer) = answer {
+			answer.submit();
+		} else if voice::active(client) {
+			voice::submit(client);
+		} else {
+			submit(client, value);
+		}
+	};
+	effect(move || {
+		if state.refocus.get() != 0 {
+			editor.focus();
+		}
+	});
+
+	editor_shortcuts(client, editor, send);
+	// Let NSH measure the full text width. A native scroller can otherwise
+	// keep the sixth line wrapped even after the window widens.
+	let text_limit = || 6. * LINE_HEIGHT * nsh_core::prelude::font_scale();
+	let overflow = signal(false);
 	let input = crate::settings::composer_input(
 		focused,
 		move |range| {
@@ -813,7 +831,11 @@ fn editor(client: Client, answer: Option<Answer>) -> View {
 				px((LINE_HEIGHT * nsh_core::prelude::font_scale().max(1.) + EDITOR_INSETS)
 					.max(hint.map_or(0., |hint| hint.height())))
 			})
-			.max_h(move || px(6. * LINE_HEIGHT * nsh_core::prelude::font_scale() + EDITOR_INSETS))
+			.max_h(move || px(text_limit() + EDITOR_INSETS))
+			.on_content_size_change(move |size: &nsh_core::prelude::Size<Points>| {
+				overflow.set(size.height.0 > text_limit() + 0.5)
+			})
+			.scrollbar(move || nsh_core::ScrollbarSetting::from(overflow.get()))
 			.px(px(TEXT_INSET))
 			.pt(px(TEXT_TOP))
 			.pb(px(TEXT_BOTTOM))
@@ -849,19 +871,20 @@ fn editor(client: Client, answer: Option<Answer>) -> View {
 	}
 }
 
-// Keep the native text view at its measured height. Animate only the surrounding
-// clip so line wrapping and insertion geometry do not feed back into the animation.
-fn draft_area(client: Client, answer: Option<Answer>, placement: attachments::Placement) -> View {
+// Keep the native text view at its measured height. Anchor the last line to the
+// toolbar so the attachment row can open and close above the cursor.
+fn draft_area(client: Client, answer: Option<Answer>) -> View {
 	let height = signal(EDITOR_MIN);
 	let visible = extent(move || height.get(), TRANSITION);
-	view().w_full().flex_none().h(move || px(visible.get())).overflow_hidden().child(
+	view().w_full().flex_none().h(move || px(visible.get())).justify_end().overflow_hidden().child(
 		view()
 			.flex_none()
 			.w_full()
+			.pr(px(PADDING - PRIMARY_INSET))
 			.on_layout(move |bounds: &Bounds<Points>| {
 				height.set(bounds.size.height.0.max(EDITOR_MIN))
 			})
-			.when(answer.is_none(), |v| v.child(attachments::chips(client, placement)))
+			.when(answer.is_none(), |v| v.child(attachments::chips(client)))
 			.child(editor(client, answer)),
 	)
 }
@@ -903,7 +926,10 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 				.w_full()
 				.max_w(px(880.))
 				.min_h(px(COMPOSER_MIN))
-				.p(px(PADDING))
+				.pt(px(PADDING))
+				.pl(px(PADDING))
+				.pr(px(PRIMARY_INSET))
+				.pb(px(PRIMARY_INSET))
 				.justify_end()
 				.on_file_drop(move |event: &FileDropEvent| {
 					if question.get().is_none() {
@@ -922,19 +948,18 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 								let target = question.get();
 								nsh_core::prelude::untracked(|| {
 									let answer = target.map(|q| Answer::new(client, q));
-									let placement = attachments::Placement::new(client);
 									view()
 										.when_some(answer, |v, a| v.child(a.card()))
 										.child(when(
 											move || !voice::live(client),
-											move || draft_area(client, answer, placement),
+											move || draft_area(client, answer),
 										))
 										.child(
 											when(
 												move || voice::active(client),
 												move || voice::controls(client),
 											)
-											.otherwise(move || toolbar(client, answer, placement)),
+											.otherwise(move || toolbar(client, answer)),
 										)
 								})
 							})
@@ -955,17 +980,13 @@ fn toolbar_fit(width: f32, label_width: f32) -> ToolbarFit {
 	let available = width - (3. * CONTROL + PRIMARY + spacing);
 	ToolbarFit {
 		compact: available < label_width,
-		// The compact primary is also 24 points. Wrap only when all five icons no longer fit.
+		// Compact mode trades one gap for the larger slot around the send button.
 		wrapped: width < 5. * CONTROL + spacing,
 		usage_space: available - label_width,
 	}
 }
 
-fn toolbar(
-	client: Client,
-	answer: Option<Answer>,
-	placement: attachments::Placement,
-) -> impl IntoElement {
+fn toolbar(client: Client, answer: Option<Answer>) -> impl IntoElement {
 	let width = signal(880.);
 	let label_width = computed(move || options::model_width(client));
 	let fit = computed(move || toolbar_fit(width.get(), label_width.get()));
@@ -994,6 +1015,14 @@ fn toolbar(
 			.on_press(move || voice::dictate(client))
 	};
 	let model = move || options::model_button(client, compact, label_width, diameter);
+	let send = move || {
+		view()
+			.size(px(PRIMARY))
+			.flex_none()
+			.items_center()
+			.justify_center()
+			.child(primary(client, diameter, answer))
+	};
 	view()
 		.on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0))
 		.test_id("composer-action-row")
@@ -1018,7 +1047,7 @@ fn toolbar(
 							row()
 								.justify_between()
 								.when(answer.is_none(), |v| v.child(attach()))
-								.child(primary(client, diameter, answer)),
+								.child(send()),
 						)
 				},
 			)
@@ -1028,7 +1057,7 @@ fn toolbar(
 					.items_center()
 					.justify_between()
 					.gap(px(GAP))
-					.h(move || px(diameter.get()))
+					.h(px(PRIMARY))
 					.child(
 						view()
 							.flex_row()
@@ -1041,19 +1070,16 @@ fn toolbar(
 					.child(
 						view()
 							.flex_row()
-							.flex_1()
-							.min_w_0()
+							.flex_none()
 							.items_center()
-							.justify_end()
-							.when(answer.is_none(), |v| v.child(placement.toolbar(client)))
 							.child(usage::line(client, room))
 							.child(
 								view()
 									.flex_row()
 									.items_center()
-									.gap(px(2. * GAP))
+									.gap(move || px(if compact.get() { GAP } else { 2. * GAP }))
 									.when(answer.is_none(), |v| v.child(dictate()))
-									.child(primary(client, diameter, answer)),
+									.child(send()),
 							),
 					)
 			}),
@@ -1242,8 +1268,67 @@ mod tests {
 		}
 	}
 
-	#[test]
-	fn the_composer_keeps_its_visible_gutters_when_content_wraps() {
+	// Feed the native layout events back to the editor, clip and toolbar.
+	fn layout_draft(
+		core: &mut nsh_core::Core<nsh_core::ApproxTextEngine>,
+		mut inspect: impl FnMut(nsh_core::MountItem),
+	) {
+		use nsh_core::{MountItem, element::JsEvent, prelude::*};
+
+		for _ in 0..5 {
+			core.run_component_tasks();
+			let Some(batch) = core.commit() else { return };
+			for item in batch.items {
+				if let MountItem::Frame { id, frame } = item {
+					core.component_event(id, EventKind::Layout, &EventPayload::Layout(frame));
+				} else {
+					inspect(item);
+				}
+			}
+			let mut events = Vec::new();
+			core.take_events(&mut events);
+			for event in events {
+				if let JsEvent::Event(id, EventKind::ContentSizeChange, payload) = event {
+					core.component_event(id, EventKind::ContentSizeChange, &payload);
+				}
+			}
+		}
+	}
+
+	#[tokio::test]
+	async fn the_editor_reclaims_the_scroller_width_when_a_draft_fits_again() {
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+		struct Draft;
+		impl Component for Draft {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let client = crate::Client::new();
+				// Exactly six lines fit at full width. A scroller would force more wraps.
+				client.draft.set(["Walk along the river to the viewpoint."; 6].join("\n"));
+				view().size_full().child(super::editor(client, None))
+			}
+		}
+
+		let window = |width| size(px(width), px(480.));
+		let mut core = Core::new(ApproxTextEngine, window(558.));
+		core.mount_root(&Root::new::<Draft>(|| ()));
+		let mut scroller = None;
+		for (width, expected) in [(558., false), (151., true), (558., false)] {
+			core.set_viewport(window(width));
+			layout_draft(&mut core, |item| {
+				if let MountItem::Input { config, .. } = item {
+					scroller = Some(config.scrollbar_visible);
+				}
+			});
+			assert_eq!(scroller, Some(expected), "editor width {width}");
+		}
+	}
+
+	#[tokio::test]
+	async fn the_composer_keeps_its_visible_gutters_when_content_wraps() {
 		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
 
 		const LONG: &str = "Long attachment name that must truncate 0.txt";
@@ -1264,6 +1349,8 @@ mod tests {
 				_: Scope<NoEvent>,
 			) -> impl IntoElement {
 				let client = crate::Client::new();
+				// The random welcome quote can wrap. Measure the same line at every width.
+				client.draft.set("Walk".to_owned());
 				client.composer.attachments.set(
 					(0..count)
 						.map(|i| {
@@ -1278,17 +1365,17 @@ mod tests {
 			}
 		}
 
-		for (width, count, short, inline) in [
-			(912., 0, false, false),
-			(912., 1, false, false),
-			(912., 1, true, true),
-			(590., 1, true, true),
-			(590., 2, true, false),
-			(352., 6, false, false),
-			(224., 1, true, false),
-			(208., 4, false, false),
-			(184., 1, false, false),
-			(183., 1, true, false),
+		for (width, count, short) in [
+			(912., 0, false),
+			(912., 1, false),
+			(912., 1, true),
+			(590., 1, true),
+			(590., 2, true),
+			(352., 6, false),
+			(224., 1, true),
+			(208., 4, false),
+			(184., 1, false),
+			(183., 1, true),
 		] {
 			let label = if short { "Notes" } else { LONG };
 			let window = size(px(width), px(480.));
@@ -1302,31 +1389,17 @@ mod tests {
 			});
 			core.mount_root(&Root::new::<Composer>(move || DraftProps { count, short }));
 			let mut nodes = std::collections::HashMap::new();
-			// Forward the native layout events until the draft clip and toolbar settle.
-			for _ in 0..5 {
-				core.run_component_tasks();
-				let Some(batch) = core.commit() else { break };
-				for item in batch.items {
-					match item {
-						MountItem::ViewProps { id, props } => {
-							if let Some(key) = props.test_id.or(props.accessibility.label) {
-								nodes.insert(key.to_string(), id);
-							}
-						},
-						MountItem::Text { id, text, .. } if text.text == label => {
-							nodes.insert(label.to_owned(), id);
-						},
-						MountItem::Frame { id, frame } => {
-							core.component_event(
-								id,
-								EventKind::Layout,
-								&EventPayload::Layout(frame),
-							);
-						},
-						_ => {},
+			layout_draft(&mut core, |item| match item {
+				MountItem::ViewProps { id, props } => {
+					if let Some(key) = props.test_id.or(props.accessibility.label) {
+						nodes.insert(key.to_string(), id);
 					}
-				}
-			}
+				},
+				MountItem::Text { id, text, .. } if text.text == label => {
+					nodes.insert(label.to_owned(), id);
+				},
+				_ => {},
+			});
 			let bounds = |name: &str| {
 				let item = core.measure(nodes[name]).expect("mounted control");
 				Bounds::new(item.page, item.frame.size)
@@ -1336,31 +1409,42 @@ mod tests {
 			let send = bounds("composer-send");
 			let editor = bounds("composer-editor-area");
 			assert_eq!(attach.size, size(px(24.), px(24.)));
-			assert_eq!(attach.left() - surface.left(), px(6.));
-			assert_eq!(surface.right() - send.right(), px(6.));
-			assert_eq!(surface.bottom() - send.bottom(), px(6.));
+			assert_eq!(attach.center().x - surface.left(), px(19.));
+			assert_eq!(surface.right() - send.center().x, px(19.));
+			assert_eq!(surface.bottom() - send.center().y, px(19.));
 			assert_eq!(attach.center().y, send.center().y);
 			assert_eq!(editor.bottom(), bounds("composer-action-row").top());
-			if count == 0 || inline {
-				assert_eq!(surface.size.height, px(63.));
+			if count == 0 {
+				assert_eq!(surface.size.height, px(64.));
 			}
 			if count > 0 {
 				let first = bounds(&format!("Remove {label}"));
 				let filename = bounds(label);
+				let divider = bounds("composer-attachment-divider");
+				assert_eq!(divider.left() - surface.left(), px(13.));
+				assert_eq!(surface.right() - divider.right(), px(13.));
+				assert_eq!(divider.size.height, px(0.5));
+				assert_eq!(editor.top() - divider.bottom(), px(2.));
 				assert_eq!(first.size.height, attach.size.height);
-				if inline {
-					assert_eq!(first.center().y, send.center().y);
-					assert!(first.right() <= bounds("composer-dictation").left() - px(4.));
-				} else {
-					assert_eq!(first.left(), attach.left());
-					assert_eq!(first.top() - surface.top(), px(6.));
-				}
+				assert_eq!(first.left(), attach.left());
+				assert_eq!(first.center().y - surface.top(), px(19.));
+				assert!(first.bottom() < divider.top());
 				assert!(filename.left() >= first.left());
 				assert!(filename.right() <= first.right() - px(18.));
 				assert!(
-					first.right() <= surface.right() - px(6.),
+					first.right() <= surface.right() - px(7.),
 					"At {width} pt, {first:?} extends past {surface:?}"
 				);
+			}
+			if count == 1 {
+				// The clip still has its old height on the first frame after removal.
+				// The last line must stay next to the action row throughout the reveal.
+				let remove = nodes[&format!("Remove {label}")];
+				assert!(core.component_event(remove, EventKind::Press, &EventPayload::None));
+				core.commit().expect("remove the last attachment");
+				let input = core.measure(nodes["composer-editor-area"]).unwrap();
+				let actions = core.measure(nodes["composer-action-row"]).unwrap();
+				assert_eq!(input.page.y + input.frame.size.height, actions.page.y);
 			}
 		}
 	}
