@@ -27,6 +27,62 @@ fn link_strokes_and_legend_use_the_current_appearance() {
 	}
 }
 
+fn actors(count: usize) -> Memo<Rc<Source>> {
+	computed(move || {
+		Rc::new(Source {
+			rows: (1..=count)
+				.map(|n| {
+					let key = format!("A{n}");
+					Row {
+						key: key.clone(),
+						number: key.clone(),
+						work: key.clone(),
+						title: key.clone(),
+						task: key,
+						scope: String::new(),
+						workspace: None,
+						thread: None,
+						native: None,
+						brief: Default::default(),
+						status: "Idle".into(),
+					}
+				})
+				.collect(),
+			..Source::default()
+		})
+	})
+}
+
+struct FirstFit;
+impl Component for FirstFit {
+	type Event = NoEvent;
+	type Props = ();
+
+	fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+		let stage = Stage::new(Client::new(), actors(35));
+		stage.viewport.set((1016., 274.));
+		text(move || {
+			let frame = stage.picture.get();
+			let expected = super::super::Layout::new(stage.camera.get().zoom);
+			if frame.0.nodes.len() == 35 && expected.points() && frame.0.layout.points() {
+				"Fitted overview"
+			} else {
+				"Unfitted"
+			}
+		})
+	}
+}
+
+#[test]
+fn first_graph_uses_the_measured_zoom_before_any_animation_tick() {
+	let mut core = Core::new(ApproxTextEngine, size(px(1016.), px(274.)));
+	core.mount_root(&Root::new::<FirstFit>(|| ()));
+	let batch = core.commit().expect("first layout");
+	assert!(batch.items.iter().any(
+		|item| matches!(item, MountItem::Text { text, .. } if text.text == "Fitted overview")
+	));
+}
+
 struct Dock;
 impl Component for Dock {
 	type Event = NoEvent;
@@ -43,29 +99,7 @@ impl Component for Dock {
 			assert!(rows[1].ends_with('…'));
 		}
 		let open = signal(true);
-		let source = computed(|| {
-			Rc::new(Source {
-				rows: (1..=6)
-					.map(|n| {
-						let key = format!("A{n}");
-						Row {
-							key: key.clone(),
-							number: key.clone(),
-							work: key.clone(),
-							title: key.clone(),
-							task: key,
-							scope: String::new(),
-							workspace: None,
-							thread: None,
-							native: None,
-							brief: Default::default(),
-							status: "Idle".into(),
-						}
-					})
-					.collect(),
-				..Source::default()
-			})
-		});
+		let source = actors(6);
 		view().child(controls::button("Toggle", move || open.update(|b| *b = !*b))).child(when(
 			open,
 			move || {
@@ -175,9 +209,19 @@ fn a_narrow_dock_keeps_its_zoom_target_across_reopening_and_can_frame_everyone()
 		assert!(core.component_event(id, EventKind::Press, &EventPayload::None));
 		core.commit().expect("toolbar change")
 	};
+	let zoom_in_disabled = |batch: &MountBatch| {
+		batch.items.iter().find_map(|item| match item {
+			MountItem::ViewProps { props, .. }
+				if props.accessibility.label.as_deref() == Some("Zoom in (maximum 100%)") =>
+				Some(props.accessibility.state.disabled),
+			_ => None,
+		})
+	};
 	assert!(has(&first, "All six visible"));
+	assert_eq!(zoom_in_disabled(&first), Some(false));
 	let focused = press(&first, "Reset zoom to 100%");
 	assert!(has(&focused, "Focused reviewer"));
+	assert_eq!(zoom_in_disabled(&focused), Some(true));
 	press(&first, "Toggle");
 	let restored = press(&first, "Toggle");
 	assert!(has(&restored, "Focused reviewer"));
@@ -185,6 +229,7 @@ fn a_narrow_dock_keeps_its_zoom_target_across_reopening_and_can_frame_everyone()
 	assert!(has(&enlarged, "Focused in expanded Dock"));
 	let framed = press(&restored, "Frame agents (minimum 5%)");
 	assert!(has(&framed, "All six visible"));
+	assert_eq!(zoom_in_disabled(&framed), Some(false));
 	assert!(has(&press(&restored, "Move A5"), "Manually positioned"));
 	assert!(has(&press(&restored, "Group"), "Automatic frame"));
 	press(&restored, "Gather");

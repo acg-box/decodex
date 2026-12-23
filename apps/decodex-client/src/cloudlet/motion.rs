@@ -231,34 +231,23 @@ impl State {
 			_ => return None,
 		})
 	}
-}
 
-#[derive(Default)]
-pub(super) struct Pose {
-	pub cloud: [f32; 2],
-	pub eyes: [f32; 2],
-	pub blink: bool,
-	pub left: [f32; 2],
-	pub right: [f32; 2],
-}
-impl Pose {
-	pub(super) fn particle(&self, state: State, seconds: f32, index: usize) -> Particle {
-		let moving =
-			!matches!(state, State::Idle | State::Waiting | State::Attention | State::Still);
+	pub(super) fn particle(self, seconds: f32, index: usize) -> Particle {
+		let moving = !matches!(self, Self::Idle | Self::Waiting | Self::Attention | Self::Still);
 
 		if !moving {
 			return Particle { offset: [0., 0.], size: 1., opacity: 0.65 };
 		}
 
-		let period = match state {
-			State::Done => 2.2,
-			State::Opening | State::Inspecting => 3.2,
-			State::Reading => 3.4,
-			State::Thinking => 4.2,
+		let period = match self {
+			Self::Done => 2.2,
+			Self::Opening | Self::Inspecting => 3.2,
+			Self::Reading => 3.4,
+			Self::Thinking => 4.2,
 			_ => 2.8,
 		};
 		let t = (seconds / period + index as f32 / 4.).fract();
-		let drift = if matches!(state, State::Working | State::Hopping | State::Done) {
+		let drift = if matches!(self, Self::Working | Self::Hopping | Self::Done) {
 			step(t, &[(0., 0.), (0.25, 1.), (0.4, 2.), (0.55, 3.), (0.7, 4.), (0.85, 5.)])
 		} else {
 			linear(t, &[(0., 0.), (0.1, 0.), (0.85, 5.), (1., 5.)])
@@ -281,6 +270,20 @@ impl Pose {
 				&[(0., 0.), (0.12, 1.), (0.55, 0.85), (0.8, 0.35), (0.94, 0.), (1., 0.)],
 			),
 		}
+	}
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) struct Pose {
+	pub cloud: [f32; 2],
+	pub eyes: [f32; 2],
+	pub blink: bool,
+	pub left: [f32; 2],
+	pub right: [f32; 2],
+}
+impl Pose {
+	pub(super) fn eye_offset(self) -> [f32; 2] {
+		[self.cloud[0] + self.eyes[0], self.cloud[1] + self.eyes[1]]
 	}
 }
 
@@ -341,7 +344,7 @@ mod tests {
 				assert!(pose.cloud[1].abs() <= 4.);
 
 				for index in 0..4 {
-					let pixel = pose.particle(state, seconds, index);
+					let pixel = state.particle(seconds, index);
 
 					assert!((0.0..=1.0).contains(&pixel.opacity));
 				}

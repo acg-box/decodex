@@ -71,14 +71,18 @@ impl Layout {
 		self.presence
 	}
 
-	/// At the overview threshold the dot still carries the portrait.
 	/// The small slot label must become readable before the portrait resolves.
 	pub(super) fn label_opacity(self) -> f32 {
 		(self.presence * 10.).min(1.)
 	}
 
+	/// The label includes the status marker. Retire the large marker at the
+	/// same rate, so a parked zoom cannot leave a second dot over the face.
+	pub(super) fn point_opacity(self) -> f32 {
+		1. - self.label_opacity()
+	}
+
 	pub(super) fn content_opacity(self) -> f32 {
-		// Match the retiring dot's weight; the midpoint must not look washed out.
 		(2. * self.presence).min(1.)
 	}
 
@@ -412,5 +416,18 @@ mod tests {
 		assert!(compact.card_presence() < 0.15);
 		assert!(compact.label_opacity() >= 0.99);
 		assert_eq!(Layout::new(0.41).label_opacity(), 1.);
+	}
+
+	#[test]
+	fn overview_and_label_share_one_status_marker_through_the_fade() {
+		assert_eq!(Layout::new(0.30).point_opacity(), 1.);
+		let fading = Layout::new(0.31);
+		assert!(fading.point_opacity() > 0. && fading.label_opacity() > 0.);
+		assert_eq!(fading.point_opacity() + fading.label_opacity(), 1.);
+		for zoom in [0.32, 0.33, 0.34, 0.35, 0.37, 0.4, 1.] {
+			let layout = Layout::new(zoom);
+			assert_eq!(layout.point_opacity(), 0.);
+			assert!(layout.content_opacity() > 0.);
+		}
 	}
 }

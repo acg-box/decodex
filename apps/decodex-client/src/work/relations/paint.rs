@@ -1,6 +1,9 @@
 //! Keep fixed ink, live actor pixels, and accessible targets in separate layers.
+mod animation;
+mod connections;
+
 use super::{
-	Camera, ConnectionLabel, GRID, Layout, Node, Stage,
+	Camera, GRID, Layout, Node, Stage,
 	camera::Target,
 	card,
 	geometry::lines,
@@ -8,19 +11,16 @@ use super::{
 	stream::{LINE, OperationKind},
 	width,
 };
-use crate::{
-	cloudlet::State,
-	settings::{self, ink, muted, palette},
-};
+use crate::settings::{self, ink, muted, palette};
 use nsh_core::{
 	canvas::{CanvasTextAlign, CanvasTextBaseline},
 	prelude::{
-		AccessibilityRole, Accessible, Bounds, Interactive, Painter, ParentElement, PointerEvents,
-		Points, Signal, Styled, View, canvas, dynamic, pixel_ratio, point, px, rgb, rgba, size,
-		view,
+		AccessibilityRole, Accessible, AnyElement, Bounds, Element, Interactive, Painter,
+		ParentElement, PointerEvents, Points, Styled, View, canvas, computed, dynamic, pixel_ratio,
+		point, px, rgb, rgba, size, view,
 	},
 };
-use std::{f32::consts::TAU, time::Instant};
+use std::{cell::Cell, f32::consts::TAU};
 
 fn box_at(x: f32, y: f32, w: f32, h: f32) -> Bounds<Points> {
 	Bounds::new(point(px(x), px(y)), size(px(w), px(h)))
@@ -30,22 +30,82 @@ fn typeface(p: Painter, size: f32) -> Painter {
 		.text_align(CanvasTextAlign::Center)
 		.text_baseline(CanvasTextBaseline::Middle)
 }
-fn grid(stage: Stage) -> Painter {
-	let cam = stage.camera.get();
-	let (w, h) = stage.viewport.get();
-	let d = pixel_ratio().max(1.);
-	let step = GRID * cam.zoom * (8. / (GRID * cam.zoom)).max(1.).log2().ceil().exp2();
-	let mut p = Painter::new().fill_color(rgba((ink() << 8) | 0x18));
-	let mut x = cam.pan.0.rem_euclid(step);
-	while x < w {
-		let mut y = cam.pan.1.rem_euclid(step);
-		while y < h {
-			p = p.fill_rect((x * d).round() / d, (y * d).round() / d, 1., 1.);
-			y += step;
+/// NSH can move an existing view during a pan. Draw a margin only along
+/// axes that moved, and discard it on a resize or a change of zoom.
+#[derive(Clone, Copy, PartialEq)]
+struct Sheet {
+	camera: Camera,
+	viewport: (f32, f32),
+	margin: (f32, f32),
+}
+
+impl Sheet {
+	fn covering(last: Option<Self>, camera: Camera, viewport: (f32, f32)) -> Self {
+		const MARGIN: f32 = 128.;
+		let mut margin = (0., 0.);
+		if let Some(old) = last
+			&& old.viewport == viewport
+			&& old.camera.zoom == camera.zoom
+		{
+			let x = (camera.pan.0 - old.camera.pan.0).abs();
+			let y = (camera.pan.1 - old.camera.pan.1).abs();
+			if x <= old.margin.0 && y <= old.margin.1 {
+				return old;
+			}
+			if x > 0. {
+				margin.0 = MARGIN;
+			}
+			if y > 0. {
+				margin.1 = MARGIN;
+			}
 		}
-		x += step;
+		Self { camera, viewport, margin }
 	}
-	p
+
+	fn projection(self) -> Camera {
+		let (x, y) = self.camera.pan;
+		Camera { pan: (x + self.margin.0, y + self.margin.1), ..self.camera }
+	}
+
+	fn size(self) -> (f32, f32) {
+		(self.viewport.0 + self.margin.0 * 2., self.viewport.1 + self.margin.1 * 2.)
+	}
+}
+
+fn grid(sheet: Sheet) -> Painter {
+	grid_dots(sheet, pixel_ratio().max(1.), ink())
+}
+
+fn grid_dots(sheet: Sheet, density: f32, color: u32) -> Painter {
+	let cam = sheet.projection();
+	let (w, h) = sheet.size();
+	let snap = |v: f32| (v * density).round() / density;
+	let step = GRID * cam.zoom * (8. / (GRID * cam.zoom)).max(1.).log2().ceil().exp2();
+	let mut x = cam.pan.0.rem_euclid(step);
+	let mut y = cam.pan.1.rem_euclid(step);
+	if x >= w || y >= h {
+		return Painter::new();
+	}
+	// A single stroke draws all rows. Snap each successive column before
+	// taking its gap so fractional zoom does not accumulate pixel drift.
+	let start = snap(x);
+	let mut dashes = Vec::new();
+	while x < w {
+		let left = snap(x);
+		x += step;
+		dashes.extend([px(1.), px(snap(x) - left - 1.)]);
+	}
+	let mut p = Painter::new()
+		.stroke_color(rgba((color << 8) | 0x18))
+		.line_width(1.)
+		.line_dash(&dashes)
+		.begin_path();
+	while y < h {
+		let center = snap(y) + 0.5;
+		p = p.move_to(start, center).line_to(w, center);
+		y += step;
+	}
+	p.stroke()
 }
 
 fn scopes(mut p: Painter, graph: &super::Graph, cam: Camera, l: Layout, focus: &str) -> Painter {
@@ -105,7 +165,7 @@ fn overview_point(
 	let radius = layout.point_size() * camera.zoom / 2.;
 	p = p
 		.save()
-		.global_alpha(1. - layout.card_presence())
+		.global_alpha(layout.point_opacity())
 		.begin_path()
 		.fill_color(rgb(node.color()))
 		.arc(center.0, center.1, radius, 0., TAU)
@@ -130,15 +190,15 @@ fn overview_point(
 	p.restore()
 }
 
-fn foreground(stage: Stage) -> Painter {
-	let cam = stage.camera.get();
+fn foreground(stage: Stage, sheet: Sheet) -> Painter {
+	let cam = sheet.projection();
 	let mut p = Painter::new();
 	let graph = stage.picture.get().0;
 	let picked = stage.picked.get();
 	let focus = stage.hover.get().unwrap_or_else(|| picked.key().to_owned());
 	let density = pixel_ratio().max(1.);
 	let l = graph.layout.on_display(density);
-	let (w, h) = stage.viewport.get();
+	let (w, h) = sheet.size();
 	let scale = cam.zoom;
 	let pan = cam.pan;
 	p = scopes(p, &graph, cam, l, &focus);
@@ -175,7 +235,7 @@ fn foreground(stage: Stage) -> Painter {
 		let center = (a + c) * scale / 2. + pan.0;
 		let (_, origin_y) = l.header_origin(node.activity.height / LINE);
 		let top = rect.y + origin_y * scale;
-		if l.card_presence() < 1. {
+		if l.point_opacity() > 0. {
 			p = overview_point(p, node, cam, l, selected || hovered);
 			if l.points() {
 				continue;
@@ -270,173 +330,62 @@ fn speech(mut p: Painter, node: &Node, cam: Camera, l: Layout) -> Painter {
 	p
 }
 
-fn links(stage: Stage, clock: Signal<Instant>, start: Instant) -> Painter {
-	let mut p = Painter::new();
-	let graph = stage.picture.get().0;
-	let c = stage.camera.get();
-	let picked = stage.picked.get();
-	let context = stage.hover.get().unwrap_or_else(|| picked.key().to_owned());
-	let pos = |(x, y): (f32, f32)| (x * c.zoom + c.pan.0, y * c.zoom + c.pan.1);
-	let pt = |q| {
-		let (x, y) = pos(q);
-		point(px(x), px(y))
-	};
-	let colors = palette();
-	for link in graph.links(
-		c,
-		&context,
-		&picked,
-		stage.options.get().presentation,
-		stage.client.connected.get(),
-	) {
-		let super::links::Link { base: edge, fact, route, active, local, alpha: a, label } = link;
-		let reverse = (fact.from != edge.from).then(|| route.reversed());
-		let path = reverse.as_ref().unwrap_or(route);
-		let color = if local {
-			colors.blue
-		} else if active {
-			fact.kind.color(colors)
-		} else {
-			edge.kind.color(colors)
-		};
-		p = p
-			.save()
-			.global_alpha(a)
-			.stroke_color(rgb(color))
-			.line_width(if local || !edge.kind.hierarchy() { 1.6 } else { 1.1 });
-		if let Some((on, off)) = fact.kind.pattern() {
-			p = p.line_dash(&[px(on), px(off)]);
+/// Each distinct scene is immutable. NSH keeps an unchanged canvas mounted,
+/// and swaps in a complete drawing when the geometry changes. Streaming
+/// unrelated drawings into one large canvas makes macOS allocate an async
+/// backing store for the entire viewport during short transitions.
+pub(super) fn layer(paint: impl Fn() -> Painter + 'static) -> AnyElement {
+	let drawing = computed(move || paint().finish());
+	let revision = Cell::new(0_u64);
+	dynamic(move || {
+		let display = drawing.get();
+		if display.ops.is_empty() {
+			return None;
 		}
-		p = p.begin_path();
-		for curve in &path.ink {
-			let (x, y) = pos(curve.start);
-			p = p.move_to(x, y).bezier_curve_to(pt(curve.first), pt(curve.second), pt(curve.end));
-		}
-		p = p.stroke().restore();
-		if path.ink_arrow
-			&& let Some(last) = path.curves.last()
-		{
-			let (x, y) = pos(last.end);
-			let angle = (last.end.1 - last.second.1).atan2(last.end.0 - last.second.0);
-			let r = (7. * c.zoom).max(4.);
-			p = p
-				.save()
-				.translate(x, y)
-				.rotate(angle)
-				.global_alpha(a)
-				.fill_color(rgb(color))
-				.begin_path()
-				.move_to(0., 0.)
-				.line_to(-r, -r * 0.42)
-				.line_to(-r, r * 0.42)
-				.close_path()
-				.fill()
-				.restore();
-		}
-		if active && fact.in_progress && !settings::reduced_motion() {
-			let elapsed = clock.get().saturating_duration_since(start).as_secs_f32();
-			let total = path.samples.last().map_or(0., |s| s.1) * c.zoom;
-			if let Some((tail, head, alpha)) = flow_window(total, (elapsed / 2.75).fract()) {
-				p = p
-					.save()
-					.stroke_color(rgb(palette().blue))
-					.global_alpha(alpha)
-					.line_width(1.75)
-					.begin_path();
-				for i in 0..=16 {
-					let (x, y) = pos(path.at((tail + (head - tail) * (i as f32 / 16.)) / total));
-					p = if i == 0 { p.move_to(x, y) } else { p.line_to(x, y) };
-				}
-				p = p.stroke().restore();
-			}
-		}
-		if let Some((label, r)) = label {
-			let (x, y) = (r.x + r.width / 2., r.y + r.height / 2.);
-			p = typeface(p, ConnectionLabel::FONT_SIZE * c.zoom)
-				.begin_path()
-				.round_rect(box_at(r.x, r.y, r.width, r.height), px(3. * c.zoom))
-				.fill_color(rgba(palette().surface_overlay_material))
-				.fill()
-				.fill_color(rgb(fact.kind.color(colors)))
-				.fill_text(&label.text, x, y);
-		}
-	}
-	p
-}
-fn flow_window(total: f32, phase: f32) -> Option<(f32, f32, f32)> {
-	const TRAIL: f32 = 56.;
-
-	let distance = phase * (total + TRAIL);
-	let tail = (distance - TRAIL).clamp(0., total);
-	let head = distance.min(total);
-	let visible = head - tail;
-
-	if visible <= 0. {
-		return None;
-	}
-
-	let t = (visible / (TRAIL / 2.)).min(1.);
-
-	Some((tail, head, t * t * (3. - 2. * t)))
+		let next = revision.get() + 1;
+		revision.set(next);
+		Some(
+			canvas(Painter::from(display))
+				.key(next.to_string())
+				.absolute()
+				.inset_0()
+				.pointer_events(PointerEvents::None),
+		)
+	})
 }
 
-fn actors(stage: Stage, time: Signal<Instant>) -> Painter {
-	let graph = stage.picture.get().0;
-	let c = stage.camera.get();
-	let (w, h) = stage.viewport.get();
-	let mut p = Painter::new();
-	let density = pixel_ratio().max(1.);
-	let layout = graph.layout.on_display(density);
-	if layout.points() {
-		return p;
-	}
-
-	#[cfg(feature = "desktop-benchmark")]
-	crate::workspace::benchmark::refresh::Probe::Actors.updated();
-
-	let reduced = settings::reduced_motion();
-	let travel = stage.travel.with(|t| t.as_ref().map(|m| m.start));
-	stage.actors.with(|actors| {
-		for node in &graph.nodes {
-			let Some(sprite) = actors.get(&node.key) else { continue };
-			let (a, b) = layout.header_origin(node.activity.height / LINE);
-			let x = (node.x + a) * c.zoom + c.pan.0;
-			let y = (node.y + b) * c.zoom + c.pan.1;
-			let width = layout.spacing(card::PORTRAIT_WIDTH);
-			if x + width < 0. || x > w || y > h || y + width < 0. {
-				continue;
-			}
-			let now = time.get();
-			let pose = if let Some(at) = travel {
-				(State::Hopping, now.saturating_duration_since(at).as_secs_f32())
-			} else {
-				sprite.actor.sample(now, reduced)
-			};
-			sprite.drawing.draw(
-				&mut p,
-				[x, y],
-				width * 0.8,
-				pose,
-				layout.content_opacity(),
-				density,
-			);
-		}
+pub(super) fn layers(stage: Stage) -> View {
+	let previous = Cell::new(None);
+	let sheet = computed(move || {
+		let next = Sheet::covering(previous.get(), stage.camera.get(), stage.viewport.get());
+		previous.set(Some(next));
+		next
 	});
-	p
-}
-pub(super) fn layers(stage: Stage, clock: Signal<Instant>) -> View {
-	let start = Instant::now();
-	let layer = |paint: Box<dyn Fn() -> Painter>| {
-		canvas(paint).absolute().inset_0().pointer_events(PointerEvents::None)
-	};
+	let offset = computed(move || {
+		let pan = stage.camera.get().pan;
+		let anchor = sheet.get().projection().pan;
+		let scale = pixel_ratio().max(1.);
+		[(pan.0 - anchor.0), (pan.1 - anchor.1)].map(|d| (d * scale).round() / scale)
+	});
+	let (links, actors) = animation::layers(stage, sheet);
+	let artwork = view()
+		.absolute()
+		.top(px(0.))
+		.left(px(0.))
+		.w(move || px(sheet.get().size().0))
+		.h(move || px(sheet.get().size().1))
+		.translate_x(move || px(offset.get()[0]))
+		.translate_y(move || px(offset.get()[1]))
+		.pointer_events(PointerEvents::None)
+		.child(layer(move || grid(sheet.get())))
+		.child(links)
+		.child(actors)
+		.child(layer(move || foreground(stage, sheet.get())));
 	view()
 		.absolute()
 		.inset_0()
 		.pointer_events(PointerEvents::None)
-		.child(layer(Box::new(move || grid(stage))))
-		.child(layer(Box::new(move || links(stage, clock, start))))
-		.child(layer(Box::new(move || actors(stage, clock))))
-		.child(layer(Box::new(move || foreground(stage))))
+		.child(artwork)
 		.child(targets(stage))
 		.child(dynamic(move || compact_name(stage)))
 }
@@ -683,4 +632,77 @@ pub(super) fn selection(stage: Stage) -> View {
 					v.child(label(node.assignment.clone(), ink()).ml(px(6.)))
 				})
 		}))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{Camera, GRID, Sheet, grid_dots};
+	use nsh_core::canvas::{CanvasOp, Num, PathOp};
+
+	#[test]
+	fn the_grid_uses_one_stroke_and_preserves_physical_dot_positions() {
+		for density in [1., 2.] {
+			let camera = Camera { pan: (-19.2, 7.4), zoom: 0.9 };
+			let sheet = Sheet::covering(None, camera, (980., 610.));
+			let drawing = grid_dots(sheet, density, 0).finish();
+			assert_eq!(drawing.ops.iter().filter(|op| op.paints()).count(), 1);
+			let dashes = drawing
+				.ops
+				.iter()
+				.find_map(|op| match op {
+					CanvasOp::LineDash(dashes) => Some(dashes),
+					_ => None,
+				})
+				.expect("dotted stroke");
+			let mut rows = drawing.ops.iter().filter_map(|op| match op {
+				CanvasOp::Path(PathOp::MoveTo(Num::Const(x), Num::Const(y))) =>
+					Some((*x, *y - 0.5)),
+				_ => None,
+			});
+			let step = GRID * camera.zoom;
+			let snap = |v: f32| (v * density).round() / density;
+			let mut y = camera.pan.1.rem_euclid(step);
+			while y < sheet.viewport.1 {
+				let mut x = camera.pan.0.rem_euclid(step);
+				let (mut left, top) = rows.next().expect("row");
+				assert_eq!(top, snap(y));
+				let (pairs, remainder) = dashes.as_chunks::<2>();
+				assert!(remainder.is_empty());
+				for [dot, gap] in pairs {
+					assert_eq!(left, snap(x));
+					assert_eq!(dot.0, 1.);
+					left += dot.0 + gap.0;
+					x += step;
+				}
+				assert!(x >= sheet.viewport.0 && x - step < sheet.viewport.0);
+				y += step;
+			}
+			assert!(rows.next().is_none());
+			let tiny = Sheet::covering(None, camera, (4., 4.));
+			assert!(grid_dots(tiny, density, 0).finish().ops.is_empty());
+		}
+	}
+
+	#[test]
+	fn a_pan_reuses_covered_pixels_until_the_view_leaves_the_sheet() {
+		let viewport = (960., 560.);
+		let camera = |x| Camera { pan: (x, 0.), ..Camera::default() };
+		let initial = Sheet::covering(None, camera(0.), viewport);
+		assert_eq!(initial.size(), viewport);
+		let drag = Sheet::covering(Some(initial), camera(12.), viewport);
+		assert_eq!(drag.size().1, viewport.1);
+		assert!(drag.size().0 > viewport.0);
+		for x in [-50., 0., 12., 100.] {
+			let next = Sheet::covering(Some(drag), camera(x), viewport);
+			assert!(next == drag);
+			let left = x - next.projection().pan.0;
+			assert!(left <= 0. && left + next.size().0 >= viewport.0);
+		}
+		let moved = Sheet::covering(Some(drag), camera(340.), viewport);
+		assert_eq!(moved.camera, camera(340.));
+		let zoom = Camera { zoom: 0.75, ..moved.camera };
+		assert_eq!(Sheet::covering(Some(moved), zoom, viewport).size(), viewport);
+		let larger = (1220., 770.);
+		assert_eq!(Sheet::covering(Some(moved), moved.camera, larger).size(), larger);
+	}
 }

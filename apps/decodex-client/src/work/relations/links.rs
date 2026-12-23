@@ -2,11 +2,12 @@
 use super::{
 	Camera, ConnectionLabel, Edge, Graph, Inspection, Kind, Presentation, Route, card::Rect, groups,
 };
+use std::rc::Rc;
 
 pub(super) struct Link<'a> {
 	pub base: &'a Edge,
 	pub fact: &'a Edge,
-	pub route: &'a Route,
+	pub route: &'a Rc<Route>,
 	pub active: bool,
 	pub local: bool,
 	pub alpha: f32,

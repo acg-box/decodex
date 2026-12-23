@@ -1,4 +1,4 @@
-use super::{Kind, Mode, Presentation, Stage, camera::Target};
+use super::{Kind, Mode, Presentation, Stage, camera::Target, card};
 use crate::{
 	icon,
 	settings::{self, ink, muted},
@@ -129,8 +129,12 @@ pub(super) fn toolbar(s: Stage) -> View {
 		.child(
 			group()
 				.child(
-					button("Zoom out", move || s.zoom(s.camera.get_untracked().zoom - 0.05, None))
-						.child(text("−").text_size(px(12.)).text_color(|| rgb(ink()))),
+					button("Zoom out (minimum 5%)", move || {
+						s.zoom(s.camera.get_untracked().zoom - 0.05, None)
+					})
+					.disabled(move || s.camera.get().zoom <= card::MIN_ZOOM)
+					.disabled_style(|v| v.opacity(0.4))
+					.child(text("−").text_size(px(12.)).text_color(|| rgb(ink()))),
 				)
 				.child(
 					button("Reset zoom to 100%", move || s.zoom(1., None)).w(px(48.)).child(
@@ -141,8 +145,12 @@ pub(super) fn toolbar(s: Stage) -> View {
 					),
 				)
 				.child(
-					button("Zoom in", move || s.zoom(s.camera.get_untracked().zoom + 0.05, None))
-						.child(text("+").text_size(px(12.)).text_color(|| rgb(ink()))),
+					button("Zoom in (maximum 100%)", move || {
+						s.zoom(s.camera.get_untracked().zoom + 0.05, None)
+					})
+					.disabled(move || s.camera.get().zoom >= card::MAX_ZOOM)
+					.disabled_style(|v| v.opacity(0.4))
+					.child(text("+").text_size(px(12.)).text_color(|| rgb(ink()))),
 				),
 		)
 		.child(dynamic(|| {

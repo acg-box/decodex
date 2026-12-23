@@ -87,7 +87,7 @@ impl Curve {
 	}
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) struct Route {
 	pub curves: Vec<Curve>,
 	pub ink: Vec<Curve>,
@@ -427,7 +427,8 @@ struct Port {
 struct Grid<'a> {
 	x: Vec<f32>,
 	y: Vec<f32>,
-	cards: &'a [Card],
+	rows: Vec<Vec<&'a Card>>,
+	columns: Vec<Vec<&'a Card>>,
 }
 impl<'a> Grid<'a> {
 	fn new(cards: &'a [Card], start: Point, end: Point) -> Self {
@@ -444,7 +445,33 @@ impl<'a> Grid<'a> {
 		y.sort_by(f32::total_cmp);
 		y.dedup();
 
-		Self { x, y, cards }
+		// A horizontal step can only cross a card on that row. Index both
+		// axes once instead of scanning every card for every step of A*.
+		let spans = |ticks: &[f32], axis: usize| {
+			let mut bands = vec![Vec::new(); ticks.len()];
+			for card in cards {
+				let start = ticks.partition_point(|&v| v < card.bounds[axis]);
+				for (band, &v) in bands[start..].iter_mut().zip(&ticks[start..]) {
+					if v > card.bounds[axis + 2] {
+						break;
+					}
+					band.push(card);
+				}
+			}
+			bands
+		};
+		Self { rows: spans(&y, 1), columns: spans(&x, 0), x, y }
+	}
+
+	fn blocked(&self, state: usize, next: usize) -> bool {
+		let cell = state / 2;
+		let cards = if next.is_multiple_of(2) {
+			&self.rows[cell / self.x.len()]
+		} else {
+			&self.columns[cell % self.x.len()]
+		};
+		let (a, b) = (self.point(state), self.point(next));
+		cards.iter().any(|card| card.crosses(a, b))
 	}
 
 	fn point(&self, state: usize) -> Point {
@@ -511,14 +538,10 @@ impl<'a> Grid<'a> {
 			for (next, axis) in self.neighbors(state) {
 				let b = self.point(next);
 
-				if self.cards.iter().any(|card| card.crosses(a, b)) {
-					continue;
-				}
-
 				let next_cost =
 					cost + distance(a, b) + if axis == state % 2 { 0. } else { TURN_COST };
 
-				if next_cost < costs[next] {
+				if next_cost < costs[next] && !self.blocked(state, next) {
 					costs[next] = next_cost;
 					previous[next] = state;
 
@@ -846,6 +869,24 @@ mod tests {
 	use crate::work::relations::routing::{
 		self, CLEARANCE, Cache, Card, Curve, Edge, Ink, Kind, Node, Rc, Route,
 	};
+
+	#[test]
+	fn indexed_grid_preserves_obstacles_in_both_directions_and_at_card_edges() {
+		let cards =
+			[[-14., -3., 7., 15.], [3., 1., 12., 11.], [7., 11., 14., 12.], [7.0005, 4., 8., 9.]]
+				.map(|bounds| Card { key: String::new(), bounds, port_y: 0. });
+		let grid = routing::Grid::new(&cards, (-20., 8.), (25., 19.));
+		for state in 0..grid.x.len() * grid.y.len() * 2 {
+			for (next, _) in grid.neighbors(state) {
+				let (a, b) = (grid.point(state), grid.point(next));
+				assert_eq!(
+					grid.blocked(state, next),
+					cards.iter().any(|card| card.crosses(a, b)),
+					"{a:?} to {b:?}"
+				);
+			}
+		}
+	}
 
 	#[test]
 	fn character_connections_avoid_the_visible_speech_above_each_character() {

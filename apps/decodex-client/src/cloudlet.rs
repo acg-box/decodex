@@ -1,7 +1,9 @@
 //! Shared Cloudlets artwork. Keep the authored 40 × 32 grid and round translations
 //! in device pixels so a moving piece keeps exactly the same silhouette.
 mod motion;
+mod portrait;
 pub(crate) use motion::State;
+pub(crate) use portrait::graph_portrait;
 
 use crate::settings::{
 	self,
@@ -175,6 +177,7 @@ impl Traits {
 	}
 }
 
+#[derive(Clone, Copy)]
 struct Pixel {
 	rect: [f32; 4],
 	color: u32,
@@ -365,6 +368,69 @@ impl Drawing {
 	}
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct Grid {
+	unit: f32,
+	density: f32,
+}
+impl Grid {
+	fn new(edge: f32, density: f32) -> Self {
+		Self { unit: edge / 32., density }
+	}
+
+	fn snap(self, value: f32) -> f32 {
+		(value * self.density).round() / self.density
+	}
+
+	// Move an entire piece by one physical-pixel translation. Rounding after
+	// adding a subpixel pose would deform the outline as it moves.
+	fn offset(self, by: [f32; 2]) -> [f32; 2] {
+		by.map(|v| self.snap(v * self.unit))
+	}
+
+	fn rect(self, pixel: &Pixel, origin: [f32; 2], size: f32) -> [f32; 4] {
+		let [x, y, w, h] = pixel.rect;
+		let edge = |v: f32| {
+			let position = v * self.unit;
+			if pixel.angle == 0. { self.snap(position) } else { position }
+		};
+		let left = origin[0] + edge(x + w * (1. - size) / 2.);
+		let top = origin[1] + edge(y + h * (1. - size) / 2.);
+		let right = origin[0] + edge(x + w * (1. + size) / 2.);
+		let bottom = origin[1] + edge(y + h * (1. + size) / 2.);
+		[left, top, right - left, bottom - top]
+	}
+
+	fn paint(self, brush: &mut Painter, pixel: &Pixel, origin: [f32; 2], size: f32, opacity: f32) {
+		let [left, top, w, h] = self.rect(pixel, origin, size);
+		let a = alpha(opacity);
+		if a == 0 || w <= 0. || h <= 0. {
+			return;
+		}
+		let p = std::mem::take(brush).fill_color(rgba((pixel.color << 8) | a));
+		*brush = if pixel.angle == 0. {
+			p.fill_rect(px(left), px(top), px(w), px(h))
+		} else {
+			p.save()
+				.translate(px(left + w / 2.), px(top + h / 2.))
+				.rotate(pixel.angle)
+				.fill_rect(px(-w / 2.), px(-h / 2.), px(w), px(h))
+				.restore()
+		};
+	}
+}
+
+fn alpha(opacity: f32) -> u32 {
+	(opacity * 255.).round().clamp(0., 255.) as u32
+}
+
+impl Pixel {
+	fn eye(self, blink: bool) -> Self {
+		let [x, _, w, _] = self.rect;
+		if blink { Self { rect: [x, 17.3, w, 0.45], ..self } } else { self }
+	}
+}
+
 impl Drawing {
 	pub(crate) fn draw(
 		&self,
@@ -377,43 +443,14 @@ impl Drawing {
 	) {
 		let (state, seconds) = frame;
 		let pose = state.pose(seconds, self.held_right);
-		let scale = edge / 32.;
-		let snap = |value: f32| (value * density).round() / density;
+		let grid = Grid::new(edge, density);
+		let [x, y] = origin.map(|v| grid.snap(v));
 		let mut paint = |pixel: &Pixel, offset: [f32; 2], size: f32, opacity: f32| {
-			let [x, y, w, h] = pixel.rect;
-			// Move each part as one physical-pixel translation. Rounding every
-			// rectangle after adding a subpixel pose deforms the outline and
-			// creates redraws even when the part has not moved by a pixel.
-			let origin = [
-				snap(origin[0]) + snap(offset[0] * scale),
-				snap(origin[1]) + snap(offset[1] * scale),
-			];
-			let edge = |value| if pixel.angle == 0. { snap(value) } else { value };
-			let left = origin[0] + edge((x + w * (1. - size) / 2.) * scale);
-			let top = origin[1] + edge((y + h * (1. - size) / 2.) * scale);
-			let right = origin[0] + edge((x + w * (1. + size) / 2.) * scale);
-			let bottom = origin[1] + edge((y + h * (1. + size) / 2.) * scale);
-
-			let w = right - left;
-			let h = bottom - top;
-			let a = (opacity * alpha * 255.).round().clamp(0., 255.) as u32;
-			if a == 0 || w <= 0. || h <= 0. {
-				return;
-			}
-			let brush = std::mem::take(painter).fill_color(rgba((pixel.color << 8) | a));
-			*painter = if pixel.angle == 0. {
-				brush.fill_rect(px(left), px(top), px(w), px(h))
-			} else {
-				brush
-					.save()
-					.translate(px(left + w / 2.), px(top + h / 2.))
-					.rotate(pixel.angle)
-					.fill_rect(px(-w / 2.), px(-h / 2.), px(w), px(h))
-					.restore()
-			};
+			let [dx, dy] = grid.offset(offset);
+			grid.paint(painter, pixel, [x + dx, y + dy], size, opacity * alpha);
 		};
 		for (index, pixel) in self.particles.iter().enumerate() {
-			let particle = pose.particle(state, seconds, index);
+			let particle = state.particle(seconds, index);
 
 			paint(pixel, particle.offset, particle.size, particle.opacity);
 		}
@@ -425,21 +462,10 @@ impl Drawing {
 			}
 		}
 
-		let eye_offset = [pose.cloud[0] + pose.eyes[0], pose.cloud[1] + pose.eyes[1]];
+		let eye_offset = pose.eye_offset();
 
 		for eye in &self.eyes {
-			if pose.blink {
-				let [x, _, w, _] = eye.rect;
-
-				paint(
-					&Pixel { rect: [x, 17.3, w, 0.45], color: eye.color, angle: 0. },
-					eye_offset,
-					1.,
-					1.,
-				);
-			} else {
-				paint(eye, eye_offset, 1., 1.);
-			}
+			paint(&eye.eye(pose.blink), eye_offset, 1., 1.);
 		}
 	}
 }
@@ -457,7 +483,7 @@ fn pick<T>(seed: &str, category: &str, choices: &BTreeMap<String, T>) -> String 
 }
 
 /// Each graph actor owns its clock. A snapshot can update text without resetting the pose.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Actor {
 	state: State,
 	changed: Instant,

@@ -1,5 +1,5 @@
-//! Geometry changes on topology, display and camera changes. Avatar ticks repaint
-//! one overlay, without rebuilding the scene, redrawing labels or moving the chat.
+//! Geometry changes on topology, display and camera changes. Portraits keep their
+//! own clocks and move independently of the graph, labels and chat.
 use super::{
 	Camera, Client, GRID, Graph, Layout, Mode, Presentation,
 	camera::Target,
@@ -8,21 +8,14 @@ use super::{
 	geometry::{Cache, Plan, Positions},
 	paint,
 };
-use crate::{
-	cloudlet::{Actor, ColorScheme, Drawing},
-	settings::reduced_motion,
-};
+use crate::{cloudlet::Actor, settings::reduced_motion};
 use nsh_core::prelude::{
 	Accessible, Bounds, Interactive, KeyEvent, Memo, MouseEvent, ParentElement, PinchEvent, Point,
 	Points, PressEvent, ResponderEvent, Signal, Stored, Styled, TouchClaim, View, WheelEvent,
 	computed, effect, global, next_frame, pixel_ratio, px, signal, spawn, stored, untracked, view,
 	when,
 };
-use std::{
-	collections::BTreeMap,
-	rc::Rc,
-	time::{Duration, Instant},
-};
+use std::{collections::BTreeMap, rc::Rc, time::Instant};
 
 #[derive(Clone)]
 pub(super) struct Frame(pub Rc<Graph>);
@@ -82,11 +75,6 @@ pub(super) struct Preferences {
 	pub presentation: Presentation,
 	pub legend: bool,
 	pub metric: Option<super::usage::Metric>,
-}
-pub(super) struct Sprite {
-	pub actor: Actor,
-	pub drawing: Drawing,
-	pub theme: ColorScheme,
 }
 // A refit can change the zoom and rerun layout during the same switch.
 // Preserve the screen positions and clock across those updates.
@@ -156,7 +144,7 @@ pub(super) struct Stage {
 	pub picture: Signal<Frame>,
 	pub picked: Signal<Inspection>,
 	pub hover: Signal<Option<String>>,
-	pub actors: Stored<BTreeMap<String, Sprite>>,
+	pub actors: Stored<BTreeMap<String, Actor>>,
 	pub travel: Signal<Option<Rc<Travel>>>,
 	pub positions: Signal<Positions>,
 	parked: Stored<BTreeMap<(Mode, Presentation), Positions>>,
@@ -262,21 +250,14 @@ impl Stage {
 		let stage = self;
 		effect(move || {
 			let source = stage.source.get();
-			let theme = ColorScheme::current();
 			let now = Instant::now();
 			stage.actors.with(|actors| {
 				actors.retain(|key, _| source.rows.iter().any(|r| r.key == *key));
 				for row in &source.rows {
-					let sprite = actors.entry(row.key.clone()).or_insert_with(|| Sprite {
-						actor: Actor::new(&row.key, &row.status, now),
-						drawing: Drawing::new(&row.key, theme),
-						theme,
-					});
-					if sprite.theme != theme {
-						sprite.theme = theme;
-						sprite.drawing = Drawing::new(&row.key, theme);
-					}
-					sprite.actor.update(&row.status, now);
+					actors
+						.entry(row.key.clone())
+						.or_insert_with(|| Actor::new(&row.key, &row.status, now))
+						.update(&row.status, now);
 				}
 			});
 		});
@@ -338,8 +319,9 @@ impl Stage {
 			let reduced = reduced_motion();
 			let density = pixel_ratio();
 			let text_scale = nsh_core::prelude::font_scale();
-			let _ = zoom.get();
-			let weight = presence.get();
+			// Full-size cards never use the overview fade. Do not re-run layout
+			// and routing on every frame of a fade that is no longer visible.
+			let weight = if Layout::new(zoom.get()).overview() { presence.get() } else { 1. };
 			let _ = stage.frame_id.get();
 			let _ = crate::settings::font_family();
 			if viewport.0 < 1. || viewport.1 < 1. {
@@ -372,7 +354,11 @@ impl Stage {
 				let now = Instant::now();
 				let mut graph = stage.placement.with(|cache| {
 					let mut layout = Layout::new(stage.camera.get_untracked().zoom);
-					if layout.overview() {
+					if previous.0.nodes.is_empty() {
+						// The default camera has never been on screen. Start the first
+						// visible frame at fit, then animate changes from that frame.
+						presence.set(layout.card_presence());
+					} else if layout.overview() {
 						layout = layout.with_presence(weight, weight != layout.card_presence());
 					}
 					cache.build(&source, plan, layout, now)
@@ -789,29 +775,6 @@ pub(super) fn panel(client: Client) -> View {
 	crate::settings::retain_controls();
 	let stage = Stage::new(client, data::observe(client));
 	let panel_height = signal(0_f32);
-	let time = signal(Instant::now());
-	effect(move || {
-		if !client.visible.get() || reduced_motion() {
-			return;
-		}
-		let active = stage
-			.source
-			.with(|s| (!s.rows.is_empty()).then(|| s.rows.iter().any(|r| r.status == "Running")));
-		let Some(active) = active else { return };
-		spawn(async move {
-			loop {
-				if !active {
-					nsh_core::prelude::timer(Duration::from_millis(42)).await;
-				}
-
-				let now = next_frame().await;
-
-				#[cfg(feature = "desktop-benchmark")]
-				crate::workspace::benchmark::refresh::Probe::Actors.frame(now);
-				time.set(now);
-			}
-		});
-	});
 	let canvas = view()
 		.relative()
 		.w_full()
@@ -859,7 +822,7 @@ pub(super) fn panel(client: Client) -> View {
 			}
 		})
 		.on_key_down(move |e: &KeyEvent| stage.key(e))
-		.child(paint::layers(stage, time));
+		.child(paint::layers(stage));
 	let empty = computed(move || {
 		stage.source.with(|s| s.rows.is_empty())
 			&& client.connected.get()

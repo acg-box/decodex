@@ -3,8 +3,8 @@ use super::{BTreeMap, BTreeSet, Graph, Mode, Node, Presentation, Stage, card};
 use crate::settings;
 use nsh_core::prelude::{
 	AccessibilityRole, Accessible, Interactive, IntoElement, Painter, ParentElement, PointerEvents,
-	ResponderEvent, Styled, TouchClaim, View, canvas, computed, dynamic, px, rgb, rgba, stored,
-	text, view, when,
+	ResponderEvent, Styled, TouchClaim, View, computed, dynamic, px, rgb, rgba, stored, text, view,
+	when,
 };
 
 const WIDTH: f32 = 184.;
@@ -275,12 +275,9 @@ pub(super) fn panel(stage: Stage) -> impl IntoElement {
 				.overflow_hidden()
 				.label("Graph overview. Click an area or drag the view rectangle to move.")
 				.test_id("relations-minimap")
-				.child(
-					canvas(move || project.get().map_or_else(Painter::new, |p| draw(stage, p)))
-						.absolute()
-						.inset_0()
-						.pointer_events(PointerEvents::None),
-				)
+				.child(super::paint::layer(move || {
+					project.get().map_or_else(Painter::new, |p| draw(stage, p))
+				}))
 				// Keep the map and its shortcut buttons as siblings. A label has
 				// its own local origin and must not also start a map drag.
 				.child(
