@@ -6,6 +6,7 @@ mod journal;
 
 #[cfg(target_os = "macos")] use std::path::PathBuf;
 use std::{
+	cell::Cell,
 	collections::HashMap,
 	future::Future,
 	sync::mpsc::{self, Receiver},
@@ -1277,6 +1278,11 @@ fn render_row(
 			.children(chips.into_iter().map(|chip| chip.content))
 			.into_any_element()
 	};
+	let reveal = menu.is_some()
+		&& feedback.is_some()
+		&& (state.receipt.is_some()
+			|| state.consuming.is_some()
+			|| matches!(state.status, CardStatus::Blocked(_)));
 
 	Some(
 		gpui::div()
@@ -1287,8 +1293,44 @@ fn render_row(
 			.gap(gpui::px(if menu.is_some() { 4. } else { 8. }))
 			.child(strip)
 			.children(notice())
+			.when(reveal, |row| reveal_menu_result(row, account))
 			.into_any_element(),
 	)
+}
+
+/// Keep a new result with the visible card while its disclosure grows. Once
+/// the result fits, leave subsequent scrolling to the user.
+fn reveal_menu_result(row: Div, account: &AccountDto) -> Div {
+	let key = SharedString::from(format!("reset-result-{}", account.account_id.as_str()));
+
+	row.on_children_prepainted(move |children, w, cx| {
+		let [cards, notice] = children.as_slice() else { return };
+		let done = w.use_keyed_state(key.clone(), cx, |_, _| Cell::new(false));
+		let done = done.read(cx);
+
+		if done.get() {
+			return;
+		}
+
+		let clip = w.content_mask().bounds;
+
+		if !clip.intersects(cards) || cards.top() < clip.top() || notice.bottom() <= clip.bottom() {
+			done.set(true);
+
+			return;
+		}
+
+		if let Some(focus) = w.take_autoscroll()
+			&& !focus.intersects(cards)
+		{
+			done.set(true);
+			w.request_autoscroll(focus);
+
+			return;
+		}
+
+		w.request_autoscroll(cards.union(notice));
+	})
 }
 
 fn terminal(state: ResetCardOperationResult) -> bool {
@@ -2432,6 +2474,79 @@ mod render_tests {
 		w.simulate_click(date.center(), Default::default());
 
 		assert!(shell.read_with(w, |s, _| s.reset_cards.confirmation.is_none()));
+	}
+
+	#[gpui::test]
+	fn a_short_menu_reveals_the_reset_warning_without_trapping_scroll(cx: &mut TestAppContext) {
+		cx.update(crate::shell::bind_keys);
+
+		let (shell, _) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
+		let layout = Rc::new(RefCell::new(None));
+		let capture = layout.clone();
+		let (panel, w) = cx.add_window_view(|_, cx| {
+			MenuBarPanel::new(shell.downgrade(), cx).with_layout(Rc::new(move |_, layout| {
+				capture.replace(layout.cards.get(1).cloned());
+			}))
+		});
+
+		shell.update(w, |s, cx| {
+			s.visual_accounts_and_health();
+			s.accounts.accounts.truncate(1);
+
+			s.menu_accounts.visible = true;
+
+			cx.notify();
+		});
+
+		panel.update(w, |p, cx| p.set_available_height(250., cx));
+
+		settle(w);
+
+		let account = layout.borrow().clone().unwrap();
+		let pointer = account.bounds.origin + gpui::point(gpui::px(35.), gpui::px(14.));
+		let action = "reset-card-70000000-0000-4000-8000-000000000001-0";
+		let detail = "reset-card-feedback-70000000-0000-4000-8000-000000000001";
+
+		w.simulate_click(pointer, Default::default());
+
+		settle(w);
+
+		for _ in 0..12 {
+			w.simulate_keystrokes("tab");
+
+			settle(w);
+
+			if w.debug_bounds(action).unwrap().bottom()
+				<= layout.borrow().as_ref().unwrap().clip.bottom()
+			{
+				break;
+			}
+		}
+
+		let viewport = layout.borrow().as_ref().unwrap().clip;
+		let card = w.debug_bounds(action).unwrap();
+
+		assert!(card.bottom() <= viewport.bottom(), "{card:?} in {viewport:?}");
+
+		show_progress(&shell, w, super::Progress::Resetting, 0);
+		show_progress(&shell, w, super::Progress::Checking, 0);
+		settle(w);
+
+		let viewport = layout.borrow().as_ref().unwrap().clip;
+		let warning = w.debug_bounds(detail).unwrap();
+
+		assert!(w.debug_bounds(action).unwrap().top() >= viewport.top());
+		assert!(warning.bottom() <= viewport.bottom(), "{warning:?} in {viewport:?}");
+
+		w.simulate_event(gpui::ScrollEvent {
+			position: viewport.center(),
+			delta: gpui::ScrollDelta::Lines(gpui::point(0., 80.)),
+			..Default::default()
+		});
+
+		settle(w);
+
+		assert!(w.debug_bounds(detail).unwrap().bottom() > viewport.bottom());
 	}
 
 	#[gpui::test]
