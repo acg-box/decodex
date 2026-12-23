@@ -94,32 +94,6 @@ fn scopes(mut p: Painter, graph: &super::Graph, cam: Camera, l: Layout, focus: &
 	p
 }
 
-fn counters(mut p: Painter, hud: &super::data::Brief, l: Layout, center: f32, top: f32) -> Painter {
-	let width = hud.hud_width(l);
-	let y = top + l.spacing(card::PORTRAIT_HEIGHT) + l.gap();
-	let left = center - width / 2.;
-	let line = l.metric_line();
-	let values = [hud.tokens.map(|n| n as f64), hud.time().map(|t| t as f64), hud.rate()];
-	let colors = [palette().blue, palette().amber, palette().green];
-	let limits = [2_000_000., 1_800_000., 100.];
-	p = typeface(p, l.metric_size());
-	for (i, label) in hud.labels().iter().enumerate() {
-		let y = y + i as f32 * line;
-		p = p.fill_color(rgba((colors[i] << 8) | 15)).fill_rect(left, y, width, line - l.gap());
-		if let Some(v) = values[i] {
-			let amount = l.pixel((width - 1.) * (v / limits[i]).clamp(0., 1.) as f32);
-			p = p.fill_color(rgba((colors[i] << 8) | 66)).fill_rect(
-				left + 0.5,
-				y + 0.5,
-				amount,
-				line - l.gap() - 1.,
-			);
-		}
-		p = p.fill_color(rgb(ink())).fill_text(label, center, y + line / 2.);
-	}
-	p
-}
-
 fn overview_point(
 	mut p: Painter,
 	node: &Node,
@@ -220,19 +194,17 @@ fn foreground(stage: Stage) -> Painter {
 				.stroke()
 				.restore();
 		}
-		if !l.overview() {
-			p = counters(p, &row.brief, l, center, top);
+		if !l.overview()
+			&& let Some(label) = stage.options.get().metric.and_then(|m| m.label(&row.brief))
+		{
+			let y = top + l.spacing(card::PORTRAIT_HEIGHT) + l.gap() + l.metric_line() / 2.;
+			p = typeface(p, l.metric_size()).fill_color(rgb(muted())).fill_text(&label, center, y);
 		}
 		if picked.actor_key() != Some(node.key.as_str())
 			&& let Some([_, y, _, _]) = node.identity
 		{
 			let y = rect.y + y * scale + l.title_line() / 2.;
-			let captions = if l.activity_visible() {
-				lines(&node.assignment, l.caption_width(), l.activity_size())
-			} else {
-				vec![]
-			};
-			let body = captions.iter().map(|s| width(s, l.activity_size())).fold(0., f32::max);
+			let body = width(&node.assignment, l.title_size());
 			let number = width(&row.number, l.title_size());
 			let text_width = number + 7. + if body > 0. { 6. + body } else { 0. };
 			let start = center - text_width / 2.;
@@ -245,12 +217,8 @@ fn foreground(stage: Stage) -> Painter {
 				.text_align(CanvasTextAlign::Left)
 				.fill_color(rgb(muted()))
 				.fill_text(&row.number, start + 7., y);
-			for (i, line) in captions.iter().enumerate() {
-				p = p.fill_color(rgb(ink())).fill_text(
-					line,
-					start + number + 13.,
-					y + l.title_line() * i as f32,
-				);
+			if !node.assignment.is_empty() {
+				p = p.fill_color(rgb(ink())).fill_text(&node.assignment, start + number + 13., y);
 			}
 			p = p.restore();
 		}
@@ -277,42 +245,26 @@ fn speech(mut p: Painter, node: &Node, cam: Camera, l: Layout) -> Painter {
 		}
 		let y = y + line.y * l.activity_line() / LINE;
 		let tone = match line.kind {
-			OperationKind::Result => palette().green,
+			OperationKind::Result => continue,
 			OperationKind::Question => palette().amber,
-			_ => muted(),
-		};
-		let mark = match line.kind {
-			OperationKind::Result => "✓",
-			OperationKind::Question => "?",
-			OperationKind::Message => "↳",
-			OperationKind::Action => "›_",
+			OperationKind::Message | OperationKind::Action => ink(),
 		};
 		p = p.save().global_alpha(line.opacity);
-		if line.kind != OperationKind::Result {
-			p = p
-				.fill_color(rgba(palette().surface_raised_material))
-				.begin_path()
-				.round_rect(box_at(x, y, w, h), px(8.))
-				.fill()
-				.begin_path()
-				.move_to(center - tip, y + h)
-				.line_to(center, y + h + tip)
-				.line_to(center + tip, y + h)
-				.fill();
-		}
+		p = p
+			.fill_color(rgba(palette().surface_raised_material))
+			.begin_path()
+			.round_rect(box_at(x, y, w, h), px(8.))
+			.fill()
+			.begin_path()
+			.move_to(center - tip, y + h)
+			.line_to(center, y + h + tip)
+			.line_to(center + tip, y + h)
+			.fill();
 		p = typeface(p.begin_path().rect(box_at(x, y, w, h)).clip(), l.activity_size());
 		let baseline = y + pad + l.activity_line() / 2.;
-		p = p
-			.fill_color(rgb(tone))
-			.fill_text(mark, x + pad + l.title_size() / 2., baseline)
-			.text_align(CanvasTextAlign::Left)
-			.fill_color(rgb(ink()));
+		p = p.fill_color(rgb(tone));
 		for (i, part) in lines(&line.text, l.text_width(), l.activity_size()).iter().enumerate() {
-			p = p.fill_text(
-				part,
-				x + pad + l.title_size() + 5.,
-				baseline + l.activity_line() * i as f32,
-			);
+			p = p.fill_text(part, center, baseline + l.activity_line() * i as f32);
 		}
 		p = p.restore();
 	}
@@ -659,12 +611,7 @@ pub(super) fn selection(stage: Stage) -> View {
 			let font = layout.title_size();
 			let line = layout.title_line();
 			let badge = layout.team_icon_size();
-			let goal = if layout.activity_visible() {
-				lines(&node.assignment, layout.caption_width(), font)
-			} else {
-				vec![]
-			};
-			let task_width = goal.iter().map(|s| width(s, font)).fold(0., f32::max);
+			let task_width = width(&node.assignment, font);
 			let label = |s: String, color| {
 				text(s)
 					.allow_font_scaling(false)
@@ -728,6 +675,8 @@ pub(super) fn selection(stage: Stage) -> View {
 							.child(label(n, muted())),
 					)
 				})
-				.child(view().ml(px(6.)).children(goal.into_iter().map(|s| label(s, ink()))))
+				.when(task_width > 0., |v| {
+					v.child(label(node.assignment.clone(), ink()).ml(px(6.)))
+				})
 		}))
 }

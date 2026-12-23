@@ -26,6 +26,18 @@ impl Camera {
 		self.pan = (size.0 / 2. - anchor.0 * self.zoom, size.1 / 2. - anchor.1 * self.zoom);
 	}
 
+	/// Pan just enough to keep the selected portrait and its name in view.
+	/// A manual zoom must survive selection and inspector resizing.
+	pub fn reveal(&mut self, [left, top, right, bottom]: [f32; 4], (w, h): (f32, f32)) {
+		let adjust = |pan: f32, start: f32, end: f32, size: f32| {
+			let inset = FRAME_INSET.min(size / 8.);
+			let min = inset - start * self.zoom;
+			let max = size - inset - end * self.zoom;
+			if min > max { (min + max) / 2. } else { pan.clamp(min, max) }
+		};
+		self.pan = (adjust(self.pan.0, left, right, w), adjust(self.pan.1, top, bottom, h));
+	}
+
 	pub fn zoom_around(&mut self, next: f32, center: (f32, f32)) {
 		let old = self.zoom;
 		let next = next.clamp(MIN_ZOOM, MAX_ZOOM);
@@ -147,6 +159,19 @@ mod tests {
 			assert!((camera.pan.1 + target.1 * camera.zoom - size.1 / 2.).abs() < 0.01);
 		}
 	}
+	#[test]
+	fn an_inspector_or_a_keyboard_pick_reveals_the_selection_without_resetting_zoom() {
+		let mut camera = Camera { zoom: 0.5, pan: (-150., -75.) };
+		let viewport = (400., 180.);
+		camera.reveal([200., 160., 460., 240.], viewport);
+		assert_eq!(camera.pan, (-84., -64.));
+		camera.reveal([100., 50., 2200., 800.], viewport);
+		assert_eq!(camera.pan, (-375., -122.5));
+		camera.reveal([1000., 340., 1260., 390.], viewport);
+		assert_eq!(camera.pan, (-375., -122.5));
+		assert_eq!(camera.zoom, 0.5);
+	}
+
 	#[test]
 	fn wheel_zoom_keeps_the_cursor_over_the_same_world_point() {
 		let mut camera = Camera { zoom: 0.75, pan: (20., -30.) };

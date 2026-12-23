@@ -81,8 +81,7 @@ pub(super) struct Preferences {
 	pub mode: Mode,
 	pub presentation: Presentation,
 	pub legend: bool,
-	pub metric: usize,
-	pub usage: bool,
+	pub metric: Option<super::usage::Metric>,
 }
 pub(super) struct Sprite {
 	pub actor: Actor,
@@ -130,7 +129,7 @@ struct Arrangement {
 	camera: Signal<Camera>,
 	viewport: Signal<(f32, f32)>,
 	positions: Signal<Positions>,
-	parked: Stored<Positions>,
+	parked: Stored<BTreeMap<(Mode, Presentation), Positions>>,
 	layout_viewport: Stored<(f32, f32)>,
 	fixed: Stored<bool>,
 }
@@ -140,7 +139,7 @@ impl Default for Arrangement {
 			camera: signal(Camera::default()),
 			viewport: signal((0., 0.)),
 			positions: signal(Positions::new()),
-			parked: stored(Positions::new()),
+			parked: stored(BTreeMap::new()),
 			layout_viewport: stored((0., 0.)),
 			fixed: stored(false),
 		}
@@ -160,7 +159,7 @@ pub(super) struct Stage {
 	pub actors: Stored<BTreeMap<String, Sprite>>,
 	pub travel: Signal<Option<Rc<Travel>>>,
 	pub positions: Signal<Positions>,
-	parked: Stored<Positions>,
+	parked: Stored<BTreeMap<(Mode, Presentation), Positions>>,
 	pub menu: Signal<bool>,
 	placement: Stored<Cache>,
 	layout_viewport: Stored<(f32, f32)>,
@@ -311,15 +310,27 @@ impl Stage {
 	fn bind_layout(self) {
 		let stage = self;
 		let source = stage.source;
-		let modes = computed(move || stage.options.with(|p| (p.mode, p.presentation)));
+		let modes = computed(move || stage.options.with(|p| (p.mode, p.presentation, p.metric)));
 		let zoom = computed(move || stage.camera.get().zoom);
 		let presence = crate::motion::extent(move || Layout::new(zoom.get()).card_presence(), 200.);
 		stage.bind_actors();
 		stage.observe_connection();
 		effect(move || {
+			let picked = stage.picked.get();
+			if stage.fixed.get()
+				&& let Some(key) = picked.actor_key()
+			{
+				let frame = stage.picture.get_untracked();
+				let viewport = stage.viewport.get_untracked();
+				if let Some(node) = frame.0.nodes.iter().find(|n| n.key == key) {
+					stage.camera.update(|c| c.reveal(node.visible_bounds(), viewport));
+				}
+			}
+		});
+		effect(move || {
 			let source = source.get();
 			let viewport = stage.viewport.get();
-			let (mode, presentation) = modes.get();
+			let (mode, presentation, metric) = modes.get();
 			let positions = stage.positions.get();
 			let reduced = reduced_motion();
 			let density = pixel_ratio();
@@ -343,6 +354,7 @@ impl Stage {
 				}
 				let layout_viewport = stage.layout_viewport.get();
 				let plan = Plan {
+					metric,
 					viewport: layout_viewport,
 					mode,
 					presentation,
@@ -415,24 +427,37 @@ impl Stage {
 	}
 
 	pub fn switch_layout(self, next: Mode) {
-		if self.options.get_untracked().mode == next {
-			return;
-		}
-		self.positions.set(Positions::new());
-		self.hover.set(None);
-		self.drag.replace(None);
-		self.options.update(|p| p.mode = next);
+		self.switch(next, self.options.get_untracked().presentation);
 	}
 
 	pub fn switch_presentation(self, next: Presentation) {
-		if self.options.get_untracked().presentation == next {
+		self.switch(self.options.get_untracked().mode, next);
+	}
+
+	fn switch(self, mode: Mode, presentation: Presentation) {
+		let previous = self.options.get_untracked();
+		let from = (previous.mode, previous.presentation);
+		let to = (mode, presentation);
+		if from == to {
 			return;
 		}
-		let parked = self.parked.replace(self.positions.get_untracked());
-		self.positions.set(parked);
+		// Placements are in the coordinate system of one layout and presentation.
+		// A moved node must not pin a different layout to the old viewport.
+		let restored = self.parked.with(|parked| {
+			parked.insert(from, self.positions.get_untracked());
+			parked.remove(&to).unwrap_or_default()
+		});
 		self.hover.set(None);
 		self.drag.replace(None);
-		self.options.update(|p| p.presentation = next);
+		self.zoom_anchor.replace(None);
+		if previous.mode != mode {
+			self.fixed.replace(false);
+		}
+		self.positions.set(restored);
+		self.options.update(|p| {
+			p.mode = mode;
+			p.presentation = presentation;
+		});
 	}
 
 	fn anchor(self, graph: &Graph, viewport: (f32, f32), portrait: bool) -> Option<&super::Node> {
@@ -471,6 +496,12 @@ impl Stage {
 			} else {
 				camera.pan.0 += (next.0 - previous.0) / 2.;
 				camera.pan.1 += (next.1 - previous.1) / 2.;
+				if (next.0 < previous.0 || next.1 < previous.1)
+					&& let Some(key) = self.picked.get_untracked().actor_key()
+					&& let Some(node) = graph.0.nodes.iter().find(|n| n.key == key)
+				{
+					camera.reveal(node.visible_bounds(), next);
+				}
 			}
 			self.camera.set(camera);
 		}
@@ -501,6 +532,7 @@ impl Stage {
 			&self.source.get_untracked(),
 			Plan {
 				mode: options.mode,
+				metric: options.metric,
 				presentation: options.presentation,
 				positions: &positions,
 				viewport: self.layout_viewport.get(),
@@ -858,7 +890,7 @@ pub(super) fn panel(client: Client) -> View {
 		.child(when(
 			move || {
 				!empty.get()
-					&& !stage.options.get().usage
+					&& stage.options.get().metric.is_some()
 					&& panel_height.get() >= super::MIN_DISTRIBUTION_HEIGHT
 			},
 			move || super::usage::distribution(stage),

@@ -71,6 +71,12 @@ fn the_graph_follows_only_the_current_review_and_keeps_native_requests_actionabl
 	let source = project(&snapshot, &children, &briefs);
 	assert_eq!(source.rows[1].task, "Screen reader review");
 	assert_eq!(source.rows[0].operations()[0].text, "Waiting for review");
+	let owner_phase = |s: &decodex_protocol::AgentSnapshotDto,
+	                   children: &[NativeAgentDto],
+	                   briefs: &HashMap<String, Brief>| {
+		lead_review(&s.work_items[0], children, briefs).map(|(_, phase)| phase.label())
+	};
+	assert_eq!(owner_phase(&snapshot, &children["owner"], &briefs), Some("Waiting for review"));
 	assert_eq!(source.rows[1].operations()[0].text, "Reviewing");
 	children.get_mut("owner").unwrap()[0].status = "idle".into();
 	page.terminal_turns.insert(
@@ -88,7 +94,9 @@ fn the_graph_follows_only_the_current_review_and_keeps_native_requests_actionabl
 		project(&snapshot, &children, &briefs).rows[0].operations()[0].text,
 		"Assessing findings"
 	);
+	assert_eq!(owner_phase(&snapshot, &children["owner"], &briefs), Some("Assessing findings"));
 	snapshot.work_items[0].active_turn_id = Some("next".into());
+	assert_eq!(owner_phase(&snapshot, &children["owner"], &briefs), None);
 	assert!(project(&snapshot, &children, &briefs).rows[0].operations().is_empty());
 	briefs.get_mut("lead").unwrap().operation = Some(Operation {
 		id: "question".into(),

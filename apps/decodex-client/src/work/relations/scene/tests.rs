@@ -1,5 +1,5 @@
 use super::{
-	Client, Inspection, Stage, controls,
+	Client, Inspection, Mode, Presentation, Stage, controls,
 	data::{Row, Source},
 };
 use nsh_core::{ApproxTextEngine, Core, MountBatch, MountItem, element::Root, prelude::*};
@@ -12,6 +12,14 @@ impl Component for Dock {
 
 	fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
 		let client = Client::new();
+		for content in [
+			"Read three files.\nReview access.\nLast step.",
+			"確認已經完成的項目".repeat(20).as_str(),
+		] {
+			let rows = super::super::geometry::lines(content, 130., 12.);
+			assert_eq!(rows.len(), 2);
+			assert!(rows[1].ends_with('…'));
+		}
 		let open = signal(true);
 		let source = computed(|| {
 			Rc::new(Source {
@@ -52,6 +60,30 @@ impl Component for Dock {
 						crate::workspace::expand_dock();
 						stage
 							.measure(&Bounds::new(point(px(0.), px(0.)), size(px(388.), px(520.))));
+					}))
+					.child(controls::button("Move A5", move || {
+						stage.manual();
+						stage.positions.update(|p| {
+							p.insert("A5".into(), (280., 160.));
+						});
+					}))
+					.child(controls::button("Group", move || stage.switch_layout(Mode::Grouped)))
+					.child(controls::button("Tree view", move || stage.switch_layout(Mode::Tree)))
+					.child(controls::button("Gather", move || {
+						stage.switch_presentation(Presentation::Together)
+					}))
+					.child(controls::button("Separate", move || {
+						stage.switch_presentation(Presentation::Links)
+					}))
+					.child(text(move || {
+						let _ = stage.options.get();
+						let moved = stage.positions.with(|p| p.get("A5") == Some(&(280., 160.)));
+						match (stage.fixed.get(), moved) {
+							(true, true) => "Manually positioned",
+							(false, true) => "Position restored in frame",
+							(false, false) => "Automatic frame",
+							_ => "Pinned camera",
+						}
 					}))
 					.child(controls::button("Shorten", move || {
 						stage.viewport.set((340., 44.));
@@ -131,6 +163,12 @@ fn a_narrow_dock_keeps_its_zoom_target_across_reopening_and_can_frame_everyone()
 	assert!(has(&enlarged, "Focused in expanded Dock"));
 	let framed = press(&restored, "Frame agents (minimum 5%)");
 	assert!(has(&framed, "All six visible"));
+	assert!(has(&press(&restored, "Move A5"), "Manually positioned"));
+	assert!(has(&press(&restored, "Group"), "Automatic frame"));
+	press(&restored, "Gather");
+	press(&restored, "Tree view");
+	assert!(has(&press(&restored, "Separate"), "Position restored in frame"));
+	press(&restored, "Restore automatic layout");
 	let short = press(&restored, "Shorten");
 	assert!(has(&short, "Visible above the legend"));
 }

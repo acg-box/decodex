@@ -5,7 +5,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use decodex_protocol::{
-	AgentDispatchStateDto as Dispatch, AgentReviewActivity as Step, NativeAgentDto,
+	AgentDispatchStateDto as Dispatch, AgentReviewActivity as Step, AgentWorkItemDto,
+	NativeAgentDto,
 };
 use nsh_core::prelude::{Memo, computed, use_context};
 
@@ -84,6 +85,18 @@ pub(in crate::work) fn assignment(
 	Some((title(brief.review.as_ref()?, true)?, child_phase(child, brief).label()))
 }
 
+fn reviewers<'a>(
+	thread: &'a str,
+	agents: &'a [NativeAgentDto],
+	briefs: &'a HashMap<String, Brief>,
+) -> impl Iterator<Item = (&'a NativeAgentDto, &'a Step, Phase)> {
+	agents.iter().filter(move |a| a.parent_thread_id == thread).filter_map(|child| {
+		let brief = briefs.get(&child.thread_id)?;
+		let step @ Step::Reviewer { .. } = brief.review.as_ref()? else { return None };
+		Some((child, step, child_phase(child, brief)))
+	})
+}
+
 fn lead_phase(
 	thread: &str,
 	step: &Step,
@@ -95,12 +108,8 @@ fn lead_phase(
 		return Phase::Idle;
 	}
 	let mut reported = false;
-	for agent in agents.iter().filter(|a| a.parent_thread_id == thread) {
-		let Some(brief) = briefs.get(&agent.thread_id) else { continue };
-		if !matches!(brief.review, Some(Step::Reviewer { .. })) {
-			continue;
-		}
-		match child_phase(agent, brief) {
+	for (_, _, phase) in reviewers(thread, agents, briefs) {
+		match phase {
 			Phase::Reported => reported = true,
 			Phase::Paused => {},
 			_ => return Phase::Waiting,
@@ -142,6 +151,48 @@ pub(super) fn annotate(
 	}
 }
 
+fn lead_review(
+	work: &AgentWorkItemDto,
+	agents: &[NativeAgentDto],
+	briefs: &HashMap<String, Brief>,
+) -> Option<(String, Phase)> {
+	let thread = work.codex_thread_id.as_ref()?;
+	let brief = briefs.get(thread)?;
+	if work.active_turn_id.as_ref().is_some_and(|turn| turn != &brief.turn) || brief.has_question()
+	{
+		return None;
+	}
+	let step = brief.review.as_ref()?;
+	let running = matches!(work.dispatch_state, Dispatch::Running | Dispatch::Dispatching);
+	Some((title(step, false)?, lead_phase(thread, step, running, agents, briefs)))
+}
+
+/// A waiting parent still has a running native turn. Show the more specific
+/// reason when the graph and inspector share a current review observation.
+pub(in crate::work) struct OwnerReview {
+	pub status: &'static str,
+	pub waiting_on: Vec<(NativeAgentDto, String)>,
+}
+
+pub(in crate::work) fn owner_review(work: &AgentWorkItemDto) -> Option<OwnerReview> {
+	let roster = use_context::<Roster>()?.0.get().filter(|c| c.owner == work.id && !c.partial)?;
+	use_context::<Observations>()?.0.with(|briefs| {
+		let (_, phase) = lead_review(work, &roster.agents, briefs)?;
+		let mut waiting_on = Vec::new();
+		if phase == Phase::Waiting {
+			let thread = work.codex_thread_id.as_deref()?;
+			for (child, step, state) in reviewers(thread, &roster.agents, briefs) {
+				if !matches!(state, Phase::Paused | Phase::Reported)
+					&& let Some(name) = title(step, true)
+				{
+					waiting_on.push((child.clone(), name));
+				}
+			}
+		}
+		Some(OwnerReview { status: phase.label(), waiting_on })
+	})
+}
+
 // The activity indicator already observes these sources. Opening the inspector
 // must not start a second poller or read any plugin files.
 pub(in crate::work) fn current(client: Client) -> Memo<Vec<Entry>> {
@@ -153,7 +204,9 @@ pub(in crate::work) fn current(client: Client) -> Memo<Vec<Entry>> {
 		let Some(snapshot) = client.snapshot.get() else { return rows };
 		let Some(id) = client.selected.get() else { return rows };
 		let Some(work) = snapshot.work_items.iter().find(|w| w.id == id) else { return rows };
-		let Some(thread) = &work.codex_thread_id else { return rows };
+		if work.codex_thread_id.is_none() {
+			return rows;
+		}
 		if snapshot.connection_initializing || snapshot.archived_work_ids.contains(&id) {
 			return rows;
 		}
@@ -181,25 +234,18 @@ pub(in crate::work) fn current(client: Client) -> Memo<Vec<Entry>> {
 					summary,
 				});
 			}
-			if let Some(brief) = briefs.get(thread)
-				&& work.active_turn_id.as_ref().is_none_or(|t| t == &brief.turn)
-				&& let Some(step) = &brief.review
-				&& let Some(title) = title(step, false)
-				&& !snapshot.pending_events.iter().any(|e| e.work_item_id == id)
+			if !snapshot.pending_events.iter().any(|e| e.work_item_id == id)
 				&& !super::has_request(client, &id)
+				&& let Some((title, phase)) = lead_review(work, &agents, briefs)
+				&& phase != Phase::Waiting
 			{
-				let running =
-					matches!(work.dispatch_state, Dispatch::Running | Dispatch::Dispatching);
-				let phase = lead_phase(thread, step, running, &agents, briefs);
-				if phase != Phase::Waiting {
-					rows.push(Entry {
-						work: id,
-						title,
-						phase: phase.label(),
-						agent: None,
-						summary: work.title.clone(),
-					});
-				}
+				rows.push(Entry {
+					work: id,
+					title,
+					phase: phase.label(),
+					agent: None,
+					summary: work.title.clone(),
+				});
 			}
 		});
 		rows

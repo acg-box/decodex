@@ -81,7 +81,8 @@ impl Stream {
 				self.height = Some(Extent::fixed(0., now));
 			}
 
-			self.previous = self.current.replace(next.clone());
+			self.previous =
+				self.current.replace(next.clone()).filter(|op| op.kind != OperationKind::Result);
 			self.changed = now;
 			self.arriving = true;
 		}
@@ -103,15 +104,18 @@ impl Stream {
 		reduced: bool,
 		mut measure: impl FnMut(&str) -> (f32, f32),
 	) -> Frame {
-		let Some(current) = &self.current else {
+		// A reply ends the turn, not necessarily the assignment. Keep it in
+		// the inspector and collapse the live bubble without a completion mark.
+		let Some(current) = self.current.as_ref().filter(|op| op.kind != OperationKind::Result)
+		else {
+			self.previous = None;
+			self.arriving = false;
+			self.measured_text = None;
 			let Some(height) = &mut self.height else { return Frame::default() };
-
 			height.target(0., now, now);
-
 			if reduced {
 				*height = Extent::fixed(0., now);
 			}
-
 			return Frame {
 				height: height.sample(now),
 				moving: height.moving(now),
@@ -313,10 +317,13 @@ mod tests {
 
 		let result = frame(&mut stream, now + FADE, false);
 
-		assert_eq!(result.lines[0].text, "Finished the check");
-		assert_eq!(result.lines[0].kind, OperationKind::Result);
-		assert_eq!(result.lines[0].opacity, 1.);
-		assert!(!result.moving);
+		assert!(result.lines.is_empty());
+		assert!(result.moving);
+		let settled = frame(&mut stream, now + FADE + super::RESIZE, false);
+		assert!(settled.lines.is_empty() && !settled.moving);
+		assert_eq!(settled.height, 0.);
+		let mut replay = Stream::new("turn", &update, now);
+		assert!(frame(&mut replay, now, false).lines.is_empty());
 	}
 
 	#[test]

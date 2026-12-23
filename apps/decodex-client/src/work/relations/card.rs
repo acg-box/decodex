@@ -25,6 +25,7 @@ pub(super) struct Layout {
 	world_width: f32,
 	display_scale: f32,
 	text_scale: f32,
+	metric: bool,
 	presence: f32,
 }
 impl Layout {
@@ -38,8 +39,14 @@ impl Layout {
 			world_width: WIDTH,
 			display_scale: 1.,
 			text_scale: 1.,
+			metric: false,
 			presence: t * t * (3. - 2. * t),
 		}
+	}
+
+	pub(super) fn with_metric(mut self, visible: bool) -> Self {
+		self.metric = visible;
+		self
 	}
 
 	pub(super) fn with_width(mut self, width: f32) -> Self {
@@ -115,12 +122,16 @@ impl Layout {
 		self.title_size()
 	}
 
+	pub(super) fn caption_visible(self) -> bool {
+		self.zoom + f32::EPSILON >= AVATAR_ZOOM && !self.points()
+	}
+
 	pub(super) fn activity_visible(self) -> bool {
 		self.labels() && self.zoom > 0.5 + f32::EPSILON
 	}
 
 	pub(super) fn text_width(self) -> f32 {
-		(self.details_width() - 2. * self.bubble_padding() - self.title_size() - 5.).max(1.)
+		(self.details_width() - 2. * self.bubble_padding()).max(1.)
 	}
 
 	pub(super) fn details_width(self) -> f32 {
@@ -217,12 +228,10 @@ impl Layout {
 		self.labels().then(|| {
 			let (left, top) = self.header_origin(actions);
 			let top = top
-				+ (self.spacing(PORTRAIT_HEIGHT)
-					+ if self.overview() { 0. } else { self.gap() + self.metrics_height() }
-					+ self.metadata_gap())
+				+ (self.spacing(PORTRAIT_HEIGHT) + self.metrics_height() + self.metadata_gap())
 					/ self.zoom;
 
-			if self.activity_visible() && title_lines > 0 {
+			if self.caption_visible() && title_lines > 0 {
 				[
 					INSET_X,
 					top,
@@ -259,10 +268,8 @@ impl Layout {
 	pub(super) fn character_bounds(self, actions: f32) -> [f32; 4] {
 		let z = self.zoom;
 		let portrait = self.spacing(PORTRAIT_WIDTH) / z;
-		let height = (self.spacing(PORTRAIT_HEIGHT)
-			+ if self.overview() { 0. } else { self.gap() + self.metrics_height() }
-			+ self.metadata_height())
-			/ z;
+		let height =
+			(self.spacing(PORTRAIT_HEIGHT) + self.metrics_height() + self.metadata_height()) / z;
 		let (left, top) = self.header_origin(actions);
 		let (width, node_height) = self.node_size(self.world_height(actions));
 		let center = (width / 2., node_height / 2.);
@@ -295,6 +302,7 @@ impl Layout {
 	pub(super) fn at_zoom(self, zoom: f32) -> Self {
 		Self::new(zoom)
 			.with_width(self.world_width)
+			.with_metric(self.metric)
 			.on_display(self.display_scale)
 			.with_text_scale(self.text_scale)
 	}
@@ -327,14 +335,13 @@ impl Layout {
 		self.pixel(0.5).max(0.5)
 	}
 
-	/// Three compact status tracks form one block under the numbered portrait.
-	pub(super) fn metrics_height(self) -> f32 {
-		3. * self.metric_line()
+	// Empty or hidden metrics must not move the name away from the portrait.
+	fn metrics_height(self) -> f32 {
+		if self.metric && !self.overview() { self.gap() + self.metric_line() } else { 0. }
 	}
 
 	pub(super) fn header_height(self, actions: f32) -> f32 {
-		let portrait = self.spacing(PORTRAIT_HEIGHT)
-			+ if self.overview() { 0. } else { self.gap() + self.metrics_height() };
+		let portrait = self.spacing(PORTRAIT_HEIGHT) + self.metrics_height();
 		let details = if self.activity_visible() { actions * self.activity_line() } else { 0. };
 
 		self.metadata_height() + portrait + details
@@ -376,6 +383,18 @@ impl Rect {
 #[cfg(test)]
 mod tests {
 	use super::Layout;
+	#[test]
+	fn the_compact_name_follows_the_portrait_and_only_real_usage_moves_it() {
+		let l = Layout::new(0.44);
+		assert!(l.caption_visible());
+		assert!(!l.activity_visible());
+		assert_eq!(l.with_metric(true).identity_bounds(0., 1), l.identity_bounds(0., 1));
+		let l = Layout::new(0.67);
+		let y = |l: Layout| l.identity_bounds(0., 1).unwrap()[1] * l.zoom;
+		assert!((y(l.with_metric(true)) - y(l) - l.metric_line() - l.gap()).abs() < 0.01);
+		assert!(l.with_metric(true).world_height(0.) > l.world_height(0.));
+	}
+
 	#[test]
 	fn point_labels_follow_the_available_row_height() {
 		assert!(Layout::new(0.10).identity_bounds(0., 0).is_none());

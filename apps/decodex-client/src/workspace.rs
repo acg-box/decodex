@@ -7,10 +7,10 @@ use nsh_core::{
 	desktop::{CloseReason, TitleBarOptions, TitleBarStyle, WindowAttributes},
 	element::desktop,
 	prelude::{
-		AccessibilityRole, Accessible, Bounds, Element, Interactive, IntoElement, MacOsBackdrop,
-		MacOsBackdropBlending, MacOsBackdropMaterial, Memo, MouseEvent, ParentElement, Points,
-		Signal, Styled, View, computed, dark, dynamic, effect, global, on_key, point, px, rgb,
-		rgba, set_timeout, signal, size, text, untracked, view, when,
+		AccessibilityRole, AccessibilityState, Accessible, Bounds, Element, Interactive,
+		IntoElement, MacOsBackdrop, MacOsBackdropBlending, MacOsBackdropMaterial, Memo, MouseEvent,
+		ParentElement, Points, Signal, Styled, View, computed, dark, dynamic, effect, global,
+		on_key, point, px, rgb, rgba, set_timeout, signal, size, text, untracked, view, when,
 	},
 };
 
@@ -833,31 +833,6 @@ pub(crate) fn toggle_dock(client: Client) {
 	})
 }
 
-fn panel_toggle(
-	tile: View,
-	title: &'static str,
-	active: impl Fn() -> bool + Copy + 'static,
-	minimum: f32,
-) -> View {
-	let wide = move || nsh_core::element::window().width.0 >= minimum;
-	tile.flex_row()
-		.gap(px(4.))
-		.w(move || px(if wide() { 80. } else { 24. }))
-		.child(when(wide, move || {
-			text(title).text_size(px(12.)).text_color(|| rgb(settings::ink()))
-		}))
-		.bg(move || {
-			rgba(if !active() {
-				0
-			} else if dark() {
-				0xffffff0c
-			} else {
-				0x0000000c
-			})
-		})
-		.opacity(move || if active() || wide() { 1_f32 } else { 0.65 })
-}
-
 fn header(client: Client, toggle: impl Fn() + 'static) -> View {
 	let enabled = |can: Signal<bool>| move || if can.get() { 1. } else { 0.25_f32 };
 	let status = signal(false);
@@ -882,6 +857,10 @@ fn header(client: Client, toggle: impl Fn() + 'static) -> View {
 				.child(
 					tile("sidebar", "Toggle sidebar", toggle)
 						.mr(px(6.))
+						.accessibility_state(move || AccessibilityState {
+							expanded: Some(navigation()),
+							..Default::default()
+						})
 						.bg(move || if navigation() { selected() } else { rgba(0) })
 						.opacity(move || if navigation() { 1_f32 } else { 0.55 }),
 				)
@@ -905,18 +884,24 @@ fn header(client: Client, toggle: impl Fn() + 'static) -> View {
 		)
 		.child(
 			group()
-				.child(panel_toggle(
-					tile("graph", "Toggle Agents Dock (⌘J)", move || toggle_dock(client)),
-					"Agents",
-					graph,
-					1040.,
-				))
-				.child(panel_toggle(
-					tile("agents", "Up next (⌘B)", move || toggle_overview(client)),
-					"Up next",
-					collaboration,
-					820.,
-				))
+				.child(
+					tile("graph", "Toggle Agents Dock (⌘J)", move || toggle_dock(client))
+						.accessibility_state(move || AccessibilityState {
+							expanded: Some(graph()),
+							..Default::default()
+						})
+						.bg(move || if graph() { selected() } else { rgba(0) })
+						.opacity(move || if graph() { 1_f32 } else { 0.65 }),
+				)
+				.child(
+					tile("agents", "Up next (⌘B)", move || toggle_overview(client))
+						.accessibility_state(move || AccessibilityState {
+							expanded: Some(collaboration()),
+							..Default::default()
+						})
+						.bg(move || if collaboration() { selected() } else { rgba(0) })
+						.opacity(move || if collaboration() { 1_f32 } else { 0.65 }),
+				)
 				.child(view().w(px(1.)).h(px(12.)).bg(|| rgba(settings::ink() << 8 | 0x29)))
 				.child(islands::status::panel(client, status))
 				.child(tile("settings", "Open settings", move || {

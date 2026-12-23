@@ -69,14 +69,17 @@ impl Graph {
 					None
 				};
 				let active = running.is_some();
-				if !local
-					&& !active
-					&& (!base.kind.hierarchy()
-						|| (presentation == Presentation::Together && related.is_none()))
-				{
+				// Show the unfinished prerequisite as a quiet dotted line. It has
+				// neither a permanent caption nor a running-call animation.
+				let pending = presentation == Presentation::Links
+					&& matches!(base.kind, Kind::Dependency { pending: true });
+				let ownership = base.kind.hierarchy()
+					&& (presentation == Presentation::Links || related.is_some());
+				if !local && !active && !pending && !ownership {
 					return None;
 				}
 				let fact = running
+					.or(pending.then_some(base))
 					.or_else(|| {
 						self.edges.iter().rev().find(|e| !e.kind.hierarchy() && e.same_pair(base))
 					})
@@ -119,7 +122,7 @@ impl Graph {
 		let (a, b) = (self.title_for(&edge.from), self.title_for(&edge.to));
 		if count > 1 {
 			format!("Relationship records for {a} and {b} ({count})")
-		} else if edge.kind == Kind::Dependency {
+		} else if edge.kind.dependency() {
 			dependency(a, b)
 		} else {
 			format!("{} from {a} to {b}", edge.label)
@@ -145,7 +148,7 @@ pub(super) fn inspect<'a>(
 		.iter()
 		.filter(|e| e.same_pair(edge))
 		.map(|e| super::super::Record {
-			direction: if e.kind == Kind::Dependency {
+			direction: if e.kind.dependency() {
 				dependency(title(&e.from), title(&e.to))
 			} else {
 				format!("{} → {}", title(&e.from), title(&e.to))

@@ -391,7 +391,7 @@ fn connect(snapshot: &AgentSnapshotDto, rows: &[Row], edges: &mut Vec<Edge>) {
 		edges.push(Edge::new(
 			&e.depends_on_id,
 			&e.work_item_id,
-			Kind::Dependency,
+			Kind::Dependency { pending: !complete },
 			"Dependency",
 			&detail,
 		));
@@ -755,7 +755,7 @@ mod tests {
 		data.agent_slots.insert("result".into(), 5);
 		let first = make(&data);
 		assert_eq!(first.rows.len(), 5);
-		assert!(first.edges.iter().any(|e| e.kind == Kind::Dependency
+		assert!(first.edges.iter().any(|e| matches!(e.kind, Kind::Dependency { pending: false })
 			&& e.from == "source"
 			&& e.to == "result"
 			&& !e.in_progress));
@@ -768,14 +768,14 @@ mod tests {
 		data.work_items[1].dispatch_state = Dispatch::Unknown;
 		data.dependencies.push(edge("result", "source"));
 		let cycle = make(&data);
-		assert!(cycle.edges.iter().any(|e| e.kind == Kind::Dependency
+		assert!(cycle.edges.iter().any(|e| matches!(e.kind, Kind::Dependency { pending: true })
 			&& e.from == "source"
 			&& !e.in_progress
 			&& e.detail.contains("must finish")));
-		assert!(cycle.edges.iter().any(|e| e.kind == Kind::Dependency
+		assert!(cycle.edges.iter().any(|e| matches!(e.kind, Kind::Dependency { pending: true })
 			&& e.from == "source"
 			&& e.detail == "A4 must finish before A5 can start."));
-		assert_eq!(cycle.edges.iter().filter(|e| e.kind == Kind::Dependency).count(), 2);
+		assert_eq!(cycle.edges.iter().filter(|e| e.kind.dependency()).count(), 2);
 		data.archived_work_ids.insert("source".into());
 		let archived = make(&data);
 		assert!(archived.edges.iter().all(|e| e.from != "source" && e.to != "source"));

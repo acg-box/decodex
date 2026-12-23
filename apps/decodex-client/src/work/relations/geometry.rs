@@ -22,6 +22,7 @@ pub(super) struct Plan<'a> {
 	pub viewport: (f32, f32),
 	pub mode: Mode,
 	pub presentation: Presentation,
+	pub metric: Option<super::usage::Metric>,
 	pub positions: &'a Positions,
 	pub density: f32,
 	pub text_scale: f32,
@@ -65,6 +66,13 @@ pub(super) fn lines(text: &str, max: f32, size: f32) -> Vec<String> {
 			}
 		}
 		output.push(line);
+		if output.len() > 2 {
+			break;
+		}
+	}
+	if output.len() > 2 {
+		output.truncate(2);
+		output[1] = ellipsis(&output[1], max, size);
 	}
 	output
 }
@@ -83,14 +91,35 @@ fn measured(text: &str, layout: Layout) -> (f32, f32) {
 		[min, max].into_iter().map(|z| message_height(text, layout.at_zoom(z))).fold(0., f32::max);
 	(if layout.activity_visible() { message_height(text, layout) } else { 0. }, reserved)
 }
-fn caption(text: &str, layout: Layout) -> Vec<String> {
-	lines(text, layout.caption_width(), layout.activity_size())
+/// Measure the same one-line label for drawing, selection and collision tests.
+fn caption(text: &str, layout: Layout) -> String {
+	if !layout.caption_visible() {
+		return String::new();
+	}
+	let limit = layout.caption_width();
+	let font = layout.title_size();
+	if width(text, font) <= limit {
+		return text.to_owned();
+	}
+	ellipsis(text, limit, font)
 }
 
-fn detail(task: &str, height: f32, layout: Layout) -> f32 {
+fn ellipsis(text: &str, limit: f32, font: f32) -> String {
+	let mut out = String::new();
+	let mut left = limit - width("…", font);
+	for part in text.graphemes(true) {
+		left -= width(part, font);
+		if left < 0. {
+			break;
+		}
+		out.push_str(part);
+	}
+	format!("{}…", out.trim_end())
+}
+
+fn detail(height: f32, layout: Layout) -> f32 {
 	let Some((min, max)) = layout.activity_range() else { return 0. };
 	let tiers = [min, max].map(|z| layout.at_zoom(z));
-	let count = tiers.into_iter().map(|l| caption(task, l).len()).max().unwrap_or_default();
 	let gap = if height > 0. {
 		tiers
 			.into_iter()
@@ -99,10 +128,10 @@ fn detail(task: &str, height: f32, layout: Layout) -> f32 {
 	} else {
 		0.
 	};
-	height / LINE + count.saturating_sub(1) as f32 + gap
+	height / LINE + gap
 }
 
-fn compact(mut value: f64) -> String {
+pub(super) fn compact(mut value: f64) -> String {
 	let units = ["", "K", "M", "B", "T", "P", "E", "Z"];
 	let mut unit = 0;
 	while value >= 999.95 && unit + 1 < units.len() {
@@ -134,22 +163,6 @@ impl Brief {
 		});
 		(ms > 0).then(|| rate.output_tokens as f64 * 1000. / ms as f64)
 	}
-
-	pub(super) fn labels(&self) -> [String; 3] {
-		[
-			self.tokens.map_or_else(
-				|| "—".into(),
-				|v| if v < 1000 { v.to_string() } else { compact(v as f64) },
-			),
-			self.time().map_or_else(|| "—".into(), crate::timeline::metrics::duration),
-			self.rate().map_or_else(|| "—/s".into(), |v| format!("{}/s", compact(v))),
-		]
-	}
-
-	pub(super) fn hud_width(&self, l: Layout) -> f32 {
-		let widest = self.labels().iter().map(|s| width(s, l.metric_size())).fold(0., f32::max);
-		l.pixel(l.spacing(64.).max(54.).max(widest.ceil() + 6.))
-	}
 }
 
 impl Cache {
@@ -168,9 +181,12 @@ impl Cache {
 			edges: source.edges.clone(),
 			paths: BTreeMap::new(),
 		};
-		let native = layout.on_display(plan.density);
 		self.streams.retain(|k, _| source.rows.iter().any(|r| r.key == *k));
 		for row in &source.rows {
+			let metric =
+				plan.metric.filter(|_| !layout.overview()).and_then(|m| m.label(&row.brief));
+			let layout = layout.with_metric(metric.is_some());
+			let native = layout.on_display(plan.density);
 			let ops = row.operations();
 			let stream = self
 				.streams
@@ -178,19 +194,19 @@ impl Cache {
 				.or_insert_with(|| Stream::new(&row.scope, ops, now));
 			stream.sync(&row.scope, ops, now);
 			let activity = stream.measured_frame(now, plan.reduced, |text| measured(text, native));
-			let height = layout.world_height(detail(&row.task, activity.layout_height, native));
+			let height = layout.world_height(detail(activity.layout_height, native));
 			let rows = activity.height / LINE;
 			let mut attachment = native.character_bounds(rows);
-			if !layout.overview() {
-				let half = row.brief.hud_width(native) / native.zoom / 2.;
+			if let Some(label) = metric {
+				let half = (width(&label, native.metric_size()).ceil() + 6.) / native.zoom / 2.;
 				let center = (attachment[0] + attachment[2]) / 2.;
 				attachment[0] = attachment[0].min(center - half);
 				attachment[2] = attachment[2].max(center + half);
 			}
-			let task = if native.activity_visible() { caption(&row.task, native) } else { vec![] };
-			let mut identity = native.identity_bounds(rows, task.len());
+			let task = caption(&row.task, native);
+			let mut identity = native.identity_bounds(rows, usize::from(!task.is_empty()));
 			if let Some(b) = &mut identity {
-				let w = task.iter().map(|s| width(s, native.title_size())).fold(0., f32::max);
+				let w = width(&task, native.title_size());
 				let total = (width(&row.number, native.title_size())
 					+ if native.points() { 0. } else { 7. }
 					+ if w > 0. { 6. + w } else { 0. })
@@ -209,8 +225,7 @@ impl Cache {
 						if w > native.text_width() {
 							native.details_width()
 						} else {
-							(w + 1. + 2. * native.bubble_padding() + native.title_size() + 5.)
-								.min(native.details_width())
+							(w + 1. + 2. * native.bubble_padding()).min(native.details_width())
 						}
 					})
 					.fold(0., f32::max)
@@ -221,7 +236,7 @@ impl Cache {
 			graph.nodes.push(Node {
 				key: row.key.clone(),
 				title: row.title.clone(),
-				assignment: row.task.clone(),
+				assignment: task,
 				status: row.status.clone(),
 				color: row.color(),
 				row: Some(row.clone()),

@@ -74,9 +74,7 @@ pub(super) fn presentation(s: Stage) -> impl nsh_core::prelude::IntoElement {
 
 pub(super) fn toolbar(s: Stage) -> View {
 	let width = computed(move || s.viewport.get().0);
-	// Keep Frame agents and zoom within reach. Move only the segmented
-	// controls that cannot fit into the existing settings popover.
-	let wide = computed(move || width.get() >= 354. + settings::control_size(300.));
+	// Keep the layout chooser in reach. Secondary display options live together.
 	let show_layout = computed(move || width.get() >= 300. + settings::control_size(180.));
 	let client = s.client;
 	view()
@@ -85,13 +83,12 @@ pub(super) fn toolbar(s: Stage) -> View {
 		.flex_none()
 		.flex_row()
 		.items_center()
-		.gap(move || px(if wide.get() { 8. } else { 6. }))
+		.gap(px(6.))
 		.px(px(8.))
 		.test_id("relations-toolbar")
 		.child(when(show_layout, move || layout(s)))
-		.child(when(wide, move || presentation(s)))
 		.child(when(
-			move || width.get() >= 392. + settings::control_size(300.),
+			move || width.get() >= 338. + settings::control_size(180.),
 			move || {
 				dynamic(move || {
 					let picked = s.picked.get();
@@ -127,7 +124,7 @@ pub(super) fn toolbar(s: Stage) -> View {
 						move || s.options.update(|p| p.legend = !p.legend),
 					)
 				}))
-				.child(super::usage::options(s, show_layout, wide)),
+				.child(super::usage::options(s, show_layout)),
 		)
 		.child(
 			group()
@@ -214,13 +211,6 @@ pub(super) fn legend(stage: Stage, height: Signal<f32>) -> View {
 	let compact = computed(move || height.get() < 400.);
 	let short = computed(move || height.get() < super::MIN_DISTRIBUTION_HEIGHT);
 	let open = computed(move || stage.options.get().legend);
-	let metrics = computed(move || {
-		!short.get()
-			&& (!compact.get()
-				|| stage.source.with(|s| {
-					s.rows.iter().any(|r| r.brief.tokens.is_some() || r.brief.time().is_some())
-				}))
-	});
 	view().flex_none().w_full().px(px(12.)).pointer_events(PointerEvents::None).child(
 		crate::motion::disclosure(open, None, move || {
 			view()
@@ -235,13 +225,6 @@ pub(super) fn legend(stage: Stage, height: Signal<f32>) -> View {
 				.style_when(short, |s| s.gap_y(px(2.)).pb(px(2.)))
 				.child(legend_links())
 				.child(dynamic(legend_lights))
-				.child(when(metrics, || {
-					vec![
-						legend_text("Bars: tokens, time, speed"),
-						legend_text("Scales: tokens 2M, time 30 min, speed 100 tok/s"),
-						legend_text("Display scales show neither limits nor completion"),
-					]
-				}))
 		}),
 	)
 }

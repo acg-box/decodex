@@ -6,22 +6,62 @@ use crate::{
 };
 use nsh_base::{PopoverEvent, popover};
 use nsh_core::prelude::{
-	AccessibilityRole, Accessible, Align, Element, FontWeight, Interactive, IntoElement, Memo,
-	MouseEvent, ParentElement, Placement, ReadSignal, Styled, View, computed, dynamic, each, px,
-	rgb, rgba, signal, text, view, when,
+	AccessibilityRole, AccessibilityState, Accessible, Align, Element, FontWeight, Interactive,
+	IntoElement, Memo, MouseEvent, ParentElement, Placement, ReadSignal, Styled, View, computed,
+	dynamic, each, px, rgb, rgba, signal, text, view, when,
 };
 
-pub(super) fn options(stage: Stage, show_layout: Memo<bool>, wide: Memo<bool>) -> impl IntoElement {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Metric {
+	Tokens,
+	Time,
+	Speed,
+}
+
+impl Metric {
+	pub(super) fn contribution(self, brief: &super::data::Brief) -> Option<u64> {
+		match self {
+			Self::Tokens => brief.tokens,
+			Self::Time => brief.time(),
+			// Rates cannot be combined into a distribution.
+			Self::Speed => None,
+		}
+		.filter(|&n| n > 0)
+	}
+
+	pub(super) fn label(self, brief: &super::data::Brief) -> Option<String> {
+		match self {
+			Self::Tokens => {
+				let n = self.contribution(brief)?;
+				let amount =
+					if n < 1000 { n.to_string() } else { super::geometry::compact(n as f64) };
+				Some(format!("{amount} tok"))
+			},
+			Self::Time => self.contribution(brief).map(crate::timeline::metrics::duration),
+			Self::Speed => brief
+				.rate()
+				.filter(|v| *v > 0.)
+				.map(|v| format!("{} tok/s", super::geometry::compact(v))),
+		}
+	}
+}
+
+pub(super) fn options(stage: Stage, show_layout: Memo<bool>) -> impl IntoElement {
 	let prefs = stage.options;
 	let show = stage.menu;
-	let choices = [nsh_core::prelude::element_ref(), nsh_core::prelude::element_ref()];
+	let choices = [None, Some(Metric::Tokens), Some(Metric::Time), Some(Metric::Speed)];
+	let buttons = choices.map(|_| nsh_core::prelude::element_ref());
 	popover()
 		.placement(Placement::Bottom)
 		.align(Align::End)
 		.margin(px(8.))
 		.offset(px(4.))
 		.open(move || Some(show.get()))
-		.on_open(move || choices[usize::from(prefs.get_untracked().metric == 1)].focus())
+		.on_open(move || {
+			let i =
+				choices.iter().position(|m| *m == prefs.get_untracked().metric).unwrap_or_default();
+			buttons[i].focus()
+		})
 		.on_open_change(move |event: &PopoverEvent| {
 			if let PopoverEvent::OpenChange(open, _) = event {
 				show.set(*open);
@@ -46,7 +86,10 @@ pub(super) fn options(stage: Stage, show_layout: Memo<bool>, wide: Memo<bool>) -
 				.items_center()
 				.justify_center()
 				.cursor_pointer()
-				.label(move || if wide.get() { "Usage display" } else { "Graph options" })
+				.label("Graph options")
+				.tooltip(
+					view().px(px(8.)).py(px(6.)).child(text("Graph options").text_size(px(12.))),
+				)
 				.focusable(true)
 				.role(AccessibilityRole::Button)
 				.hover(|v| v.bg(rgba(0x8897ad35)))
@@ -54,68 +97,48 @@ pub(super) fn options(stage: Stage, show_layout: Memo<bool>, wide: Memo<bool>) -
 		)
 		.child(
 			crate::material(
-				view()
-					.rounded(px(10.))
-					.w(move || {
-						px(if show_layout.get() {
-							184.
-						} else {
-							settings::control_size(180.) + 18.
-						})
-					})
-					.p(px(6.)),
+				view().rounded(px(10.)).w(|| px(settings::control_size(180.) + 18.)).p(px(6.)),
 				settings::overlay_material(),
 				settings::overlay_clear_glass(),
 			)
-			.child(when(
-				move || !wide.get(),
-				move || {
-					view()
-						.items_center()
-						.gap(px(5.))
-						.pb(px(6.))
-						.child(when(
-							move || !show_layout.get(),
-							move || super::controls::layout(stage),
-						))
-						.child(super::controls::presentation(stage))
-						.child(view().w_full().h(px(0.5)).bg(rgba(0x88888844)))
-				},
-			))
-			.children(["Tokens", "Agent time"].into_iter().enumerate().map(move |(i, name)| {
-				button(
-					if i == 0 { "Compare agent tokens" } else { "Compare agent time" },
-					move || {
-						prefs.update(|p| {
-							p.metric = i;
-							p.usage = false;
-						});
-						show.set(false);
-					},
-				)
+			.child(when(move || !show_layout.get(), move || super::controls::layout(stage)))
+			.child(view().items_center().py(px(4.)).child(super::controls::presentation(stage)))
+			.child(view().w_full().h(px(0.5)).my(px(4.)).bg(rgba(0x88888844)))
+			.children(choices.into_iter().enumerate().map(move |(i, metric)| {
+				let name = match metric {
+					None => "Hide usage",
+					Some(Metric::Tokens) => "Tokens",
+					Some(Metric::Time) => "Agent time",
+					Some(Metric::Speed) => "Token speed",
+				};
+				let missing = computed(move || {
+					metric.is_some_and(|metric| {
+						stage
+							.source
+							.with(|s| !s.rows.iter().any(|r| metric.label(&r.brief).is_some()))
+					})
+				});
+				button(name, move || {
+					prefs.update(|p| p.metric = metric);
+					show.set(false);
+				})
 				.w_full()
-				.element_ref(&choices[i])
+				.element_ref(&buttons[i])
+				.disabled(missing)
+				.opacity(move || if missing.get() { 0.4_f32 } else { 1. })
+				.accessibility_state(move || AccessibilityState {
+					selected: prefs.get().metric == metric,
+					disabled: missing.get(),
+					..Default::default()
+				})
 				.flex_row()
 				.justify_between()
 				.px(px(8.))
 				.child(text(name).text_size(px(12.)).text_color(|| rgb(ink())))
 				.child(when(
-					move || prefs.get().metric == i,
+					move || prefs.get().metric == metric,
 					|| text("✓").text_size(px(12.)).text_color(|| rgb(ink())),
 				))
-			}))
-			.child(view().h(px(0.5)).my(px(4.)).bg(rgba(0x88888844)))
-			.child(dynamic(move || {
-				let name =
-					if prefs.get().usage { "Show distribution" } else { "Hide distribution" };
-				button(name, move || {
-					prefs.update(|p| p.usage = !p.usage);
-					show.set(false);
-				})
-				.w_full()
-				.items_start()
-				.px(px(8.))
-				.child(text(name).text_size(px(12.)).text_color(|| rgb(ink())))
 			})),
 		)
 }
@@ -135,20 +158,16 @@ fn share(value: u64, total: u128) -> (f32, String) {
 	(ratio as f32, if ratio < 0.005 { "<1%".into() } else { format!("{:.0}%", ratio * 100.) })
 }
 
-pub(super) fn distribution(s: Stage) -> View {
-	let allocation = computed(move || {
+pub(super) fn distribution(s: Stage) -> impl IntoElement {
+	let rows = computed(move || {
 		let data = s.source.get();
-		let time = s.options.get().metric == 1;
+		let Some(metric) = s.options.get().metric else { return Vec::new() };
+		let time = metric == Metric::Time;
 		let mut entries = data
 			.rows
 			.iter()
-			.filter_map(|row| {
-				let value = if time { row.brief.time() } else { row.brief.tokens };
-				Some((row, value?))
-			})
+			.filter_map(|row| Some((row, metric.contribution(&row.brief)?)))
 			.collect::<Vec<_>>();
-		let known = !entries.is_empty();
-		entries.retain(|(_, amount)| *amount > 0);
 		entries.sort_by_key(|(r, amount)| {
 			(
 				std::cmp::Reverse(*amount),
@@ -156,7 +175,7 @@ pub(super) fn distribution(s: Stage) -> View {
 			)
 		});
 		let total = entries.iter().map(|(_, amount)| *amount as u128).sum::<u128>();
-		let segments = entries
+		entries
 			.into_iter()
 			.enumerate()
 			.map(|(rank, (row, amount))| {
@@ -183,37 +202,31 @@ pub(super) fn distribution(s: Stage) -> View {
 					title,
 				}
 			})
-			.collect::<Vec<_>>();
-		(known, segments)
+			.collect::<Vec<_>>()
 	});
-	let rows = computed(move || allocation.get().1);
 	let gap =
 		computed(move || (s.viewport.get().0 / rows.with(Vec::len).max(1) as f32 * 0.15).min(4.));
-	view()
-		.flex_none()
-		.w_full()
-		.h(px(32.))
-		.pt(px(3.))
-		.pb(px(6.))
-		.px(px(12.))
-		.justify_center()
-		.child(when(
-			move || rows.with(Vec::is_empty),
-			move || {
-				text(
-					move || {
-						if allocation.get().0 { "No recorded usage" } else { "Usage unavailable" }
-					},
+	when(
+		move || rows.with(|data| data.len() > 1),
+		move || {
+			view()
+				.flex_none()
+				.w_full()
+				.h(px(32.))
+				.pt(px(3.))
+				.pb(px(6.))
+				.px(px(12.))
+				.justify_center()
+				.child(
+					view()
+						.flex_row()
+						.w_full()
+						.items_center()
+						.gap(move || px(gap.get()))
+						.child(each(rows, |v: &Segment| v.rank, move |v, _| segment(s, v))),
 				)
-				.text_size(px(11.))
-				.text_color(|| rgb(muted()))
-			},
-		))
-		.child(view().flex_row().w_full().items_center().gap(move || px(gap.get())).child(each(
-			rows,
-			|v: &Segment| v.rank,
-			move |v, _| segment(s, v),
-		)))
+		},
+	)
 }
 
 fn segment(s: Stage, row: ReadSignal<Segment>) -> View {
@@ -281,6 +294,31 @@ fn segment(s: Stage, row: ReadSignal<Segment>) -> View {
 
 #[cfg(test)]
 mod tests {
+	use super::{super::data::Brief, Metric};
+	use decodex_protocol::AgentThreadMetrics;
+
+	#[test]
+	fn missing_data_and_zero_never_produce_a_label_or_an_empty_bar() {
+		let mut brief = Brief::default();
+		for count in [None, Some(0)] {
+			brief.metrics(
+				count,
+				Some(AgentThreadMetrics { completed_ms: count, ..Default::default() }),
+			);
+			for metric in [Metric::Tokens, Metric::Time, Metric::Speed] {
+				assert!(metric.label(&brief).is_none());
+				assert!(metric.contribution(&brief).is_none());
+			}
+		}
+		brief.metrics(
+			Some(2571),
+			Some(AgentThreadMetrics { completed_ms: Some(320), ..Default::default() }),
+		);
+		assert_eq!(Metric::Tokens.label(&brief).as_deref(), Some("2.6K tok"));
+		assert_eq!(Metric::Time.label(&brief).as_deref(), Some("320ms"));
+		assert_eq!(Metric::Speed.label(&brief), None);
+	}
+
 	#[test]
 	fn allocation_shows_positive_small_shares_and_large_totals() {
 		assert_eq!(super::share(1, 1000).1, "<1%");

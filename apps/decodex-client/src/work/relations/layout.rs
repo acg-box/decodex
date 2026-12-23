@@ -10,7 +10,7 @@ const ROW_GAP: f32 = 24.;
 // Keep project boundaries clear without adding a full empty hierarchy rank.
 const WORKSPACE_GAP: f32 = 88.;
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum Presentation {
 	#[default]
 	Links,
@@ -22,7 +22,7 @@ impl Presentation {
 	}
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum Mode {
 	#[default]
 	Tree,

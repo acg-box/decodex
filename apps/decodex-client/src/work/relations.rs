@@ -182,7 +182,10 @@ impl Graph {
 		let mut connections: Vec<&Edge> = Vec::new();
 		for edge in &self.edges {
 			if let Some(existing) = connections.iter_mut().find(|e| e.same_pair(edge)) {
-				if edge.kind.hierarchy() && !existing.kind.hierarchy() {
+				if !existing.kind.hierarchy()
+					&& (edge.kind.hierarchy()
+						|| matches!(edge.kind, Kind::Dependency { pending: true }))
+				{
 					*existing = edge;
 				}
 			} else {
@@ -250,7 +253,7 @@ impl Graph {
 pub(super) enum Kind {
 	Assigned,
 	Spawned,
-	Dependency,
+	Dependency { pending: bool },
 	Context,
 	Resource,
 	Message,
@@ -259,6 +262,10 @@ pub(super) enum Kind {
 	Returned,
 }
 impl Kind {
+	fn dependency(self) -> bool {
+		matches!(self, Self::Dependency { .. })
+	}
+
 	fn hierarchy(self) -> bool {
 		matches!(self, Self::Assigned | Self::Spawned)
 	}
@@ -266,7 +273,7 @@ impl Kind {
 	fn color(self) -> u32 {
 		match self {
 			Self::Assigned | Self::Spawned => 0xb5b2bd,
-			Self::Dependency | Self::Wait => 0xdaa520,
+			Self::Dependency { .. } | Self::Wait => 0xdaa520,
 			Self::Context => 0xb0a0d8,
 			Self::Resource => 0x9cbacb,
 			Self::Message => 0x8b9fff,
@@ -303,7 +310,7 @@ impl Kind {
 	pub(super) fn pattern(self) -> Option<(f32, f32)> {
 		match self {
 			Self::Context | Self::Resource => Some((8., 5.)),
-			Self::Dependency | Self::Wait => Some((2., 5.)),
+			Self::Dependency { .. } | Self::Wait => Some((2., 5.)),
 			_ => None,
 		}
 	}
