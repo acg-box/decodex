@@ -34,10 +34,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_observation.rs
   - id: openwiki-source-b931569075c8af059aefa4d2
     resource: repo://database/src/reset_cards.rs
-generated: { by: "codex", at: "2026-12-23T02:49:30.336Z" }
+generated: { by: "codex", at: "2026-12-23T03:04:04.354Z" }
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T02:49:30.336Z
+    at: 2026-12-23T03:04:04.354Z
 ---
 
 > Current scope: Reset Card redemption is available in Accounts and the explicit CLI, with durable account-scoped recovery. The embedded schema owns the redemption ledger and separate weekly activation records. The source/release comparison below is a version-bound implementation receipt, not a statement of the currently installed Codex version. Quota refill animation displays confirmed results; it does not redeem a card. See [Weekly activation](quota-activation.md).
@@ -60,7 +60,7 @@ Before you choose a card, the button shows its expiry or **No expiry**. On macOS
 After you confirm, the button becomes a status. You can close the menu. Esc cannot cancel or repeat a submitted request.
 
 - With one card, **Resetting limits…** appears below the chart. A checkmark and **Limits reset.** confirm success.
-- With several cards, **Resetting…** appears in the selected position. The other dates stay in place. A checkmark and **Used** confirm success. If the dates need more than one page, the menu brings the selected status into view once. You can still browse the other dates.
+- With several cards, **Resetting…** appears in the selected position. If the provider removes the card while Decodex checks the request, the status stays in that position. On success a checkmark replaces the spinner and **Used** replaces the text. The other dates stay in place. If the dates need more than one page, the menu brings the selected status into view once. You can still browse the other dates.
 
 Success stays visible for 1.2 seconds, even if the provider already removed the card. Only a matching result starts the quota fill animation. Reading an old receipt does not repeat the animation.
 
