@@ -56,16 +56,16 @@ async fn pick_attachments() -> Result<Vec<PathBuf>, &'static str> {
 	use std::cell::Cell;
 
 	use objc2::MainThreadMarker;
-	use objc2_app_kit::{
-		NSApplication, NSModalResponse, NSModalResponseCancel, NSModalResponseOK, NSOpenPanel,
-	};
+	use objc2_app_kit::{NSModalResponse, NSModalResponseCancel, NSModalResponseOK, NSOpenPanel};
 	use objc2_foundation::NSString;
 
 	let (reply, selection) = tokio::sync::oneshot::channel();
 	run_on_main_thread(move || -> Result<(), &'static str> {
 		let mtm = MainThreadMarker::new().ok_or("The main thread is unavailable.")?;
-		let window =
-			NSApplication::sharedApplication(mtm).keyWindow().ok_or("No active window.")?;
+		// The closing attachment menu can still own the key window.
+		let window = nsh_platform_macos::presenting_view(mtm)
+			.and_then(|view| view.window())
+			.ok_or("No active window.")?;
 		let panel = NSOpenPanel::openPanel(mtm);
 		panel.setCanChooseFiles(true);
 		panel.setCanChooseDirectories(true);
