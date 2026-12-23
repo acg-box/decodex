@@ -344,14 +344,14 @@ const TRANSITION: f32 = 200.;
 const CONTROL: f32 = 24.;
 const PRIMARY: f32 = 28.;
 const GAP: f32 = 4.;
-// The button frames share the outer gutter. Align the text and chips to
-// the visible plus inside its hit area, not to the edge of that frame.
-const PADDING: f32 = 8.;
+// Attachment and button frames share the same gutter on all four sides.
+// Align the first glyph with the visible plus inside the button.
+const PADDING: f32 = 6.;
 const ICON_INSET: f32 = (CONTROL - 10.) / 2.;
 // TextKit adds a glyph bearing and leading within the 19-point line box.
 const TEXT_INSET: f32 = ICON_INSET - 1.;
-const TEXT_TOP: f32 = ICON_INSET - 5.;
-const TEXT_BOTTOM: f32 = 6.;
+const TEXT_TOP: f32 = 1.;
+const TEXT_BOTTOM: f32 = 3.;
 const LINE_HEIGHT: f32 = 19.;
 const EDITOR_INSETS: f32 = TEXT_TOP + TEXT_BOTTOM;
 const EDITOR_MIN: f32 = LINE_HEIGHT + EDITOR_INSETS;
@@ -1256,7 +1256,7 @@ mod tests {
 			}
 		}
 
-		for (width, count) in [(912., 0), (912., 1), (352., 6), (208., 4), (188., 1), (187., 1)] {
+		for (width, count) in [(912., 0), (912., 1), (352., 6), (208., 4), (184., 1), (183., 1)] {
 			let window = size(px(width), px(480.));
 			let mut core = Core::new(ApproxTextEngine, window);
 			core.set_environment(Environment {
@@ -1302,22 +1302,23 @@ mod tests {
 			let send = bounds("composer-send");
 			let editor = bounds("composer-editor-area");
 			assert_eq!(attach.size, size(px(24.), px(24.)));
-			assert_eq!(attach.left() - surface.left(), px(8.));
-			assert_eq!(surface.right() - send.right(), px(8.));
-			assert_eq!(surface.bottom() - send.bottom(), px(8.));
+			assert_eq!(attach.left() - surface.left(), px(6.));
+			assert_eq!(surface.right() - send.right(), px(6.));
+			assert_eq!(surface.bottom() - send.bottom(), px(6.));
 			assert_eq!(attach.center().y, send.center().y);
 			assert_eq!(editor.bottom(), bounds("composer-action-row").top());
 			if count == 0 {
-				assert_eq!(surface.size.height, px(71.));
+				assert_eq!(surface.size.height, px(63.));
 			} else {
 				let first = bounds(&format!("Remove {FIRST}"));
 				let filename = bounds(FIRST);
-				assert_eq!(first.left(), attach.left() + px(7.));
-				assert_eq!(first.top() - surface.top(), px(15.));
+				assert_eq!(first.size.height, attach.size.height);
+				assert_eq!(first.left(), attach.left());
+				assert_eq!(first.top() - surface.top(), px(6.));
 				assert!(filename.left() >= first.left());
 				assert!(filename.right() <= first.right() - px(18.));
 				assert!(
-					first.right() <= surface.right() - px(15.),
+					first.right() <= surface.right() - px(6.),
 					"At {width} pt, {first:?} extends past {surface:?}"
 				);
 			}

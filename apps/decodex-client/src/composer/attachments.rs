@@ -23,9 +23,7 @@ use nsh_core::{
 	},
 };
 
-use super::{
-	GAP, ICON_INSET, TEXT_BOTTOM, TEXT_TOP, button, hint, initial_request, ink, muted, row,
-};
+use super::{CONTROL, GAP, TEXT_BOTTOM, TEXT_TOP, button, hint, initial_request, ink, muted, row};
 use crate::Client;
 
 const LIMIT: usize = 16;
@@ -267,7 +265,7 @@ fn tint() -> u32 {
 	if crate::dark() { 0xffffff0a } else { 0x2619300d }
 }
 
-const CHIP_HEIGHT: f32 = 28.;
+const CHIP_HEIGHT: f32 = CONTROL;
 const PREVIEW: f32 = 20.;
 const THREE_ROWS: f32 = 3. * CHIP_HEIGHT + 2. * GAP;
 
@@ -355,7 +353,6 @@ pub(super) fn chips(client: Client) -> impl IntoElement {
 				.flex_wrap()
 				.items_center()
 				.gap(px(GAP))
-				.px(px(ICON_INSET))
 				.child(each(
 					state.attachments,
 					|file| (file.path.as_str().to_owned(), file.image, file.skill_name.clone()),
@@ -385,12 +382,7 @@ pub(super) fn chips(client: Client) -> impl IntoElement {
 				));
 			// Keep the row gutter outside the scroll clip. The editor supplies the
 			// rest of the space above its first line.
-			scroll()
-				.w_full()
-				.max_h(px(THREE_ROWS))
-				.mt(px(ICON_INSET))
-				.mb(px(TEXT_BOTTOM - TEXT_TOP))
-				.child(items)
+			scroll().w_full().max_h(px(THREE_ROWS)).mb(px(TEXT_BOTTOM - TEXT_TOP)).child(items)
 		},
 	)
 }
