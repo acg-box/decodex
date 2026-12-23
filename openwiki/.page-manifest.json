@@ -9,25 +9,25 @@
       "completedRunId": "7426a2d2-0b46-4211-8f8f-b92a8f47bb95"
     },
     "/openwiki/architecture/conversation-presentation.md": {
-      "gitHead": "c96085b66f785caf289abf2ce3ca0eeb75421f51",
-      "sourceFingerprint": "sha256:109ab31e7c7798569560da22d84c4dc3705c5866ef16a1cef07146792bc8a44a",
-      "pageVersion": "sha256:698a2117ade1ef0de46946d3f2e9c5573d55f8e15683e5ef3071641631edea35",
+      "pageVersion": "sha256:829e202a5857589e1156363a8bc2d9ae448a1138d51db191917f72029fdb1bea",
       "completedBy": "codex",
-      "completedRunId": "0ec24d6f-0286-4001-9887-92efa6fd79e6"
+      "completedRunId": "76003080-ce69-41a8-aeea-01666f2d6371",
+      "gitHead": "47c4f9d44fe4cd897c2083ea490022787bdc8193",
+      "sourceFingerprint": "sha256:15198fb772b6f439f1ebd975674cfc37fc5ac7325c69342ec9fa883591bd3485"
     },
     "/openwiki/architecture/design-language.md": {
-      "gitHead": "89fa7fdcdf39874f5400ea87ce00022d72d3523d",
-      "sourceFingerprint": "sha256:52c8716d9badcf37543d062ad6f5bf3fa84bceb0f40e0b25e71a5521efa34473",
-      "pageVersion": "sha256:7ede152e91f46c89e9bd0bccfe4f9a323fbf66cbabff07018bf0bfe495bf00fb",
+      "pageVersion": "sha256:36c48d5fd1d5e777647d36c70fc4a70bcc1f088f44a9b4e1654eba52f6127fc2",
       "completedBy": "codex",
-      "completedRunId": "af20be11-6533-4f55-9f6a-bb8fb9f2475d"
+      "completedRunId": "76003080-ce69-41a8-aeea-01666f2d6371",
+      "gitHead": "47c4f9d44fe4cd897c2083ea490022787bdc8193",
+      "sourceFingerprint": "sha256:15198fb772b6f439f1ebd975674cfc37fc5ac7325c69342ec9fa883591bd3485"
     },
     "/openwiki/architecture/desktop-workspace.md": {
-      "gitHead": "c96085b66f785caf289abf2ce3ca0eeb75421f51",
-      "sourceFingerprint": "sha256:109ab31e7c7798569560da22d84c4dc3705c5866ef16a1cef07146792bc8a44a",
-      "pageVersion": "sha256:a6ad5d141cfbf0e597251afa8e430393d6b6a5f68ca6519958124f459902f84c",
+      "pageVersion": "sha256:5e59ae2d0d11fd07b1aeaa177db08092d956c6b9818770b1a9465dabb69ef3f3",
       "completedBy": "codex",
-      "completedRunId": "0ec24d6f-0286-4001-9887-92efa6fd79e6"
+      "completedRunId": "76003080-ce69-41a8-aeea-01666f2d6371",
+      "gitHead": "47c4f9d44fe4cd897c2083ea490022787bdc8193",
+      "sourceFingerprint": "sha256:15198fb772b6f439f1ebd975674cfc37fc5ac7325c69342ec9fa883591bd3485"
     },
     "/openwiki/architecture/runtime-architecture.md": {
       "gitHead": "5582b1fd17bb5060b52745c531b270c9196022d0",
@@ -142,11 +142,11 @@
       "completedRunId": "b75657a7-828d-44cc-ba1b-13cdc53aaca1"
     },
     "/openwiki/operations/commands-and-validation.md": {
-      "pageVersion": "sha256:813106e86b0f89f949f05a07db24d14369ce8c7e2e5b29a1d6a91c4ad7a9fd70",
+      "pageVersion": "sha256:17de5b86b808e788f341bb088c62852500c4e089cac80253250febadf91c1cb4",
       "completedBy": "codex",
-      "completedRunId": "9fc26462-8a48-48a2-9119-848b1cf10443",
-      "gitHead": "3ac8c4c7690bf2057d501a1e2c14e9c397bbeb84",
-      "sourceFingerprint": "sha256:d02d004b1f865c27538519bcd0f8d53f2baa797941c2282428d00228498a3f52"
+      "completedRunId": "76003080-ce69-41a8-aeea-01666f2d6371",
+      "gitHead": "47c4f9d44fe4cd897c2083ea490022787bdc8193",
+      "sourceFingerprint": "sha256:15198fb772b6f439f1ebd975674cfc37fc5ac7325c69342ec9fa883591bd3485"
     },
     "/openwiki/operations/local-database.md": {
       "gitHead": "f3ca9a317982ca31f7f10ca409b18b3f2af35ff1",
@@ -219,11 +219,11 @@
       "completedRunId": "957e1b8b-b0a1-456e-be0a-b196c4e1a085"
     },
     "/openwiki/testing/test-quality.md": {
-      "gitHead": "5582b1fd17bb5060b52745c531b270c9196022d0",
-      "sourceFingerprint": "sha256:245799724f8fb351c366d4cf09f51538974863d9fc1ea82527f54cc18cf5a21b",
-      "pageVersion": "sha256:b07748c78cc4a2f85ac685c5d05c7717558c2c48d2763ab7b0b200a863e19746",
+      "pageVersion": "sha256:a8e0ab415a561ac4401d2a58138fb7e5164be103e32a15b5dcc710266c18ca42",
       "completedBy": "codex",
-      "completedRunId": "e17b410b-cb1b-4da5-8ee5-6f6867d6396e"
+      "completedRunId": "76003080-ce69-41a8-aeea-01666f2d6371",
+      "gitHead": "47c4f9d44fe4cd897c2083ea490022787bdc8193",
+      "sourceFingerprint": "sha256:15198fb772b6f439f1ebd975674cfc37fc5ac7325c69342ec9fa883591bd3485"
     },
     "/openwiki/testing/upstream-acceptance-boundaries.md": {
       "gitHead": "5582b1fd17bb5060b52745c531b270c9196022d0",

@@ -5,7 +5,7 @@ description: Behavior-first test ownership, useful architecture checks, and the 
 tags: [testing, maintenance]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T09:05:24.022Z
+    at: 2026-12-23T15:11:33.251Z
 sources:
   - id: openwiki-source-95772fa38252ded838ec3a2f
     resource: repo://.config/nextest.toml
@@ -19,12 +19,20 @@ sources:
     resource: repo://apps/decodex-client/src/client.rs
   - id: openwiki-source-87579f563b92dea38decb6e8
     resource: repo://apps/decodex-client/src/client/delivery.rs
+  - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
+    resource: repo://apps/decodex-client/src/composer.rs
   - id: openwiki-source-712aec84cbf36be653d4f0ee
     resource: repo://apps/decodex-client/src/composer/suggestions.rs
   - id: openwiki-source-6b21da5bb6efaf63c2d410b5
     resource: repo://apps/decodex-client/src/motion.rs
   - id: openwiki-source-added8a8a6668440f9e62256
     resource: repo://apps/decodex-client/src/timeline/tests.rs
+  - id: openwiki-source-64e4d277e427e27f51ec8bd2
+    resource: repo://apps/decodex-client/src/work/relations/paint/animation.rs
+  - id: openwiki-source-b4ed5751d63cafcaf979a896
+    resource: repo://apps/decodex-client/src/work/relations/scene/tests.rs
+  - id: openwiki-source-bc99e2ed516798ae8cac5ece
+    resource: repo://apps/decodex-client/src/workspace/benchmark/refresh.rs
   - id: openwiki-source-f7ecbc6c02d8c1b7873858d6
     resource: repo://automations/upstream/checkpoint.test.mts
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
@@ -41,7 +49,7 @@ sources:
     resource: repo://Makefile.toml
   - id: openwiki-source-5b64299c5e2f5b3bebd5f240
     resource: repo://scripts/vnext/local_database_gate.py
-generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
+generated: { by: "codex", at: "2026-12-23T15:11:33.251Z" }
 ---
 
 # Test quality and coverage
@@ -84,6 +92,8 @@ Run the local database gate and the full process acceptance tests in sequence wh
 Small local fixtures can be clearer than a shared test framework. Share setup when its identity and lifecycle are truly the same. Keep different startup orders, native versus fabricated servers, and separate public consumers independent. Similar names do not make two failure scenarios duplicates.
 
 Motion tests should use controlled times where possible. Fixed intermediate wall-clock samples do not establish smooth animation. Installed-app review is still needed for material, clipping, alignment and scrolling.
+
+The composer layout test measures mounted NSH controls at several widths. It checks the visible insets, the space for the file name and the position of the primary button. Check glyphs, glass and attachment previews in the running app. For the Dock, check the initial fit, the zoom transition and sustained motion separately. Pair the [Mac benchmark](../operations/commands-and-validation.md#compare-mac-client-performance) with a visual check of the same agents. Update counts alone cannot prove that each frame reached the display.
 
 ## Cleanup evidence
 

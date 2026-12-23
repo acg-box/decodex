@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T07:00:26.063Z
+    at: 2026-12-23T15:11:33.251Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -13,8 +13,16 @@ sources:
     resource: repo://apps/decodex-client/src/accounts/cards.rs
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-de14c6c71c4b00022d360313
+    resource: repo://apps/decodex-client/src/cloudlet.rs
+  - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
+    resource: repo://apps/decodex-client/src/composer.rs
+  - id: openwiki-source-44aa55887b54590ecc5f8adc
+    resource: repo://apps/decodex-client/src/composer/attachments.rs
   - id: openwiki-source-85bda217d74cf8d41aad24cc
     resource: repo://apps/decodex-client/src/composer/options.rs
+  - id: openwiki-source-712aec84cbf36be653d4f0ee
+    resource: repo://apps/decodex-client/src/composer/suggestions.rs
   - id: openwiki-source-7569f1e88ffea82b376e4fbf
     resource: repo://apps/decodex-client/src/composer/welcome.rs
   - id: openwiki-source-4282baf18968f8dfc97eaa61
@@ -41,13 +49,23 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/metrics.rs
   - id: openwiki-source-94549f01718b469c9a72b323
     resource: repo://apps/decodex-client/src/timeline/rail.rs
+  - id: openwiki-source-69ba46c538946493545e3d8e
+    resource: repo://apps/decodex-client/src/work/relations.rs
+  - id: openwiki-source-e8019af4119369e103f60e31
+    resource: repo://apps/decodex-client/src/work/relations/card.rs
+  - id: openwiki-source-966c6f45ebfd665507e5d3e7
+    resource: repo://apps/decodex-client/src/work/relations/links.rs
+  - id: openwiki-source-fe484c91671dfa1f398a9464
+    resource: repo://apps/decodex-client/src/work/relations/paint.rs
+  - id: openwiki-source-199e00786e2c26fc264555d2
+    resource: repo://apps/decodex-client/src/work/relations/paint/connections.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-c6e0e4cd68ea12207ac54b8a
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-23T05:44:39.123Z" }
+generated: { by: "codex", at: "2026-12-23T15:11:33.251Z" }
 ---
 
 # Interface geometry and motion
@@ -72,6 +90,14 @@ During resizing the divider follows the pointer without a transition. Keep the n
 
 Use 12.5-point primary labels, 10.5-point supporting labels and 28-point navigation rows at the default scale. Use 24 points between ordinary messages and 6 points for an attached process. Keep the cloud and activity label centered in the same row. Keep Copy and Ask in side chat adjacent when both are available. Controls need an accessible name and visible keyboard focus.
 
+Measure the cloud body against the text. The transparent part of the canvas, moving props and particles do not define the center. Apply the 2-point vertical adjustment only to inline indicators. Leave the workspace loader and Dock portraits in their own coordinate systems.
+
+## Composer edges
+
+At the default text size, check the visible edges against the glass outline. The target inset is 15 points. The plus occupies about 10 points of its 24-point button. Its left edge sets the reference for the first attachment, the first line of text and the right and bottom edges of the primary button. The editor and the suggestion use the same text insets. Glyph bearings vary with the font.
+
+The single-line composer starts at 80 points. Its toolbar keeps a 28-point row when the primary button becomes compact. Adding attachments increases the draft height above the toolbar. Keep 4 points between attachments on both axes. Reserve the preview and remove controls before truncating a file name.
+
 ## Conversation start
 
 Show the 20-point start prompt only when the selected conversation is empty. The personal Assistant asks “What’s next?” Other conversations ask “What would you like to do?” Saved history, a pending input and an incomplete read must take precedence. When a selected folder disappears, show the recovery action before allowing a send.
@@ -83,6 +109,8 @@ A held first message stays under **New chat (draft)** in its original project or
 Keep Assistant, Automations and Work above the scrolling directory. Pinned, Projects and Chats expand independently. Each project can also show its conversations. Section headings must keep their focus and menu targets when new content arrives. Keep pin, archive and deletion actions with their row. A compact rail still needs a usable hit target.
 
 Keep the animated Agents Dock and Up next controls beside the shared activity area. Use the same two icon buttons at every width. Show the name and shortcut on hover. Expose the expanded state to assistive technology. Opening Work must not replace the actors with a map of dependencies.
+
+When zoom reveals the identifier and its status dot, fade the large dot at the same rate. At an intermediate zoom, check that selected names mask the connecting lines. Keep a connection label at 10 points and its target at 18 points high. If no position on the route fits, leave the caption off. The route remains selectable.
 
 A running conversation can use three pulsing dots. A result ready for attention has a distinct marker. The reduced-motion variant stays legible without movement. A long title can reveal its remaining text when the group preference permits it. Keep the complete name accessible.
 

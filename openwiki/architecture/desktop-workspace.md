@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T09:53:49.619Z
+    at: 2026-12-23T15:11:33.251Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -21,14 +21,20 @@ sources:
     resource: repo://apps/decodex-client/src/accounts/cards/strip.rs
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-b98e10ae5c2d9259a73a5f92
+    resource: repo://apps/decodex-client/src/cloudlet/portrait.rs
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs
+  - id: openwiki-source-44aa55887b54590ecc5f8adc
+    resource: repo://apps/decodex-client/src/composer/attachments.rs
   - id: openwiki-source-02d3ae9f81df3d07c13f659c
     resource: repo://apps/decodex-client/src/composer/creation_defaults.rs
   - id: openwiki-source-85bda217d74cf8d41aad24cc
     resource: repo://apps/decodex-client/src/composer/options.rs
   - id: openwiki-source-a90e716cf31a48de270bbf04
     resource: repo://apps/decodex-client/src/composer/typeahead.rs
+  - id: openwiki-source-7569f1e88ffea82b376e4fbf
+    resource: repo://apps/decodex-client/src/composer/welcome.rs
   - id: openwiki-source-089416ff3a3d14ee079fa032
     resource: repo://apps/decodex-client/src/drafts.rs
   - id: openwiki-source-a303e583deb226f4fb761e85
@@ -61,10 +67,14 @@ sources:
     resource: repo://apps/decodex-client/src/startup.rs
   - id: openwiki-source-35e85a1805673e76fe8570af
     resource: repo://apps/decodex-client/src/tabs.rs
+  - id: openwiki-source-b612240c578d83d4a35efbc3
+    resource: repo://apps/decodex-client/src/tabs/edits.rs
   - id: openwiki-source-b76d5e856dde6839194b9f78
     resource: repo://apps/decodex-client/src/tabs/find.rs
   - id: openwiki-source-633426c21cddfc21a460d82c
     resource: repo://apps/decodex-client/src/tabs/options.rs
+  - id: openwiki-source-6783c8d63e108129564421e4
+    resource: repo://apps/decodex-client/src/tabs/transcript.rs
   - id: openwiki-source-8e87f3d266951e874ea0e094
     resource: repo://apps/decodex-client/src/timeline.rs
   - id: openwiki-source-f9c6906c95f70fcf230237eb
@@ -109,6 +119,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/overview/plans.rs
   - id: openwiki-source-8a460625c5629bcdcf173026
     resource: repo://apps/decodex-client/src/work/overview/tasks.rs
+  - id: openwiki-source-856cc38e5af1c91d769074b2
+    resource: repo://apps/decodex-client/src/work/projects.rs
   - id: openwiki-source-69ba46c538946493545e3d8e
     resource: repo://apps/decodex-client/src/work/relations.rs
   - id: openwiki-source-efd36d51d8ea105486b0b857
@@ -121,6 +133,10 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/minimap.rs
   - id: openwiki-source-fe484c91671dfa1f398a9464
     resource: repo://apps/decodex-client/src/work/relations/paint.rs
+  - id: openwiki-source-64e4d277e427e27f51ec8bd2
+    resource: repo://apps/decodex-client/src/work/relations/paint/animation.rs
+  - id: openwiki-source-199e00786e2c26fc264555d2
+    resource: repo://apps/decodex-client/src/work/relations/paint/connections.rs
   - id: openwiki-source-5d44ed29e7888587b4195dfe
     resource: repo://apps/decodex-client/src/work/relations/routing.rs
   - id: openwiki-source-ff8a789414eb0a20a4031ce6
@@ -137,6 +153,8 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/benchmark/scenario.rs
   - id: openwiki-source-c6e0e4cd68ea12207ac54b8a
     resource: repo://apps/decodex-client/src/workspace/panes.rs
+  - id: openwiki-source-651d1fb6c9e49916a916ab51
+    resource: repo://Cargo.toml
   - id: openwiki-source-e3a073e3cde9638037d0df75
     resource: repo://crates/decodex-codex/src/app_server_client/projects.rs
   - id: openwiki-source-69e9fd7efd8c3cd616184e27
@@ -151,7 +169,7 @@ sources:
     resource: repo://database/src/works/overview.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-generated: { by: "codex", at: "2026-12-23T09:05:24.022Z" }
+generated: { by: "codex", at: "2026-12-23T15:11:33.251Z" }
 ---
 
 # Desktop workspace and native glass
@@ -182,6 +200,14 @@ The activity indicator uses the current Codex thread total. If the total is miss
 
 Command-J reopens the split Dock. The Agents graph keeps your zoom and manual placements. The task disclosure above the composer returns to its previous state when the Dock closes. Its height changes with the Dock so the conversation can keep its position during the transition. When the expanded Dock covers the conversation, assistive technologies skip the covered controls and keep the composer accessible.
 
+### Dock drawing and animation
+
+Use the measured viewport and the fitted zoom for the first frame. A large team can open directly as dots. Starting with full portraits would allocate drawing surfaces for a transition the user did not request.
+
+For a stationary camera, NSH retains the parts of each visible portrait. Body and hand movement use translations. A blink redraws the eyes. During continuous zoom, layout motion or a change between dots and portraits, one canvas draws the moving actors. Two display frames without a zoom change end the continuous zoom state. Both paths use the same artwork and actor clocks.
+
+Panning translates a retained view. The client adds a 128-point drawing margin only on an axis that moves. It replaces the view when the camera leaves that area or the zoom or viewport changes. Check small pans, a long drag, zoom reversal and layout changes with the same agents. See [Interface geometry and motion](design-language.md#navigation-and-attention) for caption checks.
+
 ## Material and focus ownership
 
 NSH lays out controls and handles interaction. AppKit provides the glass or visual effect behind them. Keep the input on regular adaptive glass when Liquid Glass is selected. Window, overlay and menu bar have separate finish choices. Classic Glass can vary the opacity of the effect behind the window, input or overlay. Keep controls and text at full opacity.
@@ -197,6 +223,8 @@ At a width of 854 points, open the Dock and Up next in a chat. Keep the graph, c
 Center the reading column and composer on the window. Clamp them to the available pane with 16-point side insets. The maximum content width is 880 points. In a 1280-point window with 240-point navigation and no inspector, the column starts at 272. With a compact rail it starts at 200. The Dock must leave room for the measured input and pending requests.
 
 The Work page and command palette use the same service query. A search can locate an outcome beyond the current page. Select an outcome to load its evidence. Choose **New Work…** to record a goal, an owner and completion criteria. To keep an answer, choose **Save reply as Work…** in Up next or **Save last response as Work…** in the command palette. From a goal, use **Add dependency…** for a prerequisite or a reference. See [Review and reuse Work](../workflows/work-review-and-reuse.md).
+
+Use NSH file dialogs for a single file or folder and for transcript export. A message can include both files and folders in one selection. The composer presents an AppKit open panel on the NSH window for this case. Cancel must leave the draft intact. Verify [attachment layout](design-language.md#composer-edges) before and after resizing.
 
 ## Retained presentation and drafts
 

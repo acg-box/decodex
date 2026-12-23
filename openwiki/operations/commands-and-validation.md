@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T12:38:54.529Z
+    at: 2026-12-23T15:11:33.251Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -33,8 +33,8 @@ sources:
     resource: repo://apps/decodex-client/src/settings/memory.rs
   - id: openwiki-source-bda336dd60fd8a79b9eba391
     resource: repo://apps/decodex-client/src/work/feedback/methods.rs
-  - id: openwiki-source-fe484c91671dfa1f398a9464
-    resource: repo://apps/decodex-client/src/work/relations/paint.rs
+  - id: openwiki-source-64e4d277e427e27f51ec8bd2
+    resource: repo://apps/decodex-client/src/work/relations/paint/animation.rs
   - id: openwiki-source-ff8a789414eb0a20a4031ce6
     resource: repo://apps/decodex-client/src/work/relations/scene.rs
   - id: openwiki-source-cc99c7c7d71b23057909713c
@@ -195,7 +195,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-23T12:38:54.529Z" }
+generated: { by: "codex", at: "2026-12-23T15:11:33.251Z" }
 ---
 
 # Commands and validation
@@ -658,9 +658,13 @@ Use `cargo make benchmark --motion` to check visible scrolling during the exclud
 
 Use `cargo make benchmark --refresh` to check high refresh rates. Each measured launch runs four additional passes after the standard measurements. The client counts updates to the actor layer in the expanded graph at 100% zoom and to the Working indicator. It then scrolls the transcript at 600 and 1,800 points per second on display callbacks and counts changes to the list offset. This test does not use a physical scroll wheel or screen capture. If Reduce Motion or VoiceOver is on, run the standard test without `--refresh`.
 
+Read the first second after **Reset zoom to 100%** separately from the next four seconds of graph activity. The first pose time measures the wait for the first visible actor sample. Check its median, its worst value and the maximum interval between updates in that first second. Inspect `refresh.graph.zoom` in each sample to review the transition. A slow reset can otherwise disappear from the steady rate.
+
+Each display pass records client CPU time, the physical footprint at the end and the highest footprint since launch. Compare the peaks through Dock toggles, the fitted graph and the 100% graph. A peak can include an earlier phase. It does not measure the memory allocated by the last action. Older reports can lack zoom and process counters. The runner leaves those fields absent.
+
 Only the excluded warm-up uses the hidden NSH monitor. It can keep the display link active between frame requests. For `--refresh`, the runner first looks for the latest matching report with the monitor off during the display passes. If it finds none, it compares only the standard measurements. History identifies older reports that used the monitor.
 
-Use `cargo make benchmark --refresh --baseline gpui` to compare update rates with the archived client. The reference has six standard launches and six separate launches for display timing on the same Mac. `Base/s` gives the median rate from the selected baseline. GPUI counts paints and changed scroll offsets before paint. NSH counts canvas evaluations and offset changes on the list. GPUI can skip a paint if the actor pixels did not change. These counts do not measure the frames that the screen presented.
+Use `cargo make benchmark --refresh --baseline gpui` to compare update rates with the archived client. The reference has six standard launches and six separate launches for display timing on the same Mac. `Base/s` gives the median rate from the selected baseline. GPUI counts paints and changed scroll offsets before paint. NSH counts samples of the first visible actor, evaluations of the Working canvas and changes to the list offset. GPUI can skip a paint if the actor pixels did not change. These counts do not measure the frames that the screen presented.
 
 Compare updates per second with callbacks per second, the P95 gap and the longest gap across all launches. The lowest rate is the average for the slowest complete pass. Use `--history` to check changes across runs.
 

@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T09:53:49.619Z
+    at: 2026-12-23T15:11:33.251Z
 sources:
   - id: openwiki-source-084dda009fcdfaf0e961968c
     resource: repo://apps/decodex-client/src/catalog.rs
@@ -17,6 +17,8 @@ sources:
     resource: repo://apps/decodex-client/src/cloudlet.rs
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs
+  - id: openwiki-source-44aa55887b54590ecc5f8adc
+    resource: repo://apps/decodex-client/src/composer/attachments.rs
   - id: openwiki-source-b1483c83d4b69a58308453be
     resource: repo://apps/decodex-client/src/composer/usage.rs
   - id: openwiki-source-f2bcfedd8f5feda3c04a1444
@@ -127,7 +129,7 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-23T04:56:08.007Z" }
+generated: { by: "codex", at: "2026-12-23T15:11:33.251Z" }
 ---
 
 # Conversation presentation and motion
@@ -180,7 +182,11 @@ A title can summarize the first completed exchange. After seven more completed u
 
 ## Conversation layout
 
-The reading column has an 880-point maximum and 16-point horizontal insets. Ordinary rows have a 24-point gap. Related compact rows use 6 points. The animated cloud and its label share a centered row. The current operation determines the pose. The composer measures the editor, grows with its content and adapts the toolbar to its width. The native text view handles marked text and selection. Editor shortcuts must preserve an active composition.
+The reading column has an 880-point maximum and 16-point horizontal insets. Ordinary rows have a 24-point gap. Related compact rows use 6 points. The current operation determines the cloud's pose. The cloud and its label share a centered row and an animation clock. The inline offset applies to the whole cloud so its gestures can move freely.
+
+The composer measures the draft and adapts the toolbar to its width. Only the surrounding clip animates as the draft grows or shrinks. The native text view keeps its measured height, marked text and selection. Editor shortcuts must preserve an active composition.
+
+To check the [input geometry](design-language.md), attach a folder, an image and a file with a long name. The folder and document symbols share the same space as the image preview. Narrow the window. The file name must shorten before the remove symbol leaves the attachment. Additional rows scroll after the third row.
 
 ## Empty editors and saved conversations
 
