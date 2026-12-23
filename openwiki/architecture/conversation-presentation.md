@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T17:30:09.920Z
+    at: 2026-12-23T17:43:39.364Z
 sources:
   - id: openwiki-source-084dda009fcdfaf0e961968c
     resource: repo://apps/decodex-client/src/catalog.rs
@@ -129,7 +129,7 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-23T17:30:09.920Z" }
+generated: { by: "codex", at: "2026-12-23T17:43:39.364Z" }
 ---
 
 # Conversation presentation and motion
@@ -186,7 +186,7 @@ The reading column has an 880-point maximum and 16-point horizontal insets. Ordi
 
 The composer adapts the toolbar to the available width. The native text view keeps its measured height, marked text and selection while the clip around it changes height. Attachments open above the draft. The last line stays next to the toolbar. NSH measures the text at full width. The editor enables the native scroll bar only when the text exceeds six lines. Editor shortcuts must preserve an active composition.
 
-To check the [input geometry](design-language.md), attach a folder, an image and a file with a long name. The folder and document symbols share the same space as the image preview. Narrow the window. The file name must shorten before the remove symbol leaves the attachment. Additional rows scroll after the third row.
+To check the [input geometry](design-language.md), attach a folder, an image and a file with a long name. The folder and document symbols share the same space as the image preview. Narrow the window. The file name must shorten before the remove symbol leaves the attachment. Additional rows scroll after the third row. When you remove an item, keyboard focus returns to the draft so you can continue typing.
 
 ## Empty editors and saved conversations
 

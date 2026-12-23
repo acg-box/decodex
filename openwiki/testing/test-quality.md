@@ -5,7 +5,7 @@ description: Behavior-first test ownership, useful architecture checks, and the 
 tags: [testing, maintenance]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T17:30:09.920Z
+    at: 2026-12-23T17:43:39.364Z
 sources:
   - id: openwiki-source-95772fa38252ded838ec3a2f
     resource: repo://.config/nextest.toml
@@ -57,7 +57,7 @@ sources:
     resource: repo://Makefile.toml
   - id: openwiki-source-5b64299c5e2f5b3bebd5f240
     resource: repo://scripts/vnext/local_database_gate.py
-generated: { by: "codex", at: "2026-12-23T17:30:09.920Z" }
+generated: { by: "codex", at: "2026-12-23T17:43:39.364Z" }
 ---
 
 # Test quality and coverage
@@ -101,7 +101,7 @@ Small local fixtures can be clearer than a shared test framework. Share setup wh
 
 Motion tests should use controlled times where possible. Fixed intermediate wall-clock samples do not establish smooth animation. Installed-app review is still needed for material, clipping, alignment and scrolling.
 
-Use a fixed draft when you measure the mounted NSH controls. A random welcome quote can wrap. Check the first frame after you remove the last attachment. The editor must stay next to the toolbar. Narrow the editor until it scrolls, then widen it until exactly six lines fit. Compare this width with a fresh draft. The scroll bar must release the space it used.
+Use a fixed draft when you measure the mounted NSH controls. A random welcome quote can wrap. Give an attachment button keyboard focus, then remove the item. Repeat with the last item. In the first frame, the editor must request keyboard focus and stay next to the toolbar. Narrow the editor until it scrolls, then widen it until exactly six lines fit. Compare this width with a fresh draft. The scroll bar must release the space it used.
 
 In the running app, compare visible glyphs with the glass outline. Button frames include invisible space. Check the divider and the primary action with one attachment and several. Repeat after you cancel a selection and after you change the text size.
 
