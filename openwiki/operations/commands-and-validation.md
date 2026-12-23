@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T10:43:25.546Z
+    at: 2026-12-23T12:38:54.529Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -195,7 +195,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-23T10:43:25.546Z" }
+generated: { by: "codex", at: "2026-12-23T12:38:54.529Z" }
 ---
 
 # Commands and validation
@@ -662,7 +662,9 @@ Only the excluded warm-up uses the hidden NSH monitor. It can keep the display l
 
 Use `cargo make benchmark --refresh --baseline gpui` to compare update rates with the archived client. The reference has six standard launches and six separate launches for display timing on the same Mac. `Base/s` gives the median rate from the selected baseline. GPUI counts paints and changed scroll offsets before paint. NSH counts canvas evaluations and offset changes on the list. GPUI can skip a paint if the actor pixels did not change. These counts do not measure the frames that the screen presented.
 
-Compare updates per second with callbacks per second, the P95 gap and the longest gap across all launches. A long gap exceeds 1.5 periods at the target display rate. The lowest rate is the average for the slowest complete pass. Use `--history` to check changes across runs.
+Compare updates per second with callbacks per second, the P95 gap and the longest gap across all launches. The lowest rate is the average for the slowest complete pass. Use `--history` to check changes across runs.
+
+Read `Long/total` in the live report and in history to find pauses that a median can hide. The first number counts update intervals longer than 1.5 periods at the target display rate. The second counts all update intervals. Both counts include all measured launches and exclude the gaps between passes. The JSON field `long_pct` gives the median of the individual pass percentages. It can be zero if most passes had no long gaps.
 
 For the longest update gap, check the launch, component and start time. The runner counts NSH callbacks issued and resumed during the gap. A callback can cross a gap boundary. The longest callback interval uses successive platform timestamps when the second timestamp is in the gap. The maximum delivery delay measures the wait from the platform timestamp until the application task resumes. Use `frames_us` and `updates_us` in the JSON report to inspect other gaps.
 

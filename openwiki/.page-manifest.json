@@ -142,11 +142,11 @@
       "completedRunId": "b75657a7-828d-44cc-ba1b-13cdc53aaca1"
     },
     "/openwiki/operations/commands-and-validation.md": {
-      "pageVersion": "sha256:543b37926446ba622880830e476ce4fc8a018a7089e406c807e2757b7a9e5b9b",
+      "pageVersion": "sha256:813106e86b0f89f949f05a07db24d14369ce8c7e2e5b29a1d6a91c4ad7a9fd70",
       "completedBy": "codex",
-      "completedRunId": "9271a98e-bb41-42a4-a5dc-2ecfb38214af",
-      "gitHead": "4cbaac3dc7881ec16f9c7759bcdc7cca5ba44faa",
-      "sourceFingerprint": "sha256:9708df87661479e5b78ed997bf37822330c5bddfbba23e95957d5473df6ff983"
+      "completedRunId": "9fc26462-8a48-48a2-9119-848b1cf10443",
+      "gitHead": "3ac8c4c7690bf2057d501a1e2c14e9c397bbeb84",
+      "sourceFingerprint": "sha256:d02d004b1f865c27538519bcd0f8d53f2baa797941c2282428d00228498a3f52"
     },
     "/openwiki/operations/local-database.md": {
       "gitHead": "f3ca9a317982ca31f7f10ca409b18b3f2af35ff1",
