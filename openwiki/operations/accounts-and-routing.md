@@ -5,12 +5,14 @@ description: "Service-owned account routing, usage credits, quota recovery, and 
 tags: [decodex, accounts, operations, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T05:44:39.123Z
+    at: 2026-12-23T07:00:26.063Z
 sources:
   - id: openwiki-source-96374b161003fb4874b09534
     resource: repo://apps/decodex-cli/src/account.rs
   - id: openwiki-source-230c7c1843682509316cd745
     resource: repo://apps/decodex-cli/tests/account_route_process.rs
+  - id: openwiki-source-e60f916cc1f3591e038453b0
+    resource: repo://apps/decodex-client/examples/workspace/accounts.rs
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs
   - id: openwiki-source-468a746529736fa47323a49d
@@ -19,10 +21,18 @@ sources:
     resource: repo://apps/decodex-client/src/accounts/cards.rs
   - id: openwiki-source-0de043f8223c2edf42e7974b
     resource: repo://apps/decodex-client/src/accounts/cards/checks.rs
+  - id: openwiki-source-82b21b1ee61c8eb3377d290e
+    resource: repo://apps/decodex-client/src/accounts/login.rs
+  - id: openwiki-source-569a5d2604fd265bfe517a5e
+    resource: repo://apps/decodex-client/src/accounts/notice.rs
+  - id: openwiki-source-2760869f4e75b8fc39e5c59a
+    resource: repo://apps/decodex-client/src/accounts/notice/tests.rs
   - id: openwiki-source-9b3f5b35f07158742ee02291
     resource: repo://apps/decodex-client/src/accounts/service.rs
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-6cd357ac4689faa2d8166501
+    resource: repo://apps/decodex-client/src/islands/status.rs
   - id: openwiki-source-11b45efed81072ca9b970974
     resource: repo://apps/decodex-client/src/menu.rs
   - id: openwiki-source-c30500a5d892c38cf45a897b
@@ -77,7 +87,7 @@ sources:
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-c149198a5b43c9fffa1c7640
     resource: repo://database/tests/conversation_restart.rs
-generated: { by: "codex", at: "2026-12-23T05:44:39.123Z" }
+generated: { by: "codex", at: "2026-12-23T07:00:26.063Z" }
 ---
 
 # Account routing and recovery
@@ -150,13 +160,15 @@ If Decodex is still reading the account list during startup, the first click wai
 
 The popup uses the visible display area below the status item. The toolbar stays available when you scroll a long account list.
 
-Settings and Menu Bar show controls to switch the Codex sign-in, enable or disable the account in Decodex, or remove the account. When an account requires a new login, its row shows a red warning and actions to sign in or remove the account. The row uses the space normally reserved for usage bars. Drag the handle to reorder accounts. With the handle focused, use Option-Up or Option-Down by default. Click the account identity to toggle details. In Settings, the hand cursor belongs to that summary. Expanded metrics and the chart use the normal cursor, and clicking them keeps the account open.
+Use the controls beside each account to switch the Codex sign-in, change availability in Decodex or remove the account. If the account itself needs a new sign-in, a warning replaces the quota meters. Select **Sign in again** or **Remove account from Decodex**. To reorder accounts, drag the handle or focus it and press Option-Up or Option-Down.
 
-Each account has independent expanded state. Opening one account does not close another. Details include the saved activity metrics, usage graph and Reset Cards when available.
+Select the account name to show or hide activity and Reset Cards. You can keep several accounts open. Selecting a metric or the chart keeps the account open.
 
-The meters can use a newer reading from the card inventory if the account and revision match. An unconfirmed reset stays attached to its account even when the row is closed. In Menu Bar, open **Account status** for the explanation. In Settings, read the message in the row. See [Reset Cards](reset-cards.md) for confirmation and recovery.
+The meters can use a newer reading from the card inventory for the same account and revision. A pending or unconfirmed reset stays with the account when you close its details. See [Reset Cards](reset-cards.md) for confirmation and recovery.
 
-The client places the compact divided list in one shared Settings panel. The header uses a primary Add account action. Each summary aligns the account identity with its controls. The short `5h` and `7d` quota meters appear below the summary, with a **Credits** row when the provider reports a positive balance. Labels, percentages and local reset timestamps retain stable columns. A not-applicable window has no row, matching Menu Bar. Unknown usage retains its row with a dash. Both views show the local reset date and time and pad single-digit calendar days with a digit-width space. On macOS, Foundation supplies the system hour-cycle preference, locale and time zone for quota reset and Reset Card expiry labels. Quoted locale words stay literal. The reset instant and quota evidence stay unchanged.
+The **5h** and **7d** meters show the remaining allowance. A dash indicates unknown usage. A window that does not apply has no row. The **Credits** row appears for a positive numeric balance. Settings and Menu Bar size the time column for the longest local reset date in the list. If the row is too narrow, the date moves below the meter. The label, bar and percentage stay together.
+
+Foundation formats quota resets and card expiry dates with the macOS locale, time zone and hour cycle. A figure space aligns single-digit days with double-digit days. The display format does not change the reset time.
 
 Settings and Menu Bar share the usage chart’s blue-gray for affirmative account controls and healthy quota meters. Both views use the same color for their usage charts. Warning and critical quota states retain their own colors.
 
@@ -166,7 +178,7 @@ The **Sign in again** control shows a person with a plus sign. **Switch Codex to
 
 A temporary command lock pauses related account actions. Wait for the server result before starting another change.
 
-Expanded activity in Settings uses a two-column grid of labels and values. Total tokens, Daily peak, Streak and Longest task remain separate metrics. Streak combines the current and best values. Labels use muted text. Values use the primary text color and tabular figures at the same text size. The daily chart uses a subdued accent, and Reset cards has its own divided area. Missing metrics stay absent. Activity remains bound to the current account revision.
+Open an account to see **Total tokens**, **Daily peak**, **Streak** and **Longest task** when available. Streak combines the current and best values. The columns can wrap in a narrow window. An account with daily records also shows a usage chart. Missing metrics stay absent. Activity must match the account and its current revision.
 
 When Menu Bar is enabled, Decodex prepares the overview after the service connects. It reads saved account profiles with email addresses hidden by default.
 
@@ -176,15 +188,15 @@ Run `cargo +stable test --locked -p decodex-client --bin decodex-client menu::`.
 
 ## Saved activity status
 
-On the first read, the daemon can report that the account observation is pending. The desktop uses any readable saved activity while it waits. A visible account with a pending result is eligible for another cache read after two seconds. The daemon schedules the provider request. Account activity warnings appear when an observation reports a failure.
+The daemon schedules the first observation. While the desktop waits, it uses readable saved activity. If an expanded account has no saved activity, it can show a loading indicator. A pending observation or a changed account is eligible for another cache read after two seconds.
 
-Cached activity remains readable after refresh fails. Settings and Menu Bar show the account warning with the affected account.
+If a refresh fails, you can still read saved activity. In Settings, select and copy the message beside the account. In Menu Bar, hover over or select **Account status**. The explanation closes when the message changes or clears. An operation without a matching account uses the toolbar. While Settings shows Accounts, the notification list omits the same account notices.
 
 A switch that needs review shows the available action. Check the current Codex sign-in before confirming replacement.
 
-The explanation does not change authentication authority. A rejected or ambiguous refresh, unauthorized access, or rejection after refresh requires another login. A busy or temporarily unavailable credential does not by itself establish that the user must log in again. The native row's existing login-recovery state also controls its warning and action group.
+If only the activity refresh needs authentication, select **Sign in again** beside that account. The client sends the account ID and revision to the existing login service. The account keeps its local controls and quota meters. A rejected or ambiguous refresh, unauthorized access or rejection after refresh can require a new sign-in. A busy credential or a temporary provider failure alone does not.
 
-Check the signed app with a normal account, an unavailable quota window, a cached provider failure and a rejected refresh. Verify disclosure, first-click focus, sign-in feedback and the controls at minimum width.
+Use the workspace example with `--accounts --activity-errors --cards` in an isolated profile. North Lab shows saved activity after a refresh failure. South Lab offers **Sign in again**. Check the quotas, account controls and dates at the minimum window width. Check the signed app separately with a normal account, an unavailable quota window and a rejected refresh.
 
 ## Retired provider recovery recording
 

@@ -5,7 +5,7 @@ description: "Account details disclosure, explicit card confirmation, and durabl
 tags: [decodex, accounts, operations, reset-cards]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T05:44:39.123Z
+    at: 2026-12-23T07:00:26.063Z
 sources:
   - id: openwiki-source-1c26d6a6c6ca0bf8e6f81960
     resource: repo://apps/decodex-client/examples/workspace.rs
@@ -39,7 +39,7 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_observation.rs
   - id: openwiki-source-b931569075c8af059aefa4d2
     resource: repo://database/src/reset_cards.rs
-generated: { by: "codex", at: "2026-12-23T05:44:39.123Z" }
+generated: { by: "codex", at: "2026-12-23T07:00:26.063Z" }
 ---
 
 > The service records each redemption separately from [weekly activation](quota-activation.md). The client displays the result and reads the current allowance.
@@ -57,9 +57,9 @@ Open the account name in Settings or Menu Bar. The activity graph and dates shar
 2. Press the date. The same button shows **Confirm** and a five-second countdown. To cancel, press Escape, close the row or wait for the countdown to end.
 3. Check the account and the expiry. Press the same button again in the same view before the countdown ends. The client checks the account revision, date and eligibility again before dispatch.
 
-The date frame shows **Using…** during dispatch and **Wait…** while the service confirms the request. Hover over the status to see the expiry. A successful reset shows a checkmark and **Used** for 1.2 seconds. The list then uses the current inventory. The quota bars animate only a confirmed increase for the matching request. Reading an old receipt does not repeat the effect.
+The selected date stays in place. It shows **Using…** during dispatch and **Wait…** while the service checks the request. You do not need to confirm again. Hover over the status to see the expiry. A confirmed reset shows a checkmark and **Used** for 1.2 seconds. The list then shows the current inventory. The quota bars animate only a confirmed increase for the matching request. Reading an old receipt does not repeat the effect.
 
-A refusal identifies the date, even if you scrolled to another card. The refused date stays disabled until a complete inventory arrives. Other eligible cards remain available. A disappearing message does not unlock the refused date. **No reset cards available** requires a complete inventory that reports zero cards.
+If the provider refuses the card, the message identifies its expiry and says that no card was used. The date stays disabled until a complete inventory arrives. Other eligible cards remain available. After the message disappears, hover over the disabled date or read its accessible name to check the result. **No reset cards available** requires a complete inventory that reports zero cards.
 
 There is no separate Reset Cards expand button or manual refresh button in the compact account details. Inventory and operation-state reads remain service-backed. The CLI offers `reset-card list`, `use`, and `status`. The `use` command requires an explicit account revision, descriptor, and request key.
 

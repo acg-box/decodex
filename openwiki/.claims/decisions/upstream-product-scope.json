@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:68e701cbefd87a6b62426a2f369ccc8dc3d52e8a4bec5ec90dd6c28132a821fb",
+  "pageVersion": "sha256:b8537ea288833ea11b3d6412164a22f108d0dca7cb19e1fac1176811f2974fd1",
   "claims": [
     {
       "id": "claim_8d60aaceeea74d6189e3d7b0b3ed21fe",
@@ -439,12 +439,16 @@
       "statement": "The status view identifies active warnings by their source and content and drops obsolete dismissals after recovery. Product diagnostics remain separate from the excluded log upload interface.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/islands/status.rs#L315-L359",
-          "version": "repo-lines-v1:sha256:6ad547f178c9db45fa894a3af11f11ac9c90f23ee134b6504e28377216f1e50f:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhhMDI4NGFmMjY3ZjUxYmVjZjUzZjM1ZDYwZTJhM2ZiMDc2MzAwYTZkYmYzMTQyNDQ0ZTUxYzRhMGMzNWJlZDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc0MzM4MDhjNmUwNDBjYjRmNGU4N2VmMWQzOTU4NDQzMTRhMzEwNWM4NzU4ZmMyYzA3M2M5NmJlZjhhOGMwM2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIxNjcwMzU1MDZjZjE0OGEwYWVhOTM0ZmQzNzc4NzFmODkzMjdjYjc5Y2JjZmVjNzA4ZmM4ZjljZmJjMGMzODIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFmOGFmZDc0MDMxZGE0MjRiNDY4MDU2NzZjMDg0NTkwYWUxNGQ3OWVjZTRlZDc2NzZlMWM4Yjc5YTAwZjMzYjEifQ"
+          "resource": "repo://apps/decodex-client/src/islands/status.rs#L303-L339",
+          "version": "repo-lines-v1:sha256:d5cb7cf67c659efa3833b0e01f532c56a26208106fa2cfd527e357ac283f9aba:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2ODA2ZjE1NWM1YWMxYWUyNzIyY2EwNmYyYWM5Y2FkY2I4ODFiOTEyM2NiNjI0YTNjMTA0NzViNDQ0OWRjMmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYxNDQwM2U2M2Q1NDI5Yjk0Zjg4YjZjNTZiMDAwYzhjM2RlOWZjZmMzMmNjMWFmYzZiNjk5ZjEyNWNhZDljZTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU0NGMxZTQwNGZkMDdkMDM4ODA2MTdhNmM1OGRjY2Q5ZWRkMWU4Nzc5NmQxZDBkNGIwZmUyN2U0ZGUxNWE0ZmIifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/islands/status.rs#L503-L527",
-          "version": "repo-lines-v1:sha256:2f4e1ad5b26f25576feb6f06188cc4f8bdb504f25ff675b90a19fa391db4125c:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3OTZmZDA5MTNlMjdhOTEwODA4MTAxMjIyZjZiYzYyZjM0ODYxNmMzNzg2NGZlODk0MmYzZGNiNzFkY2I2MGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYxZGU0NzM2ZjJjZDZmNWQxN2RiYTQ1MzZmOTFjY2FhMTllMDczZTU5OTE5ODRiZDI2NWQ2NmFhMmZhMjFlOWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkwN2I3MTdjYjJhYTlhNzY2ZDcyMWE0Njg2ZGY0YmQ3NDc5ZmEzNDcyMGM1NGRmNTI4NjYyZDk1N2UxMjk4ZGUifQ"
+          "resource": "repo://apps/decodex-client/src/islands/status.rs#L481-L495",
+          "version": "repo-lines-v1:sha256:1c7770b938d327ee29ce14ce559686c2abefb597ff4012e0206e598c74a06e41:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImViNGRiNmYxZTM2MzRkYjkwOWUyNmU0YTUwYzYxY2M4NjYwZjY0MTQ1N2QyNzM1MTM1MDNkYTA4ZmI1MzYwZjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIzODIxZGI0YWEwZDE4NzE4YTVhMWY2MDczMDQ4YTNhZGE0ODg5NDZhNzQ1NTE1MjQwZDNmMTc1ZmM4YTQ0Y2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA3ZGYwNDQ2MjNiNjAxZjkwM2EzYTViYjE2NjIwNGQ1MWE2Zjc2NGUyODk1ZGNmNGE5MmQyYzI0NWY4YTkxYzUifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-client/src/islands/status.rs#L70-L94",
+          "version": "repo-lines-v1:sha256:00b0cd805a88f5d4cb4ecacb961e5ab744f5509715fdd5b029d2b9f3c6f08fe6:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU0MDAxY2UyYWEwYWVkZDZlNTcxN2EzMDM0MjE4NjkzMDdjNWVjNGUzNjY4OTEwNDE5ZjBmY2QzMjc4ZTI1NDEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkxMTA0NjY1N2I0ZDIxYWVhZjczYThjNjNiM2M3YmI3ZTRiNzU0ZGIzMTQ1ZTkyNTMzM2U5NGYwM2NhNzIwZjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNhMDk5ODEwMWJiMDcxMmYxY2E2ZWNkM2RjY2QyOTA3ODE3ZDJiYmFlNzAyZjdjYmRjMmY1YmRkYmIzNzNiODcifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/settings/diagnostics.rs#L329-L381",
@@ -871,6 +875,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T06:00:21.263Z"
+    "at": "2026-12-23T07:00:26.063Z"
   }
 }
