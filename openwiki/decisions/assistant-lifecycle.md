@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T19:47:51.271Z
+    at: 2026-12-23T04:09:26.741Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -33,6 +33,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/keep.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
     resource: repo://apps/decodex-client/src/work/overview.rs
+  - id: openwiki-source-2707db6496b2eb13039d5a41
+    resource: repo://apps/decodex-client/src/work/overview/plans.rs
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-69e9fd7efd8c3cd616184e27
@@ -89,6 +91,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests/archive.rs
   - id: openwiki-source-2d6de0f454e69bbff3bf6e5b
     resource: repo://crates/decodex-runtime/src/agent/turn_execution.rs
+  - id: openwiki-source-b1dd4c8ab85f342314daa6f1
+    resource: repo://crates/decodex-runtime/src/agent/work.rs
   - id: openwiki-source-eefcc1937d138170352d73d0
     resource: repo://crates/decodex-runtime/src/agent/workspace.rs
   - id: openwiki-source-1c07102453cc988039a8b045
@@ -113,9 +117,13 @@ sources:
     resource: repo://database/src/works.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
     resource: repo://database/src/works/overview.rs
+  - id: openwiki-source-ef655db470795fec43774e80
+    resource: repo://database/src/works/plans.rs
+  - id: openwiki-source-49a8a05d0b5e9139b2c52469
+    resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-58e225584250806d8658ea09
     resource: repo://scripts/macos/prepare_codex.mts
-generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
+generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -193,6 +201,8 @@ The fixed personal identity owns its configuration, teams, duties and RAGFlow Me
 If an existing conversation's directory disappears, select a replacement folder. Decodex checks the native thread and its original missing path before updating the same idle thread. The history and the conversation's Work stay with that Agent.
 
 The overview in the desktop Assistant view shows all Work available to the local user. `assistant_read` returns the Assistant's authorized Work and the current headers the user has shared. A shared header is bound to the selected requirements revision. It grants no private history, evidence, assignment or assessment rights. The user can change sharing independently. See [Review and reuse Work](../workflows/work-review-and-reuse.md).
+
+Use **Plan with Assistant** in Work to request a proposal. The Assistant can propose outcomes, owners and dependencies. Review the proposal in **Up next**. Only the user can save it or start assignments. A saved plan keeps its dependencies until the user returns to review it. Removing a Project requires a new scope decision.
 
 ## Delegate Agents and teams
 

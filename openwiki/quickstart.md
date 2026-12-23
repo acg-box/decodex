@@ -5,7 +5,7 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T19:47:51.271Z
+    at: 2026-12-23T04:09:26.741Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -47,14 +47,12 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/metrics.rs
   - id: openwiki-source-471604eaa6ea219a765af16a
     resource: repo://apps/decodex-client/src/work.rs
-  - id: openwiki-source-2c3d8796cca8357bf6d0be34
-    resource: repo://apps/decodex-client/src/work/exchanges.rs
   - id: openwiki-source-f0b374235867dce696e3a5f4
     resource: repo://apps/decodex-client/src/work/feedback/editor.rs
+  - id: openwiki-source-bda336dd60fd8a79b9eba391
+    resource: repo://apps/decodex-client/src/work/feedback/methods.rs
   - id: openwiki-source-28aeae6362f62ed0a6720dbe
     resource: repo://apps/decodex-client/src/work/files.rs
-  - id: openwiki-source-2abe084d20cbd637b45a6b3f
-    resource: repo://apps/decodex-client/src/work/graph.rs
   - id: openwiki-source-4901f461c0c4082c91c7cb5b
     resource: repo://apps/decodex-client/src/work/keep.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
@@ -63,8 +61,12 @@ sources:
     resource: repo://apps/decodex-client/src/work/overview/flow/layout.rs
   - id: openwiki-source-86484951f673922b6bf72d8a
     resource: repo://apps/decodex-client/src/work/overview/inspector.rs
+  - id: openwiki-source-2707db6496b2eb13039d5a41
+    resource: repo://apps/decodex-client/src/work/overview/plans.rs
   - id: openwiki-source-8a460625c5629bcdcf173026
     resource: repo://apps/decodex-client/src/work/overview/tasks.rs
+  - id: openwiki-source-d3150ae619c8c781abd42785
+    resource: repo://apps/decodex-client/src/work/relations/data.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-14193a66abfb7d3230f476bf
@@ -93,15 +95,29 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent.rs
   - id: openwiki-source-1c25f1eb2ea8f33c9b46e78e
     resource: repo://crates/decodex-runtime/src/agent/tests/work_contract.rs
+  - id: openwiki-source-b1dd4c8ab85f342314daa6f1
+    resource: repo://crates/decodex-runtime/src/agent/work.rs
   - id: openwiki-source-a67672a943dfe221574b2501
     resource: repo://crates/decodex-runtime/src/shared_auth_coordinator.rs
   - id: openwiki-source-dc8958560b1230967470835f
     resource: repo://database/src/schema.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
+  - id: openwiki-source-a81d734fe9cb41496b391d70
+    resource: repo://database/src/works/feedback.rs
+  - id: openwiki-source-993fc7fa9d6870e54b748c0b
+    resource: repo://database/src/works/overview.rs
+  - id: openwiki-source-ef655db470795fec43774e80
+    resource: repo://database/src/works/plans.rs
+  - id: openwiki-source-9bcea18744139e8ccc07732f
+    resource: repo://database/src/works/tests/method_checks.rs
+  - id: openwiki-source-49a8a05d0b5e9139b2c52469
+    resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
-generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
+  - id: openwiki-source-7faaeeb00336bbb1dab06dfd
+    resource: repo://scripts/vnext/prepare_work_store.py
+generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
 ---
 
 # OpenWiki quickstart
@@ -112,15 +128,17 @@ Start with the [product direction](decisions/product-direction.md) and [desktop 
 
 A Project groups related work. Each Work records an outcome, requirements and evidence. An Agent can own multiple outcomes. Codex runs the conversation. Use the personal Assistant to follow the status you have shared and the decisions that need your attention.
 
-Open **Work** in the sidebar and choose **New Work…** to record a goal and completion criteria. Saving it does not launch an Agent. To keep a finished answer, press Command-K and choose **Save last response as Work…**. In Work, check results, add an input or plan a later review. See [Review and reuse Work](workflows/work-review-and-reuse.md).
+Open **Work** in the sidebar and choose **New Work…** to record a goal and completion criteria. Saving it does not launch an Agent. To keep a finished answer, press Command-K and choose **Save last response as Work…**. In Work, check results, add a dependency or plan a later review. To compare a change with the previous method, use **Test a change…** in Review history. See [Review and reuse Work](workflows/work-review-and-reuse.md).
+
+For several connected goals, use **Plan with Assistant…**. Review the proposal in **Up next**. Save it for later or start assignments. Open **Map** in Work to see required dependencies.
 
 ## Memory, collaboration and usage views
 
 Use **Settings > Components** for managed components. The bundled app probes the local service first and checks Codex before launching a missing service. Use **Settings > Agents** for native context preferences and **Settings > General** for the app version and update action.
 
-Press Command-B for the right overview. Check **Needs you** for decisions and reviews. Inspect a waiting task to see the prerequisite. To read requests and exchanges, choose **Collaboration**. Open the owning conversation to reply.
+Open **Up next** (Command-B) for decisions and reviews. Inspect a waiting task to see its prerequisite. Choose **Agent messages** for requests and exchanges. Open the owning conversation to reply.
 
-Press Command-J for the [Dock](architecture/desktop-workspace.md#information-hierarchy). **Work** shows which goals depend on a result or a decision. **Agents** shows who is involved. Inspect a connection to read the original activity and, when available, the latest reply. Turn metrics describe a reply. The menu bar shows daily account activity.
+Open the [Agents Dock](architecture/desktop-workspace.md#information-hierarchy) (Command-J) to see who is involved. Inspect a connection to read the original activity and, when available, the latest reply. Turn metrics describe a reply. The menu bar shows daily account activity.
 
 ## Open files from a reply
 
@@ -168,7 +186,7 @@ Each completed reply keeps its copy control. Use **Ask in side chat** on an elig
 ## Current boundaries
 
 - The NSH client and CLI use the local protocol. The bundle includes `decodex` for `decodex serve`.
-- The local formats are protocol 4.35, SQLite schema 63 and desktop draft format 12. Startup verifies the current layout. See [Local database operations](operations/local-database.md) for the separate offline copy check.
+- The local formats are protocol 4.37, SQLite schema 64 and desktop draft format 12. Startup verifies the current layout. See [Local database operations](operations/local-database.md) for the separate offline copy check.
 - All verified plans use the same account controls. OAuth and imported PAT credentials retain native identity, quota and entitlement checks. Decodex excludes organization administration. See [Accounts](operations/accounts-and-routing.md).
 - The service verifies the shared sign-in before it confirms a switch. A deferred switch waits for Codex clients to exit and can be cancelled by request ID. Decodex selects accounts for new conversations separately. Same-account refresh adopts a valid non-older native winner instead of restoring a losing token.
 - Unknown submission outcomes require exact receipts or native history. They do not authorize replay. Unavailable conversations keep readable history.

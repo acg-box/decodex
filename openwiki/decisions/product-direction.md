@@ -5,7 +5,7 @@ description: "The Rust and NSH client decision, macOS cutover, account preservat
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T19:47:51.271Z
+    at: 2026-12-23T04:09:26.741Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -13,28 +13,38 @@ sources:
     resource: repo://apps/decodex-client/Cargo.toml
   - id: openwiki-source-82eabf80f5f4afad5a926220
     resource: repo://apps/decodex-client/src/main.rs
+  - id: openwiki-source-471604eaa6ea219a765af16a
+    resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
     resource: repo://apps/decodex-client/src/work/evidence.rs
-  - id: openwiki-source-4901f461c0c4082c91c7cb5b
-    resource: repo://apps/decodex-client/src/work/keep.rs
+  - id: openwiki-source-bda336dd60fd8a79b9eba391
+    resource: repo://apps/decodex-client/src/work/feedback/methods.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
     resource: repo://apps/decodex-client/src/work/overview.rs
   - id: openwiki-source-23291ec1d6fd44bed7d670fd
     resource: repo://apps/decodex-client/src/work/overview/flow/layout.rs
   - id: openwiki-source-86484951f673922b6bf72d8a
     resource: repo://apps/decodex-client/src/work/overview/inspector.rs
+  - id: openwiki-source-2707db6496b2eb13039d5a41
+    resource: repo://apps/decodex-client/src/work/overview/plans.rs
   - id: openwiki-source-8a460625c5629bcdcf173026
     resource: repo://apps/decodex-client/src/work/overview/tasks.rs
-  - id: openwiki-source-6de6a0e6f206034e40aaa90f
-    resource: repo://apps/decodex-client/src/work/overview/tests.rs
   - id: openwiki-source-d3150ae619c8c781abd42785
     resource: repo://apps/decodex-client/src/work/relations/data.rs
+  - id: openwiki-source-ff8a789414eb0a20a4031ce6
+    resource: repo://apps/decodex-client/src/work/relations/scene.rs
+  - id: openwiki-source-d569fad38b6d7da93f10dc87
+    resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-991553c8d747a54ecf5a9376
     resource: repo://crates/decodex-core/src/work.rs
+  - id: openwiki-source-64d84463cde7a8aa5ba1bdfd
+    resource: repo://crates/decodex-core/src/work/feedback.rs
   - id: openwiki-source-6230c010baca677fa60c32c1
     resource: repo://crates/decodex-protocol/src/client.rs
   - id: openwiki-source-13f64682e8d77fd2c031de39
     resource: repo://crates/decodex-runtime/src/agent/assistant.rs
+  - id: openwiki-source-b1dd4c8ab85f342314daa6f1
+    resource: repo://crates/decodex-runtime/src/agent/work.rs
   - id: openwiki-source-1c07102453cc988039a8b045
     resource: repo://crates/decodex-runtime/src/application_workspace.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
@@ -57,20 +67,26 @@ sources:
     resource: repo://database/src/works/inputs.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
     resource: repo://database/src/works/overview.rs
+  - id: openwiki-source-ef655db470795fec43774e80
+    resource: repo://database/src/works/plans.rs
   - id: openwiki-source-d09dfdea9b65815f3a76b46c
     resource: repo://database/src/works/tests.rs
   - id: openwiki-source-a62707ee597411e930158c97
     resource: repo://database/src/works/tests/inputs/observations.rs
+  - id: openwiki-source-9bcea18744139e8ccc07732f
+    resource: repo://database/src/works/tests/method_checks.rs
+  - id: openwiki-source-49a8a05d0b5e9139b2c52469
+    resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
+generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
 
 Decodex should help people manage ongoing work across projects and accounts. A person who returns after months away should be able to answer three questions. What changed? What needs my decision? What can continue with the evidence we already have?
 
-The ownership and workflow sections describe the current implementation. The transfer checks and acceptance scenarios describe how to evaluate future improvements. See the [Work contract](project-agent-work.md), [Assistant lifecycle](assistant-lifecycle.md) and [native integration scope](upstream-product-scope.md).
+The ownership and workflow sections describe the current implementation. Use the acceptance scenarios to evaluate further changes. See the [Work contract](project-agent-work.md), [Assistant lifecycle](assistant-lifecycle.md) and [native integration scope](upstream-product-scope.md).
 
 ## Client architecture and macOS cutover
 
@@ -95,7 +111,7 @@ The development cutover can discard old Decodex conversations, Work, drafts, exe
 
 The development reset checks for active turns in a transaction. It retains account records, command receipts, account policy, settings and project registrations. Installing or testing the desktop does not require this reset.
 
-For a schema 62 development database, [prepare a separate schema 63 copy](../operations/local-database.md). The tool opens the source read-only, rejects active turns and existing destinations, checks the schema and compares all original rows. Keep the original file until the user has verified the copy.
+For a development database at schema 62 or 63, [prepare a separate schema 64 copy](../operations/local-database.md). The tool opens the source read-only, rejects active turns and existing destinations, checks the schema and compares all original rows. Keep the original file until the user has verified the copy.
 
 ### Release criteria for macOS
 
@@ -111,18 +127,21 @@ Compare frames during sidebar, panel, activity island, composer and step transit
 - The personal Assistant can read a limited Work overview under its own access. A team role alone cannot expose a colleague's private history. When it renews its context, it receives the current mandate, teams and scheduled duties. The original decisions retain their authority.
 - Decodex reads local Codex Board posts for the relevant conversation tree. Codex owns the posts. A discussion can inform a decision. It cannot by itself complete Work or authorize an action.
 
-## What the redesign should make easier
+## Where to find the next action
 
-Use two complementary views in the [Mac workspace](../architecture/desktop-workspace.md#information-hierarchy).
+Use the [Mac workspace](../architecture/desktop-workspace.md#information-hierarchy) to answer three different questions.
 
-- **The right overview answers “What needs me now?”** Show the pending question or the changed input where the user can act on it. Name the goal that is waiting. Keep active Agent tasks and their latest replies available independently of saved goals. A reply alone cannot establish that the goal is complete.
-- **The Dock answers “What depends on this?”** Start with the required inputs of saved Work. Leave references in the details so they cannot look like blockers. Let the user switch to Agents to inspect responsibility and execution. With no saved goals, a chat can open directly on Agents.
+- **What needs me?** Open **Up next** (Command-B). Review a plan, answer a question, check a changed input or record an observation. Each request names the affected goal. Activity and other waits follow the requests.
+- **Who is involved?** Open the **Agents** Dock (Command-J) to see the animated Agents and their relationships. Inspect an Agent or return to its conversation. Saving Work does not change this shortcut.
+- **What depends on this?** Open **Map** in **Work**. The map shows required dependencies even if one Agent owns the entire chain. References stay in the details.
 
-Both views read the same scoped page on demand. They help the user follow a chain of work without requiring a team, a second copy of the conversation or a model call to open the view.
+Up next and the Work map read a scoped page on demand. The Dock uses the existing conversation relationships. Opening any of these views needs no model call.
 
 **Decide where to focus.** Give the user one personal Assistant for an overview of authorized work. Distinguish decisions that need the user from waits for other people or data. Identify the account and project before the user acts. Preserve each account's access rules, including for summaries. Let the user open a direct chat without involving the Assistant.
 
 **Follow the work.** Show which outcome needs which Result or decision. Explain what is waiting and what can proceed in parallel. This view must work with one Agent. Keep the Agent tree for inspecting who did what. An existing Agent can serve as Project Lead when coordination helps. Avoid a permanent role for every step.
+
+**Review before assignment.** Use **Plan with Assistant** for a workflow. Check the scope, owners and dependencies. The proposal creates no assignments. **Save only** keeps it available for later review. **Start plan** sends eligible assignments and leaves blocked outcomes waiting. Assignment does not imply execution.
 
 **Keep execution native.** Use Codex for ordinary conversations, context, permissions, recovery, temporary Subagents and supported messaging or Board tools. Use Decodex for durable Work, access to shared evidence, dependencies and user decisions. Keep simple conversations lightweight. The user need not create a project, draw a graph or select a team to ask a question.
 
@@ -136,9 +155,9 @@ Use [Review and reuse Work](../workflows/work-review-and-reuse.md) for forecasts
 
 ## Check whether a better method transfers
 
-An individual correction can fix today's answer. Improving the method requires a second check. Keep the proposed change with the failure that motivated it, the scope where it may help and a way to compare it with the previous approach. Bring it to the next comparable task with permission to use the evidence.
+Use **Test a change** in Review history to compare two methods. Name a fresh case, specify what the test covers, and record both predictions or procedures against the same criterion. Keep the failure that prompted the change with the original delivery.
 
-Compare both methods on fresh cases using the same criteria. Preserve mixed or inconclusive outcomes. Keep, narrow or retire the change as evidence accumulates. One favorable outcome does not establish a general rule. A lesson from one project cannot change another project's instructions or permissions.
+When the evidence is available, record the comparison. Leave the decision open if the evidence is missing or incomparable. Otherwise keep, limit or retire the change, or defer the decision. **Try another case** carries the criterion and applicable scope forward. Enter both predictions again. No decision edits Agent instructions or grants access to another project.
 
 ## Acceptance scenarios for the redesign
 

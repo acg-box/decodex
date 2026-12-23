@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T19:47:51.271Z
+    at: 2026-12-23T04:09:26.741Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -79,14 +79,14 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/pages.rs
   - id: openwiki-source-784acef896096825c555f092
     resource: repo://apps/decodex-client/src/timeline/process.rs
+  - id: openwiki-source-471604eaa6ea219a765af16a
+    resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-9ae6e89df547eb5a4aad9f27
     resource: repo://apps/decodex-client/src/work/list.rs
-  - id: openwiki-source-5c6a67850ae4e9439aabbf3f
-    resource: repo://apps/decodex-client/src/work/overview.rs
+  - id: openwiki-source-86484951f673922b6bf72d8a
+    resource: repo://apps/decodex-client/src/work/overview/inspector.rs
   - id: openwiki-source-8a460625c5629bcdcf173026
     resource: repo://apps/decodex-client/src/work/overview/tasks.rs
-  - id: openwiki-source-d3150ae619c8c781abd42785
-    resource: repo://apps/decodex-client/src/work/relations/data.rs
   - id: openwiki-source-2b5b6afba37d8ecfcda2a965
     resource: repo://apps/decodex-client/src/work/relations/geometry.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
@@ -197,7 +197,7 @@ sources:
     resource: repo://database/src/agent/deletion.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
+generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
 ---
 
 # Conversation input, history and recovery
@@ -220,7 +220,7 @@ Work Results and command receipts are separate from the conversation's latest re
 
 ### Find an Agent by assignment
 
-In the expanded sidebar, look below the conversation title for the current assignment. In Command-K, search by title, assignment or project. Combine a status with a topic to narrow the list. A match that depends on status includes it in the preview. Press Command-J and select **Agents** to see the assignment on the Agent graph. For a waiting task, open the right overview with Command-B. Select the prerequisite to inspect the latest available reply without leaving the current chat.
+In the expanded sidebar, look below the conversation title for the current assignment. In Command-K, search by title, assignment or project. Combine a status with a topic to narrow the list. A match that depends on status includes it in the preview. Open the **Agents** Dock (Command-J) to inspect a participant. In **Up next** (Command-B), select a waiting task to check its prerequisites and latest reply.
 
 For local assignments, Decodex uses the latest confirmed delivery to the current conversation. It skips unconfirmed sends. A later ordinary user prompt clears the earlier assignment from the preview. Peer requests require a matching delivery and current instruction. Native Subagents can show their first native input. A Codex thread preview can therefore differ from the most recent local task.
 

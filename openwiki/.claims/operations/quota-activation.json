@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:1f937afc348f767f1ad019c38398335085f0efd23fccae31b854e5ee80f7a3e2",
+  "pageVersion": "sha256:a37254318397492c704570fc36d38aefefd6f4cf6d7450bda5f795bedd496043",
   "claims": [
     {
       "id": "claim_0cb251fa04a54e8d8923b6e334a500f9",
@@ -50,7 +50,7 @@
         },
         {
           "resource": "repo://database/src/schema.rs#L7-L84",
-          "version": "repo-lines-v1:sha256:e4b62a59632ba5299956fe8f3ee717c2bd85b9de134ff4ba7ad0e3c2bdf46dfa:eyJzZWxlY3RlZExpbmVDb3VudCI6NzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhNzNkZmJjYzUzZmJhM2RkYjJjMzM3OTBhZmNmOGRiZTFmZWI4MDAxMTczOWYzNTI2ZGFiN2FjN2JkZjNhOGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxYjVmYmNhZTE3MjYwM2E5YTk0ZWRmZDRmOTNhNDlmNzM4NWJlNjU5YjBiNmY1MDc5ZjIyYmE4Y2QxZTYyNDQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMwMWE4NGM5NzRiMTAzZWJlMTdkMzRlNmI4MzFmMThhOGNiNDIzODllZGYxMWE3MjQwNDMxZDViYTI2NDIwMjUifQ"
+          "version": "repo-lines-v1:sha256:7918d33cdb8a9e92c72a5d052497c01d33e10625e01c5629fbbe50968f0ec5f2:eyJzZWxlY3RlZExpbmVDb3VudCI6NzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhNzNkZmJjYzUzZmJhM2RkYjJjMzM3OTBhZmNmOGRiZTFmZWI4MDAxMTczOWYzNTI2ZGFiN2FjN2JkZjNhOGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxYjVmYmNhZTE3MjYwM2E5YTk0ZWRmZDRmOTNhNDlmNzM4NWJlNjU5YjBiNmY1MDc5ZjIyYmE4Y2QxZTYyNDQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMwMWE4NGM5NzRiMTAzZWJlMTdkMzRlNmI4MzFmMThhOGNiNDIzODllZGYxMWE3MjQwNDMxZDViYTI2NDIwMjUifQ"
         }
       ]
     },
@@ -59,7 +59,7 @@
       "statement": "Settings > Accounts exposes the Auto-activate weekly quota control.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/accounts.rs#L443-L472",
+          "resource": "repo://apps/decodex-client/src/accounts.rs#L481-L510",
           "version": "repo-lines-v1:sha256:fae14674ef733d909364169ebe5f58814fcaee2734e754d5b4e86ef72413e886:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQwMjVmYjQ0N2I5NjAwNmZlMmQ5ZTcxNTg0NTFjODhhNjE4NDI5MDU2NThkYzQ3YjYxZmJjNDJiNmI2YmVmN2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE1OGIwZDc4NjQyMTIwOWNjYzA5YmQwMjU1YjM1MDZiNWU4MjNkZDIzN2MyYWZlN2M2MTdhNjMxODFhZDAwOWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIwMmU5Mzg3NTlkY2E5NDAwODA0Mjg1NTdiNWQyOWViNDZiOWViZGI1MTc1NjI3NzRjMjNhYTUyMjlkMzczYzcifQ"
         }
       ]
@@ -67,6 +67,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-22T02:12:50.580Z"
+    "at": "2026-12-23T04:09:26.741Z"
   }
 }

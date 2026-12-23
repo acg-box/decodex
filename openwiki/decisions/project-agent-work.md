@@ -5,7 +5,7 @@ description: "Accepted architecture, shared English vocabulary, minimum Work and
 tags: ["decodex", "architecture", "agents", "contracts", "guardian"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T19:47:51.271Z
+    at: 2026-12-23T04:09:26.741Z
 sources:
   - id: openwiki-source-9f74f8cc21d2fa33e52b5171
     resource: repo://apps/decodex-cli/src/agent/work.rs
@@ -19,12 +19,12 @@ sources:
     resource: repo://apps/decodex-client/src/requests.rs
   - id: openwiki-source-4929b55ea96ecb704f760727
     resource: repo://apps/decodex-client/src/service.rs
-  - id: openwiki-source-2048a7c98ac2a88b4366b88b
-    resource: repo://apps/decodex-client/src/settings/shortcuts.rs
   - id: openwiki-source-ca3614b6b603cc3c5850241e
     resource: repo://apps/decodex-client/src/sidebar.rs
   - id: openwiki-source-388832889562de53e30a3c5e
     resource: repo://apps/decodex-client/src/sidebar/search.rs
+  - id: openwiki-source-471604eaa6ea219a765af16a
+    resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
     resource: repo://apps/decodex-client/src/work/evidence.rs
   - id: openwiki-source-9ae6e89df547eb5a4aad9f27
@@ -35,6 +35,12 @@ sources:
     resource: repo://apps/decodex-client/src/work/overview/flow/layout.rs
   - id: openwiki-source-86484951f673922b6bf72d8a
     resource: repo://apps/decodex-client/src/work/overview/inspector.rs
+  - id: openwiki-source-2707db6496b2eb13039d5a41
+    resource: repo://apps/decodex-client/src/work/overview/plans.rs
+  - id: openwiki-source-ff8a789414eb0a20a4031ce6
+    resource: repo://apps/decodex-client/src/work/relations/scene.rs
+  - id: openwiki-source-d569fad38b6d7da93f10dc87
+    resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-62c1273bf1b2ac5041d1e920
@@ -95,11 +101,15 @@ sources:
     resource: repo://database/src/works/inputs.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
     resource: repo://database/src/works/overview.rs
+  - id: openwiki-source-ef655db470795fec43774e80
+    resource: repo://database/src/works/plans.rs
   - id: openwiki-source-d09dfdea9b65815f3a76b46c
     resource: repo://database/src/works/tests.rs
   - id: openwiki-source-e66b948862932de268e5c57b
     resource: repo://database/src/works/tests/inputs.rs
-generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
+  - id: openwiki-source-49a8a05d0b5e9139b2c52469
+    resource: repo://database/src/works/tests/plans.rs
+generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
 ---
 
 # Project, Agent and Work contract
@@ -301,14 +311,14 @@ This example illustrates the contract. The places, amounts and outcomes are assu
 
 ## Current implementation and persistence
 
-The current schema stores Project membership, persistent Agent responsibilities and separate Work directly. Protocol 4.35 accepts one exact revision. The service does not carry a second business-name API, historical migration chain or Program model. Native identities, inbox receipts and recorded history remain distinct from current Result qualification.
+The current schema stores Project membership, persistent Agent responsibilities and separate Work directly. Protocol 4.37 accepts one exact revision. The service does not carry a second business-name API, historical migration chain or Program model. Native identities, inbox receipts and recorded history remain distinct from current Result qualification.
 
 Immutable native child-input receipts preserve exact delivery identity. Several independently owned native conversations can share an admitted account process. Received assignment proof records plaintext or native task identity. These records neither grant another Agent's private history nor invent missing input.
 
 | Area | Implemented behavior |
 | --- | --- |
 | Agent identity | User-created independent Agent, one current native conversation. Assistant is built in and always available from the sidebar; first use creates an idle independent Agent without sending input. Project Lead selects an existing Agent. A legacy parent identifier does not confer business authority. |
-| Work | Immutable requirements, one owner, state, holds, decisions, Materials, Result checks, scoped reuse, recorded acceptance, dated reviews and feedback. |
+| Work | Immutable requirements, one owner, state, holds, decisions, Materials, Result checks, scoped reuse, recorded acceptance, plans, dated reviews, feedback and comparisons on fresh cases. |
 | Collaboration | Stable request and instruction identities, durable busy queue, exact delivered-turn acceptance, targeted return, assessment, repair and scoped cancellation. |
 | Native execution | Intent before native call, exact direct-call attribution, verified child input or native task identity, native messages, waits and continuation. Saved identity can join native parent activity after restart. Ambiguous evidence stays Unknown without a duplicate spawn. |
 | Project | Supported native Project create/read/list and exact idempotency. Retained unassigned conversations join their registered native Project before input; conflicts park only the affected Agent. Work and responsibilities stay local. Native catalog and membership do not prove official desktop saved-Project/sidebar presentation. |
@@ -323,11 +333,15 @@ Ordinary input retains its native context and tool set. A newer local tool revis
 
 A Project association is business scope. A native conversation still has one actual execution directory, Project and permission boundary. Work association does not switch them. Pause Work blocks new assignments and completion. Use native controls for actions, Goals and children that are already running. These limits are visible in the UI.
 
+**Plan with Assistant** opens an editable request. The Assistant can propose a set of goals, owners and dependencies. The proposal grants no assignment authority. Review it in **Up next**. Save it for later or start eligible assignments. Review the current scope again if the Project changes. Required evidence and pauses can still prevent an assignment.
+
 ### Find Work from a fresh session
 
-In the right overview (Command-B), choose a goal that needs attention. Use the Dock (Command-J) to follow a required input from the source to the affected goal. A reference stays in the details. The two views share the local user's selection of all Work, a project or an owner. They include only links with both endpoints on the current page. If the map omits links, inspect the selected goal before acting. The Assistant still needs its own access to each header or item of evidence.
+Open **Up next** (Command-B) to act on a request. Open **Map** in **Work** to follow a required input to its consumer. References stay in the details. Only links with both endpoints on the page appear on the map. Inspect the selected goal if the map omits links. The Assistant still needs its own access to each header or item of evidence.
 
-Open Work or use Command-K to search by title. In the CLI, use `decodex agent work --search venue --filter blocked`. Use `--id` for evidence or `--after` with the continuation from the previous page. The overview shows the owner, state and next step. For the local user it can also show the reason, resume condition and current Result reference. The list is separate from the ordinary chat snapshot. The client reloads it when the service session, Work revision or query changes.
+Use the **Agents** Dock (Command-J) to inspect the participants in a conversation or Project. It keeps the same purpose when Work exists.
+
+Open Work or use Command-K to search by Work or saved plan title. In the CLI, use `decodex agent work --search venue --filter blocked`. Use `--id` for evidence or `--after` with the continuation from the previous page. The overview shows the owner, state and next step. For the local user it can also show the reason, resume condition and current Result reference. The list is separate from the ordinary chat snapshot. The client reloads it when the service session, Work revision or query changes.
 
 The service selects Work visible to the caller, then applies project, title and status filters before the 100-row page limit. An Agent can inspect its own outcomes and current collaboration grants. A contributor cannot inspect an owner's private reason, unrelated Results or other instructions. The personal Assistant can also see the current headers the user explicitly shares. A new requirements revision ends the earlier share.
 

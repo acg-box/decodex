@@ -5,7 +5,7 @@ description: "Current-only SQLite initialization, account routing and durable cr
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T19:47:51.271Z
+    at: 2026-12-23T04:09:26.741Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -73,20 +73,26 @@ sources:
     resource: repo://database/src/works.rs
   - id: openwiki-source-c0eb738b42368debe7ef7545
     resource: repo://database/src/works/commands.rs
+  - id: openwiki-source-a81d734fe9cb41496b391d70
+    resource: repo://database/src/works/feedback.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
     resource: repo://database/src/works/overview.rs
+  - id: openwiki-source-ef655db470795fec43774e80
+    resource: repo://database/src/works/plans.rs
   - id: openwiki-source-960cb6b925f1fa45c737a735
     resource: repo://scripts/macos/verify_decodex_bundle_contracts.py
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
+  - id: openwiki-source-28becc536beea9fc004582e0
+    resource: repo://tests/scripts/test_prepare_work_store.py
+generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
 ---
 
 # Local database operations
 
 ## Current schema and ownership
 
-`database/schema.sql` defines the current product schema, version 63. `database/src/schema.rs` initializes empty databases directly and verifies existing databases against that exact application ID, version and structure. There is no migration ledger or historical account-transfer tool. An older database is refused without resetting its contents.
+`database/schema.sql` defines the current product schema, version 64. `database/src/schema.rs` initializes empty databases directly and verifies existing databases against that exact application ID, version and structure. There is no migration ledger or historical account-transfer tool. An older database is refused without resetting its contents.
 
 Project membership, persistent Agent responsibilities, Work, requirements, Materials, Results, Collaboration Requests, Guardian settings and execution receipts are current records in that schema. Native history and current editable input retain separate owners. Program and Domain Pack storage is retired.
 
@@ -106,9 +112,11 @@ Ordinary input resumes its original native context and recorded tool declaration
 
 Global Guardian stores the Review Details opt-in and private review records. Conversation permission settings have a separate owner. Private records are deduplicated by reviewer thread, turn and item. Records are bounded to 64 KiB and the newest 128; small snapshot previews and exact selected reads stay separate. These records do not grant execution authority or complete Work.
 
-The Work map reads existing Work records and active inputs in one read transaction. A scoped page can omit links. If `more_links` is true, open the selected Work to inspect its inputs. The map uses schema 63 without an extra table or a stored graph.
+The Work map reads existing Work records and active inputs in one read transaction. A scoped page can omit links. If `more_links` is true, open the selected Work to inspect its inputs. The service derives the graph from the current records.
 
-Local clients and service must agree on exact protocol 4.35. Publication-instance and command receipts preserve reconnect and idempotent recovery. Exact native bundle ABI checks remain a separate verification boundary. See [commands](commands-and-validation.md) and [the canonical contract](../decisions/project-agent-work.md).
+`work_plans` records the proposal state. `work_plan_items` links saved outcomes to one plan and preserves their order. The original proposal remains in the command journal. `work_method_checks` stores both methods for one review and connects them to the earlier feedback. The observation does not replace the original delivery or change assignment permissions.
+
+Local clients and service must agree on exact protocol 4.37. Publication-instance and command receipts preserve reconnect and idempotent recovery. Exact native bundle ABI checks remain a separate verification boundary. See [commands](commands-and-validation.md) and [the canonical contract](../decisions/project-agent-work.md).
 
 ## Authority and paths
 
@@ -122,7 +130,7 @@ Select the app-bundled CLI installation or the standalone local-service installa
 
 Use `decodex --help` and `decodex serve --help` from the installed artifact before operating a host. Use the repository stage/install scripts for that installation mode. Qualify retained data conversion as an explicit operator task before switching to a different schema. A documentation refresh does not authorize deletion of retained data.
 
-Startup does not convert older stores. For an offline schema 62 store, stop the service and reconcile active turns before using `python3 scripts/vnext/prepare_work_store.py SOURCE DESTINATION`. Choose a new private destination. The tool reads the original, creates a mode 0600 copy, adds the Work records and checks the reopened schema and all pre-existing rows. It refuses an existing destination. It neither selects the copy for the client nor resets account sign-ins. Keep the source intact until you have verified the copy.
+Startup does not convert older stores. For a schema 62 or 63 store, stop the service and reconcile active turns before using `python3 scripts/vnext/prepare_work_store.py SOURCE DESTINATION`. Choose a new private destination. The tool reads the original, creates a mode 0600 copy, applies the missing schema definitions and checks the reopened schema and all pre-existing rows. It refuses an existing destination. It neither selects the copy for the client nor resets account sign-ins. Keep the source intact until you have verified the copy.
 
 ## Account routing and recovery
 

@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T20:10:53.889Z
+    at: 2026-12-23T04:09:26.741Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -45,7 +45,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-22T20:10:53.889Z" }
+generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
 ---
 
 # Interface geometry and motion
@@ -78,7 +78,9 @@ A held first message stays under **New chat (draft)** in its original project or
 
 ## Navigation and attention
 
-Pinned conversations, the Assistant and projects have independent disclosure state. A project can disclose its own conversations. Keep pin, archive and deletion actions associated with the row that owns them. A compact rail still needs a usable hit target.
+Keep Assistant, Automations and Work above the scrolling directory. Pinned, Projects and Chats expand independently. Each project can also show its conversations. Section headings must keep their focus and menu targets when new content arrives. Keep pin, archive and deletion actions with their row. A compact rail still needs a usable hit target.
+
+Keep the animated Agents Dock and Up next controls beside the shared activity area. Show their labels where the header has room and preserve their accessible names at narrow widths. Opening Work must not replace the actors with a map of dependencies.
 
 A running conversation can use three pulsing dots. A result ready for attention has a distinct marker. The reduced-motion variant stays legible without movement. A long title can reveal its remaining text when the group preference permits it. Keep the complete name accessible.
 

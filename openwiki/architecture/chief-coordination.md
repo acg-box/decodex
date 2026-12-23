@@ -5,7 +5,7 @@ description: "Local work ownership, native conversation dispatch, explicit branc
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T19:47:51.271Z
+    at: 2026-12-23T04:09:26.741Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -41,8 +41,6 @@ sources:
     resource: repo://apps/decodex-client/src/work/graph.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
     resource: repo://apps/decodex-client/src/work/overview.rs
-  - id: openwiki-source-23291ec1d6fd44bed7d670fd
-    resource: repo://apps/decodex-client/src/work/overview/flow/layout.rs
   - id: openwiki-source-d3150ae619c8c781abd42785
     resource: repo://apps/decodex-client/src/work/relations/data.rs
   - id: openwiki-source-18f223c7492649048835802f
@@ -151,7 +149,13 @@ sources:
     resource: repo://database/src/works/inputs.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
     resource: repo://database/src/works/overview.rs
-generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
+  - id: openwiki-source-ef655db470795fec43774e80
+    resource: repo://database/src/works/plans.rs
+  - id: openwiki-source-49a8a05d0b5e9139b2c52469
+    resource: repo://database/src/works/tests/plans.rs
+  - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
+    resource: repo://database/src/works/tests/review.rs
+generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
 ---
 
 # Project, Agent and Work coordination
@@ -175,6 +179,8 @@ A new independent conversation can derive its initial settings from its actual f
 Several independent conversations can share one admitted native process. Each Agent attaches only after that process has created or resumed its exact native thread. The binding preserves the process account, generation and live-owner fences; Project membership alone grants no process authority.
 
 A Work has one accountable Agent, immutable requirements revisions and explicit completion criteria. Use `work_read` to page through authorized headers or inspect one outcome. Shared Assistant headers give access to the selected summary fields only. Use `work_manage` with a stable command ID and the same content for retries. The service checks authority and saves the result transactionally. A peer request carries no user authority.
+
+An Agent can propose a [Work plan](../workflows/work-review-and-reuse.md) with `work_manage`. The proposal creates no assignments. The user can dismiss it, save its outcomes and required inputs, or start the plan. Starting a saved plan checks the current project and instructions. Dispatch uses the existing inbox and checks pauses and required inputs again. A native Codex turn plan describes the current turn and cannot start a Work plan.
 
 The evidence chain is Work -> requirements -> issued instruction -> execution -> Result -> assessment. Native evidence keeps exact thread, turn and item identities. Mutable files keep their digest and execution-directory boundary. Identity checks establish provenance; the owner still judges whether the Result meets the requirements. Native completion, transport delivery, acceptance, a Guardian Review and a read receipt do not complete Work.
 

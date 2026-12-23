@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T20:10:53.889Z
+    at: 2026-12-23T04:09:26.741Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -45,8 +45,6 @@ sources:
     resource: repo://apps/decodex-client/src/settings/diagnostics.rs
   - id: openwiki-source-1331fe651a07e4582a41e69c
     resource: repo://apps/decodex-client/src/settings/general.rs
-  - id: openwiki-source-2048a7c98ac2a88b4366b88b
-    resource: repo://apps/decodex-client/src/settings/shortcuts.rs
   - id: openwiki-source-ca3614b6b603cc3c5850241e
     resource: repo://apps/decodex-client/src/sidebar.rs
   - id: openwiki-source-917798e768ff58f17ff9484f
@@ -79,8 +77,6 @@ sources:
     resource: repo://apps/decodex-client/src/work/feedback.rs
   - id: openwiki-source-28aeae6362f62ed0a6720dbe
     resource: repo://apps/decodex-client/src/work/files.rs
-  - id: openwiki-source-2abe084d20cbd637b45a6b3f
-    resource: repo://apps/decodex-client/src/work/graph.rs
   - id: openwiki-source-8811e47b715d35f9ee4cea9d
     resource: repo://apps/decodex-client/src/work/inputs.rs
   - id: openwiki-source-6164356d78f6413d105e67d0
@@ -99,10 +95,10 @@ sources:
     resource: repo://apps/decodex-client/src/work/overview/flow/layout.rs
   - id: openwiki-source-86484951f673922b6bf72d8a
     resource: repo://apps/decodex-client/src/work/overview/inspector.rs
+  - id: openwiki-source-2707db6496b2eb13039d5a41
+    resource: repo://apps/decodex-client/src/work/overview/plans.rs
   - id: openwiki-source-8a460625c5629bcdcf173026
     resource: repo://apps/decodex-client/src/work/overview/tasks.rs
-  - id: openwiki-source-6de6a0e6f206034e40aaa90f
-    resource: repo://apps/decodex-client/src/work/overview/tests.rs
   - id: openwiki-source-efd36d51d8ea105486b0b857
     resource: repo://apps/decodex-client/src/work/relations/controls.rs
   - id: openwiki-source-d3150ae619c8c781abd42785
@@ -131,7 +127,9 @@ sources:
     resource: repo://database/src/agent_process.rs
   - id: openwiki-source-59d8302bab88a9f804d7d4ce
     resource: repo://database/src/agent_process/tests/restoration.rs
-generated: { by: "codex", at: "2026-12-22T20:10:53.889Z" }
+  - id: openwiki-source-993fc7fa9d6870e54b748c0b
+    resource: repo://database/src/works/overview.rs
+generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
 ---
 
 # Desktop workspace and native glass
@@ -142,18 +140,17 @@ The macOS client uses the Rust NSH API and its AppKit backend. One application o
 
 Use Assistant for personal work. Search, Assistant, Automations and Work stay above the scrolling directory, even before you save a goal. Pinned, Projects and Chats share that directory. Codex conversations and Archived stay below it. Conversation tabs belong to the selected chat.
 
-Press Command-B to open the right overview. Start with **Needs you**. Inspect a decision, an input check or a review that is due. Use **Waiting** to see what still needs an answer. **Ready** shows work that can proceed. **Agent activity** lists execution tasks independently of saved goals and exchanges.
+Press Command-B to open **Up next**. The first cards show questions, inputs that need a check and reviews that are due. Select an action to see the evidence and record your response in the sidebar. If only one comparison is due, its form opens directly. Select **Show original evidence** to check the earlier finding behind a method comparison. Use the back control to retrace related goals.
 
 The Assistant view covers the local user's work. In a project, the overview follows the project. A child conversation uses its recorded manager or parent to find the scope. Other chats use their owner. In Work, the project filter sets the scope. Switching scope clears the selection and returns to the first page. A global view for the user does not grant the Assistant access to more evidence.
 
-Press Command-J to open the Dock. Choose a view.
+Press Command-J for **Agents**. The Dock always opens the animated Agent graph, including when you have saved goals. Select an Agent to inspect its activity. Double-click a conversation node to open its conversation. Drag an actor to move it, or drag empty space to pan. Both use the same camera. The actor stays under the pointer as the layout moves.
 
-- **Work** shows required inputs in order. It groups parallel tasks and separates independent goals. A reference is available in the details and does not impose an order. A narrow map uses vertical space. Select a goal to inspect it in the right sidebar of a chat or below the map in Work.
-- **Agents** shows execution and communication. Select an Agent or a connection to inspect activity without moving the composer. Open **Collaboration** from the overview for requests and exchanges. **No exchanges yet** applies to this list. Use **Show latest reply** on a completion to read the answer separately from a sent message. Open the owning conversation to reply. See [Agent coordination](chief-coordination.md).
+Open **Work → Map** or **View work map** in Up next to see required inputs, parallel tasks and independent goals. This map uses vertical space in narrow windows. References appear in the details and cannot block the next task. Select a goal to inspect it in the sidebar. Use **Open in Work** for the full record.
 
-The Dock initially shows Work when the scope contains saved goals or the Work page is open. A chat with no saved goals opens on Agents. The overview and Work map share one page. **Next** and **Previous** update both. Open **Work list** to search beyond the page.
+The Work map and Up next share a scoped page. Use **All work** for the searchable list. A saved plan opens on its own map. A saved plan has no assignments until the user starts it. **Assigned** means that Decodex recorded an assignment. Check **Agent activity** for execution status. A required input or pause can still delay dispatch.
 
-Select a dependency to see which task must finish first. The connection runs from the prerequisite to the task that depends on it. For example, if A5 depends on A4, A4 must finish before A5 can start.
+Select an Agent connection to inspect its direction and recorded messages. For a dependency, the connection runs from the prerequisite to the task that depends on it. Open **Collaboration** for requests and exchanges. **No exchanges yet** applies to that list. Use **Show latest reply** to read a child’s latest answer separately from its earlier messages. See [Agent coordination](chief-coordination.md).
 
 Use **Frame agents** to fit the graph. Use **Reset zoom to 100%** to read an agent card. In a narrow Dock, open **Graph options** for layout choices. The legend has its own space below the graph. Zoom in or expand the Dock to read names in a dense graph.
 
@@ -169,11 +166,11 @@ Settings opens above the retained workspace. Its centered panel has a maximum si
 
 The main window has a minimum size of 480 by 360 points. Reserve a 360-point reading area. If the two sidebars cannot fit beside it, navigation temporarily uses the 40-point rail. The overview can narrow to 160 points before it floats. Closing the overview or widening the window restores the preferred layout.
 
-In a chat at 854 points of window width, open the Work map and the overview with the default side widths. The map, input controls and overview must remain visible together. At 872 points both full sidebars fit. Check a drag across this boundary and release it before checking the final position. See [Interface geometry and motion](design-language.md).
+At a width of 854 points, open the Dock and Up next in a chat. Keep the graph, composer and sidebar visible together. Repeat with Work → Map and Up next. At 872 points both full sidebars fit. Check a drag across this boundary and release it before checking the final position. See [Interface geometry and motion](design-language.md).
 
 Center the reading column and composer on the window. Clamp them to the available pane with 16-point side insets. The maximum content width is 880 points. In a 1280-point window with 240-point navigation and no inspector, the column starts at 272. With a compact rail it starts at 200. The Dock must leave room for the measured input and pending requests.
 
-The Work page and command palette use the same service query. A search can locate an outcome beyond the current page. Select an outcome to load its evidence. Choose **New Work…** to record a goal, an owner and completion criteria. To keep an answer from a chat, choose **Save last response as Work…**. From a goal, use **Add input…** for a prerequisite or a reference. See [Review and reuse Work](../workflows/work-review-and-reuse.md).
+The Work page and command palette use the same service query. A search can locate an outcome beyond the current page. Select an outcome to load its evidence. Choose **New Work…** to record a goal, an owner and completion criteria. To keep an answer, choose **Save reply as Work…** in Up next or **Save last response as Work…** in the command palette. From a goal, use **Add dependency…** for a prerequisite or a reference. See [Review and reuse Work](../workflows/work-review-and-reuse.md).
 
 ## Retained presentation and drafts
 

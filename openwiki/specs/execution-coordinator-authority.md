@@ -5,16 +5,16 @@ description: "Ownership of ordinary tasks, workspace commands and native executi
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T09:51:36.151Z
+    at: 2026-12-23T04:09:26.741Z
 sources:
   - id: openwiki-source-c75093d19a3bc72db5836102
     resource: repo://crates/decodex-runtime/src/agent_host.rs
-  - id: openwiki-source-dbc533dc306a3f520c4241e0
-    resource: repo://crates/decodex-runtime/src/agent.rs
   - id: openwiki-source-1c07102453cc988039a8b045
     resource: repo://crates/decodex-runtime/src/application_workspace.rs
   - id: openwiki-source-ec5c9f32d2135154f4297a49
     resource: repo://crates/decodex-runtime/src/conversation.rs
+  - id: openwiki-source-6085af9603cb7ac0ff3ef1cf
+    resource: repo://crates/decodex-runtime/src/work_portfolio.rs
 generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
 ---
 

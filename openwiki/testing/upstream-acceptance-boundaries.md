@@ -5,7 +5,7 @@ description: "Source, native fixture, signed desktop, installation and physical 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T10:10:52.073Z
+    at: 2026-12-23T04:09:26.741Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -87,8 +87,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_goal_tests.rs
   - id: openwiki-source-429e17e9729dc548af51595e
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_guardian_evidence_tests.rs
-  - id: openwiki-source-a5696d4c5befb0f9a4405b33
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_history_recovery_tests.rs
   - id: openwiki-source-053611cb863c8c6865cef2ca
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_hook_settings_tests.rs
   - id: openwiki-source-8d32d49a0bc31600300d9335

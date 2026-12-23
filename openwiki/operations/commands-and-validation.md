@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T19:47:51.271Z
+    at: 2026-12-23T04:09:26.741Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -25,6 +25,8 @@ sources:
     resource: repo://apps/decodex-client/src/settings/diagnostics.rs
   - id: openwiki-source-f1814041f71d2891eea4256e
     resource: repo://apps/decodex-client/src/settings/memory.rs
+  - id: openwiki-source-bda336dd60fd8a79b9eba391
+    resource: repo://apps/decodex-client/src/work/feedback/methods.rs
   - id: openwiki-source-f7ecbc6c02d8c1b7873858d6
     resource: repo://automations/upstream/checkpoint.test.mts
   - id: openwiki-source-ac3a52e89a6632ea457c56b7
@@ -63,6 +65,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_hook_settings_tests.rs
   - id: openwiki-source-8deed3df92ee012fa13bfea8
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_permission_tests.rs
+  - id: openwiki-source-e9220e9774209aa209844eb8
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_plan_socket_tests.rs
   - id: openwiki-source-68238f7343c9fc1bd11783f3
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
   - id: openwiki-source-9976259de97569ef11093ba6
@@ -127,10 +131,12 @@ sources:
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-7c3b932da49e58b50b150e50
     resource: repo://database/src/development_reset.rs
+  - id: openwiki-source-a81d734fe9cb41496b391d70
+    resource: repo://database/src/works/feedback.rs
   - id: openwiki-source-e66b948862932de268e5c57b
     resource: repo://database/src/works/tests/inputs.rs
-  - id: openwiki-source-a62707ee597411e930158c97
-    resource: repo://database/src/works/tests/inputs/observations.rs
+  - id: openwiki-source-9bcea18744139e8ccc07732f
+    resource: repo://database/src/works/tests/method_checks.rs
   - id: openwiki-source-c8b1a2a9f2113ec43d4066da
     resource: repo://Makefile.toml
   - id: openwiki-source-b7793decf9d7c9ba48e57e0f
@@ -163,7 +169,7 @@ sources:
     resource: repo://scripts/vnext/run_native_regression.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
+generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
 ---
 
 # Commands and validation
@@ -428,9 +434,13 @@ The original complete workspace run executed 2918 tests: 2916 passed, including 
 
 ### Check the overview and Work map
 
-Use the [Mac workspace](../architecture/desktop-workspace.md#information-hierarchy) with a disposable profile. Create one decision and two goals that require the answer. Open the right overview and the Work map together. Supply the answer and confirm it for one goal. Check that only this goal becomes ready. Reopen the profile and verify that the other check is still outstanding. A goal with only a reference can proceed independently.
+Use the [Mac workspace](../architecture/desktop-workspace.md#information-hierarchy) with a disposable profile. Create one decision and two goals that require the answer. Open **Up next** (Command-B) and **Map** in **Work** together. Supply the answer and confirm it for one goal. Check that only this goal becomes ready. Reopen the profile and verify that the other check is still outstanding. A goal with only a reference can proceed independently.
 
 The native socket test `installed_recap_public_socket_preserves_parent_and_exact_request_identity` also saves a completed answer. It compares the review list entry with the owner’s Work map and checks the Result against the exact native item. Use the [native regression runner](#attached-branch-native-regression-fixtures) with the selected runtime for this check. The socket test does not exercise the desktop controls.
+
+Use `--owned-home` and `--filter 'test(installed_assistant_proposes_a_workflow_before_the_user_starts_it)'` with the same runner to test a proposal through the native service and a local provider. Check that the proposal and the saved plan start no assignments. After the user starts the plan, verify delivery to the two independent owners. The third goal still needs both inputs.
+
+For a method comparison, open **Review history** after a correction. Use **Test a change** to record a fresh case and a common criterion. Verify that missing or incomparable evidence leaves the decision open. Record a narrower use on a comparable case. Reopen the app. Check that the original acceptance remains intact and **Try another case** requests fresh predictions.
 
 ### Native Project and nested Work follow-up
 
@@ -503,7 +513,7 @@ The final recorded cohort passed two tests, skipped 1023 and had no unmatched se
 
 ## Attached-branch native regression fixtures
 
-Use `scripts/vnext/run_native_regression.py` with an explicit qualified runtime directory and one exact fixture selector per invocation. It creates a short canonical system-temporary HOME, preserves host Cargo and Rustup locations, runs the explicit component preparation command, and removes the fixture afterward. It sets both binary variables and the execution server path from the selected artifact. Preparation uses a separate native home so that it cannot populate the account fixture. Every Recap public-socket mode uses the owned checkout as its working directory because execution authority follows the actual OS account, not the overridden HOME. Account, configuration and socket fixtures stay temporary; product directory checks remain active.
+Use `scripts/vnext/run_native_regression.py` with an explicit qualified runtime directory and one exact fixture selector per invocation. By default it creates a short canonical system-temporary HOME, preserves host Cargo and Rustup locations, runs the explicit component preparation command, and removes the fixture afterward. It sets both binary variables and the execution server path from the selected artifact. Preparation uses a separate native home so that it cannot populate the account fixture. Native execution checks the working directory against the OS account. Use `--owned-home` when a new Assistant starts in the disposable profile itself. This puts the temporary directory under the OS home. Other tests can use the owned checkout as the working directory.
 
 ```sh
 DECODEX_TEST_NATIVE_FORK=1 python3 scripts/vnext/run_native_regression.py \

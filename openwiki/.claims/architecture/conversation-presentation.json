@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:872646df666e56a8f0abc9563c45f6a28201ba0574f4feee4b432e20cc1b9e2f",
+  "pageVersion": "sha256:7223f392706979cc92ca2c9f9b7c1150cfb50226902e2945b606ae1ad034264e",
   "claims": [
     {
       "id": "claim_36b9a49ffa87416e8add8befc7d10efe",
@@ -179,7 +179,7 @@
       "statement": "A delivery receipt belongs to its original draft. A submitted message can stay visible during the history handoff for up to eight seconds after acceptance. This display does not retry the send or hold the editor.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L891-L916",
+          "resource": "repo://apps/decodex-client/src/client.rs#L918-L943",
           "version": "repo-lines-v1:sha256:7dc72722f65537817fd2f6d0b57f6187d03b8d5089f5226836bcebca8567d508:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk5YzM0Mzc5MzgzYjMzMjcyZGFkM2QwNzY3YTcxNTE2OGZmZTY1MWUzMDI3ZDFkY2MxMmJkNzE0MGMxOTJmNDIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4ZDdjNGMxZTMxZWQyZGVlYTMxZDk1MGYzMzg2NTNjYTRjNGY5N2Q0NDhiM2ZlYTk3Y2JkYzJjNzMyNDQ3YzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA1MjRmNzY5YzFlN2YwZjNhYzM4Zjc4ZDEwZWU3MmYwZjU2ZGMyZDE3ZGU1ZTYwY2JjNTUwZDcyYTAwZDExMjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEzNzcwMjEzZTAxMWJhOWQwOTVmM2Q5N2EyY2QyNWRmMjM1MzljM2JiMjE5M2QwMWM5ODRiNWQzMGMyMWQ5ODgifQ"
         },
         {
@@ -209,7 +209,7 @@
       "statement": "A writer conflict preserves the unsent message and suppresses resend controls until the block clears.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L1154-L1184",
+          "resource": "repo://apps/decodex-client/src/client.rs#L1181-L1211",
           "version": "repo-lines-v1:sha256:a4c709f54a936d69d0a1e8cf301dde74863c7cba6c32fafd3150ab8aa2828a5b:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzNWI0ZmQ2YjE3MDRhMzdhYzRiYjQxNGNhM2ZmN2Y1MTEwNmFiYTVlMDE4NTdlOTM2ZGI0MzlmZTA4NzY0MzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1MjY3OGI5ODE2N2RiNTBmMGU2M2U3MmEzOWRiN2VmODhlMzE2NjExMTE2YjYzYzlmYzkxOWQwY2ZjNzhkNjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNiOGQ5NmM2YTRiZjM5YzY0YzUxNTAxN2ZhN2M1YzJmODZkYjRiNzQ4YzdmZWMzMjU4MDUyOTJkYjA0YjdlN2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdlYTVjNGE4NTZkMDMzOTE3YTg5Y2NiNjU0M2M5MGRhM2JmYjQzNjI0NzNjOGQ2Mjg0ZTA1NWU0NmY0MTJhNjkifQ"
         },
         {
@@ -278,7 +278,7 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-client/src/cloudlet.rs#L461-L582",
-          "version": "repo-lines-v1:sha256:f9bffe3e9e34a80e209b45e55b512207f2601d5d1c025b9668a86e8b52deb121:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwNjFiZTY2ZjM4ODdmZjBhYmQ2MGE0NWU5YjMzZDA5MzhiZDc5YmM5NWE3OGFhZmI1NTk5ODg0OGNmMDI4YTM0IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIzMmQ1ZTRjY2I0MDM5OWU4NTk2MWQwOTA3NDg5MWYzMzA1YjBiNTNlMGNkNjAzNDA0NWJkOGQ2MjNkOTA5MDU5IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI0N2IxMGJlNGJhNzcxYzk3NzkzYjg0YmNjYjAxMzVkN2E0MzY1OTc4ZWUxNWFlZmI5M2UxNTliZjU4NTQzYzQ1In0"
+          "version": "repo-lines-v1:sha256:b7af86c0680e7dcbf5090c4240ed0f6da4f54352aaa38645b4b958b67f8423bc:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwNjFiZTY2ZjM4ODdmZjBhYmQ2MGE0NWU5YjMzZDA5MzhiZDc5YmM5NWE3OGFhZmI1NTk5ODg0OGNmMDI4YTM0IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIzMmQ1ZTRjY2I0MDM5OWU4NTk2MWQwOTA3NDg5MWYzMzA1YjBiNTNlMGNkNjAzNDA0NWJkOGQ2MjNkOTA5MDU5IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI0N2IxMGJlNGJhNzcxYzk3NzkzYjg0YmNjYjAxMzVkN2E0MzY1OTc4ZWUxNWFlZmI5M2UxNTliZjU4NTQzYzQ1In0"
         },
         {
           "resource": "repo://apps/decodex-client/src/timeline.rs#L380-L395",
@@ -331,7 +331,7 @@
       "statement": "A selected passage can start a Side chat draft with a bounded quote. The user controls sending.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L733-L766",
+          "resource": "repo://apps/decodex-client/src/client.rs#L760-L793",
           "version": "repo-lines-v1:sha256:256967242e4c4d8243e09e3e5c370a0dcdf46e9ce0b796b3714cfc2b849f9dcb:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzMGI2NGQ4YjBlZDU5MmMzMjNmODBhZjFmMmJlYTI4MzljNWFlOGFlNzI3Yzc4NjI2Y2QzYTNmNzZjNzA0OWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRmMWJiZWMwMDZjM2VlYTIyMGJiMmE1OGZmYTdhNmM3NDE4ZGQzYjdkYzExMmJkMGMxNzI5MjYxMDMwZmUxMmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFkMzJlMTJkYTIwNDBiMTg0NDI0NmNlZjg5ZDkxMTgwMTM0MDc3YzkxZTZhZWM4YzcyMDMyNTFjYWE1NmYwMTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ1OGMxYzg5MWU4NzVjNmJiYmU5YmM0NTIyZDI2ZjMwNmY4NmUzMjg2OGQ5ZDhhZjVhZmEyODNkZmE0YTJlYTIifQ"
         },
         {
@@ -747,6 +747,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-22T19:47:51.271Z"
+    "at": "2026-12-23T04:09:26.741Z"
   }
 }
