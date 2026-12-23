@@ -71,15 +71,15 @@ impl Layout {
 		self.presence
 	}
 
-	/// The small slot label must become readable before the portrait resolves.
-	pub(super) fn label_opacity(self) -> f32 {
+	/// Cross-fade the two status markers. The agent number and navigation
+	/// controls stay legible even if the user stops partway through the fade.
+	pub(super) fn marker_opacity(self) -> f32 {
 		(self.presence * 10.).min(1.)
 	}
 
-	/// The label includes the status marker. Retire the large marker at the
-	/// same rate, so a parked zoom cannot leave a second dot over the face.
+	/// The large marker must disappear before it covers the face.
 	pub(super) fn point_opacity(self) -> f32 {
-		1. - self.label_opacity()
+		1. - self.marker_opacity()
 	}
 
 	pub(super) fn content_opacity(self) -> f32 {
@@ -411,19 +411,20 @@ mod tests {
 
 	#[test]
 	fn small_labels_are_legible_during_the_dot_to_avatar_transition() {
-		let compact = Layout::new(0.32);
-		assert!(Layout::new(0.30).points());
-		assert!(compact.card_presence() < 0.15);
-		assert!(compact.label_opacity() >= 0.99);
-		assert_eq!(Layout::new(0.41).label_opacity(), 1.);
+		for zoom in [0.26, 0.30, 0.301, 0.31, 0.32, 0.34, 0.36, 0.40] {
+			let layout = Layout::new(zoom);
+			let [_, top, _, bottom] = layout.identity_bounds(0., 0).expect("agent number");
+			assert!(((bottom - top) * zoom - layout.title_line()).abs() < 0.001);
+			assert!(layout.title_size() >= 10.);
+		}
 	}
 
 	#[test]
 	fn overview_and_label_share_one_status_marker_through_the_fade() {
 		assert_eq!(Layout::new(0.30).point_opacity(), 1.);
 		let fading = Layout::new(0.31);
-		assert!(fading.point_opacity() > 0. && fading.label_opacity() > 0.);
-		assert_eq!(fading.point_opacity() + fading.label_opacity(), 1.);
+		assert!(fading.point_opacity() > 0. && fading.marker_opacity() > 0.);
+		assert_eq!(fading.point_opacity() + fading.marker_opacity(), 1.);
 		for zoom in [0.32, 0.33, 0.34, 0.35, 0.37, 0.4, 1.] {
 			let layout = Layout::new(zoom);
 			assert_eq!(layout.point_opacity(), 0.);

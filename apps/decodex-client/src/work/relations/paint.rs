@@ -268,11 +268,12 @@ fn foreground(stage: Stage, sheet: Sheet) -> Painter {
 			let text_width = number + 7. + if body > 0. { 6. + body } else { 0. };
 			let start = center - text_width / 2.;
 			p = typeface(p.save(), l.title_size())
-				.global_alpha(l.label_opacity())
+				.global_alpha(l.marker_opacity())
 				.begin_path()
 				.fill_color(rgb(node.color()))
 				.arc(start + 2., y, 2., 0., TAU)
 				.fill()
+				.global_alpha(1.)
 				.text_align(CanvasTextAlign::Left)
 				.fill_color(rgb(muted()))
 				.fill_text(&row.number, start + 7., y);
@@ -622,13 +623,18 @@ pub(super) fn selection(stage: Stage) -> View {
 				.flex_row()
 				.items_start()
 				.pointer_events(PointerEvents::BoxNone)
-				.opacity(layout.label_opacity())
 				.child(
 					view()
 						.flex_row()
 						.items_center()
 						.gap(px(3.))
-						.child(view().size(px(4.)).rounded(px(2.)).bg(rgb(node.color())))
+						.child(
+							view()
+								.size(px(4.))
+								.rounded(px(2.))
+								.bg(rgb(node.color()))
+								.opacity(layout.marker_opacity()),
+						)
 						.child(label(row.number.clone(), palette().blue)),
 				)
 				.when_some(parent, |v, parent| {
