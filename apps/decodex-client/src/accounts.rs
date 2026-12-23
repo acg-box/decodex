@@ -3,14 +3,18 @@ mod activity;
 mod cards;
 mod journal;
 mod login;
+mod notice;
 pub(crate) mod service;
-pub(crate) use activity::warning_for;
+use activity::warning_for;
+pub(crate) use notice::{global_notice, row_notice};
 
-use crate::motion::scroll;
+use crate::{
+	feedback::{Feedback, Tone},
+	motion::scroll,
+};
 use decodex_protocol::{
-	AccountCommandRejectionDto, AccountDto, AccountLifecycleReadinessDto, AccountLoginMethod,
-	AccountProfileEmailDto, AccountProfileResult, CommandPayload, DeferredCodexAccountSwitchState,
-	EntityId, EntityRevision,
+	AccountDto, AccountLoginMethod, AccountProfileEmailDto, AccountProfileResult, CommandPayload,
+	DeferredCodexAccountSwitchState, EntityId, EntityRevision,
 };
 use nsh_base::{ButtonElement, button, switch};
 use nsh_core::prelude::{
@@ -21,8 +25,8 @@ use nsh_core::prelude::{
 };
 
 use self::{
-	login::{account_needs_login, account_readiness_status, codex_switch_available},
-	service::{Controller, ListError, Load, Review, State, Surface, account_rejection_label},
+	login::{account_needs_login, codex_switch_available},
+	service::{Controller, ListError, Load, Review, State, Surface},
 };
 
 pub(crate) fn panel(client: crate::Client) -> impl IntoElement {
@@ -48,7 +52,6 @@ pub(crate) fn panel(client: crate::Client) -> impl IntoElement {
 		.flex_1()
 		.min_h(px(0.))
 		.items_center()
-		.px(px(24.))
 		.pt(px(16.))
 		.pb(px(24.))
 		.child(view().w_full().max_w(px(620.)).min_h_0().flex_1().child(inner))
@@ -173,11 +176,7 @@ pub(crate) fn menu(
 	loading: bool,
 ) -> View {
 	let s = c.map(|c| c.state.get_untracked()).unwrap_or_default();
-	let mut card =
-		view().flex_none().px(px(10.)).py(px(8.)).gap(px(6.)).child(dynamic(move || {
-			let state = c.map(|c| c.state.get()).unwrap_or_default();
-			menu_toolbar(c, &state)
-		}));
+	let mut card = view().flex_none().px(px(10.)).py(px(8.)).gap(px(6.)).child(menu_toolbar(c));
 	let panel = view().w_full().min_w_0().max_h(room).p(px(6.)).gap(px(8.));
 	if let Some(controller) = c
 		&& s.load == Load::Ready
@@ -214,53 +213,75 @@ pub(crate) fn menu(
 	panel.child(compact_card(card, 18.))
 }
 
-fn menu_toolbar(c: Option<Controller>, s: &State) -> View {
-	let available = c.is_some() && s.load == Load::Ready && !s.busy;
-	let visible = s.emails == Some(Surface::Menu);
-	let title = if visible { "Hide email addresses" } else { "Show email addresses" };
+fn menu_toolbar(c: Option<Controller>) -> View {
+	let notice = computed(move || {
+		c?.state.with(|s| notice::global_notice(s).filter(|f| f.tone != Tone::Success))
+	});
+	let actions = computed(move || {
+		let Some(c) = c else { return (false, false, false) };
+		c.state.with(|s| {
+			(
+				s.load == Load::Ready && !s.busy,
+				s.emails == Some(Surface::Menu),
+				!s.accounts.is_empty(),
+			)
+		})
+	});
 	let bar = view()
 		.flex_row()
 		.items_center()
 		.min_h(px(24.))
 		.child(crate::menu::heading())
-		.child(icon_button(
-			if visible { "eye" } else { "eye-slash" },
-			title,
-			(available && !s.accounts.is_empty()) || visible,
-			crate::menu::menu_accent(),
-			move || {
-				if let Some(c) = c {
-					c.toggle_emails(Surface::Menu);
-				}
-			},
-		))
-		.child(icon_button(
-			"plus",
-			"Add account",
-			available,
-			crate::menu::menu_accent(),
-			move || {
-				if let Some(c) = c {
-					c.state.update(|s| s.show_login_choices = !s.show_login_choices);
-				}
-			},
-		));
-	let mut controls = view().gap(px(6.)).child(bar);
-	if let Some(c) = c {
-		if (available && s.show_login_choices) || s.login.is_some() {
-			controls = controls.child(login_controls(c, s));
-		}
-		controls = feedback(controls, s);
-	}
-	controls
+		.child(dynamic(move || notice.get().map(notice::menu_notice)))
+		.child(dynamic(move || {
+			let (available, visible, has_accounts) = actions.get();
+			let title = if visible { "Hide email addresses" } else { "Show email addresses" };
+			view()
+				.flex_row()
+				.items_center()
+				.child(icon_button(
+					if visible { "eye" } else { "eye-slash" },
+					title,
+					(available && has_accounts) || visible,
+					crate::menu::menu_accent(),
+					move || {
+						if let Some(c) = c {
+							c.toggle_emails(Surface::Menu);
+						}
+					},
+				))
+				.child(icon_button(
+					"plus",
+					"Add account",
+					available,
+					crate::menu::menu_accent(),
+					move || {
+						if let Some(c) = c {
+							c.state.update(|s| s.show_login_choices = !s.show_login_choices);
+						}
+					},
+				))
+		}));
+	view().gap(px(6.)).child(bar).child(dynamic(move || {
+		let c = c?;
+		c.state.with(|s| {
+			if (actions.get().0 && s.show_login_choices) || s.login.is_some() {
+				Some(with_prompt(login_controls(c, s), s))
+			} else {
+				None
+			}
+		})
+	}))
 }
 
 fn feedback(mut root: View, s: &State) -> View {
-	if let Some(message) = &s.message
-		&& !s.target.as_ref().is_some_and(|id| s.accounts.iter().any(|r| &r.account_id == id))
-	{
-		root = root.child(note(message).selectable(true));
+	if let Some(message) = notice::global_notice(s) {
+		root = root.child(notice::inline(message));
 	}
+	with_prompt(root, s)
+}
+
+fn with_prompt(mut root: View, s: &State) -> View {
 	if let Some(prompt) = s.login.as_ref().and_then(|login| login.prompt.as_ref()) {
 		root = root.child(
 			label(format!("Device code  {}", prompt.user_code.as_str()))
@@ -392,6 +413,7 @@ fn toolbar(c: Controller, s: &State) -> View {
 
 // A profile refresh must not recreate the row or restart its disclosure.
 fn rows(c: Controller, compact: bool) -> View {
+	let dates = activity::quota_dates(c, compact);
 	view().w_full().gap(px(8.)).child(each(
 		move || c.state.with(|s| s.accounts.clone()),
 		|row| row.account_id.clone(),
@@ -400,12 +422,18 @@ fn rows(c: Controller, compact: bool) -> View {
 				c.state.with(|s| row.with(|r| s.expanded.contains(&r.account_id)))
 			});
 			let hovering = nsh_core::prelude::signal(false);
-			let summary = account_row(c, row, compact, hovering);
+			let summary = account_row(c, row, compact, hovering, dates);
 			let details = move || {
 				view()
 					.child(dynamic(move || {
 						c.state.with(|s| {
-							row.with(|r| activity::details(s.details.get(&r.account_id), compact))
+							row.with(|r| {
+								activity::details(
+									s.details.get(&r.account_id),
+									account_needs_login(r),
+									compact,
+								)
+							})
 						})
 					}))
 					.child(cards::strip(c, row, compact))
@@ -456,7 +484,7 @@ fn login_controls(c: Controller, s: &State) -> View {
 			action("Cancel", false, move || {
 				c.state.update(|s| {
 					s.cancelling = true;
-					s.message = Some("Cancelling sign-in…".into());
+					s.message = Some(Feedback::new(Tone::Info, "Cancelling sign-in…"));
 				})
 			})
 			.disabled(s.cancelling),
@@ -584,19 +612,9 @@ fn account_row(
 	row: ReadSignal<AccountDto>,
 	compact: bool,
 	hovering: nsh_core::prelude::Signal<bool>,
+	dates: nsh_core::prelude::Memo<activity::QuotaDates>,
 ) -> View {
-	let status = computed(move || {
-		c.state.with(|s| {
-			row.with(|row| {
-				let action = if s.target.as_ref() == Some(&row.account_id) {
-					s.message.clone()
-				} else {
-					None
-				};
-				action.or_else(|| row_notice(s, row, account_needs_login(row)).map(str::to_owned))
-			})
-		})
-	});
+	let status = computed(move || c.state.with(|s| row.with(|r| notice::row_notice(s, r))));
 	let summary = actions()
 		.min_h(px(if compact { 24. } else { 27. }))
 		.when(compact, |v| v.gap(px(2.)))
@@ -606,7 +624,7 @@ fn account_row(
 			})
 		}))
 		.child(reorder(c, row, hovering))
-		.when(compact, |v| v.child(dynamic(move || status.get().map(menu_notice))))
+		.when(compact, |v| v.child(dynamic(move || status.get().map(notice::menu_notice))))
 		.child(dynamic(move || c.state.with(|s| row.with(|row| management(c, s, row)))));
 	view()
 		.min_w(px(0.))
@@ -622,96 +640,15 @@ fn account_row(
 		.child(dynamic(move || {
 			row.with(|row| {
 				(!account_needs_login(row)).then(|| {
-					c.state.with(|s| activity::quota(row, s.details.get(&row.account_id), compact))
+					c.state.with(|s| {
+						dates.with(|dates| {
+							activity::quota(row, s.details.get(&row.account_id), dates)
+						})
+					})
 				})
 			})
 		}))
-		.when(!compact, |v| {
-			v.child(dynamic(move || {
-				status
-					.get()
-					.map(|message| note(message).text_color(|| rgb(warning())).selectable(true))
-			}))
-		})
-}
-
-fn row_notice(s: &State, row: &AccountDto, needs_login: bool) -> Option<&'static str> {
-	if let Some(pending) = s.switch_for(&row.account_id) {
-		return Some(match pending {
-			DeferredCodexAccountSwitchState::Waiting =>
-				"Waiting for ChatGPT and Codex to quit. Select the arrows to cancel.",
-			DeferredCodexAccountSwitchState::Applying => "Switching Codex account…",
-			DeferredCodexAccountSwitchState::Blocked {
-				reason: AccountCommandRejectionDto::AuthSourceAccountUnknown,
-			} => "Select the arrows to review the current Codex sign-in.",
-			DeferredCodexAccountSwitchState::Blocked { reason } => account_rejection_label(reason),
-		});
-	}
-	if needs_login {
-		return Some(if row.unsettled_operation.is_some() {
-			account_readiness_status(row)
-		} else {
-			"Sign in again."
-		});
-	}
-	let detail = s.details.get(&row.account_id);
-	if !s.expanded.contains(&row.account_id)
-		&& let Some(d) = detail
-	{
-		match d.receipt {
-			activity::Receipt::Known(_, decodex_protocol::ResetCardOperationResult::Prepared) =>
-				return Some("The reset request is pending."),
-			activity::Receipt::Unconfirmed
-			| activity::Receipt::Known(
-				_,
-				decodex_protocol::ResetCardOperationResult::EffectAmbiguous,
-			) =>
-				return Some(
-					"The reset is unconfirmed. Check this account before using another card.",
-				),
-			_ => {},
-		}
-	}
-	warning_for(row, detail)
-}
-
-fn menu_notice(message: String) -> View {
-	use nsh_core::prelude::{Align, Placement, Point, element_ref, overlay, signal, when};
-	let anchor = element_ref();
-	let open = signal(false);
-	view()
-		.size(px(20.))
-		.items_center()
-		.justify_center()
-		.role(AccessibilityRole::Button)
-		.label("Account status")
-		.accessibility_description(message.clone())
-		.accessibility_state(move || nsh_core::prelude::AccessibilityState {
-			expanded: Some(open.get()),
-			..Default::default()
-		})
-		.focusable(true)
-		.cursor_pointer()
-		.element_ref(&anchor)
-		.rounded(px(4.))
-		.hover(|s| s.bg(rgba(tint())))
-		.focus_visible(|s| s.bg(rgba(0x719ada60)))
-		.child(crate::icon("account-warning-amber", 13., warning))
-		.on_press(move || open.update(|shown| *shown = !*shown))
-		.child(when(open, move || {
-			overlay()
-				.anchor(&anchor)
-				.placement(Placement::Bottom)
-				.align(Align::End)
-				.offset(px(4.))
-				.margin(px(6.))
-				.on_press_outside(move |_: &Point<Points>| open.set(false))
-				.on_cancel(move || open.set(false))
-				.child(compact_card(
-					view().w(px(230.)).p(px(10.)).child(label(message.clone()).selectable(true)),
-					10.,
-				))
-		}))
+		.when(!compact, |v| v.child(dynamic(move || status.get().map(notice::inline))))
 }
 
 fn identity(c: Controller, s: &State, row: &AccountDto, expanded: bool, compact: bool) -> View {
@@ -732,6 +669,8 @@ fn identity(c: Controller, s: &State, row: &AccountDto, expanded: bool, compact:
 	};
 	let mut header = view().flex_row().items_center().gap(px(6.)).min_w(px(0.)).child(
 		label(display)
+			.min_w_0()
+			.flex_shrink(1.)
 			.truncate()
 			.font_weight(FontWeight::MEDIUM)
 			.when(!row.enabled, |t| t.text_color(|| rgb(muted()))),
@@ -740,13 +679,18 @@ fn identity(c: Controller, s: &State, row: &AccountDto, expanded: bool, compact:
 		header = header.child(note(plan.as_str()));
 	}
 	header = header.child(note(if expanded { "⌄" } else { "›" }));
-	let mut identity = view()
+	let identity = view()
 		.flex_1()
 		.min_w(px(80.))
 		.min_h(px(24.))
 		.justify_center()
 		.role(AccessibilityRole::Button)
-		.label(format!("Activity for {display}"))
+		.label(format!("Activity and reset cards for {display}"))
+		.tooltip(hint(if expanded {
+			"Hide activity and reset cards"
+		} else {
+			"Show activity and reset cards"
+		}))
 		.accessibility_state(nsh_core::prelude::AccessibilityState {
 			expanded: Some(expanded),
 			..Default::default()
@@ -756,9 +700,6 @@ fn identity(c: Controller, s: &State, row: &AccountDto, expanded: bool, compact:
 		.rounded(px(4.))
 		.focus_visible(|s| s.bg(rgba(0x719ada60)))
 		.child(header);
-	if !account_needs_login(row) && row.lifecycle_readiness != AccountLifecycleReadinessDto::Ready {
-		identity = identity.child(note(account_readiness_status(row)));
-	}
 	identity.on_press(move || {
 		c.state.update(|s| {
 			if !s.expanded.remove(&id) {
@@ -806,7 +747,16 @@ fn management(c: Controller, s: &State, row: &AccountDto) -> View {
 		}
 		controls = controls.child(switch);
 	}
-	if needs_login {
+	// A profile refresh can require a new login while local controls are still usable.
+	// Offer the same revision-bound sign-in without changing routing or eligibility.
+	let renew = row.unsettled_operation.is_none()
+		&& (s.details.get(&row.account_id).is_some_and(service::Details::activity_needs_login)
+			|| matches!(
+				row.lifecycle_readiness,
+				decodex_protocol::AccountLifecycleReadinessDto::StoreMismatch
+					| decodex_protocol::AccountLifecycleReadinessDto::ProviderMismatch
+			));
+	if needs_login || renew {
 		let selected = row.clone();
 		controls = controls.child(icon_button(
 			"account-sign-in",
@@ -817,7 +767,8 @@ fn management(c: Controller, s: &State, row: &AccountDto) -> View {
 				c.sign_in(AccountLoginMethod::BrowserRedirect, Some(&selected));
 			},
 		));
-	} else {
+	}
+	if !needs_login {
 		let enabled = row.enabled;
 		let id = row.account_id.clone();
 		let revision = row.account_revision;
@@ -877,7 +828,7 @@ fn confirm(c: Controller, row: &AccountDto, review: &Review) -> View {
 						),
 						Err(message) => c.state.update(|s| {
 							s.target = Some(row.account_id.clone());
-							s.message = Some(message.into());
+							s.message = Some(Feedback::new(Tone::Error, message));
 						}),
 					},
 					Review::Replace { confirmation, .. } => c.execute(

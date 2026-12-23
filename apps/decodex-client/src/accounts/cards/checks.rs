@@ -4,7 +4,7 @@ use decodex_protocol::{
 	AccountQuotaWindowDto, ClientProfile, IdempotencyKey, ResetCardObservationDto, WireText,
 };
 
-fn inventory(count: usize) -> (AccountDto, Details) {
+pub(in crate::accounts) fn inventory(count: usize) -> (AccountDto, Details) {
 	let window = |duration_minutes| AccountQuotaWindowDto {
 		duration_minutes,
 		observed_at_unix_micros: Some(1),
@@ -90,20 +90,28 @@ fn old_refusals_do_not_reappear_and_the_inventory_controls_reuse() {
 	failure.reconcile(Some(&old), Some(&key), at);
 	assert!(failure.blocked(dates[1]));
 	assert!(!failure.blocked(dates[0]));
+	let message = failure.notice(false, at).unwrap();
+	assert!(message.tone == Tone::Warning);
+	assert!(message.text.contains("No card was used."));
 	assert!(
-		failure
-			.notice(false, at)
-			.unwrap()
+		message
+			.text
 			.contains(&local_date_time(dates[1].expires_at_unix_seconds().unwrap()).unwrap())
 	);
 	let mut stale = Details { receipt: outcome, ..Default::default() };
 	stale.reconcile(Some(&failure), Some(&key), at + Duration::from_secs(5));
 	assert!(stale.blocked(dates[1]));
 	assert!(stale.submission.is_none());
+	assert!(stale.card_phase(dates[0]).is_none());
+	assert_eq!(
+		stale.card_phase(dates[1]).unwrap().hint(),
+		"Reset declined. This card was not used."
+	);
 	let (_, mut fresh) = inventory(2);
 	fresh.receipt = outcome;
 	fresh.reconcile(Some(&failure), Some(&key), at + Duration::from_secs(1));
 	assert!(!fresh.blocked(dates[1]));
+	assert!(fresh.card_phase(dates[1]).is_none());
 	assert!(fresh.notice(false, at).is_none());
 }
 

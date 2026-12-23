@@ -5,6 +5,7 @@ mod client;
 mod cloudlet;
 mod composer;
 mod drafts;
+mod feedback;
 mod islands;
 mod menu;
 mod motion;

@@ -4,14 +4,17 @@ use std::{
 	time::{Duration, Instant},
 };
 
-use crate::background;
+use crate::{
+	background,
+	feedback::{Feedback, Tone},
+};
 use decodex_protocol::{
 	AccountClient, AccountCommandRejectionDto, AccountCommandResponse, AccountDto,
-	AccountLoginStatus, AccountProfileErrorDto, AccountProfileResult, AccountRoutingControlDto,
-	AccountsResult, ClientFailure, ClientProfile, CodexAuthProjectionResult, CommandError,
-	CommandPayload, DeferredCodexAccountSwitchDto, DeferredCodexAccountSwitchState, EntityId,
-	EntityRevision, IdempotencyKey, ResetCardClient, ResetCardInventoryResult,
-	ResetCardOperationResult, Sha256Digest,
+	AccountLoginStatus, AccountProfileResult, AccountRoutingControlDto, AccountsResult,
+	ClientFailure, ClientProfile, CodexAuthProjectionResult, CommandError, CommandPayload,
+	DeferredCodexAccountSwitchDto, DeferredCodexAccountSwitchState, EntityId, EntityRevision,
+	IdempotencyKey, ResetCardClient, ResetCardInventoryResult, ResetCardOperationResult,
+	Sha256Digest,
 };
 use futures_util::{StreamExt as _, stream};
 use nsh_core::prelude::{Owner, Signal, Stored, signal, spawn, stored, timer};
@@ -101,7 +104,7 @@ pub(crate) struct State {
 	pub readback: bool,
 	pub login: Option<AccountLoginStatus>,
 	pub cancelling: bool,
-	pub message: Option<String>,
+	pub message: Option<Feedback>,
 	pub target: Option<EntityId>,
 	pub accounts: Vec<AccountDto>,
 	pub weekly: Option<decodex_protocol::DesktopSettingsDto>,
@@ -132,19 +135,7 @@ impl State {
 			d.checking_reset()
 				|| matches!(d.receipt.state(), Some(ResetCardOperationResult::Prepared))
 				|| self.expanded.contains(id)
-					&& (d.warming(Instant::now())
-						|| matches!(
-							d.profile.as_ref(),
-							Some(
-								AccountProfileResult::Cached {
-									refresh_error: AccountProfileErrorDto::ObservationPending,
-									..
-								} | AccountProfileResult::Unavailable {
-									error: AccountProfileErrorDto::ObservationPending,
-									..
-								}
-							)
-						))
+					&& (d.warming(Instant::now()) || d.observing_activity())
 		})
 	}
 
@@ -272,17 +263,17 @@ impl Controller {
 			s.show_login_choices = false;
 			s.review = None;
 			s.target = target.cloned();
-			s.message = Some(message.to_owned());
+			s.message = Some(Feedback::new(Tone::Info, message));
 		});
 		true
 	}
 
-	pub fn finish(self, message: Option<&str>) {
+	pub fn finish(self, message: Option<Feedback>) {
 		self.state.update(|s| {
 			s.readback = true;
 			s.cancelling = false;
 			s.login = None;
-			s.message = message.map(str::to_owned);
+			s.message = message;
 		});
 		self.reload();
 	}
@@ -455,7 +446,8 @@ impl Controller {
 					);
 					let profile = activity.ok().filter(|p| match p {
 						AccountProfileResult::Current(p)
-						| AccountProfileResult::Cached { profile: p, .. } => p.account_revision == a.account_revision,
+						| AccountProfileResult::Cached { profile: p, .. } =>
+							p.account_id == id && p.account_revision == a.account_revision,
 						AccountProfileResult::Unavailable { .. } => true,
 					});
 					(id, Details { profile, cards: inventory, receipt, ..Default::default() }, key)
@@ -484,7 +476,7 @@ impl Controller {
 		let Ok(key) = command_key() else {
 			self.state.update(|s| {
 				s.target = None;
-				s.message = Some(IDENTITY_ERROR.into());
+				s.message = Some(Feedback::new(Tone::Error, IDENTITY_ERROR));
 			});
 			return;
 		};
@@ -539,14 +531,21 @@ impl Controller {
 				},
 				Ok(Ok(AccountCommandResponse::Rejected {
 					error: CommandError::AccountCommandRejected { rejection, .. },
-				})) => Some(account_rejection_label(rejection)),
-				Ok(Ok(AccountCommandResponse::Rejected { .. })) =>
-					Some("The account changed. Check the current account before trying again."),
-				Ok(Err(_)) =>
-					Some("Could not send the change. Check the local service and try again."),
+				})) => Some(Feedback::new(Tone::Error, account_rejection_label(rejection))),
+				Ok(Ok(AccountCommandResponse::Rejected { .. })) => Some(Feedback::new(
+					Tone::Error,
+					"The account changed. Check the current account before trying again.",
+				)),
+				Ok(Err(_)) => Some(Feedback::new(
+					Tone::Error,
+					"Could not send the change. Check the local service and try again.",
+				)),
 				_ => {
 					self.state.update(|s| s.unconfirmed_switch = unconfirmed);
-					Some("The change is unconfirmed. Check Accounts before trying again.")
+					Some(Feedback::new(
+						Tone::Warning,
+						"The change is unconfirmed. Check Accounts before trying again.",
+					))
 				},
 			};
 			self.finish(message);
@@ -648,7 +647,7 @@ mod tests {
 
 	#[test]
 	fn closing_a_surface_also_clears_email_from_unavailable_profiles() {
-		use decodex_protocol::{AccountProfileEmailDto, WireText};
+		use decodex_protocol::{AccountProfileEmailDto, AccountProfileErrorDto, WireText};
 
 		let id = EntityId::new("10000000-0000-4000-8000-000000000001").expect("account");
 		let mut state = State { emails: Some(Surface::Menu), ..Default::default() };

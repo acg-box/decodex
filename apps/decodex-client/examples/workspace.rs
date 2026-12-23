@@ -5,6 +5,7 @@
 //! With --team, add --parent-managed to make the subagent read-only or
 //! --native-resume to require a connection before sending a direct follow-up.
 //! Add --accounts for two synthetic profiles and cancellable, in-memory switches.
+//! Add --activity-errors with --accounts for a cached profile and a required sign-in.
 //! Add --cards with --accounts for four synthetic reset cards. Redemption is refused by default.
 //! Add --sample-resets to simulate a successful reset in North Lab and a refusal in South Lab.
 //! Add --cold-cards to start with a temporary inventory failure.

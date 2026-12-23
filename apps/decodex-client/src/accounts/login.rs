@@ -1,5 +1,6 @@
 //! Client for the local service-owned browser and device login sessions.
 
+use crate::feedback::{Feedback, Tone};
 use decodex_protocol::{
 	AccountLoginClient, AccountLoginStart, AccountLoginStatus, ClientFailure, ClientProfile,
 	EntityId,
@@ -84,7 +85,7 @@ impl Controller {
 			Err(message) => {
 				self.state.update(|s| {
 					s.target = existing.map(|row| row.account_id.clone());
-					s.message = Some(message.to_owned());
+					s.message = Some(Feedback::new(Tone::Error, message));
 				});
 				return;
 			},
@@ -104,7 +105,15 @@ impl Controller {
 						| AccountLoginState::Cancelled
 						| AccountLoginState::Failed
 				) {
-					self.finish(Some(&account_login_status_label(&status)));
+					let tone = match status.state {
+						AccountLoginState::Completed => Tone::Success,
+						AccountLoginState::Cancelled => Tone::Info,
+						_ if status.failure
+							== Some(decodex_protocol::AccountLoginFailure::OutcomeUnknown) =>
+							Tone::Warning,
+						_ => Tone::Error,
+					};
+					self.finish(Some(Feedback::new(tone, account_login_status_label(&status))));
 					return;
 				}
 				let session = status.session_id.clone();
@@ -116,11 +125,14 @@ impl Controller {
 					drop(open_url(url.as_str().to_owned()));
 				}
 				self.state.update(|s| {
-					s.message = Some(if s.cancelling {
-						"Cancelling sign-in…".into()
-					} else {
-						account_login_status_label(&status)
-					});
+					s.message = Some(Feedback::new(
+						Tone::Info,
+						if s.cancelling {
+							"Cancelling sign-in…".into()
+						} else {
+							account_login_status_label(&status)
+						},
+					));
 					s.login = Some(status);
 				});
 				timer(Duration::from_millis(350)).await;
@@ -131,7 +143,10 @@ impl Controller {
 				})
 				.await;
 			}
-			self.finish(Some("Sign-in is unconfirmed. Check Accounts before trying again."));
+			self.finish(Some(Feedback::new(
+				Tone::Warning,
+				"Sign-in is unconfirmed. Check Accounts before trying again.",
+			)));
 		});
 	}
 }

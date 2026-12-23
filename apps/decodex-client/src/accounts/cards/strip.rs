@@ -79,7 +79,7 @@ pub(in crate::accounts) fn strip(
 			let message = notice.get()?;
 			let target = element_ref();
 			nsh_core::element::after_render(move || reveal(target));
-			Some(view().element_ref(&target).child(note(message).selectable(true)))
+			Some(super::super::notice::inline(message).element_ref(&target))
 		}))
 }
 
@@ -183,7 +183,7 @@ fn dates_view(c: Controller, row: ReadSignal<AccountDto>, compact: bool, dates: 
 					c.state.with(|s| {
 						s.details
 							.get(&r.account_id)
-							.and_then(|d| d.submission.as_ref()?.phase(card))
+							.and_then(|d| d.card_phase(card))
 							.unwrap_or_else(|| {
 								if available(s, r, card, now()) {
 									Phase::Available

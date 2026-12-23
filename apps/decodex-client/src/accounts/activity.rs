@@ -1,4 +1,5 @@
 //! Quota bars show remaining allowance. Reset Card recovery only checks an existing receipt.
+use crate::feedback::{Feedback, Tone};
 use decodex_protocol::{
 	AccountCreditsDto, AccountDto, AccountObservedStateDto, AccountProfileErrorDto,
 	AccountProfileResult, AccountQuotaStateDto, AccountQuotaWindowDto,
@@ -9,7 +10,10 @@ use nsh_core::prelude::{
 	Accessible, Interactive, ParentElement, Styled, View, px, relative, rgb, rgba, view,
 };
 use objc2_foundation::{NSDate, NSDateFormatter, NSLocale, NSString, NSTimeZone};
-use std::path::PathBuf;
+use std::{
+	collections::{BTreeMap, BTreeSet},
+	path::PathBuf,
+};
 
 use super::{
 	accent, journal, muted, note,
@@ -17,32 +21,66 @@ use super::{
 	warning,
 };
 
-pub(crate) fn warning_for(row: &AccountDto, details: Option<&Details>) -> Option<&'static str> {
+impl Details {
+	fn activity_error(&self) -> Option<AccountProfileErrorDto> {
+		match self.profile.as_ref()? {
+			AccountProfileResult::Current(_) => None,
+			AccountProfileResult::Cached { refresh_error, .. } => Some(*refresh_error),
+			AccountProfileResult::Unavailable { error, .. } => Some(*error),
+		}
+	}
+
+	pub(super) fn observing_activity(&self) -> bool {
+		matches!(
+			self.activity_error(),
+			Some(
+				AccountProfileErrorDto::ObservationPending | AccountProfileErrorDto::AccountChanged
+			)
+		)
+	}
+
+	pub(super) fn activity_needs_login(&self) -> bool {
+		matches!(
+			self.activity_error(),
+			Some(
+				AccountProfileErrorDto::RefreshRejected
+					| AccountProfileErrorDto::RefreshAmbiguous
+					| AccountProfileErrorDto::AccessRejectedAfterRefresh
+					| AccountProfileErrorDto::Unauthorized
+			)
+		)
+	}
+}
+
+pub(super) fn warning_for(row: &AccountDto, details: Option<&Details>) -> Option<Feedback> {
+	let warning = |text| Some(Feedback::new(Tone::Warning, text));
+	let error = |text| Some(Feedback::new(Tone::Error, text));
+	if let Some(d) = details {
+		if d.activity_needs_login() {
+			return error("Sign in again to update activity.");
+		}
+		if d.activity_error().is_some() && !d.observing_activity() {
+			return if matches!(d.profile, Some(AccountProfileResult::Cached { .. })) {
+				warning("Could not refresh. Showing saved activity.")
+			} else {
+				warning("Could not update activity.")
+			};
+		}
+	}
 	match row.observed_state {
 		AccountObservedStateDto::PluginUnready =>
-			return Some("The account provider is unavailable."),
-		AccountObservedStateDto::Unavailable => return Some("This account is unavailable."),
+			return warning("Account provider unavailable. Open Diagnostics."),
+		AccountObservedStateDto::Unavailable => return error("This account is unavailable."),
 		_ => {},
 	}
-	if windows(row, details)
-		.iter()
-		.any(|window| matches!(window.result, AccountQuotaStateDto::Error { .. }))
+	if windows(row, details).iter().any(|w| matches!(w.result, AccountQuotaStateDto::Error { .. }))
 	{
-		return Some("Could not update usage limits.");
+		return warning("Could not update usage limits.");
 	}
-	let failure = match details?.profile.as_ref()? {
-		AccountProfileResult::Current(_) => return None,
-		AccountProfileResult::Cached { refresh_error, .. } => refresh_error,
-		AccountProfileResult::Unavailable { error, .. } => error,
-	};
-	match failure {
-		AccountProfileErrorDto::AccountChanged | AccountProfileErrorDto::ObservationPending => None,
-		AccountProfileErrorDto::RefreshRejected
-		| AccountProfileErrorDto::RefreshAmbiguous
-		| AccountProfileErrorDto::AccessRejectedAfterRefresh
-		| AccountProfileErrorDto::Unauthorized => Some("Sign in again to update activity."),
-		_ => Some("Could not update activity."),
+	if details.is_some_and(|d| d.profile.is_none()) && !super::account_needs_login(row) {
+		return warning("Could not load activity. Try again later.");
 	}
+	None
 }
 
 pub(super) fn windows(row: &AccountDto, details: Option<&Details>) -> [AccountQuotaWindowDto; 2] {
@@ -85,12 +123,58 @@ pub(super) fn windows(row: &AccountDto, details: Option<&Details>) -> [AccountQu
 	})
 }
 
-pub(super) fn quota(row: &AccountDto, details: Option<&Details>, compact: bool) -> View {
+// Share the widest localized date across the roster. A receipt refresh that
+// leaves the timestamps alone must not reformat dates or move the meters.
+#[derive(PartialEq)]
+pub(super) struct QuotaDates {
+	labels: BTreeMap<i64, String>,
+	width: f32,
+	compact: bool,
+}
+fn resets_at(window: AccountQuotaWindowDto) -> Option<i64> {
+	match window.result {
+		AccountQuotaStateDto::Current { resets_at_unix_micros, .. } =>
+			Some(resets_at_unix_micros / 1_000_000),
+		_ => None,
+	}
+}
+
+impl QuotaDates {
+	fn new(times: &BTreeSet<i64>, compact: bool) -> Self {
+		use nsh_core::prelude::{font_scale, measure_text};
+		let font =
+			format!("{}px {}", Self::size(compact) * font_scale(), crate::settings::font_family());
+		let labels: BTreeMap<_, _> =
+			times.iter().filter_map(|&t| Some((t, local_date_time(t)?))).collect();
+		let width =
+			labels.values().map(|s| measure_text(&font, s).0.ceil() + 4.).fold(14., f32::max);
+		Self { labels, width, compact }
+	}
+
+	fn size(compact: bool) -> f32 {
+		if compact { 10.5 } else { 11.5 }
+	}
+}
+pub(super) fn quota_dates(c: Controller, compact: bool) -> nsh_core::prelude::Memo<QuotaDates> {
+	use nsh_core::prelude::computed;
+	let times = computed(move || {
+		c.state.with(|s| {
+			s.accounts
+				.iter()
+				.flat_map(|row| windows(row, s.details.get(&row.account_id)))
+				.filter_map(resets_at)
+				.collect::<BTreeSet<_>>()
+		})
+	});
+	computed(move || times.with(|values| QuotaDates::new(values, compact)))
+}
+
+pub(super) fn quota(row: &AccountDto, details: Option<&Details>, dates: &QuotaDates) -> View {
 	let mut meters = view().gap(px(2.)).opacity(if row.enabled { 1. } else { 0.45 });
 	for (name, window) in ["5h", "7d"].into_iter().zip(windows(row, details)) {
 		if window.result != AccountQuotaStateDto::NotApplicable {
 			let fill = details.and_then(|d| d.submission.as_ref()?.fill(window.duration_minutes));
-			meters = meters.child(meter(name, window, compact, fill));
+			meters = meters.child(meter(name, window, dates, fill));
 		}
 	}
 	if let Some(amount) = credit_label(row.credits.as_ref()) {
@@ -103,17 +187,16 @@ pub(super) fn quota(row: &AccountDto, details: Option<&Details>, compact: bool) 
 fn meter(
 	name: &'static str,
 	window: AccountQuotaWindowDto,
-	compact: bool,
+	dates: &QuotaDates,
 	fill: Option<(std::time::Instant, u8)>,
 ) -> View {
 	use nsh_core::prelude::{next_frame, signal, spawn, text};
-	let (remaining, date) = match window.result {
-		AccountQuotaStateDto::Current { used_percent, resets_at_unix_micros } => (
+	let remaining = match window.result {
+		AccountQuotaStateDto::Current { used_percent, .. } =>
 			Some(100u8.saturating_sub(used_percent)),
-			local_date_time(resets_at_unix_micros / 1_000_000),
-		),
-		_ => (None, None),
+		_ => None,
 	};
+	let date = resets_at(window).and_then(|t| dates.labels.get(&t)).map_or("—", String::as_str);
 	let shown = signal(remaining);
 	if let (Some((at, from)), Some(to)) = (fill, remaining)
 		&& from < to
@@ -144,8 +227,8 @@ fn meter(
 		None => muted(),
 	};
 	let percent = remaining.map_or_else(|| "—".into(), |r| format!("{r}%"));
-	let date = date.unwrap_or_else(|| "—".to_owned());
-	let size = if compact { 10.5 } else { 11.5 };
+	let size = QuotaDates::size(dates.compact);
+	let gap = px(if dates.compact { 4. } else { 8. });
 	let description = if remaining.is_some() {
 		format!("{name} quota remaining ({percent}). Resets {date}.")
 	} else {
@@ -153,39 +236,55 @@ fn meter(
 	};
 	view()
 		.flex_row()
+		.w_full()
+		.flex_wrap()
+		.justify_end()
 		.items_center()
-		.gap(px(if compact { 4. } else { 8. }))
+		.gap_x(gap)
 		.label(description.clone())
 		.tooltip(super::hint(description))
-		.child(note(name).w(px(18.)).text_size(px(size)))
+		// Wrap the full date as a unit before the track loses its useful width.
 		.child(
 			view()
+				.flex_row()
+				.items_center()
+				.gap(gap)
 				.flex_1()
-				.min_w(px(0.))
-				.h(px(5.))
-				.rounded_full()
-				.bg(rgba(if crate::dark() { 0xaaa4af36 } else { 0x6863722e }))
+				.basis(px(108.))
+				.min_w_0()
+				.child(note(name).w(px(18.)).text_size(px(size)))
 				.child(
 					view()
-						.h_full()
+						.flex_1()
+						.min_w(px(0.))
+						.h(px(5.))
 						.rounded_full()
-						.w(move || relative(f32::from(shown.get().unwrap_or(0)) / 100.))
-						.bg(move || rgb(color()))
-						.opacity(0.84),
+						.bg(rgba(if crate::dark() { 0xaaa4af36 } else { 0x6863722e }))
+						.child(
+							view()
+								.h_full()
+								.rounded_full()
+								.w(move || relative(f32::from(shown.get().unwrap_or(0)) / 100.))
+								.bg(move || rgb(color()))
+								.opacity(0.84),
+						),
+				)
+				.child(
+					text(move || shown.get().map_or_else(|| "—".to_owned(), |r| format!("{r}%")))
+						.text_size(px(size))
+						.w(px(34.))
+						.text_right()
+						.tabular_nums()
+						.text_color(move || rgb(color())),
 				),
-		)
-		.child(
-			text(move || shown.get().map_or_else(|| "—".to_owned(), |r| format!("{r}%")))
-				.text_size(px(size))
-				.w(px(34.))
-				.text_right()
-				.text_color(move || rgb(color())),
 		)
 		.child(
 			note(date)
 				.text_size(px(size))
-				.w(px(if compact { 110. } else { 136. }))
-				.truncate()
+				.font_family(crate::settings::font_family)
+				.tabular_nums()
+				.w(px(dates.width))
+				.max_w(relative(1.))
 				.text_right(),
 		)
 }
@@ -271,27 +370,21 @@ fn format_local_date_time(
 	(!result.is_empty()).then_some(result)
 }
 
-pub(super) fn details(details: Option<&Details>, compact: bool) -> View {
-	let mut body = view()
-		.gap(px(if compact { 6. } else { 8. }))
-		.pt(px(if compact { 8. } else { 6. }))
-		.pb(px(if compact { 0. } else { 3. }));
-	let Some(details) = details else { return body.child(note("Loading activity…")) };
-	match &details.profile {
-		Some(AccountProfileResult::Current(p)) => body = body.child(crate::menu::metrics(p)),
-		Some(AccountProfileResult::Cached { profile, refresh_error }) => {
-			body = body.child(crate::menu::metrics(profile));
-			if *refresh_error != AccountProfileErrorDto::ObservationPending {
-				body = body.child(note("Showing saved activity."));
-			}
-		},
-		Some(AccountProfileResult::Unavailable {
-			error: AccountProfileErrorDto::ObservationPending,
-			..
-		}) => body = body.child(note("Loading activity…")),
-		_ => body = body.child(note("Account activity is unavailable.")),
-	}
-	body
+pub(super) fn details(details: Option<&Details>, needs_login: bool, compact: bool) -> Option<View> {
+	let body = match details.and_then(|d| d.profile.as_ref()) {
+		Some(
+			AccountProfileResult::Current(p) | AccountProfileResult::Cached { profile: p, .. },
+		) => crate::menu::metrics(p)?,
+		_ if !needs_login && details.is_none_or(Details::observing_activity) => view()
+			.flex_row()
+			.gap(px(5.))
+			.items_center()
+			.child(crate::motion::loading("Loading activity…", muted()))
+			.child(note("Loading activity…")),
+		// The account summary already owns the error and its next action.
+		_ => return None,
+	};
+	Some(body.pt(px(if compact { 8. } else { 6. })).pb(px(if compact { 0. } else { 3. })))
 }
 
 fn journal_path() -> Option<PathBuf> {
@@ -402,7 +495,13 @@ impl Controller {
 			return;
 		}
 		let Ok(key) = IdempotencyKey::new(crate::request_id()) else {
-			self.finish(Some("Could not start the request. The card was not used."));
+			self.finish(Some(Feedback::new(
+				Tone::Error,
+				super::cards::identify(
+					descriptor,
+					"Could not start the request. The card was not used.",
+				),
+			)));
 			return;
 		};
 		self.state.update(|s| {
@@ -438,8 +537,10 @@ impl Controller {
 			.await;
 			let failure = result
 				.unwrap_or(Some("Reset unconfirmed. Check the account before using another card."));
-			let message = failure.map(|reason| super::cards::identify(descriptor, reason));
-			self.finish(message.as_deref());
+			let message = failure.map(|reason| {
+				Feedback::new(Tone::Warning, super::cards::identify(descriptor, reason))
+			});
+			self.finish(message);
 		});
 	}
 }
@@ -468,7 +569,10 @@ mod tests {
 				observed_at_unix_micros: None,
 				result: AccountQuotaStateDto::Unknown,
 			};
-			view().child(meter("5h", current, true, None)).child(meter("7d", unknown, true, None))
+			let dates = QuotaDates::new(&BTreeSet::from([resets_at(current).unwrap()]), true);
+			view()
+				.child(meter("5h", current, &dates, None))
+				.child(meter("7d", unknown, &dates, None))
 		}
 
 		let mut core = Core::new(ApproxTextEngine, size(px(258.), px(72.)));
@@ -481,6 +585,59 @@ mod tests {
 				.any(|item| matches!(item, MountItem::Text { text, .. } if text.text == "77%"))
 		);
 		assert!(batch.items.iter().any(|item| matches!(item, MountItem::ViewProps { props, .. } if props.accessibility.label.as_deref() == Some("7d quota unavailable."))));
+	}
+
+	#[test]
+	fn a_narrow_quota_keeps_the_track_and_moves_the_whole_date_below_it() {
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root};
+		const DATE: &str = "Dec 23 at 12:45 PM";
+		#[nsh_core::prelude::component]
+		fn TestQuota() -> impl IntoElement {
+			let window = AccountQuotaWindowDto {
+				duration_minutes: 300,
+				observed_at_unix_micros: Some(1),
+				result: AccountQuotaStateDto::Current {
+					used_percent: 23,
+					resets_at_unix_micros: 2_000_000,
+				},
+			};
+			let dates = QuotaDates {
+				labels: BTreeMap::from([(2, DATE.into())]),
+				width: 126.,
+				compact: false,
+			};
+			view().child(meter("5h", window, &dates, None))
+		}
+
+		for (width, narrow) in [(172., true), (246., false), (590., false)] {
+			let mut core = Core::new(ApproxTextEngine, size(px(width), px(86.)));
+			core.mount_root(&Root::of::<TestQuota>());
+			let batch = core.commit().unwrap();
+			let date = batch
+				.items
+				.iter()
+				.find_map(|i| match i {
+					MountItem::Text { id, text, .. } if text.text == DATE => Some(*id),
+					_ => None,
+				})
+				.unwrap();
+			let frame = batch
+				.items
+				.iter()
+				.find_map(|i| match i {
+					MountItem::Frame { id, frame } if *id == date => Some(*frame),
+					_ => None,
+				})
+				.unwrap();
+			assert!(
+				frame.origin.x.0 >= 0.
+					&& frame.origin.x.0 + frame.size.width.0 <= width + 1.
+					&& frame.size.width.0 >= 125.,
+				"{width} {frame:?}"
+			);
+			assert_eq!(frame.origin.y.0 > 12., narrow, "{width} {frame:?}");
+			assert!(batch.items.iter().any(|i|matches!(i,MountItem::Frame{frame,..} if frame.size.height.0==5. && frame.size.width.0>=37.)), "track missing at {width}");
+		}
 	}
 
 	#[test]

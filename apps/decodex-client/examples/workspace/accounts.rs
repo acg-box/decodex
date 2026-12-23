@@ -133,7 +133,7 @@ impl Fixture {
 			},
 			Query::GetAccountProfile { account_id, .. } => {
 				let row = self.rows.iter().find(|r| r.account_id == account_id)?;
-				Reply::AccountProfile(AccountProfileResult::Current(Box::new(AccountProfileDto {
+				let profile = Box::new(AccountProfileDto {
 					account_id,
 					account_revision: row.account_revision,
 					observed_at_unix_micros: row.five_hour_quota.observed_at_unix_micros?,
@@ -147,7 +147,22 @@ impl Fixture {
 					current_streak_days: Some(2),
 					longest_streak_days: Some(8),
 					daily_usage: vec![],
-				})))
+				});
+				use decodex_protocol::AccountProfileErrorDto;
+				Reply::AccountProfile(if !std::env::args().any(|s| s == "--activity-errors") {
+					AccountProfileResult::Current(profile)
+				} else if row.alias.as_str() == "North Lab" {
+					AccountProfileResult::Cached {
+						profile,
+						refresh_error: AccountProfileErrorDto::ProviderUnavailable,
+					}
+				} else {
+					AccountProfileResult::Unavailable {
+						error: AccountProfileErrorDto::Unauthorized,
+						email: profile.email,
+						plan_type: profile.plan_type,
+					}
+				})
 			},
 			Query::GetResetCards { account_id } => {
 				use decodex_protocol::{

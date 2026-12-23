@@ -23,11 +23,11 @@ struct Activity {
 	daily: BTreeMap<Date, u64>,
 }
 
-pub(crate) fn metrics(profile: &AccountProfileDto) -> View {
+pub(crate) fn metrics(profile: &AccountProfileDto) -> Option<View> {
 	let mut activity = Activity::default();
 
 	activity.add(profile);
-	activity.render(false)
+	(!activity.empty()).then(|| activity.render(false))
 }
 
 pub(super) struct Overview {

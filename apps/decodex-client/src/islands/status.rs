@@ -11,7 +11,7 @@ use nsh_core::prelude::{
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use super::{accent, ink, muted};
-use crate::{Client, Section, accounts, icon, material, menu, settings, startup};
+use crate::{Client, Section, accounts, feedback::Tone, icon, material, menu, settings, startup};
 
 const COUNT: &str = "DecodexNotificationCount";
 const QUESTIONS: &str = "DecodexQuestionNotices";
@@ -53,33 +53,6 @@ pub(crate) fn set_show_count(value: bool) {
 pub(crate) fn set_show_questions(value: bool) {
 	settings::preference(QUESTIONS, Some(if value { "true" } else { "false" }));
 	global::<Preferences>().update(|p| p.questions = value);
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Tone {
-	Error,
-	Warning,
-	Info,
-}
-
-impl Tone {
-	fn color(self) -> u32 {
-		match self {
-			Self::Error =>
-				if crate::dark() {
-					0xff938c
-				} else {
-					0xb62a31
-				},
-			Self::Warning =>
-				if crate::dark() {
-					0xffca73
-				} else {
-					0x985307
-				},
-			Self::Info => accent(),
-		}
-	}
 }
 
 #[derive(Clone, PartialEq)]
@@ -328,19 +301,22 @@ fn collect(client: Client, questions: Stored<Questions>) -> Vec<Notice> {
 					Action::Accounts,
 				));
 			}
-			if let Some(message) = &state.message {
-				notices.push(Notice::new("Accounts", message, Tone::Info, Action::Accounts));
+			if let Some(message) = accounts::global_notice(state) {
+				notices.push(Notice::new("Accounts", message.text, message.tone, Action::Accounts));
 			}
 			for row in &state.accounts {
-				let Some(details) = state.details.get(&row.account_id) else { continue };
-				let Some(warning) = accounts::warning_for(row, Some(details)) else { continue };
-				let key =
-					format!("{}/{:?}/{warning}", row.account_id.as_str(), row.account_revision);
-				let detail = format!("{} — {warning}", row.alias.as_str());
-				let tone =
-					if warning.starts_with("Sign in again") { Tone::Error } else { Tone::Warning };
+				let Some(message) = accounts::row_notice(state, row) else {
+					continue;
+				};
+				let key = format!(
+					"{}/{:?}/{}",
+					row.account_id.as_str(),
+					row.account_revision,
+					message.text
+				);
+				let detail = format!("{} — {}", row.alias.as_str(), message.text);
 				notices.push(
-					Notice::new("Account profile", detail, tone, Action::Accounts).identified(key),
+					Notice::new("Accounts", detail, message.tone, Action::Accounts).identified(key),
 				);
 			}
 		})
@@ -356,8 +332,9 @@ fn visible(
 	dismissed: &HashSet<Key>,
 	accounts_visible: bool,
 ) -> Vec<Notice> {
-	notices
-		.retain(|n| !dismissed.contains(&n.key()) && !(accounts_visible && n.title == "Accounts"));
+	notices.retain(|n| {
+		!dismissed.contains(&n.key()) && !(accounts_visible && n.action == Action::Accounts)
+	});
 	notices
 }
 
@@ -401,7 +378,7 @@ fn bell(notices: Memo<Vec<Notice>>) -> View {
 			None => "bell",
 			Some(Tone::Error) => "bell-error",
 			Some(Tone::Warning) => "bell-attention",
-			Some(Tone::Info) => "bell-info",
+			Some(Tone::Info | Tone::Success) => "bell-info",
 		};
 		let color = tone.map_or_else(muted, Tone::color);
 		let mut glyph = view().size(px(16.)).relative().child(icon(name, 16., color));
@@ -664,11 +641,17 @@ mod tests {
 		let next = item.identified("two".into());
 		let accounts = Notice::new("Accounts", "Updating…", Tone::Info, Action::Accounts);
 		let seen = HashSet::from([dismissed.key()]);
-		let notices = vec![dismissed, next.clone(), accounts];
+		let activity = Notice::new(
+			"Account profile",
+			"Could not update activity.",
+			Tone::Warning,
+			Action::Accounts,
+		);
+		let notices = vec![dismissed, next.clone(), accounts, activity];
 		let shown = visible(notices.clone(), &seen, true);
 		assert_eq!(shown.len(), 1);
 		assert_eq!(shown[0].key(), next.key());
-		assert_eq!(visible(notices, &seen, false).len(), 2);
+		assert_eq!(visible(notices, &seen, false).len(), 3);
 	}
 
 	#[test]

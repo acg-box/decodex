@@ -9,6 +9,7 @@ use super::{
 	service::{Controller, Details, State, Surface},
 	tint, warning,
 };
+use crate::feedback::{Feedback, Tone};
 use decodex_protocol::{
 	AccountDto, EntityId, EntityRevision, ResetCardDescriptorDto as Card, ResetCardError,
 	ResetCardInventoryResult as Inventory, ResetCardOperationResult as Operation, ResetCardOutcome,
@@ -75,16 +76,24 @@ impl Details {
 				&& !matches!(self.cards, Some(Inventory::Available { .. })))
 	}
 
-	fn notice(&self, opening: bool, now: Instant) -> Option<String> {
+	fn card_phase(&self, card: Card) -> Option<Phase> {
+		self.submission
+			.as_ref()
+			.and_then(|s| s.phase(card))
+			.or_else(|| (self.refused == Some(card)).then_some(Phase::Refused))
+	}
+
+	fn notice(&self, opening: bool, now: Instant) -> Option<Feedback> {
+		let warning = |message: &'static str| Some(Feedback::new(Tone::Warning, message));
 		if self.showing_progress() {
 			return None;
 		}
 		match self.receipt {
 			Receipt::Unchecked => return None,
-			Receipt::Unconfirmed => return Some(
-				"Could not verify the previous reset. Check the account before using another card."
-					.into(),
-			),
+			Receipt::Unconfirmed =>
+				return warning(
+					"Could not verify the previous reset. Check the account before using another card.",
+				),
 			Receipt::Known(card, status) if !terminal(status) || self.submission.is_some() =>
 				return Some(operation_feedback(card, status)),
 			_ => {},
@@ -93,8 +102,8 @@ impl Details {
 			return None;
 		}
 		if self.receipt == Receipt::Unavailable {
-			return Some(
-				"Could not check the last reset. Check again before using another card.".into(),
+			return warning(
+				"Could not check the last reset. Check again before using another card.",
 			);
 		}
 		match self.cards {
@@ -103,8 +112,8 @@ impl Details {
 				Inventory::Available { .. }
 				| Inventory::ObservationFailed { error: ResetCardError::InventoryIncomplete, .. }
 				| Inventory::Unavailable { error: ResetCardError::InventoryIncomplete },
-			) => Some("The provider returned incomplete card details.".into()),
-			_ => Some("Could not load reset cards for this account.".into()),
+			) => warning("The provider returned incomplete card details."),
+			_ => warning("Could not load reset cards for this account."),
 		}
 	}
 }
@@ -219,6 +228,7 @@ impl Controller {
 enum Phase {
 	Available,
 	Unavailable,
+	Refused,
 	Using,
 	Waiting,
 	Used,
@@ -230,14 +240,15 @@ impl Phase {
 			Self::Available =>
 				"Press twice within five seconds to reset limits. This cannot be undone.",
 			Self::Unavailable => "This reset card is unavailable.",
+			Self::Refused => "Reset declined. This card was not used.",
 			Self::Using => "Using reset card…",
-			Self::Waiting => "Waiting for confirmation.",
+			Self::Waiting => "Checking the reset result. No action is needed.",
 			Self::Used => "This reset card was used.",
 		}
 	}
 }
 
-fn operation_feedback(card: Card, status: Operation) -> String {
+fn operation_feedback(card: Card, status: Operation) -> Feedback {
 	let selected = match card.expires_at_unix_seconds() {
 		None => "The card with no expiry".to_owned(),
 		Some(at) => local_date_time(at)
@@ -245,17 +256,22 @@ fn operation_feedback(card: Card, status: Operation) -> String {
 	};
 	match status {
 		Operation::Completed { outcome: ResetCardOutcome::NothingToReset } =>
-			format!("Nothing to reset. {selected} was not used."),
-		Operation::Completed { outcome: ResetCardOutcome::AlreadyRedeemed } =>
+			Feedback::new(Tone::Info, format!("Nothing to reset. {selected} was not used.")),
+		Operation::Completed { outcome: ResetCardOutcome::AlreadyRedeemed } => Feedback::new(
+			Tone::Warning,
 			format!("{selected} was already used. No other card was used."),
+		),
 		Operation::Completed { outcome: ResetCardOutcome::NoCredit } =>
-			format!("{selected} was unavailable. No card was used."),
+			Feedback::new(Tone::Warning, format!("{selected} was unavailable. No card was used.")),
 		Operation::FailedBeforeEffect { .. } =>
-			format!("The reset failed. {selected} was not used."),
-		Operation::Prepared => "The reset request is pending.".into(),
+			Feedback::new(Tone::Warning, format!("The reset failed. {selected} was not used.")),
+		Operation::Prepared => Feedback::new(Tone::Info, "The reset request is pending."),
 		Operation::Completed { outcome: ResetCardOutcome::Reset } =>
-			"Limits reset. Card used.".into(),
-		_ => "The reset is unconfirmed. Check the account before trying again.".into(),
+			Feedback::new(Tone::Success, "Limits reset. Card used."),
+		_ => Feedback::new(
+			Tone::Warning,
+			"The reset is unconfirmed. Check the account before trying again.",
+		),
 	}
 }
 
@@ -330,7 +346,7 @@ fn chip(
 		.label(move || {
 			if armed() {
 				caption.clone()
-			} else if busy {
+			} else if busy || phase == Phase::Refused {
 				format!("{title}. {}", phase.hint())
 			} else {
 				title.clone()
@@ -394,7 +410,7 @@ fn chip(
 	view().flex_none().tooltip(super::hint(tip)).child(button)
 }
 
-#[cfg(test)] mod checks;
+#[cfg(test)] pub(super) mod checks;
 
 #[cfg(test)]
 mod tests {
@@ -424,7 +440,9 @@ mod tests {
 		next.receipt = Receipt::Idle;
 		next.observe(Some(&first), start + Duration::from_secs(3));
 		assert!(!next.warming(start + Duration::from_secs(3)));
-		assert!(next.notice(false, start + Duration::from_secs(3)).unwrap().contains("incomplete"));
+		assert!(
+			next.notice(false, start + Duration::from_secs(3)).unwrap().text.contains("incomplete")
+		);
 	}
 
 	#[test]

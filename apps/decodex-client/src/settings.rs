@@ -433,11 +433,11 @@ fn page(client: Client, selected: Tab, animate: bool) -> View {
 		Tab::General => general::panel(client),
 		Tab::Accounts =>
 			return page
+				.px(|| px(if nsh_core::element::window().width.0 < 520. { 12. } else { 24. }))
 				.child(
 					view()
 						.w_full()
 						.flex_none()
-						.px(px(24.))
 						.pt(px(16.))
 						.items_center()
 						.child(view().w_full().max_w(px(620.)).child(page_title(selected))),
