@@ -36,10 +36,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_observation.rs
   - id: openwiki-source-b931569075c8af059aefa4d2
     resource: repo://database/src/reset_cards.rs
-generated: { by: "codex", at: "2026-12-23T03:37:50.699Z" }
+generated: { by: "codex", at: "2026-12-23T03:45:55.929Z" }
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T03:37:50.699Z
+    at: 2026-12-23T03:45:55.929Z
 ---
 
 > Current scope: Reset Card redemption is available in Accounts and the explicit CLI, with durable account-scoped recovery. The embedded schema owns the redemption ledger and separate weekly activation records. The source/release comparison below is a version-bound implementation receipt, not a statement of the currently installed Codex version. Quota refill animation displays confirmed results; it does not redeem a card. See [Weekly activation](quota-activation.md).
@@ -74,7 +74,7 @@ Inventory requests read the daemon cache. If the cache is empty before the first
 
 When the Menu Bar opens, it waits for a fresh read before it shows any cached Reset Card availability warning. If a read already in progress returns an availability warning for one of these accounts, the desktop reads that account again before showing the warning. The desktop keeps any cached card and quota information while the read is pending. Warnings about a known unresolved reset or a recovery journal problem are visible immediately.
 
-Settings shows account feedback inline. Menu Bar shows general feedback behind a status icon. If the reset is unconfirmed, do not retry. Decodex continues to check the original request. For one or more cards, the explanation appears below the dates. When details are closed, the status icon can still show an unresolved operation. Closing the explanation leaves the operation intact. See [account presentation](accounts-and-routing.md#account-rows-and-details) and [menu focus and motion](../architecture/desktop-workspace.md#menu-focus-and-account-motion).
+Settings shows account feedback inline. Menu Bar shows general feedback behind a status icon. If the reset is unconfirmed, do not retry. Decodex continues to check the original request. The explanation appears below the cards. If it falls below a short menu, the account list scrolls to show the result with the visible card. You can then scroll away. When details are closed, the status icon can still show an unresolved operation. Closing the explanation leaves the operation intact. See [account presentation](accounts-and-routing.md#account-rows-and-details) and [menu focus and motion](../architecture/desktop-workspace.md#menu-focus-and-account-motion).
 
 ## Ownership and safety
 
