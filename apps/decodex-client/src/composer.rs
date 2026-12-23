@@ -344,18 +344,18 @@ const TRANSITION: f32 = 200.;
 const CONTROL: f32 = 24.;
 const PRIMARY: f32 = 28.;
 const GAP: f32 = 4.;
+// The button frames share the outer gutter. Align the text and chips to
+// the visible plus inside its hit area, not to the edge of that frame.
 const PADDING: f32 = 8.;
-// Match the visible 10-point plus inside its larger hit area on all four edges.
 const ICON_INSET: f32 = (CONTROL - 10.) / 2.;
-const EDGE: f32 = PADDING + ICON_INSET;
 // TextKit adds a glyph bearing and leading within the 19-point line box.
 const TEXT_INSET: f32 = ICON_INSET - 1.;
 const TEXT_TOP: f32 = ICON_INSET - 5.;
-const TEXT_BOTTOM: f32 = 8.;
+const TEXT_BOTTOM: f32 = 6.;
 const LINE_HEIGHT: f32 = 19.;
 const EDITOR_INSETS: f32 = TEXT_TOP + TEXT_BOTTOM;
 const EDITOR_MIN: f32 = LINE_HEIGHT + EDITOR_INSETS;
-const COMPOSER_MIN: f32 = PADDING + EDITOR_MIN + PRIMARY + EDGE;
+const COMPOSER_MIN: f32 = PADDING * 2. + EDITOR_MIN + PRIMARY;
 
 fn motion_ms() -> f32 {
 	if crate::settings::reduced_motion() { 0. } else { TRANSITION }
@@ -904,7 +904,6 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 				.max_w(px(880.))
 				.min_h(px(COMPOSER_MIN))
 				.p(px(PADDING))
-				.pb(px(EDGE))
 				.justify_end()
 				.on_file_drop(move |event: &FileDropEvent| {
 					if question.get().is_none() {
@@ -951,7 +950,7 @@ struct ToolbarFit {
 }
 
 fn toolbar_fit(width: f32, label_width: f32) -> ToolbarFit {
-	let spacing = 5. * GAP + ICON_INSET;
+	let spacing = 5. * GAP;
 	let available = width - (3. * CONTROL + PRIMARY + spacing);
 	ToolbarFit {
 		compact: available < label_width,
@@ -988,7 +987,6 @@ fn toolbar(client: Client, answer: Option<Answer>) -> impl IntoElement {
 		.w_full()
 		.min_h(px(PRIMARY))
 		.justify_end()
-		.pr(px(ICON_INSET))
 		.child(
 			when(
 				move || wrapped.get(),
@@ -1211,8 +1209,8 @@ mod tests {
 			(500., false, false),
 			(300., false, false),
 			(170., true, false),
-			(147., true, false),
-			(146., true, true),
+			(140., true, false),
+			(139., true, true),
 			(95., true, true),
 		] {
 			let fit = super::toolbar_fit(width, 106.);
@@ -1258,7 +1256,7 @@ mod tests {
 			}
 		}
 
-		for (width, count) in [(912., 0), (912., 1), (352., 6), (208., 4), (184., 1)] {
+		for (width, count) in [(912., 0), (912., 1), (352., 6), (208., 4), (188., 1), (187., 1)] {
 			let window = size(px(width), px(480.));
 			let mut core = Core::new(ApproxTextEngine, window);
 			core.set_environment(Environment {
@@ -1304,17 +1302,17 @@ mod tests {
 			let send = bounds("composer-send");
 			let editor = bounds("composer-editor-area");
 			assert_eq!(attach.size, size(px(24.), px(24.)));
-			assert_eq!(attach.left() + px(7.) - surface.left(), px(15.));
-			assert_eq!(surface.right() - send.right(), px(15.));
-			assert_eq!(surface.bottom() - send.bottom(), px(15.));
+			assert_eq!(attach.left() - surface.left(), px(8.));
+			assert_eq!(surface.right() - send.right(), px(8.));
+			assert_eq!(surface.bottom() - send.bottom(), px(8.));
 			assert_eq!(attach.center().y, send.center().y);
 			assert_eq!(editor.bottom(), bounds("composer-action-row").top());
 			if count == 0 {
-				assert_eq!(surface.size.height, px(80.));
+				assert_eq!(surface.size.height, px(71.));
 			} else {
 				let first = bounds(&format!("Remove {FIRST}"));
 				let filename = bounds(FIRST);
-				assert_eq!(first.left() - surface.left(), px(15.));
+				assert_eq!(first.left(), attach.left() + px(7.));
 				assert_eq!(first.top() - surface.top(), px(15.));
 				assert!(filename.left() >= first.left());
 				assert!(filename.right() <= first.right() - px(18.));
