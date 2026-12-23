@@ -20,6 +20,7 @@ pub(super) fn panel(
 	target: &Target,
 	link: WorkLink,
 	checks: &[WorkInputCheck],
+	disclosure: super::Disclosure,
 ) -> View {
 	let source_id = link.related_work_id.clone();
 	let mut controls =
@@ -61,12 +62,17 @@ pub(super) fn panel(
 	}
 	panel = panel.child(controls);
 	if !link.downstream && link.state == InputState::Review && target.checkable {
-		panel = panel.child(review(client, target, link));
+		panel = panel.child(review(client, target, link, Some(disclosure)));
 	}
 	panel
 }
 
-pub(super) fn review(client: Client, target: &Target, link: WorkLink) -> View {
+pub(super) fn review(
+	client: Client,
+	target: &Target,
+	link: WorkLink,
+	disclosure: Option<super::Disclosure>,
+) -> View {
 	let input = link.related_work_id.clone();
 	let target = target.clone();
 	let session = source(client);
@@ -86,11 +92,17 @@ pub(super) fn review(client: Client, target: &Target, link: WorkLink) -> View {
 		Err(message) => view().child(note(message)),
 		Ok(p) if p.works[0].requirements.id != link.related_requirements_id =>
 			view().child(note("The source changed. Refresh Work to review the new evidence.")),
-		Ok(p) => check(client, &target, &link, &p),
+		Ok(p) => check(client, &target, &link, &p, disclosure),
 	}))
 }
 
-fn check(client: Client, target: &Target, link: &WorkLink, p: &WorkPortfolio) -> View {
+fn check(
+	client: Client,
+	target: &Target,
+	link: &WorkLink,
+	p: &WorkPortfolio,
+	disclosure: Option<super::Disclosure>,
+) -> View {
 	let chosen = signal(None::<InputEvidence>);
 	let mut panel = view().gap(px(6.));
 	let source = &p.works[0];
@@ -151,6 +163,11 @@ fn check(client: Client, target: &Target, link: &WorkLink, p: &WorkPortfolio) ->
 			evidence: options.iter().map(|(evidence, _)| evidence.clone()).collect(),
 		},
 	);
+	let label = match options.as_slice() {
+		[(InputEvidence::Decision { .. }, _)] => "Use this answer",
+		[(InputEvidence::Result { .. }, _)] => "Use this result",
+		_ => "Use selected evidence",
+	};
 	let single = options.len() == 1;
 	for (evidence, content) in options {
 		if single {
@@ -170,11 +187,16 @@ fn check(client: Client, target: &Target, link: &WorkLink, p: &WorkPortfolio) ->
 	};
 	let target = target.clone();
 	let link = link.clone();
-	let confirm = action("Confirm input", move || {
+	let scope = format!("Only for “{}”", target.title);
+	let confirm = crate::work::primary(label, move || {
 		if blocked() {
 			return;
 		}
 		if let Some(evidence) = chosen.get_untracked() {
+			if let Some(disclosure) = disclosure {
+				disclosure.expanded.set(Some(true));
+				disclosure.active.set(Some(link.id.clone()));
+			}
 			draft.submit(
 				client,
 				&target.owner,
@@ -190,14 +212,14 @@ fn check(client: Client, target: &Target, link: &WorkLink, p: &WorkPortfolio) ->
 		}
 	})
 	.disabled(blocked);
-	let hint =
-		note("Previously authorized assignments can continue when all required inputs are ready.");
-	let limit = when(over, || note("Shorten the check to 4,096 bytes or less."));
+	let limit = when(over, || note("Shorten the check to 4,096 bytes or fewer."));
 	panel
-		.child(response("Why does this input apply?", reason))
+		.child(heading("How will you use it? (required)"))
+		.child(response("Explain how it applies", reason))
 		.child(limit)
-		.child(hint)
+		.child(note(scope))
 		.child(actions().child(confirm))
+		.child(note("Authorized tasks can resume once all checks pass."))
 }
 
 fn option(evidence: InputEvidence, content: View, chosen: Signal<Option<InputEvidence>>) -> View {

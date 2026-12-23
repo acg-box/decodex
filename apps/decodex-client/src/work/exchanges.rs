@@ -202,7 +202,13 @@ pub(crate) fn collaboration(client: Client) -> View {
 								return view().child(note("Connect to see collaboration."));
 							};
 							let Some((_, Some(runtime))) = session.get() else {
-								return view().child(note("Waiting for the current service."));
+								return view().child(if client.connected.get() {
+									note(
+										"No live Agent session. Open a conversation to see new exchanges.",
+									)
+								} else {
+									note("Connect to see Agent exchanges.")
+								});
 							};
 							exchange_page(client, &snapshot, &runtime, cursors, chosen, records)
 						})),

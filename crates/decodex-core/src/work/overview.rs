@@ -39,6 +39,9 @@ pub struct WorkStatus {
 	/// The newest unanswered question on active Work.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub decision: Option<WorkNotice>,
+	/// A required input has a current answer or result to check. Local navigation only.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub input: Option<WorkNotice>,
 	/// Oldest scheduled review due on the user's calendar.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub review: Option<WorkNotice>,

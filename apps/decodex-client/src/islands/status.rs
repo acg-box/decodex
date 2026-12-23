@@ -89,6 +89,7 @@ enum Action {
 	Accounts,
 	Open(String),
 	Work(String),
+	Input(String),
 	Outcome(String),
 }
 
@@ -232,6 +233,20 @@ fn requests(
 				"A question needs your decision.",
 				Tone::Warning,
 				Action::Work(decision.work_id.clone()),
+			)
+			.identified(key),
+		);
+	}
+	if enabled && let Some(input) = &snapshot.work_status.input {
+		let key =
+			serde_json::json!([snapshot.runtime_source, "input", input.work_id, input.sequence])
+				.to_string();
+		notices.push(
+			Notice::new(
+				"Work",
+				"A decision or result is ready to use.",
+				Tone::Warning,
+				Action::Input(input.work_id.clone()),
 			)
 			.identified(key),
 		);
@@ -452,7 +467,8 @@ fn row(
 		Action::Connect(recovery) => recovery.label,
 		Action::Accounts => "Accounts",
 		Action::Open(_) => "Open conversation",
-		Action::Work(_) => "Review decision",
+		Action::Work(_) => "Answer question",
+		Action::Input(_) => "Check dependency",
 		Action::Outcome(_) => "Review outcome",
 	};
 	item = item.child(
@@ -467,8 +483,8 @@ fn row(
 						Action::Connect(recovery) => client.connect(recovery.install),
 						Action::Accounts => client.section.set(Section::Accounts),
 						Action::Open(work) => client.open(work.clone()),
-						Action::Work(id) | Action::Outcome(id) =>
-							crate::work::open_work(client, id.clone()),
+						Action::Work(id) | Action::Input(id) | Action::Outcome(id) =>
+							crate::work::overview::inspect(client, id),
 					}
 				}),
 		),

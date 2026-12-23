@@ -15,6 +15,7 @@ use nsh_core::prelude::{
 
 #[derive(Clone)]
 struct Target {
+	title: String,
 	owner: EntityId,
 	id: String,
 	revision: String,
@@ -24,6 +25,7 @@ struct Target {
 impl Target {
 	fn new(work: &Work) -> Option<Self> {
 		Some(Self {
+			title: work.title.clone(),
 			owner: EntityId::new(&work.owner_agent_id).ok()?,
 			id: work.id.clone(),
 			revision: work.requirements.id.clone(),
@@ -40,7 +42,7 @@ impl Target {
 pub(super) fn review(client: Client, work: &Work, link: &WorkLink) -> Option<View> {
 	let target = Target::new(work)?;
 	(!link.downstream && link.state == InputState::Review && target.checkable)
-		.then(|| check::review(client, &target, link.clone()))
+		.then(|| check::review(client, &target, link.clone(), None))
 }
 
 pub(super) fn status(link: &WorkLink) -> &'static str {
@@ -163,7 +165,7 @@ pub(super) fn panel(
 					move || {
 						let id = active.get()?;
 						let link = related.iter().find(|l| l.id == id)?.clone();
-						Some(check::panel(client, &target, link, &checks))
+						Some(check::panel(client, &target, link, &checks, disclosure))
 					},
 				))
 			},

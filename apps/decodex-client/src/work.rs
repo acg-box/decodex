@@ -142,7 +142,7 @@ pub(crate) fn inspector(client: Client) -> View {
 		match picked.get() {
 			Inspection::Overview => overview::overview(client),
 			Inspection::Collaboration => collaboration(client),
-			Inspection::Outcome(id) => overview::selected(client, id),
+			Inspection::Outcome { id, trail } => overview::selected(client, id, trail),
 			Inspection::SubagentSpeed(work) => {
 				let panel = content("Subagent speed".into());
 				if crate::composer::speed_target(client).as_ref() != Some(&work) {
@@ -263,6 +263,7 @@ fn control(name: impl IntoReactive<SharedString>, press: impl Fn() + 'static) ->
 		.hover(|s| s.bg(rgba(tint())))
 		.focus_visible(|s| s.bg(rgba(0xe49a7038)))
 		.active(|s| s.bg(rgba(0xe49a7048)))
+		.disabled_style(|s| s.opacity(0.48))
 		.on_press(press)
 }
 
@@ -273,6 +274,22 @@ fn action(
 	control(label, press)
 		.bg(rgba(tint()))
 		.child(text(label).text_size(px(11.5)).line_height(px(16.)).text_color(|| rgb(ink())))
+}
+
+fn primary(label: &'static str, press: impl Fn() + 'static) -> ButtonElement {
+	control(label, press)
+		.min_h(px(29.))
+		.px(px(11.))
+		.items_center()
+		.bg(|| rgb(crate::settings::palette().primary_fill))
+		.hover(|s| s.bg(|| rgb(crate::settings::palette().primary_hover())))
+		.focus_visible(|s| s.bg(|| rgb(crate::settings::palette().primary_hover())))
+		.active(|s| s.opacity(0.8))
+		.child(
+			body(label)
+				.font_weight(FontWeight::MEDIUM)
+				.text_color(|| rgb(crate::settings::palette().on_primary)),
+		)
 }
 
 fn field(label: &'static str, query: Signal<String>) -> Input {

@@ -242,7 +242,7 @@ fn contribution(
 		.child(actions().child(action("Open contributor", move || client.open(recipient.clone()))))
 }
 
-fn hold_action(work: &Work) -> Option<AgentActionDto> {
+pub(super) fn hold_action(work: &Work) -> Option<AgentActionDto> {
 	if !matches!(work.state, WorkState::Open | WorkState::Blocked) {
 		return None;
 	}

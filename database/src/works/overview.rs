@@ -90,7 +90,7 @@ impl SqliteStore {
 	pub async fn work_status(&self) -> Result<WorkStatus, StoreError> {
 		self.run(|c| {
             c.query_row(
-                "SELECT rev.value,d.work_id,d.rowid,review.work_id,review.sequence,date('now','localtime')
+                "SELECT rev.value,d.work_id,d.rowid,review.work_id,review.sequence,date('now','localtime'),pending.work_id,pending.sequence
                  FROM (SELECT coalesce(max(rowid),0) AS value FROM work_commands) rev
                  LEFT JOIN work_decisions d ON d.rowid=(
                     SELECT q.rowid FROM work_decisions q JOIN works w ON w.id=q.work_id
@@ -98,7 +98,17 @@ impl SqliteStore {
                       AND w.state IN ('open','blocked') AND NOT w.user_hold
                     ORDER BY q.rowid DESC LIMIT 1
                  )
-                 LEFT JOIN (SELECT work_id,sequence FROM due_work_reviews ORDER BY review_on,sequence LIMIT 1) review ON TRUE",
+                 LEFT JOIN (SELECT work_id,sequence FROM due_work_reviews ORDER BY review_on,sequence LIMIT 1) review ON TRUE
+                 LEFT JOIN (
+                    SELECT i.work_id,l.rowid AS sequence
+                    FROM work_links l JOIN active_work_inputs i ON i.id=l.id JOIN works w ON w.id=i.work_id
+                    WHERE i.status='review' AND NOT w.user_hold AND w.state IN ('open','completed')
+                      AND NOT EXISTS (
+                        SELECT 1 FROM work_decisions q WHERE q.work_id=w.id
+                        AND q.requirements_id=w.requirements_id AND q.answer IS NULL
+                      )
+                    ORDER BY l.rowid LIMIT 1
+                 ) pending ON TRUE",
                  [],|row|{
                     let target=|index:usize| -> rusqlite::Result<Option<WorkNotice>> {
                         Ok(match row.get(index+1)? {
@@ -106,7 +116,7 @@ impl SqliteStore {
                             None=>None
                         })
                     };
-                    Ok(WorkStatus{revision:row.get(0)?,decision:target(1)?,review:target(3)?,local_day:row.get(5)?})
+                    Ok(WorkStatus{revision:row.get(0)?,decision:target(1)?,review:target(3)?,local_day:row.get(5)?,input:target(6)?})
                 },
             ).map_err(|e|error::sqlite_error(e).into())
         }).await

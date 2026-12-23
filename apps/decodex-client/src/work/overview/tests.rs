@@ -202,3 +202,47 @@ fn saved_goals_cannot_replace_the_agent_dock() {
         item, MountItem::ViewProps {props,..} if props.accessibility.label.as_deref()==Some("Agent relationships")
     )));
 }
+
+#[test]
+fn inspecting_an_input_leads_back_to_its_consumer_without_repeating_cycles() {
+	use super::{Inspection, deeper, previous};
+	let initial = deeper(&Inspection::Overview, "budget");
+	let venue = deeper(&initial, "venue");
+	let size = deeper(&venue, "headcount");
+	assert!(deeper(&size, "budget") == initial);
+	assert!(deeper(&size, "venue") == venue);
+	assert!(deeper(&size, "headcount") == size);
+	let Inspection::Outcome { trail, .. } = size else { unreachable!() };
+	assert!(previous(trail) == venue);
+	let Inspection::Outcome { trail, .. } = venue else { unreachable!() };
+	assert!(previous(trail) == initial);
+	assert!(previous(vec![]) == Inspection::Overview);
+}
+
+#[test]
+fn a_waiting_budget_distinguishes_ready_work_from_unchecked_evidence() {
+	let mut map = WorkMap::default();
+	map.page.works = vec![
+		card("Guests", WorkNext::Ready),
+		card("Room", WorkNext::Ready),
+		card("Food", WorkNext::Inputs),
+		card("Budget", WorkNext::Waiting),
+	];
+	map.links = [
+		("Guests", "Room", InputState::Checked),
+		("Guests", "Food", InputState::Review),
+		("Room", "Budget", InputState::Waiting),
+		("Food", "Budget", InputState::Waiting),
+	]
+	.into_iter()
+	.map(|(from, to, state)| WorkDependency {
+		input_work_id: from.into(),
+		work_id: to.into(),
+		state,
+		changed: false,
+	})
+	.collect();
+	assert_eq!(inspector::subtitle(&map.page.works[0], &map), "Answer recorded");
+	assert_eq!(inspector::waiting_on(&map.page.works[1], &map), "Ready to proceed");
+	assert_eq!(inspector::waiting_on(&map.page.works[2], &map), "Check “Guests”");
+}

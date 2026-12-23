@@ -22,7 +22,7 @@ pub(super) fn panel(client: Client, context: Context) -> View {
 	let height = signal(0_f32);
 	let selection = computed(move || {
 		global::<Inspection>().with(|picked| match picked {
-			Inspection::Outcome(id) => Some(id.clone()),
+			Inspection::Outcome { id, .. } => Some(id.clone()),
 			_ => None,
 		})
 	});

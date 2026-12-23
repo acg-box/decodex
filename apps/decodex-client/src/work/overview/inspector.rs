@@ -5,14 +5,13 @@ use crate::{
 	settings,
 	work::{
 		action, actions, body, collaboration, control, evidence, files, group, heading, inputs,
-		keep, muted, note, open_work, owner_label, reference_header, reset_inspector, review, rows,
-		tint,
+		keep, muted, note, open_work, owner_label, review, rows, tint,
 	},
 };
 use decodex_protocol::work::{InputState, WorkPortfolio};
 use nsh_core::prelude::{
-	Element, FluentBuilder, FontWeight, ParentElement, Styled, View, computed, dynamic, global, px,
-	rgb, rgba, signal, use_context, view, when,
+	ComponentBuilder, Element, FluentBuilder, FontWeight, ParentElement, Styled, View,
+	computed, dynamic, global, px, rgb, rgba, signal, use_context, view, when,
 };
 
 pub(super) fn row(title: &str, subtitle: &str, color: u32, press: impl Fn() + 'static) -> View {
@@ -61,7 +60,16 @@ pub(super) fn subtitle(card: &WorkCard, map: &WorkMap) -> String {
 	let mut waiting = Vec::new();
 	let mut downstream = Vec::new();
 	let mut changed = false;
+	let mut answer_in_use = false;
 	for edge in &map.links {
+		// An open source can supply an answer. Only a completed source can supply
+		// an accepted Result. Do not mistake the answer for completed Work.
+		if card.next == WorkNext::Ready
+			&& edge.input_work_id == card.id
+			&& matches!(edge.state, InputState::Checked | InputState::Review)
+		{
+			answer_in_use = true;
+		}
 		if edge.input_work_id == card.id
 			&& edge.state == InputState::Waiting
 			&& let Some(next) = map.page.works.iter().find(|w| w.id == edge.work_id)
@@ -97,6 +105,9 @@ pub(super) fn subtitle(card: &WorkCard, map: &WorkMap) -> String {
 			_ => format!("{} items depend on this", downstream.len()),
 		};
 	}
+	if answer_in_use {
+		return "Answer recorded".to_owned();
+	}
 	card.reason
 		.as_ref()
 		.or(card.resume_condition.as_ref())
@@ -104,34 +115,115 @@ pub(super) fn subtitle(card: &WorkCard, map: &WorkMap) -> String {
 		.unwrap_or_else(|| status(card).to_owned())
 }
 
-fn stack(client: Client, map: &WorkMap, label: &'static str) -> Option<View> {
-	let items = map.page.works.iter().filter(|w| section(w) == label).collect::<Vec<_>>();
-	if items.is_empty() {
+pub(super) fn waiting_on(card: &WorkCard, map: &WorkMap) -> String {
+	match card.next {
+		WorkNext::Ready => "Ready to proceed".into(),
+		WorkNext::Inputs | WorkNext::Waiting | WorkNext::Decision => subtitle(card, map),
+		_ => status(card).into(),
+	}
+}
+
+fn verb(work: &WorkCard) -> &'static str {
+	if work.review_due_on.is_some() && work.next != WorkNext::Decision {
+		return "Compare outcome";
+	}
+	match work.next {
+		WorkNext::Decision => "Answer",
+		WorkNext::Review => "Review result",
+		WorkNext::Inputs => "Review dependency",
+		_ => "View details",
+	}
+}
+
+fn request(client: Client, work: &WorkCard, map: &WorkMap) -> View {
+	let id = work.id.clone();
+	let action = verb(work);
+	let detail = subtitle(work, map);
+	let title = work.title.clone();
+	let question = work.question.is_some();
+	let mut caption = title.clone();
+	if let Some(s) = client.snapshot.get()
+		&& let Some(project) =
+			work.project_id.as_ref().and_then(|id| s.projects.iter().find(|p| &p.id == id))
+	{
+		caption = format!("{} / {title}", project.name);
+	}
+	view().min_w_0().child(
+		control(format!("{title} ({action})"), move || inspect(client, &id))
+			.px(px(9.))
+			.py(px(9.))
+			.rounded(px(10.))
+			.gap(px(5.))
+			.bg(rgba(tint()))
+			.hover(|v| v.bg(rgba(settings::accent() << 8 | 0x19)))
+			.child(if question {
+				note(caption).number_of_lines(2)
+			} else {
+				heading(caption).number_of_lines(2)
+			})
+			.when(detail != status(work) || question, |v| {
+				v.child(if question {
+					body(detail).font_weight(FontWeight::MEDIUM).number_of_lines(4)
+				} else {
+					note(detail).number_of_lines(3)
+				})
+			})
+			.child(
+				view()
+					.flex_row()
+					.items_center()
+					.gap(px(4.))
+					.pt(px(2.))
+					.child(
+						body(action)
+							.text_color(|| rgb(settings::accent()))
+							.font_weight(FontWeight::MEDIUM)
+							.flex_1()
+							.min_w_0(),
+					)
+					.child(crate::icon("chevron-right", 11., settings::accent)),
+			),
+	)
+}
+
+fn other(
+	client: Client,
+	map: &std::rc::Rc<WorkMap>,
+	label: &'static str,
+	expanded: nsh_core::prelude::Signal<bool>,
+) -> Option<View> {
+	let count = map.page.works.iter().filter(|w| section(w) == label).count();
+	if count == 0 {
 		return None;
 	}
-	let snapshot = client.snapshot.get();
-	let same_owner = items.len() > 1
-		&& items.iter().all(|w| {
-			w.project_id == items[0].project_id && w.owner_agent_id == items[0].owner_agent_id
-		});
-	Some(view().gap(px(2.)).child(heading(label)).children(items.into_iter().map(|work| {
-		let id = work.id.clone();
-		let mut detail = subtitle(work, map);
-		if detail == label && same_owner {
-			detail.clear();
-		} else if detail == label
-			&& let Some(s) = &snapshot
-		{
-			detail = match work
-				.project_id
-				.as_ref()
-				.and_then(|id| s.projects.iter().find(|p| p.id == *id))
-			{
-				Some(project) => format!("Project: {}", project.name),
-				None => format!("Owner: {}", owner_label(s, &work.owner_agent_id)),
-			};
-		}
-		row(&work.title, &detail, color(work), move || inspect(client, &id))
+	let title = format!("{label} ({count})");
+	let map = map.clone();
+	let head = control(title.clone(), move || expanded.update(|open| *open = !*open))
+		.flex_row()
+		.items_center()
+		.gap(px(5.))
+		.px(px(4.))
+		.py(px(3.))
+		.child(heading(title).flex_1().min_w_0())
+		.child(dynamic(move || {
+			crate::icon(if expanded.get() { "chevron-down" } else { "chevron-right" }, 11., muted)
+		}));
+	Some(view().gap(px(2.)).child(head).child(when(expanded, move || {
+		view().gap(px(2.)).children(map.page.works.iter().filter(|w| section(w) == label).map(
+			|work| {
+				let id = work.id.clone();
+				let detail = subtitle(work, &map);
+				let context = if detail == label {
+					client
+						.snapshot
+						.with(|s| s.as_ref().map(|s| owner_label(s, &work.owner_agent_id)))
+						.unwrap_or_default()
+				} else {
+					detail
+				};
+				row(&work.title, &context, color(work), move || inspect(client, &id))
+			},
+		))
 	})))
 }
 
@@ -143,34 +235,70 @@ fn save(client: Client) -> View {
 	}))
 }
 
-fn shortcuts(client: Client) -> View {
-	let link = |title: &'static str, name: &'static str, click: fn(Client)| {
-		control(title, move || click(client))
-			.flex_row()
-			.items_center()
-			.gap(px(8.))
-			.min_h(px(30.))
-			.px(px(6.))
-			.child(crate::icon(name, 14., muted))
-			.child(body(title).flex_1().min_w_0().number_of_lines(1))
-			.child(crate::icon("chevron-right", 12., muted))
-	};
+fn link(
+	title: &'static str,
+	name: &'static str,
+	press: impl Fn() + 'static,
+) -> impl nsh_core::prelude::IntoElement {
+	control(title, press)
+		.flex_row()
+		.items_center()
+		.gap(px(7.))
+		.min_h(px(30.))
+		.px(px(5.))
+		.child(crate::icon(name, 14., muted))
+		.child(body(title).flex_1().min_w_0().number_of_lines(1))
+		.child(crate::icon("chevron-right", 11., muted))
+}
+
+fn shortcuts(client: Client, context: Context) -> View {
+	let can_map = computed(move || {
+		!super::map_visible(client)
+			&& matches!(context.page.get(),Page::Ready(map) if !map.links.is_empty() ||map.more_links)
+	});
+	let exchanges = computed(move || {
+		client.snapshot.with(|s| {
+			s.as_ref().is_some_and(|s| {
+				s.runtime_source.is_some() || !s.pending_events.is_empty() || s.work_items.len() > 1
+			})
+		})
+	});
 	view()
 		.flex_none()
 		.gap(px(1.))
-		.px(px(10.))
+		.px(px(12.))
 		.py(px(8.))
 		.border_t_1()
 		.border_color(rgba(tint()))
-		.child(link("Work list", "activity-work", crate::work::open_list))
-		.child(link("Collaboration", "agents", |_| {
-			global::<Inspection>().set(Inspection::Collaboration)
+		.child(when(can_map, move || {
+			link("View work map", "graph", move || super::show_map(client))
 		}))
+		.child(when(
+			move || {
+				client.surface.get() != crate::Section::Work
+					|| super::mapping()
+					|| client.work_detail.get().is_some()
+			},
+			move || link("All work", "activity-work", move || crate::work::open_list(client)),
+		))
+		.child(when(exchanges, || {
+			link("Agent messages", "agents", || {
+				global::<Inspection>().set(Inspection::Collaboration)
+			})
+		}))
+}
+
+fn close(client: Client) -> View {
+	super::relations::dock_button("Close sidebar", move || {
+		crate::workspace::toggle_overview(client)
+	})
+	.child(crate::icon("close", 12., muted))
 }
 
 pub(in crate::work) fn overview(client: Client) -> View {
 	let Some(context) = use_context::<Context>() else { return collaboration(client) };
 	let title = computed(move || context.title(client));
+	let Context { waiting, ready, paused, .. } = context;
 	let can_save = computed(move || keep::can_capture(client));
 	let observations = use_context::<crate::islands::Observations>();
 	let citations = computed(move || {
@@ -188,9 +316,29 @@ pub(in crate::work) fn overview(client: Client) -> View {
 		.flex_1()
 		.min_h_0()
 		.min_w_0()
-		.child(dynamic(move || {
-			reference_header(title.get(), None::<fn()>).child(super::add(client))
-		}))
+		.child(
+			view()
+				.flex_row()
+				.items_center()
+				.gap(px(4.))
+				.px(px(13.))
+				.pt(px(10.))
+				.pb(px(9.))
+				.flex_none()
+				.child(
+					view()
+						.flex_1()
+						.gap(px(1.))
+						.min_w_0()
+						.child(body("Up next").text_size(px(14.)).font_weight(FontWeight::SEMIBOLD))
+						.child(dynamic(move || {
+							let scope = title.get();
+							(scope != "All work").then(|| note(scope).truncate())
+						})),
+				)
+				.child(super::add(client))
+				.child(close(client)),
+		)
 		.child(when(move || !super::map_visible(client), move || context.pagination()))
 		.child(
 			view().flex_1().min_h_0().px(px(12.)).child(rows(
@@ -212,28 +360,51 @@ pub(in crate::work) fn overview(client: Client) -> View {
 							Page::Ready(data) => data,
 						};
 						if activity.is_none() && map.page.works.is_empty() {
-							if let Some(snapshot) = snapshot.as_deref()
-								&& let Some(id) = client.selected.get()
-								&& let Some(item) = snapshot.work_items.iter().find(|w| w.id == id)
-							{
-								pane = pane.child(
-									heading(tasks::label(snapshot, item)).number_of_lines(3),
-								);
-							}
-							pane = pane
-								.child(note(
-									"Create a goal or save a reply to track a decision or check a result later.",
-								))
-								.child(
-									actions()
-										.child(action("New Work…", move || keep::create(client))),
-								);
+							let can = can_save.get();
+							return pane.child(
+								view()
+									.gap(px(7.))
+									.px(px(4.))
+									.pt(px(6.))
+									.child(heading(if can {
+										"Keep track of this reply"
+									} else {
+										"Nothing needs you yet"
+									}))
+									.child(note(if can {
+										"Save the reply to follow up on it or compare it with new evidence."
+									} else {
+										"Track a goal to see open questions and what’s waiting for you."
+									}))
+									.when(!can, |v| {
+										v.child(actions().child(crate::work::primary(
+											"Track a goal…",
+											move || keep::create(client),
+										)))
+									}),
+							);
 						}
-						pane.children(stack(client, &map, "Needs you")).children(activity).children(
-							["Waiting", "Ready", "Paused", "Finished"]
-								.into_iter()
-								.filter_map(|k| stack(client, &map, k)),
-						)
+						let requests = map
+							.page
+							.works
+							.iter()
+							.filter(|w| section(w) == "Needs you")
+							.collect::<Vec<_>>();
+						if !requests.is_empty() {
+							pane =
+								pane.child(view().gap(px(7.)).children(
+									requests.into_iter().map(|w| request(client, w, &map)),
+								));
+						} else if context.cursors.with(Vec::is_empty)
+							&& map.page.next_after.is_none()
+							&& activity.is_none()
+						{
+							pane = pane.child(note("No decisions or reviews pending.").px(px(4.)));
+						}
+						pane.children(activity)
+							.children(other(client, &map, "Waiting", waiting))
+							.children(other(client, &map, "Ready", ready))
+							.children(other(client, &map, "Paused", paused))
 					}))
 					.child(when(can_save, move || save(client)))
 					.child(dynamic(move || {
@@ -251,15 +422,49 @@ pub(in crate::work) fn overview(client: Client) -> View {
 					})),
 			)),
 		)
-		.child(shortcuts(client))
+		.child(shortcuts(client, context))
 }
 
-pub(in crate::work) fn selected(client: Client, id: String) -> View {
+pub(in crate::work) fn selected(client: Client, id: String, trail: Vec<String>) -> View {
+	let target = trail.last().cloned();
+	let context = use_context::<Context>();
+	let title = computed(move || {
+		let Some(prior) = target.as_ref() else { return "Up next".to_owned() };
+		if let Some(context) = context
+			&& let Page::Ready(map) = context.page.get()
+			&& let Some(w) = map.page.works.iter().find(|w| w.id == *prior)
+		{
+			return w.title.clone();
+		}
+		"Back".into()
+	});
+	let back = control(
+		move || format!("Back to {}", title.get()),
+		move || global::<Inspection>().set(super::previous(trail.clone())),
+	)
+	.flex_row()
+	.flex_1()
+	.min_w_0()
+	.items_center()
+	.px(px(4.))
+	.gap(px(5.))
+	.child(crate::icon("chevron-left", 12., muted))
+	.child(dynamic(move || note(title.get()).flex_1().min_w_0().truncate()));
 	view()
 		.flex_1()
 		.min_w_0()
 		.min_h_0()
-		.child(reference_header("Work", Some(reset_inspector)).child(super::add(client)))
+		.child(
+			view()
+				.flex_row()
+				.items_center()
+				.flex_none()
+				.gap(px(5.))
+				.px(px(12.))
+				.py(px(7.))
+				.child(back)
+				.child(close(client)),
+		)
 		.child(view().flex_1().min_h_0().px(px(16.)).child(evidence::preview(client, id)))
 }
 
@@ -272,7 +477,9 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 	let snapshot = client.snapshot.get_untracked();
 	let mut page = view()
 		.gap(px(8.))
-		.child(body(&work.title).font_weight(FontWeight::SEMIBOLD).selectable(true))
+		.child(
+			body(&work.title).text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).selectable(true),
+		)
 		.when_some(data.next, |v, next| {
 			v.child(
 				note(crate::work::list::status(next, work.state))
@@ -282,25 +489,31 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 		.when_some(snapshot, |v, s| {
 			let project =
 				work.project_id.as_ref().and_then(|id| s.projects.iter().find(|p| p.id == *id));
-			v.when_some(project, |v, p| v.child(note(format!("Project: {}", p.name))))
-				.child(note(format!("Owner: {}", owner_label(&s, &owner))))
+			let owner = owner_label(&s, &owner);
+			let caption =
+				project.map_or_else(|| owner.clone(), |p| format!("{} / {}", p.name, owner));
+			v.child(
+				view()
+					.flex_row()
+					.items_center()
+					.gap(px(5.))
+					.min_w_0()
+					.child(crate::cloudlet::portrait(work.owner_agent_id.clone(), 19.))
+					.child(note(caption).flex_1().min_w_0().number_of_lines(2)),
+			)
 		})
 		.children(review::current(client, work, data))
 		.when_some(work.reason.as_ref(), |v, why| v.child(body(why).selectable(true)))
-		.when_some(work.resume_condition.as_ref(), |v, when| v.child(note(when).selectable(true)))
-		.child(
-			group()
-				.child(heading("Success criteria"))
-				.child(body(&work.requirements.criteria).selectable(true)),
-		);
+		.when_some(work.resume_condition.as_ref(), |v, when| v.child(note(when).selectable(true)));
 	if data.review_points.iter().any(|r| r.due) {
 		page = page.children(crate::work::feedback::pending(client, work, data));
 	} else {
 		page = page.children(crate::work::assessment::preview(client, work, data));
 	}
+	let context = use_context::<Context>();
 	let checking = signal(inputs::pending(&data.links));
 	for (label, downstream, reference) in [
-		("Inputs", false, false),
+		("Depends on", false, false),
 		("Needed by", true, false),
 		("References", false, true),
 		("Referenced by", true, true),
@@ -355,7 +568,7 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 						view().gap(px(6.)).children(inputs::review(client, &work, &link)).child(
 							actions().child(action("View source", {
 								let id = next.clone();
-								move || inspect(client, &id)
+								move || super::follow(&id)
 							})),
 						)
 					}));
@@ -363,14 +576,45 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 			let checked = data.input_checks.iter().find(|c| {
 				c.link_id == link.id && link.state == InputState::Checked && !link.downstream
 			});
-			let subtitle = checked.map_or_else(
-				|| inputs::status(link).to_owned(),
-				|c| format!("Checked: {}", c.assessment),
-			);
-			row(&link.related_title, &subtitle, color, move || inspect(client, &next))
+			if let Some(check) = checked {
+				return view()
+					.gap(px(2.))
+					.child(row(&link.related_title, "Checked", color, move || super::follow(&next)))
+					.child(body(&check.assessment).selectable(true).pl(px(19.)));
+			}
+			if link.state == InputState::Waiting
+				&& !link.downstream
+				&& let Some(context) = context
+			{
+				let title = link.related_title.clone();
+				let fallback = inputs::status(link);
+				return view().child(dynamic(move || {
+					let id = next.clone();
+					let detail = match context.page.get() {
+						Page::Ready(map) => map
+							.page
+							.works
+							.iter()
+							.find(|w| w.id == next)
+							.map(|work| waiting_on(work, &map)),
+						_ => None,
+					};
+					row(&title, detail.as_deref().unwrap_or(fallback), color, move || {
+						super::follow(&id)
+					})
+				}));
+			}
+			row(&link.related_title, inputs::status(link), color, move || super::follow(&next))
 		})));
 	}
-	page.children(inputs::add_input(client, work, data)).child(
+	page.child(
+		group()
+			.child(heading("What counts as done"))
+			.child(body(&work.requirements.criteria).selectable(true)),
+	)
+	.when(work.user_hold, |v| v.child(note("Paused. Running tasks can still return results.")))
+	.children(inputs::add_input(client, work, data))
+	.child(
 		group().child(
 			actions()
 				.child(action(
@@ -379,9 +623,21 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 					} else {
 						"Open in Work"
 					},
-					move || open_work(client, id.clone()),
+					move || {
+						if client.surface.get_untracked() == crate::Section::Work {
+							crate::workspace::toggle_overview(client);
+						}
+						open_work(client, id.clone());
+					},
 				))
-				.child(action("Discuss with owner", move || client.open(owner.clone()))),
+				.child(action("Discuss with owner", move || client.open(owner.clone())))
+				.when_some(evidence::hold_action(work), |v, change| {
+					let label = if work.user_hold { "Resume Work" } else { "Pause Work" };
+					v.child(
+						action(label, move || client.action(change.clone()))
+							.disabled(move || client.busy.get()),
+					)
+				}),
 		),
 	)
 }

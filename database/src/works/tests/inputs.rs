@@ -146,6 +146,9 @@ async fn a_required_input_blocks_a_selected_assignment_until_the_user_checks_an_
 		question: "Number of attendees?".into(),
 	};
 	apply(&s, "iris", "ask", q).await;
+	let status = s.work_status().await.unwrap();
+	assert_eq!(status.decision.unwrap().work_id, "capacity");
+	assert!(status.input.is_none());
 	let use_answer =
 		check("venue", "capacity", "r1", InputEvidence::Decision { id: "people".into() });
 	refuse(&s, "sage", "not-answered", use_answer.clone()).await;
@@ -162,6 +165,12 @@ async fn a_required_input_blocks_a_selected_assignment_until_the_user_checks_an_
 	)
 	.await;
 	assert!(pending().await.unwrap().is_empty());
+	let status = s.work_status().await.unwrap();
+	assert!(status.decision.is_none());
+	let notice = status.input.as_ref().unwrap();
+	assert_eq!(notice.work_id, "venue");
+	assert!(notice.sequence > 0);
+	assert!(!serde_json::to_string(&status).unwrap().contains("capacity"));
 	let p = selected(&s, "venue").await;
 	assert_eq!(p.links[0].state, InputState::Review);
 	let map = s.work_map(Default::default()).await.unwrap();
@@ -175,6 +184,7 @@ async fn a_required_input_blocks_a_selected_assignment_until_the_user_checks_an_
 	)
 	.await;
 	apply(&s, "sage", "confirm", use_answer).await;
+	assert!(s.work_status().await.unwrap().input.is_none());
 	assert_eq!(pending().await.unwrap()[0].id, id);
 	assert!(selected(&s, "capacity").await.links[0].downstream);
 	let p = selected(&s, "venue").await;

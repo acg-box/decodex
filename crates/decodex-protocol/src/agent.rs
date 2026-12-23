@@ -1275,11 +1275,10 @@ impl AgentSnapshotDto {
 		let ids: HashSet<_> = self.work_items.iter().map(|item| item.id.as_str()).collect();
 
 		self.work_status.revision >= 0
-			&& self
-				.work_status
-				.decision
-				.as_ref()
-				.is_none_or(|n| n.sequence > 0 && text(&n.work_id, 512))
+			&& [&self.work_status.decision, &self.work_status.review, &self.work_status.input]
+				.into_iter()
+				.flatten()
+				.all(|n| n.sequence > 0 && text(&n.work_id, 512))
 			&& self.projects.len() <= MAX_AGENT_WORK_ITEMS
 			&& self.agents.iter().all(|agent| {
 				agent.scheduled_wakes.len() <= MAX_AGENT_WORK_ITEMS

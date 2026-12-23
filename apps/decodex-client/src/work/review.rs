@@ -23,7 +23,7 @@ fn form(client: Client, work: &Work, answer_to: Option<String>) -> View {
 	let draft = Draft::new(&work_id, &expected_requirements, Form::Decision(answer_to.clone()));
 	let value = draft.field("text", String::new());
 	let (label, save) = if answer_to.is_some() {
-		("Your decision", "Record answer")
+		("Your answer", "Save answer")
 	} else {
 		("Question to decide", "Save question")
 	};
@@ -36,7 +36,7 @@ fn form(client: Client, work: &Work, answer_to: Option<String>) -> View {
 		.child(when(over_limit, || note("Shorten this entry to 4,096 bytes or fewer.")))
 		.child(
 			actions().child(
-				action(save, move || {
+				crate::work::primary(save, move || {
 					if blocked() {
 						return;
 					}
@@ -80,7 +80,7 @@ pub(super) fn current(client: Client, work: &Work, portfolio: &WorkPortfolio) ->
 					.gap(px(4.))
 					.child(body(&item.question).selectable(true))
 					.child(form(client, work, Some(item.id.clone())))
-					.child(note("This saves your choice. It does not run or approve an action.")),
+					.child(note("Saves your answer without authorizing any action.")),
 			);
 		} else {
 			continue;
@@ -122,7 +122,7 @@ pub(super) fn panel(client: Client, work: &Work, portfolio: &WorkPortfolio) -> O
 		} else if active {
 			panel = panel
 				.child(form(client, work, Some(item.id.clone())))
-				.child(note("This saves your choice. It does not run or approve an action."));
+				.child(note("Saves your answer without authorizing any action."));
 		}
 	}
 	let question = Draft::new(&work.id, &work.requirements.id, Form::Decision(None));

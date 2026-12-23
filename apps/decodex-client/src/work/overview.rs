@@ -36,6 +36,9 @@ struct Context {
 	page: Memo<Page>,
 	cursors: Signal<Vec<String>>,
 	retry: Signal<u32>,
+	waiting: Signal<bool>,
+	ready: Signal<bool>,
+	paused: Signal<bool>,
 }
 
 fn scope(
@@ -118,7 +121,7 @@ pub(crate) fn install(client: Client, visible: Memo<bool>) {
 		in_work.get();
 		session.get();
 		cursors.set(Vec::new());
-		if matches!(global::<Inspection>().get_untracked(), Inspection::Outcome(_)) {
+		if matches!(global::<Inspection>().get_untracked(), Inspection::Outcome { .. }) {
 			reset_inspector();
 		}
 	});
@@ -165,7 +168,16 @@ pub(crate) fn install(client: Client, visible: Memo<bool>) {
 				.map_or(Page::Loading, |(_, data)| Page::Ready(data.clone()))
 		})
 	});
-	provide_context(Context { project, scope, page, cursors, retry });
+	provide_context(Context {
+		project,
+		scope,
+		page,
+		cursors,
+		retry,
+		waiting: signal(true),
+		ready: signal(true),
+		paused: signal(false),
+	});
 }
 
 impl Context {
@@ -252,15 +264,47 @@ pub(super) fn created(client: Client, id: String) {
 	}
 }
 
-fn inspect(client: Client, id: &str) {
-	if client.surface.get_untracked() == Section::Work && !map_visible(client) {
+// The same row always opens in the inspector. Only an explicit request for the
+// full record changes the page under it.
+pub(crate) fn inspect(client: Client, id: &str) {
+	if !matches!(client.surface.get_untracked(), Section::Work | Section::Chat)
+		|| client.browser.is_browsing() && client.surface.get_untracked() == Section::Chat
+	{
 		super::open_work(client, id.to_owned());
 		return;
 	}
 	batch(|| {
-		global::<Inspection>().set(Inspection::Outcome(id.to_owned()));
+		crate::workspace::panel_surface(client);
+		global::<Inspection>().set(Inspection::Outcome { id: id.to_owned(), trail: Vec::new() });
 		crate::workspace::examine_graph();
-	})
+	});
+}
+
+fn deeper(from: &Inspection, next: &str) -> Inspection {
+	let mut path = Vec::new();
+	if let Inspection::Outcome { id, trail } = from {
+		if next == id {
+			return from.clone();
+		}
+		path.clone_from(trail);
+		if let Some(index) = path.iter().position(|x| x == next) {
+			path.truncate(index);
+		} else {
+			path.push(id.clone());
+		}
+	}
+	Inspection::Outcome { id: next.to_owned(), trail: path }
+}
+
+fn follow(next: &str) {
+	global::<Inspection>().update(|current| *current = deeper(current, next));
+}
+
+fn previous(mut trail: Vec<String>) -> Inspection {
+	match trail.pop() {
+		Some(id) => Inspection::Outcome { id, trail },
+		None => Inspection::Overview,
+	}
 }
 
 #[derive(Clone, Copy, Default, Eq, PartialEq)]

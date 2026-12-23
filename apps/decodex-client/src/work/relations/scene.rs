@@ -35,7 +35,10 @@ pub(crate) enum Inspection {
 	#[default]
 	Overview,
 	Collaboration,
-	Outcome(String),
+	Outcome {
+		id: String,
+		trail: Vec<String>,
+	},
 	SubagentSpeed(String),
 	Actor {
 		work: String,

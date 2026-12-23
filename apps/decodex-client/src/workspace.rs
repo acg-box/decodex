@@ -779,7 +779,7 @@ fn group() -> View {
 		.border_color(|| rgba(if dark() { 0xffffff12 } else { 0x00000012 }))
 }
 
-fn panel_surface(client: Client) {
+pub(crate) fn panel_surface(client: Client) {
 	if client.surface.get_untracked() != Section::Work {
 		client.section.set(Section::Chat);
 	} else {
@@ -792,7 +792,6 @@ pub(crate) fn reveal_work() {
 }
 
 pub(crate) fn toggle_overview(client: Client) {
-	work::reset_inspector();
 	panel_surface(client);
 	global::<Panels>().update(|p| {
 		p.expanded = false;
@@ -839,6 +838,7 @@ fn header(client: Client, toggle: impl Fn() + 'static) -> View {
 	let status = signal(false);
 	let panels = global::<Panels>();
 	let navigation = move || !chat_expanded() && !client.compact.get();
+	let wide = || nsh_core::element::window().width.0 >= 820.;
 	let collaboration = move || !chat_expanded() && panels.get().show_right;
 	let selected = || rgba(if dark() { 0xffffff0c } else { 0x0000000c });
 	view()
@@ -884,9 +884,15 @@ fn header(client: Client, toggle: impl Fn() + 'static) -> View {
 					move || if panels.get().show_bottom && !chat_expanded() { 1_f32 } else { 0.55 },
 				))
 				.child(
-					tile("agents", "Toggle overview", move || toggle_overview(client))
+					tile("agents", "Up next (⌘B)", move || toggle_overview(client))
+						.flex_row()
+						.gap(px(4.))
+						.w(move || px(if wide() { 80. } else { 24. }))
+						.child(when(wide, || {
+							text("Up next").text_size(px(12.)).text_color(|| rgb(settings::ink()))
+						}))
 						.bg(move || if collaboration() { selected() } else { rgba(0) })
-						.opacity(move || if collaboration() { 1_f32 } else { 0.55 }),
+						.opacity(move || if collaboration() || wide() { 1_f32 } else { 0.65 }),
 				)
 				.child(view().w(px(1.)).h(px(12.)).bg(|| rgba(settings::ink() << 8 | 0x29)))
 				.child(islands::status::panel(client, status))
