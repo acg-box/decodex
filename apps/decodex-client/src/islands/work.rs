@@ -28,13 +28,13 @@ struct Sample {
 impl Sample {
 	fn read(page: &AgentTimelinePage) -> Self {
 		let total = page.thread_token_total.or_else(|| {
-			page.entries.iter().rev().find_map(|entry| {
-				let AgentTimelineContent::TurnBoundary { usage: Some(usage), .. } = &entry.content
-				else {
-					return None;
-				};
-				usage.details.as_ref()?.thread_total
-			})
+			crate::timeline::own_entries(std::slice::from_ref(page), &page.thread_id)
+				.rev()
+				.find_map(|entry| match entry {
+					AgentTimelineContent::TurnBoundary { usage: Some(usage), .. } =>
+						usage.details.as_ref()?.thread_total,
+					_ => None,
+				})
 		});
 		let breakdown = page.thread_token_breakdown;
 		Self {
@@ -380,6 +380,24 @@ mod tests {
 		assert!(summary(&rows[1..], &[Sample::default(); 2], false).is_none());
 		state.archived_work_ids.insert("event".into());
 		assert_eq!(threads(&state, Some(&children)).len(), 1);
+	}
+
+	#[test]
+	fn usage_fallback_ignores_history_from_a_retired_assistant_context() {
+		let mut page: decodex_protocol::AgentTimelinePage =
+			serde_json::from_value(serde_json::json!({
+				"thread_id":"current","weather":{},"entries":[
+					{"position":7,"content":{"type":"turn_boundary","turn_id":"previous",
+						"completed":true,"usage":{"input_tokens":100,"output_tokens":50,
+							"details":{"thread_total":4250}}}}
+				]
+			}))
+			.unwrap();
+		assert_eq!(Sample::read(&page).counts[0], Some(4250));
+		page.source_threads.insert(7, "retired".into());
+		assert_eq!(Sample::read(&page).counts[0], None);
+		page.thread_token_total = Some(135);
+		assert_eq!(Sample::read(&page).counts[0], Some(135));
 	}
 
 	#[test]

@@ -727,9 +727,11 @@ impl Workspace {
 			work_id.as_str()
 		};
 		let items = self.threads.get(key)?.clone();
-		let scale = std::env::args()
-			.any(|s| s == "--metrics")
-			.then(|| self.snapshot.agent_slots.get(work_id.as_str()).copied().unwrap_or(1) as u64);
+		let measured = matches!(key, "stations" | "examples");
+		let scale = std::env::args().any(|s| s == "--metrics").then(|| {
+			let slot = if key == "viewpoint" { "native:lisbon:viewpoint-thread" } else { key };
+			u64::from(self.snapshot.agent_slots.get(slot).copied().unwrap_or(1))
+		});
 		let account_id = EntityId::new("example").expect("synthetic owner");
 
 		Some(if work_id.as_str() == "tides" {
@@ -771,6 +773,14 @@ impl Workspace {
 					thread_metrics: scale.map(|n| {
 						Box::new(decodex_protocol::AgentThreadMetrics {
 							completed_ms: Some((n + 1) * 1480),
+							rate: measured.then_some(decodex_protocol::AgentOutputRate {
+								estimated: true,
+								active: false,
+								output_tokens: n * 25,
+								duration_ms: 2000,
+								started_at_ms: 1_800_000_000_000,
+								completed_at_ms: Some(1_800_000_002_000),
+							}),
 							..Default::default()
 						})
 					}),
