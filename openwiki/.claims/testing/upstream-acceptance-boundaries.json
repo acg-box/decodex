@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:d10966c8d68464329280a255b6a6ebf70198d0ec3ee80436192a41c18252488f",
+  "pageVersion": "sha256:03e998139ae7e4e8e2237e7dba6847fb9d851224e1986b4cb215a847940d8ec4",
   "claims": [
     {
       "id": "claim_2dd4ad01dd984b80a22d9cb9c9bfd397",
@@ -2129,10 +2129,52 @@
           "version": "repo-lines-v1:sha256:20e7188aabf861aa154f6da6cbdc30920bd2dbc4c21715e6079b61812ee47a28:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYyNjllMTM3YzBkYmE0YjllNjE0NGEzMmY5ZmYyYjhmYWRhMWZhYjdhYjg0YjM1YzAyM2ExNWU4ZTAxOWQ0YWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMzYWE5ZDFmM2Y3OTVjOTA5NzQ0NDk5OTIzM2FiYTlmYTI1ZDU3MDAxMGJmYWI1Zjc5M2ZmYWYwMWU3MzU4ZDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI4ODFlMWUwMGQ0NDFmOTgxMDcyYWE2NWYyYzAxZWNkNTAxNDM3Y2Q2Y2VhNmU2MWUwZTY5ZGRiY2EyMWUxOTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk4MTNlOWQ2YzNkYWY0MjljMzMwN2RmZDJhZGM4Mjc5MzQ3MzRjZTc1NDhmOGVmZGM1ZmZkMmM2ZmYxYzc5ZmEifQ"
         }
       ]
+    },
+    {
+      "id": "claim_f91e1c4fad544489b2e61b7ec00ba570",
+      "statement": "The runtime records token usage separately from completion of a contextCompaction item.",
+      "evidence": [
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent/observations.rs#L376-L388",
+          "version": "repo-lines-v1:sha256:c01aad305c1441235fe2cc11ecf861c68aa862895a2e079eddfc9e6c8df9c687:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM5ZDI0ZjI4YWZmZDY3N2VlYjRmMTE3NWYzN2U5MWYxMDY5NmZhMmMxODdlOGVjODNlNTQ0MWM4YzVmNDU5ZWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQyZmYxYmYxODQ2MjU5YjMyNjMxODM5ZTBhNGIwZGI1NDMyMzc3MDljY2YwNDhiMjQ0ZmY2NGMxOWVjMzZhZjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMwMjg2NzdmZjQ1MDQ1MGQ3MDQwNTczM2M4Y2MxMGQwMTg0MGNjYTY5Y2ZiODNlOWYxZjBjNDkxY2U4MGNhMDMifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent/observations.rs#L441-L489",
+          "version": "repo-lines-v1:sha256:9d7419fec68221c416f0758211a9c7c5cee3a823e086d2ad15e4221f0e901ea1:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyMDdmZWNlNWRhNjQxNGMxMjkxZTU5NjU0MTUyNDRiNTMzNzAwYWIyMDk4ODA4Yjc5MDRmZTE1MmQwNGNhYjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM2MGI4OGEwNWQ1YjUzODQ3NjAyMjliZTYwNTcyZmU2MmIxYzI5Y2RjNTdlZGI1ZTY5NTFkYWE0ZmQ0NmM4MDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkwNzg5OGYwYTdlYzE3NTdlZThiN2U4YjZkYTQ2Mjc4YmYwMzgwMjkwNTY0OGZkOWQ5NTY2NWU5N2QyYzc1ZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJlMjg4M2E1YzFmYTI3YmM0MzNiNWZiNWQ1NDg3NTliZjExYWNiZjg4MjZiNTA0NDBkMDdlODg1YjM1YzhlOTMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_dcd0700d7d484215a4a4906f1fb3e62e",
+      "statement": "The active compaction indicator requires a running item on the current Work and turn with no matching terminal item.",
+      "evidence": [
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_progress.rs#L19-L40",
+          "version": "repo-lines-v1:sha256:5c43a1d12de85f9e8af9f6c7f4f609e857b6ac9f9531db0e29839873dc2b1af1:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ1YWM3NzZiMDUzZGIyZmRiOTU0Y2FhZTBiZmE5YmZiN2Q2ZmM4NjIwOTk1OWI2NDlkNmMzMDFlNjhkODk1MTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI4NzNmMjdiODZhNmQ2NDZlMjk3NzA0NzI0NzY2NGU1NmJkMGI0MTU1NjM3YWVjOWI5M2E3YWQyNWU3ZDA4YjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRmZWJlYzI2YTE5MGU4ZDA2M2ZmMWEyOGE0NjMzMDg1MzNiOGViOTQ2ZDgzYTYwNmUwOTFhZjg3ZDQ3ODYzOGUifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_progress.rs#L433-L450",
+          "version": "repo-lines-v1:sha256:9f1c96b0edc1f698414e3c656f8a554db78094c698202911b0e4b950d5aaa07b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc0ZDgyNDUzYmZiY2IwOTI5ZTYwNDZlZDNlMTk1Y2FiNjY0ZGU1OTMyYWM1M2NjMTdjNDQwZGQ3YWU3ZTcyYWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUyYjE4YzZlYTJlNzM2MDM3ODFiYjU1ODQxMWQ4MzU1YjMzZjE2YzgzMjNhYTI1ODQ3ZTU5ZTU1ZmM3MDkxY2YiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJmZWNlYzdiZjhkNDQwZjhmMzIxODliM2EzMTAyYThlYzJkMDJjM2I3NWM0YjY2YWM5Y2E2YjVhMWVhN2RlMjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg5ZmI3ODM1ZWZmZDgxMGNlYzEwZTM1MmU5ZmYxNGM3MzU3MTBmOTcwZjE1ODg3NTkxYjA3MGFjOGIxMmUzZTIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_93a044c02af7478db29d3d985b3bf1bd",
+      "statement": "The text-based automatic compaction fixture checks matching start and completion identities, usage replay after restart and continued use of the checkpoint.",
+      "evidence": [
+        {
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_compaction_tests.rs#L371-L398",
+          "version": "repo-lines-v1:sha256:15db7a48ec1c750ea2d3fefd64ed5bb50eb30105757f75ccd1d52959a9618e29:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjliZTMzZThjODY2YTFiZTkxOTRlZTBlODBjZjFkZGUyOWVjMTYxZTUyZGM4MWY1ZjQ0MTliM2NkZmMyMzMxMTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdkOWY2MzFlNTQ4NjA1YjljZjg5ZDAwOWViZWM4YzBjZjkxN2Y4MjBhMGM1NTc0MDhjMGJmZDQzNzJmYzQyZDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_compaction_tests.rs#L80-L141",
+          "version": "repo-lines-v1:sha256:48812e73d7ff59bab7f19f336d9228cbaa5734f214cde3d08d36c0b625aab2cc:eyJzZWxlY3RlZExpbmVDb3VudCI6NjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ3MGQzNzRkMjVmYWRlMzkxOTExYmFkYWFjODBiYjc5ZjY0NTAwNDc3ZTIwZjk3MzgxMjRmN2I0ODg1OTRlNGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk4ZDY3ODg2YzI1ZGEwMzIxYWIwMzIzZmUzMDA5ZGE2YjMwODUzYWUxYWUwZTMzZmIyNjE1YmU2MDRmOGYyZDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE0ZjY3NGEyN2I2NDg2YTcxODlkNDkzNjFlOTI2NTU5MzYwYmYwMDI0MzdlOTM0MTU2NGQ4ZmQ5YmViYzY2YWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYyOTY0MDc5YzNjNWM4MTUyMGVmMzNhMmI5ZDJlMTVhMWI4NGQ3MjgwZGI4NTkwZGNkNjU3NDdlM2UwMTJhNDAifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-22T20:35:27.931Z"
+    "at": "2026-12-23T20:29:54.765Z"
   }
 }

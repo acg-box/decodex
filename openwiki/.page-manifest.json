@@ -23,11 +23,11 @@
       "completedRunId": "2200df24-bd2c-40d5-b79b-a8f889073c6c"
     },
     "/openwiki/architecture/desktop-workspace.md": {
+      "gitHead": "dda6ce8772d1e4167b76a8eff2f3258e5c4c9d50",
+      "sourceFingerprint": "sha256:ee5412e555a42121b4d2693286d35a166b485269b80d048bcff62ec7eed1c5c5",
       "pageVersion": "sha256:f4fa4ef8babb1dc6b0c8afe670a51e942474bea2d1ee3f58c248c4361b515b5c",
       "completedBy": "codex",
-      "completedRunId": "49d215da-bcd9-4785-b0b1-cd6444c7d21e",
-      "gitHead": "dda6ce8772d1e4167b76a8eff2f3258e5c4c9d50",
-      "sourceFingerprint": "sha256:ee5412e555a42121b4d2693286d35a166b485269b80d048bcff62ec7eed1c5c5"
+      "completedRunId": "49d215da-bcd9-4785-b0b1-cd6444c7d21e"
     },
     "/openwiki/architecture/runtime-architecture.md": {
       "gitHead": "f74bc3665ab33a08d96279809afd6586f32733dd",
@@ -163,11 +163,11 @@
       "completedRunId": "bfe889d8-c8f0-4d7f-b1e3-7df417b76ace"
     },
     "/openwiki/operations/reset-cards.md": {
+      "gitHead": "dda6ce8772d1e4167b76a8eff2f3258e5c4c9d50",
+      "sourceFingerprint": "sha256:ee5412e555a42121b4d2693286d35a166b485269b80d048bcff62ec7eed1c5c5",
       "pageVersion": "sha256:bb7681454c8f7315c7802903783e562c34858e6a980768a170e128a57842041b",
       "completedBy": "codex",
-      "completedRunId": "49d215da-bcd9-4785-b0b1-cd6444c7d21e",
-      "gitHead": "dda6ce8772d1e4167b76a8eff2f3258e5c4c9d50",
-      "sourceFingerprint": "sha256:ee5412e555a42121b4d2693286d35a166b485269b80d048bcff62ec7eed1c5c5"
+      "completedRunId": "49d215da-bcd9-4785-b0b1-cd6444c7d21e"
     },
     "/openwiki/operations/wiki-maintenance.md": {
       "gitHead": "350e81110bf85eaa52f8a4fb24a193680e439230",
@@ -226,11 +226,11 @@
       "completedRunId": "bfe889d8-c8f0-4d7f-b1e3-7df417b76ace"
     },
     "/openwiki/testing/upstream-acceptance-boundaries.md": {
-      "gitHead": "bebefe6dedbe9e93b870b84c607b73d434352579",
-      "sourceFingerprint": "sha256:5ece9f547a3e835637f4c1001ba53101f7a70f3ece1286a66cde7e12f7a6a8fa",
-      "pageVersion": "sha256:d10966c8d68464329280a255b6a6ebf70198d0ec3ee80436192a41c18252488f",
+      "pageVersion": "sha256:03e998139ae7e4e8e2237e7dba6847fb9d851224e1986b4cb215a847940d8ec4",
       "completedBy": "codex",
-      "completedRunId": "fa467cf2-11f9-4cde-900b-2756c6239237"
+      "completedRunId": "ff248b77-935e-45ce-b1ef-f678c6d673ec",
+      "gitHead": "5151e8bbd58738762961d7f8bd9378f23533a170",
+      "sourceFingerprint": "sha256:7d4c1d48c0b886b0a1a7d570de41ea5b229b02739c07e0fba0f2861a93f43e47"
     },
     "/openwiki/workflows/approvals-and-native-ownership.md": {
       "gitHead": "3883c24a74d2b3b385e6a8392cf499a2978850e0",

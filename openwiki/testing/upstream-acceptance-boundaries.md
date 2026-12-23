@@ -18,6 +18,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_list_status_tests.rs
   - id: openwiki-source-1b7747f8ae67c32e5670817d
     resource: repo://apps/decodex-gpui/src/agent_portfolio_tests.rs
+  - id: openwiki-source-2e562967fd7bff8a92af4e48
+    resource: repo://apps/decodex-gpui/src/agent_progress.rs
   - id: openwiki-source-0eea3c2bab20e4a9d8e3d80a
     resource: repo://apps/decodex-gpui/src/agent_prompt_confirm_wire_tests.rs
   - id: openwiki-source-1fce7fb96d5047e0528f5301
@@ -188,6 +190,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/global_guardian.rs
   - id: openwiki-source-a7886792ad3e47b8e1afb7fa
     resource: repo://crates/decodex-runtime/src/agent/guardian_details.rs
+  - id: openwiki-source-c128f93c524a45d623373bc4
+    resource: repo://crates/decodex-runtime/src/agent/observations.rs
   - id: openwiki-source-283a40a004fda23504fad7e1
     resource: repo://crates/decodex-runtime/src/agent/result_messages.rs
   - id: openwiki-source-1a6e9328d4cd6c8e5904f167
@@ -302,10 +306,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-22T20:35:27.931Z" }
+generated: { by: "codex", at: "2026-12-23T20:29:54.765Z" }
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T20:35:27.931Z
+    at: 2026-12-23T20:29:54.765Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -632,6 +636,12 @@ The same model-error probe checks `policy_capacity_unavailable` over HTTP 503 an
 These local tests use synthetic transport. For a runtime change to incomplete responses or final recording, also qualify the selected native runtime. Count provider requests and inspect the terminal status for ordinary sampling and compaction. Cover SSE and WebSocket responses, and keep interrupted-response and content-filter controls separate. Use the upstream regression test to check input that arrives while a turn records its final batch. Keep these results separate from installed-app acceptance.
 
 Keep reported spending and current context separate. The Agent stores cumulative token counters and derives turn usage from their differences. Context comes from the native last-request counters. Keep provider-reported spending separate from native context estimation. The native owner retains the last usable usage boundary and counts later retained reasoning for automatic compaction, including incomplete and usage-less responses. Missing or malformed usage must not become an estimated charge. The `installed_unreported_reasoning_triggers_compaction_before_continuation` regression in `agent_process_native_unreported_usage_tests.rs` checks incomplete responses with and without usage and a completed response without usage. It verifies compaction before continuation and the resulting native checkpoint. In the original qualification, the old artifact failed the first scenario and the candidate passed all three. Compare the previous component and the proposed component with the same fixture when this consumer is affected.
+
+## Token usage and compaction progress
+
+A token count can change when Codex trims audio history. The [runtime](../../crates/decodex-runtime/src/agent/observations.rs) records token usage separately from completion of a `contextCompaction` item. The [desktop](../../apps/decodex-gpui/src/agent_progress.rs) shows active compaction only for a running item in the current Work and turn. A matching terminal item clears that indication.
+
+The [automatic compaction fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_compaction_tests.rs) checks that the start and completion events share a turn ID and item ID. It then restarts the server, checks the replayed usage and continues from the checkpoint. This scenario uses text. To assess audio trimming, check the separate audio evidence in the [source review](../../automations/upstream/current-review.json) and the execution limits in the [component qualification](../../automations/upstream/qualification.json).
 
 ## Failed compaction and cold resume
 
