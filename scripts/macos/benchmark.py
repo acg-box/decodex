@@ -210,6 +210,11 @@ def refresh_summary(samples):
     return result
 
 
+def lowest_rate(samples, name):
+    """Minimum mean update rate across complete passes, not the slowest individual frame."""
+    return min(refresh_metrics(name, run["refresh"][name])["updates_s"] for run in samples)
+
+
 def motion_summary(bounds, frames):
     """Use presentation timestamps from complete samples. A recorded change can span several inputs."""
     if len(bounds) != 4 or any(a >= b for a, b in zip(bounds, bounds[1:])):
@@ -352,6 +357,7 @@ def history(directory, host):
               f"{values['reading_mib']:>13.1f}{values['peak_mib']:>10.1f}{gap:>9}")
         if "refresh" in report:
             print("  Updates/s   " + "   ".join(f"{k} {report['refresh'][k]['updates_s']:.1f}" for k in REFRESH))
+            print("  Lowest/s    " + "   ".join(f"{k} {lowest_rate(samples, k):.1f}" for k in REFRESH))
             print("  Max gap ms  " + "   ".join(f"{k} {report['refresh'][k]['max_gap_ms']:.2f}" for k in REFRESH))
 
 
@@ -397,8 +403,8 @@ def main():
     if sys.platform != "darwin":
         parser.error("Run on macOS with a desktop session.")
     host = environment()
-    if args.refresh and host["reduce_motion"]:
-        parser.error("Reduce Motion is on. Run without --refresh.")
+    if args.refresh and (host["reduce_motion"] or host["voice_over"]):
+        parser.error("Reduce Motion or VoiceOver disables the animations. Run without --refresh.")
     directory = target_directory()
     reports = Path(os.environ.get("DECODEX_BENCHMARK_DIR", directory / "benchmarks"))
     if args.history:
@@ -449,11 +455,13 @@ def main():
         stream.write(data + "\n")
     show(report["median"], baseline["median"] if baseline else None, report["samples"])
     if args.refresh:
-        print("Display-paced passes after scoring. Medians except Max gap. Long gaps exceed 1.5 refresh intervals.")
-        print("Component      Updates/s    Gap P95 ms   Max gap ms   Long gaps   NSH FPS   Link Hz   Over budget")
+        print("Display-paced passes after scoring. Medians except Lowest/s and Max gap.")
+        print("Lowest/s is the slowest complete pass. Long gaps exceed 1.5 refresh intervals.")
+        print("Component      Updates/s   Lowest/s    Gap P95 ms   Max gap ms   Long gaps   NSH FPS   Link Hz   Over budget")
         for name, row in report["refresh"].items():
-            print(f"{name:<14}{row['updates_s']:>10.1f}{row['p95_ms']:>14.2f}"
-                  f"{row['max_gap_ms']:>13.2f}{row['long_pct']:>11.1f}%"
+            low = lowest_rate(report["samples"], name)
+            print(f"{name:<14}{row['updates_s']:>10.1f}{low:>11.1f}"
+                  f"{row['p95_ms']:>14.2f}{row['max_gap_ms']:>13.2f}{row['long_pct']:>11.1f}%"
                   f"{row['nsh_fps']:>10.1f}{row['refresh_hz']:>10.1f}{row['over_pct']:>12.1f}%")
     print(dest)
 

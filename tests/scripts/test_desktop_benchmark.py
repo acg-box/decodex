@@ -39,6 +39,7 @@ class DesktopBenchmarkTests(unittest.TestCase):
         rows = [{**sample(), "refresh": dict.fromkeys(bench.REFRESH, probe)} for probe in [trace, fast]]
         self.assertEqual(bench.refresh_summary(rows)["graph"]["updates_s"], 75)
         self.assertEqual(bench.refresh_summary(rows)["graph"]["max_gap_ms"], 20)
+        self.assertEqual(bench.lowest_rate(rows, "graph"), 50)
         self.assertEqual(bench.medians(rows), bench.medians([sample()]))
         for change in (dict(updates_us=[]), dict(updates_us=[30_000, 20_000]), dict(refresh_hz=None),
                        dict(wall_us=100_000), dict(updates_us=[10_000, 4_500_000]),
@@ -60,6 +61,7 @@ class DesktopBenchmarkTests(unittest.TestCase):
                 (folder / f"2025010{day}T120000Z-bad.json").write_text(json.dumps(dict(report, **change)))
             bench.history(folder, {})
             self.assertIn("scroll_1800 100.0", out.getvalue())
+            self.assertIn("Lowest/s", out.getvalue())
             self.assertIn("Max gap ms", out.getvalue())
             self.assertNotIn("bad", out.getvalue())
 
@@ -284,6 +286,21 @@ class DesktopBenchmarkTests(unittest.TestCase):
             ):
                 bench.main()
             self.assertEqual(json.loads(report_path.read_text()), report)
+
+    def test_refresh_respects_motion_preferences_before_building(self):
+        with (
+            patch.object(bench.sys, "platform", "darwin"),
+            patch.object(bench.sys, "argv", ["benchmark", "--refresh"]),
+            patch.object(bench, "environment") as host,
+            patch.object(bench, "build") as build,
+            redirect_stderr(StringIO()) as error,
+        ):
+            for setting in ("reduce_motion", "voice_over"):
+                host.return_value = {"reduce_motion": False, "voice_over": False, setting: True}
+                with self.assertRaises(SystemExit):
+                    bench.main()
+            self.assertIn("Run without --refresh", error.getvalue())
+            build.assert_not_called()
 
 
 if __name__ == "__main__":
