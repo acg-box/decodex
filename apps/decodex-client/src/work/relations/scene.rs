@@ -205,6 +205,9 @@ impl Stage {
 			last_modes: stored(None),
 		};
 		stage.bind_layout();
+		#[cfg(feature = "desktop-benchmark")]
+		crate::workspace::benchmark::refresh::on_zoom(move || stage.zoom(1., None));
+
 		stage
 	}
 
@@ -785,10 +788,6 @@ impl Stage {
 pub(super) fn panel(client: Client) -> View {
 	crate::settings::retain_controls();
 	let stage = Stage::new(client, data::observe(client));
-
-	#[cfg(feature = "desktop-benchmark")]
-	crate::workspace::benchmark::refresh::on_zoom(move || stage.zoom(1., None));
-
 	let panel_height = signal(0_f32);
 	let time = signal(Instant::now());
 	effect(move || {
@@ -804,7 +803,12 @@ pub(super) fn panel(client: Client) -> View {
 				if !active {
 					nsh_core::prelude::timer(Duration::from_millis(42)).await;
 				}
-				time.set(next_frame().await);
+
+				let now = next_frame().await;
+
+				#[cfg(feature = "desktop-benchmark")]
+				crate::workspace::benchmark::refresh::Probe::Actors.frame(now);
+				time.set(now);
 			}
 		});
 	});

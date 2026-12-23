@@ -166,7 +166,8 @@ def run_once(binary, server, monitor=False, refresh=False):
     run = runs[0]
     if refresh:
         traces = records("REFRESH ")
-        if [trace["name"] for trace in traces] != list(REFRESH):
+        if ([trace["name"] for trace in traces] != list(REFRESH)
+                or any("frames_us" not in trace for trace in traces)):
             raise ValueError("The display-paced workload did not complete.")
         run["refresh"] = {trace.pop("name"): trace for trace in traces}
         for name, trace in run["refresh"].items():
@@ -191,6 +192,12 @@ def refresh_metrics(name, trace):
             or len(times) < 2 or any(type(t) is not int for t in times)
             or times[0] < 0 or times[-1] > elapsed or any(a > b for a, b in zip(times, times[1:]))):
         raise ValueError(f"Invalid {name} timing. Check the display, visible content and motion settings.")
+    if "frames_us" in trace:
+        frames = trace["frames_us"]
+        if (not isinstance(frames, list) or len(frames) < 2
+                or any(type(a) is not int or type(b) is not int or not 0 <= a <= b <= elapsed for a, b in frames)
+                or any(a > c or b > d for (a, b), (c, d) in zip(frames, frames[1:]))):
+            raise ValueError(f"Invalid {name} display callback timing.")
     gaps = sorted(b - a for a, b in zip(times, times[1:]))
     return dict(updates_s=len(times) * 1_000_000 / elapsed, refresh_hz=hz,
                 p95_ms=gaps[math.ceil(len(gaps) * 0.95) - 1] / 1000,
@@ -213,6 +220,24 @@ def refresh_summary(samples):
 def lowest_rate(samples, name):
     """Minimum mean update rate across complete passes, not the slowest individual frame."""
     return min(refresh_metrics(name, run["refresh"][name])["updates_s"] for run in samples)
+
+
+def longest_gap(samples):
+    """Match the slowest update to existing NSH callbacks. Old reports have no callback trace."""
+    gap, index, name, start = max(
+        (b - a, i, key, a)
+        for i, run in enumerate(samples) for key, trace in run["refresh"].items()
+        for a, b in zip(trace["updates_us"], trace["updates_us"][1:])
+    )
+    frames = samples[index]["refresh"][name].get("frames_us")
+    if not frames:
+        return None
+    # A callback can start before the gap or resume after it. Keep both counts.
+    sent = sum(start < a <= start + gap for a, _ in frames)
+    waits = [b - a for a, b in frames if start < b <= start + gap]
+    delay = f"{max(waits) / 1000:.2f} ms" if waits else "n/a"
+    return (f"Longest update gap {gap / 1000:.2f} ms in {name}, sample {index+1} at {start / 1e6:.3f} s. "
+            f"NSH callbacks issued {sent}, resumed {len(waits)}, maximum delivery delay {delay}.")
 
 
 def motion_summary(bounds, frames):
@@ -463,6 +488,7 @@ def main():
             print(f"{name:<14}{row['updates_s']:>10.1f}{low:>11.1f}"
                   f"{row['p95_ms']:>14.2f}{row['max_gap_ms']:>13.2f}{row['long_pct']:>11.1f}%"
                   f"{row['nsh_fps']:>10.1f}{row['refresh_hz']:>10.1f}{row['over_pct']:>12.1f}%")
+        print(longest_gap(report["samples"]))
     print(dest)
 
 

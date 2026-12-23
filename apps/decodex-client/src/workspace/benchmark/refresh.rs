@@ -13,37 +13,57 @@ thread_local! {
 }
 
 #[derive(PartialEq)]
-enum Source {
+pub(crate) enum Probe {
 	Working,
-	Graph,
+	Actors,
 	Scroll,
+}
+impl Probe {
+	pub(crate) fn updated(self) {
+		self.observe(|trace| {
+			trace.updates.push(trace.start.elapsed().as_micros() as u64);
+		});
+	}
+
+	// NSH stamps next_frame on the platform thread. Record when that same wait resumes
+	// on the engine thread without scheduling more frames or starting another clock.
+	pub(crate) fn frame(self, at: Instant) {
+		self.observe(|trace| {
+			let issued = at.saturating_duration_since(trace.start).as_micros() as u64;
+			let resumed = trace.start.elapsed().as_micros() as u64;
+
+			trace.frames.push([issued, resumed]);
+		});
+	}
+
+	fn observe(self, record: impl FnOnce(&mut Trace)) {
+		ACTIVE.with_borrow_mut(|trace| {
+			if let Some(trace) = trace
+				&& trace.source == self
+			{
+				record(trace);
+			}
+		});
+	}
 }
 
 #[derive(Clone, Copy, Default)]
 struct ResetZoom(bool);
 
 struct Trace {
-	source: Source,
+	source: Probe,
 	start: Instant,
 	updates: Vec<u64>,
+	frames: Vec<[u64; 2]>,
 }
 impl Trace {
-	fn begin(source: Source) {
+	fn begin(source: Probe) {
 		ACTIVE.set(Some(Self {
 			source,
 			start: Instant::now(),
 			updates: Vec::with_capacity(1_600),
+			frames: Vec::with_capacity(1_600),
 		}));
-	}
-
-	fn record(source: Source) {
-		ACTIVE.with_borrow_mut(|trace| {
-			if let Some(trace) = trace
-				&& trace.source == source
-			{
-				trace.updates.push(trace.start.elapsed().as_micros() as u64);
-			}
-		});
 	}
 
 	fn finish(name: &str) -> Result<(), &'static str> {
@@ -55,6 +75,7 @@ impl Trace {
 			"REFRESH {}",
 			serde_json::json!({
 				"name": name, "wall_us": duration, "updates_us": trace.updates,
+				"frames_us": trace.frames,
 				"nsh_fps": stats.fps, "refresh_hz": stats.refresh_rate,
 				"over_budget": stats.dropped.0,
 			})
@@ -62,14 +83,6 @@ impl Trace {
 
 		Ok(())
 	}
-}
-
-pub(crate) fn working() {
-	Trace::record(Source::Working);
-}
-
-pub(crate) fn graph() {
-	Trace::record(Source::Graph);
 }
 
 pub(crate) fn on_zoom(reset: impl Fn() + 'static) {
@@ -94,7 +107,7 @@ pub(super) async fn run(client: Client) -> Result<(), &'static str> {
 
 	// The regular workload leaves a running conversation with the graph open.
 	// Observe both animations passively. Requesting frames here would distort idle behavior.
-	for (source, name) in [(Source::Graph, "graph"), (Source::Working, "working")] {
+	for (source, name) in [(Probe::Actors, "graph"), (Probe::Working, "working")] {
 		prelude::timer(Duration::from_secs(1)).await;
 		Trace::begin(source);
 		prelude::timer(Duration::from_secs(4)).await;
@@ -118,7 +131,7 @@ pub(super) async fn run(client: Client) -> Result<(), &'static str> {
 			let offset = event.offset.y.0;
 
 			if previous.replace(Some(offset)) != Some(offset) {
-				Trace::record(Source::Scroll);
+				Probe::Scroll.updated();
 			}
 		},
 	);
@@ -142,11 +155,13 @@ async fn scroll(list: ElementRef, speed: u32) -> Result<(), &'static str> {
 	// Use elapsed time so a missed callback cannot slow the requested travel.
 	let start = prelude::next_frame().await;
 
-	Trace::begin(Source::Scroll);
+	Trace::begin(Probe::Scroll);
 
 	loop {
-		let elapsed = prelude::next_frame().await.saturating_duration_since(start).as_secs_f32();
+		let now = prelude::next_frame().await;
+		let elapsed = now.saturating_duration_since(start).as_secs_f32();
 
+		Probe::Scroll.frame(now);
 		list.scroll_to_offset(prelude::px(elapsed.min(4.) * speed as f32), false);
 
 		if elapsed >= 4. {

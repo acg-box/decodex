@@ -392,7 +392,7 @@ fn actors(stage: Stage, time: Signal<Instant>) -> Painter {
 	}
 
 	#[cfg(feature = "desktop-benchmark")]
-	crate::workspace::benchmark::refresh::graph();
+	crate::workspace::benchmark::refresh::Probe::Actors.updated();
 
 	let reduced = settings::reduced_motion();
 	let travel = stage.travel.with(|t| t.as_ref().map(|m| m.start));

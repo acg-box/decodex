@@ -302,6 +302,21 @@ class DesktopBenchmarkTests(unittest.TestCase):
             self.assertIn("Run without --refresh", error.getvalue())
             build.assert_not_called()
 
+    def test_longest_gap_counts_only_callbacks_issued_or_resumed_in_the_interval(self):
+        trace = dict(wall_us=4_000_000, updates_us=[5_000, 15_000, 55_000, 65_000],
+                     refresh_hz=100, nsh_fps=96, over_budget=0)
+        samples = [{"refresh": {"graph": trace}}]
+        self.assertIsNone(bench.longest_gap(samples))
+        trace["frames_us"] = [[10_000, 15_000], [14_000, 29_000], [36_000, 37_000],
+                              [51_000, 60_000], [61_000, 62_000]]
+        self.assertEqual(bench.refresh_metrics("graph", trace)["max_gap_ms"], 40)
+        detail = bench.longest_gap(samples)
+        self.assertIn("40.00 ms in graph, sample 1 at 0.015 s", detail)
+        self.assertIn("issued 2, resumed 2, maximum delivery delay 15.00 ms", detail)
+        for frames in ([], [[0, 1], [5, 4]], [[2, 4], [1, 8]], [[0, 1], [5, 4_100_000]]):
+            with self.assertRaisesRegex(ValueError, "callback timing"):
+                bench.refresh_metrics("graph", dict(trace, frames_us=frames))
+
 
 if __name__ == "__main__":
     unittest.main()

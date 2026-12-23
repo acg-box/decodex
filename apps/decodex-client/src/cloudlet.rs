@@ -528,7 +528,11 @@ pub(crate) fn indicator(
 		if !reduced && pose != State::Still {
 			spawn(async move {
 				loop {
-					let t = next_frame().await.saturating_duration_since(started).as_secs_f32();
+					let now = next_frame().await;
+					let t = now.saturating_duration_since(started).as_secs_f32();
+
+					#[cfg(feature = "desktop-benchmark")]
+					crate::workspace::benchmark::refresh::Probe::Working.frame(now);
 					elapsed.set(t);
 					if pose == State::Done && t >= 2.2 {
 						break;
@@ -542,7 +546,7 @@ pub(crate) fn indicator(
 			let seconds = elapsed.get();
 
 			#[cfg(feature = "desktop-benchmark")]
-			crate::workspace::benchmark::refresh::working();
+			crate::workspace::benchmark::refresh::Probe::Working.updated();
 
 			let frame = |state| {
 				if reduced {
