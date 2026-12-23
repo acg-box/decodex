@@ -1,13 +1,14 @@
 //! User-requested follow-up on accepted evidence. No tool, network or scheduling side effect.
 mod editor;
+mod methods;
 
 use super::{action, actions, body, group, heading, note};
 use crate::Client;
 use decodex_protocol::{
 	AgentActionDto, EntityId,
 	work::{
-		Comparison, FeedbackKind, ReviewPoint, Work, WorkAcceptance, WorkCommand, WorkFeedback,
-		WorkPortfolio,
+		Comparison, FeedbackKind, ReviewPoint, SavedReviewPoint, Work, WorkAcceptance, WorkCommand,
+		WorkFeedback, WorkPortfolio,
 	},
 };
 use nsh_core::prelude::{
@@ -79,6 +80,7 @@ pub(super) fn outcome(
 ) -> View {
 	let label = match entry.feedback {
 		FeedbackKind::Outcome { comparison, .. } => verdict(comparison),
+		FeedbackKind::Methods { result, .. } => methods::verdict(result),
 		FeedbackKind::Correction => "Factual correction",
 		FeedbackKind::Preference => "Preference",
 	};
@@ -86,10 +88,14 @@ pub(super) fn outcome(
 		.gap(px(3.))
 		.child(heading(format!("{label} ({})", entry.observed_on)))
 		.when_some(original, |v, p| {
+			if let Some(m) = p.methods.as_ref() {
+				return v.child(methods::summary(m, &p.expected));
+			}
 			v.child(note(format!("Review planned for {}", p.review_on)))
 				.child(note(format!("Expected: {}", p.expected)).selectable(true))
 		})
 		.child(body(&entry.finding).selectable(true))
+		.children(methods::conclusion(&entry.feedback))
 		.when(entry.feedback == FeedbackKind::Preference, |v| {
 			v.child(preference(client, entry.finding.clone()))
 		})
@@ -113,6 +119,9 @@ pub(super) fn delivery(
 	for f in p.feedback.iter().filter(|f| &f.requirements_id == revision) {
 		let original = p.review_points.iter().find(|r| r.feedback_id.as_ref() == Some(&f.id));
 		panel = panel.child(outcome(client, f, original.map(|r| &r.point)));
+		if !matches!(f.feedback, FeedbackKind::Methods { .. }) {
+			panel = panel.child(methods::offer(client, owner.clone(), f, p));
+		}
 	}
 	for item in p
 		.review_points
@@ -162,10 +171,16 @@ pub(super) fn pending(client: Client, w: &Work, p: &WorkPortfolio) -> Option<Vie
 		visible = true;
 		let point = &saved.point;
 		let label = if saved.due { "Review due" } else { "Review on" };
-		let mut row = view()
-			.gap(px(4.))
-			.child(heading(format!("{label} {}", point.review_on)))
-			.child(body(&point.expected).selectable(true));
+		let mut row = view().gap(px(4.)).child(heading(format!("{label} {}", point.review_on)));
+		if let Some(methods) = point.methods.as_ref() {
+			row = row.child(methods::summary(methods, &point.expected));
+			if let Some(basis) = p.feedback.iter().find(|f| f.id == methods.feedback_id) {
+				row =
+					row.child(note(format!("Earlier finding: {}", basis.finding)).selectable(true));
+			}
+		} else {
+			row = row.child(body(&point.expected).selectable(true));
+		}
 		if point.requirements_id != w.requirements.id {
 			row = row.child(note("This review applies to an earlier delivery."));
 		}
@@ -184,18 +199,24 @@ pub(super) fn pending(client: Client, w: &Work, p: &WorkPortfolio) -> Option<Vie
 			revision: point.requirements_id.clone(),
 			result: point.result_id.clone(),
 		};
-		panel = panel.child(row.child(check(client, target, point.clone(), open)));
+		panel = panel.child(row.child(check(client, target, saved.clone(), open)));
 	}
 	visible.then_some(panel)
 }
 
-fn check(client: Client, target: Target, point: ReviewPoint, open: Signal<Option<String>>) -> View {
-	let id = point.id.clone();
+fn check(
+	client: Client,
+	target: Target,
+	saved: SavedReviewPoint,
+	open: Signal<Option<String>>,
+) -> View {
+	let id = saved.point.id.clone();
 	let toggle = id.clone();
 	let cancel = id.clone();
 	let confirming = signal(false);
 	let save = target.clone();
 	let draft = target.draft(Some(id.clone()));
+	let paired = saved.point.methods.is_some();
 	let editing = nsh_core::prelude::computed(move || open.with(|key| key.as_ref() == Some(&id)));
 	view()
 		.gap(px(4.))
@@ -208,6 +229,8 @@ fn check(client: Client, target: Target, point: ReviewPoint, open: Signal<Option
 					.child(action(
 						if draft.has_text() {
 							"Resume comparison…"
+						} else if paired {
+							"Record comparison…"
 						} else {
 							"Compare outcome…"
 						},
@@ -225,9 +248,9 @@ fn check(client: Client, target: Target, point: ReviewPoint, open: Signal<Option
 		.child(when(editing, move || {
 			let target = target.clone();
 			let save = save.clone();
-			let review_id = point.id.clone();
+			let review_id = saved.point.id.clone();
 			let close = move || open.set(None);
-			let edit = point.clone();
+			let edit = saved.clone();
 			view()
 				.child(when(
 					move || !confirming.get(),

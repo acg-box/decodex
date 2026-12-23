@@ -16,6 +16,7 @@ pub(super) enum Form {
 	Reuse(String),
 	Acceptance(Vec<String>),
 	Plan(String),
+	Method(String),
 	Feedback { result: String, review: Option<String> },
 }
 

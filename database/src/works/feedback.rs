@@ -1,10 +1,10 @@
 //! A review records an observation. It never changes an acceptance, permission or dispatch.
 use super::{StoreError, conflict, encode, error, invalid, overview, text};
 use decodex_core::work::{
-	Comparison, FeedbackKind, ReviewPoint, SavedReviewPoint, WorkCommand, WorkFeedback,
-	WorkPortfolio,
+	Comparison, FeedbackKind, MethodCheck, MethodDecision, MethodResult, ReviewPoint,
+	SavedReviewPoint, WorkCommand, WorkFeedback, WorkPortfolio,
 };
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension as _, params};
 
 pub(super) fn apply(
 	c: &Connection,
@@ -81,6 +81,59 @@ fn date(c: &Connection, value: &str, observation: bool) -> Result<(), StoreError
 	Ok(())
 }
 
+fn add_methods(c: &Connection, p: &ReviewPoint, methods: &MethodCheck) -> Result<(), StoreError> {
+	text(&methods.feedback_id, 512)?;
+	text(&methods.case_name, 512)?;
+	text(&methods.baseline, 4096)?;
+	text(&methods.proposed, 4096)?;
+	text(&methods.scope, 2048)?;
+	if !c
+		.query_row("SELECT ?1>=date('now','localtime')", [&p.review_on], |r| r.get::<_, bool>(0))
+		.map_err(error::sqlite_error)?
+	{
+		return Err(invalid("Choose today or a later date for a new comparison."));
+	}
+	let eligible: bool = c
+		.query_row(
+			"SELECT EXISTS(
+            SELECT 1 FROM work_feedback f
+            WHERE f.id=?1 AND f.work_id=?2 AND f.requirements_id=?3 AND f.result_id=?4
+              AND json_extract(f.record_json,'$.feedback.kind') <> 'methods'
+              AND NOT EXISTS(
+                SELECT 1 FROM work_method_checks m
+                JOIN work_review_points r ON r.id=m.review_id
+                WHERE m.feedback_id=f.id AND m.case_name=?5 AND r.cancelled_at_micros IS NULL
+              )
+        )",
+			params![
+				methods.feedback_id,
+				p.work_id,
+				p.requirements_id,
+				p.result_id,
+				methods.case_name.trim()
+			],
+			|r| r.get(0),
+		)
+		.map_err(error::sqlite_error)?;
+	if !eligible {
+		return Err(invalid("Use a new case for the finding from this delivery."));
+	}
+	c.execute(
+		"INSERT INTO work_method_checks(review_id,feedback_id,case_name,scope,baseline,proposed)
+         VALUES(?1,?2,?3,?4,?5,?6)",
+		params![
+			p.id,
+			methods.feedback_id,
+			methods.case_name.trim(),
+			methods.scope.trim(),
+			methods.baseline,
+			methods.proposed
+		],
+	)
+	.map_err(error::sqlite_error)?;
+	Ok(())
+}
+
 fn plan(c: &Connection, actor: &str, p: ReviewPoint) -> Result<(), StoreError> {
 	accepted(c, actor, &p.work_id, &p.requirements_id, &p.result_id)?;
 	text(&p.id, 512)?;
@@ -91,6 +144,9 @@ fn plan(c: &Connection, actor: &str, p: ReviewPoint) -> Result<(), StoreError> {
          VALUES(?1,?2,?3,?4,?5,?6,?7)",
         params![p.id,p.work_id,p.requirements_id,p.result_id,p.review_on,p.expected,crate::unix_micros()?])
         .map_err(error::sqlite_error)?;
+	if let Some(check) = &p.methods {
+		add_methods(c, &p, check)?;
+	}
 	Ok(())
 }
 
@@ -103,22 +159,59 @@ fn record(c: &Connection, actor: &str, entry: WorkFeedback) -> Result<(), StoreE
 		text(source, 4096)?;
 	} else if !matches!(
 		entry.feedback,
-		FeedbackKind::Preference | FeedbackKind::Outcome { comparison: Comparison::Unknown, .. }
+		FeedbackKind::Preference
+			| FeedbackKind::Outcome { comparison: Comparison::Unknown, .. }
+			| FeedbackKind::Methods { result: MethodResult::Unknown, .. }
 	) {
 		return Err(invalid("Include the source for this observation or correction."));
 	}
-	let review = if let FeedbackKind::Outcome { review_id, .. } = &entry.feedback {
-		let active:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM work_review_points p
-            WHERE p.id=?1 AND p.work_id=?2 AND p.requirements_id=?3 AND p.result_id=?4
-            AND p.cancelled_at_micros IS NULL AND NOT EXISTS(SELECT 1 FROM work_feedback WHERE review_id=p.id))",
-            params![review_id,entry.work_id,entry.requirements_id,entry.result_id],|r|r.get(0)).map_err(error::sqlite_error)?;
-		if !active {
-			return Err(conflict());
-		}
-		Some(review_id)
-	} else {
-		None
+	let review = match &entry.feedback {
+		FeedbackKind::Methods { review_id, result, decision } => {
+			if matches!(result, MethodResult::Unknown | MethodResult::Incomparable)
+				&& *decision != MethodDecision::Undecided
+			{
+				return Err(invalid("Leave the decision open until the evidence is comparable."));
+			}
+			if let MethodDecision::Narrow { scope } = decision {
+				text(scope, 2048)?;
+			}
+			Some((review_id, true))
+		},
+		FeedbackKind::Outcome { review_id, .. } => Some((review_id, false)),
+		_ => None,
 	};
+	if let Some((id, paired)) = review {
+		let narrower = match &entry.feedback {
+			FeedbackKind::Methods { decision: MethodDecision::Narrow { scope }, .. } =>
+				Some(scope.trim()),
+			_ => None,
+		};
+		let checkpoint: Option<(Option<String>, Option<String>)> = c
+			.query_row(
+				"SELECT m.planned_on, m.scope FROM work_review_points p
+             LEFT JOIN work_method_checks m ON m.review_id=p.id
+             WHERE p.id=?1 AND p.work_id=?2 AND p.requirements_id=?3 AND p.result_id=?4
+               AND (m.review_id IS NOT NULL)=?5
+               AND p.cancelled_at_micros IS NULL
+               AND NOT EXISTS(SELECT 1 FROM work_feedback WHERE review_id=p.id)",
+				params![id, entry.work_id, entry.requirements_id, entry.result_id, paired],
+				|r| Ok((r.get(0)?, r.get(1)?)),
+			)
+			.optional()
+			.map_err(error::sqlite_error)?;
+		let Some((planned, scope)) = checkpoint else {
+			return Err(invalid("Select a pending review for this delivery."));
+		};
+		if planned.is_some_and(|day| entry.observed_on < day) {
+			return Err(invalid(
+				"Use evidence observed on or after the day you saved the comparison.",
+			));
+		}
+		if narrower.is_some() && narrower == scope.as_deref() {
+			return Err(invalid("Describe a narrower scope for the change."));
+		}
+	}
+	let review = review.map(|(id, _)| id);
 	c.execute(
         "INSERT INTO work_feedback(id,work_id,requirements_id,result_id,review_id,record_json,recorded_at_micros,requires_review)
          VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
@@ -137,8 +230,10 @@ pub(super) fn read(
 	let mut points=c.prepare(
         "SELECT r.id,r.work_id,r.requirements_id,r.result_id,r.review_on,r.expected,r.created_at_micros,
                 r.cancelled_at_micros,f.id,(r.cancelled_at_micros IS NULL AND f.id IS NULL) AS pending,
-                r.review_on<=date('now','localtime')
+                r.review_on<=date('now','localtime'),
+                m.feedback_id,m.case_name,m.scope,m.baseline,m.proposed,m.planned_on
          FROM work_review_points r JOIN works w ON w.id=r.work_id
+         LEFT JOIN work_method_checks m ON m.review_id=r.id
          LEFT JOIN work_feedback f ON f.review_id=r.id
          WHERE r.work_id IN(SELECT value FROM json_each(?1)) AND (?2 IS NULL OR w.owner_agent_id=?2)
          ORDER BY pending DESC,CASE WHEN r.cancelled_at_micros IS NULL AND f.id IS NULL THEN r.review_on END,
@@ -147,6 +242,17 @@ pub(super) fn read(
 		.query_map(bindings, |r| {
 			Ok(SavedReviewPoint {
 				point: ReviewPoint {
+					methods: if let Some(feedback_id) = r.get(11)? {
+						Some(Box::new(MethodCheck {
+							feedback_id,
+							case_name: r.get(12)?,
+							scope: r.get(13)?,
+							baseline: r.get(14)?,
+							proposed: r.get(15)?,
+						}))
+					} else {
+						None
+					},
 					id: r.get(0)?,
 					work_id: r.get(1)?,
 					requirements_id: r.get(2)?,
@@ -154,6 +260,7 @@ pub(super) fn read(
 					review_on: r.get(4)?,
 					expected: r.get(5)?,
 				},
+				planned_on: r.get(16)?,
 				created_at_micros: r.get(6)?,
 				cancelled_at_micros: r.get(7)?,
 				feedback_id: r.get(8)?,

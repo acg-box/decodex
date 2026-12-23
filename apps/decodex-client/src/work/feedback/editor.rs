@@ -3,8 +3,8 @@ use super::{
 		drafts::{Draft, Form},
 		filter_menu, response, search,
 	},
-	Client, Comparison, FeedbackKind, ReviewPoint, Target, WorkCommand, WorkFeedback, action,
-	actions, body, heading, note, verdict,
+	Client, Comparison, FeedbackKind, ReviewPoint, SavedReviewPoint, Target, WorkCommand,
+	WorkFeedback, action, actions, body, heading, note, verdict,
 };
 use nsh_base::MenuButtonItem;
 use nsh_core::prelude::{
@@ -13,19 +13,19 @@ use nsh_core::prelude::{
 };
 use time::{Date, format_description::well_known::Iso8601};
 
-fn calendar(value: &str) -> bool {
+pub(super) fn calendar(value: &str) -> bool {
 	value.len() == 10
 		&& value >= "0001-01-01"
 		&& Date::parse(value, &Iso8601::DATE).is_ok_and(|d| d.to_string() == value)
 }
 
-fn today(client: Client) -> String {
+pub(super) fn today(client: Client) -> String {
 	client
 		.snapshot
 		.with_untracked(|s| s.as_ref().map(|s| s.work_status.local_day.clone()).unwrap_or_default())
 }
 
-fn invalid(field: Signal<String>) -> bool {
+pub(super) fn invalid(field: Signal<String>) -> bool {
 	field.with(|s| s.trim().is_empty() || s.trim().len() > 16_384)
 }
 
@@ -89,6 +89,7 @@ fn form(client: Client, target: Target, schedule: bool, close: impl Fn() + Copy 
 			&target.owner,
 			WorkCommand::PlanReview {
 				point: ReviewPoint {
+					methods: None,
 					id: crate::request_id(),
 					work_id: target.work_id.clone(),
 					requirements_id: target.revision.clone(),
@@ -123,10 +124,20 @@ fn form(client: Client, target: Target, schedule: bool, close: impl Fn() + Copy 
 pub(super) fn compare(
 	client: Client,
 	target: Target,
-	point: ReviewPoint,
+	saved: SavedReviewPoint,
 	close: impl Fn() + Copy + 'static,
 ) -> View {
-	observation(client, target, Some(point.id), close)
+	if let Some(methods) = saved.point.methods {
+		return super::methods::record(
+			client,
+			target,
+			saved.point.id,
+			saved.planned_on.unwrap_or_default(),
+			methods.scope,
+			close,
+		);
+	}
+	observation(client, target, Some(saved.point.id), close)
 }
 
 #[derive(Clone, Copy, PartialEq)]

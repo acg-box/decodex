@@ -36,6 +36,7 @@ REQUIRED_TABLES = frozenset(
         "accounts",
         "work_plans",
         "work_plan_items",
+        "work_method_checks",
         "account_credentials",
         "account_routing_control",
         "account_routing_order",

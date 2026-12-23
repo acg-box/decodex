@@ -123,6 +123,27 @@ fn detail(p: &WorkPortfolio) -> String {
 			plain(&delivery.requirements.criteria)
 		);
 	}
+	write_reviews(&mut text, p);
+	for check in &p.reuses {
+		let _ = write!(
+			text,
+			"\nChecked Result {}  {}",
+			plain(&check.result_id),
+			plain(&check.assessment)
+		);
+	}
+	for result in &p.results {
+		let _ = write!(text, "\nResult {}  {}", plain(&result.id), plain(&result.summary));
+	}
+	if let Some(assessment) = &work.assessment
+		&& !p.acceptances.iter().any(|a| a.requirements.id == work.requirements.id)
+	{
+		let _ = write!(text, "\nAssessment  {}", plain(&assessment.summary));
+	}
+	text
+}
+
+fn write_reviews(text: &mut String, p: &WorkPortfolio) {
 	for r in &p.review_points {
 		let status = if r.feedback_id.is_some() {
 			"Reviewed"
@@ -142,11 +163,32 @@ fn detail(p: &WorkPortfolio) -> String {
 			plain(&r.point.result_id),
 			plain(&r.point.expected)
 		);
+		if let Some(m) = &r.point.methods {
+			let _ = write!(
+				text,
+				"\nBased on feedback  {}\nCase  {}\nScope  {}\nCurrent method  {}\nProposed method  {}",
+				plain(&m.feedback_id),
+				plain(&m.case_name),
+				plain(&m.scope),
+				plain(&m.baseline),
+				plain(&m.proposed)
+			);
+		}
 	}
 	for f in &p.feedback {
 		let label = match &f.feedback {
 			FeedbackKind::Outcome { review_id, comparison } =>
 				format!("Review {} ({comparison:?})", plain(review_id)),
+			FeedbackKind::Methods { review_id, result, decision } => {
+				use decodex_protocol::work::MethodDecision;
+				let decision = match decision {
+					MethodDecision::Undecided => "Undecided".to_string(),
+					MethodDecision::Keep => "Keep".into(),
+					MethodDecision::Narrow { scope } => format!("Narrow to {}", plain(scope)),
+					MethodDecision::Retire => "Retire".into(),
+				};
+				format!("Method comparison {} ({result:?})  {decision}", plain(review_id))
+			},
 			FeedbackKind::Preference => "Preference".into(),
 			FeedbackKind::Correction => "Correction".into(),
 		};
@@ -163,23 +205,6 @@ fn detail(p: &WorkPortfolio) -> String {
 			let _ = write!(text, "\nSource  {}", plain(source));
 		}
 	}
-	for check in &p.reuses {
-		let _ = write!(
-			text,
-			"\nChecked Result {}  {}",
-			plain(&check.result_id),
-			plain(&check.assessment)
-		);
-	}
-	for result in &p.results {
-		let _ = write!(text, "\nResult {}  {}", plain(&result.id), plain(&result.summary));
-	}
-	if let Some(assessment) = &work.assessment
-		&& !p.acceptances.iter().any(|a| a.requirements.id == work.requirements.id)
-	{
-		let _ = write!(text, "\nAssessment  {}", plain(&assessment.summary));
-	}
-	text
 }
 
 async fn query(client: AgentClient, query: Lookup) -> Result<(Value, String), String> {

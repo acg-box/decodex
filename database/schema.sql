@@ -1533,3 +1533,16 @@ CREATE TABLE work_plan_items (
  position INTEGER NOT NULL CHECK(position BETWEEN 0 AND 15),
  UNIQUE(plan_id,position)
 ) STRICT;
+
+-- Both predictions belong to one checkpoint. A recorded trial has no effect
+-- on the original acceptance, assignment permissions or downstream inputs.
+CREATE TABLE work_method_checks (
+ review_id TEXT PRIMARY KEY REFERENCES work_review_points(id),
+ feedback_id TEXT NOT NULL REFERENCES work_feedback(id),
+ case_name TEXT NOT NULL CHECK(length(case_name) BETWEEN 1 AND 512),
+ planned_on TEXT NOT NULL DEFAULT (date('now','localtime')),
+ scope TEXT NOT NULL,
+ baseline TEXT NOT NULL,
+ proposed TEXT NOT NULL
+) STRICT;
+CREATE INDEX work_method_cases ON work_method_checks(feedback_id,case_name);

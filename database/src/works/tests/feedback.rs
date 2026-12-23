@@ -29,6 +29,7 @@ pub(super) async fn delivered() -> (TempDir, SqliteStore) {
 }
 pub(super) fn point(id: &str, on: &str) -> ReviewPoint {
 	ReviewPoint {
+		methods: None,
 		id: id.into(),
 		work_id: "venue".into(),
 		requirements_id: "r1".into(),
@@ -254,3 +255,5 @@ async fn feedback_stays_with_the_original_delivery_and_does_not_leak_into_a_new_
 	assert_eq!(p.feedback.len(), 3);
 	assert!(s.work_page(due()).await.unwrap().works.is_empty());
 }
+
+#[path = "method_checks.rs"] mod method_checks;

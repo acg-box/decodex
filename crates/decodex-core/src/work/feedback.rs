@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewPoint {
+	/// Optional paired comparison. A normal forecast only needs the expectation.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub methods: Option<Box<MethodCheck>>,
 	/// Stable local identity.
 	pub id: String,
 	/// Original outcome.
@@ -27,6 +30,9 @@ pub struct SavedReviewPoint {
 	pub point: ReviewPoint,
 	/// The comparison is still open and the local review date has arrived.
 	pub due: bool,
+	/// Day the paired predictions were saved, in the service's calendar at that time.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub planned_on: Option<String>,
 	/// Original receipt time.
 	pub created_at_micros: i64,
 	/// User cancellation. No background model request exists to stop.
@@ -49,6 +55,58 @@ pub enum Comparison {
 	Incomparable,
 }
 
+/// Two approaches recorded for one new case before the observation.
+/// The parent review supplies one common criterion, date and accepted evidence.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MethodCheck {
+	/// Earlier finding that motivated the change, from this exact delivery.
+	pub feedback_id: String,
+	/// New population, task or period to check.
+	pub case_name: String,
+	/// Conditions where this change may apply.
+	pub scope: String,
+	/// The existing approach and its prediction or output.
+	pub baseline: String,
+	/// The proposed approach and its prediction or output.
+	pub proposed: String,
+}
+
+/// Human comparison using the criterion recorded before the outcome.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MethodResult {
+	/// The previous method did better.
+	Baseline,
+	/// The proposed method did better.
+	Proposed,
+	/// Both methods performed equally well.
+	Tie,
+	/// Comparable evidence favored different methods on different measures.
+	Mixed,
+	/// Evidence was missing.
+	Unknown,
+	/// The measures or populations did not match.
+	Incomparable,
+}
+
+/// A local conclusion for the recorded scope. It does not change instructions.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "choice", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MethodDecision {
+	/// Keep collecting evidence.
+	Undecided,
+	/// Retain the proposed method within the stated limits.
+	Keep,
+	/// Retain the proposed method only under more specific conditions.
+	Narrow {
+		/// The new limits.
+		scope: String,
+	},
+	/// Stop using the proposed method in this context.
+	Retire,
+}
+
 /// Only an observed outcome can finish a planned comparison.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -59,6 +117,15 @@ pub enum FeedbackKind {
 		review_id: String,
 		/// The user's conclusion about the evidence.
 		comparison: Comparison,
+	},
+	/// Compare two methods on one fresh case. The original delivery is unchanged.
+	Methods {
+		/// The paired checkpoint.
+		review_id: String,
+		/// Which method worked better, if known.
+		result: MethodResult,
+		/// The user's scoped conclusion.
+		decision: MethodDecision,
 	},
 	/// A factual correction with a source.
 	Correction,

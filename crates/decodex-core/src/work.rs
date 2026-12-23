@@ -1,6 +1,9 @@
 //! Project Work and Collaboration contracts. Native execution has a separate lifecycle.
 mod feedback;
-pub use feedback::{Comparison, FeedbackKind, ReviewPoint, SavedReviewPoint, WorkFeedback};
+pub use feedback::{
+	Comparison, FeedbackKind, MethodCheck, MethodDecision, MethodResult, ReviewPoint,
+	SavedReviewPoint, WorkFeedback,
+};
 mod inputs;
 mod map;
 pub use map::{WORK_MAP_LINK_LIMIT, WorkDependency, WorkMap, WorkMapQuery, WorkScope};
