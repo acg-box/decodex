@@ -536,13 +536,14 @@ impl Actor {
 	}
 }
 
+/// The body sits high within the sprite to leave room for the gesture. Align
+/// it with the text once, keeping the full canvas and its movement intact.
+pub(crate) fn inline_indicator(action: State, pose: State, started: Instant, edge: f32) -> View {
+	view().relative().top(px(2.)).flex_none().child(indicator(action, pose, started, edge))
+}
+
 /// Share the actor and label clock through live updates and the reply footer handoff.
-pub(crate) fn indicator(
-	action: State,
-	pose: State,
-	started: Instant,
-	edge: f32,
-) -> impl IntoElement {
+fn indicator(action: State, pose: State, started: Instant, edge: f32) -> impl IntoElement {
 	dynamic(move || {
 		let theme = ColorScheme::current();
 		let main = Drawing::activity(action, theme, false);
@@ -670,7 +671,16 @@ impl Arrival {
 					.items_center()
 					.flex_none()
 					.gap(px(8.));
-				let row = if workspace { row } else { row.flex_row() };
+				let row = if workspace {
+					row.child(indicator(State::Opening, State::Opening, started, edge))
+				} else {
+					row.flex_row().child(inline_indicator(
+						State::Opening,
+						State::Opening,
+						started,
+						edge,
+					))
+				};
 				view()
 					.absolute()
 					.inset_0()
@@ -679,15 +689,7 @@ impl Arrival {
 					.opacity(move || if self.shown.get() { 1_f32 } else { 0. })
 					.transition_opacity()
 					.duration(|| if settings::reduced_motion() { 0. } else { 120_f32 })
-					.child(
-						row.child(
-							view()
-								.relative()
-								.top(px(if workspace { 0. } else { 2. }))
-								.child(indicator(State::Opening, State::Opening, started, edge)),
-						)
-						.child(sweep(label, started, true, 11.)),
-					)
+					.child(row.child(sweep(label, started, true, 11.)))
 			},
 		)
 	}

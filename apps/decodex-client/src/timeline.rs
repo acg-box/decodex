@@ -395,7 +395,7 @@ fn working(status: activity::Status) -> View {
 		.gap(px(5.))
 		.flex_row()
 		.items_center()
-		.child(cloudlet::indicator(status.action, status.pose, status.started, 18.))
+		.child(cloudlet::inline_indicator(status.action, status.pose, status.started, 18.))
 		.child(cloudlet::label(status.label, status.started, status.sweeps()))
 }
 
