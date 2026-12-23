@@ -44,7 +44,7 @@ impl Link<'_> {
 impl Graph {
 	pub(super) fn links(
 		&self,
-		camera: Camera,
+		viewport: Option<(Camera, (f32, f32))>,
 		context: &str,
 		picked: &Inspection,
 		presentation: Presentation,
@@ -96,12 +96,13 @@ impl Graph {
 				} else {
 					0.19
 				};
-				let label = if (selected || (!base.kind.hierarchy() && (local || active)))
+				let label = if let Some((camera, size)) = viewport
+					&& (selected || (!base.kind.hierarchy() && (local || active)))
 					&& !self.layout.points()
 					&& presentation == Presentation::Links
 				{
 					let label = self.connection_label(base);
-					self.connection_label_bounds(&label, route, camera.zoom).map(|[x, y, _, _]| {
+					self.connection_label_bounds(&label, route, camera, size).map(|[x, y, _, _]| {
 						let rect = Rect {
 							x: x * camera.zoom + camera.pan.0,
 							y: y * camera.zoom + camera.pan.1,

@@ -543,12 +543,6 @@ impl Stage {
 		}
 	}
 
-	pub fn pan_to(self, center: (f32, f32)) {
-		self.manual();
-		let viewport = self.viewport.get_untracked();
-		self.camera.update(|c| c.center(center, viewport));
-	}
-
 	pub fn arrange(self) {
 		self.positions.set(Positions::new());
 		self.fit(Target::All);
@@ -709,7 +703,7 @@ impl Stage {
 			let picked = self.picked.get_untracked();
 			let context = self.hover.get_untracked().unwrap_or_else(|| picked.key().to_owned());
 			for link in graph.links(
-				camera,
+				Some((camera, self.viewport.get_untracked())),
 				&context,
 				&picked,
 				self.options.get_untracked().presentation,
@@ -856,7 +850,6 @@ pub(super) fn panel(client: Client) -> View {
 		.child(when(move || !empty.get(), move || controls::toolbar(stage)))
 		.child(canvas.child(when(empty, setup)))
 		.child(paint::selection(stage))
-		.child(super::minimap::panel(stage))
 		.child(controls::legend(stage, panel_height))
 		.child(when(
 			move || {

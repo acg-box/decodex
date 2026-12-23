@@ -1,7 +1,7 @@
 //! Keep moving call indicators separate from the paths and their captions.
 use super::{
-	super::{ConnectionLabel, Route, card::Rect, links::Link},
-	Sheet, Stage, box_at, layer, typeface,
+	super::{Route, card::Rect, links::Link},
+	Sheet, Stage, layer,
 };
 use crate::settings::{self, palette};
 use nsh_core::{
@@ -17,7 +17,6 @@ use std::{rc::Rc, time::Instant};
 pub(super) struct Ink {
 	paths: Drawing,
 	flows: Vec<Rc<Route>>,
-	captions: Drawing,
 }
 
 impl Ink {
@@ -28,7 +27,6 @@ impl Ink {
 
 pub(super) fn draw(stage: Stage, sheet: Sheet) -> Ink {
 	let mut flows = Vec::new();
-	let mut captions = Painter::new();
 	let mut p = Painter::new();
 	let graph = stage.picture.get().0;
 	let c = sheet.projection();
@@ -41,13 +39,13 @@ pub(super) fn draw(stage: Stage, sheet: Sheet) -> Ink {
 	};
 	let colors = palette();
 	for link in graph.links(
-		c,
+		None,
 		&context,
 		&picked,
 		stage.options.get().presentation,
 		stage.client.connected.get(),
 	) {
-		let Link { base: edge, fact, route, active, local, alpha: a, label } = link;
+		let Link { base: edge, fact, route, active, local, alpha: a, .. } = link;
 		let reverse = (fact.from != edge.from).then(|| Rc::new(route.reversed()));
 		let path = reverse.as_ref().unwrap_or(route);
 		let color = if local {
@@ -94,18 +92,8 @@ pub(super) fn draw(stage: Stage, sheet: Sheet) -> Ink {
 		if active && fact.in_progress && !settings::reduced_motion() {
 			flows.push(Rc::clone(path));
 		}
-		if let Some((label, r)) = label {
-			let (x, y) = (r.x + r.width / 2., r.y + r.height / 2.);
-			captions = typeface(captions, ConnectionLabel::FONT_SIZE)
-				.begin_path()
-				.round_rect(box_at(r.x, r.y, r.width, r.height), px(3.))
-				.fill_color(rgb(colors.surface_overlay_material >> 8))
-				.fill()
-				.fill_color(rgb(fact.kind.color(colors)))
-				.fill_text(&label.text, x, y);
-		}
 	}
-	Ink { paths: p.finish(), flows, captions: captions.finish() }
+	Ink { paths: p.finish(), flows }
 }
 
 fn flow_window(total: f32, phase: f32) -> Option<(f32, f32, f32)> {
@@ -160,7 +148,6 @@ pub(super) fn layers(ink: Memo<Ink>, sheet: Memo<Sheet>, clock: Signal<Instant>)
 					.collect::<Vec<_>>()
 			})
 		}))
-		.child(layer(move || ink.with(|ink| ink.captions.clone().into())))
 }
 
 // A call travels 56 points at a time. Its raster only needs those samples

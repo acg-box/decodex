@@ -15,9 +15,9 @@ use crate::settings::{self, ink, muted, palette};
 use nsh_core::{
 	canvas::{CanvasTextAlign, CanvasTextBaseline},
 	prelude::{
-		AccessibilityRole, Accessible, AnyElement, Bounds, Element, Interactive, Painter,
-		ParentElement, PointerEvents, Points, Styled, View, canvas, computed, dynamic, pixel_ratio,
-		point, px, rgb, rgba, size, view,
+		AccessibilityRole, Accessible, AnyElement, Bounds, Element, FluentBuilder, Interactive,
+		Painter, ParentElement, PointerEvents, Points, Styled, View, canvas, computed, dynamic,
+		pixel_ratio, point, px, rgb, rgba, size, view,
 	},
 };
 use std::{cell::Cell, f32::consts::TAU};
@@ -484,7 +484,7 @@ fn targets(stage: Stage) -> View {
 			result = result.child(control.on_press(move || stage.pick(&key, false)));
 		}
 		for link in graph.links(
-			camera,
+			Some((camera, (width, height))),
 			&focus,
 			&picked,
 			stage.options.get().presentation,
@@ -497,6 +497,22 @@ fn targets(stage: Stage) -> View {
 			let edge = link.base.clone();
 			result = result.child(
 				target(r.x, r.y, r.width, r.height, graph.describe(&edge))
+					// Draw the label on its own target so a moving viewport can
+					// reposition it without repainting the paths or the actors.
+					.when_some(link.label, |v, (label, _)| {
+						let colors = palette();
+						v.items_center()
+							.justify_center()
+							.rounded(px(3.))
+							.bg(rgb(colors.surface_overlay_material >> 8))
+							.child(
+								nsh_core::prelude::text(label.text)
+									.allow_font_scaling(false)
+									.text_size(px(super::ConnectionLabel::FONT_SIZE))
+									.line_height(px(r.height))
+									.text_color(rgb(link.fact.kind.color(colors))),
+							)
+					})
 					.on_press(move || stage.inspect(&edge)),
 			);
 		}

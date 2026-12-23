@@ -6,7 +6,6 @@ pub(super) mod data;
 mod groups;
 mod layout;
 mod links;
-mod minimap;
 mod resources;
 mod routing;
 mod scopes;
@@ -222,8 +221,17 @@ impl Graph {
 		&self,
 		label: &ConnectionLabel,
 		path: &Route,
-		zoom: f32,
+		camera: Camera,
+		(width, height): (f32, f32),
 	) -> Option<[f32; 4]> {
+		// Fit the full caption inside the live viewport, including the gutter
+		// next to the inspector. The overscan used for panning is not visible.
+		const GUTTER: f32 = 4.;
+		let Camera { zoom, pan: (x, y) } = camera;
+		let left = (GUTTER - x) / zoom;
+		let top = (GUTTER - y) / zoom;
+		let right = (width - GUTTER - x) / zoom;
+		let bottom = (height - GUTTER - y) / zoom;
 		iter::once(path.label)
 			.chain((1..=64).flat_map(|step| {
 				let offset = step as f32 / 130.;
@@ -231,6 +239,7 @@ impl Graph {
 				[path.at(0.5 - offset), path.at(0.5 + offset)]
 			}))
 			.map(|point| label.bounds(point, zoom))
+			.filter(|[l, t, r, b]| *l >= left && *t >= top && *r <= right && *b <= bottom)
 			.find(|bounds| {
 				self.nodes.iter().all(|node| {
 					bounds[2] <= node.x

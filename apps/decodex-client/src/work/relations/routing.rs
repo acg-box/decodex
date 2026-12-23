@@ -1097,14 +1097,15 @@ mod tests {
 			scopes: vec![],
 		};
 		let camera = Camera::default();
+		let viewport = Some((camera, (920., 540.)));
 		let overview = Inspection::Overview;
-		let links = graph.links(camera, "", &overview, Presentation::Links, true);
+		let links = graph.links(viewport, "", &overview, Presentation::Links, true);
 		assert_eq!(links.len(), 1);
 		assert!(!links[0].active && !links[0].local && links[0].label.is_none());
-		assert!(graph.links(camera, "", &overview, Presentation::Together, true).is_empty());
+		assert!(graph.links(viewport, "", &overview, Presentation::Together, true).is_empty());
 		graph.edges[0].kind = Kind::Dependency { pending: false };
-		assert!(graph.links(camera, "", &overview, Presentation::Links, true).is_empty());
-		assert_eq!(graph.links(camera, "A5", &overview, Presentation::Links, true).len(), 1);
+		assert!(graph.links(viewport, "", &overview, Presentation::Links, true).is_empty());
+		assert_eq!(graph.links(viewport, "A5", &overview, Presentation::Links, true).len(), 1);
 	}
 
 	#[test]
@@ -1125,9 +1126,10 @@ mod tests {
 			paths,
 			scopes: vec![],
 		};
+		let viewport = Some((camera, (920., 540.)));
 		let overview = Inspection::Overview;
-		assert!(graph.links(camera, "", &overview, Presentation::Together, true).is_empty());
-		let lines = graph.links(camera, "", &overview, Presentation::Links, true);
+		assert!(graph.links(viewport, "", &overview, Presentation::Together, true).is_empty());
+		let lines = graph.links(viewport, "", &overview, Presentation::Links, true);
 		assert_eq!(lines.len(), 1);
 		let line = &lines[0];
 		assert!(line.label.is_none());
@@ -1157,17 +1159,29 @@ mod tests {
 		assert_eq!(records[0].direction, "parent → child");
 		assert_eq!(records[1].direction, "child → parent");
 		assert_eq!(records[1].detail, "A short note.");
-		let visible = graph.links(camera, "child", &picked, Presentation::Links, true);
+		let visible = graph.links(viewport, "child", &picked, Presentation::Links, true);
 		let (label, rect) = visible[0].label.as_ref().unwrap();
 		assert_eq!(label.text, "2");
 		assert_eq!(rect.width, label.width);
 		assert_eq!(rect.height, super::super::ConnectionLabel::height());
+		// A side panel covers half of the old label. Its whole hit area
+		// must move along the route with the visible title.
+		let right = rect.x + rect.width / 2.;
+		let narrow =
+			graph.links(Some((camera, (right, 540.))), "child", &picked, Presentation::Links, true);
+		let (_, moved) = narrow[0].label.as_ref().unwrap();
+		assert!(moved.x + moved.width <= right - 4.);
+		assert!(narrow[0].contains(camera, moved.x + 1., moved.y + 1.));
+		let tiny =
+			graph.links(Some((camera, (20., 540.))), "child", &picked, Presentation::Links, true);
+		assert!(tiny[0].label.is_none());
 		let distant = Camera { zoom: 0.34, ..camera };
-		let zoomed = graph.links(distant, "child", &picked, Presentation::Links, true);
+		let zoomed =
+			graph.links(Some((distant, (920., 540.))), "child", &picked, Presentation::Links, true);
 		let target = zoomed[0].target(distant);
 		assert_eq!((target.width, target.height), (rect.width, rect.height));
 		assert!(zoomed[0].contains(distant, target.x + 1., target.y + 1.));
-		let together = graph.links(camera, "child", &picked, Presentation::Together, true);
+		let together = graph.links(viewport, "child", &picked, Presentation::Together, true);
 		assert!(together[0].label.is_none());
 		assert!(visible[0].contains(camera, rect.x + 1., rect.y + 1.));
 	}
