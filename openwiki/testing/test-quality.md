@@ -5,7 +5,7 @@ description: Behavior-first test ownership, useful architecture checks, and the 
 tags: [testing, maintenance]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T09:51:36.151Z
+    at: 2026-12-23T09:05:24.022Z
 sources:
   - id: openwiki-source-95772fa38252ded838ec3a2f
     resource: repo://.config/nextest.toml

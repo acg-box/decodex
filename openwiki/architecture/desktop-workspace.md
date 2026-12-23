@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T07:00:26.063Z
+    at: 2026-12-23T09:05:24.022Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -133,6 +133,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/review.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
+  - id: openwiki-source-efbd36cf173e77c20577450e
+    resource: repo://apps/decodex-client/src/workspace/benchmark/scenario.rs
   - id: openwiki-source-c6e0e4cd68ea12207ac54b8a
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-e3a073e3cde9638037d0df75
@@ -147,7 +149,9 @@ sources:
     resource: repo://database/src/agent_process/tests/restoration.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
     resource: repo://database/src/works/overview.rs
-generated: { by: "codex", at: "2026-12-23T06:00:21.263Z" }
+  - id: openwiki-source-4d3e4443ee68cc3e0edfd151
+    resource: repo://scripts/macos/benchmark.py
+generated: { by: "codex", at: "2026-12-23T09:05:24.022Z" }
 ---
 
 # Desktop workspace and native glass
@@ -223,5 +227,7 @@ The workspace presents selectable connection errors. A failed connection can exp
 Service behavior still applies to desktop actions. An idle, exactly bound conversation can use a ready host for its account after the old host exits. Project removal verifies absence with the native project read before local cleanup. The service unblocks SIGINT and SIGTERM for orderly shutdown. A managed RAGFlow update pins the platform manifest and retains data volumes when it starts the image with its default entry point.
 
 ## Verification
+
+Use the [Mac performance comparison](../operations/commands-and-validation.md#compare-mac-client-performance) to track scroll response, CPU time and memory with the same saved conversation.
 
 Run the client tests and the [packaging checks](../quickstart.md#build-and-evidence). The temporary workspace example supplies saved and running chats without a real login. Use its `--steps` option to compare activity during a turn and after reload. Use `--reports` for document reading and `--team --exchanges` for multiple records on one relationship. Use matching window bounds, appearance, display scale, focus and content for comparison. Check compact, pinned and floating states, a direction change during motion, a growing draft, a search during editing, Settings dismissal and a narrow window. Inspect moving edges in a recording as well as the final frame. This procedure does not certify live Codex, audio or complete visual parity.

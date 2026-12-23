@@ -5,12 +5,14 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T04:56:08.007Z
+    at: 2026-12-23T09:05:24.022Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
+  - id: openwiki-source-1c26d6a6c6ca0bf8e6f81960
+    resource: repo://apps/decodex-client/examples/workspace.rs
   - id: openwiki-source-3c5e1a0ed2740513f09c215a
     resource: repo://apps/decodex-client/native/Package.swift
   - id: openwiki-source-648e2b0fc142f6c5925300f0
@@ -27,6 +29,10 @@ sources:
     resource: repo://apps/decodex-client/src/settings/memory.rs
   - id: openwiki-source-bda336dd60fd8a79b9eba391
     resource: repo://apps/decodex-client/src/work/feedback/methods.rs
+  - id: openwiki-source-cc99c7c7d71b23057909713c
+    resource: repo://apps/decodex-client/src/workspace/benchmark.rs
+  - id: openwiki-source-efbd36cf173e77c20577450e
+    resource: repo://apps/decodex-client/src/workspace/benchmark/scenario.rs
   - id: openwiki-source-f7ecbc6c02d8c1b7873858d6
     resource: repo://automations/upstream/checkpoint.test.mts
   - id: openwiki-source-ac3a52e89a6632ea457c56b7
@@ -37,6 +43,8 @@ sources:
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
+  - id: openwiki-source-651d1fb6c9e49916a916ab51
+    resource: repo://Cargo.toml
   - id: openwiki-source-2d990e4e2bc233a95b4894b9
     resource: repo://crates/decodex-components/src/pin.rs
   - id: openwiki-source-8bbd4ba0cf275fa1b4da9acf
@@ -143,10 +151,14 @@ sources:
     resource: repo://rust-toolchain.toml
   - id: openwiki-source-71e5c6c8f7942137cf8d519e
     resource: repo://scripts/lint_rust_workspace.py
+  - id: openwiki-source-4d3e4443ee68cc3e0edfd151
+    resource: repo://scripts/macos/benchmark.py
   - id: openwiki-source-e8c30c6f5849a5077d7b4aa5
     resource: repo://scripts/macos/build_codex_source.test.mts
   - id: openwiki-source-8341ffcf9eaf781ab2d51b69
     resource: repo://scripts/macos/compile_decodex_app_icon.sh
+  - id: openwiki-source-c48b6c020b58b0de83fbe954
+    resource: repo://scripts/macos/fixtures/gpui-benchmark.json
   - id: openwiki-source-73a7a799f8d3a33a42328576
     resource: repo://scripts/macos/install_decodex_app_cli.py
   - id: openwiki-source-e923f53df83917c7b5f1f895
@@ -167,9 +179,11 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
+  - id: openwiki-source-25d5b9141da2516636b7e18a
+    resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
+generated: { by: "codex", at: "2026-12-23T09:05:24.022Z" }
 ---
 
 # Commands and validation
@@ -613,6 +627,18 @@ The native plugin adapter and component worker separately test installation, upd
 ## Native macOS tests
 
 Run `scripts/macos/test_native_app.sh` to test the Swift package in `apps/decodex-client/native`. The script passes arguments such as `--filter` to `swift test`. Run the staging checks separately to verify the packaged native library.
+
+### Compare Mac client performance
+
+Run `cargo make benchmark` in a macOS desktop session. The dedicated Cargo profile inherits the release settings. Each launch uses a private profile, a local workspace and a 1280 by 850 point window behind the desktop. It needs no account or model request. The runner discards one warm-up and measures five launches. Use `--samples 9` for a longer run. Keep the display and power settings constant. Stop other builds before you compare results.
+
+The runner saves each report under `target/benchmarks` by default. Set `DECODEX_BENCHMARK_DIR` to a persistent directory outside the checkout to keep a series across worktrees and build cleanups. Run `cargo make benchmark --history` to list matching reports without launching the client. The table marks revisions with local changes with an asterisk. The worst P95 is the highest per-launch scroll response P95 in the run.
+
+The default comparison uses the latest valid NSH report for the same environment and workload. Use `cargo make benchmark --baseline gpui` for the recorded GPUI measurements or pass a report path to `--baseline`. The GPUI reference contains six launches on one Mac. The task builds only NSH. Explicit comparisons warn about OS and Rust changes and reject incompatible hardware or display settings. Use `--output` to write a separate file at a new path.
+
+The workspace contains 35 work items. The saved conversation has 101 turns and 303 entries. Missing fixture replies or incomplete interactions invalidate a run. Read the medians and ranges together. The client CPU counters exclude the service. One fully used core is 100%. Memory is the physical footprint at the end of a phase. Compare the peak before the Dock opens with the peak through the final graph view.
+
+`workspace_ms` ends at the first full workspace snapshot. `history_layout_ms` ends when the history entries and the scrolled viewport are ready. Neither measures first paint. `scroll_ack_p95_ms` measures the time from each scheduled scroll to the UI reply. A late reply exceeds the 60 Hz input interval. Draft changes exercise the editor state without the keyboard or an input method.
 
 ## Repository and auxiliary checks
 
