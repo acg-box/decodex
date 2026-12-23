@@ -606,6 +606,7 @@ impl CardRowView<'_> {
 				.slot(index, true)
 				.role(Role::Status)
 				.aria_label(format!("Reset card for {name}. {validity}. {}", progress.label()))
+				.status_hint(validity)
 				.child(chip_label(expiry, progress.inline(palette, true)));
 
 			return Chip { card: descriptor, enabled: false, confirmation: None, content };
@@ -2317,6 +2318,50 @@ mod render_tests {
 			assert_eq!(*initial.get_or_insert(origin), origin);
 			assert_eq!(w.debug_bounds(neighbor), Some(next));
 		}
+	}
+
+	#[gpui::test]
+	fn a_reset_status_shows_the_card_expiry_only_on_hover_and_ignores_clicks(
+		cx: &mut TestAppContext,
+	) {
+		let (shell, w) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
+
+		shell.update(w, |s, cx| {
+			s.open_settings(Destination::Accounts, cx);
+			s.visual_accounts_and_health();
+			s.expanded_accounts.insert(s.accounts.accounts[0].account_id.clone());
+			cx.notify();
+		});
+		w.simulate_resize(gpui::size(gpui::px(1_200.), gpui::px(900.)));
+
+		settle(w);
+
+		let trigger = "reset-card-70000000-0000-4000-8000-000000000001-1";
+		let date = w.debug_bounds(trigger).unwrap();
+
+		w.simulate_mouse_move(date.center(), None, Default::default());
+
+		show_progress(&shell, w, super::Progress::Resetting, 1);
+		settle(w);
+
+		assert!(w.debug_bounds("hover-hint-surface").is_none());
+
+		w.simulate_mouse_move(
+			date.center() + gpui::point(gpui::px(2.), gpui::px(0.)),
+			None,
+			Default::default(),
+		);
+		w.run_until_parked();
+		w.executor().advance_clock(Duration::from_millis(500));
+		w.run_until_parked();
+		w.update(ui_frame::draw_current_frame);
+
+		assert!(w.debug_bounds("hover-hint-surface").is_some());
+		assert_eq!(w.debug_bounds(trigger), Some(date));
+
+		w.simulate_click(date.center(), Default::default());
+
+		assert!(shell.read_with(w, |s, _| s.reset_cards.confirmation.is_none()));
 	}
 
 	#[gpui::test]
