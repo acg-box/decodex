@@ -163,7 +163,7 @@ pub(super) fn line(client: Client, room: Memo<f32>) -> impl IntoElement {
 		let font = format!("{}px {}", 11. * font_scale(), crate::settings::font_family());
 		let width = |label: &str| measure_text(&font, label).0.ceil();
 		// The ring and its gap occupy 20 points. Include the gap between the metrics only
-		// when both are present, plus 12 points of padding and 4 before dictation.
+		// when both are present, plus 16 points of padding.
 		let needed = tokens.as_ref().map_or(0., |(label, _, _)| width(label) + 20.)
 			+ cost.as_ref().map_or(0., |(_, value)| width(&value.label))
 			+ if tokens.is_some() && cost.is_some() { 24. } else { 16. };
@@ -177,7 +177,7 @@ pub(super) fn line(client: Client, room: Memo<f32>) -> impl IntoElement {
 				.items_center()
 				.gap(px(8.))
 				.pl(px(8.))
-				.pr(px(4.))
+				.pr(px(8.))
 				.children(tokens.map(|(label, detail, fraction)| {
 					view()
 						.flex_row()
