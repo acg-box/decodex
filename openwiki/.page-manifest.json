@@ -23,11 +23,11 @@
       "completedRunId": "2200df24-bd2c-40d5-b79b-a8f889073c6c"
     },
     "/openwiki/architecture/desktop-workspace.md": {
-      "gitHead": "b6e5c381bac1a65b0ee654b4cabb20d5e05d9a8b",
-      "sourceFingerprint": "sha256:9bfd84193fe61c85b43d5d004532312efe50a556bc480ae5628e6f82c5490c9e",
-      "pageVersion": "sha256:03c76652cd1a257e16cb43a937cb5ed1011ebfafdfd608413c8803fb8e7783dc",
+      "pageVersion": "sha256:f4fa4ef8babb1dc6b0c8afe670a51e942474bea2d1ee3f58c248c4361b515b5c",
       "completedBy": "codex",
-      "completedRunId": "2200df24-bd2c-40d5-b79b-a8f889073c6c"
+      "completedRunId": "49d215da-bcd9-4785-b0b1-cd6444c7d21e",
+      "gitHead": "dda6ce8772d1e4167b76a8eff2f3258e5c4c9d50",
+      "sourceFingerprint": "sha256:ee5412e555a42121b4d2693286d35a166b485269b80d048bcff62ec7eed1c5c5"
     },
     "/openwiki/architecture/runtime-architecture.md": {
       "gitHead": "f74bc3665ab33a08d96279809afd6586f32733dd",
@@ -163,11 +163,11 @@
       "completedRunId": "bfe889d8-c8f0-4d7f-b1e3-7df417b76ace"
     },
     "/openwiki/operations/reset-cards.md": {
-      "pageVersion": "sha256:c2bf0d6797aa7b39724a63f3a095a746b293536f928c5cbae4d38715922ec072",
+      "pageVersion": "sha256:bb7681454c8f7315c7802903783e562c34858e6a980768a170e128a57842041b",
       "completedBy": "codex",
-      "completedRunId": "dab72419-3265-49b0-b106-cb21347142da",
-      "gitHead": "7b09ba1f373948fc5babf5eee86d9467a74c409a",
-      "sourceFingerprint": "sha256:edefa0a622d7e33fbd8144892bdfcec6fedc695ed344b9930a03e91048ed4cf1"
+      "completedRunId": "49d215da-bcd9-4785-b0b1-cd6444c7d21e",
+      "gitHead": "dda6ce8772d1e4167b76a8eff2f3258e5c4c9d50",
+      "sourceFingerprint": "sha256:ee5412e555a42121b4d2693286d35a166b485269b80d048bcff62ec7eed1c5c5"
     },
     "/openwiki/operations/wiki-maintenance.md": {
       "gitHead": "350e81110bf85eaa52f8a4fb24a193680e439230",

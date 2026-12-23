@@ -38,10 +38,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_observation.rs
   - id: openwiki-source-b931569075c8af059aefa4d2
     resource: repo://database/src/reset_cards.rs
-generated: { by: "codex", at: "2026-12-23T04:08:05.442Z" }
+generated: { by: "codex", at: "2026-12-23T04:37:07.176Z" }
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T04:08:05.442Z
+    at: 2026-12-23T04:37:07.176Z
 ---
 
 > Current scope: Reset Card redemption is available in Accounts and the explicit CLI, with durable account-scoped recovery. The embedded schema owns the redemption ledger and separate weekly activation records. The source/release comparison below is a version-bound implementation receipt, not a statement of the currently installed Codex version. Quota refill animation displays confirmed results; it does not redeem a card. See [Weekly activation](quota-activation.md).
@@ -53,7 +53,7 @@ Managed Repository or GitHub effect layers.
 
 ## Find and use a card
 
-In Accounts or Menu Bar, click the account summary to open its details. The activity graph and Reset Cards share this disclosure. Expanded reading areas keep the normal cursor. Settings labels the Reset Cards below the chart, and Menu Bar puts them in a compact strip. Multiple accounts can stay open at the same time. Drag the separate handle to change account order. Only the account summary toggles its details.
+In Accounts or Menu Bar, click the account summary to open its details. The activity graph and Reset Cards share this disclosure. Expanded reading areas keep the normal cursor. Below the chart, look for **Reset cards** in Accounts or **Reset** in Menu Bar. The reset icon stays in place when the number of cards changes, even after you use the last card. Multiple accounts can stay open at the same time. Drag the separate handle to change account order. Only the account summary toggles its details.
 
 Before you choose a card, the button shows its expiry or **No expiry**. On macOS, expiry and quota-reset labels use the system locale, hour-cycle preference and time zone. Single-digit calendar days use a digit-width space so dates keep their columns. This keeps the original expiry time.
 
@@ -66,7 +66,7 @@ After you confirm, the selected card shows its status inside the date frame. The
 - **Using…** appears while Decodex sends the request. **Wait…** means that Decodex is waiting for a result. Hover over the status to check the expiry. You can still read any warning below the cards.
 - A checkmark and **Used** appear when the reset succeeds. The checkmark replaces the spinner in place. The card order stays the same even if the provider removes a date or the list cannot refresh. Decodex checks the current inventory before it lets you use another card.
 
-After 1.2 seconds, Decodex removes the used card and shows the current list. If the dates need more than one page, the menu brings the selected status into view once. You can still browse the other dates. Only a matching result starts the quota fill animation. Reading an old receipt does not repeat the animation.
+After 1.2 seconds, Decodex removes the used card and shows the current list. If two cards fit side by side and you use the second one, the first stays in place. If the dates need more than one page, the menu brings the selected status into view once. You can still browse the other dates. Only a matching result starts the quota fill animation. Reading an old receipt does not repeat the animation.
 
 If the reset fails before it takes effect or no reset is necessary, Decodex tells you that the card was not used. These messages and warnings about unavailable or previously used cards identify the original expiry, even after you change pages. An unavailable card stays disabled until a new inventory arrives. Other eligible cards stay available. Decodex shows **No reset cards available** only when a complete inventory for the current account confirms a count of zero.
 
@@ -109,7 +109,7 @@ The existing journal is `~/Library/Application Support/Decodex/reset-card-pendin
 
 After a restart, Rust reads pending records for the selected profile and server in the background. It checks the original request key. The same check continues while the menu is closed. A confirmed terminal result retires its exact record. An ambiguous, missing or unavailable result keeps the record for another status read. A definitive pre-send failure or explicit rejection releases a newly recorded intent. Recovery never generates a replacement key or sends the redemption again.
 
-Run `cargo +stable test --locked -p decodex-gpui --bin decodex-gpui shell::reset_cards` for cache warmup, confirmation, account disclosure and journal checks. The test `opening_the_menu_rechecks_cached_warnings_before_showing_them` checks that both cached warnings stay hidden when the menu opens, a late warning from an older read stays hidden, and only a fresh failure shows an availability warning. The test also checks that an unresolved reset stays visible when the menu opens. The journal tests cover locking across processes, damaged records and legacy intents. The render tests also check that confirmation and progress keep the card and the next account in place. The strip tests cover keyboard focus, partial dates, repeated paging and trackpad release.
+Run `cargo +stable test --locked -p decodex-gpui --bin decodex-gpui shell::reset_cards` for cache warmup, confirmation, account disclosure and journal checks. The test `opening_the_menu_rechecks_cached_warnings_before_showing_them` checks that both cached warnings stay hidden when the menu opens, a late warning from an older read stays hidden, and only a fresh failure shows an availability warning. The test also checks that an unresolved reset stays visible when the menu opens. The journal tests cover locking across processes, damaged records and legacy intents. The render tests also check that confirmation and progress keep the card and the next account in place. The strip tests cover the icon position at different widths and card counts, keyboard focus, partial dates, repeated paging and trackpad release.
 
 The current schema owns pending operations and redemption evidence. Preserve that evidence; never clear it to force another attempt. A retired upgrade chain is not needed for current operation recovery.
 
