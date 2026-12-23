@@ -1160,8 +1160,13 @@ mod tests {
 		let visible = graph.links(camera, "child", &picked, Presentation::Links, true);
 		let (label, rect) = visible[0].label.as_ref().unwrap();
 		assert_eq!(label.text, "2");
-		assert!((rect.width - camera.zoom * label.width).abs() < 0.01);
-		assert!((rect.height - camera.zoom * super::super::ConnectionLabel::height()).abs() < 0.01);
+		assert_eq!(rect.width, label.width);
+		assert_eq!(rect.height, super::super::ConnectionLabel::height());
+		let distant = Camera { zoom: 0.34, ..camera };
+		let zoomed = graph.links(distant, "child", &picked, Presentation::Links, true);
+		let target = zoomed[0].target(distant);
+		assert_eq!((target.width, target.height), (rect.width, rect.height));
+		assert!(zoomed[0].contains(distant, target.x + 1., target.y + 1.));
 		let together = graph.links(camera, "child", &picked, Presentation::Together, true);
 		assert!(together[0].label.is_none());
 		assert!(visible[0].contains(camera, rect.x + 1., rect.y + 1.));

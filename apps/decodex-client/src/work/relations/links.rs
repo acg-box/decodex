@@ -100,13 +100,13 @@ impl Graph {
 					&& !self.layout.points()
 					&& presentation == Presentation::Links
 				{
-					self.connection_label_bounds(base, route).map(|[x, y, right, bottom]| {
-						let label = self.connection_label(base);
+					let label = self.connection_label(base);
+					self.connection_label_bounds(&label, route, camera.zoom).map(|[x, y, _, _]| {
 						let rect = Rect {
 							x: x * camera.zoom + camera.pan.0,
 							y: y * camera.zoom + camera.pan.1,
-							width: (right - x) * camera.zoom,
-							height: (bottom - y) * camera.zoom,
+							width: label.width,
+							height: ConnectionLabel::height(),
 						};
 						(label, rect)
 					})

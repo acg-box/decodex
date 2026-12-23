@@ -8,7 +8,7 @@ use nsh_core::{
 	canvas::Drawing,
 	prelude::{
 		Element, Memo, Painter, ParentElement, PointerEvents, Signal, Styled, View, canvas,
-		dynamic, point, px, rgb, rgba, view,
+		dynamic, point, px, rgb, view,
 	},
 };
 use std::{rc::Rc, time::Instant};
@@ -96,10 +96,10 @@ pub(super) fn draw(stage: Stage, sheet: Sheet) -> Ink {
 		}
 		if let Some((label, r)) = label {
 			let (x, y) = (r.x + r.width / 2., r.y + r.height / 2.);
-			captions = typeface(captions, ConnectionLabel::FONT_SIZE * c.zoom)
+			captions = typeface(captions, ConnectionLabel::FONT_SIZE)
 				.begin_path()
-				.round_rect(box_at(r.x, r.y, r.width, r.height), px(3. * c.zoom))
-				.fill_color(rgba(palette().surface_overlay_material))
+				.round_rect(box_at(r.x, r.y, r.width, r.height), px(3.))
+				.fill_color(rgb(colors.surface_overlay_material >> 8))
 				.fill()
 				.fill_color(rgb(fact.kind.color(colors)))
 				.fill_text(&label.text, x, y);

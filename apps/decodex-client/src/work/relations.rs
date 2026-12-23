@@ -217,17 +217,20 @@ impl Graph {
 		ConnectionLabel::new(if count > 1 { count.to_string() } else { edge.label.clone() })
 	}
 
-	/// Captions use free space along the route; they must not cover an agent.
-	fn connection_label_bounds(&self, edge: &Edge, path: &Route) -> Option<[f32; 4]> {
-		let label = self.connection_label(edge);
-
+	/// Check the full screen-sized caption against the graph in world coordinates.
+	fn connection_label_bounds(
+		&self,
+		label: &ConnectionLabel,
+		path: &Route,
+		zoom: f32,
+	) -> Option<[f32; 4]> {
 		iter::once(path.label)
 			.chain((1..=64).flat_map(|step| {
 				let offset = step as f32 / 130.;
 
 				[path.at(0.5 - offset), path.at(0.5 + offset)]
 			}))
-			.map(|point| label.bounds(point))
+			.map(|point| label.bounds(point, zoom))
 			.find(|bounds| {
 				self.nodes.iter().all(|node| {
 					bounds[2] <= node.x
@@ -308,9 +311,8 @@ impl ConnectionLabel {
 		Self { width: (text.chars().count() as f32 * 6. + 10.).max(22.), text }
 	}
 
-	/// World-space bounds used by both the rendered control and camera fitting.
-	pub fn bounds(&self, anchor: (f32, f32)) -> [f32; 4] {
-		let (x, y) = (self.width / 2., Self::height() / 2.);
+	fn bounds(&self, anchor: (f32, f32), zoom: f32) -> [f32; 4] {
+		let (x, y) = (self.width / (2. * zoom), Self::height() / (2. * zoom));
 
 		[anchor.0 - x, anchor.1 - y, anchor.0 + x, anchor.1 + y]
 	}

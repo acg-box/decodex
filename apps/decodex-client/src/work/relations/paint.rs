@@ -516,6 +516,21 @@ fn targets(stage: Stage) -> View {
 	}))
 }
 
+fn selection_action(label: String, line: f32) -> View {
+	view()
+		.role(AccessibilityRole::Button)
+		.label(label)
+		.flex_row()
+		.items_center()
+		.h(px(line))
+		.cursor_pointer()
+		.focusable(true)
+		.rounded(px(3.))
+		.hover(|v| v.bg(rgba(0x799af944)))
+		.focus_visible(|v| v.bg(rgba(0x799af944)))
+		.flex_none()
+}
+
 /// The selected name exposes the two navigation actions on the same baseline.
 /// It is a sibling of the drag surface so both buttons remain real controls.
 pub(super) fn selection(stage: Stage) -> View {
@@ -564,7 +579,6 @@ pub(super) fn selection(stage: Stage) -> View {
 			let font = layout.title_size();
 			let line = layout.title_line();
 			let badge = layout.team_icon_size();
-			let task_width = width(&node.assignment, font);
 			let label = |s: String, color| {
 				text(s)
 					.allow_font_scaling(false)
@@ -572,29 +586,23 @@ pub(super) fn selection(stage: Stage) -> View {
 					.line_height(px(line))
 					.text_color(rgb(color))
 			};
-			let total = 7.
+			let controls = 7.
 				+ width(&row.number, font)
-				+ parent.map_or(0., |p| 10. + font + width(&p.number, font))
-				+ count.as_ref().map_or(0., |n| 7. + badge + width(n, font))
-				+ if task_width > 0. { 6. + task_width } else { 0. };
-			let action = |label: String| {
-				view()
-					.role(AccessibilityRole::Button)
-					.label(label)
-					.flex_row()
-					.items_center()
-					.h(px(line))
-					.cursor_pointer()
-					.focusable(true)
-					.rounded(px(3.))
-					.hover(|v| v.bg(rgba(0x799af944)))
-					.focus_visible(|v| v.bg(rgba(0x799af944)))
-					.flex_none()
-			};
+				+ parent.map_or(0., |p| 8. + font + width(&p.number, font))
+				+ count.as_ref().map_or(0., |n| 7. + badge + width(n, font));
+			// Shorten a task at the viewport edge before it pushes the selected
+			// agent number or either navigation control out of view.
+			let room = 2. * (center.min(stage.viewport.get().0 - center) - 4.);
+			let task_width = width(&node.assignment, font).min(room - controls - 6.);
+			let total = controls + if task_width > 0. { 6. + task_width } else { 0. };
+			// At the dot-to-portrait transition routes still meet at the center.
+			// Mask them under the expanded name without changing the routes.
+			let inset = if layout.caption_visible() { 0. } else { 3. };
 			view()
 				.absolute()
-				.left(px(center - total / 2.))
+				.left(px(center - total / 2. - inset))
 				.top(px(y))
+				.when(inset > 0., |v| v.px(px(inset)).rounded(px(inset)).bg(rgb(palette().canvas)))
 				.flex_row()
 				.items_start()
 				.pointer_events(PointerEvents::BoxNone)
@@ -610,7 +618,7 @@ pub(super) fn selection(stage: Stage) -> View {
 				.when_some(parent, |v, parent| {
 					let id = parent.key.clone();
 					v.child(
-						action(format!("Reports to {}", parent.number))
+						selection_action(format!("Reports to {}", parent.number), line)
 							.ml(px(5.))
 							.gap(px(3.))
 							.on_press(move || stage.pick(&id, false))
@@ -620,7 +628,7 @@ pub(super) fn selection(stage: Stage) -> View {
 				})
 				.when_some(count, |v, n| {
 					v.child(
-						action(format!("Frame team of {} ({n})", node.title))
+						selection_action(format!("Frame team of {} ({n})", node.title), line)
 							.ml(px(5.))
 							.gap(px(2.))
 							.on_press(move || stage.fit(Target::Team(&key)))
@@ -629,7 +637,12 @@ pub(super) fn selection(stage: Stage) -> View {
 					)
 				})
 				.when(task_width > 0., |v| {
-					v.child(label(node.assignment.clone(), ink()).ml(px(6.)))
+					v.child(
+						label(node.assignment.clone(), ink())
+							.ml(px(6.))
+							.max_w(px(task_width))
+							.truncate(),
+					)
 				})
 		}))
 }
