@@ -38,10 +38,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_observation.rs
   - id: openwiki-source-b931569075c8af059aefa4d2
     resource: repo://database/src/reset_cards.rs
-generated: { by: "codex", at: "2026-12-23T04:04:37.532Z" }
+generated: { by: "codex", at: "2026-12-23T04:08:05.442Z" }
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T04:04:37.532Z
+    at: 2026-12-23T04:08:05.442Z
 ---
 
 > Current scope: Reset Card redemption is available in Accounts and the explicit CLI, with durable account-scoped recovery. The embedded schema owns the redemption ledger and separate weekly activation records. The source/release comparison below is a version-bound implementation receipt, not a statement of the currently installed Codex version. Quota refill animation displays confirmed results; it does not redeem a card. See [Weekly activation](quota-activation.md).
@@ -68,7 +68,7 @@ After you confirm, the selected card shows its status inside the date frame. The
 
 After 1.2 seconds, Decodex removes the used card and shows the current list. If the dates need more than one page, the menu brings the selected status into view once. You can still browse the other dates. Only a matching result starts the quota fill animation. Reading an old receipt does not repeat the animation.
 
-If no reset was necessary, Decodex tells you that the card was not used. If a card is unavailable or was already used, the message identifies the selected card by its expiry, even after you change pages. An unavailable card stays disabled until a new inventory arrives. Other eligible cards stay available. Decodex shows **No reset cards available** only when a complete inventory for the current account confirms a count of zero.
+If the reset fails before it takes effect or no reset is necessary, Decodex tells you that the card was not used. These messages and warnings about unavailable or previously used cards identify the original expiry, even after you change pages. An unavailable card stays disabled until a new inventory arrives. Other eligible cards stay available. Decodex shows **No reset cards available** only when a complete inventory for the current account confirms a count of zero.
 
 There is no separate Reset Cards expand button or manual refresh button in the compact account details. Inventory and operation-state reads remain service-backed. The CLI offers `reset-card list`, `use`, and `status`; `use` requires an explicit account revision, descriptor, and request key.
 
