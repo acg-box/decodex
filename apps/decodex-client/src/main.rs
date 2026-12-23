@@ -104,6 +104,11 @@ impl Component for Decodex {
 	}
 }
 
+fn headless() -> bool {
+	cfg!(any(debug_assertions, feature = "desktop-benchmark"))
+		&& std::env::args_os().any(|arg| arg == "--headless")
+}
+
 fn main() -> ExitCode {
 	#[cfg(feature = "desktop-benchmark")]
 	if let Err(error) = workspace::benchmark::validate_launch() {
@@ -120,7 +125,7 @@ fn main() -> ExitCode {
 			keep_alive_on_close: true,
 			// Only development and benchmark builds can run below the desktop.
 			#[cfg(any(debug_assertions, feature = "desktop-benchmark"))]
-			headless: std::env::args_os().any(|arg| arg == "--headless"),
+			headless: headless(),
 			..Default::default()
 		},
 	)

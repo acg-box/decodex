@@ -1,5 +1,6 @@
 //! macOS application menu, status item and its independent NSH account window.
 mod activity;
+mod status_item;
 
 use std::{
 	env, fs,
@@ -13,7 +14,7 @@ use nsh_core::{
 	desktop::{Display, MenuRole, SizeToContent, WindowAttributes, WindowKind, WindowPosition},
 	element::{
 		create_root,
-		desktop::{self, MenuItem, TrayClickEvent, WindowRef},
+		desktop::{self, MenuItem, WindowRef},
 	},
 	prelude::{
 		AccessibilityRole, Accessible, Bounds, Cursor, FontWeight, Interactive, Owner,
@@ -79,7 +80,7 @@ pub(crate) fn connected(profile: Option<ClientProfile>) {
 
 #[derive(Clone, Default)]
 struct Status {
-	pending: Option<(TrayClickEvent, Instant)>,
+	pending: Option<(Option<Bounds<Points>>, Instant)>,
 	show_emails: bool,
 	popup: Option<WindowRef>,
 	client: Option<Client>,
@@ -156,33 +157,22 @@ pub(crate) fn install(client: Client) {
 	effect(move || {
 		if !crate::settings::menu_bar_visible() {
 			dismiss();
-			desktop::set_tray(None);
 			return;
 		}
-		// Connection changes are handled by connected(). Only a visibility change needs a tray.
+		// Connection changes are handled by connected(). Keep the same status item.
 		if let Some(profile) = client.profile.get_untracked() {
 			accounts(profile);
 		}
-		desktop::set_tray(
-			desktop::tray()
-				.icon(status_icon())
-				.tooltip("Decodex")
-				.menu([
-					MenuItem::new("Open Decodex").on_select(move || client.show_workspace()),
-					destination("Accounts…", Section::Accounts, client),
-					destination("Settings…", Section::Settings, client),
-					MenuItem::separator(),
-					MenuItem::role(MenuRole::Quit),
-				])
-				.on_click(toggle),
-		);
+		if !crate::headless() {
+			status_item::mount(client);
+		}
 	});
 	watch_pending();
 }
 
-fn toggle(event: &TrayClickEvent) {
+fn toggle(anchor: Option<Bounds<Points>>) {
 	if !dismiss() {
-		global::<Status>().update(|s| s.pending = Some((*event, Instant::now())));
+		global::<Status>().update(|s| s.pending = Some((anchor, Instant::now())));
 	}
 }
 
@@ -192,31 +182,33 @@ fn watch_pending() {
 	// the first list read finishes or the status item goes away.
 	effect(move || {
 		let current = status.get();
-		let Some((event, started)) = current.pending else { return };
+		let Some((anchor, started)) = current.pending else { return };
 		let waiting = match active_accounts() {
 			Some(controller) => controller.state.with(|s| s.load == Load::Loading),
 			None => current.client.is_some_and(|client| client.connecting.get()),
 		};
 
 		if waiting {
-			drop(set_timeout(STARTUP_WAIT.saturating_sub(started.elapsed()), move || open(event)));
+			drop(set_timeout(STARTUP_WAIT.saturating_sub(started.elapsed()), move || open(anchor)));
 		} else {
-			open(event);
+			open(anchor);
 		}
 	});
 }
 
 fn destination(title: &'static str, section: Section, client: Client) -> MenuItem {
-	MenuItem::new(title).on_select(move || {
-		dismiss();
-		client.show_workspace();
-		client.search.set(false);
-		if section == Section::Settings {
-			crate::settings::open_general(client);
-		} else {
-			client.section.set(section);
-		}
-	})
+	MenuItem::new(title).on_select(move || navigate(client, section))
+}
+
+fn navigate(client: Client, section: Section) {
+	dismiss();
+	client.show_workspace();
+	client.search.set(false);
+	if section == Section::Settings {
+		crate::settings::open_general(client);
+	} else {
+		client.section.set(section);
+	}
 }
 
 fn settings_item(client: Client, title: &'static str, open: fn(Client)) -> MenuItem {
@@ -379,9 +371,9 @@ fn place(anchor: Option<Bounds<Points>>, displays: &[Display]) -> (WindowPositio
 	(WindowPosition::At(point(x, y)), width, room)
 }
 
-fn open(event: TrayClickEvent) {
+fn open(anchor: Option<Bounds<Points>>) {
 	let status = global::<Status>();
-	let (position, width, room) = place(event.bounds, &desktop::displays());
+	let (position, width, room) = place(anchor, &desktop::displays());
 	let mut attributes = WindowAttributes::default();
 
 	attributes.transparent = Some(true);
@@ -498,7 +490,7 @@ pub(crate) fn heading() -> View {
 		.hover(|style| style.bg(rgba(if dark { 0xffffff14 } else { 0x2619300e })))
 		.focus_visible(|style| style.bg(rgba(0x719ada60)))
 		.active(|style| style.opacity(0.65_f32))
-		.child(image(status_icon()).size(px(17.)).tint_color(rgb(accent)))
+		.child(image(heading_icon()).size(px(17.)).tint_color(rgb(accent)))
 		.child(
 			text("Decodex")
 				.font_weight(FontWeight::SEMIBOLD)
@@ -508,9 +500,12 @@ pub(crate) fn heading() -> View {
 		.on_press(open_workspace)
 }
 
-// NSH marks SVG status images as templates. Keep the bundle's hand-fitted PNG inside
-// the SVG so AppKit tints its alpha mask for the current menu bar, including in full screen.
-fn status_icon() -> &'static str {
+const DEFAULT_ICON: &[u8] = include_bytes!(
+	"../../../assets/app-icon/liquid-glass/01-mercury-cloud/StatusBarIcon-22@2x.png"
+);
+
+// The heading in the NSH account popup tints the same mask in the accent color.
+fn heading_icon() -> &'static str {
 	static ICON: LazyLock<String> = LazyLock::new(|| {
 		let packaged = env::current_exe()
 			.ok()
@@ -519,14 +514,9 @@ fn status_icon() -> &'static str {
 				dir.ends_with("MacOS").then(|| dir.join("../Resources/StatusBarIcon-22@2x.png"))
 			})
 			.and_then(|path| fs::read(path).ok());
-		let default = include_bytes!(
-			"../../../assets/app-icon/liquid-glass/01-mercury-cloud/StatusBarIcon-22@2x.png"
-		);
-		let image = STANDARD.encode(packaged.as_deref().unwrap_or(default));
+		let image = STANDARD.encode(packaged.as_deref().unwrap_or(DEFAULT_ICON));
 
-		format!(
-			r#"data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="44" height="44"><image width="44" height="44" xlink:href="data:image/png;base64,{image}"/></svg>"#
-		)
+		format!("data:image/png;base64,{image}")
 	});
 
 	&ICON
@@ -594,7 +584,7 @@ mod tests {
 	}
 
 	use nsh_core::{
-		ApproxTextEngine, Command, Core, MountItem, PayloadValue, ROOT_ID,
+		ApproxTextEngine, Command, Core, MountItem,
 		desktop::{DesktopCommand, DisplayId, MenuItem as NativeItem, Shortcut, WindowRequest},
 		element::Root,
 		platform::Os,
@@ -606,7 +596,18 @@ mod tests {
 		let client = Client::new();
 
 		install(client);
-		view().child(text(move || format!("{:?}", client.section.get())))
+		view()
+			.child(
+				view()
+					.test_id("toggle")
+					.on_press(move || status_item::Action::Toggle(None).perform(client)),
+			)
+			.child(
+				view()
+					.test_id("accounts")
+					.on_press(move || status_item::Action::GoTo(Section::Accounts).perform(client)),
+			)
+			.child(text(move || format!("{:?}", client.section.get())))
 	}
 
 	fn mounted_core() -> Core<ApproxTextEngine> {
@@ -644,23 +645,21 @@ mod tests {
 	#[test]
 	fn tray_click_opens_a_content_sized_popup_and_second_click_closes_it() {
 		let mut core = mounted_core();
-		let tray = core
-			.commit()
-			.unwrap()
-			.items
-			.iter()
-			.find_map(|item| {
-				if let MountItem::Command { command: Command::Desktop(command), .. } = item
-					&& let DesktopCommand::SetTray(Some(tray)) = &**command
-				{
-					return Some(tray.clone());
-				}
-				None
-			})
-			.expect("tray click handler");
-
-		let event = EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(tray.click)))]);
-		assert!(core.component_event(ROOT_ID, EventKind::Menu, &event));
+		let initial = core.commit().unwrap();
+		let press = |core: &mut Core<_>, name| {
+			let target = initial
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::ViewProps { id, props }
+						if props.test_id.as_deref() == Some(name) =>
+						Some(*id),
+					_ => None,
+				})
+				.expect("status item action");
+			assert!(core.component_event(target, EventKind::Press, &EventPayload::None));
+		};
+		press(&mut core, "toggle");
 		let opened = core.commit().expect("first click");
 		let mut window = None;
 		let mut height = None;
@@ -684,22 +683,13 @@ mod tests {
 			height.is_some_and(|h| h > px(40.) && h <= px(800. - SCREEN_MARGIN)),
 			"height {height:?}"
 		);
-		assert!(core.component_event(ROOT_ID, EventKind::Menu, &event));
+		press(&mut core, "toggle");
 		let closed = core.commit().expect("second click");
 
 		assert!(closed.items.iter().any(
 			|i| matches!(i, MountItem::Delete { id } | MountItem::Remove {id} if *id == popup)
 		));
-		let accounts = tray
-			.menu
-			.iter()
-			.find_map(|action| match action {
-				NativeItem::Action(action) if action.label == "Accounts…" => Some(action.id),
-				_ => None,
-			})
-			.expect("Accounts action");
-		let event = EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(accounts)))]);
-		assert!(core.component_event(ROOT_ID, EventKind::Menu, &event));
+		press(&mut core, "accounts");
 		let navigation = core.commit().expect("open Accounts");
 
 		assert!(
@@ -730,16 +720,19 @@ mod tests {
 	}
 
 	#[test]
-	fn appkit_status_template_contains_both_ink_and_clear_pixels() {
-		let (_, bytes) = nsh_core::image::decode_data_uri(status_icon()).unwrap();
+	fn the_header_uses_the_status_mask_and_keeps_the_background_clear() {
+		use objc2_app_kit::NSBitmapImageRep;
+		use objc2_foundation::NSData;
 
-		for width in [18, 36] {
-			let raster = nsh_core::svg::rasterize(&bytes, width).unwrap();
-			let ink =
-				raster.pixels.as_chunks::<4>().0.iter().filter(|pixel| pixel[3] > 127).count();
-
-			assert!(ink > (width * width / 10) as usize);
-			assert!(ink < (width * width / 2) as usize);
-		}
+		let (_, bytes) = nsh_core::image::decode_data_uri(heading_icon()).unwrap();
+		assert_eq!(bytes.as_slice(), DEFAULT_ICON);
+		let mask = NSBitmapImageRep::imageRepWithData(&NSData::with_bytes(&bytes)).unwrap();
+		let (width, height) = (mask.pixelsWide(), mask.pixelsHigh());
+		assert_eq!((width, height), (44, 44));
+		let ink = (0..height)
+			.flat_map(|y| (0..width).map(move |x| (x, y)))
+			.filter(|&(x, y)| mask.colorAtX_y(x, y).unwrap().alphaComponent() > 0.5)
+			.count();
+		assert!((44 * 44 / 10..44 * 44 / 2).contains(&ink));
 	}
 }
