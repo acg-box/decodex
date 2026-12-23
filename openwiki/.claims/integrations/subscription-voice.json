@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:33a90c08434cf45c4f485750db1fc8f7f2de5a68d9eb9e31e450c463d2b58cd5",
+  "pageVersion": "sha256:1fa80031ae4e855a49b5307e5cdfbd27ec707ca5642552b6d1efef2177bb9eb1",
   "claims": [
     {
       "id": "claim_93b99ffbc7b84692b730b24680f83bd2",
@@ -602,7 +602,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/shell.rs",
-          "version": "repo-file-v1:sha256:dc341241e07b097b579b572c5af845f71d85b1b5bac01c6226d0e1c59ad9b540"
+          "version": "repo-file-v1:sha256:304515b3886f89f2b581fdf5145238a0d8f331eecaaff9e3e56439def80fda68"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/shell_overlay.rs",
@@ -713,6 +713,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T02:49:30.336Z"
+    "at": "2026-12-23T04:04:37.532Z"
   }
 }

@@ -5,7 +5,7 @@ description: "Workspace ownership, native menu focus, compositor motion, and con
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T03:56:54.377Z
+    at: 2026-12-23T04:04:37.532Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -225,7 +225,7 @@ sources:
     resource: repo://database/src/works/commands.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-23T03:37:50.699Z" }
+generated: { by: "codex", at: "2026-12-23T04:04:37.532Z" }
 ---
 
 # Desktop workspace and native glass
@@ -384,7 +384,7 @@ A failed send stays beside its own message in the scrolling transcript, with Not
 
 GPUI uses the shared `ui_feedback` presentation for account problems and operation notices. Persistent and animated local feedback share a compact inset row, with a quiet tone fill, icon and explicit wording. Text, icons and recovery actions align vertically at the center. Titles and explanations flow together. Login-item and system-sleep recovery buttons stay in the affected feedback row. Account problems appear beside the affected account without requiring a popup. Menu Bar uses a compact status icon. Select it to read the explanation. Closing the popover preserves the underlying condition. A change to the message or removal of the account closes an obsolete popover.
 
-After confirmation, show the status inside the selected Reset Card. Keep the same outline, size, padding and date font for one or more cards. The status cannot accept another click. Keep the dates in their original order until the receipt expires. Only the current inventory can enable a card. Reserve the width of the longest status label so the checkmark replaces the spinner at the same point and the text starts in the same column. In a paged menu, reveal the selected status once so the user can still browse. Align a warning icon with the first line of its explanation.
+After confirmation, show the status inside the selected Reset Card. Keep the same outline, size, padding and date font for one or more cards. The status cannot accept another click. Keep the dates in their original order until the receipt expires. Only the current inventory can enable a card. Reserve the width of the longest status label so the checkmark replaces the spinner at the same point and the text starts in the same column. In a paged menu, reveal the selected status once so the user can still browse. Menu Bar and Accounts share the same scroll behavior. If a new result falls below the visible dates, scroll just enough to show it. Let the user scroll away after it appears. Align a warning icon with the first line of its explanation.
 
 Place nonblocking conversation feedback and recovery in the band above the composer, field and operation failures beside their control, and app-wide events in the notification center. Keep send restrictions and archive status inside the disabled composer. History retry and summary notices reuse the shared inline feedback component. Use the shared status text and button styles. A whole-page startup failure uses the same status row when no workspace is available. Keep the native menu-bar counterpart compact.
 

@@ -113,7 +113,7 @@ sources:
 generated: { by: "codex", at: "2026-12-22T19:36:49.167Z" }
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T03:56:54.377Z
+    at: 2026-12-23T04:04:37.532Z
 ---
 
 # Account routing and recovery

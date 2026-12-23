@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:5a705dc82502ece42ee5c3108199ce01c40821380d6ea862a74ea67054d88797",
+  "pageVersion": "sha256:db8cb955c857676ac34cf3457816b293f088577e77a451199dd03fa2b8873894",
   "claims": [
     {
       "id": "claim_b70a9c3fa68642d29871a42ed05c1114",
@@ -227,7 +227,7 @@
           "version": "repo-lines-v1:sha256:d4486f3cc64f15b1eb1a09813bd11b1874f2d8fb469fbdb54952cca5e9751ca8:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDk4ZDUxMmZmMzJlZWI3NzQ3NDk1YTBmZjUzN2EwYTNmYWE5YmQ2Yjk3NmI4NTY4YjhkNmI3NWMxMTQ0NDE1OCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjdjZGE4MmRhNjA2MjM4ZTA1ZTYyMzk5NTY5YzVlZTAzOTkzNDE5NjQ4YWU1ZDQzYTJiZjhjZDYzNDdmODI2MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYmQ5ZTBlNGMzMGRlNmI0NjA1YmNjMjFiNmZmYjVhZDcwN2Q4MDNkZjlmZmY1NmQwMjdkZDYzZmQ1NTI0ODYxMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZWZmOWQ3ZDYzODk1ZjIwNTE0NjViYmQ0NmUzZWU3YjFlZDQyMDc5ZDJjNmVjMjA5MWQyM2Q5MTkyOWUyZTg2ZCJ9"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/shell.rs#L3649-L3717",
+          "resource": "repo://apps/decodex-gpui/src/shell.rs#L3650-L3718",
           "version": "repo-lines-v1:sha256:3652d98a3d1c533d86874ac5eeaf1221006a182a267465264c685e895eef6604:eyJzZWxlY3RlZExpbmVDb3VudCI6NjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkNjYxMTIyNjdjNDU0NWQyMTViZGMzNTVhNGUyM2FlMjc0YjUwNjNkZWYyODc1Y2E1Njg4MDYyMGZjYjBlN2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ0YWU0MGFlNDU5NDdkYzMyODA0ZGY4NjExYjhmMDE2NjdjYzI2MTdiYmMyYzU3NGE3ZmUxODE3NzE0MDgzNzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRiZWZkZWY1ODU4ZmY0NzVjZDBmYWM0MzUzOWY0NWYzYTk0Nzk4YTAwMTViYTEwMzQ5ZDc2ZWYyMDk1NzI3ZGIifQ"
         }
       ]
@@ -393,7 +393,7 @@
           "version": "repo-lines-v1:sha256:21769a4085a32bbf579dbbd13212a5a2b0b57f60ea1be0a1bacc688086e94c3f:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJmODI4OTg5MTFjZWE0OGJiMjRkNDBmMWNiZjk3ZmZjMWRhNGJmMmZlMmY5N2EwM2FiMDkzMjQwYTI0YzVlM2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0ZjkwYmRlZDNjZmE1NWRiMzk1NmJmMjg3YTM1NmM0M2E2MDlmNGMxM2Q4ZWQ0ZjEwODIxNmQ2OTczNDVkZTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNhNDc0NmNjZDEwNDNlNzcyNDcwMTBjOGQ5Y2FkOThjM2E2ZGUwYThmNWJhZjFlNzQ1NDk2ZjdkMDg5YTAxNWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJkODBjZWVjMGY0NGQzNDZkZjk1NGQ3ZjA2NmUzMGYwODY3ZmUzNzYyYjdiZTMxMWIwYzA4OWQ1ZWExYTc0MjUifQ"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/shell.rs#L3472-L3527",
+          "resource": "repo://apps/decodex-gpui/src/shell.rs#L3473-L3528",
           "version": "repo-lines-v1:sha256:e32863dd8a3b39f97a8adf807942169aa730a5f3a7f3ad2ad184dc2a924ba43c:eyJzZWxlY3RlZExpbmVDb3VudCI6NTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhYmJiODFjZTM0M2I5ODRjZWM1OTY3Njc4YTA2ZjkxMWEyZjM5Mzc5ZWZkNDYwYTZkMjhkZmU2MGUyMWJhZWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZjYzI3MWUyZWI1YzA3ODgwMjhmZGJlMzJiNTExNjQ1ZTY5YzlhYTY5NzlkZmJmYjkwYzRjNGI3Njg2NDhiMDQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZiZjg0OTMxMDczMzgzMjZjZjBkZDdmODY1ZWQxOWFmZDdlYWU1NTYzMzllZTc2N2YxZmU0NzVlMDFiMjJlN2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc0YTBjYmJjMzkwOGE2NzgzZjY1ZTQzOTM3NTM4NjlmODY1NzcwNmM2YzNjYWVhNjVjYmI4YzA4ZDgwZjYzNzIifQ"
         },
         {
@@ -407,11 +407,11 @@
       "statement": "The leading titlebar surface contains both the AppKit window controls and the app navigation buttons. Its leading edge extends 4 points to pad the native area, with a corresponding 4-point padding adjustment. Both groups use the native control-row centerline, a 28-point height, 24-point icon targets, and 5-point small-control radii. The trailing group has an 8-point window inset and a 4-point gap on each side of the divider. The minimum-width check covers the insets, target geometry and gaps. Attached material surfaces preserve their allocated anchor, and independent floating menus use 8-point edge clearance.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-gpui/src/shell.rs#L3472-L3554",
+          "resource": "repo://apps/decodex-gpui/src/shell.rs#L3473-L3555",
           "version": "repo-lines-v1:sha256:c4aff6ed086d446bc6e78c03292bb5c1ce9e2c805e3c88f95375926f759ea823:eyJzZWxlY3RlZExpbmVDb3VudCI6ODMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhYmJiODFjZTM0M2I5ODRjZWM1OTY3Njc4YTA2ZjkxMWEyZjM5Mzc5ZWZkNDYwYTZkMjhkZmU2MGUyMWJhZWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg5YTdkZDczNWY4NzkxNTZmNjQ4ZjQ3YjBlNzEyYjFmNTBhZGZkNjM0MmUwYjc3ODIxNjBmNmFkNGM3Zjc5YjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZiZjg0OTMxMDczMzgzMjZjZjBkZDdmODY1ZWQxOWFmZDdlYWU1NTYzMzllZTc2N2YxZmU0NzVlMDFiMjJlN2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJmNjg4NTFkNTQ0ZTdlOTdhZDkyNTQzNTYwZTY3MWU4NDY2NzlkMDNmZjE4NDUwNzhkYzFhYzUyNWQzNjI2OWUifQ"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/shell.rs#L9593-L9652",
+          "resource": "repo://apps/decodex-gpui/src/shell.rs#L9594-L9653",
           "version": "repo-lines-v1:sha256:88356fddeda39628e693df476531fd46ec7a784174b5e112c8d81db0013797f4:eyJzZWxlY3RlZExpbmVDb3VudCI6NjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAzMTYyZDFhNDhlMWZlNzdlMzljZWM1ZTA4ZTE0ZDY4YzZkODI1N2RhMzJmMTA1M2I0NTBjN2Y5MWM1NTI3ZDUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM5M2QzNGNkZjFjMjZkYzgzZWY3MjY5YmFkMDRlYjAzYmU0NmJmNmYyZWM1NzZlZGJhZTE5NmIwNjkyZmQzYzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZmNzdkOThiNWVlMWEwZDU0Mjk0OTlmYjRkYmY0ZGRhNjRkMmRhYTdlZDgzMTRiNjc3NmJlNzRmOWQwNzgxM2YifQ"
         },
         {
@@ -796,7 +796,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/shell.rs",
-          "version": "repo-file-v1:sha256:dc341241e07b097b579b572c5af845f71d85b1b5bac01c6226d0e1c59ad9b540"
+          "version": "repo-file-v1:sha256:304515b3886f89f2b581fdf5145238a0d8f331eecaaff9e3e56439def80fda68"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_motion.rs",
@@ -1207,19 +1207,19 @@
       "statement": "The status hint uses a separate child keyed by its text and the presence of an inline result. A change releases the previous hint and keeps the control focused. Reset Card hints use the height of the cards and the result together so that the explanation stays visible.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-gpui/src/shell_reset_cards.rs#L1311-L1321",
+          "resource": "repo://apps/decodex-gpui/src/shell_reset_cards.rs#L1320-L1330",
           "version": "repo-lines-v1:sha256:acca74fb03b86116d0b729e970b35878f2456350b48697c6524186e71e10cca0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRkYzUwZTMwOWE4NDBmMDNiMjQ2ZjhjOTk4Y2JjOGVjYzI0OTRlOWRmOTg0ZGNkMzAzN2FiOGVjNjc2MDNmNjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNkNjg2YmJkMjYxYjYxYTAxYjM0ZmZiOTY1NDJlYjYzNjllMTdiMmU4YzJhYjhhNDJmYTViMGM0MWExZjE3ZjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNlZDAzODcxMTVkMmY1MWRlOTJiMGFlYzk4OTNlNTA1OTJlYjMxNjVlYzIzYzRiYTdkYzY1ZTZmM2YxZGM5MWUifQ"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/shell_reset_cards.rs#L2492-L2528",
+          "resource": "repo://apps/decodex-gpui/src/shell_reset_cards.rs#L2522-L2558",
           "version": "repo-lines-v1:sha256:1fc7f81331fd9cd0bef90f141b88542cea553a3429ec29cf7cefbbfc4e08a8a9:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRhNDMwOWVmNjVkMDZhNGQ2ZGE0ZGVlMThjNjc0NjBlOGY0MjRmOWZjODQwZTAyODgzN2ZlOGEwOWYwZTM5N2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU2NzI4NGE5NGJlMGE2ZTQ1Yzg1YTE5OTkyNzFkYTk1MDYyYzk1NzUxNzBmNjUzNGFlZWNlMTBmZTRjMWRiMGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgxYjFhMDlkYzc3ZjlmM2Y2MTg3ODY4YmU3OTAyNmE0YjVmNmMzMmUxNmE3YjM3MjFiMzk1OGNjZWEwYWQ2ZWIifQ"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/shell_reset_cards.rs#L608-L616",
+          "resource": "repo://apps/decodex-gpui/src/shell_reset_cards.rs#L618-L626",
           "version": "repo-lines-v1:sha256:0fee201ca9959a67077f39a3185b35bd9d5367affe81c11ba948323191802fd7:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOWY0NDg1NGEyOGM2Zjc3NDA0ZjliYjQ2MzdiODg0ZjU5MWI3Y2MxYzY4YTA0ZDYwNjljZTA4ZTIyNmJkZTExNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzU4ODMwNmQ5N2FjZDBjMTRkYTEwNzRhODZkZjQ3NThkYzBmZTg4YjY2OTJjNmNhNTk4NzBhNDUxMjQ5NDQ1MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTIxZGZlMDc2YjRiY2JlOTg3ODZiMzlkZmYzZTI1Mjc5NTMzMmYxZDFjYzc3YWYzZmZmNWZiNzQ4OWQyMDU5OSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMGE1NjUyNTIwNzhhNGJlN2YzMmZkZTgyMzAwMWFhYjQ5MzhmN2E4NDJhNTIzOTg1MzU5YWE3MGM2MDhiYzY4MiJ9"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/shell_reset_cards.rs#L644-L665",
+          "resource": "repo://apps/decodex-gpui/src/shell_reset_cards.rs#L654-L675",
           "version": "repo-lines-v1:sha256:530fe5865297e553a1dde5fe98cd02bd0c3c9bf0f0acb024a7c1e8dc516e99b6:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM3YzI5OWEwZGEyMDhjZmNhYWM2MzFjN2E5YWRjNWVlNzUxZGQxOWFlNzFmNTM1Y2ViNjg4NDZjNGFiYzFkMGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3YWQwZTU1YjZjMjBkOTVjMjM4ODQwZWQxODM2MjgyZDg0MGUzZjEwZDAwNjNmNTdmY2Y5ODUwNzljYWZhOWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE0ODYyMTlhZDQzNmMxMjA4NGMzNGU3NDQwMjIwNDgzYzkxZTBkYWZlMTExZDIwYzNmMjI1YjJlOTJjODkxMjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc2OGQwMDAxYjk2ZmVmMDgyMjIwNzYzZGEyYjIzZDNlNDU2ZGY3YjE3YjU3ZmE3ZDgzMzQ3Mjk1NmI1MTcwNDAifQ"
         },
         {
@@ -1257,6 +1257,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T03:56:54.377Z"
+    "at": "2026-12-23T04:04:37.532Z"
   }
 }
