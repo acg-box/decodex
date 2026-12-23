@@ -5,10 +5,12 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T04:56:08.007Z
+    at: 2026-12-23T05:44:39.123Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
+  - id: openwiki-source-7c6f8b66f25c1483741cc782
+    resource: repo://apps/decodex-client/src/accounts/cards.rs
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
   - id: openwiki-source-85bda217d74cf8d41aad24cc
@@ -45,7 +47,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-23T04:56:08.007Z" }
+generated: { by: "codex", at: "2026-12-23T05:44:39.123Z" }
 ---
 
 # Interface geometry and motion
@@ -87,6 +89,8 @@ A running conversation can use three pulsing dots. A result ready for attention 
 ## Hover content and surfaces
 
 Use the shared dwell for the history rail, reply details, title activities and the temporary sidebar. An NSH hint can follow the pointer or keyboard focus. A click must remain usable without waiting for a preview. Pressing Escape dismisses the active dialog before the underlying workspace handles the key. The permission button keeps its shield and position. Its hint and accessible name identify a saved draft choice.
+
+Keep a control in place when its label changes. The [Reset Card](../operations/reset-cards.md) keeps the date in the layout as the countdown, spinner and checkmark replace it. The hint and accessible name identify the expiry throughout. In Settings, Escape cancels the selection before it closes the panel.
 
 Choose material separately for the window, input area, overlays and menu bar. Liquid Glass uses NSH’s native glass effect with a regular or clear finish. Classic glass tints a backdrop beneath the content. An explicit macOS backdrop takes precedence over a glass effect, so keep the material paths separate. Text and selection must stay opaque.
 

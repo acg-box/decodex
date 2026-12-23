@@ -5,7 +5,7 @@ description: "Service-owned account effects, synchronous routing and exact crede
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T04:09:26.741Z
+    at: 2026-12-23T05:44:39.123Z
 sources:
   - id: openwiki-source-230c7c1843682509316cd745
     resource: repo://apps/decodex-cli/tests/account_route_process.rs
@@ -33,7 +33,7 @@ sources:
     resource: repo://database/src/account_lifecycle.rs
   - id: openwiki-source-dc8958560b1230967470835f
     resource: repo://database/src/schema.rs
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-23T05:44:39.123Z" }
 ---
 
 # Account lifecycle authority
@@ -64,7 +64,7 @@ A generation-bound refresh callback may return a registry successor only for the
 
 ## Recovery and controls
 
-Enable/disable, order, selection, logout and manual recovery are service-owned operations. Durable state must survive restart; a timeout after a provider effect is not a fresh attempt authorization. Shared sign-in changes, ordinary conversation account continuity, Agent account rotation, Reset Card redemption and weekly activation have different state owners and must not be conflated.
+Enable/disable, order, selection, logout and manual recovery are service-owned operations. A restart preserves the operation record. After a timeout, check the original operation before you consider a new attempt. Shared sign-in changes, ordinary conversation account continuity, Agent account rotation, Reset Card redemption and weekly activation have different state owners and must not be conflated.
 
 An explicit logout can recover from a refresh that was rejected by the provider or from access rejected after refresh. It reuses the exact recovery-operation link used by verified reauthentication. Preparation and commit require the same account revision and credential binding. The failed refresh keeps its original reason and becomes superseded only after the logout commits. Pending effects and ambiguous provider outcomes remain blocked.
 

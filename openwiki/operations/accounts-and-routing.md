@@ -5,7 +5,7 @@ description: "Service-owned account routing, usage credits, quota recovery, and 
 tags: [decodex, accounts, operations, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T09:51:36.151Z
+    at: 2026-12-23T05:44:39.123Z
 sources:
   - id: openwiki-source-96374b161003fb4874b09534
     resource: repo://apps/decodex-cli/src/account.rs
@@ -15,6 +15,10 @@ sources:
     resource: repo://apps/decodex-client/src/accounts.rs
   - id: openwiki-source-468a746529736fa47323a49d
     resource: repo://apps/decodex-client/src/accounts/activity.rs
+  - id: openwiki-source-7c6f8b66f25c1483741cc782
+    resource: repo://apps/decodex-client/src/accounts/cards.rs
+  - id: openwiki-source-0de043f8223c2edf42e7974b
+    resource: repo://apps/decodex-client/src/accounts/cards/checks.rs
   - id: openwiki-source-9b3f5b35f07158742ee02291
     resource: repo://apps/decodex-client/src/accounts/service.rs
   - id: openwiki-source-10d75baaa70fb73da48a3517
@@ -73,7 +77,7 @@ sources:
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-c149198a5b43c9fffa1c7640
     resource: repo://database/tests/conversation_restart.rs
-generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
+generated: { by: "codex", at: "2026-12-23T05:44:39.123Z" }
 ---
 
 # Account routing and recovery
@@ -150,7 +154,9 @@ Settings and Menu Bar show controls to switch the Codex sign-in, enable or disab
 
 Each account has independent expanded state. Opening one account does not close another. Details include the saved activity metrics, usage graph and Reset Cards when available.
 
-The client places the compact divided list in one shared Settings panel. The header uses a primary Add account action. Each summary aligns the account identity with its controls. The short `5h` and `7d` quota meters appear below the summary, with a **Credits** row when the provider reports a positive balance. Labels, percentages and local reset timestamps retain stable columns. A not-applicable window has no row, matching Menu Bar. Unknown usage retains its row with a placeholder; it does not become a fake zero-percent value. Both views show the local reset date and time and pad single-digit calendar days with a digit-width space. On macOS, Foundation supplies the system hour-cycle preference, locale and time zone for quota reset and Reset Card expiry labels. Quoted locale words stay literal. This changes presentation only; it does not change the native reset instant or quota evidence.
+The meters can use a newer reading from the card inventory if the account and revision match. An unconfirmed reset stays attached to its account even when the row is closed. In Menu Bar, open **Account status** for the explanation. In Settings, read the message in the row. See [Reset Cards](reset-cards.md) for confirmation and recovery.
+
+The client places the compact divided list in one shared Settings panel. The header uses a primary Add account action. Each summary aligns the account identity with its controls. The short `5h` and `7d` quota meters appear below the summary, with a **Credits** row when the provider reports a positive balance. Labels, percentages and local reset timestamps retain stable columns. A not-applicable window has no row, matching Menu Bar. Unknown usage retains its row with a dash. Both views show the local reset date and time and pad single-digit calendar days with a digit-width space. On macOS, Foundation supplies the system hour-cycle preference, locale and time zone for quota reset and Reset Card expiry labels. Quoted locale words stay literal. The reset instant and quota evidence stay unchanged.
 
 Settings and Menu Bar share the usage chart’s blue-gray for affirmative account controls and healthy quota meters. Both views use the same color for their usage charts. Warning and critical quota states retain their own colors.
 

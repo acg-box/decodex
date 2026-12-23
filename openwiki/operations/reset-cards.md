@@ -5,18 +5,32 @@ description: "Account details disclosure, explicit card confirmation, and durabl
 tags: [decodex, accounts, operations, reset-cards]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T09:51:36.151Z
+    at: 2026-12-23T05:44:39.123Z
 sources:
+  - id: openwiki-source-1c26d6a6c6ca0bf8e6f81960
+    resource: repo://apps/decodex-client/examples/workspace.rs
+  - id: openwiki-source-e60f916cc1f3591e038453b0
+    resource: repo://apps/decodex-client/examples/workspace/accounts.rs
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs
   - id: openwiki-source-468a746529736fa47323a49d
     resource: repo://apps/decodex-client/src/accounts/activity.rs
   - id: openwiki-source-7c6f8b66f25c1483741cc782
     resource: repo://apps/decodex-client/src/accounts/cards.rs
+  - id: openwiki-source-0de043f8223c2edf42e7974b
+    resource: repo://apps/decodex-client/src/accounts/cards/checks.rs
+  - id: openwiki-source-7eb1f2d80cf296269e624ba4
+    resource: repo://apps/decodex-client/src/accounts/cards/receipt.rs
+  - id: openwiki-source-206304a6393cfea6baea6483
+    resource: repo://apps/decodex-client/src/accounts/cards/strip.rs
   - id: openwiki-source-1beccff93448effe69dc3a47
     resource: repo://apps/decodex-client/src/accounts/journal.rs
   - id: openwiki-source-9b3f5b35f07158742ee02291
     resource: repo://apps/decodex-client/src/accounts/service.rs
+  - id: openwiki-source-11b45efed81072ca9b970974
+    resource: repo://apps/decodex-client/src/menu.rs
+  - id: openwiki-source-0065b7ba52ef388a466ae5a2
+    resource: repo://apps/decodex-client/src/settings.rs
   - id: openwiki-source-6230c010baca677fa60c32c1
     resource: repo://crates/decodex-protocol/src/client.rs
   - id: openwiki-source-d99870a603f95fac1e865fb2
@@ -25,27 +39,33 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_observation.rs
   - id: openwiki-source-b931569075c8af059aefa4d2
     resource: repo://database/src/reset_cards.rs
-generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
+generated: { by: "codex", at: "2026-12-23T05:44:39.123Z" }
 ---
 
-> Current scope: Reset Card redemption is available in Accounts and the explicit CLI, with durable account-scoped recovery. The embedded schema owns the redemption ledger and separate weekly activation records. The source/release comparison below is a version-bound implementation receipt, not a statement of the currently installed Codex version. Quota refill animation displays confirmed results; it does not redeem a card. See [Weekly activation](quota-activation.md).
+> The service records each redemption separately from [weekly activation](quota-activation.md). The client displays the result and reads the current allowance.
 
 # Reset Card operation
 
-Reset Cards are required Decodex functionality. They are not part of the retired
-Managed Repository or GitHub effect layers.
+Select a card in Accounts, Menu Bar or the CLI to reset an account’s usage limits. Redemption is permanent.
+
 
 ## Find and use a card
 
-Select an account name in Settings or Menu Bar to see its activity and Reset Cards. You can open multiple accounts. The drag handle changes account order.
+Open the account name in Settings or Menu Bar. The activity graph and dates share this control. You can keep more than one account open. To reorder accounts, drag the separate handle.
 
-Check the account and local expiry. Select the card once. The same card now shows **Use card** and the seconds left. Press it again in the same panel before the five seconds expire. To cancel, let the countdown expire. The client checks the account revision, card and eligibility again. You cannot undo redemption.
+1. Find **Reset cards** in Settings or **Reset** in Menu Bar. Check the local expiry or **No expiry**. In a narrow menu, use the arrows or scroll sideways. The first press on a partly visible date brings it into view.
+2. Press the date. The same button shows **Confirm** and a five-second countdown. To cancel, press Escape, close the row or wait for the countdown to end.
+3. Check the account and the expiry. Press the same button again in the same view before the countdown ends. The client checks the account revision, date and eligibility again before dispatch.
+
+The date frame shows **Using…** during dispatch and **Wait…** while the service confirms the request. Hover over the status to see the expiry. A successful reset shows a checkmark and **Used** for 1.2 seconds. The list then uses the current inventory. The quota bars animate only a confirmed increase for the matching request. Reading an old receipt does not repeat the effect.
+
+A refusal identifies the date, even if you scrolled to another card. The refused date stays disabled until a complete inventory arrives. Other eligible cards remain available. A disappearing message does not unlock the refused date. **No reset cards available** requires a complete inventory that reports zero cards.
 
 There is no separate Reset Cards expand button or manual refresh button in the compact account details. Inventory and operation-state reads remain service-backed. The CLI offers `reset-card list`, `use`, and `status`. The `use` command requires an explicit account revision, descriptor, and request key.
 
 Expanding an account requests its inventory and latest operation through the service. Observation changes trigger a refresh. An unresolved prior request can block use even when inventory is available. **Checking reset cards…** can appear while the client checks the inventory. The initial check can retry for up to 20 seconds. An incomplete inventory and an unavailable prior result have separate messages.
 
-Check the account details for incomplete inventory and pending operations. Closing a view does not change the service receipt.
+If the status is uncertain, check this account before you try another card. Closing the menu does not cancel a submitted request. See [account status](accounts-and-routing.md#account-rows-and-details).
 
 ## Ownership and safety
 
@@ -76,11 +96,11 @@ Settings and Menu Bar use the same Rust controls and reset client. Before dispat
 
 The existing journal is `~/Library/Application Support/Decodex/reset-card-pending-v1.json`. Its schema is `decodex/reset-card-pending/2`, and it can hold up to 64 saved attempts. The Rust journal validates identities and ownership, detects duplicate targets, and replaces the file atomically. Unknown schemas, inconsistent records and unsafe file permissions block writes. Valid records in a damaged document can still identify the requests to check.
 
-After a restart, expanding the account reads pending records for the selected profile and server. The client checks the original request key. It keeps the record for missing, ambiguous and unavailable results.
+At startup and on account refresh, the client checks pending records for the selected profile and server, even with the rows closed. It checks the original request key. A missing, ambiguous or unavailable result keeps that record. A confirmed terminal result, a rejection or a definite failure before dispatch releases the exact record. Recovery never submits another redemption.
 
-Run `cargo +stable test --locked -p decodex-client --bin decodex-client accounts::` to check journal ownership, overlapping requests and uncertain results. Use isolated fixtures for interaction checks.
+Run `cargo +stable test --locked -p decodex-client --bin decodex-client accounts::` to check journal ownership, overlapping requests and uncertain results. Use isolated fixtures for interaction checks. The workspace example accepts `--accounts --cards --sample-resets`. North Lab simulates a reset and South Lab simulates an unavailable card. Use only an isolated client profile and home directory.
 
-The current schema owns pending operations and redemption evidence. Preserve that evidence; never clear it to force another attempt. A retired upgrade chain is not needed for current operation recovery.
+Preserve the operation and its evidence for recovery. Never remove the journal or ledger to force a retry.
 
 ## Provider contract and validation boundary
 

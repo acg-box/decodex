@@ -5,10 +5,12 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T04:56:08.007Z
+    at: 2026-12-23T05:44:39.123Z
 sources:
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs
+  - id: openwiki-source-7c6f8b66f25c1483741cc782
+    resource: repo://apps/decodex-client/src/accounts/cards.rs
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs
   - id: openwiki-source-02d3ae9f81df3d07c13f659c
@@ -145,7 +147,7 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-generated: { by: "codex", at: "2026-12-23T04:56:08.007Z" }
+generated: { by: "codex", at: "2026-12-23T05:44:39.123Z" }
 ---
 
 # Model selection and settings ownership
@@ -185,7 +187,7 @@ Appearance uses one page scroll area for all theme previews. Preview cards wrap 
 
 In **Appearance > Materials**, choose **Thin**, **Classic Glass** or **Liquid Glass** independently for the window, input bar and overlays. Menu bar cards offer **Thin** and **Liquid Glass**. The Thin window uses an opaque matte from the selected theme. Classic Glass uses macOS blur. **Frosted** applies the full effect. **Soft** lets more of the background show through while keeping text and controls at full opacity. The input bar shows its blur control when Classic Glass is selected. Window, overlay and menu bar Liquid Glass finishes offer **Regular** and **Clear**.
 
-Use Escape, Command-W or a click outside the Settings overlay to close it and return to the workspace.
+Use Escape, Command-W or a click outside the Settings overlay to close it and return to the workspace. Escape dismisses the active control first. If a Reset Card shows a confirmation countdown, Escape cancels the selection and leaves Settings open. It cannot cancel an operation already sent to the service.
 
 The Permissions menu shows each mode and its scope. Check the selected mode before sending the first text or starting Live.
 
@@ -252,7 +254,7 @@ Plugin installation and selection are configured in Codex. Maintenance of the cu
 
 Settings uses 11.5-point labels and control text, 10.5-point help, 12-point section headings and 14-point page titles.
 
-In **Accounts**, the arrows change the shared Codex sign-in. Decodex account routing and the order of enabled accounts are separate. **Show emails** and **Add account** appear in the account toolbar.
+In **Accounts**, the arrows change the shared Codex sign-in. Decodex account routing and the order of enabled accounts are separate. **Show emails** and **Add account** appear in the account toolbar. Select the account name to see activity and [Reset Cards](../operations/reset-cards.md).
 
 Context defaults shows a quiet connection explanation before a conversation has a native binding. It does not issue a doomed read or show a Retry warning in that state. Once connected, a read failure uses one setting row with its explanation and adjacent Retry action.
 

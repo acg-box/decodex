@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T04:56:08.007Z
+    at: 2026-12-23T05:44:39.123Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -15,6 +15,10 @@ sources:
     resource: repo://apps/decodex-client/examples/workspace.rs
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs
+  - id: openwiki-source-7c6f8b66f25c1483741cc782
+    resource: repo://apps/decodex-client/src/accounts/cards.rs
+  - id: openwiki-source-206304a6393cfea6baea6483
+    resource: repo://apps/decodex-client/src/accounts/cards/strip.rs
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
@@ -29,6 +33,8 @@ sources:
     resource: repo://apps/decodex-client/src/drafts.rs
   - id: openwiki-source-a303e583deb226f4fb761e85
     resource: repo://apps/decodex-client/src/islands/progress.rs
+  - id: openwiki-source-350ef4e07d325550f8ed30ac
+    resource: repo://apps/decodex-client/src/islands/work.rs
   - id: openwiki-source-82eabf80f5f4afad5a926220
     resource: repo://apps/decodex-client/src/main.rs
   - id: openwiki-source-11b45efed81072ca9b970974
@@ -63,6 +69,8 @@ sources:
     resource: repo://apps/decodex-client/src/timeline.rs
   - id: openwiki-source-f9c6906c95f70fcf230237eb
     resource: repo://apps/decodex-client/src/timeline/pacing.rs
+  - id: openwiki-source-adbdf2b821428f511bc84beb
+    resource: repo://apps/decodex-client/src/timeline/pages.rs
   - id: openwiki-source-6d566beb651dcc5e503d72fd
     resource: repo://apps/decodex-client/src/timeline/reveal.rs
   - id: openwiki-source-cfabe04ed4c32f00297645db
@@ -133,7 +141,7 @@ sources:
     resource: repo://database/src/agent_process/tests/restoration.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
     resource: repo://database/src/works/overview.rs
-generated: { by: "codex", at: "2026-12-23T04:56:08.007Z" }
+generated: { by: "codex", at: "2026-12-23T05:44:39.123Z" }
 ---
 
 # Desktop workspace and native glass
@@ -159,6 +167,8 @@ A dotted line in **Links** shows an unfinished prerequisite. The arrow points to
 Use **Frame agents** to fit the graph. Switching between Tree, Radial and Grouped fits the agents into the Dock and restores any positions you set in that layout and view. Use **Reset zoom to 100%** to read a name. In a narrow Dock, open **Graph options** for layout choices. **Show legend** adds a key below the graph.
 
 Usage is hidden by default. Open **Graph options** to show one recorded metric. A metric without samples is disabled. An agent with no measurement has no counter. The share bar appears only when at least two agents have positive token counts or durations and there is room for it.
+
+The activity indicator uses the current Codex thread total. If the total is missing, it can use a recorded total from a turn in that thread. It excludes entries from a previous Assistant thread. When agents are active and no generation rate is available, the indicator shows the active count.
 
 Command-J reopens the split Dock. The Agents graph keeps your zoom and manual placements. The task disclosure above the composer returns to its previous state when the Dock closes. Its height changes with the Dock so the conversation can keep its position during the transition. When the expanded Dock covers the conversation, assistive technologies skip the covered controls and keep the composer accessible.
 
@@ -197,6 +207,8 @@ Choose **Settings → Agents → New conversations → Permissions** to change t
 ## Menu focus and account motion
 
 Keep the account header visible when the menu bar roster scrolls. Use the [account routing guide](../operations/accounts-and-routing.md) to check changes to account selection. The service owns credentials and command receipts.
+
+Open the account summary to see its activity and [Reset Cards](../operations/reset-cards.md). Settings can wrap the dates. Menu Bar keeps them in a single row and adds paging controls only on overflow. A partly visible card scrolls into view on the first press. The selected card keeps its position until its result is visible.
 
 ## State and errors
 

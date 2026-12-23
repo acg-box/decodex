@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:974df12ce14f745322a256393170698449a39db92840baf53e5b05cabc9ed47a",
+  "pageVersion": "sha256:78ddbbad8bd7755bc95d9998a92320f15370432a3b5904145f67293bed51acc1",
   "claims": [
     {
       "id": "claim_b70a9c3fa68642d29871a42ed05c1114",
@@ -313,8 +313,8 @@
       "statement": "Workspace dialogs take Escape before the underlying panes. Settings handles its nested interactions separately.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/settings.rs#L250-L267",
-          "version": "repo-lines-v1:sha256:92d9b990f162dcc79bd6c4d2951f8ea4a26ffe9a052b789e50861cb31a768523:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNjM2EyMDc3NGQ1YzJiYjRjNzkwYzE4ODkwYTljNDk0Y2NiNTEwZmM4ZThjMDllYzc0NTE5YmMxNjRmYzc4NGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhNzM0OTJkODk0NmIxZDBmOWQ5YzA0YjcwNGE5MjBmMjRmODllZjdjN2Y3MzExYTg1OTlkMTBjN2Y2MzU4ZDAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE2NGE4MzkxYjE4YjBmMTE1ZTA0NmUyNDdiNjBkNTA2NzIwMDg3MzkwOWM3N2Q0ZWJmN2E2OGJiMzlkYzY3NWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNmY2M2ZTFjYjg1ZjU4MTdhYzEzMTQ0YzM2MDU3YzBmZTc0Y2Y2ZWE0YzU3NTJjYzQwNDFlYTgyMGQ5YjIxN2IifQ"
+          "resource": "repo://apps/decodex-client/src/settings.rs#L250-L271",
+          "version": "repo-lines-v1:sha256:bd503e86d134cb9f2600fbe6067cf1d9c661319875c1d5f640121ddc2b35b1ca:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNjM2EyMDc3NGQ1YzJiYjRjNzkwYzE4ODkwYTljNDk0Y2NiNTEwZmM4ZThjMDllYzc0NTE5YmMxNjRmYzc4NGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhNzM0OTJkODk0NmIxZDBmOWQ5YzA0YjcwNGE5MjBmMjRmODllZjdjN2Y3MzExYTg1OTlkMTBjN2Y2MzU4ZDAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE2NGE4MzkxYjE4YjBmMTE1ZTA0NmUyNDdiNjBkNTA2NzIwMDg3MzkwOWM3N2Q0ZWJmN2E2OGJiMzlkYzY3NWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNmY2M2ZTFjYjg1ZjU4MTdhYzEzMTQ0YzM2MDU3YzBmZTc0Y2Y2ZWE0YzU3NTJjYzQwNDFlYTgyMGQ5YjIxN2IifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/workspace.rs#L198-L221",
@@ -411,10 +411,20 @@
           "version": "repo-lines-v1:sha256:6c8cda6249931b34c9fbcff48ee3fc6940e5dcc37e266f3b31932b7a22d71c7c:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM4ZmM1NmUzOWRlNjQ0ZWM0NDdhZDM2NWYxMTI1YTM5NTBmMTA1MTM3NzZkMDU5NWM3OGFkMzEzNDc3ZGIyMjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYyOTY0MDc5YzNjNWM4MTUyMGVmMzNhMmI5ZDJlMTVhMWI4NGQ3MjgwZGI4NTkwZGNkNjU3NDdlM2UwMTJhNDAifQ"
         }
       ]
+    },
+    {
+      "id": "claim_ca19cf376525469db50c88420d11b13e",
+      "statement": "A Reset Card retains its date frame during confirmation and progress. The expiry stays available on hover and to assistive technology.",
+      "evidence": [
+        {
+          "resource": "repo://apps/decodex-client/src/accounts/cards.rs#L310-L394",
+          "version": "repo-lines-v1:sha256:46109ce3f7024aa656ae93beb7c7aa2bbdebddd54be6f4048eacb87635668072:eyJzZWxlY3RlZExpbmVDb3VudCI6ODUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRlOWVjYWZmNGRlNDczYWMyMGYzNzdkMTk5NGFkZTg0YmUyMWE5YmYyYjBjNDYxZTM2MDEzZDgxMjkxNjU0ZjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiYmIwMDI2ZmE3N2EwNmViYjcxNTk3MTBhODgyNWJkNmM2ZDRiY2IyYTQ3NDIxNTE1OTIwMzRhNzRhYWQxNTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZhM2IzMmQyZGRhMzk4Yjg2YmM0ODM3ZDc4NTlhZGFiYjI3NzgxY2E3OTRmNjQ3NTM5MjY4Y2M5OGMwNThhOGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFiMDZkNWQwYzZjOTY3YzQzNDJhYjU1ZTI1MmM4YTFhZDY1ODljMzM3ZjEyNWRiYTliMzRjZGNmYmVlNmViZjYifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T04:56:08.007Z"
+    "at": "2026-12-23T05:44:39.123Z"
   }
 }
