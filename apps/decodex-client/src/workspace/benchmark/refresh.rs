@@ -1,10 +1,11 @@
 //! Count canvas evaluations and list movements, not display-link requests or captured pixels.
 use std::{
 	cell::{Cell, RefCell},
+	rc::Rc,
 	time::{Duration, Instant},
 };
 
-use nsh_core::prelude::{self, ElementRef, FpsMode};
+use nsh_core::prelude::{self, ElementRef};
 
 use crate::{Client, settings, workspace};
 
@@ -69,15 +70,12 @@ impl Trace {
 	fn finish(name: &str) -> Result<(), &'static str> {
 		let trace = ACTIVE.take().ok_or("No active trace.")?;
 		let duration = trace.start.elapsed().as_micros() as u64;
-		let stats = prelude::perf_stats().ok_or("NSH has no display timing.")?;
 
 		println!(
 			"REFRESH {}",
 			serde_json::json!({
 				"name": name, "wall_us": duration, "updates_us": trace.updates,
-				"frames_us": trace.frames,
-				"nsh_fps": stats.fps, "refresh_hz": stats.refresh_rate,
-				"over_budget": stats.dropped.0,
+				"frames_us": trace.frames, "monitor": prelude::fps_enabled(),
 			})
 		);
 
@@ -97,9 +95,11 @@ pub(super) async fn run(client: Client) -> Result<(), &'static str> {
 	if settings::reduced_motion() {
 		return Err("Motion is reduced. Run without --refresh.");
 	}
+	// Even a hidden NSH monitor keeps the display link running between requests.
+	if prelude::fps_enabled() {
+		return Err("Disable the NSH performance monitor for the display passes.");
+	}
 
-	prelude::set_fps_mode(FpsMode::Hidden);
-	prelude::set_fps_enabled(true);
 	// The fitted 35-item overview can show dots. Use the toolbar's 100% view for actor timing.
 	workspace::show_graph(client);
 	prelude::timer(Duration::from_millis(500)).await;
@@ -123,7 +123,8 @@ pub(super) async fn run(client: Client) -> Result<(), &'static str> {
 	prelude::timer(Duration::from_secs(1)).await;
 
 	let list = client.benchmark_list.get().ok_or("The transcript is not mounted.")?;
-	let previous = Cell::new(None);
+	let offset = Rc::new(Cell::new(None));
+	let previous = offset.clone();
 
 	prelude::watch_scroll(
 		move || list.node(),
@@ -138,6 +139,10 @@ pub(super) async fn run(client: Client) -> Result<(), &'static str> {
 
 	for speed in [600, 1_800] {
 		scroll(list, speed).await?;
+
+		if offset.get().is_none_or(|y| y < 3.9 * speed as f32) {
+			return Err("The transcript did not reach the expected offset.");
+		}
 	}
 
 	Ok(())

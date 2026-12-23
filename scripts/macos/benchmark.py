@@ -142,7 +142,9 @@ def workspace(server):
             raise RuntimeError(problems or f"Fixture exited with code {service.returncode}.")
 
 
-def run_once(binary, server, monitor=False, refresh=False):
+def run_once(binary, server, monitor=False, refresh_hz=None):
+    if monitor and refresh_hz is not None:
+        raise ValueError("Use the hidden NSH monitor only during warm-up.")
     with workspace(server) as home:
         env = {**CLEAN_ENV, "HOME": str(home), "CFFIXED_USER_HOME": str(home),
                "CODEX_HOME": str(home / ".codex"), PROFILE: str(home / ".decodex")}
@@ -150,7 +152,7 @@ def run_once(binary, server, monitor=False, refresh=False):
             env["NSH_FPS"] = "hidden"
         load = os.getloadavg()[0]
         start = time.time_ns() // 1000
-        options = ["--benchmark-refresh"] if refresh else []
+        options = ["--benchmark-refresh"] if refresh_hz is not None else []
         result = subprocess.run(
             [binary, "--headless", "--desktop-benchmark", *options, "-DecodexMenuBarVisible", "hidden"],
             cwd=home, env=env, text=True, capture_output=True, timeout=90, check=True,
@@ -164,13 +166,14 @@ def run_once(binary, server, monitor=False, refresh=False):
         raise ValueError(f"Expected one run and one window. Got {len(runs)} runs and {len(windows)} windows. "
                          + result.stderr)
     run = runs[0]
-    if refresh:
+    if refresh_hz is not None:
         traces = records("REFRESH ")
         if ([trace["name"] for trace in traces] != list(REFRESH)
-                or any("frames_us" not in trace for trace in traces)):
+                or any("frames_us" not in trace or trace.get("monitor") is not False for trace in traces)):
             raise ValueError("The display-paced workload did not complete.")
         run["refresh"] = {trace.pop("name"): trace for trace in traces}
         for name, trace in run["refresh"].items():
+            trace["refresh_hz"] = refresh_hz
             refresh_metrics(name, trace)
     if monitor:
         run["scroll_bounds_us"] = records("SCROLL ")
@@ -186,8 +189,7 @@ def refresh_metrics(name, trace):
     elapsed = trace["wall_us"]
     times = trace["updates_us"]
     hz = trace["refresh_hz"]
-    if (not hz or not math.isfinite(hz) or hz <= 0 or not math.isfinite(trace["nsh_fps"])
-            or trace["nsh_fps"] < 0 or not 0 <= trace["over_budget"] <= 1
+    if (type(hz) not in (int, float) or not math.isfinite(hz) or hz <= 0
             or type(elapsed) is not int or elapsed < 3_900_000
             or len(times) < 2 or any(type(t) is not int for t in times)
             or times[0] < 0 or times[-1] > elapsed or any(a > b for a, b in zip(times, times[1:]))):
@@ -199,19 +201,30 @@ def refresh_metrics(name, trace):
                 or any(a > c or b > d for (a, b), (c, d) in zip(frames, frames[1:]))):
             raise ValueError(f"Invalid {name} display callback timing.")
     gaps = sorted(b - a for a, b in zip(times, times[1:]))
-    return dict(updates_s=len(times) * 1_000_000 / elapsed, refresh_hz=hz,
-                p95_ms=gaps[math.ceil(len(gaps) * 0.95) - 1] / 1000,
-                max_gap_ms=gaps[-1] / 1000,
-                long_pct=100 * sum(gap * hz > 1_500_000 for gap in gaps) / len(gaps),
-                nsh_fps=trace["nsh_fps"], over_pct=100 * trace["over_budget"])
+    stats = dict(updates_s=len(times) * 1_000_000 / elapsed, refresh_hz=hz,
+                 p95_ms=gaps[math.ceil(len(gaps) * 0.95) - 1] / 1000,
+                 max_gap_ms=gaps[-1] / 1000,
+                 long_pct=100 * sum(gap * hz > 1_500_000 for gap in gaps) / len(gaps))
+    if "nsh_fps" in trace:
+        # Older reports used an always-running display link. Keep them identifiable in history.
+        if not math.isfinite(trace["nsh_fps"]) or trace["nsh_fps"] < 0 or not 0 <= trace["over_budget"] <= 1:
+            raise ValueError(f"Invalid {name} monitor snapshot.")
+        return dict(stats, nsh_fps=trace["nsh_fps"], over_pct=100 * trace["over_budget"])
+    if trace.get("monitor") is not False or "frames_us" not in trace:
+        raise ValueError(f"Missing unmonitored {name} display callbacks.")
+    return dict(stats, callbacks_s=len(trace["frames_us"]) * 1_000_000 / elapsed)
 
 
 def refresh_summary(samples):
     result = {}
+    keys = None
     for name in REFRESH:
         rows = [refresh_metrics(name, sample["refresh"][name]) for sample in samples]
+        keys = keys or rows[0].keys()
+        if any(row.keys() != keys for row in rows):
+            raise ValueError("The NSH monitor setting changed between launches.")
         result[name] = {}
-        for key in rows[0]:
+        for key in keys:
             aggregate = max if key == "max_gap_ms" else statistics.median
             result[name][key] = round(aggregate(r[key] for r in rows), 3)
     return result
@@ -327,12 +340,21 @@ def compare(reference, host):
             samples = reference["samples"]
             recorded = medians(samples)
             if "refresh" in reference or any("refresh" in sample for sample in samples):
-                if reference.get("refresh") != refresh_summary(samples):
+                if (reference.get("refresh") != refresh_summary(samples)
+                        or any("callbacks_s" in row and row["refresh_hz"] != environment.get("refresh_hz")
+                               for row in reference["refresh"].values())):
                     raise ValueError("The saved display measurements do not match the samples.")
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError("Incomplete baseline samples.") from error
         if recorded != baseline:
             raise ValueError("The saved medians do not match the baseline samples.")
+    elif "refresh" in reference:
+        rates = reference["refresh"]
+        if (not isinstance(rates, dict) or rates.keys() != set(REFRESH)
+                or any(not isinstance(row, dict) or type(row.get("updates_s")) not in (int, float)
+                       or not math.isfinite(row["updates_s"]) or row["updates_s"] <= 0
+                       for row in rates.values())):
+            raise ValueError("Missing or invalid display update rates.")
     changed = {k for k in host if environment.get(k) != host[k]}
     if changed:
         message = "Baseline environment differs in " + ", ".join(sorted(changed)) + "."
@@ -355,13 +377,21 @@ def local_reports(directory, host):
             continue
 
 
-def find_baseline(option, directory, host):
+def comparable_refresh(report):
+    return "refresh" in report and "nsh_fps" not in report["refresh"]["graph"]
+
+
+def find_baseline(option, directory, host, refresh=False):
     if option:
         path = REFERENCE if option == "gpui" else Path(option)
         report = json.loads(path.read_text())
         compare(report, host)
         return path, report
-    return next(local_reports(directory, host), (None, None))
+    matches = local_reports(directory, host)
+    latest = next(matches, (None, None))
+    if refresh and latest[1] and not comparable_refresh(latest[1]):
+        return next((item for item in matches if comparable_refresh(item[1])), latest)
+    return latest
 
 
 def history(directory, host):
@@ -381,6 +411,8 @@ def history(directory, host):
               f"{values['scroll_ack_p95_ms']:>9.2f}{worst:>11.2f}{values['scroll_cpu_ms']:>15.1f}"
               f"{values['reading_mib']:>13.1f}{values['peak_mib']:>10.1f}{gap:>9}")
         if "refresh" in report:
+            if not comparable_refresh(report):
+                print("  NSH monitor on during display passes. Excluded from display baselines.")
             print("  Updates/s   " + "   ".join(f"{k} {report['refresh'][k]['updates_s']:.1f}" for k in REFRESH))
             print("  Lowest/s    " + "   ".join(f"{k} {lowest_rate(samples, k):.1f}" for k in REFRESH))
             print("  Max gap ms  " + "   ".join(f"{k} {report['refresh'][k]['max_gap_ms']:.2f}" for k in REFRESH))
@@ -407,6 +439,28 @@ def show(current, baseline, runs=()):
                 change = f"{value / before - 1:+.1%}" if before else "n/a"
             item += f"{before:>14.2f}{change:>11}"
         print(item)
+
+
+def show_refresh(report):
+    baseline = report.get("baseline", {})
+    rates = baseline.get("refresh")
+    hz = report["environment"]["refresh_hz"]
+    print(f"Display passes at a target of {hz} Hz with the NSH monitor off. Medians except Lowest/s and Max gap.")
+    print("Lowest/s is the slowest complete pass. Long gaps exceed 1.5 target periods. Counts do not measure display FPS.")
+    if rates:
+        print(f"Base/s shows {baseline.get('renderer', 'prior')} component updates.")
+        if baseline.get("renderer") == "GPUI":
+            print("GPUI can skip unchanged graph pixels. Scroll counts use list offsets at different rendering stages.")
+    column = "    Base/s" if rates else ""
+    print(f"Component      Updates/s{column}   Lowest/s    Gap P95 ms   Max gap ms   Long gaps   Callbacks/s")
+    for name, row in report["refresh"].items():
+        low = lowest_rate(report["samples"], name)
+        previous = f"{rates[name]['updates_s']:>10.1f}" if rates else ""
+        print(f"{name:<14}{row['updates_s']:>10.1f}{previous}{low:>11.1f}"
+              f"{row['p95_ms']:>14.2f}{row['max_gap_ms']:>13.2f}{row['long_pct']:>11.1f}%"
+              f"{row['callbacks_s']:>14.1f}")
+    if detail := longest_gap(report["samples"]):
+        print(detail)
 
 
 def main():
@@ -436,7 +490,7 @@ def main():
         return history(reports, host)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     commit = output("git", "rev-parse", "HEAD")
-    path, baseline = find_baseline(args.baseline, reports, host)
+    path, baseline = find_baseline(args.baseline, reports, host, args.refresh)
     dest = args.output or reports / f"{stamp}-{commit[:10]}.json"
     if dest.exists():
         parser.error(f"{dest} already exists.")
@@ -447,6 +501,12 @@ def main():
         # Keep the comparison interpretable even if the original report moves.
         report["baseline"] = {k: baseline[k] for k in ("renderer", "revision", "dirty", "started", "median")
                               if k in baseline}
+        if args.refresh and comparable_refresh(baseline):
+            report["baseline"]["refresh"] = baseline["refresh"]
+            if "refresh_started" in baseline:
+                report["baseline"]["refresh_started"] = baseline["refresh_started"]
+        elif args.refresh:
+            print("No comparable display passes in the baseline. Comparing standard metrics only.")
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / ".desktop-benchmark.lock").open("a") as lock:
         try:
@@ -467,7 +527,7 @@ def main():
                 print("Warning. The NSH monitor did not report any frames.", file=sys.stderr)
             for index in range(count):
                 print(f"Sample {index+1} of {count}", flush=True)
-                result, _ = run_once(binary, server, refresh=args.refresh)
+                result, _ = run_once(binary, server, refresh_hz=host["refresh_hz"] if args.refresh else None)
                 report["samples"].append(result)
     if environment() != host or any(run["window"]["scale"] != host["scale"] for run in report["samples"]):
         raise ValueError("The display or system settings changed during the run.")
@@ -480,15 +540,7 @@ def main():
         stream.write(data + "\n")
     show(report["median"], baseline["median"] if baseline else None, report["samples"])
     if args.refresh:
-        print("Display-paced passes after scoring. Medians except Lowest/s and Max gap.")
-        print("Lowest/s is the slowest complete pass. Long gaps exceed 1.5 refresh intervals.")
-        print("Component      Updates/s   Lowest/s    Gap P95 ms   Max gap ms   Long gaps   NSH FPS   Link Hz   Over budget")
-        for name, row in report["refresh"].items():
-            low = lowest_rate(report["samples"], name)
-            print(f"{name:<14}{row['updates_s']:>10.1f}{low:>11.1f}"
-                  f"{row['p95_ms']:>14.2f}{row['max_gap_ms']:>13.2f}{row['long_pct']:>11.1f}%"
-                  f"{row['nsh_fps']:>10.1f}{row['refresh_hz']:>10.1f}{row['over_pct']:>12.1f}%")
-        print(longest_gap(report["samples"]))
+        show_refresh(report)
     print(dest)
 
 

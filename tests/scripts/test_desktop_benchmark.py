@@ -48,22 +48,43 @@ class DesktopBenchmarkTests(unittest.TestCase):
                 bench.refresh_metrics("working", dict(trace, **change))
 
     def test_history_verifies_display_summaries_against_all_passes(self):
+        host = dict(refresh_hz=100)
         trace = dict(wall_us=4_000_000, updates_us=list(range(0, 4_000_000, 10_000)),
-                     refresh_hz=100, nsh_fps=100, over_budget=0)
+                     refresh_hz=100, monitor=False, frames_us=[[t, t] for t in range(0, 4_000_000, 10_000)])
         rows = [dict(sample(), refresh=dict.fromkeys(bench.REFRESH, trace))]
-        report = dict(renderer="NSH", suite=bench.SUITE, environment={}, samples=rows,
+        report = dict(renderer="NSH", suite=bench.SUITE, environment=host, samples=rows,
                       median=bench.medians(rows), refresh=bench.refresh_summary(rows))
+        with self.assertRaisesRegex(ValueError, "Incomplete baseline"):
+            bench.compare(dict(report, environment=dict(refresh_hz=60)), dict(refresh_hz=60))
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()) as out:
             folder = Path(tmp)
             good = folder / "20250101T120000Z-good.json"
             good.write_text(json.dumps(report))
             for day, change in enumerate([dict(refresh={}), dict(samples=[sample()]), dict(refresh=None)], 2):
                 (folder / f"2025010{day}T120000Z-bad.json").write_text(json.dumps(dict(report, **change)))
-            bench.history(folder, {})
+            bench.history(folder, host)
             self.assertIn("scroll_1800 100.0", out.getvalue())
             self.assertIn("Lowest/s", out.getvalue())
             self.assertIn("Max gap ms", out.getvalue())
             self.assertNotIn("bad", out.getvalue())
+            old = dict(trace, nsh_fps=100, over_budget=0)
+            del old["monitor"]
+            monitored = [dict(sample(), refresh=dict.fromkeys(bench.REFRESH, old))]
+            stored = dict(report, samples=monitored, refresh=bench.refresh_summary(monitored))
+            (folder / "20250105T120000Z-monitored.json").write_text(json.dumps(stored))
+            bench.history(folder, host)
+            self.assertIn("NSH monitor on", out.getvalue())
+            with self.assertRaisesRegex(ValueError, "monitor setting changed"):
+                bench.refresh_summary(rows + monitored)
+            self.assertEqual(bench.find_baseline(None, folder, host, refresh=True)[0], good)
+            plain = folder / "20250106T120000Z-plain.json"
+            plain.write_text(json.dumps(dict(renderer="NSH", suite=bench.SUITE, environment=host,
+                                             samples=[sample()], median=bench.medians([sample()]))))
+            self.assertEqual(bench.find_baseline(None, folder, host)[0], plain)
+            self.assertEqual(bench.find_baseline(None, folder, host, refresh=True)[0], good)
+            self.assertEqual(bench.find_baseline(plain, folder, host, refresh=True)[0], plain)
+            good.unlink()
+            self.assertEqual(bench.find_baseline(None, folder, host, refresh=True)[0], plain)
 
     def test_requested_refresh_requires_all_four_passes(self):
         row = sample()
@@ -76,8 +97,21 @@ class DesktopBenchmarkTests(unittest.TestCase):
             patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, data)) as launch,
             self.assertRaisesRegex(ValueError, "display-paced workload"),
         ):
-            bench.run_once("client", "server", refresh=True)
+            bench.run_once("client", "server", refresh_hz=165)
         self.assertIn("--benchmark-refresh", launch.call_args.args[0])
+
+    def test_monitor_cannot_keep_the_display_link_running_in_scored_passes(self):
+        with self.assertRaisesRegex(ValueError, "only during warm-up"):
+            bench.run_once("client", "server", monitor=True, refresh_hz=165)
+        trace = dict(wall_us=4_000_000, updates_us=[5, 15, 25], refresh_hz=165, monitor=False,
+                     frames_us=[[0, 3], [4, 10], [11, 18], [20, 25]])
+        result = bench.refresh_metrics("working", trace)
+        self.assertEqual(result["updates_s"], 0.75)
+        self.assertEqual(result["callbacks_s"], 1)
+        self.assertNotIn("nsh_fps", result)
+        for state in (True, None):
+            with self.assertRaisesRegex(ValueError, "unmonitored"):
+                bench.refresh_metrics("working", dict(trace, monitor=state))
 
     def test_motion_counts_visible_changes_within_each_scroll_pass(self):
         bounds = [10_000, 90_000, 550_000, 650_000]
