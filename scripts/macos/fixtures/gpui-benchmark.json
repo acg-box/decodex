@@ -69,5 +69,36 @@
     "live_cpu_pct": [23.27918056462099, 20.506616151354166, 23.731902740810426, 20.638762854702158, 23.776546010612268, 20.836203565727512],
     "graph_mib": [417.8136215209961, 416.0948486328125, 418.6261215209961, 418.2354507446289, 419.5010986328125, 412.4542236328125],
     "graph_cpu_pct": [25.738376869815347, 22.432113644745332, 24.63749136952143, 22.6529937205221, 26.145002389835707, 24.55515232438046]
+  },
+  "refresh_started": "2026-12-23T10:06:12.746624+00:00",
+  "refresh_scenario_sha256": "ea1580885e54baccc7dcb228c0b37f18c662a1cda8719eac2dd708a3a98a2ea0",
+  "refresh_sample_count": 6,
+  "refresh_method": [
+    "Use six GPUI launches from the first complete display experiment on the same Mac. Exclude the warm-up.",
+    "Run one client at a time. The NSH monitor ran only in separate NSH processes. Use only the GPUI observations here.",
+    "Use native display callbacks for scrolling. Record each component for four seconds per launch.",
+    "Count graph actor paints at 100% zoom and Working indicator paints. GPUI can skip unchanged graph pixels.",
+    "Count changed GPUI transcript offsets at prepaint for each speed in points per second. NSH observes offset changes on the list.",
+    "Divide each count by the elapsed time in seconds. These rates do not measure physical display FPS."
+  ],
+  "refresh": {
+    "graph": {
+      "updates_s": 35.909
+    },
+    "working": {
+      "updates_s": 120.002
+    },
+    "scroll_600": {
+      "updates_s": 119.713
+    },
+    "scroll_1800": {
+      "updates_s": 119.865
+    }
+  },
+  "refresh_measurements": {
+    "graph": [36.361960905910934, 36.59057486531184, 35.16500618006279, 36.659332306373265, 35.455131531047456, 35.40757737116691],
+    "working": [120.01981665938352, 119.99795125449077, 120.00320337093187, 120.00078836276762, 119.98956439307187, 120.01440172820739],
+    "scroll_600": [119.69873901501681, 119.61062372070944, 119.86338570614143, 119.72740145297576, 119.67364821244047, 119.9858716636116],
+    "scroll_1800": [119.96928786230725, 119.07219544415302, 119.88074862530497, 119.8486012544653, 119.73518277113207, 119.9651201413189]
   }
 }

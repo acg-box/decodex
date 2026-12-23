@@ -262,6 +262,46 @@ class DesktopBenchmarkTests(unittest.TestCase):
         for name, values in report["measurements"].items():
             self.assertEqual(len(values), report["sample_count"])
             self.assertEqual(round(statistics.median(values), 3), report["median"][name])
+        self.assertNotEqual(report["refresh_started"], report["started"])
+        for name in bench.REFRESH:
+            values = report["refresh_measurements"][name]
+            self.assertEqual(len(values), report["refresh_sample_count"])
+            self.assertEqual(round(statistics.median(values), 3), report["refresh"][name]["updates_s"])
+        for change in (None, {}, dict(report["refresh"], graph={}),
+                       dict(report["refresh"], working={"updates_s": float("inf")})):
+            with self.assertRaisesRegex(ValueError, "display update rates"):
+                bench.compare(dict(report, refresh=change), report["environment"])
+
+    def test_refresh_compares_the_archived_rates_and_keeps_their_measurement_date(self):
+        gpui = json.loads(bench.REFERENCE.read_text())
+        trace = dict(wall_us=4_000_000, updates_us=list(range(0, 4_000_000, 10_000)),
+                     refresh_hz=gpui["environment"]["refresh_hz"], monitor=False,
+                     frames_us=[[t, t] for t in range(0, 4_000_000, 10_000)])
+        row = dict(sample(), refresh=dict.fromkeys(bench.REFRESH, trace))
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(bench.os.environ, {"DECODEX_BENCHMARK_DIR": tmp}),
+            patch.object(bench.sys, "platform", "darwin"),
+            patch.object(bench.sys, "argv", ["benchmark", "--refresh", "--samples", "1", "--baseline", "gpui"]),
+            patch.object(bench, "target_directory", return_value=Path(tmp)),
+            patch.object(bench, "environment", return_value=gpui["environment"]),
+            patch.object(bench, "output", side_effect=["a" * 40, ""]),
+            patch.object(bench, "build", return_value=("client", "server")),
+            patch.object(bench, "application", return_value=nullcontext("signed")),
+            patch.object(bench, "active_display", return_value=nullcontext(lambda: None)),
+            patch.object(bench, "run_once", side_effect=[(sample(), [{"fps": 60}]), (row, [])]) as run,
+            redirect_stdout(StringIO()) as out,
+        ):
+            bench.main()
+            report = json.loads(next(Path(tmp).glob("*.json")).read_text())
+        self.assertEqual(report["baseline"]["refresh"], gpui["refresh"])
+        self.assertEqual(report["baseline"]["refresh_started"], gpui["refresh_started"])
+        self.assertEqual(run.call_args_list[0].kwargs, {"monitor": True})
+        self.assertEqual(run.call_args_list[1].kwargs, {"refresh_hz": gpui["environment"]["refresh_hz"]})
+        self.assertIn("Base/s shows GPUI", out.getvalue())
+        for name in bench.REFRESH:
+            line = next(line for line in out.getvalue().splitlines() if line.startswith(name + " "))
+            self.assertEqual(line.split()[1:4], ["100.0", f"{gpui['refresh'][name]['updates_s']:.1f}", "100.0"])
 
     def test_refuse_a_personal_profile_and_stop_the_fixture(self):
         with patch.object(subprocess, "Popen") as launch, patch.object(bench.select, "select") as select:
