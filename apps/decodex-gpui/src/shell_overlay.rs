@@ -118,6 +118,14 @@ impl Shell {
 	}
 
 	pub(super) fn escape_overlay(&mut self, cx: &mut Context<Self>) {
+		if self.overlay == Some(WorkspaceOverlay::Settings)
+			&& self.settings_selected == Destination::Accounts
+			&& self.reset_cards.cancel_confirmation()
+		{
+			cx.notify();
+
+			return;
+		}
 		if self.overlay == Some(WorkspaceOverlay::Catalog(Catalog::Codex))
 			&& self.agent.update(cx, |agent, cx| {
 				agent.cancel_adoption_choice(cx) || agent.dismiss_catalog_batch(cx)

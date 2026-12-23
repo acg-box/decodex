@@ -4,8 +4,8 @@ title: Interface geometry and motion
 description: Reusable layout, activity-island motion, reading spacing and theme rules for the native Decodex desktop.
 tags: [desktop, design, motion, layout]
 verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-21T05:39:46.595Z
+  - by: openwiki/0.11.0
+    at: 2026-12-23T04:04:37.532Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -87,6 +87,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/menubar_panel/usage_chart.rs
   - id: openwiki-source-fca3688e96d92c09b7ba015f
     resource: repo://apps/decodex-gpui/src/native_material_panel.rs
+  - id: openwiki-source-4b6e253ef76717138b4dd66e
+    resource: repo://apps/decodex-gpui/src/shell_reset_cards.rs
   - id: openwiki-source-1291f5243fa6c9cb52149bda
     resource: repo://apps/decodex-gpui/src/shell.rs
   - id: openwiki-source-592957b8edd8a689f738c189
@@ -131,7 +133,7 @@ sources:
     resource: repo://apps/decodex-gpui/src/window_chrome.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-21T05:39:46.595Z" }
+generated: { by: "codex", at: "2026-12-23T03:56:54.377Z" }
 ---
 
 # Interface geometry and motion
@@ -264,7 +266,7 @@ Long titles retain their full text. Hover or keyboard focus starts overflow moti
 
 Conversation rows reveal **Pin** or **Unpin**, **Archive** and **Delete** as three inline icons on hover or keyboard focus. Archived rows reveal only **Restore** and **Delete**. The relative time fades while these actions appear. The first Delete click turns its icon red and applies the shared confirmation nudge; the next click confirms deletion without another prompt. The icon keeps the same 24-point hit target. Leaving the row, pressing Escape or clicking outside cancels. Icon hints use short action names and explain confirmation or unavailable actions when needed. Deletion keeps learned Assistant Memory. Archived rows reuse the native restore and delete paths. Anchor the owner, time and active status tooltip to the complete row through the common hover placement contract so it stays clear of the row and its actions.
 
-Use restrained warm emphasis for requests that need the user. Derive this state from a pending native request, an unanswered native question, or an explicit user decision. Do not classify attention from a displayed label. Returned agent work and ordinary collaboration remain distinct from requests for a user decision. Window controls use fixed-size icons, with names in tooltips and accessibility labels. Collaboration retains a small pending-count badge when its panel is closed; it adds no visible toolbar label.
+Use restrained warm emphasis for requests that need the user. Derive this state from a pending native request, an unanswered native question, or an explicit user decision. Do not classify attention from a displayed label. Returned agent work and ordinary collaboration remain distinct from requests for a user decision. Window controls use fixed-size icons, with names in tooltips and accessibility labels. The Collaboration button uses the same icon-only layout.
 
 ## Hover content and surfaces
 
@@ -277,6 +279,8 @@ Anchor each hint and detail preview to the complete trigger bounds. Movement ins
 Passive hints follow **Overlay material** and **Overlay glass style**, as do rich previews. The native GPUI host measures the hint in the framework tooltip slot and renders its foreground once in a passive material window. It retains one reusable hint host per parent, separate from interactive menus and attached controls. A hint does not take mouse input or keyboard focus. GPUI owns its 500 ms dwell and tooltip lifetime; leaving or removing the control releases it. Opening an explicit popup hides a previous hint. The shared native departure observer clears GPUI’s retained pointer position after `MouseExited`. Both tooltip anchors and interactive popup hosts use it, so a child window cannot retain a stale hover after the pointer leaves. The GPUI fallback uses the same content geometry and outline.
 
 The menu bar shares the GPUI event loop and `HoverHint` implementation. Use hints to explain actions such as dragging an account to reorder it, or to show the value of a usage bar.
+
+Use `status_hint` when the text can change while the pointer stays on the control. For example, the first click on a Reset Card replaces the initial instruction with the account, expiry and confirmation action. The old hint closes immediately. The control keeps keyboard focus. When a Reset Card shows an explanation below the dates, `status_hint_in` uses the combined height of the cards and the explanation. This keeps the result visible when you check the expiry. In a narrow window without a native hint panel, wrap the text within the available width.
 
 Interactive history and metrics previews retain their existing `Popover` and `HoverIntent` owners, content widths and entry dwell. The pointer can enter these previews to inspect their contents. Activity-island and navigation expansion retain the shared sizing and motion contracts. Ordinary hover ink and inline control feedback stay with the control.
 

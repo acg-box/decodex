@@ -46,7 +46,8 @@ use gpui::{
 	Animation, AnimationExt, AnyElement, AnyWindowHandle, App, AppContext as _, AsyncApp,
 	BackgroundExecutor, BoxShadow, ClipboardItem, Context, CursorStyle, Div, Entity, FocusHandle,
 	Focusable, FontWeight, Global, Hsla, KeyBinding, KeyDownEvent, MouseButton, Render, Rgba, Role,
-	SharedString, Stateful, Subscription, Task, WeakEntity, Window, WindowControlArea,
+	ScrollHandle, SharedString, Stateful, Subscription, Task, WeakEntity, Window,
+	WindowControlArea,
 	accesskit::Toggled,
 	ease_in_out,
 	prelude::{
@@ -97,7 +98,6 @@ use crate::{
 	},
 };
 use account_activity::AccountActivity;
-use account_feedback::AccountFeedback;
 use account_identity::Emails;
 use agent_surface::{AgentSurface, ReportOpened, StartupSnapshot, catalog_browser};
 #[cfg(any(test, feature = "visual-capture"))] use decodex_protocol::AccountRoutingControlDto;
@@ -1537,7 +1537,9 @@ impl Shell {
 	}
 
 	fn toggle_account_activity(&mut self, account: EntityId, cx: &mut Context<Self>) {
-		if !self.expanded_accounts.remove(&account) {
+		if self.expanded_accounts.remove(&account) {
+			self.reset_cards.cancel_confirmation_for(&account);
+		} else {
 			self.expanded_accounts.insert(account);
 		}
 
@@ -2265,13 +2267,18 @@ impl Shell {
 		cx.notify();
 	}
 
-	fn leave_settings_section(&self, cx: &mut Context<Self>) {
+	fn leave_settings_section(&mut self, cx: &mut Context<Self>) {
 		self.settings.update(cx, SettingsSurface::close_settings_controls);
 
 		match self.settings_selected {
 			Destination::Health => self.health_query.deactivate(),
-			Destination::Accounts if !self.menu_accounts.visible =>
-				self.set_account_views_active(false, cx),
+			Destination::Accounts => {
+				self.reset_cards.cancel_confirmation();
+
+				if !self.menu_accounts.visible {
+					self.set_account_views_active(false, cx);
+				}
+			},
 			_ => {},
 		}
 	}
@@ -2709,7 +2716,7 @@ impl Render for AccountDrag {
 
 #[derive(Clone)]
 struct AccountRowPresentation {
-	feedback: Option<(String, u32)>,
+	feedback: Option<Feedback>,
 	controls_busy: bool,
 	email: Option<String>,
 	plan: Option<WireText>,
@@ -4015,7 +4022,6 @@ fn account_pool_rows(shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyElement> 
 								.flatten()
 						})
 						.or_else(|| deferred_codex_switch_feedback(shell, account))
-						.map(|feedback| (feedback.message, feedback.tone.color()))
 						.or(account_state),
 					email: shell.account_emails.get(account),
 					plan,
@@ -4056,7 +4062,10 @@ fn account_pool_rows(shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyElement> 
 				})
 				.flex()
 				.flex_col()
-				.children(account_login_replacement(shell, account, cx))
+				.children(
+					account_login_replacement(shell, account, cx)
+						.map(|prompt| prompt.px_3().pb_2().text_size(typography::text_size(12.))),
+				)
 				.child(ui_motion::settings_disclosure(
 					SharedString::from(format!(
 						"account-expansion-{}",
@@ -4071,7 +4080,7 @@ fn account_pool_rows(shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyElement> 
 							.flex()
 							.flex_col()
 							.gap(gpui::px(8.))
-							.child(account_activity::panel(shell, account))
+							.children(account_activity::panel(shell, account))
 							.children(reset_cards::row(shell, account, cx))
 							.into_any_element()
 					},
@@ -4085,7 +4094,7 @@ fn account_login_replacement(
 	shell: &Shell,
 	account: &AccountDto,
 	cx: &mut Context<Shell>,
-) -> Option<AnyElement> {
+) -> Option<Div> {
 	let prompt =
 		shell.accounts.replacement.as_ref().filter(|prompt| prompt.target == account.account_id)?;
 	let target = prompt.target.clone();
@@ -4093,6 +4102,7 @@ fn account_login_replacement(
 	let can_replace = shell.accounts.can_switch_codex && codex_switch_available(account);
 	let replace =
 		account_settings_button("replace-shared-login", "Replace sign-in and switch", can_replace)
+			.max_w_full()
 			.when(can_replace, |button| {
 				button.on_click(cx.listener(move |shell, _, _, cx| {
 					shell.switch_codex_account(&target, Some(confirmation.clone()), cx);
@@ -4108,18 +4118,18 @@ fn account_login_replacement(
 
 	Some(
 		gpui::div()
-			.px_3()
-			.pb_2()
+			.w_full()
+			.min_w_0()
 			.flex()
 			.flex_col()
-			.gap_1()
+			.gap(gpui::px(6.))
+			.line_height(typography::text_size(16.))
 			.child(format!(
 				"Codex is signed in as {} outside Decodex. Replace this local sign-in with {}?",
 				prompt.source_label.as_str(),
 				account.alias.as_str()
 			))
-			.child(gpui::div().flex().gap_2().child(replace).child(cancel))
-			.into_any_element(),
+			.child(gpui::div().flex().flex_wrap().gap(gpui::px(6.)).child(replace).child(cancel)),
 	)
 }
 
@@ -4207,7 +4217,7 @@ fn account_login_feedback(shell: &Shell) -> Option<Feedback> {
 	})
 }
 
-fn accounts_content(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
+fn accounts_content(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
 	let snapshot = &shell.accounts;
 	let has_accounts = !snapshot.accounts.is_empty();
 	let show_management = has_accounts
@@ -4242,15 +4252,15 @@ fn accounts_content(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
 				.children(operation_feedback)
 				.children(account_login_progress(shell))
 				.when(has_accounts, |content| {
+					let scroll = window
+						.use_keyed_state("account-list-scroll", cx, |_, _| ScrollHandle::new())
+						.read(cx)
+						.clone();
+
 					content.child(
-						gpui::div()
-							.id("account-list")
+						account_feedback::list("account-list", &scroll)
 							.debug_selector(|| "account-list".into())
 							.flex_initial()
-							.min_h_0()
-							.overflow_y_scroll()
-							.flex()
-							.flex_col()
 							.gap(gpui::px(8.))
 							.children(account_pool_rows(shell, cx)),
 					)
@@ -4654,18 +4664,19 @@ fn account_pool_row(
 			shell.toggle_account_activity(activity_id.clone(), cx);
 		}))
 		.child(summary)
-		.children(presentation.feedback.as_ref().map(|(text, color)| AccountFeedback {
-			id: format!("account-feedback-{}", account.account_id.as_str()).into(),
-			selector: format!(
-				"{}-{index}",
-				if account_needs_login(account) {
-					"account-login-warning"
-				} else {
-					"account-warning"
-				}
-			),
-			text: text.clone(),
-			color: *color,
+		.children(presentation.feedback.as_ref().and_then(|feedback| {
+			let selector = if account_needs_login(account) {
+				"account-login-warning"
+			} else {
+				"account-warning"
+			};
+
+			ui_feedback::inline_feedback(
+				format!("account-feedback-{}", account.account_id.as_str()),
+				"",
+				feedback,
+			)
+			.map(|row| row.debug_selector(move || format!("{selector}-{index}")))
 		}))
 		.into_any_element()
 }
@@ -6622,7 +6633,7 @@ fn settings_workspace_content(
 				),
 			)
 			.child(if selected == Destination::Accounts {
-				accounts_content(shell, cx)
+				accounts_content(shell, window, cx)
 			} else {
 				diagnostics::content(shell)
 			})
@@ -7012,7 +7023,7 @@ fn account_row_identity(
 		.id(SharedString::from(format!("account-identity-{}", account.account_id.as_str())))
 		.debug_selector(move || format!("account-identity-{index}"))
 		.role(Role::Button)
-		.aria_label(format!("Activity for {}", account.alias.as_str()))
+		.aria_label(format!("Activity and reset cards for {}", account.alias.as_str()))
 		.aria_expanded(presentation.expanded)
 		.tab_stop(true)
 		.when_some(email.map(str::to_owned), |row, email| row.hover_hint(email.clone()))
@@ -7071,6 +7082,8 @@ fn account_row_identity(
 		.children(presentation.plan.as_ref().map(|plan| {
 			gpui::div()
 				.flex_none()
+				.max_w(gpui::relative(0.4))
+				.truncate()
 				.text_size(typography::text_size(SETTINGS_HELP_SIZE))
 				.text_color(ui_theme::rgb(WB_TEXT_MUTED))
 				.child(plan.as_str().to_owned())

@@ -11,8 +11,11 @@ use gpui::{
 
 use crate::{
 	account_profile::AccountProfileLoadState,
-	shell::{AccountProfileSnapshot, Shell, WB_TEXT_FAINT, WB_TEXT_MUTED, agent_surface},
-	ui_feedback::{self, Feedback},
+	shell::{
+		self, AccountProfileSnapshot, Shell, WB_TEXT_FAINT, WB_TEXT_MUTED, account_feedback,
+		agent_surface,
+	},
+	ui_loading,
 	ui_motion::HoverHint as _,
 	ui_theme::{self, ColorScheme, SETTINGS_HELP_SIZE, TEXT, typography},
 };
@@ -147,14 +150,14 @@ impl Shell {
 	}
 }
 
-pub(super) fn panel(shell: &Shell, account: &AccountDto) -> AnyElement {
+pub(super) fn panel(shell: &Shell, account: &AccountDto) -> Option<AnyElement> {
 	let snapshot = shell.account_activity.get(&account.account_id).and_then(|a| a.current(account));
 
 	render_panel(
 		account,
 		snapshot.and_then(AccountActivity::profile),
-		snapshot.is_none(),
-		|profile| settings_metrics(account, profile),
+		loading(snapshot),
+		|values| settings_metrics(account, values),
 		chart,
 	)
 }
@@ -181,15 +184,15 @@ pub(super) fn plan(result: &AccountProfileResult) -> Option<&WireText> {
 pub(super) fn panel_with_metrics(
 	shell: &Shell,
 	account: &AccountDto,
-	grid: impl FnOnce(&AccountProfileDto) -> AnyElement,
+	grid: impl FnOnce(Vec<(&'static str, String)>) -> AnyElement,
 	daily_chart: impl FnOnce(&[AccountProfileDailyUsageDto]) -> Option<AnyElement>,
-) -> AnyElement {
+) -> Option<AnyElement> {
 	let activity = shell.account_activity.get(&account.account_id);
 
 	render_panel(
 		account,
 		activity.and_then(AccountActivity::usage).map(|(profile, _)| profile),
-		activity.and_then(|a| a.current(account)).is_none(),
+		loading(activity.and_then(|a| a.current(account))),
 		grid,
 		daily_chart,
 	)
@@ -266,13 +269,29 @@ pub(super) fn metrics(profile: &AccountProfileDto) -> Vec<(&'static str, String)
 	metrics
 }
 
+fn loading(snapshot: Option<&AccountProfileSnapshot>) -> bool {
+	snapshot.is_none_or(|snapshot| match snapshot.load {
+		AccountProfileLoadState::Loading => true,
+		AccountProfileLoadState::Ready => matches!(
+			snapshot.result,
+			Some(AccountProfileResult::Unavailable {
+				error: AccountProfileErrorDto::ObservationPending
+					| AccountProfileErrorDto::AccountChanged,
+				..
+			})
+		),
+		_ => false,
+	})
+}
+
 fn render_panel(
 	account: &AccountDto,
 	profile: Option<&AccountProfileDto>,
 	loading: bool,
-	grid: impl FnOnce(&AccountProfileDto) -> AnyElement,
+	grid: impl FnOnce(Vec<(&'static str, String)>) -> AnyElement,
 	daily_chart: impl FnOnce(&[AccountProfileDailyUsageDto]) -> Option<AnyElement>,
-) -> AnyElement {
+) -> Option<AnyElement> {
+	let loading = loading && !shell::account_needs_login(account);
 	let account = &account.account_id;
 	let content = gpui::div()
 		.id(SharedString::from(format!("account-activity-{}", account.as_str())))
@@ -289,23 +308,27 @@ fn render_panel(
 		.line_height(typography::text_size(16.))
 		.text_color(ui_theme::rgb(WB_TEXT_MUTED));
 	let Some(profile) = profile else {
-		return if loading {
+		return loading.then(|| {
+			let label = "Loading activity…";
+
 			content
-				.children(ui_feedback::inline_feedback(
+				.child(account_feedback::detail(
 					format!("account-activity-loading-{}", account.as_str()),
-					"",
-					&Feedback::info("Loading activity…"),
+					label,
+					ui_loading::progress(label),
 				))
 				.into_any_element()
-		} else {
-			gpui::div().into_any_element()
-		};
+		});
 	};
+	let values = metrics(profile);
+	let chart = daily_chart(&profile.daily_usage);
+	let grid = (!values.is_empty()).then(|| grid(values));
 
-	content.child(grid(profile)).children(daily_chart(&profile.daily_usage)).into_any_element()
+	(grid.is_some() || chart.is_some())
+		.then(|| content.children(grid).children(chart).into_any_element())
 }
 
-fn settings_metrics(account: &AccountDto, profile: &AccountProfileDto) -> AnyElement {
+fn settings_metrics(account: &AccountDto, values: Vec<(&'static str, String)>) -> AnyElement {
 	let account = &account.account_id;
 
 	gpui::div()
@@ -314,7 +337,7 @@ fn settings_metrics(account: &AccountDto, profile: &AccountProfileDto) -> AnyEle
 		.grid_cols(2)
 		.gap_x(gpui::px(32.))
 		.gap_y(gpui::px(4.))
-		.children(metrics(profile).into_iter().enumerate().map(|(index, (label, value))| {
+		.children(values.into_iter().enumerate().map(|(index, (label, value))| {
 			gpui::div()
 				.id(("account-activity-metric", index))
 				.debug_selector({
@@ -502,6 +525,53 @@ mod tests {
 			s.refresh_expanded_activity(true);
 
 			assert!(profiles.next_dispatch(1, &server).now_or_never().is_none());
+		});
+	}
+
+	#[gpui::test]
+	fn activity_stops_loading_on_failure_and_skips_empty_profiles(cx: &mut TestAppContext) {
+		let (shell, visual) =
+			cx.add_window_view(|window, cx| Shell::new(window, cx, ConnectionView::Stopped));
+
+		shell.update(visual, |s, _| {
+			s.visual_accounts_and_health();
+
+			let account = &s.accounts.accounts[0];
+			let id = &account.account_id;
+			let snapshot = &mut s.account_activity.get_mut(id).unwrap().snapshot;
+			let Some(decodex_protocol::AccountProfileResult::Current(p)) = snapshot.result.as_mut()
+			else {
+				panic!("expected the fixture's profile")
+			};
+
+			p.lifetime_tokens = None;
+			p.peak_daily_tokens = None;
+			p.current_streak_days = None;
+			p.longest_streak_days = None;
+			p.longest_task_seconds = None;
+
+			p.daily_usage.clear();
+
+			assert!(super::panel(s, account).is_none());
+
+			for load in [
+				AccountProfileLoadState::Loading,
+				AccountProfileLoadState::Offline,
+				AccountProfileLoadState::Refused,
+			] {
+				let snapshot = &mut s.account_activity.get_mut(id).unwrap().snapshot;
+
+				snapshot.result = None;
+				snapshot.load = load;
+
+				let loading = load == AccountProfileLoadState::Loading;
+
+				assert_eq!(super::panel(s, account).is_some(), loading);
+				assert_eq!(
+					super::panel_with_metrics(s, account, |_| unreachable!(), |_| None).is_some(),
+					loading
+				);
+			}
 		});
 	}
 

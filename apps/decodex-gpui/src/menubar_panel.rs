@@ -39,7 +39,6 @@ use crate::{
 	accounts::AccountsLoadState,
 	client_lifecycle::ConnectionView,
 	shell::{Destination, FocusNext, FocusPrevious, Shell, workspace_symbols},
-	ui_feedback::Tone,
 	ui_loading,
 	ui_motion::{self, HoverHint as _},
 	ui_theme::{
@@ -49,7 +48,7 @@ use crate::{
 	},
 };
 use account::QuotaDates;
-use decodex_protocol::{AccountDto, AccountLoginMethod};
+use decodex_protocol::{AccountDto, AccountLoginMethod, EntityId};
 use modal::{DialogFrame, Stages};
 use notice::Notice;
 use overview::Cache;
@@ -132,7 +131,17 @@ impl MenuBarPanel {
 	pub(crate) fn new(shell: WeakEntity<Shell>, cx: &mut Context<Self>) -> Self {
 		let observer = shell.upgrade().map(|shell| {
 			cx.observe(&shell, |panel: &mut Self, shell, cx| {
-				if shell.read(cx).menu_accounts.visible {
+				let shell = shell.read(cx);
+
+				if shell.menu_accounts.visible {
+					if panel
+						.notice
+						.as_ref()
+						.is_some_and(|notice| !notice.current(shell, &panel.rows))
+					{
+						panel.notice = None;
+					}
+
 					panel.rows.invalidate();
 					cx.notify();
 				}
@@ -180,6 +189,41 @@ impl MenuBarPanel {
 		self.reset_modal();
 
 		self.root_focus = None;
+	}
+
+	fn toggle_account(&mut self, account: &EntityId, cx: &mut Context<Self>) {
+		self.notice = None;
+
+		if self.rows.is_expanded(account) {
+			let _ = self.shell.update(cx, |s, sx| {
+				if s.reset_cards.cancel_confirmation_for(account) {
+					sx.notify();
+				}
+			});
+		}
+
+		self.rows.toggle(account, cx.background_executor().now());
+		cx.notify();
+	}
+
+	// Tab can move focus off the card or notice before the user presses Escape.
+	fn escape_feedback(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+		if e.keystroke.key != "escape" || e.keystroke.modifiers.modified() || e.is_held {
+			return;
+		}
+		if self.notice.take().is_some() {
+			cx.stop_propagation();
+			cx.notify();
+
+			return;
+		}
+
+		let _ = self.shell.update(cx, |shell, cx| {
+			if shell.reset_cards.cancel_confirmation() {
+				cx.stop_propagation();
+				cx.notify();
+			}
+		});
 	}
 
 	pub(crate) fn set_available_height(&mut self, height: f32, cx: &mut Context<Self>) {
@@ -255,13 +299,6 @@ impl MenuBarPanel {
 			},
 		)
 		.debug_selector(|| "menu-add".into());
-		let feedback = shell
-			.account_status_target
-			.as_ref()
-			.is_none_or(|id| !shell.accounts.accounts.iter().any(|a| &a.account_id == id))
-			.then(|| super::account_operation_feedback(shell))
-			.flatten()
-			.filter(|f| f.tone != Tone::Success);
 		let header = column().debug_selector(|| "menu-overview-header".into());
 		let header = header.px(gpui::px(CONTENT_INSET)).py(gpui::px(8.)).child(
 			gpui::div()
@@ -282,14 +319,7 @@ impl MenuBarPanel {
 						.text_size(typography::text_size(14.2))
 						.child("Decodex"),
 				)
-				.children(feedback.map(|feedback| {
-					notice::button(
-						"menu-global-notice".into(),
-						feedback.message,
-						self.colors.warning,
-						panel_entity.clone(),
-					)
-				}))
+				.children(notice::button(shell, None, self.colors, panel_entity))
 				.child(
 					ui_theme::inline_action_group()
 						.text_color(self.colors.accent())
@@ -798,7 +828,8 @@ impl Render for MenuBarPanel {
 			body = body.child(self.login_overlay(frame, actions, panel.clone(), &cards));
 		}
 
-		let details = self.notice_motion.frame(self.notice.as_ref(), panel, window, cx);
+		let details =
+			self.notice_motion.frame(self.notice.as_ref(), self.colors, panel, window, cx);
 		let callback = self.layout.clone();
 		let material = Surface::MenuBar.material();
 		let glass_style = GlassScope::MenuBar.configured();
@@ -809,6 +840,7 @@ impl Render for MenuBarPanel {
 			.when(!blocked, |root| {
 				root.on_action(|_: &FocusNext, w, cx| w.focus_next(cx))
 					.on_action(|_: &FocusPrevious, w, cx| w.focus_prev(cx))
+					.on_key_down(cx.listener(Self::escape_feedback))
 			})
 			.capture_any_mouse_down(|_, _, _| ui_motion::begin_interaction())
 			.capture_key_down(|_, _, _| ui_motion::begin_interaction())
@@ -875,7 +907,7 @@ impl MenuColors {
 	fn reset_cards(self) -> super::reset_cards::MenuPalette {
 		super::reset_cards::MenuPalette {
 			primary: self.primary,
-			secondary: self.secondary,
+			secondary: self.detail_colors().rgb(TEXT_MUTED),
 			date: self.detail_colors().rgb(WARNING),
 			accent: self.accent(),
 			warning: self.warning,
@@ -927,7 +959,7 @@ impl MenuColors {
 		// SwiftUI's hierarchical label styles use the card's vibrant material.
 		// GPUI composites foreground text into the transparent Metal surface.
 		let primary = gpui::Rgba { a: 1., ..resolved(&NSColor::labelColor(), ui_theme::rgb(TEXT)) };
-		let secondary = primary.opacity(if primary.r > 0.5 { 0.34 } else { 0.96 });
+		let secondary = primary.opacity(if primary.r > 0.5 { 0.54 } else { 0.68 });
 
 		Self {
 			primary,
@@ -1180,7 +1212,7 @@ fn logo() -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
 	use std::{fs, os::unix::fs::PermissionsExt as _, sync::Arc, time::Duration};
 
 	use gpui::TestAppContext;
@@ -1197,6 +1229,29 @@ mod tests {
 		},
 		ui_frame, ui_theme,
 	};
+
+	pub(in crate::shell) fn fixture_profile() -> decodex_protocol::ClientProfile {
+		let temporary = tempfile::tempdir().unwrap();
+		let root = temporary.path().canonicalize().unwrap().join(".decodex");
+
+		fs::create_dir(&root).unwrap();
+		fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+
+		let config = root.join("config.toml");
+
+		fs::write(
+			&config,
+			concat!(
+				"version = 1\nactive_profile = \"fixture\"\ncache = {}\n",
+				"[profiles.fixture]\nkind = \"remote\"\nhost = \"fixture.example.test\"\nport = 49152\n",
+				"expected_server_identity = \"b223b6da-1c31-472e-a723-df6cb58e399e\"\n",
+			),
+		)
+		.unwrap();
+		fs::set_permissions(config, fs::Permissions::from_mode(0o600)).unwrap();
+
+		decodex_protocol::ClientProfile::load(&root, None).unwrap()
+	}
 
 	#[test]
 	fn menu_detail_inks_follow_the_panel_appearance() {
@@ -1570,26 +1625,7 @@ mod tests {
 
 	#[gpui::test]
 	fn empty_menu_keeps_add_in_the_header_and_centers_each_state(cx: &mut TestAppContext) {
-		let temporary = tempfile::tempdir().unwrap();
-		let root = temporary.path().canonicalize().unwrap().join(".decodex");
-
-		fs::create_dir(&root).unwrap();
-		fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-
-		let config = root.join("config.toml");
-
-		fs::write(
-			&config,
-			concat!(
-				"version = 1\nactive_profile = \"fixture\"\ncache = {}\n",
-				"[profiles.fixture]\nkind = \"remote\"\nhost = \"fixture.example.test\"\nport = 49152\n",
-				"expected_server_identity = \"b223b6da-1c31-472e-a723-df6cb58e399e\"\n",
-			),
-		)
-		.unwrap();
-		fs::set_permissions(config, fs::Permissions::from_mode(0o600)).unwrap();
-
-		let profile = decodex_protocol::ClientProfile::load(&root, None).unwrap();
+		let profile = fixture_profile();
 		let (shell, _) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
 		let dismissed = Rc::new(Cell::new(false));
 		let signal = dismissed.clone();
@@ -1715,6 +1751,83 @@ mod tests {
 
 		assert_eq!(ready.size, measured.size);
 		assert!(last.bounds.bottom() <= last.clip.bottom());
+	}
+
+	#[gpui::test]
+	fn tab_keeps_reset_cards_and_summary_controls_in_a_short_viewport(cx: &mut TestAppContext) {
+		cx.update(crate::shell::bind_keys);
+
+		let (shell, _) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
+		let (panel, w) = cx.add_window_view(|_, cx| MenuBarPanel::new(shell.downgrade(), cx));
+		let id = shell.update(w, |s, cx| {
+			s.visual_accounts_and_health();
+			s.accounts.accounts.truncate(1);
+
+			s.menu_accounts.visible = true;
+
+			cx.notify();
+
+			s.accounts.accounts[0].account_id.clone()
+		});
+		let scroll = panel.update(w, |p, cx| {
+			p.rows.toggle(&id, cx.background_executor().now());
+			p.set_available_height(SCREEN_MARGIN + 198., cx);
+
+			p.scroll.clone()
+		});
+		let draw = |w: &mut gpui::VisualTestContext| {
+			w.update(ui_frame::draw_current_frame);
+			w.executor().advance_clock(Duration::from_millis(260));
+			w.update(ui_frame::draw_frame);
+		};
+
+		draw(w);
+
+		let card = "reset-card-70000000-0000-4000-8000-000000000001-0";
+
+		assert!(w.debug_bounds(card).unwrap().bottom() > scroll.bounds().bottom());
+
+		for _ in 0..12 {
+			w.simulate_keystrokes("tab");
+
+			draw(w);
+
+			if w.debug_bounds(card).unwrap().bottom() <= scroll.bounds().bottom() {
+				break;
+			}
+		}
+
+		let visible = w.debug_bounds(card).expect("focused reset card");
+
+		assert!(visible.bottom() <= scroll.bounds().bottom());
+		assert!(visible.top() >= scroll.bounds().top());
+
+		w.simulate_keystrokes("space");
+
+		draw(w);
+
+		let target = w.debug_bounds("reset-confirmation-target").expect("account and expiry");
+
+		assert!(target.bottom() <= visible.top());
+		assert_eq!(w.debug_bounds(card), Some(visible));
+
+		w.simulate_keystrokes("escape");
+
+		draw(w);
+
+		assert!(w.debug_bounds("reset-confirmation-target").is_none());
+
+		for _ in 0..4 {
+			w.simulate_keystrokes("shift-tab");
+
+			draw(w);
+
+			if scroll.offset().y >= gpui::px(-3.) {
+				break;
+			}
+		}
+
+		assert!(scroll.offset().y >= gpui::px(-3.), "Shift-Tab reveals the summary again");
 	}
 
 	#[gpui::test]

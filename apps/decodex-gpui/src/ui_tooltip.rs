@@ -1,9 +1,9 @@
 //! Passive hints share the overlay material and geometry. GPUI owns their lifetime.
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-	AnyElement, AnyView, App, AppContext as _, Context, IntoElement, ParentElement, Pixels, Render,
-	RenderOnce, SharedString, StatefulInteractiveElement, Window,
+	AnyElement, AnyView, App, AppContext as _, Bounds, Context, IntoElement, ParentElement, Pixels,
+	Render, RenderOnce, SharedString, StatefulInteractiveElement, Window,
 	prelude::{InteractiveElement as _, Styled as _},
 };
 
@@ -11,12 +11,19 @@ use crate::{
 	ui_layout,
 	ui_motion::PopoverContent,
 	ui_theme::{
-		self, COMPACT_BODY_LINE_HEIGHT, COMPACT_BODY_SIZE, POPOVER_RADIUS, TEXT, typography,
+		self, COMPACT_BODY_LINE_HEIGHT, COMPACT_BODY_SIZE, CONTROL_MARGIN, POPOVER_PADDING,
+		POPOVER_RADIUS, TEXT, typography,
 	},
 };
 
-pub(crate) trait HoverHint {
+pub(crate) type HintArea = Rc<Cell<Bounds<Pixels>>>;
+
+pub(crate) trait HoverHint: Sized {
 	fn hover_hint(self, text: impl Into<SharedString>) -> Self;
+	fn status_hint(self, text: impl Into<SharedString>) -> Self {
+		self.status_hint_in(text, None)
+	}
+	fn status_hint_in(self, text: impl Into<SharedString>, area: Option<&HintArea>) -> Self;
 }
 
 impl<T> HoverHint for T
@@ -24,15 +31,17 @@ where
 	T: StatefulInteractiveElement + ParentElement,
 {
 	fn hover_hint(self, text: impl Into<SharedString>) -> Self {
-		let text = text.into();
-		let anchor = Rc::new(std::cell::Cell::new(gpui::Bounds::default()));
-		let measured = anchor.clone();
+		attach_hint(self, text.into(), None)
+	}
 
-		self.tooltip(move |_, cx| text_hint(cx, anchor.clone(), text.clone())).child(
-			gpui::canvas(move |bounds, _, _| measured.set(bounds), |_, _, _, _| {})
-				.absolute()
-				.inset_0(),
-		)
+	fn status_hint_in(self, text: impl Into<SharedString>, area: Option<&HintArea>) -> Self {
+		// GPUI retains the builder from the start of a dwell. Give changing
+		// hints their own lifetime without replacing the focused control.
+		let text = text.into();
+		let id = (text.clone(), usize::from(area.is_some()));
+		let trigger = gpui::div().id(id).absolute().inset_0();
+
+		self.child(attach_hint(trigger, text, area))
 	}
 }
 
@@ -51,7 +60,10 @@ impl RenderOnce for HintText {
 					lines.iter().map(|line| line.wrap_boundaries().len() + 1).sum::<usize>()
 				})
 		};
-		let max = gpui::px(343.);
+		// A native hint can use the screen. An inline hint must fit its window.
+		let available = super::hover_viewport(window).size.width - gpui::px(2. * CONTROL_MARGIN);
+		let max =
+			(available.min(gpui::px(360.)) - gpui::px(2. * POPOVER_PADDING + 1.)).max(gpui::px(1.));
 		let mut width = max;
 
 		if let Ok(target) = rows(max) {
@@ -77,7 +89,7 @@ impl RenderOnce for HintText {
 }
 
 struct Hint {
-	anchor: Rc<std::cell::Cell<gpui::Bounds<Pixels>>>,
+	anchor: HintArea,
 	#[cfg(all(target_os = "macos", not(test)))]
 	id: gpui::ElementId,
 	#[cfg(all(target_os = "macos", not(test)))]
@@ -114,25 +126,51 @@ impl Render for Hint {
 	}
 }
 
-pub(crate) fn text_hint(
-	cx: &mut App,
-	anchor: Rc<std::cell::Cell<gpui::Bounds<Pixels>>>,
-	text: SharedString,
-) -> AnyView {
+pub(crate) fn text_hint(cx: &mut App, anchor: HintArea, text: SharedString) -> AnyView {
 	build_hint(cx, anchor, move |_, _| HintText(text.clone()).into_any_element())
 }
 
 pub(crate) fn tooltip_at(
 	cx: &mut App,
-	anchor: Rc<std::cell::Cell<gpui::Bounds<Pixels>>>,
+	anchor: HintArea,
 	content: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
 ) -> AnyView {
 	build_hint(cx, anchor, content)
 }
 
+fn attach_hint<T>(control: T, text: SharedString, area: Option<&HintArea>) -> T
+where
+	T: StatefulInteractiveElement + ParentElement,
+{
+	let anchor = HintArea::default();
+	let measured = anchor.clone();
+	let area = area.cloned();
+
+	control
+		.tooltip(move |_, cx| {
+			// Keep the horizontal anchor on the control, but clear its whole row
+			// when an inline result needs to stay visible.
+			if let Some(area) = &area {
+				let mut bounds = anchor.get();
+
+				bounds.origin.y = area.get().top();
+				bounds.size.height = area.get().size.height;
+
+				anchor.set(bounds);
+			}
+
+			text_hint(cx, anchor.clone(), text.clone())
+		})
+		.child(
+			gpui::canvas(move |bounds, _, _| measured.set(bounds), |_, _, _, _| {})
+				.absolute()
+				.inset_0(),
+		)
+}
+
 fn build_hint(
 	cx: &mut App,
-	anchor: Rc<std::cell::Cell<gpui::Bounds<Pixels>>>,
+	anchor: HintArea,
 	content: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
 ) -> AnyView {
 	cx.new(|_cx| {
@@ -157,7 +195,7 @@ fn build_hint(
 					.text_color(ui_theme::rgb(TEXT))
 					.text_size(typography::text_size(COMPACT_BODY_SIZE))
 					.line_height(typography::text_size(COMPACT_BODY_LINE_HEIGHT))
-					.px(gpui::px(8.))
+					.px(gpui::px(POPOVER_PADDING))
 					.py(gpui::px(6.))
 					.max_w(gpui::px(360.))
 					.child(content(window, cx))
@@ -198,7 +236,7 @@ mod tests {
 					.w(gpui::px(80.))
 					.h(gpui::px(28.))
 					.child("Copy")
-					.hover_hint(text)
+					.status_hint(text)
 					.on_click(cx.listener(|owner, _, _, _| owner.clicks += 1))
 			}))
 		}
@@ -256,6 +294,38 @@ mod tests {
 		visual.update(crate::ui_frame::draw_current_frame);
 
 		assert_eq!(owner.read_with(visual, |owner, _| owner.clicks), 1);
+	}
+
+	#[gpui::test]
+	fn changing_status_discards_the_previous_hint_before_the_pointer_moves(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let (owner, visual) = cx.add_window_view(|_, _| HintOwner {
+			mounted: true,
+			clicks: 0,
+			text: "Click twice to use one card.",
+		});
+
+		visual.update(crate::ui_frame::draw_current_frame);
+
+		let trigger = visual.debug_bounds("hint-trigger").unwrap();
+
+		visual.simulate_mouse_move(trigger.center(), None, Default::default());
+
+		settle(visual, Duration::from_millis(500));
+
+		assert!(visual.debug_bounds("hover-hint-surface").is_some());
+
+		owner.update(visual, |owner, cx| {
+			owner.text = "Click again to confirm.";
+
+			cx.notify();
+		});
+
+		settle(visual, Duration::from_millis(16));
+
+		assert!(visual.debug_bounds("hover-hint-surface").is_none());
+		assert_eq!(visual.debug_bounds("hint-trigger"), Some(trigger));
 	}
 
 	#[gpui::test]
@@ -317,6 +387,33 @@ mod tests {
 
 		assert!(hint.size.width <= gpui::px(360.));
 		assert!(hint.size.height > gpui::px(60.));
+	}
+
+	#[gpui::test]
+	fn a_reset_hint_wraps_inside_the_menu_when_no_native_panel_is_available(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let (_, visual) = cx.add_window_view(|_, _| HintOwner {
+			mounted: true,
+			clicks: 0,
+			text: "Click twice within five seconds to reset this account’s limits with one card.",
+		});
+		let size = gpui::size(gpui::px(288.), gpui::px(300.));
+
+		visual.simulate_resize(size);
+		visual.update(crate::ui_frame::draw_current_frame);
+
+		let trigger = visual.debug_bounds("hint-trigger").expect("trigger");
+
+		visual.simulate_mouse_move(trigger.center(), None, Default::default());
+
+		settle(visual, Duration::from_millis(500));
+
+		let hint = visual.debug_bounds("hover-hint-surface").expect("reset hint");
+		let margin = gpui::px(crate::ui_theme::CONTROL_MARGIN);
+
+		assert!(hint.left() >= margin && hint.right() <= size.width - margin, "{hint:?}");
+		assert!(hint.top() > trigger.bottom());
 	}
 
 	#[gpui::test]

@@ -5,8 +5,7 @@ use gpui::{CursorStyle, MouseButton, Pixels, SharedString, TextRun, accesskit::T
 use crate::{
 	account_profile,
 	shell::{
-		self, AccountDrag, MoveAccountDown, MoveAccountUp, account_activity, account_feedback,
-		menubar_panel,
+		self, AccountDrag, MoveAccountDown, MoveAccountUp, account_activity, menubar_panel,
 		menubar_panel::{
 			AccountDto, Context, DisclosureFrame, Div, FluentBuilder, InteractiveElement,
 			IntoElement, MenuBarPanel, MenuColors, ParentElement, Rc, Role, Shell,
@@ -17,11 +16,11 @@ use crate::{
 		workspace_symbols::Symbol,
 	},
 	ui_motion::{self, HoverHint as _},
-	ui_theme::{self, ERROR, typography},
+	ui_theme::{self, TEXT, typography},
 };
 use decodex_protocol::{
-	AccountLifecycleReadinessDto, AccountObservedStateDto, AccountProfileResult,
-	AccountQuotaStateDto, AccountQuotaWindowDto, EntityId,
+	AccountObservedStateDto, AccountProfileResult, AccountQuotaStateDto, AccountQuotaWindowDto,
+	EntityId,
 };
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -131,8 +130,16 @@ pub(super) fn summary(
 		.items_center()
 		.gap(gpui::px(4.))
 		.opacity(if account.enabled { 1. } else { 0.45 })
-		.child(controls::identity(name.clone(), shell.menu_email_visible()))
-		.children(plan.map(|p| colors.muted(p.as_str().to_owned(), 9.5).flex_none()));
+		.child(controls::identity(name.clone(), shell.menu_email_visible(), expanded))
+		.children(plan.map(|p| {
+			colors
+				.muted(p.as_str().to_owned(), 9.5)
+				.id("menu-account-plan")
+				.status_hint(format!("Plan: {}", p.as_str()))
+				.flex_none()
+				.max_w(gpui::relative(0.4))
+				.truncate()
+		}));
 	let controls = account_actions(shell, account, &name, &panel, colors, needs_login, cx);
 	let show_reorder = (can_manage || busy)
 		&& shell.accounts.accounts.len() > 1
@@ -186,50 +193,33 @@ pub(super) fn summary(
 			}),
 		)
 	});
-	let feedback = (shell.account_status_target.as_ref() == Some(id))
-		.then(|| shell::account_operation_feedback(shell))
-		.flatten()
-		.or_else(|| shell::deferred_codex_switch_feedback(shell, account))
-		.map(|f| (f.message, f.tone.color()))
-		.or_else(|| account_feedback::for_account(shell, account));
 	let summary = gpui::div()
 		.flex()
 		.items_center()
 		.gap(gpui::px(2.))
 		.child(identity)
 		.child(reorder)
-		.children(feedback.map(|(message, color)| {
-			notice::button(
-				format!("menu-account-notice-{}", id.as_str()).into(),
-				message,
-				if color == ERROR
-					|| account.lifecycle_readiness == AccountLifecycleReadinessDto::CredentialAbsent
-				{
-					colors.critical
-				} else {
-					colors.warning
-				},
-				panel.clone(),
-			)
-		}))
+		.children(notice::button(shell, Some((account, expanded)), colors, panel.clone()))
 		.child(controls);
-	let press = panel.clone();
 	let body = with_usage(summary, shell, account, colors, dates, needs_login);
 	let interactive = menubar_panel::click_target(
 		body.id("menu-summary").aria_expanded(expanded),
-		format!("Activity for {name}"),
+		format!("Activity and reset cards for {name}"),
 		true,
 		move |_, cx| {
-			let _ = press.update(cx, |p, px| {
-				p.rows.toggle(&choose, px.background_executor().now());
-				px.notify();
-			});
+			let _ = panel.update(cx, |p, px| p.toggle_account(&choose, px));
 		},
 	);
 
-	menubar_panel::column()
-		.child(interactive)
-		.children(shell::account_login_replacement(shell, account, cx))
+	menubar_panel::column().child(interactive).children(
+		shell::account_login_replacement(shell, account, cx).map(|prompt| {
+			prompt
+				.debug_selector(|| "menu-sign-in-replacement".into())
+				.pt(gpui::px(8.))
+				.text_size(typography::text_size(11.))
+				.text_color(colors.detail_colors().rgb(TEXT))
+		}),
+	)
 }
 
 pub(super) fn row(
@@ -258,24 +248,25 @@ pub(super) fn row(
 					else {
 						return gpui::div().into_any_element();
 					};
+					let activity = account_activity::panel_with_metrics(
+						s,
+						account,
+						|values| metrics::account_grid(&values, colors).into_any_element(),
+						|days| {
+							Series::new(days).map(|series| {
+								series.render(colors, "menu-account-usage").into_any_element()
+							})
+						},
+					);
+					let cards = reset_cards::menu_row(s, account, colors.reset_cards(), sx);
 
 					menubar_panel::column()
-						.pt(gpui::px(8.))
+						.when(activity.is_some() || cards.is_some(), |content| {
+							content.pt(gpui::px(8.))
+						})
 						.gap(gpui::px(6.))
-						.child(account_activity::panel_with_metrics(
-							s,
-							account,
-							|profile| {
-								metrics::account_grid(&account_activity::metrics(profile), colors)
-									.into_any_element()
-							},
-							|days| {
-								Series::new(days).map(|series| {
-									series.render(colors, "menu-account-usage").into_any_element()
-								})
-							},
-						))
-						.children(reset_cards::menu_row(s, account, colors.reset_cards(), sx))
+						.children(activity)
+						.children(cards)
 						.into_any_element()
 				})
 				.unwrap_or_else(|_| gpui::div().into_any_element())

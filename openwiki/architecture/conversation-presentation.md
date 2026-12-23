@@ -232,8 +232,8 @@ sources:
     resource: repo://database/src/agent/drafts.rs
 generated: { by: "codex", at: "2026-12-21T05:39:46.595Z" }
 verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-21T05:39:46.595Z
+  - by: openwiki/0.11.0
+    at: 2026-12-23T04:04:37.532Z
 ---
 
 

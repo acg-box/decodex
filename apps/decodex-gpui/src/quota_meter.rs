@@ -3,8 +3,10 @@ use std::time::{Duration, Instant};
 #[cfg(not(target_os = "macos"))] use std::{ffi::CStr, mem::MaybeUninit};
 
 use gpui::{
-	AnyElement, App, Div, FontWeight, IntoElement, Pixels, RenderOnce, Rgba, SharedString, Window,
-	prelude::{InteractiveElement as _, ParentElement as _, Styled as _},
+	AnyElement, App, FontWeight, IntoElement, Pixels, RenderOnce, Rgba, Role, SharedString, Window,
+	prelude::{
+		InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
+	},
 };
 #[cfg(not(target_os = "macos"))] use libc::{c_char, time_t, tm};
 #[cfg(target_os = "macos")]
@@ -12,7 +14,7 @@ use objc2_foundation::{NSDate, NSDateFormatter, NSLocale, NSString, NSTimeZone};
 
 use crate::{
 	shell::{agent_surface, agent_surface::usage_estimates},
-	ui_motion,
+	ui_motion::{self, HoverHint as _},
 	ui_theme::{self, ColorScheme, ERROR, SETTINGS_HELP_SIZE, TEXT_MUTED, WARNING, typography},
 };
 use decodex_protocol::{
@@ -109,7 +111,7 @@ impl RenderOnce for QuotaMeter {
 				.unwrap_or_else(|| "—".into())
 				.into(),
 			),
-			reset_width: gpui::px(132.),
+			reset_width: typography::text_size(132.),
 			secondary: ui_theme::rgb(TEXT_MUTED),
 			track: ui_theme::rgb(TEXT_MUTED).opacity(0.18),
 			healthy: ColorScheme::current().usage_chart_ink(),
@@ -236,8 +238,26 @@ fn quota_row(
 	observed: Option<f32>,
 	style: MenuMeterStyle,
 	compact: bool,
-) -> Div {
+) -> impl IntoElement {
 	let value = observed.unwrap_or_default().clamp(0., 100.);
+	let percentage = if observed.is_some() { format!("{value:.0}%") } else { "—".into() };
+	let period = match label {
+		"7d" => "7-day",
+		"5h" => "5-hour",
+		_ => label,
+	};
+	let mut hint = if observed.is_some() {
+		format!("{percentage} of the {period} quota remains.")
+	} else {
+		format!("The {period} quota is unavailable.")
+	};
+
+	if let Some(date) = &style.reset_date
+		&& date.as_ref() != "—"
+	{
+		hint.push_str(&format!(" It resets on {date}."));
+	}
+
 	let color = match observed.map(quota_tone) {
 		Some("healthy") => style.healthy,
 		Some("warning") => style.warning,
@@ -246,17 +266,23 @@ fn quota_row(
 	};
 
 	gpui::div()
+		.id(SharedString::from(format!("quota-meter-{label}")))
+		.role(Role::Meter)
+		.aria_label(format!("Remaining {period} quota"))
+		.aria_value(hint.clone())
+		.status_hint(hint)
 		.w_full()
-		.h(gpui::px(if compact { 15. } else { 18. }))
+		.h(typography::control_height(if compact { 15. } else { 18. }))
 		.flex()
 		.items_center()
+		.whitespace_nowrap()
 		.gap(gpui::px(if compact { 4. } else { 8. }))
 		.font_family(typography::text_family())
 		.text_size(typography::text_size(if compact { 10.4 } else { SETTINGS_HELP_SIZE }))
 		.line_height(typography::text_size(13.))
 		.text_color(style.secondary)
 		.font_features(ui_theme::tabular_figures())
-		.child(gpui::div().w(gpui::px(17.)).flex_none().child(label))
+		.child(gpui::div().w(typography::text_size(17.)).flex_none().child(label))
 		.child(
 			gpui::div().h(gpui::px(5.)).flex_1().min_w_0().rounded_full().bg(style.track).child(
 				gpui::div()
@@ -275,19 +301,19 @@ fn quota_row(
 		)
 		.child(
 			gpui::div()
-				.w(gpui::px(31.))
+				.w(typography::text_size(31.))
 				.flex_none()
 				.text_right()
 				.font_weight(FontWeight::MEDIUM)
 				.text_color(color)
-				.child(if observed.is_some() { format!("{value:.0}%") } else { "—".into() }),
+				.child(percentage),
 		)
 		.children(style.reset_date.map(|date| {
 			gpui::div()
 				.w(style.reset_width)
+				.max_w(gpui::relative(0.55))
 				.flex_none()
-				.whitespace_nowrap()
-				.text_ellipsis()
+				.truncate()
 				.text_right()
 				.debug_selector(move || {
 					if compact {

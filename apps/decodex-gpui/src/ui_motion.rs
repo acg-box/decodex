@@ -24,7 +24,7 @@ pub(crate) use overflow_label::{HoverOverflowLabel, OverflowLabel};
 pub(crate) use rail_label::{RailIdentity, RailLabel};
 pub(crate) use segmented::{Choice, Segmented};
 pub(crate) use text_reveal::TextReveal;
-pub(crate) use tooltip::{HoverHint, text_hint, tooltip_at};
+pub(crate) use tooltip::{HintArea, HoverHint, text_hint, tooltip_at};
 pub(crate) use viewport_clip::{Viewport, center_in_reading_area, reveal_vertically};
 
 use std::{
@@ -855,7 +855,9 @@ pub(crate) fn hover_origin(
 /// Native child controls can place hints in the screen area outside their drawable.
 pub(crate) fn hover_viewport(window: &Window) -> Bounds<Pixels> {
 	#[cfg(all(target_os = "macos", not(test)))]
-	if let Some(bounds) = crate::ui_theme::native_material_panel::hover_viewport(window) {
+	if native_popover::available()
+		&& let Some(bounds) = crate::ui_theme::native_material_panel::hover_viewport(window)
+	{
 		return bounds;
 	}
 

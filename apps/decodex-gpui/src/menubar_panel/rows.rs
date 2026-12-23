@@ -15,7 +15,7 @@ use gpui::{
 
 use crate::{
 	shell::{
-		AccountDrag,
+		AccountDrag, account_feedback,
 		menubar_panel::{
 			AnyElement, App, Bounds, Context, DisclosureFrame, InteractiveElement, IntoElement,
 			MenuBarPanel, MenuCard, MenuColors, ParentElement, Pixels, Rc, RefCell, Role,
@@ -52,6 +52,10 @@ pub(super) struct Rows {
 	state: Rc<RefCell<State>>,
 }
 impl Rows {
+	pub(super) fn is_expanded(&self, id: &EntityId) -> bool {
+		self.expanded.contains(id)
+	}
+
 	pub(super) fn toggle(&mut self, id: &EntityId, now: Instant) {
 		self.activations.insert(id.clone(), now);
 
@@ -249,16 +253,10 @@ impl Rows {
 		self.summaries.finish();
 
 		let duplicate = raised.as_ref().map(|_| self.duplicate_row(&layout, owner));
-		let mut list = gpui::div()
-			.id("menu-account-list")
+		let mut list = account_feedback::list("menu-account-list", layout.scroll)
 			.p(gpui::px(1.))
 			.role(Role::List)
 			.aria_label("Decodex accounts")
-			.min_h_0()
-			.flex()
-			.flex_col()
-			.overflow_y_scroll()
-			.track_scroll(layout.scroll)
 			.child(Stack {
 				rows,
 				raised,

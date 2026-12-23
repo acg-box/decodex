@@ -42,8 +42,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
 generated: { by: "codex", at: "2026-12-08T07:03:57.842Z" }
 verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-20T03:00:36.006Z
+  - by: openwiki/0.11.0
+    at: 2026-12-23T04:04:37.532Z
 ---
 
 # Elephant–Goldfish and Archify
