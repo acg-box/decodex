@@ -1,9 +1,9 @@
 //! Passive hints share the overlay material and geometry. GPUI owns their lifetime.
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-	AnyElement, AnyView, App, AppContext as _, Context, IntoElement, ParentElement, Pixels, Render,
-	RenderOnce, SharedString, StatefulInteractiveElement, Window,
+	AnyElement, AnyView, App, AppContext as _, Bounds, Context, IntoElement, ParentElement, Pixels,
+	Render, RenderOnce, SharedString, StatefulInteractiveElement, Window,
 	prelude::{InteractiveElement as _, Styled as _},
 };
 
@@ -16,9 +16,14 @@ use crate::{
 	},
 };
 
-pub(crate) trait HoverHint {
+pub(crate) type HintArea = Rc<Cell<Bounds<Pixels>>>;
+
+pub(crate) trait HoverHint: Sized {
 	fn hover_hint(self, text: impl Into<SharedString>) -> Self;
-	fn status_hint(self, text: impl Into<SharedString>) -> Self;
+	fn status_hint(self, text: impl Into<SharedString>) -> Self {
+		self.status_hint_in(text, None)
+	}
+	fn status_hint_in(self, text: impl Into<SharedString>, area: Option<&HintArea>) -> Self;
 }
 
 impl<T> HoverHint for T
@@ -26,23 +31,17 @@ where
 	T: StatefulInteractiveElement + ParentElement,
 {
 	fn hover_hint(self, text: impl Into<SharedString>) -> Self {
-		let text = text.into();
-		let anchor = Rc::new(std::cell::Cell::new(gpui::Bounds::default()));
-		let measured = anchor.clone();
-
-		self.tooltip(move |_, cx| text_hint(cx, anchor.clone(), text.clone())).child(
-			gpui::canvas(move |bounds, _, _| measured.set(bounds), |_, _, _, _| {})
-				.absolute()
-				.inset_0(),
-		)
+		attach_hint(self, text.into(), None)
 	}
 
-	fn status_hint(self, text: impl Into<SharedString>) -> Self {
+	fn status_hint_in(self, text: impl Into<SharedString>, area: Option<&HintArea>) -> Self {
 		// GPUI retains the builder from the start of a dwell. Give changing
 		// hints their own lifetime without replacing the focused control.
 		let text = text.into();
+		let id = (text.clone(), usize::from(area.is_some()));
+		let trigger = gpui::div().id(id).absolute().inset_0();
 
-		self.child(gpui::div().id(text.clone()).absolute().inset_0().hover_hint(text))
+		self.child(attach_hint(trigger, text, area))
 	}
 }
 
@@ -90,7 +89,7 @@ impl RenderOnce for HintText {
 }
 
 struct Hint {
-	anchor: Rc<std::cell::Cell<gpui::Bounds<Pixels>>>,
+	anchor: HintArea,
 	#[cfg(all(target_os = "macos", not(test)))]
 	id: gpui::ElementId,
 	#[cfg(all(target_os = "macos", not(test)))]
@@ -127,25 +126,51 @@ impl Render for Hint {
 	}
 }
 
-pub(crate) fn text_hint(
-	cx: &mut App,
-	anchor: Rc<std::cell::Cell<gpui::Bounds<Pixels>>>,
-	text: SharedString,
-) -> AnyView {
+pub(crate) fn text_hint(cx: &mut App, anchor: HintArea, text: SharedString) -> AnyView {
 	build_hint(cx, anchor, move |_, _| HintText(text.clone()).into_any_element())
 }
 
 pub(crate) fn tooltip_at(
 	cx: &mut App,
-	anchor: Rc<std::cell::Cell<gpui::Bounds<Pixels>>>,
+	anchor: HintArea,
 	content: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
 ) -> AnyView {
 	build_hint(cx, anchor, content)
 }
 
+fn attach_hint<T>(control: T, text: SharedString, area: Option<&HintArea>) -> T
+where
+	T: StatefulInteractiveElement + ParentElement,
+{
+	let anchor = HintArea::default();
+	let measured = anchor.clone();
+	let area = area.cloned();
+
+	control
+		.tooltip(move |_, cx| {
+			// Keep the horizontal anchor on the control, but clear its whole row
+			// when an inline result needs to stay visible.
+			if let Some(area) = &area {
+				let mut bounds = anchor.get();
+
+				bounds.origin.y = area.get().top();
+				bounds.size.height = area.get().size.height;
+
+				anchor.set(bounds);
+			}
+
+			text_hint(cx, anchor.clone(), text.clone())
+		})
+		.child(
+			gpui::canvas(move |bounds, _, _| measured.set(bounds), |_, _, _, _| {})
+				.absolute()
+				.inset_0(),
+		)
+}
+
 fn build_hint(
 	cx: &mut App,
-	anchor: Rc<std::cell::Cell<gpui::Bounds<Pixels>>>,
+	anchor: HintArea,
 	content: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
 ) -> AnyView {
 	cx.new(|_cx| {

@@ -30,7 +30,7 @@ use crate::{
 	},
 	ui_feedback::{self, Feedback, Tone},
 	ui_loading,
-	ui_motion::HoverHint as _,
+	ui_motion::{HintArea, HoverHint as _},
 	ui_theme::{
 		self, ColorScheme, PROCESS_ICON_SIZE, SETTINGS_HELP_SIZE, TEXT, TEXT_MUTED, WARNING,
 		typography,
@@ -551,6 +551,7 @@ struct CardRowView<'a> {
 	state: &'a CardRow,
 	revision: EntityRevision,
 	explanation: Option<&'a str>,
+	hint_area: Option<&'a HintArea>,
 	menu: Option<MenuPalette>,
 	multiple: bool,
 }
@@ -609,7 +610,7 @@ impl CardRowView<'_> {
 				.frame(self.slot(index))
 				.role(Role::Status)
 				.aria_label(format!("Reset card for {name}. {validity}. {}", progress.label()))
-				.status_hint(validity)
+				.status_hint_in(validity, self.hint_area)
 				.child(chip_label(expiry, progress.inline(palette)));
 
 			return Chip { card: descriptor, enabled: false, confirmation: None, content };
@@ -660,7 +661,7 @@ impl CardRowView<'_> {
 			.aria_label(format!("Reset card for {name}. {validity}."))
 			.aria_description(tip.to_owned())
 			.when(menu.is_none(), |button| button.tab_index(0).tab_stop(enabled))
-			.status_hint(hint)
+			.status_hint_in(hint, self.hint_area)
 			.child(chip_label(expiry, title))
 			.on_click(cx.listener(move |shell, _, _, cx| {
 				cx.stop_propagation();
@@ -1237,12 +1238,14 @@ fn render_row(
 		});
 	}
 
+	let hint_area = feedback.as_ref().map(|_| HintArea::default());
 	let row = CardRowView {
 		shell,
 		account,
 		state,
 		revision: account_revision,
 		explanation: feedback.as_deref(),
+		hint_area: hint_area.as_ref(),
 		menu,
 		multiple: descriptors.len() > 1,
 	};
@@ -1255,8 +1258,14 @@ fn render_row(
 	let strip = if let Some(palette) = menu {
 		let progress = descriptors.iter().position(|card| state.progress(*card).is_some());
 
-		Strip { account: account.account_id.as_str().into(), chips, progress, palette }
-			.into_any_element()
+		Strip {
+			account: account.account_id.as_str().into(),
+			chips,
+			progress,
+			palette,
+			hint_area: hint_area.clone(),
+		}
+		.into_any_element()
 	} else {
 		gpui::div()
 			.id(SharedString::from(format!("reset-cards-{}", account.account_id.as_str())))
@@ -1279,7 +1288,6 @@ fn render_row(
 			.into_any_element()
 	};
 	let reveal = menu.is_some()
-		&& feedback.is_some()
 		&& (state.receipt.is_some()
 			|| state.consuming.is_some()
 			|| matches!(state.status, CardStatus::Blocked(_)));
@@ -1293,18 +1301,25 @@ fn render_row(
 			.gap(gpui::px(if menu.is_some() { 4. } else { 8. }))
 			.child(strip)
 			.children(notice())
-			.when(reveal, |row| reveal_menu_result(row, account))
+			.when_some(hint_area, |row, area| position_result(row, area, reveal, account))
 			.into_any_element(),
 	)
 }
 
-/// Keep a new result with the visible card while its disclosure grows. Once
-/// the result fits, leave subsequent scrolling to the user.
-fn reveal_menu_result(row: Div, account: &AccountDto) -> Div {
+/// Keep hints clear of the cards and their result. A short menu can also
+/// reveal a new result once, then leave subsequent scrolling to the user.
+fn position_result(row: Div, area: HintArea, reveal: bool, account: &AccountDto) -> Div {
 	let key = SharedString::from(format!("reset-result-{}", account.account_id.as_str()));
 
 	row.on_children_prepainted(move |children, w, cx| {
 		let [cards, notice] = children.as_slice() else { return };
+
+		area.set(cards.union(notice));
+
+		if !reveal {
+			return;
+		}
+
 		let done = w.use_keyed_state(key.clone(), cx, |_, _| Cell::new(false));
 		let done = done.read(cx);
 
@@ -1329,7 +1344,7 @@ fn reveal_menu_result(row: Div, account: &AccountDto) -> Div {
 			return;
 		}
 
-		w.request_autoscroll(cards.union(notice));
+		w.request_autoscroll(area.get());
 	})
 }
 
@@ -2474,6 +2489,40 @@ mod render_tests {
 		w.simulate_click(date.center(), Default::default());
 
 		assert!(shell.read_with(w, |s, _| s.reset_cards.confirmation.is_none()));
+
+		show_progress(&shell, w, super::Progress::Checking, 1);
+
+		let detail = "reset-card-feedback-70000000-0000-4000-8000-000000000001";
+
+		verify_result_hint(w, trigger, detail);
+		verify_result_hint(w, "reset-card-70000000-0000-4000-8000-000000000001-0", detail);
+	}
+
+	fn verify_result_hint(
+		w: &mut gpui::VisualTestContext,
+		trigger: &'static str,
+		detail: &'static str,
+	) {
+		let control = w.debug_bounds(trigger).unwrap();
+		let message = w.debug_bounds(detail).unwrap();
+
+		w.simulate_mouse_move(gpui::point(gpui::px(1.), gpui::px(1.)), None, Default::default());
+		w.simulate_mouse_move(control.center(), None, Default::default());
+		w.run_until_parked();
+		w.executor().advance_clock(Duration::from_millis(500));
+		w.run_until_parked();
+		w.update(ui_frame::draw_current_frame);
+
+		let hint = w.debug_bounds("hover-hint-surface").unwrap();
+
+		assert!(!hint.intersects(&control));
+		assert!(!hint.intersects(&message), "{hint:?} covers {message:?}");
+
+		settle(w);
+
+		assert_eq!(w.debug_bounds("hover-hint-surface"), Some(hint));
+		assert_eq!(w.debug_bounds(trigger), Some(control));
+		assert_eq!(w.debug_bounds(detail), Some(message));
 	}
 
 	#[gpui::test]
@@ -2537,6 +2586,8 @@ mod render_tests {
 
 		assert!(w.debug_bounds(action).unwrap().top() >= viewport.top());
 		assert!(warning.bottom() <= viewport.bottom(), "{warning:?} in {viewport:?}");
+
+		verify_result_hint(w, action, detail);
 
 		w.simulate_event(gpui::ScrollEvent {
 			position: viewport.center(),

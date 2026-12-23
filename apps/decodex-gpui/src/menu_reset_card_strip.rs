@@ -16,7 +16,7 @@ use crate::{
 		reset_cards::MenuPalette,
 		workspace_symbols::{self, Symbol},
 	},
-	ui_motion::{self, HoverHint as _},
+	ui_motion::{self, HintArea, HoverHint as _},
 	ui_scroll,
 	ui_theme::{self, TEXT, typography},
 };
@@ -37,6 +37,7 @@ pub(super) struct Strip {
 	pub chips: Vec<Chip>,
 	pub progress: Option<usize>,
 	pub palette: MenuPalette,
+	pub hint_area: Option<HintArea>,
 }
 impl RenderOnce for Strip {
 	fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -115,16 +116,21 @@ impl RenderOnce for Strip {
 					.debug_selector(|| "reset-card-symbol".into())
 					.text_color(palette.secondary)
 					.when(can_choose, |label| {
-						label.hover_hint(
+						label.status_hint_in(
 							"Choose a card by its expiry date to reset this account’s limits.",
+							self.hint_area.as_ref(),
 						)
 					}),
 			)
 			.children(short.then(|| strip_label(count, false).absolute().invisible()))
 			.children(confirmation.filter(|_| w.last_input_was_keyboard()).map(keyboard_target))
-			.children(arrows.then(|| page_button(true, back, state.clone(), owner, palette)))
+			.children(arrows.then(|| {
+				page_button(true, back, state.clone(), owner, palette, self.hint_area.as_ref())
+			}))
 			.child(viewport)
-			.children(arrows.then(|| page_button(false, next, state.clone(), owner, palette)))
+			.children(arrows.then(|| {
+				page_button(false, next, state.clone(), owner, palette, self.hint_area.as_ref())
+			}))
 			.on_children_prepainted(move |children, w, cx| {
 				if focused.is_some() && w.last_input_was_keyboard() {
 					w.request_autoscroll(scroll.bounds());
@@ -385,6 +391,7 @@ fn page_button(
 	state: Entity<State>,
 	owner: EntityId,
 	palette: MenuPalette,
+	hint_area: Option<&HintArea>,
 ) -> impl IntoElement {
 	let (id, label, symbol, sign) = if previous {
 		("reset-cards-previous", "Previous reset cards", Symbol::Back, 1.)
@@ -410,7 +417,7 @@ fn page_button(
 		.opacity(if enabled { 1. } else { 0.4 })
 		.when(enabled, |b| {
 			b.cursor_pointer()
-				.hover_hint(label)
+				.status_hint_in(label, hint_area)
 				.hover(move |s| s.bg(palette.primary.opacity(0.08)))
 				.active(move |s| s.bg(palette.primary.opacity(0.16)))
 				.focus_visible(move |s| s.border_1().border_color(palette.accent))
@@ -482,6 +489,7 @@ mod tests {
 					account: "fixture".into(),
 					chips,
 					progress: self.progress,
+					hint_area: None,
 					palette: MenuPalette {
 						primary: gpui::rgb(0xffffff),
 						secondary: gpui::rgb(0xaaaaaa),

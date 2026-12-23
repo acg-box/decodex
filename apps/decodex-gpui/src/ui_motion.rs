@@ -24,7 +24,7 @@ pub(crate) use overflow_label::{HoverOverflowLabel, OverflowLabel};
 pub(crate) use rail_label::{RailIdentity, RailLabel};
 pub(crate) use segmented::{Choice, Segmented};
 pub(crate) use text_reveal::TextReveal;
-pub(crate) use tooltip::{HoverHint, text_hint, tooltip_at};
+pub(crate) use tooltip::{HintArea, HoverHint, text_hint, tooltip_at};
 pub(crate) use viewport_clip::{Viewport, center_in_reading_area, reveal_vertically};
 
 use std::{
