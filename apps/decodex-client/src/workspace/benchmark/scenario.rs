@@ -63,7 +63,9 @@ impl Usage {
 			at: Instant::now(),
 			cpu_us: micros(r.ru_utime) + micros(r.ru_stime),
 			footprint: info.ri_phys_footprint,
-			peak: info.ri_lifetime_max_phys_footprint,
+			// XNU reads the lifetime peak before the current footprint. A new
+			// allocation between those reads is also an observed high-water mark.
+			peak: info.ri_lifetime_max_phys_footprint.max(info.ri_phys_footprint),
 		})
 	}
 

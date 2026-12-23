@@ -1,4 +1,4 @@
-//! Count canvas evaluations and list movements, not display-link requests or captured pixels.
+//! Count visible pose evaluations and list movements separately from display callbacks.
 use std::{
 	cell::{Cell, RefCell},
 	rc::Rc,
@@ -69,20 +69,25 @@ impl Trace {
 		Ok(())
 	}
 
-	fn finish(name: &str) -> Result<(), &'static str> {
+	fn take() -> Result<serde_json::Value, &'static str> {
 		let trace = ACTIVE.take().ok_or("No active trace.")?;
 		let usage = trace.start.finish().map_err(|_| "Cannot read process usage.")?;
 
-		println!(
-			"REFRESH {}",
-			serde_json::json!({
-				"name": name, "wall_us": usage.wall_us, "updates_us": trace.updates,
-				"cpu_us": usage.cpu_us, "footprint_bytes": usage.footprint_bytes,
-				"peak_bytes": usage.peak_bytes,
-				"frames_us": trace.frames, "monitor": prelude::fps_enabled(),
-			})
-		);
+		Ok(serde_json::json!({
+			"wall_us": usage.wall_us, "updates_us": trace.updates,
+			"cpu_us": usage.cpu_us, "footprint_bytes": usage.footprint_bytes,
+			"peak_bytes": usage.peak_bytes,
+			"frames_us": trace.frames, "monitor": prelude::fps_enabled(),
+		}))
+	}
 
+	fn finish(name: &str, zoom: Option<serde_json::Value>) -> Result<(), &'static str> {
+		let mut pass = Self::take()?;
+		pass["name"] = name.into();
+		if let Some(zoom) = zoom {
+			pass["zoom"] = zoom;
+		}
+		println!("REFRESH {pass}");
 		Ok(())
 	}
 }
@@ -107,15 +112,19 @@ pub(super) async fn run(client: Client) -> Result<(), &'static str> {
 	// The fitted 35-item overview can show dots. Use the toolbar's 100% view for actor timing.
 	workspace::show_graph(client);
 	prelude::timer(Duration::from_millis(500)).await;
+	// Keep the first second separate. A stall on the first few draws would
+	// otherwise be invisible in the four-second steady-state pass.
+	Trace::begin(Probe::Actors)?;
 	prelude::global::<ResetZoom>().set(ResetZoom(true));
 
 	// The regular workload leaves a running conversation with the graph open.
 	// Observe both animations passively. Requesting frames here would distort idle behavior.
 	for (source, name) in [(Probe::Actors, "graph"), (Probe::Working, "working")] {
 		prelude::timer(Duration::from_secs(1)).await;
+		let zoom = (source == Probe::Actors).then(Trace::take).transpose()?;
 		Trace::begin(source)?;
 		prelude::timer(Duration::from_secs(4)).await;
-		Trace::finish(name)?;
+		Trace::finish(name, zoom)?;
 
 		if name == "graph" {
 			workspace::toggle_dock(client);
@@ -178,7 +187,7 @@ async fn scroll(list: ElementRef, speed: u32) -> Result<(), &'static str> {
 		}
 	}
 
-	Trace::finish(&format!("scroll_{speed}"))?;
+	Trace::finish(&format!("scroll_{speed}"), None)?;
 
 	if list.measure_scroll_position().await.is_none_or(|p| p.index == 0) {
 		return Err("The transcript did not move.");

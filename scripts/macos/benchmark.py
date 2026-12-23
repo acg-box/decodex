@@ -222,13 +222,13 @@ def gap_totals(samples, name):
     return f"{count}/{total}"
 
 
-def refresh_metrics(name, trace):
-    """Count actual canvas evaluations or changed offsets, independently of whole-window FPS."""
+def refresh_metrics(name, trace, *, minimum_us=3_900_000):
+    """Count pose evaluations and changed offsets independently of whole-window FPS."""
     elapsed = trace["wall_us"]
     times = trace["updates_us"]
     hz = trace["refresh_hz"]
     if (type(hz) not in (int, float) or not math.isfinite(hz) or hz <= 0
-            or type(elapsed) is not int or elapsed < 3_900_000
+            or type(elapsed) is not int or elapsed < minimum_us
             or len(times) < 2 or any(type(t) is not int for t in times)
             or times[0] < 0 or times[-1] > elapsed or any(a > b for a, b in zip(times, times[1:]))):
         raise ValueError(f"Invalid {name} timing. Check the display, visible content and motion settings.")
@@ -274,6 +274,21 @@ def refresh_summary(samples):
         for key in keys:
             aggregate = max if key == "max_gap_ms" else statistics.median
             result[name][key] = round(aggregate(r[key] for r in rows), 3)
+    if any("zoom" in run["refresh"]["graph"] for run in samples):
+        first, gaps = [], []
+        for run in samples:
+            graph = run["refresh"]["graph"]
+            zoom = graph.get("zoom")
+            if not isinstance(zoom, dict) or zoom.get("monitor") is not False:
+                raise ValueError("Missing unmonitored graph zoom measurements.")
+            row = refresh_metrics("graph zoom", dict(zoom, refresh_hz=graph["refresh_hz"]), minimum_us=900_000)
+            if ("peak_through_mib" not in row or "peak_bytes" not in graph
+                    or not run["graph"]["peak_bytes"] <= zoom["peak_bytes"] <= graph["peak_bytes"]):
+                raise ValueError("Invalid lifetime peak during graph zoom.")
+            first.append(zoom["updates_us"][0] / 1000)
+            gaps.append(row["max_gap_ms"])
+        result["graph"].update(zoom_first_ms=round(statistics.median(first), 3),
+                               zoom_worst_first_ms=max(first), zoom_max_gap_ms=max(gaps))
     if "peak_through_mib" in result["graph"]:
         for run in samples:
             peak = run["graph"]["peak_bytes"]
@@ -480,6 +495,9 @@ def history(directory, host):
 
 def show_graph_usage(report):
     row = report["refresh"]["graph"]
+    if "zoom_first_ms" in row:
+        print(f"  Zoom to 100%   First pose {row['zoom_first_ms']:.2f} ms "
+              f"(max {row['zoom_worst_first_ms']:.2f} ms)   Max gap in first second {row['zoom_max_gap_ms']:.2f} ms")
     if "peak_through_mib" not in row:
         return
     # macOS reports a lifetime high-water mark. An earlier peak can carry into a later pass.

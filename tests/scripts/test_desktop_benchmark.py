@@ -103,6 +103,29 @@ class DesktopBenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "lifetime peak"):
             bench.refresh_summary(rows)
 
+    def test_zoom_stalls_are_visible_and_do_not_change_steady_state_measurements(self):
+        trace = dict(wall_us=4_000_000, updates_us=[0, 10_000], refresh_hz=100, monitor=False,
+                     frames_us=[[0, 0], [10_000, 10_000]], cpu_us=110_000, footprint_bytes=10 * bench.MIB,
+                     peak_bytes=20 * bench.MIB)
+        runs = [dict(sample(), refresh={name: trace.copy() for name in bench.REFRESH}) for _ in range(3)]
+        steady = bench.refresh_summary(runs)["graph"]
+        for run, start, gap in zip(runs, (5_000, 8_000, 32_000), (10_000, 92_000, 10_000)):
+            run["refresh"]["graph"]["zoom"] = dict(trace, wall_us=1_000_000, updates_us=[start, start + gap])
+        summary = bench.refresh_summary(runs)
+        self.assertEqual({k: summary["graph"][k] for k in steady}, steady)
+        with redirect_stdout(StringIO()) as output:
+            bench.show_graph_usage(dict(refresh=summary, samples=runs))
+        self.assertIn("First pose 8.00 ms (max 32.00 ms)", output.getvalue())
+        self.assertIn("Max gap in first second 92.00 ms", output.getvalue())
+        graph = runs[-1]["refresh"]["graph"]
+        zoom = graph.pop("zoom")
+        with self.assertRaisesRegex(ValueError, "graph zoom"):
+            bench.refresh_summary(runs)
+        for change in (dict(monitor=True), dict(wall_us=200_000), dict(peak_bytes=22 * bench.MIB)):
+            graph["zoom"] = dict(zoom, **change)
+            with self.assertRaisesRegex(ValueError, "graph zoom"):
+                bench.refresh_summary(runs)
+
     def test_fresh_and_saved_reports_show_long_gaps_even_when_median_is_zero(self):
         host = dict(refresh_hz=100)
         samples = []
