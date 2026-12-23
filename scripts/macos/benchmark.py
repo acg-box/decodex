@@ -34,6 +34,7 @@ MIB = 1 << 20
 PHASES = ("idle", "history", "reading", "scroll", "draft", "sidebar", "dock", "live", "graph")
 STATIONARY = ("idle", "reading", "live", "graph")
 INTERACTIONS = ("scroll", "draft", "sidebar", "dock")
+REFRESH = ("graph", "working", "scroll_600", "scroll_1800")
 METRICS = {
     "workspace_ms", "history_layout_ms", "scroll_ack_p95_ms", "scroll_late_pct",
     "pre_dock_peak_mib", "peak_mib",
@@ -141,7 +142,7 @@ def workspace(server):
             raise RuntimeError(problems or f"Fixture exited with code {service.returncode}.")
 
 
-def run_once(binary, server, monitor=False):
+def run_once(binary, server, monitor=False, refresh=False):
     with workspace(server) as home:
         env = {**CLEAN_ENV, "HOME": str(home), "CFFIXED_USER_HOME": str(home),
                "CODEX_HOME": str(home / ".codex"), PROFILE: str(home / ".decodex")}
@@ -149,8 +150,9 @@ def run_once(binary, server, monitor=False):
             env["NSH_FPS"] = "hidden"
         load = os.getloadavg()[0]
         start = time.time_ns() // 1000
+        options = ["--benchmark-refresh"] if refresh else []
         result = subprocess.run(
-            [binary, "--headless", "--desktop-benchmark", "-DecodexMenuBarVisible", "hidden"],
+            [binary, "--headless", "--desktop-benchmark", *options, "-DecodexMenuBarVisible", "hidden"],
             cwd=home, env=env, text=True, capture_output=True, timeout=90, check=True,
         )
 
@@ -162,6 +164,13 @@ def run_once(binary, server, monitor=False):
         raise ValueError(f"Expected one run and one window. Got {len(runs)} runs and {len(windows)} windows. "
                          + result.stderr)
     run = runs[0]
+    if refresh:
+        traces = records("REFRESH ")
+        if [trace["name"] for trace in traces] != list(REFRESH):
+            raise ValueError("The display-paced workload did not complete.")
+        run["refresh"] = {trace.pop("name"): trace for trace in traces}
+        for name, trace in run["refresh"].items():
+            refresh_metrics(name, trace)
     if monitor:
         run["scroll_bounds_us"] = records("SCROLL ")
     run["window"] = windows[0]
@@ -169,6 +178,36 @@ def run_once(binary, server, monitor=False):
     run["workspace_us"] = run.pop("ready_unix_us") - start
     metrics(run)
     return run, records("FRAME ")
+
+
+def refresh_metrics(name, trace):
+    """Count actual canvas evaluations or changed offsets, independently of whole-window FPS."""
+    elapsed = trace["wall_us"]
+    times = trace["updates_us"]
+    hz = trace["refresh_hz"]
+    if (not hz or not math.isfinite(hz) or hz <= 0 or not math.isfinite(trace["nsh_fps"])
+            or trace["nsh_fps"] < 0 or not 0 <= trace["over_budget"] <= 1
+            or type(elapsed) is not int or elapsed < 3_900_000
+            or len(times) < 2 or any(type(t) is not int for t in times)
+            or times[0] < 0 or times[-1] > elapsed or any(a > b for a, b in zip(times, times[1:]))):
+        raise ValueError(f"Invalid {name} timing. Check the display, visible content and motion settings.")
+    gaps = sorted(b - a for a, b in zip(times, times[1:]))
+    return dict(updates_s=len(times) * 1_000_000 / elapsed, refresh_hz=hz,
+                p95_ms=gaps[math.ceil(len(gaps) * 0.95) - 1] / 1000,
+                max_gap_ms=gaps[-1] / 1000,
+                long_pct=100 * sum(gap * hz > 1_500_000 for gap in gaps) / len(gaps),
+                nsh_fps=trace["nsh_fps"], over_pct=100 * trace["over_budget"])
+
+
+def refresh_summary(samples):
+    result = {}
+    for name in REFRESH:
+        rows = [refresh_metrics(name, sample["refresh"][name]) for sample in samples]
+        result[name] = {}
+        for key in rows[0]:
+            aggregate = max if key == "max_gap_ms" else statistics.median
+            result[name][key] = round(aggregate(r[key] for r in rows), 3)
+    return result
 
 
 def motion_summary(bounds, frames):
@@ -255,7 +294,11 @@ def compare(reference, host):
         raise ValueError("Missing or invalid baseline measurements.")
     if reference.get("renderer") == "NSH":
         try:
-            recorded = medians(reference["samples"])
+            samples = reference["samples"]
+            recorded = medians(samples)
+            if "refresh" in reference or any("refresh" in sample for sample in samples):
+                if reference.get("refresh") != refresh_summary(samples):
+                    raise ValueError("The saved display measurements do not match the samples.")
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError("Incomplete baseline samples.") from error
         if recorded != baseline:
@@ -307,6 +350,9 @@ def history(directory, host):
         print(f"{name:<28}{len(samples):>2}{values['history_layout_ms']:>12.2f}"
               f"{values['scroll_ack_p95_ms']:>9.2f}{worst:>11.2f}{values['scroll_cpu_ms']:>15.1f}"
               f"{values['reading_mib']:>13.1f}{values['peak_mib']:>10.1f}{gap:>9}")
+        if "refresh" in report:
+            print("  Updates/s   " + "   ".join(f"{k} {report['refresh'][k]['updates_s']:.1f}" for k in REFRESH))
+            print("  Max gap ms  " + "   ".join(f"{k} {report['refresh'][k]['max_gap_ms']:.2f}" for k in REFRESH))
 
 
 def show(current, baseline, runs=()):
@@ -336,11 +382,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--history", action="store_true", help="List compatible local reports without running the app")
     parser.add_argument("--motion", action="store_true", help="Sample visible scroll changes in the warm-up window")
+    parser.add_argument("--refresh", action="store_true",
+                        help="Measure component updates at the native display cadence after scoring")
     parser.add_argument("--samples", type=int, help="Measured launches after one warm-up (default 5)")
     parser.add_argument("--baseline", help="Prior JSON report or gpui. Defaults to the last matching local report")
     parser.add_argument("--output", type=Path, help="Write a new JSON file instead of the timestamped default")
     args = parser.parse_args()
-    if args.history and (args.motion or any(value is not None for value in (args.samples, args.baseline, args.output))):
+    if args.history and (args.motion or args.refresh or args.samples is not None
+                         or args.baseline is not None or args.output is not None):
         parser.error("Use --history alone.")
     if args.samples is not None and args.samples < 1:
         parser.error("Use at least one measured launch.")
@@ -348,6 +397,8 @@ def main():
     if sys.platform != "darwin":
         parser.error("Run on macOS with a desktop session.")
     host = environment()
+    if args.refresh and host["reduce_motion"]:
+        parser.error("Reduce Motion is on. Run without --refresh.")
     directory = target_directory()
     reports = Path(os.environ.get("DECODEX_BENCHMARK_DIR", directory / "benchmarks"))
     if args.history:
@@ -385,16 +436,25 @@ def main():
                 print("Warning. The NSH monitor did not report any frames.", file=sys.stderr)
             for index in range(count):
                 print(f"Sample {index+1} of {count}", flush=True)
-                result, _ = run_once(binary, server)
+                result, _ = run_once(binary, server, refresh=args.refresh)
                 report["samples"].append(result)
     if environment() != host or any(run["window"]["scale"] != host["scale"] for run in report["samples"]):
         raise ValueError("The display or system settings changed during the run.")
     report["median"] = medians(report["samples"])
+    if args.refresh:
+        report["refresh"] = refresh_summary(report["samples"])
     dest.parent.mkdir(exist_ok=True, parents=True)
     data = json.dumps(report, separators=(",", ":"), allow_nan=False)
     with dest.open("x") as stream:
         stream.write(data + "\n")
     show(report["median"], baseline["median"] if baseline else None, report["samples"])
+    if args.refresh:
+        print("Display-paced passes after scoring. Medians except Max gap. Long gaps exceed 1.5 refresh intervals.")
+        print("Component      Updates/s    Gap P95 ms   Max gap ms   Long gaps   NSH FPS   Link Hz   Over budget")
+        for name, row in report["refresh"].items():
+            print(f"{name:<14}{row['updates_s']:>10.1f}{row['p95_ms']:>14.2f}"
+                  f"{row['max_gap_ms']:>13.2f}{row['long_pct']:>11.1f}%"
+                  f"{row['nsh_fps']:>10.1f}{row['refresh_hz']:>10.1f}{row['over_pct']:>12.1f}%")
     print(dest)
 
 

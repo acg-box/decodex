@@ -1,4 +1,6 @@
 //! Opt-in, offline desktop performance run. Normal builds have no benchmark entry point.
+pub(crate) mod refresh;
+
 mod scenario;
 
 use std::{
@@ -79,6 +81,15 @@ pub(crate) fn start(client: Client) {
 			if request.reply.send(value).is_err() {
 				return;
 			}
+		}
+
+		// Keep the optional, display-paced work outside the paired CPU and memory samples.
+		if flag("--benchmark-refresh")
+			&& let Err(message) = refresh::run(client).await
+		{
+			eprintln!("Refresh benchmark failed. {message}");
+
+			process::exit(1);
 		}
 
 		// The snapshot can arrive before NSH supplies the window state.

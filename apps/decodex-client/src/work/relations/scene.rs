@@ -785,6 +785,10 @@ impl Stage {
 pub(super) fn panel(client: Client) -> View {
 	crate::settings::retain_controls();
 	let stage = Stage::new(client, data::observe(client));
+
+	#[cfg(feature = "desktop-benchmark")]
+	crate::workspace::benchmark::refresh::on_zoom(move || stage.zoom(1., None));
+
 	let panel_height = signal(0_f32);
 	let time = signal(Instant::now());
 	effect(move || {

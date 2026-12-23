@@ -1,0 +1,164 @@
+//! Count canvas evaluations and list movements, not display-link requests or captured pixels.
+use std::{
+	cell::{Cell, RefCell},
+	time::{Duration, Instant},
+};
+
+use nsh_core::prelude::{self, ElementRef, FpsMode};
+
+use crate::{Client, settings, workspace};
+
+thread_local! {
+	static ACTIVE: RefCell<Option<Trace>> = const { RefCell::new(None) };
+}
+
+#[derive(PartialEq)]
+enum Source {
+	Working,
+	Graph,
+	Scroll,
+}
+
+#[derive(Clone, Copy, Default)]
+struct ResetZoom(bool);
+
+struct Trace {
+	source: Source,
+	start: Instant,
+	updates: Vec<u64>,
+}
+impl Trace {
+	fn begin(source: Source) {
+		ACTIVE.set(Some(Self {
+			source,
+			start: Instant::now(),
+			updates: Vec::with_capacity(1_600),
+		}));
+	}
+
+	fn record(source: Source) {
+		ACTIVE.with_borrow_mut(|trace| {
+			if let Some(trace) = trace
+				&& trace.source == source
+			{
+				trace.updates.push(trace.start.elapsed().as_micros() as u64);
+			}
+		});
+	}
+
+	fn finish(name: &str) -> Result<(), &'static str> {
+		let trace = ACTIVE.take().ok_or("No active trace.")?;
+		let duration = trace.start.elapsed().as_micros() as u64;
+		let stats = prelude::perf_stats().ok_or("NSH has no display timing.")?;
+
+		println!(
+			"REFRESH {}",
+			serde_json::json!({
+				"name": name, "wall_us": duration, "updates_us": trace.updates,
+				"nsh_fps": stats.fps, "refresh_hz": stats.refresh_rate,
+				"over_budget": stats.dropped.0,
+			})
+		);
+
+		Ok(())
+	}
+}
+
+pub(crate) fn working() {
+	Trace::record(Source::Working);
+}
+
+pub(crate) fn graph() {
+	Trace::record(Source::Graph);
+}
+
+pub(crate) fn on_zoom(reset: impl Fn() + 'static) {
+	prelude::effect(move || {
+		if prelude::global::<ResetZoom>().get().0 {
+			prelude::untracked(&reset);
+		}
+	});
+}
+
+pub(super) async fn run(client: Client) -> Result<(), &'static str> {
+	if settings::reduced_motion() {
+		return Err("Motion is reduced. Run without --refresh.");
+	}
+
+	prelude::set_fps_mode(FpsMode::Hidden);
+	prelude::set_fps_enabled(true);
+	// The fitted 35-item overview can show dots. Use the toolbar's 100% view for actor timing.
+	workspace::show_graph(client);
+	prelude::timer(Duration::from_millis(500)).await;
+	prelude::global::<ResetZoom>().set(ResetZoom(true));
+
+	// The regular workload leaves a running conversation with the graph open.
+	// Observe both animations passively. Requesting frames here would distort idle behavior.
+	for (source, name) in [(Source::Graph, "graph"), (Source::Working, "working")] {
+		prelude::timer(Duration::from_secs(1)).await;
+		Trace::begin(source);
+		prelude::timer(Duration::from_secs(4)).await;
+		Trace::finish(name)?;
+
+		if name == "graph" {
+			workspace::toggle_dock(client);
+		}
+	}
+
+	client.open("tides".into());
+
+	prelude::timer(Duration::from_secs(1)).await;
+
+	let list = client.benchmark_list.get().ok_or("The transcript is not mounted.")?;
+	let previous = Cell::new(None);
+
+	prelude::watch_scroll(
+		move || list.node(),
+		move |event| {
+			let offset = event.offset.y.0;
+
+			if previous.replace(Some(offset)) != Some(offset) {
+				Trace::record(Source::Scroll);
+			}
+		},
+	);
+
+	for speed in [600, 1_800] {
+		scroll(list, speed).await?;
+	}
+
+	Ok(())
+}
+
+async fn scroll(list: ElementRef, speed: u32) -> Result<(), &'static str> {
+	list.scroll_to_offset(prelude::px(0.), false);
+
+	prelude::timer(Duration::from_millis(500)).await;
+
+	if list.measure_scroll_position().await.is_none_or(|p| p.index != 0) {
+		return Err("Cannot reach the first row.");
+	}
+
+	// Use elapsed time so a missed callback cannot slow the requested travel.
+	let start = prelude::next_frame().await;
+
+	Trace::begin(Source::Scroll);
+
+	loop {
+		let elapsed = prelude::next_frame().await.saturating_duration_since(start).as_secs_f32();
+
+		list.scroll_to_offset(prelude::px(elapsed.min(4.) * speed as f32), false);
+
+		if elapsed >= 4. {
+			break;
+		}
+	}
+
+	Trace::finish(&format!("scroll_{speed}"))?;
+
+	if list.measure_scroll_position().await.is_none_or(|p| p.index == 0) {
+		return Err("The transcript did not move.");
+	}
+
+	Ok(())
+}

@@ -26,6 +26,57 @@ def sample(ready=100_000):
 
 
 class DesktopBenchmarkTests(unittest.TestCase):
+    def test_high_refresh_counts_component_updates_independently_of_surface_fps(self):
+        trace = dict(wall_us=4_000_000, updates_us=list(range(0, 4_000_000, 20_000)),
+                     refresh_hz=100, nsh_fps=99, over_budget=0.018)
+        stats = bench.refresh_metrics("working", trace)
+        self.assertEqual(stats["updates_s"], 50)
+        self.assertEqual(stats["nsh_fps"], 99)
+        self.assertEqual(stats["p95_ms"], 20)
+        self.assertEqual(stats["long_pct"], 100)
+        self.assertAlmostEqual(stats["over_pct"], 1.8)
+        fast = dict(trace, updates_us=list(range(0, 4_000_000, 10_000)))
+        rows = [{**sample(), "refresh": dict.fromkeys(bench.REFRESH, probe)} for probe in [trace, fast]]
+        self.assertEqual(bench.refresh_summary(rows)["graph"]["updates_s"], 75)
+        self.assertEqual(bench.refresh_summary(rows)["graph"]["max_gap_ms"], 20)
+        self.assertEqual(bench.medians(rows), bench.medians([sample()]))
+        for change in (dict(updates_us=[]), dict(updates_us=[30_000, 20_000]), dict(refresh_hz=None),
+                       dict(wall_us=100_000), dict(updates_us=[10_000, 4_500_000]),
+                       dict(over_budget=1.01), dict(nsh_fps=float("nan"))):
+            with self.assertRaisesRegex(ValueError, "working"):
+                bench.refresh_metrics("working", dict(trace, **change))
+
+    def test_history_verifies_display_summaries_against_all_passes(self):
+        trace = dict(wall_us=4_000_000, updates_us=list(range(0, 4_000_000, 10_000)),
+                     refresh_hz=100, nsh_fps=100, over_budget=0)
+        rows = [dict(sample(), refresh=dict.fromkeys(bench.REFRESH, trace))]
+        report = dict(renderer="NSH", suite=bench.SUITE, environment={}, samples=rows,
+                      median=bench.medians(rows), refresh=bench.refresh_summary(rows))
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()) as out:
+            folder = Path(tmp)
+            good = folder / "20250101T120000Z-good.json"
+            good.write_text(json.dumps(report))
+            for day, change in enumerate([dict(refresh={}), dict(samples=[sample()]), dict(refresh=None)], 2):
+                (folder / f"2025010{day}T120000Z-bad.json").write_text(json.dumps(dict(report, **change)))
+            bench.history(folder, {})
+            self.assertIn("scroll_1800 100.0", out.getvalue())
+            self.assertIn("Max gap ms", out.getvalue())
+            self.assertNotIn("bad", out.getvalue())
+
+    def test_requested_refresh_requires_all_four_passes(self):
+        row = sample()
+        window = row.pop("window")
+        row["ready_unix_us"] = row.pop("workspace_us") + 1_000_000
+        data = f"WINDOW {json.dumps(window)}\nBENCHMARK {json.dumps(row)}\n"
+        with (
+            patch.object(bench, "workspace", return_value=nullcontext(Path("/private/tmp/.tmp-fixture"))),
+            patch.object(bench.time, "time_ns", return_value=1_000_000_000),
+            patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, data)) as launch,
+            self.assertRaisesRegex(ValueError, "display-paced workload"),
+        ):
+            bench.run_once("client", "server", refresh=True)
+        self.assertIn("--benchmark-refresh", launch.call_args.args[0])
+
     def test_motion_counts_visible_changes_within_each_scroll_pass(self):
         bounds = [10_000, 90_000, 550_000, 650_000]
         frames = [
@@ -193,6 +244,7 @@ class DesktopBenchmarkTests(unittest.TestCase):
             for monitor in (True, False):
                 run, _ = bench.run_once("client", "server", monitor=monitor)
                 self.assertEqual(run["workspace_us"], 100_000)
+                self.assertNotIn("--benchmark-refresh", launch.call_args.args[0])
                 env = launch.call_args.kwargs["env"]
                 self.assertEqual(env["HOME"], str(home))
                 self.assertEqual(env["CFFIXED_USER_HOME"], str(home))

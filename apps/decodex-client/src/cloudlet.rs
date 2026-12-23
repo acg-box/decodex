@@ -540,6 +540,10 @@ pub(crate) fn indicator(
 			let mut brush = Painter::new();
 			let density = pixel_ratio().max(1.);
 			let seconds = elapsed.get();
+
+			#[cfg(feature = "desktop-benchmark")]
+			crate::workspace::benchmark::refresh::working();
+
 			let frame = |state| {
 				if reduced {
 					(State::Idle, 0.)
