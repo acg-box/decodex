@@ -20,17 +20,13 @@ impl Scope {
 		format!("Project: {} ({count} {})", self.title, if count == 1 { "agent" } else { "agents" })
 	}
 
-	pub(super) fn caption_width(&self) -> f32 {
-		2. * LABEL_PADDING + super::width(&self.title, TITLE_SIZE).ceil()
-	}
-
 	/// The caption has one anchor. Cropping and selection never move it along the rail.
-	pub(super) fn caption_rect(
-		&self,
-		scale: f32,
-		pan: (f32, f32),
-		width: f32,
-	) -> Option<card::Rect> {
+	pub(super) fn caption_rect(&self, layout: Layout, pan: (f32, f32)) -> Option<card::Rect> {
+		if layout.points() {
+			return None;
+		}
+		let scale = layout.zoom;
+		let width = 2. * LABEL_PADDING + super::width(&self.title, TITLE_SIZE).ceil();
 		let [left, _, right, bottom] = self.bounds;
 		let height = CAPTION_HEIGHT;
 
@@ -44,12 +40,8 @@ impl Scope {
 
 	/// Routing uses the same caption in world coordinates, independent of viewport cropping.
 	pub(super) fn caption_bounds(&self, layout: Layout) -> Option<[f32; 4]> {
-		if layout.points() {
-			return None;
-		}
-
 		let scale = layout.zoom;
-		let rect = self.caption_rect(scale, (0., 0.), self.caption_width())?;
+		let rect = self.caption_rect(layout, (0., 0.))?;
 
 		Some([
 			rect.x / scale,
@@ -109,5 +101,23 @@ impl Graph {
 				});
 			}
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn hidden_project_titles_occupy_no_click_or_route_area() {
+		let scope = Scope {
+			id: "harbor".into(),
+			title: "Harbor".into(),
+			members: BTreeSet::new(),
+			bounds: [0., 0., 4800., 640.],
+		};
+		let layout = Layout::new(0.12);
+		assert!(scope.caption_rect(layout, (100., 50.)).is_none());
+		assert!(scope.caption_bounds(layout).is_none());
 	}
 }

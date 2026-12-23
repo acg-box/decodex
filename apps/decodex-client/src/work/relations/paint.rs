@@ -6,7 +6,7 @@ use super::{
 	Camera, GRID, Layout, Node, Stage,
 	camera::Target,
 	card,
-	geometry::lines,
+	geometry::{fit_label, lines},
 	groups,
 	stream::{LINE, OperationKind},
 	width,
@@ -115,7 +115,7 @@ fn scopes(mut p: Painter, graph: &super::Graph, cam: Camera, l: Layout, focus: &
 		let [x0, y0, x1, y1] = scope.bounds;
 		let (left, right, top, bottom) =
 			(x0 * scale + pan.0, x1 * scale + pan.0, y0 * scale + pan.1, y1 * scale + pan.1);
-		let caption = scope.caption_rect(scale, pan, scope.caption_width()).filter(|_| !l.points());
+		let caption = scope.caption_rect(l, pan);
 		let active = scope.members.iter().any(|v| v == focus);
 		let color = if active { palette().blue } else { muted() };
 		let corner = 10_f32.min((right - left) / 4.);
@@ -190,6 +190,38 @@ fn overview_point(
 	p.restore()
 }
 
+// Keep the resource connected at its actual bounds. Never crop text to a
+// fraction of a line at overview zoom or with a larger system font.
+fn resource(p: Painter, rect: card::Rect, layout: Layout, title: &str, kind: &str) -> Painter {
+	let center = (rect.x + rect.width / 2., rect.y + rect.height / 2.);
+	let line = layout.title_line();
+	let area = box_at(rect.x, rect.y, rect.width, rect.height);
+	let p = p.save().begin_path().round_rect(area, px((rect.height / 2.).min(6.)));
+	if rect.height < line + 4. {
+		let side = rect.height.clamp(4., 8.);
+		return p
+			.fill_color(rgb(palette().blue).alpha(0.18))
+			.fill()
+			.begin_path()
+			.round_rect(box_at(center.0 - side / 2., center.1 - side / 2., side, side), px(1.5))
+			.fill_color(rgb(palette().blue))
+			.fill()
+			.restore();
+	}
+	let font = layout.title_size();
+	let label = |s: &str| fit_label(s, rect.width - 8., font);
+	let p = typeface(p.fill_color(rgba(palette().surface_overlay_material)).fill(), font)
+		.fill_color(rgb(ink()));
+	if rect.height < 2. * line + 4. {
+		return p.fill_text(&label(title), center.0, center.1).restore();
+	}
+	let offset = (rect.height / 6.).max(line / 2.);
+	p.fill_text(&label(title), center.0, center.1 - offset)
+		.fill_color(rgb(muted()))
+		.fill_text(&label(kind), center.0, center.1 + offset)
+		.restore()
+}
+
 fn foreground(stage: Stage, sheet: Sheet) -> Painter {
 	let cam = sheet.projection();
 	let mut p = Painter::new();
@@ -209,23 +241,7 @@ fn foreground(stage: Stage, sheet: Sheet) -> Painter {
 		}
 		let Some(row) = &node.row else {
 			if graph.reference_shown(&node.key, &focus) {
-				let area = box_at(rect.x, rect.y, rect.width, rect.height);
-				p = typeface(
-					p.save()
-						.begin_path()
-						.round_rect(area, px(6.))
-						.fill_color(rgba(palette().surface_overlay_material))
-						.fill()
-						.begin_path()
-						.rect(area)
-						.clip(),
-					l.title_size(),
-				)
-				.fill_color(rgb(ink()))
-				.fill_text(&node.title, rect.x + rect.width / 2., rect.y + rect.height / 3.)
-				.fill_color(rgb(muted()))
-				.fill_text(&node.status, rect.x + rect.width / 2., rect.y + rect.height * 0.70)
-				.restore();
+				p = resource(p, rect, l, &node.title, &node.status);
 			}
 			continue;
 		};
@@ -396,44 +412,62 @@ pub(super) fn layers(stage: Stage) -> View {
 fn compact_name(stage: Stage) -> Option<View> {
 	let key = stage.hover.get()?;
 	let graph = stage.picture.get().0;
-	if graph.layout.activity_visible() {
-		return None;
-	}
 	let node = graph.nodes.iter().find(|n| n.key == key)?;
-	let row = node.row.as_ref()?;
-	let camera = stage.camera.get();
-	let (w, h) = stage.viewport.get();
-	if w < 80. || h < 36. {
+	if node.row.is_some() && graph.layout.activity_visible() {
 		return None;
 	}
-	let label = format!("{} ({})", row.title, row.status);
-	let width = (width(&label, 11.5) + 20.).clamp(70., 320.).min(w - 8.);
+	let camera = stage.camera.get();
+	if node.row.is_none() {
+		let layout = graph.layout.on_display(pixel_ratio());
+		let rect = node.screen_rect(camera.zoom, camera.pan);
+		if rect.height >= 2. * layout.title_line() + 4.
+			&& [&node.title, &node.status]
+				.iter()
+				.all(|label| width(label, layout.title_size()) <= rect.width - 8.)
+		{
+			return None;
+		}
+	}
+	let (name, detail) = if node.row.is_some() {
+		(format!("{} ({})", node.title, node.status), None)
+	} else {
+		(node.title.clone(), Some(node.status.clone()))
+	};
+	let height = if detail.is_some() { 42. } else { 26. };
+	let (w, h) = stage.viewport.get();
+	if w < 80. || h < height + 10. {
+		return None;
+	}
+	let content = width(&name, 11.5).max(detail.as_ref().map_or(0., |s| width(s, 11.5)));
+	let width = (content + 20.).clamp(70., 320.).min(w - 8.);
 	let [l, t, r, b] = node.actor_bounds();
 	let x = (l + r) * 0.5 * camera.zoom + camera.pan.0;
 	let y = t * camera.zoom + camera.pan.1;
-	let top = if y >= 36. { y - 32. } else { b * camera.zoom + camera.pan.1 + 6. };
+	let top = if y >= height + 10. { y - height - 6. } else { b * camera.zoom + camera.pan.1 + 6. };
+	let line = |label: String, color| {
+		nsh_core::prelude::text(label)
+			.allow_font_scaling(false)
+			.text_color(rgb(color))
+			.text_size(px(11.5))
+			.line_height(px(16.))
+			.truncate()
+	};
 	Some(
 		view()
 			.absolute()
 			.pointer_events(PointerEvents::None)
 			.left(px((x - width * 0.5).clamp(4., w - width - 4.)))
-			.top(px(top.clamp(4., h - 30.)))
+			.top(px(top.clamp(4., h - height - 4.)))
 			.w(px(width))
-			.h(px(26.))
+			.h(px(height))
 			.px(px(8.))
 			.rounded(px(7.))
 			.justify_center()
 			.bg(rgba(palette().surface_overlay_material))
 			.border_1()
 			.border_color(rgba(muted() << 8 | 0x40))
-			.child(
-				nsh_core::prelude::text(label)
-					.allow_font_scaling(false)
-					.text_color(rgb(ink()))
-					.text_size(px(11.5))
-					.line_height(px(16.))
-					.truncate(),
-			),
+			.child(line(name, ink()))
+			.children(detail.map(|label| line(label, muted()))),
 	)
 }
 
@@ -470,14 +504,15 @@ fn targets(stage: Stage) -> View {
 			if x > width || y > height || r * zoom + pan.0 < 0. || b * zoom + pan.1 < 0. {
 				continue;
 			}
-			let name = node
-				.row
-				.as_ref()
-				.map_or_else(|| node.title.clone(), |r| format!("{} {}", r.number, node.title));
+			let name = node.row.as_ref().map_or_else(
+				|| node.title.clone(),
+				|r| format!("{} {} ({})", r.number, node.title, node.status),
+			);
 			let key = node.key.clone();
-			let mut control =
-				target(x, y, (r - l) * zoom, (b - t) * zoom, format!("{name} ({})", node.status));
-			if let Some(last) = node.activity.lines.last() {
+			let mut control = target(x, y, (r - l) * zoom, (b - t) * zoom, name);
+			if node.row.is_none() {
+				control = control.accessibility_description(node.status.clone());
+			} else if let Some(last) = node.activity.lines.last() {
 				control = control
 					.test_id(&format!("relation-activity-{}", last.id))
 					.accessibility_description(last.text.clone());
@@ -517,17 +552,15 @@ fn targets(stage: Stage) -> View {
 					.on_press(move || stage.inspect(&edge)),
 			);
 		}
-		if !graph.layout.points() {
-			for scope in &graph.scopes {
-				let Some(r) = scope.caption_rect(zoom, pan, scope.caption_width()) else {
-					continue;
-				};
-				let project = scope.id.clone();
-				result = result.child(
-					target(r.x, r.y, r.width, r.height, scope.label())
-						.on_press(move || stage.fit(Target::Project(&project))),
-				);
-			}
+		for scope in &graph.scopes {
+			let Some(r) = scope.caption_rect(graph.layout, pan) else {
+				continue;
+			};
+			let project = scope.id.clone();
+			result = result.child(
+				target(r.x, r.y, r.width, r.height, scope.label())
+					.on_press(move || stage.fit(Target::Project(&project))),
+			);
 		}
 		result
 	}))
@@ -673,6 +706,50 @@ pub(super) fn selection(stage: Stage) -> View {
 mod tests {
 	use super::{Camera, GRID, Sheet, grid_dots};
 	use nsh_core::canvas::{CanvasOp, Num, PathOp};
+
+	#[test]
+	fn resource_labels_use_whole_lines_at_every_zoom() {
+		use super::{Layout, card::Rect, resource};
+		use nsh_core::{ApproxTextEngine, Core, element::Root, prelude::*};
+
+		struct Labels;
+		impl Component for Labels {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				for (zoom, scale, count) in
+					[(0.12, 1., 0), (0.45, 1., 1), (0.60, 1., 2), (0.60, 1.5, 1), (1., 1., 2)]
+				{
+					let layout = Layout::new(zoom).with_text_scale(scale).on_display(2.);
+					let rect = Rect { x: 0., y: 0., width: 184. * zoom, height: 48. * zoom };
+					let ops = resource(Painter::new(), rect, layout, "Station readings", "table")
+						.finish()
+						.ops;
+					let lines: Vec<_> = ops
+						.iter()
+						.filter_map(|op| match op {
+							CanvasOp::FillText { text, y: Num::Const(y), .. } => Some((text, *y)),
+							_ => None,
+						})
+						.collect();
+					assert_eq!(lines.len(), count);
+					for (text, y) in &lines {
+						assert!(super::width(text, layout.title_size()) <= rect.width);
+						assert!(*y >= layout.title_line() / 2.);
+						assert!(*y <= rect.height - layout.title_line() / 2.);
+					}
+					if let [(_, a), (_, b)] = &lines[..] {
+						assert!(b - a + 0.001 >= layout.title_line());
+					}
+				}
+				view()
+			}
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(480.), px(320.)));
+		core.mount_root(&Root::new::<Labels>(|| ()));
+		core.commit().expect("draw resource labels");
+	}
 
 	#[test]
 	fn the_grid_uses_one_stroke_and_preserves_physical_dot_positions() {

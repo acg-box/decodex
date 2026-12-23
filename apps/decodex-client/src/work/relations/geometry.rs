@@ -96,8 +96,10 @@ fn caption(text: &str, layout: Layout) -> String {
 	if !layout.caption_visible() {
 		return String::new();
 	}
-	let limit = layout.caption_width();
-	let font = layout.title_size();
+	fit_label(text, layout.caption_width(), layout.title_size())
+}
+
+pub(super) fn fit_label(text: &str, limit: f32, font: f32) -> String {
 	if width(text, font) <= limit {
 		return text.to_owned();
 	}

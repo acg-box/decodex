@@ -721,10 +721,7 @@ impl Stage {
 			let y = drag.start.y.0;
 			let graph = self.picture.get_untracked().0;
 			for scope in &graph.scopes {
-				if scope
-					.caption_rect(camera.zoom, camera.pan, scope.caption_width())
-					.is_some_and(|b| b.contains(x, y))
-				{
+				if scope.caption_rect(graph.layout, camera.pan).is_some_and(|b| b.contains(x, y)) {
 					self.fit(Target::Project(&scope.id));
 					return;
 				}
