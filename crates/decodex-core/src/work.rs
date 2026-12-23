@@ -418,6 +418,8 @@ pub enum WorkCommand {
 	ResolvePlan {
 		/// Immutable command that proposed this graph.
 		proposal_id: String,
+		/// Project in the reviewed view. Detaching a project invalidates that view.
+		expected_project_id: Option<String>,
 		/// Save without running, start the assignments, or dismiss.
 		choice: PlanChoice,
 	},
@@ -425,6 +427,8 @@ pub enum WorkCommand {
 	StartPlan {
 		/// The saved plan to start.
 		proposal_id: String,
+		/// Project in the reviewed view. Detaching a project invalidates that view.
+		expected_project_id: Option<String>,
 		/// The sequence the user reviewed.
 		expected_revision: i64,
 	},

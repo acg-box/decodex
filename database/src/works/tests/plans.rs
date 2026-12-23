@@ -21,7 +21,7 @@ fn proposal() -> WorkCommand {
 	WorkCommand::ProposePlan { plan: example() }
 }
 fn resolve(choice: PlanChoice) -> WorkCommand {
-	WorkCommand::ResolvePlan { proposal_id: "offer".into(), choice }
+	WorkCommand::ResolvePlan { proposal_id: "offer".into(), expected_project_id: None, choice }
 }
 
 #[tokio::test]
@@ -175,6 +175,7 @@ async fn saved_plan_reopens_by_title_and_assigns_only_current_instructions_once(
 	assert_eq!(old.assignments.len(), 3);
 	let start = |revision| WorkCommand::StartPlan {
 		proposal_id: label.id.clone(),
+		expected_project_id: None,
 		expected_revision: revision,
 	};
 	apply(
@@ -239,4 +240,72 @@ async fn saved_plan_reopens_by_title_and_assigns_only_current_instructions_once(
 			.is_err()
 	);
 	assert!(store.agent_work_page("sage".into(), query).await.unwrap().works.is_empty());
+}
+
+#[tokio::test]
+async fn removing_a_project_keeps_its_plans_without_inheriting_scope_or_stale_approval() {
+	let (temp, store) = persistent_store();
+	agents(&store).await;
+	for (project, owner) in [("meeting", "sage"), ("tour", "iris")] {
+		store
+			.register_project(project.into(), project.into(), format!("/{project}"))
+			.await
+			.unwrap();
+		store.set_project_lead(project.into(), owner.into()).await.unwrap();
+	}
+	let draft = |project: &str| WorkCommand::ProposePlan {
+		plan: WorkPlan { project_id: Some(project.into()), ..example() },
+	};
+	let project_view =
+		|id: &str| WorkMapQuery { scope: WorkScope::Project(id.into()), after: None };
+	let by_id = WorkMapQuery { scope: WorkScope::Plan("food".into()), after: None };
+	let save = |id: &str, project: Option<&str>| WorkCommand::ResolvePlan {
+		proposal_id: id.into(),
+		expected_project_id: project.map(str::to_string),
+		choice: PlanChoice::Save,
+	};
+	assert!(
+		store
+			.apply_work_command("iris".into(), "other".into(), draft("meeting"), true)
+			.await
+			.is_err()
+	);
+	apply(&store, "sage", "food", draft("meeting")).await;
+	apply(&store, "sage", "room", draft("meeting")).await;
+	apply(&store, "iris", "trip", draft("tour")).await;
+	apply(&store, "sage", "saved", save("food", Some("meeting"))).await;
+	let before = store.work_map(project_view("meeting")).await.unwrap();
+	assert!(before.matches_query(&project_view("meeting")));
+	assert_eq!(before.proposals.len(), 1);
+	assert_eq!(before.proposals[0].id, "room");
+	assert_eq!(before.page.works.len(), 3);
+	let stamp = store.work_map(by_id.clone()).await.unwrap().start.unwrap().revision;
+	let start = |project: Option<&str>| WorkCommand::StartPlan {
+		proposal_id: "food".into(),
+		expected_project_id: project.map(str::to_string),
+		expected_revision: stamp,
+	};
+	store.delete_project("meeting".into(), None).await.unwrap();
+	drop(store);
+	let store = SqliteStore::open_test(&temp.path().join("work.db")).unwrap();
+	store.register_project("meeting".into(), "Other".into(), "/other".into()).await.unwrap();
+	store.set_project_lead("meeting".into(), "sage".into()).await.unwrap();
+	let empty = store.work_map(project_view("meeting")).await.unwrap();
+	assert!(empty.page.works.is_empty() && empty.proposals.is_empty());
+	let unaffected = store.work_map(project_view("tour")).await.unwrap();
+	assert_eq!(unaffected.proposals.len(), 1);
+	assert_eq!(unaffected.proposals[0].id, "trip");
+	let all = store.work_map(Default::default()).await.unwrap();
+	assert!(all.proposals.iter().any(|p| p.id == "room" && p.plan.project_id.is_none()));
+	let saved = store.work_map(by_id.clone()).await.unwrap();
+	assert!(saved.matches_query(&by_id));
+	assert!(saved.page.works.iter().all(|c| c.project_id.is_none()));
+	for old in [save("room", Some("meeting")), start(Some("meeting"))] {
+		assert!(store.apply_work_command("sage".into(), "stale".into(), old, true).await.is_err());
+	}
+	assert!(store.list_agent_wake_events("sage".into(), 100).await.unwrap().is_empty());
+	apply(&store, "sage", "detached", start(None)).await;
+	apply(&store, "sage", "another", save("room", None)).await;
+	assert_eq!(store.list_agent_wake_events("sage".into(), 100).await.unwrap().len(), 2);
+	assert!(store.list_agent_wake_events("iris".into(), 100).await.unwrap().is_empty());
 }

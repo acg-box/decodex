@@ -59,7 +59,7 @@ pub(super) fn pending(
 	};
 	let mut stmt = c
 		.prepare(
-			"SELECT cmd.id, cmd.agent_id, cmd.command_json FROM work_plans p
+			"SELECT cmd.id, cmd.agent_id, cmd.command_json, p.project_id FROM work_plans p
          JOIN work_commands cmd ON cmd.id=p.command_id
          WHERE p.state='draft' AND (?1 IS NULL OR p.project_id=?1) AND (?2 IS NULL OR cmd.agent_id=?2)
          ORDER BY cmd.rowid LIMIT ?3",
@@ -70,10 +70,13 @@ pub(super) fn pending(
 		.map_err(error::sqlite_error)?;
 	let mut proposals = Vec::new();
 	while let Some(row) = rows.next().map_err(error::sqlite_error)? {
-		let WorkCommand::ProposePlan { plan } = decode(row.get(2).map_err(error::sqlite_error)?)?
+		let WorkCommand::ProposePlan { mut plan } =
+			decode(row.get(2).map_err(error::sqlite_error)?)?
 		else {
 			return Err(conflict());
 		};
+		// The immutable receipt keeps the original project. The current plan can be detached.
+		plan.project_id = row.get(3).map_err(error::sqlite_error)?;
 		proposals.push(PlanProposal {
 			id: row.get(0).map_err(error::sqlite_error)?,
 			owner_agent_id: row.get(1).map_err(error::sqlite_error)?,
@@ -88,6 +91,7 @@ fn authorized(
 	actor: &str,
 	id: &str,
 	state: &str,
+	project: Option<&str>,
 	user: bool,
 ) -> Result<WorkPlan, StoreError> {
 	if !user {
@@ -95,10 +99,11 @@ fn authorized(
 	}
 	let json: String = c.query_row(
         "SELECT cmd.command_json FROM work_plans p JOIN work_commands cmd ON cmd.id=p.command_id
-          WHERE p.command_id=?1 AND cmd.agent_id=?2 AND p.state=?3",
-        params![id, actor, state], |r|r.get(0),
+          WHERE p.command_id=?1 AND cmd.agent_id=?2 AND p.state=?3 AND p.project_id IS ?4",
+        params![id, actor, state, project], |r|r.get(0),
     ).optional().map_err(error::sqlite_error)?.ok_or_else(conflict)?;
-	let WorkCommand::ProposePlan { plan } = decode(json)? else { return Err(conflict()) };
+	let WorkCommand::ProposePlan { mut plan } = decode(json)? else { return Err(conflict()) };
+	plan.project_id = project.map(str::to_owned);
 	Ok(plan)
 }
 
@@ -123,10 +128,11 @@ pub(super) fn start(
 	c: &rusqlite::Transaction<'_>,
 	actor: &str,
 	id: &str,
+	project: Option<&str>,
 	expected: i64,
 	user: bool,
 ) -> Result<(), StoreError> {
-	let plan = authorized(c, actor, id, "saved", user)?;
+	let plan = authorized(c, actor, id, "saved", project, user)?;
 	check_scope(c, actor, &plan)?;
 	let current = preview(c, id)?;
 	if expected != current.revision || current.assignments.is_empty() {
@@ -148,10 +154,11 @@ pub(super) fn resolve(
 	c: &rusqlite::Transaction<'_>,
 	actor: &str,
 	proposal_id: &str,
+	project: Option<&str>,
 	choice: PlanChoice,
 	user: bool,
 ) -> Result<(), StoreError> {
-	let plan = authorized(c, actor, proposal_id, "draft", user)?;
+	let plan = authorized(c, actor, proposal_id, "draft", project, user)?;
 	if choice == PlanChoice::Dismiss {
 		c.execute("DELETE FROM work_plans WHERE command_id=?1", [proposal_id])
 			.map_err(error::sqlite_error)?;
@@ -208,7 +215,7 @@ pub(super) fn resolve(
 		previous.insert(step.key, id);
 	}
 	if choice == PlanChoice::Start {
-		start(c, actor, proposal_id, revision(c)?, user)?;
+		start(c, actor, proposal_id, project, revision(c)?, user)?;
 	}
 	Ok(())
 }

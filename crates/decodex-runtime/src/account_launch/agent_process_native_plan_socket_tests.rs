@@ -142,6 +142,7 @@ pub(super) async fn check(
 		agent_id: id.clone(),
 		command: WorkCommand::ResolvePlan {
 			proposal_id: draft.id.clone(),
+			expected_project_id: draft.plan.project_id.clone(),
 			choice: PlanChoice::Save,
 		},
 	};
@@ -162,6 +163,7 @@ pub(super) async fn check(
 		agent_id: id.clone(),
 		command: WorkCommand::StartPlan {
 			proposal_id: draft.id.clone(),
+			expected_project_id: draft.plan.project_id.clone(),
 			expected_revision: saved.start.expect("saved instructions").revision,
 		},
 	};

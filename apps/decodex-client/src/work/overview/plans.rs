@@ -9,7 +9,7 @@ use crate::{
 	},
 };
 use decodex_protocol::{
-	AgentActionDto, EntityId,
+	AgentActionDto, AgentSnapshotDto, EntityId,
 	work::{PlanChoice, PlanLabel, PlanProposal, WorkCommand, WorkMap},
 };
 use nsh_core::prelude::{
@@ -112,6 +112,14 @@ pub(in crate::work) fn panel(client: Client) -> View {
 		}))
 }
 
+fn scope_label(snapshot: &AgentSnapshotDto, owner: &str, project: Option<&str>) -> String {
+	let name = owner_label(snapshot, owner);
+	let project = project.map_or("No Project", |id| {
+		snapshot.projects.iter().find(|p| p.id == id).map_or("Unavailable", |p| p.name.as_str())
+	});
+	format!("Project: {project}   Owner: {name}")
+}
+
 fn review(client: Client, draft: &PlanProposal) -> View {
 	let Ok(owner) = EntityId::new(&draft.owner_agent_id) else {
 		return view().child(note("The owner is no longer available."));
@@ -122,15 +130,7 @@ fn review(client: Client, draft: &PlanProposal) -> View {
 	let Some(snapshot) = s.as_ref() else {
 		return view().child(note("Connect to review this plan."));
 	};
-	let name = owner_label(snapshot, &draft.owner_agent_id);
-	let project_label = project
-		.as_ref()
-		.and_then(|id| snapshot.projects.iter().find(|p| p.id == *id))
-		.map(|p| &p.name);
-	let scope = project_label.map_or_else(
-		|| format!("Owner: {name}"),
-		|project| format!("Project: {project}   Owner: {name}"),
-	);
+	let scope = scope_label(snapshot, &draft.owner_agent_id, project.as_deref());
 	let ready = plan.steps.iter().filter(|s| s.depends_on.is_empty()).count();
 	let mut details = view()
 		.gap(px(10.))
@@ -176,7 +176,11 @@ fn review(client: Client, draft: &PlanProposal) -> View {
 			client.track(
 				AgentActionDto::ManageWork {
 					agent_id: owner.clone(),
-					command: WorkCommand::ResolvePlan { proposal_id: id.clone(), choice },
+					command: WorkCommand::ResolvePlan {
+						proposal_id: id.clone(),
+						expected_project_id: project.clone(),
+						choice,
+					},
 				},
 				move |result| {
 					if matches!(result, ActionResult::Accepted(_))
@@ -259,7 +263,7 @@ pub(in crate::work) fn link(client: Client, plan: &PlanLabel) -> impl IntoElemen
 }
 
 fn saved(client: Client, context: Context) -> View {
-	let review = signal(None::<i64>);
+	let review = signal(None::<(i64, Option<String>)>);
 	view().flex_1().min_h_0().child(dynamic(move || {
 		let map = match context.page.get() {
 			Page::Loading => return view().child(note("Reading plan…")),
@@ -274,9 +278,12 @@ fn saved(client: Client, context: Context) -> View {
 		let Ok(owner) = EntityId::new(&first.owner_agent_id) else {
 			return view().child(note("The owner is no longer available."));
 		};
-		let name = client.snapshot.with(|s| {
-			s.as_ref()
-				.map_or_else(|| "Unavailable".into(), |s| owner_label(s, &first.owner_agent_id))
+		let project = first.project_id.clone();
+		let scope = client.snapshot.with(|s| {
+			s.as_ref().map_or_else(
+				|| "Unavailable".into(),
+				|s| scope_label(s, &first.owner_agent_id, project.as_deref()),
+			)
 		});
 		let mut line = actions().child(
 			view()
@@ -289,14 +296,15 @@ fn saved(client: Client, context: Context) -> View {
 						.font_weight(FontWeight::SEMIBOLD)
 						.selectable(true),
 				)
-				.child(note(format!("Owner: {name}"))),
+				.child(note(scope)),
 		);
 		let pane = view().flex_1().min_h_0().gap(px(10.));
 		if let Some(start) = &map.start
 			&& !start.assignments.is_empty()
 		{
 			let revision = start.revision;
-			if review.get() == Some(revision) {
+			let version = (revision, project.clone());
+			if review.with(|v| v.as_ref() == Some(&version)) {
 				let busy = move || client.busy.get();
 				let go = move || {
 					if client.busy.get_untracked() {
@@ -307,6 +315,7 @@ fn saved(client: Client, context: Context) -> View {
 						command: WorkCommand::StartPlan {
 							proposal_id: plan_id.clone(),
 							expected_revision: revision,
+							expected_project_id: project.clone(),
 						},
 					});
 				};
@@ -329,7 +338,7 @@ fn saved(client: Client, context: Context) -> View {
 			};
 			line = line
 				.child(note(message))
-				.child(primary("Review and start…", move || review.set(Some(revision))));
+				.child(primary("Review and start…", move || review.set(Some(version.clone()))));
 		} else {
 			line = line.child(note(progress(&map)));
 			if label.started {

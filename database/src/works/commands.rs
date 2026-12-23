@@ -19,10 +19,24 @@ pub(super) fn apply(
 	match command {
 		WorkCommand::ProposePlan { plan } =>
 			works::plans::propose(c, actor, command_id, &plan, user),
-		WorkCommand::ResolvePlan { proposal_id, choice } =>
-			works::plans::resolve(c, actor, &proposal_id, choice, user),
-		WorkCommand::StartPlan { proposal_id, expected_revision } =>
-			works::plans::start(c, actor, &proposal_id, expected_revision, user),
+		WorkCommand::ResolvePlan { proposal_id, expected_project_id, choice } =>
+			works::plans::resolve(
+				c,
+				actor,
+				&proposal_id,
+				expected_project_id.as_deref(),
+				choice,
+				user,
+			),
+		WorkCommand::StartPlan { proposal_id, expected_project_id, expected_revision } =>
+			works::plans::start(
+				c,
+				actor,
+				&proposal_id,
+				expected_project_id.as_deref(),
+				expected_revision,
+				user,
+			),
 		command @ (WorkCommand::PlanReview { .. }
 		| WorkCommand::CancelReview { .. }
 		| WorkCommand::RecordFeedback { .. }) => works::feedback::apply(c, actor, command, user),
