@@ -1,11 +1,8 @@
 //! Saved folders have explicit memberships. Choosing a lead reuses an existing Agent.
 use decodex_protocol::{AgentActionDto, AgentSnapshotDto, EntityId, ProjectDto};
-use nsh_core::{
-	file_dialog::OpenDialog,
-	prelude::{
-		Element, FluentBuilder, ParentElement, Signal, Styled, View, dynamic, pick_paths, px, rgba,
-		signal, spawn, view,
-	},
+use nsh_core::prelude::{
+	Element, FluentBuilder, ParentElement, Signal, Styled, View, dynamic, file_dialog, px, rgba,
+	signal, spawn, view,
 };
 
 use super::{action, actions, control, group, heading, muted, note, page, rows, search, title};
@@ -86,10 +83,9 @@ pub(super) fn panel(client: Client) -> View {
 
 pub(crate) fn add_project(client: Client) {
 	spawn(async move {
-		let paths = pick_paths(OpenDialog::folders().button_label("Add Project")).await;
-		match paths {
-			Ok(Some(paths)) =>
-				if let Some(directory) = paths.first().and_then(|p| p.to_str()) {
+		match file_dialog().button_label("Add Project").open_folder().await {
+			Ok(Some(path)) =>
+				if let Some(directory) = path.to_str() {
 					client.add_project(directory);
 				} else {
 					client.error("Choose a folder with a readable path.".into());

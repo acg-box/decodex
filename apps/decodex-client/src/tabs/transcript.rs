@@ -1,9 +1,8 @@
 //! Export only immutable text captured from the selected native thread.
 use super::{Panel, group, note, row};
 use decodex_protocol::AgentTimelineContent;
-use nsh_core::{
-	file_dialog::SaveDialog,
-	prelude::{ClipboardWrite, ParentElement, View, pick_save_path, set_clipboard_text, spawn},
+use nsh_core::prelude::{
+	ClipboardWrite, ParentElement, View, file_dialog, set_clipboard_text, spawn,
 };
 use std::rc::Rc;
 
@@ -53,7 +52,7 @@ pub(super) fn export(panel: Panel, body: &str, partial: bool) -> View {
 			panel.open.set(false);
 			panel.owner.run(||spawn(async move {
 				if save {
-					let path=pick_save_path(SaveDialog::new().file_name("Conversation.md")).await;
+					let path=file_dialog().file_name("Conversation.md").save_file().await;
 					match path {
 						Ok(None)=>{},
 						Ok(Some(path))=>{

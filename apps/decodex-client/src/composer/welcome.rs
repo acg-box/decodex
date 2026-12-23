@@ -7,11 +7,10 @@ use decodex_protocol::{
 };
 use nsh_core::{
 	element::input,
-	file_dialog::OpenDialog,
 	prelude::{
 		AccessibilityRole, Accessible, Element, FluentBuilder, Interactive, IntoElement,
-		ParentElement, Styled, View, dynamic, pick_paths, px, request_animation_frame, rgb, scroll,
-		signal, spawn, text, view, when,
+		ParentElement, Styled, View, dynamic, file_dialog, px, request_animation_frame, rgb,
+		scroll, signal, spawn, text, view, when,
 	},
 };
 
@@ -218,20 +217,18 @@ fn choose_folder(client: Client, choice: Choice) {
 			} else {
 				"Choose working folder"
 			};
-			let result = pick_paths(OpenDialog::folders().title(title)).await;
+			let result = file_dialog().title(title).open_folder().await;
 			if client.composer.active.get() != origin {
 				return;
 			}
-			let paths = match result {
-				Ok(Some(paths)) => paths,
+			let path = match result {
+				Ok(Some(path)) => path,
 				Ok(None) => return,
 				Err(error) =>
 					return client.error(format!("Could not open the folder picker. {error}")),
 			};
-			let Some(cwd) = paths
-				.first()
-				.and_then(|p| p.to_str())
-				.and_then(|path| ConversationWorkingDirectory::new(path).ok())
+			let Some(cwd) =
+				path.to_str().and_then(|path| ConversationWorkingDirectory::new(path).ok())
 			else {
 				return client.error("Choose an available working folder.".into());
 			};

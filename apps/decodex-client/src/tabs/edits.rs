@@ -6,10 +6,9 @@ use decodex_protocol::{
 };
 use nsh_core::{
 	element::input,
-	file_dialog::OpenDialog,
 	prelude::{
 		Accessible, Element, FluentBuilder, Hsla, Interactive, IntoElement, ParentElement, Signal,
-		Styled, View, blocking, dynamic, pick_paths, px, rgb, rgba, signal, spawn, when,
+		Styled, View, blocking, dynamic, file_dialog, px, rgb, rgba, signal, spawn, when,
 	},
 };
 
@@ -153,13 +152,11 @@ fn goal_edit(
 fn import_objective(panel: Panel, objective: Signal<String>) {
 	let original = objective.get_untracked();
 	spawn(async move {
-		let dialog = OpenDialog::files().title("Import goal objective");
-		let paths = match pick_paths(dialog).await {
-			Ok(Some(paths)) => paths,
+		let path = match file_dialog().title("Import goal objective").open_file().await {
+			Ok(Some(path)) => path,
 			Ok(None) => return,
 			Err(_) => return panel.client.error("Could not open the file picker.".into()),
 		};
-		let Some(path) = paths.into_iter().next() else { return };
 		let result = blocking(move || {
 			use std::io::Read as _;
 			let mut text = String::new();

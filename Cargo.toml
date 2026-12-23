@@ -48,6 +48,9 @@ httparse               = { version = "~1.10" }
 libc                   = { version = "~0.2" }
 libwebrtc              = { version = "~0.5" }
 memchr                 = { version = "~2.8" }
+nsh-base               = { version = "~0.11", default-features = false, features = ["math"] }
+nsh-core               = { version = "~0.11", default-features = false }
+nsh-platform-macos     = { version = "~0.11", default-features = false, features = ["svg"] }
 objc2-avf-audio        = { version = "~0.3", default-features = false, features = ["AVAudioEngine", "AVAudioFormat", "AVAudioIONode", "AVAudioMixerNode", "AVAudioMixing", "AVAudioNode", "AVAudioSinkNode", "AVAudioSourceNode", "AVAudioTypes", "block2", "objc2-audio-toolbox", "objc2-core-audio-types", "std"] }
 objc2-core-audio-types = { version = "~0.3", default-features = false, features = ["CoreAudioBaseTypes", "std"] }
 ondine                 = { version = "~0.0", package = "compiler", git = "https://github.com/wevm/ondine.git", rev = "51ba8db369fd8b355ba30fe517ce9e345c427a21" }

@@ -24,11 +24,11 @@ decodex-protocol.workspace         = true
 futures-util.workspace             = true
 libc.workspace                     = true
 libwebrtc.workspace                = true
-nsh-base                           = { version = "=0.10.1", default-features = false, features = ["math"] }
-nsh-core                           = { version = "=0.10.1", default-features = false }
-nsh-platform-macos                 = { version = "=0.10.1", default-features = false, features = ["svg"] }
+nsh-base.workspace                 = true
+nsh-core.workspace                 = true
+nsh-platform-macos.workspace       = true
 objc2.workspace                    = true
-objc2-app-kit                      = { workspace = true, features = ["NSAppearance", "NSColor", "NSFontManager", "NSText", "NSTextInputClient", "NSTextView", "NSToolbar", "NSWindow", "NSWindowController", "NSWorkspace"] }
+objc2-app-kit                      = { workspace = true, features = ["NSAppearance", "NSColor", "NSFontManager", "NSOpenPanel", "NSSavePanel", "NSText", "NSTextInputClient", "NSTextView", "NSToolbar", "NSWindow", "NSWindowController", "NSWorkspace"] }
 objc2-avf-audio.workspace          = true
 objc2-core-audio-types.workspace   = true
 objc2-foundation                   = { workspace = true, features = ["NSArray", "NSDateFormatter", "NSDictionary", "NSFormatter", "NSLocale", "NSNotification", "NSOperation", "NSTimeZone", "NSURL", "NSUUID", "NSUserDefaults", "NSValue", "block2"] }

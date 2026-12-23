@@ -15,12 +15,11 @@ use nsh_core::{
 	ImageData,
 	access::file_url_path,
 	element::input,
-	file_dialog::OpenDialog,
 	prelude::{
 		Accessible as _, AnyElement, FileDropEvent, Input, Interactive as _, IntoElement, KeyEvent,
 		ParentElement as _, PasteEvent, Signal, Styled as _, SubmitBehavior, Text, View, blocking,
-		computed, dynamic, image, pick_paths, px, resource, rgb, rgba, scroll, signal, spawn, text,
-		view,
+		computed, dynamic, image, px, resource, rgb, rgba, run_on_main_thread, scroll, signal,
+		spawn, text, view,
 	},
 };
 
@@ -52,20 +51,59 @@ impl Imports {
 	}
 }
 
+// NSH 0.11 selects either files or folders. A single message can include both.
+async fn pick_attachments() -> Result<Vec<PathBuf>, &'static str> {
+	use std::cell::Cell;
+
+	use objc2::MainThreadMarker;
+	use objc2_app_kit::{
+		NSApplication, NSModalResponse, NSModalResponseCancel, NSModalResponseOK, NSOpenPanel,
+	};
+	use objc2_foundation::NSString;
+
+	let (reply, selection) = tokio::sync::oneshot::channel();
+	run_on_main_thread(move || -> Result<(), &'static str> {
+		let mtm = MainThreadMarker::new().ok_or("The main thread is unavailable.")?;
+		let window =
+			NSApplication::sharedApplication(mtm).keyWindow().ok_or("No active window.")?;
+		let panel = NSOpenPanel::openPanel(mtm);
+		panel.setCanChooseFiles(true);
+		panel.setCanChooseDirectories(true);
+		panel.setCanCreateDirectories(true);
+		panel.setAllowsMultipleSelection(true);
+		panel.setPrompt(Some(&NSString::from_str("Add to message")));
+		let chosen = panel.clone();
+		let reply = Cell::new(Some(reply));
+		let done = block2::RcBlock::new(move |response: NSModalResponse| {
+			let Some(reply) = reply.take() else { return };
+			let result = if response == NSModalResponseOK {
+				Ok(chosen.URLs().iter().filter_map(|url| url.to_file_path()).collect())
+			} else if response == NSModalResponseCancel {
+				Ok(Vec::new())
+			} else {
+				Err("macOS could not display the panel.")
+			};
+			let _ = reply.send(result);
+		});
+		panel.beginSheetModalForWindow_completionHandler(&window, &done);
+		Ok(())
+	})
+	.await
+	.map_err(|_| "The main thread is unavailable.")??;
+	selection.await.map_err(|_| "The panel closed unexpectedly.")?
+}
+
 pub(super) fn pick(client: Client) {
 	let generation = client.composer.imports.generation.get();
 	client.composer.menu.set(None);
 	client.composer.owner.run(|| {
 		spawn(async move {
-			let dialog =
-				OpenDialog::files_and_folders().multiple(true).button_label("Add to message");
-			let result = pick_paths(dialog).await;
+			let result = pick_attachments().await;
 			if client.composer.imports.generation.get() != generation {
 				return;
 			}
 			match result {
-				Ok(Some(paths)) => import(client, paths.into_iter().map(Source::Path)),
-				Ok(None) => {},
+				Ok(paths) => import(client, paths.into_iter().map(Source::Path)),
 				Err(error) => client.error(format!("Could not open the file picker. {error}")),
 			}
 		});
