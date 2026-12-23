@@ -404,7 +404,7 @@ fn shell(client: Client) -> View {
 			&& panels.get().show_right
 			&& !(forced && panels.get().right_slot(width(), docked.get()) == 0.)
 	});
-	work::overview::install(client, computed(move || right.get() || dock_visible(client)));
+	work::overview::install(client, right);
 	let right_slot =
 		computed(
 			move || if right.get() { panels.get().right_slot(width(), docked.get()) } else { 0. },
@@ -812,7 +812,6 @@ pub(crate) fn expand_dock() {
 }
 pub(crate) fn show_graph(client: Client) {
 	panel_surface(client);
-	work::overview::agents();
 	global::<Panels>().update(|p| {
 		p.expanded = false;
 		p.show_bottom = true;

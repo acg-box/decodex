@@ -728,7 +728,10 @@ pub(super) fn panel(client: Client) -> View {
 		if !client.visible.get() || reduced_motion() {
 			return;
 		}
-		let active = stage.source.with(|s| s.rows.iter().any(|r| r.status == "Running"));
+		let active = stage
+			.source
+			.with(|s| (!s.rows.is_empty()).then(|| s.rows.iter().any(|r| r.status == "Running")));
+		let Some(active) = active else { return };
 		spawn(async move {
 			loop {
 				if !active {
@@ -805,6 +808,29 @@ pub(super) fn panel(client: Client) -> View {
 			}
 		})
 		.child(paint::layers(stage, time));
+	let empty = computed(move || {
+		stage.source.with(|s| s.rows.is_empty())
+			&& client.connected.get()
+			&& client.snapshot.with(|s| s.is_some())
+	});
+	let setup = move || {
+		let available = client.snapshot.with(|s| s.as_ref()?.assistant.agent_id.clone());
+		let label = if available.is_some() { "Open Assistant" } else { "Set up Assistant" };
+		view()
+			.flex_1()
+			.min_h_0()
+			.min_w_0()
+			.items_center()
+			.justify_center()
+			.gap(px(7.))
+			.child(crate::cloudlet::portrait(available.unwrap_or_else(|| "assistant".into()), 48.))
+			.child(super::super::body("Your Agents will appear here."))
+			.child(
+				super::super::action(label, move || client.assistant())
+					.disabled(move || client.busy.get()),
+			)
+	};
+
 	view()
 		.flex_1()
 		.min_h_0()
@@ -812,14 +838,16 @@ pub(super) fn panel(client: Client) -> View {
 		.relative()
 		.overflow_hidden()
 		.on_layout(move |bounds: &Bounds<Points>| panel_height.set(bounds.size.height.0))
-		.child(controls::toolbar(stage))
-		.child(canvas)
+		.child(when(move || !empty.get(), move || controls::toolbar(stage)))
+		.child(canvas.child(when(empty, setup)))
 		.child(paint::selection(stage))
 		.child(super::minimap::panel(stage))
 		.child(controls::legend(stage, panel_height))
 		.child(when(
 			move || {
-				!stage.options.get().usage && panel_height.get() >= super::MIN_DISTRIBUTION_HEIGHT
+				!empty.get()
+					&& !stage.options.get().usage
+					&& panel_height.get() >= super::MIN_DISTRIBUTION_HEIGHT
 			},
 			move || super::usage::distribution(stage),
 		))

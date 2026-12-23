@@ -484,8 +484,8 @@ impl Actor {
 		} else if state != self.state {
 			self.arrival = state == State::Working;
 
-			let completed =
-				self.state == State::Working && matches!(status, "Idle" | "Marked complete");
+			let completed = self.state == State::Working
+				&& matches!(status, "Idle" | "Marked complete" | "Reply received");
 
 			self.state = if completed { State::Done } else { state };
 			self.changed = now;
@@ -733,4 +733,30 @@ pub(crate) fn portrait(seed: String, edge: f32) -> impl IntoElement {
 		.h(px(edge))
 		.flex_none()
 	})
+}
+
+#[cfg(test)]
+mod actor_tests {
+	use super::{Actor, State};
+	use std::time::{Duration, Instant};
+
+	#[test]
+	fn dock_motion_survives_refresh_and_celebrates_a_returned_reply_once() {
+		let start = Instant::now();
+		let at = |ms| start + Duration::from_millis(ms);
+		for finished in ["Reply received", "Marked complete", "Idle"] {
+			let mut actor = Actor::new("guide", "Waiting", start);
+			actor.update("Running", at(20));
+			actor.update("Running", at(820));
+			assert_eq!(actor.sample(at(830), false).0, State::Hopping);
+			assert_eq!(actor.sample(at(950), false).0, State::Working);
+			assert_eq!(actor.sample(at(950), true), (State::Idle, 0.));
+			actor.update(finished, at(1200));
+			actor.update(finished, at(2100));
+			assert_eq!(actor.sample(at(2200), false).0, State::Done);
+			assert_eq!(actor.sample(at(3500), false).0, State::Idle);
+			actor.update("Status unavailable", at(3700));
+			assert_eq!(actor.sample(at(3700), false).0, State::Attention);
+		}
+	}
 }

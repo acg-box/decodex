@@ -194,7 +194,7 @@ pub(crate) fn inspector(client: Client) -> View {
 }
 
 pub(crate) fn dock(client: Client) -> View {
-	overview::dock(client)
+	relations::panel(client)
 }
 
 fn ink() -> u32 {
@@ -354,6 +354,7 @@ fn version(client: Client) -> Option<(i64, String)> {
 
 pub(crate) fn open_list(client: Client) {
 	batch(|| {
+		overview::list_view();
 		if client.surface.get_untracked() == Section::Work {
 			crate::workspace::reveal_work();
 		}
@@ -395,15 +396,33 @@ fn portfolio(client: Client) -> View {
 			move || selected.get().is_none() && !reviews.get(),
 			move || {
 				view()
-					.gap(px(8.))
+					.gap(px(12.))
 					.flex_1()
-					.child(search("Search Work", query))
+					.min_h_0()
 					.child(
-						filters(client, status, project_filter)
-							.child(action("New Work…", move || keep::create(client)))
-							.child(action("Guardian history", move || reviews.set(true))),
+						actions()
+							.child(overview::selector())
+							.child(project_menu(client, project_filter))
+							.child(view().flex_1())
+							.child(action("New Work…", move || keep::create(client))),
 					)
-					.child(list::panel(client, filter, selected))
+					.child(when(overview::mapping, move || overview::map_panel(client)).otherwise(
+						move || {
+							view()
+								.flex_1()
+								.min_h_0()
+								.gap(px(8.))
+								.child(search("Search Work", query))
+								.child(
+									actions()
+										.child(status_menu(status))
+										.child(action("Guardian history", move || {
+											reviews.set(true)
+										})),
+								)
+								.child(list::panel(client, filter, selected))
+						},
+					))
 			},
 		))
 		.child(when(
@@ -446,46 +465,47 @@ fn status_filter(label: &str) -> WorkFilter {
 	}
 }
 
-fn filters(client: Client, status: Signal<&'static str>, project: Signal<Option<String>>) -> View {
-	actions()
-		.child(dynamic(move || {
-			let current = status.get();
-			let items = STATUSES
-				.into_iter()
-				.map(|label| MenuButtonItem::new(label, label).checked(label == current))
-				.collect::<Vec<_>>();
-			filter_menu("Status", current, items, move |id| {
-				if let Some(label) = STATUSES.into_iter().find(|name| *name == id) {
-					let value = if label == "All statuses" { "" } else { label };
-					crate::settings::preference(STATUS_KEY, Some(value));
-					status.set(label);
-				}
-			})
-		}))
-		.child(dynamic(move || {
-			let snapshot = client.snapshot.get()?;
-			if snapshot.projects.is_empty() && project.get().is_none() {
-				return None;
+fn status_menu(status: Signal<&'static str>) -> impl IntoElement {
+	dynamic(move || {
+		let current = status.get();
+		let items = STATUSES
+			.into_iter()
+			.map(|label| MenuButtonItem::new(label, label).checked(label == current))
+			.collect::<Vec<_>>();
+		filter_menu("Status", current, items, move |id| {
+			if let Some(label) = STATUSES.into_iter().find(|name| *name == id) {
+				let value = if label == "All statuses" { "" } else { label };
+				crate::settings::preference(STATUS_KEY, Some(value));
+				status.set(label);
 			}
-			let current = project.get();
-			let mut items =
-				vec![MenuButtonItem::new("", "All projects").checked(current.is_none())];
-			let mut label = if current.is_none() { "All projects" } else { "Unavailable project" };
-			for p in &snapshot.projects {
-				let selected = current.as_ref() == Some(&p.id);
-				if selected {
-					label = &p.name;
-				}
-				items.push(
-					MenuButtonItem::new(p.id.clone(), p.name.clone())
-						.subtitle(p.directory.clone())
-						.checked(selected),
-				);
+		})
+	})
+}
+
+fn project_menu(client: Client, project: Signal<Option<String>>) -> impl IntoElement {
+	dynamic(move || {
+		let snapshot = client.snapshot.get()?;
+		if snapshot.projects.is_empty() && project.get().is_none() {
+			return None;
+		}
+		let current = project.get();
+		let mut items = vec![MenuButtonItem::new("", "All projects").checked(current.is_none())];
+		let mut label = if current.is_none() { "All projects" } else { "Unavailable project" };
+		for p in &snapshot.projects {
+			let selected = current.as_ref() == Some(&p.id);
+			if selected {
+				label = &p.name;
 			}
-			Some(filter_menu("Project", label, items, move |id| {
-				project.set((!id.is_empty()).then(|| id.to_owned()))
-			}))
+			items.push(
+				MenuButtonItem::new(p.id.clone(), p.name.clone())
+					.subtitle(p.directory.clone())
+					.checked(selected),
+			);
+		}
+		Some(filter_menu("Project", label, items, move |id| {
+			project.set((!id.is_empty()).then(|| id.to_owned()))
 		}))
+	})
 }
 
 fn filter_menu(

@@ -1,4 +1,4 @@
-//! The right sidebar and Dock share one local, read-only Work selection.
+//! Work and its inspector share a scoped selection. The Agent Dock is independent.
 //! A view never changes the Assistant's grants or the active Codex conversation.
 mod flow;
 mod inspector;
@@ -21,14 +21,6 @@ use std::rc::Rc;
 
 pub(super) use inspector::{overview, preview, selected};
 pub(super) use tasks::relationships;
-
-#[derive(Clone, Copy, Default, Eq, PartialEq)]
-enum Dock {
-	#[default]
-	Automatic,
-	Work,
-	Agents,
-}
 
 #[derive(Clone, PartialEq)]
 enum Page {
@@ -116,13 +108,16 @@ pub(crate) fn install(client: Client, visible: Memo<bool>) {
 	let cursors = signal(Vec::<String>::new());
 	let retry = signal(0u32);
 	let version = computed(move || version(client));
-	let dock = global::<Dock>();
+	let map_view = global::<MapView>();
+	effect(move || {
+		session.get();
+		map_view.set(MapView::default());
+	});
 	effect(move || {
 		scope.get();
 		in_work.get();
 		session.get();
 		cursors.set(Vec::new());
-		dock.set(Dock::Automatic);
 		if matches!(global::<Inspection>().get_untracked(), Inspection::Outcome(_)) {
 			reset_inspector();
 		}
@@ -132,7 +127,8 @@ pub(crate) fn install(client: Client, visible: Memo<bool>) {
 		cursors.set(Vec::new());
 	});
 	let key = computed(move || {
-		if !visible.get() || !client.visible.get() || version.get()?.0 == 0 {
+		if !(visible.get() || map_visible(client)) || !client.visible.get() || version.get()?.0 == 0
+		{
 			return None;
 		}
 		let query = WorkMapQuery { scope: scope.get(), after: cursors.with(|v| v.last().cloned()) };
@@ -250,7 +246,6 @@ pub(super) fn current_scope() -> WorkScope {
 
 pub(super) fn created(client: Client, id: String) {
 	if client.surface.get_untracked() == Section::Chat && !client.browser.is_browsing() {
-		switch(Dock::Work);
 		inspect(client, &id);
 	} else {
 		super::open_work(client, id);
@@ -258,7 +253,7 @@ pub(super) fn created(client: Client, id: String) {
 }
 
 fn inspect(client: Client, id: &str) {
-	if client.surface.get_untracked() == Section::Work {
+	if client.surface.get_untracked() == Section::Work && !map_visible(client) {
 		super::open_work(client, id.to_owned());
 		return;
 	}
@@ -268,54 +263,48 @@ fn inspect(client: Client, id: &str) {
 	})
 }
 
-pub(crate) fn agents() {
-	global::<Dock>().set(Dock::Agents);
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+struct MapView(bool);
+
+pub(super) fn mapping() -> bool {
+	global::<MapView>().get().0
 }
 
-fn switch(target: Dock) {
+fn map_visible(client: Client) -> bool {
+	client.surface.get() == Section::Work && client.work_detail.get().is_none() && mapping()
+}
+
+pub(super) fn list_view() {
+	global::<MapView>().set(MapView(false));
+}
+
+pub(crate) fn show_map(client: Client) {
+	let project = current_scope().project_id().map(str::to_owned);
 	batch(|| {
-		if !matches!(global::<Inspection>().get_untracked(), Inspection::Overview) {
-			reset_inspector();
-		}
-		global::<Dock>().set(target);
+		project_filter().set(project);
+		client.work_detail.set(None);
+		global::<MapView>().set(MapView(true));
+		client.search.set(false);
+		client.section.set(Section::Work);
+		crate::workspace::reveal_work();
 	});
 }
 
-pub(in crate::work) fn tabs(agents: bool) -> impl IntoElement {
-	settings::segmented(
-		"Dock view",
-		&[(Dock::Work, "Work"), (Dock::Agents, "Agents")],
-		if agents { Dock::Agents } else { Dock::Work },
-		Some(54.),
-		move |mode, _| switch(mode),
-	)
+pub(super) fn selector() -> impl IntoElement {
+	dynamic(|| {
+		settings::segmented(
+			"Work view",
+			&[(false, "List"), (true, "Map")],
+			mapping(),
+			Some(54.),
+			move |mode, _| global::<MapView>().set(MapView(mode)),
+		)
+	})
 }
 
-pub(in crate::work) fn compact_switch() -> View {
-	super::relations::dock_button("Show Work map", || switch(Dock::Work)).child(crate::icon(
-		"activity-work",
-		14.,
-		super::ink,
-	))
-}
-
-pub(super) fn dock(client: Client) -> View {
-	let Some(context) = use_context::<Context>() else { return relations::panel(client) };
-	let mode = computed(move || match global::<Dock>().get() {
-		Dock::Automatic => match context.page.get() {
-			Page::Ready(data)
-				if !data.page.works.is_empty() || client.surface.get() == Section::Work =>
-				Dock::Work,
-			Page::Loading => Dock::Automatic,
-			_ => Dock::Agents,
-		},
-		mode => mode,
-	});
-	view().flex_1().min_h_0().min_w_0().child(dynamic(move || match mode.get() {
-		Dock::Automatic => view().p(px(16.)).child(note("Reading Work…")),
-		Dock::Agents => relations::panel(client),
-		Dock::Work => flow::panel(client, context),
-	}))
+pub(super) fn map_panel(client: Client) -> View {
+	let Some(context) = use_context::<Context>() else { return view() };
+	flow::panel(client, context)
 }
 
 fn status(card: &WorkCard) -> &'static str {

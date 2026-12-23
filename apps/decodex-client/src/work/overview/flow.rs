@@ -1,9 +1,7 @@
 //! The Work map is a view of saved inputs. It never creates a dependency or runs an Agent.
 pub(super) mod layout;
 
-use super::{
-	Client, Context, Inspection, Page, WorkCard, WorkMap, color, inspect, relations, status, tabs,
-};
+use super::{Client, Context, Inspection, Page, WorkCard, WorkMap, color, inspect, status};
 use crate::{
 	motion::scroll,
 	settings,
@@ -19,126 +17,92 @@ use nsh_core::{
 	},
 };
 
-fn toolbar(client: Client, context: Context) -> View {
-	let title = computed(move || context.title(client));
-	view()
-		.flex_row()
-		.items_center()
-		.flex_none()
-		.h(px(38.))
-		.px(px(8.))
-		.gap(px(12.))
-		.child(tabs(false))
-		.child(view().flex_1().min_w_0().child(dynamic(move || note(title.get()).truncate())))
-		.child(super::add(client))
-		.child(relations::dock_actions(client))
-}
-
 pub(super) fn panel(client: Client, context: Context) -> View {
 	let width = signal(0_f32);
 	let height = signal(0_f32);
 	let selection = computed(move || {
-		if client.surface.get() == crate::Section::Work {
-			return client.work_detail.get();
-		}
 		global::<Inspection>().with(|picked| match picked {
 			Inspection::Outcome(id) => Some(id.clone()),
 			_ => None,
 		})
 	});
-	view()
-		.flex_1()
-		.min_w_0()
-		.min_h_0()
-		.overflow_hidden()
-		.child(toolbar(client, context))
-		.child(context.pagination())
-		.child(
-			scroll()
-				.flex_1()
-				.min_w_0()
-				.min_h_0()
-				.on_layout(move |b: &Bounds<Points>| {
-					width.set(b.size.width.0.round());
-					height.set(b.size.height.0.floor());
-				})
-				.child(dynamic(move || {
-					let page = view()
-						.w_full()
-						.min_w_0()
-						.min_h(move || px(height.get()))
-						.justify_center()
-						.gap(px(6.))
-						.pb(px(6.));
-					let inset = || view().px(px(16.)).gap(px(5.));
-					let data = match context.page.get() {
-						Page::Error(message) =>
-							return page.child(inset().child(context.error(message))),
-						Page::Loading => return page.child(inset().child(note("Reading Work…"))),
-						Page::Ready(data) => data,
-					};
-					let available = width.get();
-					if available < 1. {
-						return page;
-					}
-					if data.page.works.is_empty() {
-						return page.child(
-							inset()
-								.child(heading("No saved work here"))
-								.child(note(
-									"Create a goal or save a reply to track a result. Agent tasks appear in Agents.",
-								))
-								.child(
-									super::actions()
-										.child(super::action("New Work…", move || {
-											crate::work::keep::create(client)
-										})),
-								),
-						);
-					}
-					let plan = layout::plan(&data);
-					let rows = &data.page.works;
-					let mut page = page.when(data.more_links, |v| {
-						v.child(inset().child(note(
-							"Some links are outside this view. Select a Work to see all its inputs.",
-						)))
-					});
-					for levels in &plan.chains {
-						page = page.child(chain(
-							client,
-							&data,
-							levels,
-							&plan.edges,
-							available,
-							selection,
-						));
-					}
-					if !plan.singles.is_empty() {
-						let fit = (available - 32.).max(100.);
-						let count = ((fit + 10.) / (settings::control_size(154.) + 10.))
-							.floor()
-							.clamp(1., 6.);
-						let w =
-							((fit + 10.) / count - 10.).floor().min(settings::control_size(260.));
-						page = page.child(
-							inset()
-								.when(!plan.chains.is_empty(), |v| v.child(note("Other work")))
-								.child(view().flex_row().flex_wrap().gap(px(10.)).children(
-									plan.singles.iter().map(|&i| {
-										card(
-											client,
-											&rows[i],
-											w,
-											settings::control_size(68.),
-											selection,
-										)
-									}),
-								)),
-						);
-					}
-					page
-				})),
-		)
+	view().flex_1().min_w_0().min_h_0().overflow_hidden().child(context.pagination()).child(
+		scroll()
+			.flex_1()
+			.min_w_0()
+			.min_h_0()
+			.on_layout(move |b: &Bounds<Points>| {
+				width.set(b.size.width.0.round());
+				height.set(b.size.height.0.floor());
+			})
+			.child(dynamic(move || {
+				let page = view()
+					.w_full()
+					.min_w_0()
+					.min_h(move || px(height.get()))
+					.justify_center()
+					.gap(px(6.))
+					.pb(px(6.));
+				let inset = || view().px(px(16.)).gap(px(5.));
+				let data = match context.page.get() {
+					Page::Error(message) =>
+						return page.child(inset().child(context.error(message))),
+					Page::Loading => return page.child(inset().child(note("Reading Work…"))),
+					Page::Ready(data) => data,
+				};
+				let available = width.get();
+				if available < 1. {
+					return page;
+				}
+				if data.page.works.is_empty() {
+					return page.child(
+						inset()
+							.child(heading("No saved work here"))
+							.child(note(
+								"Create a goal or save a reply to track a result. Press ⌘J to see the Agents.",
+							))
+							.child(
+								super::actions().child(super::action("New Work…", move || {
+									crate::work::keep::create(client)
+								})),
+							),
+					);
+				}
+				let plan = layout::plan(&data);
+				let rows = &data.page.works;
+				let mut page = page.when(data.more_links, |v| {
+					v.child(inset().child(note(
+						"Some links are outside this view. Select a Work to see all its inputs.",
+					)))
+				});
+				for levels in &plan.chains {
+					page =
+						page.child(chain(client, &data, levels, &plan.edges, available, selection));
+				}
+				if !plan.singles.is_empty() {
+					let fit = (available - 32.).max(100.);
+					let count =
+						((fit + 10.) / (settings::control_size(154.) + 10.)).floor().clamp(1., 6.);
+					let w = ((fit + 10.) / count - 10.).floor().min(settings::control_size(260.));
+					page = page.child(
+						inset()
+							.when(!plan.chains.is_empty(), |v| v.child(note("Other work")))
+							.child(view().flex_row().flex_wrap().gap(px(10.)).children(
+								plan.singles.iter().map(|&i| {
+									card(
+										client,
+										&rows[i],
+										w,
+										settings::control_size(68.),
+										selection,
+									)
+								}),
+							)),
+					);
+				}
+				page
+			})),
+	)
 }
 
 fn card(client: Client, work: &WorkCard, w: f32, h: f32, selected: Memo<Option<String>>) -> View {

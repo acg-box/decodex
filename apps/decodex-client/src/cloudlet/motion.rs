@@ -39,9 +39,9 @@ impl State {
 	pub(super) fn for_status(status: &str) -> Self {
 		match status {
 			"Running" => Self::Working,
-			"Waiting" | "Waiting on work" | "Queued" | "Starting" | "Busy" | "Paused" =>
-				Self::Waiting,
-			"Needs you" | "Approval" | "Input needed" => Self::Attention,
+			"Waiting" | "Waiting on work" | "Queued" | "Starting" | "Busy" | "Paused"
+			| "Follow-up pending" | "Update pending" => Self::Waiting,
+			"Needs you" | "Approval" | "Input needed" | "Status unavailable" => Self::Attention,
 			"Error" | "Failed" | "Stopped" | "Cancelled" => Self::Still,
 			_ => Self::Idle,
 		}

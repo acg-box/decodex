@@ -175,3 +175,30 @@ fn two_preconditions_stay_readable_and_a_decision_takes_precedence() {
 	map.page.works[2].question = Some("Which limit applies?".into());
 	assert_eq!(inspector::subtitle(&map.page.works[2], &map), "Which limit applies?");
 }
+
+#[test]
+fn saved_goals_cannot_replace_the_agent_dock() {
+	use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+	struct Host;
+	impl Component for Host {
+		type Event = NoEvent;
+		type Props = ();
+
+		fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+			let client = crate::Client::new();
+			let mut data = snapshot(&["Guide"]);
+			data.work_status.revision = 3;
+			client.snapshot.set(Some(data.into()));
+			client.surface.set(crate::Section::Work);
+			super::install(client, computed(|| false));
+			global::<super::MapView>().set(super::MapView(true));
+			crate::work::dock(client)
+		}
+	}
+	let mut core = Core::new(ApproxTextEngine, size(px(1080.), px(422.)));
+	core.mount_root(&Root::new::<Host>(|| ()));
+	let mounted = core.commit().unwrap();
+	assert!(mounted.items.iter().any(|item| matches!(
+        item, MountItem::ViewProps {props,..} if props.accessibility.label.as_deref()==Some("Agent relationships")
+    )));
+}

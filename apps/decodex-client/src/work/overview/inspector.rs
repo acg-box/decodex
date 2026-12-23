@@ -191,13 +191,7 @@ pub(in crate::work) fn overview(client: Client) -> View {
 		.child(dynamic(move || {
 			reference_header(title.get(), None::<fn()>).child(super::add(client))
 		}))
-		.child(when(
-			move || {
-				!crate::workspace::dock_visible(client)
-					|| global::<super::Dock>().get() == super::Dock::Agents
-			},
-			move || context.pagination(),
-		))
+		.child(when(move || !super::map_visible(client), move || context.pagination()))
 		.child(
 			view().flex_1().min_h_0().px(px(12.)).child(rows(
 				view()
