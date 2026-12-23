@@ -37,7 +37,7 @@
 
 use std::{
 	collections::HashMap,
-	fs,
+	env, fs,
 	os::unix::fs::MetadataExt as _,
 	sync::Arc,
 	time::{Duration, SystemTime, UNIX_EPOCH},
@@ -47,17 +47,17 @@ use decodex_core::{DecodexClientConfig, DecodexRoot, LocalTrustPolicy};
 use decodex_protocol::{
 	AgentActionDto, AgentCapabilitiesResult, AgentDispatchStateDto, AgentHistoryResult,
 	AgentLiveMessageDto, AgentModelDto, AgentModelSettingsResult, AgentOutputResult,
-	AgentSampleAnswer, AgentSamplePhase, AgentSampleStatus, AgentSnapshotDto, AgentSnapshotResult,
-	AgentTimelineContent, AgentTimelineEntry, AgentTimelinePage, AgentTimelineResult,
-	AgentWorkItemDto, AgentWorkKindDto, AgentWorkStatusDto, CURRENT_VERSION, ClientMessage,
-	ClientProfile, CommandError, CommandOutcome, CommandPayload, CommandReceipt,
-	CommandResultEnvelope, ConversationModel, ConversationReasoningEffort as Effort, Cursor,
-	DoctorCheck, DoctorComponent, DoctorIssue, DoctorReport, DoctorStatus, EntityId,
-	EntityRevision, InitialExecutionDefaults, InitialModelCatalogResult, InitialModelDefaults,
-	LocalTransportAuthority, LocalTransportListener, LocalTransportStream, NativeThreadPage,
-	ProjectDto, QueryPayload, QueryResultEnvelope, QueryResultPayload, ReceiptDisposition,
-	ReconnectMode, ResultPayload, ServerId, ServerInstanceId, ServerMessage, ServerWelcome,
-	SnapshotEnvelope, WireText,
+	AgentPermissionState, AgentSampleAnswer, AgentSamplePhase, AgentSampleStatus, AgentSnapshotDto,
+	AgentSnapshotResult, AgentTimelineContent, AgentTimelineEntry, AgentTimelinePage,
+	AgentTimelineResult, AgentUsageEstimateResult, AgentWorkItemDto, AgentWorkKindDto,
+	AgentWorkStatusDto, CURRENT_VERSION, ClientMessage, ClientProfile, CommandError,
+	CommandOutcome, CommandPayload, CommandReceipt, CommandResultEnvelope, ConversationModel,
+	ConversationReasoningEffort as Effort, Cursor, DoctorCheck, DoctorComponent, DoctorIssue,
+	DoctorReport, DoctorStatus, EntityId, EntityRevision, InitialExecutionDefaults,
+	InitialModelCatalogResult, InitialModelDefaults, LocalTransportAuthority,
+	LocalTransportListener, LocalTransportStream, NativeThreadPage, ProjectDto, QueryPayload,
+	QueryResultEnvelope, QueryResultPayload, ReceiptDisposition, ReconnectMode, ResultPayload,
+	ServerId, ServerInstanceId, ServerMessage, ServerWelcome, SnapshotEnvelope, WireText,
 };
 use futures_util::{SinkExt as _, StreamExt as _};
 use tempfile::TempDir;
@@ -217,10 +217,12 @@ async fn serve(
 		match serde_json::from_str(frame.to_text()?)? {
 			ClientMessage::Query(query) => {
 				wait_for_update(&state, &query.payload).await;
+
 				let Some(payload) = state.lock().await.query(&id, query.payload) else {
-					if std::env::args().any(|s| s == "--benchmark") {
+					if env::args().any(|s| s == "--benchmark") {
 						println!("Unhandled benchmark query {}", query.query_id.as_str());
 					}
+
 					break;
 				};
 				write(
@@ -436,7 +438,7 @@ struct Workspace {
 impl Workspace {
 	fn new(directory: String) -> Self {
 		let time = now();
-		let benchmark = std::env::args().any(|s| s == "--benchmark");
+		let benchmark = env::args().any(|s| s == "--benchmark");
 		let snapshot = AgentSnapshotDto {
 			assistant: Default::default(),
 			agents: Default::default(),
@@ -479,6 +481,7 @@ impl Workspace {
 		);
 		if std::env::args().any(|s| s == "--long") {
 			let prompts = if benchmark { 100 } else { 10 };
+
 			for (i,(question,answer)) in [
                 ("What does the zero line represent?", "It is the **chart datum**, the reference for all plotted water levels. Check the legend for the local convention."),
                 ("Which station should I use?", "Choose a station near the site and on the same body of water. A headland or a narrow inlet can change the timing."),
@@ -1188,12 +1191,9 @@ impl Workspace {
 					service_tier: None,
 				}),
 			QueryPayload::GetAgentPermissionProfiles { .. } =>
-				QueryResultPayload::AgentPermissionProfiles(
-					decodex_protocol::AgentPermissionState::NotConnected,
-				),
-			QueryPayload::GetAgentUsageEstimate { .. } => QueryResultPayload::AgentUsageEstimate(
-				decodex_protocol::AgentUsageEstimateResult::NotReported,
-			),
+				QueryResultPayload::AgentPermissionProfiles(AgentPermissionState::NotConnected),
+			QueryPayload::GetAgentUsageEstimate { .. } =>
+				QueryResultPayload::AgentUsageEstimate(AgentUsageEstimateResult::NotReported),
 			other => return self.accounts.query(other),
 		})
 	}

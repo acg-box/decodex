@@ -96,8 +96,10 @@ impl Component for Decodex {
 		menu::install(client);
 		desktop::on_reopen(move || client.show_workspace());
 		client.connect(false);
+
 		#[cfg(feature = "desktop-benchmark")]
 		workspace::benchmark::start(client);
+
 		workspace::window(client)
 	}
 }
@@ -106,8 +108,10 @@ fn main() -> ExitCode {
 	#[cfg(feature = "desktop-benchmark")]
 	if let Err(error) = workspace::benchmark::validate_launch() {
 		eprintln!("{error}");
+
 		return ExitCode::FAILURE;
 	}
+
 	run_app(
 		AppSource::Rust(Root::new::<Decodex>(|| ())),
 		AppOptions {

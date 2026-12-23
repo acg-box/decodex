@@ -106,6 +106,20 @@ impl Fixture {
 		}
 	}
 
+	fn projection(&self) -> Option<CodexAuthProjectionResult> {
+		if self.rows.is_empty() {
+			return Some(CodexAuthProjectionResult::Unmanaged);
+		}
+
+		let row = self.rows.get(self.active)?;
+
+		Some(CodexAuthProjectionResult::Current {
+			account_id: row.account_id.clone(),
+			account_revision: row.account_revision,
+			projection_digest: Sha256Digest::new("a".repeat(64)).ok()?,
+		})
+	}
+
 	fn routing(&self) -> decodex_protocol::AccountRoutingControlDto {
 		decodex_protocol::AccountRoutingControlDto {
 			revision: EntityRevision(self.routing_revision),
@@ -123,16 +137,7 @@ impl Fixture {
 				accounts: self.rows.clone(),
 				routing: (!self.rows.is_empty()).then(|| self.routing()),
 			}),
-			Query::GetCodexAuthProjection if self.rows.is_empty() =>
-				Reply::CodexAuthProjection(CodexAuthProjectionResult::Unmanaged),
-			Query::GetCodexAuthProjection => {
-				let row = self.rows.get(self.active)?;
-				Reply::CodexAuthProjection(CodexAuthProjectionResult::Current {
-					account_id: row.account_id.clone(),
-					account_revision: row.account_revision,
-					projection_digest: Sha256Digest::new("a".repeat(64)).ok()?,
-				})
-			},
+			Query::GetCodexAuthProjection => Reply::CodexAuthProjection(self.projection()?),
 			Query::GetAccountProfile { account_id, .. } => {
 				let row = self.rows.iter().find(|r| r.account_id == account_id)?;
 				let profile = Box::new(AccountProfileDto {

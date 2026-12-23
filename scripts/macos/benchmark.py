@@ -162,11 +162,47 @@ def run_once(binary, server, monitor=False):
         raise ValueError(f"Expected one run and one window. Got {len(runs)} runs and {len(windows)} windows. "
                          + result.stderr)
     run = runs[0]
+    if monitor:
+        run["scroll_bounds_us"] = records("SCROLL ")
     run["window"] = windows[0]
     run["load_1m"] = load
     run["workspace_us"] = run.pop("ready_unix_us") - start
     metrics(run)
     return run, records("FRAME ")
+
+
+def motion_summary(bounds, frames):
+    """Use presentation timestamps from complete samples. A recorded change can span several inputs."""
+    if len(bounds) != 4 or any(a >= b for a, b in zip(bounds, bounds[1:])):
+        raise ValueError("Missing scroll event timestamps.")
+    result = {}
+    for name, start, end in (("forward", *bounds[:2]), ("reverse", *bounds[2:])):
+        # Include the final presentation, but exclude the next pass and the stationary delay.
+        samples = [(t, changed) for t, changed in frames if start <= t < end + 70_000]
+        changes = [t for t, changed in samples if changed]
+        gaps = sorted(b - a for a, b in zip(changes, changes[1:]))
+        if not gaps or gaps[0] <= 0:
+            raise ValueError(f"No reliable screen samples for the {name} pass.")
+        result[name] = dict(samples=len(samples), changes=len(changes),
+                            gap_p95_ms=gaps[math.ceil(len(gaps) * 0.95) - 1] / 1000)
+    return result
+
+
+def observe_warmup(binary, server):
+    app = binary.parents[2]
+    observer = app.parent / "motion"
+    source = Path(__file__).with_name("benchmark_motion.swift")
+    subprocess.run(["swiftc", "-O", "-parse-as-library", source, "-o", observer], check=True)
+    with subprocess.Popen([observer, app], stdout=subprocess.PIPE) as process:
+        try:
+            warmup, frames = run_once(binary, server, monitor=True)
+            data, _ = process.communicate(timeout=10)
+        finally:
+            if process.poll() is None:
+                process.kill()
+        if process.returncode:
+            raise RuntimeError("Cannot measure the test window. Check the motion probe error above.")
+    return frames, motion_summary(warmup["scroll_bounds_us"], json.loads(data))
 
 
 def metrics(run):
@@ -226,22 +262,41 @@ def compare(reference, host):
     return baseline
 
 
+def local_reports(directory, host):
+    """Read the newest compatible results first. Skip incomplete or damaged files."""
+    for path in sorted(directory.glob("????????T??????Z-*.json"), reverse=True):
+        try:
+            report = json.loads(path.read_text())
+            if not isinstance(report, dict) or report.get("renderer") != "NSH" or report.get("environment") != host:
+                continue
+            if compare(report, host) == medians(report["samples"]):
+                yield path, report
+        except (KeyError, OSError, TypeError, ValueError):
+            continue
+
+
 def find_baseline(option, directory, host):
     if option:
         path = REFERENCE if option == "gpui" else Path(option)
         report = json.loads(path.read_text())
         compare(report, host)
         return path, report
-    # A previous result is useful only when all recorded conditions still match.
-    for path in sorted(directory.glob("????????T??????Z-*.json"), reverse=True):
-        try:
-            report = json.loads(path.read_text())
-            if isinstance(report, dict) and report.get("renderer") == "NSH" and report.get("environment") == host:
-                compare(report, host)
-                return path, report
-        except (OSError, ValueError):
-            continue
-    return None, None
+    return next(local_reports(directory, host), (None, None))
+
+
+def history(directory, host):
+    print(f"Matching NSH runs in {directory} (UTC, * for local changes)")
+    print("Run                          N  History ms   Ack P95  Worst P95  Scroll CPU ms  Reading MiB  Peak MiB  Gap P95")
+    for path, report in local_reports(directory, host):
+        name = path.stem + ("*" if report.get("dirty") else "")
+        values = report["median"]
+        samples = report["samples"]
+        worst = max(metrics(run)["scroll_ack_p95_ms"] for run in samples)
+        motion = report.get("warmup_motion")
+        gap = f"{max(p['gap_p95_ms'] for p in motion.values()):.2f}" if motion else "-"
+        print(f"{name:<28}{len(samples):>2}{values['history_layout_ms']:>12.2f}"
+              f"{values['scroll_ack_p95_ms']:>9.2f}{worst:>11.2f}{values['scroll_cpu_ms']:>15.1f}"
+              f"{values['reading_mib']:>13.1f}{values['peak_mib']:>10.1f}{gap:>9}")
 
 
 def show(current, baseline, runs=()):
@@ -269,20 +324,28 @@ def show(current, baseline, runs=()):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--samples", type=int, default=5, help="Measured launches after one warm-up")
+    parser.add_argument("--history", action="store_true", help="List compatible local reports without running the app")
+    parser.add_argument("--motion", action="store_true", help="Sample visible scroll changes in the warm-up window")
+    parser.add_argument("--samples", type=int, help="Measured launches after one warm-up (default 5)")
     parser.add_argument("--baseline", help="Prior JSON report or gpui. Defaults to the last matching local report")
     parser.add_argument("--output", type=Path, help="Write a new JSON file instead of the timestamped default")
     args = parser.parse_args()
-    if args.samples < 1:
+    if args.history and (args.motion or any(value is not None for value in (args.samples, args.baseline, args.output))):
+        parser.error("Use --history alone.")
+    if args.samples is not None and args.samples < 1:
         parser.error("Use at least one measured launch.")
+    count = args.samples or 5
     if sys.platform != "darwin":
         parser.error("Run on macOS with a desktop session.")
     host = environment()
+    directory = target_directory()
+    reports = Path(os.environ.get("DECODEX_BENCHMARK_DIR", directory / "benchmarks"))
+    if args.history:
+        return history(reports, host)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     commit = output("git", "rev-parse", "HEAD")
-    directory = target_directory()
-    path, baseline = find_baseline(args.baseline, directory / "benchmarks", host)
-    dest = args.output or directory / "benchmarks" / f"{stamp}-{commit[:10]}.json"
+    path, baseline = find_baseline(args.baseline, reports, host)
+    dest = args.output or reports / f"{stamp}-{commit[:10]}.json"
     if dest.exists():
         parser.error(f"{dest} already exists.")
     report = dict(suite=SUITE, renderer="NSH", revision=commit, started=stamp,
@@ -301,11 +364,17 @@ def main():
         client, server = build(directory)
         with application(client) as binary:
             print("Warm-up with the hidden NSH monitor", flush=True)
-            _, report["warmup_frames"] = run_once(binary, server, monitor=True)
+            if args.motion:
+                report["warmup_frames"], report["warmup_motion"] = observe_warmup(binary, server)
+                for name, probe in report["warmup_motion"].items():
+                    print(f"Warm-up {name}: {probe['changes']} observed changes in {probe['samples']} samples, "
+                          f"P95 gap {probe['gap_p95_ms']:.2f} ms", flush=True)
+            else:
+                _, report["warmup_frames"] = run_once(binary, server, monitor=True)
             if not report["warmup_frames"]:
                 print("Warning. The NSH monitor did not report any frames.", file=sys.stderr)
-            for index in range(args.samples):
-                print(f"Sample {index+1} of {args.samples}", flush=True)
+            for index in range(count):
+                print(f"Sample {index+1} of {count}", flush=True)
                 result, _ = run_once(binary, server)
                 report["samples"].append(result)
     if environment() != host or any(run["window"]["scale"] != host["scale"] for run in report["samples"]):

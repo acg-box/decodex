@@ -26,6 +26,36 @@ def sample(ready=100_000):
 
 
 class DesktopBenchmarkTests(unittest.TestCase):
+    def test_motion_counts_visible_changes_within_each_scroll_pass(self):
+        bounds = [10_000, 90_000, 550_000, 650_000]
+        frames = [
+            [0, 1], [15_000, 1], [35_000, 1], [50_000, 0], [105_000, 1], [160_000, 1],
+            [400_000, 1], [555_000, 1], [565_000, 1], [599_000, 1], [750_000, 1],
+        ]
+        self.assertEqual(bench.motion_summary(bounds, frames), {
+            "forward": dict(samples=4, changes=3, gap_p95_ms=70),
+            "reverse": dict(samples=3, changes=3, gap_p95_ms=34),
+        })
+        for invalid in ([], bounds[:3], bounds[::-1]):
+            with self.assertRaises(ValueError):
+                bench.motion_summary(invalid, frames)
+        with self.assertRaisesRegex(ValueError, "reverse"):
+            bench.motion_summary(bounds, frames[:6])
+
+    def test_motion_probe_stops_if_the_client_fails(self):
+        binary = Path("/private/tmp/test/Benchmark.app/Contents/MacOS/client")
+        with (
+            patch.object(subprocess, "Popen") as launch,
+            patch.object(subprocess, "run"),
+            patch.object(bench, "run_once", side_effect=ValueError("No window.")),
+        ):
+            process = launch.return_value.__enter__.return_value
+            process.poll.return_value = None
+            with self.assertRaisesRegex(ValueError, "No window"):
+                bench.observe_warmup(binary, "server")
+            self.assertEqual(launch.call_args.args[0][1], binary.parents[2])
+            process.kill.assert_called_once()
+
     def test_phase_units_and_response_deadline(self):
         row = sample()
         row["graph"]["peak_bytes"] = 37 * bench.MIB
@@ -54,7 +84,8 @@ class DesktopBenchmarkTests(unittest.TestCase):
 
     def test_latest_match_skips_corrupt_reports_and_other_displays(self):
         host = dict(chip="test", refresh_hz=60, rust="stable")
-        report = dict(renderer="NSH", suite=bench.SUITE, environment=host, median=bench.medians([sample()]))
+        report = dict(renderer="NSH", suite=bench.SUITE, environment=host,
+                      samples=[sample()], median=bench.medians([sample()]))
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             self.assertEqual(bench.find_baseline(None, folder, host), (None, None))
@@ -63,6 +94,7 @@ class DesktopBenchmarkTests(unittest.TestCase):
             other = folder / "20250102T120000Z-abcdef.json"
             other.write_text(json.dumps(dict(report, environment=dict(host, refresh_hz=120))))
             (folder / "20250103T120000Z-abcdef.json").write_text("{")
+            (folder / "20250104T120000Z-abcdef.json").write_text(json.dumps(dict(report, samples=[sample(123)])))
             self.assertEqual(bench.find_baseline(None, folder, host), (good, report))
             with self.assertRaisesRegex(ValueError, "refresh_hz"):
                 bench.find_baseline(other, folder, host)
@@ -72,6 +104,31 @@ class DesktopBenchmarkTests(unittest.TestCase):
         with redirect_stderr(StringIO()) as out:
             self.assertEqual(bench.compare(report, dict(host, rust="new")), report["median"])
             self.assertIn("rust", out.getvalue())
+
+    def test_history_reads_saved_measurements_without_building_or_starting_the_client(self):
+        samples = [sample(), sample(), dict(sample(), scroll_lag_us=[47_000] * 480)]
+        host = dict(chip="test")
+        report = dict(renderer="NSH", suite=bench.SUITE, environment=host, dirty=True,
+                      samples=samples, median=bench.medians(samples))
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(bench.os.environ, {"DECODEX_BENCHMARK_DIR": tmp}),
+            patch.object(bench.sys, "platform", "darwin"),
+            patch.object(bench.sys, "argv", ["benchmark", "--history"]),
+            patch.object(bench, "target_directory", return_value=Path(tmp) / "target"),
+            patch.object(bench, "environment", return_value=host),
+            patch.object(bench, "build") as build,
+            redirect_stdout(StringIO()) as out,
+        ):
+            for day in (1, 2):
+                (Path(tmp) / f"2025010{day}T120000Z-abcdef.json").write_text(json.dumps(report))
+            bench.main()
+            build.assert_not_called()
+            text = out.getvalue()
+            self.assertLess(text.index("20250102"), text.index("20250101"))
+            self.assertIn("abcdef*", text)
+            self.assertIn("16.67", text)
+            self.assertIn("47.00", text)
 
     def test_reference_uses_the_current_metric_set_and_records_its_origin(self):
         report = json.loads(bench.REFERENCE.read_text())
@@ -143,6 +200,7 @@ class DesktopBenchmarkTests(unittest.TestCase):
         result = [(sample(8_000_000), [{"fps": 60}])] + [(sample(n), []) for n in (200_000, 300_000, 900_000)]
         with (
             tempfile.TemporaryDirectory() as tmp,
+            patch.dict(bench.os.environ, {"DECODEX_BENCHMARK_DIR": str(Path(tmp) / "benchmarks")}),
             patch.object(bench.sys, "platform", "darwin"),
             patch.object(bench.sys, "argv", ["benchmark", "--samples", "3"]),
             patch.object(bench, "target_directory", return_value=Path(tmp)),
