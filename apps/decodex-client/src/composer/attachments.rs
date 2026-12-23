@@ -278,11 +278,19 @@ const TRAILING: f32 = 6.;
 const THREE_ROWS: f32 = 3. * CHIP_HEIGHT + 2. * GAP;
 
 fn chip(
+	client: Client,
 	label: String,
 	detail: String,
 	preview: Option<AnyElement>,
 	remove: impl Fn() + Clone + 'static,
 ) -> View {
+	let remove = move || {
+		if client.pending.get().is_none() {
+			remove();
+			// The focused button disappears. Keep typing at the draft selection.
+			client.composer.focus();
+		}
+	};
 	button(format!("Remove {label}"))
 		.gap(px(GAP))
 		.h(px(CHIP_HEIGHT))
@@ -351,10 +359,8 @@ fn file_chip(client: Client, file: AgentAttachmentDto) -> View {
 	} else {
 		None
 	};
-	chip(file_label(&file), path.into(), preview, move || {
-		if client.pending.get().is_none() {
-			client.composer.attachments.update(|files| files.retain(|f| f != &file));
-		}
+	chip(client, file_label(&file), path.into(), preview, move || {
+		client.composer.attachments.update(|files| files.retain(|f| f != &file));
 	})
 }
 
@@ -380,10 +386,8 @@ pub(super) fn chips(client: Client) -> impl IntoElement {
 					move |item, _| {
 						let reference = item.get_untracked();
 						let label = format!("@{}", reference.title.as_str());
-						chip(label, reference.work_id.as_str().into(), None, move || {
-							if client.pending.get().is_none() {
-								state.references.update(|refs| refs.retain(|r| r != &reference));
-							}
+						chip(client, label, reference.work_id.as_str().into(), None, move || {
+							state.references.update(|refs| refs.retain(|r| r != &reference));
 						})
 					},
 				));

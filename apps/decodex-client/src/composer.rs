@@ -1435,14 +1435,22 @@ mod tests {
 					first.right() <= surface.right() - px(7.),
 					"At {width} pt, {first:?} extends past {surface:?}"
 				);
-			}
-			if count == 1 {
+
 				// The clip still has its old height on the first frame after removal.
-				// The last line must stay next to the action row throughout the reveal.
+				// Keep the last line by the toolbar and return focus from the deleted button.
 				let remove = nodes[&format!("Remove {label}")];
+				core.component_event(remove, EventKind::Focus, &EventPayload::None);
 				assert!(core.component_event(remove, EventKind::Press, &EventPayload::None));
-				core.commit().expect("remove the last attachment");
-				let input = core.measure(nodes["composer-editor-area"]).unwrap();
+				let batch = core.commit().expect("remove the attachment");
+				let id = nodes["composer-editor-area"];
+				assert!(
+					batch.items.iter().any(|item| matches!(item,
+						MountItem::Command { id: target, command: nsh_core::Command::Focus }
+							if *target == id
+					)),
+					"removing the focused button must return focus to the draft"
+				);
+				let input = core.measure(id).unwrap();
 				let actions = core.measure(nodes["composer-action-row"]).unwrap();
 				assert_eq!(input.page.y + input.frame.size.height, actions.page.y);
 			}
