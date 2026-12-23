@@ -1386,11 +1386,11 @@ fn operation_feedback(
 			outcome: ResetCardOutcome::AlreadyRedeemed,
 		}) => Feedback::warning(format!("{} was already used. No other card was used.", selected())),
 		Some(ResetCardOperationResult::Completed { outcome: ResetCardOutcome::NothingToReset }) =>
-			Feedback::info("Codex found no limit to reset. The card was not used."),
+			Feedback::info(format!("Codex found no limit to reset. {} was not used.", selected())),
 		Some(ResetCardOperationResult::Completed { outcome: ResetCardOutcome::NoCredit }) =>
 			Feedback::warning(format!("{} was unavailable. No card was used.", selected())),
 		Some(ResetCardOperationResult::FailedBeforeEffect { .. }) =>
-			Feedback::warning("The reset failed before the card was used."),
+			Feedback::warning(format!("The reset failed. {} was not used.", selected())),
 		Some(ResetCardOperationResult::Prepared) => Feedback::info("The reset request is pending."),
 		Some(ResetCardOperationResult::EffectAmbiguous) =>
 			Feedback::warning("The reset is unconfirmed. Don’t retry. Decodex will keep checking."),
@@ -1627,7 +1627,10 @@ mod tests {
 
 			row.apply(Update::observed(None, Some(result), Some(key)), false, now);
 
-			assert!(row.feedback(true, now).unwrap().contains("card was not used"));
+			let feedback = row.feedback(true, now).unwrap();
+
+			assert!(feedback.contains("was not used"));
+			assert!(feedback.contains(&super::date(card.expires_at_unix_seconds().unwrap())));
 
 			let available = row.inventory.clone();
 
@@ -2193,6 +2196,23 @@ mod tests {
 		c.started -= Duration::from_secs(6);
 
 		assert!(!c.matches(&id, card, EntityRevision(1)));
+	}
+
+	#[test]
+	fn a_failed_reset_identifies_the_submitted_card_even_after_paging() {
+		let failure = ResetCardOperationResult::FailedBeforeEffect {
+			error: ResetCardError::ProviderUnavailable,
+		};
+
+		for expiry in [Some(4_102_444_800), None] {
+			let card = ResetCardDescriptorDto::new(1, expiry).unwrap();
+			let label = expiry.map(super::date).unwrap_or_else(|| "no expiry".into());
+			let result = reset_cards::operation_feedback(Some(failure), Some(card));
+
+			assert!(result.contains("reset failed"));
+			assert!(result.contains(&label));
+			assert!(result.contains("was not used"));
+		}
 	}
 
 	#[test]
