@@ -5,7 +5,7 @@ description: "Current native integration, account and conversation scope, with e
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T16:33:36.483Z
+    at: 2026-12-23T18:20:27.396Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -95,6 +95,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
   - id: openwiki-source-4a57fba4bea69171318c6323
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
+  - id: openwiki-source-f73a01ae43d41991f32d2165
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs
   - id: openwiki-source-ead7f3ba21ec266ad1e56243
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_mcp_sharing_tests.rs
   - id: openwiki-source-19796bbb5939eefbc15bb222
@@ -153,7 +155,7 @@ sources:
     resource: repo://database/src/agent.rs
   - id: openwiki-source-7c1fe4a0f054521cb1d94e08
     resource: repo://database/src/agent/collaboration.rs
-generated: { by: "codex", at: "2026-12-23T04:56:08.007Z" }
+generated: { by: "codex", at: "2026-12-23T18:20:27.396Z" }
 ---
 
 # Product scope and native ownership
@@ -293,7 +295,7 @@ The following native options remain deferred research:
 | 49 | Guardian selects root evidence around native child handoffs. | [Issue 2556](https://github.com/acg-box/decodex/issues/2556) |
 | 66 | Fresh native Subagent client-tool inheritance and upstream readiness. | [Issue 2553](https://github.com/acg-box/decodex/issues/2553) |
 | 68 | Native Guardian decision-comparison readiness. | [Issue 2554](https://github.com/acg-box/decodex/issues/2554) |
-| 70 | Native managed-worktree tools, considered with LayerFS research. | [Issue 2555](https://github.com/acg-box/decodex/issues/2555) |
+| 70 | Native managed-worktree tools. The [LayerFS decision](layerfs-workspaces.md) selects one owner for Decodex working files. Its macOS integration check runs separately. | [Issue 2555](https://github.com/acg-box/decodex/issues/2555) |
 | 79 | Structured JSON evidence for native Guardian review. | [Issue 2557](https://github.com/acg-box/decodex/issues/2557) |
 
 Items 44 and 82 are not selected. Item 46 shares the retired parser scope of item 38. Item 58 adds no separate next-message suggestion feature. The ignored native async-classifier override in item 62 must not become an ineffective setting; it is distinct from the retained background-compaction control.

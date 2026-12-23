@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:25360f5fdb58a54d3fceb93029317d21b0f8591f8b39b10a658fe0f4d9ce4742",
+  "pageVersion": "sha256:c1b728c1433e4944027a07539785e03f45656740beb0a37c01c17debacdbf193",
   "claims": [
     {
       "id": "claim_613df7e7c10d49d28b26d6db94c525e5",
@@ -1165,10 +1165,28 @@
           "version": "repo-lines-v1:sha256:e58be707b03634ab4a89a1679ea70c8cf9598fad27b63523f3f6f138a7eaa25b:eyJzZWxlY3RlZExpbmVDb3VudCI6NTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIzOGM5M2FiNDE1YWI1NTlmZmFjZjlhZTUwMWFiNjAwMTczMjY0NWRiYjc4YzEzNTgwMzgwMmYwOTA1MTlhNzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRhMzQ3ODBlYmFkODZjMDc1NWQ2MzI1MWMwOGEwZDNkMjljNWYxOWM1MmYwMGI1MWRmZDVmNmUxYWM3MzdjZjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkxYmUzNWQzZWU5ZGFiM2Y3ZGFhOTkxY2RkN2ViYzNjYmJjYjQzYzIxYTFiNTE0ZmM3MDQ5NDNiZTFjOTY3ZWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBmOTIyNjk1YjYwNjc5MjY1ZDc3Zjg5OGY5Nzg2NjAxMmU3MTQ2YjVkNDVhMTVjZTlmY2QzZWM3OGQ4MmIwMWEifQ"
         }
       ]
+    },
+    {
+      "id": "claim_fb7710543d5045d3867ceeecc1ba5f09",
+      "statement": "The runtime verifies artifact Results by path and digest in the native conversation directory. The LayerFS writer check is a separate opt-in macOS test.",
+      "evidence": [
+        {
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs#L347-L370",
+          "version": "repo-lines-v1:sha256:3b71d03cb0c2d6ad4e827c029626463c2ca8ab678bebaee91a42e0c994f43880:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxOTQ4NGVlZGYzNjRmYjhjMTJmMWViOThmYmY2YTliNGY2NTBmNDI3ODc0YThkNzM1OTAxMGFhZGU0MzFiYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM5MTMxZWZlMDg4MTBmY2VhZDNkYTJiZDg5Y2FiYTJjMDk3YjI3MDI2ODcxOGM1ZDdkOGI4ZjdiNmI5MDMzMzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc1ZjFhYTk4YWVlZTMyYTBkZDg1MDZhOWRhZjFiMjY0ZDFhOGQwZWQ3NjMxMjIxMWNjMWI0NjllYjM5MTlmNTQifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent/work.rs#L384-L411",
+          "version": "repo-lines-v1:sha256:6b01137fdcbc1ab25c612caf37695a42ab8cb0dfb76b40cff483a22574bb5ccf:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3YWZiMjUyZjZlMDQ0M2U1YWQ4NjE0NTA0NTQxMWExZWRkZTliN2EyNmRjMzViYjI3ZWVhMmM2ZDNkNDExNDEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImViZDBiZGFlOTc2MzM3YTUyYzdjZGE5MDJhODk1ZGU1NDEwMzc0ZTE2MjVkMThiMjA2MTNjNTQ0NTUzYTE5OWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU2MDYxN2Q1YTg3M2Q1YzU5ZmUzY2FjNzE2N2IyODY4M2QxZmE0NWZmNzg4OGFhMDQ1MmVlZWY0YjAwYmMxN2EifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent/workspace.rs#L105-L132",
+          "version": "repo-lines-v1:sha256:b4a6789c0c2dc79be1beddf0af9aa2a861ad063deeae08729155918933e8e66d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYyNzNkZmYyZGIwN2UzMzg5M2E4ZWI5YWIyMmJlNGYwN2I0ZmE2YzBmMTc0ODllYzY3NzY1ZGE3ODdlNjQwYjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEyMGIxYmFmNTJkMTVlY2ZlOGY3YjRiYTUzZjk3NWFmYzExZDQxNGEzOWEyNjljYmI3NjVjZmFkMWRiY2M3NmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMwMDg5OTQ4ZjcyNmNiYTM2YzBmMDYyMmM0N2ZiZWIxMjhmYjMzZWRjOWM1YzkxYTY1NmE0OWRmYjdlYjY3N2IifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T16:33:36.483Z"
+    "at": "2026-12-23T18:20:27.396Z"
   }
 }

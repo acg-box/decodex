@@ -5,7 +5,7 @@ description: "The Rust and NSH client decision, macOS cutover, account preservat
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T16:33:36.483Z
+    at: 2026-12-23T18:20:27.396Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -41,6 +41,8 @@ sources:
     resource: repo://crates/decodex-core/src/work/feedback.rs
   - id: openwiki-source-6230c010baca677fa60c32c1
     resource: repo://crates/decodex-protocol/src/client.rs
+  - id: openwiki-source-f73a01ae43d41991f32d2165
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs
   - id: openwiki-source-13f64682e8d77fd2c031de39
     resource: repo://crates/decodex-runtime/src/agent/assistant.rs
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
@@ -79,7 +81,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
+generated: { by: "codex", at: "2026-12-23T18:20:27.396Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -98,6 +100,7 @@ Only macOS is in scope for this cutover. Windows, iOS, iPadOS and other clients 
 | --- | --- |
 | NSH client | Render the desktop, menu bar, conversation and Work views. Preserve selection, drafts, input composition, scroll position and animation continuity. Send typed requests and consume live revisions and saved history. |
 | Local Rust service | Own account selection, credentials, access decisions, schedules, Work and external action receipts. Use one authorized query for each view and Assistant tool. Apply access rules before sorting, paging, counting or generating a summary. |
+| [LayerFS](layerfs-workspaces.md) | Required for managed working files and version history. Keep separately reviewable drafts on independent branches. The native bridge has an opt-in integration check. Product activation is pending. |
 | Codex adapter | Check the installed runtime and use supported app-server operations. Keep native thread, turn and item identities. Reconcile uncertain sends before retrying them. |
 | Codex | Own ordinary conversations, language, context, execution, approvals, temporary helpers and supported messaging. Add coordination context only for an active assignment or an explicit Assistant responsibility. |
 

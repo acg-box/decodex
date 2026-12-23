@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3e5c5fe53d105152e3f0a1bdb5d7ef4f56853a5982a3c30b20e63fd9c24e0ea6",
+  "pageVersion": "sha256:175389820773825ed33befd40dbc326b801d5856004650a5c6d93c4b73f4a519",
   "claims": [
     {
       "id": "claim_b34298a8647a4e0b8653926b7568c5d4",
@@ -437,10 +437,24 @@
           "version": "repo-lines-v1:sha256:1f7a609b4f8858fd61c12173f241b44cf39f0c3f05bfad6e80d4819c4827e746:eyJzZWxlY3RlZExpbmVDb3VudCI6NjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU0MWRhOTBjZjM4OTIzN2U3Y2E4MzkyZDZkNjQ0MjNjMzA4NGFjZGQ3YmJkOWZhOTg0NDBiMzIwNzhlMTk0MGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         }
       ]
+    },
+    {
+      "id": "claim_30dfc76f5be24dc798f10279a56ba447",
+      "statement": "The LayerFS test for independent drafts requires explicit Codex and LayerFS binaries on macOS.",
+      "evidence": [
+        {
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs#L347-L370",
+          "version": "repo-lines-v1:sha256:3b71d03cb0c2d6ad4e827c029626463c2ca8ab678bebaee91a42e0c994f43880:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxOTQ4NGVlZGYzNjRmYjhjMTJmMWViOThmYmY2YTliNGY2NTBmNDI3ODc0YThkNzM1OTAxMGFhZGU0MzFiYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM5MTMxZWZlMDg4MTBmY2VhZDNkYTJiZDg5Y2FiYTJjMDk3YjI3MDI2ODcxOGM1ZDdkOGI4ZjdiNmI5MDMzMzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc1ZjFhYTk4YWVlZTMyYTBkZDg1MDZhOWRhZjFiMjY0ZDFhOGQwZWQ3NjMxMjIxMWNjMWI0NjllYjM5MTlmNTQifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_tests.rs#L27-L31",
+          "version": "repo-lines-v1:sha256:498e110f1602bfa7bbcd9ea255a8c96ad552baaf39d6ba2c84cc99670d20bd9a:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGIyYTk5NzIxMDU3MWQ2ZDgwOTliN2ZmMDczOGE1MGNlOTdlYTVjMzM5ZDkwZjZiZmY3ZmRiZGQwOWY0Mzk4ZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDUzM2JhMzRlMzU1ZDA0Njg2Y2UwMjJlMWFlNzgzOGNkNzQ3Y2Q4M2U5YjFkOGRlOWEyZDRjODYxMjlkM2Y0YyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTMzNGVjMTY3MjEyNGNkNDdmNzI4N2YxN2IyMzlhMzYzMDlmOGVmYmVmNjY4Mjk1ZjY3YjMxOTAyZmQ5NzI4MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzJhMTVkYjBjMTViYTJlZmUxYmZlMjVkOWEyYTI5MTUwYzlhMmIzZjdkODc0OTMyY2NkODliYzM1ZDVjN2YxMyJ9"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T16:33:36.483Z"
+    "at": "2026-12-23T18:20:27.396Z"
   }
 }

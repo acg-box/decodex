@@ -5,7 +5,7 @@ description: "Accepted architecture, shared English vocabulary, minimum Work and
 tags: ["decodex", "architecture", "agents", "contracts", "guardian"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T16:33:36.483Z
+    at: 2026-12-23T18:20:27.396Z
 sources:
   - id: openwiki-source-9f74f8cc21d2fa33e52b5171
     resource: repo://apps/decodex-cli/src/agent/work.rs
@@ -109,7 +109,7 @@ sources:
     resource: repo://database/src/works/tests/inputs.rs
   - id: openwiki-source-49a8a05d0b5e9139b2c52469
     resource: repo://database/src/works/tests/plans.rs
-generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
+generated: { by: "codex", at: "2026-12-23T18:20:27.396Z" }
 ---
 
 # Project, Agent and Work contract
@@ -175,7 +175,9 @@ Each Work retains:
 
 Every contribution retains its Work reference, the instruction actually issued, the requirements it used, its target and its return route. A Collaboration Request also has its own stable identity. Instructions can use existing immutable event references; a separate global version service is not required.
 
-The required chain is **Work -> requirements -> instruction -> execution -> Result -> assessment**. Bind native evidence to its exact thread, turn and item where applicable. Bind mutable artifacts to a specific version or digest. Never use an Agent's latest reply as the Result of every Work that Agent owns.
+The required chain is **Work -> requirements -> instruction -> execution -> Result -> assessment**. Bind native evidence to its exact thread, turn and item where applicable. Bind each file Result to the reviewed version. Never use an Agent's latest reply as the Result of every Work that Agent owns.
+
+For managed files, follow the [LayerFS workspace decision](layerfs-workspaces.md). The target Result identifies a Commit, relative path and digest. The current service verifies a local file path and digest. The owner assesses the specific version under the current requirements. A later edit needs its own assessment.
 
 Native Subagents remain native. Associate their actual spawn and message events with the Work; do not promote them into persistent local Agents or launch them through a second local executor. If native admission occurs before a local binding is saved, recover the binding from exact native evidence. An ambiguous binding stays Unknown and does not authorize another spawn.
 

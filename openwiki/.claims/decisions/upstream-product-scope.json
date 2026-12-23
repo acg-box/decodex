@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:a7b0e45b7b685cc441da5811be1275f0e11d28f324255e115d26a52870960f8d",
+  "pageVersion": "sha256:31ce826e84269b977da7bc3e487ef374e05ba7ed5db279f066a32b35bbdfddeb",
   "claims": [
     {
       "id": "claim_8d60aaceeea74d6189e3d7b0b3ed21fe",
@@ -31,7 +31,7 @@
       "statement": "The skill picker projects only enabled native skills for the selected workspace, preserves exact skill paths, and does not install or enable plugin candidates.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer/attachments.rs#L516-L601",
+          "resource": "repo://apps/decodex-client/src/composer/attachments.rs#L520-L605",
           "version": "repo-lines-v1:sha256:9fd58c1b0d694bfdf706fc416c584706ff0080d9bace628672eda607aad79702:eyJzZWxlY3RlZExpbmVDb3VudCI6ODYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc0ZmY4MzJjODVlYjEwM2I4NWUwMjJlNmQ2OWFhMTcyMmFlMDAzYmIyNTMwZmU4OWJmZGJiMTVmZGUwMGVmYmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkOTYyODg0MzEzMTc1YzU2MDgyMjZmYzZhNDgzZmMxNWQ0YjJlOWYwNjAyNjIxZWZmMWVlMjZmMjA3ZWM4MWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY2ZDAwM2RiODUwNWQzYWI5NWM1YTQ4NDkyNTA0MTM0NzE3ZDgyMGFlODI1ZTAzY2Y4MDRiZTc3NTc4MmZmMGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdkZmM5ZWVjNjNmMDU0M2I3Y2EzZTBmNDllMTc3MGRkZGE0YjI2MjhiZWZhZDMwMGY2MDYyZGUzNDM5NjQyZGEifQ"
         },
         {
@@ -867,10 +867,28 @@
           "version": "repo-lines-v1:sha256:06badcf3352ff089f36f52f4e9bda3d38cb7b2c9472715c626181734d7149b4d:eyJzZWxlY3RlZExpbmVDb3VudCI6NjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg2Mzg1NzVjOTk4NTA0MTllNzdlY2IwZDk4MTM0Yjc3ZjNjZDVhYTU2N2Q0ZmYwNGQxN2M2MzBiNDExOTBkNmEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU3YjU1YzRlOTllYzU5ODE0MmY4MjNhZDJhODYzYWFhMTY2ODVhYWNhN2JkNjliMWRjZGM2NTJkZTc5ZjQxYTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxN2NjMDk5ZWUyOGY4YTY4NDhjMzU2MTFiNDgzODkwYzdkYTEyZjkyODdjY2NkNDA5ZGFhNzUwODg0YTczMmIifQ"
         }
       ]
+    },
+    {
+      "id": "claim_e75257c9e4ab40d785d531360c5cd9b7",
+      "statement": "Historical item 70 tracks native managed-worktree research. The macOS LayerFS check uses host mounts and separate native threads.",
+      "evidence": [
+        {
+          "resource": "repo://automations/upstream/retained-contracts.json#L5419-L5425",
+          "version": "repo-lines-v1:sha256:a19ba99f84bb6cc077f151e30f4d671b248509e638dd3f90397a33623efa94bc:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDk1YjhjNWJmODYzNzQzNjcxZGVmM2Y2MzBlYjIzMmQ1OWE3YTYzNGEwNzBmYzQzNmVlYzM3YTg2NzRlNmMzMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYjk3OGUyNTAzYjhjZjM3YTA2ZjdkNmYwYTNhNmI2ZmUzNTY5MWZiY2FiNTBiODc3NWNhYjZmYWJjNzFjNTkyYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMGE5ZTk2ZjRjYmJkNGUyYzU3ZTIzMmRkYmRmMjkzYWZiMzU4YTMwNGNlMGNmODBkMjA1NzIwZWI3ZGUxMzQyNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmY0NTdjNWFlYTAyNGM0ZmE5ZDU2MWRiMTQ0MjNkNWQ5MGNiNzc1ODEzYTQ1NzBjNmZlNjZjNDI0NGQ2NmM2ZSJ9"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs#L309-L344",
+          "version": "repo-lines-v1:sha256:d0c195f4343350f9dcf87ce024160eb1bf4e04edb050b4d1db197519c6a81157:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNmYWMxOGEzYjU0OTg2OTA0YzI3NzhhNDBjZjVkZWM0ZmViYzU2MmNlNWRhOThlNTY3MmMxZWM2NzY5YWI2MTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1YTNmNzc1ZDFiODMzZTk5ODJkYjY3Yzg3Njg5ZThiMmU1ZTdlNWY0ZTg1ODQ2NWNlMTZiMTBkOTI2MDdkYjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM1ODdkZDhlNjEyMzZiNjZkMTY4MzQyZDVjZmIwZGY2NWY4ZmRhMjNkYmIzN2FjNzhlNTZkN2Q4YjFlNjQ3OWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc3NzJlOTI3NWNiNmEyNGZmYTg5NTJjY2E3N2U2YTRhNWEyYWRlNjNjZWQ0MzUxYzZiYzU4NjBhYWZlNTIyZDEifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs#L83-L114",
+          "version": "repo-lines-v1:sha256:76dae4a7edee1c2f518e8c501c70b88fc3bb40553489213930fda3fa54d76598:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3MDQzMjViMjRkNjYyM2UzZTU1OWUwYTE3Nzk0Y2M1YWZiNWFhODhmOGQxMjBlYTRkY2IyYjM0YzNkZmZmNjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI3NGU3ZTBmNmI3NDgzYmE4NmNhNzA0YzE3MTk5NGNiNzA0YjNkZjlkMGMwNmYzMTZmZDAzYjlhNjI1NWNjZTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlkNzYwYWJkZjVmYzQyMjA3YWE3ZmQ4OGMxMGJiZTVkNjY1MTQ5OTBhNzcxZjE5MjQ5NzYyY2UwODE2OGRjNmQifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T16:33:36.483Z"
+    "at": "2026-12-23T18:20:27.396Z"
   }
 }

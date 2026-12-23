@@ -5,7 +5,7 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T16:33:36.483Z
+    at: 2026-12-23T18:20:27.396Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -85,6 +85,10 @@ sources:
     resource: repo://crates/decodex-protocol/src/wire.rs
   - id: openwiki-source-4a57fba4bea69171318c6323
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
+  - id: openwiki-source-f73a01ae43d41991f32d2165
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs
+  - id: openwiki-source-b47038454f9e54fa5a6a5c8a
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_tests.rs
   - id: openwiki-source-f4724776aade804ebf838e2e
     resource: repo://crates/decodex-runtime/src/account_service.rs
   - id: openwiki-source-6834db450bf046fc2280bad7
@@ -117,7 +121,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-23T04:56:08.007Z" }
+generated: { by: "codex", at: "2026-12-23T18:20:27.396Z" }
 ---
 
 # OpenWiki quickstart
@@ -164,6 +168,7 @@ Each completed reply keeps its copy control. Use **Ask in side chat** on an elig
 | Keep an answer, link required evidence and compare a forecast with a later outcome | [Review and reuse Work](workflows/work-review-and-reuse.md) |
 | Configure the Assistant, teams, external Memory or context renewal | [Assistant lifecycle](decisions/assistant-lifecycle.md) |
 | Change Project/Agent/Work contracts, recovery, global Guardian or canonical names | [Project, Agent and Work contract](decisions/project-agent-work.md) |
+| Check the required file architecture, independent drafts and the opt-in macOS test | [LayerFS workspaces and native Codex agents](decisions/layerfs-workspaces.md) |
 | Understand service, clients and storage | [Runtime architecture](architecture/runtime-architecture.md) |
 | Trace native helper execution, peer Collaboration, question escalation or recovery | [Agent coordination](architecture/chief-coordination.md) |
 | Reuse activity-island geometry, motion, colors or reading spacing | [Interface geometry and motion](architecture/design-language.md) |
