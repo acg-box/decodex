@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T09:34:18.510Z
+    at: 2026-12-23T09:42:50.587Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -25,6 +25,8 @@ sources:
     resource: repo://apps/decodex-client/src/prompt/recovery.rs
   - id: openwiki-source-6b9f815602ec204b34e0bf05
     resource: repo://apps/decodex-client/src/prompt/view.rs
+  - id: openwiki-source-a1a8ee0986fb229c02750b56
+    resource: repo://apps/decodex-client/src/settings/appearance.rs
   - id: openwiki-source-5943824c572191e1173db2d0
     resource: repo://apps/decodex-client/src/settings/diagnostics.rs
   - id: openwiki-source-f1814041f71d2891eea4256e
@@ -193,7 +195,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-23T09:34:18.510Z" }
+generated: { by: "codex", at: "2026-12-23T09:42:50.587Z" }
 ---
 
 # Commands and validation
@@ -652,9 +654,9 @@ The workspace contains 35 work items. The saved conversation has 101 turns and 3
 
 Use `cargo make benchmark --motion` to check visible scrolling during the excluded warm-up. This option needs Screen Recording permission. The observer selects only the temporary app window. It compares the transcript region in memory and saves no images. The report gives the number of complete samples, the number of changes and the P95 gap between changes for each direction. History shows the larger of the two gaps in milliseconds. Several updates can share one sample. Do not interpret this measurement as display FPS.
 
-Use `cargo make benchmark --refresh` to check high refresh rates. Each measured launch runs four additional passes after the standard measurements. The client counts updates to the actor layer in the expanded graph at 100% zoom and to the Working indicator. It then scrolls the transcript at 600 and 1,800 points per second on display callbacks and counts changes to the list offset. This test needs motion enabled. It does not use a physical scroll wheel or screen capture.
+Use `cargo make benchmark --refresh` to check high refresh rates. Each measured launch runs four additional passes after the standard measurements. The client counts updates to the actor layer in the expanded graph at 100% zoom and to the Working indicator. It then scrolls the transcript at 600 and 1,800 points per second on display callbacks and counts changes to the list offset. This test does not use a physical scroll wheel or screen capture. If Reduce Motion or VoiceOver is on, run the standard test without `--refresh`.
 
-Read the component update rate with the P95 interval and the longest interval across all launches. A long interval exceeds 1.5 display refresh periods. The NSH frame rate and share of frames over budget describe the whole window during the last second of each pass. Component updates do not prove that the display presented each frame. Use `--history` to compare rates and the longest intervals across runs.
+Read the component update rate with the P95 interval and the longest interval across all launches. A long interval exceeds 1.5 display refresh periods. The lowest rate is the average for the slowest complete pass. The NSH columns show a snapshot of recent activity in the whole window at the end of each pass. The share over budget counts frames whose main-thread work took longer than one refresh period. Component updates do not prove that the display presented each frame. Use `--history` to compare rates and the longest intervals across runs.
 
 ## Repository and auxiliary checks
 
