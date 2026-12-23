@@ -60,13 +60,28 @@ class WorkStoreTests(unittest.TestCase):
         with closing(sqlite3.connect(self.before)) as db:
             fixture(db)
 
+    def test_copy_preserves_both_accounts_and_the_previous_work_schema(self):
+        with closing(sqlite3.connect(self.before)) as db:
+            section = tool.SCHEMA.read_text().split(tool.WORK_SECTION)[1]
+            db.executescript(section.split(tool.SOURCE_SECTIONS[63])[0])
+            db.execute("PRAGMA user_version=63")
+            db.commit()
+        original = self.before.read_bytes()
+        tool.prepare(self.before, self.after)
+        self.assertEqual(original, self.before.read_bytes())
+        with closing(tool.read_only(self.after)) as db, closing(tool.read_only(self.before)) as source:
+            tool.same_rows(source, db, tool.inventory(source))
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (64,))
+            self.assertEqual(db.execute("SELECT count(*) FROM accounts").fetchone(), (2,))
+            self.assertEqual(db.execute("SELECT count(*) FROM work_plan_items").fetchone(), (0,))
+
     def test_reopen_preserves_every_original_row_and_does_not_change_source(self):
         original = self.before.read_bytes()
         tool.prepare(self.before, self.after)
         self.assertEqual(original, self.before.read_bytes())
         self.assertEqual(stat.S_IMODE(self.after.stat().st_mode), 0o600)
         with closing(tool.read_only(self.after)) as db, closing(tool.read_only(self.before)) as source:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (63,))
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (64,))
             self.assertEqual(source.execute("PRAGMA user_version").fetchone(), (62,))
             self.assertEqual(db.execute("SELECT count(*) FROM work_decisions").fetchone(), (0,))
             self.assertEqual(db.execute("SELECT count(*) FROM work_overview_grants").fetchone(), (0,))

@@ -109,6 +109,9 @@ impl AgentCoordinator {
 		if matches!(
 			command,
 			WorkCommand::KeepResponse { .. }
+				| WorkCommand::ResolvePlan { .. }
+				| WorkCommand::StartPlan { .. }
+				| WorkCommand::Assign { .. }
 				| WorkCommand::PlanReview { .. }
 				| WorkCommand::CancelReview { .. }
 				| WorkCommand::RecordFeedback { .. }
@@ -124,6 +127,11 @@ impl AgentCoordinator {
 			));
 		}
 
+		if let WorkCommand::ProposePlan { .. } = &command {
+			receipt["proposalId"] = command_id.clone().into();
+			receipt["status"] =
+				"Awaiting user review in Up next. No assignments have started.".into();
+		}
 		if let WorkCommand::PrepareSubagent { contribution } = &command {
 			receipt["nativePrompt"] = contribution.native_prompt().into();
 			receipt["nativeTaskName"] = contribution.native_task_name().into();

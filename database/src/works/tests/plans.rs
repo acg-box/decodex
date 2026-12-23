@@ -1,0 +1,242 @@
+use super::*;
+use decodex_core::work::{InputState, PlanChoice, PlanStep, WorkMapQuery, WorkPlan, WorkScope};
+
+fn example() -> WorkPlan {
+	let step = |key: &str, needs: &[&str]| PlanStep {
+		key: key.into(),
+		title: key.into(),
+		goal: format!("Prepare {key}"),
+		criteria: "Use confirmed costs only".into(),
+		depends_on: needs.iter().map(|id| id.to_string()).collect(),
+	};
+	WorkPlan {
+		title: "Community event".into(),
+		project_id: None,
+		source: "explicit user request".into(),
+		steps: vec![step("Room", &[]), step("Food", &[]), step("Budget", &["Room", "Food"])],
+	}
+}
+
+fn proposal() -> WorkCommand {
+	WorkCommand::ProposePlan { plan: example() }
+}
+fn resolve(choice: PlanChoice) -> WorkCommand {
+	WorkCommand::ResolvePlan { proposal_id: "offer".into(), choice }
+}
+
+#[tokio::test]
+async fn proposing_never_dispatches_and_only_the_user_can_start_the_exact_plan_once() {
+	let (temp, store) = persistent_store();
+	agents(&store).await;
+	let wake = |actor: &str| store.list_agent_wake_events(actor.into(), 100);
+	assert!(
+		store.apply_work_command("sage".into(), "pretend".into(), proposal(), false).await.is_err()
+	);
+	apply(&store, "sage", "offer", proposal()).await;
+	assert!(store.work_status().await.unwrap().pending_plan.is_some());
+	let map = store.work_map(WorkMapQuery::default()).await.unwrap();
+	assert!(map.matches_query(&WorkMapQuery::default()));
+	assert_eq!(map.proposals[0].plan, example());
+	assert!(map.page.works.is_empty() && map.links.is_empty());
+	assert!(wake("sage").await.unwrap().is_empty());
+	assert!(
+		!map.matches_query(&WorkMapQuery { scope: WorkScope::Owner("iris".into()), after: None })
+	);
+	assert!(
+		store
+			.work_map(WorkMapQuery { scope: WorkScope::Owner("iris".into()), after: None })
+			.await
+			.unwrap()
+			.proposals
+			.is_empty()
+	);
+	for (agent, user) in [("sage", false), ("iris", true)] {
+		assert!(
+			store
+				.apply_work_command(agent.into(), "review".into(), resolve(PlanChoice::Start), user)
+				.await
+				.is_err()
+		);
+	}
+	assert!(wake("sage").await.unwrap().is_empty());
+	drop(store);
+	let store = SqliteStore::open_test(&temp.path().join("work.db")).unwrap();
+	for _ in 0..2 {
+		apply(&store, "sage", "review", resolve(PlanChoice::Start)).await;
+	}
+	assert!(
+		store
+			.apply_work_command("sage".into(), "twice".into(), resolve(PlanChoice::Save), true)
+			.await
+			.is_err()
+	);
+	assert!(store.work_status().await.unwrap().pending_plan.is_none());
+	let graph = store.work_map(WorkMapQuery::default()).await.unwrap();
+	assert!(graph.proposals.is_empty());
+	assert_eq!(graph.links.len(), 2);
+	assert!(graph.links.iter().all(|l| l.state == InputState::Waiting));
+	let cards = graph.page.works;
+	assert_eq!(cards.len(), 3);
+	let budget = cards.iter().find(|c| c.title == "Budget").unwrap();
+	assert_eq!(budget.next, WorkNext::Waiting);
+	assert!(graph.links.iter().all(|e| e.work_id == budget.id));
+	let eligible = store.list_agent_wake_events("sage".into(), 100).await.unwrap();
+	assert_eq!(eligible.len(), 2);
+	assert!(eligible.iter().all(|e| !e.payload.contains("Budget")));
+	assert!(store.list_agent_wake_events("iris".into(), 100).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn save_and_dismiss_do_not_wake_the_owner() {
+	for choice in [PlanChoice::Save, PlanChoice::Dismiss] {
+		let (_home, store) = persistent_store();
+		agents(&store).await;
+		apply(&store, "sage", "offer", proposal()).await;
+		apply(&store, "sage", "resolve", resolve(choice)).await;
+		let map = store.work_map(WorkMapQuery::default()).await.unwrap();
+		assert!(map.proposals.is_empty());
+		assert_eq!(map.page.works.len(), if choice == PlanChoice::Save { 3 } else { 0 });
+		assert!(store.list_agent_wake_events("sage".into(), 100).await.unwrap().is_empty());
+	}
+}
+
+#[tokio::test]
+async fn unknown_repeated_or_circular_inputs_never_become_a_reviewable_plan() {
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	for mutator in [
+		(|p: &mut WorkPlan| p.steps[0].depends_on.push("Budget".into())) as fn(&mut WorkPlan),
+		|p| p.steps[2].depends_on.push("Food".into()),
+		|p| p.steps[2].depends_on.push("Unknown".into()),
+		|p| p.steps[1].key = "Room".into(),
+		|p| p.steps[1].criteria.clear(),
+		|p| p.steps.truncate(1),
+		|p| p.project_id = Some("unrelated".into()),
+	] {
+		let mut plan = example();
+		mutator(&mut plan);
+		assert!(
+			store
+				.apply_work_command(
+					"sage".into(),
+					"invalid".into(),
+					WorkCommand::ProposePlan { plan },
+					true
+				)
+				.await
+				.is_err()
+		);
+	}
+	assert!(store.work_map(WorkMapQuery::default()).await.unwrap().proposals.is_empty());
+}
+
+#[tokio::test]
+async fn saved_plan_reopens_by_title_and_assigns_only_current_instructions_once() {
+	use decodex_core::work::WorkQuery;
+	let (home, store) = persistent_store();
+	agents(&store).await;
+	apply(&store, "sage", "offer", proposal()).await;
+	apply(&store, "sage", "save", resolve(PlanChoice::Save)).await;
+	assert!(store.work_status().await.unwrap().pending_plan.is_none());
+	drop(store);
+	let store = SqliteStore::open_test(&home.path().join("work.db")).unwrap();
+	let query = WorkQuery { search: "community EVENT".into(), ..Default::default() };
+	let list = store.work_page(query.clone()).await.unwrap();
+	assert_eq!(list.works.len(), 3);
+	assert!(list.matches_query(&query));
+	let room = list.works.iter().find(|w| w.title == "Room").unwrap();
+	let label = room.plan.clone().unwrap();
+	assert_eq!(label.id, "offer");
+	assert!(!label.started);
+	assert_eq!(room.next, decodex_core::work::WorkNext::Saved);
+	assert_eq!(
+		store.work_portfolio(Some(room.id.clone())).await.unwrap().plan,
+		Some(label.clone())
+	);
+	for actor in ["iris", "sage"] {
+		assert!(
+			store
+				.agent_work_page(actor.into(), WorkQuery::default())
+				.await
+				.unwrap()
+				.works
+				.is_empty()
+		);
+	}
+	let pick = WorkMapQuery { scope: WorkScope::Plan(label.id.clone()), after: None };
+	let preview = store.work_map(pick.clone()).await.unwrap();
+	assert!(preview.matches_query(&pick));
+	assert!(!preview.matches_query(&WorkMapQuery::default()));
+	assert!(
+		!preview
+			.matches_query(&WorkMapQuery { scope: WorkScope::Plan("other".into()), after: None })
+	);
+	let old = preview.start.unwrap();
+	assert_eq!(old.assignments.len(), 3);
+	let start = |revision| WorkCommand::StartPlan {
+		proposal_id: label.id.clone(),
+		expected_revision: revision,
+	};
+	apply(
+		&store,
+		"sage",
+		"change",
+		WorkCommand::Revise {
+			work_id: room.id.clone(),
+			expected_requirements: room.requirements_id.clone(),
+			requirements: WorkRequirements {
+				id: "r2".into(),
+				goal: "Check capacity for 80".into(),
+				criteria: "Use the fire code limit.".into(),
+				source: "updated attendance".into(),
+			},
+		},
+	)
+	.await;
+	assert!(
+		store
+			.apply_work_command("sage".into(), "old".into(), start(old.revision), true)
+			.await
+			.is_err()
+	);
+	let current = store.work_map(pick.clone()).await.unwrap().start.unwrap();
+	assert!(current.assignments.iter().any(|a| a.goal == "Check capacity for 80"));
+	let command = start(current.revision);
+	for (agent, user) in [("sage", false), ("iris", true)] {
+		assert!(
+			store
+				.apply_work_command(agent.into(), "wrong".into(), command.clone(), user)
+				.await
+				.is_err()
+		);
+	}
+	assert!(store.list_agent_wake_events("sage".into(), 100).await.unwrap().is_empty());
+	for _ in 0..2 {
+		apply(&store, "sage", "start", command.clone()).await;
+	}
+	let map = store.work_map(pick.clone()).await.unwrap();
+	assert!(map.start.is_none() && map.matches_query(&pick));
+	assert_eq!(
+		map.page.works.iter().filter(|c| c.next == decodex_core::work::WorkNext::Assigned).count(),
+		2
+	);
+	assert!(map.page.works.iter().all(|w| w.plan.as_ref().unwrap().started));
+	let queued = store.list_agent_wake_events("sage".into(), 100).await.unwrap();
+	assert_eq!(queued.len(), 2);
+	assert!(queued.iter().any(|e| e.payload.contains("Check capacity for 80")));
+	assert!(
+		!queued.iter().any(|e| e.payload.contains("Budget") || e.payload.contains("Prepare Room"))
+	);
+	assert!(
+		store
+			.apply_work_command(
+				"sage".into(),
+				"again".into(),
+				start(store.work_status().await.unwrap().revision),
+				true
+			)
+			.await
+			.is_err()
+	);
+	assert!(store.agent_work_page("sage".into(), query).await.unwrap().works.is_empty());
+}

@@ -12,6 +12,12 @@ pub(crate) fn local(command: &WorkCommand) -> bool {
 	matches!(
 		command,
 		WorkCommand::Create { .. }
+			| WorkCommand::ProposePlan { .. }
+			| WorkCommand::ResolvePlan {
+				choice: decodex_core::work::PlanChoice::Save
+					| decodex_core::work::PlanChoice::Dismiss,
+				..
+			}
 			| WorkCommand::PlanReview { .. }
 			| WorkCommand::CancelReview { .. }
 			| WorkCommand::RecordFeedback { .. }

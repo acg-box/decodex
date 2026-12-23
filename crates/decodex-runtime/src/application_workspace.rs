@@ -135,10 +135,30 @@ impl ServiceApplication {
 			},
 			AgentActionDto::ManageWork { agent_id, command } if work_portfolio::local(&command) =>
 				work_portfolio::save(store, agent_id.as_str(), key, command).await,
-			action =>
-				self.agent.as_ref().ok_or("Agent service is unavailable")?.submit(key, action).await,
+			action => {
+				let Some(agent) = &self.agent else {
+					return Err(offline(&action));
+				};
+				agent.submit(key, action).await
+			},
 		}
 	}
+}
+
+fn offline(action: &AgentActionDto) -> AgentHostError {
+	AgentHostError::Rejected(match action {
+		AgentActionDto::ManageWork {
+			command:
+				decodex_core::work::WorkCommand::StartPlan { .. }
+				| decodex_core::work::WorkCommand::ResolvePlan {
+					choice: decodex_core::work::PlanChoice::Start,
+					..
+				},
+			..
+		} => "The plan has not started. Check Accounts and Components in Settings, then try again.",
+		_ =>
+			"The Agent service is unavailable. Check Accounts and Components in Settings, then try again.",
+	})
 }
 
 #[cfg(test)]

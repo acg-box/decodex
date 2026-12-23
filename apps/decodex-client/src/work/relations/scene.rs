@@ -588,6 +588,35 @@ impl Stage {
 		})
 	}
 
+	fn key(self, e: &KeyEvent) {
+		let zoom = self.camera.get_untracked().zoom;
+		match e.key.as_str() {
+			"=" | "+" => self.zoom(zoom + 0.05, None),
+			"-" => self.zoom(zoom - 0.05, None),
+			"0" => self.fit(Target::All),
+			"Escape" => self.picked.set(Inspection::default()),
+			"ArrowLeft" | "ArrowUp" | "ArrowDown" | "ArrowRight" => {
+				let rows = self.source.get_untracked();
+				if rows.rows.is_empty() {
+					return;
+				}
+				let picked = self.picked.get_untracked();
+				let i = rows.rows.iter().position(|r| r.key == picked.key());
+				let n = rows.rows.len();
+				let index = i.map_or(0, |i| {
+					if matches!(e.key.as_str(), "ArrowLeft" | "ArrowUp") {
+						(i + n - 1) % n
+					} else {
+						(i + 1) % n
+					}
+				});
+				self.pick(&rows.rows[index].key, false);
+			},
+			"Enter" => self.pick(self.picked.get_untracked().key(), true),
+			_ => {},
+		}
+	}
+
 	fn press(self, e: &PressEvent) {
 		self.menu.set(false);
 		let hit = self.hit(e.position);
@@ -789,34 +818,7 @@ pub(super) fn panel(client: Client) -> View {
 				});
 			}
 		})
-		.on_key_down(move |e: &KeyEvent| {
-			let zoom = stage.camera.get_untracked().zoom;
-			match e.key.as_str() {
-				"=" | "+" => stage.zoom(zoom + 0.05, None),
-				"-" => stage.zoom(zoom - 0.05, None),
-				"0" => stage.fit(Target::All),
-				"Escape" => stage.picked.set(Inspection::default()),
-				"ArrowLeft" | "ArrowUp" | "ArrowDown" | "ArrowRight" => {
-					let rows = stage.source.get_untracked();
-					if rows.rows.is_empty() {
-						return;
-					}
-					let picked = stage.picked.get_untracked();
-					let i = rows.rows.iter().position(|r| r.key == picked.key());
-					let n = rows.rows.len();
-					let index = i.map_or(0, |i| {
-						if matches!(e.key.as_str(), "ArrowLeft" | "ArrowUp") {
-							(i + n - 1) % n
-						} else {
-							(i + 1) % n
-						}
-					});
-					stage.pick(&rows.rows[index].key, false);
-				},
-				"Enter" => stage.pick(stage.picked.get_untracked().key(), true),
-				_ => {},
-			}
-		})
+		.on_key_down(move |e: &KeyEvent| stage.key(e))
 		.child(paint::layers(stage, time));
 	let empty = computed(move || {
 		stage.source.with(|s| s.rows.is_empty())

@@ -1,5 +1,6 @@
 mod feedback;
 mod inputs;
+mod plans;
 mod review;
 
 use decodex_core::work::{WorkFilter, WorkNext, WorkQuery};

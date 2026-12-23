@@ -6,6 +6,7 @@
 #[path = "agent_process_native_desktop_acceptance.rs"] mod desktop;
 #[path = "agent_process_native_fork_tests.rs"] mod fork;
 #[path = "agent_process_native_media_socket_tests.rs"] mod media;
+#[path = "agent_process_native_plan_socket_tests.rs"] pub(super) mod plans;
 #[path = "agent_process_native_recap_reply_proxy.rs"] mod reply_proxy;
 #[path = "agent_process_native_sampling_socket_tests.rs"] mod sampling;
 
@@ -66,6 +67,7 @@ enum Scenario {
 	Rotation,
 	Registration,
 	CatalogManagement,
+	Plans,
 }
 
 pub(super) fn fixture_working_directory() -> PathBuf {
@@ -463,6 +465,8 @@ async fn qualify(home: &Path, mode: Scenario) {
 			async {
 				if mode == Scenario::Registration {
 					return Some(check_first_registration(&client, home, &requests).await);
+				} else if mode == Scenario::Plans {
+					plans::check(&client, &store, &requests).await;
 				} else if mode == Scenario::CatalogManagement {
 					check_catalog_management(&client, home).await;
 				} else if rotation {

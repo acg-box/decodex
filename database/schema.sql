@@ -1516,3 +1516,20 @@ CREATE VIEW active_work_inputs AS
  LEFT JOIN current_result_reviews f ON f.work_id=s.id
      AND f.requirements_id=s.requirements_id AND f.result_id=k.result_id
  WHERE l.removed_at_micros IS NULL;
+
+-- Work plans and method comparisons
+-- The proposal is immutable. Its local state keeps the whole plan addressable
+-- after review without copying the proposed instructions into a second queue.
+CREATE TABLE work_plans (
+ command_id TEXT PRIMARY KEY REFERENCES work_commands(id) DEFERRABLE INITIALLY DEFERRED,
+ project_id TEXT,
+ title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 120),
+ state TEXT NOT NULL CHECK(state IN ('draft','saved','started'))
+) STRICT;
+
+CREATE TABLE work_plan_items (
+ work_id TEXT PRIMARY KEY REFERENCES works(id),
+ plan_id TEXT NOT NULL REFERENCES work_plans(command_id),
+ position INTEGER NOT NULL CHECK(position BETWEEN 0 AND 15),
+ UNIQUE(plan_id,position)
+) STRICT;

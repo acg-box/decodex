@@ -141,26 +141,7 @@ pub(crate) fn collaboration(client: Client) -> View {
 		}))
 		.child(when(
 			move || overview.get() && crate::composer::speed_target(client).is_some(),
-			move || {
-				view().px(px(16.)).child(
-					control("Subagent speed…", move || super::open_speed(client))
-						.min_h(px(26.))
-						.flex_row()
-						.items_center()
-						.px(px(9.))
-						.py(px(4.))
-						.gap(px(7.))
-						.bg(rgba(tint()))
-						.child(icon("activity-performance", 12., ink))
-						.child(
-							text("Subagent speed…")
-								.flex_1()
-								.text_size(px(11.5))
-								.line_height(px(17.))
-								.text_color(|| rgb(ink())),
-						),
-				)
-			},
+			move || speed_button(client),
 		))
 		.child(
 			when(
@@ -215,6 +196,27 @@ pub(crate) fn collaboration(client: Client) -> View {
 				))
 			}),
 		)
+}
+
+fn speed_button(client: Client) -> View {
+	view().px(px(16.)).child(
+		control("Subagent speed…", move || super::open_speed(client))
+			.min_h(px(26.))
+			.flex_row()
+			.items_center()
+			.px(px(9.))
+			.py(px(4.))
+			.gap(px(7.))
+			.bg(rgba(tint()))
+			.child(icon("activity-performance", 12., ink))
+			.child(
+				text("Subagent speed…")
+					.flex_1()
+					.text_size(px(11.5))
+					.line_height(px(17.))
+					.text_color(|| rgb(ink())),
+			),
+	)
 }
 
 fn exchange_page(

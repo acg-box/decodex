@@ -25,6 +25,10 @@ def main() -> int:
     parser.add_argument("--lock", type=Path, help="Explicit candidate lock for isolated component verification")
     parser.add_argument("--desktop", type=Path, help="Existing desktop executable for an isolated rehearsal")
     parser.add_argument("--provider-recovery", action="store_true", help="Rehearse the provider mismatch and fork flow")
+    parser.add_argument(
+        "--owned-home", action="store_true",
+        help="Place the disposable profile under the OS home for tests that start without a working folder",
+    )
     args = parser.parse_args()
     runtime = args.runtime.resolve(strict=True)
     selector = args.filter
@@ -40,8 +44,11 @@ def main() -> int:
     for key in ("CODEX_HOME", "CODEX_SQLITE_HOME", "CODEX_LOG_DIR"):
         environment.pop(key, None)
 
-    # Darwin local sockets need a short canonical path. Use system temporary storage.
-    with tempfile.TemporaryDirectory(prefix="dx-native-", dir="/tmp") as directory:
+    # The native process verifies the working directory against the OS account,
+    # independent of HOME. A new Assistant starts in the disposable profile itself.
+    # Other fixtures use the shorter path for Darwin local sockets.
+    parent = Path.home() if args.owned_home else Path("/tmp")
+    with tempfile.TemporaryDirectory(prefix=".dx-native-" if args.owned_home else "dx-native-", dir=parent) as directory:
         fixture = Path(directory).resolve()
         (fixture / ".decodex-recap-fixture").write_text("isolated-recap\n")
         (fixture / ".decodex-cold-settings-fixture").write_text("isolated-native-settings\n")

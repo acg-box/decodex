@@ -174,6 +174,7 @@ pub(super) fn tasks(
 					p.lead_agent_id.as_deref() == Some(id) || p.agent_ids.iter().any(|a| a == id)
 				}),
 				WorkScope::Owner(owner) => owner == id,
+				WorkScope::Plan(_) => false,
 			}
 	};
 	let managed = snapshot

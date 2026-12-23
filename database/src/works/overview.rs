@@ -9,7 +9,7 @@ use super::{PAGE_SIZE, SqliteStore, StoreError, error, invalid, parse_work_state
 
 pub(super) enum Viewer<'a> {
 	User,
-	Map(Option<&'a str>),
+	Map(&'a WorkScope),
 	Agent(&'a str),
 	Turn(&'a str, &'a str),
 	Assistant(&'a str),
@@ -28,12 +28,19 @@ impl SqliteStore {
 		}
 		self.run(move |c| {
 			let tx = c.transaction().map_err(error::sqlite_error)?;
-			let owner = match &query.scope {
-				WorkScope::Owner(id) => Some(id.as_str()),
-				_ => None,
-			};
-			let page = page(&tx, &query.list(), Viewer::Map(owner), None)?;
-			let mut map = WorkMap { page, ..WorkMap::default() };
+			let page = page(&tx, &query.list(), Viewer::Map(&query.scope), None)?;
+			let proposals = super::plans::pending(&tx, &query)?;
+			let mut map = WorkMap { page, proposals, ..WorkMap::default() };
+			if let WorkScope::Plan(id) = &query.scope
+				&& map
+					.page
+					.works
+					.first()
+					.and_then(|w| w.plan.as_ref())
+					.is_some_and(|plan| !plan.started)
+			{
+				map.start = Some(super::plans::preview(&tx, id)?);
+			}
 			if !map.page.works.is_empty() {
 				let ids = map.page.works.iter().map(|w| w.id.as_str()).collect::<Vec<_>>();
 				let selected =
@@ -90,7 +97,8 @@ impl SqliteStore {
 	pub async fn work_status(&self) -> Result<WorkStatus, StoreError> {
 		self.run(|c| {
             c.query_row(
-                "SELECT rev.value,d.work_id,d.rowid,review.work_id,review.sequence,date('now','localtime'),pending.work_id,pending.sequence
+                "SELECT rev.value,d.work_id,d.rowid,review.work_id,review.sequence,date('now','localtime'),pending.work_id,pending.sequence,
+                    (SELECT min(cmd.rowid) FROM work_plans draft JOIN work_commands cmd ON cmd.id=draft.command_id WHERE draft.state='draft')
                  FROM (SELECT coalesce(max(rowid),0) AS value FROM work_commands) rev
                  LEFT JOIN work_decisions d ON d.rowid=(
                     SELECT q.rowid FROM work_decisions q JOIN works w ON w.id=q.work_id
@@ -116,7 +124,7 @@ impl SqliteStore {
                             None=>None
                         })
                     };
-                    Ok(WorkStatus{revision:row.get(0)?,decision:target(1)?,review:target(3)?,local_day:row.get(5)?,input:target(6)?})
+                    Ok(WorkStatus{revision:row.get(0)?,decision:target(1)?,review:target(3)?,local_day:row.get(5)?,input:target(6)?,pending_plan:row.get(8)?})
                 },
             ).map_err(|e|error::sqlite_error(e).into())
         }).await
@@ -149,7 +157,11 @@ pub(super) fn page(
 		Viewer::Turn(a, e) => (Some(a), Some(e), false),
 		Viewer::Assistant(a) => (Some(a), None, true),
 	};
-	let owner = if let Viewer::Map(id) = viewer { id } else { None };
+	let (owner, plan) = match viewer {
+		Viewer::Map(WorkScope::Owner(id)) => (Some(id), None),
+		Viewer::Map(WorkScope::Plan(id)) => (None, Some(id)),
+		_ => (None, None),
+	};
 	if !query.is_valid() {
 		return Err(invalid("invalid Work list query"));
 	}
@@ -158,13 +170,16 @@ pub(super) fn page(
 	let sql = format!(
 		"{GRANTS},
 	visible AS (
-		SELECT w.*, (?2 IS NULL OR w.owner_agent_id=?2) AS owned, g.assistant_id IS NOT NULL AS shared
-        FROM works w LEFT JOIN work_overview_grants g
+		SELECT w.*, m.plan_id, (?2 IS NULL OR w.owner_agent_id=?2) AS owned, g.assistant_id IS NOT NULL AS shared
+        FROM works w LEFT JOIN work_plan_items m ON m.work_id=w.id LEFT JOIN work_overview_grants g
             ON ?5 AND g.work_id=w.id AND g.requirements_id=w.requirements_id
             AND g.assistant_id=?2 AND EXISTS(SELECT 1 FROM agents a WHERE a.id=?2 AND a.assistant=1)
 		WHERE (?1 IS NULL OR w.id=?1) AND (?4 IS NULL OR w.project_id=?4)
-		  AND (?6 IS NULL OR w.owner_agent_id=?6)
+		  AND (?6 IS NULL OR w.owner_agent_id=?6) AND (?8 IS NULL OR m.plan_id=?8)
 		  AND (?3 IS NULL OR w.state IN ('open','blocked'))
+          AND (?2 IS NULL OR m.plan_id IS NULL OR EXISTS(
+              SELECT 1 FROM work_plans p WHERE p.command_id=m.plan_id AND p.state='started'
+          ))
           AND (?3 IS NULL OR w.owner_agent_id<>?2 OR NOT EXISTS(
               SELECT 1 FROM work_commands c WHERE json_extract(c.command_json,'$.operation')='keep_response'
               AND CAST(json_extract(c.command_json,'$.response.id') AS TEXT)=w.id
@@ -179,7 +194,7 @@ pub(super) fn page(
 		FROM work_links l JOIN works w ON w.id=l.work_id
 		WHERE ?7 AND l.required AND l.removed_at_micros IS NULL AND w.state IN ('open','blocked')
 	), evidence AS (
-		SELECT w.id,w.project_id,w.owner_agent_id,w.title,w.requirements_id,w.state,w.user_hold,owned,
+		SELECT w.id,w.project_id,w.owner_agent_id,w.title,w.requirements_id,w.state,w.user_hold,owned,w.plan_id,
           CASE WHEN owned THEN (
              SELECT min(r.review_on) FROM due_work_reviews r WHERE r.work_id=w.id
           ) END AS review_due_on,
@@ -216,7 +231,18 @@ pub(super) fn page(
            WHEN needs_input=2 THEN 4
 	       WHEN result_id IS NOT NULL THEN 1
 	       WHEN waiting THEN 4 ELSE 3 END AS priority,CASE WHEN owned THEN pending_question END
-	,review_due_on
+	,review_due_on,
+    CASE WHEN ?2 IS NULL AND plan_id IS NOT NULL THEN (
+        SELECT json_object('id',p.command_id,'title',p.title,'started',json(iif(p.state='started','true','false')))
+        FROM work_plans p WHERE p.command_id=evidence.plan_id
+    ) END,
+    CASE WHEN ?2 IS NULL AND state='open' THEN EXISTS(
+        SELECT 1 FROM agent_inbox_events e
+        WHERE e.source_event_id=json_array('work_assigned', evidence.id)
+        AND e.event_kind='followup_due' AND e.work_item_id=evidence.owner_agent_id
+        AND json_extract(e.payload,'$.requirementsId')=evidence.requirements_id
+        AND (e.disposition IS NULL OR length(e.delivered_turn_id)>0)
+    ) ELSE 0 END
     FROM evidence ORDER BY CASE
         WHEN review_due_on IS NOT NULL AND priority>0 THEN 0
         -- On the local map, keep active required inputs and their consumers
@@ -236,9 +262,14 @@ pub(super) fn page(
 			query.project_id,
 			overview,
 			owner,
-			matches!(viewer, Viewer::Map(_))
+			matches!(viewer, Viewer::Map(_)),
+			plan
 		])
 		.map_err(error::sqlite_error)?;
+	collect_page(&mut rows, query)
+}
+
+fn collect_page(rows: &mut rusqlite::Rows<'_>, query: &WorkQuery) -> Result<WorkPage, StoreError> {
 	let mut page = WorkPage::default();
 	let mut started = query.after.is_none();
 	let search = query.search.trim().to_lowercase();
@@ -246,9 +277,7 @@ pub(super) fn page(
 	// Stop after one extra authorized match, before loading any evidence bodies.
 	while let Some(row) = rows.next().map_err(error::sqlite_error)? {
 		let card = card(row)?;
-		if !query.filter.matches(&card)
-			|| (!search.is_empty() && !card.title.to_lowercase().contains(&search))
-		{
+		if !query.filter.matches(&card) || !card.matches_search(&search) {
 			continue;
 		}
 		if !started {
@@ -278,7 +307,14 @@ fn excerpt(text: Option<String>) -> Option<String> {
 }
 
 fn card(row: &rusqlite::Row<'_>) -> Result<WorkCard, StoreError> {
+	let plan: Option<decodex_core::work::PlanLabel> = row
+		.get::<_, Option<String>>(12)
+		.map_err(error::sqlite_error)?
+		.map(super::decode)
+		.transpose()?;
+	let saved = plan.as_ref().is_some_and(|p| !p.started);
 	Ok(WorkCard {
+		plan,
 		review_due_on: row.get(11).map_err(error::sqlite_error)?,
 		question: excerpt(row.get(10).map_err(error::sqlite_error)?),
 		id: row.get(0).map_err(error::sqlite_error)?,
@@ -296,6 +332,8 @@ fn card(row: &rusqlite::Row<'_>) -> Result<WorkCard, StoreError> {
 			0 => WorkNext::Paused,
 			1 => WorkNext::Review,
 			2 => WorkNext::Blocked,
+			3 if saved => WorkNext::Saved,
+			3 if row.get::<_, bool>(13).map_err(error::sqlite_error)? => WorkNext::Assigned,
 			3 => WorkNext::Ready,
 			4 => WorkNext::Waiting,
 			5 => WorkNext::Finished,
@@ -306,6 +344,10 @@ fn card(row: &rusqlite::Row<'_>) -> Result<WorkCard, StoreError> {
 
 pub(super) fn headers(page: WorkPage) -> WorkPortfolio {
 	let mut result = WorkPortfolio {
+		plan: match page.works.as_slice() {
+			[row] => row.plan.clone(),
+			_ => None,
+		},
 		has_more: page.next_after.is_some(),
 		summary_only: true,
 		..Default::default()

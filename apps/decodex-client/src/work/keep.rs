@@ -29,6 +29,7 @@ fn eligible(snapshot: &AgentSnapshotDto, scope: &WorkScope) -> Vec<(String, Stri
 			!snapshot.archived_work_ids.contains(&agent.id)
 				&& match scope {
 					WorkScope::All => true,
+					WorkScope::Plan(_) => false,
 					WorkScope::Owner(id) => &agent.id == id,
 					WorkScope::Project(id) => snapshot.projects.iter().any(|p| {
 						p.id == *id
@@ -54,6 +55,7 @@ fn preferred(
 		WorkScope::Project(key) =>
 			snapshot.projects.iter().find(|p| &p.id == key)?.lead_agent_id.as_ref(),
 		WorkScope::Owner(id) => Some(id),
+		WorkScope::Plan(_) => None,
 	}?;
 	choices.iter().any(|(id, _)| id == preferred).then(|| preferred.clone())
 }

@@ -1275,6 +1275,7 @@ impl AgentSnapshotDto {
 		let ids: HashSet<_> = self.work_items.iter().map(|item| item.id.as_str()).collect();
 
 		self.work_status.revision >= 0
+			&& self.work_status.pending_plan.is_none_or(|n| n > 0 && n <= self.work_status.revision)
 			&& [&self.work_status.decision, &self.work_status.review, &self.work_status.input]
 				.into_iter()
 				.flatten()

@@ -4,6 +4,7 @@ mod commands;
 mod feedback;
 mod inputs;
 mod overview;
+mod plans;
 mod review;
 
 use rusqlite::{Connection, OptionalExtension as _, Params, TransactionBehavior};
@@ -100,7 +101,7 @@ impl SqliteStore {
 				_ => None,
 			};
 
-			commands::apply(&tx, &actor, command, user_authority)?;
+			commands::apply(&tx, &actor, &command_id, command, user_authority)?;
 
 			if let Some(work) = changed_work {
 				crate::agent::retire_stale_instructions(&tx, Some(&work), None)?;

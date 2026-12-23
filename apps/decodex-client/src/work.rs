@@ -410,7 +410,7 @@ fn portfolio(client: Client) -> View {
 	});
 	page("Work")
 		.child(when(
-			move || selected.get().is_none() && !reviews.get(),
+			move || selected.get().is_none() && !reviews.get() && !overview::reviewing(),
 			move || {
 				view()
 					.gap(px(12.))
@@ -421,6 +421,7 @@ fn portfolio(client: Client) -> View {
 							.child(overview::selector())
 							.child(project_menu(client, project_filter))
 							.child(view().flex_1())
+							.child(overview::plans::entry(client))
 							.child(action("New Work…", move || keep::create(client))),
 					)
 					.child(when(overview::mapping, move || overview::map_panel(client)).otherwise(
@@ -443,8 +444,12 @@ fn portfolio(client: Client) -> View {
 			},
 		))
 		.child(when(
-			move || selected.get().is_none() && reviews.get(),
+			move || selected.get().is_none() && !overview::reviewing() && reviews.get(),
 			move || guardian::panel(client, reviews),
+		))
+		.child(when(
+			move || selected.get().is_none() && overview::reviewing(),
+			move || overview::plans::panel(client),
 		))
 		.child(detail)
 }

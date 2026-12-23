@@ -109,6 +109,7 @@ fn the_team_view_names_the_unfinished_input_and_omits_an_unrelated_chat() {
 
 fn card(id: &str, next: WorkNext) -> WorkCard {
 	WorkCard {
+		plan: None,
 		id: id.into(),
 		title: id.into(),
 		project_id: None,
@@ -191,7 +192,7 @@ fn saved_goals_cannot_replace_the_agent_dock() {
 			client.snapshot.set(Some(data.into()));
 			client.surface.set(crate::Section::Work);
 			super::install(client, computed(|| false));
-			global::<super::MapView>().set(super::MapView(true));
+			global::<super::WorkView>().set(super::WorkView::Map);
 			crate::work::dock(client)
 		}
 	}
@@ -245,4 +246,20 @@ fn a_waiting_budget_distinguishes_ready_work_from_unchecked_evidence() {
 	assert_eq!(inspector::subtitle(&map.page.works[0], &map), "Answer recorded");
 	assert_eq!(inspector::waiting_on(&map.page.works[1], &map), "Ready to proceed");
 	assert_eq!(inspector::waiting_on(&map.page.works[2], &map), "Check “Guests”");
+}
+
+#[test]
+fn assignment_progress_never_counts_blocked_work_as_dispatched_or_running() {
+	let mut map = WorkMap::default();
+	map.page.works = vec![
+		card("Sources", WorkNext::Assigned),
+		card("Coverage", WorkNext::Assigned),
+		card("Report", WorkNext::Waiting),
+		card("Index", WorkNext::Finished),
+	];
+	assert_eq!(super::plans::progress(&map), "2 assigned, 1 waiting");
+	assert_eq!(super::status(&map.page.works[0]), "Assigned");
+	assert_eq!(inspector::waiting_on(&map.page.works[0], &map), "Assigned");
+	map.page.works[0].next = WorkNext::Saved;
+	assert_eq!(super::status(&map.page.works[0]), "Not started");
 }

@@ -2,6 +2,7 @@
 //! A view never changes the Assistant's grants or the active Codex conversation.
 mod flow;
 mod inspector;
+pub(crate) mod plans;
 mod tasks;
 #[cfg(test)] mod tests;
 
@@ -38,6 +39,7 @@ struct Context {
 	retry: Signal<u32>,
 	waiting: Signal<bool>,
 	ready: Signal<bool>,
+	assigned: Signal<bool>,
 	paused: Signal<bool>,
 }
 
@@ -100,6 +102,11 @@ pub(crate) fn install(client: Client, visible: Memo<bool>) {
 	});
 	let scope = computed(move || {
 		if in_work.get() {
+			match global::<WorkView>().get() {
+				WorkView::Plans(_, scope) => return scope,
+				WorkView::Plan(id) => return WorkScope::Plan(id),
+				_ => (),
+			}
 			return project.get().map_or(WorkScope::All, WorkScope::Project);
 		}
 		client.snapshot.with(|data| {
@@ -111,10 +118,10 @@ pub(crate) fn install(client: Client, visible: Memo<bool>) {
 	let cursors = signal(Vec::<String>::new());
 	let retry = signal(0u32);
 	let version = computed(move || version(client));
-	let map_view = global::<MapView>();
+	let map_view = global::<WorkView>();
 	effect(move || {
 		session.get();
-		map_view.set(MapView::default());
+		map_view.set(WorkView::default());
 	});
 	effect(move || {
 		scope.get();
@@ -130,7 +137,9 @@ pub(crate) fn install(client: Client, visible: Memo<bool>) {
 		cursors.set(Vec::new());
 	});
 	let key = computed(move || {
-		if !(visible.get() || map_visible(client)) || !client.visible.get() || version.get()?.0 == 0
+		if !(visible.get() || map_visible(client) || (in_work.get() && reviewing()))
+			|| !client.visible.get()
+			|| version.get()?.0 == 0
 		{
 			return None;
 		}
@@ -176,6 +185,7 @@ pub(crate) fn install(client: Client, visible: Memo<bool>) {
 		retry,
 		waiting: signal(true),
 		ready: signal(true),
+		assigned: signal(true),
 		paused: signal(false),
 	});
 }
@@ -184,6 +194,7 @@ impl Context {
 	fn title(self, client: Client) -> String {
 		match self.scope.get() {
 			WorkScope::All => "All work".into(),
+			WorkScope::Plan(_) => "This plan".into(),
 			WorkScope::Project(id) => client.snapshot.with(|data| {
 				data.as_ref()
 					.and_then(|s| s.projects.iter().find(|p| p.id == id))
@@ -307,11 +318,21 @@ fn previous(mut trail: Vec<String>) -> Inspection {
 	}
 }
 
-#[derive(Clone, Copy, Default, Eq, PartialEq)]
-struct MapView(bool);
+#[derive(Clone, Default, Eq, PartialEq)]
+enum WorkView {
+	#[default]
+	List,
+	Map,
+	Plans(Option<String>, WorkScope),
+	Plan(String),
+}
 
 pub(super) fn mapping() -> bool {
-	global::<MapView>().get().0
+	global::<WorkView>().get() == WorkView::Map
+}
+
+pub(super) fn reviewing() -> bool {
+	matches!(global::<WorkView>().get(), WorkView::Plans(..) | WorkView::Plan(_))
 }
 
 fn map_visible(client: Client) -> bool {
@@ -319,7 +340,7 @@ fn map_visible(client: Client) -> bool {
 }
 
 pub(super) fn list_view() {
-	global::<MapView>().set(MapView(false));
+	global::<WorkView>().set(WorkView::List);
 }
 
 pub(crate) fn show_map(client: Client) {
@@ -327,7 +348,7 @@ pub(crate) fn show_map(client: Client) {
 	batch(|| {
 		project_filter().set(project);
 		client.work_detail.set(None);
-		global::<MapView>().set(MapView(true));
+		global::<WorkView>().set(WorkView::Map);
 		client.search.set(false);
 		client.section.set(Section::Work);
 		crate::workspace::reveal_work();
@@ -341,7 +362,9 @@ pub(super) fn selector() -> impl IntoElement {
 			&[(false, "List"), (true, "Map")],
 			mapping(),
 			Some(54.),
-			move |mode, _| global::<MapView>().set(MapView(mode)),
+			move |mode, _| {
+				global::<WorkView>().set(if mode { WorkView::Map } else { WorkView::List })
+			},
 		)
 	})
 }
@@ -367,7 +390,7 @@ fn color(card: &WorkCard) -> u32 {
 		Decision | Inputs => p.amber,
 		_ if card.review_due_on.is_some() => p.amber,
 		Blocked => p.status_warning,
-		Ready | Review => p.blue,
+		Ready | Review | Assigned => p.blue,
 		Finished if card.state == decodex_protocol::work::WorkState::Completed => p.status_success,
 		_ => p.text_muted,
 	}

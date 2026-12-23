@@ -92,7 +92,13 @@ pub(super) fn panel(
 							}),
 					)
 				})
-				.child(work_list(&snapshot, page, filter.get() != WorkQuery::default(), selected))
+				.child(work_list(
+					client,
+					&snapshot,
+					page,
+					filter.get() != WorkQuery::default(),
+					selected,
+				))
 				.when(snapshot.assistant.agent_id.is_some(), |v| {
 					v.child(assistant_summary(client, &snapshot))
 				})
@@ -109,12 +115,15 @@ pub(super) fn status(next: WorkNext, state: WorkState) -> &'static str {
 		WorkNext::Blocked => "Blocked",
 		WorkNext::Waiting => "Waiting",
 		WorkNext::Ready => "Ready",
+		WorkNext::Assigned => "Assigned",
+		WorkNext::Saved => "Not started",
 		WorkNext::Finished if state == WorkState::Completed => "Completed",
 		WorkNext::Finished => "Cancelled",
 	}
 }
 
 fn work_list(
+	client: Client,
 	snapshot: &AgentSnapshotDto,
 	page: &WorkPage,
 	filtered: bool,
@@ -139,51 +148,70 @@ fn work_list(
 			snapshot.projects.iter().find(|p| p.id == id).map_or("Unavailable project", |p| &p.name)
 		});
 		let mut section = view().gap(px(4.)).child(heading(name));
-		for work in page.works.iter().filter(|w| w.project_id.as_deref() == project) {
-			let id = work.id.clone();
-			let owner = owner_label(snapshot, &work.owner_agent_id);
-			let status = status(work.next, work.state);
-			let label = match work.review_due_on.as_ref() {
-				Some(date) => format!("{} ({status}) Review due {date}", work.title),
-				None => format!("{} ({status})", work.title),
-			};
-			let attention = matches!(
-				work.next,
-				WorkNext::Decision
-					| WorkNext::Inputs
-					| WorkNext::Review
-					| WorkNext::Blocked
-					| WorkNext::Paused
-			);
-			section = section.child(
-				control(label, move || selected.set(Some(id.clone()))).child(
-					view()
-						.flex_row()
-						.items_center()
-						.gap(px(10.))
-						.child(icon("activity-work", 15., muted))
+		let project_rows = || page.works.iter().filter(|w| w.project_id.as_deref() == project);
+		let mut shown = std::collections::HashSet::new();
+		for first in project_rows() {
+			let key = first.plan.as_ref().map(|p| &p.id);
+			if !shown.insert(key) {
+				continue;
+			}
+			if let Some(plan) = first.plan.as_ref() {
+				section = section.child(super::overview::plans::link(client, plan));
+			}
+			for work in project_rows().filter(|w| w.plan.as_ref().map(|p| &p.id) == key) {
+				let id = work.id.clone();
+				let owner = owner_label(snapshot, &work.owner_agent_id);
+				let status = status(work.next, work.state);
+				let label = match work.review_due_on.as_ref() {
+					Some(date) => format!("{} ({status}) Review due {date}", work.title),
+					None => format!("{} ({status})", work.title),
+				};
+				let attention = matches!(
+					work.next,
+					WorkNext::Decision
+						| WorkNext::Inputs
+						| WorkNext::Review
+						| WorkNext::Blocked
+						| WorkNext::Paused
+				);
+				section = section.child(
+					control(label, move || selected.set(Some(id.clone())))
+						.ml(px(if key.is_some() { 16. } else { 0. }))
 						.child(
 							view()
-								.flex_1()
-								.min_w(px(0.))
-								.gap(px(2.))
-								.child(body(work.title.clone()).font_weight(FontWeight::MEDIUM))
-								.child(note(format!("Owner: {owner}")))
-								.when_some(work.review_due_on.as_ref(), |v, on| {
-									v.child(
-										note(format!("Review due {on}"))
-											.text_color(|| rgb(accent())),
-									)
-								})
-								.when_some(
-									work.question.as_ref().or(work.reason.as_ref()),
-									|v, reason| v.child(note(reason).number_of_lines(2)),
-								),
-						)
-						.child(note(status).when(attention, |t| t.text_color(|| rgb(accent()))))
-						.child(icon("forward", 12., muted)),
-				),
-			);
+								.flex_row()
+								.items_center()
+								.gap(px(10.))
+								.child(icon("activity-work", 15., muted))
+								.child(
+									view()
+										.flex_1()
+										.min_w(px(0.))
+										.gap(px(2.))
+										.child(
+											body(work.title.clone())
+												.font_weight(FontWeight::MEDIUM),
+										)
+										.child(note(format!("Owner: {owner}")))
+										.when_some(work.review_due_on.as_ref(), |v, on| {
+											v.child(
+												note(format!("Review due {on}"))
+													.text_color(|| rgb(accent())),
+											)
+										})
+										.when_some(
+											work.question.as_ref().or(work.reason.as_ref()),
+											|v, reason| v.child(note(reason).number_of_lines(2)),
+										),
+								)
+								.child(
+									note(status)
+										.when(attention, |t| t.text_color(|| rgb(accent()))),
+								)
+								.child(icon("forward", 12., muted)),
+						),
+				);
+			}
 		}
 		list = list.child(section);
 	}

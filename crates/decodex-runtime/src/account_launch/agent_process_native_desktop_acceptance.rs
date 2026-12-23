@@ -174,7 +174,7 @@ pub(super) async fn seed_history(client: &AgentClient, account: &AccountId) -> S
 	recap_socket::settled(client).await
 }
 
-fn launch_desktop(binary: &OsStr, home: &Path) -> Child {
+pub(super) fn launch_desktop(binary: &OsStr, home: &Path) -> Child {
 	let log = OpenOptions::new()
 		.create(true)
 		.append(true)

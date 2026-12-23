@@ -729,6 +729,33 @@ impl Client {
 		}
 	}
 
+	/// A visible, editable request. Nothing is sent or scheduled by opening the composer.
+	pub(crate) fn plan_with_assistant(self) {
+		let compose = move |id: String| {
+			self.open(id);
+			if self.draft.get_untracked().is_empty()
+				&& self.composer.current() == composer::Draft::default()
+			{
+				self.draft.set("Propose a plan in Work for ".into());
+			}
+			self.composer.focus();
+		};
+		if let Some(id) = self.snapshot.with_untracked(|s| s.as_ref()?.assistant.agent_id.clone()) {
+			compose(id);
+		} else if !self.busy.get_untracked()
+			&& let Ok(agent_id) = EntityId::new(request_id())
+		{
+			let origin = self.origin();
+			self.track(AgentActionDto::CreateAssistant { agent_id }, move |result| {
+				if let ActionResult::Accepted(id) = result
+					&& self.origin() == origin
+				{
+					compose(id);
+				}
+			});
+		}
+	}
+
 	pub fn ask_in_side_chat(self, passage: &str) {
 		let Some(source) = crate::tabs::creation_source(self) else { return };
 		let Ok(target) = EntityId::new(request_id()) else { return };

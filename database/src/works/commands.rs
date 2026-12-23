@@ -12,10 +12,17 @@ use decodex_core::work::{
 pub(super) fn apply(
 	c: &Transaction<'_>,
 	actor: &str,
+	command_id: &str,
 	command: WorkCommand,
 	user: bool,
 ) -> Result<(), StoreError> {
 	match command {
+		WorkCommand::ProposePlan { plan } =>
+			works::plans::propose(c, actor, command_id, &plan, user),
+		WorkCommand::ResolvePlan { proposal_id, choice } =>
+			works::plans::resolve(c, actor, &proposal_id, choice, user),
+		WorkCommand::StartPlan { proposal_id, expected_revision } =>
+			works::plans::start(c, actor, &proposal_id, expected_revision, user),
 		command @ (WorkCommand::PlanReview { .. }
 		| WorkCommand::CancelReview { .. }
 		| WorkCommand::RecordFeedback { .. }) => works::feedback::apply(c, actor, command, user),
@@ -49,29 +56,13 @@ pub(super) fn apply(
 			parent_item_id,
 			child_thread_id,
 		),
-		WorkCommand::Create { work } => create(c, actor, work, user),
+		WorkCommand::Create { work } => create(c, actor, &work, user),
 		WorkCommand::Assign { work } => {
 			if !user {
 				return Err(works::invalid("assigning Work requires a user decision"));
 			}
-
-			let event = EnqueueAgentEvent {
-				source_event_id: serde_json::json!(["work_assigned", work.id]).to_string(),
-				work_item_id: actor.into(),
-				event_kind: "followup_due".into(),
-				payload: serde_json::json!({
-					"workId": work.id, "requirementsId": work.requirements.id,
-					"instruction": work.requirements.goal, "criteria": work.requirements.criteria,
-					"source": work.requirements.source,
-				})
-				.to_string(),
-			};
-
-			create(c, actor, work, user)?;
-
-			agent::insert_event(c, event, false)?;
-
-			Ok(())
+			create(c, actor, &work, true)?;
+			queue(c, &work)
 		},
 		WorkCommand::Revise { work_id, expected_requirements, requirements: r } =>
 			revise(c, actor, work_id, expected_requirements, r, user),
@@ -144,7 +135,29 @@ fn bind_subagent(
 	Ok(())
 }
 
-fn create(c: &Connection, actor: &str, work: Work, user: bool) -> Result<(), StoreError> {
+pub(super) fn queue(c: &Transaction<'_>, work: &Work) -> Result<(), StoreError> {
+	let event = EnqueueAgentEvent {
+		source_event_id: serde_json::json!(["work_assigned", work.id]).to_string(),
+		work_item_id: work.owner_agent_id.clone(),
+		event_kind: "followup_due".into(),
+		payload: serde_json::json!({
+			"workId": work.id, "requirementsId": work.requirements.id,
+			"instruction": work.requirements.goal, "criteria": work.requirements.criteria,
+			"source": work.requirements.source,
+		})
+		.to_string(),
+	};
+
+	agent::insert_event(c, event, false)?;
+
+	Ok(())
+}
+pub(super) fn create(
+	c: &Connection,
+	actor: &str,
+	work: &Work,
+	user: bool,
+) -> Result<(), StoreError> {
 	works::text(&work.id, 512)?;
 	works::text(&work.title, 120)?;
 
@@ -437,6 +450,6 @@ fn keep_response(
 			item_id: response.item_id,
 		},
 	};
-	create(c, actor, work, user)?;
+	create(c, actor, &work, user)?;
 	record_result(c, actor, result)
 }

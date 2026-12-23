@@ -10,8 +10,8 @@ use crate::{
 };
 use decodex_protocol::work::{InputState, WorkPortfolio};
 use nsh_core::prelude::{
-	ComponentBuilder, Element, FluentBuilder, FontWeight, ParentElement, Styled, View,
-	computed, dynamic, global, px, rgb, rgba, signal, use_context, view, when,
+	ComponentBuilder, Element, FluentBuilder, FontWeight, ParentElement, Styled, View, computed,
+	dynamic, global, px, rgb, rgba, signal, use_context, view, when,
 };
 
 pub(super) fn row(title: &str, subtitle: &str, color: u32, press: impl Fn() + 'static) -> View {
@@ -37,12 +37,19 @@ pub(super) fn row(title: &str, subtitle: &str, color: u32, press: impl Fn() + 's
 }
 
 fn section(card: &WorkCard) -> &'static str {
+	if card.plan.as_ref().is_some_and(|p| !p.started)
+		&& matches!(card.next, WorkNext::Saved | WorkNext::Waiting)
+	{
+		return "Saved plans";
+	}
 	if card.review_due_on.is_some() {
 		return "Needs you";
 	}
 	match card.next {
 		WorkNext::Decision | WorkNext::Inputs | WorkNext::Review => "Needs you",
 		WorkNext::Ready => "Ready",
+		WorkNext::Assigned => "Assigned",
+		WorkNext::Saved => "Saved plans",
 		WorkNext::Blocked | WorkNext::Waiting => "Waiting",
 		WorkNext::Paused => "Paused",
 		WorkNext::Finished => "Finished",
@@ -64,7 +71,7 @@ pub(super) fn subtitle(card: &WorkCard, map: &WorkMap) -> String {
 	for edge in &map.links {
 		// An open source can supply an answer. Only a completed source can supply
 		// an accepted Result. Do not mistake the answer for completed Work.
-		if card.next == WorkNext::Ready
+		if matches!(card.next, WorkNext::Ready | WorkNext::Assigned | WorkNext::Saved)
 			&& edge.input_work_id == card.id
 			&& matches!(edge.state, InputState::Checked | InputState::Review)
 		{
@@ -99,7 +106,9 @@ pub(super) fn subtitle(card: &WorkCard, map: &WorkMap) -> String {
 	if card.next == WorkNext::Waiting && !waiting.is_empty() {
 		return describe("Waiting for", &waiting);
 	}
-	if card.next == WorkNext::Ready && !downstream.is_empty() {
+	if matches!(card.next, WorkNext::Ready | WorkNext::Assigned | WorkNext::Saved)
+		&& !downstream.is_empty()
+	{
 		return match downstream.as_slice() {
 			[one] => format!("Needed by “{one}”"),
 			_ => format!("{} items depend on this", downstream.len()),
@@ -295,10 +304,84 @@ fn close(client: Client) -> View {
 	.child(crate::icon("close", 12., muted))
 }
 
+fn queue(client: Client, context: Context, can_save: bool) -> View {
+	let Context { waiting, ready, assigned, paused, .. } = context;
+	let snapshot = client.snapshot.get().filter(|_| client.surface.get() == crate::Section::Chat);
+	let activity =
+		snapshot.as_deref().and_then(|s| tasks::entries(client, s, &context.scope.get()));
+	let mut pane = view().gap(px(12.));
+	let map = match context.page.get() {
+		Page::Loading => return pane.child(note("Reading Work…")),
+		Page::Error(message) => return pane.child(context.error(message)).children(activity),
+		Page::Ready(data) => data,
+	};
+	if !map.proposals.is_empty() {
+		pane = pane.children(map.proposals.iter().map(|plan| super::plans::summary(client, plan)));
+	}
+	if activity.is_none() && map.page.works.is_empty() && map.proposals.is_empty() {
+		let can = can_save;
+		return pane.child(
+			view()
+				.gap(px(7.))
+				.px(px(4.))
+				.pt(px(6.))
+				.child(heading(if can {
+					"Keep track of this reply"
+				} else {
+					"Nothing needs you yet"
+				}))
+				.child(note(if can {
+					"Save the reply to follow up on it or compare it with new evidence."
+				} else {
+					"Track a goal to see open questions and what’s waiting for you."
+				}))
+				.when(!can, |v| {
+					v.child(actions().child(crate::work::primary("Track a goal…", move || {
+						keep::create(client)
+					})))
+				}),
+		);
+	}
+	let requests = map.page.works.iter().filter(|w| section(w) == "Needs you").collect::<Vec<_>>();
+	let mut ids = std::collections::HashSet::new();
+	let saved = map
+		.page
+		.works
+		.iter()
+		.filter(|w| section(w) == "Saved plans")
+		.filter_map(|w| w.plan.as_ref())
+		.filter(|p| ids.insert(&p.id))
+		.collect::<Vec<_>>();
+	if !requests.is_empty() {
+		pane = pane.child(
+			view().gap(px(7.)).children(requests.into_iter().map(|w| request(client, w, &map))),
+		);
+	} else if saved.is_empty()
+		&& context.cursors.with(Vec::is_empty)
+		&& map.page.next_after.is_none()
+		&& map.proposals.is_empty()
+		&& activity.is_none()
+	{
+		pane = pane.child(note("No decisions or reviews pending.").px(px(4.)));
+	}
+	pane.children(activity)
+		.children(other(client, &map, "Assigned", assigned))
+		.children(other(client, &map, "Waiting", waiting))
+		.children(other(client, &map, "Ready", ready))
+		.children(other(client, &map, "Paused", paused))
+		.when(!saved.is_empty(), |v| {
+			v.child(
+				view()
+					.gap(px(4.))
+					.child(heading("Saved plans"))
+					.children(saved.iter().map(|plan| super::plans::link(client, plan))),
+			)
+		})
+}
+
 pub(in crate::work) fn overview(client: Client) -> View {
 	let Some(context) = use_context::<Context>() else { return collaboration(client) };
 	let title = computed(move || context.title(client));
-	let Context { waiting, ready, paused, .. } = context;
 	let can_save = computed(move || keep::can_capture(client));
 	let observations = use_context::<crate::islands::Observations>();
 	let citations = computed(move || {
@@ -336,7 +419,10 @@ pub(in crate::work) fn overview(client: Client) -> View {
 							(scope != "All work").then(|| note(scope).truncate())
 						})),
 				)
-				.child(super::add(client))
+				.child(when(
+					move || !matches!(context.scope.get(), super::WorkScope::Plan(_)),
+					move || super::add(client),
+				))
 				.child(close(client)),
 		)
 		.child(when(move || !super::map_visible(client), move || context.pagination()))
@@ -344,68 +430,7 @@ pub(in crate::work) fn overview(client: Client) -> View {
 			view().flex_1().min_h_0().px(px(12.)).child(rows(
 				view()
 					.gap(px(12.))
-					.child(dynamic(move || {
-						let snapshot = client
-							.snapshot
-							.get()
-							.filter(|_| client.surface.get() == crate::Section::Chat);
-						let activity = snapshot
-							.as_deref()
-							.and_then(|s| tasks::entries(client, s, &context.scope.get()));
-						let mut pane = view().gap(px(12.));
-						let map = match context.page.get() {
-							Page::Loading => return pane.child(note("Reading Work…")),
-							Page::Error(message) =>
-								return pane.child(context.error(message)).children(activity),
-							Page::Ready(data) => data,
-						};
-						if activity.is_none() && map.page.works.is_empty() {
-							let can = can_save.get();
-							return pane.child(
-								view()
-									.gap(px(7.))
-									.px(px(4.))
-									.pt(px(6.))
-									.child(heading(if can {
-										"Keep track of this reply"
-									} else {
-										"Nothing needs you yet"
-									}))
-									.child(note(if can {
-										"Save the reply to follow up on it or compare it with new evidence."
-									} else {
-										"Track a goal to see open questions and what’s waiting for you."
-									}))
-									.when(!can, |v| {
-										v.child(actions().child(crate::work::primary(
-											"Track a goal…",
-											move || keep::create(client),
-										)))
-									}),
-							);
-						}
-						let requests = map
-							.page
-							.works
-							.iter()
-							.filter(|w| section(w) == "Needs you")
-							.collect::<Vec<_>>();
-						if !requests.is_empty() {
-							pane =
-								pane.child(view().gap(px(7.)).children(
-									requests.into_iter().map(|w| request(client, w, &map)),
-								));
-						} else if context.cursors.with(Vec::is_empty)
-							&& map.page.next_after.is_none()
-							&& activity.is_none()
-						{
-							pane = pane.child(note("No decisions or reviews pending.").px(px(4.)));
-						}
-						pane.children(activity)
-							.children(other(client, &map, "Waiting", waiting))
-							.children(other(client, &map, "Ready", ready))
-							.children(other(client, &map, "Paused", paused))
-					}))
+					.child(dynamic(move || queue(client, context, can_save.get())))
 					.child(when(can_save, move || save(client)))
 					.child(dynamic(move || {
 						let paths = citations.get()?;
@@ -502,6 +527,12 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 					.child(note(caption).flex_1().min_w_0().number_of_lines(2)),
 			)
 		})
+		.when_some(
+			data.plan.as_ref().filter(
+				|label| !matches!(super::current_scope(),super::WorkScope::Plan(id) if id==label.id),
+			),
+			|v, label| v.child(super::plans::link(client, label)),
+		)
 		.children(review::current(client, work, data))
 		.when_some(work.reason.as_ref(), |v, why| v.child(body(why).selectable(true)))
 		.when_some(work.resume_condition.as_ref(), |v, when| v.child(note(when).selectable(true)));
@@ -510,6 +541,53 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 	} else {
 		page = page.children(crate::work::assessment::preview(client, work, data));
 	}
+	let page = dependencies(client, work, data, page);
+
+	page.child(
+		group()
+			.child(heading("What counts as done"))
+			.child(body(&work.requirements.criteria).selectable(true)),
+	)
+	.when(work.user_hold, |v| v.child(note("Paused. Running tasks can still return results.")))
+	.children(inputs::add_input(client, work, data))
+	.child(
+		group().child(
+			actions()
+				.child(action(
+					if data.next == Some(WorkNext::Review) {
+						"Review in Work"
+					} else {
+						"Open in Work"
+					},
+					move || {
+						if client.surface.get_untracked() == crate::Section::Work {
+							crate::workspace::toggle_overview(client);
+						}
+						open_work(client, id.clone());
+					},
+				))
+				.child(action("Discuss with owner", move || client.open(owner.clone())))
+				.when_some(
+					evidence::hold_action(work)
+						.filter(|_| work.user_hold || data.plan.as_ref().is_none_or(|p| p.started)),
+					|v, change| {
+						let label = if work.user_hold { "Resume Work" } else { "Pause Work" };
+						v.child(
+							action(label, move || client.action(change.clone()))
+								.disabled(move || client.busy.get()),
+						)
+					},
+				),
+		),
+	)
+}
+
+fn dependencies(
+	client: Client,
+	work: &decodex_protocol::work::Work,
+	data: &WorkPortfolio,
+	mut page: View,
+) -> View {
 	let context = use_context::<Context>();
 	let checking = signal(inputs::pending(&data.links));
 	for (label, downstream, reference) in [
@@ -607,37 +685,5 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 			row(&link.related_title, inputs::status(link), color, move || super::follow(&next))
 		})));
 	}
-	page.child(
-		group()
-			.child(heading("What counts as done"))
-			.child(body(&work.requirements.criteria).selectable(true)),
-	)
-	.when(work.user_hold, |v| v.child(note("Paused. Running tasks can still return results.")))
-	.children(inputs::add_input(client, work, data))
-	.child(
-		group().child(
-			actions()
-				.child(action(
-					if data.next == Some(WorkNext::Review) {
-						"Review in Work"
-					} else {
-						"Open in Work"
-					},
-					move || {
-						if client.surface.get_untracked() == crate::Section::Work {
-							crate::workspace::toggle_overview(client);
-						}
-						open_work(client, id.clone());
-					},
-				))
-				.child(action("Discuss with owner", move || client.open(owner.clone())))
-				.when_some(evidence::hold_action(work), |v, change| {
-					let label = if work.user_hold { "Resume Work" } else { "Pause Work" };
-					v.child(
-						action(label, move || client.action(change.clone()))
-							.disabled(move || client.busy.get()),
-					)
-				}),
-		),
-	)
+	page
 }

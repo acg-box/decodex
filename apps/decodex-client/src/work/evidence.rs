@@ -132,7 +132,12 @@ fn contents(
 			v.child(note(format!("Resume: {condition}")))
 		});
 
-	if let Some(change) = hold_action(work) {
+	if let Some(label) = &portfolio.plan {
+		page = page.child(super::overview::plans::link(client, label));
+	}
+	if let Some(change) = hold_action(work)
+		&& (work.user_hold || portfolio.plan.as_ref().is_none_or(|p| p.started))
+	{
 		let held = work.user_hold;
 		controls = controls.child(
 			action(if held { "Resume Work" } else { "Pause Work" }, move || {

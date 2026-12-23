@@ -89,6 +89,7 @@ enum Action {
 	Accounts,
 	Open(String),
 	Work(String),
+	Plan,
 	Input(String),
 	Outcome(String),
 }
@@ -222,6 +223,13 @@ fn requests(
 		notices.push(
 			Notice::new("Question", detail, Tone::Warning, Action::Open(id))
 				.identified(questions.identity.clone()),
+		);
+	}
+	if enabled && let Some(plan) = snapshot.work_status.pending_plan {
+		let key = serde_json::json!([snapshot.runtime_source, "draft", plan]).to_string();
+		notices.push(
+			Notice::new("Work", "A proposed plan is ready to review.", Tone::Warning, Action::Plan)
+				.identified(key),
 		);
 	}
 	if enabled && let Some(decision) = &snapshot.work_status.decision {
@@ -468,6 +476,7 @@ fn row(
 		Action::Accounts => "Accounts",
 		Action::Open(_) => "Open conversation",
 		Action::Work(_) => "Answer question",
+		Action::Plan => "Review plan",
 		Action::Input(_) => "Check dependency",
 		Action::Outcome(_) => "Review outcome",
 	};
@@ -483,6 +492,7 @@ fn row(
 						Action::Connect(recovery) => client.connect(recovery.install),
 						Action::Accounts => client.section.set(Section::Accounts),
 						Action::Open(work) => client.open(work.clone()),
+						Action::Plan => crate::work::overview::plans::open(client, None),
 						Action::Work(id) | Action::Input(id) | Action::Outcome(id) =>
 							crate::work::overview::inspect(client, id),
 					}

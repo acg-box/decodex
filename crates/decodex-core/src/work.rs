@@ -5,7 +5,12 @@ mod inputs;
 mod map;
 pub use map::{WORK_MAP_LINK_LIMIT, WorkDependency, WorkMap, WorkMapQuery, WorkScope};
 mod overview;
+mod plan;
 pub use inputs::{InputEvidence, InputState, WorkInputCheck, WorkInputGate, WorkLink};
+pub use plan::{
+	PLAN_PREVIEW_LIMIT, PlanAssignment, PlanChoice, PlanLabel, PlanProposal, PlanStart, PlanStep,
+	WorkPlan,
+};
 mod review;
 pub use review::{KeptResponse, WorkAcceptance, WorkDecision, WorkOverviewGrant, WorkReuse};
 
@@ -345,6 +350,9 @@ impl NativeAssignmentProof {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkPortfolio {
+	/// Local user's link to the plan for a single outcome.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub plan: Option<PlanLabel>,
 	/// User-planned comparisons with the original accepted evidence.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub review_points: Vec<SavedReviewPoint>,
@@ -398,6 +406,25 @@ pub struct WorkPortfolio {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WorkCommand {
+	/// Offer a plan for review. This creates no assignments, links or authority to run.
+	ProposePlan {
+		/// Ordered outcomes and the user decision that requested them.
+		plan: WorkPlan,
+	},
+	/// Resolve the exact proposal in a local user action.
+	ResolvePlan {
+		/// Immutable command that proposed this graph.
+		proposal_id: String,
+		/// Save without running, start the assignments, or dismiss.
+		choice: PlanChoice,
+	},
+	/// Assign the remaining outcomes in a saved plan after a fresh local review.
+	StartPlan {
+		/// The saved plan to start.
+		proposal_id: String,
+		/// The sequence the user reviewed.
+		expected_revision: i64,
+	},
 	/// Ask to revisit an accepted result on a local calendar day.
 	PlanReview {
 		/// Expected effect and comparison date.

@@ -36,6 +36,9 @@ impl WorkQuery {
 pub struct WorkStatus {
 	/// Last committed Work command.
 	pub revision: i64,
+	/// Oldest visible proposal receipt. No plan text enters the chat snapshot.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub pending_plan: Option<i64>,
 	/// The newest unanswered question on active Work.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub decision: Option<WorkNotice>,
@@ -105,6 +108,10 @@ pub enum WorkNext {
 	Review,
 	/// A recorded blocker prevents progress.
 	Blocked,
+	/// The user saved the plan but has not authorized dispatch.
+	Saved,
+	/// A current assignment exists. This does not imply a running native turn.
+	Assigned,
 	/// No outstanding prerequisite prevents progress.
 	Ready,
 	/// Wait for a required contribution.
@@ -117,6 +124,9 @@ pub enum WorkNext {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkCard {
+	/// Plan membership is private to the local overview.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub plan: Option<super::PlanLabel>,
 	/// Earliest outstanding comparison date that has arrived. Only for the user and owner.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub review_due_on: Option<String>,
@@ -145,6 +155,15 @@ pub struct WorkCard {
 	pub result_id: Option<String>,
 }
 
+impl WorkCard {
+	/// The caller trims and folds the query once for the whole page.
+	pub fn matches_search(&self, folded: &str) -> bool {
+		folded.is_empty()
+			|| self.title.to_lowercase().contains(folded)
+			|| self.plan.as_ref().is_some_and(|p| p.title.to_lowercase().contains(folded))
+	}
+}
+
 impl WorkFilter {
 	/// Apply the same status rules to service rows and incoming client responses.
 	pub fn matches(self, row: &WorkCard) -> bool {
@@ -159,7 +178,8 @@ impl WorkFilter {
 			Self::Completed => row.state == WorkState::Completed,
 			Self::Cancelled => row.state == WorkState::Cancelled,
 			Self::Review => row.next == WorkNext::Review,
-			Self::Ready => row.next == WorkNext::Ready,
+			Self::Ready =>
+				matches!(row.next, WorkNext::Ready | WorkNext::Saved | WorkNext::Assigned),
 			Self::Waiting => row.next == WorkNext::Waiting,
 		}
 	}
@@ -195,7 +215,13 @@ impl WorkPage {
 						.as_ref()
 						.is_none_or(|id| row.project_id.as_ref() == Some(id))
 					&& query.filter.matches(row)
-					&& row.title.to_lowercase().contains(&search)
+					&& row.matches_search(&search)
+					&& row.plan.as_ref().is_none_or(|p| {
+						!p.title.trim().is_empty()
+							&& p.title.len() <= 120
+							&& !p.id.trim().is_empty()
+							&& p.id.len() <= 512
+					})
 			})
 			&& self.next_after.as_ref().is_none_or(|next| {
 				self.works.len() == WORK_PAGE_SIZE
