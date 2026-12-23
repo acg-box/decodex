@@ -151,28 +151,24 @@ impl MenuPalette {
 		}
 	}
 
+	fn frame(self, slot: Stateful<Div>) -> Stateful<Div> {
+		slot.rounded(gpui::px(6.))
+			.border_1()
+			.border_color(self.primary.opacity(if self.primary.r > 0.5 { 0.15 } else { 0.18 }))
+			.bg(self.primary.opacity(0.))
+	}
+
 	fn button(self, slot: Stateful<Div>, armed: bool, enabled: bool) -> Stateful<Div> {
 		let dark = self.primary.r > 0.5;
-		let (ink, fill, border) = if armed {
-			(
-				self.warning,
-				self.warning.opacity(if dark { 0.12 } else { 0.09 }),
-				self.warning.opacity(if dark { 0.72 } else { 0.62 }),
-			)
-		} else {
-			(
-				self.date,
-				self.primary.opacity(0.),
-				self.primary.opacity(if dark { 0.15 } else { 0.18 }),
-			)
-		};
 
-		slot.role(Role::Button)
-			.rounded(gpui::px(6.))
-			.border_1()
-			.border_color(border)
-			.bg(fill)
-			.text_color(ink)
+		self.frame(slot)
+			.role(Role::Button)
+			.text_color(self.date)
+			.when(armed, |b| {
+				b.text_color(self.warning)
+					.bg(self.warning.opacity(if dark { 0.12 } else { 0.09 }))
+					.border_color(self.warning.opacity(if dark { 0.72 } else { 0.62 }))
+			})
 			.opacity(if enabled || armed { 1. } else { 0.55 })
 			.when(enabled, |b| {
 				b.cursor_pointer()
@@ -213,12 +209,21 @@ struct CardRow {
 	status: CardStatus,
 	pending_key: Option<IdempotencyKey>,
 	pending_fill: Option<ResetFill>,
-	used: Option<(ResetCardDescriptorDto, usize)>,
+	used: Option<ResetCardDescriptorDto>,
 	no_credit: Option<ResetCardDescriptorDto>,
 	receipt: Option<(ResetCardOperationResult, Instant)>,
-	consuming: Option<(ResetCardDescriptorDto, usize)>,
+	consuming: Option<ResetCardDescriptorDto>,
+	// Preserve the displayed dates through the receipt, never their eligibility.
+	submitted_cards: Option<(EntityRevision, Vec<ResetCardDescriptorDto>)>,
 }
 impl CardRow {
+	fn begin_use(&mut self, card: ResetCardDescriptorDto) {
+		self.receipt = None;
+		self.submitted_cards = self.visible_cards();
+		self.consuming = Some(card);
+		self.status = CardStatus::Using;
+	}
+
 	fn usable(&self, account: &AccountDto, descriptor: ResetCardDescriptorDto) -> bool {
 		!self.status.blocked()
 			&& !self.was_used(descriptor)
@@ -228,6 +233,7 @@ impl CardRow {
 			&& matches!(self.inventory, Some(ResetCardInventoryResult::Available {
 				account_revision, details_complete: true, ..
 			}) if account_revision == account.account_revision)
+			&& self.contains(descriptor)
 	}
 
 	fn contains(&self, descriptor: ResetCardDescriptorDto) -> bool {
@@ -239,14 +245,14 @@ impl CardRow {
 	}
 
 	fn was_used(&self, descriptor: ResetCardDescriptorDto) -> bool {
-		self.used.is_some_and(|(used, _)| used == descriptor)
+		self.used == Some(descriptor)
 	}
 
 	fn progress(&self, card: ResetCardDescriptorDto) -> Option<Progress> {
 		if self.was_used(card) && self.used_visible() {
 			return Some(Progress::Used);
 		}
-		if self.consuming?.0 != card {
+		if self.consuming? != card {
 			return None;
 		}
 
@@ -260,26 +266,19 @@ impl CardRow {
 	}
 
 	fn visible_cards(&self) -> Option<(EntityRevision, Vec<ResetCardDescriptorDto>)> {
+		if (self.consuming.is_some() || self.used_visible())
+			&& let Some(layout) = &self.submitted_cards
+		{
+			return Some(layout.clone());
+		}
+
 		let Some(ResetCardInventoryResult::Available { cards, account_revision, .. }) =
 			&self.inventory
 		else {
 			return None;
 		};
-		// The inventory can change before the receipt arrives. Keep the selected
-		// descriptor in its original slot as a status, never as a second action.
-		let pinned =
-			self.consuming.or(self.used).filter(|(card, _)| self.progress(*card).is_some());
-		let mut descriptors = cards
-			.iter()
-			.map(|c| c.descriptor)
-			.filter(|card| {
-				!self.was_used(*card) && pinned.is_none_or(|(active, _)| *card != active)
-			})
-			.collect::<Vec<_>>();
-
-		if let Some((active, slot)) = pinned {
-			descriptors.insert(slot.min(descriptors.len()), active);
-		}
+		let descriptors =
+			cards.iter().map(|c| c.descriptor).filter(|card| !self.was_used(*card)).collect();
 
 		Some((*account_revision, descriptors))
 	}
@@ -361,7 +360,7 @@ impl CardRow {
 			_ => false,
 		};
 
-		if inline && matches!(self.inventory, Some(ResetCardInventoryResult::Available { .. })) {
+		if inline && self.submitted_cards.is_some() {
 			return None;
 		}
 
@@ -394,13 +393,13 @@ impl CardRow {
 				return None;
 			}
 
-			if let Some((card, slot)) = self.consuming.take() {
+			if let Some(card) = self.consuming.take() {
 				self.receipt = Some((result, now));
 
 				if let ResetCardOperationResult::Completed { outcome } = result {
 					match outcome {
 						ResetCardOutcome::Reset | ResetCardOutcome::AlreadyRedeemed => {
-							self.used = Some((card, slot));
+							self.used = Some(card);
 
 							if outcome == ResetCardOutcome::Reset {
 								fill = self.pending_fill.take();
@@ -418,6 +417,10 @@ impl CardRow {
 		if self.pending_key.is_none() {
 			self.pending_fill = None;
 			self.consuming = None;
+
+			if !self.used_visible() {
+				self.submitted_cards = None;
+			}
 		}
 
 		self.accept_availability(
@@ -551,20 +554,19 @@ struct CardRowView<'a> {
 	multiple: bool,
 }
 impl CardRowView<'_> {
-	fn slot(&self, index: usize, status: bool) -> Stateful<Div> {
+	fn slot(&self, index: usize) -> Stateful<Div> {
 		let id = format!("reset-card-{}-{index}", self.account.account_id.as_str());
 		let (height, inset, size) = match self.menu {
-			None => (24., 9., 11.),
-			Some(_) if self.multiple => (20., 5., 10.5),
-			Some(_) => (20., 8., 11.),
+			None => (24., 8., 11.),
+			Some(_) if self.multiple => (20., 4., 10.5),
+			Some(_) => (20., 7., 11.),
 		};
 
-		// Only the button has a 1 pt border. Keep the full inset for plain status text.
 		gpui::div()
 			.id(SharedString::from(id.clone()))
 			.debug_selector(move || id.clone())
 			.h(typography::control_height(height))
-			.px(gpui::px(if status { inset } else { inset - 1. }))
+			.px(gpui::px(inset))
 			.flex_none()
 			.flex()
 			.items_center()
@@ -582,7 +584,7 @@ impl CardRowView<'_> {
 	) -> Chip {
 		let Self { shell, account, state, revision, explanation, menu, .. } = *self;
 		let account_id = account.account_id.clone();
-		let valid = state.usable(account, descriptor);
+		let valid = account.account_revision == revision && state.usable(account, descriptor);
 		let ready = valid && shell.reset_cards.permits_confirmation(&account_id);
 		let enabled = shell.accounts.can_manage && ready;
 		let busy = shell.accounts.controls_busy();
@@ -602,12 +604,12 @@ impl CardRowView<'_> {
 		let palette = menu.unwrap_or_else(MenuPalette::settings);
 
 		if let Some(progress) = state.progress(descriptor) {
-			let content = self
-				.slot(index, true)
+			let content = palette
+				.frame(self.slot(index))
 				.role(Role::Status)
 				.aria_label(format!("Reset card for {name}. {validity}. {}", progress.label()))
 				.status_hint(validity)
-				.child(chip_label(expiry, progress.inline(palette, true)));
+				.child(chip_label(expiry, progress.inline(palette)));
 
 			return Chip { card: descriptor, enabled: false, confirmation: None, content };
 		}
@@ -650,7 +652,7 @@ impl CardRowView<'_> {
 		};
 		let key_account = account_id.clone();
 		let content = palette
-			.button(self.slot(index, false), armed, enabled)
+			.button(self.slot(index), armed, enabled)
 			.when((refreshing && shell.accounts.can_manage) || (valid && busy), |button| {
 				button.opacity(1.)
 			})
@@ -663,7 +665,7 @@ impl CardRowView<'_> {
 				cx.stop_propagation();
 
 				if enabled {
-					shell.tap_reset_card(account_id.clone(), (descriptor, index), revision, cx);
+					shell.tap_reset_card(account_id.clone(), descriptor, revision, cx);
 				}
 			}))
 			.on_key_down(cx.listener(move |shell, event: &KeyDownEvent, _, cx| {
@@ -672,7 +674,7 @@ impl CardRowView<'_> {
 					&& ["enter", "space"].contains(&event.keystroke.key.as_str())
 				{
 					cx.stop_propagation();
-					shell.tap_reset_card(key_account.clone(), (descriptor, index), revision, cx);
+					shell.tap_reset_card(key_account.clone(), descriptor, revision, cx);
 				}
 			}));
 
@@ -717,26 +719,21 @@ impl Progress {
 		}
 	}
 
-	fn inline(self, palette: MenuPalette, compact: bool) -> Div {
-		// Measure every short label in one cell so the icon and text stay put.
-		let caption = if compact {
-			let labels = [
-				(Self::Resetting, "Resetting…"),
-				(Self::Pending, "Pending…"),
-				(Self::Checking, "Checking…"),
-				(Self::Used, "Used"),
-			];
-
-			gpui::div().grid().grid_cols_max_content(1).children(labels.map(|(phase, text)| {
+	fn inline(self, palette: MenuPalette) -> Div {
+		// Inherit the date font and measure all captions in the same cell.
+		let labels = [
+			(self == Self::Resetting, "Using…"),
+			(matches!(self, Self::Pending | Self::Checking), "Wait…"),
+			(self == Self::Used, "Used"),
+		];
+		let caption =
+			gpui::div().grid().grid_cols_max_content(1).children(labels.map(|(visible, text)| {
 				gpui::div()
 					.col_start(1)
 					.row_start(1)
-					.when(phase != self, |label| label.invisible())
+					.when(!visible, |label| label.invisible())
 					.child(text)
-			}))
-		} else {
-			gpui::div().child(self.label())
-		};
+			}));
 
 		gpui::div()
 			.debug_selector(|| "reset-progress-content".into())
@@ -744,7 +741,6 @@ impl Progress {
 			.items_center()
 			.gap(gpui::px(4.))
 			.whitespace_nowrap()
-			.text_size(typography::text_size(10.5))
 			.text_color(palette.secondary)
 			.child(if self == Self::Used {
 				Tone::Success
@@ -756,19 +752,6 @@ impl Progress {
 				ui_loading::progress(self.label()).into_any_element()
 			})
 			.child(caption.debug_selector(|| "reset-progress-caption".into()).text_left())
-	}
-
-	fn line(self, account: &AccountDto, menu: Option<MenuPalette>) -> AnyElement {
-		let id = format!("reset-progress-{}", account.account_id.as_str());
-		let palette = menu.unwrap_or_else(MenuPalette::settings);
-
-		self.inline(palette, false)
-			.id(SharedString::from(id.clone()))
-			.debug_selector(move || id.clone())
-			.role(Role::Status)
-			.aria_label(format!("{}. {}", account.alias.as_str(), self.label()))
-			.h(typography::control_height(if menu.is_some() { 22. } else { 24. }))
-			.into_any_element()
 	}
 }
 
@@ -836,17 +819,14 @@ impl Shell {
 		let row = self.reset_cards.rows.get(account)?;
 
 		self.accounts.accounts.iter().find(|a| {
-			&a.account_id == account
-				&& a.account_revision == revision
-				&& row.usable(a, descriptor)
-				&& row.contains(descriptor)
+			&a.account_id == account && a.account_revision == revision && row.usable(a, descriptor)
 		})
 	}
 
 	fn tap_reset_card(
 		&mut self,
 		account: EntityId,
-		(descriptor, slot): (ResetCardDescriptorDto, usize),
+		descriptor: ResetCardDescriptorDto,
 		revision: EntityRevision,
 		cx: &mut Context<Self>,
 	) {
@@ -895,10 +875,9 @@ impl Shell {
 		row.pending_fill =
 			Some(ResetFill { revision, initial, started: Instant::now(), confirmed_at_micros: 0 });
 		row.pending_key = Some(key.clone());
-		// Retain the display position even if a pending read drops the card.
-		row.consuming = Some((descriptor, slot));
-		row.status = CardStatus::Using;
-		row.receipt = None;
+
+		row.begin_use(descriptor);
+
 		// Continue reconciling this intent even if the account disappears on reconnect.
 		#[cfg(target_os = "macos")]
 		{
@@ -1153,6 +1132,7 @@ impl Shell {
 
 			if row.receipt.is_some_and(|(_, time)| time.elapsed() >= duration) {
 				row.receipt = None;
+				row.submitted_cards = None;
 
 				cx.notify();
 			}
@@ -1254,13 +1234,6 @@ fn render_row(
 				.into_any_element()
 			})
 		});
-	}
-
-	// With no other dates to choose, show one status line in the space of the strip.
-	if let [card] = descriptors.as_slice()
-		&& let Some(progress) = state.progress(*card)
-	{
-		return Some(notice().unwrap_or_else(|| progress.line(account, menu)));
 	}
 
 	let row = CardRowView {
@@ -1452,7 +1425,7 @@ mod tests {
 	};
 
 	#[test]
-	fn only_reset_actions_have_a_border_or_fill() {
+	fn reset_status_keeps_the_date_outline_and_inherits_its_font() {
 		for (primary, date, idle_border, active_fill, active_border) in
 			[(0xffffff, 0xd6b99a, 0.15, 0.12, 0.72), (0x000000, 0x94611d, 0.18, 0.09, 0.62)]
 		{
@@ -1483,13 +1456,20 @@ mod tests {
 				assert_eq!(style.background, Some(fill.into()));
 				assert_eq!(style.opacity, Some(1.));
 			}
+
+			let mut frame = palette.frame(gpui::div().id("status"));
+
+			assert_eq!(frame.style().border_color, Some(primary.opacity(idle_border).into()));
+			assert_eq!(frame.style().background, Some(primary.opacity(0.).into()));
+
 			for phase in
 				[Progress::Resetting, Progress::Pending, Progress::Checking, Progress::Used]
 			{
-				let mut status = phase.inline(palette, true);
+				let mut status = phase.inline(palette);
 				let style = status.style();
 
 				assert_eq!(style.text.color, Some(palette.secondary.into()));
+				assert!(style.text.font_size.is_none());
 				assert!(style.background.is_none());
 				assert!(style.border_color.is_none());
 			}
@@ -1529,13 +1509,13 @@ mod tests {
 			s.reset_cards.profile = Some(tests::fixture_profile());
 
 			for _ in 0..2 {
-				s.tap_reset_card(id.clone(), (card, 0), account.account_revision, cx);
+				s.tap_reset_card(id.clone(), card, account.account_revision, cx);
 			}
 
 			let row = &s.reset_cards.rows[&id];
 
 			assert!(row.pending_key.is_some());
-			assert_eq!(row.consuming, Some((card, 0)));
+			assert_eq!(row.consuming, Some(card));
 
 			for menu in [true, false] {
 				assert_eq!(row.feedback(menu, Instant::now()), None);
@@ -1562,7 +1542,8 @@ mod tests {
 				ResetCardOperationResult::Completed { outcome: ResetCardOutcome::NothingToReset };
 			let now = Instant::now();
 
-			row.consuming = Some((card, 0));
+			row.begin_use(card);
+
 			row.pending_key = Some(key.clone());
 
 			row.apply(Update::observed(None, Some(result), Some(key)), false, now);
@@ -1576,7 +1557,7 @@ mod tests {
 				false,
 				now,
 			);
-			s.tap_reset_card(id.clone(), (card, 0), account.account_revision, cx);
+			s.tap_reset_card(id.clone(), card, account.account_revision, cx);
 
 			assert!(s.reset_cards.confirmation.is_some());
 
@@ -1599,7 +1580,7 @@ mod tests {
 		let card = ResetCardDescriptorDto::new(1, 4_102_444_800).unwrap();
 		let result = ResetCardOperationResult::Completed { outcome: ResetCardOutcome::Reset };
 		let mut row = super::CardRow {
-			consuming: Some((card, 0)),
+			consuming: Some(card),
 			status: super::CardStatus::Using,
 			pending_key: Some(key.clone()),
 			..Default::default()
@@ -1609,7 +1590,7 @@ mod tests {
 		row.apply(Update::observed(None, Some(result), Some(old)), false, now);
 
 		assert_eq!(row.pending_key.as_ref(), Some(&key));
-		assert_eq!(row.consuming, Some((card, 0)));
+		assert_eq!(row.consuming, Some(card));
 		assert!(row.receipt.is_none());
 
 		for (state, tone) in [
@@ -1657,7 +1638,8 @@ mod tests {
 				};
 				let card = cards.remove(slot).descriptor;
 
-				row.consuming = Some((card, slot));
+				row.begin_use(card);
+
 				row.pending_key = Some(key.clone());
 
 				row.apply(
@@ -1692,6 +1674,48 @@ mod tests {
 	}
 
 	#[gpui::test]
+	fn a_missing_inventory_preserves_only_the_reset_layout(cx: &mut TestAppContext) {
+		let (shell, visual) =
+			cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
+
+		shell.update(visual, |s, _| {
+			s.visual_accounts_and_health();
+
+			let account = &s.accounts.accounts[0];
+			let row = s.reset_cards.rows.get_mut(&account.account_id).unwrap();
+			let original = row.visible_cards().unwrap();
+			let key = IdempotencyKey::new("lost-inventory").unwrap();
+			let unavailable = ResetCardInventoryResult::Unavailable {
+				error: ResetCardError::ProviderUnavailable,
+			};
+
+			row.begin_use(original.1[1]);
+
+			row.pending_key = Some(key.clone());
+
+			for result in [
+				ResetCardOperationResult::Prepared,
+				ResetCardOperationResult::Completed { outcome: ResetCardOutcome::Reset },
+			] {
+				row.apply(
+					Update::observed(Some(unavailable.clone()), Some(result), Some(key.clone())),
+					false,
+					Instant::now(),
+				);
+
+				assert_eq!(row.visible_cards().as_ref(), Some(&original));
+				assert!(row.feedback(true, Instant::now()).is_none());
+				assert!(row.progress(original.1[1]).is_some());
+				assert!(original.1.iter().all(|card| !row.usable(account, *card)));
+			}
+
+			row.receipt = None;
+
+			assert!(row.visible_cards().is_none());
+		});
+	}
+
+	#[gpui::test]
 	fn a_refused_card_waits_for_fresh_inventory_without_blocking_its_neighbor(
 		cx: &mut TestAppContext,
 	) {
@@ -1713,8 +1737,8 @@ mod tests {
 				ResetCardOperationResult::Completed { outcome: ResetCardOutcome::NoCredit };
 
 			row.pending_key = Some(key.clone());
-			row.consuming = Some((card, 0));
 
+			row.begin_use(card);
 			row.apply(
 				Update::observed(
 					inventory.clone(),
@@ -1734,7 +1758,7 @@ mod tests {
 			assert!(!row.usable(&account, card));
 			assert!(row.usable(&account, other));
 
-			s.tap_reset_card(id.clone(), (card, 0), account.account_revision, cx);
+			s.tap_reset_card(id.clone(), card, account.account_revision, cx);
 
 			assert!(s.reset_cards.confirmation.is_none());
 
@@ -2209,7 +2233,7 @@ mod render_tests {
 	}
 
 	#[gpui::test]
-	fn a_single_reset_replaces_the_action_and_label_with_one_status(cx: &mut TestAppContext) {
+	fn a_single_card_keeps_its_frame_and_label_until_success_expires(cx: &mut TestAppContext) {
 		let (shell, _) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
 		let frames = Rc::new(RefCell::new(Vec::new()));
 		let record = frames.clone();
@@ -2249,13 +2273,18 @@ mod render_tests {
 		settle(w);
 
 		let action = "reset-card-70000000-0000-4000-8000-000000000001-0";
-		let status = "reset-progress-70000000-0000-4000-8000-000000000001";
 		let detail = "reset-card-feedback-70000000-0000-4000-8000-000000000001";
 		let original = frames.borrow().clone();
 		let button = w.debug_bounds(action).unwrap();
+		let label = w.debug_bounds("reset-card-symbol").unwrap();
+		let mut initial = None;
 
-		assert!(w.debug_bounds("reset-card-symbol").is_some());
-		assert!(w.debug_bounds(status).is_none());
+		w.simulate_click(button.center(), Default::default());
+
+		settle(w);
+
+		assert_eq!(w.debug_bounds(action), Some(button));
+		assert!(shell.read_with(w, |s, _| s.reset_cards.confirmation.is_some()));
 
 		for phase in [
 			super::Progress::Resetting,
@@ -2265,20 +2294,58 @@ mod render_tests {
 		] {
 			show_progress(&shell, w, phase, 0);
 
-			assert!(w.debug_bounds("reset-card-symbol").is_none());
-			assert!(w.debug_bounds(action).is_none());
+			assert_eq!(w.debug_bounds("reset-card-symbol"), Some(label));
+			assert_eq!(w.debug_bounds(action), Some(button));
+
+			let origin = progress_origins(w, button);
+
+			assert_eq!(*initial.get_or_insert(origin), origin);
 
 			if phase == super::Progress::Checking {
-				assert!(w.debug_bounds(status).is_none());
 				assert!(w.debug_bounds(detail).is_some());
 
 				continue;
 			}
 
 			assert!(w.debug_bounds(detail).is_none());
-			assert_eq!(w.debug_bounds(status).unwrap().center().y, button.center().y);
 			assert_eq!(*frames.borrow(), original);
 		}
+
+		shell.update(w, |s, cx| {
+			let id = &s.accounts.accounts[0].account_id;
+			let row = s.reset_cards.rows.get_mut(id).unwrap();
+			let Some(ResetCardInventoryResult::Available {
+				cards, reported_available_count, ..
+			}) = &mut row.inventory
+			else {
+				panic!("missing inventory fixture");
+			};
+
+			cards.clear();
+
+			*reported_available_count = Some(0);
+
+			cx.notify();
+		});
+
+		settle(w);
+
+		assert_eq!(w.debug_bounds(action), Some(button));
+
+		shell.update(w, |s, cx| {
+			let id = &s.accounts.accounts[0].account_id;
+			let row = s.reset_cards.rows.get_mut(id).unwrap();
+
+			row.receipt.as_mut().unwrap().1 = Instant::now() - Duration::from_millis(1_200);
+
+			s.reconcile_reset_card_selection(cx);
+		});
+
+		settle(w);
+
+		assert!(w.debug_bounds(action).is_none());
+		assert!(w.debug_bounds("reset-card-symbol").is_none());
+		assert!(w.debug_bounds("reset-cards-empty-70000000-0000-4000-8000-000000000001").is_some());
 	}
 
 	#[gpui::test]
@@ -2305,6 +2372,8 @@ mod render_tests {
 
 		settle(w);
 
+		let action = "reset-card-70000000-0000-4000-8000-000000000001-0";
+		let button = w.debug_bounds(action).unwrap();
 		let neighbor = "reset-card-70000000-0000-4000-8000-000000000001-1";
 		let next = w.debug_bounds(neighbor).unwrap();
 		let mut initial = None;
@@ -2313,9 +2382,10 @@ mod render_tests {
 		{
 			show_progress(&shell, w, phase, 0);
 
-			let origin = progress_origins(w);
+			let origin = progress_origins(w, button);
 
 			assert_eq!(*initial.get_or_insert(origin), origin);
+			assert_eq!(w.debug_bounds(action), Some(button));
 			assert_eq!(w.debug_bounds(neighbor), Some(next));
 		}
 	}
@@ -2448,9 +2518,8 @@ mod render_tests {
 			{
 				show_progress(&shell, w, phase, slot);
 
-				let origin = progress_origins(w);
+				let origin = progress_origins(w, selected);
 
-				assert!(selected.contains(&origin.0), "slot {slot}: {origin:?} in {selected:?}");
 				assert_eq!(*initial.get_or_insert(origin), origin);
 				assert_eq!(w.debug_bounds(selector), Some(first));
 				assert_eq!(w.debug_bounds(neighbor), Some(second));
@@ -2486,9 +2555,13 @@ mod render_tests {
 
 	fn progress_origins(
 		w: &mut gpui::VisualTestContext,
+		frame: gpui::Bounds<gpui::Pixels>,
 	) -> (gpui::Point<gpui::Pixels>, gpui::Point<gpui::Pixels>) {
 		let icon = w.debug_bounds("reset-progress-content").unwrap();
 		let caption = w.debug_bounds("reset-progress-caption").unwrap();
+
+		assert!(frame.contains(&icon.origin));
+		assert!(caption.right() < frame.right(), "{caption:?} must fit inside {frame:?}");
 
 		(icon.origin, caption.origin)
 	}
@@ -2500,6 +2573,8 @@ mod render_tests {
 		slot: usize,
 	) {
 		shell.update(w, |s, cx| {
+			s.reset_cards.confirmation = None;
+
 			let id = &s.accounts.accounts[0].account_id;
 			let row = s.reset_cards.rows.get_mut(id).unwrap();
 
@@ -2508,7 +2583,8 @@ mod render_tests {
 
 			let card = row.visible_cards().unwrap().1[slot];
 
-			row.consuming = Some((card, slot));
+			row.begin_use(card);
+
 			row.status = match phase {
 				super::Progress::Resetting => super::CardStatus::Using,
 				super::Progress::Pending =>
@@ -2516,7 +2592,7 @@ mod render_tests {
 				super::Progress::Checking => super::CardStatus::Pending(None),
 				super::Progress::Used => {
 					row.consuming = None;
-					row.used = Some((card, slot));
+					row.used = Some(card);
 					row.receipt = Some((
 						ResetCardOperationResult::Completed { outcome: ResetCardOutcome::Reset },
 						Instant::now(),
