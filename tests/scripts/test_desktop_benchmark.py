@@ -5,7 +5,6 @@ from io import StringIO
 import json
 from pathlib import Path
 import signal
-import statistics
 import subprocess
 import tempfile
 import unittest
@@ -114,7 +113,7 @@ class DesktopBenchmarkTests(unittest.TestCase):
         summary = bench.refresh_summary(runs)
         self.assertEqual({k: summary["graph"][k] for k in steady}, steady)
         with redirect_stdout(StringIO()) as output:
-            bench.show_graph_usage(dict(refresh=summary, samples=runs))
+            bench.show_display_details(dict(refresh=summary, samples=runs))
         self.assertIn("First pose 8.00 ms (max 32.00 ms)", output.getvalue())
         self.assertIn("Max gap in first second 92.00 ms", output.getvalue())
         graph = runs[-1]["refresh"]["graph"]
@@ -125,6 +124,14 @@ class DesktopBenchmarkTests(unittest.TestCase):
             graph["zoom"] = dict(zoom, **change)
             with self.assertRaisesRegex(ValueError, "graph zoom"):
                 bench.refresh_summary(runs)
+
+    def test_callback_interval_and_delivery_use_separate_percentiles_per_launch(self):
+        samples = []
+        for interval, delay in [(6_000, 900), (10_000, 200), (7_000, 7_000)]:
+            frames = [[t, t + delay] for t in range(0, interval * 20, interval)]
+            frames[-1][1] += 100_000
+            samples.append(dict(refresh=dict(graph=dict(frames_us=frames))))
+        self.assertEqual(bench.callback_timing(samples, "graph"), (7, 0.9))
 
     def test_fresh_and_saved_reports_show_long_gaps_even_when_median_is_zero(self):
         host = dict(refresh_hz=100)
@@ -145,6 +152,7 @@ class DesktopBenchmarkTests(unittest.TestCase):
             bench.history(path.parent, host)
         for output in (live, history):
             self.assertIn("Long/total", output.getvalue())
+            self.assertIn("NSH P95 ms (callback interval / delivery)  graph 15.00/0.00", output.getvalue())
             self.assertEqual(output.getvalue().count("1/6"), 4)
 
     def test_history_verifies_display_summaries_against_all_passes(self):
@@ -324,39 +332,34 @@ class DesktopBenchmarkTests(unittest.TestCase):
             self.assertIn("47.00", text)
             self.assertIn("53.00", text)
 
-    def test_reference_uses_the_current_metric_set_and_records_its_origin(self):
-        report = json.loads(bench.REFERENCE.read_text())
-        self.assertEqual(report["renderer"], "GPUI")
-        self.assertEqual(len(report["revision"]), 40)
-        self.assertEqual(len(report["fixture_revision"]), 40)
-        self.assertEqual(bench.compare(report, report["environment"]).keys(), bench.metrics(sample()).keys())
-        self.assertEqual(report["measurements"].keys(), report["median"].keys())
-        for name, values in report["measurements"].items():
-            self.assertEqual(len(values), report["sample_count"])
-            self.assertEqual(round(statistics.median(values), 3), report["median"][name])
-        self.assertNotEqual(report["refresh_started"], report["started"])
-        for name in bench.REFRESH:
-            values = report["refresh_measurements"][name]
-            self.assertEqual(len(values), report["refresh_sample_count"])
-            self.assertEqual(round(statistics.median(values), 3), report["refresh"][name]["updates_s"])
-        for change in (None, {}, dict(report["refresh"], graph={}),
-                       dict(report["refresh"], working={"updates_s": float("inf")})):
-            with self.assertRaisesRegex(ValueError, "display update rates"):
-                bench.compare(dict(report, refresh=change), report["environment"])
+    def test_only_nsh_reports_with_verifiable_samples_can_supply_an_explicit_baseline(self):
+        report = dict(suite=bench.SUITE, environment={}, median=bench.medians([sample()]))
+        with self.assertRaisesRegex(ValueError, "NSH report"):
+            bench.compare(report, {})
+        with self.assertRaisesRegex(ValueError, "Incomplete baseline"):
+            bench.compare(dict(report, renderer="NSH"), {})
 
-    def test_refresh_compares_the_archived_rates_and_keeps_their_measurement_date(self):
-        gpui = json.loads(bench.REFERENCE.read_text())
-        trace = dict(wall_us=4_000_000, updates_us=list(range(0, 4_000_000, 10_000)),
-                     refresh_hz=gpui["environment"]["refresh_hz"], monitor=False,
-                     frames_us=[[t, t] for t in range(0, 4_000_000, 10_000)])
-        row = dict(sample(), refresh=dict.fromkeys(bench.REFRESH, trace))
+    def test_refresh_compares_explicit_prior_launches_and_preserves_the_date(self):
+        host = dict(refresh_hz=100, reduce_motion=False, voice_over=False, scale=2)
+
+        def launch(interval):
+            stamps = list(range(0, 4_000_000, interval))
+            trace = dict(wall_us=4_000_000, updates_us=stamps, refresh_hz=host["refresh_hz"],
+                         monitor=False, frames_us=[[t, t] for t in stamps])
+            return dict(sample(), refresh=dict.fromkeys(bench.REFRESH, trace))
+
+        rows = [launch(20_000)]
+        prior = dict(renderer="NSH", suite=bench.SUITE, environment=host, revision="b" * 40,
+                     started="20250101T120000Z", median=bench.medians(rows),
+                     samples=rows, refresh=bench.refresh_summary(rows))
+        row = launch(10_000)
         with (
             tempfile.TemporaryDirectory() as tmp,
             patch.dict(bench.os.environ, {"DECODEX_BENCHMARK_DIR": tmp}),
             patch.object(bench.sys, "platform", "darwin"),
-            patch.object(bench.sys, "argv", ["benchmark", "--refresh", "--samples", "1", "--baseline", "gpui"]),
+            patch.object(bench.sys, "argv", ["benchmark", "--refresh", "--samples", "1", "--baseline", str(Path(tmp) / "previous.json")]),
             patch.object(bench, "target_directory", return_value=Path(tmp)),
-            patch.object(bench, "environment", return_value=gpui["environment"]),
+            patch.object(bench, "environment", return_value=host),
             patch.object(bench, "output", side_effect=["a" * 40, ""]),
             patch.object(bench, "build", return_value=("client", "server")),
             patch.object(bench, "application", return_value=nullcontext("signed")),
@@ -364,16 +367,17 @@ class DesktopBenchmarkTests(unittest.TestCase):
             patch.object(bench, "run_once", side_effect=[(sample(), [{"fps": 60}]), (row, [])]) as run,
             redirect_stdout(StringIO()) as out,
         ):
+            (Path(tmp) / "previous.json").write_text(json.dumps(prior))
             bench.main()
-            report = json.loads(next(Path(tmp).glob("*.json")).read_text())
-        self.assertEqual(report["baseline"]["refresh"], gpui["refresh"])
-        self.assertEqual(report["baseline"]["refresh_started"], gpui["refresh_started"])
+            report = json.loads(next(Path(tmp).glob("*-aaaaaaaaaa.json")).read_text())
+        self.assertEqual(report["baseline"]["refresh"], prior["refresh"])
+        self.assertEqual(report["baseline"]["started"], prior["started"])
         self.assertEqual(run.call_args_list[0].kwargs, {"monitor": True})
-        self.assertEqual(run.call_args_list[1].kwargs, {"refresh_hz": gpui["environment"]["refresh_hz"]})
-        self.assertIn("Base/s shows GPUI", out.getvalue())
+        self.assertEqual(run.call_args_list[1].kwargs, {"refresh_hz": host["refresh_hz"]})
+        self.assertIn("Base/s shows the prior NSH", out.getvalue())
         for name in bench.REFRESH:
             line = next(line for line in out.getvalue().splitlines() if line.startswith(name + " "))
-            self.assertEqual(line.split()[1:4], ["100.0", f"{gpui['refresh'][name]['updates_s']:.1f}", "100.0"])
+            self.assertEqual(line.split()[1:4], ["100.0", f"{prior['refresh'][name]['updates_s']:.1f}", "100.0"])
 
     def test_refuse_a_personal_profile_and_stop_the_fixture(self):
         with patch.object(subprocess, "Popen") as launch, patch.object(bench.select, "select") as select:

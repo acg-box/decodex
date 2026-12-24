@@ -1,6 +1,11 @@
 {
   "version": 1,
   "scope": "Stable retained consumer contracts and their original qualification limits. Update only when a retained requirement, approved capability or its contract evidence changes; routine source/runtime qualification stays in retained-evidence.json and qualification.json.",
+  "archived_desktop_evidence": {
+    "source": "https://github.com/acg-box/decodex/blob/491a1a73f9b6b57119cfb8f1db966bedd88c56f3/automations/upstream/retained-contracts.json",
+    "sha256": "33a8c55d20837884c596e81cc728349bac96631b867fba9667219dee8c9de5ea",
+    "scope": "This snapshot preserves the original desktop source paths, file hashes, commands, test selectors and results. Historical UI checks apply only to the retired client. Use the current macOS client tests to verify NSH behavior."
+  },
   "optional_decisions": [
     {
       "id": "native-local-mcp-connection-sharing",
@@ -96,48 +101,17 @@
       "source_implementation": "https://github.com/acg-box/decodex/commit/a142f5dfe0632ed03d7b00bce492a45cbdfefc28",
       "behavior": "In an assistant reply, pause on a labelled HTTP or HTTPS link to see its parsed host. Keep the original click destination and show no user information, port, path, query or fragment. Do not fetch the URL. Skip bare URLs, host labels, user messages, files and native thread links.",
       "interaction": "Use the shared hover delay and hint. Recheck the visible glyph and host on layout changes. A formatted label is one target. Changing targets restarts the delay. Selection and departure dismiss the hint.",
-      "source_symbols": [
-        "apps/decodex-gpui/src/agent_markdown.rs#render_reply,#append_prose",
-        "apps/decodex-gpui/src/agent_text_reveal.rs#StreamingText::render",
-        "apps/decodex-gpui/src/agent_text_links.rs#preview_host",
-        "apps/decodex-gpui/src/agent_selectable_text.rs#TextLayer::prepaint,#link_at,#LinkHint",
-        "apps/decodex-gpui/src/ui_tooltip.rs#text_hint"
-      ],
       "test_identities_or_selectors": [
         "shell::agent_surface::selectable_text::link_hover_tests::reply_hint_tracks_replacements_and_scrolling_without_opening_a_url",
         "shell::agent_surface::selectable_text::link_hover_tests::preview_exposes_only_the_parsed_web_host",
         "shell::agent_surface::selectable_text::link_hover_tests::hint_uses_one_formatted_reply_label_and_yields_to_selection_and_click",
         "shell::agent_surface::selectable_text::link_hover_tests::adjacent_links_restart_dwell_and_window_exit_clears_the_hint"
       ],
-      "limits": "The preview is the host in the original destination. A redirect can lead elsewhere. GPUI tests cover local interaction. They do not establish installed macOS window behavior."
+      "limits": "The preview is the host in the original destination. A redirect can lead elsewhere. Archived tests covered local interaction. They did not verify the installed macOS app."
     },
     "mermaid_multiline_flowchart_nodes": {
       "upstream_commit": "9fcb1f5ed49c938b6fa5a9b4c8f897f3ddfd734c",
       "scope": "Exact <br>, <br/> and <br /> forms in quoted/unquoted flowchart node labels. Forty display cells per visible line; decision marker only on first line. Other markup, edge line breaks and unsupported punctuation keep complete-source fallback.",
-      "source_symbols": [
-        "apps/decodex-gpui/src/agent_mermaid/parse.rs#node_label",
-        "apps/decodex-gpui/src/agent_mermaid/draw.rs#render"
-      ],
-      "tests": [
-        "apps/decodex-gpui/src/agent_mermaid/tests.rs",
-        "apps/decodex-gpui/src/agent_mermaid_tests.rs"
-      ],
-      "validation_command": [
-        "cargo",
-        "+stable",
-        "nextest",
-        "run",
-        "--locked",
-        "--all-features",
-        "--all-targets",
-        "-p",
-        "decodex-gpui",
-        "-E",
-        "test(markdown::mermaid::) | test(markdown::mermaid_view::tests::)",
-        "--retries",
-        "0",
-        "--no-fail-fast"
-      ],
       "validation_result": {
         "before": "Two new positive regressions failed against the original production parser/layout.",
         "after_passed": 25,
@@ -146,7 +120,7 @@
         "nightly_format": "passed"
       },
       "delivery_reference": "https://github.com/acg-box/decodex/pull/2457",
-      "limits": "Automated parser/layout and GPUI viewport/copy fixtures. This record does not establish installed-app or live-provider acceptance. Broader optional grammar remains separate."
+      "limits": "Automated parser/layout and desktop viewport/copy fixtures. This record does not establish installed-app or live-provider acceptance. Broader optional grammar remains separate."
     },
     "observed_native_turn_timings": {
       "contract": "retained_behavior_contracts#observed-native-turn-activity-timings",
@@ -244,11 +218,6 @@
             "d1092865f8ec63735006211f65ee109ce91c30b9"
           ],
           "behavior": "Locked conversations offer a reviewed branch after the last visible prompt turn. The existing native fork path preserves the original, its lease and saved draft. After-turn branches copy the ordinary composer draft without submitting it.",
-          "source_symbols": [
-            "apps/decodex-gpui/src/agent_prompt_edit.rs#locked_branch_source",
-            "apps/decodex-gpui/src/agent_prompt_edit.rs#review_locked_branch",
-            "apps/decodex-gpui/src/agent_prompt_fork.rs#recover_prompt_branch"
-          ],
           "test_identities_or_selectors": [
             "locked_conversation_offers_only_a_source_bound_branch",
             "fork_recovery_opens_verified_target_and_keeps_edited_input"
@@ -263,12 +232,6 @@
             "7b7d934408e6df20950a7a2501a669650279ab06"
           ],
           "behavior": "Bounded Unicode math supports aligned equations, boxed models, grouped scripts, parenthesized matrices, display annotations and inline zero. A wide tilde accepts one grapheme. A display underbrace renders a single-line expression and label. Copy retains the TeX source and unsupported layouts retain their literal text.",
-          "source_symbols": [
-            "apps/decodex-gpui/src/agent_math.rs#render_formula",
-            "apps/decodex-gpui/src/agent_math/render.rs#render",
-            "apps/decodex-gpui/src/agent_math/render/structured.rs#grid",
-            "apps/decodex-gpui/src/agent_math/render/structured.rs#underbrace"
-          ],
           "test_identities_or_selectors": [
             "structured_math_renders_aligned_models_and_grouped_scripts",
             "display_math_keeps_geometry_on_resize_and_copies_tex",
@@ -284,10 +247,6 @@
             "13a966fc652d1037c7ee93a15b2bdfa0610748ae"
           ],
           "behavior": "Quota reset and reset-card expiry labels use Foundation localized date templates so the host hour cycle and time zone apply.",
-          "source_symbols": [
-            "apps/decodex-gpui/src/quota_meter.rs#format_local_date_time",
-            "apps/decodex-gpui/src/shell_reset_cards.rs#date"
-          ],
           "test_identities_or_selectors": [
             "reset_dates_respect_twelve_and_twenty_four_hour_locales"
           ],
@@ -301,12 +260,6 @@
             "eef47199272f4eb456f45d7b795109f8c3029c76"
           ],
           "behavior": "Prose URLs retain complete destinations and clickable byte ranges in messages, question text, approval reasons, MCP descriptions and feedback. Adjacent Markdown text tokens coalesce before link annotation.",
-          "source_symbols": [
-            "apps/decodex-gpui/src/agent_text_links.rs#prose_links",
-            "apps/decodex-gpui/src/agent_text_links.rs#web_links",
-            "apps/decodex-gpui/src/agent_markdown.rs#append_prose",
-            "apps/decodex-gpui/src/agent_selectable_text.rs#SelectableText::plain"
-          ],
           "test_identities_or_selectors": [
             "prose_urls_preserve_unicode_parentheses_and_skip_code_and_destinations",
             "bare_urls_open_from_their_visible_text_without_changing_copy",
@@ -337,11 +290,6 @@
             "58d722cb5d2acfc8c5ebeb7c596d18b6562fdc85"
           ],
           "behavior": "Navigation and new-chat browsing retain the active voice session and its original work. A background bar provides return, mute and end controls; other conversation drafts remain separate.",
-          "source_symbols": [
-            "apps/decodex-gpui/src/agent_voice.rs#voice_on_current_conversation",
-            "apps/decodex-gpui/src/agent_voice.rs#background_voice_toolbar",
-            "apps/decodex-gpui/src/agent_workspace.rs#release_previous_conversation"
-          ],
           "test_identities_or_selectors": [
             "navigating_keeps_the_call_owner_and_each_conversation_draft",
             "active_voice_replaces_the_editor_and_restores_its_draft",
@@ -357,9 +305,7 @@
           ],
           "behavior": "Exact completed, interrupted or failed native turn receipts retire question cards. Expired live question identities let the desktop append nonblank unsent custom answers in question order, with one undo group and no automatic send.",
           "source_symbols": [
-            "database/src/agent_questions.rs#expired_agent_async_question_ids",
-            "apps/decodex-gpui/src/agent_async_questions.rs#recover_expired_question_drafts",
-            "apps/decodex-gpui/src/composer_input.rs#append_recovered_text"
+            "database/src/agent_questions.rs#expired_agent_async_question_ids"
           ],
           "test_identities_or_selectors": [
             "exact_terminal_turn_expires_questions_without_replaying_or_answering_them",
@@ -376,10 +322,6 @@
             "e0a64cf2bc4535eb330c22857260a7856c1e8749"
           ],
           "behavior": "Rich streaming previews keep an incomplete Markdown link label visible while holding its destination. Closing the link, newline commitment and finalization retain source text.",
-          "source_symbols": [
-            "apps/decodex-gpui/src/agent_link_preview.rs#visible",
-            "apps/decodex-gpui/src/agent_text_reveal.rs#StreamingText::render"
-          ],
           "test_identities_or_selectors": [
             "streaming_links_hold_destinations_until_closed_and_preserve_final_source",
             "streaming_links_leave_code_escapes_and_committed_lines_intact"
@@ -400,55 +342,16 @@
         "Use Side chat for a persistent attached conversation and Side chats for its list. Keep distinct before-input, after-turn and attached native boundaries.",
         "Explain source preservation and no automatic send. Provider recovery also names the original and destination providers and explains that a later explicit send shares inherited context.",
         "Keep persisted native identifiers and Git branch terminology. New default titles use (Fork) or (Side chat); recognize the earlier (attached branch) title without renaming saved conversations.",
-        "Use arrow.triangle.branch for Fork. Use point.topleft.down.to.point.bottomright.curvepath for account routing in both GPUI and the native Menu Bar. Keep existing active-state color and disabled behavior.",
+        "Use arrow.triangle.branch for Fork. Use point.topleft.down.to.point.bottomright.curvepath for account routing in both the desktop app and the native Menu Bar. Keep existing active-state color and disabled behavior.",
         "Use the existing settings_button base for recovery actions and wrap shared status copy. Keep unavailable-conversation reasons and recovery actions inside the input bar. An input-bar Fork click requests creation directly, without a second confirmation or Cancel control; show progress or a source-bound retry/status action in the same row.",
         "Place local field and operation failures beside their owning control and app-wide events in the notification center. Reuse the shared status row for startup failure; keep the native Menu Bar feedback compact."
       ],
       "source_symbols": {
-        "apps/decodex-gpui/src/agent_workspace.rs": [
-          "AgentSurface::provider_connection_notice",
-          "AgentSurface::workspace_button",
-          "AgentSurface::connection_notice",
-          "AgentSurface::conversation_activity",
-          "connection_recovery_notice"
-        ],
-        "apps/decodex-gpui/src/agent_prompt_edit.rs": [
-          "AgentSurface::branch_confirmation_action",
-          "AgentSurface::prompt_confirmation_actions",
-          "AgentSurface::blocked_fork_review_visible",
-          "AgentSurface::prompt_edit_panel",
-          "AgentSurface::finish_prompt_review",
-          "AgentSurface::requested_fork_status"
-        ],
-        "apps/decodex-gpui/src/agent_work_browser.rs": [
-          "AgentSurface::list_branch_button"
-        ],
-        "apps/decodex-gpui/src/agent_conversation_tabs.rs": [
-          "AgentSurface::conversation_tabs"
-        ],
-        "apps/decodex-gpui/src/workspace_symbols.rs": [
-          "Symbol",
-          "TEMPLATES"
-        ],
-        "apps/decodex-gpui/src/menubar_panel/account.rs": [
-          "summary"
-        ],
         "database/src/agent_fork.rs": [
           "SqliteStore::reserve_agent_fork"
         ],
         "scripts/macos/generate_workspace_symbols.swift": [
           "symbols"
-        ],
-        "apps/decodex-gpui/src/ui_feedback.rs": [
-          "state_row",
-          "state_copy"
-        ],
-        "apps/decodex-gpui/src/agent_composer.rs": [
-          "AgentSurface::render_blocked_composer"
-        ],
-        "apps/decodex-gpui/src/ui_theme.rs": [
-          "settings_button",
-          "settings_button_base"
         ]
       },
       "qualification": "automations/upstream/qualification.json#candidate_qualification/provider_recovery/presentation",
@@ -462,16 +365,7 @@
       "checks": "Inspect the local file in the background. Reject executables, symbolic links, Finder aliases and nonlocal volumes for external opening. Validate images up to 50 MiB. Recheck the file identity against its file reference before requesting the selected app.",
       "source_symbols": [
         "crates/decodex-protocol/src/agent_deliveries.rs#local_markdown_path",
-        "crates/decodex-runtime/src/application_deliveries.rs#reported_result",
-        "apps/decodex-gpui/src/agent_markdown.rs#referenced_files,#tag_kind,#append_prose",
-        "apps/decodex-gpui/src/agent_selectable_text.rs#TextBlock::render",
-        "apps/decodex-gpui/src/agent_text_selection.rs#Scope::context_menu",
-        "apps/decodex-gpui/src/agent_collaboration_context.rs#AgentSurface::referenced_file",
-        "apps/decodex-gpui/src/agent_portfolio.rs#AgentSurface::work_materials,#AgentSurface::result_details",
-        "apps/decodex-gpui/src/agent_delivery_rows.rs#Panel::artifact",
-        "apps/decodex-gpui/src/agent_report_reader.rs#AgentSurface::open_reference_report",
-        "apps/decodex-gpui/src/agent_local_files.rs#open_link,#AgentSurface::open_local_file",
-        "apps/decodex-gpui/src/local_file_viewer.rs#Viewer::for_path,#File::inspect,#File::matches,#command"
+        "crates/decodex-runtime/src/application_deliveries.rs#reported_result"
       ],
       "upstream_reference": {
         "commit": "23c81d22fd95ea44e9ec608f60341d9668b34101",
@@ -484,23 +378,11 @@
           "LocalFile::perform",
           "file_identity_and_open_eligibility_are_independent_of_text_preview"
         ],
-        "scope": "The upstream viewer belongs to the TUI. Decodex owns the GPUI interaction and macOS handoff. This feature adds no app-server method."
+        "scope": "The upstream viewer belongs to the TUI. Decodex owns the desktop interaction and macOS handoff. This feature adds no app-server method."
       },
       "test_selectors": {
         "decodex-runtime": [
           "application::deliveries::tests::delivery_paths_preserve_names_and_reject_remote_files"
-        ],
-        "decodex-gpui::bin/decodex-gpui": [
-          "shell::agent_surface::local_files::tests::link_targets_preserve_local_names_without_remote_or_control_paths",
-          "shell::agent_surface::local_files::tests::file_actions_distinguish_reading_playback_and_finder",
-          "shell::agent_surface::markdown::tests::local_image_labels_and_citations_share_the_visible_link_target",
-          "shell::agent_surface::markdown::tests::remote_relative_and_literal_images_do_not_become_local_links",
-          "shell::agent_surface::selectable_text::link_hover_tests::link_pointer_matches_actionable_glyphs_and_excludes_whitespace",
-          "shell::agent_surface::local_file_viewer::macos::tests::local_viewer_actions_use_the_filename_and_restrict_default_apps",
-          "shell::agent_surface::local_file_viewer::macos::tests::video_request_uses_only_an_approved_default_player",
-          "shell::agent_surface::local_file_viewer::macos::tests::preview_uses_a_file_reference_and_requires_a_valid_bounded_image",
-          "shell::agent_surface::local_file_viewer::macos::tests::reject_replaced_executable_and_linked_files",
-          "shell::agent_surface::local_file_viewer::macos::tests::reject_finder_alias_even_when_it_is_a_regular_file"
         ]
       },
       "limits": "The viewer tests inspect the request and file checks. An accepted handoff does not prove playback, codec support or successful rendering in another app."
@@ -533,11 +415,8 @@
         "crates/decodex-runtime/src/agent_sample_host.rs#AgentHost::start_sample,#run_sample,#sample_status",
         "crates/decodex-runtime/src/agent_sample.rs#Samples::start,#finish,#status",
         "crates/decodex-runtime/src/account_launch/agent_process.rs#validate_inherited_request",
-        "apps/decodex-gpui/src/agent_sample.rs#AgentSurface::open_prompt_suggestion,#request_sample,#sample_panel",
-        "apps/decodex-gpui/src/agent_sample_request.rs#run",
         "crates/decodex-codex/src/app_server_client/sample.rs#AppServerClient::sample_thread_cancellable,#sample_response,#is_thread_sample_cancel",
-        "crates/decodex-runtime/src/agent_sample.rs#Samples::cancel_request",
-        "apps/decodex-gpui/src/agent_sample.rs#AgentSurface::cancel_sample,#run_sample_request"
+        "crates/decodex-runtime/src/agent_sample.rs#Samples::cancel_request"
       ],
       "tests_read": {
         "local_tests": [
@@ -575,7 +454,6 @@
       "checks": [
         "cargo +stable make check-rust",
         "cargo +stable make fmt-rust-check",
-        "Strict Clippy on decodex-codex, decodex-protocol, decodex-runtime and decodex-gpui; all targets/features and all repository deny flags.",
         "git diff --check"
       ],
       "initial_unmatched_selectors": [
@@ -590,9 +468,6 @@
         "crates/decodex-runtime/src/account_launch/agent_process_native_sample_tests.rs": "7143e9a2fe4776565317a4c2c25c94f1f4db9eae1d72e81ff3b7f6c7a6585e29",
         "crates/decodex-runtime/src/account_launch/agent_process_native_sampling_socket_tests.rs": "d9720a63b968dd2ea01d172d36a287f43790966132e94c1b9d28956f52228464",
         "crates/decodex-runtime/tests/native_qualification/sample_service.py": "54940adfdcb5ea73da614248e4eed2e3ed24a2a47a7cbd4ccc08d3935e50311d",
-        "apps/decodex-gpui/src/agent_sample.rs": "c15c42b7d0adbb1d764a30d82051991a40282056348700834e335b874ea89c12",
-        "apps/decodex-gpui/src/agent_sample_request.rs": "0a85b2725f3b5c9b5664397d078f94c17ecebfd969dcc3d22ee9ce6672f4fae0",
-        "apps/decodex-gpui/src/agent_sample_tests.rs": "af5d4e54467a8d87db196d972db764ee387ab1c73ef8b3447cb3e669479b40f5",
         "crates/decodex-runtime/tests/native_qualification/managed_runtime.py": "e95b1bdb43545fe744e1f4f71226178bcd7c16a4bb0b3ed936a8907848a9753d",
         "crates/decodex-codex/src/app_server_client.rs": "90ff04c4634a64e024a570bc9ea0be11f49c04ca8e7e47c82010d969afed119c",
         "crates/decodex-protocol/src/agent.rs": "035580d34dcdc46d8e8f1a2fb83dbe04c3af120bfc541d33251614c46c07f099",
@@ -623,7 +498,7 @@
         "https://github.com/acg-box/decodex/commit/161cdd2fca1594f85a58cee175b85f9300403391",
         "https://github.com/acg-box/decodex/pull/2471"
       ],
-      "limits": "The existing qualified development runtime and helpers are unchanged. Source review remains at 66d0de9983e82b266e89ee29523324c9d08a5472; this adoption advances no review cursor. Synthetic loopback providers, temporary account/config homes, private stdio, the public local service and automated GPUI fixtures. No real account, live provider, authenticated remote transport, installed-app interaction, latency or cost acceptance. Cancellation is user-invoked for the exact existing root-only Ask separately request. Ordinary child agents retain native collaboration ownership; no parent-callable sampling tool or automatic cancellation policy is added. Close still stops display polling. Only the original native cancellation error confirms cleanup; acknowledgement, timeout or lost reply does not count as successful cancellation. A completed answer wins. The current documentation lifecycle status is recorded in documentation_lifecycle; historical run receipts retain the earlier delivery boundary.",
+      "limits": "The existing qualified development runtime and helpers are unchanged. Source review remains at 66d0de9983e82b266e89ee29523324c9d08a5472; this adoption advances no review cursor. Synthetic loopback providers, temporary account/config homes, private stdio, the public local service and automated desktop fixtures. No real account, live provider, authenticated remote transport, installed-app interaction, latency or cost acceptance. Cancellation is user-invoked for the exact existing root-only Ask separately request. Ordinary child agents retain native collaboration ownership; no parent-callable sampling tool or automatic cancellation policy is added. Close still stops display polling. Only the original native cancellation error confirms cleanup; acknowledgement, timeout or lost reply does not count as successful cancellation. A completed answer wins. The current documentation lifecycle status is recorded in documentation_lifecycle; historical run receipts retain the earlier delivery boundary.",
       "current_native_qualification": "automations/upstream/qualification.json#retained_consumers",
       "finished_source_contract": "Latest finished completed, failed or interrupted turn; the source must be idle. Qualification is the four-case finished_sample.py probe.",
       "presentation": {
@@ -633,13 +508,6 @@
           "Selected response text > Ask in side chat"
         ],
         "contract": "Question actions and the tab-strip plus action use the existing native attached-branch flow without a second confirmation or inspection overlay. Response actions carry the response text; selection actions carry displayed text. A verified Side chat opens with the passage in its ordinary unsent draft. Long passages are marked as excerpts to leave room for a question. The source draft stays separate, and later questions use the Side chat conversation. Replaced-source actions do not retarget a question. Native fork identity and existing uncertain-result recovery remain authoritative. The native thread/sample interface and next-message suggestions remain retained; the manual Ask separately popover and composer entry are removed.",
-        "source_symbols": [
-          "apps/decodex-gpui/src/agent_side_chat_question.rs#AgentSurface::side_chat_selection_action,#side_chat_response_action,#stage_side_chat_reference",
-          "apps/decodex-gpui/src/agent_conversation_tabs.rs#AgentSurface::start_side_chat",
-          "apps/decodex-gpui/src/agent_prompt_edit.rs#AgentSurface::finish_prompt_review",
-          "apps/decodex-gpui/src/agent_prompt_fork.rs#AgentSurface::recover_prompt_branch",
-          "apps/decodex-gpui/src/agent_text_selection.rs#DocumentView::render"
-        ],
         "status": "manual_one_shot_ui_replaced_by_side_chats",
         "historical_manual_ui_evidence": "automations/upstream/retained-evidence.json#quick_separate_questions",
         "historical_manual_ui_delivery_references": [
@@ -822,12 +690,10 @@
         "decodex_webrtc_build::archive::prepare",
         "decodex_webrtc_build::archive::ensure_owner_access",
         "zip::ZipArchive::validate_header_consistency",
-        "zip::read::ExtractOptions::enforce_header_consistency",
-        "apps/decodex-gpui/src/native_voice_transport.rs#tests::call_lifecycle"
+        "zip::read::ExtractOptions::enforce_header_consistency"
       ],
       "selected_source_sha256": {
         "Cargo.lock": "de9c17a9db8862f35bc0f95fcbf79830f5bc6437e7a756d3f8e1f8d682651d28",
-        "apps/decodex-gpui/src/native_voice_transport.rs": "40aaeabf3f491b33a48a7e6b4ee67ebf202cf8761622e84d9749f5f2be2b1bbf",
         "webrtc-sys-build-0.3.20/src/lib.rs": "e70fd5bd259619ab0d4521d00a0289fc5b159f7dcac10e3fe608e173dc4d4ddb",
         "zip-9.1.2/src/read/extract.rs": "6c94400c4ea9e65c6063435bf2405423fbf21e7881c3ade30e86607f39625694",
         "zip-9.1.2/src/read/zip_archive.rs": "e9bfabe5a5bd487ee34b66f156cc08b8b72cd03ef5d98dba127036d90d67a2f1",
@@ -1030,9 +896,7 @@
         "cargo +nightly fmt --all -- --check",
         "taplo fmt --check",
         "cargo vstyle curate --language rust --package decodex-webrtc-build --all-features --strict",
-        "python3 scripts/vstyle_audit.py",
-        "cargo +stable nextest run --locked -p decodex-gpui --all-targets --all-features -E \"binary_id(decodex-gpui::bin/decodex-gpui) and (test(native_call_exchanges_audio_captions_mutes_and_releases_buffers) or test(remote_channel_loss_reports_failure_and_releases_buffers) or test(cancellation_releases_audio_before_and_after_the_offer_without_an_answer) or test(cancelled_offer_continuation_cannot_resume_or_block_the_next_call))\" --test-threads 1 --retries 0 --no-fail-fast",
-        "cargo +stable nextest run --locked -p decodex-gpui --all-targets --all-features -E \"binary_id(decodex-gpui::bin/decodex-gpui) and (test(native_call_exchanges_audio_captions_mutes_and_releases_buffers) or test(remote_channel_loss_reports_failure_and_releases_buffers))\" --test-threads 1 --stress-count 20 --retries 0 --no-fail-fast"
+        "python3 scripts/vstyle_audit.py"
       ],
       "upstream_test_preparation": "Download the official ZIP source at the recorded commit and the zip 9.1.2 crate; verify the crate checksum and source-file equality. Copy the crate Cargo.lock into the source tree and verify the recorded lock digest. Select each listed suite and test; the first test was run without the final --exact argument.",
       "behavior_limits": [
@@ -1342,8 +1206,7 @@
         "crates/decodex-runtime/src/agent.rs#AgentCoordinator::record_terminal",
         "database/src/agent.rs#SqliteStore::read_agent_turn_metrics",
         "crates/decodex-runtime/src/agent/timeline.rs#ordinary",
-        "crates/decodex-runtime/src/agent/timeline/metrics.rs#enrich",
-        "apps/decodex-gpui/src/agent_response_metrics.rs#timing_rows"
+        "crates/decodex-runtime/src/agent/timeline/metrics.rs#enrich"
       ],
       "selected_source_sha256": {
         "crates/decodex-codex/src/app_server_client/observed_timing.rs": "90d496e1b0d1b7f9b13e7c10161f5559488328e03f70aa51b803fb55dd2ee109",
@@ -1353,28 +1216,10 @@
         "crates/decodex-runtime/src/agent/timeline/metrics.rs": "73f5d0a46c6bd4c368f38bed5cb73765185842f359754cac6b0ff25901806a08",
         "crates/decodex-runtime/src/agent/tests/result_integrity.rs": "800274cbbf3736ee33be5fb7800bdc258e2f4d46eda60ef4f53781d953779e12",
         "crates/decodex-runtime/src/account_launch/agent_process_native_output_rate_tests.rs": "0a9459f95b8795415ae166654479a7c72173ccafc6a6045d183c9177e6b4f809",
-        "apps/decodex-gpui/src/agent_response_metrics.rs": "cc655def89b9269ca3319f3b051f63b2eb79e5ea7561ab0b8cd7b8329af98741",
         "database/src/agent.rs": "8c327fa856c0e5c2545deb90368ce761da572954701ec8ba4dc737726be2974e"
       },
       "executed_regressions": {
         "headless": {
-          "command": [
-            "cargo",
-            "nextest",
-            "run",
-            "--locked",
-            "--workspace",
-            "--tests",
-            "--examples",
-            "--benches",
-            "--all-features",
-            "--exclude",
-            "decodex-gpui",
-            "--status-level",
-            "fail",
-            "--final-status-level",
-            "fail"
-          ],
           "executed": 1891,
           "passed": 1891,
           "skipped": 131,
@@ -1388,16 +1233,6 @@
           ]
         },
         "gui": {
-          "command": [
-            "cargo",
-            "nextest",
-            "run",
-            "--locked",
-            "-p",
-            "decodex-gpui",
-            "-E",
-            "test(observed_timing_rows_distinguish_unknown_from_a_measured_zero) | test(native_messages_and_promotions_render_with_distinct_provider_identities)"
-          ],
           "executed": 2,
           "passed": 2,
           "unmatched_selectors": [],
@@ -1431,7 +1266,7 @@
           ],
           "packages": 12,
           "passed": 12,
-          "followup": "The affected GPUI package passed the same strict Clippy flags again after the final presentation changes."
+          "followup": "The desktop client passed the same strict Clippy checks after the final presentation changes."
         },
         "rust_format": {
           "command": [
@@ -2315,16 +2150,13 @@
       "contract": "Keep account refresh and component-download HTTPS clients on the locked TLS graph that rejects distrusted certificate paths. Preserve the native voice loopback and cancellation behaviors while qualifying local dependency changes.",
       "source_symbols": [
         "crates/decodex-account-login/src/system_proxy.rs#RefreshTransport::client",
-        "crates/decodex-components/src/install.rs#download_with",
-        "apps/decodex-gpui/src/native_voice_transport.rs#tests::call_lifecycle",
-        "apps/decodex-gpui/src/native_voice_transport.rs#tests::connect_fixture_peer"
+        "crates/decodex-components/src/install.rs#download_with"
       ],
       "selected_source_sha256": {
         "Cargo.lock": "97851c9cf131a70c7ca6c0d08e12c3e7e0ce420e2a04d9a75e1d44a13faf69bf",
         "crates/decodex-account-login/src/system_proxy.rs": "83d2e0553e89745deccf3698581f1789eb41c373935f52efc792ba5568f340ce",
         "crates/decodex-account-login/src/system_proxy_tests.rs": "36c6bc83dc80c2c4111120f05c4fb1331809c7e13760cece7e4bbf531f568c02",
-        "crates/decodex-components/src/install.rs": "1c36bd38f86efc5ffc9e8fa13006d7abef050209189ec8a81d56cb9751837984",
-        "apps/decodex-gpui/src/native_voice_transport.rs": "40aaeabf3f491b33a48a7e6b4ee67ebf202cf8761622e84d9749f5f2be2b1bbf"
+        "crates/decodex-components/src/install.rs": "1c36bd38f86efc5ffc9e8fa13006d7abef050209189ec8a81d56cb9751837984"
       },
       "packages": {
         "rustls": {
@@ -2354,7 +2186,6 @@
       },
       "test_entrypoints": [
         "decodex-account-login and decodex-components workspace tests",
-        "decodex-gpui::bin/decodex-gpui",
         "rustls-webpki upstream src/lib.rs tests"
       ],
       "tests_read_not_executed": [
@@ -2410,7 +2241,7 @@
           "failure": "remote_channel_loss_reports_failure_and_releases_buffers failed its post-unmute audio-energy threshold after connection; cause unconfirmed. The runner returned exit 0 despite reporting a failed iteration."
         },
         "paired_voice_comparison": {
-          "entrypoint": "decodex-gpui::bin/decodex-gpui test harness",
+          "historical_entrypoint": "https://github.com/acg-box/decodex/blob/491a1a73f9b6b57119cfb8f1db966bedd88c56f3/automations/upstream/retained-contracts.json#L2413",
           "iterations_per_binary": 20,
           "executed": 80,
           "passed": 80,
@@ -2428,11 +2259,8 @@
       "commands": [
         "LK_CUSTOM_WEBRTC=\"$VERIFIED_WEBRTC\" cargo +stable check --locked --all-features --all-targets --workspace",
         "cargo +stable nextest run --locked --all-features -p decodex-account-login -p decodex-components",
-        "cargo +stable nextest run --locked --workspace --tests --examples --benches --all-features --exclude decodex-gpui",
         "cargo +stable make lint-rust-headless",
-        "cargo +stable test --locked --manifest-path <official-webpki-source>/Cargo.toml --lib --features ring distrusted_spki",
-        "LK_CUSTOM_WEBRTC=\"$VERIFIED_WEBRTC\" cargo +stable nextest run --locked -p decodex-gpui --all-targets --all-features -E \"binary_id(decodex-gpui::bin/decodex-gpui) and (test(native_call_exchanges_audio_captions_mutes_and_releases_buffers) or test(remote_channel_loss_reports_failure_and_releases_buffers))\" --stress-count 20 --retries 0 --no-fail-fast --test-threads 1",
-        "LK_CUSTOM_WEBRTC=\"$VERIFIED_WEBRTC\" cargo +stable nextest run --locked -p decodex-gpui --all-features -E \"test(native_call_exchanges_audio_captions_mutes_and_releases_buffers) or test(remote_channel_loss_reports_failure_and_releases_buffers) or test(cancellation_releases_audio_before_and_after_the_offer_without_an_answer) or test(cancelled_offer_continuation_cannot_resume_or_block_the_next_call)\" --test-threads 1 --retries 0 --no-fail-fast"
+        "cargo +stable test --locked --manifest-path <official-webpki-source>/Cargo.toml --lib --features ring distrusted_spki"
       ],
       "audit": {
         "rustsec_db_revision": "99670cfc0bc574433034b75876a4b791ccaa2efb",
@@ -2454,14 +2282,11 @@
       "source_symbols": [
         "scripts/macos/run_native_voice_tests.py::main",
         "scripts/macos/run_native_voice_tests.py::run_tests",
-        "Makefile.toml::tasks.test-native-voice",
-        "apps/decodex-gpui/src/native_voice_transport.rs::tests::call_lifecycle",
-        "apps/decodex-gpui/src/native_voice_transport.rs::tests::connect_fixture_peer"
+        "Makefile.toml::tasks.test-native-voice"
       ],
       "selected_source_sha256": {
         "scripts/macos/run_native_voice_tests.py": "4c89e8939408260ba668f54a153e546a38d3522e1c9f9ce14c2f014bb67ae453",
         "Makefile.toml": "7d341617f28260df0f1e6adf8b8858f4dbb543a3eace63c3810bca53259ac779",
-        "apps/decodex-gpui/src/native_voice_transport.rs": "622c5171ebfae3e6ff580ff43063b3716d1b6992426e019a3352f10a8fccb78c",
         ".config/nextest.toml": "ce577761f68d3b449024148355098ceecf471f6069ed25a5c7d5882a31be85e7",
         "Cargo.lock": "de9c17a9db8862f35bc0f95fcbf79830f5bc6437e7a756d3f8e1f8d682651d28"
       },
@@ -2474,7 +2299,7 @@
         "shell::agent_surface::voice::transport::tests::remote_channel_loss_reports_failure_and_releases_buffers"
       ],
       "tests_executed": {
-        "binary_id": "decodex-gpui::bin/decodex-gpui",
+        "historical_entrypoint": "https://github.com/acg-box/decodex/blob/491a1a73f9b6b57119cfb8f1db966bedd88c56f3/automations/upstream/retained-contracts.json#L2477",
         "identities": [
           "shell::agent_surface::voice::transport::tests::cancellation_releases_audio_before_and_after_the_offer_without_an_answer",
           "shell::agent_surface::voice::transport::tests::cancelled_offer_continuation_cannot_resume_or_block_the_next_call",
@@ -2621,18 +2446,7 @@
     {
       "id": "live-stop-on-macos-sleep",
       "contract": "When macOS signals system sleep, end the current Live call, including a call in preparation or in the background. Keep received captions and unsent drafts. Start a new call only on request. The Mac sleep preference remains independent.",
-      "source_symbols": [
-        "build-support/gpui-macos/src/platform.rs#register_system_power_observers",
-        "apps/decodex-gpui/src/agent_voice.rs#AgentSurface::start_allowed_voice",
-        "apps/decodex-gpui/src/agent_voice.rs#AgentSurface::voice_sleep_handler",
-        "apps/decodex-gpui/src/agent_voice.rs#AgentSurface::retire_voice_media"
-      ],
-      "qualification_checks": [
-        "apps/decodex-gpui/src/agent_voice.rs#system_sleep_stops_only_the_live_call_that_registered_for_it",
-        "apps/decodex-gpui/src/agent_voice.rs#navigating_keeps_the_call_owner_and_each_conversation_draft",
-        "apps/decodex-gpui/src/agent_voice.rs#retiring_media_reads_queued_corrections_before_finalizing_captions"
-      ],
-      "behavior_limits": "The GPUI tests invoke the sleep callback with synthetic media. They do not verify physical sleep, hardware audio or remote stop acknowledgment.",
+      "behavior_limits": "The archived desktop tests invoked the sleep callback with synthetic media. They do not verify physical sleep, hardware audio or remote stop acknowledgment.",
       "delivery_reference": "https://github.com/acg-box/decodex/commit/7ad0ffba3e5ec4a3d01a64780db6199e3a5888ff"
     },
     {
@@ -2643,11 +2457,7 @@
         "crates/decodex-runtime/src/agent.rs#AgentCoordinator::dispatch_input",
         "crates/decodex-runtime/src/agent/timeline/summary.rs#project",
         "database/src/agent/collaboration.rs#assignment_previews",
-        "crates/decodex-protocol/src/agent.rs#AgentSnapshotDto",
-        "apps/decodex-gpui/src/agent_navigation_sidebar.rs#navigation_item_content",
-        "apps/decodex-gpui/src/agent_work_browser.rs#AgentSurface::browsable_work",
-        "apps/decodex-gpui/src/agent_work_board.rs#AgentSurface::graph_purpose",
-        "apps/decodex-gpui/src/agent_timeline_render.rs#AgentSurface::native_summary_row"
+        "crates/decodex-protocol/src/agent.rs#AgentSnapshotDto"
       ],
       "qualification_checks": [
         "crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs#installed_native_tool_context_survives_restart_without_replay",
@@ -2655,10 +2465,7 @@
         "crates/decodex-runtime/src/agent/timeline/summary.rs#summary_recovery_is_read_only_bounded_and_source_checked",
         "crates/decodex-runtime/src/agent/timeline/summary.rs#summary_accepts_only_typed_opening_instructions_and_protects_sensitive_text",
         "database/src/agent.rs#assignment_preview_requires_a_current_ack_and_never_falls_back_to_stale_text",
-        "database/src/works/tests.rs#collaboration_history_keeps_repair_cycles_and_exact_native_delivery_sources",
-        "apps/decodex-gpui/src/agent_command_palette_tests.rs#task_search_opens_the_assigned_conversation_without_sending_or_losing_a_draft",
-        "apps/decodex-gpui/src/agent_navigation_sidebar_tests.rs#assignment_line_opens_the_same_chat_and_collapses_with_the_rail",
-        "apps/decodex-gpui/src/agent_work_board_tests.rs#graph_uses_the_delivered_assignment_only_for_the_receiving_conversation"
+        "database/src/works/tests.rs#collaboration_history_keeps_repair_cycles_and_exact_native_delivery_sources"
       ],
       "behavior_limits": "Codex can show the first delegated prompt in its thread preview. The local list uses the latest eligible delivery for the current thread. A peer request needs its own delivery receipt and current instruction. A preview proves neither completion nor acceptance. Omit recognized credentials, unconfirmed input and CLI status excerpts. Never replay a task to fill missing history.",
       "delivery_reference": "https://github.com/acg-box/decodex/commit/2c631085ff70e618be03457581cab4c3e87c7150"
@@ -2702,7 +2509,6 @@
         "crates/decodex-runtime/src/native_diagnostics/simulations.rs#delegated_reply",
         "crates/decodex-runtime/src/account_launch/process.rs#AttestedAppServerProfile::diagnostic_command",
         "apps/decodex-cli/src/lib.rs#status_name",
-        "apps/decodex-gpui/src/shell_diagnostics.rs#check_presentation",
         "crates/decodex-runtime/src/native_diagnostics/simulations/model.rs#response"
       ],
       "qualification_checks": [
@@ -2713,7 +2519,6 @@
         "crates/decodex-runtime/src/native_diagnostics/simulations.rs#collaboration_needs_the_matching_successful_child_turn_and_parent",
         "crates/decodex-runtime/src/native_diagnostics/simulations.rs#a_failed_test_leaves_other_results_and_missing_capabilities_intact",
         "crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs#installed_diagnostics_with_saved_history_checks_read_only_capabilities",
-        "apps/decodex-gpui/src/shell_diagnostics.rs#simulation_results_explain_the_sample_and_keep_the_source_when_copied",
         "apps/decodex-cli/src/lib.rs#doctor_human_keeps_simulations_and_codex_catalog_results_distinct",
         "crates/decodex-runtime/src/native_diagnostics/simulations/model.rs#only_the_private_delegation_route_can_request_one_child",
         "crates/decodex-runtime/src/native_diagnostics/simulations.rs#overlapping_reports_share_one_run_but_a_refresh_skips_completed_results",
@@ -2729,15 +2534,13 @@
       "source_symbols": [
         "crates/decodex-codex/src/app_server_client/mcp_progress.rs#McpProgress",
         "crates/decodex-runtime/src/account_launch/process.rs#pump_stdout",
-        "crates/decodex-runtime/src/agent/timeline.rs#apply_mcp_progress",
-        "apps/decodex-gpui/src/agent_timeline_render.rs#with_live_progress"
+        "crates/decodex-runtime/src/agent/timeline.rs#apply_mcp_progress"
       ],
       "qualification_checks": [
         "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_progress_tests.rs#native_task_progress_updates_the_original_row_until_completion",
         "crates/decodex-codex/src/app_server_client/mcp_progress_tests.rs#progress_is_public_single_line_and_bounded_before_display",
         "crates/decodex-codex/src/app_server_client/mcp_progress_tests.rs#bursts_update_only_the_started_call_and_never_displace_completion",
-        "crates/decodex-runtime/src/account_launch/process.rs#stdout_progress_bursts_leave_room_for_requests_and_completion",
-        "apps/decodex-gpui/src/agent_timeline_render.rs#activity_labels_name_agents_and_actions_without_masking_errors_or_unknown_tools"
+        "crates/decodex-runtime/src/account_launch/process.rs#stdout_progress_bursts_leave_room_for_requests_and_completion"
       ],
       "upstream_reference": "https://github.com/openai/codex/commit/fb14bc4c0c2b1efced20db43222b42a312b6ad16",
       "delivery_reference": "https://github.com/acg-box/decodex/commit/629e8a4e46e2ab600a8292ab30310d279f699449"
@@ -2757,7 +2560,6 @@
         "crates/decodex-runtime/src/account_launch/agent_process_native_image_storage_tests.rs#native_image_storage_follows_codex_defaults_and_existing_configuration",
         "crates/decodex-runtime/src/agent/tests.rs#personal_assistant_tools_and_instructions_are_not_given_to_project_agents",
         "crates/decodex-runtime/src/account_launch/agent_process.rs#context_controls_cannot_change_native_image_storage",
-        "apps/decodex-gpui/src/agent_context_settings_wire_tests.rs#native_defaults_disclosure_tracks_servers_without_dispatching",
         "crates/decodex-runtime/src/agent_context_settings_native_tests.rs#installed_native_context_preferences_share_config_and_preserve_thresholds",
         "crates/decodex-runtime/src/account_launch/agent_process_native_skills_tests.rs#installed_skill_picker_inventory_and_exact_input_use_native_skill_owner",
         "crates/decodex-runtime/src/agent_detail.rs#generated_image_details_distinguish_executor_paths_from_inline_results",
@@ -2843,9 +2645,6 @@
         "wire::tests::retired_workspace_notification_commands_and_queries_fail_decode",
         "wire::tests::recorded_plan_rejection_still_replays"
       ],
-      "decodex-gpui::bin/decodex-gpui": [
-        "shell::account_feedback::tests::account_controls_and_usage_do_not_depend_on_the_plan"
-      ],
       "decodex-cli::account_route_process": [
         "route_away_from_a_downgraded_then_removed_shared_login"
       ]
@@ -2880,7 +2679,6 @@
       "crates/decodex-runtime/src/agent/work.rs#verify_work_command,#verify_work_result,#recover_native_contribution,#observe_native_work_dispatch",
       "crates/decodex-runtime/src/agent/global_guardian.rs#sync_global_guardian,#global_guardian_notification",
       "crates/decodex-runtime/src/work_portfolio.rs#read",
-      "apps/decodex-gpui/src/agent_portfolio.rs#render_work_portfolio,#render_global_guardian",
       "database/src/works.rs#scoped_work_portfolio",
       "crates/decodex-runtime/src/websocket.rs#supports_publication_instance"
     ],
@@ -2898,7 +2696,6 @@
       "crates/decodex-runtime/src/agent/instructions.md": "a32503172f93bd1e5dee1c1714d75236457b0df869ea9953fee9fc7f4da104e9",
       "crates/decodex-runtime/src/agent/coordination.md": "05322d51661773771b61aba3d0b307aa1c984cf1c90f7e5dc8aece435e1ff1fa",
       "crates/decodex-runtime/tests/native_qualification/project_guardian.py": "2c9429ce26a700a4fd27145fa9022df4d6bc426ade5b8b512f329131afb2ad42",
-      "apps/decodex-gpui/src/agent_portfolio.rs": "4ab55056b0f4205cd0fc351e7557065f41519869b8248c1049fda8781d964d00",
       "database/src/works.rs": "9fae2b7e75b33ade985004e3613c7de156eb8065661b3d85e22a4421384c60ab",
       "crates/decodex-runtime/src/websocket.rs": "83501a77e6f8c091aa82475ccd18c106b417cc3c8fd21daae4047b890e9e44bf",
       "crates/decodex-protocol/src/lib.rs": "90faf10025180aa5a61d0fb84f98b310762b69a58157c8ac17d1c0d8b6667599",
@@ -2946,14 +2743,6 @@
           "native_legacy_tools_migrate_once_and_retire_the_old_context"
         ],
         "sha256": "a7583373e3a464de6396fed52288aa8650b127438064acc4df3cfcadfd9eb4f5"
-      },
-      {
-        "source": "apps/decodex-gpui/src/agent_portfolio_tests.rs",
-        "tests": [
-          "two_projects_four_works_open_scoped_collaboration_material_and_result",
-          "guardian_click_sends_one_global_preference_without_claiming_application"
-        ],
-        "sha256": "72b2dcbc5731926b391ac6b9c47687df6cbead59c7ce8cc160e09141621224f7"
       }
     ],
     "tests_executed": {
@@ -2991,8 +2780,7 @@
           "agent_host::tests::first_message_creates_conversation_and_survives_reopen"
         ],
         "entrypoints": [
-          "decodex-runtime/lib",
-          "decodex-gpui/bin:decodex-gpui"
+          "decodex-runtime/lib"
         ]
       },
       "repository_python": {
@@ -3009,14 +2797,7 @@
         "passed": 2916,
         "failed": 2,
         "skipped": 1154,
-        "leaky_passes": [
-          "decodex-gpui::bin/decodex-gpui ui_working::tests::appearance_and_disappearance_share_one_continuous_fade"
-        ],
         "unmatched_selectors": [],
-        "failed_tests": [
-          "decodex-gpui::bin/decodex-gpui shell::agent_surface::voice::transport::tests::native_call_exchanges_audio_captions_mutes_and_releases_buffers",
-          "decodex-gpui::bin/decodex-gpui shell::agent_surface::voice::transport::tests::remote_channel_loss_reports_failure_and_releases_buffers"
-        ],
         "limit": "The original workspace run retains two native-media ICE timeouts. The native_media_followup records the later source comparison, firewall evidence and passing reruns. It does not change the original result or establish a controlled locked-session or physical-device qualification."
       },
       "database": {
@@ -3090,7 +2871,7 @@
       "verified_at": "2026-10-25T02:09:31.695654+00:00",
       "baseline_source": "c03244a8a39c5621eff17f99a04db8e2cb83bc5a",
       "current_source": "995b3947100f523c7dd751f56498f508f8467e07",
-      "test_entrypoint": "decodex-gpui::bin/decodex-gpui",
+      "historical_entrypoint": "https://github.com/acg-box/decodex/blob/491a1a73f9b6b57119cfb8f1db966bedd88c56f3/automations/upstream/retained-contracts.json#L3093",
       "tests_read": [
         "shell::agent_surface::voice::transport::tests::native_call_exchanges_audio_captions_mutes_and_releases_buffers",
         "shell::agent_surface::voice::transport::tests::remote_channel_loss_reports_failure_and_releases_buffers"
@@ -3104,18 +2885,11 @@
         "tests::event"
       ],
       "source_sha256": {
-        "apps/decodex-gpui/src/native_voice_transport.rs": "7755a053ce0cd9f4ccd3529f0760e3a4a9db2eb4dcbf85baceebe9342e879434",
-        "apps/decodex-gpui/src/native_live_audio.rs": "3043a84c1bf0a25748dbf6012b7c08c06d23a5682c261b46553fafef7c650c7d",
-        "apps/decodex-gpui/src/native_audio_owner.rs": "6277865d54ed83acd1ba986d876958bceba2428c052ed1b702faa7b702d39426",
-        "apps/decodex-gpui/src/native_voice_audio.rs": "74b0d5655015ca52e3804d2290aee7f28eecd8b362108bf8dd9d139db20168fe",
         ".config/nextest.toml": "0628e8b2a1386725ffc17a1e8281faac94ad2f69f330f41e4b0d8271c64b44e2",
         "Cargo.toml": "638aefebc71177c04272fe874077b8b791ef91057066918bdf189ba6c5ca905e",
-        "Cargo.lock": "3a64e1c930eee64023d38ad56fdfd4871774a635c6645d1d5b594963c699bd01",
-        "apps/decodex-gpui/Cargo.toml": "02dc8d83c528a1fba5e28b0063ac907c5b67f681f19f9ec51d8055f4710b7a47"
+        "Cargo.lock": "3a64e1c930eee64023d38ad56fdfd4871774a635c6645d1d5b594963c699bd01"
       },
       "artifact_sha256": {
-        "current_gpui_test": "4001375bc9c24d4618edbe1380fa1efa9843399c798907f873efd11b6dfb89d4",
-        "baseline_gpui_test": "0fe8ab828af5d4471d58d0c4e59427fdbd01d753cdc16f416dc76ee9414f6e8d",
         "libwebrtc.a": "979b6310063a49a022bc11cb55397e3ccef887ef23b613fed43afdc4769ea75e"
       },
       "dependency": "libwebrtc 0.3.51; webrtc-sys 0.3.48",
@@ -3161,7 +2935,7 @@
           "known_allow_at": "2026-10-25T01:42:45.974717Z",
           "locked_package_control": {
             "source": "c03244a8a39c5621eff17f99a04db8e2cb83bc5a",
-            "entrypoint": "decodex-gpui::bin/decodex-gpui; package-only features",
+            "historical_entrypoint": "https://github.com/acg-box/decodex/blob/491a1a73f9b6b57119cfb8f1db966bedd88c56f3/automations/upstream/retained-contracts.json#L3164",
             "window_start": "2026-10-24T20:34:00Z",
             "window_end": "2026-10-24T20:34:06Z",
             "run": 2,
@@ -3179,7 +2953,6 @@
         "Baseline workspace products were rebuilt in an independent target. Only third-party artifacts were copied with APFS copy-on-write."
       ],
       "commands": [
-        "cargo +stable nextest run --locked --workspace --all-targets --all-features -E 'binary_id(decodex-gpui::bin/decodex-gpui) and (test(native_call_exchanges_audio_captions_mutes_and_releases_buffers) or test(remote_channel_loss_reports_failure_and_releases_buffers))' --stress-count 20 --retries 0 --no-fail-fast",
         "cargo +stable nextest run --locked --workspace --all-targets --all-features --no-fail-fast"
       ],
       "external_reference": "https://support.apple.com/guide/mac-help/block-connections-to-your-mac-with-a-firewall-mh34041/mac"
@@ -3398,7 +3171,7 @@
         }
       },
       "ui_isolated_control": {
-        "entrypoint": "decodex-gpui::bin/decodex-gpui",
+        "historical_entrypoint": "https://github.com/acg-box/decodex/blob/491a1a73f9b6b57119cfb8f1db966bedd88c56f3/automations/upstream/retained-contracts.json#L3401",
         "binary_sha256": "4d6c226f8a03498d435d6fc182593a9600ae925ed8b593ed4780f409efaab781",
         "tests": [
           "shell::agent_surface::native_agents::tests::parent_managed_composer_shares_lock_geometry_and_keeps_both_drafts",
@@ -3409,23 +3182,6 @@
         "repetitions_per_test": 5,
         "same_full_workspace_artifact": true
       },
-      "ui_source_identity": [
-        {
-          "source": "apps/decodex-gpui/src/agent_native_agents.rs",
-          "sha256": "802f9e29f7f79bd22ef993c049f430c387441f68462a68b8671e178a222f7edf",
-          "matches_main": true
-        },
-        {
-          "source": "apps/decodex-gpui/src/agent_progress.rs",
-          "sha256": "4fdbba990a4320a5570e0b415f7a445c6fdfbf47f08e4bd8de28e1a4a110a0a2",
-          "matches_main": true
-        },
-        {
-          "source": "apps/decodex-gpui/src/agent_workspace.rs",
-          "sha256": "4144fe9d5d5b5efd1833abb7ac329b904cf28e859d714e0f968fd06b4172f92d",
-          "matches_main": true
-        }
-      ],
       "commands": [
         [
           "cargo",
@@ -3556,8 +3312,6 @@
         "skipped": 1157,
         "leaky": 1,
         "failed_tests": [
-          "decodex-gpui::bin/decodex-gpui shell::agent_surface::native_agents::tests::parent_managed_composer_shares_lock_geometry_and_keeps_both_drafts",
-          "decodex-gpui::bin/decodex-gpui shell::agent_surface::progress::tests::compaction_status_remains_visible_while_sending",
           "decodex-runtime/lib agent::tests::nested_managers_own_their_inbox_tools_and_workspace_directory"
         ],
         "leaky_passes": [
@@ -3605,11 +3359,6 @@
         "crates/decodex-core/src/work.rs": [
           "NativeAssignmentProof",
           "native_task_name"
-        ],
-        "apps/decodex-gpui/src/agent_portfolio.rs": [
-          "readable",
-          "work_contract_detail",
-          "render_global_guardian"
         ]
       },
       "source_sha256": {
@@ -3622,7 +3371,6 @@
         "database/migrations/0058_shared_agent_process.sql": "05e447b01812463e012054fcb355dda890d814243bab5b944849f943b4ef3c00",
         "database/migrations/0059_native_assignment_proof.sql": "c49bd47c9d4f22c1e43ff5c27def8ba36ff0725c355fc9327515408d4400a179",
         "crates/decodex-core/src/work.rs": "d994b338e239716b86c6f772a5dc79d7d93d4a04530b66ae47d2bea4fa06431f",
-        "apps/decodex-gpui/src/agent_portfolio.rs": "ac882b62c5f858ed92b4749c4ff4945dba9e7da76d74fbd375122e2806d54d86",
         "crates/decodex-runtime/tests/fixtures/project_work_acceptance.json": "4a47beb3af95e0d64e3882d9cc10a5c6999eb38328c59516d3029a8885d9b615"
       },
       "fixture": "crates/decodex-runtime/tests/fixtures/project_work_acceptance.json",
@@ -3740,14 +3488,6 @@
             "native_v1_nested_code_mode_keeps_exact_work_attribution"
           ],
           "sha256": "5c68cd2e38d9511bcfe08f8601cebd784c8cf027c08bd95fea6602d70afe63c8"
-        },
-        {
-          "source": "apps/decodex-gpui/src/agent_portfolio_tests.rs",
-          "tests": [
-            "two_projects_four_works_open_scoped_collaboration_material_and_result",
-            "guardian_click_sends_one_global_preference_without_claiming_application"
-          ],
-          "sha256": "72b2dcbc5731926b391ac6b9c47687df6cbead59c7ce8cc160e09141621224f7"
         }
       ],
       "executed": {
@@ -3824,7 +3564,6 @@
       "source_bundle": {
         "source_tree": "3cd19db77a8c68d141a155e65e7860e6dd598e0f",
         "components": {
-          "Contents/MacOS/decodex-gpui": "31067c6299abc3f7dabdba3e3f34328397980f33c287830482bd8086aef48aa8",
           "Contents/Helpers/decodex": "d97671689191492ed4758fb8875159459c3f891fff301fbe5d6f92d23d268023",
           "Contents/Frameworks/libdecodex_app_client_ffi.dylib": "1274c0273f2d395290f8bab696185d7f149d1fc888954fb51d5a72dde5516560",
           "Contents/Frameworks/libDecodexMenuBar.dylib": "3c293720503718fc0fe785a89690ad98bf9530c9f88422d5d5b9960377c31519"
@@ -3864,9 +3603,6 @@
       "artifact_reference": "retained_project_agent_work.live_acceptance.artifact",
       "source_bundle_reference": "retained_project_agent_work.live_acceptance.source_bundle",
       "source_symbols": {
-        "apps/decodex-gpui/src/agent_portfolio.rs": [
-          "AgentSurface::work_contract_detail"
-        ],
         "crates/decodex-runtime/src/agent_permissions.rs": [
           "read",
           "write",
@@ -3886,8 +3622,7 @@
         "crates/decodex-runtime/tests/fixtures/project_work_acceptance.json": "3cbef7954bd56baca4a913af067c020dbc894fe81fe1804745d7a35e5e58af5a",
         "crates/decodex-runtime/src/agent_permissions.rs": "98de154f3177e2983bddbb1348f33a119993311f314862b4edca7ef4b77470c7",
         "crates/decodex-runtime/src/agent/global_guardian.rs": "131f5d872210abf936e8e602328d7cf1fa8252941ba1832176c2bb32ea1d4839",
-        "database/src/works/commands.rs": "3bc77003902aa98bcfd2aafe6b31a3d42be0ee4115224938778c66753a1ea7af",
-        "apps/decodex-gpui/src/agent_portfolio.rs": "ac882b62c5f858ed92b4749c4ff4945dba9e7da76d74fbd375122e2806d54d86"
+        "database/src/works/commands.rs": "3bc77003902aa98bcfd2aafe6b31a3d42be0ee4115224938778c66753a1ea7af"
       },
       "contracts": [
         "User Pause blocks new Work contributions and completion. Already-running native actions are outside this control.",
@@ -3998,31 +3733,8 @@
       "source_revision": "2da218b63ef39fc6dc98e518dff975852bd78929",
       "delivery_reference": "https://github.com/acg-box/decodex/commit/2da218b63ef39fc6dc98e518dff975852bd78929",
       "product_changes": false,
-      "source_sha256": {
-        "apps/decodex-gpui/src/native_audio_owner_tests.rs": "a8733ca3080f07153ff9940ddcf11ceeaec5fe9da6a459b05d281442799b278b",
-        "apps/decodex-gpui/src/native_audio_owner.rs": "6277865d54ed83acd1ba986d876958bceba2428c052ed1b702faa7b702d39426",
-        "apps/decodex-gpui/src/native_voice_transport.rs": "7755a053ce0cd9f4ccd3529f0760e3a4a9db2eb4dcbf85baceebe9342e879434",
-        "apps/decodex-gpui/src/native_live_audio.rs": "3043a84c1bf0a25748dbf6012b7c08c06d23a5682c261b46553fafef7c650c7d",
-        "apps/decodex-gpui/src/native_audio_route.rs": "8750e41f1c7fff110aaa1abf2f02b8e7e1fbd389a43431fbc2f938b9b2713ec7",
-        "apps/decodex-gpui/src/native_voice_audio.rs": "74b0d5655015ca52e3804d2290aee7f28eecd8b362108bf8dd9d139db20168fe"
-      },
       "test_artifact_sha256": "50204ae5193392f1919b4904ce850748b08be1190c3761ebf90712ab9241645a",
       "native_runtime_reference": "retained_project_agent_work.live_acceptance.artifact",
-      "source_symbols": {
-        "apps/decodex-gpui/src/native_audio_owner.rs": [
-          "Owner::start",
-          "Session::pause",
-          "Session::drop"
-        ],
-        "apps/decodex-gpui/src/native_live_audio.rs": [
-          "Live::start",
-          "Live::stop"
-        ],
-        "apps/decodex-gpui/src/native_voice_transport.rs": [
-          "Transport::start_device",
-          "connect_fixture_peer"
-        ]
-      },
       "contracts": [
         "Preparation does not record. Capture begins only after resume.",
         "The selected physical input supports repeated dictation/live capture and releases capture before transport teardown.",
@@ -4064,9 +3776,7 @@
         "output": "Current virtual output route; no physical-speaker or audible-quality claim."
       },
       "commands": [
-        "Resolve a physical input ID on the test host and set DECODEX_AUDIO_TEST_DEVICE_ID. Keep device IDs out of portable evidence.",
-        "cargo +stable nextest run --locked --workspace --all-targets --all-features --run-ignored only --test-threads 1 --retries 0 --no-fail-fast -E \"binary_id(decodex-gpui::bin/decodex-gpui) and (test(shell::agent_surface::voice::audio::owner::tests::prepared_live_reserves_its_factory_without_starting_io) or test(shell::agent_surface::voice::audio::owner::tests::production_owner_captures_across_modes_and_stops_before_transport_teardown) or test(shell::agent_surface::voice::transport::tests::native_device_calls_use_prewarmed_dsp_across_dictation))\"",
-        "cargo +stable nextest run --locked --workspace --all-targets --all-features --retries 0 --no-fail-fast -E \"binary_id(decodex-gpui::bin/decodex-gpui) and (test(native_call_exchanges_audio_captions_mutes_and_releases_buffers) or test(remote_channel_loss_reports_failure_and_releases_buffers))\""
+        "Resolve a physical input ID on the test host and set DECODEX_AUDIO_TEST_DEVICE_ID. Keep device IDs out of portable evidence."
       ],
       "qualification_limits": [
         "Explicit user permission covered local microphone and playback tests only. Audio was not saved or uploaded.",
@@ -4109,32 +3819,6 @@
         "runtime_lock_sha256": "54a46fcc88c494723e218f88707fd138e11d5c06b5ceddf817c1344788a9fb68"
       },
       "native_artifact_reference": "retained_project_agent_work.artifact",
-      "source_symbols": {
-        "apps/decodex-gpui/src/agent_workspace.rs": [
-          "AgentSurface::selected_is_agent",
-          "AgentSurface::workspace_transcript"
-        ],
-        "apps/decodex-gpui/src/agent_surface.rs": [
-          "AgentSurface::build_submission"
-        ],
-        "apps/decodex-gpui/src/agent_composer.rs": [
-          "AgentSurface::native_composer_requested"
-        ],
-        "apps/decodex-gpui/src/agent_workbench.rs": [
-          "AgentSurface::graph_has_composer"
-        ],
-        "apps/decodex-gpui/src/agent_portfolio_tests.rs": [
-          "independent_agent_keeps_its_composer_and_can_answer_its_approval",
-          "independent_agent_message_never_falls_back_to_another_agent"
-        ]
-      },
-      "source_sha256": {
-        "apps/decodex-gpui/src/agent_workspace.rs": "0265a718a4c0241a5cdb0c1d4d36893a51558e258650d9c2898fa9a811c0da14",
-        "apps/decodex-gpui/src/agent_surface.rs": "f68d8bf866333c5acde3acb9938b8835579a45ccb0c1ff910a16e5bd74d4eec4",
-        "apps/decodex-gpui/src/agent_composer.rs": "c562fb55f885d35c50d7ca30541e5be85b03c683bbaad2cdcd6d80638835b01a",
-        "apps/decodex-gpui/src/agent_workbench.rs": "4d13dccf00cde233cb1519d91ba934e3946a9ce9b30bdc2634772d0ff57c70c5",
-        "apps/decodex-gpui/src/agent_portfolio_tests.rs": "a651c3be281efbf88a413bd49438aaa23936f3b1dd83fd9564005b5ddafb90fc"
-      },
       "contracts": [
         "Each independent Agent has its own composer and receives submitted input even when another Agent is the first root. Native approvals retain their exact Agent and event.",
         "Two Projects and four Works can use bounded native Subagents and the same independent-Agent request with a revised instruction. Current owner assessments gate completion.",
@@ -4161,17 +3845,12 @@
         "cleanup": "Exact-owned test processes ended normally. Temporary data, authentication copy, staged bundles and Materials were removed after private business/history evidence and digests were durable. Recoverable app/data backups remain private."
       },
       "tests_read": [
-        "apps/decodex-gpui/src/agent_portfolio_tests.rs#independent_agent_keeps_its_composer_and_can_answer_its_approval",
-        "apps/decodex-gpui/src/agent_portfolio_tests.rs#independent_agent_message_never_falls_back_to_another_agent",
-        "apps/decodex-gpui/src/agent_native_goal_tests.rs#native_goal_panel_reads_refreshes_and_switches_exact_child",
-        "apps/decodex-gpui/src/agent_relation_canvas.rs#explicit_child_selection_reveals_its_recorded_parent_without_changing_the_chat",
-        "apps/decodex-gpui/src/agent_workbench_tests.rs#async_questions_enter_the_desk_without_a_pending_server_event",
         "crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs#native_new_project_conversations_materialize_before_first_input,#native_project_reconciles_retained_conversation_and_survives_restart"
       ],
       "executed": {
         "before_repair": "Each new regression failed individually on its original symptom before its repair; those failed receipts remain separate.",
-        "gpui_package": {
-          "entrypoint": "cargo +stable nextest run --locked -p decodex-gpui --all-targets --all-features",
+        "archived_desktop_package": {
+          "historical_entrypoint": "https://github.com/acg-box/decodex/blob/491a1a73f9b6b57119cfb8f1db966bedd88c56f3/automations/upstream/retained-contracts.json#L4174",
           "passed": 1025,
           "skipped": 1031,
           "unmatched": 0,
@@ -4231,8 +3910,6 @@
       "commands": [
         "cargo +stable make prepare-codex",
         "DECODEX_BUILD_CHANNEL=development DECODEX_APP_STAGE_DIR=\"$SYSTEM_TEMP_STAGE\" sh scripts/macos/stage_decodex_app.sh",
-        "cargo +stable nextest run --locked -p decodex-gpui --all-targets --all-features",
-        "cargo +stable nextest run --locked -p decodex-gpui --bin decodex-gpui --all-features -E \"test(independent_agent_keeps_its_composer_and_can_answer_its_approval) or test(independent_agent_message_never_falls_back_to_another_agent)\"",
         "Set DECODEX_TEST_CODEX_BINARY and DECODEX_NATIVE_BINARY to the same verified prepared CLI.",
         "cargo +stable nextest run --locked -p decodex-runtime --run-ignored only --test-threads 1 -E \"test(account_launch::agent_process::native_tests::project_sync::native_project_reconciles_retained_conversation_and_survives_restart) or test(account_launch::agent_process::native_tests::project_work::native_legacy_tools_migrate_once_and_retire_the_old_context) or test(account_launch::agent_process::native_tests::project_work::native_project_global_review_and_private_records_cross_retained_bridge) or test(agent::tests::native_agent_wake::native_child_completion_wakes_idle_root_once) or test(agent::tests::native_agent_wake::native_nested_code_mode_work_attribution_survives_store_reopen) or test(agent::tests::native_agent_wake::native_v1_nested_code_mode_keeps_exact_work_attribution) or test(agent::tests::native_agent_wake::native_v1_work_attribution_uses_the_native_executor) or test(account_launch::agent_process::native_tests::project_sync::native_new_project_conversations_materialize_before_first_input) or test(account_launch::agent_process::native_tests::project_work::native_guardian_details_survive_cold_resume_without_raw_subscription) or test(account_launch::agent_process::native_tests::permissions::installed_permission_selection_publishes_and_survives_native_restart) or test(account_launch::agent_process::native_tests::permissions::installed_named_permission_selection_during_active_turn_survives_restart) or test(agent::tests::native_permissions::native_agent_resume_preserves_selected_profile_policy_and_cwd)\"",
         "python3 scripts/lint_rust_workspace.py",
@@ -4262,8 +3939,6 @@
       "component_verification": "Explicit preparation imported the fixed development package into a fresh native home; actual CLI, Code Mode helper and rg bytes matched the retained artifact. Component/schema verification reached Ready.",
       "test_binary_sha256": "e956f731600ead40841ee4ce6579f0d4c06aa8d15feafcc0eb0e56de80e6ffa7",
       "source_sha256": {
-        "apps/decodex-gpui/src/native_voice_online_tests.rs": "cad7ec71da7116e523235e72d90bda9032c27a27d54c9f3050df48a879f21dfd",
-        "apps/decodex-gpui/src/native_voice_transport.rs": "e554a0457f00bc53f6a113b1f5e7e0d7b52ba586fc9bb056ead6a0f22005062d",
         "scripts/macos/prepare_voice_acceptance.py": "b321425102f36f44e1a8fd3baeeca9a16201665468ec174a638b7d90cee43f83"
       },
       "contracts": [
@@ -4274,7 +3949,7 @@
       ],
       "fixture": {
         "implementation": "scripts/macos/prepare_voice_acceptance.py",
-        "tests": "apps/decodex-gpui/src/native_voice_online_tests.rs",
+        "tests": "https://github.com/acg-box/decodex/blob/491a1a73f9b6b57119cfb8f1db966bedd88c56f3/automations/upstream/retained-contracts.json#L4277",
         "phrase": "Please reply with the words blue garden seven.",
         "expected_words": [
           "blue",
@@ -4299,7 +3974,7 @@
       ],
       "upstream_tests_executed": 0,
       "executed": {
-        "entrypoint": "cargo +stable nextest run --locked -p decodex-gpui --bin decodex-gpui --all-features --run-ignored only -E \"test(online_synthetic_)\" --test-threads 1 --retries 0 --no-fail-fast",
+        "historical_entrypoint": "https://github.com/acg-box/decodex/blob/491a1a73f9b6b57119cfb8f1db966bedd88c56f3/automations/upstream/retained-contracts.json#L4302",
         "selectors": [
           "shell::agent_surface::voice::transport::online_tests::online_synthetic_dictation_returns_final_text_without_sending_an_agent_turn",
           "shell::agent_surface::voice::transport::online_tests::online_synthetic_live_voice_returns_speech_through_the_production_bridge"
@@ -4427,7 +4102,6 @@
       "preparation_rebuild": "cargo make prepare-codex",
       "native_test_command": "DECODEX_TEST_CODEX_BINARY=<prepared-cli> cargo +stable nextest run --locked -p decodex-runtime --lib --all-features --run-ignored only -E 'test(installed_native_memory_view_selects_versions_without_model_calls_or_fallback) | test(installed_native_usage_restores_agent_baseline_after_cold_resume)' --test-threads 1 --no-fail-fast",
       "workspace_test_command": "cargo +stable nextest run --locked --workspace --all-targets --all-features --test-threads 4 --no-fail-fast",
-      "ui_test_command": "cargo +stable nextest run --locked -p decodex-gpui --bin decodex-gpui --all-features -E 'test(memory_view_copies) | test(answered_question) | test(independent_repair_cycles) | test(usage_labels)' --test-threads 1 --no-fail-fast",
       "executed": {
         "workspace": {
           "passed": 2998,
@@ -4460,8 +4134,7 @@
             "decodex-runtime",
             "decodex-protocol",
             "decodex-database",
-            "decodex-codex",
-            "decodex-gpui"
+            "decodex-codex"
           ],
           "arguments": "--all-features --all-targets --keep-going -- --no-deps -D clippy::all -D clippy::too_many_lines -D clippy::unwrap_used -D clippy::use_self -D clippy::wildcard_imports -D missing-docs -D unused-crate-dependencies -D warnings"
         },
@@ -4511,31 +4184,6 @@
           ]
         },
         {
-          "package": "decodex-gpui",
-          "binary": "decodex-gpui",
-          "source": "apps/decodex-gpui/src/agent_memory.rs",
-          "tests": [
-            "shell::agent_surface::memory::tests::memory_view_copies_original_text_preserves_the_draft_and_discards_a_rebound_source"
-          ]
-        },
-        {
-          "package": "decodex-gpui",
-          "binary": "decodex-gpui",
-          "source": "apps/decodex-gpui/src/agent_collaboration_tests.rs",
-          "tests": [
-            "shell::agent_surface::work_board::workbench::collaboration::tests::answered_question_retains_reply_sources_without_claiming_resolution",
-            "shell::agent_surface::work_board::workbench::collaboration::tests::independent_repair_cycles_never_borrow_the_current_assessment"
-          ]
-        },
-        {
-          "package": "decodex-gpui",
-          "binary": "decodex-gpui",
-          "source": "apps/decodex-gpui/src/agent_usage_evidence.rs",
-          "tests": [
-            "shell::agent_surface::usage_evidence::tests::usage_labels_keep_unknown_coverage_shared_work_and_parallel_duration_distinct"
-          ]
-        },
-        {
           "package": "decodex-runtime",
           "source": "crates/decodex-runtime/src/account_launch/agent_process_native_memory_tests.rs",
           "native": true,
@@ -4571,10 +4219,6 @@
       "database/src/agent/tests/collaboration_history.rs": "036d3094f7141a5cff830dd22898165ef9e1e9b926ce25d7cd8c9712bfc0e040",
       "database/src/usage_evidence.rs": "2d0fa576e5cec98c0ce4b008c1654e05503f7d3d6c3d44b1bdf03a3ea3774242",
       "database/src/usage_evidence_tests.rs": "c7789c149e0f8cd36576b2faad4e75a5369567e9b8ea89ad39803c6973a1a95c",
-      "apps/decodex-gpui/src/agent_memory.rs": "833eb3197234bc9a6ff668b788ab0627914a4d287cc0940b7b0e1ac3395f01fa",
-      "apps/decodex-gpui/src/agent_collaboration_cases.rs": "f4c6235157d6116721c3c32e321e1e0c4b6f30deb7917bc1e4156828ce9e47ef",
-      "apps/decodex-gpui/src/agent_collaboration_tests.rs": "5041a912c573d7376fe474b77b340990b1b69d55991d5aac351d5378a47b7199",
-      "apps/decodex-gpui/src/agent_usage_evidence.rs": "37c521d6f449fbd49a22247b359bb78b0987e89c6fae1b5a7f4b78b83a57ce31",
       "crates/decodex-runtime/src/account_launch/agent_process_native_memory_tests.rs": "0b9c399018d483c8368743bfa474ee94dc50bf2e0684fb327433eb46165bf68f",
       "crates/decodex-runtime/src/account_launch/agent_process_native_usage_tests.rs": "6ac785e80205742c5f2e5e0674cad080725e1a4738d80435eecdfd6ae13325f6",
       "scripts/vnext/local_database_gate.py": "cb2bccfd92f82cee117427c12b2cb48b0c399f9e0ae8c1c679a95211df6ec3c9",
@@ -4777,33 +4421,6 @@
         "crates/decodex-runtime/src/agent/tests/prompt_edit.rs",
         "crates/decodex-runtime/src/account_launch/agent_process.rs"
       ],
-      "ui_command": "cargo +stable nextest run --locked -p decodex-gpui --bin decodex-gpui --all-features -E 'test(attached_branch) | test(fork_recovery) | test(branch_after_turn) | test(streamed_draft_keeps_complete_text_and_manual_edits_end_reveal)' --test-threads 1 --no-fail-fast",
-      "ui_tests_executed": [
-        {
-          "target": "decodex-gpui::bin/decodex-gpui",
-          "test": "composer_input::multiline_tests::streamed_draft_keeps_complete_text_and_manual_edits_end_reveal"
-        },
-        {
-          "target": "decodex-gpui::bin/decodex-gpui",
-          "test": "shell::agent_surface::attached_branches::tests::attached_branch_navigation_keeps_the_source_draft_and_requires_current_identity"
-        },
-        {
-          "target": "decodex-gpui::bin/decodex-gpui",
-          "test": "shell::agent_surface::drafts::storage::prompt_confirm_tests::attached_branch_confirmation_is_saved_and_skips_unsent_input_preflight"
-        },
-        {
-          "target": "decodex-gpui::bin/decodex-gpui",
-          "test": "shell::agent_surface::drafts::storage::prompt_confirm_tests::branch_after_turn_needs_no_input_preflight"
-        },
-        {
-          "target": "decodex-gpui::bin/decodex-gpui",
-          "test": "shell::agent_surface::prompt_edit::fork::tests::fork_recovery_opens_verified_target_and_keeps_edited_input"
-        },
-        {
-          "target": "decodex-gpui::bin/decodex-gpui",
-          "test": "shell::agent_surface::prompt_edit::fork::tests::fork_recovery_retains_uncertainty_and_releases_only_matching_rejection"
-        }
-      ],
       "ui_result": {
         "passed": 6,
         "failed": 0,
@@ -4811,11 +4428,6 @@
         "unmatched_selectors": [],
         "leaky": 0
       },
-      "ui_entrypoints": [
-        "apps/decodex-gpui/src/agent_attached_branches.rs",
-        "apps/decodex-gpui/src/agent_prompt_confirm_wire_tests.rs",
-        "apps/decodex-gpui/src/agent_prompt_fork_wire_tests.rs"
-      ],
       "workspace_command": "cargo +stable nextest run --locked --workspace --all-targets --all-features --test-threads 4 --no-fail-fast",
       "workspace_result": {
         "passed": 3006,
@@ -4830,8 +4442,7 @@
             "decodex-codex",
             "decodex-database",
             "decodex-protocol",
-            "decodex-runtime",
-            "decodex-gpui"
+            "decodex-runtime"
           ],
           "entrypoint": "scripts/lint_rust_workspace.py#clippy_command",
           "mode": "Run the repository strict command for each affected package with stable and --locked."
@@ -4870,14 +4481,6 @@
       "current_retirement_limit": "The startup-configuration control is retired. This qualification describes its original implementation revision; current fork validation does not require that removed capability."
     },
     "source_sha256": {
-      "apps/decodex-gpui/src/agent_attached_branches.rs": "a213f1868fb081da579d367d94baf1401943aa7cdd1d2e6b7264d47bd04408eb",
-      "apps/decodex-gpui/src/agent_prompt_confirm.rs": "6f4f50a6dfac561aae0d2f377ff9f1554f665b5dfce0e62e9cd8e97178cd749d",
-      "apps/decodex-gpui/src/agent_prompt_confirm_wire_tests.rs": "5571ade70833db13ad67bbbd3219a34cde46005dd661f9060278b3d505fb82da",
-      "apps/decodex-gpui/src/agent_prompt_edit.rs": "3152f0f7ee2fb9ada541b68df8956133ecd7bae3587ad25305aa18db8f48ac71",
-      "apps/decodex-gpui/src/agent_prompt_fork.rs": "8f1ced823225b7d0762db400f14c508f51ab68e15764d85fadb2f3928845061f",
-      "apps/decodex-gpui/src/agent_prompt_fork_wire_tests.rs": "92f3a66b8b291cc77aacdb8e4f9629d2f0a1f5025d39d4fe6051e77b8fff7b35",
-      "apps/decodex-gpui/src/agent_surface.rs": "0e50d076cc5c6abd8a315b8f8eccb3f5456f4d9502a97d92dd18f4695af00852",
-      "apps/decodex-gpui/src/native_voice_online_tests.rs": "e690a3df678f8287d60b096ee063256b10d653bbb8ead78b2ff5bd90eae2d306",
       "crates/decodex-codex/src/app_server_client/archive.rs": "837cab2a2f32dc33ad618380df4fdc97ccd011491fc0eaa6a8b9a9dffe8d6586",
       "crates/decodex-codex/src/app_server_client/thread_fork.rs": "eb622f54077106962241838083ffe1a07b73c2309ac7c509eadf80470b285cf9",
       "crates/decodex-protocol/src/agent_prompt_edit.rs": "bbd79c27c08c181dd2f02453630c3a408b60bfb8d65526e1201c2cbb4a95b8d9",
@@ -4931,12 +4534,6 @@
         "Create after bounded source preparation through the durable attached-fork confirmation owner, without a second user confirmation. Opening a Side chat or switching tabs sends no input.",
         "Clear the workspace attachment index on profile/runtime identity changes. Uncertain or replaced native bindings cannot supply a Side chat tab."
       ],
-      "source_symbols": [
-        "apps/decodex-gpui/src/agent_conversation_tabs.rs#AgentSurface::conversation_tab_bar,#Panel::lookup_root,#Panel::family_root",
-        "apps/decodex-gpui/src/agent_attached_branches.rs#AgentSurface::load_attached_branches",
-        "apps/decodex-gpui/src/agent_prompt_edit.rs#AgentSurface::branch_confirmation_action",
-        "apps/decodex-gpui/src/agent_workspace.rs#AgentSurface::close_page,#AgentSurface::open_work_conversation"
-      ],
       "new_regressions": [
         "shell::agent_surface::attached_branches::tabs::tests::closing_a_side_chat_returns_to_its_source_and_keeps_the_native_record",
         "shell::agent_surface::attached_branches::tabs::tests::narrow_tab_bar_reveals_the_selected_side_chat_and_keeps_add_visible",
@@ -4972,16 +4569,6 @@
       "crates/decodex-runtime/src/agent_initial_settings.rs": [
         "AgentHost::initial_agent_settings"
       ],
-      "apps/decodex-gpui/src/creation_defaults.rs": [
-        "resolve"
-      ],
-      "apps/decodex-gpui/src/agent_creation_defaults.rs": [
-        "AgentSurface::apply_creation_defaults"
-      ],
-      "apps/decodex-gpui/src/conversations.rs": [
-        "Conversations::cycle_model",
-        "Conversations::cycle_reasoning_effort"
-      ],
       "crates/decodex-runtime/src/agent.rs": [
         "AgentCoordinator::ensure_thread"
       ]
@@ -4998,18 +4585,6 @@
           "native_effort_inheritance",
           "advertised_efforts_survive",
           "failed_thread_start"
-        ]
-      },
-      {
-        "entrypoint": "apps/decodex-gpui/src/main.rs",
-        "selectors": [
-          "creation_defaults",
-          "missing_catalog_does_not_cycle",
-          "selected_execution_controls",
-          "configured_settings_are_source_bound",
-          "selecting_an_unseen",
-          "sent_command_disconnect",
-          "routing_successor"
         ]
       }
     ],
@@ -5036,32 +4611,8 @@
       "Display the result separately with a Tab hint. Tab in the same idle conversation's empty message field accepts a current suggestion as one undoable edit and never sends. Remove the click-acceptance button. Other fields, Shift-Tab, nonempty drafts and obsolete results keep normal focus navigation.",
       "Reuse existing cancellation, timeout, source invalidation and lost-acknowledgement readback. Opening saved history, repeated refresh, failed turns and nonempty drafts do not trigger generation. Do not retry inference after uncertain delivery or execute inherited tools through a generic fork."
     ],
-    "source_symbols": {
-      "apps/decodex-gpui/src/agent_composer.rs": [
-        "AgentSurface::attachment_options",
-        "AgentSurface::composer_editor"
-      ],
-      "apps/decodex-gpui/src/agent_sample.rs": [
-        "AgentSurface::open_prompt_suggestion",
-        "AgentSurface::suggested_prompt",
-        "AgentSurface::accept_prompt_suggestion"
-      ],
-      "apps/decodex-gpui/src/composer_input.rs": [
-        "ComposerInput::append_recovered_text"
-      ],
-      "apps/decodex-gpui/src/agent_prompt_suggestions.rs": [
-        "Automatic::observe",
-        "AgentSurface::observe_prompt_completion"
-      ],
-      "apps/decodex-gpui/src/agent_surface.rs": [
-        "AgentSurface::finish_snapshot_refresh"
-      ],
-      "apps/decodex-gpui/src/agent_timeline.rs": [
-        "AgentSurface::finish_native_timeline_read"
-      ]
-    },
     "regression_group": {
-      "entrypoint": "apps/decodex-gpui/src/main.rs",
+      "historical_entrypoint": "https://github.com/acg-box/decodex/blob/491a1a73f9b6b57119cfb8f1db966bedd88c56f3/automations/upstream/retained-contracts.json#L5064",
       "selector": "sample::tests::",
       "tests": [
         "shell::agent_surface::sample::tests::a_lost_cancellation_acknowledgement_reads_back_the_exact_sample_without_replay",
@@ -5152,9 +4703,6 @@
       }
     ],
     "source_symbols": [
-      "apps/decodex-gpui/src/settings_native.rs#SettingsSurface::native_defaults",
-      "apps/decodex-gpui/src/agent_context_settings.rs#AgentSurface::context_settings_controls",
-      "apps/decodex-gpui/src/agent_prompt_suggestions.rs#Automatic::observe",
       "crates/decodex-codex/src/app_server_client/context_preferences.rs#AppServerClient::write_mcp_startup_preference",
       "crates/decodex-codex/src/app_server_client/context_preferences.rs#AppServerClient::context_settings",
       "crates/decodex-runtime/src/agent_context_settings.rs#write"
@@ -5194,34 +4742,18 @@
         39,
         42
       ],
-      "contract": "Use the pixel character for workspace and conversation entry, work activity and the welcome entrance. Use the rotating progress arc for compact loading, pagination, execution and menu account, profile and sign-in loading. Working text uses a color-only sweep without changing text geometry. Reduced motion keeps the indicators and text static. Reuse existing loading delays, content retention, frame scheduling and disclosure owners.",
-      "source_symbols": [
-        "apps/decodex-gpui/src/ui_working.rs#Working,#status_text,#Welcome",
-        "apps/decodex-gpui/src/ui_loading.rs#indicator,#progress_arc",
-        "apps/decodex-gpui/src/agent_workspace.rs#workspace_welcome",
-        "apps/decodex-gpui/src/menubar_panel.rs#MenuBarPanel::login_dialog"
-      ]
+      "contract": "Use the pixel character for workspace and conversation entry, work activity and the welcome entrance. Use the rotating progress arc for compact loading, pagination, execution and menu account, profile and sign-in loading. Working text uses a color-only sweep without changing text geometry. Reduced motion keeps the indicators and text static. Reuse existing loading delays, content retention, frame scheduling and disclosure owners."
     },
     "unsent_reconnect": {
       "item": 50,
       "contract": "Resume only the same live, durably saved write-ahead follow-up slot before any dispatch. Keep its command key, original input and execution choices. Require the same profile epoch, runtime and conversation/thread; pause on unavailable execution, requests and compaction. A changed target/source refuses the old intent. Cancel send removes its preview. Preserve later editor changes. Restored journals, ordinary offline drafts, steers, new conversations, and uncertain/attempted delivery do not gain automatic replay authority.",
       "source_symbols": [
-        "apps/decodex-gpui/src/agent_surface.rs#dispatch_saved_command,#queued_followup_matches,#waiting_followup_ready,#finish_snapshot_refresh,#cancel_queued_command",
-        "apps/decodex-gpui/src/agent_draft_storage.rs#save_draft_document",
-        "apps/decodex-gpui/src/agent_workspace.rs#conversation_activity",
         "crates/decodex-protocol/src/client.rs#AgentClient::execute"
       ]
     },
     "find": {
       "item": 65,
-      "contract": "Cmd-F and the conversation header open Find for the exact active native timeline. Search bounded loaded text, folded activity and retained live text without a second history store. Previous/Next and Enter keep input ownership; Escape closes Find. Temporarily reveal only the current matching process/voice/wait group without changing manual disclosures. Keep one matched native text revision through refresh and resize. Load earlier and search uses the existing verified older cursor and viewport window. State the loaded-history and shortened-output limits. Summary-only, unavailable history and unloaded full tool output are not complete-search claims.",
-      "source_symbols": [
-        "apps/decodex-gpui/src/agent_timeline_find.rs#Panel,#open_conversation_find,#conversation_find_matches,#select_conversation_match,#find_retained_text",
-        "apps/decodex-gpui/src/agent_timeline.rs#append_native_history_rows,#process_history_content,#finish_native_timeline_read",
-        "apps/decodex-gpui/src/agent_timeline_scroll.rs#Viewport::find",
-        "apps/decodex-gpui/src/agent_native_composer.rs#ComposerPanel::render",
-        "apps/decodex-gpui/src/shell.rs#bind_keys"
-      ]
+      "contract": "Cmd-F and the conversation header open Find for the exact active native timeline. Search bounded loaded text, folded activity and retained live text without a second history store. Previous/Next and Enter keep input ownership; Escape closes Find. Temporarily reveal only the current matching process/voice/wait group without changing manual disclosures. Keep one matched native text revision through refresh and resize. Load earlier and search uses the existing verified older cursor and viewport window. State the loaded-history and shortened-output limits. Summary-only, unavailable history and unloaded full tool output are not complete-search claims."
     },
     "child_model_metadata": {
       "item": 78,
@@ -5230,28 +4762,18 @@
         "crates/decodex-runtime/src/agent/timeline.rs#subagent_activity,#collaboration,#creation_setting",
         "crates/decodex-runtime/src/native_agents.rs#observation,#conversation,#native_setting",
         "crates/decodex-protocol/src/agent_timeline.rs#AgentCollaborationDto",
-        "crates/decodex-protocol/src/native_agents.rs#NativeAgentDto,#NativeAgentsResult",
-        "apps/decodex-gpui/src/agent_detail.rs#detail_row",
-        "apps/decodex-gpui/src/agent_composer.rs#composer_toolbar",
-        "apps/decodex-gpui/src/agent_relation_canvas.rs#add_native_ownership"
+        "crates/decodex-protocol/src/native_agents.rs#NativeAgentDto,#NativeAgentsResult"
       ]
     },
     "existing_warning_system": {
       "item": 36,
       "status": "covered_by_existing_decodex_presentation",
-      "contract": "Keep dismissal by notice title and exact detail/identity until its source changes or recovers. Opening settings does not reset dismissal. Account/revision identity remains scoped. This does not select a Codex warning viewer or warning pin controls.",
-      "source_symbols": [
-        "apps/decodex-gpui/src/shell_status.rs#Notice::key,#Shell::notifications"
-      ]
+      "contract": "Keep dismissal by notice title and exact detail/identity until its source changes or recovers. Opening settings does not reset dismissal. Account/revision identity remains scoped. This does not select a Codex warning viewer or warning pin controls."
     },
     "nearby_history": {
       "manual_item": 35,
       "behavior": "Use Show in conversation from an existing tool/evidence detail. Locate and reveal an already loaded exact native item without a query. Otherwise read its same-turn native anchor window in the main transcript with Earlier messages and Later messages cursors. Keep a fixed Return to conversation action and restore the prior reading offset and composer draft. Do not add an action under every message or nest a second transcript.",
       "source_symbols": [
-        "apps/decodex-gpui/src/agent_item_context.rs#AgentSurface::locate_item_context,#AgentSurface::item_context_history,#AgentSurface::item_context_navigation",
-        "apps/decodex-gpui/src/agent_timeline.rs#AgentSurface::locate_loaded_history_item,#AgentSurface::pause_item_history_navigation",
-        "apps/decodex-gpui/src/agent_timeline_scroll.rs#RowKey,#AgentSurface::item_history_scroll_row",
-        "apps/decodex-gpui/src/agent_detail.rs#AgentSurface::detail_row",
         "crates/decodex-codex/src/app_server_client/item_context.rs#AppServerClient::thread_item_context",
         "crates/decodex-runtime/src/agent_item_context.rs#read"
       ],
@@ -5261,8 +4783,7 @@
       "manual_item": 43,
       "behavior": "Show the count of native-retained command output lines while its disclosure is closed. Remove the label when opened. Do not count command text or discarded output.",
       "source_symbols": [
-        "crates/decodex-runtime/src/agent/activity.rs#project",
-        "apps/decodex-gpui/src/agent_timeline_render.rs#AgentSurface::native_activity_content"
+        "crates/decodex-runtime/src/agent/activity.rs#project"
       ],
       "limits": "Available only when native aggregatedOutput is retained and safe to display; no reconstruction of discarded output or terminal width wrapping."
     },
@@ -5272,7 +4793,6 @@
       "source_symbols": [
         "crates/decodex-codex/src/app_server_client/attachment_owners.rs#AppServerClient::thread_attachment_owners",
         "crates/decodex-runtime/src/agent_resources.rs#owners",
-        "apps/decodex-gpui/src/agent_resource_owners.rs#AgentSurface::resource_owner_rows",
         "crates/decodex-runtime/src/account_launch/process.rs#AccountBinding::shared_home"
       ],
       "limits": "Current account processes share one native store, so one admitted catalog query covers it. Account labels come only from retained local bindings and can be unknown. No upload/PDF scan, file equivalence, retrospective association index, adoption of unmanaged threads, cross-store discovery or cleanup authorization. Archived or replaced owners absent from the current local snapshot provide a native reference instead of an unavailable navigation action."
@@ -5280,19 +4800,12 @@
     "cost_estimates": {
       "manual_item": 72,
       "behavior": "Show the active conversation's cost beside Context in the composer and give details in its tooltip. Refresh when the conversation source changes or records a completed turn. Show native reported USD or the available API-equivalent estimate. Keep missing data distinct from zero.",
-      "source_symbols": [
-        "apps/decodex-gpui/src/agent_usage_estimates.rs#AgentSurface::conversation_cost",
-        "apps/decodex-gpui/src/agent_usage_estimates.rs#AgentSurface::refresh_conversation_cost",
-        "apps/decodex-gpui/src/agent_composer.rs#AgentSurface::usage_line"
-      ],
       "limits": "Estimates can lag provider activity; they are neither a final bill nor an account total or remaining quota. Reads require an available admitted conversation source; inactive sources can remain unknown. No local price table or cross-account sum."
     },
     "link_hover_pointer": {
       "manual_item": 47,
       "behavior": "Show a pointing hand only over actionable glyphs in selectable transcript text. Use the click handler's HTTP, HTTPS, native-thread and local file rules. Recompute after each paint and preserve text selection, copying and paragraph rendering.",
       "source_symbols": [
-        "apps/decodex-gpui/src/agent_selectable_text.rs#TextBlock::render,#TextLayer::prepaint,#TextLayer::paint,#link_cursor",
-        "apps/decodex-gpui/src/agent_local_files.rs#is_url,#open_link",
         "crates/decodex-protocol/src/agent_deliveries.rs#local_markdown_path"
       ],
       "limits": "Hover does not open links. The tests cover shaped glyph targets and layout changes. The local file contract covers explicit navigation."
@@ -5318,7 +4831,7 @@
       "limits": [
         "No adoption or branch shortcut for unmanaged native inventory rows.",
         "No new fork mode, execution policy, native runtime or automatic send.",
-        "GPUI TestPlatform and synthetic local sockets qualify the client entry and existing confirmation boundary; installed-app and live-provider behavior were not exercised."
+        "Archived desktop tests with synthetic local sockets covered the client entry and existing confirmation boundary; installed-app and live-provider behavior were not exercised."
       ]
     },
     "status_list_filters": {
@@ -5333,18 +4846,11 @@
         "Intersect status with the existing Project and search predicates. Keep a selected status visible when matching rows disappear, so All statuses can clear it.",
         "Keep exact local/native row identity, ordinary navigation, source drafts and Work detail selection under their existing owners. Filtering sends no command and changes no work state."
       ],
-      "source_symbols": [
-        "apps/decodex-gpui/src/agent_list_status.rs#Filters,#View,#AgentSurface::list_status_filters",
-        "apps/decodex-gpui/src/agent_work_browser.rs#AgentSurface::render_work_browser,#AgentSurface::browsable_work",
-        "apps/decodex-gpui/src/agent_portfolio.rs#AgentSurface::render_work_portfolio,#state",
-        "apps/decodex-gpui/src/agent_graph.rs#state_in",
-        "apps/decodex-gpui/src/ui_preferences.rs#string"
-      ],
       "source_implementation": "https://github.com/acg-box/decodex/commit/5c95cf7a8c283369e14b6de9c171d3bc563bbb9c",
       "limits": [
         "Current retained list contents only; filters do not discover missing, archived or unloaded conversations.",
         "No model grouping, command center, native execution policy, protocol or runtime migration.",
-        "GPUI TestPlatform checks qualify list interaction and in-session view retention. macOS preference persistence reuses the existing NSUserDefaults owner; a physical application restart and installed UI were not exercised."
+        "Archived desktop tests covered list interaction and in-session view retention. macOS preference persistence reuses the existing NSUserDefaults owner; a physical application restart and installed UI were not exercised."
       ]
     }
   },
@@ -5530,16 +5036,6 @@
       "crates/decodex-runtime/src/agent_model_settings.rs": [
         "read"
       ],
-      "apps/decodex-gpui/src/agent_workspace.rs": [
-        "AgentSurface::provider_connection_notice"
-      ],
-      "apps/decodex-gpui/src/agent_list_branch.rs": [
-        "AgentSurface::review_provider_branch"
-      ],
-      "apps/decodex-gpui/src/agent_prompt_confirm.rs": [
-        "AgentSurface::confirm_prompt_branch",
-        "confirm_worker"
-      ],
       "database/src/agent_fork.rs": [
         "AgentForkAttempt"
       ]
@@ -5553,8 +5049,7 @@
       "local_entrypoints": [
         "crates/decodex-codex/src/lib.rs",
         "crates/decodex-runtime/src/lib.rs",
-        "database/src/lib.rs",
-        "apps/decodex-gpui/src/main.rs"
+        "database/src/lib.rs"
       ],
       "evidence": "automations/upstream/qualification.json#saved_provider_admission"
     },

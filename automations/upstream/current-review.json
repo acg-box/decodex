@@ -537,7 +537,7 @@
       "commit": "faed13f33ca2140ba9f8d224af1959ce37c24f15",
       "upstream_pr": "https://github.com/openai/codex/pull/70205",
       "behavior": "Queue compact, review, plan and init while busy. Validate draft ownership before session switches.",
-      "decodex_consumer": "account_launch/process.rs#APP_SERVER_ARGS selects app-server over stdio. The GPUI composer does not dispatch TUI slash commands.",
+      "decodex_consumer": "account_launch/process.rs#APP_SERVER_ARGS selects app-server over stdio. The desktop composer does not dispatch TUI slash commands.",
       "classification": "not_applicable",
       "implementation_symbols": [
         "codex-rs/tui/src/slash_command.rs#during_task,switches_session",
@@ -1214,7 +1214,7 @@
       "commit": "481ab934fce18880c12bbcfdd746ea7308a16e79",
       "upstream_pr": "https://github.com/openai/codex/pull/70348",
       "behavior": "Install audio-only edits with the existing snapshot check and recompute usage without starting or completing a context compaction item.",
-      "decodex_consumer": "apps/decodex-gpui/src/agent_progress.rs#has_active_compaction and agent/observations.rs use contextCompaction. Live audio maintenance should no longer signal a conversation compaction.",
+      "decodex_consumer": "crates/decodex-runtime/src/agent/observations.rs records contextCompaction items separately from token counts. A usage update alone does not indicate conversation compaction.",
       "classification": "native_owned",
       "implementation_symbols": [
         "codex-rs/core/src/compact_audio.rs#install_checkpoint"

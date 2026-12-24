@@ -26,7 +26,6 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 # Change the suite when workloads, phase boundaries or measurement units change.
 SUITE = "macos-workspace-v1"
-REFERENCE = Path(__file__).parent / "fixtures" / "gpui-benchmark.json"
 CLIENT = "decodex-client"
 PROFILE = "DECODEX_CLIENT_PROFILE"
 CLEAN_ENV = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "en_US.UTF-8", "TMPDIR": "/private/tmp"}
@@ -208,6 +207,11 @@ def run_once(binary, server, monitor=False, refresh_hz=None):
     return run, records("FRAME ")
 
 
+def p95_ms(durations_us):
+    values = sorted(durations_us)
+    return values[math.ceil(len(values) * 0.95) - 1] / 1000
+
+
 def long_gaps(trace):
     times = trace["updates_us"]
     hz = trace["refresh_hz"]
@@ -238,10 +242,9 @@ def refresh_metrics(name, trace, *, minimum_us=3_900_000):
                 or any(type(a) is not int or type(b) is not int or not 0 <= a <= b <= elapsed for a, b in frames)
                 or any(a > c or b > d for (a, b), (c, d) in zip(frames, frames[1:]))):
             raise ValueError(f"Invalid {name} display callback timing.")
-    gaps = sorted(b - a for a, b in zip(times, times[1:]))
+    gaps = [b - a for a, b in zip(times, times[1:])]
     stats = dict(updates_s=len(times) * 1_000_000 / elapsed, refresh_hz=hz,
-                 p95_ms=gaps[math.ceil(len(gaps) * 0.95) - 1] / 1000,
-                 max_gap_ms=gaps[-1] / 1000,
+                 p95_ms=p95_ms(gaps), max_gap_ms=max(gaps) / 1000,
                  long_pct=100 * long_gaps(trace) / len(gaps))
     if "nsh_fps" in trace:
         # Older reports used an always-running display link. Keep them identifiable in history.
@@ -305,6 +308,16 @@ def lowest_rate(samples, name):
     return min(refresh_metrics(name, run["refresh"][name])["updates_s"] for run in samples)
 
 
+def callback_timing(samples, name):
+    """Median P95 per launch. The platform timestamp and task resumption use the same clock."""
+    intervals, delays = [], []
+    for run in samples:
+        frames = run["refresh"][name]["frames_us"]
+        intervals.append(p95_ms(c - a for (a, _), (c, _) in zip(frames, frames[1:])))
+        delays.append(p95_ms(b - a for a, b in frames))
+    return statistics.median(intervals), statistics.median(delays)
+
+
 def longest_gap(samples):
     """Match the slowest update to existing NSH callbacks. Old reports have no callback trace."""
     gap, index, name, start = max(
@@ -335,11 +348,11 @@ def motion_summary(bounds, frames):
         # Include the final presentation, but exclude the next pass and the stationary delay.
         samples = [(t, changed) for t, changed in frames if start <= t < end + 70_000]
         changes = [t for t, changed in samples if changed]
-        gaps = sorted(b - a for a, b in zip(changes, changes[1:]))
-        if not gaps or gaps[0] <= 0:
+        gaps = [b - a for a, b in zip(changes, changes[1:])]
+        if not gaps or min(gaps) <= 0:
             raise ValueError(f"No reliable screen samples for the {name} pass.")
         result[name] = dict(samples=len(samples), changes=len(changes),
-                            gap_p95_ms=gaps[math.ceil(len(gaps) * 0.95) - 1] / 1000)
+                            gap_p95_ms=p95_ms(gaps))
     return result
 
 
@@ -373,7 +386,7 @@ def metrics(run):
     values = {
         "workspace_ms": run["workspace_us"] / 1000,
         "history_layout_ms": run["history"]["wall_us"] / 1000,
-        "scroll_ack_p95_ms": sorted(lag)[math.ceil(len(lag) * 0.95) - 1] / 1000,
+        "scroll_ack_p95_ms": p95_ms(lag),
         "scroll_late_pct": 100 * sum(t > 1_000_000 / 60 for t in lag) / len(lag),
         "pre_dock_peak_mib": run["sidebar"]["peak_bytes"] / MIB,
         "peak_mib": run["graph"]["peak_bytes"] / MIB,
@@ -408,26 +421,20 @@ def compare(reference, host):
     if (not isinstance(environment, dict) or not isinstance(baseline, dict) or baseline.keys() != METRICS
             or any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in baseline.values())):
         raise ValueError("Missing or invalid baseline measurements.")
-    if reference.get("renderer") == "NSH":
-        try:
-            samples = reference["samples"]
-            recorded = medians(samples)
-            if "refresh" in reference or any("refresh" in sample for sample in samples):
-                if (reference.get("refresh") != refresh_summary(samples)
-                        or any("callbacks_s" in row and row["refresh_hz"] != environment.get("refresh_hz")
-                               for row in reference["refresh"].values())):
-                    raise ValueError("The saved display measurements do not match the samples.")
-        except (KeyError, TypeError, ValueError) as error:
-            raise ValueError("Incomplete baseline samples.") from error
-        if recorded != baseline:
-            raise ValueError("The saved medians do not match the baseline samples.")
-    elif "refresh" in reference:
-        rates = reference["refresh"]
-        if (not isinstance(rates, dict) or rates.keys() != set(REFRESH)
-                or any(not isinstance(row, dict) or type(row.get("updates_s")) not in (int, float)
-                       or not math.isfinite(row["updates_s"]) or row["updates_s"] <= 0
-                       for row in rates.values())):
-            raise ValueError("Missing or invalid display update rates.")
+    if reference.get("renderer") != "NSH":
+        raise ValueError("An NSH report with measured launches is required.")
+    try:
+        samples = reference["samples"]
+        recorded = medians(samples)
+        if "refresh" in reference or any("refresh" in sample for sample in samples):
+            if (reference.get("refresh") != refresh_summary(samples)
+                    or any("callbacks_s" in row and row["refresh_hz"] != environment.get("refresh_hz")
+                           for row in reference["refresh"].values())):
+                raise ValueError("The saved display measurements do not match the samples.")
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("Incomplete baseline samples.") from error
+    if recorded != baseline:
+        raise ValueError("The saved medians do not match the baseline samples.")
     changed = {k for k in host if environment.get(k) != host[k]}
     if changed:
         message = "Baseline environment differs in " + ", ".join(sorted(changed)) + "."
@@ -456,7 +463,7 @@ def comparable_refresh(report):
 
 def find_baseline(option, directory, host, refresh=False):
     if option:
-        path = REFERENCE if option == "gpui" else Path(option)
+        path = Path(option)
         report = json.loads(path.read_text())
         compare(report, host)
         return path, report
@@ -490,10 +497,16 @@ def history(directory, host):
             print("  Lowest/s    " + "   ".join(f"{k} {lowest_rate(samples, k):.1f}" for k in REFRESH))
             print("  Max gap ms  " + "   ".join(f"{k} {report['refresh'][k]['max_gap_ms']:.2f}" for k in REFRESH))
             print("  Long/total  " + "   ".join(f"{k} {gap_totals(samples, k)}" for k in REFRESH))
-            show_graph_usage(report)
+            show_display_details(report)
 
 
-def show_graph_usage(report):
+def show_display_details(report):
+    if comparable_refresh(report):
+        timings = []
+        for name in REFRESH:
+            gap, delivery = callback_timing(report["samples"], name)
+            timings.append(f"{name} {gap:.2f}/{delivery:.2f}")
+        print("  NSH P95 ms (callback interval / delivery)  " + "   ".join(timings))
     row = report["refresh"]["graph"]
     if "zoom_first_ms" in row:
         print(f"  Zoom to 100%   First pose {row['zoom_first_ms']:.2f} ms "
@@ -537,9 +550,7 @@ def show_refresh(report):
     print("Lowest/s is the slowest complete pass. Max gap and Long/total cover all passes.")
     print("Long gaps exceed 1.5 target periods. Counts do not measure display FPS.")
     if rates:
-        print(f"Base/s shows {baseline.get('renderer', 'prior')} component updates.")
-        if baseline.get("renderer") == "GPUI":
-            print("GPUI can skip unchanged graph pixels. Scroll counts use list offsets at different rendering stages.")
+        print("Base/s shows the prior NSH component update rate.")
     column = "    Base/s" if rates else ""
     print(f"Component      Updates/s{column}   Lowest/s    Gap P95 ms   Max gap ms    Long/total   Callbacks/s")
     for name, row in report["refresh"].items():
@@ -550,7 +561,7 @@ def show_refresh(report):
               f"{row['callbacks_s']:>14.1f}")
     if detail := longest_gap(report["samples"]):
         print(detail)
-    show_graph_usage(report)
+    show_display_details(report)
 
 
 def main():
@@ -560,7 +571,7 @@ def main():
     parser.add_argument("--refresh", action="store_true",
                         help="Measure component updates at the native display cadence after scoring")
     parser.add_argument("--samples", type=int, help="Measured launches after one warm-up (default 5)")
-    parser.add_argument("--baseline", help="Prior JSON report or gpui. Defaults to the last matching local report")
+    parser.add_argument("--baseline", type=Path, help="Prior NSH report (JSON). Defaults to the last matching local report")
     parser.add_argument("--output", type=Path, help="Write a new JSON file instead of the timestamped default")
     args = parser.parse_args()
     if args.history and (args.motion or args.refresh or args.samples is not None
@@ -593,8 +604,6 @@ def main():
                               if k in baseline}
         if args.refresh and comparable_refresh(baseline):
             report["baseline"]["refresh"] = baseline["refresh"]
-            if "refresh_started" in baseline:
-                report["baseline"]["refresh_started"] = baseline["refresh_started"]
         elif args.refresh:
             print("No comparable display passes in the baseline. Comparing standard metrics only.")
     directory.mkdir(parents=True, exist_ok=True)
