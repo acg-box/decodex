@@ -20,54 +20,54 @@
     "answer_display": "automations/upstream/retained-contracts.json#retained_answer_display",
     "local_files": "automations/upstream/retained-contracts.json#retained_presentation.local_file_viewers"
   },
-  "source_baseline": "c4f913d57a5a07c860f470747eec9ef46513e84d",
+  "source_baseline": "1c48bf80c58773e3fd012667fa450b66cd5092c0",
   "source_review_evidence": "automations/upstream/current-review.json",
   "source_review_summary": {
-    "previous_cursor": "730e91b6478516ed97a0416125015bc3671dfa37",
-    "reviewed_commits": 34,
-    "reviewed_through": "c4f913d57a5a07c860f470747eec9ef46513e84d",
+    "previous_cursor": "c4f913d57a5a07c860f470747eec9ef46513e84d",
+    "reviewed_commits": 26,
+    "reviewed_through": "1c48bf80c58773e3fd012667fa450b66cd5092c0",
     "fixed_target_remaining": 0,
-    "selected_source": "c4f913d57a5a07c860f470747eec9ef46513e84d"
+    "selected_source": "1c48bf80c58773e3fd012667fa450b66cd5092c0"
   },
   "qualification": "automations/upstream/qualification.json",
   "artifact": {
-    "source_commit": "c4f913d57a5a07c860f470747eec9ef46513e84d",
-    "source_archive_sha256": "bc50eee8318f19c53992e50e6e32505dce5ac69c51c2751b7c2893a7b63033e8",
+    "source_commit": "1c48bf80c58773e3fd012667fa450b66cd5092c0",
+    "source_archive_sha256": "a2185b042fa4d5cdd4f622fac1ebc6ff580d6ecd7258ee6325a41b83e1d6dfa4",
     "schema_sha256": "3bde6904d507509f331bbd427a4c15717bea8ffd40593610bf0ff9fbd583da6a",
     "components": [
       {
         "path": "CodexCLI.app/Contents/MacOS/codex",
-        "sha256": "5f20b533f2858442f958d9058c5006673d861b180f60dab5c78446496e284573",
-        "bytes": 306904752,
+        "sha256": "e02cf66eb0ad906e8ee82523571d5ff3aa1267e4aed5ac6c8a05238782baa21b",
+        "bytes": 307411824,
         "strict_signature_verified": true,
         "pinned_commit_embedded": true,
         "signature_identifier": "box.acg.decodex.codex-runtime",
-        "cdhash": "45b8aa54a678fcdd409650e1329f285212386b98",
+        "cdhash": "0435959a42f27e1882a8c47e79270cc02cd05b98",
         "matches_prior_signing_team": true
       },
       {
         "path": "bin/codex-code-mode-host",
-        "sha256": "9afaf0c4dbf4d0a70b9a89bfeed87a372788a2f01d91d8ca413ecd219fce8c8e",
-        "bytes": 59429776,
+        "sha256": "7567c4fe98a9b02dab9589eb84d64931834eff4274fc401facce8e1d5cb82e19",
+        "bytes": 59429472,
         "strict_signature_verified": true,
         "pinned_commit_embedded": true,
         "signature_identifier": "box.acg.decodex.codex-code-mode-host",
-        "cdhash": "57379bc979823b3d808fbed4d8b1f1cc78cc6a8d",
+        "cdhash": "b5cc526c4980288888c18c8be60c1637104a9308",
         "matches_prior_signing_team": true
       },
       {
         "path": "bin/codex-exec-server",
-        "sha256": "a41b9251a01ca2fc34cb22561a5f017a58e87a9c8e12197d33abddabd972c99f",
-        "bytes": 79588624,
+        "sha256": "500d5065bb54b1944089994f759eb60f7668bb0dfd170d5dca0d9dab51729b2e",
+        "bytes": 79656304,
         "strict_signature_verified": true,
         "pinned_commit_embedded": true,
         "signature_identifier": "box.acg.decodex.codex-exec-server",
-        "cdhash": "c0090687283031787529d177790a5b957c23054a",
+        "cdhash": "bf5c3cd7396a4fb1a270d69ff0722e59828b0fa8",
         "matches_prior_signing_team": true
       },
       {
         "path": "codex-path/rg",
-        "sha256": "72b7869b129b6786d68b744eebad00d10ed1951746cfdaf968c3c96baf865471",
+        "sha256": "55bc40d2e5c19c36dfe3ce9647e9f121193038f31661789152b9bb64031a631c",
         "bytes": 3829552,
         "strict_signature_verified": true,
         "pinned_commit_embedded": false,
@@ -83,12 +83,12 @@
   "validation": "automations/upstream/qualification.json#decodex_validation",
   "current_delivery": {
     "source_commit_references": [
-      "https://github.com/acg-box/decodex/commit/6d7f05126ba1bd063e0c0854764e00693aec9d6a"
+      "https://github.com/acg-box/decodex/commit/b63b45af02176b2a6a56d05d994068469c50b324"
     ],
     "status": "See native receipts for final-head checks and merge observations."
   },
   "historical_evidence": {
-    "reference": "https://github.com/acg-box/decodex/blob/491a1a73f9b6b57119cfb8f1db966bedd88c56f3/automations/upstream/retained-evidence.json",
+    "reference": "https://github.com/acg-box/decodex/blob/34abdae2b805f1e82b43b1842acc82599709829b/automations/upstream/retained-evidence.json",
     "limits": "Historical evidence qualifies only its original sources, fixtures and artifacts."
   },
   "prompt_revert": "automations/upstream/qualification.json#prompt_revert",
