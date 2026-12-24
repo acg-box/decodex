@@ -5,7 +5,7 @@ description: "Source, native fixture, signed desktop, installation and physical 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-24T05:06:17.928Z
+    at: 2026-12-24T20:23:33.046Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -279,7 +279,7 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-24T03:37:01.750Z" }
+generated: { by: "codex", at: "2026-12-24T20:23:33.046Z" }
 ---
 
 # Upstream integration acceptance boundaries
@@ -329,7 +329,9 @@ The [model catalog test](../../crates/decodex-runtime/src/account_launch/agent_p
 
 The Agent integrations view requests full MCP status for the loaded thread. It follows each page cursor and identifies each server by its name and environment. A connector filter would hide tools from this inventory. [MCP status reader](../../crates/decodex-codex/src/app_server_client/integrations.rs)
 
-The retained MCP fixture reads same-name registrations from two environments through the signed CLI and executor. The voice start fixture checks that V3 calls defer voice selection to the backend and honor managed policy. The cold history fixture reads native turn boundaries and retained tool context before continuing the conversation. The [current qualification](../../automations/upstream/qualification.json) identifies the executions for the selected artifact.
+The [MCP discovery fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_discovery_tests.rs) starts two environments with the signed CLI and executor. Both register a server named `notes`. The test checks that each row reports the correct environment and server identity. Both environments keep their original file systems. This test cannot verify that Codex discards cached plugin data when an executor changes under the same environment ID.
+
+The voice start fixture checks that V3 calls defer voice selection to the backend and honor managed policy. The cold history fixture reads native turn boundaries and retained tool context before continuing the conversation. The [current qualification](../../automations/upstream/qualification.json) identifies the executions for the selected artifact.
 
 The [fork history fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_history_recovery_tests.rs) keeps an intact archive copy of the parent record and shortens the active copy. After restart, an ordinary fork must show the same inherited turns. An attached branch must keep its empty visible history. Neither read can start inference. Only an explicit continuation sends the recovered parent context to the model. This fixture does not damage the SQLite index or test its reconstruction.
 

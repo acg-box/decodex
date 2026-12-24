@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:cd022d43ec522be140d2a7381e9e69a8eea7d7db4b2eeaca60b5a53a69762a8b",
+  "pageVersion": "sha256:38e2de2bbcc0817bc8bc0e3e49a54abbef4d31f55354a3a6cf29f4a50717e2d3",
   "claims": [
     {
       "id": "claim_2dd4ad01dd984b80a22d9cb9c9bfd397",
@@ -2093,10 +2093,20 @@
           "version": "repo-lines-v1:sha256:db82ee6fc267b33b688a1be057b56b4055cdaa213c97298dc8d8e56554cf8ed4:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ3MGQzNzRkMjVmYWRlMzkxOTExYmFkYWFjODBiYjc5ZjY0NTAwNDc3ZTIwZjk3MzgxMjRmN2I0ODg1OTRlNGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE0ZjY3NGEyN2I2NDg2YTcxODlkNDkzNjFlOTI2NTU5MzYwYmYwMDI0MzdlOTM0MTU2NGQ4ZmQ5YmViYzY2YWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQxYmQyMjQ2ODcwOTBhMDMyYTQ1MWI4YTg5YzM4ZmYzYTQzZDZhNDYwNjhjMGFkMWY3Y2JmMTYzZjVmYTY2MTIifQ"
         }
       ]
+    },
+    {
+      "id": "claim_006dac010ea64f82b14f2d6534fcaeaf",
+      "statement": "The MCP discovery fixture uses two fixed executor environments. It checks the identity of each notes server but does not replace an executor under one environment ID or verify plugin cache invalidation after such a replacement.",
+      "evidence": [
+        {
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_discovery_tests.rs#L22-L110",
+          "version": "repo-lines-v1:sha256:18a5f7831e011815e97e58aacfe1038d0da9b0378e1b2a4ad46d456ca73d98f3:eyJzZWxlY3RlZExpbmVDb3VudCI6ODksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg5NThiYjkwMTQ5ZjU1NjQ3NDEyZGYxZDJhOWEzNDg5NDYyMDEzOTllMGUzMzY3MjcxZDRlNjY5ZmYzZjNjMjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyNTk0MjRhMDg0YjJmODEyNWJiMDBiYWE5OWIzYzM2NjA2ZjE1MTBkZDdhNmY1ZWU3NmRhZjFlZmFiYmJmYWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI4ZjM0ODkwZjYzODk3YWU0M2IxMTM0NzU0OGM2YmEwYjRmY2I3OWY4YWUxNDVmMDQ5MDBmZWYwMTQxMTM1NjIifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-24T05:06:17.928Z"
+    "at": "2026-12-24T20:23:33.046Z"
   }
 }
