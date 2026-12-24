@@ -232,10 +232,12 @@ impl State {
 		})
 	}
 
-	pub(super) fn particle(self, seconds: f32, index: usize) -> Particle {
-		let moving = !matches!(self, Self::Idle | Self::Waiting | Self::Attention | Self::Still);
+	pub(super) fn moving_particles(self) -> bool {
+		!matches!(self, Self::Idle | Self::Waiting | Self::Attention | Self::Still)
+	}
 
-		if !moving {
+	pub(super) fn particle(self, seconds: f32, index: usize) -> Particle {
+		if !self.moving_particles() {
 			return Particle { offset: [0., 0.], size: 1., opacity: 0.65 };
 		}
 

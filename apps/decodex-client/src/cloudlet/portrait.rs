@@ -23,9 +23,14 @@ pub(crate) fn graph_portrait(
 			state.pose(seconds, art.held_right)
 		});
 		let blink = computed(move || pose.get().blink);
+		// An idle actor can blink or wave while its particles stay still.
+		let particles = computed(move || {
+			let (state, seconds) = frame.get();
+			(state, if state.moving_particles() { seconds } else { 0. })
+		});
 		let mut sprite = view().absolute().inset_0();
 		for (i, pixel) in art.particles.into_iter().enumerate() {
-			sprite = sprite.child(particle(grid, frame, opacity, pixel, i));
+			sprite = sprite.child(particle(grid, particles, opacity, pixel, i));
 		}
 		sprite
 			.child(piece(grid, pose, opacity, art.cloud, |p| p.cloud, None))
@@ -97,17 +102,22 @@ mod tests {
 		type Props = ();
 
 		fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
-			let seconds = signal(0.);
+			let frame = signal((State::Idle, 0.));
 			view()
 				.w(px(80.))
 				.h(px(64.))
 				.label("Move")
-				.on_press(move || seconds.update(|t| *t = if *t == 0. { 0.4 } else { 2.1 }))
+				.on_press(move || {
+					frame.update(|(state, t)| {
+						*state = State::Working;
+						*t = if *t == 0. { 0.4 } else { 2.1 };
+					})
+				})
 				.child(graph_portrait(
 					"guide".into(),
 					computed(|| (64., 2.)),
 					computed(|| 1.),
-					computed(move || (State::Working, seconds.get())),
+					computed(move || frame.get()),
 				))
 		}
 	}
@@ -138,6 +148,12 @@ mod tests {
 		assert_eq!(layers.len(), 4);
 		assert!(core.component_event(button, EventKind::Press, &EventPayload::None));
 		let moved = core.commit().expect("hand and particle motion");
+		assert!(
+			moved.items.iter().any(|item| {
+				matches!(item, MountItem::ViewStyle { id, .. } if !layers.contains(id))
+			}),
+			"the particles must resume when an idle actor starts working"
+		);
 		assert!(
 			moved
 				.items
