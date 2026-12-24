@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:175389820773825ed33befd40dbc326b801d5856004650a5c6d93c4b73f4a519",
+  "pageVersion": "sha256:571545a2bc04a283b65c452d08ae5ab2751d3bf998cfebb45f75679c1c5b52a7",
   "claims": [
     {
       "id": "claim_b34298a8647a4e0b8653926b7568c5d4",
@@ -139,7 +139,7 @@
       "statement": "Verified OAuth and imported PAT accounts use the same controls across plans. Native entitlement and quota still apply. Decodex excludes administration workflows.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L2771-L2788",
+          "resource": "repo://automations/upstream/retained-contracts.json#L2573-L2590",
           "version": "repo-lines-v1:sha256:26a8027b0b52ca441d7797b0f8d163602c8010d896be18f4dc6d3240a393fd7c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImViMDE5YjZhNjk2MDFiMTU2MmI1OWY0YTI2NWMxYTBhN2I1ZmM1MTJjODlhZjg0YWRjYzI0MTEyZmU5YWZlOTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1ZWYyZmMwZGE5N2Y1MWM1MDQ5YzFjMTNjNjE2YzM4ODY5NDExOTQ4NmIzNGQ4ZWE0NTNjMTRlZDBmMDY0MmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNkZDBhMTNhYzlkY2EwZDE5MzUwMmFkYzY3ZGU2MmJiOTc2Y2FlMmI2YzQ0Mzg2YmJlNThhNDBjZDcyMDlmZTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYzNDJhMGIzZWQ4ZDQ0YmQ4YzA1MmI0YjU4MzZkZDNmOTkyMDcwMGFjMzczMzhiNzI5Zjg4YjAyYjMzZDFlNjEifQ"
         },
         {
@@ -455,6 +455,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T18:20:27.396Z"
+    "at": "2026-12-24T03:37:01.750Z"
   }
 }

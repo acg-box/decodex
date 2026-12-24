@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:1a494df010b68caeee39b26d79436f34041602e410bfd47cfd1a4cc507870027",
+  "pageVersion": "sha256:5507549555922d30c59a6ef5200e1cc0e982acd1e7f76af5fcf22d48b311c881",
   "claims": [
     {
       "id": "claim_43786e7afb4249548ed4fab09e0e4afa",
@@ -129,7 +129,7 @@
           "version": "repo-lines-v1:sha256:a8d8662f627f810d304d9be0d57a2f1685d01dd000dc0ea924070d0dd67ffac3:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI1MzVjOTM2OTk3M2I0NzgzYTAwZTczNTIyNTMzYzdjMGQ5OTcxZWJmNDAzZDc4MmRhOTAzZGFhNjM5NWZiNzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVhOGUwMDRjNDNkNWMwNmYzODYzZjNlZmVmOWUzMjY4OGRmNDcxNzBmMjIyOTYwMDA5YzVhY2IwOGI0NDc1NWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZmMDJjMGEzMzQ1YTQ4Y2VmZTdhMzYzYWQxZGIzOWJmZGM0OTAwNGFmOWJmZTlmMThmOTQ5ZmQ4N2NhNzAwOGQifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/work/relations/data.rs#L466-L526",
+          "resource": "repo://apps/decodex-client/src/work/relations/data.rs#L453-L513",
           "version": "repo-lines-v1:sha256:deb022b2034c08f4152643c9bf43d6d05b8ca82b6896f89b1eb74c343f847333:eyJzZWxlY3RlZExpbmVDb3VudCI6NjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIyMmU4ZDNkNzYxZjMxZWQ3YWI2YTI0YjRlMGMzODJmZGFmNzYwYzRhMDgyYjJiMjU3YTE4MDFhZjIzNzlhMjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRiNjdkZTZlZjkwOTg5MmJjMWViMzgwOTY4YWMyODAxMzVhN2NjY2E5MTQxOWZlNzllZDcwNzg4MjMxNTU3ZGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBlMjQ4OTIwN2EyOTMxMWEyYWJiYmJjYzc0ZWIyZmQ1MTM5NjBlZmQ0ZjJiNmZlZWM1ZWU5NGYxY2U4N2ViMzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImExZDk1ZDY1ZDc1MDFkNTVjNmE4ZjBhMmRmNGM1MjNkOGQzNWJmZjk0YTE5N2RmMzZmM2NmNTE3YjE4MWE4NDEifQ"
         }
       ]
@@ -285,7 +285,7 @@
       "statement": "Native V2 continuation and V1 waits retain native ownership without Ultra; V1 nested Work attribution and V2 nesting explicitly permitted by native configuration are qualified while the V2 default remains direct-only.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L3193-L3198",
+          "resource": "repo://automations/upstream/retained-contracts.json#L2966-L2971",
           "version": "repo-lines-v1:sha256:6d3d1b45b5c7c121f34e0db1209c3c7cd5a04e94598d1207e38fea7b1d5d6d87:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNmE5OWM5MWVkOGY4ZmNkZTc4OTYyMDZmZDM5Y2RlNmYxNDc1OWQ3N2U2OGE1N2NmOGNkY2JiMGI3MTUxZmQwNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiN2VkYWU2MWRhNTgzMGYzNDY3Njg3ODg2MWE2MTVlMWNlYmUwYjU5ZjNhZmZlMWY3NmRkZWUyYTBmNzM4MTcwMSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTk5ZTU3NjZlOGI0Mjk2NjY0ZjAxOWI1NTA2NjQxZmYzM2VkNDIyNzc5YTFjNTA4ZjRiMDM2MjQ1N2RmNjVmZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDM5MjIzZDJkZWJlZTc1N2YwYzlmNzkzMWUzNWU4NTYyNjUyNjdkYjYyNTU4ZTRlOGFjNGUyOWY4OGQxYWUxZCJ9"
         },
         {
@@ -381,8 +381,8 @@
       "statement": "The control acceptance follow-up verified native owner links and exact encrypted delivery for the old venue and lodging helpers. Their own returned messages identified the expected contributions, but prepared-plaintext proof remained unavailable and no inferred Work binding was written.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L3886-L3938",
-          "version": "repo-lines-v1:sha256:482a3cd124f141c018411af1c9b15b63413a068a7097b33ea3cc47cff6c592ec:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQzZTBhYWIxMWFmZWMyN2I0NTg4YmY2ODFmOTEzZjNhZjgwNzQwYTY4NGY5YzI0MzdkZmFhNGVjNGQ2NDRkYzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJmZWEwMmExM2E5ZDAwMmVjZWUxM2ZkMTMzNzNiMWQ2NWZlNWEwYzRiOTI0Mzk4M2UxN2ZkZTEzNDUzYTIyOTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVhZDdlY2Q5ZGUxOTU4OTVlOTcwYWM3ZDIzZWMwOTViYjFhZDEwYTc4YjYwNmI5ODRmYzAzNmE3ZmY1NmNlNjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNjMjU5MzBjZDdjZWVhODkxMWRmYjRkZTE3MmE5OTgwMjI2YzhlZmNmNTU5MTk1OGVjZmVlMDU0NmU0ZWU4ZjQifQ"
+          "resource": "repo://automations/upstream/retained-contracts.json#L3622-L3673",
+          "version": "repo-lines-v1:sha256:8073c6320907a7bfb00f2f544498133bc8df82becbfdbf7fc92b965ba5f639a3:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQzZTBhYWIxMWFmZWMyN2I0NTg4YmY2ODFmOTEzZjNhZjgwNzQwYTY4NGY5YzI0MzdkZmFhNGVjNGQ2NDRkYzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJmZWEwMmExM2E5ZDAwMmVjZWUxM2ZkMTMzNzNiMWQ2NWZlNWEwYzRiOTI0Mzk4M2UxN2ZkZTEzNDUzYTIyOTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVhZDdlY2Q5ZGUxOTU4OTVlOTcwYWM3ZDIzZWMwOTViYjFhZDEwYTc4YjYwNmI5ODRmYzAzNmE3ZmY1NmNlNjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNjMjU5MzBjZDdjZWVhODkxMWRmYjRkZTE3MmE5OTgwMjI2YzhlZmNmNTU5MTk1OGVjZmVlMDU0NmU0ZWU4ZjQifQ"
         }
       ]
     },
@@ -489,11 +489,11 @@
       "statement": "Archive retires the conversation from active navigation, disables retry controls and stops a matching local voice session. It preserves drafts until confirmed deletion.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L1813-L1837",
+          "resource": "repo://apps/decodex-client/src/client.rs#L1817-L1841",
           "version": "repo-lines-v1:sha256:b1a55b2c61a2b9e5def1bcc6c29e63a440fea91f724167797b0809b5a1887791:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVhMjkwMTQ0ZmNlMjUwYTJmZjAwZDA0MDhhMWZhMjRlM2Y2YzU5MmE3MjRhODA5NzVhYmFhMDVmYWZkMmI5NmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRjYjNkM2JhNWExNmNkMDY2ZjY1MTk1MTRmZWQwMmE2YzhjYTE2ZWQzNjdiMWRlYTM0MjgwYmUyYTU3NGY3ZmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBkMTk3ODI1NmUxMTIzM2Q0MmYyOWE5NjI0ZTY3NGJiZGExZTFiZWNjNmVmZGQ0NDI3MGQ3NDE1OGRlMGRmMmIifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L656-L693",
+          "resource": "repo://apps/decodex-client/src/client.rs#L660-L697",
           "version": "repo-lines-v1:sha256:e8209b1c2e6f6a839d2d7092fd458579e30e7b83bebf188ef799003ec2a825a7:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ2NTZhZDUzZTZmNWQzMzM5OGM3ZDdmMzJmNmU4YjdkODdkMjgxOTI3MWMyNTQ0MjgyMGEyOGM5MWQwNWRlZjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE3ZmY2NTY5YjgyMzE0NDIxYWQzNmJhNmEwMGRiNTNiMjQ4MWI2Mzc3OWE0ODZkY2Q5NTFiY2IyMGQwOWVhZDAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZiZGY4Y2Q2YWZlZDBiOTdhM2M5NGRhNTQ4N2ZmNzM0MWExMTUxMGYyNWRiOWE2NGMwOTdhM2NkZjNmN2Y2NzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUxNjU3MmZiNjA1MThkNzZkNTViMzE5MTgyZTI0ZTQxMTQ1NDc2NGE1ZDBkMzQzYjYwODE1NzNjNWUzNTQxM2UifQ"
         },
         {
@@ -609,7 +609,7 @@
       "statement": "First use of the built-in Assistant can create its idle identity and role via the local service without a model request or an initial user message.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L721-L731",
+          "resource": "repo://apps/decodex-client/src/client.rs#L725-L735",
           "version": "repo-lines-v1:sha256:5ddacac1840b4c670dfc61bda4489a870811762ca89a1c64bbea4f1c3c62c710:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVlOWY3NDRkNzUxZTEyMzBmNDJjOTEyOTM0MGFlZDMxMTZjY2E1ZTE0MWUyMjE0YWRjODRiMzEyNzNiYzUxMzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI3ZDgyMzIyMWU1MDVhYWIwOTA5MWU2N2EzNDBmYzA5MTgyNTI2NWJlY2Q0YjlkOGFiNTFmMGFhYWZlNWVlMGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU3MWMyZjYyNTA4Yzg1YmVkOGRmODdlOWUyNWUzM2FlZmQ1NmRkMDk3YWQyMTY1MTljNjY1YTcwZjk5NWRjZWIifQ"
         },
         {
@@ -663,11 +663,11 @@
       "statement": "On confirmed deletion the service removes conversation content and retains independent Work references. The client removes matching draft, transcript and reference state after confirmation, keeping unrelated drafts intact.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L1686-L1755",
+          "resource": "repo://apps/decodex-client/src/client.rs#L1690-L1759",
           "version": "repo-lines-v1:sha256:366152379690f57bec5d494a3404ec3037faa4764fa4ffd4795af695ffdfb181:eyJzZWxlY3RlZExpbmVDb3VudCI6NzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI2OWYzZmFjNTNlZDk3NTRiZDlkNzY2OWUzMTRhZjBiMzMyYTAyOTlmMzQ0ZWYwMmMyNmJkY2JhYjAxY2ZkOWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIwZTRjZTEwZTMzN2FjM2EwNjk1MmFjZDIzMTBmNThhM2UwZjgyOTRkMTg2NWEwMGFlMzU0YWVmN2MzYWQ3NWMifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L498-L539",
+          "resource": "repo://apps/decodex-client/src/client.rs#L502-L543",
           "version": "repo-lines-v1:sha256:2d67f4e4bb9cc8c3ea9daa445cf34c89f5c8118d8c19e7226296232b07691e95:eyJzZWxlY3RlZExpbmVDb3VudCI6NDIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZhYjE5OTgxY2E4OWRlYWE2NjczYzc0ZGQwNDUxZjExZTAzMGRiOTg3ZGQzMTBkMDQzZDYzMGViNGI1MGExYWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU4N2Q1NTFiNjc4ZGJiYjk1NTg4Mzc4ZjUwYmJmMTdhMGQ5MzdjODI5OTY1NWViNmI2YTBkMjRiMTM5ZmVjZjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU0MGI3YjYwZjY4YjNhYTU3MWY2YmM4ZjFmNjZkNzFhZjhmODk5YmQ3YmJjYmM0MGYzNTg4ZjdkZGMwZTJjMjYifQ"
         },
         {
@@ -841,6 +841,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T04:56:08.007Z"
+    "at": "2026-12-24T03:37:01.750Z"
   }
 }

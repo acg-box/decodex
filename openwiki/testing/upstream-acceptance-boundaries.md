@@ -5,7 +5,7 @@ description: "Source, native fixture, signed desktop, installation and physical 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T16:33:36.483Z
+    at: 2026-12-24T03:37:01.750Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -27,6 +27,8 @@ sources:
     resource: repo://apps/decodex-client/src/tabs/options.rs
   - id: openwiki-source-6a9ce9ff937109b829e63617
     resource: repo://apps/decodex-client/src/timeline/find/context.rs
+  - id: openwiki-source-6cff318b5b56d90e89d4c014
+    resource: repo://apps/decodex-client/src/timeline/rich_text.rs
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
     resource: repo://automations/upstream/prompts/maintainer.md
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
@@ -161,6 +163,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/global_guardian.rs
   - id: openwiki-source-a7886792ad3e47b8e1afb7fa
     resource: repo://crates/decodex-runtime/src/agent/guardian_details.rs
+  - id: openwiki-source-c128f93c524a45d623373bc4
+    resource: repo://crates/decodex-runtime/src/agent/observations.rs
   - id: openwiki-source-283a40a004fda23504fad7e1
     resource: repo://crates/decodex-runtime/src/agent/result_messages.rs
   - id: openwiki-source-1a6e9328d4cd6c8e5904f167
@@ -275,7 +279,7 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
+generated: { by: "codex", at: "2026-12-24T03:37:01.750Z" }
 ---
 
 # Upstream integration acceptance boundaries
@@ -284,7 +288,7 @@ The current qualification covers only its named CLI, helpers and affected consum
 
 ## Desktop cutover checks
 
-The GPUI counts below record behavior before the macOS cutover. Use [the current client checks](../operations/commands-and-validation.md#focused-checks) for NSH. Verify the same user outcome in the app with a separate profile. Record the client revision, runtime identity and provider type separately. A loopback provider exercises the transport but cannot establish model quality, entitlement or provider billing.
+The [archived desktop evidence](https://github.com/acg-box/decodex/blob/491a1a73f9b6b57119cfb8f1db966bedd88c56f3/automations/upstream/retained-contracts.json) identifies the original client, test selectors and file hashes. Those desktop checks predate the macOS cutover. Use [the current client checks](../operations/commands-and-validation.md#focused-checks) for NSH. Verify the same user outcome in the app with a separate profile. Record the client revision, runtime identity and provider type separately. A loopback provider exercises the transport but cannot establish model quality, entitlement or provider billing.
 
 ## Separate evidence levels
 
@@ -455,7 +459,7 @@ The approved views add native memory inspection, collaboration reply/contributio
 | Exact-artifact usage fixture | Two controlled responses across native process restart retain input 30/output 6 and two native durations without counting cumulative usage twice. This does not measure live-provider billing. |
 | Local collaboration regressions | Saved local answers use exact Agent/thread/question identity. Delivery, receiving-turn completion and resolution stay distinct. Independent request repair cycles retain their own immutable instruction and assessment. Unknown external answer bodies remain unknown. |
 | Local usage regressions | Exact Agent/thread/turn identities deduplicate retained totals after store reopen. Missing usage remains unknown; turns linked to several Works are excluded from Work totals. Preview limits do not limit aggregate totals. |
-| Historical GPUI regressions | Four selected tests check exact memory copy, draft preservation and binding invalidation, answered-question sources, separate repair cycles and usage labels/limits. They establish fixture interaction, not installed-app acceptance. |
+| Historical desktop regressions | Four selected tests check exact memory copy, draft preservation and binding invalidation, answered-question sources, separate repair cycles and usage labels/limits. They establish fixture interaction, not installed-app acceptance. |
 
 The full workspace run passed 2,998 tests and skipped 1,222. It preceded one added memory copy/display test; the later four-test UI cohort includes that test. Two exact-artifact native tests, four selected UI tests and 28 Python tests passed, with zero unmatched native/UI selectors. Strict Clippy passed for five changed packages; formatting and the schema59/90-table database gate passed. The gate inventory was repaired to match the existing canonical migration ledger; no migration was added.
 
@@ -467,13 +471,13 @@ A Work result or delivery identifies a linked native turn; it does not prove tha
 
 This section records the historical manual popover, which is now removed. The [original separate-question record](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json#quick_separate_questions) identifies source `b26ecc90d27116263afd8312ac1b8f54efe97699`, the retained UI contract, exact test names, commands and source/test-artifact digests.
 
-The focused cohort passed 28 tests: 17 sampling and suggestion checks plus 11 rich-text selection checks, with 1,176 skipped and no unmatched selector. It covers direct toolbar and response entry, selected excerpts, draft and reading-position preservation, Escape, stale-source rejection, Unicode excerpt bounds, separate suggestion results and one-request readback. These are GPUI TestPlatform and loopback-wire checks.
+The historical cohort passed 28 desktop and loopback tests. It checked selection, draft preservation, stale sources, cancellation and one-request readback. The [archived record](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json) retains the build limits.
 
-That historical build used `gpui_platform/runtime_shaders` because the host lacked the Metal Toolchain. The default-build gap and the existing archive-renderer Clippy violation were resolved in [PR 2570](https://github.com/acg-box/decodex/pull/2570). The Side chat check below also passed the default build and strict GPUI Clippy. This does not turn the historical run into a default-build result.
+The original popover run used a different build configuration. [PR 2570](https://github.com/acg-box/decodex/pull/2570) resolved the default-build and lint issues separately.
 
 ## Side chat question actions
 
-Current client checks cover Unicode excerpts, preservation of existing drafts and a change of source before the side chat is ready. Check the selected text and destination again after navigation. The earlier GPUI and loopback-wire fixtures do not establish installed NSH behavior, live inference, latency or provider cost. Native sampling has separate tests.
+Current client checks cover Unicode excerpts, preservation of existing drafts and a change of source before the side chat is ready. Check the selected text and destination again after navigation. The earlier desktop and loopback-wire fixtures do not establish installed NSH behavior, live inference, latency or provider cost. Native sampling has separate tests.
 
 The [original Side chat question-entry receipt](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json#side_chat_question_entry) records a separate real-provider check in an isolated, signed debug preview. Response and selection actions staged unsent references. A child answered a source-only marker, then retained a child-only marker through continued questions, tab closure and a GUI restart. The retained child reopened from the Side chats list. The source draft remained intact. The header plus opened an empty child with no model turn.
 
@@ -485,7 +489,7 @@ Affected tests, strict lint, formatting and checkpoint checks passed. The option
 
 Title regressions cover bounded Unicode metadata, credential rejection, recent-message prompt bounds, duplicate completion coalescing and cancellation of older jobs. The shared message reader excludes raw tool and reasoning frames; title reads also exclude explicit commentary. Database checks retain the title through reopen, count completed user exchanges, reject foreign bindings, preserve Agent identity, and keep title observations out of transcript pages.
 
-The historical GPUI checks kept Main fixed, shared topics with the browser and sidebar, updated Side chat labels after a new topic, and preserved Agent identity. The native adapter checks private event routing, overflow, cancellation, cleanup and manual-name invalidation before a guarded write. A private user-message frame must leave a foreground question guard live, while foreground events still reach the public stream. The opt-in native recap fixture exercises the shared structured path with both legacy and paginated history. It performs a guarded native rename, verifies that settings and the completed Recap remain current, then verifies that new user input invalidates the Recap. These tests do not judge title quality for every model or language.
+The historical desktop checks kept Main fixed, shared topics with the browser and sidebar, updated Side chat labels after a new topic, and preserved Agent identity. The native adapter checks private event routing, overflow, cancellation, cleanup and manual-name invalidation before a guarded write. A private user-message frame must leave a foreground question guard live, while foreground events still reach the public stream. The opt-in native recap fixture exercises the shared structured path with both legacy and paginated history. It performs a guarded native rename, verifies that settings and the completed Recap remain current, then verifies that new user input invalidates the Recap. These tests do not judge title quality for every model or language.
 
 For fresh model-quality acceptance, use an isolated product and native home with a supported account. Complete one user exchange and inspect the generated native title. Complete seven exchanges on the same topic and verify that a successful review keeps it. Complete seven exchanges on a sustained new topic and verify that the next successful review changes it. Reopen the service and verify persistence, unchanged Agent identity, fifteen source turns and no unresolved title events. Keep real-provider results and artifact identities in the delivery receipt, separately from synthetic checks.
 
@@ -493,17 +497,17 @@ Offscreen header captures can check Main, Side chat topics and narrow tab geomet
 
 ## Side chat tab qualification
 
-The [original Side chat record](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json#side_chat_tabs) binds source `84349473fc6cb1402f6962d49b86d3eeeacd097f` to exact source and artifact hashes, commands, test identities and limits. Nineteen selected GPUI checks passed, with 1,191 skipped and no unmatched selector. The checks cover confirmed attachment grouping, source changes, draft and viewport preservation, close and reopen behavior, narrow-header geometry and the attached confirmation boundary.
+The [original Side chat record](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json#side_chat_tabs) binds source `84349473fc6cb1402f6962d49b86d3eeeacd097f` to exact source and artifact hashes, commands, test identities and limits. Nineteen selected desktop checks passed, with 1,191 skipped and no unmatched selector. The checks cover confirmed attachment grouping, source changes, draft and viewport preservation, close and reopen behavior, narrow-header geometry and the attached confirmation boundary.
 
-The default application build, strict GPUI Clippy across all targets and features, Rust formatting and whitespace checks passed. Offscreen synthetic captures cover dark, light and narrow header layouts. Each capture uses an explicit system-temporary draft root that is removed afterward. The fixture has no connected profile; its storage warning and clipped full-content capture do not qualify ordinary conversation storage or complete responsive layout. A separate GPUI assertion checks the header at a 650-point viewport.
+The default application build, strict desktop Clippy across all targets and features, Rust formatting and whitespace checks passed. Offscreen synthetic captures cover dark, light and narrow header layouts. Each capture uses an explicit system-temporary draft root that is removed afterward. The fixture has no connected profile; its storage warning and clipped full-content capture do not qualify ordinary conversation storage or complete responsive layout. A separate desktop assertion checks the header at a 650-point viewport.
 
 This presentation reuses the retained attached-fork runtime qualification. No native or upstream test was executed for this batch, and no runtime artifact, helper, schema or review cursor changed. The selected upstream protocol, processor and two attached-thread test bodies were read. Neither these reads nor the offscreen captures establish live-provider, physical-keyboard, installed-app, latency or performance acceptance. No application installation or release was performed.
 
 ## Current desktop feedback qualification
 
-The [reply link hint](../architecture/conversation-presentation.md#prose-links-and-formulas) had separate pre-cutover host parsing and GPUI checks. They cover target replacement under a stationary pointer, scrolling, entry delay, selection and explicit opening. See `reply_link_host_preview` in [the retained qualification](../../automations/upstream/qualification.json) for the exact tests. This scope excludes installed macOS window behavior and the final destination after a redirect.
+NSH owns [reply link hints](../architecture/conversation-presentation.md#prose-links-and-formulas). Check pointer movement, scrolling, selection and explicit opening in the current client. The archived host checks cannot establish the final destination after a redirect.
 
-`desktop_feedback_scope` in the [original portable evidence index](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json) qualifies the selected conversation changes at source `cfa54c6f2689cf5b2f4e1f09afbcc1664396eb31`. The cohort executed 25 distinct Decodex tests: 19 GPUI and six runtime projection tests, with no unmatched selector. Four upstream test functions were read; no upstream suite was executed. A function-level comparison with the original dispatcher reproduces the reconnect waiting failure, and the repaired source passes with the original key, pending-approval pause and later-edit preservation.
+`desktop_feedback_scope` in the [original portable evidence index](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json) qualifies the selected conversation changes at source `cfa54c6f2689cf5b2f4e1f09afbcc1664396eb31`. The cohort executed 25 distinct Decodex tests: 19 desktop and six runtime projection tests, with no unmatched selector. Four upstream test functions were read; no upstream suite was executed. A function-level comparison with the original dispatcher reproduces the reconnect waiting failure, and the repaired source passes with the original key, pending-approval pause and later-edit preservation.
 
 The 25 test assertions passed. One pure layout-state case received a nextest process-cleanup marker in the combined run; its exact isolated repeat passed without the marker. The exit-delay cause remains unmeasured. Four affected Rust packages passed repository Clippy deny flags with all features and targets. Nightly format, 14 architecture/gate tests and the menu-bar Swift build passed.
 
@@ -513,27 +517,27 @@ The standalone Codex startup-configuration diagnostic capability and its dedicat
 
 ## Conversation-list branch qualification
 
-The original list entry was delivered in [PR #2559](https://github.com/acg-box/decodex/pull/2559). The `conversation_list_branch` entry in the [original portable evidence index](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json) binds source `5f2fbffac0a5590affd76dcdc3bc73ff83b3cefe` to eight executed GPUI tests with zero unmatched selectors. They check the latest completed turn, its own user input, exact source identity, unmanaged-row refusal, draft preservation, cancellation and the existing explicit native branch confirmation without sending input. Strict GPUI Clippy and nightly formatting passed.
+The original list entry was delivered in [PR #2559](https://github.com/acg-box/decodex/pull/2559). The `conversation_list_branch` entry in the [original portable evidence index](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json) binds source `5f2fbffac0a5590affd76dcdc3bc73ff83b3cefe` to eight executed desktop tests with zero unmatched selectors. They check the latest completed turn, its own user input, exact source identity, unmanaged-row refusal, draft preservation, cancellation and the existing explicit native branch confirmation without sending input. Strict desktop Clippy and nightly formatting passed.
 
 This change adds a Decodex entry and reuses the retained native fork contract within its recorded limits. Relevant upstream protocol and implementation were read; the active-turn rejection test was inspected only in part. No upstream tests or exact-artifact native tests ran in this batch. The runtime selection and source-review cursor did not change. Physical keyboard behavior, app startup, installed-app and live-provider acceptance remain unmeasured. No installation, release or schedule activation occurred.
 
 ## List status filter qualification
 
-The `status_list_filters` entry in the [original portable evidence index](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json) binds source `5c95cf7a8c283369e14b6de9c171d3bc563bbb9c` to five executed GPUI checks with zero unmatched selectors. Three click-through fixtures check combined status, Project and search filtering, changed native status labels, separate Work/conversation choices, exact row opening and retained drafts. Two existing browser regressions check preview reuse and opening closed work without losing other drafts. Strict GPUI Clippy with all features and targets, nightly formatting and whitespace checks passed.
+The `status_list_filters` entry in the [original portable evidence index](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json) binds source `5c95cf7a8c283369e14b6de9c171d3bc563bbb9c` to five executed desktop checks with zero unmatched selectors. Three click-through fixtures check combined status, Project and search filtering, changed native status labels, separate Work/conversation choices, exact row opening and retained drafts. Two existing browser regressions check preview reuse and opening closed work without losing other drafts. Strict desktop Clippy with all features and targets, nightly formatting and whitespace checks passed.
 
-The fixtures use GPUI TestPlatform and synthetic snapshots. They do not start a service or native process or write host preferences. Production preference persistence reuses the existing macOS NSUserDefaults owner; a physical application restart and installed UI were not exercised. No native artifact, upstream test, live provider, installation, release or schedule activation is qualified by this presentation change. The source-review cursor and selected runtime remain unchanged.
+The archived tests used synthetic snapshots. They do not start a service or native process or write host preferences. Production preference persistence reuses the existing macOS NSUserDefaults owner; a physical application restart and installed UI were not exercised. No native artifact, upstream test, live provider, installation, release or schedule activation is qualified by this presentation change. The source-review cursor and selected runtime remain unchanged.
 
 ## Native history, resources and estimate qualification
 
-The `history_resource_cost` entry in the [original portable evidence index](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json) retains the exact source, commands, test identities, selected component/helper digests and qualification limits for items 35, 43, 67 and 72. It separates 19 distinct qualified Rust checks, two Menu Bar tests and 14 existing architecture/gate checks from four upstream test bodies read but not executed. Strict Clippy for the five affected packages and nightly formatting passed. The prior cohort retains its source and behavior limits. One added UI regression first reproduced an unavailable navigation action, then passed with exact current-thread admission and reference copying; strict GPUI Clippy passed again for this repair.
+The `history_resource_cost` entry in the [original portable evidence index](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json) retains the exact source, commands, test identities, selected component/helper digests and qualification limits for items 35, 43, 67 and 72. It separates 19 distinct qualified Rust checks, two Menu Bar tests and 14 existing architecture/gate checks from four upstream test bodies read but not executed. Strict Clippy for the five affected packages and nightly formatting passed. The prior cohort retains its source and behavior limits. One added UI regression first reproduced an unavailable navigation action, then passed with exact current-thread admission and reference copying; strict desktop Clippy passed again for this repair.
 
-One Rust check runs the exact selected native artifact in a system-temporary private store with two synthetic Responses turns. It checks an exact same-turn history anchor, matching registered resource owners, archived filtering and an empty unmatched lookup. The lookup makes no additional model request. A reusable repository fixture preserves this proof after local logs are removed. Socket and GPUI checks separately cover opaque continuations, source changes, selected-child identity and collapsed output counts.
+One Rust check runs the exact selected native artifact in a system-temporary private store with two synthetic Responses turns. It checks an exact same-turn history anchor, matching registered resource owners, archived filtering and an empty unmatched lookup. The lookup makes no additional model request. A reusable repository fixture preserves this proof after local logs are removed. Socket and desktop checks separately cover opaque continuations, source changes, selected-child identity and collapsed output counts.
 
 At that qualification, the selected native source was `33d306d457a4632b22bebf214e0c25d91f90f6e8`. CLI and helper digests were read back, and its experimental schema was generated again. This is no runtime migration or source cursor advance. The tests do not establish live provider billing, full account usage, cross-store discovery, historical upload search or packaged Menu Bar interaction. Installed-app acceptance stays separate. That historical batch did not install or release an application or resume the paused automation.
 
 ## Native item navigation presentation repair
 
-The `history_anchor_navigation` entry in the [original portable evidence index](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json) binds source `af989d83632b50adc83c420ddc60778cfd7b0885` to 19 executed GPUI checks: six item-navigation cases, four existing Find cases and nine viewport cases. All passed, 1134 tests were skipped, and each of the three selectors matched. The ordinary-message button regression first failed on the completed main baseline with only the new test overlaid, then passed after repair. Strict GPUI Clippy with all features and targets, nightly format and whitespace checks passed.
+The `history_anchor_navigation` entry in the [original portable evidence index](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json) binds source `af989d83632b50adc83c420ddc60778cfd7b0885` to 19 executed desktop checks: six item-navigation cases, four existing Find cases and nine viewport cases. All passed, 1134 tests were skipped, and each of the three selectors matched. The ordinary-message button regression first failed on the completed main baseline with only the new test overlaid, then passed after repair. Strict desktop Clippy with all features and targets, nightly format and whitespace checks passed.
 
 Rendered and same-UID wire fixtures cover direct loaded-item location and temporary unfolding, exact unloaded turn/item reads in the main transcript, native continuation cursors, failed-page retention, a fixed return action, the prior scroll offset, retained drafts, selected-child identity and late-source rejection. For the current client, check the [context reader](../../apps/decodex-client/src/timeline/find/context.rs) and the original draft separately. Item pages remain bounded and separate from canonical timeline ordinals. Find and Latest return to the ordinary conversation.
 
@@ -607,7 +611,13 @@ The same model-error probe checks `policy_capacity_unavailable` over HTTP 503 an
 
 These local tests use synthetic transport. For a runtime change to incomplete responses or final recording, also qualify the selected native runtime. Count provider requests and inspect the terminal status for ordinary sampling and compaction. Cover SSE and WebSocket responses, and keep interrupted-response and content-filter controls separate. Use the upstream regression test to check input that arrives while a turn records its final batch. Keep these results separate from installed-app acceptance.
 
-Keep reported spending and current context separate. The Agent stores cumulative token counters and derives turn usage from their differences. Context comes from the native last-request counters. Keep provider-reported spending separate from native context estimation. The native owner retains the last usable usage boundary and counts later retained reasoning for automatic compaction, including incomplete and usage-less responses. Missing or malformed usage must not become an estimated charge. The `installed_unreported_reasoning_triggers_compaction_before_continuation` regression in `agent_process_native_unreported_usage_tests.rs` checks incomplete responses with and without usage and a completed response without usage. It verifies compaction before continuation and the resulting native checkpoint. In the original qualification, the old artifact failed the first scenario and the candidate passed all three. Compare the previous component and the proposed component with the same fixture when this consumer is affected.
+Keep reported spending and current context separate. The Agent stores cumulative token counters and derives turn usage from their differences. Context comes from the native last-request counters. Keep provider-reported spending separate from native context estimation. The native owner retains the last usable usage boundary and counts later retained reasoning for automatic compaction, including incomplete and usage-less responses. Missing or malformed usage must not become an estimated charge. The `installed_unreported_reasoning_triggers_compaction_before_continuation` regression in `agent_process_native_unreported_usage_tests.rs` checks incomplete responses with and without usage and a completed response without usage. It verifies compaction before continuation and the resulting native checkpoint. Compare the previous component and the proposed component with the same fixture when this consumer is affected.
+
+## Token usage and compaction progress
+
+A token count can change when Codex trims audio history. The [runtime](../../crates/decodex-runtime/src/agent/observations.rs) records token usage separately from the completion of a `contextCompaction` item. Use the item events to verify a compaction. A token update alone cannot confirm it.
+
+The [automatic compaction fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_compaction_tests.rs) checks that the start and completion events have the same turn and item IDs. It restarts the server, checks the replayed usage and continues from the checkpoint. This scenario uses text. For audio trimming, check the separate [source review](../../automations/upstream/current-review.json).
 
 ## Failed compaction and cold resume
 
@@ -667,7 +677,7 @@ Settings tests cover the shared configuration contract, not a separate local com
 | --- | --- |
 | `context_preferences_tests` | Omitted values use native `defaultEnabled`; explicit effective configuration wins; a threshold-only async table does not itself enable the feature; only a versioned boolean edit for the two supported preferences is admitted |
 | `context_settings_bind_source_version_and_report_uncertain_readback` | A changed source or stale review cannot write; async tables retain their threshold; saved user off remains distinct from an effective project override; failed readback does not trigger another write |
-| `context_picker_sends_once_then_reads_effective_override_after_lost_reply` | The legacy GPUI check sent once. The lost reply led to a settings read and uncertain feedback instead of automatic replay |
+| `context_picker_sends_once_then_reads_effective_override_after_lost_reply` | The legacy desktop check sent once. The lost reply led to a settings read and uncertain feedback instead of automatic replay |
 | `installed_native_context_preferences_share_config_and_preserve_thresholds` | The named native binary, production launch arguments and an isolated home share one config file; omitted values match the native catalog; explicit off, boolean/table forms, threshold preservation and stale manual-edit refusal are checked |
 
 The last fixture requires `DECODEX_TEST_CODEX_BINARY` and is ignored by default. Its name does not establish installed-app acceptance. It reads and writes only its system-temporary configuration. The preferences apply to new conversations; loaded conversations keep their settings. No configuration fixture establishes a real-provider speed or cost benefit.

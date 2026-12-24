@@ -5,7 +5,7 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T18:20:27.396Z
+    at: 2026-12-24T03:37:01.750Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -121,12 +121,12 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-23T18:20:27.396Z" }
+generated: { by: "codex", at: "2026-12-24T03:37:01.750Z" }
 ---
 
 # OpenWiki quickstart
 
-Start with the [product direction](decisions/product-direction.md) and [desktop layout](architecture/desktop-workspace.md). The active macOS app is the Rust NSH client in `apps/decodex-client`. The workspace and menu bar share one process. The separate local service owns product data, credentials and Codex connections. Older pages that name GPUI describe the previous client. Check the current code before using those paths or relying on a specific control.
+Start with the [product direction](decisions/product-direction.md) and [desktop layout](architecture/desktop-workspace.md). The active macOS app is the Rust NSH client in `apps/decodex-client`. The workspace and menu bar share one process. The separate local service owns product data, credentials and Codex connections.
 
 ## Project, Agent and Work
 

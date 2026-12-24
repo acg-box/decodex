@@ -5,7 +5,7 @@ description: "The Rust and NSH client decision, macOS cutover, account preservat
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T18:20:27.396Z
+    at: 2026-12-24T03:37:01.750Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -81,7 +81,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-23T18:20:27.396Z" }
+generated: { by: "codex", at: "2026-12-24T03:37:01.750Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -92,7 +92,7 @@ The ownership and workflow sections describe the current implementation. Use the
 
 ## Client architecture and macOS cutover
 
-**Decision.** Use one Rust client built with [Longbridge Native Shell](https://nsh.dev/docs/rust/) (NSH). Use its AppKit backend directly. This gives us one component model for conversation lists, selectable text and streaming Markdown. Keep the platform code needed for window behavior, sound, accessibility and system materials. Do not ship a second GPUI client, a GPUI compatibility renderer, a JavaScript runtime or a separate SwiftUI implementation. The active executable is `decodex-client`. It uses the Rust NSH crates and the macOS backend. See [Desktop workspace](../architecture/desktop-workspace.md) for layout ownership. The toolkit choice does not certify visual parity.
+**Decision.** Use one Rust client built with [Longbridge Native Shell](https://nsh.dev/docs/rust/) (NSH). Use its AppKit backend directly. This gives us one component model for conversation lists, selectable text and streaming Markdown. Keep the platform code needed for window behavior, sound, accessibility and system materials. Keep one rendering path. Do not add a compatibility renderer, a JavaScript runtime or a separate SwiftUI implementation. The active executable is `decodex-client`. It uses the Rust NSH crates and the macOS backend. See [Desktop workspace](../architecture/desktop-workspace.md) for layout ownership. The toolkit choice does not certify visual parity.
 
 Only macOS is in scope for this cutover. Windows, iOS, iPadOS and other clients are future plans. Keep device-specific interaction separate from the service. The current service accepts local clients of the same OS user. A remote profile cannot open a session. Future device access needs its own pairing and authorization design.
 

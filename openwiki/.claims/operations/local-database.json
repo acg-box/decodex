@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b4705e5de0ada236ff3911fbe90d50f938e265622f7e8a9ce7c4c83855de3619",
+  "pageVersion": "sha256:d2a2a0945554f2a9459e3248437c462351b1c3cc8235a989b2ca15e1d77872f8",
   "claims": [
     {
       "id": "claim_e8d1527490f540cdafcbe921403c8c3c",
@@ -323,7 +323,7 @@
       "statement": "After confirmed deletion of all owned native contexts, the database purges conversation-local content with SQLite secure_delete and a WAL checkpoint; the desktop removes saved drafts and history caches, while content-free deletion receipts preserve idempotence.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L1686-L1812",
+          "resource": "repo://apps/decodex-client/src/client.rs#L1690-L1816",
           "version": "repo-lines-v1:sha256:5d68169611a004822e58502c0aa81444a7f937f4d579389edd3a644a899e65ec:eyJzZWxlY3RlZExpbmVDb3VudCI6MTI3LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJiNjlmM2ZhYzUzZWQ5NzU0YmQ5ZDc2NjllMzE0YWYwYjMzMmEwMjk5ZjM0NGVmMDJjMjZiZGNiYWIwMWNmZDlhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJmMzViNGZkNmIxNzA0YTM3YWM0YmI0MTRjYTNmZjdmNTExMDZhYmE1ZTAxODU3ZTkzNmRiNDM5ZmUwODc2NDM1IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI4MDgyYWZjM2UxZDJmNDg2NDAwODA2YWU1ZTA0OGRkNmE2OTQ0YjhkOTAxMTgyODZlMGE4NzM5ZTI2M2IyMzQ5IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIxYWQ2NDEyYjU5ZTllYjM3MjcyMjEyNGQ2NTkxYThlZTRmM2Y1OWI5MzQyNTMyNmI3NTVkMzVhMWQ4Y2RkZGZhIn0"
         },
         {
@@ -405,7 +405,7 @@
           "version": "repo-lines-v1:sha256:d371a39454856738760e38f5a33100ba7f5718af98aa603ed224764c9f7ff495:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFhYjE1NWQ4YzI4MTI3MWRiMTg0ZmM4ZmVjZTY3YzNlYTJiMjY2ZDJjOTYxOTgxOWVmZGNlMTZkNGMxNzEzZGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkYzNiYmEzMzFkN2Y0OWFhZGU2MjA0NWRjNjZhMmZkZWE3MTJlZjk1YTIzOTRiNTAyMDFlOTM5YTU0NmI5YjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRkMWMzZDM3YmE1ZDNlYWY2ZDhiOGE0ZmUwMDVkYTM2ZWVkNWNiYjQ3YTNjZWJjY2JlODNiMWExODRiYjMyMzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgzYjVjNGY1YmQ3MzI2ODNjNzYxOTQxNDljZGM0NjkxZDI2MjVkYzgyNTZlOTA4ZDA3MGEwNjU3OWEwZDIzOWIifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/work/overview/inspector.rs#L496-L540",
+          "resource": "repo://apps/decodex-client/src/work/overview/inspector.rs#L483-L527",
           "version": "repo-lines-v1:sha256:9ed9a5ddfd806e6c46758509435a6e0f40bf13761c203f81b16fafcf0b060c4c:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRjZGU1ZGE2ODg1NmE0NjdlMGNkYWVmMTI0ODJmYzkyMjJiMTlmNzI0ZGM2YTRjM2ZkZGZmZDkzMGNhODgyZDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ0MGFkMjY3NjZmYTVjOTUzZDk3YjdhZTM2ZTI2NzVjMjY4YjRjYjVmM2ZmMTg4ZTFmYmY5ODU2YzkzZjBhMTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA0MjBmNTMxZDdiMTg0NWI1YWYzMWJlNzZjMWNkMjZlNGJlNWU1MmI4NTA0Y2U5NzE0OTA4ODBlN2NkYjRiNTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUwYzVkYzEzNmE1YzQyMGNkOWZhMWVkMTVmMWI5MTc2ZDI1MmU2YjlhMmE0NDBkMmEwNGEyNTlkYzk0NTUxZjUifQ"
         },
         {
@@ -435,6 +435,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T04:09:26.741Z"
+    "at": "2026-12-24T03:37:01.750Z"
   }
 }

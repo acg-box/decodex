@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T17:30:09.920Z
+    at: 2026-12-24T03:37:01.750Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -21,6 +21,8 @@ sources:
     resource: repo://apps/decodex-client/src/accounts/cards/strip.rs
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-83ec449c0e162568cb3c7a59
+    resource: repo://apps/decodex-client/src/cloudlet/motion.rs
   - id: openwiki-source-b98e10ae5c2d9259a73a5f92
     resource: repo://apps/decodex-client/src/cloudlet/portrait.rs
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
@@ -171,7 +173,7 @@ sources:
     resource: repo://database/src/works/overview.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-generated: { by: "codex", at: "2026-12-23T17:30:09.920Z" }
+generated: { by: "codex", at: "2026-12-24T03:37:01.750Z" }
 ---
 
 # Desktop workspace and native glass
@@ -206,7 +208,7 @@ Command-J reopens the split Dock. The Agents graph keeps your zoom and manual pl
 
 Use the measured viewport and the fitted zoom for the first frame. A large team can open directly as dots. Starting with full portraits would allocate drawing surfaces for a transition the user did not request.
 
-For a stationary camera, NSH retains the parts of each visible portrait. Body and hand movement use translations. A blink redraws the eyes. During continuous zoom, layout motion or a change between dots and portraits, one canvas draws the moving actors. Two display frames without a zoom change end the continuous zoom state. Both paths use the same artwork and actor clocks.
+For a stationary camera, NSH retains the parts of each visible portrait. Body and hand movement use translations. A blink redraws the eyes. The [portrait](../../apps/decodex-client/src/cloudlet/portrait.rs) keeps the particle clock fixed when the particles are still. The body, hands and eyes keep their own motion. During continuous zoom, layout motion or a change between dots and portraits, one canvas draws the moving actors. Two display frames without a zoom change end the continuous zoom state. Both paths use the same artwork and actor clocks.
 
 Panning translates a retained view. The client adds a 128-point drawing margin only on an axis that moves. It replaces the view when the camera leaves that area or the zoom or viewport changes. Check small pans, a long drag, zoom reversal and layout changes with the same agents. See [Interface geometry and motion](design-language.md#navigation-and-attention) for caption checks.
 

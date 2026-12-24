@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T16:33:36.483Z
+    at: 2026-12-24T03:37:01.750Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -169,8 +169,6 @@ sources:
     resource: repo://scripts/macos/build_codex_source.test.mts
   - id: openwiki-source-8341ffcf9eaf781ab2d51b69
     resource: repo://scripts/macos/compile_decodex_app_icon.sh
-  - id: openwiki-source-c48b6c020b58b0de83fbe954
-    resource: repo://scripts/macos/fixtures/gpui-benchmark.json
   - id: openwiki-source-73a7a799f8d3a33a42328576
     resource: repo://scripts/macos/install_decodex_app_cli.py
   - id: openwiki-source-e923f53df83917c7b5f1f895
@@ -195,7 +193,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-23T15:11:33.251Z" }
+generated: { by: "codex", at: "2026-12-24T03:37:01.750Z" }
 ---
 
 # Commands and validation
@@ -435,7 +433,7 @@ python3 scripts/vnext/local_database_gate.py
 cargo make fmt
 ```
 
-The counts in the retained catalog describe the pre-cutover qualification. Record the current client and fixture results separately.
+The counts in the retained catalog describe the pre-cutover qualification. The `archived_desktop_evidence` entry points to the original UI commands and test identities. Record the current client and fixture results separately.
 
 The native memory fixture checks version selection, disabled/missing/blank states and an unstarted thread with zero model requests. The usage fixture checks retained totals across a native process restart. These tests use temporary homes and a local Responses server. Upstream memory test bodies were read; upstream Rust tests were not executed in this qualification. The full `python3 scripts/vstyle_audit.py` run failed with 16,517 findings at implementation commit `1beae0c0415c28ef45d8afaa1bd8117832c62c25`. No exemption or all-inherited classification is recorded. Keep that result separate from the passed checks and the independent repository-wide style cleanup.
 
@@ -618,7 +616,7 @@ To check this behavior, run `installed_diagnostics_with_saved_history_checks_rea
 
 In the JSON report, inspect `evidence.source` on each of these checks. The value `codex_plugins` identifies the plugin inventory. The value `simulation` identifies a test with temporary data. Check `status` for the result. A simulation failure alone gives no evidence of damage to user data.
 
-Use the selected Xcode toolchain to build the macOS client, Swift libraries and application icon. The scripts use the selected developer directory unless `DEVELOPER_DIR` is set. No Beta-specific path is required. The canonical stage script requires valid configured signing authority and rejects ad-hoc signing. It packages the GPUI executable, the Decodex and Pro bridge helpers, the Swift native library and Sparkle. It embeds a runtime requirement, not the Codex binary or schemas. Neither staging nor application startup compiles Codex. Development staging uses `codex-runtime.lock.json`; set `DECODEX_BUILD_CHANNEL=release` for official Release staging, which requires `codex-runtime.release.lock.json` to cover the current baseline. Staging does not install the app. `DECODEX_SPARKLE_PUBLIC_KEY` supplies the public update key when configuring a distributable app; the private signing key is not an app input.
+Use the selected Xcode toolchain to build the macOS client, Swift libraries and application icon. The scripts use the selected developer directory unless `DEVELOPER_DIR` is set. No Beta-specific path is required. The canonical stage script requires valid configured signing authority and rejects ad-hoc signing. It packages the `decodex-client` executable, the Decodex and Pro bridge helpers, the Swift native library and Sparkle. It embeds a runtime requirement, not the Codex binary or schemas. Neither staging nor application startup compiles Codex. Development staging uses `codex-runtime.lock.json`; set `DECODEX_BUILD_CHANNEL=release` for official Release staging, which requires `codex-runtime.release.lock.json` to cover the current baseline. Staging does not install the app. `DECODEX_SPARKLE_PUBLIC_KEY` supplies the public update key when configuring a distributable app; the private signing key is not an app input.
 
 The staging test verifies payload counts, Info.plist, signatures, team identity, native ABI and a deliberately mismatched ABI fixture. Python reads piped entitlement bytes explicitly for compatibility. A passing package test is not live UI, speech, release notarization or installation acceptance.
 
@@ -648,7 +646,7 @@ Stop other builds and keep the display and power settings constant. During sampl
 
 The runner saves each report under `target/benchmarks` by default. Set `DECODEX_BENCHMARK_DIR` to a persistent directory outside the checkout to keep a series across worktrees and build cleanups. Run `cargo make benchmark --history` to list matching reports without launching the client. An asterisk identifies local changes. The worst P95 is the highest per-launch scroll response P95 in the run. The runner recalculates NSH medians from the samples and skips inconsistent local reports.
 
-The default comparison uses the latest valid NSH report for the same environment and workload. Use `cargo make benchmark --baseline gpui` for the recorded GPUI measurements or pass a report path to `--baseline`. The task builds only NSH. Explicit comparisons warn about OS and Rust changes and reject incompatible hardware or display settings. Use `--output` to write a separate file at a new path.
+The default comparison uses the latest valid NSH report for the same environment and workload. To select a run, pass its JSON path to `--baseline`. The runner checks the NSH label and recomputes the measurements from the individual launches. It warns about OS and Rust changes and rejects incompatible hardware or display settings. Use `--output` to write a separate file at a new path.
 
 The workspace contains 35 work items. The saved conversation has 101 turns and 303 entries. Missing fixture replies or incomplete interactions invalidate a run. Read the medians and ranges together. The client CPU counters exclude the service. One fully used core is 100%. Memory is the physical footprint at the end of a phase. Compare the peak before the Dock opens with the peak through the final graph view.
 
@@ -664,7 +662,9 @@ Each display pass records client CPU time, the physical footprint at the end and
 
 Only the excluded warm-up uses the hidden NSH monitor. It can keep the display link active between frame requests. For `--refresh`, the runner first looks for the latest matching report with the monitor off during the display passes. If it finds none, it compares only the standard measurements. History identifies older reports that used the monitor.
 
-Use `cargo make benchmark --refresh --baseline gpui` to compare update rates with the archived client. The reference has six standard launches and six separate launches for display timing on the same Mac. `Base/s` gives the median rate from the selected baseline. GPUI counts paints and changed scroll offsets before paint. NSH counts samples of the first visible actor, evaluations of the Working canvas and changes to the list offset. GPUI can skip a paint if the actor pixels did not change. These counts do not measure the frames that the screen presented.
+Use `cargo make benchmark --refresh --baseline <report.json>` for a specific prior NSH run. `Base/s` gives that run's median rate. The counts measure application updates. They do not establish how many frames the display presented.
+
+Read the two NSH P95 values together. The callback interval is the time between successive platform timestamps. Delivery measures the wait from a timestamp until the client task resumes. The runner computes each percentile per launch and shows the median in both the live report and history. A long callback interval can include a late request from the app. A late delivery can include contention on the engine thread. Compare a minimal list on the same display under the same load before assigning a cause.
 
 Compare updates per second with callbacks per second, the P95 gap and the longest gap across all launches. The lowest rate is the average for the slowest complete pass. Use `--history` to check changes across runs.
 
@@ -692,7 +692,7 @@ Report source checks, unit tests, signed build, visual acceptance, provider acce
 
 ### Nextest exit markers
 
-A `LEAK` marker can accompany a passed test when its captured output remains open after process exit. Diagnose the exact runner, test cohort and pipe owners before attributing the marker to application cleanup. The [historical diagnosis](https://github.com/acg-box/decodex/blob/f6640838f0997493704ff87e46205b46a700eef2/automations/upstream/retained-evidence.json) records a macOS Nextest 0.9.143 capture-inheritance reproduction, its upstream fix and separate isolated and serial controls. The Project/Work complete suite separately records a leaky pass in `ui_working::tests::appearance_and_disappearance_share_one_continuous_fade`; its cause was not established. Neither result establishes the cause of a future marker. The original event has no pipe trace. Do not suppress the test, lower the timeout or claim that an unexecuted runner upgrade has passed.
+A `LEAK` marker can accompany a passed test when its captured output remains open after process exit. Diagnose the exact runner, test cohort and pipe owners before attributing the marker to application cleanup. The [historical diagnosis](https://github.com/acg-box/decodex/blob/f6640838f0997493704ff87e46205b46a700eef2/automations/upstream/retained-evidence.json) records a macOS Nextest 0.9.143 capture-inheritance reproduction, its upstream fix and separate isolated and serial controls. The [archived Project and Work suite](https://github.com/acg-box/decodex/blob/491a1a73f9b6b57119cfb8f1db966bedd88c56f3/automations/upstream/retained-contracts.json#L2959-L3088) recorded a separate leaky pass. Its cause remains unknown. Neither result establishes the cause of a future marker. The original event has no pipe trace. Do not suppress the test, lower the timeout or claim that an unexecuted runner upgrade has passed.
 
 [Wiki maintenance](wiki-maintenance.md) describes the separate documentation lifecycle.
 
