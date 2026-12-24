@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-24T03:37:01.750Z
+    at: 2026-12-24T03:56:01.049Z
 sources:
   - id: openwiki-source-084dda009fcdfaf0e961968c
     resource: repo://apps/decodex-client/src/catalog.rs
@@ -129,7 +129,7 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-24T03:37:01.750Z" }
+generated: { by: "codex", at: "2026-12-24T03:56:01.049Z" }
 ---
 
 # Conversation presentation and motion
@@ -148,7 +148,7 @@ Choose **Show in conversation** to read an item in the surrounding turn. **Jump 
 
 When you open another task and go back, the window restores the open steps, commands and **Technical details** for the same task, account and Codex thread. If you close a command or its group, its technical details stay closed the next time you open it.
 
-The window remembers the first visible row. NSH reports scroll position, viewport and content size together. Its visible range can arrive later. The [reading controls](../../apps/decodex-client/src/timeline/reading.rs) save the row key when that range changes and the offset when the viewport moves. The window restores the offset only if the row is still at the same index. If the row is absent from the loaded page or you were at the end, the list opens at the latest message. The window keeps row identifiers and display state. It reads the conversation from the source again.
+When you switch conversations, the [reading controls](../../apps/decodex-client/src/timeline/reading.rs) keep the key of the first visible row and how far you have read into it. NSH measures this position in the list. On return, the window finds the row by key and restores the same point within it. This works when an earlier page moves the row or NSH estimates the heights of unseen rows again. If the row is absent from the loaded page or you were at the end, the list opens at the latest message. The window keeps row identifiers and display state. It reads the conversation from the source again.
 
 When the answer is ready, the process moves under a step count and a horizontal rule above the answer. A turn with no answer keeps the activity visible unless it has a failure to show. Closing the group clears the expansion of its children. An inspected item can keep the group open when it becomes history. Saved turns do not replay arrival animations. Normal motion uses 260 ms for an arrival, 280 ms for completion and 200 ms for an interactive disclosure. Reduce Motion skips these transitions.
 
