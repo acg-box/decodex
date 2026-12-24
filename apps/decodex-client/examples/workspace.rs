@@ -37,10 +37,10 @@
 
 use std::{
 	collections::HashMap,
-	env, fs,
+	env, fs, hint,
 	os::unix::fs::MetadataExt as _,
 	sync::Arc,
-	thread,
+	thread::{self, Builder},
 	time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -68,40 +68,47 @@ use tokio_tungstenite::{WebSocketStream, tungstenite::Message};
 type Socket = WebSocketStream<LocalTransportStream>;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<()> {
-	let (home, profile, listener) = workspace().await?;
-	if env::args().any(|arg| arg == "--benchmark")
-		&& let Ok(value) = env::var("DECODEX_BENCHMARK_WORKERS")
-	{
-		load_cpu(value.parse()?)?;
-	}
-	println!("DECODEX_CLIENT_PROFILE={}", DecodexRoot::from_home(home.path())?.as_path().display());
-	tokio::select! {
-		done = tokio::signal::ctrl_c() => Ok(done?),
-		result = listen(&home, profile, listener) => result,
-	}
-}
-
 // Run outside the client so its process CPU and memory measurements exclude
 // the workers. The fixture exits with each sample. Bound load if the runner dies.
 fn load_cpu(workers: usize) -> Result<()> {
 	if !(1..=thread::available_parallelism()?.get()).contains(&workers) {
 		return Err("Use at most one worker per logical CPU.".into());
 	}
+
 	let end = Instant::now() + Duration::from_secs(110);
+
 	for seed in 1..=workers {
-		thread::Builder::new().name("benchmark-load".into()).spawn(move || {
+		Builder::new().name("benchmark-load".into()).spawn(move || {
 			let mut value = seed;
+
 			while Instant::now() < end {
 				for _ in 0..120_000 {
-					value = value.wrapping_mul(9301).wrapping_add(49297 + (value >> 16));
+					value = value.wrapping_mul(9_301).wrapping_add(49_297 + (value >> 16));
 				}
-				std::hint::black_box(value);
+
+				hint::black_box(value);
 			}
 		})?;
 	}
+
 	Ok(())
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<()> {
+	let (home, profile, listener) = workspace().await?;
+
+	if env::args().any(|arg| arg == "--benchmark")
+		&& let Ok(value) = env::var("DECODEX_BENCHMARK_WORKERS")
+	{
+		load_cpu(value.parse()?)?;
+	}
+
+	println!("DECODEX_CLIENT_PROFILE={}", DecodexRoot::from_home(home.path())?.as_path().display());
+	tokio::select! {
+		done = tokio::signal::ctrl_c() => Ok(done?),
+		result = listen(&home, profile, listener) => result,
+	}
 }
 
 async fn workspace() -> Result<(TempDir, ClientProfile, LocalTransportListener)> {
