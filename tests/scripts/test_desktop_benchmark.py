@@ -373,11 +373,34 @@ class DesktopBenchmarkTests(unittest.TestCase):
         self.assertEqual(report["baseline"]["refresh"], prior["refresh"])
         self.assertEqual(report["baseline"]["started"], prior["started"])
         self.assertEqual(run.call_args_list[0].kwargs, {"monitor": True})
-        self.assertEqual(run.call_args_list[1].kwargs, {"refresh_hz": host["refresh_hz"]})
+        self.assertEqual(run.call_args_list[1].kwargs, {"refresh_hz": host["refresh_hz"], "workers": 0})
         self.assertIn("Base/s shows the prior NSH", out.getvalue())
         for name in bench.REFRESH:
             line = next(line for line in out.getvalue().splitlines() if line.startswith(name + " "))
             self.assertEqual(line.split()[1:4], ["100.0", f"{prior['refresh'][name]['updates_s']:.1f}", "100.0"])
+            self.assertEqual(line.split()[4], "100.0")
+
+    def test_pressure_is_part_of_the_baseline_in_both_directions(self):
+        host = dict(refresh_hz=165, scale=2)
+        loaded = dict(host, pressure_workers=8)
+        row = sample()
+        report = dict(renderer="NSH", suite=bench.SUITE, samples=[row], median=bench.medians([row]))
+        for source, target in ((loaded, host), (host, loaded), (loaded, dict(loaded, pressure_workers=4))):
+            with self.assertRaisesRegex(ValueError, "pressure_workers"):
+                bench.compare(dict(report, environment=source), target)
+        bench.compare(dict(report, environment=loaded), loaded)
+
+    def test_invalid_pressure_is_rejected_before_opening_the_display(self):
+        for count in (0, -1, 9):
+            with (
+                patch.object(bench.sys, "argv", ["benchmark", "--pressure", str(count)]),
+                patch.object(bench.os, "cpu_count", return_value=8),
+                patch.object(bench, "environment") as host,
+                redirect_stderr(StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                bench.main()
+            host.assert_not_called()
 
     def test_refuse_a_personal_profile_and_stop_the_fixture(self):
         with patch.object(subprocess, "Popen") as launch, patch.object(bench.select, "select") as select:
@@ -406,8 +429,10 @@ class DesktopBenchmarkTests(unittest.TestCase):
             service.poll.return_value = None
             service.returncode = 0
             with self.assertRaisesRegex(RuntimeError, "desktop-settings"):
-                with bench.workspace("server") as home:
+                with bench.workspace("server", workers=4) as home:
                     self.assertEqual(home.name, ".tmp-fixture")
+            self.assertEqual(launch.call_args.kwargs["env"]["DECODEX_BENCHMARK_WORKERS"], "4")
+            self.assertNotIn("DECODEX_BENCHMARK_WORKERS", bench.CLEAN_ENV)
             service.wait.assert_called_once()
 
     def test_client_receives_only_the_fixture_home_and_an_opt_in_monitor(self):

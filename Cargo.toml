@@ -1,5 +1,5 @@
 [workspace]
-exclude  = ["build-support/webrtc-sys-build"]
+exclude  = ["build-support/crossbeam-channel", "build-support/webrtc-sys-build"]
 members  = ["apps/*", "crates/*", "database"]
 resolver = "3"
 
@@ -24,6 +24,7 @@ wildcard_imports = "warn"
 
 [workspace.dependencies]
 axum                  = { version = "~0.8", default-features = false, features = ["http1", "tokio"] }
+crossbeam-channel     = { version = "~0.5" }
 decodex-account-login = { version = "~0.2", path = "crates/decodex-account-login" }
 decodex-codex         = { version = "~0.2", path = "crates/decodex-codex" }
 decodex-components    = { version = "~0.2", path = "crates/decodex-components" }
@@ -95,4 +96,10 @@ lto = "thin"
 inherits = "release"
 
 [patch.crates-io]
-webrtc-sys-build = { path = "build-support/webrtc-sys-build" }
+# Only the NSH engine and macOS host use this channel at runtime.
+crossbeam-channel = { path = "build-support/crossbeam-channel" }
+webrtc-sys-build  = { path = "build-support/webrtc-sys-build" }
+
+[patch."https://github.com/crossbeam-rs/crossbeam.git"]
+# Share the registry copy with the rest of the workspace.
+crossbeam-utils = "~0.8"

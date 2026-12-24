@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-24T03:37:01.750Z
+    at: 2026-12-24T05:06:17.928Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -157,6 +157,10 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/benchmark/scenario.rs
   - id: openwiki-source-c6e0e4cd68ea12207ac54b8a
     resource: repo://apps/decodex-client/src/workspace/panes.rs
+  - id: openwiki-source-73f595b823cac4a4e385d430
+    resource: repo://apps/decodex-client/tests/display_channel.rs
+  - id: openwiki-source-090c30130d4bfcb9a9ac4da2
+    resource: repo://build-support/crossbeam-channel/src/lib.rs
   - id: openwiki-source-651d1fb6c9e49916a916ab51
     resource: repo://Cargo.toml
   - id: openwiki-source-e3a073e3cde9638037d0df75
@@ -173,7 +177,7 @@ sources:
     resource: repo://database/src/works/overview.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-generated: { by: "codex", at: "2026-12-24T03:37:01.750Z" }
+generated: { by: "codex", at: "2026-12-24T05:06:17.928Z" }
 ---
 
 # Desktop workspace and native glass
@@ -211,6 +215,12 @@ Use the measured viewport and the fitted zoom for the first frame. A large team 
 For a stationary camera, NSH retains the parts of each visible portrait. Body and hand movement use translations. A blink redraws the eyes. The [portrait](../../apps/decodex-client/src/cloudlet/portrait.rs) keeps the particle clock fixed when the particles are still. The body, hands and eyes keep their own motion. During continuous zoom, layout motion or a change between dots and portraits, one canvas draws the moving actors. Two display frames without a zoom change end the continuous zoom state. Both paths use the same artwork and actor clocks.
 
 Panning translates a retained view. The client adds a 128-point drawing margin only on an axis that moves. It replaces the view when the camera leaves that area or the zoom or viewport changes. Check small pans, a long drag, zoom reversal and layout changes with the same agents. See [Interface geometry and motion](design-language.md#navigation-and-attention) for caption checks.
+
+### Display timing under load
+
+NSH requests the next display frame for active motion. The engine can receive a frame late if its message queue yields the CPU before it waits. On macOS, the [channel adapter](../../build-support/crossbeam-channel/src/lib.rs) uses Crossbeam `Select` on the same unbounded receiver for blocking waits, including waits with a deadline. NSH still owns the display clock and the animation curves.
+
+The [Cargo patch](../../Cargo.toml) applies to the workspace. Check its consumers when dependencies change. Remove it when the upstream wait no longer yields under load. Run the [channel tests](../../apps/decodex-client/tests/display_channel.rs) and compare callback delays under the same CPU load before removal.
 
 ## Material and focus ownership
 

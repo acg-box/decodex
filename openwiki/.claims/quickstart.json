@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:571545a2bc04a283b65c452d08ae5ab2751d3bf998cfebb45f75679c1c5b52a7",
+  "pageVersion": "sha256:d54aaf49c85e16bcc01dd8cfadb2cc8ae68b4151bf8783de77a9e4d435ff9d02",
   "claims": [
     {
       "id": "claim_b34298a8647a4e0b8653926b7568c5d4",
@@ -283,8 +283,8 @@
       "statement": "The isolated workspace example prints a temporary profile and stops on Control-C. The desktop connects to an explicit profile without starting a helper.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/examples/workspace.rs#L64-L95",
-          "version": "repo-lines-v1:sha256:391ba9011b783d5776c8d059d59ab81221f6b29f359ff97d176544dce4ce1515:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU3Njk1Y2UxMTkzZTQ4MGIxMzE0ZGQyNTEzMDNkMzc4OWZlMzU0ZDZiNmYwMzI2YjdlMjFiYjhmYWE5M2JkNzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkZjJlNDgxOWU3YjM5NjEyOGNiZWQ5MTAxMTkxMzE4OGQ1ODVmMjgwOTAzZTE5MDQ2Njg3ZDY1NTI1YWE0ZjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhkYTk0MjMwMzY1MDI0NWVjNzhjZTM3YWY1ZmNjOTIzZTUzOGFjODRkMmE0Y2RkMTIwMjJjMTIyMWNmNTE1NWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQwMTk2N2FlYjQ0OGZmYWYzZmY3OTFkMzUzMjBmYzJkMTgyNDJmZDdiMDQ2OTc5NmUwODM0ZjkyZTk5YzdlYjIifQ"
+          "resource": "repo://apps/decodex-client/examples/workspace.rs#L65-L122",
+          "version": "repo-lines-v1:sha256:f62ea6a7758a94820f5f161a8486e152bbe53355f3eba70ec2e601105547107f:eyJzZWxlY3RlZExpbmVDb3VudCI6NTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU3Njk1Y2UxMTkzZTQ4MGIxMzE0ZGQyNTEzMDNkMzc4OWZlMzU0ZDZiNmYwMzI2YjdlMjFiYjhmYWE5M2JkNzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkZjJlNDgxOWU3YjM5NjEyOGNiZWQ5MTAxMTkxMzE4OGQ1ODVmMjgwOTAzZTE5MDQ2Njg3ZDY1NTI1YWE0ZjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhkYTk0MjMwMzY1MDI0NWVjNzhjZTM3YWY1ZmNjOTIzZTUzOGFjODRkMmE0Y2RkMTIwMjJjMTIyMWNmNTE1NWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQwMTk2N2FlYjQ0OGZmYWYzZmY3OTFkMzUzMjBmYzJkMTgyNDJmZDdiMDQ2OTc5NmUwODM0ZjkyZTk5YzdlYjIifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/startup.rs#L85-L99",
@@ -361,11 +361,11 @@
       "statement": "The isolated workspace responds to diagnostics with the complete component list. Only protocol, protocol version and server identity report ready.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/examples/workspace.rs#L1363-L1389",
+          "resource": "repo://apps/decodex-client/examples/workspace.rs#L1390-L1416",
           "version": "repo-lines-v1:sha256:7c58583f8d4b87ef3260bf3dda86524682e405c8c214911a99162a95a0e455e4:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJlOGU1NTNlMmUwM2JmZGFlMDgyZTk2ZjI5ZTZjMjZlNzdkZTU2ZmU5Njk3MmJhZTFhMDg4YWIzOWQyNjQ5NGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1NGI0MWM2MzU4YjFkMTE5NmU3ZGJkYmUwNzA2ZTRhMDYzYTE2NzcyZmM5NmM5MjhhMTEwNzUzYThjYWM2ZTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc3NzJlOTI3NWNiNmEyNGZmYTg5NTJjY2E3N2U2YTRhNWEyYWRlNjNjZWQ0MzUxYzZiYzU4NjBhYWZlNTIyZDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJjMjg5ZmRiZTJhN2JhMTdkNzYyOWYwYTA4YjEyY2M3Y2QwMDJiZDgzZDc4YTRiODY5MjIyMTYxMjkyZmRjM2UifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/examples/workspace.rs#L812-L858",
+          "resource": "repo://apps/decodex-client/examples/workspace.rs#L839-L885",
           "version": "repo-lines-v1:sha256:55448214de47a9404838d88e5ea9d36f7dbcf85cfdfbc338a1e155f317af6ab2:eyJzZWxlY3RlZExpbmVDb3VudCI6NDcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1Njk2M2RhYzNiNDA2ZjUzMzZlZThiYjgyOWQyM2QxNWRhYWZiYjIyMmU5Mjc2Mjg1OWQ0MWRjYzhhOTJjMDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRmN2FjN2ZiYjc1MDM1ZTk4MDQ4MWI4NjkwN2U1ZGM2OTY0MzE0MmZjMjJlMGU2OTQ2NDY2YTQ1NDg1MDdmMWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZkZTYzMjRjYmI4MmVlZDA0YjEyYjkxMzA4YzkwNmFlYjk2NTg5YTI0MDk2ZTcwMzVhZjRjNDMxOGYzNWZhZjcifQ"
         }
       ]
@@ -455,6 +455,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-24T03:37:01.750Z"
+    "at": "2026-12-24T05:06:17.928Z"
   }
 }

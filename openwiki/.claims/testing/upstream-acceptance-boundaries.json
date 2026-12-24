@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:256db2ff8df6566e81bdc1d26335567e9311e932163ac69109be51e6bc1dfb7a",
+  "pageVersion": "sha256:cd022d43ec522be140d2a7381e9e69a8eea7d7db4b2eeaca60b5a53a69762a8b",
   "claims": [
     {
       "id": "claim_2dd4ad01dd984b80a22d9cb9c9bfd397",
@@ -692,7 +692,7 @@
       "evidence": [
         {
           "resource": "repo://Cargo.lock",
-          "version": "repo-file-v1:sha256:d3870a4eeb19254ea1ccd1b5e13e211a9bcd7eb5a56ecaa40cea86ef90b2bf4a"
+          "version": "repo-file-v1:sha256:46bec1617c40c327ea5749277094ff2f2230d3caeb434cba28201c74db636597"
         },
         {
           "resource": "repo://crates/decodex-account-login/src/system_proxy.rs",
@@ -734,7 +734,7 @@
       "evidence": [
         {
           "resource": "repo://Cargo.lock",
-          "version": "repo-file-v1:sha256:d3870a4eeb19254ea1ccd1b5e13e211a9bcd7eb5a56ecaa40cea86ef90b2bf4a"
+          "version": "repo-file-v1:sha256:46bec1617c40c327ea5749277094ff2f2230d3caeb434cba28201c74db636597"
         },
         {
           "resource": "repo://crates/decodex-webrtc-build/src/archive.rs",
@@ -2097,6 +2097,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-24T03:37:01.750Z"
+    "at": "2026-12-24T05:06:17.928Z"
   }
 }

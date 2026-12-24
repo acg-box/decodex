@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-24T03:37:01.750Z
+    at: 2026-12-24T05:06:17.928Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -193,7 +193,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-24T03:37:01.750Z" }
+generated: { by: "codex", at: "2026-12-24T05:06:17.928Z" }
 ---
 
 # Commands and validation
@@ -648,6 +648,8 @@ The runner saves each report under `target/benchmarks` by default. Set `DECODEX_
 
 The default comparison uses the latest valid NSH report for the same environment and workload. To select a run, pass its JSON path to `--baseline`. The runner checks the NSH label and recomputes the measurements from the individual launches. It warns about OS and Rust changes and rejects incompatible hardware or display settings. Use `--output` to write a separate file at a new path.
 
+To measure CPU contention, use `cargo make benchmark --refresh --pressure 8`. Choose from one worker up to the logical CPU count. The fixture starts the workers for each measured launch. The warm-up uses no extra workers. The client CPU counters exclude the workers. Use `cargo make benchmark --history --pressure 8` to see reports with that load. Compare runs with the same worker count. Omit `--pressure` for the normal workload.
+
 The workspace contains 35 work items. The saved conversation has 101 turns and 303 entries. Missing fixture replies or incomplete interactions invalidate a run. Read the medians and ranges together. The client CPU counters exclude the service. One fully used core is 100%. Memory is the physical footprint at the end of a phase. Compare the peak before the Dock opens with the peak through the final graph view.
 
 `workspace_ms` ends at the first full workspace snapshot. `history_layout_ms` ends when the history entries and the scrolled viewport are ready. Neither measures first paint. `scroll_ack_p95_ms` measures the time from each scheduled scroll to the UI reply. A late reply exceeds the 60 Hz input interval. Draft changes exercise the editor state without the keyboard or an input method.
@@ -662,7 +664,7 @@ Each display pass records client CPU time, the physical footprint at the end and
 
 Only the excluded warm-up uses the hidden NSH monitor. It can keep the display link active between frame requests. For `--refresh`, the runner first looks for the latest matching report with the monitor off during the display passes. If it finds none, it compares only the standard measurements. History identifies older reports that used the monitor.
 
-Use `cargo make benchmark --refresh --baseline <report.json>` for a specific prior NSH run. `Base/s` gives that run's median rate. The counts measure application updates. They do not establish how many frames the display presented.
+Use `cargo make benchmark --refresh --baseline <report.json>` for a specific prior NSH run. `Base/s` gives that run's median rate. `Target %` divides the median component update rate by the display refresh rate. The counts measure application updates. They do not establish how many frames the display presented.
 
 Read the two NSH P95 values together. The callback interval is the time between successive platform timestamps. Delivery measures the wait from a timestamp until the client task resumes. The runner computes each percentile per launch and shows the median in both the live report and history. A long callback interval can include a late request from the app. A late delivery can include contention on the engine thread. Compare a minimal list on the same display under the same load before assigning a cause.
 
