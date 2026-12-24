@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-24T05:06:17.928Z
+    at: 2026-12-24T05:18:06.183Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs

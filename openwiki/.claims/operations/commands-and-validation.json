@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:89ad92c8a022502756595e96baad79ea46de8008baf7a8218936ad3f23dc2d70",
+  "pageVersion": "sha256:6a2182fd7b5525da9a49d1c0a161dd53ff252f3db89db601d73974ed811e626d",
   "claims": [
     {
       "id": "claim_8fa9284d970947ab9981d4144ecb9648",
@@ -1207,7 +1207,7 @@
       "statement": "The workload checks workspace and timeline counts, viewport movement, draft updates and panel state. An unanswered fixture query invalidates the run.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/examples/workspace.rs#L241-L256",
+          "resource": "repo://apps/decodex-client/examples/workspace.rs#L248-L263",
           "version": "repo-lines-v1:sha256:19cb5dbca7a81c647887c6355de58559f9cdce7e66b4567245a5f25d5ca1d21a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM2MGMxNzczYjkyZWU4NjcyYjgwOGY3NWEzYjc3MGQzY2U2YjUzYWE1MjViYzdmNzMzMzZhMjA4YmU4ZDIwMGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI0NWMwNGU4NGJjMTUwYTdhNDA1YzUxZjRkN2U2YzY3OTc1ZmE3NTc3YzVjNTdlNjQ0M2E2NGZmM2VlYzk0YTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZkNzU2NGZlZTNjMmVkMGE0YzBmYWZmMzkxNjQ4YTBiODFjNTIzZWE5NjBmNWQzMGYxOTljYjA3MjgxNmJlM2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhiMWYwMTZjZjgxODE1NTI1YzZkYjQzZTgzYjZmNGQxY2Q4ODM2ZGE5YzdlNGZhYWNiMzFmNjc2YTljMDYwNDUifQ"
         },
         {
@@ -1527,8 +1527,8 @@
       "statement": "The optional --pressure count runs CPU workers in the isolated workspace fixture for each measured launch and leaves the warm-up unloaded.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/examples/workspace.rs#L70-L105",
-          "version": "repo-lines-v1:sha256:bdd14b3f11b3ff0c8c658b5dcabb624f082198c8d638da3bb3a67019aacbf14b:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUwMmI2NGY1ZmRjOTBhOGE0Y2Q5ZDJkY2JjM2MyM2FkZWIxOTQ2M2JlZDdmNDU5Yjg5M2QwNTVkZjkzZjI0MmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU3OTMzZWFkZWE2YzZjZDFkNjlhMjg3ZDQ4MTFmZDE5ODEyYWYwNWIzOGNlMjUwMWFhYzlmYWJkNzVkYzY3MTIifQ"
+          "resource": "repo://apps/decodex-client/examples/workspace.rs#L71-L112",
+          "version": "repo-lines-v1:sha256:7606ebbc9b02186b800549883c3b801cc9f1f3765a0ae8091bb9fe9d76f2351d:eyJzZWxlY3RlZExpbmVDb3VudCI6NDIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjViYWE4MDI5YjYzNTYxOWQ3ODY5OWQ0NWEwNDc4YTVjOGE4ZDhmZTUwY2VlYTgwNDE3ZjQ0Yjk1MTcyNTdhZTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ1ZTFjYmRmODgwMmUxYmI0NzE3OWU2YTZmMjE1ZmE1NzJhYmQyOTZjZTAzYTNkMDRjNThlNWJiNDdmNDliYjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU3OTMzZWFkZWE2YzZjZDFkNjlhMjg3ZDQ4MTFmZDE5ODEyYWYwNWIzOGNlMjUwMWFhYzlmYWJkNzVkYzY3MTIifQ"
         },
         {
           "resource": "repo://scripts/macos/benchmark.py#L135-L146",
@@ -1583,6 +1583,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-24T05:06:17.928Z"
+    "at": "2026-12-24T05:18:06.183Z"
   }
 }

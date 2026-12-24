@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:41b27a9d44566cdc152be9e105faaece8b43cd00e9558da079270dfc7a1ec5ae",
+  "pageVersion": "sha256:672272031edcff74bf0f684f03261cbca304227f0ac147287ef4193950dab0b3",
   "claims": [
     {
       "id": "claim_41c9eba720934771bd6b671a7aeb8b6e",
@@ -259,11 +259,11 @@
           "version": "repo-lines-v1:sha256:ba8a41c3b97c23590d98f74e07e394966581273750b70642be00021ef8047dfb:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFlNjRhNzcyNGM3MzkwMjVkYWM0NmMxZWNjYWI0MmJlMWFjMjE0ZTdlMTMyMmIwNTQxNzU3YzBlMmYwMDliOTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVmZGVhZDZjNjgwNDY5MDViNGFhNGUyMTM1Y2E0Y2M1Y2NmNjllYjAzODUyNjM4NDUyNTY1YTQ3NjE4NGRiY2YiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjoxLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVmNTVkYzlkNDM2ZTFlOTMzZDM0N2UzYmQ1NzNhOTU3ZmI1ZWJjYWViMWQ5YzZhZWFiZWU2MTIyYzA0YjQzNDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJmNzc5YWVjYjMyNGUzZTMzYjU2M2FiNThmNWVhYjJhNzNmMjlkZTc1NDc2MDQ3NDYzMjJjOWIyOTRhYWZmMzUifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/examples/workspace.rs#L472-L584",
+          "resource": "repo://apps/decodex-client/examples/workspace.rs#L479-L591",
           "version": "repo-lines-v1:sha256:ed6d1c6f3a3b42c3639e7342998e7baf0f3ec41c5d88d21246d45e59a6d71d3a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJmODEwYTliNmYwMzVmNmMwYWIwOGI0MmYxNmQ3YmQ5ZTlkOWI5M2NiNTc5ZjM0N2JiOTVjMTUxNTc1ZTBlOTkyIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI2NGVmYzQ5NDE4ZDI2ZGNmMTI5YjIyYTZhYTIxMTA4Y2VlYzM3Njc3YTMyZDA4ZTlkNWZlZTM1ZGRhNjZiYjlkIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIyMjIwN2JmNGEwODRhZmNjM2RjYzk2YTcxMDQ1NjM5Y2ZmNmYxODhjNmUzOWE2NDRjN2NjMGQxZjMwZWI2MjVmIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJjODRkMzljMjUzYjIyNGMyN2I4ODc2OGVjNmQzYTA2MjQ5MGFiMjkxNWI3ZTUzODcyMWM0MjFhMjJhMTY3YzNhIn0"
         },
         {
-          "resource": "repo://apps/decodex-client/examples/workspace.rs#L124-L157",
+          "resource": "repo://apps/decodex-client/examples/workspace.rs#L131-L164",
           "version": "repo-lines-v1:sha256:e28d2a4f6780351984273d2793b25a7015c3037ce5c98a1764e65788c8ab4df8:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2YzI1NWFjZDkxNTNiYWM5MzRhYzg4YzFmZGE2MGFmZmE2MTQ2ZGQxOGIzMWFlYTQ0Yzk0YTU3MmRiNmM2ZmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJmYWY3NTg5YmYxM2Y2YjNlNzkyMTY0MWEyNTYwZWIyNDIzMjk0NTcyZTYzMDMwM2U0ODI5ZDMyMzc0ODIxYzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM1YTk1Nzc1NzJjYmQ0ZDkxMzk1YTMwMjUwNzBjYmRjZDFmNzBiZWVjZDRhYWM0ODY5YjZmZTlkZmU4ZmY2YmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZlOTQxYjZiYWMwMGMyMzM4NDA1Y2QyMjRlZmVlMjMzM2ExZTEyNjk0YzZlMTc3YmUwNDQ1NDJjZWU4YjJkMTYifQ"
         }
       ]
@@ -1099,14 +1099,14 @@
       "statement": "The display channel tests check that queued messages take precedence over an expired timer and remain available across receiver clones and disconnection.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/tests/display_channel.rs#L11-L45",
-          "version": "repo-lines-v1:sha256:a44e64f71f856e2a6e3c8e12769655da3e6647c112af2afbab4abc290712a5d0:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyY2Q0ZGI0OGEzNTBlOGYwYjQ3OTQ0YzQ2ZTNmZmRiYmExMzJkMjI5MGE5MWQ3MDEyYjU2ZWI0NmM4YWI0ZjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMzMmQwZGI0Yzc4MzkyZDBkZjJmMGI3NTE5NzBmNjFkYjc1ZjRkOTQyZjhiYWY3MjkyYWU3MWJjMzAyNTQ2MGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU5ODU0NDVlY2VhMzEyOTIwZjkwOTY1MDg5ODJhMzNlZjJjZDZlYTBlZmU0ZWIyYWM3MGI5ZTZhODE5NmU3MmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZmYmJmYjRiZTE1YzEzMjMwNmUzZTNjMWQyMzY5ZWY1OGM0OGE3OTRlYWVjNTQ1YTExZmIwYzY4MzkzMTY0NDYifQ"
+          "resource": "repo://apps/decodex-client/tests/display_channel.rs#L11-L55",
+          "version": "repo-lines-v1:sha256:fc58b1f264f2a52d223becaf12160f0b8995ab9e993055e75fdf14aaea87a4f9:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyY2Q0ZGI0OGEzNTBlOGYwYjQ3OTQ0YzQ2ZTNmZmRiYmExMzJkMjI5MGE5MWQ3MDEyYjU2ZWI0NmM4YWI0ZjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQyYjI5M2ZhMmM1OGZhZDhiYzIxYjg1YjgyOWVhY2ExYzZjNzM5ODE1ZThmMjAyMjYwMmQ4ODNlYzM0MDBhNDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-24T05:06:17.928Z"
+    "at": "2026-12-24T05:18:06.183Z"
   }
 }
