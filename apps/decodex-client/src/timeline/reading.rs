@@ -1,0 +1,299 @@
+//! A window remembers how a conversation was being read. Codex still supplies
+//! each page on return. No messages or command output are stored here.
+use super::{Client, Key, Row};
+use decodex_protocol::EntityId;
+use nsh_core::prelude::{
+	ElementRef, List, Memo, Percentage, Points, Signal, Spawned, effect, signal, spawn,
+	watch_scroll,
+};
+use std::{
+	cell::{Cell, RefCell},
+	collections::HashSet,
+	rc::Rc,
+};
+
+pub(crate) struct Bookmark {
+	account: EntityId,
+	thread: String,
+	state: Rc<RefCell<State>>,
+}
+
+#[derive(Default)]
+struct State {
+	open: HashSet<Key>,
+	anchor: Option<Anchor>,
+}
+
+struct Anchor {
+	first: Key,
+	offset: Points,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Reading(Option<Rc<RefCell<State>>>);
+
+impl Reading {
+	pub fn open(client: Client, work: Option<&str>) -> Self {
+		let Some(work) = work else { return Self::default() };
+		let Some(account) = client.timeline_mode.get_untracked().account().cloned() else {
+			return Self::default();
+		};
+		let Some(thread) =
+			client.timeline.with_untracked(|pages| pages.last().map(|p| p.thread_id.clone()))
+		else {
+			return Self::default();
+		};
+		client.bookmarks.with(|saved| {
+			let entry = saved.entry(work.to_owned()).or_insert_with(|| Bookmark {
+				account: account.clone(),
+				thread: thread.clone(),
+				state: Rc::default(),
+			});
+			if entry.account != account || entry.thread != thread {
+				*entry = Bookmark { account, thread, state: Rc::default() };
+			}
+			Self(Some(entry.state.clone()))
+		})
+	}
+
+	pub fn expanded(&self) -> Signal<HashSet<Key>> {
+		let Some(state) = self.0.clone() else { return signal(HashSet::new()) };
+		let expanded = signal(state.borrow().open.clone());
+		effect(move || state.borrow_mut().open = expanded.get());
+		expanded
+	}
+
+	fn remember(&self, rows: Memo<Vec<Rc<Row>>>, index: usize, offset: Points) {
+		let Some(state) = &self.0 else { return };
+		let mut state = state.borrow_mut();
+		rows.with_untracked(|rows| {
+			let Some(row) = rows.get(index) else { return };
+			if let Some(anchor) = &mut state.anchor
+				&& anchor.first == row.key
+			{
+				anchor.offset = offset;
+			} else {
+				state.anchor = Some(Anchor { first: row.key.clone(), offset });
+			}
+		});
+	}
+
+	pub fn attach(
+		self,
+		list: List,
+		rows: Memo<Vec<Rc<Row>>>,
+		target: ElementRef,
+		visible: Signal<Option<(usize, usize)>>,
+		away: Signal<bool>,
+	) -> List {
+		let start = self.resume(rows);
+		let list = match start {
+			Some((index, _)) => list.initial_scroll_index(index),
+			None => list.initial_scroll_at_end(),
+		};
+		let restore = Cell::new(start);
+		let pending = Cell::new(None::<Spawned<()>>);
+		// The list estimates unseen rows again on each visit. Only the offset
+		// within a stable row survives, even if the page has not changed.
+		watch_scroll(
+			move || target.node(),
+			move |scroll| {
+				if scroll.size.height.0 <= 0. {
+					return;
+				}
+				let distance =
+					scroll.content_size.height.0 - scroll.size.height.0 - scroll.offset.y.0;
+				away.set(distance > 48.);
+				let Some(state) = &self.0 else { return };
+				if let Some((index, offset)) = restore.take() {
+					target.scroll_to_index(index as u32, Percentage(0.), -offset, false);
+					return;
+				}
+				if let Some(measurement) = pending.take() {
+					measurement.cancel();
+				}
+				if distance <= 24. {
+					state.borrow_mut().anchor = None;
+					return;
+				}
+				let position = target.measure_scroll_position();
+				let reading = self.clone();
+				pending.set(Some(spawn(async move {
+					if let Some(at) = position.await {
+						reading.remember(rows, at.index as usize, at.offset);
+					}
+				})));
+			},
+		);
+		list.on_viewable_items_change(move |items: &nsh_core::element::ViewableItems| {
+			visible.set(items.viewable)
+		})
+	}
+
+	fn resume(&self, rows: Memo<Vec<Rc<Row>>>) -> Option<(usize, Points)> {
+		let state = self.0.as_ref()?.borrow();
+		let anchor = state.anchor.as_ref()?;
+		let index =
+			rows.with_untracked(|items| items.iter().position(|row| row.key == anchor.first))?;
+		Some((index, anchor.offset))
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use nsh_core::prelude::{computed, px};
+
+	#[test]
+	fn expanding_a_command_can_reveal_the_jump_button_without_scrolling() {
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+		struct Reader;
+		impl Component for Reader {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let away = signal(false);
+				let target = element_ref();
+				let expanded = signal(false);
+				let list = list(1usize, move |_| {
+					view().h(move || px(if expanded.get() { 640. } else { 60. }))
+				})
+				.on_press(move || expanded.update(|v| *v = !*v))
+				.label("Conversation")
+				.flex_1()
+				.element_ref(&target);
+				view()
+					.flex_1()
+					.child(Reading::default().attach(
+						list,
+						computed(Vec::new),
+						target,
+						signal(None),
+						away,
+					))
+					.child(text(move || if away.get() { "Jump" } else { "Latest" }))
+			}
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(480.), px(400.)));
+		core.mount_root(&Root::new::<Reader>(|| ()));
+		let first = core.commit().expect("conversation");
+		let list = first
+			.items
+			.iter()
+			.find_map(|m| match m {
+				MountItem::ViewProps { id, props }
+					if props.accessibility.label.as_deref() == Some("Conversation") =>
+					Some(*id),
+				_ => None,
+			})
+			.unwrap();
+		for title in ["Jump", "Latest"] {
+			assert!(core.component_event(list, EventKind::Press, &EventPayload::None));
+			let batch = core.commit().expect("new content size");
+			assert!(
+				batch
+					.items
+					.iter()
+					.any(|item| matches!(item,MountItem::Text{text,..} if text.text==title))
+			);
+		}
+	}
+
+	#[test]
+	fn a_single_jump_keeps_the_same_place_across_repeated_visits() {
+		use nsh_core::{
+			ApproxTextEngine, Core, MountItem,
+			element::{JsEvent, Root},
+			prelude::*,
+		};
+		thread_local! { static READING: Reading = Reading(Some(Rc::default())); }
+
+		struct Reader;
+		impl Component for Reader {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let target = element_ref();
+				let reading = READING.with(Clone::clone);
+				let rows = computed(|| {
+					(0..300)
+						.map(|id| {
+							Rc::new(Row {
+								key: Key::Local(id),
+								body: super::super::Body::Steps(Vec::new()),
+								compact: false,
+							})
+						})
+						.collect::<Vec<_>>()
+				});
+				let list = list(300usize, move |row| {
+					view().h(move || px(if row.index().is_multiple_of(2) { 54. } else { 77. }))
+				})
+				.flex_1()
+				.estimated_item_size(px(88.))
+				.content_padding_y(px(16.))
+				.element_ref(&target)
+				.label("Conversation");
+				view().flex_1().child(reading.attach(
+					list,
+					rows,
+					target,
+					signal(None),
+					signal(false),
+				))
+			}
+		}
+		let mut expected = None;
+		for visit in 0..3 {
+			let mut core = Core::new(ApproxTextEngine, size(px(480.), px(400.)));
+			core.mount_root(&Root::new::<Reader>(|| ()));
+			let mut list = None;
+			for step in 0..8 {
+				if visit == 0 && step == 3 {
+					core.set_scroll_offset(list.unwrap(), point(px(0.), px(12345.)), u32::MAX);
+				}
+				if let Some(batch) = core.commit() {
+					for item in batch.items {
+						if let MountItem::ViewProps { id, props } = item
+							&& props.accessibility.label.as_deref() == Some("Conversation")
+						{
+							list = Some(id);
+						}
+					}
+				}
+				let mut events = Vec::new();
+				core.take_events(&mut events);
+				for event in events {
+					if let JsEvent::Event(id, EventKind::ViewableItemsChange, payload) = event {
+						core.component_event(id, EventKind::ViewableItemsChange, &payload);
+					}
+				}
+				core.run_component_tasks();
+			}
+			let position = core.list_scroll_position(list.unwrap()).unwrap();
+			assert!((50..250).contains(&position.index));
+			assert!(position.offset.0 > 0.);
+			assert_eq!(position, *expected.get_or_insert(position), "visit {visit}");
+		}
+	}
+
+	#[test]
+	fn an_earlier_page_moves_the_row_but_keeps_its_local_offset() {
+		crate::client::tests::run(|_| {
+			let row = |key| {
+				Rc::new(Row { key, body: super::super::Body::Steps(Vec::new()), compact: false })
+			};
+			let items = signal(vec![row(Key::Local(2)), row(Key::Local(3))]);
+			let rows = computed(move || items.get());
+			let reading = Reading(Some(Rc::default()));
+			reading.remember(rows, 1, px(30.5));
+			assert_eq!(reading.resume(rows), Some((1, px(30.5))));
+			items.update(|list| list.insert(0, row(Key::Local(1))));
+			assert_eq!(reading.resume(rows), Some((2, px(30.5))));
+			items.update(|list| list.truncate(1));
+			assert_eq!(reading.resume(rows), None);
+		});
+	}
+}

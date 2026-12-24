@@ -1,0 +1,640 @@
+//! Fixtures use native IDs rather than text to distinguish later revisions and repeated prompts.
+use decodex_protocol::{AgentActivityDto, AgentLiveMessageKind, AgentTurnUsageDto};
+
+use super::{
+	AgentLiveMessageDto, Content, EntityId, Mode, ResultPage, local_page, merge, read, retire,
+};
+use crate::timeline::model::{Body, Item, Key, Kind, Row, Saved};
+
+pub(in crate::timeline) fn message(turn: &str, item: &str, kind: &str, value: &str) -> Content {
+	Content::Item {
+		turn_id: turn.into(),
+		item_id: item.into(),
+		kind: kind.into(),
+		text: value.into(),
+		phase: None,
+		truncated: false,
+		attachments: Vec::new(),
+		activity: None,
+		collaboration: None,
+	}
+}
+
+fn done(turn: &str) -> Content {
+	Content::TurnBoundary {
+		turn_id: turn.into(),
+		completed: true,
+		status: Some("completed".into()),
+		duration_ms: Some(750),
+		usage: Some(AgentTurnUsageDto { input_tokens: 32, output_tokens: 8, details: None }),
+		started_at_micros: None,
+		completed_at_micros: None,
+		timing: None,
+		error: None,
+		usage_summary: None,
+	}
+}
+
+#[test]
+fn latest_fork_source_requires_a_completed_turn_and_its_own_native_input() {
+	let question = message("visit", "prompt", "userMessage", "question");
+	let parent = message("inherited", "old", "userMessage", "parent");
+	let prefix = local_page("thread".into(), vec![question]);
+	let mut tail = local_page(
+		"thread".into(),
+		vec![
+			done("visit"),
+			parent,
+			done("inherited"),
+			message("next", "running", "userMessage", "still running"),
+		],
+	);
+	tail.source_threads.insert(1, "parent".into());
+	tail.source_threads.insert(2, "parent".into());
+	assert!(super::latest_input(std::slice::from_ref(&tail), "thread").is_none());
+	let pages = [prefix, tail];
+	assert_eq!(super::latest_input(&pages, "thread"), Some(("visit", "prompt")));
+	assert!(super::latest_input(&pages, "another").is_none());
+}
+
+fn draft(value: &str) -> AgentLiveMessageDto {
+	AgentLiveMessageDto {
+		kind: AgentLiveMessageKind::AgentMessage,
+		item_id: "reply".into(),
+		turn_id: "visit".into(),
+		text: value.into(),
+		truncated: false,
+	}
+}
+
+fn shown(row: &Row) -> &Item {
+	let Body::Message(item) = &row.body else { panic!("expected a visible message") };
+	item
+}
+
+#[test]
+fn one_reply_keeps_its_key_until_the_exact_saved_turn_owns_the_footer() {
+	let mut live = vec![draft("Take the train at 9")];
+	let pending = Saved::default().project("thread", &live, None);
+	assert_eq!(pending.len(), 1);
+	assert_eq!(shown(&pending[0]).text, "Take the train at 9");
+	let mut page =
+		local_page("thread".into(), vec![message("visit", "reply", "agentMessage", "Take")]);
+	retire(&mut live, &page);
+	assert_eq!(live.len(), 1);
+	let acknowledged = Saved::read(&[page.clone()], None, None).project("thread", &live, None);
+	assert_eq!(pending, acknowledged);
+	assert!(shown(&acknowledged[0]).metrics.is_none());
+
+	// Several boundaries can share a native position. An older Assistant context can also
+	// contain the same turn and item names.
+	page.entries[0].position = 9;
+	page.entries.push(super::Entry { position: 9, content: done("visit") });
+	page.source_threads.insert(9, "previous".into());
+	retire(&mut live, &page);
+	assert_eq!(live.len(), 1);
+	let separate = Saved::read(&[page.clone()], None, None).project("thread", &live, None);
+	assert_eq!(separate.len(), 2);
+	assert_ne!(separate[0].key, separate[1].key);
+
+	page.source_threads.clear();
+	page.entries[0].content = message("visit", "reply", "agentMessage", "Take the train at 9:15.");
+	let completed = Saved::read(&[page.clone()], None, None).project("thread", &live, None);
+	retire(&mut live, &page);
+	assert!(live.is_empty());
+	assert_eq!(completed.len(), 1);
+	assert_eq!(pending[0].key, completed[0].key);
+	let reply = shown(&completed[0]);
+	assert!(!reply.streaming);
+	assert_eq!(reply.text, "Take the train at 9:15.");
+	assert_eq!(reply.metrics.as_ref().and_then(|m| m.duration_ms), Some(750));
+}
+
+#[test]
+fn assistant_renewal_matches_terminal_activity_and_scheduled_markers_by_source() {
+	let mut page = local_page(
+		"current".into(),
+		vec![
+			message("visit", "reply", "agentMessage", "Earlier forecast."),
+			message("fresh", "ask", "userMessage", "Next forecast?"),
+		],
+	);
+	page.source_threads.insert(0, "earlier".into());
+	page.terminal_turns.insert(
+		"visit".into(),
+		decodex_protocol::AgentTimelineTurnOutcome { status: "completed".into(), error: None },
+	);
+	page.observed_activities.push(activity("extra"));
+	page.scheduled_followup_turns.insert("visit".into());
+	let mut live = vec![draft("Current response")];
+	retire(&mut live, &page);
+	assert_eq!(live.len(), 1);
+	let rows = Saved::read(std::slice::from_ref(&page), None, None).rows;
+	assert!(rows.iter().any(|row| matches!(&row.key,Key::Scheduled(t) if t.thread=="earlier")));
+	assert!(rows.iter().any(|row| matches!(&row.key,Key::Process(t) if t.thread=="earlier")));
+	assert!(rows.iter().any(|row| matches!(&row.key,Key::Native(t,_) if t.thread=="earlier")
+		&& shown(row).metrics.is_some()));
+	page.entries[1].content = message("visit", "ask", "userMessage", "Different context");
+	assert!(page.turn_source("visit").is_none());
+	retire(&mut live, &page);
+	assert_eq!(live.len(), 1);
+	let rows = Saved::read(&[page], None, None).rows;
+	assert!(!rows.iter().any(|row| matches!(row.key, Key::Scheduled(_) | Key::Process(_))));
+}
+
+#[test]
+fn worker_wakes_fold_once_and_a_late_tool_stays_with_its_original_prompt() {
+	let mut page = local_page(
+		"thread".into(),
+		vec![
+			message("visit", "ask", "userMessage", "When is the next train?"),
+			message("visit", "tool", "functionCallOutput", "Timetable"),
+			message("visit", "reply", "agentMessage", "Checking"),
+			done("visit"),
+			message("wake", "answer", "agentMessage", "At 9:15."),
+			done("wake"),
+			message("again", "ask", "userMessage", "When is the next train?"),
+			message("again", "reply", "agentMessage", "At 10:00."),
+			done("again"),
+			message("visit", "late", "functionCallOutput", "Delayed result"),
+		],
+	);
+	page.observed_activities = vec![activity("tool"), activity("extra"), activity("extra")];
+	let rows = Saved::read(&[page], None, None).rows;
+	assert_eq!(rows.len(), 5);
+	let Body::Steps(steps) = &rows[1].body else { panic!("expected one process") };
+	assert_eq!(steps.len(), 4);
+	assert_eq!(steps[1].text, "Checking");
+	assert_eq!(steps[2].text, "Delayed result");
+	assert!(steps[1].metrics.is_none());
+	assert!(rows[2].compact);
+	assert_eq!(shown(&rows[2]).text, "At 9:15.");
+	assert!(shown(&rows[2]).metrics.is_some());
+	assert_eq!(shown(&rows[3]).text, shown(&rows[0]).text);
+	assert_ne!(rows[3].key, rows[0].key);
+	assert_eq!(shown(&rows[4]).text, "At 10:00.");
+}
+
+fn activity(item: &str) -> AgentActivityDto {
+	AgentActivityDto {
+		turn_id: "visit".into(),
+		item_id: item.into(),
+		label: "Checked notices".into(),
+		detail: String::new(),
+		status: "completed".into(),
+		kind: "webSearch".into(),
+		review: None,
+		duration_ms: None,
+		native_timestamp_ms: None,
+		retained_output_lines: None,
+		plugin_id: None,
+		mcp_progress: None,
+		read_only_hint: None,
+	}
+}
+
+#[test]
+fn live_tool_bursts_collapse_without_hiding_a_running_action() {
+	let mut items = Vec::new();
+	for id in ["a", "b", "c", "d", "e"] {
+		let mut tool = message("visit", id, "webSearch", "");
+		let Content::Item { activity: slot, .. } = &mut tool else { unreachable!() };
+		let mut details = activity(id);
+		if id == "e" {
+			details.status = "running".to_owned();
+		}
+		*slot = Some(details);
+		items.push(tool);
+	}
+	let page = local_page("thread".into(), items);
+	let saved = Saved::read(&[page], None, None);
+	assert_eq!(saved.rows.len(), 2);
+	assert!(matches!(&saved.rows[0].body,Body::Tools{items,..} if items.len()==4));
+	assert_eq!(shown(&saved.rows[1]).activity.as_ref().unwrap().status, "running");
+}
+
+#[test]
+fn missing_answer_never_hides_a_failed_turn_or_its_visible_steps() {
+	let mut failure = done("visit");
+	let Content::TurnBoundary { status, .. } = &mut failure else { unreachable!() };
+	*status = Some("interrupted".into());
+	let page = local_page(
+		"thread".into(),
+		vec![message("visit", "plan", "plan", "Compare routes"), failure],
+	);
+	let saved = Saved::read(&[page], None, None);
+	assert!(matches!(&saved.rows[0].body, Body::Steps(steps) if steps.len() == 1));
+	assert_eq!(shown(&saved.rows[1]).kind, Kind::Error);
+	assert_eq!(shown(&saved.rows[1]).text, "The response was interrupted.");
+}
+
+#[test]
+fn overlapping_refresh_keeps_older_messages_but_a_gap_resets_the_window() {
+	let page = |items: &[&str], cursor: &str| {
+		let mut page = local_page(
+			"thread".into(),
+			items.iter().map(|id| message(id, id, "userMessage", id)).collect(),
+		);
+		page.next_cursor = Some(cursor.into());
+		page
+	};
+	let mut pages = vec![page(&["b", "c"], "older")];
+	assert!(!merge(&mut pages, Some("wrong"), page(&["a"], "before"), false));
+	assert!(!merge(&mut pages, Some("older"), page(&["a"], "older"), false));
+	assert!(merge(&mut pages, Some("older"), page(&["a"], "before"), false));
+	assert!(merge(&mut pages, None, page(&["c", "d"], "shifted"), false));
+	let saved = Saved::read(&pages, None, None);
+	assert_eq!(saved.cursor.as_deref(), Some("before"));
+	assert_eq!(
+		saved.rows.iter().map(|r| shown(r).text.as_str()).collect::<Vec<_>>(),
+		["a", "b", "c", "d"]
+	);
+	assert!(merge(&mut pages, None, page(&["z"], "gap"), false));
+	assert_eq!(pages.len(), 1);
+	assert_eq!(pages[0].next_cursor.as_deref(), Some("gap"));
+}
+
+#[test]
+fn assistant_renewal_preserves_only_a_contiguous_loaded_prefix_across_pages() {
+	let page = |positions: &[u64]| {
+		let mut page = local_page(
+			"fresh".into(),
+			positions
+				.iter()
+				.map(|n| message(&n.to_string(), "answer", "agentMessage", &n.to_string()))
+				.collect(),
+		);
+		for (entry, position) in page.entries.iter_mut().zip(positions) {
+			entry.position = *position;
+			if *position < 5 {
+				page.source_threads.insert(*position, "previous".into());
+			}
+		}
+		page.next_cursor = Some(format!("before-{}", positions[0]));
+		page
+	};
+	let old = vec![page(&[1, 2]), page(&[3, 4])];
+	let mut pages = old.clone();
+	assert!(merge(&mut pages, None, page(&[2, 3, 4, 5]), true));
+	assert_eq!(pages[0].next_cursor.as_deref(), Some("before-1"));
+	assert_eq!(
+		pages.iter().flat_map(|p| p.entries.iter().map(|e| e.position)).collect::<Vec<_>>(),
+		[1, 2, 3, 4, 5]
+	);
+	let mut other = page(&[2, 3, 4, 5]);
+	other.source_threads.insert(3, "unrelated".into());
+	for head in [page(&[2, 4, 5]), other] {
+		let mut pages = old.clone();
+		assert!(merge(&mut pages, None, head, true));
+		assert_eq!(pages[0].next_cursor.as_deref(), Some("before-2"));
+		assert_eq!(pages.len(), 1);
+	}
+}
+
+#[test]
+fn saved_cursor_and_summary_limits_are_scoped_to_the_correct_conversation() {
+	let account_id = EntityId::new("account").expect("account");
+	let work_id = EntityId::new("work").expect("work");
+	let items = vec![message("visit", "reply", "agentMessage", "At 9:15."), done("visit")];
+	let saved = ResultPage::Saved {
+		work_id: work_id.clone(),
+		account_id: account_id.clone(),
+		thread_id: "thread".into(),
+		items: items.clone(),
+		observed_activities: Vec::new(),
+		scheduled_followup_turns: Default::default(),
+		next_cursor: Some("saved-older".into()),
+	};
+	assert!(read("other", "thread", saved.clone()).is_none());
+	assert!(read("work", "other", saved.clone()).is_none());
+	let (mode, page) = read("work", "thread", saved).expect("saved page");
+	assert_eq!(mode, Mode::Saved(account_id.clone()));
+	assert_eq!(page.next_cursor.as_deref(), Some("saved-older"));
+	assert!(shown(&Saved::read(&[page], None, None).rows[0]).metrics.is_some());
+
+	let summary = ResultPage::Summary {
+		work_id,
+		account_id: account_id.clone(),
+		thread_id: "thread".into(),
+		items,
+	};
+	let (mode, page) = read("work", "thread", summary).expect("summary");
+	assert_eq!(mode, Mode::Summary(account_id));
+	assert!(page.next_cursor.is_none());
+	let display = Saved::read(&[page], None, None);
+	assert_eq!(display.rows.len(), 1);
+	assert!(matches!(display.rows[0].key, Key::Native(..)));
+	assert!(shown(&display.rows[0]).metrics.is_none());
+}
+
+#[test]
+fn returning_to_a_thread_recovers_only_its_own_disclosures() {
+	use crate::timeline::{Turn, reading::Reading};
+	use std::rc::Rc;
+
+	crate::client::tests::run(|client| {
+		let open = |work: &str, thread: &str, account: &str| {
+			client.timeline_mode.set(Mode::Timeline(EntityId::new(account).unwrap()));
+			client.timeline.set(Rc::new(vec![local_page(thread.into(), vec![])]));
+			Reading::open(client, Some(work)).expanded()
+		};
+		let turn = Turn { thread: "station".into(), turn: "visit".into() };
+		let keys = [
+			Key::Process(turn.clone()),
+			Key::Tools(turn.clone(), "read".into()),
+			Key::Native(turn, "read".into()),
+		];
+		open("field", "station", "first").update(|set| set.extend(keys.clone()));
+		assert!(open("route", "station", "first").get().is_empty());
+		let restored = open("field", "station", "first");
+		assert!(keys.iter().all(|key| restored.get().contains(key)));
+		restored.update(|set| set.clear());
+		assert!(open("field", "station", "first").get().is_empty());
+		restored.update(|set| set.extend(keys.clone()));
+		assert!(open("field", "station", "second").get().is_empty());
+		open("field", "station", "second").update(|set| set.extend(keys));
+		assert!(open("field", "replacement", "second").get().is_empty());
+	});
+}
+
+#[test]
+fn the_native_list_expands_steps_without_remounting_the_reply_actions() {
+	use std::rc::Rc;
+
+	use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+	struct Transcript;
+
+	impl Component for Transcript {
+		type Event = NoEvent;
+		type Props = ();
+
+		fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+			use decodex_protocol::{
+				AgentDispatchStateDto, AgentSnapshotDto, AgentWorkItemDto, AgentWorkKindDto,
+				AgentWorkStatusDto,
+			};
+			let client = crate::Client::new();
+			client.selected.set(Some("test".into()));
+			client.snapshot.set(Some(Rc::new(AgentSnapshotDto {
+				assistant: Default::default(),
+				agents: Default::default(),
+				guardian: Default::default(),
+				work_status: Default::default(),
+				archived_work_ids: Default::default(),
+				side_chat_sources: Default::default(),
+				agent_slots: Default::default(),
+				conversation_titles: Default::default(),
+				assignment_previews: Default::default(),
+				context_references: Vec::new(),
+				connection_initializing: false,
+				runtime_source: None,
+				projects: Vec::new(),
+				work_items: vec![AgentWorkItemDto {
+					id: "test".into(),
+					parent_goal_id: None,
+					kind: AgentWorkKindDto::Task,
+					title: "Timetable".into(),
+					codex_thread_id: Some("thread".into()),
+					active_turn_id: Some("later".into()),
+					status: AgentWorkStatusDto::Open,
+					dispatch_state: AgentDispatchStateDto::Running,
+					next_check_at_micros: None,
+					created_at_micros: 1,
+					updated_at_micros: 1,
+				}],
+				dependencies: Vec::new(),
+				pending_events: Vec::new(),
+			})));
+			let mut step = message("visit", "step", "webSearch", "Checked timetable");
+			let Content::Item { activity: entry, .. } = &mut step else { unreachable!() };
+			*entry = Some(AgentActivityDto { duration_ms: Some(32), ..activity("step") });
+			client.timeline.set(Rc::new(vec![local_page(
+				"thread".into(),
+				vec![
+					message("visit", "ask", "userMessage", "When?"),
+					step,
+					message("visit", "reply", "agentMessage", "At 9:15."),
+					done("visit"),
+				],
+			)]));
+			crate::timeline::panel(client, nsh_core::prelude::computed(|| 0.))
+		}
+	}
+
+	let mut core = Core::new(ApproxTextEngine, size(px(480.), px(480.)));
+	core.set_tree_order_tracking(true);
+	core.mount_root(&Root::new::<Transcript>(|| ()));
+	let first = core.commit().expect("conversation");
+	let control = |label: &str| {
+		first.items.iter().find_map(|item| match item {
+			MountItem::ViewProps { id, props }
+				if props.accessibility.label.as_deref() == Some(label) =>
+				Some(*id),
+			_ => None,
+		})
+	};
+	let trigger = control("Show 1 step").expect("process");
+	let copy = control("Copy response").expect("answer actions");
+	let status = control("Working").expect("working status");
+	let order = first
+		.items
+		.iter()
+		.find_map(|item| match item {
+			MountItem::TreeOrder(nodes) => Some(nodes),
+			_ => None,
+		})
+		.expect("accessibility order");
+	let index = |node| order.iter().position(|id| *id == node).expect("mounted node");
+	assert!(index(trigger) < index(copy) && index(copy) < index(status));
+	let mut y = 0.;
+	let mut node = trigger;
+	for _ in 0..32 {
+		if let Some(top) = first.items.iter().find_map(|item| match item {
+			MountItem::Frame { id, frame } if *id == node => Some(frame.origin.y.0),
+			_ => None,
+		}) {
+			y += top;
+		}
+		let Some(parent) = first.items.iter().find_map(|item| match item {
+			MountItem::Insert { child, parent, .. } if *child == node => Some(*parent),
+			_ => None,
+		}) else {
+			break;
+		};
+		node = parent;
+	}
+	assert!(y < 120., "a short conversation should start at the top, got {y}");
+	let shows_tool = |batch: &nsh_core::MountBatch| {
+		batch
+			.items
+			.iter()
+			.any(|item| matches!(item,MountItem::Text{text,..} if text.text=="Checked notices"))
+	};
+	assert!(!shows_tool(&first));
+	assert!(core.component_event(trigger, EventKind::Press, &EventPayload::None));
+	let expanded = core.commit().expect("expanded steps");
+	assert!(shows_tool(&expanded));
+	assert!(expanded.items.iter().any(|item|matches!(item,
+		MountItem::ViewProps{props,..} if props.accessibility.label.as_deref()==Some("Checked notices (32ms)"))));
+	assert!(
+		!expanded.items.iter().any(|item| matches!(item,MountItem::Delete { id } if *id==copy))
+	);
+}
+
+#[test]
+fn committed_speech_does_not_repeat_the_active_call() {
+	let page = local_page(
+		"thread".into(),
+		vec![
+			Content::Speech {
+				item_id: "intro".into(),
+				session_id: "call".into(),
+				role: "user".into(),
+				text: "When?".into(),
+				truncated: false,
+			},
+			message("visit", "ask", "userMessage", "Also check train times"),
+			Content::Speech {
+				item_id: "answer".into(),
+				session_id: "call".into(),
+				role: "assistant".into(),
+				text: "At 9:15.".into(),
+				truncated: false,
+			},
+			Content::VoiceBoundary {
+				item_id: "end".into(),
+				session_id: "call".into(),
+				kind: "realtimeSessionClosed".into(),
+				outcome: None,
+			},
+		],
+	);
+	let active = Saved::read(std::slice::from_ref(&page), None, Some("call"));
+	assert_eq!(active.rows.len(), 1);
+	assert_eq!(shown(&active.rows[0]).text, "Also check train times");
+	let saved = Saved::read(&[page], None, None);
+	assert_eq!(saved.rows.len(), 2);
+	let call = shown(&saved.rows[1]).voice.as_ref().expect("one completed call");
+	assert_eq!(call.session, "call");
+	assert_eq!(call.text, "user: When?\nassistant: At 9:15.");
+}
+
+fn local(ids: &[i64], next_before: Option<i64>) -> decodex_protocol::AgentHistoryResult {
+	decodex_protocol::AgentHistoryResult::Available {
+		missing_folder: None,
+		questions: vec![],
+		expired_question_ids: vec![],
+		questions_truncated: false,
+		questions_recovering: false,
+		misalignment: None,
+		usage: None,
+		has_more: next_before.is_some(),
+		next_before,
+		live: vec![],
+		entries: ids
+			.iter()
+			.map(|&id| decodex_protocol::AgentHistoryEntryDto {
+				id,
+				native_source: None,
+				turn_id: Some("visit".into()),
+				weather: vec![],
+				receipt: None,
+				activity: None,
+				usage: None,
+				duration_ms: Some(500),
+				kind: "assistant".into(),
+				text: "At 9:15.".into(),
+				created_at_micros: 0,
+			})
+			.collect(),
+	}
+}
+
+#[test]
+fn local_history_uses_exclusive_event_ids_and_preserves_the_current_head() {
+	use std::rc::Rc;
+
+	let head = Rc::new(local(&[10, 11], Some(10)));
+	assert!(super::extend(&local(&[9, 10], None), head.clone(), Some(10)).is_none());
+	assert!(super::extend(&local(&[8, 9], None), head.clone(), Some(8)).is_none());
+	let loaded = super::extend(&local(&[8, 9], None), head, Some(10)).expect("earlier records");
+	let fresh = Rc::new(local(&[11, 12], Some(11)));
+	let merged = super::extend(&loaded, fresh, None).expect("overlapping refresh");
+	assert_eq!(merged.as_ref(), &local(&[8, 9, 10, 11, 12], None));
+	assert!(super::extend(&loaded, Rc::new(local(&[15, 16], Some(15))), None).is_none());
+}
+
+#[test]
+fn a_saved_local_reply_replaces_only_its_exact_turn() {
+	let history = local(&[1], None);
+	let saved = Saved::read(&[], Some(&history), None);
+	let later = AgentLiveMessageDto { turn_id: "later".into(), ..draft("At 9:15.") };
+	let rows = saved.project("thread", &[draft("At 9"), later], None);
+	assert_eq!(rows.len(), 2);
+	assert_eq!(shown(&rows[0]).text, shown(&rows[1]).text);
+	assert!(shown(&rows[0]).metrics.is_some());
+	assert!(shown(&rows[1]).streaming);
+}
+
+#[test]
+fn a_suggestion_belongs_only_to_the_latest_complete_answer_in_this_thread() {
+	let mut page = local_page(
+		"chat".into(),
+		vec![message("a", "reply", "agentMessage", "Here is a route."), done("a")],
+	);
+	let eligible = |page: &_| super::completed_answer(std::slice::from_ref(page), "chat");
+	assert_eq!(eligible(&page).as_deref(), Some("a"));
+	page.source_threads.insert(0, "parent".into());
+	assert!(eligible(&page).is_none());
+	page.source_threads.clear();
+	if let Content::Item { phase, .. } = &mut page.entries[0].content {
+		*phase = Some("commentary".into());
+	}
+	assert!(eligible(&page).is_none());
+	page.entries[0].content = message("a", "reply", "agentMessage", "A");
+	if let Content::TurnBoundary { status, .. } = &mut page.entries[1].content {
+		*status = Some("failed".into());
+	}
+	assert!(eligible(&page).is_none());
+	page.entries[1].content = done("a");
+	page.entries
+		.push(super::Entry { position: 2, content: message("b", "q", "userMessage", "Add more") });
+	assert!(eligible(&page).is_none());
+	assert!(super::completed_answer(&[page], "unrelated").is_none());
+}
+
+#[test]
+fn progress_and_collaboration_share_only_the_current_participants() {
+	let call = |turn: &str, sender: &str, recipient: &str| {
+		let mut content = message(turn, recipient, "collabAgentToolCall", "");
+		if let Content::Item { collaboration, .. } = &mut content {
+			*collaboration = Some(decodex_protocol::AgentCollaborationDto {
+				sender_thread_id: sender.into(),
+				receiver_thread_ids: vec![recipient.into()],
+				model: None,
+				reasoning_effort: None,
+				tool: "spawnAgent".into(),
+				status: "completed".into(),
+				prompt: "Read".into(),
+				results: vec![],
+			});
+		}
+		content
+	};
+	let mut page = local_page(
+		"main".into(),
+		vec![
+			call("a", "main", "old"),
+			call("b", "main", "first"),
+			call("b", "main", "second"),
+			call("b", "child", "nested"),
+			call("c", "main", "inherited"),
+		],
+	);
+	page.source_threads.insert(4, "parent".into());
+	let shown = super::latest_discussion(&[page])
+		.flat_map(|(_, _, call)| call.receiver_thread_ids.clone())
+		.collect::<Vec<_>>();
+	assert_eq!(shown, ["second", "first"]);
+}

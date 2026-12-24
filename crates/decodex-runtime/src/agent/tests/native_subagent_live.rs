@@ -17,7 +17,8 @@ use crate::{
 	agent::{
 		tests,
 		tests::{
-			AgentConfig, AppServerClient, AsyncWriteExt, ServerEvent, Value, native_task_references,
+			AgentConfig, AgentCoordinator, AppServerClient, AsyncWriteExt, ServerEvent, Value,
+			native_task_references,
 		},
 	},
 	native_agents,
@@ -51,7 +52,7 @@ fn is_child(body: &Value) -> bool {
 			.any(|v| v["type"] == "function_call" && v["call_id"] == "spawn")
 }
 
-fn assert_child_requests(requests_rx: &mut UnboundedReceiver<Value>) {
+fn assert_child_requests(requests_rx: &mut UnboundedReceiver<Value>, assistant: bool) {
 	let mut request_count = 0;
 	let mut initial_child = false;
 	let mut continued_child = false;
@@ -61,7 +62,7 @@ fn assert_child_requests(requests_rx: &mut UnboundedReceiver<Value>) {
 			assert_eq!(body["service_tier"], "priority");
 		}
 		if is_child(&body) {
-			assert!(
+			assert_eq!(
 				body["input"].as_array().unwrap().iter().any(|item| {
 					item["role"] == "developer"
 						&& item["content"].as_array().is_some_and(|content| {
@@ -72,7 +73,8 @@ fn assert_child_requests(requests_rx: &mut UnboundedReceiver<Value>) {
 							})
 						})
 				}),
-				"native child receives the shared coordination instructions"
+				assistant,
+				"only the Assistant in this pair carries the shared coordination role"
 			);
 			assert_eq!(body["model"], "gpt-5.6-sol", "child keeps the invoking model");
 			assert_eq!(body["reasoning"]["effort"], "medium", "child keeps the invoking effort");
@@ -106,6 +108,16 @@ fn assert_child_requests(requests_rx: &mut UnboundedReceiver<Value>) {
 #[tokio::test]
 #[ignore = "requires DECODEX_NATIVE_BINARY pointing to an installed Codex binary"]
 async fn native_child_approval_round_trip() {
+	child_approval(true).await;
+}
+
+#[tokio::test]
+#[ignore = "requires DECODEX_NATIVE_BINARY pointing to an installed Codex binary"]
+async fn ordinary_chat_native_child_approval_round_trip() {
+	child_approval(false).await;
+}
+
+async fn child_approval(assistant: bool) {
 	let binary = env::var("DECODEX_NATIVE_BINARY").unwrap();
 	let directory = tempfile::tempdir().unwrap();
 	let home = directory.path().canonicalize().unwrap();
@@ -136,7 +148,13 @@ async fn native_child_approval_round_trip() {
 
 	let outcome = AssertUnwindSafe(time::timeout(Duration::from_secs(60), async {
 		agent.initialize().await.unwrap();
-		agent.start_agent("agent", "ROOT_SPAWN").await.unwrap();
+		if assistant {
+			agent.store.create_assistant(AgentCoordinator::new_conversation_work("agent").unwrap()).await.unwrap();
+			agent.enqueue_user_message("agent", "first", "ROOT_SPAWN").await.unwrap();
+			agent.wake_pending().await.unwrap();
+		} else {
+			agent.start_agent("agent", "ROOT_SPAWN").await.unwrap();
+		}
 
 		let root = agent.store.get_agent_work_item("agent".into()).await.unwrap().codex_thread_id.unwrap();
 		let mut approved_child = None;
@@ -187,7 +205,7 @@ async fn native_child_approval_round_trip() {
 
 		assert!(saved.disposition.is_some());
 
-		assert_child_requests(&mut requests_rx);
+		assert_child_requests(&mut requests_rx, assistant);
 
 		assert_eq!(agent.store.get_agent_work_item("agent".into()).await.unwrap().codex_thread_id.as_deref(),Some(root.as_str()));
 	})).catch_unwind().await;

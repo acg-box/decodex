@@ -1,4 +1,4 @@
-//! Process-level proof that Unix termination signals reach exact transport cleanup.
+//! Process-level checks for local service availability and exact transport cleanup.
 
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 #![allow(unused_crate_dependencies)]
@@ -25,6 +25,8 @@ use std::{
 
 use libc::{F_SETFD, SIG_SETMASK, SIGINT, SIGKILL, SIGTERM, c_int, pid_t};
 use tempfile::TempDir;
+
+#[path = "signal_shutdown/local_work.rs"] mod local_work;
 
 const READY_LINE: &str = "decodex serving WebSocket /v1/ws over same-UID local transport";
 

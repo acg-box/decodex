@@ -1367,3 +1367,182 @@ INSERT INTO "desktop_settings" VALUES(1,1,1);
 INSERT INTO "guardian_settings" VALUES(1,'user',0,1);
 
 INSERT INTO "role_profiles" VALUES('task',2,'gpt-5.4','high','default','Follow the user request for this task.',2);
+
+-- Current Work coordination records
+-- An explicit save keeps a reference without assigning the next chat turn.
+CREATE INDEX work_saved_reply ON work_commands(CAST(json_extract(command_json,'$.response.id') AS TEXT))
+ WHERE json_extract(command_json,'$.operation')='keep_response';
+
+CREATE TABLE work_overview_grants (
+ work_id TEXT NOT NULL,
+ requirements_id TEXT NOT NULL,
+ assistant_id TEXT NOT NULL REFERENCES agents(id),
+ granted_at_micros INTEGER NOT NULL CHECK(granted_at_micros>0),
+ PRIMARY KEY(work_id,requirements_id,assistant_id),
+ FOREIGN KEY(work_id,requirements_id) REFERENCES work_requirements(work_id,id)
+) STRICT;
+
+CREATE TABLE work_decisions (
+ id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 1 AND 512),
+ work_id TEXT NOT NULL,
+ requirements_id TEXT NOT NULL,
+ question TEXT NOT NULL CHECK(length(question) BETWEEN 1 AND 4096),
+ requested_at_micros INTEGER NOT NULL CHECK(requested_at_micros>0),
+ answer TEXT CHECK(length(answer) BETWEEN 1 AND 4096),
+ answered_at_micros INTEGER CHECK(answered_at_micros>=requested_at_micros),
+ CHECK((answer IS NULL)=(answered_at_micros IS NULL)),
+ FOREIGN KEY(work_id,requirements_id) REFERENCES work_requirements(work_id,id)
+) STRICT;
+
+CREATE INDEX work_unanswered ON work_decisions(answer) WHERE answer IS NULL;
+CREATE INDEX work_decisions_by_revision ON work_decisions(work_id,requirements_id,answered_at_micros);
+
+CREATE TABLE work_acceptances (
+ work_id TEXT NOT NULL,
+ requirements_id TEXT NOT NULL,
+ command_id TEXT NOT NULL UNIQUE REFERENCES work_commands(id),
+ by_user INTEGER NOT NULL CHECK(by_user IN(0,1)),
+ accepted_at_micros INTEGER NOT NULL CHECK(accepted_at_micros>0),
+ PRIMARY KEY(work_id,requirements_id),
+ FOREIGN KEY(work_id,requirements_id) REFERENCES work_requirements(work_id,id)
+) STRICT;
+
+CREATE TABLE work_links (
+ id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 1 AND 512),
+ work_id TEXT NOT NULL,
+ input_work_id TEXT NOT NULL,
+ required INTEGER NOT NULL CHECK(required IN (0,1)),
+ requirements_id TEXT NOT NULL,
+ input_requirements_id TEXT NOT NULL,
+ linked_at_micros INTEGER NOT NULL CHECK(linked_at_micros>0),
+ removed_at_micros INTEGER CHECK(removed_at_micros>=linked_at_micros),
+ CHECK(input_work_id<>work_id),
+ UNIQUE(id,work_id,input_work_id),
+ FOREIGN KEY(work_id,requirements_id) REFERENCES work_requirements(work_id,id),
+ FOREIGN KEY(input_work_id,input_requirements_id) REFERENCES work_requirements(work_id,id)
+) STRICT;
+
+CREATE UNIQUE INDEX work_active_link ON work_links(work_id,input_work_id) WHERE removed_at_micros IS NULL;
+CREATE INDEX work_active_consumers ON work_links(input_work_id) WHERE removed_at_micros IS NULL;
+
+-- User-requested reviews refer to an accepted revision, including when it reused earlier evidence.
+CREATE TABLE work_review_points (
+ id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 1 AND 512),
+ work_id TEXT NOT NULL,
+ requirements_id TEXT NOT NULL,
+ result_id TEXT NOT NULL REFERENCES work_results(id),
+ review_on TEXT NOT NULL CHECK(length(review_on)=10 AND date(review_on,'+0 days') IS review_on),
+ expected TEXT NOT NULL CHECK(length(expected) BETWEEN 1 AND 16384),
+ created_at_micros INTEGER NOT NULL CHECK(created_at_micros>0),
+ cancelled_at_micros INTEGER CHECK(cancelled_at_micros>=created_at_micros),
+ UNIQUE(id,work_id,requirements_id,result_id),
+ FOREIGN KEY(work_id,requirements_id) REFERENCES work_acceptances(work_id,requirements_id)
+) STRICT;
+CREATE INDEX work_reviews_by_date ON work_review_points(review_on) WHERE cancelled_at_micros IS NULL;
+CREATE INDEX work_reviews_by_work ON work_review_points(work_id,review_on) WHERE cancelled_at_micros IS NULL;
+
+CREATE TABLE work_feedback (
+ id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 1 AND 512),
+ work_id TEXT NOT NULL,
+ requirements_id TEXT NOT NULL,
+ result_id TEXT NOT NULL REFERENCES work_results(id),
+ review_id TEXT UNIQUE,
+ requires_review INTEGER NOT NULL CHECK(requires_review IN(0,1)),
+ record_json TEXT NOT NULL CHECK(json_valid(record_json)),
+ recorded_at_micros INTEGER NOT NULL CHECK(recorded_at_micros>0),
+ FOREIGN KEY(work_id,requirements_id) REFERENCES work_acceptances(work_id,requirements_id),
+ FOREIGN KEY(review_id,work_id,requirements_id,result_id)
+    REFERENCES work_review_points(id,work_id,requirements_id,result_id)
+) STRICT;
+CREATE INDEX work_feedback_by_work ON work_feedback(work_id);
+
+CREATE INDEX work_result_reviews ON work_feedback(work_id,requirements_id,result_id) WHERE requires_review=1;
+
+-- Receipt order matters even if the observation was backdated.
+CREATE VIEW current_result_reviews AS
+ SELECT f.id,f.work_id,f.requirements_id,f.result_id FROM work_feedback f
+ WHERE f.requires_review=1 AND f.rowid=(
+    SELECT max(n.rowid) FROM work_feedback n WHERE n.work_id=f.work_id
+    AND n.requirements_id=f.requirements_id AND n.result_id=f.result_id AND n.requires_review=1
+ );
+
+CREATE VIEW due_work_reviews AS
+ SELECT r.rowid AS sequence, r.id, r.work_id, r.review_on
+ FROM work_review_points r
+ WHERE r.cancelled_at_micros IS NULL AND r.review_on<=date('now','localtime')
+ AND NOT EXISTS(SELECT 1 FROM work_feedback f WHERE f.review_id=r.id);
+
+CREATE TABLE work_input_checks (
+ id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+ link_id TEXT NOT NULL,
+ work_id TEXT NOT NULL,
+ input_work_id TEXT NOT NULL,
+ requirements_id TEXT NOT NULL,
+ input_requirements_id TEXT NOT NULL,
+ result_id TEXT REFERENCES work_results(id),
+ decision_id TEXT REFERENCES work_decisions(id),
+ feedback_id TEXT REFERENCES work_feedback(id),
+ assessment TEXT NOT NULL,
+ checked_at_micros INTEGER NOT NULL CHECK(checked_at_micros>0),
+ CHECK((result_id IS NULL)<>(decision_id IS NULL)),
+ CHECK(feedback_id IS NULL OR result_id IS NOT NULL),
+ FOREIGN KEY(link_id,work_id,input_work_id) REFERENCES work_links(id,work_id,input_work_id),
+ FOREIGN KEY(work_id,requirements_id) REFERENCES work_requirements(work_id,id),
+ FOREIGN KEY(input_work_id,input_requirements_id) REFERENCES work_requirements(work_id,id)
+) STRICT;
+
+CREATE INDEX work_checked_link ON work_input_checks(link_id,requirements_id,input_requirements_id);
+CREATE INDEX work_input_history ON work_input_checks(work_id);
+
+-- Direct consumers recheck a changed delivery. A review does not change their own outputs.
+CREATE VIEW active_work_inputs AS
+ SELECT l.id,l.work_id,l.input_work_id,l.required,
+        w.requirements_id,s.requirements_id AS input_requirements_id,
+        k.id AS check_id,k.result_id,k.decision_id,
+        CASE WHEN k.feedback_id IS NOT f.id THEN f.id END AS changed_feedback_id,
+        CASE WHEN NOT l.required THEN 'reference'
+             WHEN s.user_hold OR s.state='cancelled' THEN 'waiting'
+             WHEN k.id IS NOT NULL AND k.feedback_id IS f.id THEN 'checked'
+             WHEN s.state='completed' OR EXISTS (
+                 SELECT 1 FROM work_decisions d
+                 WHERE d.work_id=s.id AND d.requirements_id=s.requirements_id AND d.answer IS NOT NULL
+             ) THEN 'review'
+             ELSE 'waiting' END AS status
+ FROM work_links l JOIN works w ON w.id=l.work_id JOIN works s ON s.id=l.input_work_id
+ LEFT JOIN work_input_checks k ON k.rowid=(
+    SELECT max(c.rowid) FROM work_input_checks c WHERE c.link_id=l.id
+    AND c.requirements_id=w.requirements_id AND c.input_requirements_id=s.requirements_id
+ )
+ LEFT JOIN current_result_reviews f ON f.work_id=s.id
+     AND f.requirements_id=s.requirements_id AND f.result_id=k.result_id
+ WHERE l.removed_at_micros IS NULL;
+
+-- Work plans and method comparisons
+-- The proposal is immutable. Its local state keeps the whole plan addressable
+-- after review without copying the proposed instructions into a second queue.
+CREATE TABLE work_plans (
+ command_id TEXT PRIMARY KEY REFERENCES work_commands(id) DEFERRABLE INITIALLY DEFERRED,
+ project_id TEXT,
+ title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 120),
+ state TEXT NOT NULL CHECK(state IN ('draft','saved','started'))
+) STRICT;
+
+CREATE TABLE work_plan_items (
+ work_id TEXT PRIMARY KEY REFERENCES works(id),
+ plan_id TEXT NOT NULL REFERENCES work_plans(command_id),
+ position INTEGER NOT NULL CHECK(position BETWEEN 0 AND 15),
+ UNIQUE(plan_id,position)
+) STRICT;
+
+-- Both predictions belong to one checkpoint. A recorded trial has no effect
+-- on the original acceptance, assignment permissions or downstream inputs.
+CREATE TABLE work_method_checks (
+ review_id TEXT PRIMARY KEY REFERENCES work_review_points(id),
+ feedback_id TEXT NOT NULL REFERENCES work_feedback(id),
+ case_name TEXT NOT NULL CHECK(length(case_name) BETWEEN 1 AND 512),
+ planned_on TEXT NOT NULL DEFAULT (date('now','localtime')),
+ scope TEXT NOT NULL,
+ baseline TEXT NOT NULL,
+ proposed TEXT NOT NULL
+) STRICT;
+CREATE INDEX work_method_cases ON work_method_checks(feedback_id,case_name);

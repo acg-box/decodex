@@ -1,0 +1,51 @@
+[package]
+authors.workspace    = true
+description          = "The Decodex desktop client for macOS."
+edition.workspace    = true
+homepage.workspace   = true
+license.workspace    = true
+name                 = "decodex-client"
+repository.workspace = true
+version.workspace    = true
+
+[features]
+desktop-benchmark = []
+
+[lints]
+workspace = true
+
+[dependencies]
+base64.workspace                   = true
+block2.workspace                   = true
+decodex-components.workspace       = true
+decodex-core.workspace             = true
+decodex-pro-bridge.workspace       = true
+decodex-protocol.workspace         = true
+futures-util.workspace             = true
+libc.workspace                     = true
+libwebrtc.workspace                = true
+nsh-base.workspace                 = true
+nsh-core.workspace                 = true
+nsh-platform-macos.workspace       = true
+objc2.workspace                    = true
+objc2-app-kit                      = { workspace = true, features = ["NSAccessibilityProtocols", "NSAppearance", "NSCell", "NSColor", "NSEvent", "NSFontManager", "NSOpenPanel", "NSSavePanel", "NSScreen", "NSText", "NSTextInputClient", "NSTextView", "NSToolbar", "NSWindow", "NSWindowController", "NSWorkspace"] }
+objc2-avf-audio.workspace          = true
+objc2-core-audio-types.workspace   = true
+objc2-foundation                   = { workspace = true, features = ["NSArray", "NSData", "NSDateFormatter", "NSDictionary", "NSFormatter", "NSLocale", "NSNotification", "NSOperation", "NSTimeZone", "NSURL", "NSUUID", "NSUserDefaults", "NSValue", "block2"] }
+objc2-service-management.workspace = true
+ondine.workspace                   = true
+pulldown-cmark.workspace           = true
+roxmltree.workspace                = true
+rtrb.workspace                     = true
+serde.workspace                    = true
+serde_json.workspace               = true
+sha2.workspace                     = true
+time                               = { workspace = true, features = ["formatting", "local-offset", "parsing"] }
+tokio                              = { workspace = true, features = ["io-util", "process"] }
+unicode-segmentation.workspace     = true
+url.workspace                      = true
+
+[dev-dependencies]
+objc2-app-kit               = { workspace = true, features = ["NSBitmapImageRep", "NSImageRep"] }
+tempfile.workspace          = true
+tokio-tungstenite.workspace = true

@@ -1,0 +1,161 @@
+---
+type: Guide
+title: "Review and reuse Work"
+description: "Keep an answer, check what other decisions depend on it and compare it with later evidence."
+tags: [decodex, work, feedback]
+verified:
+  - by: openwiki/0.11.0
+    at: 2026-12-23T16:33:36.483Z
+sources:
+  - id: openwiki-source-10d75baaa70fb73da48a3517
+    resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-388832889562de53e30a3c5e
+    resource: repo://apps/decodex-client/src/sidebar/search.rs
+  - id: openwiki-source-471604eaa6ea219a765af16a
+    resource: repo://apps/decodex-client/src/work.rs
+  - id: openwiki-source-5bbcc0170452662735337e0b
+    resource: repo://apps/decodex-client/src/work/assessment.rs
+  - id: openwiki-source-158b4da4b910f6b084cab207
+    resource: repo://apps/decodex-client/src/work/drafts.rs
+  - id: openwiki-source-7c62754dd8954a85c75c4d47
+    resource: repo://apps/decodex-client/src/work/evidence.rs
+  - id: openwiki-source-e4a47fe3dc5e0a337002a867
+    resource: repo://apps/decodex-client/src/work/feedback.rs
+  - id: openwiki-source-f0b374235867dce696e3a5f4
+    resource: repo://apps/decodex-client/src/work/feedback/editor.rs
+  - id: openwiki-source-bda336dd60fd8a79b9eba391
+    resource: repo://apps/decodex-client/src/work/feedback/methods.rs
+  - id: openwiki-source-2abe084d20cbd637b45a6b3f
+    resource: repo://apps/decodex-client/src/work/graph.rs
+  - id: openwiki-source-8811e47b715d35f9ee4cea9d
+    resource: repo://apps/decodex-client/src/work/inputs.rs
+  - id: openwiki-source-6164356d78f6413d105e67d0
+    resource: repo://apps/decodex-client/src/work/inputs/check.rs
+  - id: openwiki-source-985001fb00276d882feeb29a
+    resource: repo://apps/decodex-client/src/work/inputs/picker.rs
+  - id: openwiki-source-4901f461c0c4082c91c7cb5b
+    resource: repo://apps/decodex-client/src/work/keep.rs
+  - id: openwiki-source-9ae6e89df547eb5a4aad9f27
+    resource: repo://apps/decodex-client/src/work/list.rs
+  - id: openwiki-source-5c6a67850ae4e9439aabbf3f
+    resource: repo://apps/decodex-client/src/work/overview.rs
+  - id: openwiki-source-23291ec1d6fd44bed7d670fd
+    resource: repo://apps/decodex-client/src/work/overview/flow/layout.rs
+  - id: openwiki-source-2707db6496b2eb13039d5a41
+    resource: repo://apps/decodex-client/src/work/overview/plans.rs
+  - id: openwiki-source-ff8a789414eb0a20a4031ce6
+    resource: repo://apps/decodex-client/src/work/relations/scene.rs
+  - id: openwiki-source-d4e968c1024860db46d0974a
+    resource: repo://apps/decodex-client/src/work/review.rs
+  - id: openwiki-source-d569fad38b6d7da93f10dc87
+    resource: repo://apps/decodex-client/src/workspace.rs
+  - id: openwiki-source-64d84463cde7a8aa5ba1bdfd
+    resource: repo://crates/decodex-core/src/work/feedback.rs
+  - id: openwiki-source-b1dd4c8ab85f342314daa6f1
+    resource: repo://crates/decodex-runtime/src/agent/work.rs
+  - id: openwiki-source-6085af9603cb7ac0ff3ef1cf
+    resource: repo://crates/decodex-runtime/src/work_portfolio.rs
+  - id: openwiki-source-a81d734fe9cb41496b391d70
+    resource: repo://database/src/works/feedback.rs
+  - id: openwiki-source-0e690ee673d43111221d6483
+    resource: repo://database/src/works/inputs.rs
+  - id: openwiki-source-993fc7fa9d6870e54b748c0b
+    resource: repo://database/src/works/overview.rs
+  - id: openwiki-source-ef655db470795fec43774e80
+    resource: repo://database/src/works/plans.rs
+  - id: openwiki-source-e66b948862932de268e5c57b
+    resource: repo://database/src/works/tests/inputs.rs
+  - id: openwiki-source-a62707ee597411e930158c97
+    resource: repo://database/src/works/tests/inputs/observations.rs
+  - id: openwiki-source-9bcea18744139e8ccc07732f
+    resource: repo://database/src/works/tests/method_checks.rs
+  - id: openwiki-source-49a8a05d0b5e9139b2c52469
+    resource: repo://database/src/works/tests/plans.rs
+  - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
+    resource: repo://database/src/works/tests/review.rs
+generated: { by: "codex", at: "2026-12-23T04:56:08.007Z" }
+---
+
+# Review and reuse Work
+
+Use Work when an answer needs a decision, evidence or a later check. For example, an event plan predicts that 80% of registered guests will attend. You can accept a well-supported forecast today and still need to check it after the event.
+
+## Start with a goal
+
+1. Open **Work** in the sidebar or press Command-K. Choose **New Work…**. To keep a goal in a project, select that project in Work before you create the goal.
+2. Check the owner. If two Agents have the same name, match the number with the Agents graph. In an empty profile, use **Set up Assistant**. You can enter the goal and completion criteria before setup.
+3. Choose **Save Work**. This creates a local record without starting a task. To capture a choice, open the goal and select **Add decision**. Enter the question and choose **Save question**.
+
+Open **Up next** (Command-B). Look under **Needs you**. Select the question, enter the decision and choose **Record answer**. To switch tasks before finishing, return to the same goal in this session. **Hide question** keeps unfinished text available through **Resume question**. Quitting the app or switching service sessions ends this recovery.
+
+## Review a plan before assigning work
+
+1. In **Work**, choose **Plan with Assistant…**. Enter the request and send it when ready. For example, ask which of nine articles use independent sources.
+2. In **Up next**, open the proposed plan. Check the project, owners, intended results and dependencies. A proposal starts no assignments.
+3. Choose **Save only** to wait. Find the plan again by title in Work or Command-K, then choose **Review and start…**. To begin now, choose **Start plan**.
+4. Check which outcomes were assigned. An assignment can wait for delivery. Paused goals and unchecked dependencies can prevent work from starting. Inspect the original scope again if the Project was removed.
+
+## Keep a response
+
+1. Open the original conversation after the answer finishes.
+2. Press Command-K and choose **Save last response as Work…**. Check the answer, goal and completion criteria. Specify the measure, time period and source you expect to use.
+3. Choose **Save Work**. This records the answer without sending another prompt. If the status is uncertain, look in Work before trying again.
+4. In Work, resolve outstanding decisions and check required inputs. Choose **Review results…**, select the evidence you checked and explain how it meets the criteria. Record any limitations. Choose **Mark complete**.
+
+A decision records a choice. It does not authorize a purchase, a message or another action. If you want the Assistant to track progress, use **Share status…**. This shares the title, owner, identifiers and status for the current requirements. It leaves the questions, answers and evidence private.
+
+## Check an input before relying on it
+
+Open the dependent Work, such as the catering budget. Choose **Add dependency…** and find the attendance forecast. Select it and choose the effect.
+
+| Choice | Effect |
+| --- | --- |
+| **Add reference** | Keep the source available for reading. Work can continue. |
+| **Require input** | Block new assignments and completion until someone checks the required evidence. |
+
+Open the input, select the current decision or accepted result, record why it applies and choose **Use this answer**, **Use this result** or **Use selected evidence**. Check the source again if its requirements change. Previously authorized assignments can continue when all required inputs are ready. Removing a link retains the two Works and earlier checks.
+
+Select **Check inputs** in the Work status filter to find affected goals. Open **Map** in **Work** to follow a required input to its consumers. If the venue and the caterer both need the final attendance, check the recorded number for each one. Confirming the room capacity leaves the catering check open.
+
+Open the **Agents** [Dock](../architecture/desktop-workspace.md#information-hierarchy) (Command-J) to see who exchanged information. **Show latest reply** can help you find an Agent's public answer. A more recent reply can belong to another turn. Open the source before you rely on it. Only an explicit Work input links the outcomes.
+
+## Compare a result with later evidence
+
+On the accepted result, choose **Plan review…**. Enter an expected outcome and date. For example, compare checked-in attendees with registrations for the same event. A due review appears under **Review due** in Work. No Agent starts automatically. You can cancel a planned review without deleting the delivery.
+
+Choose **Compare outcome…** and record the observation date, finding and source. If you leave the form, use **Resume comparison…** in the same session to recover the text. Check the choice before you select **Save comparison**. Only the user can record this feedback.
+
+| Observation | Choice |
+| --- | --- |
+| 80 of 100 registered guests arrived, matching the forecast. | **Met expectation** |
+| 63 of 100 arrived under the same counting rule. | **Missed expectation** |
+| The check-in report is unavailable. | **Missing evidence** |
+| The report includes walk-ins and does not distinguish registrations. | **Not comparable** |
+
+Use a date on or before today. Include a source except for **Missing evidence** or a preference. Use **Add feedback…** for a factual correction or a preference that does not need a scheduled comparison. A preference stays with the result. You can copy it into a later request.
+
+## Test a change on a new case
+
+1. In **Review history**, find the observation that prompted the change. Select **Test a change…**. Name a fresh case and specify what it covers. Record both methods and predictions before you see the outcome. Use one criterion and choose **Save comparison plan**.
+2. For example, one method predicts 18% growth and the other predicts 11%. Compare the absolute error in percentage points for the same period and product. A later filing that reports 10% gives errors of 8 and 1 points.
+3. Select the due comparison in **Up next**, or open **Record comparison…** in Work. **Show original evidence** reveals the earlier result. Record the date, finding and source. If the evidence is missing or incomparable, leave the decision open.
+4. Decide whether to keep the change, limit its use or retire it. For **Limit its use**, enter the narrower scope in **Use only for**. You can also decide later. Select **Save comparison**. This preserves the original acceptance and does not change Agent instructions.
+5. Use **Try another case…** to check whether the change still works. Check the retained criterion and scope. Enter fresh predictions.
+
+## Revise or reuse
+
+A missed expectation or factual correction can put a direct required input back into review. Open **Check new evidence** on the affected Work and inspect the changed result. Earlier acceptance stays on record. Feedback does not rewrite the original forecast, silently change every later plan or grant permission to act.
+
+Use **Revise requirements…** if the intended outcome changes. **Save revision** reopens the Work and preserves earlier decisions and deliveries. To retain a previous result, choose **Check for reuse…**, explain why it still applies and choose **Use for these requirements**.
+
+## Inspect without changing Work
+
+Use the same service from the CLI. Replace `WORK_ID` with a returned identifier.
+
+```sh
+decodex --output json agent work --filter due
+decodex --output json agent work --filter inputs
+decodex --output json agent work --id WORK_ID
+```
+
+Use `--after` with the returned cursor for the next page. See [Project, Agent and Work](../decisions/project-agent-work.md) for ownership and [local database operations](../operations/local-database.md) for persistence.

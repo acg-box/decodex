@@ -2,7 +2,7 @@
 
 These PNG assets are native macOS SF Symbols for the Decodex macOS interface.
 The renderer uses a regular 14-point symbol in a 16-point box, sampled at 3x.
-GPUI embeds the images in the executable; no asset lookup depends on the checkout.
+The client embeds the symbols in its executable for development and packaged builds.
 
 | Asset | System symbol | Action |
 | --- | --- | --- |

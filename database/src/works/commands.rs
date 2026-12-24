@@ -12,10 +12,50 @@ use decodex_core::work::{
 pub(super) fn apply(
 	c: &Transaction<'_>,
 	actor: &str,
+	command_id: &str,
 	command: WorkCommand,
 	user: bool,
 ) -> Result<(), StoreError> {
 	match command {
+		WorkCommand::ProposePlan { plan } =>
+			works::plans::propose(c, actor, command_id, &plan, user),
+		WorkCommand::ResolvePlan { proposal_id, expected_project_id, choice } =>
+			works::plans::resolve(
+				c,
+				actor,
+				&proposal_id,
+				expected_project_id.as_deref(),
+				choice,
+				user,
+			),
+		WorkCommand::StartPlan { proposal_id, expected_project_id, expected_revision } =>
+			works::plans::start(
+				c,
+				actor,
+				&proposal_id,
+				expected_project_id.as_deref(),
+				expected_revision,
+				user,
+			),
+		command @ (WorkCommand::PlanReview { .. }
+		| WorkCommand::CancelReview { .. }
+		| WorkCommand::RecordFeedback { .. }) => works::feedback::apply(c, actor, command, user),
+		command @ (WorkCommand::LinkInput { .. }
+		| WorkCommand::CheckInput { .. }
+		| WorkCommand::UnlinkInput { .. }) => works::inputs::apply(c, actor, command, user),
+		WorkCommand::KeepResponse { response } => keep_response(c, actor, response, user),
+		WorkCommand::ShareOverview { work_id, expected_requirements, assistant_id, shared } => {
+			let w = works::owner(c, &work_id, actor, &expected_requirements)?;
+			works::review::share(c, &w, &assistant_id, shared, user)
+		},
+		WorkCommand::AskDecision { id, work_id, expected_requirements, question } => {
+			let w = works::owner(c, &work_id, actor, &expected_requirements)?;
+			works::review::ask(c, &w, &id, &question)
+		},
+		WorkCommand::AnswerDecision { id, work_id, expected_requirements, answer } => {
+			let w = works::owner(c, &work_id, actor, &expected_requirements)?;
+			works::review::answer(c, &w, &id, &answer, user)
+		},
 		WorkCommand::PrepareSubagent { contribution: b } => prepare_subagent(c, actor, b),
 		WorkCommand::BindSubagent {
 			contribution_id,
@@ -30,32 +70,31 @@ pub(super) fn apply(
 			parent_item_id,
 			child_thread_id,
 		),
-		WorkCommand::Create { work } => create(c, actor, work, user),
+		WorkCommand::Create { work } => create(c, actor, &work, user),
 		WorkCommand::Assign { work } => {
 			if !user {
 				return Err(works::invalid("assigning Work requires a user decision"));
 			}
-
-			let event = EnqueueAgentEvent {
-				source_event_id: serde_json::json!(["work_assigned", work.id]).to_string(),
-				work_item_id: actor.into(),
-				event_kind: "followup_due".into(),
-				payload: serde_json::json!({
-					"workId": work.id, "requirementsId": work.requirements.id,
-					"instruction": work.requirements.goal, "criteria": work.requirements.criteria,
-					"source": work.requirements.source,
-				})
-				.to_string(),
-			};
-
-			create(c, actor, work, user)?;
-
-			agent::insert_event(c, event, false)?;
-
-			Ok(())
+			create(c, actor, &work, true)?;
+			queue(c, &work)
 		},
 		WorkCommand::Revise { work_id, expected_requirements, requirements: r } =>
 			revise(c, actor, work_id, expected_requirements, r, user),
+		WorkCommand::SetHold { work_id, expected_requirements, held } => {
+			if !user {
+				return Err(works::invalid("Only the user can pause or release Work"));
+			}
+			let w = works::owner(c, &work_id, actor, &expected_requirements)?;
+			if !matches!(w.state, WorkState::Open | WorkState::Blocked) || w.user_hold == held {
+				return Err(works::conflict());
+			}
+			c.execute(
+				"UPDATE works SET user_hold=?2 WHERE id=?1",
+				rusqlite::params![work_id, held],
+			)
+			.map_err(crate::error::sqlite_error)?;
+			Ok(())
+		},
 		command @ WorkCommand::SetState { .. } => set_state(c, actor, command, user),
 		WorkCommand::AddMaterial { material } => add_material(c, actor, material),
 		WorkCommand::RecordResult { result } => record_result(c, actor, result),
@@ -110,7 +149,29 @@ fn bind_subagent(
 	Ok(())
 }
 
-fn create(c: &Connection, actor: &str, work: Work, user: bool) -> Result<(), StoreError> {
+pub(super) fn queue(c: &Transaction<'_>, work: &Work) -> Result<(), StoreError> {
+	let event = EnqueueAgentEvent {
+		source_event_id: serde_json::json!(["work_assigned", work.id]).to_string(),
+		work_item_id: work.owner_agent_id.clone(),
+		event_kind: "followup_due".into(),
+		payload: serde_json::json!({
+			"workId": work.id, "requirementsId": work.requirements.id,
+			"instruction": work.requirements.goal, "criteria": work.requirements.criteria,
+			"source": work.requirements.source,
+		})
+		.to_string(),
+	};
+
+	agent::insert_event(c, event, false)?;
+
+	Ok(())
+}
+pub(super) fn create(
+	c: &Connection,
+	actor: &str,
+	work: &Work,
+	user: bool,
+) -> Result<(), StoreError> {
 	works::text(&work.id, 512)?;
 	works::text(&work.title, 120)?;
 
@@ -151,7 +212,7 @@ fn revise(
 	works::requirements(c, &work_id, &r)?;
 
 	c.execute("UPDATE agent_inbox_events SET disposition='resolved',disposition_note='Requirements changed before admission; owner must issue a current instruction',disposed_at_micros=max(created_at_micros,?2) WHERE disposition IS NULL AND delivered_turn_id IS NULL AND id IN(SELECT i.event_id FROM collaboration_instructions i JOIN collaboration_requests q ON q.id=i.request_id WHERE q.work_id=?1)",rusqlite::params![work_id,crate::unix_micros()?]).map_err(error::sqlite_error)?;
-	c.execute("UPDATE works SET requirements_id=?2,state=CASE WHEN user_hold=1 THEN 'blocked' ELSE 'open' END,assessment_json=NULL WHERE id=?1",rusqlite::params![work_id,r.id]).map_err(error::sqlite_error)?;
+	c.execute("UPDATE works SET requirements_id=?2,state='open',reason=NULL,resume_condition=NULL,assessment_json=NULL WHERE id=?1",rusqlite::params![work_id,r.id]).map_err(error::sqlite_error)?;
 
 	Ok(())
 }
@@ -162,14 +223,8 @@ fn set_state(
 	command: WorkCommand,
 	user: bool,
 ) -> Result<(), StoreError> {
-	let WorkCommand::SetState {
-		work_id,
-		expected_requirements,
-		state,
-		reason,
-		resume_condition,
-		user_hold,
-	} = command
+	let WorkCommand::SetState { work_id, expected_requirements, state, reason, resume_condition } =
+		command
 	else {
 		return Err(works::invalid("expected state change"));
 	};
@@ -183,8 +238,11 @@ fn set_state(
 			"completion needs an assessment; reopening needs authorized requirements",
 		));
 	}
-	if (w.user_hold && !user) || (user_hold && !user) {
+	if w.user_hold && !(user && state == WorkState::Cancelled) {
 		return Err(works::invalid("a user hold requires explicit user release"));
+	}
+	if state == WorkState::Open && (reason.is_some() || resume_condition.is_some()) {
+		return Err(works::invalid("Open Work cannot have a blocker"));
 	}
 	if state == WorkState::Blocked {
 		works::text(reason.as_deref().unwrap_or_default(), 4_096)?;
@@ -196,8 +254,8 @@ fn set_state(
 	}
 
 	c.execute(
-		"UPDATE works SET state=?2,reason=?3,resume_condition=?4,user_hold=?5 WHERE id=?1",
-		rusqlite::params![work_id, works::state_name(state), reason, resume_condition, user_hold],
+		"UPDATE works SET state=?2,reason=?3,resume_condition=?4,user_hold=0 WHERE id=?1",
+		rusqlite::params![work_id, works::state_name(state), reason, resume_condition],
 	)
 	.map_err(error::sqlite_error)?;
 
@@ -279,8 +337,8 @@ fn reuse_result(
 
 	let belongs = c
 		.query_row(
-			"SELECT EXISTS(SELECT 1 FROM work_results WHERE id=?1 AND work_id=?2)",
-			rusqlite::params![result_id, work_id],
+			"SELECT EXISTS(SELECT 1 FROM work_results WHERE id=?1 AND work_id=?2 AND requirements_id<>?3)",
+			rusqlite::params![result_id, work_id, expected_requirements],
 			|r| r.get::<_, bool>(0),
 		)
 		.map_err(error::sqlite_error)?;
@@ -309,9 +367,16 @@ fn complete(
 
 	works::active(&w)?;
 
+	works::inputs::verify(c, &w, &assessment.input_check_ids)?;
+	if works::review::pending(c, &w)? {
+		return Err(works::invalid("A current decision still needs the user"));
+	}
 	if assessment.requirements_id != expected_requirements
 		|| assessment.result_ids.is_empty()
 		|| assessment.result_ids.len() > 100
+		|| assessment.result_ids.iter().collect::<std::collections::HashSet<_>>().len()
+			!= assessment.result_ids.len()
+		|| assessment.limits.len() > 16_384
 	{
 		return Err(works::conflict());
 	}
@@ -337,4 +402,68 @@ fn complete(
 	c.execute("UPDATE works SET state='completed',reason=NULL,resume_condition=NULL,assessment_json=?2 WHERE id=?1",rusqlite::params![work_id,works::encode(&assessment)?]).map_err(error::sqlite_error)?;
 
 	Ok(())
+}
+
+/// Bind the Work and Result together. A changed project or a rebound thread
+/// between native readback and commit must not leave a partial outcome.
+fn keep_response(
+	c: &Connection,
+	actor: &str,
+	response: decodex_core::work::KeptResponse,
+	user: bool,
+) -> Result<(), StoreError> {
+	use decodex_core::work::{ResultSource, WorkRequirements};
+	if !user {
+		return Err(works::invalid("Keeping a response requires an explicit user action"));
+	}
+	works::text(&response.excerpt, 2560)?;
+	for id in [&response.thread_id, &response.turn_id, &response.item_id] {
+		works::text(id, 512)?;
+	}
+	let current: bool = c
+		.query_row(
+			"SELECT EXISTS(SELECT 1 FROM agent_work_items a
+        LEFT JOIN project_agents p ON p.agent_id=a.id
+        WHERE a.id=?1 AND a.codex_thread_id=?2 AND p.project_id IS ?3)",
+			rusqlite::params![actor, response.thread_id, response.project_id],
+			|r| r.get(0),
+		)
+		.map_err(crate::error::sqlite_error)?;
+	if !current {
+		return Err(works::conflict());
+	}
+	let work = Work {
+		id: response.id.clone(),
+		project_id: response.project_id,
+		owner_agent_id: actor.into(),
+		title: response.title.clone(),
+		requirements: WorkRequirements {
+			id: "r1".into(),
+			goal: response.title,
+			criteria: response.criteria,
+			source: "user".into(),
+		},
+		state: WorkState::Open,
+		reason: None,
+		resume_condition: None,
+		user_hold: false,
+		assessment: None,
+	};
+	let result = WorkResult {
+		id: response.id,
+		work_id: work.id.clone(),
+		requirements_id: work.requirements.id.clone(),
+		summary: response.excerpt,
+		agent_id: actor.into(),
+		native_contribution_id: None,
+		instruction_id: None,
+		limits: "Saved response excerpt. Open the original message for the full answer.".into(),
+		source: ResultSource::NativeItem {
+			thread_id: response.thread_id,
+			turn_id: response.turn_id,
+			item_id: response.item_id,
+		},
+	};
+	create(c, actor, &work, user)?;
+	record_result(c, actor, result)
 }

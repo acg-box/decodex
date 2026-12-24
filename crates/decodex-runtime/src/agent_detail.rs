@@ -356,13 +356,19 @@ async fn read_text(
 
 	if let Some(item) = history_item(&history, thread, turn, item)
 		&& item["type"] == "subAgentActivity"
-		&& let Ok(Ok(Some(reply))) = time::timeout(
+		&& item["kind"] == "completed"
+	{
+		// A compact send has no message body. The child's most recent answer cannot
+		// recover it and could be from a different turn.
+		text = match time::timeout(
 			Duration::from_secs(4),
 			collaboration_detail::latest_reply(client, thread, item),
 		)
 		.await
-	{
-		text = format!("**Latest reply**\n\n{}", public_part(reply));
+		{
+			Ok(Ok(Some(reply))) => format!("**Latest reply**\n\n{}", public_part(reply)),
+			_ => format!("{text}\n\nThe latest reply is unavailable."),
+		};
 	}
 
 	Ok(Some(text))
@@ -570,6 +576,42 @@ mod tests {
 	}
 
 	#[tokio::test]
+	async fn a_send_or_start_event_does_not_read_or_show_a_later_child_reply() {
+		for kind in ["started", "interacted", "interrupted"] {
+			let (local, remote) = io::duplex(16_384);
+			let (reader, writer) = io::split(local);
+			let (client, _events) = AppServerClient::from_io(reader, writer);
+			let (read, mut write) = io::split(remote);
+			let mut lines = BufReader::new(read).lines();
+			let (detail, ()) = tokio::join!(
+				agent_detail::read(&client, "thread", "turn", "item"),
+				async {
+					let request: Value =
+						serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+					assert_eq!(request["method"], "thread/items/read");
+					let reply = serde_json::json!({"id":request["id"],"result":{"data":[{"turnId":"turn","item":{
+					"id":"item","type":"subAgentActivity","kind":kind,"agentThreadId":"child","agentPath":"/root/reviewer"
+				}}],"nextCursor":null}});
+					write.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+				}
+			);
+			let AgentActivityDetailResult::Available { text, .. } = detail else {
+				panic!("expected event")
+			};
+			assert!(text.contains("/root/reviewer") && text.contains(kind));
+			assert!(!text.contains("reply"));
+			drop(client);
+			assert!(
+				tokio::time::timeout(std::time::Duration::from_secs(2), lines.next_line())
+					.await
+					.unwrap()
+					.unwrap()
+					.is_none()
+			);
+		}
+	}
+
+	#[tokio::test]
 	async fn compact_subagent_details_read_only_the_referenced_child_and_keep_result_provenance() {
 		for parent in ["thread", "other"] {
 			let (local, remote) = io::duplex(65_536);
@@ -623,6 +665,7 @@ mod tests {
 			server.await.unwrap();
 
 			assert_eq!(text.contains("/root/reviewer"), parent != "thread");
+			assert_eq!(text.contains("The latest reply is unavailable."), parent != "thread");
 			assert_eq!(text.contains("**Latest reply**\n\nUse Markdown."), parent == "thread");
 			assert!(!text.contains("private"));
 		}

@@ -1,0 +1,357 @@
+//! Send actions against the identity the user saw, including after a confirmation.
+use std::rc::Rc;
+
+use decodex_protocol::{
+	AgentActionDto as Action, AgentClient, AgentCommandResponse, EntityId, IdempotencyKey,
+	ProjectDto, WireText,
+};
+use nsh_base::alert_dialog;
+use nsh_core::prelude::{
+	AccessibilityRole, Accessible, Cursor, Element, FluentBuilder, Interactive, ParentElement,
+	Styled, View, px, rgb, spawn, text, view,
+};
+
+use super::{
+	Browser, Chat, Group, Origin, RowActions, Sidebar, caption, controls, hover, icon, model,
+	muted, rail, settings, tip,
+};
+
+pub(super) fn button(
+	title: impl Into<String>,
+	symbol: &'static str,
+	color: u32,
+	action: impl Fn() + 'static,
+) -> View {
+	let title = title.into();
+	view()
+		.role(AccessibilityRole::Button)
+		.label(title.clone())
+		.tooltip(tip(title))
+		.w(px(24.))
+		.h(px(24.))
+		.rounded(px(5.))
+		.items_center()
+		.justify_center()
+		.cursor(Cursor::Pointer)
+		.hover(|v| v.bg(hover()))
+		.focus_visible(|v| v.bg(hover()))
+		.child(icon(symbol, 14., color))
+		.on_press(action)
+}
+
+fn disabled_action(title: String, symbol: &'static str, hint: &str) -> View {
+	view()
+		.role(AccessibilityRole::Button)
+		.label(title)
+		.disabled(true)
+		.size(px(24.))
+		.flex_none()
+		.items_center()
+		.justify_center()
+		.opacity(0.35)
+		.tooltip(tip(hint))
+		.child(icon(symbol, 14., muted))
+}
+
+pub(super) async fn confirm(title: String, message: &'static str, action: &'static str) -> bool {
+	alert_dialog()
+		.title(title)
+		.description(message)
+		.close_on_escape(true)
+		.cancel("cancel", "Cancel")
+		.destructive("confirm", action)
+		.show()
+		.await
+		.is_ok_and(|a| a.action.as_deref() == Some("confirm"))
+}
+
+impl Sidebar {
+	pub(super) fn project_actions(self, p: &ProjectDto) -> View {
+		let id = p.id.clone();
+		let name = p.name.clone();
+		let chat = p.id.clone();
+		controls()
+			.child(button(format!("Delete project ({name})"), "trash", muted(), move || {
+				let Ok(project_id) = EntityId::new(id.clone()) else { return };
+				let title = format!("Delete project “{name}”?");
+				self.owner.run(|| {
+					spawn(async move {
+						if confirm(title, "Chats, work and files are kept.", "Delete project").await
+						{
+							self.client.action(Action::DeleteProject { project_id });
+						}
+					})
+				});
+			}))
+			.child(button(format!("New chat in {}", p.name), "plus", muted(), move || {
+				self.projects.update(|set| {
+					set.insert(chat.clone());
+				});
+				self.owner.run(|| self.client.new_chat(Some(chat.clone())));
+			}))
+	}
+
+	// The pin catalog is shared with Codex. A write is always followed by a read,
+	// including when a transport failure leaves its outcome unknown.
+	pub(super) fn pins(self, change: Option<Action>) {
+		let Some(source) = self.source.get_untracked() else { return };
+		if self.saving_pin.get_untracked() {
+			return;
+		}
+		self.saving_pin.set(true);
+		let profile = source.0.clone();
+		self.owner.run(|| {
+			spawn(async move {
+				let result = crate::background(async move {
+					let service = AgentClient::new(profile);
+					let error = if let Some(action) = change {
+						let key =
+							IdempotencyKey::new(crate::request_id()).expect("command identity");
+						match service.execute(action, key).await {
+							Ok(AgentCommandResponse::Accepted { .. }) => None,
+							Ok(AgentCommandResponse::Rejected { .. }) =>
+								Some("Codex rejected the pin change."),
+							_ => Some(
+								"The pin change could not be confirmed. Check Pinned before retrying.",
+							),
+						}
+					} else {
+						None
+					};
+					(service.pinned_threads().await, error)
+				})
+				.await;
+				if self.source.get_untracked().as_ref() != Some(&source) {
+					return;
+				}
+				self.saving_pin.set(false);
+				let rows = match result {
+					Ok((rows, warning)) => {
+						if let Some(error) = warning {
+							self.client.error(error.into());
+						}
+						rows.map(Rc::new)
+							.map_err(|_| "Could not read Pinned. Reopen it to retry.".into())
+					},
+					Err(e) => Err(e),
+				};
+				self.pinned.set(Some(rows));
+			})
+		});
+	}
+
+	pub(super) fn pin_control(self, thread: &str, title: &str) -> Option<View> {
+		let thread_id = EntityId::new(thread).ok()?;
+		let Some(Ok(rows)) = self.pinned.get() else {
+			return Some(disabled_action(
+				format!("Pin {title}"),
+				"navigation-pin",
+				"The pinned list is unavailable.",
+			));
+		};
+		let pinned = rows.iter().any(|c| c.thread_id == thread);
+		let (name, color) =
+			if pinned { ("Unpin", Group::Pinned.info().2) } else { ("Pin", muted()) };
+		Some(button(format!("{name} {title}"), "navigation-pin", color, move || {
+			self.pins(Some(Action::SetThreadPinned {
+				thread_id: thread_id.clone(),
+				pinned: !pinned,
+			}));
+		}))
+	}
+
+	fn chat_actions(self, chat: &Chat) -> (u8, View) {
+		let mut count = 0;
+		let mut actions = controls();
+		if let Some(thread) = &chat.thread
+			&& let Some(pin) = self.pin_control(thread, &chat.title)
+		{
+			count += 1;
+			actions = actions.child(pin);
+		}
+		if self
+			.client
+			.snapshot
+			.with(|s| s.as_ref().and_then(|s| s.assistant.agent_id.as_ref()) == Some(&chat.id))
+		{
+			return (count, actions);
+		}
+		if !chat.idle {
+			let reason = "Wait for the current turn to finish.";
+			return (
+				count + 2,
+				actions
+					.child(disabled_action(format!("Archive {}", chat.title), "archive", reason))
+					.child(disabled_action(format!("Delete {}", chat.title), "trash", reason)),
+			);
+		}
+		let Ok(work_id) = EntityId::new(chat.id.clone()) else { return (count, actions) };
+		let (archive, delete) = if chat.external {
+			(
+				Some(Action::ArchiveNativeThread { thread_id: work_id.clone() }),
+				Action::DeleteNativeThread { thread_id: work_id },
+			)
+		} else if let Some(thread) = &chat.thread {
+			let Ok(thread_id) = WireText::new(thread.clone()) else { return (count, actions) };
+			(
+				Some(Action::ArchiveConversation {
+					work_id: work_id.clone(),
+					thread_id: thread_id.clone(),
+				}),
+				Action::DeleteConversation { work_id, thread_id },
+			)
+		} else {
+			actions = actions.child(disabled_action(
+				format!("Archive {}", chat.title),
+				"archive",
+				"This conversation has no messages to archive.",
+			));
+			count += 1;
+			(None, Action::DiscardEmptyWork { work_id })
+		};
+		if let Some(archive) = archive {
+			count += 1;
+			actions = actions.child(button(
+				format!("Archive {}", chat.title),
+				"archive",
+				muted(),
+				move || {
+					self.owner.run(|| self.client.action(archive.clone()));
+				},
+			));
+		}
+		let name = chat.title.clone();
+		let message = if chat.thread.is_some() {
+			"This permanently deletes the conversation and any subagents."
+		} else {
+			"This permanently deletes the draft."
+		};
+		(
+			count + 1,
+			actions.child(button(format!("Delete {name}"), "trash", muted(), move || {
+				let delete = delete.clone();
+				let title = format!("Delete “{name}”?");
+				self.owner.run(|| {
+					spawn(async move {
+						if confirm(title, message, "Delete").await {
+							self.client.action(delete);
+						}
+					})
+				});
+			})),
+		)
+	}
+
+	pub(super) fn chat(self, mut chat: Chat, group: Group, location: &str) -> View {
+		let selected = !chat.external && self.selected(&chat.id);
+		if chat.status == "Resolved" && self.receipts.unread(&chat.id) {
+			chat.status = "Result ready";
+		}
+		let id = chat.id.clone();
+		let preview = chat.external.then(|| chat.clone());
+		let description = format!(
+			"{} ({location})\n{}{}",
+			chat.title,
+			chat.status,
+			chat.assignment.as_ref().map_or(String::new(), |s| format!("\n{s}"))
+		);
+		let key = if let Some(project) = &chat.project {
+			format!("navigation-project-{project}-{}", chat.id)
+		} else {
+			format!("navigation-{}-{}", group.key(), chat.id)
+		};
+		let root = self
+			.entry(selected, description.clone(), move || {
+				if let Some(preview) = &preview {
+					self.client
+						.browser
+						.selection
+						.set(Some(Browser::Preview(Origin::Native, preview.clone())));
+				} else {
+					self.owner.run(|| {
+						self.client.open(id.clone());
+						if selected {
+							self.receipts.reopen();
+						}
+					});
+				}
+			})
+			.test_id(&key)
+			.when(selected, |v| {
+				v.element_ref(if group == Group::Pinned {
+					&self.current_pin
+				} else {
+					&self.current
+				})
+			})
+			.key(key)
+			.tooltip(tip(description));
+		let reveal = self.reveal;
+
+		let motion = RowActions::new(self.client.compact);
+		let (count, buttons) = self.chat_actions(&chat);
+		let timestamp = chat.updated;
+		let time = view()
+			.absolute()
+			.top_0()
+			.right(px(5.))
+			.w(|| px(settings::control_size(34.)))
+			.h(|| px(settings::control_size(28.)))
+			.flex_row()
+			.items_center()
+			.justify_end()
+			.opacity(move || 0.85_f32 * (1. - motion.progress.get()))
+			.child(
+				text(move || model::relative_time(timestamp, self.clock.get()))
+					.font_family(settings::font_family)
+					.tabular_nums()
+					.text_color(|| rgb(muted()))
+					.text_size(px(10.5))
+					.number_of_lines(1)
+					.line_height(px(14.)),
+			);
+		let base = if chat.thread.is_some() { 44. } else { 0. };
+		let action_space = 4. + 24. * f32::from(count);
+		let line = view()
+			.flex_none()
+			.w_full()
+			.h(|| px(settings::control_size(28.)))
+			.flex_row()
+			.items_center()
+			.overflow_hidden()
+			.pr(move || {
+				let space = settings::control_size(base);
+				px(space + (action_space - space) * motion.progress.get())
+			})
+			.child(self.title(group, &chat.title, Some(chat.status), Some(motion)))
+			.children(rail::mark(chat.status, reveal));
+		let extra = if chat.assignment.is_some() { 17. } else { 0. };
+		motion
+			.track(root)
+			.relative()
+			.flex_col()
+			.h(move || px(settings::control_size(28. + extra * reveal.get())))
+			.child(line)
+			.when_some(chat.assignment, |v, detail| {
+				v.child(
+					caption(detail)
+						.text_size(px(11.))
+						.w_full()
+						.px(px(6.))
+						.mt(px(-3.))
+						.flex_none()
+						.opacity(move || reveal.get()),
+				)
+			})
+			.when(chat.thread.is_some(), |v| v.child(time))
+			.when(count > 0, |v| {
+				v.child(
+					motion
+						.strip(count, buttons)
+						.absolute()
+						.top(|| px((settings::control_size(28.) - 24.) / 2.))
+						.right(px(1.)),
+				)
+			})
+	}
+}

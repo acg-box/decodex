@@ -1,0 +1,1493 @@
+//! The conversation input. Native text editing stays mounted across toolbar and history updates.
+mod attachments;
+pub(crate) mod creation_defaults;
+mod details;
+mod options;
+pub(crate) mod suggestions;
+mod typeahead;
+pub(crate) use typeahead::after_submit;
+mod usage;
+pub(crate) mod voice;
+mod welcome;
+
+use std::{
+	collections::HashMap,
+	time::{Duration, Instant},
+};
+
+use decodex_protocol::{
+	AgentAttachmentDto, AgentDispatchStateDto, AgentExecutionOverrides, AgentTaskReferenceDto,
+	AgentVoiceDraft, ConversationWorkingDirectory, EntityId,
+};
+use nsh_base::{OpenChangeReason, PopoverEvent, popover};
+use nsh_core::{
+	element::input,
+	prelude::{
+		AccessibilityRole, Accessible, Align, Bounds, Composition, Element, ElementRef,
+		FileDropEvent, FluentBuilder, Hsla, Interactive, IntoElement, IntoReactive, KeyEvent,
+		Owner, Painter, ParentElement, PasteEvent, Placement, Points, Selection, SharedString,
+		Signal, Stored, Styled, SubmitBehavior, View, batch, canvas, computed, dynamic, px, rgb,
+		rgba, set_timeout, signal, stored, text, view, when,
+	},
+};
+
+use crate::{Client, icon, motion::extent, requests::Answer, service::Message};
+use options::initial_request;
+pub(crate) use options::{memory_enabled, speed_label};
+pub(crate) use welcome::{blocked, empty, welcome};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Menu {
+	Project,
+	Actions,
+	References,
+	Skills,
+	Details,
+	Model,
+	Permissions,
+}
+
+impl Menu {
+	fn trigger(self) -> Self {
+		match self {
+			Self::References | Self::Skills | Self::Details => Self::Actions,
+			other => other,
+		}
+	}
+
+	fn width(self) -> f32 {
+		match self {
+			Self::Permissions => 260.,
+			Self::References | Self::Project => 280.,
+			Self::Skills | Self::Details => 320.,
+			_ => 224.,
+		}
+	}
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub(crate) struct Draft {
+	pub(crate) attachments: Vec<AgentAttachmentDto>,
+	pub(crate) references: Vec<AgentTaskReferenceDto>,
+	pub(crate) execution: AgentExecutionOverrides,
+	pub(crate) cwd: Option<String>,
+}
+
+impl Draft {
+	// Input can change while the service is accepting an earlier message.
+	fn remove_sent(&mut self, sent: &Self) {
+		self.attachments.retain(|file| !sent.attachments.contains(file));
+		self.references.retain(|reference| !sent.references.contains(reference));
+		if self.execution == sent.execution {
+			self.execution = AgentExecutionOverrides::default();
+		}
+		if self.cwd == sent.cwd {
+			self.cwd = None;
+		}
+	}
+}
+
+type Location = (Option<String>, Option<String>);
+
+#[derive(Clone, Copy)]
+pub(crate) struct State {
+	owner: Owner,
+	refocus: Signal<u64>,
+	menu: Signal<Option<Menu>>,
+	attachments: Signal<Vec<AgentAttachmentDto>>,
+	references: Signal<Vec<AgentTaskReferenceDto>>,
+	imports: attachments::Imports,
+	cwd: Signal<Option<String>>,
+	execution: Signal<AgentExecutionOverrides>,
+	options: options::State,
+	voice: voice::State,
+	steer: Signal<bool>,
+	armed: Signal<Option<(String, Instant)>>,
+	composing: Signal<bool>,
+	focused: Signal<bool>,
+	search_selection: Stored<Option<Selection>>,
+	active: Stored<Location>,
+	selections: Stored<HashMap<Location, Selection>>,
+	drafts: Stored<HashMap<Location, Draft>>,
+}
+
+impl State {
+	pub(crate) fn new() -> Self {
+		Self {
+			owner: Owner::current(),
+			refocus: signal(0),
+			menu: signal(None),
+			attachments: signal(vec![]),
+			references: signal(vec![]),
+			imports: attachments::Imports::new(),
+			cwd: signal(None),
+			execution: signal(AgentExecutionOverrides::default()),
+			options: options::State::new(),
+			voice: voice::State::new(),
+			steer: signal(true),
+			armed: signal(None),
+			composing: signal(false),
+			focused: signal(false),
+			search_selection: stored(None),
+			active: stored((None, None)),
+			selections: stored(HashMap::new()),
+			drafts: stored(HashMap::new()),
+		}
+	}
+
+	pub(crate) fn refresh_settings(self) {
+		self.options.refresh_settings();
+	}
+
+	pub(crate) fn focus(self) {
+		self.refocus.update(|generation| *generation = generation.wrapping_add(1).max(1));
+	}
+
+	pub(crate) fn has_attachments_or_references(self) -> bool {
+		self.attachments.with(|items| !items.is_empty())
+			|| self.references.with(|items| !items.is_empty())
+	}
+
+	pub(crate) fn importing(self) -> bool {
+		self.imports.busy()
+	}
+
+	pub(crate) fn editing(self, client: Client) -> bool {
+		!client.draft.with_untracked(String::is_empty)
+			|| self.current() != Draft::default()
+			|| self.is_composing()
+			|| self.importing()
+			|| voice::active(client)
+	}
+
+	pub(crate) fn is_composing(self) -> bool {
+		self.composing.get()
+	}
+
+	pub(crate) fn observed(self) -> Draft {
+		Draft {
+			attachments: self.attachments.get(),
+			references: self.references.get(),
+			execution: self.execution.get(),
+			cwd: self.cwd.get(),
+		}
+	}
+
+	pub(crate) fn parked(self, work: Option<String>, project: Option<String>) -> Draft {
+		self.drafts.with(|d| d.get(&(work, project)).cloned().unwrap_or_default())
+	}
+
+	pub(crate) fn add_parked_projects(
+		self,
+		projects: &mut std::collections::HashSet<Option<String>>,
+	) {
+		self.drafts.with(|drafts| {
+			for ((owner, project), draft) in drafts.iter() {
+				if owner.is_none()
+					&& (!draft.attachments.is_empty() || !draft.references.is_empty())
+				{
+					projects.insert(project.clone());
+				}
+			}
+		});
+	}
+
+	pub(crate) fn restore_parked(
+		self,
+		work: Option<String>,
+		project: Option<String>,
+		draft: Draft,
+	) {
+		self.drafts.with(|d| {
+			d.entry((work, project)).or_insert(draft);
+		});
+	}
+
+	pub(crate) fn current(self) -> Draft {
+		Draft {
+			attachments: self.attachments.get_untracked(),
+			references: self.references.get_untracked(),
+			execution: self.execution.get_untracked(),
+			cwd: self.cwd.get_untracked(),
+		}
+	}
+
+	pub(crate) fn restore(self, draft: Draft) {
+		batch(|| {
+			self.attachments.set(draft.attachments);
+			self.references.set(draft.references);
+			self.execution.set(draft.execution);
+			self.cwd.set(draft.cwd);
+		});
+	}
+
+	// The editor stays mounted when its own first message gets a conversation ID.
+	pub(crate) fn bind_new_chat(self, work: Option<String>, project: Option<String>) {
+		let next = (work, project);
+		let before = self.active.replace(next.clone());
+		self.selections.with(|saved| {
+			if let Some(range) = saved.remove(&before) {
+				saved.insert(next, range);
+			}
+		});
+	}
+
+	pub(crate) fn select(self, work: Option<String>, project: Option<String>) {
+		let work = (work, project);
+		let previous = self.active.replace(work.clone());
+		if previous == work {
+			return;
+		}
+		self.imports.reset();
+		self.search_selection.replace(None);
+		self.menu.set(None);
+		self.armed.set(None);
+		self.composing.set(false);
+		let current = self.current();
+		let next = self.drafts.with(|drafts| {
+			if current != Draft::default() {
+				drafts.insert(previous, current);
+			}
+			drafts.remove(&work).unwrap_or_default()
+		});
+		self.restore(next);
+	}
+
+	fn remember_selection(self, range: Selection) {
+		if !self.composing.get_untracked() && self.search_selection.get().is_none() {
+			self.selections.with(|saved| saved.insert(self.active.get(), range));
+		}
+	}
+
+	fn restore_selection(self, client: Client, editor: nsh_core::prelude::ElementRef) {
+		use nsh_core::prelude::{effect, next_frame, spawn};
+		// NSH reports native UTF-16 offsets. Apply a saved selection only after
+		// the new editor value arrives. Never drive the selection while typing.
+		effect(move || {
+			let key = (client.selected.get(), client.project.get());
+			let Some(range) = self.selections.with(|saved| saved.get(&key).copied()) else {
+				return;
+			};
+			let value = client.draft.get_untracked();
+			if value.is_empty() || range.end as usize > value.encode_utf16().count() {
+				self.selections.with(|saved| saved.remove(&key));
+				return;
+			}
+			spawn(async move {
+				next_frame().await;
+				if self.active.get() == key
+					&& !self.composing.get_untracked()
+					&& self.selections.with(|saved| saved.get(&key) == Some(&range))
+					&& client.draft.with_untracked(|text| *text == value)
+				{
+					editor.set_selection(range.start, range.end);
+				}
+			});
+		});
+	}
+
+	pub(crate) fn detach(self, id: &str, keep_draft: bool) {
+		if keep_draft {
+			return;
+		}
+		self.selections.with(|d| d.retain(|(owner, _), _| owner.as_deref() != Some(id)));
+		self.drafts.with(|d| d.retain(|(owner, _), _| owner.as_deref() != Some(id)));
+		if self.active.get().0.as_deref() == Some(id) {
+			self.imports.reset();
+			self.menu.set(None);
+			self.armed.set(None);
+			self.composing.set(false);
+			self.restore(Draft::default());
+		}
+	}
+
+	pub(crate) fn forget_references(self, id: &str) {
+		let keep = |reference: &AgentTaskReferenceDto| reference.work_id.as_str() != id;
+		self.references.update(|items| items.retain(keep));
+		self.drafts.with(|edits| {
+			for draft in edits.values_mut() {
+				draft.references.retain(keep);
+			}
+		});
+	}
+
+	pub(crate) fn consume(self, work: Option<String>, project: Option<String>, sent: &Draft) {
+		let work = (work, project);
+		if work == self.active.get() {
+			if !sent.execution.is_empty() {
+				self.options.refresh_settings();
+			}
+			let mut current = self.current();
+			current.remove_sent(sent);
+			self.restore(current);
+		} else {
+			self.drafts.with(|drafts| {
+				if let Some(draft) = drafts.get_mut(&work) {
+					draft.remove_sent(sent);
+				}
+			});
+		}
+	}
+}
+
+use crate::settings::{accent, ink, muted, palette};
+
+fn glass(radius: f32) -> View {
+	crate::material(
+		view().rounded(px(radius)),
+		crate::settings::overlay_material(),
+		crate::settings::overlay_clear_glass(),
+	)
+}
+
+const TRANSITION: f32 = 200.;
+const CONTROL: f32 = 24.;
+const PRIMARY: f32 = 28.;
+const GAP: f32 = 4.;
+// Center the first preview, plus and send controls on the same corner axes.
+// The primary circle is larger, so its frame needs a smaller inset.
+const CORNER_CENTER: f32 = 19.;
+const PADDING: f32 = CORNER_CENTER - CONTROL / 2.;
+const PRIMARY_INSET: f32 = CORNER_CENTER - PRIMARY / 2.;
+const ICON_INSET: f32 = (CONTROL - 10.) / 2.;
+// TextKit adds a glyph bearing and leading within the 19-point line box.
+const TEXT_INSET: f32 = ICON_INSET - 1.;
+const TEXT_TOP: f32 = 3.;
+const TEXT_BOTTOM: f32 = 2.;
+const LINE_HEIGHT: f32 = 19.;
+const EDITOR_INSETS: f32 = TEXT_TOP + TEXT_BOTTOM;
+const EDITOR_MIN: f32 = LINE_HEIGHT + EDITOR_INSETS;
+const COMPOSER_MIN: f32 = PADDING + EDITOR_MIN + PRIMARY + PRIMARY_INSET;
+
+fn motion_ms() -> f32 {
+	if crate::settings::reduced_motion() { 0. } else { TRANSITION }
+}
+
+fn button(label: impl Into<String>) -> View {
+	view()
+		.role(AccessibilityRole::Button)
+		.label(label.into())
+		.focusable(true)
+		.cursor_pointer()
+		.flex_row()
+		.items_center()
+		.justify_center()
+		.rounded(px(8.))
+		.opacity(0.96)
+		.transition_all()
+		.duration(motion_ms)
+		.ease_out()
+		.hover(|s| s.opacity(1.).bg(rgba(palette().hover_fill())))
+		.active(|s| s.opacity(0.90).bg(rgba(0x8090ab33)))
+		.focus_visible(|s| s.bg(rgba(0x8090ab33)))
+}
+
+fn hint(label: impl IntoReactive<SharedString>) -> View {
+	glass(10.)
+		.px(px(8.))
+		.py(px(6.))
+		.max_w(px(360.))
+		.child(text(label).text_size(px(12.)).line_height(px(18.)).text_color(|| rgb(ink())))
+}
+
+fn symbol_button(name: &str, label: &str, size: f32) -> View {
+	button(label).size(px(CONTROL)).tooltip(hint(label.to_owned())).child(icon(name, size, muted))
+}
+
+fn row(label: impl Into<String>, checked: bool, action: impl Fn() + 'static) -> View {
+	choice(label, checked).on_press(action)
+}
+
+fn choice(label: impl Into<String>, checked: bool) -> View {
+	let label = label.into();
+	button(label.clone())
+		.w_full()
+		.min_h(px(28.))
+		.px(px(8.))
+		.gap(px(6.))
+		.rounded(px(6.))
+		.child(
+			text(label)
+				.text_size(px(12.))
+				.line_height(px(18.))
+				.text_color(|| rgb(ink()))
+				.flex_1()
+				.truncate(),
+		)
+		.when(checked, |item| item.child(icon("confirm", 12., ink)))
+}
+
+fn separator() -> View {
+	view().h(px(0.5)).mx(px(6.)).my(px(4.)).bg(rgba(0x80879755))
+}
+
+fn popup(client: Client, menu: Menu, trigger: View) -> impl IntoElement {
+	let state = client.composer;
+	let selection = move || state.menu.get().filter(|active| active.trigger() == menu);
+	let is_open = move || selection().is_some();
+	let project = menu == Menu::Project;
+	let panel = nsh_core::prelude::element_ref();
+	let initial = nsh_core::prelude::element_ref();
+	let width = extent(move || selection().unwrap_or(menu).width(), 160.);
+	popover()
+		.placement(if project { Placement::Bottom } else { Placement::Top })
+		.align(if project { Align::Center } else { Align::Start })
+		.margin(px(8.))
+		.offset(px(4.))
+		.popup_class(move || {
+			Some(SharedString::from(if crate::settings::reduced_motion() {
+				"duration-0"
+			} else {
+				"transition-opacity duration-[160ms] ease-out"
+			}))
+		})
+		.popup_starting_class("opacity-0")
+		.popup_ending_class("opacity-0")
+		.open(move || Some(is_open()))
+		.on_open(move || {
+			// Searchable lists already focus their own editor.
+			if matches!(
+				selection(),
+				Some(Menu::Actions | Menu::Permissions | Menu::Model | Menu::Details)
+			) {
+				panel.focus();
+				initial.focus();
+			}
+		})
+		.on_open_change(move |event: &PopoverEvent| {
+			if let PopoverEvent::OpenChange(open, reason) = event {
+				if *open {
+					state.armed.set(None);
+					state.menu.set(Some(menu));
+					if menu == Menu::Permissions {
+						state.options.review();
+					}
+				} else if is_open() {
+					if *reason == OpenChangeReason::Cancel {
+						dismiss_menu(client);
+					} else {
+						state.menu.set(None);
+					}
+				}
+			}
+		})
+		.trigger(trigger.bg(move || rgba(if is_open() { 0x8090ab33 } else { 0 })))
+		.child(
+			glass(12.)
+				.element_ref(&panel)
+				.focusable(!project)
+				.w(move || px(width.get()))
+				.p(px(6.))
+				.child(dynamic(move || match selection().unwrap_or(menu) {
+					Menu::Project => welcome::projects(client).into_element(),
+					Menu::Actions => actions(client, panel, initial).into_element(),
+					Menu::Skills => attachments::skills(client).into_element(),
+					Menu::References => attachments::references(client).into_element(),
+					Menu::Details => details::panel(client).into_element(),
+					Menu::Model => options::model_menu(client, initial).into_element(),
+					Menu::Permissions => options::permissions(client, initial).into_element(),
+				})),
+		)
+}
+
+pub(crate) fn open_details(client: Client) {
+	if client.selected.get().is_some() && !welcome::blocked(client) && !voice::active(client) {
+		client.composer.menu.set(Some(Menu::Details));
+	}
+}
+
+pub(crate) fn speed_target(client: Client) -> Option<String> {
+	(client.connected.get() && !voice::live(client) && !welcome::blocked(client))
+		.then(|| client.selected.get())
+		.flatten()
+}
+
+pub(crate) fn speed_panel(client: Client) -> View {
+	options::subagent_speed(client)
+}
+
+fn actions(client: Client, panel: ElementRef, initial: ElementRef) -> impl IntoElement {
+	// A live conversation updates its snapshot while the user moves through this list.
+	// Only replace the buttons when their availability actually changes.
+	let availability = computed(move || {
+		let details = client.selected.get().is_some();
+		let blocked = details && (welcome::blocked(client) || voice::active(client));
+		(details, blocked, speed_target(client).is_some())
+	});
+	dynamic(move || {
+		let (details, blocked, speed) = availability.get();
+
+		let keys = crate::option_keys::OptionKeys::new(initial);
+		let state = client.composer;
+		fn item(name: &str, label: &str) -> View {
+			button(label)
+				.h(|| px(crate::settings::control_size(28.)))
+				.px(px(8.))
+				.gap(px(10.))
+				.child(icon(name, 14., ink))
+				.child(text(label.to_owned()).flex_1().text_size(px(12.)).text_color(|| rgb(ink())))
+		}
+		view()
+			.gap(px(2.))
+			.child(keys.attach(item("plus", "Add attachments…"), true, move || {
+				attachments::pick(client)
+			}))
+			.child(separator())
+			.child(keys.attach(item("activity-command", "Use Skill…"), false, move || {
+				state.menu.set(Some(Menu::Skills))
+			}))
+			.child(keys.attach(item("link", "Reference Conversation…"), false, move || {
+				state.menu.set(Some(Menu::References))
+			}))
+			.child(separator())
+			.when(details, |v| {
+				let button = item("bell-info", "Conversation details");
+				v.child(if blocked {
+					button.disabled(true)
+				} else {
+					keys.attach(button, false, move || {
+						open_details(client);
+						panel.focus();
+					})
+				})
+			})
+			.child(keys.attach(
+				item("navigation-assistant", "Manage Assistant speed…"),
+				false,
+				move || {
+					state.menu.set(None);
+					crate::settings::open_assistant_speed(client);
+				},
+			))
+			.when(speed, |v| {
+				v.child(keys.attach(
+					item("activity-performance", "Subagent speed…"),
+					false,
+					move || {
+						state.menu.set(None);
+						crate::work::open_speed(client)
+					},
+				))
+			})
+			.child(separator())
+			.child(
+				keys.attach(
+					button("Send mode")
+						.h(|| px(crate::settings::control_size(28.)))
+						.px(px(8.))
+						.gap(px(10.))
+						.tooltip(hint(move || {
+							if state.steer.get() {
+								"Add to the current turn"
+							} else {
+								"Send after the current turn"
+							}
+						}))
+						.child(icon("activity-handoff", 14., ink))
+						.child(
+							text("Send mode").flex_1().text_size(px(12.)).text_color(|| rgb(ink())),
+						)
+						.child(
+							text(move || if state.steer.get() { "Steer" } else { "Queue" })
+								.text_size(px(12.))
+								.text_color(|| rgb(ink())),
+						),
+					false,
+					move || state.steer.update(|value| *value = !*value),
+				),
+			)
+	})
+}
+
+fn draft(client: Client) -> AgentVoiceDraft {
+	AgentVoiceDraft {
+		project_id: client.project.get().and_then(|id| EntityId::new(id).ok()),
+		cwd: client.composer.cwd.get().and_then(|cwd| ConversationWorkingDirectory::new(cwd).ok()),
+	}
+}
+
+pub(crate) fn execution(client: Client) -> AgentExecutionOverrides {
+	options::execution(client)
+}
+
+fn running_turn(client: Client) -> Option<String> {
+	let selected = client.selected.get()?;
+	let snapshot = client.snapshot.get()?;
+	let work = snapshot.work_items.iter().find(|item| item.id == selected)?;
+	let turn = work.active_turn_id.as_ref()?;
+	if work.dispatch_state != AgentDispatchStateDto::Running {
+		return None;
+	}
+	let completed = client.timeline.with(|pages| {
+		pages.iter().rev().any(|page| {
+			Some(&page.thread_id) == work.codex_thread_id.as_ref()
+				&& crate::timeline::turn_ended(page, turn)
+		})
+	});
+	(!completed).then(|| turn.clone())
+}
+
+fn submit(client: Client, text: &str) {
+	let state = client.composer;
+	if client.search.get()
+		|| state.search_selection.get().is_some()
+		|| state.composing.get()
+		|| client.pending.get().is_some()
+		|| welcome::blocked(client)
+	{
+		return;
+	}
+	if state.imports.busy() {
+		client.error("Wait for attachments to finish loading.".into());
+		return;
+	}
+	let work = client.selected.get();
+	let current = state.current();
+	if text.trim().is_empty() && current.attachments.is_empty() && current.references.is_empty() {
+		return;
+	}
+	let steer_turn = if state.steer.get() { running_turn(client) } else { None };
+	if steer_turn.is_none() {
+		options::remember(client);
+	}
+	state.menu.set(None);
+	state.armed.set(None);
+	client.send(Message {
+		project: client.project.get(),
+		cwd: current.cwd,
+		text: text.to_owned(),
+		steer_turn,
+		execution: execution(client),
+		attachments: current.attachments,
+		task_references: current.references,
+		work,
+	});
+}
+
+fn dismiss_menu(client: Client) {
+	client.composer.menu.set(None);
+	restore_editor_focus(client);
+}
+
+fn restore_editor_focus(client: Client) {
+	// Let the popover or file panel finish returning keyboard focus.
+	set_timeout(Duration::ZERO, move || {
+		if client.composer.menu.get().is_none()
+			&& !client.search.get()
+			&& client.section.get() == crate::Section::Chat
+		{
+			client.composer.focus();
+		}
+	});
+}
+
+fn escape(client: Client) {
+	let state = client.composer;
+	if state.composing.get() {
+		return;
+	}
+	if state.menu.get().is_some() {
+		dismiss_menu(client);
+	} else if voice::active(client) {
+		voice::dismiss(client);
+	} else if let Some(turn) = running_turn(client) {
+		if state.armed.with(|armed| {
+			armed
+				.as_ref()
+				.is_some_and(|(id, at)| *id == turn && at.elapsed() < Duration::from_secs(2))
+		}) {
+			state.armed.set(None);
+			client.stop();
+			return;
+		}
+		let at = Instant::now();
+		state.armed.set(Some((turn, at)));
+		set_timeout(Duration::from_secs(2), move || {
+			if state.armed.with(|armed| armed.as_ref().is_some_and(|(_, start)| *start == at)) {
+				state.armed.set(None);
+			}
+		});
+	}
+}
+
+// AppKit has an editing action for forward deletion to the visual end of the
+// line but no default Command + Forward Delete binding. Let the first responder
+// own wrapping, selections, marked text and its undo stack.
+fn delete_to_end_of_line() {
+	use objc2::MainThreadMarker;
+	use objc2_app_kit::{
+		NSApplication, NSStandardKeyBindingResponding, NSTextInputClient, NSTextView,
+	};
+	drop(nsh_core::prelude::run_on_main_thread(|| {
+		let Some(mtm) = MainThreadMarker::new() else { return };
+		let Some(responder) =
+			NSApplication::sharedApplication(mtm).keyWindow().and_then(|w| w.firstResponder())
+		else {
+			return;
+		};
+		let Some(view) = responder.downcast_ref::<NSTextView>() else { return };
+		if view.isEditable() && !view.isFieldEditor() && !view.hasMarkedText() {
+			// SAFETY: The command is sent on the main thread to the live, focused
+			// NSTextView. A keyboard command has no sender.
+			unsafe { view.deleteToEndOfLine(None) };
+		}
+	}));
+}
+
+fn editor_shortcuts(client: Client, editor: ElementRef, send: impl Fn(&str) + Copy + 'static) {
+	use nsh_core::{
+		keymap::When,
+		prelude::{KeyOptions, clipboard_text, effect, on_key_with, spawn},
+	};
+	let state = client.composer;
+	let focused = state.focused;
+	effect(move || {
+		if !focused.get()
+			|| state.composing.get()
+			|| client.section.get() != crate::Section::Chat
+			|| client.search.get()
+			|| client.browser.is_browsing()
+			|| client.browser.reading()
+			|| state.menu.get().is_some()
+		{
+			return;
+		}
+		let keys = || KeyOptions { when: When::Always, for_focus: true, ..Default::default() };
+		for shortcut in ["mod+shift+v", "mod+alt+shift+v"] {
+			on_key_with(shortcut, keys(), move |_| {
+				let location = state.active.get();
+				spawn(async move {
+					let text = clipboard_text().await;
+					if !text.is_empty()
+						&& focused.get_untracked()
+						&& !state.composing.get_untracked()
+						&& state.active.get() == location
+					{
+						editor.insert_text(text);
+					}
+				});
+			});
+		}
+		let mut forward = keys();
+		forward.repeat = true;
+		on_key_with("mod+delete", forward, move |_| delete_to_end_of_line());
+		for shortcut in ["ctrl+enter", "alt+enter"] {
+			on_key_with(shortcut, keys(), move |_| editor.insert_text("\n"));
+		}
+		on_key_with("mod+enter", keys(), move |_| {
+			send(&client.draft.get_untracked());
+		});
+	});
+}
+
+fn editor(client: Client, answer: Option<Answer>) -> View {
+	use nsh_core::prelude::effect;
+
+	let state = client.composer;
+	let focused = state.focused;
+	let editor = nsh_core::prelude::element_ref();
+	let handoff = typeahead::Handoff::new(client, editor);
+	let hint = answer.is_none().then(|| {
+		state.restore_selection(client, editor);
+		suggestions::Hint::new(client, focused, editor)
+	});
+	nsh_core::prelude::cleanup(move || {
+		state.composing.try_set(false);
+	});
+	let send = move |value: &str| {
+		if let Some(answer) = answer {
+			answer.submit();
+		} else if voice::active(client) {
+			voice::submit(client);
+		} else {
+			submit(client, value);
+		}
+	};
+	effect(move || {
+		if state.refocus.get() != 0 {
+			editor.focus();
+		}
+	});
+
+	editor_shortcuts(client, editor, send);
+	// Let NSH measure the full text width. A native scroller can otherwise
+	// keep the sixth line wrapped even after the window widens.
+	let text_limit = || 6. * LINE_HEIGHT * nsh_core::prelude::font_scale();
+	let overflow = signal(false);
+	let input = crate::settings::composer_input(
+		focused,
+		move |range| {
+			if answer.is_none() {
+				state.remember_selection(range)
+			}
+		},
+		input()
+			.element_ref(&editor)
+			.font_family(crate::settings::font_family)
+			.test_id("composer-editor-area")
+			.label(if answer.is_some() { "Question answer" } else { "Message" })
+			.w_full()
+			.min_h(move || {
+				px((LINE_HEIGHT * nsh_core::prelude::font_scale().max(1.) + EDITOR_INSETS)
+					.max(hint.map_or(0., |hint| hint.height())))
+			})
+			.max_h(move || px(text_limit() + EDITOR_INSETS))
+			.on_content_size_change(move |size: &nsh_core::prelude::Size<Points>| {
+				overflow.set(size.height.0 > text_limit() + 0.5)
+			})
+			.scrollbar(move || nsh_core::ScrollbarSetting::from(overflow.get()))
+			.px(px(TEXT_INSET))
+			.pt(px(TEXT_TOP))
+			.pb(px(TEXT_BOTTOM))
+			.text_size(px(12.5))
+			.line_height(px(LINE_HEIGHT))
+			.text_color(|| rgb(ink()))
+			.multiline(true)
+			.auto_focus(true)
+			.auto_correct(false)
+			.placeholder(move || match hint {
+				None => "Type your own answer…".to_owned(),
+				Some(hint) if hint.visible() => String::new(),
+				Some(_) => welcome::placeholder(client),
+			})
+			.placeholder_color(|| Hsla::from(rgb(muted())))
+			.value(move || answer.map_or_else(|| handoff.displayed(), |a| a.text.get()))
+			.on_change(move |value: &str| match answer {
+				Some(answer) => answer.change(value),
+				None => handoff.change(value),
+			})
+			.on_composition_change(move |event: &Composition| state.composing.set(event.composing))
+			.on_paste(move |event: &PasteEvent| {
+				if answer.is_none() {
+					attachments::paste(client, event)
+				}
+			})
+			.submit_behavior(SubmitBehavior::Submit)
+			.on_submit(send),
+	);
+	match hint {
+		Some(hint) => hint.overlay(input),
+		None => input,
+	}
+}
+
+// Keep the native text view at its measured height. Anchor the last line to the
+// toolbar so the attachment row can open and close above the cursor.
+fn draft_area(client: Client, answer: Option<Answer>) -> View {
+	let height = signal(EDITOR_MIN);
+	let visible = extent(move || height.get(), TRANSITION);
+	view().w_full().flex_none().h(move || px(visible.get())).justify_end().overflow_hidden().child(
+		view()
+			.flex_none()
+			.w_full()
+			.pr(px(PADDING - PRIMARY_INSET))
+			.on_layout(move |bounds: &Bounds<Points>| {
+				height.set(bounds.size.height.0.max(EDITOR_MIN))
+			})
+			.when(answer.is_none(), |v| v.child(attachments::chips(client)))
+			.child(editor(client, answer)),
+	)
+}
+
+pub(crate) fn input_surface() -> View {
+	// Window and overlay finishes have independent settings. The composer keeps
+	// regular adaptive glass and its editor stays mounted when the finish changes.
+	view().relative().rounded(px(14.)).overflow_hidden().child(dynamic(|| {
+		let kind = crate::settings::input_material();
+		if kind == crate::settings::Material::ClassicGlass {
+			return crate::workspace::classic(1).rounded(px(14.));
+		}
+		crate::material(view().absolute().inset_0().rounded(px(14.)), kind, false)
+	}))
+}
+
+pub(crate) fn panel(client: Client) -> impl IntoElement {
+	options::observe(client);
+	let question =
+		computed(
+			move || {
+				if voice::active(client) { None } else { crate::requests::question(client) }
+			},
+		);
+	view()
+		.w_full()
+		.flex_none()
+		.items_center()
+		.px(px(16.))
+		.pt(px(8.))
+		.pb(px(20.))
+		.child(when(
+			move || voice::in_background(client),
+			move || voice::background_controls(client),
+		))
+		.child(
+			input_surface()
+				.test_id("agent-composer")
+				.w_full()
+				.max_w(px(880.))
+				.min_h(px(COMPOSER_MIN))
+				.pt(px(PADDING))
+				.pl(px(PADDING))
+				.pr(px(PRIMARY_INSET))
+				.pb(px(PRIMARY_INSET))
+				.justify_end()
+				.on_file_drop(move |event: &FileDropEvent| {
+					if question.get().is_none() {
+						attachments::drop_files(client, event)
+					}
+				})
+				.on_key_down(move |event: &KeyEvent| {
+					if !event.repeat && event.key.as_str() == "Escape" {
+						escape(client);
+					}
+				})
+				.child(
+					when(move || welcome::blocked(client), move || welcome::notice(client))
+						.otherwise(move || {
+							dynamic(move || {
+								let target = question.get();
+								nsh_core::prelude::untracked(|| {
+									let answer = target.map(|q| Answer::new(client, q));
+									view()
+										.when_some(answer, |v, a| v.child(a.card()))
+										.child(when(
+											move || !voice::live(client),
+											move || draft_area(client, answer),
+										))
+										.child(
+											when(
+												move || voice::active(client),
+												move || voice::controls(client),
+											)
+											.otherwise(move || toolbar(client, answer)),
+										)
+								})
+							})
+						}),
+				),
+		)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct ToolbarFit {
+	compact: bool,
+	wrapped: bool,
+	usage_space: f32,
+}
+
+fn toolbar_fit(width: f32, label_width: f32) -> ToolbarFit {
+	let spacing = 5. * GAP;
+	let available = width - (3. * CONTROL + PRIMARY + spacing);
+	ToolbarFit {
+		compact: available < label_width,
+		// Compact mode trades one gap for the larger slot around the send button.
+		wrapped: width < 5. * CONTROL + spacing,
+		usage_space: available - label_width,
+	}
+}
+
+fn toolbar(client: Client, answer: Option<Answer>) -> impl IntoElement {
+	let width = signal(880.);
+	let label_width = computed(move || options::model_width(client));
+	let fit = computed(move || toolbar_fit(width.get(), label_width.get()));
+	let compact = computed(move || fit.get().compact);
+	let wrapped = computed(move || fit.get().wrapped);
+	let room = computed(move || fit.get().usage_space);
+	let diameter = extent(move || if compact.get() { CONTROL } else { PRIMARY }, TRANSITION);
+	let attach = move || {
+		// Keep the editor still even when an import finishes in the next frame.
+		let control = button("Conversation actions")
+			.test_id("composer-attach")
+			.size(px(CONTROL))
+			.tooltip(hint("Conversation actions"))
+			.child(
+				when(
+					move || client.composer.imports.busy(),
+					|| crate::motion::loading("Loading attachments…", muted()),
+				)
+				.otherwise(|| icon("plus", 16., muted)),
+			);
+		popup(client, Menu::Actions, control)
+	};
+	let dictate = move || {
+		symbol_button("microphone", "Dictate into the draft", 18.)
+			.test_id("composer-dictation")
+			.on_press(move || voice::dictate(client))
+	};
+	let model = move || options::model_button(client, compact, label_width, diameter);
+	let send = move || {
+		view()
+			.size(px(PRIMARY))
+			.flex_none()
+			.items_center()
+			.justify_center()
+			.child(primary(client, diameter, answer))
+	};
+	view()
+		.on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0))
+		.test_id("composer-action-row")
+		.w_full()
+		.min_h(px(PRIMARY))
+		.justify_end()
+		.child(
+			when(
+				move || wrapped.get(),
+				move || {
+					let row = || view().flex_row().flex_wrap().gap(px(GAP)).items_center();
+					view()
+						.gap(px(GAP))
+						.child(
+							row()
+								.justify_center()
+								.child(model())
+								.child(options::permission_button(client))
+								.when(answer.is_none(), |v| v.child(dictate())),
+						)
+						.child(
+							row()
+								.justify_between()
+								.when(answer.is_none(), |v| v.child(attach()))
+								.child(send()),
+						)
+				},
+			)
+			.otherwise(move || {
+				view()
+					.flex_row()
+					.items_center()
+					.justify_between()
+					.gap(px(GAP))
+					.h(px(PRIMARY))
+					.child(
+						view()
+							.flex_row()
+							.items_center()
+							.gap(px(GAP))
+							.when(answer.is_none(), |v| v.child(attach()))
+							.child(model())
+							.child(options::permission_button(client)),
+					)
+					.child(
+						view()
+							.flex_row()
+							.flex_none()
+							.items_center()
+							.child(usage::line(client, room))
+							.child(
+								view()
+									.flex_row()
+									.items_center()
+									.gap(move || px(if compact.get() { GAP } else { 2. * GAP }))
+									.when(answer.is_none(), |v| v.child(dictate()))
+									.child(send()),
+							),
+					)
+			}),
+		)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Primary {
+	Live,
+	Send,
+	Stop,
+	Starting,
+}
+
+impl Primary {
+	fn label(self) -> &'static str {
+		match self {
+			Self::Live => "Start voice chat",
+			Self::Send => "Send (Enter)",
+			Self::Stop => "Stop response (Esc twice)",
+			Self::Starting => "Starting response",
+		}
+	}
+}
+
+fn mode(client: Client) -> Primary {
+	let state = client.composer;
+	let empty = client.draft.with(|draft| draft.trim().is_empty())
+		&& !state.has_attachments_or_references()
+		&& !state.imports.busy();
+	let turn = running_turn(client);
+	if turn.is_some()
+		&& (empty
+			|| state.armed.with(|a| a.as_ref().is_some_and(|(id, _)| Some(id) == turn.as_ref())))
+	{
+		return Primary::Stop;
+	}
+	if client.pending.get().is_some()
+		|| client.snapshot.with(|snapshot| {
+			let selected = client.selected.get();
+			snapshot.as_ref().is_some_and(|snapshot| {
+				snapshot.work_items.iter().any(|work| {
+					Some(&work.id) == selected.as_ref()
+						&& work.dispatch_state == AgentDispatchStateDto::Dispatching
+				})
+			})
+		}) {
+		Primary::Starting
+	} else if empty {
+		Primary::Live
+	} else {
+		Primary::Send
+	}
+}
+
+fn primary(client: Client, diameter: Signal<f32>, answer: Option<Answer>) -> impl IntoElement {
+	let current = computed(move || if answer.is_some() { Primary::Send } else { mode(client) });
+	let label =
+		move || if answer.is_some() { "Send answer (Enter)" } else { current.get().label() };
+	// All three marks share one hit area. Reversals start from their current opacity.
+	let layer = move |mode| {
+		let opacity = extent(
+			move || match (mode, current.get()) {
+				(Primary::Stop, Primary::Starting) => 0.55,
+				(Primary::Stop, Primary::Stop) => 0.9,
+				(target, current) if target == current => 1.,
+				_ => 0.,
+			},
+			TRANSITION,
+		);
+		view().absolute().inset_0().items_center().justify_center().opacity(opacity)
+	};
+	let waveform =
+		view().size(px(16.)).flex_row().gap(px(2.)).items_center().justify_center().children(
+			[4., 8., 12., 8., 4.].map(|height| {
+				view().w(px(1.5)).h(px(height)).rounded_full().bg(|| rgb(palette().on_primary))
+			}),
+		);
+	button("Send")
+		.test_id("composer-send")
+		.label(label)
+		.tooltip(hint(label))
+		.size(move || px(diameter.get()))
+		.rounded_full()
+		.bg(|| rgb(palette().primary_fill))
+		.hover(|s| s.opacity(1.).bg(|| rgb(palette().primary_hover())))
+		.focus_visible(|s| s.bg(|| rgb(palette().primary_hover())))
+		.active(|s| s.opacity(0.90).bg(|| rgb(palette().primary_fill)))
+		.disabled(move || {
+			current.get() == Primary::Starting
+				|| answer.is_some_and(|a| client.busy.get() || a.text.with(|t| t.trim().is_empty()))
+		})
+		.on_press(move || match current.get() {
+			Primary::Live => voice::start(client),
+			Primary::Send => match answer {
+				Some(answer) => answer.submit(),
+				None => submit(client, &client.draft.get()),
+			},
+			Primary::Stop => {
+				client.composer.armed.set(None);
+				client.stop();
+			},
+			Primary::Starting => {},
+		})
+		.child(layer(Primary::Live).child(waveform))
+		.child(
+			layer(Primary::Send).child(
+				canvas(|| {
+					Painter::new()
+						.stroke_color(rgb(palette().on_primary))
+						.line_width(1.5f32)
+						.stroke_svg("M8 13V3 M3 8L8 3L13 8")
+				})
+				.size(px(16.)),
+			),
+		)
+		.child(layer(Primary::Stop).child(
+			view().size(px(9.)).rounded(px(2.)).transition_colors().duration(motion_ms).bg(
+				move || {
+					rgb(if client.composer.armed.get().is_some() {
+						palette().status_warning
+					} else {
+						palette().on_primary
+					})
+				},
+			),
+		))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{
+		AgentAttachmentDto, AgentTaskReferenceDto, ConversationWorkingDirectory, EntityId, Menu,
+		State,
+	};
+	use decodex_protocol::{PermissionMode, WireText};
+	use nsh_core::element::{Runtime, create_root};
+
+	#[test]
+	fn steering_ignores_inherited_boundaries_with_the_same_turn_id() {
+		use crate::client::tests::{run, snapshot};
+		use decodex_protocol::{AgentDispatchStateDto, AgentTimelinePage};
+
+		run(|client| {
+			let mut state = snapshot(&["personal"]);
+			state.work_items[0].dispatch_state = AgentDispatchStateDto::Running;
+			state.work_items[0].active_turn_id = Some("turn".into());
+			client.snapshot.set(Some(state.into()));
+			client.selected.set(Some("personal".into()));
+			let mut page: AgentTimelinePage = serde_json::from_value(serde_json::json!({
+				"thread_id":"thread-personal", "weather":{}, "entries":[{"position":5,"content":{
+					"type":"turn_boundary","turn_id":"turn","completed":true,"status":"completed"
+				}}]
+			}))
+			.unwrap();
+			page.source_threads.insert(5, "past".into());
+			client.timeline.set(std::rc::Rc::new(vec![page.clone()]));
+			assert_eq!(super::running_turn(client).as_deref(), Some("turn"));
+			page.source_threads.clear();
+			client.timeline.set(std::rc::Rc::new(vec![page]));
+			assert!(super::running_turn(client).is_none());
+		});
+	}
+
+	#[test]
+	fn toolbar_keeps_the_primary_action_visible_as_the_column_narrows() {
+		for (width, compact, wrapped) in [
+			(500., false, false),
+			(300., false, false),
+			(170., true, false),
+			(140., true, false),
+			(139., true, true),
+			(95., true, true),
+		] {
+			let fit = super::toolbar_fit(width, 106.);
+			assert_eq!((fit.compact, fit.wrapped), (compact, wrapped));
+			assert_eq!(fit.usage_space >= 140., width == 500.);
+		}
+	}
+
+	fn file(path: &str) -> AgentAttachmentDto {
+		AgentAttachmentDto {
+			path: ConversationWorkingDirectory::new(path).expect("fixture path"),
+			image: false,
+			skill_name: None,
+		}
+	}
+
+	// Feed the native layout events back to the editor, clip and toolbar.
+	fn layout_draft(
+		core: &mut nsh_core::Core<nsh_core::ApproxTextEngine>,
+		mut inspect: impl FnMut(nsh_core::MountItem),
+	) {
+		use nsh_core::{MountItem, element::JsEvent, prelude::*};
+
+		for _ in 0..5 {
+			core.run_component_tasks();
+			let Some(batch) = core.commit() else { return };
+			for item in batch.items {
+				if let MountItem::Frame { id, frame } = item {
+					core.component_event(id, EventKind::Layout, &EventPayload::Layout(frame));
+				} else {
+					inspect(item);
+				}
+			}
+			let mut events = Vec::new();
+			core.take_events(&mut events);
+			for event in events {
+				if let JsEvent::Event(id, EventKind::ContentSizeChange, payload) = event {
+					core.component_event(id, EventKind::ContentSizeChange, &payload);
+				}
+			}
+		}
+	}
+
+	#[tokio::test]
+	async fn the_editor_reclaims_the_scroller_width_when_a_draft_fits_again() {
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+		struct Draft;
+		impl Component for Draft {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let client = crate::Client::new();
+				// Exactly six lines fit at full width. A scroller would force more wraps.
+				client.draft.set(["Walk along the river to the viewpoint."; 6].join("\n"));
+				view().size_full().child(super::editor(client, None))
+			}
+		}
+
+		let window = |width| size(px(width), px(480.));
+		let mut core = Core::new(ApproxTextEngine, window(558.));
+		core.mount_root(&Root::new::<Draft>(|| ()));
+		let mut scroller = None;
+		for (width, expected) in [(558., false), (151., true), (558., false)] {
+			core.set_viewport(window(width));
+			layout_draft(&mut core, |item| {
+				if let MountItem::Input { config, .. } = item {
+					scroller = Some(config.scrollbar_visible);
+				}
+			});
+			assert_eq!(scroller, Some(expected), "editor width {width}");
+		}
+	}
+
+	#[tokio::test]
+	async fn the_composer_keeps_its_visible_gutters_when_content_wraps() {
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+		const LONG: &str = "Long attachment name that must truncate 0.txt";
+
+		#[derive(Clone, PartialEq, Props)]
+		struct DraftProps {
+			count: usize,
+			short: bool,
+		}
+
+		struct Composer;
+		impl Component for Composer {
+			type Event = NoEvent;
+			type Props = DraftProps;
+
+			fn view(
+				DraftProps { count, short }: DraftProps,
+				_: Scope<NoEvent>,
+			) -> impl IntoElement {
+				let client = crate::Client::new();
+				// The random welcome quote can wrap. Measure the same line at every width.
+				client.draft.set("Walk".to_owned());
+				client.composer.attachments.set(
+					(0..count)
+						.map(|i| {
+							if short && i == 0 {
+								return file("/tmp/Notes");
+							}
+							file(&format!("/tmp/Long attachment name that must truncate {i}.txt"))
+						})
+						.collect(),
+				);
+				view().size_full().child(super::panel(client))
+			}
+		}
+
+		for (width, count, short) in [
+			(912., 0, false),
+			(912., 1, false),
+			(912., 1, true),
+			(590., 1, true),
+			(590., 2, true),
+			(352., 6, false),
+			(224., 1, true),
+			(208., 4, false),
+			(184., 1, false),
+			(183., 1, true),
+		] {
+			let label = if short { "Notes" } else { LONG };
+			let window = size(px(width), px(480.));
+			let mut core = Core::new(ApproxTextEngine, window);
+			core.set_environment(Environment {
+				window,
+				reduce_motion: true,
+				pixel_ratio: 2.,
+				os: nsh_core::platform::Os::MacOs,
+				..Default::default()
+			});
+			core.mount_root(&Root::new::<Composer>(move || DraftProps { count, short }));
+			let mut nodes = std::collections::HashMap::new();
+			layout_draft(&mut core, |item| match item {
+				MountItem::ViewProps { id, props } => {
+					if let Some(key) = props.test_id.or(props.accessibility.label) {
+						nodes.insert(key.to_string(), id);
+					}
+				},
+				MountItem::Text { id, text, .. } if text.text == label => {
+					nodes.insert(label.to_owned(), id);
+				},
+				_ => {},
+			});
+			let bounds = |name: &str| {
+				let item = core.measure(nodes[name]).expect("mounted control");
+				Bounds::new(item.page, item.frame.size)
+			};
+			let surface = bounds("agent-composer");
+			let attach = bounds("composer-attach");
+			let send = bounds("composer-send");
+			let editor = bounds("composer-editor-area");
+			assert_eq!(attach.size, size(px(24.), px(24.)));
+			assert_eq!(attach.center().x - surface.left(), px(19.));
+			assert_eq!(surface.right() - send.center().x, px(19.));
+			assert_eq!(surface.bottom() - send.center().y, px(19.));
+			assert_eq!(attach.center().y, send.center().y);
+			assert_eq!(editor.bottom(), bounds("composer-action-row").top());
+			if count == 0 {
+				assert_eq!(surface.size.height, px(64.));
+			}
+			if count > 0 {
+				let first = bounds(&format!("Remove {label}"));
+				let filename = bounds(label);
+				let divider = bounds("composer-attachment-divider");
+				assert_eq!(divider.left() - surface.left(), px(13.));
+				assert_eq!(surface.right() - divider.right(), px(13.));
+				assert_eq!(divider.size.height, px(0.5));
+				assert_eq!(editor.top() - divider.bottom(), px(2.));
+				assert_eq!(first.size.height, attach.size.height);
+				assert_eq!(first.left(), attach.left());
+				assert_eq!(first.center().y - surface.top(), px(19.));
+				assert!(first.bottom() < divider.top());
+				assert!(filename.left() >= first.left());
+				assert!(filename.right() <= first.right() - px(18.));
+				assert!(
+					first.right() <= surface.right() - px(7.),
+					"At {width} pt, {first:?} extends past {surface:?}"
+				);
+
+				// The clip still has its old height on the first frame after removal.
+				// Keep the last line by the toolbar and return focus from the deleted button.
+				let remove = nodes[&format!("Remove {label}")];
+				core.component_event(remove, EventKind::Focus, &EventPayload::None);
+				assert!(core.component_event(remove, EventKind::Press, &EventPayload::None));
+				let batch = core.commit().expect("remove the attachment");
+				let id = nodes["composer-editor-area"];
+				assert!(
+					batch.items.iter().any(|item| matches!(item,
+						MountItem::Command { id: target, command: nsh_core::Command::Focus }
+							if *target == id
+					)),
+					"removing the focused button must return focus to the draft"
+				);
+				let input = core.measure(id).unwrap();
+				let actions = core.measure(nodes["composer-action-row"]).unwrap();
+				assert_eq!(input.page.y + input.frame.size.height, actions.page.y);
+			}
+		}
+	}
+
+	#[test]
+	fn drafts_and_late_acceptance_are_scoped_to_the_originating_project() {
+		let runtime = Runtime::default();
+		let _entered = runtime.enter();
+		let (owner, state) = create_root(State::new);
+		let project = Some("forecast".to_owned());
+		state.select(None, project.clone());
+		state.cwd.set(Some("/reports".into()));
+		state.menu.set(Some(Menu::References));
+		state.attachments.set(vec![file("/quarter-1.csv")]);
+		state.references.set(vec![AgentTaskReferenceDto {
+			work_id: EntityId::new("review").expect("work"),
+			thread_id: WireText::new("review-1").expect("thread"),
+			title: WireText::new("Source review").expect("reference title"),
+		}]);
+		assert!(state.has_attachments_or_references());
+		let sent = state.current();
+		state.attachments.update(|items| items.push(file("/quarter-2.csv")));
+		state.execution.update(|choice| choice.permission_mode = Some(PermissionMode::ReadOnly));
+		state.select(None, None);
+		assert!(!state.has_attachments_or_references());
+		assert!(state.menu.get().is_none());
+		assert_eq!(state.cwd.get(), None);
+		state.cwd.set(Some("/chats".into()));
+		state.consume(None, project.clone(), &sent);
+		assert_eq!(state.cwd.get().as_deref(), Some("/chats"));
+		state.select(None, project);
+		assert_eq!(state.cwd.get(), None);
+		assert_eq!(state.attachments.get(), [file("/quarter-2.csv")]);
+		assert!(state.references.get().is_empty());
+		assert_eq!(state.execution.get().permission_mode, Some(PermissionMode::ReadOnly));
+		owner.dispose();
+	}
+}

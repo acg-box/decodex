@@ -1,0 +1,474 @@
+//! Local desktop drafts. The service profile and the original native thread select
+//! the editor. Opening a draft never sends input.
+mod store;
+pub(crate) use store::{Loaded, Writer, open};
+
+use crate::{Client, composer::Draft};
+use decodex_protocol::{
+	AgentSnapshotDto, ConversationWorkingDirectory, DesktopComposerDraft as Content,
+	DesktopMessage, DesktopMessageState as State, DesktopNewChatDraft,
+	DesktopProfileDraft as Profile, DesktopPromptEditDraft as Edit, EntityId,
+	IdempotencyKey as Key, WireText,
+};
+use nsh_core::{
+	element::desktop,
+	prelude::{Signal, Stored, computed, effect, signal, spawn, stored},
+};
+use std::{collections::BTreeMap, rc::Rc};
+
+#[derive(Clone, Default, PartialEq)]
+struct Chat {
+	project: Option<String>,
+	work: Option<String>,
+	thread: Option<String>,
+	text: String,
+	options: Draft,
+}
+
+impl Chat {
+	fn apply(self, profile: &mut Profile) {
+		let empty = self.text.is_empty() && self.options == Draft::default();
+		let work = self.work;
+		let content = Content {
+			work_id: work.as_ref().and_then(|v| EntityId::new(v).ok()),
+			thread_id: self.thread.and_then(|v| WireText::new(v).ok()),
+			creation: None,
+			text: self.text,
+			attachments: self.options.attachments,
+			references: self.options.references,
+		};
+		let directory = self.options.cwd.and_then(|v| ConversationWorkingDirectory::new(v).ok());
+		let execution = self.options.execution;
+		if let Some(id) = work {
+			if profile.composer.work_id.as_ref().is_some_and(|v| v.as_str() == id) {
+				profile.composer = Content::default();
+			}
+			if empty {
+				profile.parked.remove(&id);
+			} else {
+				profile.parked.insert(id.clone(), content);
+			}
+			if execution.is_empty() {
+				profile.execution.remove(&id);
+			} else if !profile.execution.get(&id).is_some_and(|(_, v)| v == &execution) {
+				profile.execution_revision = profile.execution_revision.saturating_add(1);
+				profile.execution.insert(id.clone(), (profile.execution_revision, execution));
+			}
+			if let Some(directory) = directory {
+				profile.chat_folders.insert(id, directory);
+			} else {
+				profile.chat_folders.remove(&id);
+			}
+		} else {
+			let project = self.project.unwrap_or_default();
+			if empty {
+				profile.new_chats.remove(&project);
+			} else {
+				profile.new_chats.insert(
+					project,
+					DesktopNewChatDraft { composer: content, directory, execution },
+				);
+			}
+		}
+	}
+
+	fn restored(content: Content, project: Option<String>, options: Draft) -> Self {
+		Self {
+			project,
+			work: content.work_id.map(|w| w.as_str().to_owned()),
+			thread: content.thread_id.map(|t| t.as_str().to_owned()),
+			text: content.text,
+			options: Draft {
+				attachments: content.attachments,
+				references: content.references,
+				..options
+			},
+		}
+	}
+}
+
+/// The same personal Assistant can acquire a fresh native thread. Ordinary rebindings
+/// and unconfirmed thread changes must keep their drafts isolated.
+pub(crate) fn continuation(
+	snapshot: &AgentSnapshotDto,
+	work: &str,
+	previous: &str,
+	current: Option<&str>,
+) -> bool {
+	snapshot.assistant.agent_id.as_deref() == Some(work)
+		&& current.is_some_and(|next| {
+			next != previous && !snapshot.assistant.previous_thread_ids.iter().any(|id| id == next)
+		})
+		&& snapshot.assistant.previous_thread_ids.iter().any(|id| id == previous)
+}
+
+fn restore_chats(mut profile: Profile, snapshot: &AgentSnapshotDto) -> Vec<Chat> {
+	let mut chats = vec![];
+	for (project, chat) in profile.new_chats {
+		let project = (!project.is_empty()).then_some(project);
+		if project.as_ref().is_some_and(|id| !snapshot.projects.iter().any(|p| &p.id == id)) {
+			continue;
+		}
+		chats.push(Chat::restored(
+			chat.composer,
+			project,
+			Draft {
+				execution: chat.execution,
+				cwd: chat.directory.map(|v| v.as_str().to_owned()),
+				..Default::default()
+			},
+		));
+	}
+	if let Some(work) = &profile.composer.work_id {
+		profile.parked.insert(work.as_str().to_owned(), profile.composer);
+	}
+	for (id, mut content) in profile.parked {
+		let Some(owner) = snapshot.work_items.iter().find(|item| item.id == id) else { continue };
+		let thread = owner.codex_thread_id.as_deref();
+		let saved = content.thread_id.as_ref().map(WireText::as_str);
+		if saved != thread {
+			if !saved.is_some_and(|old| continuation(snapshot, &id, old, thread)) {
+				continue;
+			}
+			content.thread_id = thread.and_then(|value| WireText::new(value).ok());
+		}
+		let project =
+			snapshot.projects.iter().find(|p| p.agent_ids.contains(&id)).map(|p| p.id.clone());
+		chats.push(Chat::restored(
+			content,
+			project,
+			Draft {
+				execution: profile.execution.remove(&id).map(|(_, v)| v).unwrap_or_default(),
+				cwd: profile.chat_folders.get(&id).map(|v| v.as_str().to_owned()),
+				..Default::default()
+			},
+		));
+	}
+	chats
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Book {
+	writer: Stored<Option<Writer>>,
+	loaded: Stored<Option<Profile>>,
+	ready: Signal<bool>,
+	pub questions: Stored<Vec<decodex_protocol::DesktopQuestionDraft>>,
+	pub submitted: Signal<std::collections::HashSet<(String, String, String)>>,
+	pub edits: Signal<BTreeMap<String, Rc<Edit>>>,
+	pub messages: Signal<BTreeMap<Key, Rc<DesktopMessage>>>,
+}
+impl Book {
+	pub(crate) fn writer(self) -> Option<Writer> {
+		self.writer.get()
+	}
+
+	pub(crate) fn new() -> Self {
+		Self {
+			writer: stored(None),
+			loaded: stored(None),
+			ready: signal(false),
+			questions: stored(vec![]),
+			submitted: signal(Default::default()),
+			edits: signal(BTreeMap::new()),
+			messages: signal(BTreeMap::new()),
+		}
+	}
+
+	pub(crate) fn attach(self, client: Client, loaded: Loaded) {
+		self.ready.set(false);
+		self.writer.replace(None);
+		self.loaded.replace(None);
+		self.questions.replace(vec![]);
+		self.submitted.set(Default::default());
+		self.messages.set(BTreeMap::new());
+		self.edits.set(BTreeMap::new());
+		match loaded {
+			Ok((writer, profile)) => {
+				self.writer.replace(Some(writer));
+				self.loaded.replace(Some(profile));
+			},
+			Err(message) => client.error(message.into()),
+		}
+	}
+
+	pub(crate) fn restore(self, client: Client, snapshot: &AgentSnapshotDto) {
+		let Some(mut profile) = self.loaded.replace(None) else { return };
+		self.edits.set(
+			std::mem::take(&mut profile.prompt_edits)
+				.into_iter()
+				.map(|(key, draft)| (key, Rc::new(draft)))
+				.collect(),
+		);
+		self.questions.replace(std::mem::take(&mut profile.questions));
+		let messages = std::mem::take(&mut profile.messages);
+		self.messages.set(
+			messages
+				.into_iter()
+				.map(|(key, mut message)| {
+					// A crash between persistence and the reply leaves delivery uncertain.
+					if message.state == State::Sending {
+						message.state = State::Unconfirmed;
+					}
+					(key, Rc::new(message))
+				})
+				.collect(),
+		);
+		for chat in restore_chats(profile, snapshot) {
+			client.restore_chat(chat.work, chat.project, chat.text, chat.options);
+		}
+		client.refresh_parked();
+		self.ready.set(true);
+		client.check_restored_inputs();
+	}
+
+	pub(crate) fn stage(
+		self,
+		client: Client,
+		key: Key,
+		message: DesktopMessage,
+		previous: Option<Key>,
+	) -> Result<tokio::sync::oneshot::Receiver<Result<(), &'static str>>, &'static str> {
+		let writer = self
+			.writer()
+			.filter(|_| self.ready.get_untracked())
+			.ok_or("Local drafts are unavailable. Reconnect before sending.")?;
+		let editor = previous.is_none().then(|| {
+			let mut options = Draft::default();
+			if matches!(message.action, decodex_protocol::AgentActionDto::Steer { .. }) {
+				options.execution = client.composer.current().execution;
+			}
+			Chat {
+				work: client.selected.get_untracked(),
+				project: client.project.get_untracked(),
+				thread: message.thread_id.as_ref().map(|thread| thread.as_str().to_owned()),
+				text: String::new(),
+				options,
+			}
+		});
+		Ok(writer.write(store::Change::Stage(Box::new(store::Submission {
+			key,
+			message,
+			previous,
+			editor,
+		}))))
+	}
+
+	pub(crate) fn resolve(
+		self,
+		client: Client,
+		key: &str,
+		failure: Option<(State, String)>,
+	) -> bool {
+		let Ok(key) = Key::new(key) else { return false };
+		if !self.messages.with_untracked(|all| all.contains_key(&key)) {
+			return false;
+		}
+		self.messages.update(|messages| {
+			if let Some((state, reason)) = &failure {
+				if let Some(entry) = messages.get_mut(&key) {
+					let message = Rc::make_mut(entry);
+					message.state = *state;
+					message.error = Some(reason.clone());
+				}
+			} else {
+				messages.remove(&key);
+			}
+		});
+		self.write(client, store::Change::Resolve { key, failure });
+		true
+	}
+
+	pub(crate) fn save_questions(self, client: Client, work: &str, thread: &str, recovered: bool) {
+		let answers = self.questions.with(|items| {
+			items
+				.iter()
+				.filter(|item| item.work_id.as_str() == work && item.thread_id.as_str() == thread)
+				.cloned()
+				.collect()
+		});
+		// Removing expired questions and appending their text form one draft revision.
+		let editor = recovered.then(|| {
+			Box::new(Chat {
+				work: Some(work.to_owned()),
+				thread: Some(thread.to_owned()),
+				project: client.project.get_untracked(),
+				text: client.draft.get_untracked(),
+				options: client.composer.current(),
+			})
+		});
+		self.write(
+			client,
+			store::Change::Answers {
+				work: work.to_owned(),
+				thread: thread.to_owned(),
+				answers,
+				editor,
+			},
+		);
+	}
+
+	pub(crate) fn observe(self, client: Client) {
+		effect(move || {
+			if self.ready.get() {
+				crate::requests::reconcile_answers(client);
+			}
+		});
+		let current = computed(move || {
+			if !self.ready.get() || client.composer.is_composing() {
+				return None;
+			}
+			let work = client.selected.get();
+			let thread = match &work {
+				Some(id) => client.snapshot.with(|s| {
+					Some(
+						s.as_ref()
+							.filter(|s| !s.connection_initializing)?
+							.work_items
+							.iter()
+							.find(|w| &w.id == id)?
+							.codex_thread_id
+							.clone(),
+					)
+				})?,
+				None => None,
+			};
+			Some(Chat {
+				work,
+				thread,
+				project: client.project.get(),
+				text: client.draft.get(),
+				options: client.composer.observed(),
+			})
+		});
+		let previous = stored(None::<Chat>);
+		effect(move || {
+			let Some(chat) = current.get() else { return };
+			let was = previous.replace(Some(chat.clone()));
+			// Loading or navigating to an empty editor is not a deletion.
+			let empty = chat.text.is_empty() && chat.options == Draft::default();
+			if empty
+				&& !was.is_some_and(|old| {
+					old.work == chat.work
+						&& old.thread == chat.thread
+						&& old.project == chat.project
+				}) {
+				return;
+			}
+			self.persist(client, chat);
+		});
+		desktop::on_app_quit(move || {
+			let pending = self.writer.get().map(|w| w.write(store::Change::Flush));
+			async move {
+				if let Some(reply) = pending {
+					let _ = reply.await;
+				}
+			}
+		});
+	}
+
+	pub(crate) fn bind_new_chat(self, client: Client, work: String, thread: String) {
+		self.write(
+			client,
+			store::Change::BindNew(Box::new(Chat {
+				work: Some(work),
+				thread: Some(thread),
+				project: client.project.get_untracked(),
+				text: client.draft.get_untracked(),
+				options: client.composer.current(),
+			})),
+		);
+	}
+
+	pub(crate) fn record_current(self, client: Client) {
+		let work = client.selected.get_untracked();
+		let thread = work.as_ref().and_then(|id| {
+			client.snapshot.with_untracked(|s| {
+				s.as_ref()?.work_items.iter().find(|w| &w.id == id)?.codex_thread_id.clone()
+			})
+		});
+		self.persist(
+			client,
+			Chat {
+				work,
+				thread,
+				project: client.project.get_untracked(),
+				text: client.draft.get_untracked(),
+				options: client.composer.current(),
+			},
+		);
+	}
+
+	pub(crate) fn parked(
+		self,
+		client: Client,
+		work: Option<String>,
+		project: Option<String>,
+		text: String,
+	) {
+		let thread = work.as_ref().and_then(|id| {
+			client.snapshot.with_untracked(|s| {
+				s.as_ref()?.work_items.iter().find(|w| &w.id == id)?.codex_thread_id.clone()
+			})
+		});
+		let options = client.composer.parked(work.clone(), project.clone());
+		self.persist(client, Chat { work, project, thread, text, options });
+	}
+
+	pub(crate) fn forget(self, client: Client, work: String, thread: Option<String>) {
+		self.edits.update(|edits| edits.retain(|_, e| e.work_id.as_str() != work));
+		self.questions.with(|items| items.retain(|item| item.work_id.as_str() != work));
+		self.submitted.update(|ids| ids.retain(|(owner, _, _)| owner != &work));
+		self.messages.update(|messages| {
+			messages.retain(|_, m| m.owner.as_ref().is_none_or(|id| id.as_str() != work))
+		});
+		self.loaded.with(|profile| {
+			if let Some(p) = profile {
+				p.forget_conversation(&work);
+			}
+		});
+		self.write(client, store::Change::Forget { work, thread });
+	}
+
+	fn persist(self, client: Client, chat: Chat) {
+		self.write(client, store::Change::Chat(Box::new(chat)));
+	}
+
+	fn write(self, client: Client, change: store::Change) {
+		let Some(writer) = self.writer.get() else { return };
+		let reply = writer.write(change);
+		spawn(async move {
+			if let Err(message) = reply.await.unwrap_or(Err("Local draft storage stopped.")) {
+				client.error(message.into());
+			}
+		});
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{Chat, Profile, restore_chats};
+
+	#[test]
+	fn a_parked_draft_follows_only_its_assistants_recorded_history_after_restart() {
+		let mut profile = Profile::default();
+		let mut state = crate::client::tests::snapshot(&["personal", "other"]);
+		state.assistant.agent_id = Some("personal".into());
+		for owner in ["personal", "other"] {
+			Chat {
+				work: Some(owner.into()),
+				thread: Some("retired".into()),
+				text: format!("Draft for {owner}"),
+				..Default::default()
+			}
+			.apply(&mut profile);
+		}
+		assert!(restore_chats(profile.clone(), &state).is_empty());
+		state.assistant.previous_thread_ids = vec!["second".into(), "retired".into()];
+		let chats = restore_chats(profile.clone(), &state);
+		assert_eq!(chats.len(), 1);
+		assert_eq!(chats[0].text, "Draft for personal");
+		assert_eq!(chats[0].thread.as_deref(), Some("thread-personal"));
+		state.work_items[0].codex_thread_id = None;
+		assert!(restore_chats(profile, &state).is_empty());
+	}
+}

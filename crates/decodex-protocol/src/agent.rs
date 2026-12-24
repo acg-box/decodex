@@ -16,7 +16,7 @@ use decodex_core::{
 	agent_schedule::AgentWake,
 	assistant::{AssistantCommand, AssistantState},
 	guardian::GuardianState,
-	work::{Agent, ThreadRegistration, WorkCommand, WorkPortfolio},
+	work::{Agent, ThreadRegistration, WorkCommand},
 };
 
 /// Maximum work records in one complete snapshot.
@@ -284,12 +284,18 @@ pub struct AgentTurnUsageDto {
 	pub output_tokens: u64,
 }
 
-/// Observed last-response counters, distinct from whole-turn and thread totals.
+/// Whole-turn measurements, last-response counters and thread totals have separate scopes.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 pub struct AgentUsageDetailsDto {
 	/// Spend for the complete exact turn, independent of last-response counters.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub spend: Option<AgentSpendDto>,
+	/// Cached input included in the complete turn's input count.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub turn_cached_input: Option<u64>,
+	/// Reasoning tokens included in the complete turn's output count.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub turn_reasoning_output: Option<u64>,
 	/// Last response input, including cached input.
 	pub last_input: Option<u64>,
 	/// Cached input, a subset of last response input.
@@ -1218,8 +1224,8 @@ pub struct AgentSnapshotDto {
 	pub agents: Box<Vec<Agent>>,
 	/// Global desired review preference and actual source readback.
 	pub guardian: Box<GuardianState>,
-	/// Business outcomes and exact contribution evidence, separate from native conversations.
-	pub portfolio: Box<WorkPortfolio>,
+	/// Work change counter and notification targets, with no private content.
+	pub work_status: Box<decodex_core::work::WorkStatus>,
 	/// Confirmed native archives included in an explicit archive catalog.
 	#[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
 	pub archived_work_ids: Box<BTreeSet<String>>,
@@ -1268,7 +1274,13 @@ impl AgentSnapshotDto {
 			|value: &Option<String>| value.as_deref().is_none_or(|value| text(value, 512));
 		let ids: HashSet<_> = self.work_items.iter().map(|item| item.id.as_str()).collect();
 
-		self.projects.len() <= MAX_AGENT_WORK_ITEMS
+		self.work_status.revision >= 0
+			&& self.work_status.pending_plan.is_none_or(|n| n > 0 && n <= self.work_status.revision)
+			&& [&self.work_status.decision, &self.work_status.review, &self.work_status.input]
+				.into_iter()
+				.flatten()
+				.all(|n| n.sequence > 0 && text(&n.work_id, 512))
+			&& self.projects.len() <= MAX_AGENT_WORK_ITEMS
 			&& self.agents.iter().all(|agent| {
 				agent.scheduled_wakes.len() <= MAX_AGENT_WORK_ITEMS
 					&& agent.scheduled_wakes.iter().all(|wake| {
@@ -1610,7 +1622,7 @@ mod tests {
 				agents: Default::default(),
 				assistant: Default::default(),
 				guardian: Default::default(),
-				portfolio: Default::default(),
+				work_status: Default::default(),
 				archived_work_ids: Default::default(),
 				agent_slots: Default::default(),
 				conversation_titles: Default::default(),
@@ -1643,7 +1655,7 @@ mod tests {
 				agents: Default::default(),
 				assistant: Default::default(),
 				guardian: Default::default(),
-				portfolio: Default::default(),
+				work_status: Default::default(),
 				archived_work_ids: Default::default(),
 				agent_slots: Default::default(),
 				conversation_titles: Default::default(),

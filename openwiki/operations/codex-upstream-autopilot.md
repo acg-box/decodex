@@ -5,13 +5,13 @@ description: "Review Codex changes, qualify retained behavior and resume an inte
 tags: ["codex", "maintenance", "automation"]
 openwiki_generated: true
 verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-20T20:33:30.612Z
+  - by: openwiki/0.11.0
+    at: 2026-12-23T04:09:26.741Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
-  - id: openwiki-source-c76550e85b25876b339f9255
-    resource: repo://apps/decodex-gpui/src/agent_context_settings.rs
+  - id: openwiki-source-db677a1a49d79aa582cd4f1f
+    resource: repo://apps/decodex-client/src/settings/agents.rs
   - id: openwiki-source-0f5f4ec32e280e80bc22af49
     resource: repo://automations/decodex/scripts/config/evaluate_automations.py
   - id: openwiki-source-fbc6868bdb4a02595051a16e
@@ -76,10 +76,8 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-17T20:36:51.372Z" }
+generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
 ---
-
-
 
 # Codex upstream maintenance
 
@@ -174,7 +172,9 @@ Register exact selectors and check the executed count and unmatched selectors. N
 
 Use the binary variable declared by each fixture. Some native tests require `DECODEX_NATIVE_BINARY`; other compiled tests use `DECODEX_TEST_CODEX_BINARY`. The completion-mail fixture uses `QUALIFIED_CODEX_BINARY` and the packaged helpers. It checks unsampled native `FINAL_ANSWER` messages through repeated manual compaction and cold continuation in both history modes and compaction routes. Its loopback-provider proof does not establish live-provider behavior or mid-turn preemption.
 
-For a source build, set `DECODEX_APP_SIGN_IDENTITY` to an existing valid local signing identity before `cargo +stable make prepare-codex`. Keep certificate identities out of repository evidence. Import an existing signed artifact with `DECODEX_CODEX_DEVELOPMENT_RUNTIME="<qualified-runtime>" cargo +stable make prepare-codex`. Native account and cache fixtures use a system-temporary HOME; working-directory authority still follows the OS account, so reuse the owned-checkout fixture for execution.
+For a source build, set `DECODEX_APP_SIGN_IDENTITY` to an existing valid local signing identity before `cargo +stable make prepare-codex`. Keep certificate identities out of repository evidence. Import an existing signed artifact with `DECODEX_CODEX_DEVELOPMENT_RUNTIME="<qualified-runtime>" cargo +stable make prepare-codex`. Native account and cache fixtures normally use a system-temporary HOME. Working-directory authority still follows the OS account, so reuse the owned-checkout fixture for execution.
+
+To run a selected native test in isolation, use `scripts/vnext/run_native_regression.py` with the runtime, lock and exact filter. The runner points both Codex binary variables and `DECODEX_TEST_CODEX_EXEC_SERVER` at the same runtime. It runs the selected ignored tests one at a time. For a test that starts an Assistant without a working folder, use `--owned-home`. The runner creates a disposable directory under the OS home so that the native working-directory check applies. It removes the test directory on exit.
 
 ## Publish a checkpoint
 
@@ -259,7 +259,7 @@ Validate selected retention against the exact native artifact. Check compaction 
 
 ## Configure native context defaults
 
-Settings > Agents > Context defaults, Agent preferences > Context defaults and manual `config.toml` edits use the same native configuration. The two settings are `features.async_compaction` and `features.retain_client_tool_outputs`. An omitted effective value uses `defaultEnabled` from the native feature catalog. An explicit project value takes priority, and the catalog's `enabled` value does not replace another working directory's configuration. A configured preference does not bypass native runtime eligibility or capacity limits.
+Settings > Agents > Context defaults and manual `config.toml` edits use the same native configuration. The two settings are `features.async_compaction` and `features.retain_client_tool_outputs`. An omitted effective value uses `defaultEnabled` from the native feature catalog. An explicit project value takes priority, and the catalog's `enabled` value does not replace another working directory's configuration. A configured preference does not bypass native runtime eligibility or capacity limits.
 
 The settings owner reads the user layer and effective project configuration, then writes one versioned boolean through native `config/batchWrite`. It preserves an existing async threshold table and distinguishes the saved user value from a higher-priority override. The write does not reload the configuration of loaded conversations; it changes defaults for new conversations. A lost reply requires readback, not automatic replay.
 
@@ -277,7 +277,7 @@ Finish code, tests, portable evidence and related OpenWiki jobs locally before t
 
 Keep the automation's durable cursor and pending delivery records in its own directory. Record unread upstream commits separately from known implementation gaps. Historical completion words in archived notes do not create new pending work.
 
-Match checks to the changed behavior. Use isolated system-temporary fixtures, retain only necessary evidence and clean owned temporary resources after use. Do not create a new HOME directory for each desktop attempt. Do not launch multiple application instances merely to repeat a blocked interaction.
+Match checks to the changed behavior. Use isolated temporary fixtures, retain only necessary evidence and clean owned temporary resources after use. Do not create a new HOME directory for each desktop attempt. Do not launch multiple application instances merely to repeat a blocked interaction.
 
 ## Notifications and historical records
 

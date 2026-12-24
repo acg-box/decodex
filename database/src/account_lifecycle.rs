@@ -17,7 +17,7 @@ use decodex_core::{
 	CredentialVersion, ProviderIdentity,
 };
 
-const ACCOUNT_COMMAND_PROTOCOL: &str = "decodex/account-command/1";
+pub(super) const ACCOUNT_COMMAND_PROTOCOL: &str = "decodex/account-command/1";
 const CLAIM_LIFETIME_MICROS: i64 = 5 * 60 * 1_000_000;
 const QUOTA_FRESHNESS_MICROS: i64 = 5 * 60 * 1_000_000;
 const MAX_ACCOUNT_COUNT: usize = 512;

@@ -40,7 +40,7 @@ async fn completion_errors_preserve_evidence_and_allow_the_correct_closure() {
 	let agent = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
 	let event = coordinator
 		.store
-		.list_agent_events_for_turn(agent.active_turn_id.clone().unwrap(), 100)
+		.list_agent_events_for_turn(agent.id.clone(), agent.active_turn_id.clone().unwrap(), 100)
 		.await
 		.unwrap()
 		.into_iter()
@@ -101,7 +101,7 @@ async fn user_input_finishes_without_resolving_the_agent_conversation() {
 	let agent = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
 	let input = coordinator
 		.store
-		.list_agent_events_for_turn(agent.active_turn_id.clone().unwrap(), 100)
+		.list_agent_events_for_turn(agent.id.clone(), agent.active_turn_id.clone().unwrap(), 100)
 		.await
 		.unwrap()
 		.into_iter()

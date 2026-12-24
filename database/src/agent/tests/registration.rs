@@ -139,9 +139,9 @@ async fn superseded_scoped_instructions_stay_unsent_and_release_the_conversation
 				"revise" =>
 					serde_json::json!({"operation":"revise","work_id":"job","expected_requirements":"r1","requirements":requirements("r2")}),
 				"cancel" =>
-					serde_json::json!({"operation":"set_state","work_id":"job","expected_requirements":"r1","state":"cancelled","reason":"Withdrawn","user_hold":false}),
+					serde_json::json!({"operation":"set_state","work_id":"job","expected_requirements":"r1","state":"cancelled","reason":"Withdrawn"}),
 				_ =>
-					serde_json::json!({"operation":"set_state","work_id":"job","expected_requirements":"r1","state":"blocked","reason":"User hold","resume_condition":"User releases","user_hold":true}),
+					serde_json::json!({"operation":"set_hold","work_id":"job","expected_requirements":"r1","held":true}),
 			};
 
 			store

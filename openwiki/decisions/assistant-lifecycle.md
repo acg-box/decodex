@@ -5,34 +5,36 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T04:04:37.532Z
+    at: 2026-12-23T16:33:36.483Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
-  - id: openwiki-source-48758ba7d154c82885281d2c
-    resource: repo://apps/decodex-gpui/src/agent_composer.rs
-  - id: openwiki-source-9e6b2fcb5c2b3d17fcfda57b
-    resource: repo://apps/decodex-gpui/src/agent_drafts.rs
-  - id: openwiki-source-bc52712de094b4e96e7db7d5
-    resource: repo://apps/decodex-gpui/src/agent_execution_intent.rs
-  - id: openwiki-source-c2592b96974e70b72f93f72b
-    resource: repo://apps/decodex-gpui/src/agent_navigation_sidebar_tests.rs
-  - id: openwiki-source-541c96314da57ad5afa1835e
-    resource: repo://apps/decodex-gpui/src/agent_navigation_sidebar.rs
-  - id: openwiki-source-a909d8bec005d446da08462a
-    resource: repo://apps/decodex-gpui/src/agent_speed.rs
-  - id: openwiki-source-691432bb61082c358b6f9c24
-    resource: repo://apps/decodex-gpui/src/agent_timeline.rs
-  - id: openwiki-source-f339a4d1910db63ca305c2df
-    resource: repo://apps/decodex-gpui/src/assistant_settings.rs
-  - id: openwiki-source-228adc7da503957d5d762a2a
-    resource: repo://apps/decodex-gpui/src/assistant_speed_settings.rs
-  - id: openwiki-source-b7aa6f2e702d707c115cb7ba
-    resource: repo://apps/decodex-gpui/src/ordinary_drafts.rs
-  - id: openwiki-source-0813b2e35e2133631c0aa4db
-    resource: repo://apps/decodex-gpui/src/settings_components.rs
-  - id: openwiki-source-1291f5243fa6c9cb52149bda
-    resource: repo://apps/decodex-gpui/src/shell.rs
+  - id: openwiki-source-10d75baaa70fb73da48a3517
+    resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
+    resource: repo://apps/decodex-client/src/composer.rs
+  - id: openwiki-source-85bda217d74cf8d41aad24cc
+    resource: repo://apps/decodex-client/src/composer/options.rs
+  - id: openwiki-source-37558e60946cba6ea26fab51
+    resource: repo://apps/decodex-client/src/composer/voice/live.rs
+  - id: openwiki-source-089416ff3a3d14ee079fa032
+    resource: repo://apps/decodex-client/src/drafts.rs
+  - id: openwiki-source-4929b55ea96ecb704f760727
+    resource: repo://apps/decodex-client/src/service.rs
+  - id: openwiki-source-db677a1a49d79aa582cd4f1f
+    resource: repo://apps/decodex-client/src/settings/agents.rs
+  - id: openwiki-source-f1814041f71d2891eea4256e
+    resource: repo://apps/decodex-client/src/settings/memory.rs
+  - id: openwiki-source-ca3614b6b603cc3c5850241e
+    resource: repo://apps/decodex-client/src/sidebar.rs
+  - id: openwiki-source-adbdf2b821428f511bc84beb
+    resource: repo://apps/decodex-client/src/timeline/pages.rs
+  - id: openwiki-source-4901f461c0c4082c91c7cb5b
+    resource: repo://apps/decodex-client/src/work/keep.rs
+  - id: openwiki-source-5c6a67850ae4e9439aabbf3f
+    resource: repo://apps/decodex-client/src/work/overview.rs
+  - id: openwiki-source-2707db6496b2eb13039d5a41
+    resource: repo://apps/decodex-client/src/work/overview/plans.rs
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-69e9fd7efd8c3cd616184e27
@@ -65,6 +67,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_memory.rs
   - id: openwiki-source-c3df87a54ef9d43795de5124
     resource: repo://crates/decodex-runtime/src/agent_message_history.rs
+  - id: openwiki-source-8a3a318d000f959ae85b5ecb
+    resource: repo://crates/decodex-runtime/src/agent_message_history/excerpts.rs
   - id: openwiki-source-8a155c93f55f20176452e149
     resource: repo://crates/decodex-runtime/src/agent_message_history/tests.rs
   - id: openwiki-source-f4bc7020783c49a911b7fb29
@@ -87,8 +91,12 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests/archive.rs
   - id: openwiki-source-2d6de0f454e69bbff3bf6e5b
     resource: repo://crates/decodex-runtime/src/agent/turn_execution.rs
+  - id: openwiki-source-b1dd4c8ab85f342314daa6f1
+    resource: repo://crates/decodex-runtime/src/agent/work.rs
   - id: openwiki-source-eefcc1937d138170352d73d0
     resource: repo://crates/decodex-runtime/src/agent/workspace.rs
+  - id: openwiki-source-1c07102453cc988039a8b045
+    resource: repo://crates/decodex-runtime/src/application_workspace.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
     resource: repo://crates/decodex-runtime/src/application.rs
   - id: openwiki-source-3edc2f094826ee56ddec6b73
@@ -97,8 +105,6 @@ sources:
     resource: repo://database/src/agent_schedule.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-  - id: openwiki-source-dd880acfb699314e78cc9985
-    resource: repo://database/src/agent/archive.rs
   - id: openwiki-source-86596187dc9df4e756031ef3
     resource: repo://database/src/agent/deletion.rs
   - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
@@ -109,18 +115,22 @@ sources:
     resource: repo://database/src/development_reset.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
+  - id: openwiki-source-993fc7fa9d6870e54b748c0b
+    resource: repo://database/src/works/overview.rs
+  - id: openwiki-source-ef655db470795fec43774e80
+    resource: repo://database/src/works/plans.rs
+  - id: openwiki-source-49a8a05d0b5e9139b2c52469
+    resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-58e225584250806d8658ea09
     resource: repo://scripts/macos/prepare_codex.mts
-generated: { by: "codex", at: "2026-12-20T20:33:30.612Z" }
+generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
 ---
-
-
 
 # Assistant delegation, memory and context lifecycle
 
 ## Status and purpose
 
-The sidebar opens one personal Assistant and initializes it on first use. This Agent accepts continuing instructions, coordinates Work, manages teams and uses optional RAGFlow Memory. Native context renewal keeps the same user-visible conversation. Independent chats and project Agents have their own histories and Work.
+The sidebar opens one personal Assistant and initializes it on first use. In an empty workspace, **Set up Assistant** in **New Work** creates the owner in place. The form keeps the goal and completion criteria. Saving the goal does not start a model turn. This Agent accepts continuing instructions, coordinates Work, manages teams and uses optional RAGFlow Memory. Native context renewal keeps the same user-visible conversation. Independent chats and project Agents have their own histories and Work.
 
 Codex executes native threads, turns, tools and approvals. Decodex stores Agent identity, relationships, Work and delivery records. First use atomically creates or returns the personal Assistant. Concurrent clients resolve the same Agent. The service and desktop use the shared local Decodex protocol and SQLite.
 
@@ -153,11 +163,11 @@ Team membership does not grant private-chat access, approval authority or a shar
 
 ## Select and configure the Assistant
 
-Select **Assistant** in the sidebar or choose **Open Assistant** in Search and commands. First use saves the idle personal identity and its initial settings. The first message starts native work. Configure optional RAGFlow in Settings > Components.
+Select **Assistant** in the sidebar or choose **Open Assistant** in Search and commands. First use saves an idle personal identity through the local service. The first message starts native work. Configure optional RAGFlow under **Settings → Components**.
 
-First setup seeds the existing per-Agent next-message choices from the displayed model and effort when available, the new-conversation permission default and the shared speed preference. The first actual message carries those choices through the configured-input path. Existing Agent settings and saved drafts remain independent.
+The first text or voice submission uses the choices in that draft. Until the Assistant has a native thread, it follows the permission default for new conversations unless the draft has its own choice. A mode selected in the composer stays with the draft across restarts. The shield hint identifies a draft choice. Existing native conversations retain their own settings.
 
-The CLI uses the same typed service commands:
+Use the CLI to initialize the identity and submit a separate Assistant command.
 
 ```sh
 decodex agent assistant-init --agent-id personal
@@ -190,7 +200,9 @@ The fixed personal identity owns its configuration, teams, duties and RAGFlow Me
 
 If an existing conversation's directory disappears, select a replacement folder. Decodex checks the native thread and its original missing path before updating the same idle thread. The history and the conversation's Work stay with that Agent.
 
-`assistant_read` includes global Work headers. The original Work owner retains detailed evidence, assessment and mutation authority. A Work header gives the Assistant no access to private chat content.
+The overview in the desktop Assistant view shows all Work available to the local user. `assistant_read` returns the Assistant's authorized Work and the current headers the user has shared. A shared header is bound to the selected requirements revision. It grants no private history, evidence, assignment or assessment rights. The user can change sharing independently. See [Review and reuse Work](../workflows/work-review-and-reuse.md).
+
+Use **Plan with Assistant** in Work to request a proposal. The Assistant can propose outcomes, owners and dependencies. Review the proposal in **Up next**. Only the user can save it or start assignments. A saved plan keeps its dependencies until the user returns to review it. Removing a Project requires a new scope decision.
 
 ## Delegate Agents and teams
 
@@ -237,9 +249,9 @@ accepted internal handoff.
 
 The stable Agent has one current native thread. Native compaction still operates within that context. Fresh context is a separate lifetime boundary.
 
-Current turn preparation injects a compact Work directory with identities, requirement revisions, state and request status. `work_read` supplies selected requirements, decisions and evidence before assignment or assessment. Detailed portfolios, tool traces and team transcripts are not injected by default.
+The service selects current assignments for the delivered events. It attaches bounded Work context for the relevant assignment or coordination exchange. An unrelated ordinary chat receives no portfolio. The empty context clears a previous assignment. Use `work_read` to request authorized requirements, decisions and evidence.
 
-A fresh context receives the current mandate, team and wake state, the compact Work directory and up to eight recent original exchanges across recorded native contexts, within a 24 KiB excerpt budget. It reads original native user/final-message records. A previous bootstrap or recursive summary is not the source. Exact earlier history and Result references remain available for detail.
+A new Assistant context receives the current mandate, teams and wakes. Decodex reads up to eight recent original exchanges from recorded native contexts with a 24,000-byte excerpt budget. It uses native user and final messages. Earlier bootstrap text stays out of the excerpt. Exact history and Result references remain available for detail.
 
 Current requirements, explicit user corrections and durable action receipts take precedence over recollection. Work state, approvals, actions, scheduled duties and import status remain in their existing native or product owners; semantic Memory does not replace them.
 
@@ -260,9 +272,9 @@ A creation with a missing reply is reconciled by its exact recorded native sourc
 
 ## Desktop continuity
 
-The desktop recognizes a verified successor binding for the same Assistant and retains a usable editor, loaded rows and reading state. Saved draft ownership follows the recorded Assistant lineage, including after restart. Submitted commands and history references keep their exact native identities. It updates older-page cursors and uses cumulative logical positions with exact native source threads. The host joins bounded native pages across the recorded lineage; it does not copy the full transcript into a second history store. The wire decoder reads decimal source-position keys through the tagged JSON response, so a nonempty source map does not turn a valid page into a history failure.
+For a verified successor of the same Assistant on the same runtime, the client keeps the editor, selection, loaded native history and reading position. It binds the draft to the successor, including after a restart. It updates the older-page cursor and preserves source identities for history and commands. A late acknowledgement cannot clear a newer draft. The client discards obsolete live state and context totals. The host reads bounded native pages across the recorded lineage.
 
-Retired-context rows are read-only. Native source IDs remain exact for detail, media, Results and references. Normal context renewal adds no confirmation or handoff report. A pending context confirmation uses shared inline feedback in Work. External import status stays with the RAGFlow component. Side chats keep their separate inherited-context semantics.
+Use a retired context for reference. Details, media and Results retain their source thread and native item identifiers. A completion from an earlier context cannot stop the current turn. Normal renewal needs no user confirmation. External import status stays with RAGFlow. Side chats retain their separate inherited context.
 
 ## Delete an Assistant conversation
 
@@ -280,7 +292,7 @@ Deletion does not change the renewal policy above. Continuous Assistant identity
 
 Choose Install for RAGFlow in Settings > Components. Decodex prepares the official nightly service and compatible Infinity 0.7.4. Docker must be running. A private per-user Compose project owns RAGFlow, Infinity, MySQL, MinIO, Kvrocks, NATS and their data volumes; only the RAGFlow API is published, on loopback. ARM64 uses the official Infinity binary and analyzer resources with the required Ubuntu 24.04 runtime. The component installs no model runtime or model weights.
 
-Component operations check that the Docker-compatible engine is running and Docker Compose is available before changing the installation. Missing prerequisites use the shared inline notice. The App does not install or launch the container runtime. Installation creates the private account and opens setup when no models are saved. Expanding RAGFlow shows the saved model summary and an explicit Edit action, or Set up models when setup is incomplete. The editor has four fields: one shared OpenAI-compatible Base URL, an optional API key, an extraction model ID and an embedding model ID. Empty required values disable Save. Complete input receives validation on explicit submission; edits refresh the form and clear the old error. Collapse retains the draft. Cancel discards it and returns to the expanded summary. Save asks RAGFlow to verify both exact models before updating provider instances and defaults. The embedding instance identity stays stable. Setup creates or recovers the dedicated Memory by its stable name and publishes the derived connection through Assistant Configure. It initializes the idle Assistant if needed and sends no chat content. No separate Connect action or manual service-account configuration is required.
+Decodex checks Docker and Compose before changing the installation. Install can initialize an idle Assistant and continues only after the local service confirms the requested identity. If no models are saved, the editor opens for setup. Otherwise expand RAGFlow and choose **Edit**. Enter a shared OpenAI-compatible base URL, an optional API key and separate extraction and embedding model IDs. **Save** requires the URL and both model IDs. Editing clears a stale validation error. **Cancel** clears the entered key and returns to the saved values. RAGFlow verifies both models before updating provider instances. Setup finds or creates the dedicated Memory by its stable name. The service validates the connection and stores the Assistant settings without a running Codex process.
 
 Model keys remain private. The saved summary shows key status only, and the editor does not refill the key. A blank key retains the saved extraction connection key only while the shared Base URL stays unchanged. Both model choices use that connection. A service that needs no key can use an empty value. Loopback URLs become host.docker.internal when RAGFlow calls the host, while the UI retains the entered address. A Memory with messages keeps its embedding model and endpoint so its index remains valid. Failed verification retains the previous saved configuration.
 
@@ -320,9 +332,9 @@ See the [official HTTP API](https://ragflow.io/docs/v1.0.0-rc3/http_api_referenc
 
 ## Verification and limits
 
-Database fixtures cover team reuse, independent wakes and archive cancellation, exact delegated creation and authority, pending-input preservation, immutable context receipts and unknown/queued imports across restart. The loopback HTTP fixture checks exact retrieval scopes and rejects an HTTP-success response with a failing business code. HTTP Memory setup fixtures cover default models, recovery after a lost creation reply, origin-bound private credential files and missing-model failure without publishing a Memory credential. Managed-service fixtures check that unavailable container prerequisites leave storage unchanged and do not pull images or start services. They also check loopback-only API exposure, absence of a model runtime and model volume, custom endpoint paths and names, loopback translation, private receipts and an Uninstall command scoped to the owned project without volume removal. The model editor fixtures check blank saved-key fields, same-endpoint key retention, source invalidation, draft preservation, empty-submit blocking, explicit URL validation and input-driven form updates. Shared component UI tests cover installed readback, busy controls, disclosure and feedback. The idle setup fixture verifies initialization and retry without creating a first user event.
+Database tests cover team reuse, independent wakes, delegated creation, pending input, context receipts and import recovery. HTTP fixtures exercise scope checks, unsuccessful business responses, missing model configuration and recovery after a lost creation response. Component fixtures check prerequisites, loopback exposure, custom model endpoints, private receipts and project-scoped Uninstall. Desktop tests check key redaction, a changed endpoint and the saved learning choice. The CLI and service tests check idle initialization and local settings without model calls.
 
-Reset fixtures cover exact-target deletion, namespace rejection, retained credentials and model choices, failed replacement without a stale Memory ID, and missing-resource handling. Desktop interaction fixtures cover Edit after Save, Cancel to the saved summary, disclosure without implicit editing, reset confirmation and cancellation, and rejection of a changed confirmation target. Database fixtures clear stale health and reject a late import result from the previous Memory. These fixtures do not clear a live user Memory.
+Reset fixtures check the target identity, namespace, credential and model retention, failed replacement and missing-resource handling. Database fixtures reject stale import results. To test the desktop, cancel a reset, inspect the chosen target and retry after changing the selection. Use an isolated service for any confirmed reset.
 
 The isolated native test `installed_assistant_renews_fresh_contexts_with_original_dialogue_and_isolated_memory` uses the explicit `DECODEX_TEST_CODEX_BINARY`. The [current qualification](../../automations/upstream/qualification.json) identifies the selected development runtime and exact artifact. The isolated test checks three successive fresh contexts, original dialogue across their boundaries, no fork ancestry, one model request per user turn, Assistant-specific context and absent native-memory injection. It also checks that unavailable automatic recall reaches the model as bounded untrusted context. Independent chat and project controls have no personal tools. An unrelated control context retains native memory settings. Native schemas were generated from the selected binary; upstream main is not a substitute for installed capability.
 
@@ -330,7 +342,7 @@ SQLite tests verify concurrent personal initialization and immutable identity. D
 
 The signed-runtime speed fixture uses an explicit Codex binary, an isolated Codex home and a loopback provider. It checks that the Assistant's current turn stays at its original tier after recording a change, a later eligible conversation sends the Fast tier, and explicit speed and a manual lock take precedence. It also checks revocation on the same saved native conversation and reads back the original saved tier. SQLite and runtime fixtures separately check scope, stale grants, command IDs, undo and unavailable tiers. The loopback requests do not measure provider speed or charges.
 
-Desktop tests cover usable drafts across renewal and restart, loaded history, reading state, old source threads and rebased pagination cursors. The wire regression round-trips a nonempty native source map through the tagged timeline response. Locked-input tests keep the shared status centered and retain the draft internally without a second text block. These are source/fixture results, not installed-app visual acceptance or a live RAGFlow server qualification. No real RAGFlow account or credential is required for these checks. Long-duration quality, external extraction quality and machine sleep behavior still need representative operational measurement.
+Desktop tests check the saved draft, loaded history, reading state, native source threads and updated pagination cursor after renewal. The wire regression round-trips a native source map. These checks exercise local fixtures. A live RAGFlow installation and physical microphone require separate verification.
 
 See [commands and validation](../operations/commands-and-validation.md), [Project, Agent and Work](project-agent-work.md), [conversation recovery](../workflows/conversations-and-recovery.md) and [native integration limits](../testing/upstream-acceptance-boundaries.md).
 

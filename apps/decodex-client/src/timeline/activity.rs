@@ -1,0 +1,175 @@
+//! Project Codex's public turn state into the same action as the active transcript.
+use super::{Client, Current, Saved, Turn};
+use crate::cloudlet::State;
+use decodex_protocol::{
+	AgentDispatchStateDto as Dispatch, AgentHistoryResult, AgentLiveMessageDto,
+	AgentLiveMessageKind, AgentRequestResult, AgentTimelineContent as Content, AgentTimelinePage,
+};
+use nsh_core::prelude::{Memo, computed};
+use std::{cell::RefCell, rc::Rc, time::Instant};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Status {
+	pub action: State,
+	pub pose: State,
+	pub label: &'static str,
+	pub started: Instant,
+}
+impl Status {
+	pub fn sweeps(self) -> bool {
+		!matches!(self.pose, State::Attention | State::Still | State::Done)
+	}
+}
+
+fn tool_action(kind: &str, read_only: Option<bool>, collaboration: Option<&str>) -> State {
+	match collaboration {
+		Some("wait") => State::Waiting,
+		Some("sendInput" | "subAgentActivity/interacted" | "spawnAgent" | "resumeAgent") =>
+			State::Handoff,
+		_ => match kind {
+			"fileChange" => State::Writing,
+			"webSearch" => State::Reading,
+			"imageView" => State::Inspecting,
+			"mcpToolCall" | "dynamicToolCall" if read_only == Some(true) => State::Reading,
+			_ => State::Working,
+		},
+	}
+}
+
+fn activity(
+	pages: &[AgentTimelinePage],
+	thread: Option<&str>,
+	turn: &str,
+	live: &[AgentLiveMessageDto],
+	saved: &[AgentLiveMessageDto],
+) -> State {
+	let native = || {
+		pages.iter().rev().flat_map(|page| {
+			let current = thread.unwrap_or(&page.thread_id);
+			page.entries.iter().rev().filter_map(move |e| {
+				(page.source_threads.get(&e.position).unwrap_or(&page.thread_id) == current)
+					.then_some(&e.content)
+			})
+		})
+	};
+	for entry in native() {
+		if let Content::Item { turn_id, activity: Some(action), collaboration, .. } = entry
+			&& turn_id == turn
+			&& matches!(action.status.as_str(), "running" | "inProgress")
+		{
+			return tool_action(
+				&action.kind,
+				action.read_only_hint,
+				collaboration.as_ref().map(|c| c.tool.as_str()),
+			);
+		}
+	}
+	// Both sources are complete snapshots. A saved item supersedes its own live draft.
+	let drafts = if live.iter().any(|m| m.turn_id == turn) { live } else { saved };
+	drafts
+		.iter()
+		.rev()
+		.find(|m| {
+			m.turn_id == turn
+				&& !native().any(
+					|e| matches!(e,Content::Item{turn_id,item_id,..} if turn_id==turn && item_id==&m.item_id),
+				)
+		})
+		.map_or(State::Working, |m| match m.kind {
+			AgentLiveMessageKind::ReasoningSummary | AgentLiveMessageKind::Plan => State::Thinking,
+			AgentLiveMessageKind::AgentMessage => State::Writing,
+		})
+}
+
+pub(super) fn status(
+	client: Client,
+	saved: Memo<Rc<Saved>>,
+	source: Memo<Current>,
+) -> Memo<Option<Status>> {
+	let clock = RefCell::new(None);
+	computed(move || {
+		let (thread, dispatch, active) = source.get()?;
+		let (action, label) = match dispatch {
+			Dispatch::Idle => {
+				clock.take();
+				return None;
+			},
+			Dispatch::Dispatching => (State::Working, "Sending…"),
+			Dispatch::Unknown => (
+				State::Attention,
+				"Delivery is unconfirmed. Check the conversation before resending.",
+			),
+			Dispatch::Running => {
+				if let (Some(thread), Some(turn)) = (thread.clone(), active.clone())
+					&& saved.with(|s| s.closed.contains(&Turn { thread, turn }))
+				{
+					clock.take();
+					return None;
+				}
+				let pages = client.timeline.get();
+				let request=client.request.with(|r|r.as_ref().is_some_and(|(_,r)|matches!(r.as_ref(), AgentRequestResult::Available{work_id,..} if client.selected.with(|id| id.as_ref()==Some(work_id)))));
+				let action = if request {
+					State::Attention
+				} else if let Some(turn) = active.as_deref() {
+					let history = client.history.get();
+					let fallback = match history.as_deref() {
+						Some(AgentHistoryResult::Available { live, .. }) => live.as_slice(),
+						_ => &[],
+					};
+					activity(&pages, thread.as_deref(), turn, &client.live.get(), fallback)
+				} else {
+					State::Working
+				};
+				let buffering = action != State::Attention
+					&& active.as_ref().is_some_and(|id| {
+						pages
+							.last()
+							.is_some_and(|page| page.safety_buffering_turn_id.as_ref() == Some(id))
+					});
+				if buffering {
+					(State::Inspecting, "Checking the response…")
+				} else {
+					(action, action.label())
+				}
+			},
+		};
+		let key = (thread, active, action);
+		let mut clock = clock.borrow_mut();
+		if clock.as_ref().is_none_or(|(old, _)| old != &key) {
+			*clock = Some((key, Instant::now()));
+		}
+		Some(Status { action, pose: action, label, started: clock.as_ref()?.1 })
+	})
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	#[test]
+	fn typed_activities_pick_the_prop_and_collaboration_takes_priority() {
+		assert_eq!(tool_action("webSearch", None, None), State::Reading);
+		assert_eq!(tool_action("fileChange", None, None), State::Writing);
+		assert_eq!(tool_action("imageView", None, None), State::Inspecting);
+		assert_eq!(tool_action("dynamicToolCall", Some(true), None), State::Reading);
+		assert_eq!(tool_action("mcpToolCall", Some(false), None), State::Working);
+		assert_eq!(tool_action("dynamicToolCall", Some(true), Some("wait")), State::Waiting);
+		for tool in ["spawnAgent", "resumeAgent", "sendInput", "subAgentActivity/interacted"] {
+			assert_eq!(tool_action("collabToolCall", None, Some(tool)), State::Handoff);
+		}
+	}
+	#[test]
+	fn use_only_live_drafts_for_the_active_turn() {
+		let draft = |turn: &str, kind| AgentLiveMessageDto {
+			turn_id: turn.into(),
+			item_id: "1".into(),
+			kind,
+			text: "partial".into(),
+			truncated: false,
+		};
+		let summary = [draft("active", AgentLiveMessageKind::ReasoningSummary)];
+		let live = [draft("active", AgentLiveMessageKind::AgentMessage)];
+		assert_eq!(activity(&[], None, "active", &[], &summary), State::Thinking);
+		assert_eq!(activity(&[], None, "active", &live, &summary), State::Writing);
+		assert_eq!(activity(&[], None, "next", &live, &summary), State::Working);
+	}
+}

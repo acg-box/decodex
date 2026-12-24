@@ -3,15 +3,44 @@ type: Decision
 title: "Project, Agent and Work contract"
 description: "Accepted architecture, shared English vocabulary, minimum Work and Collaboration contracts, recovery, and global Guardian controls."
 tags: ["decodex", "architecture", "agents", "contracts", "guardian"]
+verified:
+  - by: openwiki/0.11.0
+    at: 2026-12-23T18:20:27.396Z
 sources:
-  - id: openwiki-source-1b7747f8ae67c32e5670817d
-    resource: repo://apps/decodex-gpui/src/agent_portfolio_tests.rs
-  - id: openwiki-source-5d032c6be684964aa2c401fa
-    resource: repo://apps/decodex-gpui/src/agent_workspace.rs
-  - id: openwiki-source-f339a4d1910db63ca305c2df
-    resource: repo://apps/decodex-gpui/src/assistant_settings.rs
-  - id: openwiki-source-8b67a68a7ef89772aa8180d1
-    resource: repo://automations/upstream/README.md
+  - id: openwiki-source-9f74f8cc21d2fa33e52b5171
+    resource: repo://apps/decodex-cli/src/agent/work.rs
+  - id: openwiki-source-e60692d6afa5e7546549b70f
+    resource: repo://apps/decodex-cli/tests/signal_shutdown/local_work.rs
+  - id: openwiki-source-10d75baaa70fb73da48a3517
+    resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-87579f563b92dea38decb6e8
+    resource: repo://apps/decodex-client/src/client/delivery.rs
+  - id: openwiki-source-66b800d93c5373e8e2dd2b23
+    resource: repo://apps/decodex-client/src/requests.rs
+  - id: openwiki-source-4929b55ea96ecb704f760727
+    resource: repo://apps/decodex-client/src/service.rs
+  - id: openwiki-source-ca3614b6b603cc3c5850241e
+    resource: repo://apps/decodex-client/src/sidebar.rs
+  - id: openwiki-source-388832889562de53e30a3c5e
+    resource: repo://apps/decodex-client/src/sidebar/search.rs
+  - id: openwiki-source-471604eaa6ea219a765af16a
+    resource: repo://apps/decodex-client/src/work.rs
+  - id: openwiki-source-7c62754dd8954a85c75c4d47
+    resource: repo://apps/decodex-client/src/work/evidence.rs
+  - id: openwiki-source-9ae6e89df547eb5a4aad9f27
+    resource: repo://apps/decodex-client/src/work/list.rs
+  - id: openwiki-source-5c6a67850ae4e9439aabbf3f
+    resource: repo://apps/decodex-client/src/work/overview.rs
+  - id: openwiki-source-23291ec1d6fd44bed7d670fd
+    resource: repo://apps/decodex-client/src/work/overview/flow/layout.rs
+  - id: openwiki-source-86484951f673922b6bf72d8a
+    resource: repo://apps/decodex-client/src/work/overview/inspector.rs
+  - id: openwiki-source-2707db6496b2eb13039d5a41
+    resource: repo://apps/decodex-client/src/work/overview/plans.rs
+  - id: openwiki-source-ff8a789414eb0a20a4031ce6
+    resource: repo://apps/decodex-client/src/work/relations/scene.rs
+  - id: openwiki-source-d569fad38b6d7da93f10dc87
+    resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-62c1273bf1b2ac5041d1e920
@@ -46,6 +75,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/work_delivery.rs
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
     resource: repo://crates/decodex-runtime/src/agent/work.rs
+  - id: openwiki-source-1c07102453cc988039a8b045
+    resource: repo://crates/decodex-runtime/src/application_workspace.rs
+  - id: openwiki-source-6085af9603cb7ac0ff3ef1cf
+    resource: repo://crates/decodex-runtime/src/work_portfolio.rs
   - id: openwiki-source-003f00974f49a9f106bbcbea
     resource: repo://database/schema.sql
   - id: openwiki-source-3030ced79067a3721a08b107
@@ -64,21 +97,30 @@ sources:
     resource: repo://database/src/works/collaboration.rs
   - id: openwiki-source-c0eb738b42368debe7ef7545
     resource: repo://database/src/works/commands.rs
-generated: { by: "codex", at: "2026-12-20T20:33:30.612Z" }
-verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-20T20:33:30.612Z
+  - id: openwiki-source-0e690ee673d43111221d6483
+    resource: repo://database/src/works/inputs.rs
+  - id: openwiki-source-993fc7fa9d6870e54b748c0b
+    resource: repo://database/src/works/overview.rs
+  - id: openwiki-source-ef655db470795fec43774e80
+    resource: repo://database/src/works/plans.rs
+  - id: openwiki-source-d09dfdea9b65815f3a76b46c
+    resource: repo://database/src/works/tests.rs
+  - id: openwiki-source-e66b948862932de268e5c57b
+    resource: repo://database/src/works/tests/inputs.rs
+  - id: openwiki-source-49a8a05d0b5e9139b2c52469
+    resource: repo://database/src/works/tests/plans.rs
+generated: { by: "codex", at: "2026-12-23T18:20:27.396Z" }
 ---
 
 # Project, Agent and Work contract
 
 ## Decision and implementation status
 
-Status: **Accepted and implemented in the Project, Agent and Work change.** The user approved this architecture, global Guardian controls, and the English vocabulary below. This page is the canonical decision for that scope. It supersedes earlier design proposals that require fixed L0/L1/L2 management levels, mandatory routing through Main, permanent component managers, or several concurrent conversations that share one Agent identity.
+**Accepted.** This decision defines the common vocabulary, Work contracts and global Guardian controls for the desktop, CLI and service.
 
 This decision applies to general-purpose work, including research, planning, writing, operations, analysis and software. It does not authorize installation, release, changes to a maintenance schedule, or automatic execution of all historical optional proposals. It does not certify an installed application. Documentation alone does not establish a migration of an installed application. Review Details remains an explicit global opt-in.
 
-The normative sections define the contract. [Current implementation and persistence](#current-implementation-and-persistence) describes the implementation and remaining qualification limits. Older qualification records retain their original source, artifact and behavior limits. An older record that calls Review Details unselected describes its qualification scope; the product decision on this page is now accepted.
+The sections below define the contract. See [Current implementation and persistence](#current-implementation-and-persistence) for the implemented paths and [Review and reuse Work](../workflows/work-review-and-reuse.md) for a complete user workflow.
 
 ## Canonical vocabulary
 
@@ -128,12 +170,14 @@ Each Work retains:
 
 - Stable identity, Project association and one accountable Agent.
 - Goal, current requirements, completion criteria and the source of authoritative decisions.
-- Business state, blocker or hold reason, and the event or dependency needed to continue.
+- Business state, user pause, blocker and condition needed to continue.
 - Relevant Materials, Results, assessments and their limits.
 
 Every contribution retains its Work reference, the instruction actually issued, the requirements it used, its target and its return route. A Collaboration Request also has its own stable identity. Instructions can use existing immutable event references; a separate global version service is not required.
 
-The required chain is **Work -> requirements -> instruction -> execution -> Result -> assessment**. Bind native evidence to its exact thread, turn and item where applicable. Bind mutable artifacts to a specific version or digest. Never use an Agent's latest reply as the Result of every Work that Agent owns.
+The required chain is **Work -> requirements -> instruction -> execution -> Result -> assessment**. Bind native evidence to its exact thread, turn and item where applicable. Bind each file Result to the reviewed version. Never use an Agent's latest reply as the Result of every Work that Agent owns.
+
+For managed files, follow the [LayerFS workspace decision](layerfs-workspaces.md). The target Result identifies a Commit, relative path and digest. The current service verifies a local file path and digest. The owner assesses the specific version under the current requirements. A later edit needs its own assessment.
 
 Native Subagents remain native. Associate their actual spawn and message events with the Work; do not promote them into persistent local Agents or launch them through a second local executor. If native admission occurs before a local binding is saved, recover the binding from exact native evidence. An ambiguous binding stays Unknown and does not authorize another spawn.
 
@@ -145,11 +189,13 @@ The minimum Work states are Open, Blocked, Completed and Cancelled. A pending Re
 
 | Transition | Authority and condition |
 | --- | --- |
-| Open -> Blocked | The owner records a concrete missing decision, permission, dependency, unavailable source or hold. |
-| Blocked -> Open | The recorded condition is satisfied and continuation remains authorized. A user hold requires explicit release. |
+| Open -> Blocked | The owner records a concrete missing decision, permission, dependency or unavailable source. |
+| Blocked -> Open | The recorded condition is satisfied and continuation remains authorized. |
 | Open -> Completed | The current owner supplies an assessment against current requirements and exact Result evidence. |
 | Open or Blocked -> Cancelled | An authorized cancellation records the affected scope and stops new related admission. |
 | Completed -> Open | A new authorized requirement or explicit reassignment reopens the Work. Late old receipts cannot do this. |
+
+A user pause is independent of the Work state. A user can pause Open or Blocked Work. Only the user can release the pause. For example, if a venue still needs to confirm 80 seats, releasing a pause keeps that blocker and the condition to clear it. A new requirements revision clears the obsolete blocker and retains the pause. The queue and the dispatch transaction both check the pause. A receipt from an action already in progress stays available for review. It cannot complete paused Work.
 
 A Collaboration Request progresses through Pending, Accepted, Returned and Closed. A Closed request retains its outcome, such as contribution used, not used, declined, cancelled or failed. Repair appends a new instruction to the same request and starts another assessment cycle. Preserve earlier instructions and Results.
 
@@ -184,6 +230,7 @@ Use native follow-up or interruption where supported. An in-flight tool may alre
 An old Result can be retained and reused only after the owner checks which parts remain valid. That check links the original evidence to the current requirements; it does not rewrite the historical Result as if it was produced under the new instruction. Old completion cannot close a newer request.
 
 Cancel only the related contribution. Cancelling one Collaboration Request must not interrupt the independent Agent's unrelated Work. A late Result remains history and cannot reopen cancelled Work. Shared Project decisions must identify affected Work explicitly; unrelated Projects do not inherit a requirement change.
+A required link names an upstream decision or Result. The consumer checks the exact evidence at the current revision before a dependent assignment or completion can proceed. A reference gives context without blocking. Keep the accepted evidence with the original delivery. A correction or a missed comparison changes the check for direct consumers of that Result. It does not rerun the upstream action or propagate an assumed failure to every descendant.
 
 ## Contract 4: Complete Work through a current assessment
 
@@ -266,14 +313,14 @@ This example illustrates the contract. The places, amounts and outcomes are assu
 
 ## Current implementation and persistence
 
-The current schema stores Project membership, persistent Agent responsibilities and separate Work directly. Protocol 4.32 accepts one exact revision. The service does not carry a second business-name API, historical migration chain or Program model. Native identities, inbox receipts and recorded history remain distinct from current Result qualification.
+The current schema stores Project membership, persistent Agent responsibilities and separate Work directly. Protocol 4.37 accepts one exact revision. The service does not carry a second business-name API, historical migration chain or Program model. Native identities, inbox receipts and recorded history remain distinct from current Result qualification.
 
 Immutable native child-input receipts preserve exact delivery identity. Several independently owned native conversations can share an admitted account process. Received assignment proof records plaintext or native task identity. These records neither grant another Agent's private history nor invent missing input.
 
 | Area | Implemented behavior |
 | --- | --- |
 | Agent identity | User-created independent Agent, one current native conversation. Assistant is built in and always available from the sidebar; first use creates an idle independent Agent without sending input. Project Lead selects an existing Agent. A legacy parent identifier does not confer business authority. |
-| Work | Current immutable requirements, one owner, explicit state and holds, scoped Materials, exact Results, reuse assessment and atomic completion checks. |
+| Work | Immutable requirements, one owner, state, holds, decisions, Materials, Result checks, scoped reuse, recorded acceptance, plans, dated reviews, feedback and comparisons on fresh cases. |
 | Collaboration | Stable request and instruction identities, durable busy queue, exact delivered-turn acceptance, targeted return, assessment, repair and scoped cancellation. |
 | Native execution | Intent before native call, exact direct-call attribution, verified child input or native task identity, native messages, waits and continuation. Saved identity can join native parent activity after restart. Ambiguous evidence stays Unknown without a duplicate spawn. |
 | Project | Supported native Project create/read/list and exact idempotency. Retained unassigned conversations join their registered native Project before input; conflicts park only the affected Agent. Work and responsibilities stay local. Native catalog and membership do not prove official desktop saved-Project/sidebar presentation. |
@@ -286,46 +333,25 @@ The default tool revision advertises `work_read` and `work_manage`. Managed temp
 
 Ordinary input retains its native context and tool set. A newer local tool revision does not replace the conversation. The selected Assistant can renew at a safe input boundary through a fresh native thread. Exact creation receipts and the existing thread-revision relationship preserve its identity and history. Unknown native effects require readback; previous native history alone grants no input authority.
 
-A Project association is business scope. A native conversation still has one actual execution directory, Project and permission boundary. Work association does not switch them. Work Pause blocks new Decodex contributions and completion; already-running native actions, Goals and children require native control. These limits are visible in the UI.
+A Project association is business scope. A native conversation still has one actual execution directory, Project and permission boundary. Work association does not switch them. Pause Work blocks new assignments and completion. Use native controls for actions, Goals and children that are already running. These limits are visible in the UI.
+
+**Plan with Assistant** opens an editable request. The Assistant can propose a set of goals, owners and dependencies. The proposal grants no assignment authority. Review it in **Up next**. Save it for later or start eligible assignments. Review the current scope again if the Project changes. Required evidence and pauses can still prevent an assignment.
+
+### Find Work from a fresh session
+
+Open **Up next** (Command-B) to act on a request. Open **Map** in **Work** to follow a required input to its consumer. References stay in the details. Only links with both endpoints on the page appear on the map. Inspect the selected goal if the map omits links. The Assistant still needs its own access to each header or item of evidence.
+
+Use the **Agents** Dock (Command-J) to inspect the participants in a conversation or Project. It keeps the same purpose when Work exists.
+
+Open Work or use Command-K to search by Work or saved plan title. In the CLI, use `decodex agent work --search venue --filter blocked`. Use `--id` for evidence or `--after` with the continuation from the previous page. The overview shows the owner, state and next step. For the local user it can also show the reason, resume condition and current Result reference. The list is separate from the ordinary chat snapshot. The client reloads it when the service session, Work revision or query changes.
+
+The service selects Work visible to the caller, then applies project, title and status filters before the 100-row page limit. An Agent can inspect its own outcomes and current collaboration grants. A contributor cannot inspect an owner's private reason, unrelated Results or other instructions. The personal Assistant can also see the current headers the user explicitly shares. A new requirements revision ends the earlier share.
+
+Use `work_read` to inspect a page or select one `workId` for evidence. Local setup, record changes and pause controls do not require a running model. A command that dispatches work or needs native evidence must use the Agent host. If a selection becomes stale, read the list again before acting.
 
 ## Qualification and evidence limits
 
-The original architecture qualification used official Codex `970111f6cb62cc02fe36a82ea7d71b37a2889c97`. The [development lock](../../codex-runtime.lock.json) and [current qualification](../../automations/upstream/qualification.json) identify the separately qualified current runtime. Explicit `cargo +stable make prepare-codex` verifies the actual package, CLI, Code Mode helper, search helper, provenance and generated schema. Preparation alone does not advance the review cursor or identify the installed application. The original component hashes, retained regression identities, entrypoints and reproducible commands are in [retained evidence](../../automations/upstream/retained-contracts.json), under `retained_project_agent_work`.
-
-Original architecture qualification, retained as historical evidence:
-
-- Workspace all-target/all-feature check, strict lint for 13 packages and nightly format check passed.
-- Database suite: 188 passed. The scope regression first reproduced the old failure with unrelated records ahead of the Agent's own Work and authorized Material, then passed after scope moved before the SQL limit.
-- Exact-artifact native matrix: 13 passed, 985 excluded by its selector, zero unmatched selected tests. It covers native V1/V2 contributions, V2 idle wake, tool migration, Project/global reviewer/private records, child approvals and retained context/permission behavior.
-- Transport and receipt suite: 28 passed, 970 excluded by selector. Focused UI/runtime checks: 6 passed. Python checks: 40 passed. CLI diagnostics: 2 passed. Local database gate passed with schema 56 and 89 tables. Counts overlap; do not add them as distinct tests.
-- Original complete workspace suite: 2918 executed, 2916 passed including one leaky pass, 2 failed, 1154 skipped. Both failures timed out during native audio ICE connection. The later `native_media_followup` retains this failed result separately from fresh proof: current main passed 2918/2918, and the two media tests passed 20 repetitions on both current main and the pre-change baseline, 40 executions per source with no retries. The audio source, dependency versions and enabled WebRTC features match across those sources. Historical macOS firewall logs show queued inbound connections without a verdict during the two failures; later runs had known allow verdicts. This supports an external firewall admission cause. Recovered session events place both failures within a locked interval. The already-allowed package-only baseline passed while locked. After unlock, the workspace binary received a prompt and allow verdict. No new controlled lock or firewall-denial experiment was performed. No product source, audio assertion, deadline or runner policy changed.
-
-The selected model catalog and configuration determine the native multi-agent backend. The synthetic matrix uses V2 with `gpt-5.6-sol` and V1 with `gpt-5.6-luna`, both at Medium. A false V2 feature flag alone does not establish V1. Qualified V2 supplies idle-owner completion wakeups; V1 requires native wait for required Results. Neither path requires Ultra.
-
-The native Project and Work follow-up separately reproduced and repaired missing Project membership on retained conversations and missing Work attribution for permitted V2 nesting. V1 nested attribution passed before the repair. V2 defaults to direct model collaboration; nested qualification explicitly uses the supported native `multi_agent_v2.non_code_mode_only=false` setting. Decodex keeps that default policy.
-
-For permitted V2 nesting, visible plaintext can prove the saved prompt, child ancestry and receiving turn. A prepared native task name can instead prove the assignment route when input is encrypted. Recovery verifies native parent metadata, root turn and one unique parent activity; it never claims to decrypt the prompt. An exact `work_read` request can reconcile recent history without another spawn. Original unnamed encrypted or ambiguous assignments stay Unknown. Store-reopen qualification and service restart are not physical machine crash tests.
-
-The follow-up passed 7 exact-artifact native tests, 189 database tests, 4 focused runtime guards, workspace checking, strict lint for 13 packages, nightly formatting, 40 Python tests, 2 CLI diagnostic tests and the schema57/90-table gate. Its final complete suite passed 2921 tests with 1157 skipped and no LEAK. Its first full run had three failures: two unchanged short-frame UI samples and an old fixture without native `projectId`. The fixture now follows the native response. The same UI test executable passed ten isolated executions; existing Nextest resource reservation now covers those two samples with all assertions retained. The first run's passed resume test had a LEAK of unknown cause. The final pass does not replace that receipt. Exact selectors, commands, digests and limits are in `retained_project_agent_work.native_project_and_work_followup` in the stable contract catalog. Counts overlap.
-
-Global reviewer updates set the native thread preference for subsequent turns. Active turns, pending human approvals and already-created child captures retain native ownership. Private reviewer records lack exact action Review IDs in this runtime; the UI states the association is unavailable. It retains at most 128 records, at most 64 KiB each, previews the newest 32 and retrieves a selected exact record separately. The selected protocol cannot subscribe to raw events on resume. Completed reviews therefore use bounded native history recovery: up to 32 private candidates in the same directory and five turns each, with parent identity checked before retention. Reconnect gaps remain explicit.
-
-Work evidence reads apply scope before a 100-record limit per category and expose `has_more`. Selected evidence uses digest-checked 8 KiB pages up to 32 MiB. Missing, changed or oversized evidence stays unavailable. These are bounded views, not proof that the whole history was read.
-
-Synthetic provider tests establish only the measured native integration contracts. A later isolated real-provider scenario used `gpt-6-astra` at Medium, two Projects and four Works. It completed native delegation, the same peer request with a repair instruction, current owner assessments, restart recovery and global Guardian checks. Its final workspace run passed 2924 tests with 1159 skipped and no LEAK; nine exact-artifact native tests and strict lint for 13 packages passed. The reusable scenario and exact counts are in `retained_project_agent_work.live_acceptance`.
-
-The control follow-up exercised the actual Pause Work and Resume Work buttons. The hold survived service and UI restart. A real Agent could not prepare a contribution or complete the paused Work with valid Result evidence. After explicit UI release, it completed the disposable control Work. The four original Works and their Results did not change.
-
-The same follow-up verified native Full Access by behavior: a write outside the Project failed under Workspace permissions, succeeded under Full Access, succeeded after restart, and failed again after Workspace permissions were restored. Global Automatic Review stayed separate. Three native permission regressions, one database hold regression, strict lint for 13 packages and formatting passed. An old native test now sets the global reviewer explicitly instead of expecting a per-Agent override to survive it; all original permission, directory and request-count assertions remain.
-
-The old venue and lodging helpers have verified native parents and matching encrypted send/receive payloads. Their own returned messages identify the expected contributions. The prepared plaintext still cannot be verified, so their formal Work bindings remain Unknown. The follow-up did not invent a binding or replay either assignment.
-
-These earlier controlled scenarios do not establish general model quality, installed-app acceptance, reservations or payments. Their receipts performed no installation or release. The user saw the isolated official app at onboarding; its Project list remains unobserved. Source inclusion and digest checks prove provenance, not semantic correctness. Exact commands and limits are in `retained_project_agent_work.controls_followup`.
-
-A separate local installed development qualification is retained in `retained_project_agent_work.installed_acceptance`. It binds the signed application, service, native components, reusable fixture, exact regressions and measured limits. Two independent Agents completed four Works across two Projects, including native contributions, one revised Collaboration Request, changed requirements, rework and owner assessment. Pause and Resume, restart recovery, global Guardian and the Workspace/Full Access permission sequence passed. Native Project identities and membership and Decodex Project presentation passed; official Codex desktop presentation remains unobserved.
-
-This qualification repaired two independent-Agent UI defects: canonical Agents now retain their composer and approval controls, and input targets the selected independent conversation instead of falling back to the first Agent. Each new regression reproduced its original failure. Final installed input received the second Agent's reply, and its Allow once action produced the exact test file. Replacement and restart preserved the measured core records, held inputs, draft bytes and configuration. This does not certify every preference or window position.
-
-The final UI package passed 1025 tests with 1031 skipped and no unmatched selector. Complete runs also reported cleanup markers in three unchanged tests; all three isolated controls passed without a marker. The cause remains unknown. Twelve exact-artifact native regressions, strict lint for 13 packages and formatting passed within their recorded source limits. The earlier full-workspace receipt remains separate. Temporary test data and owned processes were cleaned after private evidence was saved. That installed run performed no release or controlled lock-screen test and did not measure audible output or live provider voice. The old encrypted assignment gaps remain unmeasured.
-
-The separate `online_voice_acceptance` entry later qualifies synthetic subscription dictation and native WebRTC voice through the same service and runtime. Both explicit online tests passed in fresh product and native homes, with 1023 skipped, no unmatched selector, retry or LEAK. Dictation left Agent history unchanged; live voice returned final assistant text and decoded speech, then reached Ended. The user heard a separately played reply and reported low volume. This does not measure an installed-UI microphone-to-device call or broad loudness and echo-cancellation quality. Production voice code required no change. Temporary data and owned processes were cleaned; one initial synthetic trial in the normal native home is confirmed archived. Official Project presentation remains unobserved. See [acceptance boundaries](../testing/upstream-acceptance-boundaries.md).
+Test each boundary separately. Use the command-line and desktop paths to select two independent Agents in different Projects. Send input and address an approval in the second conversation. Verify that the selected Agent receives both. Check a required dependency after a correction, a paused delivery and a restart. Keep the original assessment and command receipts.
+For supported native nesting, visible plaintext can prove the saved prompt, child ancestry and receiving turn. A prepared native task name can instead prove the assignment route when input is encrypted. Recovery verifies native parent metadata, root turn and one unique parent activity; it never claims to decrypt the prompt. An exact `work_read` request can reconcile recent history without another spawn. Original unnamed encrypted or ambiguous assignments stay Unknown. Store-reopen qualification and service restart are not physical machine crash tests.
+The original [control record](../../automations/upstream/retained-contracts.json) checks a write outside a Project before and after selecting Full Access and after restoring workspace permissions. This tests a different capability from observing Review Details. Verify the selected permission and the native thread again after restart.
+Read the [development lock](../../codex-runtime.lock.json) and [qualification record](../../automations/upstream/qualification.json) together. Earlier runs apply to the artifacts they identified. See [Acceptance boundaries](../testing/upstream-acceptance-boundaries.md) before interpreting a test as evidence for the installed app, physical voice or a live provider.

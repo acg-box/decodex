@@ -1,0 +1,2063 @@
+//! Presentation state for a single local service. Keep navigation independent of command
+//! completion.
+mod delivery;
+pub(crate) use delivery::{Confirmation, PendingInput, preview};
+
+use crate::{
+	composer, menu, request_id,
+	service::{Event as Update, Service, SnapshotFailure, connection_error},
+	settings, startup,
+	tabs::SideChatSource,
+};
+use decodex_protocol::{
+	AgentActionDto, AgentHistoryResult, AgentLiveMessageDto, AgentRequestResult, AgentSnapshotDto,
+	AgentTimelinePage, ClientProfile, EntityId, MAX_HISTORY_INLINE_BYTES,
+};
+use nsh_core::{
+	element::desktop,
+	prelude::{Owner, Signal, Stored, batch, signal, spawn, stored},
+};
+use std::{
+	collections::{HashMap, HashSet},
+	rc::Rc,
+	sync::mpsc::TryRecvError,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Section {
+	Chat,
+	Work,
+	Projects,
+	Automations,
+	Settings,
+	Accounts,
+}
+
+#[derive(Clone, Default, PartialEq, Eq, Hash, Debug)]
+struct Location {
+	work: Option<String>,
+	project: Option<String>,
+}
+
+impl Location {
+	fn chat(id: String, snapshot: Option<&AgentSnapshotDto>) -> Self {
+		let project = snapshot
+			.and_then(|s| s.projects.iter().find(|p| p.agent_ids.contains(&id)))
+			.map(|p| p.id.clone());
+		Self { work: Some(id), project }
+	}
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Origin {
+	revision: u64,
+	section: Section,
+}
+
+#[derive(Default)]
+struct Navigation {
+	back: Vec<Location>,
+	forward: Vec<Location>,
+	drafts: HashMap<Location, String>,
+	// Retain the original binding across a temporary disappearance from the catalog.
+	draft_threads: HashMap<String, String>,
+	revision: u64,
+	registration: Option<(Origin, String)>,
+	// A reconnect can publish an incomplete snapshot before the catalog is ready.
+	ready: Option<Rc<AgentSnapshotDto>>,
+}
+
+pub(crate) enum ActionResult {
+	Accepted(String),
+	Rejected,
+	Unknown,
+}
+
+enum Completion {
+	Tracked(Box<dyn FnOnce(ActionResult)>),
+	Sent { from: Location, input: Rc<PendingInput> },
+	Open(Origin),
+	SideChat(Origin, Box<SideChatSource>, String),
+	Register(Origin),
+	Remove { work: String, thread: Option<String>, parent: Option<String>, permanent: bool },
+	AddedProject(Origin),
+	Refresh,
+}
+
+// Keep room for the question. Large transcripts must also fit while a fork is pending.
+fn quoted_passage(passage: &str) -> String {
+	const LIMIT: usize = MAX_HISTORY_INLINE_BYTES / 2;
+	let mut quote = String::new();
+	for line in passage.lines() {
+		quote.push_str("> ");
+		quote.push_str(&line[..line.floor_char_boundary(LIMIT.min(line.len()))]);
+		quote.push('\n');
+		if quote.len() > LIMIT {
+			quote.truncate(quote.floor_char_boundary(LIMIT));
+			quote.push_str("\n> … (excerpt)\n");
+			break;
+		}
+	}
+	if !quote.is_empty() {
+		quote.push('\n');
+	}
+	quote
+}
+
+type ConnectionResult = Result<(Service, ClientProfile, crate::drafts::Loaded), String>;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Client {
+	owner: Owner,
+	// Mounted readers must observe first connection and release their source on disconnect.
+	pub profile: Signal<Option<ClientProfile>>,
+	pub snapshot: Signal<Option<Rc<AgentSnapshotDto>>>,
+	pub selected: Signal<Option<String>>,
+	pub project: Signal<Option<String>>,
+	pub section: Signal<Section>,
+	pub surface: Signal<Section>,
+	pub search: Signal<bool>,
+	pub search_query: Signal<String>,
+	pub browser: crate::sidebar::BrowserState,
+	pub delivery: Stored<Option<crate::work::Delivery>>,
+	pub collapsed: Signal<bool>,
+	pub compact: Signal<bool>,
+	pub work_detail: Signal<Option<String>>,
+	pub work_draft: Signal<Option<crate::work::keep::Draft>>,
+	pub draft: Signal<String>,
+	pub parked_new_chats: Signal<HashSet<Option<String>>>,
+	pub pending: Signal<Option<Rc<PendingInput>>>,
+	posted: Signal<Option<Rc<PendingInput>>>,
+	pub checking: Signal<HashSet<decodex_protocol::IdempotencyKey>>,
+	pub confirmed_input: Signal<Option<Confirmation>>,
+	pub composer: composer::State,
+	pub native: crate::work::transcript::Inputs,
+	pub book: crate::drafts::Book,
+	pub prompt: crate::prompt::State,
+	pub history: Signal<Option<Rc<AgentHistoryResult>>>,
+	pub timeline_mode: Signal<crate::timeline::Mode>,
+	pub reading_view: Signal<u64>,
+	pub bookmarks: Stored<HashMap<String, crate::timeline::Bookmark>>,
+	pub timeline: Signal<Rc<Vec<AgentTimelinePage>>>,
+	pub live: Signal<Rc<Vec<AgentLiveMessageDto>>>,
+	pub request: Signal<Option<(i64, Rc<AgentRequestResult>)>>,
+	pub question_timers: Stored<crate::requests::Timers>,
+	pub busy: Signal<bool>,
+	pub connection_error: Signal<Option<String>>,
+	pub alert: Signal<Option<String>>,
+	pub connected: Signal<bool>,
+	pub connecting: Signal<bool>,
+	pub visible: Signal<bool>,
+	pub window: Stored<Option<desktop::WindowRef>>,
+	#[cfg(feature = "desktop-benchmark")]
+	pub benchmark_list: Stored<Option<nsh_core::prelude::ElementRef>>,
+	pub can_back: Signal<bool>,
+	pub can_forward: Signal<bool>,
+	navigation: Stored<Navigation>,
+	service: Stored<Option<Rc<Service>>>,
+	receipts: Stored<HashMap<String, Completion>>,
+	awaiting: Stored<Option<i64>>,
+}
+
+impl Client {
+	pub fn new() -> Self {
+		Self {
+			owner: Owner::current(),
+			profile: signal(None),
+			native: crate::work::transcript::Inputs::new(),
+			book: crate::drafts::Book::new(),
+			prompt: crate::prompt::State::new(),
+			snapshot: signal(None),
+			selected: signal(None),
+			project: signal(None),
+			section: signal(Section::Chat),
+			surface: signal(Section::Chat),
+			browser: crate::sidebar::BrowserState::new(),
+			delivery: stored(None),
+			search: signal(false),
+			search_query: signal(String::new()),
+			collapsed: signal(
+				settings::preference("SidebarCollapsed", None).as_deref() == Some("true"),
+			),
+			compact: signal(false),
+			work_detail: signal(None),
+			work_draft: signal(None),
+			draft: signal(String::new()),
+			parked_new_chats: signal(HashSet::new()),
+			pending: signal(None),
+			posted: signal(None),
+			checking: signal(HashSet::new()),
+			confirmed_input: signal(None),
+			composer: composer::State::new(),
+			history: signal(None),
+			timeline: signal(Rc::default()),
+			timeline_mode: signal(crate::timeline::Mode::Native),
+			reading_view: signal(0),
+			bookmarks: stored(HashMap::new()),
+			live: signal(Rc::default()),
+			request: signal(None),
+			question_timers: stored(Default::default()),
+			busy: signal(false),
+			connected: signal(false),
+			connecting: signal(false),
+			connection_error: signal(None),
+			alert: signal(None),
+			window: stored(None),
+			#[cfg(feature = "desktop-benchmark")]
+			benchmark_list: stored(None),
+			visible: signal(true),
+			can_back: signal(false),
+			can_forward: signal(false),
+			navigation: stored(Navigation::default()),
+			service: stored(None),
+			receipts: stored(HashMap::new()),
+			awaiting: stored(None),
+		}
+	}
+
+	pub fn show_workspace(self) {
+		self.visible.set(true);
+		if let Some(window) = self.window.get() {
+			window.show();
+			window.focus();
+		}
+	}
+
+	pub fn connect(self, install: bool) {
+		if self.connecting.get_untracked() || self.connected.get_untracked() {
+			return;
+		}
+		// The live poller already retries service failures. A manual retry only
+		// wakes it up. Do not create a second worker or replay a pending turn.
+		if let Some(service) = self.service.get() {
+			service.refresh();
+			return;
+		}
+		self.connecting.set(true);
+		self.connection_error.set(None);
+		let (tx, rx) = tokio::sync::oneshot::channel();
+		let result = std::thread::Builder::new().name("decodex-startup".into()).spawn(move || {
+			let connect = || {
+				if install {
+					startup::install_codex()?;
+				}
+				let connection = startup::connect()?;
+				let service =
+					Service::start(connection.profile.clone()).map_err(|e| e.to_string())?;
+				let drafts = crate::drafts::open(&connection.profile);
+				Ok::<_, String>((service, connection.profile, drafts))
+			};
+			let _ = tx.send(connect());
+		});
+		if let Err(err) = result {
+			self.connection_error.set(Some(err.to_string()));
+			self.connecting.set(false);
+			return;
+		}
+		self.observe_connection(rx);
+	}
+
+	fn observe_connection(self, rx: tokio::sync::oneshot::Receiver<ConnectionResult>) {
+		// Retry can come from a transient alert, tab or menu. Removing that
+		// control must not cancel startup or the service notification loop.
+		self.owner.run(|| drop(spawn(self.follow_service(rx))));
+	}
+
+	async fn follow_service(self, rx: tokio::sync::oneshot::Receiver<ConnectionResult>) {
+		let result = rx.await.unwrap_or_else(|_| Err("The local service could not start.".into()));
+		self.connecting.set(false);
+		let (service, profile, drafts) = match result {
+			Ok(value) => value,
+			Err(err) => {
+				self.connection_error.set(Some(err));
+				return;
+			},
+		};
+		let service = Rc::new(service);
+		let updates = service.updates();
+		self.service.replace(Some(service.clone()));
+		batch(|| {
+			self.profile.set(Some(profile.clone()));
+			self.book.attach(self, drafts);
+			self.connected.set(true);
+		});
+		menu::connected(Some(profile));
+		service.select(self.selected.get_untracked().as_deref());
+		loop {
+			updates.notified().await;
+			let closed = batch(|| {
+				loop {
+					match service.try_recv() {
+						Ok(event) => self.receive(event),
+						Err(TryRecvError::Empty) => return false,
+						Err(TryRecvError::Disconnected) => return true,
+					}
+				}
+			});
+			if closed {
+				break;
+			}
+		}
+		self.service.replace(None);
+		self.checking.set(HashSet::new());
+		self.confirmed_input.set(None);
+		self.lost_deliveries();
+		batch(|| {
+			self.profile.set(None);
+			self.connected.set(false);
+		});
+		menu::connected(None);
+		let abandoned = self.receipts.with(std::mem::take);
+		for (_, completion) in abandoned {
+			if let Completion::Tracked(done) = completion {
+				done(ActionResult::Unknown);
+			}
+		}
+		self.navigation.with(|nav| nav.registration = None);
+		self.posted.set(None);
+		self.busy.set(false);
+		self.pending.set(None);
+		self.connection_error.set(Some("The service stopped. Check conversation history before sending a pending message again.".into()));
+	}
+
+	pub(crate) fn restore_chat(
+		self,
+		work: Option<String>,
+		project: Option<String>,
+		text: String,
+		draft: composer::Draft,
+	) {
+		let location = Location { work: work.clone(), project: project.clone() };
+		if location == self.location() {
+			if self.draft.get_untracked().is_empty()
+				&& self.composer.current() == composer::Draft::default()
+			{
+				self.draft.set(text);
+				self.composer.restore(draft);
+			}
+		} else if !self.navigation.with(|n| n.drafts.contains_key(&location)) {
+			if !text.is_empty() {
+				self.navigation.with(|n| n.drafts.insert(location, text));
+			}
+			self.composer.restore_parked(work, project, draft);
+		}
+	}
+
+	// Inactive editors are stored outside the reactive tree. Publish only their
+	// locations when they change, never the contents of private drafts.
+	pub(crate) fn refresh_parked(self) {
+		let mut projects = self.navigation.with(|nav| {
+			nav.drafts
+				.iter()
+				.filter(|(location, text)| location.work.is_none() && !text.is_empty())
+				.map(|(location, _)| location.project.clone())
+				.collect::<HashSet<_>>()
+		});
+		self.composer.add_parked_projects(&mut projects);
+		if self.parked_new_chats.with_untracked(|shown| shown != &projects) {
+			self.parked_new_chats.set(projects);
+		}
+	}
+
+	fn location(self) -> Location {
+		Location { work: self.selected.get_untracked(), project: self.project.get_untracked() }
+	}
+
+	fn origin(self) -> Origin {
+		Origin {
+			revision: self.navigation.with(|n| n.revision),
+			section: self.section.get_untracked(),
+		}
+	}
+
+	pub fn open(self, id: String) {
+		let to = self.snapshot.with_untracked(|s| Location::chat(id, s.as_deref()));
+		self.navigate(to, true);
+	}
+
+	pub fn new_chat(self, project: Option<String>) {
+		self.navigate(Location { work: None, project }, true);
+	}
+
+	pub fn back_available(self) -> bool {
+		self.section.get() != Section::Chat || self.browser.reading() || self.can_back.get()
+	}
+
+	pub fn travel(self, forward: bool) {
+		// Settings and other destinations sit over the current conversation.
+		if !forward && matches!(self.section.get_untracked(), Section::Accounts | Section::Settings)
+		{
+			crate::workspace::close_settings(self);
+			return;
+		}
+		if !forward && self.section.get_untracked() != Section::Chat {
+			self.section.set(Section::Chat);
+			self.search.set(false);
+			return;
+		}
+		if !forward && self.browser.dismiss_archive() {
+			return;
+		}
+		let here = self.location();
+		let to = self.navigation.with(|nav| {
+			if forward {
+				let to = nav.forward.pop()?;
+				nav.back.push(here);
+				Some(to)
+			} else {
+				let to = nav.back.pop()?;
+				nav.forward.push(here);
+				Some(to)
+			}
+		});
+		if let Some(to) = to {
+			self.navigate(to, false)
+		}
+	}
+
+	fn navigate(self, to: Location, push: bool) {
+		self.browser.dismiss_archive();
+		self.section.set(Section::Chat);
+		self.search.set(false);
+		self.select_location(to, push, false);
+	}
+
+	fn select_location(self, to: Location, push: bool, follow: bool) {
+		self.navigation.with(|nav| {
+			nav.revision = nav.revision.wrapping_add(1);
+			nav.registration = None;
+		});
+		let from = self.location();
+		if from == to {
+			return;
+		}
+		composer::voice::cancel_dictation(self);
+		let draft = self.navigation.with(|nav| {
+			if push {
+				nav.forward.clear();
+				nav.back.push(from.clone());
+			}
+			self.can_forward.set(!nav.forward.is_empty());
+			self.can_back.set(!nav.back.is_empty());
+			let draft = self.draft.get_untracked();
+			if follow {
+				return draft;
+			}
+			if !draft.is_empty() {
+				nav.drafts.insert(from, draft);
+			}
+			nav.drafts.remove(&to).unwrap_or_default()
+		});
+		batch(|| {
+			self.alert.set(None);
+			self.confirmed_input.set(None);
+			self.posted.set(None);
+			self.clear_view();
+			if follow {
+				self.composer.bind_new_chat(to.work.clone(), to.project.clone());
+			} else {
+				self.composer.select(to.work.clone(), to.project.clone());
+			}
+			self.refresh_parked();
+			self.draft.set(draft);
+			self.project.set(to.project.clone());
+			crate::work::reset_inspector();
+			self.selected.set(to.work.clone());
+			self.pending.set(self.receipts.with(|entries| {
+				entries.values().find_map(|c| match c {
+					Completion::Sent { from, input } if from == &to => Some(input.clone()),
+					_ => None,
+				})
+			}));
+		});
+		if let Some(service) = self.service.get() {
+			service.select(to.work.as_deref());
+		}
+	}
+
+	fn retire(self, unavailable: impl Fn(&Location) -> bool, parent: Option<Location>) {
+		let here = self.location();
+		let to = if unavailable(&here) { parent.unwrap_or_default() } else { here.clone() };
+		let (back, forward) = self.navigation.with(|nav| {
+			for stack in [&mut nav.back, &mut nav.forward] {
+				stack.retain(|entry| !unavailable(entry));
+				stack.dedup();
+				if stack.last() == Some(&to) {
+					stack.pop();
+				}
+			}
+			(!nav.back.is_empty(), !nav.forward.is_empty())
+		});
+		self.can_back.set(back);
+		self.can_forward.set(forward);
+		if here != to {
+			self.select_location(to, false, false);
+		}
+	}
+
+	pub(crate) fn bound_draft(self, work: &str, thread: &str) -> bool {
+		self.navigation.with(|nav| nav.draft_threads.get(work).is_some_and(|t| t == thread))
+	}
+
+	fn removed(
+		self,
+		work: String,
+		thread: Option<String>,
+		parent: Option<String>,
+		permanent: bool,
+	) {
+		// The service can publish a removal before the receipt, or bind
+		// this owner to another thread while the request is in flight.
+		let changed = self.navigation.with(|nav| {
+			if let Some(item) =
+				nav.ready.as_ref().and_then(|s| s.work_items.iter().find(|w| w.id == work))
+			{
+				return item.codex_thread_id != thread;
+			}
+			nav.draft_threads.get(&work).is_some_and(|t| Some(t) != thread.as_ref())
+		});
+		if changed {
+			return;
+		}
+		let target = self.snapshot.with_untracked(|s| {
+			let snapshot = s.as_ref()?;
+			let id = parent?;
+			(snapshot.work_items.iter().any(|w| w.id == id)
+				&& !snapshot.archived_work_ids.contains(&id))
+			.then(|| Location::chat(id, Some(snapshot)))
+		});
+		// Navigation parks the editor that it leaves. Forget it only afterwards.
+		self.retire(|entry| entry.work.as_ref() == Some(&work), target);
+		if permanent {
+			self.navigation.with(|nav| {
+				nav.draft_threads.remove(&work);
+				nav.drafts.retain(|loc, _| loc.work.as_ref() != Some(&work));
+			});
+			self.detach(&work, false);
+			self.composer.forget_references(&work);
+			self.refresh_parked();
+			self.native.forget(&work);
+			self.book.forget(self, work, thread);
+		}
+	}
+
+	fn resolve_registration(self) {
+		let origin = self.origin();
+		let target = self.navigation.with(|nav| {
+			let (source, thread) = nav.registration.as_ref()?;
+			if *source != origin {
+				nav.registration = None;
+				return None;
+			}
+			let snapshot = nav.ready.as_ref()?;
+			let work = snapshot.work_items.iter().find(|item| {
+				item.codex_thread_id.as_deref() == Some(thread.as_str())
+					&& !snapshot.archived_work_ids.contains(&item.id)
+			})?;
+			Some(work.id.clone())
+		});
+		if let Some(id) = target {
+			self.open(id);
+		}
+	}
+
+	fn detach_rebound_drafts(self, snapshot: &AgentSnapshotDto, same_runtime: bool) {
+		let current = self.selected.get_untracked();
+		let changed = self.navigation.with(|nav| {
+			let mut changed = Vec::new();
+			for item in &snapshot.work_items {
+				let previous = nav.draft_threads.get(&item.id);
+				if previous == item.codex_thread_id.as_ref() {
+					continue;
+				}
+				if let Some(previous) = previous {
+					let renewed = same_runtime
+						&& crate::drafts::continuation(
+							snapshot,
+							&item.id,
+							previous,
+							item.codex_thread_id.as_deref(),
+						);
+					if !renewed {
+						nav.drafts.retain(|location, _| location.work.as_ref() != Some(&item.id));
+					}
+					changed.push((&item.id, renewed));
+				}
+				if let Some(thread) = &item.codex_thread_id {
+					nav.draft_threads.insert(item.id.clone(), thread.clone());
+				} else {
+					nav.draft_threads.remove(&item.id);
+				}
+			}
+			changed
+		});
+		for (id, renewed) in changed {
+			self.detach(id, renewed);
+			if current.as_ref() == Some(id) {
+				self.pending.set(None);
+				if !renewed {
+					composer::voice::cancel_dictation(self);
+					self.draft.set(String::new());
+				}
+			}
+		}
+	}
+
+	// Receipts from a retired thread must never clear the new editor, even for identical text.
+	fn detach(self, id: &str, keep_draft: bool) {
+		self.composer.detach(id, keep_draft);
+		self.receipts.with(|receipts| {
+			for completion in receipts.values_mut() {
+				if matches!(completion, Completion::Sent { from, .. } if from.work.as_deref() == Some(id))
+				{
+					*completion = Completion::Refresh;
+				}
+			}
+		});
+	}
+
+	fn update_snapshot(self, snapshot: Rc<AgentSnapshotDto>) {
+		if snapshot.connection_initializing {
+			self.snapshot.set(Some(snapshot));
+			return;
+		}
+		let selected = self.selected.get_untracked();
+		let previous = self.navigation.with(|nav| nav.ready.clone());
+		let same_runtime =
+			previous.as_ref().is_some_and(|old| old.runtime_source == snapshot.runtime_source);
+		if let Some(old) = &previous {
+			let thread = |s: &AgentSnapshotDto| {
+				s.work_items
+					.iter()
+					.find(|w| Some(&w.id) == selected.as_ref())
+					.and_then(|w| w.codex_thread_id.clone())
+			};
+			let (prior, current) = (thread(old), thread(&snapshot));
+			if !same_runtime || prior != current {
+				if !same_runtime || prior.is_some() {
+					self.posted.set(None);
+				}
+				if same_runtime
+					&& let (Some(id), Some(prior), Some(current)) = (&selected, &prior, &current)
+					&& crate::drafts::continuation(&snapshot, id, prior, Some(current))
+					&& crate::timeline::renew(self, prior, current)
+				{
+					self.clear_ephemeral();
+				} else {
+					self.clear_view();
+				}
+			}
+		}
+		if snapshot.work_items.iter().any(|w| {
+			Some(&w.id) == selected.as_ref()
+				&& w.dispatch_state == decodex_protocol::AgentDispatchStateDto::Unknown
+		}) {
+			self.posted.set(None);
+		}
+		self.detach_rebound_drafts(&snapshot, same_runtime);
+		self.snapshot.set(Some(snapshot.clone()));
+		self.book.restore(self, &snapshot);
+		self.navigation.with(|nav| nav.ready = Some(snapshot.clone()));
+		// Only a previously visible conversation can disappear. New work may be
+		// accepted while an older snapshot is already on the way to this window.
+		let visible: HashSet<_> = snapshot
+			.work_items
+			.iter()
+			.filter(|w| !snapshot.archived_work_ids.contains(&w.id))
+			.map(|w| &w.id)
+			.collect();
+		self.bookmarks.with(|views| views.retain(|work, _| same_runtime && visible.contains(work)));
+		let mut removed: HashSet<_> = snapshot.archived_work_ids.iter().collect();
+		let mut removed_projects = HashSet::new();
+		if let Some(old) = previous.as_ref() {
+			removed.extend(old.work_items.iter().map(|w| &w.id).filter(|id| !visible.contains(id)));
+			let projects: HashSet<_> = snapshot.projects.iter().map(|p| &p.id).collect();
+			removed_projects
+				.extend(old.projects.iter().map(|p| &p.id).filter(|id| !projects.contains(id)));
+		}
+		if !removed.is_empty() || !removed_projects.is_empty() {
+			// A snapshot can confirm a close before its command reply arrives.
+			// An archived or missing chat otherwise returns to the blank draft.
+			let parent = self.receipts.with(|pending| {
+				pending.values().find_map(|receipt| match receipt {
+					Completion::Remove { work, parent: Some(parent), .. }
+						if selected.as_ref() == Some(work) && visible.contains(parent) =>
+						Some(Location::chat(parent.clone(), Some(&snapshot))),
+					_ => None,
+				})
+			});
+			self.retire(
+				|entry| match &entry.work {
+					Some(id) => removed.contains(id),
+					None => entry.project.as_ref().is_some_and(|id| removed_projects.contains(id)),
+				},
+				parent,
+			);
+		}
+		self.resolve_registration();
+		if same_runtime {
+			self.follow_created_chat();
+		} else {
+			self.confirmed_input.set(None);
+		}
+	}
+
+	pub fn refresh(self) {
+		if let Some(s) = self.service.get() {
+			s.refresh()
+		}
+	}
+
+	fn clear_view(self) {
+		self.reading_view.update(|id| *id = id.wrapping_add(1));
+		self.timeline_mode.set(crate::timeline::Mode::Native);
+		self.timeline.set(Rc::default());
+		self.clear_ephemeral();
+	}
+
+	fn clear_ephemeral(self) {
+		self.history.set(None);
+		self.live.set(Rc::default());
+		self.awaiting.replace(None);
+		self.request.set(None);
+	}
+
+	pub fn assistant(self) {
+		if let Some(id) = self.snapshot.with_untracked(|s| s.as_ref()?.assistant.agent_id.clone()) {
+			self.open(id);
+		} else if !self.busy.get_untracked() {
+			let id = request_id();
+			if let Ok(agent_id) = EntityId::new(&id) {
+				self.action(AgentActionDto::CreateAssistant { agent_id });
+			}
+		}
+	}
+
+	/// A visible, editable request. Nothing is sent or scheduled by opening the composer.
+	pub(crate) fn plan_with_assistant(self) {
+		let compose = move |id: String| {
+			self.open(id);
+			if self.draft.get_untracked().is_empty()
+				&& self.composer.current() == composer::Draft::default()
+			{
+				self.draft.set("Propose a plan in Work for ".into());
+			}
+			self.composer.focus();
+		};
+		if let Some(id) = self.snapshot.with_untracked(|s| s.as_ref()?.assistant.agent_id.clone()) {
+			compose(id);
+		} else if !self.busy.get_untracked()
+			&& let Ok(agent_id) = EntityId::new(request_id())
+		{
+			let origin = self.origin();
+			self.track(AgentActionDto::CreateAssistant { agent_id }, move |result| {
+				if let ActionResult::Accepted(id) = result
+					&& self.origin() == origin
+				{
+					compose(id);
+				}
+			});
+		}
+	}
+
+	pub fn ask_in_side_chat(self, passage: &str) {
+		let Some(source) = crate::tabs::creation_source(self) else { return };
+		let Ok(target) = EntityId::new(request_id()) else { return };
+		let action = source.action(target);
+		self.submit(
+			|s| s.execute(action),
+			Completion::SideChat(self.origin(), Box::new(source), quoted_passage(passage)),
+		);
+	}
+
+	fn open_side_chat(self, work: String, quote: &str) {
+		self.open(work);
+		if !quote.is_empty() {
+			let mut draft = self.draft.get_untracked();
+			let separator = if draft.is_empty() { "" } else { "\n\n" };
+			if draft.len() + separator.len() + quote.len() <= MAX_HISTORY_INLINE_BYTES {
+				draft.push_str(separator);
+				draft.push_str(quote);
+				self.draft.set(draft);
+			} else {
+				self.error("Could not add the passage. Your current draft is kept.".into());
+			}
+		}
+		self.composer.focus();
+	}
+
+	fn submit(self, op: impl FnOnce(&Service) -> Result<String, String>, on_result: Completion) {
+		let Some(service) = self.service.get() else {
+			return self.error("Connect to the local service first.".into());
+		};
+		match op(&service) {
+			Err(message) => self.error(message),
+			Ok(key) => {
+				self.receipts.with(|entries| entries.insert(key, on_result));
+				self.busy.set(true);
+				self.alert.set(None);
+			},
+		}
+	}
+
+	fn completion(self, action: &AgentActionDto) -> Completion {
+		match action {
+			AgentActionDto::RegisterNativeThread { .. } => Completion::Register(self.origin()),
+			AgentActionDto::CreateAssistant { .. }
+				if matches!(
+					self.section.get_untracked(),
+					Section::Settings | Section::Accounts
+				) =>
+				Completion::Refresh,
+			AgentActionDto::CreateAssistant { .. } | AgentActionDto::OpenSideChat { .. } =>
+				Completion::Open(self.origin()),
+			AgentActionDto::ArchiveConversation { work_id, thread_id }
+			| AgentActionDto::CloseSideChat { work_id, thread_id }
+			| AgentActionDto::DeleteConversation { work_id, thread_id }
+			| AgentActionDto::DeleteArchivedThread { work_id, thread_id } => Completion::Remove {
+				work: work_id.as_str().into(),
+				thread: Some(thread_id.as_str().into()),
+				parent: if matches!(action, AgentActionDto::CloseSideChat { .. }) {
+					self.snapshot.with_untracked(|s| {
+						s.as_ref()?.side_chat_sources.get(work_id.as_str()).cloned()
+					})
+				} else {
+					None
+				},
+				permanent: !matches!(action, AgentActionDto::ArchiveConversation { .. }),
+			},
+			AgentActionDto::DiscardEmptyWork { work_id } => Completion::Remove {
+				work: work_id.as_str().into(),
+				thread: None,
+				parent: None,
+				permanent: true,
+			},
+			_ => Completion::Refresh,
+		}
+	}
+
+	/// Receipts outlive the view where the user submitted the command. Handlers update
+	/// client-owned state only, keyed to the submitted target.
+	pub fn track(self, action: AgentActionDto, done: impl FnOnce(ActionResult) + 'static) {
+		self.submit(|s| s.execute(action), Completion::Tracked(Box::new(done)));
+	}
+
+	pub fn action(self, action: AgentActionDto) {
+		let completion = self.completion(&action);
+		self.submit(|s| s.execute(action), completion)
+	}
+
+	pub fn stop(self) {
+		let current = self.selected.get_untracked();
+		if let Some((work, turn)) = self.snapshot.with_untracked(|s| {
+			let item =
+				s.as_ref()?.work_items.iter().find(|item| Some(&item.id) == current.as_ref())?;
+			Some((item.id.clone(), item.active_turn_id.clone()?))
+		}) {
+			self.submit(|s| s.stop(&work, &turn), Completion::Refresh)
+		}
+	}
+
+	pub fn add_project(self, directory: &str) {
+		self.submit(|s| s.add_project(directory), Completion::AddedProject(self.origin()))
+	}
+
+	pub fn error(self, message: String) {
+		self.alert.set(Some(message));
+	}
+
+	pub fn older(self, cursor: &str) {
+		if let Some(s) = self.service.get() {
+			s.older(cursor)
+		}
+	}
+
+	pub fn request(self, event_id: i64) {
+		self.awaiting.replace(Some(event_id));
+		if let Some(s) = self.service.get() {
+			s.request(event_id)
+		}
+	}
+
+	fn take_receipt(self, key: &str) -> Option<Completion> {
+		let (completion, waiting) = self.receipts.with(|map| (map.remove(key), !map.is_empty()));
+		self.busy.set(waiting);
+		if let Some(Completion::Sent { from, .. }) = &completion
+			&& self.location() == *from
+		{
+			self.pending.set(None)
+		}
+		completion
+	}
+
+	pub fn reconnecting(self) -> bool {
+		!self.connected.get() && self.service.get().is_some()
+	}
+
+	fn reachable(self) {
+		if !self.connected.get_untracked() {
+			self.connected.set(true);
+			self.connection_error.set(None);
+			self.check_restored_inputs();
+		}
+	}
+
+	fn receive(self, update: Update) {
+		let current = self.location();
+		match update {
+			Update::Snapshot(snapshot) => batch(|| {
+				self.reachable();
+				self.update_snapshot(Rc::from(snapshot));
+			}),
+			Update::SnapshotFailed(SnapshotFailure::Transport(error)) => {
+				// Preserve the displayed history and drafts. Disable actions that
+				// require the service until it answers another read.
+				self.connected.set(false);
+				self.connection_error.set(Some(connection_error(error)));
+			},
+			Update::SnapshotFailed(SnapshotFailure::Workspace(message)) => {
+				self.reachable();
+				self.error(message.to_owned());
+			},
+			Update::Checked { key, work } => self.checked(&key, work),
+			Update::Accepted { key, work } => {
+				self.book.resolve(self, &key, None);
+				match self.take_receipt(&key) {
+					Some(Completion::Tracked(done)) => done(ActionResult::Accepted(work)),
+					Some(Completion::Sent { from, input })
+						if from == current
+							&& !work.is_empty()
+							&& self.section.get_untracked() == Section::Chat =>
+					{
+						if from.work.is_none() {
+							self.created_chat(key, work.clone(), input.fresh());
+						}
+						if self.selected.get_untracked().as_ref() == Some(&work) {
+							self.posted.set(Some(input));
+						}
+					},
+					Some(Completion::Open(source))
+						if source == self.origin() && !work.is_empty() =>
+						self.open(work),
+					Some(Completion::SideChat(origin, source, quote))
+						if origin == self.origin()
+							&& !work.is_empty()
+							&& SideChatSource::current(self).as_ref() == Some(&source) =>
+						self.open_side_chat(work, &quote),
+					Some(Completion::Register(source)) if source == self.origin() => {
+						// The receipt carries the native thread ID. Resolve its local binding.
+						self.navigation.with(|nav| nav.registration = Some((source, work)));
+						self.resolve_registration();
+					},
+					Some(Completion::Remove { work: expected, thread, parent, permanent })
+						if expected == work =>
+					{
+						self.removed(work, thread, parent, permanent);
+					},
+					Some(Completion::AddedProject(source))
+						if source == self.origin() && !work.is_empty() =>
+						self.new_chat(Some(work)),
+					_ => {},
+				}
+				if let Some(s) = self.service.get() {
+					s.refresh();
+				}
+			},
+			Update::Rejected { key, message } => {
+				let saved = self.book.resolve(
+					self,
+					&key,
+					Some((decodex_protocol::DesktopMessageState::Failed, message.clone())),
+				);
+				match self.take_receipt(&key) {
+					Some(Completion::Tracked(done)) => done(ActionResult::Rejected),
+					Some(Completion::Sent { from, .. }) if from == current =>
+						self.composer.refresh_settings(),
+					_ => {},
+				}
+				if !saved {
+					self.error(message);
+				}
+			},
+			Update::Unknown { key, message } => {
+				if let Some(Completion::Tracked(done)) = self.take_receipt(&key) {
+					done(ActionResult::Unknown);
+				}
+				if !self.book.resolve(
+					self,
+					&key,
+					Some((
+						decodex_protocol::DesktopMessageState::Unconfirmed,
+						"No receipt yet. Check delivery before sending the same message again."
+							.into(),
+					)),
+				) {
+					self.error(message);
+				}
+			},
+			Update::Request { event_id, result } if self.awaiting.get() == Some(event_id) => {
+				self.request.set(Some((event_id, Rc::from(result))));
+			},
+			Update::History { work, result } if current.work.as_ref() == Some(&work) =>
+				self.history.set(Some(Rc::from(result))),
+			Update::Output { work, messages } if current.work.as_ref() == Some(&work) => {
+				// Empty means the stream ended, not that the saved reply is already visible.
+				if !messages.is_empty() {
+					self.live.set(Rc::new(messages))
+				}
+			},
+			Update::Timeline { work, thread, cursor, result }
+				if current.work.as_ref() == Some(&work) =>
+			{
+				crate::timeline::receive(self, &work, &thread, cursor.as_deref(), *result);
+			},
+			Update::Error(message) => self.error(message),
+			_ => {},
+		}
+	}
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+	use decodex_protocol::{
+		AgentActionDto, AgentDispatchStateDto, AgentSnapshotDto, AgentWorkItemDto,
+		AgentWorkKindDto, AgentWorkStatusDto, EntityId, MAX_HISTORY_INLINE_BYTES, WireText,
+		work::ThreadRegistration,
+	};
+	use nsh_core::element::{Runtime, create_root};
+
+	use super::{Client, Completion, Location, Section, SideChatSource, Update, quoted_passage};
+
+	pub(crate) fn run(check: impl FnOnce(Client)) {
+		let runtime = Runtime::default();
+		let _entered = runtime.enter();
+		let (owner, client) = create_root(Client::new);
+		check(client);
+		owner.dispose();
+	}
+
+	#[test]
+	fn a_retry_outlives_the_button_that_started_it() {
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+		struct Retry;
+		impl Component for Retry {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let client = Client::new();
+				client.connecting.set(true);
+				let (tx, rx) = tokio::sync::oneshot::channel();
+				let (button, ()) = create_root(|| client.observe_connection(rx));
+				button.dispose();
+				assert!(tx.send(Err("Service disconnected".to_owned())).is_ok());
+				text(move || {
+					client.connection_error.get().unwrap_or_else(|| "Connecting".to_owned())
+				})
+			}
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(600.), px(450.)));
+		core.mount_root(&Root::new::<Retry>(|| ()));
+		let mut messages = vec![];
+		for _ in 0..2 {
+			if let Some(batch) = core.commit() {
+				for item in batch.items {
+					if let MountItem::Text { text, .. } = item {
+						messages.push(text.text.to_string());
+					}
+				}
+			}
+			core.run_component_tasks();
+		}
+		assert_eq!(
+			messages.last().map(String::as_str),
+			Some("Service disconnected"),
+			"{messages:?}"
+		);
+	}
+
+	#[test]
+	fn a_transport_loss_keeps_history_and_drafts_until_the_service_responds() {
+		use crate::service::SnapshotFailure;
+		use decodex_protocol::ClientFailure;
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["active"])));
+			client.selected.set(Some("active".into()));
+			client.draft.set("Keep my notes".into());
+			let lost = || {
+				client.receive(Update::SnapshotFailed(SnapshotFailure::Transport(
+					ClientFailure::ProtocolDisconnected,
+				)))
+			};
+			lost();
+			assert!(!client.connected.get());
+			assert!(client.connection_error.get().is_some());
+			assert!(client.snapshot.get().is_some());
+			assert_eq!(client.draft.get(), "Keep my notes");
+			client.receive(Update::Snapshot(snapshot(&["active"])));
+			assert!(client.connected.get());
+			assert!(client.connection_error.get().is_none());
+			assert_eq!(client.draft.get(), "Keep my notes");
+			lost();
+			client.receive(Update::SnapshotFailed(SnapshotFailure::Workspace("Check Accounts.")));
+			assert!(client.connected.get());
+			assert!(client.connection_error.get().is_none());
+			assert_eq!(client.alert.get().as_deref(), Some("Check Accounts."));
+		});
+	}
+
+	pub(crate) fn snapshot(ids: &[&str]) -> Box<AgentSnapshotDto> {
+		Box::new(AgentSnapshotDto {
+			assistant: Default::default(),
+			agents: Default::default(),
+			guardian: Default::default(),
+			work_status: Default::default(),
+			archived_work_ids: Default::default(),
+			side_chat_sources: Default::default(),
+			agent_slots: Default::default(),
+			conversation_titles: Default::default(),
+			assignment_previews: Default::default(),
+			context_references: Vec::new(),
+			connection_initializing: false,
+			runtime_source: Some(EntityId::new("runtime").unwrap()),
+			projects: Vec::new(),
+			dependencies: Vec::new(),
+			pending_events: Vec::new(),
+			work_items: ids
+				.iter()
+				.map(|id| AgentWorkItemDto {
+					id: (*id).into(),
+					parent_goal_id: None,
+					kind: AgentWorkKindDto::Goal,
+					title: (*id).into(),
+					codex_thread_id: Some(format!("thread-{id}")),
+					active_turn_id: None,
+					status: AgentWorkStatusDto::Open,
+					dispatch_state: AgentDispatchStateDto::Idle,
+					next_check_at_micros: None,
+					created_at_micros: 1,
+					updated_at_micros: 1,
+				})
+				.collect(),
+		})
+	}
+
+	fn submit(client: Client, action: AgentActionDto) {
+		let completion = client.completion(&action);
+		client.receipts.with(|entries| entries.insert("key".into(), completion));
+	}
+
+	fn accept(client: Client, work: &str) {
+		client.receive(Update::Accepted { key: "key".into(), work: work.into() });
+	}
+
+	fn register(client: Client) {
+		submit(
+			client,
+			AgentActionDto::RegisterNativeThread {
+				thread_id: EntityId::new("thread-imported").unwrap(),
+				relation: ThreadRegistration::Promote {},
+			},
+		);
+	}
+
+	#[test]
+	fn side_chat_quotes_leave_space_for_a_question_and_preserve_utf8_and_blank_lines() {
+		assert!(quoted_passage("").is_empty());
+		assert_eq!(quoted_passage("A\r\n\r\n答案\n"), "> A\n> \n> 答案\n\n");
+		let quote = quoted_passage(&"📗".repeat(MAX_HISTORY_INLINE_BYTES));
+		assert_eq!(
+			quote,
+			format!("> {}\n> … (excerpt)\n\n", "📗".repeat((MAX_HISTORY_INLINE_BYTES / 2 - 2) / 4))
+		);
+		assert!(
+			quoted_passage(&"\n".repeat(MAX_HISTORY_INLINE_BYTES)).ends_with("> … (excerpt)\n\n")
+		);
+	}
+
+	fn pending_passage(client: Client) {
+		let source = SideChatSource::current(client).unwrap();
+		let pending =
+			Completion::SideChat(client.origin(), Box::new(source), quoted_passage("quoted"));
+		client.receipts.with(|entries| entries.insert("key".into(), pending));
+	}
+
+	#[test]
+	fn a_native_writer_lock_blocks_only_its_conversation_and_leaves_the_draft_intact() {
+		run(|client| {
+			let mut locked = snapshot(&["locked", "idle"]);
+			locked.pending_events.push(decodex_protocol::AgentPendingEventDto {
+				id: 7,
+				source_event_id: "lock".into(),
+				work_item_id: "locked".into(),
+				event_kind: "thread_in_use_needs_attention".into(),
+				created_at_micros: 1,
+				delivery_claimed: false,
+			});
+			client.receive(Update::Snapshot(locked));
+			client.open("locked".into());
+			client.draft.set("Keep this draft".into());
+			assert!(crate::composer::blocked(client));
+			assert!(!crate::tabs::can_create(client));
+			client.open("idle".into());
+			assert!(!crate::composer::blocked(client));
+			assert!(crate::tabs::can_create(client));
+			client.open("locked".into());
+			client.receive(Update::Snapshot(snapshot(&["locked", "idle"])));
+			assert!(!crate::composer::blocked(client));
+			assert_eq!(client.draft.get(), "Keep this draft");
+			assert!(client.pending.get().is_none());
+		});
+	}
+
+	#[test]
+	fn a_side_chat_quote_never_replaces_a_draft_or_sends_it() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["main", "side"])));
+			client.open("side".into());
+			client.draft.set("first".into());
+			client.open("main".into());
+			client.draft.set("main draft".into());
+			pending_passage(client);
+			accept(client, "side");
+			assert_eq!(client.draft.get(), "first\n\n> quoted\n\n");
+			assert!(client.pending.get().is_none());
+			client.draft.set("x".repeat(MAX_HISTORY_INLINE_BYTES));
+			client.open("main".into());
+			assert_eq!(client.draft.get(), "main draft");
+			pending_passage(client);
+			accept(client, "side");
+			assert_eq!(client.draft.get(), "x".repeat(MAX_HISTORY_INLINE_BYTES));
+			assert!(client.alert.get().unwrap().contains("draft is kept"));
+		});
+	}
+
+	#[test]
+	fn late_side_chat_quotes_cannot_follow_navigation_or_a_rebound_native_thread() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["main", "other"])));
+			client.open("main".into());
+			pending_passage(client);
+			client.open("other".into());
+			accept(client, "side");
+			assert_eq!(client.selected.get().as_deref(), Some("other"));
+			client.open("main".into());
+			pending_passage(client);
+			let mut new = snapshot(&["main", "other"]);
+			new.work_items[0].codex_thread_id = Some("unrelated".into());
+			client.receive(Update::Snapshot(new));
+			accept(client, "side");
+			assert_eq!(client.selected.get().as_deref(), Some("main"));
+			assert!(client.draft.get().is_empty());
+			client.connected.set(false);
+			assert!(!crate::tabs::can_create(client));
+		});
+	}
+
+	#[test]
+	fn title_search_and_command_palette_cannot_open_find_in_a_hidden_conversation() {
+		use crate::tabs::find;
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["active"])));
+			client.open("active".into());
+			assert!(find::available(client));
+			for show in [crate::sidebar::native_browser, crate::sidebar::archive] {
+				show(client);
+				assert!(client.browser.searchable());
+				assert!(find::available(client));
+				find::open(client);
+				assert!(!find::active(client));
+			}
+			client.search.set(true);
+			assert!(!find::available(client));
+		});
+	}
+
+	#[test]
+	fn conversation_settings_move_focus_with_the_visible_page() {
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+		struct Conversation;
+		impl Component for Conversation {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let client = Client::new();
+				client.receive(Update::Snapshot(snapshot(&["main"])));
+				client.selected.set(Some("main".into()));
+				view().size_full().child(crate::tabs::panel(client)).child(
+					view().label("Update conversations").on_press(move || {
+						client.receive(Update::Snapshot(snapshot(&["main", "other"])))
+					}),
+				)
+			}
+		}
+
+		let window = size(px(820.), px(565.));
+		let mut app = Core::new(ApproxTextEngine, window);
+		app.set_environment(Environment {
+			window,
+			pixel_ratio: 2.,
+			os: nsh_core::platform::Os::MacOs,
+			..Default::default()
+		});
+		app.mount_root(&Root::new::<Conversation>(|| ()));
+		let mut buttons = std::collections::HashMap::new();
+		let mut focus = None;
+		for (expected, press) in [
+			(None, "Conversation settings"),
+			(Some("Conversation details…"), "Memory summary (read-only)"),
+			(Some("Back to conversation settings"), "Back to conversation settings"),
+			(Some("Memory summary (read-only)"), "Update conversations"),
+			(Some("Memory summary (read-only)"), ""),
+		] {
+			for _ in 0..2 {
+				app.run_component_tasks();
+				// NSH commits the views before a popover can focus its content.
+				let batch = app.commit();
+				app.take_events(&mut Vec::new());
+				let Some(batch) = batch else { continue };
+				for item in batch.items {
+					match item {
+						MountItem::ViewProps { id, props } => {
+							if let Some(label) = props.accessibility.label {
+								buttons.insert(label.to_string(), id);
+							}
+						},
+						MountItem::Command { id, command: nsh_core::Command::Focus } =>
+							focus = Some(id),
+						MountItem::Delete { id } if focus == Some(id) => focus = None,
+						MountItem::Frame { id, frame } => {
+							app.component_event(
+								id,
+								EventKind::Layout,
+								&EventPayload::Layout(frame),
+							);
+						},
+						_ => {},
+					}
+				}
+			}
+			if let Some(label) = expected {
+				assert_eq!(
+					focus,
+					Some(buttons[label]),
+					"Focus should move to {label} before {press}"
+				);
+			}
+			if !press.is_empty() {
+				assert!(app.component_event(buttons[press], EventKind::Press, &EventPayload::None));
+			}
+		}
+	}
+
+	#[test]
+	fn find_observes_the_first_query_when_the_service_connects_after_mount() {
+		use crate::tabs::find;
+		use decodex_core::{DecodexClientConfig, DecodexRoot};
+		use decodex_protocol::ClientProfile;
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+		struct Search;
+		impl Component for Search {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let client = Client::new();
+				let home = tempfile::TempDir::new_in("/private/tmp").unwrap();
+				let root = DecodexRoot::from_home(home.path()).unwrap();
+				DecodexClientConfig::load_or_initialize_local(&root.paths()).unwrap();
+				let profile = ClientProfile::load(root.as_path(), None).unwrap();
+				cleanup(move || drop(home));
+				view()
+					.size_full()
+					.child(find::panel(client, |_| {}))
+					.child(view().label("Connect").on_press(move || {
+						client.profile.set(Some(profile.clone()));
+						client.receive(Update::Snapshot(snapshot(&["selected"])));
+						client.selected.set(Some("selected".into()));
+					}))
+					.child(view().label("Search").on_press(move || {
+						find::open(client);
+						find::edit("earliest result");
+					}))
+			}
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(850.), px(450.)));
+		core.mount_root(&Root::new::<Search>(|| ()));
+		let first = core.commit().unwrap();
+		let mut observed = Vec::new();
+		for name in ["Connect", "Search"] {
+			let id = first
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::ViewProps { id, props }
+						if props.accessibility.label.as_deref() == Some(name) =>
+						Some(*id),
+					_ => None,
+				})
+				.unwrap();
+			assert!(core.component_event(id, EventKind::Press, &EventPayload::None));
+			for _ in 0..3 {
+				core.run_component_tasks();
+				if let Some(batch) = core.commit() {
+					for item in batch.items {
+						if let MountItem::Text { text, .. } = item {
+							observed.push(text.text.to_string());
+						}
+					}
+				}
+			}
+		}
+		assert!(observed.iter().any(|value| value == "Searching…"), "{observed:?}");
+	}
+
+	#[test]
+	fn find_and_command_palette_move_focus_in_the_first_mount_batch() {
+		use nsh_core::{
+			ApproxTextEngine, Core, MountItem, PayloadValue, element::Root, prelude::*,
+		};
+		struct Search;
+		impl Component for Search {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let client = Client::new();
+				client.receive(Update::Snapshot(snapshot(&["active"])));
+				client.selected.set(Some("active".into()));
+				client.draft.set("🌊 old draft".to_owned());
+				view()
+					.size_full()
+					.child(crate::composer::panel(client))
+					.child(
+						view()
+							.role(AccessibilityRole::Button)
+							.label("Find")
+							.on_press(move || crate::tabs::find::open(client)),
+					)
+					.child(
+						view()
+							.role(AccessibilityRole::Button)
+							.label("Palette")
+							.on_press(move || crate::menu::open_commands(client)),
+					)
+					.child(crate::tabs::find::panel(client, |_| {}))
+					.child(crate::sidebar::search(client))
+			}
+		}
+		for command in ["Find", "Palette"] {
+			let mut core = Core::new(ApproxTextEngine, size(px(940.), px(780.)));
+			core.mount_root(&Root::new::<Search>(|| ()));
+			let initial = core.commit().unwrap();
+			let button = initial
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::ViewProps { id, props }
+						if props.accessibility.label.as_deref() == Some(command) =>
+						Some(*id),
+					_ => None,
+				})
+				.unwrap();
+			let editor = initial
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::InputValue { id, text, .. } if text == "🌊 old draft" => Some(*id),
+					_ => None,
+				})
+				.expect("composer");
+			assert!(core.component_event(editor, EventKind::Focus, &EventPayload::None));
+			assert!(core.component_event(
+				editor,
+				EventKind::SelectionChange,
+				&EventPayload::Map(vec![
+					("start", PayloadValue::Number(3.0)),
+					("end", PayloadValue::Number(6.0))
+				])
+			));
+			core.commit().unwrap();
+			assert!(core.component_event(button, EventKind::Press, &EventPayload::None));
+			// The platform queued the edits before receiving the focus command.
+			for (count, typed) in [(1, "t"), (2, "ti"), (3, "tid"), (4, "tide潮汐")] {
+				let text = format!("🌊 {typed} draft");
+				core.input_changed(editor, &text, count);
+				assert!(core.component_event(
+					editor,
+					EventKind::ChangeText,
+					&EventPayload::Text { text, count }
+				));
+			}
+			let opening = core.commit().unwrap();
+			let input = opening
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::Input { id, .. } => Some(*id),
+					_ => None,
+				})
+				.unwrap_or_else(|| panic!("{command} did not show an editor"));
+			assert!(
+				opening.items.iter().any(
+					|item| matches!(item,MountItem::Command{id,command:nsh_core::Command::Focus} if *id==input)
+				),
+				"{command} must not wait for a second frame to take keyboard input"
+			);
+			assert!(
+				!opening.items.iter().any(|item| matches!(item,
+					MountItem::Command{id,command:nsh_core::Command::SelectAll} if *id==input
+				)),
+				"typing the next character must not replace the start of {command}"
+			);
+			let value = |target| {
+				opening
+					.items
+					.iter()
+					.filter_map(|item| match item {
+						MountItem::InputValue { id, text, .. } if *id == target =>
+							Some(text.as_str()),
+						_ => None,
+					})
+					.next_back()
+			};
+			assert_eq!(
+				value(input),
+				Some("tide潮汐"),
+				"{command} must receive each character once"
+			);
+			assert_eq!(
+				value(editor),
+				Some("🌊 old draft"),
+				"opening {command} must repair the native editor before the frame is drawn"
+			);
+		}
+	}
+
+	#[test]
+	fn back_from_settings_preserves_the_conversation_and_draft() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["start"])));
+			client.open("start".into());
+			client.draft.set("How long will the walk take?".into());
+			client.section.set(Section::Settings);
+			assert!(client.back_available());
+			client.travel(false);
+			assert_eq!(client.section.get_untracked(), Section::Chat);
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("start"));
+			assert_eq!(client.draft.get_untracked(), "How long will the walk take?");
+			client.travel(false);
+			assert!(client.selected.get_untracked().is_none());
+		});
+	}
+
+	#[test]
+	fn registration_resolves_the_native_thread_in_either_reply_order() {
+		for accepted_first in [false, true] {
+			run(|client| {
+				client.receive(Update::Snapshot(snapshot(&["start", "thread-imported"])));
+				client.open("start".into());
+				client.draft.set("Keep this".into());
+				register(client);
+				if accepted_first {
+					accept(client, "thread-imported");
+					client.receive(Update::Snapshot(snapshot(&["start", "thread-imported"])));
+					assert_eq!(client.selected.get_untracked().as_deref(), Some("start"));
+				}
+				client.receive(Update::Snapshot(snapshot(&[
+					"start",
+					"thread-imported",
+					"imported",
+				])));
+				if !accepted_first {
+					accept(client, "thread-imported");
+				}
+				assert_eq!(client.selected.get_untracked().as_deref(), Some("imported"));
+				client.travel(false);
+				assert_eq!(client.draft.get_untracked(), "Keep this");
+			});
+		}
+	}
+
+	#[test]
+	fn delayed_registration_does_not_override_new_navigation() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["start"])));
+			register(client);
+			accept(client, "thread-imported");
+			client.open("start".into());
+			client.travel(false);
+			client.receive(Update::Snapshot(snapshot(&["start", "imported"])));
+			assert_eq!(client.location(), Location::default());
+		});
+	}
+
+	#[test]
+	fn setting_up_assistant_does_not_navigate_or_replace_the_open_draft() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["start"])));
+			client.open("start".into());
+			client.draft.set("Unsaved outline".into());
+			client.section.set(Section::Settings);
+			submit(
+				client,
+				AgentActionDto::CreateAssistant { agent_id: EntityId::new("setup").unwrap() },
+			);
+			accept(client, "setup");
+			assert_eq!(client.section.get_untracked(), Section::Settings);
+			assert_eq!(client.draft.get_untracked(), "Unsaved outline");
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("start"));
+		});
+	}
+
+	#[test]
+	fn assistant_uses_the_confirmed_id_while_snapshots_catch_up() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&[])));
+			submit(
+				client,
+				AgentActionDto::CreateAssistant { agent_id: EntityId::new("requested").unwrap() },
+			);
+			accept(client, "existing");
+			client.draft.set("Assistant draft".into());
+			client.receive(Update::Snapshot(snapshot(&[])));
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("existing"));
+			let mut ready = snapshot(&["existing"]);
+			ready.work_items[0].codex_thread_id = None;
+			client.receive(Update::Snapshot(ready));
+			assert_eq!(client.draft.get_untracked(), "Assistant draft");
+			let mut connecting = snapshot(&[]);
+			connecting.connection_initializing = true;
+			client.receive(Update::Snapshot(connecting));
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("existing"));
+			client.receive(Update::Snapshot(snapshot(&[])));
+			assert_eq!(client.location(), Location::default());
+			assert!(!client.can_back.get_untracked());
+		});
+	}
+
+	#[test]
+	fn closing_a_temporary_chat_restores_only_an_active_parent_and_its_draft() {
+		for (reply_first, active) in [(true, true), (false, true), (false, false)] {
+			run(|client| {
+				let mut family = snapshot(&["main", "side"]);
+				family.side_chat_sources.insert("side".into(), "main".into());
+				client.receive(Update::Snapshot(family));
+				client.draft.set("Blank draft".into());
+				client.open("main".into());
+				client.draft.set("Main draft".into());
+				client.open("side".into());
+				client.draft.set("Discard this side chat".into());
+				submit(
+					client,
+					AgentActionDto::CloseSideChat {
+						work_id: EntityId::new("side").unwrap(),
+						thread_id: WireText::new("thread-side").unwrap(),
+					},
+				);
+				if reply_first {
+					accept(client, "side");
+				}
+				let mut after = snapshot(&["main"]);
+				if !active {
+					after.archived_work_ids.insert("main".into());
+				}
+				client.receive(Update::Snapshot(after));
+				if !reply_first {
+					accept(client, "side");
+				}
+				assert_eq!(client.selected.get_untracked().as_deref(), active.then_some("main"));
+				assert!(
+					client.navigation.with(|nav| !nav
+						.drafts
+						.keys()
+						.any(|key| key.work.as_deref() == Some("side")))
+				);
+				assert_eq!(
+					client.draft.get_untracked(),
+					if active { "Main draft" } else { "Blank draft" }
+				);
+				client.travel(false);
+				assert_eq!(client.location(), Location::default());
+				assert_eq!(client.can_forward.get_untracked(), active);
+			});
+		}
+	}
+
+	#[test]
+	fn deletion_only_retires_the_confirmed_thread_and_its_references() {
+		use decodex_protocol::AgentTaskReferenceDto;
+		for (archived, snapshot_first) in
+			[(false, false), (false, true), (true, false), (true, true)]
+		{
+			run(|client| {
+				client.receive(Update::Snapshot(snapshot(&["keep", "remove", "other"])));
+				let work_id = EntityId::new("remove").unwrap();
+				let thread_id = WireText::new("thread-remove").unwrap();
+				let refs = crate::composer::Draft {
+					references: vec![AgentTaskReferenceDto {
+						work_id: work_id.clone(),
+						thread_id: thread_id.clone(),
+						title: WireText::new("Deleted source").unwrap(),
+					}],
+					cwd: Some("/tmp/plan".into()),
+					..Default::default()
+				};
+				client.open("keep".into());
+				client.draft.set("Keep this text".into());
+				client.composer.restore(refs.clone());
+				client.open("remove".into());
+				client.draft.set("Delete this draft".into());
+				client.composer.restore(crate::composer::Draft {
+					cwd: Some("/tmp/deleted".into()),
+					..Default::default()
+				});
+				if archived {
+					submit(
+						client,
+						AgentActionDto::ArchiveConversation {
+							work_id: work_id.clone(),
+							thread_id: thread_id.clone(),
+						},
+					);
+					accept(client, "remove");
+					assert!(
+						client
+							.navigation
+							.with(|n| n.drafts.values().any(|s| s == "Delete this draft"))
+					);
+				}
+				client.open("other".into());
+				client.draft.set("Keep my new selection".into());
+				client.composer.restore(refs);
+				submit(
+					client,
+					if archived {
+						AgentActionDto::DeleteArchivedThread { work_id, thread_id }
+					} else {
+						AgentActionDto::DeleteConversation { work_id, thread_id }
+					},
+				);
+				if snapshot_first {
+					client.receive(Update::Snapshot(snapshot(&["keep", "other"])));
+				}
+				accept(client, "remove");
+				assert!(client.navigation.with(|n| !n.draft_threads.contains_key("remove")
+					&& n.drafts.values().all(|s| s != "Delete this draft")));
+				assert!(client.composer.parked(Some("remove".into()), None).cwd.is_none());
+				assert!(client.composer.current().references.is_empty());
+				assert_eq!(client.draft.get_untracked(), "Keep my new selection");
+				client.open("keep".into());
+				assert_eq!(client.draft.get_untracked(), "Keep this text");
+				assert!(client.composer.current().references.is_empty());
+				assert_eq!(client.composer.current().cwd.as_deref(), Some("/tmp/plan"));
+			});
+		}
+	}
+
+	#[test]
+	fn an_unconfirmed_or_late_deletion_keeps_the_current_draft() {
+		for receipt in ["rejected", "unknown", "wrong", "rebound"] {
+			run(|client| {
+				client.receive(Update::Snapshot(snapshot(&["a", "b"])));
+				client.open("a".into());
+				client.draft.set("Retain me".into());
+				submit(
+					client,
+					AgentActionDto::DeleteConversation {
+						work_id: EntityId::new("a").unwrap(),
+						thread_id: WireText::new("thread-a").unwrap(),
+					},
+				);
+				match receipt {
+					"rejected" =>
+						client.receive(Update::Rejected { key: "key".into(), message: "No".into() }),
+					"unknown" => client
+						.receive(Update::Unknown { key: "key".into(), message: "Unknown".into() }),
+					"wrong" => {
+						client.open("b".into());
+						client.draft.set("Retain me".into());
+						accept(client, "b");
+					},
+					_ => {
+						let mut next = snapshot(&["a", "b"]);
+						next.work_items[0].codex_thread_id = Some("replacement".into());
+						client.receive(Update::Snapshot(next));
+						client.draft.set("Retain me".into());
+						accept(client, "a");
+					},
+				}
+				assert_eq!(client.draft.get_untracked(), "Retain me", "{receipt}");
+			})
+		}
+	}
+
+	#[test]
+	fn an_accepted_empty_draft_deletion_forgets_the_active_draft() {
+		run(|client| {
+			let mut data = snapshot(&["empty"]);
+			data.work_items[0].codex_thread_id = None;
+			client.receive(Update::Snapshot(data));
+			client.draft.set("New chat".into());
+			client.open("empty".into());
+			client.draft.set("Remove".into());
+			submit(
+				client,
+				AgentActionDto::DiscardEmptyWork { work_id: EntityId::new("empty").unwrap() },
+			);
+			accept(client, "empty");
+			assert_eq!(client.draft.get_untracked(), "New chat");
+			assert!(client.navigation.with(|nav| nav.drafts.is_empty()));
+		});
+	}
+
+	#[test]
+	fn archive_and_disappearance_prune_both_history_stacks_without_discarding_drafts() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["first", "second", "third"])));
+			client.draft.set("Blank draft".into());
+			client.open("first".into());
+			client.open("second".into());
+			client.draft.set("Second draft".into());
+			client.open("third".into());
+			client.travel(false);
+			client.section.set(Section::Work);
+			let mut next = snapshot(&["second"]);
+			next.archived_work_ids.insert("second".into());
+			client.receive(Update::Snapshot(next));
+			assert_eq!(client.section.get_untracked(), Section::Work);
+			assert_eq!(client.draft.get_untracked(), "Blank draft");
+			assert!(!client.can_back.get_untracked());
+			assert!(!client.can_forward.get_untracked());
+			client.receive(Update::Snapshot(snapshot(&["second"])));
+			client.open("second".into());
+			assert_eq!(client.draft.get_untracked(), "Second draft");
+		});
+	}
+
+	#[test]
+	fn assistant_renewal_keeps_the_editable_draft_and_the_original_page_sources() {
+		use decodex_protocol::AgentTimelinePage;
+		use serde_json::json;
+		run(|client| {
+			let mut initial = snapshot(&["personal", "other"]);
+			initial.assistant.agent_id = Some("personal".into());
+			let mut next = initial.clone();
+			next.work_items[0].codex_thread_id = Some("fresh".into());
+			next.assistant.previous_thread_ids = vec!["thread-personal".into()];
+			client.receive(Update::Snapshot(initial));
+			client.open("personal".into());
+			let text = "Compare the revised forecasts.";
+			client.draft.set(text.into());
+			client.composer.restore(crate::composer::Draft {
+				cwd: Some("/tmp/notes".into()),
+				..Default::default()
+			});
+			let sent = Completion::Sent {
+				from: client.location(),
+				input: super::PendingInput::new(text.into(), client, None),
+			};
+			client.receipts.with(|entries| entries.insert("key".into(), sent));
+			let page: AgentTimelinePage = serde_json::from_value(json!({
+				"thread_id":"thread-personal","next_cursor":"original-page","thread_token_total":421,
+				"entries":[{"position":5,"content":{
+					"type":"item","kind":"agentMessage","item_id":"id","turn_id":"t",
+					"text":"Forecast","attachments":[],"truncated":false
+				}}],
+				"weather":{}
+			}))
+			.unwrap();
+			client
+				.timeline_mode
+				.set(crate::timeline::Mode::Timeline(EntityId::new("owner").unwrap()));
+			client.timeline.set(std::rc::Rc::new(vec![page]));
+			let reader = client.reading_view.get_untracked();
+			let mut connecting = snapshot(&[]);
+			connecting.connection_initializing = true;
+			connecting.runtime_source = None;
+			client.receive(Update::Snapshot(connecting));
+			client.receive(Update::Snapshot(next.clone()));
+			assert_eq!(client.reading_view.get_untracked(), reader);
+			assert_eq!(client.draft.get_untracked(), text);
+			assert_eq!(client.composer.current().cwd.as_deref(), Some("/tmp/notes"));
+			assert!(client.bound_draft("personal", "fresh"));
+			let pages = client.timeline.get_untracked();
+			assert_eq!(pages.len(), 1);
+			assert_eq!(pages[0].source_threads[&5], "thread-personal");
+			assert_eq!(pages[0].thread_id, "fresh");
+			assert_eq!(pages[0].thread_token_total, None);
+			assert_eq!(
+				pages[0].next_cursor,
+				Some(format!("assistant:{}", json!(["fresh", "thread-personal", "original-page"])))
+			);
+			accept(client, "personal");
+			assert_eq!(client.draft.get_untracked(), text);
+			client.open("other".into());
+			next.work_items[0].codex_thread_id = Some("third".into());
+			next.assistant.previous_thread_ids.insert(0, "fresh".into());
+			client.receive(Update::Snapshot(next));
+			client.open("personal".into());
+			assert_eq!(client.draft.get_untracked(), text);
+			assert!(client.bound_draft("personal", "third"));
+		});
+	}
+
+	#[test]
+	fn assistant_renewal_requires_a_confirmed_lineage_and_the_same_runtime() {
+		for invalid in ["missing", "runtime", "wrong-owner", "retired"] {
+			run(|client| {
+				let mut first = snapshot(&["personal", "other"]);
+				first.assistant.agent_id = Some("personal".into());
+				let mut second = first.clone();
+				second.work_items[0].codex_thread_id = Some("new-thread".into());
+				second.assistant.previous_thread_ids = vec!["thread-personal".into()];
+				match invalid {
+					"missing" => second.assistant.previous_thread_ids.clear(),
+					"runtime" =>
+						second.runtime_source = Some(EntityId::new("another-runtime").unwrap()),
+					"wrong-owner" => second.assistant.agent_id = Some("other".into()),
+					"retired" => second.assistant.previous_thread_ids.push("new-thread".into()),
+					_ => unreachable!(),
+				}
+				client.receive(Update::Snapshot(first));
+				client.open("personal".into());
+				let reader = client.reading_view.get_untracked();
+				client.draft.set("private".into());
+				client.receive(Update::Snapshot(second));
+				assert!(client.draft.get_untracked().is_empty());
+				assert_ne!(client.reading_view.get_untracked(), reader);
+			});
+		}
+	}
+
+	#[test]
+	fn native_rebinding_isolates_open_and_parked_drafts_and_late_receipts() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["a", "b", "c"])));
+			for id in ["a", "b", "c"] {
+				client.open(id.into());
+				client.draft.set(format!("draft {id}"));
+				client.composer.restore(crate::composer::Draft {
+					cwd: Some("/tmp/notes".into()),
+					..Default::default()
+				});
+			}
+			let sent = Completion::Sent {
+				from: client.location(),
+				input: super::PendingInput::new("draft c".into(), client, None),
+			};
+			client.receipts.with(|entries| entries.insert("key".into(), sent));
+			let mut reconnect = snapshot(&["a", "b", "c"]);
+			reconnect.connection_initializing = true;
+			reconnect.work_items[2].codex_thread_id = None;
+			client.receive(Update::Snapshot(reconnect));
+			assert_eq!(client.draft.get_untracked(), "draft c");
+			let mut next = snapshot(&["a", "b", "c"]);
+			for i in [0, 2] {
+				next.work_items[i].codex_thread_id = Some(format!("replacement-{i}"));
+			}
+			client.receive(Update::Snapshot(next));
+			assert!(client.draft.get_untracked().is_empty());
+			assert!(client.composer.current().cwd.is_none());
+			client.draft.set("draft c".into());
+			accept(client, "c");
+			assert_eq!(client.draft.get_untracked(), "draft c");
+			client.open("a".into());
+			assert!(client.draft.get_untracked().is_empty());
+			assert!(client.composer.current().cwd.is_none());
+			client.open("b".into());
+			assert_eq!(client.draft.get_untracked(), "draft b");
+			assert_eq!(client.composer.current().cwd.as_deref(), Some("/tmp/notes"));
+		});
+	}
+
+	#[test]
+	fn parked_new_chats_retain_their_own_text_and_attachment_entries() {
+		run(|client| {
+			let project = Some("survey".to_owned());
+			client.draft.set("Separate unsent draft".into());
+			client.new_chat(project.clone());
+			assert!(client.parked_new_chats.get().contains(&None));
+			let mut draft = crate::composer::Draft::default();
+			draft.attachments.push(decodex_protocol::AgentAttachmentDto {
+				path: decodex_protocol::ConversationWorkingDirectory::new("/tmp/photo.png")
+					.unwrap(),
+				image: true,
+				skill_name: None,
+			});
+			client.composer.restore(draft);
+			client.open("tides".into());
+			assert_eq!(client.parked_new_chats.get().len(), 2);
+			client.new_chat(None);
+			assert_eq!(client.draft.get(), "Separate unsent draft");
+			assert!(!client.composer.has_attachments_or_references());
+			client.draft.set(String::new());
+			client.new_chat(project);
+			assert!(client.draft.get().is_empty());
+			assert!(client.composer.has_attachments_or_references());
+			assert!(client.parked_new_chats.get().is_empty());
+		});
+	}
+
+	#[test]
+	fn empty_editor_opens_the_new_chat_even_if_the_catalog_lags() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&[])));
+			client.created_chat("key".into(), "accepted".into(), Some(client.origin()));
+			client.receive(Update::Snapshot(snapshot(&[])));
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("accepted"));
+		});
+	}
+
+	#[test]
+	fn retrying_another_message_or_returning_to_the_editor_does_not_move_a_draft() {
+		for retry in [true, false] {
+			run(|client| {
+				client.receive(Update::Snapshot(snapshot(&["accepted"])));
+				let fresh = (!retry).then(|| client.origin());
+				if !retry {
+					client.open("accepted".into());
+					client.new_chat(None);
+				}
+				client.draft.set("My separate draft".into());
+				client.created_chat("key".into(), "accepted".into(), fresh);
+				client.receive(Update::Snapshot(snapshot(&["accepted"])));
+				assert!(client.selected.get().is_none());
+				assert_eq!(client.draft.get(), "My separate draft");
+				let delivered = client.confirmed_input.get().unwrap();
+				assert_eq!(delivered.work, "accepted");
+				client.open(delivered.work);
+				assert!(client.draft.get().is_empty());
+				client.travel(false);
+				assert_eq!(client.draft.get(), "My separate draft");
+			});
+		}
+	}
+
+	#[test]
+	fn accepted_new_chat_survives_older_snapshots_and_preserves_unsent_edits() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&[])));
+			client.draft.set("New edits".into());
+			let sent = Completion::Sent {
+				from: client.location(),
+				input: super::PendingInput::new("Sent text".into(), client, None),
+			};
+			client.receipts.with(|entries| entries.insert("key".into(), sent));
+			accept(client, "accepted");
+			client.receive(Update::Snapshot(snapshot(&[])));
+			assert!(client.selected.get_untracked().is_none());
+			assert_eq!(client.draft.get_untracked(), "New edits");
+			client.receive(Update::Snapshot(snapshot(&["accepted"])));
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("accepted"));
+			assert!(client.parked_new_chats.get().is_empty());
+			assert_eq!(client.draft.get_untracked(), "New edits");
+			client.travel(false);
+			assert!(client.draft.get_untracked().is_empty());
+			client.travel(true);
+			assert_eq!(client.draft.get_untracked(), "New edits");
+		});
+	}
+}

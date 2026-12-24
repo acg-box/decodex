@@ -8,6 +8,7 @@
 mod model_review;
 #[path = "application_turn_outcomes.rs"] mod turn_outcomes;
 #[path = "application_usage_evidence.rs"] mod usage_evidence;
+#[path = "application_workspace.rs"] mod workspace;
 
 use std::{
 	borrow::Cow,
@@ -525,6 +526,50 @@ impl ServiceApplication {
 			| QueryPayload::GetCodexAuthProjection
 			| QueryPayload::GetDeferredCodexAccountSwitch
 			| QueryPayload::WaitForAccountObservation { .. } => self.query_accounts(payload).await,
+			QueryPayload::GetWorkMap(query) => QueryResultPayload::WorkMap(match &self.store {
+				ProductStore::Available(store) => store.work_map(query.clone()).await.ok(),
+				ProductStore::Unavailable(_) => None,
+			}),
+			QueryPayload::ListWork(query) => QueryResultPayload::WorkPage(match &self.store {
+				ProductStore::Available(store) => store.work_page(query.clone()).await.ok(),
+				ProductStore::Unavailable(_) => None,
+			}),
+			QueryPayload::GetWorkDetail { work_id, digest, offset } => {
+				let result = match &self.store {
+					ProductStore::Available(store) =>
+						work_portfolio::read(
+							store,
+							work_id.as_str(),
+							digest.as_ref().map(|d| d.as_str()),
+							*offset,
+						)
+						.await,
+					ProductStore::Unavailable(_) => WorkDetailResult::Unavailable,
+				};
+
+				QueryResultPayload::WorkDetail(result)
+			},
+			QueryPayload::GetPrivateReviewDetails {
+				reviewer_thread_id,
+				reviewer_turn_id,
+				item_id,
+				offset,
+			} => {
+				let result = match &self.store {
+					ProductStore::Available(store) =>
+						agent_guardian::private_detail(
+							store,
+							reviewer_thread_id.as_str(),
+							reviewer_turn_id.as_str(),
+							item_id.as_str(),
+							*offset,
+						)
+						.await,
+					ProductStore::Unavailable(_) => PrivateReviewDetailsResult::Unavailable,
+				};
+
+				QueryResultPayload::PrivateReviewDetails(result)
+			},
 			_ => unreachable!("product-state dispatch accepts only product-state queries"),
 		}
 	}
@@ -2856,12 +2901,8 @@ impl Application for ServiceApplication {
 			| CommandPayload::CancelDeferredCodexAccountSwitch { .. } =>
 				self.execute_account_command(command).await,
 			CommandPayload::Agent { action } => {
-				let agent = self
-					.agent
-					.as_ref()
-					.ok_or_else(|| application_unavailable("Agent service is unavailable"))?;
-				let id = agent
-					.submit(command.idempotency_key.as_str().into(), *action.clone())
+				let id = self
+					.submit_agent_action(command.idempotency_key.as_str().into(), *action.clone())
 					.await
 					.map_err(|error| match error {
 						AgentHostError::Rejected(reason) => application_unavailable(reason),
@@ -3061,13 +3102,15 @@ impl Application for ServiceApplication {
 				self.query_native_agents(work_id, thread_id.as_ref(), cursor.as_ref()).await,
 			QueryPayload::GetAgentArchiveState { .. }
 			| QueryPayload::GetAgentInstallState { .. } => self.query_native_lifecycle(&query.payload).await,
-			QueryPayload::GetWorkDetail { .. } | QueryPayload::GetPrivateReviewDetails { .. } =>
-				query_work_evidence(&self.store, &query.payload).await,
 			QueryPayload::GetAgentGuardianReviews { .. }
 			| QueryPayload::GetAgentGuardianDetail { .. } => self.query_guardian(&query.payload).await,
 			QueryPayload::GetAgentSnapshot => self.query_agent_snapshot(false).await,
 			QueryPayload::GetAgentArchiveCatalog => self.query_agent_snapshot(true).await,
-			QueryPayload::GetDesktopSettings
+			QueryPayload::ListWork(_)
+			| QueryPayload::GetWorkMap(_)
+			| QueryPayload::GetWorkDetail { .. }
+			| QueryPayload::GetPrivateReviewDetails { .. }
+			| QueryPayload::GetDesktopSettings
 			| QueryPayload::ListConversations { .. }
 			| QueryPayload::GetConversation { .. }
 			| QueryPayload::GetDoctorStatus
@@ -5125,23 +5168,32 @@ fn agent_history_entry(
 		} else {
 			None
 		},
-		usage: serde_json::from_value(value["usage"].clone()).ok().or_else(|| {
-			let usage: ThreadTokenUsage =
-				serde_json::from_value(value.pointer("/threadReadback/tokenUsage")?.clone())
-					.ok()?;
-
-			usage.is_valid().then_some(AgentTurnUsageDto {
-				details: None,
-				input_tokens: usage.last.input_tokens,
-				output_tokens: usage.last.output_tokens,
-			})
-		}),
+		usage: agent_history_usage(value),
 		duration_ms: value.pointer("/terminal/turn/durationMs").and_then(serde_json::Value::as_u64),
 		id: event.id,
 		kind: kind.into(),
 		text,
 		created_at_micros: event.created_at_micros,
 	}
+}
+
+fn agent_history_usage(value: &serde_json::Value) -> Option<AgentTurnUsageDto> {
+	// A last-response observation cannot establish the delta for the entire turn.
+	let mut usage =
+		serde_json::from_value::<AgentTurnUsageDto>(value.get("usage")?.clone())
+			.ok()
+			.filter(|u| u.input_tokens <= i64::MAX as u64 && u.output_tokens <= i64::MAX as u64)?;
+	if let Some(observation) = value
+		.pointer("/threadReadback/tokenUsage")
+		.and_then(|usage| serde_json::from_value(usage.clone()).ok())
+		.filter(ThreadTokenUsage::is_valid)
+	{
+		agent::timeline::metrics::add_observation(
+			usage.details.get_or_insert_default(),
+			&observation,
+		);
+	}
+	Some(usage)
 }
 
 fn agent_history_receipt(
@@ -5996,48 +6048,6 @@ async fn query_agent_usage(store: &SqliteStore, id: &str) -> Option<AgentUsageDt
 	serde_json::from_value(usage).ok()
 }
 
-async fn query_work_evidence(store: &ProductStore, query: &QueryPayload) -> QueryResultPayload {
-	match query {
-		QueryPayload::GetWorkDetail { work_id, digest, offset } => {
-			let result = match store {
-				ProductStore::Available(store) =>
-					work_portfolio::read(
-						store,
-						work_id.as_str(),
-						digest.as_ref().map(|d| d.as_str()),
-						*offset,
-					)
-					.await,
-				ProductStore::Unavailable(_) => WorkDetailResult::Unavailable,
-			};
-
-			QueryResultPayload::WorkDetail(result)
-		},
-		QueryPayload::GetPrivateReviewDetails {
-			reviewer_thread_id,
-			reviewer_turn_id,
-			item_id,
-			offset,
-		} => {
-			let result = match store {
-				ProductStore::Available(store) =>
-					agent_guardian::private_detail(
-						store,
-						reviewer_thread_id.as_str(),
-						reviewer_turn_id.as_str(),
-						item_id.as_str(),
-						*offset,
-					)
-					.await,
-				ProductStore::Unavailable(_) => PrivateReviewDetailsResult::Unavailable,
-			};
-
-			QueryResultPayload::PrivateReviewDetails(result)
-		},
-		_ => QueryResultPayload::WorkDetail(WorkDetailResult::Unavailable),
-	}
-}
-
 async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSnapshotResult {
 	let ProductStore::Available(store) = store else {
 		return decodex_protocol::AgentSnapshotResult::Unavailable;
@@ -6092,8 +6102,8 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 	let Some(context_references) = query_agent_context_references(store).await else {
 		return decodex_protocol::AgentSnapshotResult::Unavailable;
 	};
-	let (Ok(agents), Ok(guardian), Ok(portfolio)) =
-		(store.agents().await, store.guardian_state().await, store.work_overview().await)
+	let (Ok(agents), Ok(guardian), Ok(work_status)) =
+		(store.agents().await, store.guardian_state().await, store.work_status().await)
 	else {
 		return decodex_protocol::AgentSnapshotResult::Unavailable;
 	};
@@ -6104,7 +6114,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 			Err(_) => return decodex_protocol::AgentSnapshotResult::Unavailable,
 		},
 		guardian: Box::new(guardian),
-		portfolio: Box::new(portfolio),
+		work_status: Box::new(work_status),
 		archived_work_ids: Default::default(),
 		side_chat_sources: Box::new(side_chat_sources),
 		agent_slots: Default::default(),
@@ -7608,6 +7618,42 @@ mod tests {
 		assert!(super::query_agent_usage(&store, "empty").await.is_none());
 	}
 
+	#[test]
+	fn agent_history_keeps_turn_totals_and_last_call_details_from_the_same_receipt() {
+		let mut receipt = serde_json::json!({
+			"usage": {"input_tokens": 2200, "output_tokens": 540, "details": {
+				"responses": 2,
+				"spend": {"usd_micros": 750, "estimated": true, "partial": false, "explanation": ""}
+			}},
+			"threadReadback": {"tokenUsage": {
+				"last": {"totalTokens": 1200, "inputTokens": 1000, "cachedInputTokens": 500,
+					"outputTokens": 200, "reasoningOutputTokens": 0},
+				"total": {"totalTokens": 9000, "inputTokens": 8000, "cachedInputTokens": 4500,
+					"outputTokens": 1000, "reasoningOutputTokens": 230}
+			}}
+		});
+		let usage = super::agent_history_usage(&receipt).unwrap();
+		assert_eq!((usage.input_tokens, usage.output_tokens), (2200, 540));
+		let details = usage.details.unwrap();
+		assert_eq!((details.last_input, details.cached_input), (Some(1000), Some(500)));
+		assert_eq!((details.last_output, details.reasoning_output), (Some(200), Some(0)));
+		assert_eq!(details.responses, Some(2));
+		assert_eq!(details.spend.unwrap().usd_micros, 750);
+
+		for field in ["input_tokens", "output_tokens"] {
+			let mut oversized = receipt.clone();
+			oversized["usage"][field] = serde_json::json!(i64::MAX as u64 + 1);
+			assert!(super::agent_history_usage(&oversized).is_none());
+		}
+
+		receipt["threadReadback"]["tokenUsage"] = serde_json::Value::Null;
+		let usage = super::agent_history_usage(&receipt).unwrap();
+		assert_eq!((usage.input_tokens, usage.output_tokens), (2200, 540));
+		let details = usage.details.unwrap();
+		assert_eq!(details.cached_input, None);
+		assert_eq!(details.responses, Some(2));
+	}
+
 	#[tokio::test]
 	async fn agent_history_deduplicates_async_questions_against_terminal_readback() {
 		let directory = tempfile::tempdir().unwrap();
@@ -7674,12 +7720,7 @@ mod tests {
 			0
 		);
 		assert!(entries.iter().all(|entry| !entry.text.contains("Provider observation recorded")));
-		assert!(entries.iter().any(|entry| {
-			entry
-				.usage
-				.as_ref()
-				.is_some_and(|usage| usage.input_tokens == 1_000 && usage.output_tokens == 200)
-		}));
+		assert!(entries.iter().all(|entry| entry.usage.is_none()));
 	}
 
 	#[tokio::test]

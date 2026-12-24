@@ -1,11 +1,12 @@
 //! Work tools enforce user authority and exact artifact identity across Projects.
-use std::{fs, path::Path};
+use std::{fs, iter, path::Path};
 
 use sha2::{Digest as _, Sha256};
 
 use crate::agent::tests::{self, AgentCoordinator, AgentError, Value};
 use decodex_core::work::{
-	ResultSource, Work, WorkAssessment, WorkCommand, WorkRequirements, WorkResult, WorkState,
+	NativeContribution, ResultSource, Work, WorkAssessment, WorkCommand, WorkRequirements,
+	WorkResult, WorkState,
 };
 
 async fn manage(
@@ -21,6 +22,124 @@ async fn manage(
 
 	agent.tool(&caller,&serde_json::json!({"tool":"work_manage","arguments":{"commandId":command_id,"command":command}})).await
 }
+
+#[tokio::test]
+async fn first_user_message_can_start_work_and_closed_work_does_not_reactivate_it() {
+	let (mut agent, mut sent, _home) = tests::fixture().await;
+
+	AgentCoordinator::create_conversation(
+		&agent.store,
+		"sage",
+		tests::EnqueueAgentEvent {
+			source_event_id: "first".into(),
+			work_item_id: "sage".into(),
+			event_kind: "user_message".into(),
+			payload: serde_json::json!({"source":"user","text":"Track the review as Work."})
+				.to_string(),
+		},
+		None,
+	)
+	.await
+	.unwrap();
+	agent.wake_pending().await.unwrap();
+
+	let first =
+		iter::from_fn(|| sent.try_recv().ok()).find(|r| r["method"] == "turn/start").unwrap();
+
+	assert_eq!(first["params"]["additionalContext"], serde_json::json!({}));
+
+	let caller = agent.store.get_agent_work_item("sage".into()).await.unwrap();
+	let context =
+		agent.tool(&caller, &serde_json::json!({"tool":"work_read","arguments":{}})).await.unwrap();
+	let event = context["decisionEvents"][0]["eventId"].as_i64().unwrap();
+	let work = Work {
+		id: "review".into(),
+		project_id: None,
+		owner_agent_id: context["nativeIdentity"]["agentId"].as_str().unwrap().into(),
+		title: "Review".into(),
+		requirements: WorkRequirements {
+			id: "r1".into(),
+			goal: "Review the proposal".into(),
+			criteria: "Record findings".into(),
+			source: format!("event:{event}"),
+		},
+		state: WorkState::Open,
+		reason: None,
+		resume_condition: None,
+		user_hold: false,
+		assessment: None,
+	};
+	let created = manage(&mut agent, "create", WorkCommand::Create { work }).await.unwrap();
+
+	assert!(created["completion"].is_string());
+	for key in ["nativePrompt", "nativeTaskName", "nativeSpawnInstructions"] {
+		assert!(created.get(key).is_none());
+	}
+
+	let contribution = NativeContribution {
+		id: "review-cost".into(),
+		work_id: "review".into(),
+		requirements_id: "r1".into(),
+		instruction: "Check the estimates.".into(),
+		child_thread_id: None,
+		parent_turn_id: None,
+		parent_item_id: None,
+	};
+	let prepared = manage(
+		&mut agent,
+		"prepare",
+		WorkCommand::PrepareSubagent { contribution: contribution.clone() },
+	)
+	.await
+	.unwrap();
+
+	assert_eq!(prepared["nativePrompt"], contribution.native_prompt());
+
+	assert_eq!(prepared["nativeTaskName"], contribution.native_task_name());
+	assert!(prepared["nativeSpawnInstructions"].is_string());
+
+	for input in ["Continue", "Report your progress"] {
+		tests::complete(&mut agent, "sage").await;
+		agent.enqueue_user_message("sage", input, input).await.unwrap();
+		agent.wake_pending().await.unwrap();
+
+		let requests = iter::from_fn(|| sent.try_recv().ok()).collect::<Vec<_>>();
+		let turn = requests.iter().find(|r| r["method"] == "turn/start").unwrap();
+		let context = &turn["params"]["additionalContext"];
+		let overview = &context["decodex_current_work"];
+		let headers: Value = serde_json::from_str(overview["value"].as_str().unwrap()).unwrap();
+
+		assert!(requests.iter().all(|r| r["method"] != "thread/inject_items"));
+		assert_eq!(turn["params"]["input"][0]["text"], input);
+		assert_eq!(context["decodex_agent_work"]["kind"], "application");
+		assert_eq!(overview["kind"], "untrusted");
+		assert_eq!(headers["works"][0]["id"], "review");
+	}
+
+	manage(
+		&mut agent,
+		"cancel",
+		WorkCommand::SetState {
+			work_id: "review".into(),
+			expected_requirements: "r1".into(),
+			state: WorkState::Cancelled,
+			reason: Some("No longer required".into()),
+			resume_condition: None,
+		},
+	)
+	.await
+	.unwrap();
+
+	let (plain, updates) = agent.dispatch_input(&caller, "New question", &[], false).await.unwrap();
+
+	assert_eq!(plain["additionalContext"], serde_json::json!({}));
+	assert!(updates.is_empty());
+	assert_eq!(
+		agent.store.work_portfolio(None).await.unwrap().works[0].state,
+		WorkState::Cancelled
+	);
+}
+
 #[tokio::test]
 async fn four_works_in_two_projects_share_an_agent_without_sharing_results() {
 	let home = tempfile::tempdir().unwrap();
@@ -52,6 +171,7 @@ async fn four_works_in_two_projects_share_an_agent_without_sharing_results() {
 	let decision = agent
 		.store
 		.list_agent_events_for_turn(
+			"sage".into(),
 			agent
 				.store
 				.get_agent_work_item("sage".into())
@@ -204,6 +324,7 @@ async fn qualify_result_isolation(agent: &mut AgentCoordinator, home: &Path) {
 				work_id: "hotel".into(),
 				expected_requirements: "hotel-r1".into(),
 				assessment: WorkAssessment {
+					input_check_ids: vec![],
 					requirements_id: "hotel-r1".into(),
 					result_ids: vec!["venue-result".into()],
 					summary: "Wrongly reused venue".into(),
@@ -225,6 +346,7 @@ async fn qualify_result_isolation(agent: &mut AgentCoordinator, home: &Path) {
 			work_id: "venue".into(),
 			expected_requirements: "venue-r1".into(),
 			assessment: WorkAssessment {
+				input_check_ids: vec![],
 				requirements_id: "venue-r1".into(),
 				result_ids: vec!["venue-result".into()],
 				summary: "Venue research meets the request".into(),

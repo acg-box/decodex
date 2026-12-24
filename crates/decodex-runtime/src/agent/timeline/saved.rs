@@ -131,10 +131,9 @@ fn project(value: &Value) -> Result<Vec<AgentTimelineContent>, ProjectionError> 
 
 			continue;
 		}
-
 		let boundary =
 			super::turn_boundary(&serde_json::json!({"type":"turnCompleted", "turn_id":turn,
-			"started_at":header["startedAt"],
+			"started_at":header["startedAt"],"completed_at":header["completedAt"],
 			"status":status,"duration_ms":header["durationMs"],"error":header["error"]}))
 			.ok_or(ProjectionError::Malformed)?;
 
@@ -157,7 +156,7 @@ mod tests {
 		let items = saved::project(&serde_json::json!({"data":[
 			{"turnId":"t","item":{"id":"process","type":"reasoning","summary":["Checking"]}},
 			{"turnId":"t","item":{"id":"reply","type":"agentMessage","text":"Done","phase":"final_answer"}}
-		],"turns":{"t":{"status":"completed","startedAt":1_800_000_000,"durationMs":1_250}}}))
+		],"turns":{"t":{"status":"completed","startedAt":1_800_000_000,"completedAt":1_800_000_002,"durationMs":1_250}}}))
 		.unwrap();
 
 		assert_eq!(items.len(), 3);
@@ -169,6 +168,7 @@ mod tests {
 			AgentTimelineContent::TurnBoundary {
 				completed: true,
 				started_at_micros: Some(1_800_000_000_000_000),
+				completed_at_micros: Some(1_800_000_002_000_000),
 				duration_ms: Some(1_250),
 				..
 			}

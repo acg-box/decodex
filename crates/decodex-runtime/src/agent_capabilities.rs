@@ -16,6 +16,8 @@ use decodex_protocol::{
 pub(crate) struct ModelCatalogPages {
 	pub models: Vec<AgentModelDto>,
 	pub default_model: Option<ConversationModel>,
+	// model/list reports the shared V2 runtime for both V2 and V3 tools.
+	pub board_models: std::collections::HashSet<String>,
 	seen: std::collections::HashSet<String>,
 	pages: usize,
 	complete: bool,
@@ -51,6 +53,9 @@ impl ModelCatalogPages {
 				return Err(());
 			}
 
+			if entry["multiAgentVersion"] == "v2" {
+				self.board_models.insert(model.model.as_str().to_owned());
+			}
 			self.models.push(model);
 		}
 

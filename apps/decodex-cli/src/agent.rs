@@ -7,6 +7,7 @@ use std::{
 	path::{Path, PathBuf},
 };
 
+mod work;
 use clap::Subcommand;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -23,6 +24,17 @@ use decodex_protocol::{
 /// Explicit Agent operations. Execution stays inside the service.
 #[derive(Clone, Debug, Eq, PartialEq, Subcommand)]
 pub enum AgentCommand {
+	/// Find work by title, project or status. Supply --id for exact evidence.
+	Work(work::Lookup),
+	/// Apply one authorized Work command from a JSON file as the local user.
+	WorkManage {
+		#[arg(long)]
+		agent_id: String,
+		#[arg(long)]
+		command_file: PathBuf,
+		#[arg(long)]
+		idempotency_key: Option<String>,
+	},
 	/// Save one independent duty from an AgentWake JSON file.
 	Schedule {
 		#[arg(long)]
@@ -151,6 +163,9 @@ pub async fn execute(
 	profile: Option<&str>,
 	expected_server_id: Option<&str>,
 ) -> CommandOutput {
+	if let AgentCommand::Work(query) = command {
+		return work::read(query, output, root, profile, expected_server_id).await;
+	}
 	if let AgentCommand::Request { event_id } = command {
 		return execute_request(event_id, output, root, profile, expected_server_id).await;
 	}
@@ -410,7 +425,16 @@ fn prepare(command: AgentCommand) -> Result<(AgentActionDto, IdempotencyKey), &'
 				idempotency_key,
 			)
 		},
-		AgentCommand::Status | AgentCommand::Request { .. } => {
+		AgentCommand::WorkManage { agent_id, command_file, idempotency_key } => {
+			let command = read_json_command(
+				&command_file,
+				"Could not read Work command file",
+				"Work command exceeds 64 KiB",
+				"Invalid Work command JSON",
+			)?;
+			(AgentActionDto::ManageWork { agent_id: identity(agent_id)?, command }, idempotency_key)
+		},
+		AgentCommand::Work(_) | AgentCommand::Status | AgentCommand::Request { .. } => {
 			return Err("query is not a mutation");
 		},
 	};

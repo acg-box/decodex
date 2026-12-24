@@ -6,6 +6,7 @@
 #[path = "agent_process_native_desktop_acceptance.rs"] mod desktop;
 #[path = "agent_process_native_fork_tests.rs"] mod fork;
 #[path = "agent_process_native_media_socket_tests.rs"] mod media;
+#[path = "agent_process_native_plan_socket_tests.rs"] pub(super) mod plans;
 #[path = "agent_process_native_recap_reply_proxy.rs"] mod reply_proxy;
 #[path = "agent_process_native_sampling_socket_tests.rs"] mod sampling;
 
@@ -66,6 +67,7 @@ enum Scenario {
 	Rotation,
 	Registration,
 	CatalogManagement,
+	Plans,
 }
 
 pub(super) fn fixture_working_directory() -> PathBuf {
@@ -463,6 +465,8 @@ async fn qualify(home: &Path, mode: Scenario) {
 			async {
 				if mode == Scenario::Registration {
 					return Some(check_first_registration(&client, home, &requests).await);
+				} else if mode == Scenario::Plans {
+					plans::check(&client, &store, &requests).await;
 				} else if mode == Scenario::CatalogManagement {
 					check_catalog_management(&client, home).await;
 				} else if rotation {
@@ -1040,7 +1044,248 @@ async fn check(
 			home,
 		)
 		.await;
+	} else {
+		qualify_kept_response(client, &work, &thread, requests).await;
 	}
+}
+
+async fn qualify_kept_response(
+	client: &AgentClient,
+	agent: &EntityId,
+	thread: &str,
+	requests: &std::sync::atomic::AtomicUsize,
+) {
+	use decodex_core::work::{
+		KeptResponse, ResultSource, WorkCommand, WorkFilter, WorkQuery, WorkState,
+	};
+	use decodex_protocol::{ItemContextRequest, ItemContextResult};
+	let count = requests.load(Ordering::Acquire);
+	let AgentSnapshotResult::Available(snapshot) = client.query().await.expect("snapshot") else {
+		panic!("workspace unavailable")
+	};
+	let project = snapshot
+		.projects
+		.iter()
+		.find(|project| project.agent_ids.iter().any(|a| a == agent.as_str()))
+		.map(|project| project.id.clone());
+	let thread_id = EntityId::new(thread).expect("thread id");
+	let AgentTimelineResult::Available { page, .. } =
+		client.timeline(agent.clone(), thread_id.clone(), None).await.expect("read history")
+	else {
+		panic!("saved parent's history unavailable")
+	};
+	let (turn_id, item_id, excerpt) = page
+		.entries
+		.iter()
+		.rev()
+		.find_map(|entry| match &entry.content {
+			AgentTimelineContent::Item { turn_id, item_id, text, kind, phase, .. }
+				if kind == "agentMessage"
+					&& phase.as_deref() != Some("commentary")
+					&& !text.trim().is_empty() =>
+				Some((turn_id.clone(), item_id.clone(), KeptResponse::excerpt(text))),
+			_ => None,
+		})
+		.expect("public completed response");
+	let id = EntityId::new("review-trip").expect("outcome");
+	let command = AgentActionDto::ManageWork {
+		agent_id: agent.clone(),
+		command: WorkCommand::KeepResponse {
+			response: KeptResponse {
+				id: id.as_str().into(),
+				project_id: project,
+				title: "Review trip options".into(),
+				criteria: "Check the source response".into(),
+				thread_id: thread.into(),
+				turn_id: turn_id.clone(),
+				item_id: item_id.clone(),
+				excerpt: excerpt.clone(),
+			},
+		},
+	};
+	let mut altered = command.clone();
+	if let AgentActionDto::ManageWork { command: WorkCommand::KeepResponse { response }, .. } =
+		&mut altered
+	{
+		response.excerpt.push_str(" altered");
+	}
+	assert!(matches!(
+		client
+			.execute(
+				altered,
+				IdempotencyKey::new("reject-stale-excerpt").expect("rejected save key")
+			)
+			.await
+			.expect("check a different excerpt"),
+		AgentCommandResponse::Rejected { .. }
+	));
+	accepted(client, command.clone(), "keep-saved-response").await;
+	accepted(client, command.clone(), "keep-saved-response").await;
+	let view = client
+		.work_page(WorkQuery {
+			search: "Review trip options".into(),
+			filter: WorkFilter::Review,
+			..Default::default()
+		})
+		.await
+		.expect("read Work")
+		.expect("authorized page");
+	assert_eq!(view.works.len(), 1);
+	assert_eq!(view.works[0].id, id.as_str());
+	let map = client
+		.work_map(decodex_core::work::WorkMapQuery {
+			scope: decodex_core::work::WorkScope::Owner(agent.as_str().to_owned()),
+			after: None,
+		})
+		.await
+		.expect("read the local Work map")
+		.expect("available map");
+	assert!(map.page.works.contains(&view.works[0]));
+	let detail = client.work_detail(id).await.expect("selected Work");
+	assert_eq!(detail.results.len(), 1);
+	assert_eq!(detail.works[0].state, WorkState::Open);
+	assert_eq!(detail.results[0].summary, excerpt);
+	assert_eq!(
+		detail.results[0].source,
+		ResultSource::NativeItem {
+			thread_id: thread.into(),
+			turn_id: turn_id.clone(),
+			item_id: item_id.clone()
+		}
+	);
+	let source = ItemContextRequest {
+		work_id: agent.clone(),
+		thread_id,
+		turn_id: WireText::new(&turn_id).expect("recorded turn"),
+		item_id: WireText::new(&item_id).expect("recorded item"),
+		cursor: None,
+		before: false,
+	};
+	let ItemContextResult::Available { items, .. } =
+		client.item_context(source).await.expect("open original response")
+	else {
+		panic!("original item window is unavailable")
+	};
+	assert!(items.iter().any(|i|matches!(i,AgentTimelineContent::Item{turn_id:t,item_id:id,text,..} if t==&turn_id && id==&item_id && KeptResponse::excerpt(text)==excerpt)));
+	qualify_input_check(client, agent, command).await;
+	assert_eq!(
+		requests.load(Ordering::Acquire),
+		count,
+		"capture, checks and acceptance must not prompt the model"
+	);
+}
+
+async fn qualify_input_check(client: &AgentClient, agent: &EntityId, mut source: AgentActionDto) {
+	use decodex_core::work::{InputEvidence, InputState, WorkAssessment, WorkCommand, WorkState};
+	let AgentActionDto::ManageWork { command: WorkCommand::KeepResponse { response }, .. } =
+		&mut source
+	else {
+		panic!("expected a saved response")
+	};
+	response.id = "check-source".into();
+	response.title = "Verify trip source".into();
+	accepted(client, source, "capture-source").await;
+	let manage = |command| AgentActionDto::ManageWork { agent_id: agent.clone(), command };
+	let finish = |work: &str, input_check_ids: Vec<String>| {
+		manage(WorkCommand::Complete {
+			work_id: work.into(),
+			expected_requirements: "r1".into(),
+			assessment: WorkAssessment {
+				requirements_id: "r1".into(),
+				result_ids: vec![work.into()],
+				input_check_ids,
+				summary: "Confirmed the exact source.".into(),
+				limits: "Planning only".into(),
+			},
+		})
+	};
+	accepted(
+		client,
+		manage(WorkCommand::LinkInput {
+			id: "needs-source".into(),
+			work_id: "review-trip".into(),
+			input_work_id: "check-source".into(),
+			expected_requirements: "r1".into(),
+			expected_input_requirements: "r1".into(),
+			required: true,
+		}),
+		"require-source",
+	)
+	.await;
+	accepted(client, finish("check-source", vec![]), "accept-source").await;
+	let id = EntityId::new("review-trip").expect("consumer id");
+	let detail = client.work_detail(id.clone()).await.expect("pending input");
+	assert_eq!(detail.links[0].state, InputState::Review);
+	assert!(detail.input_gates[0].check_id.is_none());
+	let command = |feedback_id: Option<&str>| {
+		manage(WorkCommand::CheckInput {
+			work_id: "review-trip".into(),
+			link_id: "needs-source".into(),
+			expected_requirements: "r1".into(),
+			expected_input_requirements: "r1".into(),
+			evidence: InputEvidence::Result {
+				id: "check-source".into(),
+				feedback_id: feedback_id.map(str::to_owned),
+			},
+			assessment: "I checked the original trip source.".into(),
+		})
+	};
+	accepted(client, command(None), "use-source").await;
+	accepted(client, command(None), "use-source").await;
+	let detail = client.work_detail(id.clone()).await.expect("checked input");
+	assert_eq!(detail.input_checks.len(), 1);
+	assert_eq!(detail.links[0].state, InputState::Checked);
+	let check = detail.input_checks[0].id.clone();
+	assert!(matches!(
+		client
+			.execute(
+				finish("review-trip", vec![]),
+				IdempotencyKey::new("missing-check").expect("test key")
+			)
+			.await
+			.expect("stale form"),
+		AgentCommandResponse::Rejected { .. }
+	));
+	accepted(client, finish("review-trip", vec![check.clone()]), "accept-trip").await;
+	let detail = client.work_detail(id.clone()).await.expect("accepted outcome");
+	assert_eq!(detail.works[0].state, WorkState::Completed);
+	assert_eq!(detail.acceptances[0].assessment.input_check_ids, vec![check.clone()]);
+	use decodex_core::work::{FeedbackKind, WorkFeedback};
+	let correction = WorkFeedback {
+		id: "new-timetable".into(),
+		work_id: "check-source".into(),
+		requirements_id: "r1".into(),
+		result_id: "check-source".into(),
+		observed_on: "2024-07-10".into(),
+		finding: "The last departure is at 18:00.".into(),
+		source: Some("Revised timetable".into()),
+		feedback: FeedbackKind::Correction,
+	};
+	accepted(
+		client,
+		manage(WorkCommand::RecordFeedback { entry: correction }),
+		"correct-timetable",
+	)
+	.await;
+	let pending = client.work_detail(id.clone()).await.expect("corrected input");
+	assert_eq!(pending.links[0].state, InputState::Review);
+	assert_eq!(pending.links[0].changed_feedback_id.as_deref(), Some("new-timetable"));
+	assert_eq!(pending.acceptances, detail.acceptances);
+	assert!(matches!(
+		client
+			.execute(command(None), IdempotencyKey::new("old-timetable").expect("test key"))
+			.await
+			.expect("unchecked correction"),
+		AgentCommandResponse::Rejected { .. }
+	));
+	accepted(client, command(Some("new-timetable")), "recheck-source").await;
+	let updated = client.work_detail(id).await.expect("confirmed correction");
+	assert_eq!(updated.works[0].state, WorkState::Completed);
+	assert_eq!(updated.acceptances, detail.acceptances);
+	assert_eq!(updated.links[0].state, InputState::Checked);
+	assert_eq!(updated.input_checks.len(), 2);
+	assert_ne!(updated.input_checks[0].id, check);
+	assert_eq!(updated.input_checks[1].id, check);
 }
 
 async fn qualify_prompt_selection(

@@ -8,7 +8,11 @@ use decodex_protocol::AgentActivityDto;
 pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDto> {
 	let item = &params["item"];
 	let kind = item["type"].as_str()?;
-	let label = activity_label(item, kind, completed)?;
+	let label = if kind == "commandExecution" {
+		command_label(item, completed)
+	} else {
+		activity_label(item, kind, completed)?.to_owned()
+	};
 	let detail = match kind {
 		// Native 0e675021 records the requested duration, not elapsed time.
 		"sleep" => item["durationMs"].as_u64().map_or_else(String::new, |ms| {
@@ -97,7 +101,7 @@ pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDt
 		item_id: item["id"].as_str()?.into(),
 		kind: kind.into(),
 		status: status.into(),
-		label: label.into(),
+		label,
 		detail: detail.chars().filter(|c| !c.is_control()).take(160).collect(),
 		plugin_id: item["pluginId"]
 			.as_str()
@@ -136,23 +140,86 @@ fn search_exit_without_failure(item: &Value) -> bool {
 			.is_some_and(|actions| actions.iter().any(|action| action["type"] == "search"))
 }
 
+// openai/codex afce0bf4 and the installed e9cc1a7 schema share CommandAction.
+// As in the TUI, only a single action can name the whole execution.
+fn command_label(item: &Value, completed: bool) -> String {
+	if item["status"] == "declined" {
+		return "Command declined".into();
+	}
+	let fallback = if completed { "Command" } else { "Running command" };
+	let Some([action]) = item["commandActions"].as_array().map(Vec::as_slice) else {
+		return fallback.into();
+	};
+	let (verb, target, generic) = match action["type"].as_str() {
+		Some("read") => (
+			if completed { "Read" } else { "Reading" },
+			public_basename(&action["name"]),
+			if completed { "File read" } else { "Reading files" },
+		),
+		Some("listFiles") => (
+			if completed { "Listed files in" } else { "Listing files in" },
+			public_basename(&action["path"]),
+			if completed { "Listed files" } else { "Listing files" },
+		),
+		Some("search") => (
+			if completed { "Searched in" } else { "Searching in" },
+			public_basename(&action["path"]),
+			if completed { "Searched files" } else { "Searching files" },
+		),
+		Some("unknown") => (
+			if completed { "Ran" } else { "Running" },
+			public_basename(&item["scriptPath"])
+				.or_else(|| action["command"].as_str().and_then(program_name)),
+			fallback,
+		),
+		_ => return fallback.into(),
+	};
+	target.map_or_else(|| generic.into(), |name| format!("{verb} {name}"))
+}
+
+fn public_basename(path: &Value) -> Option<&str> {
+	let name = path.as_str()?.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next()?;
+	(!matches!(name, "" | "." | "..")
+		&& name.len() <= 96
+		&& name.chars().all(|c| c.is_alphanumeric() || " ._+-@()".contains(c))
+		&& !decodex_core::contains_credential_material(name))
+	.then_some(name)
+}
+
+// Codex supplies the unwrapped action. Keep arguments, queries and shell text
+// in the on-demand detail. Only include known subcommands as part of a name.
+fn program_name(command: &str) -> Option<&str> {
+	if command.contains(['\n', '\r', ';', '&', '|', '$', '`', '>', '<']) {
+		return None;
+	}
+	let executable = command.split_ascii_whitespace().next()?;
+	if !executable.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._+-".contains(&b)) {
+		return None;
+	}
+	let program = executable.rsplit('/').next()?;
+	if program.len() > 64
+		|| !program.as_bytes().first()?.is_ascii_alphabetic()
+		|| decodex_core::contains_credential_material(program)
+	{
+		return None;
+	}
+	let subcommands: &[&str] = match program {
+		"git" => &["git status", "git diff", "git log", "git show", "git fetch", "git switch"],
+		"cargo" => &["cargo build", "cargo check", "cargo test", "cargo clippy"],
+		"npm" => &["npm test", "npm run"],
+		_ => return Some(program),
+	};
+	for &name in subcommands {
+		if command.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with(' ')) {
+			return Some(name);
+		}
+	}
+	Some(program)
+}
+
 fn activity_label(item: &Value, kind: &str, completed: bool) -> Option<&'static str> {
 	Some(match kind {
 		"reasoning" => "Thinking",
-		"commandExecution" => match item["commandActions"]
-			.as_array()
-			.and_then(|a| a.first())
-			.and_then(|a| a["type"].as_str())
-		{
-			Some("read") if completed => "File read",
-			Some("listFiles") if completed => "File listing",
-			Some("search") if completed => "File search",
-			_ if completed => "Command",
-			Some("read") => "Reading files",
-			Some("listFiles") => "Listing files",
-			Some("search") => "Searching files",
-			_ => "Running command",
-		},
 		"fileChange" => "Editing files",
 		"mcpToolCall" if completed && authentication_required(item) => "Sign-in required",
 		"mcpToolCall" | "dynamicToolCall" => "Using tool",
@@ -189,6 +256,40 @@ fn activity_label(item: &Value, kind: &str, completed: bool) -> Option<&'static 
 mod tests {
 
 	use crate::agent::activity;
+
+	#[test]
+	fn command_titles_only_expose_selected_public_facts() {
+		use serde_json::json;
+		for (actions, expected) in [
+			(json!([{"type":"read", "name":"src/main.rs"}]), "Read main.rs"),
+			(json!([{"type":"read", "name":"sk-abcdefghijklmnopqrstuvwxyz123456"}]), "File read"),
+			(json!([{"type":"read", "name":"file\ntext"}]), "File read"),
+			(json!([{"type":"listFiles", "path":null}]), "Listed files"),
+			(json!([{"type":"search","path":"repo/src","query":"private"}]), "Searched in src"),
+			(json!([{"type":"unknown","command":"git status --short"}]), "Ran git status"),
+			(json!([{"type":"unknown","command":"/usr/bin/python3 -c 'private'"}]), "Ran python3"),
+			(json!([{"type":"unknown","command":"git private"}]), "Ran git"),
+			(json!([{"type":"unknown","command":"TOKEN=private env"}]), "Command"),
+			(json!([{"type":"unknown","command":"git status && git diff"}]), "Command"),
+			(json!([{"type":"listFiles"}, {"type":"read", "name":"main.rs"}]), "Command"),
+		] {
+			let row = json!({"turnId":"turn","item":{"type":"commandExecution","id":"item",
+				"command":"private","cwd":"/private","commandActions":actions,"exitCode":0}});
+			let completed = activity::project(&row, true).unwrap();
+			assert_eq!(completed.label, expected);
+			assert_eq!(completed.detail, "Exit code 0");
+			assert!(!serde_json::to_string(&completed).unwrap().contains("private"));
+		}
+	}
+
+	#[test]
+	fn plugin_scripts_use_native_attribution_without_claiming_declined_work_ran() {
+		let mut row = serde_json::json!({"turnId":"turn","item":{"type":"commandExecution","id":"item",
+			"scriptPath":"scripts/verify.mjs","commandActions":[{"type":"unknown","command":"node scripts/verify.mjs"}]}});
+		assert_eq!(activity::project(&row, false).unwrap().label, "Running verify.mjs");
+		row["item"]["status"] = "declined".into();
+		assert_eq!(activity::project(&row, true).unwrap().label, "Command declined");
+	}
 
 	#[test]
 	fn inline_image_without_a_save_receipt_does_not_claim_a_local_file() {

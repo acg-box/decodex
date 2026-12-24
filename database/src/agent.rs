@@ -1,5 +1,31 @@
 //! Durable Agent work and inbox facts. The caller owns planning and judgment.
 
+// The queue, the dispatch transaction and a subsequent turn read must agree. A user
+// can pause Work between selection and dispatch. Unrelated follow-ups have arbitrary text.
+const CURRENT_WORK_EVENT: &str = r#"
+    NOT EXISTS (
+        SELECT 1 FROM collaboration_instructions ci
+        JOIN collaboration_requests cq ON cq.id=ci.request_id
+        JOIN works cw ON cw.id=cq.work_id
+        WHERE ci.event_id=e.id AND (cw.state<>'open' OR cw.user_hold=1
+            OR EXISTS(SELECT 1 FROM active_work_inputs i WHERE i.work_id=cw.id AND i.status IN('review','waiting'))
+            OR cq.state='closed' OR cq.instruction_id<>ci.id OR cw.requirements_id<>ci.requirements_id)
+    ) AND CASE WHEN e.event_kind='followup_due' AND instr(e.source_event_id,'["work_assigned",')=1
+        THEN CASE WHEN json_valid(e.payload) THEN EXISTS (
+            SELECT 1 FROM works w WHERE w.id=json_extract(e.payload,'$.workId')
+            AND w.requirements_id=json_extract(e.payload,'$.requirementsId')
+            AND w.owner_agent_id=e.work_item_id AND w.state='open' AND w.user_hold=0
+            AND NOT EXISTS(SELECT 1 FROM active_work_inputs i WHERE i.work_id=w.id AND i.status IN('review','waiting'))
+        ) ELSE 0 END
+        WHEN e.event_kind='collaboration_result' THEN CASE WHEN json_valid(e.payload) THEN EXISTS(
+            SELECT 1 FROM collaboration_requests q JOIN works w ON w.id=q.work_id
+            JOIN collaboration_instructions i ON i.id=q.instruction_id AND i.request_id=q.id
+            WHERE q.id=json_extract(e.payload,'$.requestId') AND w.owner_agent_id=e.work_item_id
+            AND w.user_hold=0 AND w.state IN ('open','blocked') AND w.requirements_id=i.requirements_id
+            AND coalesce(json_extract(e.payload,'$.instructionId'),i.id)=i.id AND q.state<>'closed'
+        ) ELSE 0 END
+        ELSE 1 END"#;
+
 mod archive;
 mod capacity;
 mod collaboration;
@@ -275,6 +301,11 @@ impl SqliteStore {
 
             Ok((events,live))
         }).await
+	}
+
+	/// Test one conversation without reading the full directory on each turn.
+	pub async fn is_agent_manager(&self, id: String) -> Result<bool, StoreError> {
+		self.run(move |c| is_agent(c, &id)).await
 	}
 
 	/// Return executable manager identities, including the original root.
@@ -809,11 +840,15 @@ impl SqliteStore {
 
 			transaction.execute("UPDATE agent_work_items SET dispatch_state = 'dispatching', updated_at_micros = max(updated_at_micros, ?2) WHERE id = ?1", rusqlite::params![id, crate::unix_micros()?]).map_err(error::sqlite_error)?;
 
-			for event_id in &event_ids {
-				let stale:bool=transaction.query_row("SELECT EXISTS(SELECT 1 FROM collaboration_instructions i JOIN collaboration_requests q ON q.id=i.request_id JOIN works w ON w.id=q.work_id WHERE i.event_id=?1 AND (q.instruction_id<>i.id OR q.state='closed' OR w.state<>'open' OR w.requirements_id<>i.requirements_id))",[event_id],|r|r.get(0)).map_err(error::sqlite_error)?;
-
-				if stale {return Err(DatabaseError::Conflict.into());}
-			}
+            if !event_ids.is_empty() {
+                let sql=format!("SELECT EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.id=?1 AND {CURRENT_WORK_EVENT})");
+                let mut eligible=transaction.prepare(&sql).map_err(error::sqlite_error)?;
+                for event_id in &event_ids {
+                    if !eligible.query_row([event_id],|r| r.get::<_,bool>(0)).map_err(error::sqlite_error)? {
+                        return Err(DatabaseError::Conflict.into());
+                    }
+                }
+            }
 			for event_id in event_ids {
 				let changed = transaction.execute("WITH RECURSIVE owned(id) AS (
 					SELECT ?2 UNION SELECT child.id FROM agent_work_items child JOIN owned ON child.parent_goal_id = owned.id WHERE owned.id=?2 OR NOT EXISTS(SELECT 1 FROM agent_managers WHERE work_id=owned.id))
@@ -1550,32 +1585,43 @@ impl SqliteStore {
 		let limit = page_limit(limit)?;
 
 		self.run(move |connection| {
-			connection.prepare("WITH RECURSIVE owned(id) AS (
+			connection.prepare(&format!("WITH RECURSIVE owned(id) AS (
 				SELECT ?1 UNION SELECT child.id FROM agent_work_items child JOIN owned ON child.parent_goal_id = owned.id WHERE owned.id = ?1 OR NOT EXISTS(SELECT 1 FROM agent_managers WHERE work_id=owned.id))
-				SELECT * FROM agent_inbox_events WHERE work_item_id IN (SELECT id FROM owned)
+				SELECT * FROM agent_inbox_events e WHERE work_item_id IN (SELECT id FROM owned)
 				AND disposition IS NULL AND (event_kind IN ('worker_turn_completed', 'automation_result', 'followup_due', 'assistant_instruction', 'user_message', 'collaboration_request', 'collaboration_result', 'research_completed', 'research_attention') OR (event_kind='work_instruction' AND work_item_id=?1 AND delivered_turn_id IS NULL))
                 AND (work_item_id <> ?1 OR event_kind <> 'worker_turn_completed') AND (work_item_id=?1 OR event_kind='worker_turn_completed' OR NOT EXISTS(SELECT 1 FROM agent_managers WHERE work_id=work_item_id))
-				AND NOT EXISTS(SELECT 1 FROM collaboration_instructions ci JOIN collaboration_requests cq ON cq.id=ci.request_id JOIN works cw ON cw.id=cq.work_id WHERE ci.event_id=agent_inbox_events.id AND (cw.state<>'open' OR cq.state='closed' OR cq.instruction_id<>ci.id OR cw.requirements_id<>ci.requirements_id))
+				AND {CURRENT_WORK_EVENT}
 				AND (delivered_turn_id IS NULL OR (delivery_work_item_id = ?1 AND delivered_turn_id != ''))
-				ORDER BY delivered_turn_id IS NOT NULL, id LIMIT ?2")
+				ORDER BY delivered_turn_id IS NOT NULL, id LIMIT ?2"))
 				.map_err(error::sqlite_error)?.query_map(rusqlite::params![agent_id, limit], event_row)
 				.map_err(error::sqlite_error)?.collect::<Result<Vec<_>, _>>().map_err(|error| error::sqlite_error(error).into())
 		}).await
 	}
 
-	/// Read this exact turn's undisposed delivery receipts before applying the page bound.
+	/// Read only the named receiver's exact turn, including deliveries for its managed work.
 	pub async fn list_agent_events_for_turn(
 		&self,
+		receiver: String,
 		turn_id: String,
 		limit: usize,
 	) -> Result<Vec<AgentInboxEvent>, StoreError> {
+		bounded(&receiver, 512)?;
 		bounded(&turn_id, 512)?;
-
 		let limit = page_limit(limit)?;
-
 		self.run(move |connection| {
-			connection.prepare("SELECT * FROM agent_inbox_events WHERE disposition IS NULL AND delivered_turn_id = ?1 ORDER BY id LIMIT ?2").map_err(error::sqlite_error)?.query_map(rusqlite::params![turn_id, limit], event_row).map_err(error::sqlite_error)?.collect::<Result<Vec<_>, _>>().map_err(|error| error::sqlite_error(error).into())
-		}).await
+			connection
+				.prepare(&format!(
+					"SELECT * FROM agent_inbox_events e
+				WHERE disposition IS NULL AND delivery_work_item_id=?1 AND delivered_turn_id=?2
+				AND {CURRENT_WORK_EVENT} ORDER BY id LIMIT ?3"
+				))
+				.map_err(error::sqlite_error)?
+				.query_map(rusqlite::params![receiver, turn_id, limit], event_row)
+				.map_err(error::sqlite_error)?
+				.collect::<Result<Vec<_>, _>>()
+				.map_err(|e| error::sqlite_error(e).into())
+		})
+		.await
 	}
 
 	/// Read every unresolved external-writer notice, independent of unrelated inbox pages.
@@ -3668,7 +3714,8 @@ mod tests {
 
 		assert!(store.list_undelivered_agent_events(1).await.unwrap().is_empty());
 		assert_eq!(
-			store.list_agent_events_for_turn("turn-1".into(), 1).await.unwrap()[0].id,
+			store.list_agent_events_for_turn("agent".into(), "turn-1".into(), 1).await.unwrap()[0]
+				.id,
 			event.id
 		);
 

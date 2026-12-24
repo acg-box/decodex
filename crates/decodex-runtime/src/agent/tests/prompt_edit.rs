@@ -85,7 +85,7 @@ fn transport(
 
 			let result = match method {
 				"thread/resume" if mode == "cold-source" => {
-					tests::assert_agent_resume(&request["params"], "opaque thread/1", true, true);
+					tests::assert_agent_resume(&request["params"], "opaque thread/1", true);
 
 					serde_json::json!({"thread":{"id":"opaque thread/1"},"cwd":"/fixture","model":"fixture-model","modelProvider":"fixture-provider","reasoningEffort":"low","approvalPolicy":"on-request","approvalsReviewer":"user","sandbox":{"type":"readOnly"},"activePermissionProfile":{"id":":read-only"}})
 				},
@@ -564,8 +564,10 @@ async fn canonical_input_queue_preserves_parts_and_settings_without_sending_the_
 	assert_eq!(agent.store.enqueue_agent_event(event.clone()).await.unwrap().id, queued.id);
 
 	let item = agent.store.get_agent_work_item("agent".into()).await.unwrap();
-	let (params, _) =
-		agent.dispatch_input(&item, "BOUNDED PREVIEW ONLY", &[queued.id], false).await.unwrap();
+	let (params, _) = agent
+		.dispatch_input(&item, "BOUNDED PREVIEW ONLY", std::slice::from_ref(&queued), false)
+		.await
+		.unwrap();
 
 	assert_eq!(params["input"], serde_json::json!(content));
 	assert_eq!(params["effort"], "high");
@@ -575,7 +577,12 @@ async fn canonical_input_queue_preserves_parts_and_settings_without_sending_the_
 
 	crossed.codex_thread_id = Some("replacement-thread".into());
 
-	assert!(agent.dispatch_input(&crossed, "preview", &[queued.id], false).await.is_err());
+	assert!(
+		agent
+			.dispatch_input(&crossed, "preview", std::slice::from_ref(&queued), false)
+			.await
+			.is_err()
+	);
 
 	let mut foreign = event;
 
@@ -668,6 +675,28 @@ async fn prompt_fork_preserves_source_and_recovers_acknowledged_identity_without
 
 			if let Some(draft) = draft {
 				assert_eq!(draft.attempt.content, content);
+			}
+			if boundary != AgentForkBoundary::BeforeInput {
+				let branch = agent.store.get_agent_work_item("branch-work".into()).await.unwrap();
+
+				assert_eq!(branch.parent_goal_id.as_deref(), Some("agent"));
+
+				let message = agent
+					.store
+					.enqueue_agent_event(EnqueueAgentEvent {
+						source_event_id: "branch-message".into(),
+						work_item_id: branch.id.clone(),
+						event_kind: "user_message".into(),
+						payload: serde_json::json!({"source":"user","text":"Follow up"})
+							.to_string(),
+					})
+					.await
+					.unwrap();
+				let (turn, updates) =
+					agent.dispatch_input(&branch, "Follow up", &[message], false).await.unwrap();
+
+				assert_eq!(turn["additionalContext"], serde_json::json!({}));
+				assert!(updates.is_empty());
 			}
 		} else {
 			let store = agent.store.clone();

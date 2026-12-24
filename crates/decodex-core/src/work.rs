@@ -1,4 +1,25 @@
 //! Project Work and Collaboration contracts. Native execution has a separate lifecycle.
+mod feedback;
+pub use feedback::{
+	Comparison, FeedbackKind, MethodCheck, MethodDecision, MethodResult, ReviewPoint,
+	SavedReviewPoint, WorkFeedback,
+};
+mod inputs;
+mod map;
+pub use map::{WORK_MAP_LINK_LIMIT, WorkDependency, WorkMap, WorkMapQuery, WorkScope};
+mod overview;
+mod plan;
+pub use inputs::{InputEvidence, InputState, WorkInputCheck, WorkInputGate, WorkLink};
+pub use plan::{
+	PLAN_PREVIEW_LIMIT, PlanAssignment, PlanChoice, PlanLabel, PlanProposal, PlanStart, PlanStep,
+	WorkPlan,
+};
+mod review;
+pub use review::{KeptResponse, WorkAcceptance, WorkDecision, WorkOverviewGrant, WorkReuse};
+
+pub use overview::{
+	WORK_PAGE_SIZE, WorkCard, WorkFilter, WorkNext, WorkNotice, WorkPage, WorkQuery, WorkStatus,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
@@ -184,6 +205,9 @@ pub struct WorkResult {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkAssessment {
+	/// Current required input checks. A change before commit invalidates this assessment.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub input_check_ids: Vec<String>,
 	/// Requirements being assessed.
 	pub requirements_id: String,
 	/// Exact Results, including explicitly rechecked older Results.
@@ -329,6 +353,39 @@ impl NativeAssignmentProof {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkPortfolio {
+	/// Local user's link to the plan for a single outcome.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub plan: Option<PlanLabel>,
+	/// User-planned comparisons with the original accepted evidence.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub review_points: Vec<SavedReviewPoint>,
+	/// Later outcomes, factual corrections and preferences.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub feedback: Vec<WorkFeedback>,
+	/// Current action from the same authorized projection as the list. Only for exact reads.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub next: Option<WorkNext>,
+	/// Private relationships touching the selected Work.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub links: Vec<WorkLink>,
+	/// Private input history of the selected consumer.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub input_checks: Vec<WorkInputCheck>,
+	/// Current checks required for completion, with no private upstream details.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub input_gates: Vec<WorkInputGate>,
+	/// Accepted deliveries in reverse order. The user and the owner can read these.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub acceptances: Vec<WorkAcceptance>,
+	/// Earlier Results checked for use with the selected requirements.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub reuses: Vec<WorkReuse>,
+	/// Decision history for the selected outcomes, only for the user and the owner.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub decisions: Vec<WorkDecision>,
+	/// Current user grants for the selected outcomes. Visible only to the local user.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub overview_grants: Vec<WorkOverviewGrant>,
 	/// Open Works with current returned evidence that still needs an owner assessment.
 	pub awaiting_assessment: Vec<String>,
 	/// This view contains Work headers only. Read the selected Work before using its evidence.
@@ -352,6 +409,125 @@ pub struct WorkPortfolio {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WorkCommand {
+	/// Offer a plan for review. This creates no assignments, links or authority to run.
+	ProposePlan {
+		/// Ordered outcomes and the user decision that requested them.
+		plan: WorkPlan,
+	},
+	/// Resolve the exact proposal in a local user action.
+	ResolvePlan {
+		/// Immutable command that proposed this graph.
+		proposal_id: String,
+		/// Project in the reviewed view. Detaching a project invalidates that view.
+		expected_project_id: Option<String>,
+		/// Save without running, start the assignments, or dismiss.
+		choice: PlanChoice,
+	},
+	/// Assign the remaining outcomes in a saved plan after a fresh local review.
+	StartPlan {
+		/// The saved plan to start.
+		proposal_id: String,
+		/// Project in the reviewed view. Detaching a project invalidates that view.
+		expected_project_id: Option<String>,
+		/// The sequence the user reviewed.
+		expected_revision: i64,
+	},
+	/// Ask to revisit an accepted result on a local calendar day.
+	PlanReview {
+		/// Expected effect and comparison date.
+		point: ReviewPoint,
+	},
+	/// Cancel only this outstanding comparison.
+	CancelReview {
+		/// Selected outcome.
+		work_id: String,
+		/// The original accepted requirements.
+		requirements_id: String,
+		/// Checkpoint to cancel.
+		review_id: String,
+	},
+	/// Append a personal preference, factual correction or observation.
+	RecordFeedback {
+		/// User-supplied evidence about the original result.
+		entry: WorkFeedback,
+	},
+	/// Link a source to a consumer. Linking does not authorize a new action or grant access.
+	LinkInput {
+		/// New link identity.
+		id: String,
+		/// Consumer.
+		work_id: String,
+		/// Current consumer revision.
+		expected_requirements: String,
+		/// Supplier.
+		input_work_id: String,
+		/// Current supplier revision.
+		expected_input_requirements: String,
+		/// False for a reference.
+		required: bool,
+	},
+	/// Remove a particular link from an unfinished Work.
+	UnlinkInput {
+		/// Consumer.
+		work_id: String,
+		/// Current consumer revision.
+		expected_requirements: String,
+		/// Active link identity.
+		link_id: String,
+	},
+	/// Check evidence without altering the accepted delivery or dispatching an Agent.
+	CheckInput {
+		/// Consumer.
+		work_id: String,
+		/// Current consumer revision.
+		expected_requirements: String,
+		/// Active link identity.
+		link_id: String,
+		/// Current supplier revision.
+		expected_input_requirements: String,
+		/// Exact accepted upstream Result or answer.
+		evidence: InputEvidence,
+		/// Why this evidence applies.
+		assessment: String,
+	},
+	/// Keep a selected completed reply. This is an explicit user operation.
+	KeepResponse {
+		/// Verified native source and the user's goal.
+		response: KeptResponse,
+	},
+	/// Share the current header with the selected personal Assistant or withdraw access.
+	ShareOverview {
+		/// Exact existing outcome.
+		work_id: String,
+		/// The user's grant never extends to changed requirements.
+		expected_requirements: String,
+		/// The personal Assistant shown to the user.
+		assistant_id: String,
+		/// True to grant the overview, false to withdraw it.
+		shared: bool,
+	},
+	/// Record a question requiring the user's choice before completion.
+	AskDecision {
+		/// Stable question identity.
+		id: String,
+		/// Existing outcome.
+		work_id: String,
+		/// Current requirements identity.
+		expected_requirements: String,
+		/// The choice and its consequences.
+		question: String,
+	},
+	/// Save the user's answer without granting permission for an external action.
+	AnswerDecision {
+		/// Exact pending question.
+		id: String,
+		/// Existing outcome.
+		work_id: String,
+		/// Current requirements identity.
+		expected_requirements: String,
+		/// The local user's answer.
+		answer: String,
+	},
 	/// Save attribution intent before using native spawn or follow-up; creates no executor.
 	PrepareSubagent {
 		/// Native contribution intent, saved before dispatch.
@@ -387,6 +563,16 @@ pub enum WorkCommand {
 		/// New immutable authorized requirements revision.
 		requirements: WorkRequirements,
 	},
+	/// Pause or release Work without changing its independent business state. Only the user can do
+	/// this.
+	SetHold {
+		/// Exact existing Work identity.
+		work_id: String,
+		/// Reject an action on superseded requirements.
+		expected_requirements: String,
+		/// Preserve the blocker and its release condition while paused.
+		held: bool,
+	},
 	/// Set a blocker, cancel, or resume an authorized current Work.
 	SetState {
 		/// Exact existing Work identity.
@@ -395,12 +581,10 @@ pub enum WorkCommand {
 		expected_requirements: String,
 		/// Requested business state; completion uses an assessment.
 		state: WorkState,
-		/// Concrete blocker, hold or cancellation explanation.
+		/// Concrete blocker or cancellation explanation.
 		reason: Option<String>,
-		/// Condition or explicit user release needed to continue.
+		/// Condition needed to clear a blocker.
 		resume_condition: Option<String>,
-		/// An explicit user hold, which only the user can release.
-		user_hold: bool,
 	},
 	/// Add one authorized reference; does not grant whole-conversation access.
 	AddMaterial {

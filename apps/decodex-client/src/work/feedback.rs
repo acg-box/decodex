@@ -1,0 +1,398 @@
+//! User-requested follow-up on accepted evidence. No tool, network or scheduling side effect.
+mod editor;
+mod methods;
+
+use super::{action, actions, body, group, heading, note};
+use crate::Client;
+use decodex_protocol::{
+	AgentActionDto, EntityId,
+	work::{
+		Comparison, FeedbackKind, ReviewPoint, SavedReviewPoint, Work, WorkAcceptance, WorkCommand,
+		WorkFeedback, WorkPortfolio,
+	},
+};
+use nsh_core::prelude::{
+	ClipboardWrite, Element, FluentBuilder, ParentElement, Signal, Styled, View, px,
+	set_clipboard_text, signal, spawn, view, when,
+};
+
+#[derive(Clone)]
+struct Target {
+	owner: EntityId,
+	work_id: String,
+	revision: String,
+	result: String,
+}
+impl Target {
+	fn draft(&self, review: Option<String>) -> super::drafts::Draft {
+		super::drafts::Draft::new(
+			&self.work_id,
+			&self.revision,
+			super::drafts::Form::Feedback { result: self.result.clone(), review },
+		)
+	}
+
+	fn submit(&self, client: Client, command: WorkCommand) {
+		client.action(AgentActionDto::ManageWork { agent_id: self.owner.clone(), command });
+	}
+}
+
+fn verdict(value: Comparison) -> &'static str {
+	match value {
+		Comparison::Met => "Met expectation",
+		Comparison::Missed => "Missed expectation",
+		Comparison::Unknown => "Missing evidence",
+		Comparison::Incomparable => "Not comparable",
+	}
+}
+
+fn preference(client: Client, value: String) -> View {
+	let copied = signal(false);
+	actions()
+		.child(action(
+			move || if copied.get() { "Copied" } else { "Copy preference" },
+			move || {
+				let value = value.clone();
+				spawn(async move {
+					match set_clipboard_text(value).await {
+						ClipboardWrite::Written => {
+							copied.set(true);
+							nsh_core::prelude::set_timeout(
+								std::time::Duration::from_millis(1200),
+								move || copied.set(false),
+							);
+						},
+						ClipboardWrite::Failed => client.error(
+							"Could not copy the preference. Select its text to copy it.".into(),
+						),
+						ClipboardWrite::Requested => {},
+					}
+				});
+			},
+		))
+		.child(note("Saved for this result only. Paste it into a future request to reuse it."))
+}
+
+pub(super) fn outcome(
+	client: Client,
+	entry: &WorkFeedback,
+	original: Option<&ReviewPoint>,
+) -> View {
+	let label = match entry.feedback {
+		FeedbackKind::Outcome { comparison, .. } => verdict(comparison),
+		FeedbackKind::Methods { result, .. } => methods::verdict(result),
+		FeedbackKind::Correction => "Factual correction",
+		FeedbackKind::Preference => "Preference",
+	};
+	view()
+		.gap(px(3.))
+		.child(heading(format!("{label} ({})", entry.observed_on)))
+		.when_some(original, |v, p| {
+			if let Some(m) = p.methods.as_ref() {
+				return v.child(methods::summary(m, &p.expected));
+			}
+			v.child(note(format!("Review planned for {}", p.review_on)))
+				.child(note(format!("Expected: {}", p.expected)).selectable(true))
+		})
+		.child(body(&entry.finding).selectable(true))
+		.children(methods::conclusion(&entry.feedback))
+		.when(entry.feedback == FeedbackKind::Preference, |v| {
+			v.child(preference(client, entry.finding.clone()))
+		})
+		.when_some(entry.source.as_deref(), |v, s| {
+			v.child(note(format!("Source: {s}")).selectable(true))
+		})
+}
+
+pub(super) fn delivery(
+	client: Client,
+	w: &Work,
+	p: &WorkPortfolio,
+	accepted: &WorkAcceptance,
+) -> Option<View> {
+	let owner = EntityId::new(&w.owner_agent_id).ok()?;
+	let revision = &accepted.requirements.id;
+	let mut panel =
+		view().gap(px(6.)).when(p.feedback.iter().any(|f| &f.requirements_id == revision), |v| {
+			v.child(heading("Review history"))
+		});
+	for f in p.feedback.iter().filter(|f| &f.requirements_id == revision) {
+		let original = p.review_points.iter().find(|r| r.feedback_id.as_ref() == Some(&f.id));
+		panel = panel.child(outcome(client, f, original.map(|r| &r.point)));
+		if !matches!(f.feedback, FeedbackKind::Methods { .. }) {
+			panel = panel.child(methods::offer(client, owner.clone(), f, p));
+		}
+	}
+	for item in p
+		.review_points
+		.iter()
+		.filter(|r| &r.point.requirements_id == revision && r.cancelled_at_micros.is_some())
+	{
+		panel = panel.child(
+			note(format!("Cancelled review ({}): {}", item.point.review_on, item.point.expected))
+				.selectable(true),
+		);
+	}
+	let results = accepted
+		.assessment
+		.result_ids
+		.iter()
+		.filter_map(|id| {
+			let result = p.results.iter().find(|r| r.id == *id)?;
+			Some((
+				Target {
+					owner: owner.clone(),
+					work_id: w.id.clone(),
+					revision: revision.clone(),
+					result: id.clone(),
+				},
+				result.summary.clone(),
+			))
+		})
+		.collect::<Vec<_>>();
+	if results.is_empty() {
+		return Some(panel);
+	}
+	Some(panel.child(editor::start(client, results)))
+}
+
+// If a single review is due, the inspector's Compare action can open it
+// directly. Do not compete with a pending user decision or pick between cases.
+fn inspector_review(p: &WorkPortfolio) -> Option<String> {
+	if matches!(p.next, Some(decodex_protocol::work::WorkNext::Decision)) {
+		return None;
+	}
+	let mut due = p.review_points.iter().filter(|r| r.due);
+	let only = due.next()?;
+	due.next().is_none().then(|| only.point.id.clone())
+}
+
+// Put every pending check in reach, even when the original acceptance is older than the detail
+// page.
+pub(super) fn pending(client: Client, w: &Work, p: &WorkPortfolio, due_only: bool) -> Option<View> {
+	let owner = EntityId::new(&w.owner_agent_id).ok()?;
+	let mut panel = group();
+	let mut visible = false;
+	let open = signal(if due_only { inspector_review(p) } else { None });
+	let today = editor::today(client);
+	for saved in p.review_points.iter().filter(|r| {
+		r.feedback_id.is_none() && r.cancelled_at_micros.is_none() && (!due_only || r.due)
+	}) {
+		visible = true;
+		let point = &saved.point;
+		let label = if point.review_on == today {
+			"Review due today".into()
+		} else if saved.due {
+			format!("Review due {}", point.review_on)
+		} else {
+			format!("Review on {}", point.review_on)
+		};
+		let mut row = view().gap(px(5.)).child(heading(label));
+		if point.requirements_id != w.requirements.id {
+			row = row.child(note("This review applies to an earlier delivery."));
+		}
+		let original =
+			p.results.iter().find(|r| r.id == point.result_id).map(|r| r.summary.clone());
+		if let Some(methods) = point.methods.as_ref() {
+			row = row.child(methods::summary(methods, &point.expected));
+			let basis =
+				p.feedback.iter().find(|f| f.id == methods.feedback_id).map(|f| f.finding.clone());
+			row = row.child(background(original, basis));
+		} else {
+			row = row
+				.child(body(&point.expected).selectable(true))
+				.child(original_result(original.as_deref()));
+		}
+		let target = Target {
+			owner: owner.clone(),
+			work_id: w.id.clone(),
+			revision: point.requirements_id.clone(),
+			result: point.result_id.clone(),
+		};
+		panel = panel.child(row.child(check(client, target, saved.clone(), open)));
+	}
+	visible.then_some(panel)
+}
+
+fn original_result(summary: Option<&str>) -> View {
+	let Some(summary) = summary else {
+		return view().child(note(
+			"Open the original delivery before comparing. Its result is outside this page.",
+		));
+	};
+	view().child(note(format!("Original result: {summary}")).selectable(true))
+}
+
+fn background(original: Option<String>, basis: Option<String>) -> View {
+	let open = signal(false);
+	view()
+		.gap(px(4.))
+		.child(actions().child(action(
+			move || if open.get() { "Hide original evidence" } else { "Show original evidence" },
+			move || open.update(|v| *v = !*v),
+		)))
+		.child(when(
+			move || open.get(),
+			move || {
+				original_result(original.as_deref())
+					.gap(px(5.))
+					.when_some(basis.as_deref(), |v, s| {
+						v.child(note(format!("Earlier finding: {s}")).selectable(true))
+					})
+			},
+		))
+}
+
+fn check(
+	client: Client,
+	target: Target,
+	saved: SavedReviewPoint,
+	open: Signal<Option<String>>,
+) -> View {
+	let id = saved.point.id.clone();
+	let toggle = id.clone();
+	let cancel = id.clone();
+	let confirming = signal(false);
+	let save = target.clone();
+	let draft = target.draft(Some(id.clone()));
+	let paired = saved.point.methods.is_some();
+	let editing = nsh_core::prelude::computed(move || open.with(|key| key.as_ref() == Some(&id)));
+	view()
+		.gap(px(4.))
+		.child(when(
+			move || !editing.get(),
+			move || {
+				let toggle = toggle.clone();
+				let cancel = cancel.clone();
+				actions()
+					.child(action(
+						if draft.has_text() {
+							"Resume comparison…"
+						} else if paired {
+							"Record comparison…"
+						} else {
+							"Compare outcome…"
+						},
+						move || {
+							confirming.set(false);
+							open.set(Some(toggle.clone()));
+						},
+					))
+					.child(action("Cancel review…", move || {
+						confirming.set(true);
+						open.set(Some(cancel.clone()));
+					}))
+			},
+		))
+		.child(when(editing, move || {
+			let target = target.clone();
+			let save = save.clone();
+			let review_id = saved.point.id.clone();
+			let close = move || open.set(None);
+			let edit = saved.clone();
+			view()
+				.child(when(
+					move || !confirming.get(),
+					move || editor::compare(client, target.clone(), edit.clone(), close),
+				))
+				.child(when(
+					move || confirming.get(),
+					move || {
+						let save = save.clone();
+						let review_id = review_id.clone();
+						view()
+							.gap(px(5.))
+							.child(note(
+								"This removes the reminder and keeps the original expectation on record.",
+							))
+							.child(
+								actions().child(action("Keep review", close)).child(
+									action("Cancel review", move || {
+										save.submit(
+											client,
+											WorkCommand::CancelReview {
+												work_id: save.work_id.clone(),
+												requirements_id: save.revision.clone(),
+												review_id: review_id.clone(),
+											},
+										)
+									})
+									.disabled(move || client.busy.get()),
+								),
+							)
+					},
+				))
+		}))
+}
+
+#[cfg(test)]
+mod tests {
+	use std::{
+		sync::Arc,
+		time::{Duration, SystemTime},
+	};
+
+	use nsh_core::{
+		ApproxTextEngine, Core, MountItem,
+		clipboard::{ClipboardBackend, MemoryClipboard},
+		element::Root,
+		prelude::*,
+		time::Clock,
+	};
+
+	use super::{Client, preference};
+
+	#[test]
+	fn copying_a_preference_restores_the_label_without_replacing_the_button() {
+		struct Probe;
+		impl Component for Probe {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				preference(Client::new(), "Use original units".into())
+			}
+		}
+		let clock = Clock::manual(SystemTime::UNIX_EPOCH);
+		let _clock = clock.enter();
+		let clipboard = Arc::new(MemoryClipboard::default());
+		let mut core = Core::new(ApproxTextEngine, size(px(512.), px(510.)));
+		core.set_clipboard(Some(clipboard.clone()));
+		core.mount_root(&Root::new::<Probe>(|| ()));
+		let button = core
+			.commit()
+			.unwrap()
+			.items
+			.into_iter()
+			.find_map(|item| match item {
+				MountItem::ViewProps { id, props }
+					if props.accessibility.label.as_deref() == Some("Copy preference") =>
+					Some(id),
+				_ => None,
+			})
+			.unwrap();
+		assert!(core.component_event(button, EventKind::Press, &EventPayload::None));
+		let change = |core: &mut Core<_>| {
+			for _ in 0..3 {
+				core.run_component_tasks();
+				if let Some(batch) = core.commit() {
+					for item in batch.items {
+						match item {
+							MountItem::AccessibilityLabel { id, label } if id == button =>
+								return label,
+							MountItem::ViewProps { id, props } if id == button =>
+								return props.accessibility.label,
+							_ => {},
+						}
+					}
+				}
+			}
+			None
+		};
+		assert_eq!(change(&mut core).as_deref(), Some("Copied"));
+		assert_eq!(clipboard.text().as_deref(), Some("Use original units"));
+		core.run_component_tasks();
+		clock.advance_to(clock.now() + Duration::from_secs(2));
+		assert_eq!(change(&mut core).as_deref(), Some("Copy preference"));
+	}
+}

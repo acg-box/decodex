@@ -2,6 +2,7 @@
 use std::future::Future;
 
 use crate::agent_usage_estimate::Source;
+use decodex_codex::app_server_client::ProviderRecovery;
 use decodex_database::SqliteStore;
 use decodex_protocol::{EntityId, WireText};
 
@@ -25,7 +26,7 @@ where
 		return decodex_protocol::AgentModelSettingsResult::Unavailable;
 	};
 	let response = before.client.thread_model_settings(&before.key.thread, guard.clone()).await;
-	let mismatch = before.client.refresh_provider_mismatch(&before.key.thread).await;
+	let recovery = before.client.provider_recovery(&before.key.thread).await;
 
 	if !guard.is_live()
 		|| source().await.is_none_or(|after| after.key != before.key)
@@ -34,35 +35,47 @@ where
 		return decodex_protocol::AgentModelSettingsResult::Unavailable;
 	}
 
-	let Ok(mismatch) = mismatch else {
+	let Ok(recovery) = recovery else {
 		return decodex_protocol::AgentModelSettingsResult::Unavailable;
 	};
-
-	if let Some(mismatch) = mismatch {
-		let (
-			Ok(work_id),
-			Ok(thread_id),
-			Ok(account_id),
-			Ok(model_provider),
-			Ok(current_model_provider),
-		) = (
-			EntityId::new(before.key.work),
-			EntityId::new(before.key.thread),
-			EntityId::new(before.key.account.as_str().to_owned()),
-			WireText::new(mismatch.model_provider),
-			WireText::new(mismatch.current_model_provider),
-		)
-		else {
-			return decodex_protocol::AgentModelSettingsResult::Unavailable;
-		};
-
-		return decodex_protocol::AgentModelSettingsResult::ProviderMismatch {
-			work_id,
-			thread_id,
-			account_id,
-			model_provider,
-			current_model_provider,
-		};
+	let (Ok(work_id), Ok(thread_id), Ok(account_id)) = (
+		EntityId::new(before.key.work),
+		EntityId::new(before.key.thread),
+		EntityId::new(before.key.account.as_str()),
+	) else {
+		return decodex_protocol::AgentModelSettingsResult::Unavailable;
+	};
+	match recovery {
+		Some(ProviderRecovery::Fork { model_provider, current_model_provider }) => {
+			let (Ok(model_provider), Ok(current_model_provider)) =
+				(WireText::new(model_provider), WireText::new(current_model_provider))
+			else {
+				return decodex_protocol::AgentModelSettingsResult::Unavailable;
+			};
+			return decodex_protocol::AgentModelSettingsResult::ProviderMismatch {
+				work_id,
+				thread_id,
+				account_id,
+				model_provider,
+				current_model_provider,
+			};
+		},
+		Some(ProviderRecovery::Unavailable { model_provider, required_model_provider }) => {
+			let (Ok(model_provider), Ok(required_model_provider)) = (
+				WireText::new(model_provider),
+				required_model_provider.map(WireText::new).transpose(),
+			) else {
+				return decodex_protocol::AgentModelSettingsResult::Unavailable;
+			};
+			return decodex_protocol::AgentModelSettingsResult::ProviderUnavailable {
+				work_id,
+				thread_id,
+				account_id,
+				model_provider,
+				required_model_provider,
+			};
+		},
+		None => {},
 	}
 
 	let settings = match response {
@@ -71,22 +84,11 @@ where
 		Err(_) => return decodex_protocol::AgentModelSettingsResult::Unavailable,
 	};
 	let service_tier = settings.service_tier.as_ref().and_then(|s| WireText::new(s.clone()).ok());
-	let (
-		Ok(work_id),
-		Ok(thread_id),
-		Ok(account_id),
-		Ok(model),
-		Ok(reasoning_effort),
-		Ok(model_provider),
-	) = (
-		EntityId::new(before.key.work),
-		EntityId::new(before.key.thread),
-		EntityId::new(before.key.account.as_str().to_owned()),
+	let (Ok(model), Ok(reasoning_effort), Ok(model_provider)) = (
 		settings.model.map(WireText::new).transpose(),
 		settings.reasoning_effort.map(WireText::new).transpose(),
 		settings.model_provider.map(WireText::new).transpose(),
-	)
-	else {
+	) else {
 		return decodex_protocol::AgentModelSettingsResult::Unavailable;
 	};
 

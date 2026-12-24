@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Sequence
 
 
-HEADLESS_EXCLUDED_PACKAGE = "decodex-gpui"
+HEADLESS_EXCLUDED_PACKAGE = "decodex-client"
 
 
 def workspace_package_names(root: Path) -> list[str]:
@@ -98,7 +98,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 	parser.add_argument(
 		"--headless",
 		action="store_true",
-		help="exclude only decodex-gpui from the workspace lint",
+		help="exclude only decodex-client from the workspace lint",
 	)
 	return parser.parse_args(argv)
 

@@ -102,7 +102,7 @@ args = [
 	"--all-targets",
 	"--workspace",
 	"--exclude",
-	"decodex-gpui",
+	"decodex-client",
 ]
 command = "cargo"
 
@@ -239,22 +239,20 @@ args = [
 	"unittest",
 	"tests/scripts/test_audit_node_lock.py",
 	"tests/scripts/test_cli_diagnostics_runner.py",
+	"tests/scripts/test_desktop_benchmark.py",
 	"tests/scripts/test_gate_contract.py",
 	"tests/scripts/test_install_decodex_app.py",
 	"tests/scripts/test_vstyle_audit.py",
 ]
 command = "python3"
 
-# Keep test, example, and benchmark coverage without forcing diagnostic test harnesses.
 [tasks.test-rust]
 args = [
 	"nextest",
 	"run",
 	"--locked",
 	"--workspace",
-	"--tests",
-	"--examples",
-	"--benches",
+	"--all-targets",
 	"--all-features",
 ]
 command = "cargo"
@@ -265,14 +263,16 @@ args = [
 	"run",
 	"--locked",
 	"--workspace",
-	"--tests",
-	"--examples",
-	"--benches",
+	"--all-targets",
 	"--all-features",
 	"--exclude",
-	"decodex-gpui",
+	"decodex-client",
 ]
 command = "cargo"
+
+[tasks.benchmark]
+args    = ["scripts/macos/benchmark.py", "${@}"]
+command = "python3"
 
 [tasks.test-native-voice]
 args    = ["scripts/macos/run_native_voice_tests.py"]

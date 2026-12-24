@@ -1,0 +1,999 @@
+//! The workspace is one retained NSH window. Geometry changes clip the existing sidebar.
+#[cfg(feature = "desktop-benchmark")] pub(crate) mod benchmark;
+
+mod panes;
+use panes::{Pane, Panels, divider, extent};
+
+use nsh_core::{
+	GlassEffect,
+	desktop::{CloseReason, TitleBarOptions, TitleBarStyle, WindowAttributes},
+	element::desktop,
+	prelude::{
+		AccessibilityRole, AccessibilityState, Accessible, Bounds, Element, Interactive,
+		IntoElement, MacOsBackdrop, MacOsBackdropBlending, MacOsBackdropMaterial, Memo, MouseEvent,
+		ParentElement, Points, Signal, Styled, View, computed, dark, dynamic, effect, global,
+		on_key, point, px, rgb, rgba, set_timeout, signal, size, text, untracked, view, when,
+	},
+};
+
+use crate::{
+	Client, Section, composer, icon, islands, requests,
+	settings::{self, Material},
+	sidebar, startup, tabs, timeline, work,
+};
+
+const RAIL: f32 = 40.;
+
+const MOTION: u64 = 200;
+
+pub(crate) fn material(surface: View, kind: Material, clear: bool) -> View {
+	if kind == Material::ClassicGlass {
+		return surface.overflow_hidden().child(classic(2));
+	}
+	let mut fallback = MacOsBackdrop::default();
+	fallback.material = match kind {
+		Material::Thin => MacOsBackdropMaterial::Sidebar,
+		_ => MacOsBackdropMaterial::Popover,
+	};
+	// Explicit macOS backdrops take precedence over NSGlassEffectView in NSH.
+	match kind {
+		Material::LiquidGlass => surface.backdrop_blur(px(20.)).glass_effect(if clear {
+			GlassEffect::Clear
+		} else {
+			GlassEffect::Regular
+		}),
+		_ => surface.macos_backdrop(Some(fallback)),
+	}
+}
+
+// Tint only the material. Text, selection, and controls keep their normal opacity.
+pub(crate) fn classic(surface: usize) -> View {
+	let mut backdrop = MacOsBackdrop::default();
+	backdrop.material = if surface == 0 {
+		MacOsBackdropMaterial::UnderWindowBackground
+	} else {
+		MacOsBackdropMaterial::Popover
+	};
+	backdrop.blending = MacOsBackdropBlending::BehindWindow;
+	backdrop.state = nsh_core::MacOsBackdropState::Active;
+	view()
+		.absolute()
+		.inset_0()
+		.macos_backdrop(Some(backdrop))
+		.opacity(move || settings::frost_opacity(surface))
+}
+
+fn reduced() -> bool {
+	settings::reduced_motion()
+}
+fn motion() -> f32 {
+	if reduced() { 0. } else { MOTION as f32 }
+}
+
+pub(crate) fn window(client: Client) -> impl IntoElement {
+	let mut title = TitleBarOptions::default();
+	title.style = TitleBarStyle::Hidden;
+	title.height = Some(px(40.));
+	title.controls_offset = Some(point(px(13.), px(13.)));
+	let mut attributes = WindowAttributes::default();
+	attributes.title_bar = Some(title);
+	attributes.min_size = Some(Some(size(px(480.), px(360.))));
+	attributes.transparent = Some(true);
+	attributes.close_on_press = Some(false);
+	desktop::window()
+		.id("workspace")
+		.title("Decodex".to_owned())
+		.default_size(size(px(1280.), px(850.)))
+		.restore_bounds(std::env::var_os("DECODEX_CLIENT_PROFILE").is_none())
+		.attributes(attributes)
+		.open(client.visible)
+		.on_close_press(move |reason| {
+			if reason == CloseReason::Shortcut && is_settings(client.section.get_untracked()) {
+				close_settings(client)
+			} else {
+				composer::voice::stop(client);
+				client.visible.set(false);
+				client.window.replace(None);
+			}
+		})
+		.on_open_change(move |e| {
+			client.visible.set(e.open);
+			if !e.open {
+				composer::voice::stop(client);
+				client.window.replace(None);
+			}
+		})
+		.content(move || {
+			client.window.replace(Some(desktop::current_window()));
+			shell(client)
+		})
+}
+
+#[derive(Clone, Default)]
+struct NarrowPreview(bool);
+
+pub(crate) fn apply_panel_defaults(sidebar: u16, dock: u16) {
+	global::<Panels>().update(|p| {
+		p.left = f32::from(sidebar.clamp(160, 480));
+		p.right = p.left;
+		p.bottom = f32::from(dock.clamp(120, 480));
+	});
+}
+
+pub(crate) fn inspecting_agents(client: Client) -> bool {
+	let panels = global::<Panels>().get();
+	match client.surface.get() {
+		Section::Work => true,
+		Section::Chat =>
+			!panels.expanded
+				&& (panels.show_right || panels.show_bottom || client.browser.is_browsing()),
+		_ => false,
+	}
+}
+
+pub(crate) fn chat_expanded() -> bool {
+	global::<Panels>().get().expanded
+}
+
+pub(crate) fn toggle_chat_expansion(client: Client) {
+	if client.section.get_untracked() == Section::Chat {
+		global::<Panels>().update(|p| {
+			p.expanded = !p.expanded;
+			p.dock_expanded = false;
+			p.focused = None;
+		})
+	}
+}
+
+pub(crate) fn toggle_sidebar(client: Client) {
+	if global::<Panels>().get_untracked().expanded {
+		global::<Panels>().update(|p| p.expanded = false);
+		client.collapsed.set(false);
+		return;
+	}
+	if client.window.get().and_then(|w| w.state()).is_some_and(|s| {
+		global::<Panels>().get_untracked().narrow(
+			s.content_bounds.size.width.0,
+			matches!(client.surface.get_untracked(), Section::Chat | Section::Work),
+		)
+	}) {
+		global::<NarrowPreview>().update(|v| v.0 = !v.0);
+	} else {
+		client.collapsed.update(|value| *value = !*value);
+	}
+}
+
+fn is_settings(section: Section) -> bool {
+	matches!(section, Section::Settings | Section::Accounts)
+}
+
+pub(crate) fn close_settings(client: Client) {
+	if is_settings(client.section.get_untracked()) {
+		client.section.set(client.surface.get_untracked());
+	}
+}
+
+fn settings_dialog(client: Client) -> impl IntoElement {
+	when(
+		move || is_settings(client.section.get()),
+		move || {
+			dialog(
+				"Settings",
+				Dialog::Settings,
+				move || close_settings(client),
+				settings::panel(client),
+			)
+		},
+	)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Dialog {
+	Settings,
+	Report,
+	Catalog,
+	Palette,
+	Notice,
+}
+
+pub(crate) fn dialog(
+	title: &'static str,
+	size: Dialog,
+	close: impl Fn() + Copy + 'static,
+	content: impl IntoElement,
+) -> impl IntoElement {
+	// The workspace binds Escape for its floating panes. A dialog without a focused
+	// input must take precedence too. Settings handles its own nested shortcuts.
+	if !matches!(size, Dialog::Settings) {
+		on_key("escape", move |_| close());
+	}
+	let radius = if matches!(size, Dialog::Palette | Dialog::Notice) { 12. } else { 18. };
+	nsh_core::element::modal()
+		.animation(|| {
+			if reduced() { nsh_core::ModalAnimation::None } else { nsh_core::ModalAnimation::Fade }
+		})
+		.label(title)
+		.close_on_escape(!matches!(size, Dialog::Settings))
+		.on_cancel(close)
+		.child(
+			view()
+				.size_full()
+				.items_center()
+				.justify_center()
+				.child(
+					view()
+						.absolute()
+						.inset_0()
+						.bg(|| {
+							rgba(if dark() {
+								(settings::canvas() << 8) | 0x52
+							} else {
+								(settings::ink() << 8) | 0x1f
+							})
+						})
+						.on_press(close),
+				)
+				.child(
+					view()
+						.w(move || {
+							px((nsh_core::element::window().width.0 - 48.).min(
+								if matches!(size, Dialog::Palette | Dialog::Notice) {
+									544.
+								} else {
+									1000.
+								},
+							))
+						})
+						.h(move || {
+							let height = nsh_core::element::window().height.0;
+							px((height - 72.).min(match size {
+								Dialog::Settings | Dialog::Report => 720.,
+								Dialog::Catalog => (height * 0.62).clamp(352., 480.),
+								Dialog::Palette => 420.,
+								Dialog::Notice => 200.,
+							}))
+						})
+						.rounded(px(radius))
+						.overflow_hidden()
+						.child(dynamic(move || {
+							material(
+								view().absolute().inset_0().rounded(px(radius)),
+								settings::overlay_material(),
+								settings::overlay_clear_glass(),
+							)
+						}))
+						.child(
+							view()
+								.absolute()
+								.inset_0()
+								.bg(|| rgba(settings::palette().dialog_tint)),
+						)
+						.child(content),
+				),
+		)
+}
+
+fn bind_preview(
+	client: Client,
+	preview: Signal<bool>,
+	hovering: Signal<bool>,
+	docked: Memo<bool>,
+	expanded: Memo<bool>,
+) {
+	let pinned = global::<NarrowPreview>();
+	on_key("escape", move |_| {
+		if !is_settings(client.section.get_untracked()) && !islands::dismiss() {
+			if expanded.get_untracked() {
+				toggle_chat_expansion(client);
+			}
+			pinned.set(NarrowPreview(false));
+			preview.set(false);
+		}
+	});
+	effect(move || {
+		let collapsed = client.collapsed.get();
+		settings::preference("SidebarCollapsed", Some(if collapsed { "true" } else { "false" }));
+	});
+	effect(move || {
+		// Entering the full sidebar must not count as hovering the rail that
+		// replaces it when an inspector opens in a tiled window.
+		docked.get();
+		client.collapsed.get();
+		pinned.set(NarrowPreview(false));
+		preview.set(false);
+		hovering.set(false);
+	});
+	effect(move || {
+		if hovering.get() && !docked.get() {
+			set_timeout(crate::motion::HOVER_DELAY, move || {
+				if hovering.get_untracked() && !docked.get_untracked() {
+					preview.set(true)
+				}
+			});
+		} else {
+			preview.set(false)
+		}
+	});
+}
+
+// Closing releases the layout slot immediately. Keep the glass finish until the
+// visible panel reaches its resting edge, including during a reversed transition.
+fn floating_finish(
+	open: Memo<bool>,
+	floating: impl Fn() -> bool + 'static,
+	width: Signal<f32>,
+	base: f32,
+) -> Signal<bool> {
+	let finish = signal(false);
+	effect(move || {
+		if open.get() {
+			finish.set(floating());
+		} else if width.get() <= base {
+			finish.set(false);
+		}
+	});
+	finish
+}
+
+fn navigation(
+	client: Client,
+	sidebar_width: Signal<f32>,
+	finish: Signal<bool>,
+	hovering: Signal<bool>,
+	left: impl Fn() -> f32 + Copy + 'static,
+) -> View {
+	view()
+		.absolute()
+		.top(px(4.))
+		.bottom(px(8.))
+		.left(px(8.))
+		.rounded(px(16.))
+		.w(move || px(sidebar_width.get()))
+		.overflow_hidden()
+		.on_mouse_up(|_: &MouseEvent| panes::focus(Some(Pane::Navigation)))
+		.on_mouse_enter(move |_: &MouseEvent| hovering.set(true))
+		.on_mouse_leave(move |_: &MouseEvent| hovering.set(false))
+		.child(dynamic(move || {
+			let overlay = finish.get();
+			let v = view().absolute().inset_0().rounded(px(16.));
+			if overlay {
+				material(v, settings::overlay_material(), settings::overlay_clear_glass())
+			} else {
+				v.bg(rgba(if dark() { 0xffffff07 } else { 0x38405109 }))
+			}
+		}))
+		.child(view().h_full().w(move || px(left())).child(sidebar::panel(
+			client,
+			computed(move || ((sidebar_width.get() - RAIL) / (left() - RAIL)).clamp(0., 1.)),
+		)))
+}
+
+pub(crate) fn dock_visible(client: Client) -> bool {
+	let state = global::<Panels>().get();
+	state.show_bottom
+		&& !state.expanded
+		&& match client.surface.get() {
+			Section::Work => true,
+			Section::Chat => !client.browser.reading(),
+			_ => false,
+		}
+}
+
+fn shell(client: Client) -> View {
+	let reports = crate::work::files::Reader::install();
+	islands::install(client);
+	panes::bind(client);
+	crate::menu::search_keys(client);
+	on_key("mod+2", move |_| {
+		client.search.set(false);
+		client.section.set(Section::Chat)
+	});
+	settings::observe_recaps(client);
+	effect(move || {
+		let selected = client.section.get();
+		if !is_settings(selected) && client.surface.get_untracked() != selected {
+			client.surface.set(selected);
+		}
+	});
+	let preview = signal(false);
+	let hovering = signal(false);
+	let panels = global::<Panels>();
+	let width = move || nsh_core::element::window().width.0;
+	let left = move || panels.get().left.min(width() - 16.);
+	let has_panels =
+		computed(move || matches!(client.surface.get(), Section::Chat | Section::Work));
+	let narrow = computed(move || panels.get().narrow(width(), has_panels.get()));
+	let expanded = computed(move || client.surface.get() == Section::Chat && chat_expanded());
+	let pinned = global::<NarrowPreview>();
+	let docked = computed(move || !client.collapsed.get() && !narrow.get());
+	let right = computed(move || {
+		let forced = narrow.get() && pinned.get().0 && !preview.get();
+		!expanded.get()
+			&& has_panels.get()
+			&& panels.get().show_right
+			&& !(forced && panels.get().right_slot(width(), docked.get()) == 0.)
+	});
+	work::overview::install(client, right);
+	let right_slot =
+		computed(
+			move || if right.get() { panels.get().right_slot(width(), docked.get()) } else { 0. },
+		);
+	let floating = computed(move || preview.get() || (narrow.get() && pinned.get().0));
+	let open = computed(move || docked.get() || floating.get());
+	bind_preview(client, preview, hovering, docked, expanded);
+	let sidebar_width = extent(move || {
+		if expanded.get() {
+			0.
+		} else if open.get() {
+			left()
+		} else {
+			RAIL
+		}
+	});
+	let left_slot = extent(move || {
+		if expanded.get() {
+			8.
+		} else if docked.get() {
+			left() + 16.
+		} else {
+			RAIL + 16.
+		}
+	});
+	let right_width =
+		extent(move || if right.get() { panels.get().overview_width(width()) } else { 0. });
+	let right_reserve = extent(move || right_slot.get() + 8.);
+	let slots = computed(move || panes::reserved(width(), left_slot.get(), right_reserve.get()));
+	let left_space = computed(move || slots.get().0);
+	let right_space = computed(move || slots.get().1);
+	let compact = computed(move || !open.get() && sidebar_width.get() <= RAIL);
+	effect(move || client.compact.set(compact.get()));
+	let toggle = move || toggle_sidebar(client);
+	let finish =
+		floating_finish(open, move || floating.get() && !docked.get(), sidebar_width, RAIL);
+	let panel = navigation(client, sidebar_width, finish, hovering, left);
+
+	let arrival = crate::cloudlet::Arrival::new(true, move || {
+		client.snapshot.with(Option::is_none)
+			&& (client.connecting.get() || client.connected.get())
+			&& client.connection_error.with(Option::is_none)
+			&& client.alert.with(Option::is_none)
+	});
+	let content = destination(client, left_space, right_space);
+	let collaboration = inspector(client, right, right_slot, right_width);
+	view()
+		.size_full()
+		.font_family(settings::font_family)
+		.text_size(px(12.5))
+		.line_height(px(19.))
+		.text_color(|| rgb(settings::ink()))
+		.relative()
+		.overflow_hidden()
+		.child(backdrop())
+		.child(
+			arrival.reveal(
+				view().flex_1().min_h_0().child(header(client, toggle)).child(
+					view()
+						.flex_row()
+						.flex_1()
+						.min_h_0()
+						.relative()
+						.child(content)
+						.child(collaboration)
+						.child(when(
+							move || right.get(),
+							move || divider(Pane::Collaboration, right_width),
+						))
+						.child(panel)
+						.child(when(
+							move || !expanded.get() && docked.get(),
+							move || divider(Pane::Navigation, sidebar_width),
+						)),
+				),
+			),
+		)
+		.child(arrival.feedback())
+		.child(settings_dialog(client))
+		.child(sidebar::search(client))
+		.child(crate::work::keep::dialog(client))
+		.child(reports.dialog(client))
+}
+
+fn destination(client: Client, left_space: Memo<f32>, right_space: Memo<f32>) -> View {
+	view()
+		.flex_1()
+		.min_h_0()
+		.min_w_0()
+		.ml(move || px(left_space.get()))
+		.mr(move || px(right_space.get()))
+		.child(alerts(client))
+		.child(when(
+			move || client.surface.get() != Section::Chat && composer::voice::in_background(client),
+			move || composer::voice::background_controls(client),
+		))
+		.child(dynamic(move || {
+			let section = client.surface.get();
+			if section == Section::Chat
+				&& let Some(reader) = client.browser.reader(client)
+			{
+				return reader;
+			}
+			untracked(move || match section {
+				Section::Chat | Section::Work =>
+					split(client, section, left_space, right_space).into_element(),
+				section => work::panel(client, section).into_element(),
+			})
+		}))
+}
+
+fn inspector(
+	client: Client,
+	right: Memo<bool>,
+	right_slot: Memo<f32>,
+	right_width: Signal<f32>,
+) -> View {
+	let panels = global::<Panels>();
+	let width = move || nsh_core::element::window().width.0;
+	let finish = floating_finish(right, move || right_slot.get() == 0., right_width, 0.);
+	view()
+		.absolute()
+		.top(px(4.))
+		.bottom(px(8.))
+		.right(px(8.))
+		.w(move || px(right_width.get()))
+		.rounded(px(16.))
+		.overflow_hidden()
+		.child(when(
+			move || right.get() || right_width.get() > 0.,
+			move || {
+				view()
+					.h_full()
+					.w(move || px(panels.get().overview_width(width())))
+					.child(dynamic(move || {
+						let surface = view().absolute().inset_0().rounded(px(16.));
+						if finish.get() {
+							material(
+								surface,
+								settings::overlay_material(),
+								settings::overlay_clear_glass(),
+							)
+						} else {
+							surface.bg(rgba(if dark() { 0xffffff09 } else { 0x38405109 }))
+						}
+					}))
+					.on_mouse_up(|_: &MouseEvent| panes::focus(Some(Pane::Collaboration)))
+					.child(work::inspector(client))
+			},
+		))
+}
+
+fn backdrop() -> View {
+	view()
+		.absolute()
+		.inset_0()
+		.child(dynamic(|| {
+			let mut backdrop = MacOsBackdrop::default();
+			backdrop.material = MacOsBackdropMaterial::WindowBackground;
+			backdrop.blending = MacOsBackdropBlending::BehindWindow;
+			let v = view().absolute().inset_0();
+			match settings::window_material() {
+				Material::LiquidGlass =>
+					v.backdrop_blur(px(20.)).glass_effect(if settings::clear_glass() {
+						GlassEffect::Clear
+					} else {
+						GlassEffect::Regular
+					}),
+				Material::Thin => {
+					backdrop.material = MacOsBackdropMaterial::Sidebar;
+					v.macos_backdrop(Some(backdrop))
+				},
+				Material::ClassicGlass => classic(0),
+			}
+		}))
+		.child(view().absolute().inset_0().bg(|| {
+			let colors = settings::palette();
+			let tint = rgba(colors.shell_material);
+			match settings::window_material() {
+				Material::Thin => rgb(colors.canvas).blend(tint),
+				// NSGlassEffectView supplies the backdrop. Only tint the
+				// glass, keeping the reading plane and control ink separate.
+				Material::LiquidGlass if !dark() && !settings::clear_glass() => tint.alpha(0.57),
+				_ if dark() && colors.canvas == 0x141a24 => rgba(0x1b2231b0),
+				_ if dark() => tint.alpha(0.69),
+				_ => tint.alpha(0.35),
+			}
+		}))
+}
+
+fn work_progress(
+	client: Client,
+	progress: Signal<f32>,
+	progress_height: Signal<f32>,
+) -> impl IntoElement {
+	// Opening the graph unmounts the panel, but does not change the user's choice.
+	let progress_expanded = signal(false);
+	when(
+		move || progress.get() > 0.,
+		move || {
+			view()
+				.flex_none()
+				.overflow_hidden()
+				.max_h(move || {
+					if progress.get() < 1. {
+						px(progress_height.get() * progress.get())
+					} else {
+						nsh_core::element::window().height
+					}
+				})
+				.child(
+					view()
+						.flex_none()
+						.on_layout(move |b: &Bounds<Points>| progress_height.set(b.size.height.0))
+						.child(islands::progress(client, progress_expanded)),
+				)
+		},
+	)
+}
+
+fn split(client: Client, section: Section, left: Memo<f32>, right: Memo<f32>) -> View {
+	let panels = global::<Panels>();
+	let docked = computed(move || dock_visible(client));
+	let clearance = signal(if section == Section::Work { 0. } else { 108_f32 });
+	let progress_height = signal(0_f32);
+	let request_height = signal(0_f32);
+	let bottom = move || {
+		panes::dock_height(
+			nsh_core::element::window().height.0,
+			panels.get().bottom,
+			clearance.get()
+				+ if docked.get() { 0. } else { progress_height.get() }
+				+ request_height.get(),
+		)
+	};
+	let available = signal(0_f32);
+	let full = computed(move || docked.get() && dock_expanded());
+	let dock_size = move || {
+		if full.get() {
+			(available.get() - clearance.get() - request_height.get()).max(0.)
+		} else {
+			bottom()
+		}
+	};
+	let dock_height = extent(move || if docked.get() { dock_size() } else { 0. });
+	let frame = view()
+		.flex_1()
+		.min_w_0()
+		.min_h_0()
+		.overflow_hidden()
+		.bg(|| {
+			let colors = settings::palette();
+			match settings::window_material() {
+				Material::Thin if dark() && colors.canvas == 0x141a24 =>
+					rgba(colors.content_material),
+				Material::Thin if dark() => rgba(0xffffff06),
+				Material::Thin => rgba(colors.surface_overlay_material).alpha(0.69),
+				_ => rgba(colors.agent_chat_overlay).alpha(0.055),
+			}
+		})
+		.on_layout(move |bounds: &Bounds<Points>| available.set(bounds.size.height.0))
+		.child(
+			view()
+				.flex_none()
+				.relative()
+				.overflow_hidden()
+				.h(move || px(dock_height.get()))
+				.child(when(
+					move || docked.get() || dock_height.get() > 0.,
+					move || {
+						view()
+							.w_full()
+							.flex_none()
+							.h(move || px(dock_size()))
+							.pt(px(4.))
+							.pb(move || px(if full.get() { 0. } else { 4. }))
+							.on_mouse_up(|_: &MouseEvent| panes::focus(Some(Pane::Dock)))
+							.child(work::dock(client))
+					},
+				))
+				.child(when(move || !full.get(), move || divider(Pane::Dock, dock_height))),
+		);
+	let reader = view()
+		.flex_1()
+		.min_h_0()
+		.min_w_0()
+		.overflow_hidden()
+		.accessibility_elements_hidden(full)
+		.on_mouse_up(|_: &MouseEvent| panes::focus(None));
+	if section == Section::Work {
+		return frame.child(reader.child(work::panel(client, section)));
+	}
+	let offset = computed(move || {
+		panes::column_inset(nsh_core::element::window().width.0, left.get(), right.get())
+	});
+	let empty = computed(move || composer::empty(client));
+	// Clip progress as the Dock opens. Hiding it first would briefly grow the
+	// list, putting a reader near the end back into automatic end following.
+	let progress = extent(move || if docked.get() { 0. } else { 1. });
+	let column = move || {
+		view()
+			.min_w_0()
+			.mr(move || px(offset.get().max(0.)))
+			.ml(move || px((-offset.get()).max(0.)))
+	};
+	frame
+		.child(
+			reader.child(tabs::panel(client)).child(
+				view().flex_1().min_h_0().overflow_hidden().child(
+					when(
+						move || empty.get(),
+						move || column().flex_1().child(composer::welcome(client)),
+					)
+					.otherwise(move || timeline::panel(client, offset)),
+				),
+			),
+		)
+		.child(
+			column()
+				.flex_none()
+				.on_mouse_up(|_: &MouseEvent| panes::focus(None))
+				.child(
+					view()
+						.flex_none()
+						.on_layout(move |b: &Bounds<Points>| request_height.set(b.size.height.0))
+						.child(requests::panel(client))
+						.child(crate::prompt::panel(client)),
+				)
+				.child(work_progress(client, progress, progress_height))
+				.child(
+					view()
+						.flex_none()
+						.on_layout(move |b: &Bounds<Points>| clearance.set(b.size.height.0))
+						.child(composer::panel(client)),
+				),
+		)
+}
+
+fn tile(name: &'static str, label: &'static str, click: impl Fn() + 'static) -> View {
+	let size = if matches!(name, "sidebar" | "graph" | "agents") { 20. } else { 16. };
+	view()
+		.w(px(24.))
+		.h(px(24.))
+		.items_center()
+		.justify_center()
+		.role(AccessibilityRole::Button)
+		.label(label)
+		.focusable(true)
+		.tooltip(view().px(px(8.)).py(px(6.)).child(text(label).text_size(px(12.))))
+		.cursor_pointer()
+		.rounded(px(5.))
+		.transition_colors()
+		.duration(motion)
+		.ease_out()
+		.hover(|v| v.bg(rgba(0x8897ad35)))
+		.focus_visible(|v| v.bg(rgba(0x719bdf60)))
+		.child(dynamic(move || icon(name, size, settings::muted)))
+		.on_press(click)
+}
+
+fn group() -> View {
+	view()
+		.h(px(28.))
+		.flex_none()
+		.flex_row()
+		.items_center()
+		.px(px(4.))
+		.gap(px(4.))
+		.rounded(px(8.))
+		.bg(|| rgb(settings::palette().topbar_material >> 8))
+		.border(px(1.))
+		.border_color(|| rgba(if dark() { 0xffffff12 } else { 0x00000012 }))
+}
+
+pub(crate) fn panel_surface(client: Client) {
+	if client.surface.get_untracked() != Section::Work {
+		client.section.set(Section::Chat);
+	} else {
+		client.section.set(Section::Work);
+	}
+}
+
+pub(crate) fn reveal_work() {
+	global::<Panels>().update(|p| p.dock_expanded = false);
+}
+
+pub(crate) fn toggle_overview(client: Client) {
+	panel_surface(client);
+	global::<Panels>().update(|p| {
+		p.expanded = false;
+		p.show_right = !p.show_right
+	})
+}
+
+pub(crate) fn dock_expanded() -> bool {
+	global::<Panels>().get().dock_expanded
+}
+pub(crate) fn expand_dock() {
+	global::<Panels>().update(|p| {
+		p.expanded = false;
+		p.show_bottom = true;
+		p.dock_expanded = !p.dock_expanded;
+	})
+}
+pub(crate) fn show_graph(client: Client) {
+	panel_surface(client);
+	global::<NarrowPreview>().set(NarrowPreview(false));
+	global::<Panels>().update(|p| {
+		p.expanded = false;
+		p.show_bottom = true;
+		p.dock_expanded = true;
+	});
+}
+
+pub(crate) fn examine_graph() {
+	global::<NarrowPreview>().set(NarrowPreview(false));
+	global::<Panels>().update(|p| {
+		p.expanded = false;
+		p.show_right = true;
+	})
+}
+pub(crate) fn toggle_dock(client: Client) {
+	panel_surface(client);
+	global::<Panels>().update(|p| {
+		p.expanded = false;
+		p.dock_expanded = false;
+		p.show_bottom = !p.show_bottom
+	})
+}
+
+fn header(client: Client, toggle: impl Fn() + 'static) -> View {
+	let enabled = |can: Signal<bool>| move || if can.get() { 1. } else { 0.25_f32 };
+	let status = signal(false);
+	let panels = global::<Panels>();
+	let navigation = move || !chat_expanded() && !client.compact.get();
+	let graph = move || !chat_expanded() && panels.get().show_bottom;
+	let collaboration = move || !chat_expanded() && panels.get().show_right;
+	let selected = || rgba(if dark() { 0xffffff0c } else { 0x0000000c });
+	view()
+		.h(px(40.))
+		.flex_none()
+		.flex_row()
+		.items_center()
+		.pl(px(4.))
+		.pr(px(8.))
+		.window_drag(true)
+		.z_index(20)
+		.child(
+			group()
+				.pl(px(78.))
+				.gap(px(0.))
+				.child(
+					tile("sidebar", "Toggle sidebar", toggle)
+						.mr(px(6.))
+						.accessibility_state(move || AccessibilityState {
+							expanded: Some(navigation()),
+							..Default::default()
+						})
+						.bg(move || if navigation() { selected() } else { rgba(0) })
+						.opacity(move || if navigation() { 1_f32 } else { 0.55 }),
+				)
+				.child(
+					tile("back", "Back", move || client.travel(false))
+						.opacity(move || if client.back_available() { 1. } else { 0.25_f32 }),
+				)
+				.child(
+					tile("forward", "Forward", move || client.travel(true))
+						.opacity(enabled(client.can_forward)),
+				),
+		)
+		.child(
+			view()
+				.flex_1()
+				.min_w_0()
+				.h_full()
+				.ml(px(12.))
+				.mr(px(47.))
+				.child(islands::title(client)),
+		)
+		.child(
+			group()
+				.child(
+					tile("graph", "Toggle Agents Dock (⌘J)", move || toggle_dock(client))
+						.accessibility_state(move || AccessibilityState {
+							expanded: Some(graph()),
+							..Default::default()
+						})
+						.bg(move || if graph() { selected() } else { rgba(0) })
+						.opacity(move || if graph() { 1_f32 } else { 0.65 }),
+				)
+				.child(
+					tile("agents", "Up next (⌘B)", move || toggle_overview(client))
+						.accessibility_state(move || AccessibilityState {
+							expanded: Some(collaboration()),
+							..Default::default()
+						})
+						.bg(move || if collaboration() { selected() } else { rgba(0) })
+						.opacity(move || if collaboration() { 1_f32 } else { 0.65 }),
+				)
+				.child(view().w(px(1.)).h(px(12.)).bg(|| rgba(settings::ink() << 8 | 0x29)))
+				.child(islands::status::panel(client, status))
+				.child(tile("settings", "Open settings", move || {
+					if matches!(
+						client.section.get_untracked(),
+						Section::Settings | Section::Accounts
+					) {
+						close_settings(client)
+					} else {
+						settings::open_general(client)
+					}
+				})),
+		)
+}
+
+fn alerts(client: Client) -> impl IntoElement {
+	dynamic(move || {
+		let offline = client.connection_error.get();
+		let Some(message) = offline.clone().or_else(|| client.alert.get()) else {
+			let Some(notice) = client.confirmed_input.get() else { return view() };
+			// Expire only the visible confirmation. NSH cancels the timer when the
+			// banner is dismissed, replaced, or the conversation opens.
+			nsh_core::prelude::set_timeout(std::time::Duration::from_secs(8), move || {
+				client.confirmed_input.set(None);
+			});
+			let work = notice.work;
+			let mut row = view()
+				.flex_none()
+				.flex_row()
+				.items_center()
+				.justify_center()
+				.gap(px(8.))
+				.p(px(6.))
+				.child(
+					text("Delivery confirmed.")
+						.text_size(px(12.))
+						.text_color(|| rgb(settings::ink())),
+				);
+			if client.selected.get().is_none() {
+				row = row.child(
+					view()
+						.role(AccessibilityRole::Button)
+						.focusable(true)
+						.cursor_pointer()
+						.label("Open conversation")
+						.child(
+							text("Open conversation")
+								.text_size(px(12.))
+								.text_color(|| rgb(settings::accent())),
+						)
+						.on_press(move || client.open(work.clone())),
+				);
+			}
+			return row.child(tile("close", "Dismiss confirmation", move || {
+				client.confirmed_input.set(None)
+			}));
+		};
+		let recovery = startup::recovery(&message);
+		let mut banner = view()
+			.flex_none()
+			.flex_row()
+			.items_center()
+			.gap(px(8.))
+			.m(px(8.))
+			.p(px(8.))
+			.rounded(px(10.))
+			.bg(rgba(0xf3894c23))
+			.child(text(message).selectable(true).flex_1().text_size(px(12.)));
+		if offline.is_some() {
+			banner = banner.child(
+				view()
+					.role(AccessibilityRole::Button)
+					.focusable(true)
+					.cursor_pointer()
+					.label(recovery.label)
+					.child(text(recovery.label).text_size(px(12.)))
+					.on_press(move || client.connect(recovery.install)),
+			);
+		} else {
+			banner = banner.child(tile("close", "Dismiss error", move || client.alert.set(None)))
+		}
+		banner
+	})
+}

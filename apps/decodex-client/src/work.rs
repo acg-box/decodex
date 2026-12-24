@@ -1,0 +1,645 @@
+//! Views of saved outcomes, conversations and scheduled deliveries.
+mod automations;
+pub(crate) use automations::link::{Delivery, marker as schedule_marker};
+mod assessment;
+mod context;
+mod drafts;
+mod evidence;
+mod feedback;
+pub(crate) mod keep;
+mod list;
+pub(crate) mod overview;
+mod review;
+pub(crate) use list::work_pages;
+mod exchanges;
+pub(crate) mod files;
+mod graph;
+mod relations;
+pub(crate) use relations::{Inspection, data::Brief, show_thread_in_graph};
+mod guardian;
+mod inputs;
+mod projects;
+pub(crate) mod transcript;
+mod usage;
+mod viewer;
+
+pub(crate) use exchanges::collaboration;
+pub(crate) use graph::{creation_label, message_note, native_descendants};
+pub(crate) use projects::add_project;
+
+use crate::motion::scroll;
+use decodex_protocol::{
+	AgentSnapshotDto, AgentWorkItemDto, ClientProfile, EntityId,
+	work::{WorkFilter, WorkQuery},
+};
+use nsh_base::{ButtonElement, MenuButtonItem, button, input, menu_button};
+use nsh_core::prelude::{
+	Accessible, AnyElement, ComponentBuilder, Element, FluentBuilder, FontWeight, Input,
+	IntoElement, IntoReactive, Memo, ParentElement, Scroll, SharedString, Signal, Styled, Text,
+	View, batch, computed, dynamic, px, rgb, rgba, signal, text, view, when,
+};
+
+use crate::{Client, Section, icon};
+
+pub(crate) fn panel(client: Client, section: Section) -> impl IntoElement {
+	match section {
+		Section::Work => portfolio(client),
+		Section::Projects => projects::panel(client),
+		Section::Automations => automations::panel(client),
+		_ => view(),
+	}
+}
+
+pub(crate) fn reset_inspector() {
+	nsh_core::prelude::global::<Inspection>().set(Inspection::Overview);
+}
+
+pub(crate) fn open_child(work: String, child: decodex_protocol::NativeAgentDto) {
+	nsh_core::prelude::global::<Inspection>().set(Inspection::Actor {
+		key: child.display_slot_key(&work),
+		work,
+		native: Some(Box::new(child)),
+	});
+	crate::workspace::examine_graph();
+}
+
+pub(crate) fn open_speed(client: Client) {
+	if let Some(id) = crate::composer::speed_target(client) {
+		nsh_core::prelude::global::<Inspection>().set(Inspection::SubagentSpeed(id));
+		crate::workspace::examine_graph();
+	}
+}
+
+fn reference_header(title: impl Into<String>, back: Option<impl Fn() + 'static>) -> View {
+	view()
+		.flex_none()
+		.flex_row()
+		.items_center()
+		.min_h(px(36.))
+		.py(px(5.))
+		.px(px(16.))
+		.gap(px(4.))
+		.when_some(back, |header, back| {
+			header.child(
+				control("Back to overview", back)
+					.flex_row()
+					.items_center()
+					.gap(px(6.))
+					.min_h(px(26.))
+					.px(px(4.))
+					.child(icon("chevron-left", 14., ink))
+					.child(
+						text("Back")
+							.text_size(px(11.))
+							.line_height(px(18.))
+							.font_weight(FontWeight::MEDIUM)
+							.text_color(|| rgb(ink())),
+					),
+			)
+		})
+		.child(
+			text(title.into())
+				.flex_1()
+				.min_w_0()
+				.font_weight(FontWeight::MEDIUM)
+				.text_size(px(13.))
+				.line_height(px(19.))
+				.text_color(|| rgb(ink()))
+				.truncate(),
+		)
+}
+
+#[derive(Clone, PartialEq)]
+pub(crate) struct Record {
+	direction: String,
+	label: String,
+	detail: String,
+	source: Option<std::rc::Rc<graph::EventSource>>,
+}
+
+pub(crate) fn inspector(client: Client) -> View {
+	let picked = nsh_core::prelude::global::<Inspection>();
+	// New observations can replace the records without changing the selected link.
+	let pair = computed(move || {
+		picked.with(|inspection| match inspection {
+			Inspection::Connection { from, to, .. } =>
+				Some((from.min(to).clone(), from.max(to).clone())),
+			_ => None,
+		})
+	});
+	let show = signal(false);
+	let reply = signal(false);
+	nsh_core::prelude::effect(move || {
+		pair.get();
+		show.set(false);
+		reply.set(false);
+	});
+	view().flex_1().min_h_0().min_w_0().overflow_hidden().child(dynamic(move || {
+		let content = |title: String| {
+			view().flex_1().min_h_0().child(reference_header(title, Some(reset_inspector)))
+		};
+		let pane = || view().flex_1().min_h_0().pl(px(16.)).pr(px(17.)).py(px(5.)).gap(px(8.));
+		match picked.get() {
+			Inspection::Overview => overview::overview(client),
+			Inspection::Collaboration => collaboration(client),
+			Inspection::Outcome { id, trail } => overview::selected(client, id, trail),
+			Inspection::SubagentSpeed(work) => {
+				let panel = content("Subagent speed".into());
+				if crate::composer::speed_target(client).as_ref() != Some(&work) {
+					return panel
+						.child(exchanges::empty("This chat’s draft is unavailable.", None));
+				}
+				panel.child(pane().child(rows(crate::composer::speed_panel(client))))
+			},
+			Inspection::Connection { records, .. } => {
+				let title = if records.len() == 1 {
+					records[0].label.clone()
+				} else {
+					format!("Relationship records ({})", records.len())
+				};
+				// A pair can have several completions. Never repeat one latest reply under each
+				// event.
+				let latest = records.iter().rev().find_map(|r| r.source.as_ref()?.latest.clone());
+				let details = view()
+					.gap(px(5.))
+					.when_some(latest, |v, source| v.child(source.disclosure(client, reply)))
+					.when(records.iter().any(|r| r.source.is_some()), |v| {
+						v.child(actions().child(action(
+							move || if show.get() { "Hide sources" } else { "Show sources" },
+							move || show.update(|s| *s = !*s),
+						)))
+					})
+					.children(records.iter().map(|r| {
+						group()
+							.when(records.len() > 1, |v| v.child(heading(&r.label)))
+							.child(note(&r.direction).selectable(true))
+							.when(!r.detail.is_empty(), |v| {
+								v.child(body(&r.detail).selectable(true))
+							})
+							.when_some(r.source.clone(), |v, s| {
+								v.child(when(
+									move || show.get(),
+									move || note(&s.text).selectable(true),
+								))
+							})
+					}));
+				content(title).child(pane().child(rows(details)))
+			},
+			Inspection::Edge { title, detail, .. } =>
+				content(title).child(pane().child(rows(body(detail).selectable(true)))),
+			Inspection::Actor { key, work: id, native } => content("Agent context".into())
+				.child(pane().child(rows(context::panel(client, key, id, native.as_deref())))),
+		}
+	}))
+}
+
+pub(crate) fn dock(client: Client) -> View {
+	relations::panel(client)
+}
+
+fn ink() -> u32 {
+	crate::settings::ink()
+}
+
+fn muted() -> u32 {
+	crate::settings::muted()
+}
+
+fn accent() -> u32 {
+	crate::settings::accent()
+}
+
+fn tint() -> u32 {
+	if crate::dark() { 0xffffff10 } else { 0x2619300d }
+}
+
+fn page(title: &'static str) -> View {
+	view().flex_1().min_w(px(0.)).min_h(px(0.)).p(px(16.)).gap(px(12.)).child(
+		text(title)
+			.text_size(px(15.))
+			.line_height(px(22.))
+			.font_weight(FontWeight::SEMIBOLD)
+			.text_color(|| rgb(ink())),
+	)
+}
+
+fn rows(content: impl IntoElement) -> Scroll {
+	scroll().flex_1().min_h(px(0.)).child(view().gap(px(12.)).pb(px(16.)).child(content))
+}
+
+fn actions() -> View {
+	view().flex_row().items_center().flex_wrap().gap(px(6.))
+}
+
+fn group() -> View {
+	view().gap(px(6.)).py(px(8.)).border_t_1().border_color(rgba(tint()))
+}
+
+fn heading(value: impl Into<String>) -> Text {
+	text(value.into())
+		.text_size(px(12.5))
+		.line_height(px(19.))
+		.font_weight(FontWeight::MEDIUM)
+		.text_color(|| rgb(ink()))
+}
+
+fn body(value: impl Into<String>) -> Text {
+	text(value.into()).text_size(px(12.5)).line_height(px(19.)).text_color(|| rgb(ink()))
+}
+
+fn note(value: impl Into<String>) -> Text {
+	text(value.into()).text_size(px(11.5)).line_height(px(16.)).text_color(|| rgb(muted()))
+}
+
+fn control(name: impl IntoReactive<SharedString>, press: impl Fn() + 'static) -> ButtonElement {
+	button()
+		.accessibility_label(name.into_reactive().map(Some))
+		.cursor_pointer()
+		.rounded(px(6.))
+		.min_h(px(28.))
+		.px(px(8.))
+		.py(px(4.))
+		.justify_center()
+		.hover(|s| s.bg(rgba(tint())))
+		.focus_visible(|s| s.bg(rgba(0xe49a7038)))
+		.active(|s| s.bg(rgba(0xe49a7048)))
+		.disabled_style(|s| s.opacity(0.48))
+		.on_press(press)
+}
+
+fn action(
+	label: impl IntoReactive<SharedString> + Copy,
+	press: impl Fn() + 'static,
+) -> ButtonElement {
+	control(label, press)
+		.bg(rgba(tint()))
+		.child(text(label).text_size(px(11.5)).line_height(px(16.)).text_color(|| rgb(ink())))
+}
+
+fn primary(label: &'static str, press: impl Fn() + 'static) -> ButtonElement {
+	control(label, press)
+		.min_h(px(29.))
+		.px(px(11.))
+		.items_center()
+		.bg(|| rgb(crate::settings::palette().primary_fill))
+		.hover(|s| s.bg(|| rgb(crate::settings::palette().primary_hover())))
+		.focus_visible(|s| s.bg(|| rgb(crate::settings::palette().primary_hover())))
+		.active(|s| s.opacity(0.8))
+		.child(
+			body(label)
+				.font_weight(FontWeight::MEDIUM)
+				.text_color(|| rgb(crate::settings::palette().on_primary)),
+		)
+}
+
+fn field(label: &'static str, query: Signal<String>) -> Input {
+	input()
+		.label(label)
+		.placeholder(label)
+		.value(move || query.get())
+		.on_change(move |value: &str| query.set(value.to_owned()))
+		.px(px(9.))
+		.text_size(px(12.5))
+		.text_color(|| rgb(ink()))
+		.bg(rgba(tint()))
+		.rounded(px(7.))
+}
+
+fn search(label: &'static str, query: Signal<String>) -> Input {
+	field(label, query).h(px(30.))
+}
+
+fn response(label: &'static str, value: Signal<String>) -> Input {
+	field(label, value)
+		.multiline(true)
+		.py(px(6.))
+		.min_h(px(50.))
+		.max_h(px(132.))
+		.line_height(px(18.))
+}
+
+fn title<'a>(snapshot: &'a AgentSnapshotDto, item: &'a AgentWorkItemDto) -> &'a str {
+	item.codex_thread_id
+		.as_ref()
+		.and_then(|id| snapshot.conversation_titles.get(id))
+		.map_or(&item.title, String::as_str)
+}
+
+pub(crate) fn actor_title<'a>(
+	snapshot: &'a AgentSnapshotDto,
+	item: &'a AgentWorkItemDto,
+) -> &'a str {
+	snapshot
+		.agents
+		.iter()
+		.find(|a| a.id == item.id)
+		.map_or_else(|| title(snapshot, item), |a| &a.name)
+}
+
+fn agent_name<'a>(snapshot: &'a AgentSnapshotDto, id: &'a str) -> &'a str {
+	snapshot.agents.iter().find(|agent| agent.id == id).map_or(id, |agent| &agent.name)
+}
+
+fn owner_label(snapshot: &AgentSnapshotDto, id: &str) -> String {
+	let name = agent_name(snapshot, id);
+	if snapshot.agents.iter().any(|agent| agent.id != id && agent.name == name) {
+		// Use the same display slot as the Agents graph. Commands always use the exact ID.
+		return match snapshot.agent_slots.get(id) {
+			Some(slot) => format!("{name} (A{slot})"),
+			None => format!("{name} ({id})"),
+		};
+	}
+	name.into()
+}
+
+/// A daemon change invalidates open readers even when the same ID is still selected.
+fn source(client: Client) -> Memo<Option<(ClientProfile, Option<EntityId>)>> {
+	computed(move || {
+		if !client.connected.get() {
+			return None;
+		}
+		let snapshot = client.snapshot.get()?;
+		Some((client.profile.get()?, snapshot.runtime_source.clone()))
+	})
+}
+
+fn version(client: Client) -> Option<(i64, String)> {
+	client
+		.snapshot
+		.with(|s| s.as_ref().map(|s| (s.work_status.revision, s.work_status.local_day.clone())))
+}
+
+pub(crate) fn open_list(client: Client) {
+	batch(|| {
+		overview::list_view();
+		if client.surface.get_untracked() == Section::Work {
+			crate::workspace::reveal_work();
+		}
+		client.work_detail.set(None);
+		client.section.set(Section::Work);
+		client.search.set(false);
+	});
+}
+
+pub(crate) fn open_work(client: Client, id: String) {
+	batch(|| {
+		client.work_detail.set(Some(id));
+		if client.surface.get_untracked() == Section::Work {
+			crate::workspace::reveal_work();
+		}
+		client.section.set(Section::Work);
+		client.search.set(false);
+	});
+}
+
+fn portfolio(client: Client) -> View {
+	let selected = client.work_detail;
+	let reviews = signal(false);
+	let query = signal(String::new());
+	let saved = crate::settings::preference(STATUS_KEY, None);
+	let status = signal(
+		STATUSES.into_iter().find(|s| Some(*s) == saved.as_deref()).unwrap_or("All statuses"),
+	);
+	let project_filter = overview::project_filter();
+	let detail = evidence::reader(client, selected);
+	let filter = computed(move || WorkQuery {
+		project_id: project_filter.get(),
+		search: query.get().trim().to_owned(),
+		filter: status_filter(status.get()),
+		after: None,
+	});
+	page("Work")
+		.child(when(
+			move || selected.get().is_none() && !reviews.get() && !overview::reviewing(),
+			move || {
+				view()
+					.gap(px(12.))
+					.flex_1()
+					.min_h_0()
+					.child(
+						actions()
+							.child(overview::selector())
+							.child(project_menu(client, project_filter))
+							.child(view().flex_1())
+							.child(overview::plans::entry(client))
+							.child(action("New Work…", move || keep::create(client))),
+					)
+					.child(when(overview::mapping, move || overview::map_panel(client)).otherwise(
+						move || {
+							view()
+								.flex_1()
+								.min_h_0()
+								.gap(px(8.))
+								.child(search("Search Work", query))
+								.child(
+									actions()
+										.child(status_menu(status))
+										.child(action("Guardian history", move || {
+											reviews.set(true)
+										})),
+								)
+								.child(list::panel(client, filter, selected))
+						},
+					))
+			},
+		))
+		.child(when(
+			move || selected.get().is_none() && !overview::reviewing() && reviews.get(),
+			move || guardian::panel(client, reviews),
+		))
+		.child(when(
+			move || selected.get().is_none() && overview::reviewing(),
+			move || overview::plans::panel(client),
+		))
+		.child(detail)
+}
+
+const STATUS_KEY: &str = "DecodexWorkListStatus";
+const STATUSES: [&str; 12] = [
+	"All statuses",
+	"Needs your decision",
+	"Review due",
+	"Check inputs",
+	"Open",
+	"Blocked",
+	"Paused",
+	"Completed",
+	"Cancelled",
+	"Awaiting assessment",
+	"Ready",
+	"Waiting",
+];
+
+fn status_filter(label: &str) -> WorkFilter {
+	match label {
+		"Needs your decision" => WorkFilter::Decision,
+		"Review due" => WorkFilter::Due,
+		"Check inputs" => WorkFilter::Inputs,
+		"Open" => WorkFilter::Open,
+		"Blocked" => WorkFilter::Blocked,
+		"Paused" => WorkFilter::Paused,
+		"Completed" => WorkFilter::Completed,
+		"Cancelled" => WorkFilter::Cancelled,
+		"Awaiting assessment" => WorkFilter::Review,
+		"Ready" => WorkFilter::Ready,
+		"Waiting" => WorkFilter::Waiting,
+		_ => WorkFilter::All,
+	}
+}
+
+fn status_menu(status: Signal<&'static str>) -> impl IntoElement {
+	dynamic(move || {
+		let current = status.get();
+		let items = STATUSES
+			.into_iter()
+			.map(|label| MenuButtonItem::new(label, label).checked(label == current))
+			.collect::<Vec<_>>();
+		filter_menu("Status", current, items, move |id| {
+			if let Some(label) = STATUSES.into_iter().find(|name| *name == id) {
+				let value = if label == "All statuses" { "" } else { label };
+				crate::settings::preference(STATUS_KEY, Some(value));
+				status.set(label);
+			}
+		})
+	})
+}
+
+fn project_menu(client: Client, project: Signal<Option<String>>) -> impl IntoElement {
+	dynamic(move || {
+		let snapshot = client.snapshot.get()?;
+		if snapshot.projects.is_empty() && project.get().is_none() {
+			return None;
+		}
+		let current = project.get();
+		let mut items = vec![MenuButtonItem::new("", "All projects").checked(current.is_none())];
+		let mut label = if current.is_none() { "All projects" } else { "Unavailable project" };
+		for p in &snapshot.projects {
+			let selected = current.as_ref() == Some(&p.id);
+			if selected {
+				label = &p.name;
+			}
+			items.push(
+				MenuButtonItem::new(p.id.clone(), p.name.clone())
+					.subtitle(p.directory.clone())
+					.checked(selected),
+			);
+		}
+		Some(filter_menu("Project", label, items, move |id| {
+			project.set((!id.is_empty()).then(|| id.to_owned()))
+		}))
+	})
+}
+
+fn filter_menu(
+	name: &str,
+	label: &str,
+	items: Vec<MenuButtonItem>,
+	select: impl Fn(&str) + 'static,
+) -> AnyElement {
+	menu_button()
+		.items(items)
+		.accessibility_label(format!("{name}: {label}"))
+		.cursor_pointer()
+		.min_h(px(28.))
+		.max_w(px(210.))
+		.px(px(8.))
+		.rounded(px(6.))
+		.bg(rgba(tint()))
+		.hover(|s| s.bg(rgba(0xe49a7024)))
+		.focus_visible(|s| s.bg(rgba(0xe49a7038)))
+		.flex_row()
+		.gap(px(6.))
+		.items_center()
+		.child(body(label).number_of_lines(1).flex_shrink(1.))
+		.child(icon("chevron-down", 10., muted))
+		.on_select(move |id: &SharedString| select(id))
+		.into_element()
+}
+
+fn assistant_summary(client: Client, snapshot: &AgentSnapshotDto) -> View {
+	let assistant = &snapshot.assistant;
+	let active = assistant.wakes.iter().filter(|w| w.due_at_micros.is_some()).count();
+	group()
+		.child(
+			actions()
+				.child(action("Open Assistant", move || client.assistant()))
+				.child(note(format!("Teams ({})", assistant.teams.len())))
+				.child(note(format!("Active duties ({active})"))),
+		)
+		.children(
+			assistant
+				.teams
+				.iter()
+				.map(|team| note(format!("{} (members: {})", team.name, team.members.len()))),
+		)
+		.when(assistant.context_pending, |v| {
+			v.child(note(
+				"Context refresh is pending confirmation. You can continue in the current conversation.",
+			))
+		})
+}
+
+#[cfg(test)]
+#[test]
+fn sources_stay_visible_while_the_same_connection_gets_another_event() {
+	use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+	struct Inspect;
+	fn connection(from: &str, events: usize) -> Inspection {
+		Inspection::Connection {
+			from: from.into(),
+			to: "reader".into(),
+			records: (0..events)
+				.map(|i| Record {
+					direction: format!("{from} → Reader"),
+					label: "Sent a message".into(),
+					detail: String::new(),
+					source: Some(std::rc::Rc::new(graph::EventSource {
+						text: format!("Source item  {i}"),
+						latest: None,
+					})),
+				})
+				.collect(),
+		}
+	}
+	impl Component for Inspect {
+		type Event = NoEvent;
+		type Props = ();
+
+		fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+			let picked = global::<Inspection>();
+			picked.set(connection("Route", 1));
+			view()
+				.w(px(480.))
+				.h(px(540.))
+				.child(control("Receive", move || picked.set(connection("Route", 2))))
+				.child(control("Select another", move || picked.set(connection("Chart", 2))))
+				.child(inspector(Client::new()))
+		}
+	}
+	let mut core = Core::new(ApproxTextEngine, size(px(480.), px(540.)));
+	core.mount_root(&Root::new::<Inspect>(|| ()));
+	let closed = core.commit().expect("relationship");
+	let press = |core: &mut Core<ApproxTextEngine>, name: &str| {
+		let target = closed
+			.items
+			.iter()
+			.find_map(|i| match i {
+				MountItem::ViewProps { id, props, .. }
+					if props.accessibility.label.as_deref() == Some(name) =>
+					Some(*id),
+				_ => None,
+			})
+			.unwrap_or_else(|| panic!("missing {name}"));
+		assert!(core.component_event(target, EventKind::Press, &EventPayload::None));
+		core.commit().expect("changed relationship")
+	};
+	let has = |batch: &nsh_core::MountBatch, value: &str| {
+		batch.items.iter().any(|i| matches!(i,MountItem::Text{text,..} if text.text==value))
+	};
+	let shown = press(&mut core, "Show sources");
+	assert!(has(&shown, "Source item  0"));
+	let added = press(&mut core, "Receive");
+	assert!(has(&added, "Source item  1"));
+	let switched = press(&mut core, "Select another");
+	assert!(has(&switched, "Show sources") && !has(&switched, "Source item  0"));
+}

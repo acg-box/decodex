@@ -197,8 +197,8 @@ pub use self::{
 	},
 	desktop_drafts::{
 		DesktopComposerDraft, DesktopCreationIntent, DesktopCreationSetup, DesktopDraftDocument,
-		DesktopMessage, DesktopMessageState, DesktopPendingDraft, DesktopProfileDraft,
-		DesktopQuestionDraft,
+		DesktopMessage, DesktopMessageState, DesktopNewChatDraft, DesktopPendingDraft,
+		DesktopProfileDraft, DesktopQuestionDraft,
 	},
 	desktop_ordinary_drafts::{DesktopOrdinaryComposerDraft, DesktopOrdinaryDraft},
 	dictation::{
@@ -306,7 +306,7 @@ pub use work_portfolio::{MAX_WORK_DETAIL_BYTES, WORK_DETAIL_PAGE_BYTES, WorkDeta
 use serde::{Deserialize, Serialize};
 
 /// The only protocol generation and revision accepted by this build.
-pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 32 };
+pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 37 };
 
 /// A version of the Decodex application protocol.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]

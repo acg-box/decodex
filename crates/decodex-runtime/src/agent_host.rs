@@ -67,8 +67,8 @@ use decodex_core::{
 };
 use decodex_database::{
 	AgentAutomationOutcome, AgentAutomationRunReceipt, AgentDispatchState, AgentMisalignment,
-	AgentRecoveryKind, AgentScheduledFollowupKind, AgentScheduledFollowupReceipt, AgentWorkItem,
-	AgentWorkKind, AgentWorkStatus, EnqueueAgentEvent, SqliteStore, StoreError,
+	AgentRecoveryKind, AgentScheduledFollowupKind, AgentScheduledFollowupReceipt, AgentWorkStatus,
+	EnqueueAgentEvent, SqliteStore, StoreError,
 };
 use decodex_protocol::{
 	AgentAccountQuotaRecovery, AgentActionDto, AgentActivityDetailCursor, AgentAppExposureResult,
@@ -498,7 +498,9 @@ impl AgentHost {
 
 			if !page.data.is_empty() || next.is_none() || page_number == MAX_NATIVE_PAGES {
 				page.next_cursor = next
-					.map(|(n, c)| WireText::new(context_cursor(thread, &n, c.as_deref())))
+					.map(|(n, c)| {
+						WireText::new(AgentTimelinePage::assistant_cursor(thread, &n, c.as_deref()))
+					})
 					.transpose()
 					.ok()?;
 
@@ -1300,15 +1302,9 @@ impl AgentHost {
 		thread: &str,
 		cursor: Option<&str>,
 	) -> Option<(String, Option<String>)> {
-		let Some(encoded) = cursor.and_then(|c| c.strip_prefix("assistant:")) else {
-			return Some((thread.to_owned(), cursor.map(str::to_owned)));
-		};
-		let (root, native, cursor): (String, String, Option<String>) =
-			serde_json::from_str(encoded).ok()?;
-
-		if root != thread
-			|| (native != thread
-				&& !self.store.agent_previous_threads(work.into()).await.ok()?.contains(&native))
+		let (native, cursor) = AgentTimelinePage::cursor_source(thread, cursor)?;
+		if native != thread
+			&& !self.store.agent_previous_threads(work.into()).await.ok()?.contains(&native)
 		{
 			return None;
 		}
@@ -1387,7 +1383,9 @@ impl AgentHost {
 				.map(|c| (native.clone(), Some(c.clone())))
 				.or_else(|| previous.map(|p| (p, None)));
 
-			page.next_cursor = next.as_ref().map(|(n, c)| context_cursor(thread, n, c.as_deref()));
+			page.next_cursor = next
+				.as_ref()
+				.map(|(n, c)| AgentTimelinePage::assistant_cursor(thread, n, c.as_deref()));
 
 			if let Some(newer) = combined.as_mut() {
 				page.entries.append(&mut newer.entries);
@@ -1579,7 +1577,7 @@ impl AgentHost {
 					})
 					.map(|agent| {
 						(
-							format!("native:{work}:{}", agent.thread_id),
+							agent.display_slot_key(work),
 							work.to_owned(),
 							Some(agent.thread_id.clone()),
 						)
@@ -1710,7 +1708,7 @@ impl AgentHost {
 					},
 					request = requests.recv() => {
 						let Some(request) = request else {break;};
-						let defer_dispatch = matches!(&request.action,AgentActionDto::CreateAssistant{..}|AgentActionDto::RestoreChatFolder{..}|AgentActionDto::RegisterNativeThread{..}|AgentActionDto::SetThreadPinned{..}|AgentActionDto::ArchiveNativeThread{..}|AgentActionDto::DeleteNativeThread{..}|AgentActionDto::PreparePromptEdit{..}|AgentActionDto::ConfirmPromptEdit{..}|AgentActionDto::CloseSideChat{..}|AgentActionDto::OpenSideChat{..}|AgentActionDto::ForkPromptEdit{..}|AgentActionDto::RecoverPromptFork{..}|AgentActionDto::RecoverPromptEdit{..}|AgentActionDto::AcknowledgePromptEditDraft{..}|AgentActionDto::UploadPromptInput{..}|AgentActionDto::CompletePromptInputUpload{..}|AgentActionDto::DiscardEmptyWork{..}|AgentActionDto::DeleteProject{..}|AgentActionDto::GenerateSample{..}|AgentActionDto::CancelSample{..});
+						let defer_dispatch = matches!(&request.action,AgentActionDto::ManageWork{command:WorkCommand::KeepResponse{..}|WorkCommand::Complete{..}|WorkCommand::CheckInput{..},..}|AgentActionDto::RestoreChatFolder{..}|AgentActionDto::RegisterNativeThread{..}|AgentActionDto::SetThreadPinned{..}|AgentActionDto::ArchiveNativeThread{..}|AgentActionDto::DeleteNativeThread{..}|AgentActionDto::PreparePromptEdit{..}|AgentActionDto::ConfirmPromptEdit{..}|AgentActionDto::CloseSideChat{..}|AgentActionDto::OpenSideChat{..}|AgentActionDto::ForkPromptEdit{..}|AgentActionDto::RecoverPromptFork{..}|AgentActionDto::RecoverPromptEdit{..}|AgentActionDto::AcknowledgePromptEditDraft{..}|AgentActionDto::UploadPromptInput{..}|AgentActionDto::CompletePromptInputUpload{..}|AgentActionDto::DeleteProject{..}|AgentActionDto::GenerateSample{..}|AgentActionDto::CancelSample{..});
 
 						if !defer_dispatch && !matches!(&request.action, AgentActionDto::SendPromptInput { .. }) { self.rotate_exhausted(&mut active).await; }
 
@@ -2460,72 +2458,37 @@ impl AgentHost {
 		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
 	) -> Result<String, AgentHostError> {
 		match action {
-			AgentActionDto::ScheduleWake { agent_id, wake } => {
-				self.store.schedule_agent_wake(agent_id.as_str().into(), key, wake).await.map_err(
-					|_| {
-						AgentHostError::Rejected(
-							"Could not save the duty. Select an existing Agent and a future time.",
-						)
-					},
-				)?;
-
-				Ok(agent_id.as_str().into())
-			},
-			AgentActionDto::CancelWake { agent_id, wake_id } => {
-				self.store
-					.cancel_agent_wake(agent_id.as_str().into(), key, wake_id.as_str().into())
-					.await
-					.map_err(|_| {
-						AgentHostError::Rejected("Could not cancel the scheduled duty.")
-					})?;
-
-				Ok(agent_id.as_str().into())
-			},
 			AgentActionDto::ManageAssistant { agent_id, command } => {
-				if let Some((_, coordinator, _)) = active.as_mut() {
-					coordinator.manage_assistant(agent_id.as_str(),&key,command,true).await.map_err(|_|AgentHostError::Rejected("Assistant settings or command could not be saved. Refresh current state and check the selected scopes."))?;
-				} else {
-					self.store
-						.apply_assistant_command(agent_id.as_str().into(), key, command, true)
-						.await
-						.map_err(|_| {
-							AgentHostError::Rejected(
-								"Connect the Assistant before creating an Agent; check settings and selected scopes.",
-							)
-						})?;
-				}
-
-				Ok(agent_id.as_str().into())
-			},
-			AgentActionDto::SetProjectLead { project_id, agent_id } => {
-				self.store
-					.set_project_lead(project_id.as_str().into(), agent_id.as_str().into())
+				let (_, coordinator, _) =
+					active.as_mut().ok_or("Connect the Assistant before creating an Agent.")?;
+				coordinator
+					.manage_assistant(agent_id.as_str(), &key, command, true)
 					.await
 					.map_err(|_| {
-						AgentHostError::Rejected("Select an existing Project and Agent")
+						AgentHostError::Rejected(
+							"Could not create an Agent. Check the current Assistant and delegation.",
+						)
 					})?;
 
-				Ok(project_id.as_str().into())
-			},
-			AgentActionDto::SetReviewDetails { settings_id, expected_revision, review_details } => {
-				if settings_id.as_str() != "guardian-global" {
-					return Err("Invalid global settings identity".into());
-				}
-
-				self.store.set_review_details(expected_revision, review_details).await.map_err(
-					|_| {
-						AgentHostError::Rejected(
-							"Review record settings changed. Refresh before saving.",
-						)
-					},
-				)?;
-
-				Ok("guardian-global".into())
+				Ok(agent_id.as_str().into())
 			},
 			AgentActionDto::ManageWork { agent_id, command } => {
+				if self
+					.store
+					.work_command_applied(agent_id.as_str().into(), key.clone(), command.clone())
+					.await
+					.map_err(|_| {
+						AgentHostError::Rejected(
+							"The command identity belongs to a different Work change.",
+						)
+					})? {
+					return Ok(agent_id.as_str().into());
+				}
 				if matches!(
 					command,
-					WorkCommand::RecordResult { .. }
+					WorkCommand::KeepResponse { .. }
+						| WorkCommand::CheckInput { .. }
+						| WorkCommand::RecordResult { .. }
 						| WorkCommand::BindSubagent { .. }
 						| WorkCommand::Complete { .. }
 				) {
@@ -2540,13 +2503,7 @@ impl AgentHost {
 					)?;
 				}
 
-				self.store.apply_work_command(agent_id.as_str().into(), key, command, true).await.map_err(|_| AgentHostError::Rejected("Work changed or the requested transition is invalid. Refresh its current requirements and evidence."))?;
-
-				if let Some((_, coordinator, _)) = active.as_mut() {
-					let _ = coordinator.wake_pending().await;
-				}
-
-				Ok(agent_id.as_str().into())
+				crate::work_portfolio::save(&self.store, agent_id.as_str(), key, command).await
 			},
 			_ => Err("Unsupported Work action".into()),
 		}
@@ -2642,11 +2599,15 @@ impl AgentHost {
 		let (action, input_options) = normalize_input(action)?;
 
 		match action {
-			action @ (AgentActionDto::ScheduleWake { .. }
-			| AgentActionDto::CancelWake { .. }
-			| AgentActionDto::ManageAssistant { .. }
+			AgentActionDto::CreateAssistant { .. }
+			| AgentActionDto::AddProject { .. }
 			| AgentActionDto::SetProjectLead { .. }
-			| AgentActionDto::SetReviewDetails { .. }
+			| AgentActionDto::DiscardEmptyWork { .. }
+			| AgentActionDto::ScheduleWake { .. }
+			| AgentActionDto::CancelWake { .. }
+			| AgentActionDto::SetReviewDetails { .. } =>
+				Err("Change local records through the local service.".into()),
+			action @ (AgentActionDto::ManageAssistant { .. }
 			| AgentActionDto::ManageWork { .. }) => self.handle_work_action(key, action, active).await,
 
 			action @ (AgentActionDto::GenerateSample { .. }
@@ -2654,10 +2615,7 @@ impl AgentHost {
 				self.handle_sample(&key, action, active.as_mut().map(|(_, agent, _)| agent)).await,
 			AgentActionDto::RestoreChatFolder { work_id, missing, cwd } =>
 				Self::restore_chat_folder(work_id.as_str(), &missing, cwd.as_str(), active).await,
-			action @ (AgentActionDto::CreateAssistant { .. }
-			| AgentActionDto::AddProject { .. }
-			| AgentActionDto::DeleteProject { .. }
-			| AgentActionDto::DiscardEmptyWork { .. }
+			action @ (AgentActionDto::DeleteProject { .. }
 			| AgentActionDto::NewConversation { .. }) =>
 				self.handle_workspace_action(&key, action, active).await,
 			action @ AgentActionDto::SendPromptInput { .. } =>
@@ -2926,40 +2884,6 @@ impl AgentHost {
 		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
 	) -> Result<String, AgentHostError> {
 		match action {
-			AgentActionDto::CreateAssistant { agent_id } => {
-				let now = now();
-				let assistant = self.store.create_assistant(AgentWorkItem {
-					id: agent_id.as_str().into(), parent_goal_id: None,
-					kind: AgentWorkKind::Goal, title: "Assistant".into(),
-					instructions: "Help the user manage their Agents and teams. Keep continuing responsibilities only when the user delegates them.".into(),
-					codex_thread_id: None, status: AgentWorkStatus::Wait,
-					dispatch_state: AgentDispatchState::Idle, active_turn_id: None,
-					next_check_at_micros: None, created_at_micros: now, updated_at_micros: now,
-				}).await.map_err(|_| "Assistant could not be set up")?;
-
-				Ok(assistant.id)
-			},
-			AgentActionDto::DiscardEmptyWork { work_id } => {
-				self.store
-					.discard_empty_agent_work(work_id.as_str().into())
-					.await
-					.map_err(|_| "The draft contains work and cannot be discarded")?;
-
-				Ok(work_id.as_str().into())
-			},
-
-			AgentActionDto::AddProject { project_id, directory } =>
-				AgentCoordinator::register_project(
-					&self.store,
-					project_id.as_str(),
-					directory.as_str(),
-				)
-				.await
-				.map_err(|_| {
-					AgentHostError::Rejected(
-						"Workspace folder could not be added. Check that the folder is available.",
-					)
-				}),
 			AgentActionDto::DeleteProject { project_id } => {
 				let client = self.runtime.agent_catalog_client().map(|(_, client)| client);
 
@@ -3609,10 +3533,6 @@ fn scheduled_occurrence(
 		instruction,
 		instruction_truncated,
 	})
-}
-
-fn context_cursor(root: &str, thread: &str, cursor: Option<&str>) -> String {
-	format!("assistant:{}", serde_json::json!([root, thread, cursor]))
 }
 
 fn request_is_live_on(client: &AppServerClient, payload: &Value) -> bool {

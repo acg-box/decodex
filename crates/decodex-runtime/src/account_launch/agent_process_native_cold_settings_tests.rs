@@ -148,7 +148,7 @@ fn seed(root: &DecodexRoot, account: &AccountId, thread: &str, directory: &Path)
 	connection.execute("INSERT INTO quick_task_requests(conversation_id,operation_key,correlation_id,initial_turn_id,message,working_directory,model,reasoning_effort,created_at_micros,service_tier) VALUES (?1,'original-key','original-key','45000000-0000-4000-8000-000000000000','Original input',?2,'old-requested-model','low',1,'flex')", rusqlite::params!["44000000-0000-4000-8000-000000000001", directory.to_str().expect("settled conversation history fixture")]).expect("settled conversation history fixture");
 }
 
-fn counter_output(input: &Value) -> Value {
+fn tool_call(input: &Value, suffix: &str, id: &str, args: Value) -> Value {
 	let mut specs = input["tools"].as_array().cloned().unwrap_or_default();
 
 	for item in input["input"].as_array().expect("fixture input") {
@@ -157,14 +157,14 @@ fn counter_output(input: &Value) -> Value {
 		}
 	}
 
-	fn counter(specs: &[Value], namespace: Option<&str>) -> Option<Value> {
+	fn find(specs: &[Value], namespace: Option<&str>, suffix: &str) -> Option<Value> {
 		for spec in specs {
 			if let Some(children) = spec["tools"].as_array() {
-				if let Some(call) = counter(children, spec["name"].as_str()) {
+				if let Some(call) = find(children, spec["name"].as_str(), suffix) {
 					return Some(call);
 				}
-			} else if spec["name"].as_str().is_some_and(|name| name.contains("counter")) {
-				let mut call = serde_json::json!({"type":"function_call","id":"widget-origin","call_id":"widget-origin-call","name":spec["name"],"arguments":"{\"value\":7}"});
+			} else if spec["name"].as_str().is_some_and(|name| name.contains(suffix)) {
+				let mut call = serde_json::json!({"type":"function_call","name":spec["name"]});
 
 				if let Some(namespace) = namespace {
 					call["namespace"] = serde_json::json!(namespace);
@@ -177,7 +177,16 @@ fn counter_output(input: &Value) -> Value {
 		None
 	}
 
-	counter(&specs, None).expect("advertised native counter tool")
+	let mut call = find(&specs, None, suffix).unwrap_or_else(|| {
+		panic!(
+			"missing native {suffix} tool; advertised names: {:?}",
+			specs.iter().filter_map(|s| s["name"].as_str()).collect::<Vec<_>>()
+		)
+	});
+	call["id"] = id.into();
+	call["call_id"] = format!("{id}-call").into();
+	call["arguments"] = args.to_string().into();
+	call
 }
 
 fn metadata_response(path: &str) -> (u16, &'static str, String) {
@@ -227,10 +236,12 @@ fn fixture_inference_response(
 		);
 		r#"{"summary":"The requested fix was tested; installation is still pending.","next_action":null}"#
 	} else {
-		"Saved native answer"
+		recap_socket::plans::answer(input, serial).unwrap_or("Saved native answer")
 	};
 	let output = if env::var("DECODEX_TEST_APP_UI").as_deref() == Ok("1") && serial == 0 {
-		counter_output(input)
+		tool_call(input, "counter", "widget-origin", serde_json::json!({"value":7}))
+	} else if !title && let Some(call) = recap_socket::plans::reply(input, serial) {
+		call
 	} else {
 		serde_json::json!({"type":"message","role":"assistant","id":"answer","content":[{"type":"output_text","text":answer}]})
 	};

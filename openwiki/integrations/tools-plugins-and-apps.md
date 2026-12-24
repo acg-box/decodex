@@ -3,23 +3,26 @@ type: Reference
 title: "Native tools and connection ownership"
 description: "Codex-owned plugin setup, enabled skill selection, host skill roots and retired HTML execution."
 tags: ["decodex", "architecture"]
+verified:
+  - by: openwiki/0.11.0
+    at: 2026-12-23T04:09:26.741Z
 sources:
-  - id: openwiki-source-48758ba7d154c82885281d2c
-    resource: repo://apps/decodex-gpui/src/agent_composer.rs
-  - id: openwiki-source-08ce10c44b7d18a074304e2e
-    resource: repo://apps/decodex-gpui/src/agent_hooks.rs
-  - id: openwiki-source-70469d1f0a6cf4c1fc423277
-    resource: repo://apps/decodex-gpui/src/agent_integrations.rs
-  - id: openwiki-source-01379a7fb49ab2d638863891
-    resource: repo://apps/decodex-gpui/src/agent_skills.rs
-  - id: openwiki-source-e8596cc5aac62aa16bde932b
-    resource: repo://apps/decodex-gpui/src/component_runtime.rs
-  - id: openwiki-source-0813b2e35e2133631c0aa4db
-    resource: repo://apps/decodex-gpui/src/settings_components.rs
+  - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
+    resource: repo://apps/decodex-client/src/composer.rs
+  - id: openwiki-source-44aa55887b54590ecc5f8adc
+    resource: repo://apps/decodex-client/src/composer/attachments.rs
+  - id: openwiki-source-85be06543fe6608d138fce3b
+    resource: repo://apps/decodex-client/src/settings/components.rs
+  - id: openwiki-source-03e925c1a6b421e8d2cd9e27
+    resource: repo://apps/decodex-client/src/settings/connections.rs
+  - id: openwiki-source-f1814041f71d2891eea4256e
+    resource: repo://apps/decodex-client/src/settings/memory.rs
+  - id: openwiki-source-802da11858733f8575cc8ecf
+    resource: repo://apps/decodex-client/src/startup.rs
+  - id: openwiki-source-b612240c578d83d4a35efbc3
+    resource: repo://apps/decodex-client/src/tabs/edits.rs
   - id: openwiki-source-434b5ae919e8291800ff43f2
     resource: repo://crates/decodex-codex/src/app_server_client/hooks.rs
-  - id: openwiki-source-464d033c9eccea7feb8e422f
-    resource: repo://crates/decodex-codex/src/app_server_client/integrations.rs
   - id: openwiki-source-e379b8a714d71f87371ae328
     resource: repo://crates/decodex-components/src/plugins.rs
   - id: openwiki-source-69e9fd7efd8c3cd616184e27
@@ -40,8 +43,6 @@ sources:
     resource: repo://crates/decodex-pro-bridge/src/workflow.rs
   - id: openwiki-source-2d9170e641b44b929a7656f4
     resource: repo://crates/decodex-pro-bridge/tests/answer_images.rs
-  - id: openwiki-source-6e7bf590f5b3ff3b6996dd7f
-    resource: repo://crates/decodex-protocol/src/agent_integrations.rs
   - id: openwiki-source-eccf08613126ff810078b520
     resource: repo://crates/decodex-protocol/src/agent.rs
   - id: openwiki-source-053611cb863c8c6865cef2ca
@@ -72,10 +73,7 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-3edc2f094826ee56ddec6b73
     resource: repo://crates/decodex-runtime/src/ragflow.rs
-generated: { by: "codex", at: "2026-12-17T20:36:51.372Z" }
-verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-20T03:00:36.006Z
+generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
 ---
 
 # Native tools and connection ownership
@@ -84,7 +82,7 @@ verified:
 
 The service reads MCP status, installed plugins and Apps independently. It binds results to the selected native thread, directory and settings guard. Unavailable, unsupported, empty and over-capacity results have different meanings. Ordinary inventory reads do not force a refresh or authorize installation.
 
-MCP status uses the server name and its optional native environment ID as the registration identity. Servers with the same name can appear in different environments. Tool status displays the environment with the server name and shows authentication on a separate line. Registrations without an environment ID use their server name alone.
+MCP status uses the server name and its optional native environment ID as the registration identity. **Connections** lists authentication separately and includes the environment when available. The same server name can occur in more than one environment.
 
 Codex owns native tool discovery, filtering, plugin activation and execution. Decodex must not create a second MCP connection or a local tool-policy engine to imitate native behavior. Exact server and plugin names are identities, not display aliases.
 
@@ -102,7 +100,7 @@ Reading a saved result does not reopen Chrome or follow links. Older reports can
 
 The desktop shows tool status and source ownership. Configure general plugins and connections in Codex for the selected account. Generic local task-plugin selection, sync and authentication-management controls are retired. Native settings observations remain available. The retired local selection journals, query types and mutation commands are removed.
 
-Required component setup installs the original [EGM plugin](elephant-goldfish.md) through the Codex CLI. For an enabled installation, Settings > Components offers Update and Reinstall.
+In **Settings > Components**, install the optional [EGM plugin](elephant-goldfish.md) through the Codex CLI. Settings offers Update and Reinstall for an enabled installation.
 
 ## Native settings boundaries
 
@@ -139,6 +137,6 @@ Decodex no longer advertises the MCP UI extension or hosts embedded HTML widgets
 
 ## Implementation and verification
 
-`agent_integrations` independently projects native inventories. The account-owned bridge admits observation methods while rejecting retired management methods. GPUI presents the result through Tool status. A discovery error must remain distinct from an empty inventory.
+`agent_integrations` independently projects native inventories. The account-owned bridge admits observation methods while rejecting retired management methods. The client shows the result in Connections. A discovery error must remain distinct from an empty inventory.
 
 See [model/settings ownership](../workflows/models-and-settings.md), [approval rules](../workflows/approvals-and-native-ownership.md) and [product scope](../decisions/upstream-product-scope.md).

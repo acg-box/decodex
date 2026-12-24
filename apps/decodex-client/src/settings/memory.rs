@@ -1,0 +1,641 @@
+//! The component store owns local RAGFlow credentials. Only the connection reference,
+//! approved namespace and learning preference are sent to the service.
+use decodex_components::{
+	ComponentStore,
+	ragflow::{Action, Installation, MemorySetup, ModelEndpoint, Models},
+};
+use decodex_protocol::{
+	AssistantCommand, AssistantSettings, ClientProfile, MemoryImportStatus, ProfileKind,
+	RagflowConnection,
+};
+use nsh_base::input;
+use nsh_core::prelude::{
+	Accessible, AnyElement, Element, FluentBuilder, Memo, ParentElement, Prop, Signal, Stored,
+	Styled, View, computed, dynamic, effect, px, rgb, rgba, signal, stored, view,
+};
+
+use super::{
+	Client, Request, action, actions, agents, body, components::header, note, row, toggle, worker,
+};
+
+/// Keep credentials out of the reactive model summary and the editor defaults.
+#[derive(Clone)]
+struct Summary {
+	base: String,
+	extraction: String,
+	embedding: String,
+	key_saved: bool,
+}
+
+impl From<Models> for Summary {
+	fn from(models: Models) -> Self {
+		Self {
+			base: models.extraction.base_url,
+			extraction: models.extraction.model,
+			embedding: models.embedding.model,
+			key_saved: !models.extraction.api_key.is_empty(),
+		}
+	}
+}
+
+impl Summary {
+	fn rows(&self) -> View {
+		let key = if self.key_saved { "Saved" } else { "Not set" };
+		view().min_w_0().children(
+			[
+				("Base URL", self.base.as_str()),
+				("Extraction model", self.extraction.as_str()),
+				("Embedding model", self.embedding.as_str()),
+				("API key", key),
+			]
+			.map(|(label, value)| {
+				view()
+					.flex_row()
+					.items_center()
+					.min_h(px(26.))
+					.py(px(3.))
+					.child(note(label).w(px(120.)).flex_none())
+					.child(body(value).flex_1().min_w_0().truncate().selectable(true))
+			}),
+		)
+	}
+}
+
+#[derive(Clone)]
+struct Status {
+	url: String,
+	installed: bool,
+	running: bool,
+	version: String,
+	models: Option<Summary>,
+	memory: Option<MemorySetup>,
+}
+
+impl Status {
+	fn inspect(item: Installation) -> Self {
+		Self {
+			running: item.is_running(),
+			installed: item.installed,
+			url: item.url,
+			version: item.version,
+			models: item.models.map(Summary::from),
+			memory: item.memory,
+		}
+	}
+}
+
+#[derive(Clone, Copy)]
+struct Fields {
+	base: Signal<String>,
+	key: Signal<String>,
+	extraction: Signal<String>,
+	embedding: Signal<String>,
+}
+
+impl Fields {
+	fn new() -> Self {
+		Self {
+			base: signal(String::new()),
+			key: signal(String::new()),
+			extraction: signal(String::new()),
+			embedding: signal(String::new()),
+		}
+	}
+
+	fn reset(self, status: &Status) {
+		let saved = status.models.as_ref();
+		self.base.set(saved.map(|s| s.base.clone()).unwrap_or_default());
+		self.key.set(String::new());
+		self.extraction.set(saved.map(|s| s.extraction.clone()).unwrap_or_default());
+		self.embedding.set(saved.map(|s| s.embedding.clone()).unwrap_or_default());
+	}
+
+	fn models(self) -> Models {
+		let endpoint = |value: Signal<String>| ModelEndpoint {
+			base_url: self.base.get_untracked().trim().into(),
+			model: value.get_untracked().trim().into(),
+			api_key: self.key.get_untracked().trim().into(),
+		};
+		Models { extraction: endpoint(self.extraction), embedding: endpoint(self.embedding) }
+	}
+}
+
+enum Operation {
+	Inspect,
+	Apply(Action),
+	Save(Models),
+	Reset(MemorySetup),
+}
+
+#[derive(Clone, Copy)]
+struct Editor {
+	client: Client,
+	current: Request<Option<Status>>,
+	setup: Stored<Option<(ClientProfile, String)>>,
+	fields: Fields,
+	expanded: Signal<bool>,
+	editing: Signal<bool>,
+	confirm: Signal<Option<MemorySetup>>,
+	assistant: Memo<Option<(String, AssistantSettings, Option<MemoryImportStatus>)>>,
+}
+
+pub(super) fn panel(client: Client) -> AnyElement {
+	let editor = Editor {
+		client,
+		current: Request::new(),
+		setup: stored(None),
+		fields: Fields::new(),
+		expanded: signal(false),
+		editing: signal(false),
+		confirm: signal(None),
+		// Receiving a new turn for an unrelated Agent must not remount a focused model input.
+		assistant: computed(move || {
+			let state = client.snapshot.get()?;
+			Some((
+				state.assistant.agent_id.clone()?,
+				state.assistant.settings.clone(),
+				state.assistant.memory_status,
+			))
+		}),
+	};
+	let binding = computed(move || {
+		let snapshot = client.snapshot.get()?;
+		if !client.connected.get() {
+			return None;
+		}
+		Some((
+			client.profile.get()?.expected_server_id().clone(),
+			snapshot.assistant.agent_id.clone(),
+		))
+	});
+	effect(move || {
+		let source = binding.get();
+		let pending = editor.setup.replace(None);
+		editor.fields.key.set(String::new());
+		editor.editing.set(false);
+		editor.confirm.set(None);
+		editor.current.data.set(None);
+		if let Some((_, owner)) = source {
+			// Continue only the requested install, after the service confirms this identity.
+			let setup = pending.is_some_and(|(profile, id)| {
+				client.profile.get().as_ref() == Some(&profile) && owner.as_ref() == Some(&id)
+			});
+			editor.load(if setup { Operation::Apply(Action::Install) } else { Operation::Inspect });
+		}
+	});
+	dynamic(move || editor.contents())
+}
+
+impl Editor {
+	fn load(self, operation: Operation) {
+		let Some(profile) = self.client.profile.get().filter(|p| p.kind() == ProfileKind::Local)
+		else {
+			self.current.error.set(Some("Connect to the local service to manage RAGFlow.".into()));
+			return;
+		};
+		let owner = self.client.snapshot.with_untracked(|s| s.as_ref()?.assistant.agent_id.clone());
+		let prior =
+			self.client.snapshot.with_untracked(|s| s.as_ref()?.assistant.settings.ragflow.clone());
+		let install = matches!(operation, Operation::Apply(Action::Install));
+		if install && owner.is_none() {
+			let id = agents::create_assistant(self.client);
+			self.setup.replace(Some((profile, id)));
+			return;
+		}
+		let message = match &operation {
+			Operation::Inspect => "Checking RAGFlow…",
+			Operation::Apply(Action::Uninstall) => "Stopping RAGFlow and keeping the saved data…",
+			Operation::Apply(_) => "Preparing RAGFlow…",
+			Operation::Save(models) => {
+				if let Err(error) = models.validate() {
+					self.current.error.set(Some(error));
+					return;
+				}
+				"Verifying models and configuring Memory…"
+			},
+			Operation::Reset(_) => "Resetting Assistant Memory…",
+		};
+		let configure = matches!(
+			operation,
+			Operation::Save(_)
+				| Operation::Reset(_)
+				| Operation::Apply(Action::Install | Action::Uninstall)
+		);
+		let namespace = format!("{}:assistant", profile.expected_server_id().as_str());
+		self.confirm.set(None);
+		self.current.run(message, async move {
+			let status = worker(move || apply(operation, &namespace)).await?;
+			if self.client.profile.get().as_ref() != Some(&profile) {
+				return Err("The local profile changed. Check RAGFlow status again.".into());
+			}
+			if configure {
+				self.editing.set(false);
+				self.fields.key.set(String::new());
+				if install
+					&& let Some(item) =
+						status.as_ref().filter(|s| s.installed && s.running && s.models.is_none())
+				{
+					self.fields.reset(item);
+					self.editing.set(true);
+				}
+				if let Some(owner) = owner {
+					self.sync(&profile, &owner, status.as_ref(), prior);
+				}
+			}
+			Ok(status)
+		});
+	}
+
+	fn sync(
+		self,
+		profile: &ClientProfile,
+		owner: &str,
+		status: Option<&Status>,
+		prior: Option<RagflowConnection>,
+	) {
+		if self.client.profile.get().as_ref() != Some(profile) {
+			return;
+		}
+		let Some(snapshot) = self.client.snapshot.get_untracked() else {
+			return;
+		};
+		let mut settings = snapshot.assistant.settings.clone();
+		if settings.ragflow != prior || snapshot.assistant.agent_id.as_deref() != Some(owner) {
+			self.client
+				.error("Assistant settings changed. Check the current Memory connection.".into());
+			return;
+		}
+		let Some(status) = status else {
+			return;
+		};
+		if prior.as_ref().is_some_and(|c| c.url != status.url) {
+			return;
+		}
+		let next = if status.installed {
+			let Some(target) = &status.memory else {
+				return;
+			};
+			Some(connection(target, prior.as_ref()))
+		} else {
+			None
+		};
+		if next != prior {
+			settings.ragflow = next;
+			agents::manage(self.client, owner, AssistantCommand::Configure { settings });
+		}
+	}
+
+	fn contents(self) -> View {
+		let state = self.current.data.get();
+		let ready = state.is_some();
+		let installed = state.flatten().filter(|status| status.installed);
+		let assistant = self.assistant.get();
+		let busy = self.current.active() || self.client.busy.get() || !self.client.connected.get();
+		let caption = if !ready {
+			"Check status"
+		} else if installed.is_none() {
+			"Install"
+		} else {
+			"Check status"
+		};
+		let status = installed.as_ref().map_or_else(
+			|| if ready { "Not installed".to_owned() } else { String::new() },
+			|s| {
+				format!("Version {} ({})", s.version, if s.running { "Running" } else { "Stopped" })
+			},
+		);
+		let button = action(caption, move || {
+			if caption == "Install" {
+				self.expanded.set(true);
+				self.load(Operation::Apply(Action::Install));
+			} else {
+				self.load(Operation::Inspect);
+			}
+		})
+		.disabled(busy);
+		let mut content = view()
+			.child(header(
+				"RAGFlow",
+				status,
+				installed.as_ref().is_some_and(|s| s.running),
+				self.expanded,
+				button,
+			))
+			.child(dynamic(move || self.current.feedback()));
+		if !self.expanded.get() {
+			return content;
+		}
+		let Some(status) = installed else {
+			return content.child(note("Optional Assistant Memory requires Docker Compose and a running Docker-compatible engine. Setup creates a private account and keeps the service on this Mac.").py(px(8.)));
+		};
+		if !status.running {
+			content = content
+				.child(note("Start Docker, then choose Update to restart RAGFlow.").py(px(8.)));
+		} else if let Some((owner, settings, import)) = assistant {
+			if self.editing.get() {
+				content = content.child(self.form(busy));
+			} else {
+				let source = status.clone();
+				let button = action(
+					if status.models.is_some() { "Edit" } else { "Set up models" },
+					move || {
+						self.current.error.set(None);
+						self.fields.reset(&source);
+						self.editing.set(true);
+					},
+				)
+				.disabled(busy);
+				if let Some(summary) = &status.models {
+					content =
+						content.child(summary.rows()).child(actions().justify_end().child(button));
+				} else {
+					content = content.child(row(
+						"Models",
+						"Set up the models for Assistant Memory.",
+						button,
+					));
+				}
+				if let Some(memory) = &status.memory {
+					content = content
+						.child(self.connection_controls(owner, settings, import, memory, busy));
+				}
+			}
+		} else {
+			content = content.child(agents::setup(self.client));
+		}
+		if !self.editing.get() && self.confirm.get().is_none() {
+			content = content.child(row(
+				"Installation",
+				"Uninstall stops RAGFlow and keeps its local data.",
+				actions()
+					.child(
+						action("Update", move || self.load(Operation::Apply(Action::Update)))
+							.disabled(busy),
+					)
+					.child(
+						action("Uninstall", move || self.load(Operation::Apply(Action::Uninstall)))
+							.disabled(busy),
+					),
+			));
+		}
+		content
+	}
+
+	fn connection_controls(
+		self,
+		id: String,
+		mut settings: AssistantSettings,
+		import: Option<MemoryImportStatus>,
+		target: &MemorySetup,
+		busy: bool,
+	) -> View {
+		let expected = connection(target, settings.ragflow.as_ref());
+		if settings.ragflow.as_ref() != Some(&expected) {
+			if settings.ragflow.as_ref().is_some_and(|c| c.url != expected.url) {
+				return view().child(note(
+					"Assistant uses a different Memory service. Its connection is unchanged.",
+				));
+			}
+			settings.ragflow = Some(expected);
+			return row(
+				"Assistant Memory",
+				"Connect this Memory to Assistant. New connections learn from completed Assistant chats.",
+				action("Connect", move || {
+					agents::manage(
+						self.client,
+						&id,
+						AssistantCommand::Configure { settings: settings.clone() },
+					)
+				})
+				.disabled(busy),
+			);
+		}
+		let mut detail =
+			"Send completed Assistant conversations to this Memory for extraction.".to_owned();
+		if expected.ingest_chats {
+			detail.push_str(match import {
+				Some(MemoryImportStatus::Queued) =>
+					" The last import is queued. Search availability is unconfirmed.",
+				Some(MemoryImportStatus::Unavailable) =>
+					" The last import could not be confirmed. Check the connection.",
+				Some(MemoryImportStatus::Unknown) => " The last import status is unknown.",
+				None => "",
+			});
+		}
+		let mut v = view().child(toggle(
+			"Automatic learning",
+			detail,
+			expected.ingest_chats,
+			!busy,
+			move |on| {
+				let mut settings = settings.clone();
+				if let Some(connection) = &mut settings.ragflow {
+					connection.ingest_chats = on;
+				}
+				agents::manage(self.client, &id, AssistantCommand::Configure { settings });
+			},
+		));
+		let target = target.clone();
+		if self.confirm.get().as_ref() == Some(&target) {
+			let reset = action("Reset Memory", move || self.load(Operation::Reset(target.clone())));
+			v = v.child(row(
+				"Reset Memory?",
+				"This permanently clears saved Assistant Memory. Chat history, model settings and automatic learning stay unchanged.",
+				actions()
+					.child(action("Cancel", move || self.confirm.set(None)))
+					.child(reset.disabled(busy)),
+			));
+		} else {
+			v = v.child(row(
+				"Saved Memory",
+				"",
+				action("Reset Memory…", move || self.confirm.set(Some(target.clone())))
+					.disabled(busy),
+			));
+		}
+		v
+	}
+
+	fn form(self, busy: bool) -> View {
+		let fields = self.fields;
+		let inputs = [
+			[("Base URL", fields.base, false), ("API key (optional)", fields.key, true)],
+			[
+				("Extraction model", fields.extraction, false),
+				("Embedding model", fields.embedding, false),
+			],
+		];
+		let cancel = action("Cancel", move || {
+			self.current.error.set(None);
+			fields.key.set(String::new());
+			self.editing.set(false);
+		})
+		.disabled(busy);
+		let save = action("Save", move || self.load(Operation::Save(fields.models()))).disabled(
+			Prop::bind(move || {
+				busy || [fields.base, fields.extraction, fields.embedding]
+					.iter()
+					.any(|field| field.with(|value| value.trim().is_empty()))
+			}),
+		);
+		let field = |(name, value, secret): (&'static str, Signal<String>, bool)| {
+			let input = input()
+				.label(name)
+				.masked(secret)
+				.value(move || value.get())
+				.on_change(move |text: &str| {
+					value.set(text.to_owned());
+					self.current.error.set(None);
+				})
+				.readonly(busy)
+				.auto_correct(false)
+				.text_color(|| rgb(super::ink()))
+				.text_size(px(12.5))
+				.h(px(28.))
+				.px(px(8.))
+				.bg(rgba(super::tint()))
+				.rounded(px(6.));
+			view().flex_1().min_w(px(148.)).gap(px(3.)).child(body(name)).child(input)
+		};
+		let saved = self.current.data.with(|current| {
+			current.as_ref().and_then(Option::as_ref).is_some_and(|s| s.models.is_some())
+		});
+		let rows =
+			inputs.map(|pair| view().flex_row().flex_wrap().gap(px(12.)).children(pair.map(field)));
+		let help = note(
+			"Save verifies both models without sending your chats. New Memory connections learn from completed Assistant conversations.",
+		);
+		view()
+			.gap(px(8.))
+			.py(px(8.))
+			.child(note("Both models use the same OpenAI-compatible API connection."))
+			.children(rows)
+			.when(saved, |v| {
+				v.child(note("A blank key keeps the saved key only for an unchanged URL."))
+			})
+			.child(note(
+				"The extraction model saves facts. The embedding model makes them searchable.",
+			))
+			.child(help)
+			.child(actions().justify_end().child(cancel).child(save))
+	}
+}
+
+fn apply(operation: Operation, namespace: &str) -> Result<Option<Status>, String> {
+	let store = ComponentStore::for_user()?;
+	let item = match operation {
+		Operation::Inspect => store.ragflow_installation()?,
+		Operation::Apply(action) => store.apply_ragflow(action, namespace, |_| {})?,
+		Operation::Reset(target) => Some(store.reset_ragflow_memory(&target, namespace)?),
+		Operation::Save(mut models) => {
+			if models.extraction.api_key.is_empty()
+				&& let Some(saved) = store.ragflow_installation()?.and_then(|item| item.models)
+			{
+				retain_key(&mut models, saved.extraction);
+			}
+			Some(store.configure_ragflow_models(models, namespace)?)
+		},
+	};
+	Ok(item.map(Status::inspect))
+}
+
+fn retain_key(models: &mut Models, saved: ModelEndpoint) {
+	if models.extraction.api_key.is_empty()
+		&& models.embedding.api_key.is_empty()
+		&& models.extraction.base_url == saved.base_url
+		&& models.embedding.base_url == saved.base_url
+	{
+		models.extraction.api_key.clone_from(&saved.api_key);
+		models.embedding.api_key = saved.api_key;
+	}
+}
+
+fn connection(target: &MemorySetup, previous: Option<&RagflowConnection>) -> RagflowConnection {
+	let previous =
+		previous.filter(|p| p.url == target.url && p.credential_id == target.credential_id);
+	RagflowConnection {
+		url: target.url.clone(),
+		credential_id: target.credential_id.clone(),
+		user_id: target.user_id.clone(),
+		memory_id: Some(target.memory_id.clone()),
+		dataset_ids: previous.map(|p| p.dataset_ids.clone()).unwrap_or_default(),
+		ingest_chats: previous.is_none_or(|p| p.ingest_chats),
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{MemorySetup, ModelEndpoint, Models, connection, retain_key};
+
+	#[test]
+	fn a_saved_model_summary_shows_only_key_status_and_never_prefills_the_editor() {
+		use super::{Fields, Status, Summary};
+		crate::client::tests::run(|_| {
+			let fields = Fields::new();
+			for key in ["fixture", ""] {
+				let endpoint = |name: &str| ModelEndpoint {
+					base_url: "http://localhost:4040".into(),
+					api_key: key.into(),
+					model: name.into(),
+				};
+				let models = Summary::from(Models {
+					extraction: endpoint("extraction"),
+					embedding: endpoint("embedding"),
+				});
+				assert_eq!(models.key_saved, !key.is_empty());
+				let status = Status {
+					url: "http://localhost:4321".into(),
+					installed: true,
+					running: true,
+					version: "example".into(),
+					models: Some(models),
+					memory: None,
+				};
+				fields.key.set("unsaved".into());
+				fields.reset(&status);
+				let draft = fields.models();
+				assert!(draft.extraction.api_key.is_empty() && draft.embedding.api_key.is_empty());
+				assert_eq!(draft.extraction.model, "extraction");
+				assert_eq!(draft.embedding.model, "embedding");
+				assert_eq!(draft.extraction.base_url, draft.embedding.base_url);
+			}
+		});
+	}
+
+	#[test]
+	fn model_key_stays_on_the_saved_endpoint() {
+		let saved = ModelEndpoint {
+			base_url: "https://models.example.test/v1".into(),
+			api_key: "fixture".into(),
+			..Default::default()
+		};
+		let mut models = Models::default();
+		models.extraction.base_url.clone_from(&saved.base_url);
+		models.embedding.base_url = "https://other.example.test/v1".into();
+		retain_key(&mut models, saved.clone());
+		assert!(models.extraction.api_key.is_empty() && models.embedding.api_key.is_empty());
+		models.embedding.base_url.clone_from(&saved.base_url);
+		retain_key(&mut models, saved);
+		assert_eq!(models.extraction.api_key, "fixture");
+		assert_eq!(models.embedding.api_key, "fixture");
+	}
+
+	#[test]
+	fn reset_retains_the_owners_learning_choice_and_dataset_scope() {
+		let mut setup = MemorySetup {
+			url: "http://localhost:4040".into(),
+			credential_id: "local".into(),
+			user_id: "owner".into(),
+			memory_id: "old".into(),
+		};
+		let mut saved = connection(&setup, None);
+		assert!(saved.ingest_chats);
+		saved.ingest_chats = false;
+		saved.dataset_ids.push("one".into());
+		setup.memory_id = "fresh".into();
+		let reset = connection(&setup, Some(&saved));
+		assert_eq!(reset.memory_id.as_deref(), Some("fresh"));
+		assert_eq!(reset.dataset_ids, saved.dataset_ids);
+		assert!(!reset.ingest_chats);
+	}
+}

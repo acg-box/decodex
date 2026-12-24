@@ -109,6 +109,7 @@ mod tests {
 			},
 			AgentTimelineContent::TurnBoundary {
 				started_at_micros: None,
+				completed_at_micros: None,
 				turn_id: "turn".into(),
 				completed: true,
 				status: Some("completed".into()),

@@ -3,6 +3,9 @@ type: Reference
 title: "Wiki and evidence maintenance"
 description: "Current documentation ownership, dated archives, the OpenWiki lifecycle and scheduling boundaries."
 tags: ["decodex", "architecture"]
+verified:
+  - by: openwiki/0.11.0
+    at: 2026-12-22T02:12:50.580Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -11,9 +14,6 @@ sources:
   - id: openwiki-source-14193a66abfb7d3230f476bf
     resource: repo://automations/portfolio.toml
 generated: { by: "codex", at: "2026-12-21T13:15:44.108Z" }
-verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-21T13:15:44.108Z
 ---
 
 # Wiki maintenance

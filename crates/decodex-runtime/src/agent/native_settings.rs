@@ -1,7 +1,7 @@
 //! Restore native task configuration without applying creation defaults.
 use crate::{
 	agent::{ASSISTANT_INSTRUCTIONS, AgentCoordinator, AgentError, INSTRUCTIONS, Value},
-	agent_models, agent_permissions, agent_plugins,
+	agent_capabilities, agent_models, agent_permissions, agent_plugins,
 };
 use decodex_codex::app_server_client::{AppServerClient, ClientError, NativeThreadGoalStatus};
 use decodex_core::assistant::AssistantSettings;
@@ -131,8 +131,12 @@ impl AgentCoordinator {
 
 		if let Some(item) = self.store.agent_work_item_for_thread(thread.to_owned()).await? {
 			if !self.loaded_threads.contains(thread)
-				&& let Ok(cwd) = self.native_chat_directory(thread).await
-				&& self.use_board_default(&cwd).await
+				&& let Ok(read) = self
+					.client
+					.thread_read(serde_json::json!({"threadId":thread,"includeTurns":false}))
+					.await
+				&& read["thread"]["id"] == thread
+				&& self.use_board_default(&read["thread"], None).await
 			{
 				params["config"]["features.multi_agent_v2.enabled"] = true.into();
 			}
@@ -153,8 +157,16 @@ impl AgentCoordinator {
 		Ok(params)
 	}
 
-	/// The native Board binds at thread startup. Preserve explicit user and project selections.
-	pub(super) async fn use_board_default(&self, cwd: &str) -> bool {
+	/// Codex binds the Board at startup. Enable its shared runtime only for models that
+	/// already declare it. Forcing this flag on a V1 model would change its tools.
+	pub(super) async fn use_board_default(
+		&self,
+		chat: &Value,
+		catalog: Option<agent_capabilities::ModelCatalogPages>,
+	) -> bool {
+		let (Some(cwd), Some(model)) = (chat["cwd"].as_str(), chat["model"].as_str()) else {
+			return false;
+		};
 		let Ok(result) = self
 			.client
 			.request(
@@ -168,9 +180,18 @@ impl AgentCoordinator {
 			return false;
 		};
 		let mode = &result["config"]["features"]["multi_agent_v2"];
-
-		result["config"].is_object()
-			&& (mode.is_null() || (mode.is_object() && mode.get("enabled").is_none()))
+		let unspecified = mode.is_null() || (mode.is_object() && mode.get("enabled").is_none());
+		if result["config"]["features"]["agent_message_board"] != true
+			|| result["config"]["agents"]["enabled"] == false
+			|| !unspecified
+		{
+			return false;
+		}
+		let catalog = match catalog {
+			Some(catalog) => Some(catalog),
+			None => agent_capabilities::read_catalog(&self.client).await,
+		};
+		catalog.is_some_and(|catalog| catalog.board_models.contains(model))
 	}
 
 	/// Apply the service role without replacing the native model, directory, or permissions.
@@ -185,11 +206,9 @@ impl AgentCoordinator {
 			)),
 			None => serde_json::json!(instructions),
 		};
-
-		Self::enable_agent_features(params);
 	}
 
-	fn enable_agent_features(params: &mut Value) {
+	pub(super) fn enable_agent_features(params: &mut Value) {
 		params["config"]["tools.update_plan.enabled"] = serde_json::json!(true);
 		params["config"]["features.realtime_conversation"] = serde_json::json!(true);
 	}

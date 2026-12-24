@@ -2503,7 +2503,11 @@ pub enum QueryPayload {
 		/// Exact local work identity.
 		work_id: EntityId,
 	},
-	/// Read saved native action reviews without invoking a model or replaying an action.
+	/// List Work for the connected local user. The request cannot select the viewer.
+	ListWork(crate::work::WorkQuery),
+	/// Read the user's Work headers and links for one local view.
+	GetWorkMap(crate::work::WorkMapQuery),
+	/// Read one saved Work without invoking a model or replaying an action.
 	GetWorkDetail {
 		/// Exact business Work identity.
 		work_id: EntityId,
@@ -3337,6 +3341,10 @@ pub enum QueryResultPayload {
 	ItemContext(ItemContextResult),
 	/// Saved Guardian assessments and explicit user approval receipts.
 	PrivateReviewDetails(PrivateReviewDetailsResult),
+	/// An authorized Work list, or no page if the query is unavailable.
+	WorkPage(Option<crate::work::WorkPage>),
+	/// A local page of Work and its dependencies, or unavailable.
+	WorkMap(Option<crate::work::WorkMap>),
 	/// One exact selected Work view page.
 	WorkDetail(WorkDetailResult),
 	/// Saved native action-review evidence.

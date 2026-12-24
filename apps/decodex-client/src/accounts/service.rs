@@ -1,0 +1,733 @@
+//! Account reads and effects stay on the local service. The view owns only transient UI state.
+use std::{
+	collections::{HashMap, HashSet},
+	time::{Duration, Instant},
+};
+
+use crate::{
+	background,
+	feedback::{Feedback, Tone},
+};
+use decodex_protocol::{
+	AccountClient, AccountCommandRejectionDto, AccountCommandResponse, AccountDto,
+	AccountLoginStatus, AccountProfileResult, AccountRoutingControlDto, AccountsResult,
+	ClientFailure, ClientProfile, CodexAuthProjectionResult, CommandError, CommandPayload,
+	DeferredCodexAccountSwitchDto, DeferredCodexAccountSwitchState, EntityId, EntityRevision,
+	IdempotencyKey, ResetCardClient, ResetCardInventoryResult, ResetCardOperationResult,
+	Sha256Digest,
+};
+use futures_util::{StreamExt as _, stream};
+use nsh_core::prelude::{Owner, Signal, Stored, signal, spawn, stored, timer};
+
+#[derive(Clone, PartialEq)]
+pub(crate) enum Review {
+	Remove,
+	Replace { source: String, confirmation: Sha256Digest },
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub(crate) struct Details {
+	pub profile: Option<AccountProfileResult>,
+	pub cards: Option<ResetCardInventoryResult>,
+	pub receipt: super::activity::Receipt,
+	pub waiting_since: Option<Instant>,
+	pub submission: Option<super::cards::Submission>,
+	pub refused: Option<decodex_protocol::ResetCardDescriptorDto>,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) enum Surface {
+	Settings,
+	Menu,
+}
+
+/// A lost reply does not justify a second request. Match a later service read instead.
+#[derive(Clone, PartialEq)]
+pub(crate) enum UnconfirmedSwitch {
+	Requested { target: EntityId, key: IdempotencyKey },
+	Cancelled(IdempotencyKey),
+}
+
+impl UnconfirmedSwitch {
+	fn confirmed(&self, state: &State) -> bool {
+		match self {
+			Self::Requested { target, key } =>
+				state.pending.as_ref().is_some_and(|pending| {
+					&pending.account_id == target && &pending.request_id == key
+				}) || state.current.as_ref().is_some_and(|(id, rev)| {
+					id == target
+						&& state
+							.accounts
+							.iter()
+							.any(|a| &a.account_id == id && a.account_revision == *rev)
+				}),
+			Self::Cancelled(key) =>
+				state.switches_available
+					&& state.pending.as_ref().is_none_or(|p| &p.request_id != key),
+		}
+	}
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ListError {
+	Offline,
+	Stale,
+	Unavailable,
+	Refused,
+}
+
+impl ListError {
+	fn read_failed(error: ClientFailure, cached: bool) -> Self {
+		match error {
+			ClientFailure::ProtocolViolation | ClientFailure::ProtocolMalformed => Self::Refused,
+			ClientFailure::ProtocolTimeout | ClientFailure::ProtocolBackpressure if cached =>
+				Self::Stale,
+			ClientFailure::ProtocolTimeout | ClientFailure::ProtocolBackpressure =>
+				Self::Unavailable,
+			_ => Self::Offline,
+		}
+	}
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum Load {
+	#[default]
+	Loading,
+	Ready,
+	Failed(ListError),
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub(crate) struct State {
+	pub load: Load,
+	pub busy: bool,
+	pub readback: bool,
+	pub login: Option<AccountLoginStatus>,
+	pub cancelling: bool,
+	pub message: Option<Feedback>,
+	pub target: Option<EntityId>,
+	pub accounts: Vec<AccountDto>,
+	pub weekly: Option<decodex_protocol::DesktopSettingsDto>,
+	pub routing: Option<AccountRoutingControlDto>,
+	pub current: Option<(EntityId, EntityRevision)>,
+	pub pending: Option<DeferredCodexAccountSwitchDto>,
+	pub switches_available: bool,
+	pub unconfirmed_switch: Option<UnconfirmedSwitch>,
+	pub emails: Option<Surface>,
+	pub expanded: HashSet<EntityId>,
+	pub details: HashMap<EntityId, Details>,
+	pub review_deadline: Option<Instant>,
+	pub review: Option<(EntityId, EntityRevision, Review)>,
+	pub show_login_choices: bool,
+	pub opening_menu: bool,
+}
+
+impl State {
+	// Deferred switches and card receipts can settle before a quota observation changes.
+	fn needs_refresh(&self) -> bool {
+		self.pending.as_ref().is_some_and(|p| {
+			matches!(
+				p.state,
+				DeferredCodexAccountSwitchState::Waiting
+					| DeferredCodexAccountSwitchState::Applying
+			)
+		}) || self.details.iter().any(|(id, d)| {
+			d.checking_reset()
+				|| matches!(d.receipt.state(), Some(ResetCardOperationResult::Prepared))
+				|| self.expanded.contains(id)
+					&& (d.warming(Instant::now()) || d.observing_activity())
+		})
+	}
+
+	fn hide_emails(&mut self) {
+		self.emails = None;
+		self.show_login_choices = false;
+		self.review = None;
+		for details in self.details.values_mut() {
+			if let Some(activity) = &mut details.profile {
+				let email = match activity {
+					AccountProfileResult::Cached { profile, .. }
+					| AccountProfileResult::Current(profile) => &mut profile.email,
+					AccountProfileResult::Unavailable { email, .. } => email,
+				};
+				*email = decodex_protocol::AccountProfileEmailDto::Redacted;
+			}
+		}
+	}
+
+	pub fn review_for(&self, row: &AccountDto) -> Option<&Review> {
+		if self.review_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+			return None;
+		}
+		self.review
+			.as_ref()
+			.filter(|(id, rev, _)| id == &row.account_id && *rev == row.account_revision)
+			.map(|(_, _, review)| review)
+	}
+
+	pub fn switch_for(&self, id: &EntityId) -> Option<DeferredCodexAccountSwitchState> {
+		self.pending.as_ref().filter(|p| &p.account_id == id).map(|p| p.state)
+	}
+}
+
+/// Listeners can be replaced while an effect is running. Keep the tasks on the panel's owner.
+#[derive(Clone, Copy)]
+pub(crate) struct Controller {
+	owner: Owner,
+	pub profile: Stored<ClientProfile>,
+	pub state: Signal<State>,
+	pub(super) armed: Signal<Option<super::cards::Confirmation>>,
+	generation: Stored<u64>,
+}
+
+impl Controller {
+	pub(super) fn bind(profile: ClientProfile) -> Self {
+		let this = Self {
+			owner: Owner::current(),
+			profile: stored(profile),
+			state: signal(State::default()),
+			armed: signal(None),
+			generation: stored(0),
+		};
+		this.observe_cards();
+		this
+	}
+
+	pub fn new(profile: ClientProfile) -> Self {
+		let this = Self::bind(profile);
+		this.reload();
+		this.run(async move {
+			let mut latest = 0;
+			let mut last_change = Instant::now();
+			loop {
+				let client = AccountClient::new(this.profile.get());
+				// Reuse the same long poll. The daemon normally updates every 15 seconds.
+				let refresh = last_change.elapsed() >= Duration::from_secs(30)
+					&& this.state.with_untracked(|state| {
+						!state.accounts.is_empty()
+							&& !state.busy
+							&& !state.needs_refresh()
+							&& crate::menu::activity_visible(!state.expanded.is_empty())
+					});
+				if refresh {
+					last_change = Instant::now();
+				}
+				let observed = background(async move {
+					if refresh {
+						client.request_observation_refresh(latest).await
+					} else {
+						client.wait_for_observation(latest).await
+					}
+				})
+				.await;
+				match observed {
+					Ok(Ok(notification)) => {
+						if notification.generation != latest {
+							last_change = Instant::now();
+						}
+						latest = notification.generation;
+						this.reload();
+					},
+					_ => {
+						timer(Duration::from_secs(3)).await;
+						this.reload();
+					},
+				}
+			}
+		});
+		this
+	}
+
+	pub fn run(self, task: impl Future<Output = ()> + 'static) {
+		self.owner.run(|| {
+			drop(spawn(task));
+		});
+	}
+
+	fn advance(self) -> u64 {
+		self.generation.with(|n| {
+			*n += 1;
+			*n
+		})
+	}
+
+	pub fn begin(self, message: &str, target: Option<&EntityId>) -> bool {
+		if self.state.with_untracked(|s| s.busy || s.load != Load::Ready) {
+			return false;
+		}
+		// Invalidate every outstanding list and profile read before admitting a mutation.
+		self.advance();
+		self.state.update(|s| {
+			s.busy = true;
+			s.unconfirmed_switch = None;
+			s.show_login_choices = false;
+			s.review = None;
+			s.target = target.cloned();
+			s.message = Some(Feedback::new(Tone::Info, message));
+		});
+		true
+	}
+
+	pub fn finish(self, message: Option<Feedback>) {
+		self.state.update(|s| {
+			s.readback = true;
+			s.cancelling = false;
+			s.login = None;
+			s.message = message;
+		});
+		self.reload();
+	}
+
+	pub fn review(self, row: &AccountDto, review: Review) {
+		let lifetime = Duration::from_secs(5);
+		let deadline =
+			(!matches!(review, Review::Replace { .. })).then(|| Instant::now() + lifetime);
+		self.state.update(|s| {
+			s.review_deadline = deadline;
+			s.review = Some((row.account_id.clone(), row.account_revision, review));
+			s.message = None;
+		});
+		if deadline.is_some() {
+			self.run(async move {
+				timer(lifetime).await;
+				self.state.update(|s| {
+					if s.review_deadline == deadline {
+						s.review = None;
+					}
+				});
+			});
+		}
+	}
+
+	pub(super) fn toggle_emails(self, surface: Surface) {
+		if self.state.with_untracked(|s| s.emails == Some(surface)) {
+			self.hide_emails();
+		} else {
+			self.state.update(|s| s.emails = Some(surface));
+			self.reload();
+		}
+	}
+
+	pub fn hide_emails(self) {
+		if !self.owner.is_live() {
+			return;
+		}
+		let visible = self.state.with_untracked(|s| s.emails.is_some());
+		if visible {
+			self.advance();
+		}
+		self.armed.set(None);
+		self.state.update(State::hide_emails);
+		if visible {
+			self.reload();
+		}
+	}
+
+	pub fn reload(self) {
+		if self.state.with_untracked(|s| s.busy && !s.readback) {
+			return;
+		}
+		let generation = self.advance();
+		let profile = self.profile.get();
+		self.run(async move {
+			let client = AccountClient::new(profile.clone());
+			let result = background(async move {
+				tokio::join!(
+					client.list(),
+					client.codex_auth_projection(),
+					client.deferred_codex_account_switch(),
+					client.desktop_settings()
+				)
+			})
+			.await;
+			if self.generation.get() != generation {
+				return;
+			}
+			let Ok((
+				Ok(AccountsResult::Available { mut accounts, routing }),
+				current,
+				pending,
+				weekly,
+			)) = result
+			else {
+				self.state.update(|s| {
+					s.load = Load::Failed(match result {
+						Ok((Err(error), ..)) =>
+							ListError::read_failed(error, !s.accounts.is_empty()),
+						_ => ListError::Unavailable,
+					});
+					s.readback = false;
+					s.busy = false;
+					s.current = None;
+					s.review = None;
+					s.emails = None;
+					s.details.clear();
+				});
+				return;
+			};
+			if let Some(order) = &routing {
+				accounts.sort_by_key(|a| order.order.iter().position(|id| id == &a.account_id));
+			}
+			self.state.update(|s| {
+				s.load = Load::Ready;
+				s.readback = false;
+				s.busy = false;
+				s.current = match current {
+					Ok(CodexAuthProjectionResult::Current {
+						account_id, account_revision, ..
+					}) => Some((account_id, account_revision)),
+					_ => None,
+				};
+				s.switches_available = pending.is_ok();
+				s.pending = pending.ok().flatten();
+				s.weekly = match weekly {
+					Ok(decodex_protocol::DesktopSettingsResult::Available(settings)) =>
+						Some(settings),
+					_ => None,
+				};
+				s.routing = routing;
+				s.expanded.retain(|id| accounts.iter().any(|a| &a.account_id == id));
+				s.details.retain(|id, _| {
+					let before = s.accounts.iter().find(|a| &a.account_id == id);
+					before.is_some_and(|old| {
+						accounts.iter().any(|a| {
+							&a.account_id == id && a.account_revision == old.account_revision
+						})
+					})
+				});
+				if let Some((id, revision, _)) = &s.review
+					&& !accounts
+						.iter()
+						.any(|a| &a.account_id == id && a.account_revision == *revision)
+				{
+					s.review = None;
+				}
+				s.accounts = accounts;
+				if s.unconfirmed_switch.as_ref().is_some_and(|command| command.confirmed(s)) {
+					s.unconfirmed_switch = None;
+					s.message = None;
+				}
+			});
+			self.reload_details(profile, generation).await;
+			if self.generation.get() == generation
+				&& self.state.with_untracked(State::needs_refresh)
+			{
+				timer(Duration::from_secs(2)).await;
+				if self.generation.get() == generation {
+					self.reload();
+				}
+			}
+		});
+	}
+
+	async fn reload_details(self, profile: ClientProfile, generation: u64) {
+		let snapshot = self.state.get_untracked();
+		let details = background(async move {
+			// Recover pending requests even when all rows start closed.
+			let saved = super::activity::saved_resets();
+			let accounts = snapshot.accounts.into_iter().map(|a| {
+				let journal = saved.as_ref();
+				let expanded = snapshot.expanded.contains(&a.account_id)
+					|| snapshot.details.get(&a.account_id).is_some_and(Details::checking_reset);
+
+				let check_latest = expanded
+					|| snapshot.details.get(&a.account_id).is_some_and(|d| {
+						matches!(d.receipt.state(), Some(ResetCardOperationResult::Prepared))
+					});
+				let profile = profile.clone();
+				async move {
+					let id = a.account_id;
+					let client = AccountClient::new(profile.clone());
+					let cards = ResetCardClient::new(profile.clone());
+					let (activity, inventory, (receipt, key)) = tokio::join!(
+						client.profile(id.clone(), snapshot.emails.is_some()),
+						async { if expanded { cards.list(id.clone()).await.ok() } else { None } },
+						super::activity::previous_reset(&profile, &id, journal, check_latest)
+					);
+					let profile = activity.ok().filter(|p| match p {
+						AccountProfileResult::Current(p)
+						| AccountProfileResult::Cached { profile: p, .. } =>
+							p.account_id == id && p.account_revision == a.account_revision,
+						AccountProfileResult::Unavailable { .. } => true,
+					});
+					(id, Details { profile, cards: inventory, receipt, ..Default::default() }, key)
+				}
+			});
+			stream::iter(accounts).buffer_unordered(4).collect::<Vec<_>>().await
+		})
+		.await;
+		if self.generation.get() == generation
+			&& let Ok(details) = details
+		{
+			self.state.update(|s| {
+				s.opening_menu = false;
+				let now = Instant::now();
+				for (id, mut next, key) in details {
+					let previous = s.details.get(&id);
+					next.observe(previous, now);
+					next.reconcile(previous, key.as_ref(), now);
+					s.details.insert(id, next);
+				}
+			});
+		}
+	}
+
+	pub fn execute(self, payload: CommandPayload, revision: Option<EntityRevision>) {
+		let Ok(key) = command_key() else {
+			self.state.update(|s| {
+				s.target = None;
+				s.message = Some(Feedback::new(Tone::Error, IDENTITY_ERROR));
+			});
+			return;
+		};
+		let target = match &payload {
+			CommandPayload::SetAccountEnabled { account_id, .. }
+			| CommandPayload::LogoutAccount { account_id, .. }
+			| CommandPayload::SwitchCodexAccount { account_id, .. }
+			| CommandPayload::DeferCodexAccountSwitch { account_id }
+			| CommandPayload::CancelDeferredCodexAccountSwitch { account_id, .. } => Some(account_id),
+			_ => None,
+		};
+		if !self.begin("Updating accounts…", target) {
+			return;
+		}
+		let unconfirmed = match &payload {
+			CommandPayload::DeferCodexAccountSwitch { account_id } =>
+				Some(UnconfirmedSwitch::Requested { target: account_id.clone(), key: key.clone() }),
+			CommandPayload::CancelDeferredCodexAccountSwitch { request_id, .. } =>
+				Some(UnconfirmedSwitch::Cancelled(request_id.clone())),
+			_ => None,
+		};
+		let target = match &payload {
+			CommandPayload::SwitchCodexAccount { account_id, .. } => Some(account_id.clone()),
+			_ => None,
+		};
+		let client = AccountClient::new(self.profile.get());
+		self.run(async move {
+			let result =
+				background(async move { client.execute(payload, revision, key).await }).await;
+			let message = match result {
+				Ok(Ok(AccountCommandResponse::Applied { .. })) => None,
+				Ok(Ok(AccountCommandResponse::Rejected {
+					error:
+						CommandError::SharedLoginReplacementRequired { source_label, confirmation },
+				})) => {
+					if let Some(row) = self
+						.state
+						.get_untracked()
+						.accounts
+						.iter()
+						.find(|a| Some(&a.account_id) == target.as_ref())
+					{
+						self.review(
+							row,
+							Review::Replace {
+								source: source_label.as_str().to_owned(),
+								confirmation,
+							},
+						);
+					}
+					None
+				},
+				Ok(Ok(AccountCommandResponse::Rejected {
+					error: CommandError::AccountCommandRejected { rejection, .. },
+				})) => Some(Feedback::new(Tone::Error, account_rejection_label(rejection))),
+				Ok(Ok(AccountCommandResponse::Rejected { .. })) => Some(Feedback::new(
+					Tone::Error,
+					"The account changed. Check the current account before trying again.",
+				)),
+				Ok(Err(_)) => Some(Feedback::new(
+					Tone::Error,
+					"Could not send the change. Check the local service and try again.",
+				)),
+				_ => {
+					self.state.update(|s| s.unconfirmed_switch = unconfirmed);
+					Some(Feedback::new(
+						Tone::Warning,
+						"The change is unconfirmed. Check Accounts before trying again.",
+					))
+				},
+			};
+			self.finish(message);
+		});
+	}
+
+	pub fn move_to(self, from: &EntityId, to: &EntityId, revision: EntityRevision) {
+		let Some(mut routing) = self.state.with_untracked(|s| s.routing.clone()) else { return };
+		if routing.revision != revision || from == to {
+			return;
+		}
+		let Some(source) = routing.order.iter().position(|id| id == from) else { return };
+		let Some(target) = routing.order.iter().position(|id| id == to) else { return };
+		let moved = routing.order.remove(source);
+		routing.order.insert(target, moved);
+		self.execute(CommandPayload::SetAccountOrder { order: routing.order }, Some(revision));
+	}
+
+	pub fn toggle_switch(self, account_id: EntityId) {
+		let pending = self.state.with_untracked(|s| s.pending.clone());
+		if let Some(payload) = switch_command(account_id, pending) {
+			self.execute(payload, None);
+		}
+	}
+}
+
+fn switch_command(
+	account_id: EntityId,
+	pending: Option<DeferredCodexAccountSwitchDto>,
+) -> Option<CommandPayload> {
+	Some(match pending {
+		Some(p) if p.state == DeferredCodexAccountSwitchState::Applying => return None,
+		Some(p) if p.account_id == account_id => match p.state {
+			DeferredCodexAccountSwitchState::Waiting =>
+				CommandPayload::CancelDeferredCodexAccountSwitch {
+					account_id,
+					request_id: p.request_id,
+				},
+			DeferredCodexAccountSwitchState::Blocked {
+				reason: AccountCommandRejectionDto::AuthSourceAccountUnknown,
+			} => CommandPayload::SwitchCodexAccount { account_id, replace_shared_login: None },
+			_ => CommandPayload::DeferCodexAccountSwitch { account_id },
+		},
+		_ => CommandPayload::DeferCodexAccountSwitch { account_id },
+	})
+}
+
+pub(crate) const IDENTITY_ERROR: &str = "Could not start the account change. Try again.";
+
+pub(crate) fn identity() -> Result<EntityId, &'static str> {
+	EntityId::new(crate::request_id()).map_err(|_| IDENTITY_ERROR)
+}
+
+pub(crate) fn command_key() -> Result<IdempotencyKey, &'static str> {
+	IdempotencyKey::new(format!("accounts/{}", identity()?.as_str())).map_err(|_| IDENTITY_ERROR)
+}
+
+pub(crate) fn account_rejection_label(rejection: AccountCommandRejectionDto) -> &'static str {
+	match rejection {
+		AccountCommandRejectionDto::UnsupportedPlan =>
+			"The previous account change was declined. Try again.",
+		AccountCommandRejectionDto::CodexIsRunning => "Quit ChatGPT or Codex, then switch again.",
+		AccountCommandRejectionDto::OperationUnsettled =>
+			"An account change is in progress. Try again shortly.",
+		AccountCommandRejectionDto::AccountDisabled => "Enable this account first.",
+		AccountCommandRejectionDto::CredentialMissing => "No saved sign-in. Sign in again.",
+		AccountCommandRejectionDto::CredentialNeedsLogin => "Sign in again.",
+		AccountCommandRejectionDto::CredentialRefreshRejected =>
+			"Sign-in refresh rejected. Sign in again.",
+		AccountCommandRejectionDto::CredentialRefreshUnavailable =>
+			"Sign-in refresh unavailable. Try later.",
+		AccountCommandRejectionDto::AuthSourceAccountUnknown =>
+			"Import the current Codex sign-in before switching accounts.",
+		AccountCommandRejectionDto::AuthCredentialConflict =>
+			"The current Codex sign-in differs from the saved one. Reconnect the current account before switching.",
+		AccountCommandRejectionDto::AuthFileUnreadable => "Could not read Codex sign-in.",
+		AccountCommandRejectionDto::AuthFileChanged => "Codex sign-in changed. Switch again.",
+		AccountCommandRejectionDto::AuthWriteFailed => "Could not save the Codex sign-in.",
+		AccountCommandRejectionDto::AuthReadbackMismatch =>
+			"Codex sign-in mismatch after switching.",
+		_ => "Account change rejected. Reopen Accounts before retrying.",
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn account_read_errors_distinguish_reconnecting_from_retrying_the_list() {
+		use ClientFailure::*;
+		for cached in [true, false] {
+			assert_eq!(ListError::read_failed(ProtocolDisconnected, cached), ListError::Offline);
+			assert_eq!(ListError::read_failed(ProtocolMalformed, cached), ListError::Refused);
+		}
+		assert_eq!(ListError::read_failed(ProtocolTimeout, true), ListError::Stale);
+		assert_eq!(ListError::read_failed(ProtocolTimeout, false), ListError::Unavailable);
+	}
+
+	#[test]
+	fn closing_a_surface_also_clears_email_from_unavailable_profiles() {
+		use decodex_protocol::{AccountProfileEmailDto, AccountProfileErrorDto, WireText};
+
+		let id = EntityId::new("10000000-0000-4000-8000-000000000001").expect("account");
+		let mut state = State { emails: Some(Surface::Menu), ..Default::default() };
+		let detail = Details {
+			profile: Some(AccountProfileResult::Unavailable {
+				error: AccountProfileErrorDto::ObservationPending,
+				email: AccountProfileEmailDto::Visible(
+					WireText::new("test@example.invalid").expect("email"),
+				),
+				plan_type: None,
+			}),
+			..Default::default()
+		};
+		state.details.insert(id.clone(), detail);
+		state.hide_emails();
+		assert!(state.emails.is_none());
+		assert!(matches!(
+			state.details[&id].profile,
+			Some(AccountProfileResult::Unavailable { email: AccountProfileEmailDto::Redacted, .. })
+		));
+	}
+
+	#[test]
+	fn a_pending_reset_keeps_checking_after_the_row_closes() {
+		use super::super::activity::Receipt;
+		let id = EntityId::new("north").unwrap();
+		let card = decodex_protocol::ResetCardDescriptorDto::new(1, 2).unwrap();
+		let mut state = State::default();
+		state.details.insert(
+			id.clone(),
+			Details {
+				receipt: Receipt::Known(card, ResetCardOperationResult::Prepared),
+				..Default::default()
+			},
+		);
+		assert!(state.expanded.is_empty());
+		assert!(state.needs_refresh());
+		state.details.get_mut(&id).unwrap().receipt = Receipt::Idle;
+		assert!(!state.needs_refresh());
+	}
+
+	#[test]
+	fn switching_can_only_cancel_the_exact_waiting_request() {
+		let request_id = IdempotencyKey::new("test-switch").expect("request key");
+		let id = EntityId::new("10000000-0000-4000-8000-000000000001").expect("target");
+		let other = EntityId::new("10000000-0000-4000-8000-000000000002").expect("other");
+		let pending = |state| {
+			Some(DeferredCodexAccountSwitchDto {
+				request_id: request_id.clone(),
+				account_id: id.clone(),
+				state,
+			})
+		};
+		let waiting = pending(DeferredCodexAccountSwitchState::Waiting);
+		let mut state =
+			State { pending: waiting.clone(), switches_available: true, ..Default::default() };
+		let receipt = UnconfirmedSwitch::Requested { target: id.clone(), key: request_id.clone() };
+		let cancel = UnconfirmedSwitch::Cancelled(request_id.clone());
+		assert!(receipt.confirmed(&state));
+		assert!(!cancel.confirmed(&state));
+		state.pending = None;
+		assert!(!receipt.confirmed(&state));
+		assert!(cancel.confirmed(&state));
+		state.switches_available = false;
+		assert!(!cancel.confirmed(&state));
+		assert!(matches!(switch_command(id.clone(), waiting.clone()), Some(
+            CommandPayload::CancelDeferredCodexAccountSwitch { request_id: exact, account_id }
+        ) if exact == request_id && account_id == id));
+		assert!(
+			matches!(switch_command(other.clone(), waiting), Some(CommandPayload::DeferCodexAccountSwitch { account_id }) if account_id == other)
+		);
+		assert!(
+			switch_command(other, pending(DeferredCodexAccountSwitchState::Applying)).is_none()
+		);
+		let review = pending(DeferredCodexAccountSwitchState::Blocked {
+			reason: AccountCommandRejectionDto::AuthSourceAccountUnknown,
+		});
+		assert!(matches!(
+			switch_command(id, review),
+			Some(CommandPayload::SwitchCodexAccount { replace_shared_login: None, .. })
+		));
+	}
+}

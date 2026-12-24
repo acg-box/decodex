@@ -8,9 +8,42 @@ use std::{
 use sha2::{Digest as _, Sha256};
 
 use crate::agent::{self, AgentCoordinator, AgentError, AgentWorkItem, Value, native_subagents};
-use decodex_core::work::{ResultSource, WorkCommand, WorkResult};
+use decodex_core::work::{
+	InputEvidence, InputState, KeptResponse, ResultSource, WorkCommand, WorkQuery, WorkResult,
+};
+
+pub(super) fn list_query(args: &Value) -> Result<WorkQuery, AgentError> {
+	match args.get("query") {
+		None => Ok(WorkQuery::default()),
+		Some(q) => serde_json::from_value::<WorkQuery>(q.clone())
+			.ok()
+			.filter(WorkQuery::is_valid)
+			.ok_or_else(|| AgentError::Invalid("Invalid Work query".into())),
+	}
+}
+
+pub(super) fn list_schema() -> Value {
+	serde_json::json!({
+		"type":"object","additionalProperties":false,
+		"properties":{
+			"search":{"type":"string"},"project_id":{"type":"string"},
+			"after":{"type":"string","description":"Pass next_after from the previous Work page."},
+			"filter":{"type":"string","enum":["all","decision","due","inputs","open","paused","blocked","ready","waiting","review","completed","cancelled"]}
+		}
+	})
+}
 
 impl AgentCoordinator {
+	pub(super) async fn agent_directory(&self) -> Result<Vec<Value>, AgentError> {
+		Ok(self
+			.store
+			.persistent_agents()
+			.await?
+			.into_iter()
+			.map(|(id, name)| serde_json::json!({"id":id,"name":name}))
+			.collect())
+	}
+
 	pub(super) async fn work_tool(
 		&mut self,
 		agent: &AgentWorkItem,
@@ -22,22 +55,45 @@ impl AgentCoordinator {
 				return self.native_contribution_outputs(agent, id, args["cursor"].as_str()).await;
 			}
 
-			let work = args["workId"].as_str().map(str::to_owned);
-			let mut agents = self.store.agents().await?;
-
-			for other in agents.iter_mut().filter(|other| other.id != agent.id) {
-				other.managed_conversation_ids.clear();
-			}
-
-			let portfolio = self.store.agent_work_portfolio(agent.id.clone(), work).await?;
 			let turn = agent
 				.active_turn_id
 				.clone()
 				.ok_or_else(|| AgentError::Invalid("Agent has no active turn".into()))?;
-
-			return Ok(
-				serde_json::json!({"commandContract":include_str!("work_manage.md").trim(),"portfolio":portfolio,"nativeIdentity":{"agentId":agent.id,"threadId":agent.codex_thread_id,"turnId":agent.active_turn_id},"publicOutputs":self.store.read_agent_transcript(agent.id.clone(),None,20).await?.1.into_iter().map(|output|serde_json::json!({"turnId":output.turn_id,"itemId":output.item_id,"kind":output.kind,"text":output.text,"truncated":output.truncated})).collect::<Vec<_>>(),"agents":agents,"projects":self.store.projects().await?.into_iter().map(|p|serde_json::json!({"id":p.id,"name":p.name,"leadAgentId":p.lead_agent_id,"agentIds":p.agent_ids})).collect::<Vec<_>>(),"inbox":self.store.list_agent_events_for_turn(turn,100).await?,"decisionEvents":self.store.read_agent_transcript(agent.id.clone(),None,20).await?.0.into_iter().filter(|e|matches!(e.event_kind.as_str(),"user_message"|"async_question_answer")).map(|e|serde_json::json!({"eventId":e.id,"kind":e.event_kind,"deliveredTurnId":e.delivered_turn_id})).collect::<Vec<_>>(),"nativeExecution":"Use native spawn_agent and native messages for bounded helpers. Do not create a managed executor for a Work. Collaboration Request targets an existing independent Agent."}),
-			);
+			let selection = args.get("workId");
+			let portfolio = match selection {
+				Some(Value::String(id)) if !id.trim().is_empty() && !args["query"].is_object() =>
+					serde_json::json!(
+						self.store.agent_work_portfolio(agent.id.clone(), Some(id.clone())).await?
+					),
+				Some(_) =>
+					return Err(AgentError::Invalid("Select one Work or list a page".into())),
+				None => serde_json::json!(
+					self.store.agent_work_page(agent.id.clone(), list_query(args)?).await?
+				),
+			};
+			let (events, outputs) =
+				self.store.read_agent_transcript(agent.id.clone(), None, 20).await?;
+			let mut result = serde_json::json!({
+				"portfolio":portfolio,
+				"nativeIdentity":{"agentId":agent.id,"threadId":agent.codex_thread_id,"turnId":turn},
+				"commandContract":include_str!("work_manage.md").trim(),
+				"agents": self.agent_directory().await?,
+				"projects":self.store.projects().await?.into_iter()
+					.filter(|p|p.lead_agent_id.as_ref()==Some(&agent.id) || p.agent_ids.contains(&agent.id))
+					.map(|p|serde_json::json!({"id":p.id,"name":p.name})).collect::<Vec<_>>(),
+				"inbox":self.store.list_agent_events_for_turn(agent.id.clone(),turn,100).await?,
+				"decisionEvents":events.into_iter()
+					.filter(|e| matches!(e.event_kind.as_str(),"user_message"|"async_question_answer"))
+					.map(|e|serde_json::json!({"eventId":e.id,"kind":e.event_kind,"deliveredTurnId":e.delivered_turn_id})).collect::<Vec<_>>(),
+			});
+			if selection.is_some()
+				&& portfolio["works"].as_array().is_some_and(|works| !works.is_empty())
+			{
+				result["publicOutputs"]=Value::Array(outputs.into_iter().map(|output|serde_json::json!({
+					"turnId":output.turn_id,"itemId":output.item_id,"kind":output.kind,"text":output.text,"truncated":output.truncated
+				})).collect());
+			}
+			return Ok(result);
 		}
 		if args["command"]["operation"].as_str() == Some("message_thread") {
 			return self.thread_command(agent, args).await;
@@ -45,15 +101,42 @@ impl AgentCoordinator {
 
 		let command: WorkCommand = serde_json::from_value(args["command"].clone())
 			.map_err(|e| AgentError::Invalid(format!("invalid Work command: {e}")))?;
-		let native_prompt = match &command {
-			WorkCommand::PrepareSubagent { contribution } => Some(contribution.native_prompt()),
-			_ => None,
-		};
-		let native_task_name = match &command {
-			WorkCommand::PrepareSubagent { contribution } => Some(contribution.native_task_name()),
-			_ => None,
-		};
 		let command_id = agent::exact(args, "/commandId")?;
+		let mut receipt = serde_json::json!({
+			"recorded":true,
+			"completion":"Only a current owner assessment completes Work. Native delivery, acceptance and returned evidence remain separate."
+		});
+		if matches!(
+			command,
+			WorkCommand::KeepResponse { .. }
+				| WorkCommand::ResolvePlan { .. }
+				| WorkCommand::StartPlan { .. }
+				| WorkCommand::Assign { .. }
+				| WorkCommand::PlanReview { .. }
+				| WorkCommand::CancelReview { .. }
+				| WorkCommand::RecordFeedback { .. }
+				| WorkCommand::LinkInput { .. }
+				| WorkCommand::UnlinkInput { .. }
+				| WorkCommand::CheckInput { .. }
+				| WorkCommand::AnswerDecision { .. }
+				| WorkCommand::SetHold { .. }
+				| WorkCommand::ShareOverview { .. }
+		) {
+			return Err(AgentError::Rejected(
+				"This choice must come directly from the user".into(),
+			));
+		}
+
+		if let WorkCommand::ProposePlan { .. } = &command {
+			receipt["proposalId"] = command_id.clone().into();
+			receipt["status"] =
+				"Awaiting user review in Up next. No assignments have started.".into();
+		}
+		if let WorkCommand::PrepareSubagent { contribution } = &command {
+			receipt["nativePrompt"] = contribution.native_prompt().into();
+			receipt["nativeTaskName"] = contribution.native_task_name().into();
+			receipt["nativeSpawnInstructions"] = "For a new native helper, use nativeTaskName as task_name and nativePrompt as message. Reuse the existing child for a follow-up. Never respawn for a missing binding.".into();
+		}
 
 		if !self
 			.store
@@ -64,9 +147,43 @@ impl AgentCoordinator {
 			self.store.apply_work_command(agent.id.clone(), command_id, command, false).await?;
 		}
 
-		Ok(
-			serde_json::json!({"recorded":true,"nativePrompt":native_prompt,"nativeTaskName":native_task_name,"nativeSpawnInstructions":"For a new native helper, use nativeTaskName as task_name and nativePrompt as message. Reuse the existing child for a follow-up; never respawn for missing binding.","completion":"Only a current owner assessment completes Work. Native delivery, acceptance and returned evidence remain separate."}),
-		)
+		Ok(receipt)
+	}
+
+	async fn verify_input(&self, actor: &str, command: &WorkCommand) -> Result<(), AgentError> {
+		if let WorkCommand::CheckInput {
+			work_id,
+			expected_requirements,
+			link_id,
+			expected_input_requirements,
+			evidence: InputEvidence::Result { id, .. },
+			..
+		} = command
+		{
+			// Only an explicit local choice reaches this path. A model cannot follow a private
+			// link.
+			let consumer = self.store.work_portfolio(Some(work_id.clone())).await?;
+			if !consumer
+				.works
+				.iter()
+				.any(|w| w.owner_agent_id == actor && w.requirements.id == *expected_requirements)
+			{
+				return Err(AgentError::Rejected("The consumer has changed".into()));
+			}
+			let input = consumer
+				.links
+				.iter()
+				.find(|l| {
+					l.id == *link_id
+						&& !l.downstream
+						&& l.state == InputState::Review
+						&& l.related_requirements_id == *expected_input_requirements
+				})
+				.ok_or_else(|| AgentError::Rejected("The input has changed".into()))?;
+			let result = self.store.work_result(input.related_work_id.clone(), id.clone()).await?;
+			self.verify_work_result(&result.agent_id, &result).await?;
+		}
+		Ok(())
 	}
 
 	pub(crate) async fn verify_work_command(
@@ -74,15 +191,37 @@ impl AgentCoordinator {
 		actor: &str,
 		command: &WorkCommand,
 	) -> Result<(), AgentError> {
-		if let WorkCommand::Complete { work_id, assessment, .. } = command {
-			let portfolio =
-				self.store.agent_work_portfolio(actor.into(), Some(work_id.clone())).await?;
-
-			if !portfolio.works.iter().any(|w| w.owner_agent_id == actor) {
-				return Err(AgentError::Rejected("Work belongs to another owner".into()));
+		if let WorkCommand::KeepResponse { response } = command {
+			let source = self.store.get_agent_work_item(actor.into()).await?;
+			if source.codex_thread_id.as_ref() != Some(&response.thread_id) {
+				return Err(AgentError::Rejected("Select the original conversation".into()));
 			}
+			let history =
+				self.client.thread_read_turn(&response.thread_id, &response.turn_id).await?;
+			if !matches_kept_response(&history, response) {
+				return Err(AgentError::Rejected(
+					"The completed response could not be verified".into(),
+				));
+			}
+		}
+		if matches!(command, WorkCommand::CheckInput { .. }) {
+			return self.verify_input(actor, command).await;
+		}
+		if let WorkCommand::Complete { work_id, expected_requirements, assessment } = command {
 			if assessment.result_ids.is_empty() || assessment.result_ids.len() > 100 {
 				return Err(AgentError::Invalid("Select related current Result evidence".into()));
+			}
+			let inputs = self
+				.store
+				.work_input_results(
+					actor.into(),
+					work_id.clone(),
+					expected_requirements.clone(),
+					assessment.input_check_ids.clone(),
+				)
+				.await?;
+			for result in inputs {
+				self.verify_work_result(&result.agent_id, &result).await?;
 			}
 
 			for id in &assessment.result_ids {
@@ -551,7 +690,7 @@ impl AgentCoordinator {
 
 pub(super) fn tools() -> Vec<Value> {
 	vec![
-		serde_json::json!({"type":"function","name":"work_read","description":"Read your Agent identity, delivered inbox, current Works, and the commandContract for work_manage. Before assigning, recovering or assessing, read this current context. Other Agents expose only the bounded contribution and explicitly shared Materials, never their private conversation.","inputSchema":{"type":"object","properties":{"workId":{"type":"string"},"nativeContributionId":{"type":"string"},"cursor":{"type":"string"}},"additionalProperties":false}}),
+		serde_json::json!({"type":"function","name":"work_read","description":"Read Decodex Work, decisions, Agent identity and the work_manage contract for tracked outcomes or collaboration with persistent Agents. Use before assigning, recovering or assessing Work. Ordinary chat and native subagents do not require Work records.","inputSchema":{"type":"object","properties":{"query":list_schema(),"workId":{"type":"string","description":"Read evidence for a single authorized Work instead of listing headers."},"nativeContributionId":{"type":"string"},"cursor":{"type":"string"}},"additionalProperties":false}}),
 		serde_json::json!({"type":"function","name":"work_manage","description":"Apply a Work command. Read work_read.commandContract for the operation fields and example, and work_read.nativeIdentity.agentId for your owner identity. Use a stable commandId for retries.","inputSchema":{"type":"object","properties":{"commandId":{"type":"string"},"command":{"type":"object","properties":{"operation":{"type":"string"}},"required":["operation"],"additionalProperties":true}},"required":["commandId","command"],"additionalProperties":false}}),
 	]
 }
@@ -609,5 +748,71 @@ fn assignment_activity(
 			&& matches!(item["kind"].as_str(), Some("started" | "interacted" | "completed"))
 			&& item["agentThreadId"] == child
 			&& delivered
+	}
+}
+
+fn matches_kept_response(history: &Value, response: &KeptResponse) -> bool {
+	let thread = &history["thread"];
+	if thread["id"].as_str() != Some(&response.thread_id) {
+		return false;
+	}
+	let Some(turns) = thread["turns"].as_array() else { return false };
+	let mut found = turns.iter().filter(|t| t["id"].as_str() == Some(&response.turn_id));
+	let Some(turn) = found.next() else { return false };
+	if found.next().is_some() || turn["status"] != "completed" {
+		return false;
+	}
+	let Some(items) = turn["items"].as_array() else { return false };
+	let mut found = items.iter().filter(|i| i["id"].as_str() == Some(&response.item_id));
+	let Some(item) = found.next() else { return false };
+	found.next().is_none()
+		&& item["type"] == "agentMessage"
+		&& item["phase"] != "commentary"
+		&& !response.excerpt.is_empty()
+		&& crate::agent_message_history::assistant_text(item)
+			.is_some_and(|text| KeptResponse::excerpt(text) == response.excerpt)
+}
+
+#[cfg(test)]
+mod kept_response_tests {
+	use super::*;
+	use serde_json::json;
+
+	#[test]
+	fn keep_requires_a_unique_completed_public_reply_in_the_exact_thread_and_turn() {
+		let capture = KeptResponse {
+			id: "outcome".into(),
+			project_id: None,
+			title: "Forecast".into(),
+			criteria: "Check the next filing".into(),
+			thread_id: "primary".into(),
+			turn_id: "turn".into(),
+			item_id: "answer".into(),
+			excerpt: "Expected growth".into(),
+		};
+		let history = json!({"thread":{"id":"primary","turns":[{"id":"turn","status":"completed","items":[
+			{"id":"answer","type":"agentMessage","phase":"final_answer","text":"Expected growth"}
+		]}]}});
+		assert!(matches_kept_response(&history, &capture));
+		for (path, value) in [
+			("/thread/id", "foreign"),
+			("/thread/turns/0/status", "inProgress"),
+			("/thread/turns/0/status", "failed"),
+			("/thread/turns/0/id", "other"),
+			("/thread/turns/0/items/0/id", "other"),
+			("/thread/turns/0/items/0/phase", "commentary"),
+			("/thread/turns/0/items/0/type", "userMessage"),
+			("/thread/turns/0/items/0/text", "Changed reply"),
+		] {
+			let mut invalid = history.clone();
+			*invalid.pointer_mut(path).unwrap() = json!(value);
+			assert!(!matches_kept_response(&invalid, &capture), "{path}");
+		}
+		let mut duplicate = history.clone();
+		duplicate["thread"]["turns"][0]["items"]
+			.as_array_mut()
+			.unwrap()
+			.push(history["thread"]["turns"][0]["items"][0].clone());
+		assert!(!matches_kept_response(&duplicate, &capture));
 	}
 }

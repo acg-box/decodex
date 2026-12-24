@@ -88,6 +88,10 @@ impl SqliteStore {
 
 			tx.execute("UPDATE works SET project_id=NULL WHERE project_id=?1", [&id])
 				.map_err(error::sqlite_error)?;
+			// Keep proposals and saved plans with the retained work. A later project
+			// with the same ID must never acquire the old plan.
+			tx.execute("UPDATE work_plans SET project_id=NULL WHERE project_id=?1", [&id])
+				.map_err(error::sqlite_error)?;
 			tx.execute("DELETE FROM project_agents WHERE project_id=?1", [&id])
 				.map_err(error::sqlite_error)?;
 			tx.execute("DELETE FROM projects WHERE id=?1", [&id]).map_err(error::sqlite_error)?;

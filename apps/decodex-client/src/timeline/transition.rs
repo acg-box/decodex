@@ -1,0 +1,387 @@
+//! Only a change to the displayed turn can animate. Paging in older messages,
+//! switching conversations and recycling virtual cells use settled geometry.
+use nsh_core::prelude::{
+	Memo, ParentElement, Signal, Stored, Styled, View, computed, each, effect, next_frame, px,
+	signal, spawn, stored, view, when,
+};
+use std::{
+	collections::{HashMap, HashSet},
+	rc::Rc,
+	time::{Duration, Instant},
+};
+
+use super::{
+	Current,
+	model::{Body, Item, Key, Kind, Row, Turn},
+};
+use crate::settings::reduced_motion;
+
+use super::activity::Status;
+const ARRIVAL: Duration = Duration::from_millis(260);
+const FINISH: Duration = Duration::from_millis(280);
+
+#[derive(Clone, PartialEq)]
+struct Closing {
+	answer: Key,
+	group: Option<Key>,
+	status: Status,
+}
+
+#[derive(Clone, PartialEq)]
+struct Merge {
+	at: Instant,
+	first: bool,
+	visible: Vec<Rc<Item>>,
+}
+
+#[derive(Default)]
+struct Previous {
+	merging: HashMap<Key, Merge>,
+	rows: Vec<Rc<Row>>,
+	busy: Option<Status>,
+	active: Option<Turn>,
+	closing: Option<Closing>,
+	arrivals: HashMap<Key, Instant>,
+	mounted_streams: HashSet<Key>,
+}
+
+impl Previous {
+	fn observe(
+		&mut self,
+		rows: &[Rc<Row>],
+		busy: Option<Status>,
+		active: Option<Turn>,
+		now: Instant,
+		reduce: bool,
+	) {
+		if reduce || busy.is_none() || self.active != active {
+			self.merging.clear();
+		} else if let Some(turn) = active.as_ref() {
+			self.merge_tools(rows, turn, now);
+		}
+		self.arrivals.retain(|_, at| !reduce && now.saturating_duration_since(*at) < ARRIVAL);
+		self.mounted_streams.retain(|key| {
+			rows.iter().rev().any(|row| {
+				row.key == *key && matches!(&row.body, Body::Message(item) if item.streaming)
+			})
+		});
+		self.closing = if reduce || busy.is_some() {
+			None
+		} else if let Some(status) = self.busy {
+			self.completed(rows, status)
+		} else {
+			self.closing.take().filter(|old| rows.last().is_some_and(|r| r.key == old.answer))
+		};
+		if !reduce
+			&& let Some(last) = self.rows.last()
+			&& let Some(at) = rows.iter().rposition(|r| r.key == last.key)
+		{
+			let mut delay = 0;
+			for row in &rows[at + 1..] {
+				if let Body::Message(item) = &row.body
+					&& matches!(item.key, Key::Native(..))
+					&& !matches!(item.kind, Kind::User | Kind::Task)
+					&& item.metrics.is_none()
+				{
+					self.arrivals.insert(row.key.clone(), now + Duration::from_millis(delay));
+					delay = (delay + 40).min(120);
+				}
+			}
+		}
+		rows.clone_into(&mut self.rows);
+		self.busy = busy;
+		self.active = active;
+	}
+
+	fn merge_tools(&mut self, rows: &[Rc<Row>], turn: &Turn, now: Instant) {
+		self.merging.retain(|_, merge| now.saturating_duration_since(merge.at) < FINISH);
+		// Only shrink rows that were exposed in the last live projection.
+		// A refresh may append several already finished items at once.
+		for row in rows
+			.iter()
+			.rev()
+			.take_while(|row| matches!(&row.key, Key::Native(t,..)|Key::Tools(t,..) if t==turn))
+		{
+			let Body::Tools { items, .. } = &row.body else {
+				continue;
+			};
+			let prior = self.rows.iter().rev().take_while(
+				|row| matches!(&row.key, Key::Native(t,..)|Key::Tools(t,..) if t==turn),
+			);
+			let previous = prior.clone().find(|old| old.key == row.key);
+			if previous.is_some_and(|old| old == row) {
+				continue;
+			}
+			let visible: Vec<_> = prior
+				.filter_map(|old| {
+					let Body::Message(item) = &old.body else {
+						return None;
+					};
+					items.iter().any(|i| i.key == item.key).then(|| item.clone())
+				})
+				.collect();
+			if !visible.is_empty() {
+				self.merging.insert(
+					row.key.clone(),
+					Merge {
+						at: now,
+						first: previous.is_none(),
+						visible: visible.into_iter().rev().collect(),
+					},
+				);
+			}
+		}
+	}
+
+	fn completed(&self, rows: &[Rc<Row>], status: Status) -> Option<Closing> {
+		let last = rows.last()?;
+		let Key::Native(turn, _) = &last.key else { return None };
+		if !matches!(&last.body,Body::Message(item) if item.metrics.is_some())
+			|| self.active.as_ref().is_some_and(|active| active != turn)
+			|| self.rows.iter().rev().any(|row| {
+				row.key == last.key
+					&& matches!(&row.body,Body::Message(item) if item.metrics.is_some())
+			}) {
+			return None;
+		}
+		// A visible batch counts once when its containing process closes.
+		let group = rows.iter().rev().nth(1).and_then(|prior| {
+			let Body::Steps(steps) = &prior.body else { return None };
+			steps
+				.iter()
+				.any(|step| {
+					self.rows.iter().rev().any(|old| {
+						old.key == step.key
+							|| matches!(&old.body,Body::Tools{items,..} if items.iter().any(|item|item.key==step.key))
+					})
+				})
+				.then(|| prior.key.clone())
+		});
+		Some(Closing { answer: last.key.clone(), group, status })
+	}
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Track {
+	previous: Stored<Previous>,
+	closing: Memo<Option<Closing>>,
+	merges: Memo<HashMap<Key, Merge>>,
+	pub waiting: Signal<Option<Key>>,
+	phase: Memo<f32>,
+}
+
+impl Track {
+	pub fn new(
+		rows: Memo<Vec<Rc<Row>>>,
+		busy: Memo<Option<Status>>,
+		source: Memo<Current>,
+	) -> Self {
+		let previous = stored(Previous::default());
+		let updates = computed(move || {
+			let active = source
+				.get()
+				.and_then(|(thread, _, turn)| Some(Turn { thread: thread?, turn: turn? }));
+			previous.with(|state| {
+				rows.with(|all| {
+					state.observe(all, busy.get(), active, Instant::now(), reduced_motion())
+				});
+				(state.closing.clone(), state.merging.clone())
+			})
+		});
+		let closing = computed(move || updates.with(|(closing, _)| closing.clone()));
+		let merges = computed(move || updates.with(|(_, merges)| merges.clone()));
+		let waiting = signal(None::<Key>);
+		let frame = signal(None::<(Key, f32)>);
+		effect(move || {
+			let Some(finish) = closing.get() else {
+				frame.set(None);
+				return;
+			};
+			if waiting.with(|key| key.as_ref() == Some(&finish.answer))
+				|| frame.with_untracked(|value| {
+					value.as_ref().is_some_and(|(key, p)| *key == finish.answer && *p >= 1.)
+				}) {
+				return;
+			}
+			spawn(async move {
+				let start = next_frame().await;
+				loop {
+					let phase = progress(next_frame().await, start, FINISH);
+					frame.set(Some((finish.answer.clone(), phase)));
+					if phase >= 1. {
+						break;
+					}
+				}
+			});
+		});
+		let phase = computed(move || {
+			closing.with(|finish| match finish {
+				Some(finish) => frame.with(|frame| {
+					frame.as_ref().filter(|(key, _)| key == &finish.answer).map_or(0., |(_, p)| *p)
+				}),
+				None => 1.,
+			})
+		});
+		Self { previous, closing, merges, waiting, phase }
+	}
+
+	pub fn arrival(self, key: &Key) -> Option<Signal<f32>> {
+		self.closing.get_untracked();
+		let at = self.previous.with(|state| state.arrivals.get(key).copied())?;
+		let first = progress(Instant::now(), at, ARRIVAL);
+		if first >= 1. || reduced_motion() {
+			return None;
+		}
+		let fraction = signal(first);
+		spawn(async move {
+			loop {
+				let p =
+					if reduced_motion() { 1. } else { progress(next_frame().await, at, ARRIVAL) };
+				fraction.set(p);
+				if p >= 1. {
+					break;
+				}
+			}
+		});
+		Some(fraction)
+	}
+
+	pub fn merge(
+		self,
+		key: Key,
+		open: Memo<bool>,
+		group: View,
+		draw: impl Fn(Memo<Rc<Item>>) -> View + Copy + 'static,
+	) -> View {
+		let pending = computed(move || self.merges.with(|m| m.get(&key).cloned()));
+		let phase = signal(1.);
+		effect(move || {
+			let Some(merge) = pending.get().filter(|_| !open.get() && !reduced_motion()) else {
+				phase.set(1.);
+				return;
+			};
+			let at = merge.at;
+			let start = progress(Instant::now(), at, FINISH);
+			phase.set(start);
+			if start >= 1. {
+				return;
+			}
+			spawn(async move {
+				loop {
+					let p = if reduced_motion() {
+						1.
+					} else {
+						progress(next_frame().await, at, FINISH)
+					};
+					phase.set(p);
+					if p >= 1. {
+						break;
+					}
+				}
+			});
+		});
+		let header = move || {
+			if pending.with(|m| m.as_ref().is_some_and(|m| m.first)) { phase.get() } else { 1. }
+		};
+		let old = when(
+			move || phase.get() < 1.,
+			move || {
+				view().min_w_0().gap(px(6.)).child(each(
+					move || {
+						pending.with(|p| p.as_ref().map_or_else(Vec::new, |m| m.visible.clone()))
+					},
+					|item: &Rc<Item>| item.key.clone(),
+					move |item, _| draw(computed(move || item.get())),
+				))
+			},
+		);
+		view()
+			.min_w_0()
+			.child(super::reveal::clip(header, group))
+			.child(super::reveal::clip(move || 1. - phase.get(), old))
+	}
+
+	pub fn resumed(self, key: &Key) -> bool {
+		self.closing.get_untracked();
+		self.previous.with(|state| !state.mounted_streams.insert(key.clone()))
+	}
+
+	// A virtualized footer can remain mounted across several later replies.
+	// A subsequent turn's progress must never animate that older row again.
+	fn phase_for(self, answer: Key) -> Memo<f32> {
+		computed(move || {
+			if self
+				.closing
+				.with(|finish| finish.as_ref().is_some_and(|current| current.answer == answer))
+			{
+				self.phase.get()
+			} else {
+				1.
+			}
+		})
+	}
+
+	pub fn fold(self, key: &Key) -> Option<Memo<f32>> {
+		let finish = self.closing.get_untracked()?;
+		(finish.group.as_ref() == Some(key) && self.phase.get_untracked() < 1.)
+			.then(|| self.phase_for(finish.answer))
+	}
+
+	pub fn footer(self, key: &Key) -> Option<(Status, Memo<f32>)> {
+		let finish = self.closing.get_untracked()?;
+		(&finish.answer == key && self.phase.get_untracked() < 1.)
+			.then(|| (finish.status, self.phase_for(finish.answer)))
+	}
+}
+
+fn progress(at: Instant, start: Instant, duration: Duration) -> f32 {
+	let t = (at.saturating_duration_since(start).as_secs_f32() / duration.as_secs_f32()).min(1.);
+	t * t * (3. - 2. * t)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	use crate::cloudlet::State;
+	#[test]
+	fn merging_two_commands_collapses_only_rows_already_on_screen() {
+		let turn = Turn { thread: "root".into(), turn: "t".into() };
+		let item =
+			|id: &str| Rc::new(Item::new(Key::Native(turn.clone(), id.into()), Kind::Tool, ""));
+		let first = item("status");
+		let second = item("diff");
+		let before = [Rc::new(Row {
+			key: first.key.clone(),
+			body: Body::Message(first.clone()),
+			compact: true,
+		})];
+		let key = Key::Tools(turn.clone(), "status".into());
+		let after = [Rc::new(Row {
+			key: key.clone(),
+			body: Body::Tools {
+				label: "Ran git status and git diff".into(),
+				items: vec![first.clone(), second],
+			},
+			compact: true,
+		})];
+		let t = Instant::now();
+		let busy = Some(Status {
+			action: State::Working,
+			pose: State::Working,
+			label: "Working",
+			started: t,
+		});
+		let mut p = Previous::default();
+		p.observe(&before, busy, Some(turn.clone()), t, false);
+		p.observe(&after, busy, Some(turn.clone()), t, false);
+		assert_eq!(p.merging[&key].visible, [first]);
+		assert!(p.merging[&key].first);
+		assert_eq!(progress(t + FINISH / 2, t, FINISH), 0.5);
+		p.observe(&after, busy, Some(turn.clone()), t + FINISH, false);
+		assert!(p.merging.is_empty());
+		p.observe(&before, busy, Some(turn.clone()), t, true);
+		p.observe(&after, busy, Some(turn), t, true);
+		assert!(p.merging.is_empty());
+	}
+}

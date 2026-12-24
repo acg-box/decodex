@@ -121,9 +121,9 @@ fn assert_model_contract(
 	let input = first["input"].to_string();
 
 	assert_eq!(
-		input.contains("You are the accountable Decodex Agent for this turn"),
-		actor.is_some(),
-		"Decodex role visible in the first model input"
+		input.contains("decodex_agent_work"),
+		actor.is_some() && !external,
+		"adoption makes Work tools available without replacing the external conversation role"
 	);
 
 	let domain = if external {
@@ -488,6 +488,7 @@ async fn complete_registered_work(
 		limits: "Local fixture history only".into(),
 	};
 	let assessment = WorkAssessment {
+		input_check_ids: vec![],
 		requirements_id: result.requirements_id.clone(),
 		result_ids: vec![result.id.clone()],
 		summary: "The retained turn supplies the requested finding.".into(),

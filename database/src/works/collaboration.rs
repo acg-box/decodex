@@ -127,7 +127,7 @@ pub(super) fn apply(c: &Connection, actor: &str, command: WorkCommand) -> Result
 						.to_string(),
 					"collaboration_result",
 					works::encode(
-						&serde_json::json!({"source":"agent","requestId":request_id,"outcome":"declined","note":note}),
+						&serde_json::json!({"source":"agent","requestId":request_id,"instructionId":instruction_id,"outcome":"declined","note":note}),
 					)?,
 				)?;
 			}

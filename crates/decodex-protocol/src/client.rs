@@ -57,7 +57,7 @@ use crate::{
 	RetainedSessionFailure, ServerId, ServerMessage, Sha256Digest, TRANSCRIPT_CHUNK_BYTES,
 	TaskRecapStatus, WireText, WorkDetailResult,
 	local_transport::{LocalTransportAuthority, LocalTransportRefusal, LocalTransportStream},
-	work::WorkPortfolio,
+	work::{WorkMap, WorkMapQuery, WorkPage, WorkPortfolio, WorkQuery},
 };
 use decodex_core::{
 	BlobHash, ConfigError, DecodexClientConfig, DecodexPaths, DecodexRoot,
@@ -1638,6 +1638,48 @@ impl AgentClient {
 		}
 	}
 
+	/// Read a bounded local Work list. A missing page requires a fresh query.
+	pub async fn work_page(&self, query: WorkQuery) -> Result<Option<WorkPage>, ClientFailure> {
+		self.transport.require_local_profile()?;
+		if !query.is_valid() {
+			return Err(ClientFailure::ProtocolMalformed);
+		}
+		let completed = time::timeout(
+			CLIENT_TIMEOUT,
+			self.transport.query_inner("decodex-work-list", QueryPayload::ListWork(query.clone())),
+		)
+		.await
+		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+		close_one_shot_socket(completed.socket).await;
+		match completed.value {
+			QueryResultPayload::WorkPage(page)
+				if page.as_ref().is_none_or(|p| p.matches_query(&query)) =>
+				Ok(page),
+			_ => Err(ClientFailure::ProtocolMalformed),
+		}
+	}
+
+	/// Fetch the local inspector and Work graph in a single, scoped read.
+	pub async fn work_map(&self, query: WorkMapQuery) -> Result<Option<WorkMap>, ClientFailure> {
+		self.transport.require_local_profile()?;
+		if !query.is_valid() {
+			return Err(ClientFailure::ProtocolMalformed);
+		}
+		let completed = time::timeout(
+			CLIENT_TIMEOUT,
+			self.transport.query_inner("decodex-work-map", QueryPayload::GetWorkMap(query.clone())),
+		)
+		.await
+		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+		close_one_shot_socket(completed.socket).await;
+		match completed.value {
+			QueryResultPayload::WorkMap(map)
+				if map.as_ref().is_none_or(|m| m.matches_query(&query)) =>
+				Ok(map),
+			_ => Err(ClientFailure::ProtocolMalformed),
+		}
+	}
+
 	/// Read a complete selected Work with digest-bound paging. Does not resume an Agent.
 	pub async fn work_detail(&self, work_id: EntityId) -> Result<WorkPortfolio, ClientFailure> {
 		self.transport.require_local_profile()?;
@@ -1686,8 +1728,47 @@ impl AgentClient {
 			if let Some(next) = next_offset {
 				offset = next;
 			} else {
-				return serde_json::from_str(&complete)
-					.map_err(|_| ClientFailure::ProtocolMalformed);
+				let view: WorkPortfolio = serde_json::from_str(&complete)
+					.map_err(|_| ClientFailure::ProtocolMalformed)?;
+				let expected = work_id.as_str();
+				if view.summary_only
+					|| view.next.is_none()
+					|| view.works.len() != 1
+					|| view.works[0].id != expected
+					|| view
+						.links
+						.iter()
+						.any(|row| row.work_id != expected || row.related_work_id == expected)
+					|| view
+						.input_checks
+						.iter()
+						.any(|row| row.work_id != expected || row.input_work_id == expected)
+					|| view.input_gates.iter().any(|row| row.work_id != expected)
+					|| view.decisions.iter().any(|row| row.work_id != expected)
+					|| view.review_points.iter().any(|row| row.point.work_id != expected)
+					|| view.feedback.iter().any(|row| row.work_id != expected)
+					|| view.acceptances.iter().any(|row| {
+						row.work_id != expected
+							|| row.requirements.id != row.assessment.requirements_id
+							|| row.accepted_at_micros <= 0
+					})
+					|| view.reuses.iter().any(|row| {
+						row.work_id != expected
+							|| row.requirements_id != view.works[0].requirements.id
+					})
+					|| view.overview_grants.iter().any(|row| {
+						row.work_id != expected
+							|| row.requirements_id != view.works[0].requirements.id
+					})
+					|| view.results.iter().any(|row| row.work_id != expected)
+					|| view.materials.iter().any(|row| row.work_id != expected)
+					|| view.collaborations.iter().any(|row| row.work_id != expected)
+					|| view.native_contributions.iter().any(|row| row.work_id != expected)
+					|| view.awaiting_assessment.iter().any(|row| row != expected)
+				{
+					return Err(ClientFailure::ProtocolMalformed);
+				}
+				return Ok(view);
 			}
 		}
 	}
@@ -1973,7 +2054,7 @@ impl AgentClient {
 
 		match completed.value {
 			QueryResultPayload::AgentModelSettings(result) => {
-				if matches!(&result, AgentModelSettingsResult::Available {work_id: owner,..} | AgentModelSettingsResult::ProviderMismatch {work_id: owner,..} if owner != &work_id)
+				if matches!(&result, AgentModelSettingsResult::Available {work_id: owner,..} | AgentModelSettingsResult::ProviderMismatch {work_id: owner,..} | AgentModelSettingsResult::ProviderUnavailable {work_id: owner,..} if owner != &work_id)
 				{
 					return Err(ClientFailure::ProtocolMalformed);
 				}
@@ -3603,6 +3684,29 @@ impl AccountClient {
 		Self { transport: ResetCardClient::new(profile) }
 	}
 
+	/// Read the service-owned preference for automatic weekly quota activation.
+	pub async fn desktop_settings(&self) -> Result<crate::DesktopSettingsResult, ClientFailure> {
+		self.transport.require_local_profile()?;
+
+		let completed = time::timeout(
+			CLIENT_TIMEOUT,
+			self.transport
+				.query_inner("decodex-desktop-settings", QueryPayload::GetDesktopSettings),
+		)
+		.await
+		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+
+		close_one_shot_socket(completed.socket).await;
+
+		match completed.value {
+			QueryResultPayload::DesktopSettings(crate::DesktopSettingsResult::Available(
+				settings,
+			)) if !settings.is_valid() => Err(ClientFailure::ProtocolMalformed),
+			QueryResultPayload::DesktopSettings(result) => Ok(result),
+			_ => Err(ClientFailure::ProtocolMalformed),
+		}
+	}
+
 	/// Read the canonical account skeleton and routing controls.
 	pub async fn list(&self) -> Result<AccountsResult, ClientFailure> {
 		self.transport.require_local_profile()?;
@@ -3921,10 +4025,16 @@ impl AccountClient {
 	) -> Result<AccountCommandResponse, ClientFailure> {
 		self.transport.require_local_profile()?;
 
+		if matches!(&payload, CommandPayload::SetDesktopSettings { .. })
+			&& expected_revision.is_none_or(|revision| revision.0 == 0)
+		{
+			return Err(ClientFailure::ProtocolMalformed);
+		}
 		if !matches!(
 			&payload,
 			CommandPayload::EnrollAccountFromSharedCodex { .. }
 				| CommandPayload::ImportAccountCredentialFile { .. }
+				| CommandPayload::SetDesktopSettings { .. }
 				| CommandPayload::SetAccountEnabled { .. }
 				| CommandPayload::LogoutAccount { .. }
 				| CommandPayload::SwitchCodexAccount { .. }
@@ -4235,6 +4345,13 @@ fn account_result_matches(
 
 	match (command, result) {
 		(
+			CommandPayload::SetDesktopSettings { auto_activate_quota },
+			ResultPayload::DesktopSettingsChanged { settings },
+		) =>
+			settings.is_valid()
+				&& settings.revision == entity_revision
+				&& settings.auto_activate_quota == *auto_activate_quota,
+		(
 			CommandPayload::EnrollAccountFromSharedCodex { account_id, .. },
 			ResultPayload::AccountChanged { account },
 		)
@@ -4492,6 +4609,21 @@ mod tests {
 	use decodex_core::{DecodexRoot, LocalTrustPolicy, ServerIdentity};
 
 	const SERVER_ID: &str = "018f0f9e-7b6e-4a31-8f4c-1d2e3f405162";
+
+	#[test]
+	fn weekly_activation_receipt_matches_the_requested_value_and_revision() {
+		let command = crate::CommandPayload::SetDesktopSettings { auto_activate_quota: true };
+		let result = |enabled| ResultPayload::DesktopSettingsChanged {
+			settings: crate::DesktopSettingsDto {
+				auto_activate_quota: enabled,
+				revision: EntityRevision(3),
+			},
+		};
+
+		assert!(super::account_result_matches(&command, EntityRevision(3), &result(true)));
+		assert!(!super::account_result_matches(&command, EntityRevision(2), &result(true)));
+		assert!(!super::account_result_matches(&command, EntityRevision(3), &result(false)));
+	}
 
 	fn typed(message: ServerMessage) -> Message {
 		Message::Text(serde_json::to_string(&message).expect("test operation must succeed").into())

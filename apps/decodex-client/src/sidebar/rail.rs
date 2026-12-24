@@ -1,0 +1,314 @@
+//! A 28-point rail anchors the first grapheme throughout the sidebar reveal.
+//! Clip the retained body at its measured height so nested folders can reverse in flight.
+use std::f32::consts::TAU;
+
+use nsh_core::{
+	ClipInset,
+	platform::InputModality,
+	prelude::{
+		AccessibilityRole, Accessible, Animation, Bounds, Easing, Element, FluentBuilder,
+		FontWeight, Interactive, Keyframe, KeyframeTiming, Memo, MouseEvent, ParentElement, Points,
+		Signal, Styled, Text, Timing, View, animated_value, auto, cleanup, computed, effect,
+		input_modality, measure_text, percentage, px, rgb, signal, text, view,
+	},
+};
+
+use super::{Group, Sidebar, ink, label, model, settings};
+use crate::motion::extent;
+
+const MOTION_MS: f32 = 200.;
+
+#[derive(Clone, Copy)]
+pub(super) struct Disclosure {
+	pub open: Memo<bool>,
+	pub present: Memo<bool>,
+	pub progress: Signal<f32>,
+	height: Signal<f32>,
+}
+
+impl Disclosure {
+	pub fn new(expanded: impl Fn() -> bool + 'static) -> Self {
+		let open = computed(expanded);
+		let progress = extent(move || if open.get() { 1. } else { 0. }, MOTION_MS);
+		let present = computed(move || open.get() || progress.get() > 0.);
+		Self { open, present, progress, height: signal(0.) }
+	}
+
+	pub fn clip(self, content: impl nsh_core::prelude::IntoElement) -> View {
+		view()
+			.w_full()
+			.flex_none()
+			.overflow_hidden()
+			.h(move || {
+				let fraction = self.progress.get();
+				if fraction >= 1. { auto() } else { px(self.height.get() * fraction).into() }
+			})
+			.child(
+				view()
+					.w_full()
+					.flex_none()
+					.on_layout(move |bounds: &Bounds<Points>| self.height.set(bounds.size.height.0))
+					.child(content),
+			)
+	}
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct RowActions {
+	compact: Signal<bool>,
+	hover: Signal<bool>,
+	focus: Signal<bool>,
+	pub menu: Signal<bool>,
+	pub progress: Signal<f32>,
+}
+
+impl RowActions {
+	pub fn new(compact: Signal<bool>) -> Self {
+		let hover = signal(false);
+		let focus = signal(false);
+		let menu = signal(false);
+		let progress = extent(
+			move || if hover.get() || focus.get() || menu.get() { 1. } else { 0. },
+			MOTION_MS,
+		);
+		Self { compact, hover, focus, menu, progress }
+	}
+
+	pub fn track(self, row: View) -> View {
+		row.on_mouse_enter(move |_: &MouseEvent| self.hover.set(true))
+			.on_mouse_leave(move |_: &MouseEvent| self.hover.set(false))
+			.on_focus(move || self.focus.set(input_modality() != Some(InputModality::Pointer)))
+			.on_blur(move || self.focus.set(false))
+	}
+
+	pub fn strip(self, buttons: u8, content: View) -> View {
+		let width = 24. * f32::from(buttons);
+		view()
+			.flex_none()
+			.overflow_hidden()
+			.h(px(24.))
+			.w(move || px(width * self.progress.get()))
+			.style_when(self.compact, |s| s.invisible())
+			.opacity(move || self.progress.get())
+			.focus_within(|s| s.w(px(width)).opacity(1.))
+			.child(content.w(px(width)).h(px(24.)))
+	}
+}
+
+fn pulse_value(phase: f32, shift: f32, depth: f32) -> f32 {
+	1. - depth + depth * ((phase - shift) * TAU).cos()
+}
+
+// The dots are 400 ms apart. Native keyframes let them animate without rebuilding the list.
+fn pulse<T: Element>(glyph: T, period: f32, shift: f32, depth: f32) -> T {
+	if settings::reduced_motion() {
+		return glyph;
+	}
+	let opacity = animated_value(pulse_value(0., shift, depth));
+	let frames = (0..=24).map(|step| {
+		let phase = step as f32 / 24.;
+		Keyframe::at(phase, pulse_value(phase, shift, depth))
+	});
+	let run = Animation::keyframes(
+		&opacity,
+		frames,
+		KeyframeTiming::new(period).easing(Easing::Linear).infinite(),
+	);
+	run.start();
+	cleanup(move || run.stop());
+	glyph.bind_opacity(&opacity)
+}
+
+pub(super) fn initial_ink(status: &str) -> u32 {
+	match status {
+		"Running" | "Starting" | "Result ready" => settings::palette().status_info,
+		"Permission needed" | "Answer needed" | "Needs attention" | "Needs you" | "Blocked" =>
+			settings::palette().status_warning,
+		"Failed" => settings::palette().status_error,
+		_ => ink(),
+	}
+}
+
+pub(super) fn mark(status: &'static str, reveal: Memo<f32>) -> Option<View> {
+	let color = initial_ink(status);
+	let indicator = match status {
+		"Result ready" => view().size(px(6.)).rounded_full().bg(rgb(color)),
+		"Running" | "Starting" =>
+			view().flex_row().items_center().gap(px(1.5)).children((0..3).map(|index| {
+				pulse(
+					view().size(px(2.5)).rounded_full().bg(rgb(color)),
+					1200.,
+					index as f32 / 3.,
+					0.34,
+				)
+			})),
+		"Permission needed" | "Answer needed" | "Needs attention" | "Needs you" | "Blocked"
+		| "Failed" => view().size(px(6.)).border_1().rounded_full().border_color(rgb(color)),
+		_ => return None,
+	};
+	Some(
+		view()
+			.size(px(14.))
+			.ml(px(4.))
+			.flex_none()
+			.items_center()
+			.justify_center()
+			.role(AccessibilityRole::Status)
+			.label(status)
+			.opacity(move || reveal.get())
+			.child(indicator),
+	)
+}
+
+impl Sidebar {
+	// The title never reflows during a reveal. Its initial stays centered in the
+	// 28pt rail and only the suffix is clipped at the moving 6pt panel inset.
+	pub(super) fn text_clip(self, centered: f32) -> ClipInset {
+		let progress = self.reveal.get();
+		if progress >= 1. {
+			return ClipInset::new();
+		}
+		let visible = (self.canvas_width.get() - 40. + centered).max(0.) * progress;
+		let mut clip = ClipInset::new().right(percentage(1.));
+		clip.offsets.right = px(-visible);
+		clip
+	}
+
+	pub(super) fn title(
+		self,
+		group: Group,
+		title: &str,
+		status: Option<&str>,
+		actions: Option<RowActions>,
+	) -> View {
+		let title = title.trim().replace(['\n', '\r'], " ");
+		let initial = model::initial(&title);
+		let suffix = title.strip_prefix(&initial).unwrap_or_default();
+		let folder = status.is_none();
+		let color = status.map_or_else(|| Group::Projects.info().2, initial_ink);
+		let weight = if folder { FontWeight::MEDIUM } else { FontWeight::SEMIBOLD };
+		let font = settings::font_family();
+		let face = weight.0;
+		let size = 12.5 * nsh_core::prelude::font_scale();
+		let width = measure_text(&format!("{face} {size}px {font}"), &initial).0;
+		let initial = text(initial)
+			.font_family(settings::font_family)
+			.text_size(px(12.5))
+			.line_height(px(19.))
+			.whitespace_nowrap()
+			.text_color(rgb(color))
+			.font_weight(weight)
+			.flex_none();
+		let initial = if matches!(status, Some("Running" | "Starting")) {
+			pulse(initial, 2400., 0., 0.18)
+		} else {
+			initial
+		};
+		let reveal = self.reveal;
+		let centered = ((28. - width) / 2.).max(0.);
+		let root = view()
+			.flex_1()
+			.min_w_0()
+			.h_full()
+			.flex_row()
+			.items_center()
+			.when(folder, |v| {
+				v.child(
+					view()
+						.absolute()
+						.left(px(2.))
+						.top(|| px((settings::control_size(28.) - 24.) / 2.))
+						.size(px(24.))
+						.rounded(px(5.))
+						.bg(rgb(color))
+						.opacity(move || 0.12_f32 * (1. - reveal.get())),
+				)
+			})
+			.child(
+				view()
+					.flex_none()
+					.w(px(width.max(1.)))
+					.items_center()
+					.justify_center()
+					.ml(px(centered))
+					.child(initial),
+			);
+		if suffix.is_empty() {
+			return root;
+		}
+		let weight = if folder { FontWeight::MEDIUM } else { FontWeight::NORMAL };
+		let tail = label(suffix, body_ink()).font_weight(weight);
+		let scroll =
+			self.preferences.get()[group as usize].auto_scroll && !settings::reduced_motion();
+		let mut clip =
+			view().flex_1().min_w_0().overflow_hidden().clip_path(move || self.text_clip(centered));
+		if scroll && let Some(actions) = actions {
+			let width = measure_text(&format!("{} {size}px {font}", weight.0), suffix).0.ceil();
+			clip = scrolling_suffix(clip, tail, width, actions, reveal);
+		} else {
+			clip = clip.child(tail);
+		}
+		root.child(clip)
+	}
+}
+
+fn body_ink() -> u32 {
+	match ink() {
+		0xdee2ea => 0xc7ceda,
+		0x252c39 => 0x45536a,
+		color => color,
+	}
+}
+
+fn scrolling_suffix(
+	clip: View,
+	tail: Text,
+	width: f32,
+	actions: RowActions,
+	reveal: Memo<f32>,
+) -> View {
+	let visible = signal(width);
+	let offset = animated_value(0.);
+	let active = computed(move || reveal.get() >= 1. && actions.progress.get() == 0.);
+	effect(move || {
+		if !active.get() {
+			offset.timing(0., MOTION_MS, Easing::EaseOut);
+			return;
+		}
+		let distance = width - visible.get();
+		offset.set(0.);
+		if distance <= 1. {
+			return;
+		}
+		let travel = Timing::new((distance * 1000. / 28.).max(700.), Easing::EaseInOut);
+		let repeat = Animation::sequence([
+			Animation::timing(&offset, -distance, travel),
+			Animation::delay(1200.),
+			Animation::timing(&offset, 0., travel),
+			Animation::delay(1200.),
+		])
+		.looped(None);
+		let run = Animation::sequence([Animation::delay(500.), repeat]);
+		run.start();
+		cleanup(move || run.stop());
+	});
+	clip.on_layout(move |bounds: &Bounds<Points>| visible.set(bounds.size.width.0))
+		.child(tail.w(px(width)).bind_translate_x(&offset))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::pulse_value;
+
+	#[test]
+	fn running_dots_take_turns_without_blinking_out() {
+		for i in 0..3 {
+			let phase = i as f32 / 3.;
+			for dot in 0..3 {
+				let value = pulse_value(phase, dot as f32 / 3., 0.34);
+				assert!((value - if i == dot { 1. } else { 0.49 }).abs() < 0.001);
+			}
+		}
+		assert!((pulse_value(0.5, 0., 0.18) - 0.64).abs() < 0.001);
+	}
+}

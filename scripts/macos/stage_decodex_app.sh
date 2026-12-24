@@ -9,7 +9,7 @@ MACOS="$CONTENTS/MacOS"
 RESOURCES="$CONTENTS/Resources"
 FRAMEWORKS="$CONTENTS/Frameworks"
 HELPERS="$CONTENTS/Helpers"
-NATIVE_PACKAGE="$ROOT/apps/decodex-gpui/native"
+NATIVE_PACKAGE="$ROOT/apps/decodex-client/native"
 # Running services can start dictation after the app is updated. Keep their library path.
 NATIVE_LIBRARY="libDecodexMenuBar.dylib"
 DEFAULT_SIGN_IDENTITY="4EBCADF6B4D513E45CE33EC6934C08DBB0F03D7F"
@@ -59,14 +59,14 @@ rm -rf -- "$APP"
 mkdir -p "$MACOS" "$RESOURCES" "$FRAMEWORKS" "$HELPERS"
 cp "$RUNTIME_LOCK" "$RESOURCES/codex-runtime.lock.json"
 
-cargo +stable build --locked --release --bin decodex-gpui
+cargo +stable build --locked --release --bin decodex-client
 cargo +stable build --locked --release --bin decodex
 cargo +stable build --locked --release -p decodex-pro-bridge --bin decodex-pro-bridge
 SWIFT_BIN=$(swift build --package-path "$NATIVE_PACKAGE" --force-resolved-versions -c release --product DecodexNative --show-bin-path)
 swift build --package-path "$NATIVE_PACKAGE" --force-resolved-versions -c release --product DecodexNative
 
-cp "$ROOT/apps/decodex-gpui/packaging/Info.plist" "$CONTENTS/Info.plist"
-cp "$BUILD_ROOT/release/decodex-gpui" "$MACOS/decodex-gpui"
+cp "$ROOT/apps/decodex-client/packaging/Info.plist" "$CONTENTS/Info.plist"
+cp "$BUILD_ROOT/release/decodex-client" "$MACOS/decodex-client"
 cp "$BUILD_ROOT/release/decodex" "$HELPERS/decodex"
 cp "$BUILD_ROOT/release/decodex-pro-bridge" "$HELPERS/decodex-pro-bridge"
 cp "$SWIFT_BIN/libDecodexNative.dylib" "$FRAMEWORKS/$NATIVE_LIBRARY"
@@ -92,10 +92,13 @@ fi
 mkdir -p "$RESOURCES/ThirdPartyNotices"
 cp "$NATIVE_PACKAGE/.build/checkouts/Sparkle/LICENSE" "$RESOURCES/ThirdPartyNotices/Sparkle-LICENSE.txt"
 cp "$ROOT/assets/licenses/libwebrtc.txt" "$RESOURCES/ThirdPartyNotices/libwebrtc.txt"
+cp "$ROOT/assets/licenses/nsh-LICENSE-APACHE.txt" "$RESOURCES/ThirdPartyNotices/nsh-LICENSE-APACHE.txt"
 cp "$ROOT/assets/licenses/ondine.txt" "$RESOURCES/ThirdPartyNotices/ondine.txt"
+cp "$ROOT/assets/licenses/katex-LICENSE.txt" "$RESOURCES/ThirdPartyNotices/katex-LICENSE.txt"
+cp "$ROOT/assets/licenses/vscode-neovide-cursor.txt" "$RESOURCES/ThirdPartyNotices/vscode-neovide-cursor.txt"
+cp "$ROOT/assets/licenses/ratex-LICENSE.txt" "$RESOURCES/ThirdPartyNotices/ratex-LICENSE.txt"
 cp "$ROOT/assets/licenses/codex-LICENSE.txt" "$RESOURCES/ThirdPartyNotices/codex-LICENSE.txt"
 cp "$ROOT/assets/licenses/codex-NOTICE.txt" "$RESOURCES/ThirdPartyNotices/codex-NOTICE.txt"
-cp "$ROOT/assets/licenses/vscode-neovide-cursor.txt" "$RESOURCES/ThirdPartyNotices/vscode-neovide-cursor.txt"
 "$ROOT/scripts/macos/compile_decodex_app_icon.sh" "$RESOURCES"
 ICON_VARIANT=$(cat "$ROOT/assets/app-icon/default-variant")
 cp "$ROOT/assets/app-icon/liquid-glass/$ICON_VARIANT/StatusBarIcon.png" "$RESOURCES/StatusBarIcon.png"
@@ -104,7 +107,7 @@ cp "$ROOT/assets/app-icon/liquid-glass/$ICON_VARIANT/StatusBarIcon-22@2x.png" "$
 plutil -insert DecodexIconVariant -string "$ICON_VARIANT" "$CONTENTS/Info.plist"
 plutil -insert DecodexIconBuildKind -string native-liquid-glass "$CONTENTS/Info.plist"
 chmod 755 \
-	"$MACOS/decodex-gpui" \
+	"$MACOS/decodex-client" \
 	"$HELPERS/decodex" \
 	"$HELPERS/decodex-pro-bridge" \
 	"$FRAMEWORKS/$NATIVE_LIBRARY"
@@ -122,7 +125,7 @@ python3 "$ROOT/scripts/macos/verify_decodex_bundle_contracts.py" \
 	--stamp-app-info
 
 codesign --force --options runtime --timestamp=none --sign "$SIGN_IDENTITY" \
-    --entitlements "$ROOT/apps/decodex-gpui/packaging/Decodex.entitlements" "$APP"
+    --entitlements "$ROOT/apps/decodex-client/packaging/Decodex.entitlements" "$APP"
 for signed_path in \
 	"$HELPERS/decodex" \
 	"$HELPERS/decodex-pro-bridge" \
@@ -135,7 +138,7 @@ codesign --verify --deep --strict --verbose=2 "$APP"
 verify_signing_team "$APP"
 plutil -lint "$CONTENTS/Info.plist"
 test "$(plutil -extract CFBundleIdentifier raw "$CONTENTS/Info.plist")" = box.acg.decodex
-test "$(plutil -extract CFBundleExecutable raw "$CONTENTS/Info.plist")" = decodex-gpui
+test "$(plutil -extract CFBundleExecutable raw "$CONTENTS/Info.plist")" = decodex-client
 test "$(plutil -extract CFBundleName raw "$CONTENTS/Info.plist")" = Decodex
 test "$(plutil -extract CFBundleDisplayName raw "$CONTENTS/Info.plist")" = Decodex
 test -f "$RESOURCES/AppIcon.icns"

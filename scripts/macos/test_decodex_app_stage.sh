@@ -16,14 +16,18 @@ contents="$app_path/Contents"
 info="$contents/Info.plist"
 
 test -d "$app_path"
-test -x "$contents/MacOS/decodex-gpui"
+test -x "$contents/MacOS/decodex-client"
 test -x "$contents/Helpers/decodex"
 test -x "$contents/Helpers/decodex-pro-bridge"
 test ! -e "$contents/Helpers/decodexd"
 test -x "$contents/Frameworks/libDecodexMenuBar.dylib"
 otool -D "$contents/Frameworks/libDecodexMenuBar.dylib" | grep -Fx "@rpath/libDecodexMenuBar.dylib" >/dev/null
 test -s "$contents/Resources/ThirdPartyNotices/libwebrtc.txt"
+test -s "$contents/Resources/ThirdPartyNotices/nsh-LICENSE-APACHE.txt"
 test -s "$contents/Resources/ThirdPartyNotices/ondine.txt"
+test -s "$contents/Resources/ThirdPartyNotices/katex-LICENSE.txt"
+test -s "$contents/Resources/ThirdPartyNotices/vscode-neovide-cursor.txt"
+test -s "$contents/Resources/ThirdPartyNotices/ratex-LICENSE.txt"
 test -f "$contents/Resources/AppIcon.icns"
 test -s "$contents/Resources/Assets.car"
 test -f "$contents/Resources/StatusBarIcon.png"
@@ -48,7 +52,7 @@ if DECODEX_BUILD_CHANNEL=release DECODEX_RUNTIME_LOCK_PATH="$stage_root/missing-
   echo "Release packaging accepted a missing official release pin." >&2
   exit 1
 fi
-test -x "$contents/MacOS/decodex-gpui"
+test -x "$contents/MacOS/decodex-client"
 test "$(plutil -extract SUFeedURL raw "$info")" = 'https://github.com/acg-box/decodex/releases/latest/download/appcast.xml'
 codesign --verify --deep --strict "$contents/Frameworks/Sparkle.framework"
 test "$(find "$contents/MacOS" -type f | wc -l | tr -d ' ')" = 1
@@ -76,7 +80,7 @@ plutil -lint "$info"
 plutil -extract CFBundleName raw "$info" | grep -qx 'Decodex'
 plutil -extract CFBundleDisplayName raw "$info" | grep -qx 'Decodex'
 plutil -extract CFBundleIdentifier raw "$info" | grep -qx 'box.acg.decodex'
-plutil -extract CFBundleExecutable raw "$info" | grep -qx 'decodex-gpui'
+plutil -extract CFBundleExecutable raw "$info" | grep -qx 'decodex-client'
 plutil -extract CFBundleIconFile raw "$info" | grep -qx 'AppIcon'
 plutil -extract CFBundleIconName raw "$info" | grep -qx 'AppIcon'
 plutil -extract DecodexIconVariant raw "$info" | grep -qx "$(cat assets/app-icon/default-variant)"
@@ -103,15 +107,19 @@ do
   grep -Fx "_$symbol" <<<"$native_symbols" >/dev/null
 done
 
-mismatch_library="$stage_root/libmismatched_native_material.dylib"
+mismatch_library="$stage_root/libmismatched_voice_media.dylib"
 rustc +stable --edition=2024 --crate-type cdylib \
-  scripts/macos/fixtures/mismatched_native_material.rs -o "$mismatch_library"
+  scripts/macos/fixtures/mismatched_voice_media.rs -o "$mismatch_library"
 if python3 scripts/macos/verify_decodex_bundle_contracts.py \
   --service "$contents/Helpers/decodex" \
   --app-info "$info" \
-  --native-library "$mismatch_library"
+  --native-library "$mismatch_library" 2>"$stage_root/mismatch.log"
 then
-  echo "The staged bundle contract check accepted a mismatched material ABI." >&2
+  echo "The staged bundle contract check accepted a mismatched voice media ABI." >&2
+  exit 1
+fi
+if ! grep -q 'voice media ABI does not match the app' "$stage_root/mismatch.log"; then
+  cat "$stage_root/mismatch.log" >&2
   exit 1
 fi
 if plutil -extract LSUIElement raw "$info" >/dev/null 2>&1; then

@@ -3,11 +3,16 @@ type: Reference
 title: "Account lifecycle authority"
 description: "Service-owned account effects, synchronous routing and exact credential refresh convergence."
 tags: ["decodex", "architecture"]
+verified:
+  - by: openwiki/0.11.0
+    at: 2026-12-23T07:00:26.063Z
 sources:
   - id: openwiki-source-230c7c1843682509316cd745
     resource: repo://apps/decodex-cli/tests/account_route_process.rs
-  - id: openwiki-source-acf49c93c3e80379f0023c71
-    resource: repo://apps/decodex-gpui/src/accounts.rs
+  - id: openwiki-source-9b3f5b35f07158742ee02291
+    resource: repo://apps/decodex-client/src/accounts/service.rs
+  - id: openwiki-source-6230c010baca677fa60c32c1
+    resource: repo://crates/decodex-protocol/src/client.rs
   - id: openwiki-source-268229e2b9f21dae93c32513
     resource: repo://crates/decodex-protocol/src/wire.rs
   - id: openwiki-source-322084ad97a65cdd5246cbad
@@ -28,17 +33,14 @@ sources:
     resource: repo://database/src/account_lifecycle.rs
   - id: openwiki-source-dc8958560b1230967470835f
     resource: repo://database/src/schema.rs
-generated: { by: "codex", at: "2026-12-20T03:00:36.006Z" }
-verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-20T03:00:36.006Z
+generated: { by: "codex", at: "2026-12-23T05:44:39.123Z" }
 ---
 
 # Account lifecycle authority
 
 ## Owners
 
-`AccountService` is the sole coordinator for durable account lifecycle and credential effects. SQLite owns account records, revisions, operation journals, credential records and routing control. Secret-bearing values stay inside zeroizing service adapters. GPUI, CLI and menu-bar presentation consume bounded credential-negative results.
+`AccountService` is the sole coordinator for durable account lifecycle and credential effects. SQLite owns account records, revisions, operation journals, credential records and routing control. Secret-bearing values stay inside zeroizing service adapters. The NSH client, menu bar and CLI receive bounded results without credential values.
 
 Login enrollment and reauthentication enter through the singleton login manager and install through AccountService. Account profile and quota observations are distinct from authentication readiness. A missing five-hour window, an unknown observation and an exhausted window are different facts.
 
@@ -62,7 +64,7 @@ A generation-bound refresh callback may return a registry successor only for the
 
 ## Recovery and controls
 
-Enable/disable, order, selection, logout and manual recovery are service-owned operations. Durable state must survive restart; a timeout after a provider effect is not a fresh attempt authorization. Shared sign-in changes, ordinary conversation account continuity, Agent account rotation, Reset Card redemption and weekly activation have different state owners and must not be conflated.
+Enable/disable, order, selection, logout and manual recovery are service-owned operations. A restart preserves the operation record. After a timeout, check the original operation before you consider a new attempt. Shared sign-in changes, ordinary conversation account continuity, Agent account rotation, Reset Card redemption and weekly activation have different state owners and must not be conflated.
 
 An explicit logout can recover from a refresh that was rejected by the provider or from access rejected after refresh. It reuses the exact recovery-operation link used by verified reauthentication. Preparation and commit require the same account revision and credential binding. The failed refresh keeps its original reason and becomes superseded only after the logout commits. Pending effects and ambiguous provider outcomes remain blocked.
 

@@ -53,7 +53,7 @@ async fn native_receipt_batch_keeps_exact_matches_and_validates_before_writing()
 	assert!(store.get_agent_inbox_event(first).await.unwrap().disposition.is_none());
 	assert!(store.get_agent_inbox_event(second).await.unwrap().disposition.is_some());
 
-	let events = store.list_agent_events_for_turn("turn".into(), 100).await.unwrap();
+	let events = store.list_agent_events_for_turn("work".into(), "turn".into(), 100).await.unwrap();
 
 	assert_eq!(events.iter().filter(|event| event.event_kind == "user_message").count(), 1);
 }
@@ -128,7 +128,7 @@ async fn native_steer_receipts_require_exact_identity_and_survive_reopen() {
 		);
 	}
 
-	let events = store.list_agent_events_for_turn("turn".into(), 100).await.unwrap();
+	let events = store.list_agent_events_for_turn("work".into(), "turn".into(), 100).await.unwrap();
 
 	assert_eq!(events.iter().filter(|e| e.event_kind == "user_message").count(), 1);
 	assert!(store.list_undelivered_agent_events(100).await.unwrap().is_empty());
@@ -139,7 +139,7 @@ async fn native_steer_receipts_require_exact_identity_and_survive_reopen() {
 		.await
 		.unwrap();
 
-	let events = store.list_agent_events_for_turn("turn".into(), 100).await.unwrap();
+	let events = store.list_agent_events_for_turn("work".into(), "turn".into(), 100).await.unwrap();
 
 	assert_eq!(events.iter().filter(|e| e.event_kind == "user_message").count(), 1);
 }

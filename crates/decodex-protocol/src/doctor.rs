@@ -142,7 +142,7 @@ pub enum DoctorEvidence {
 		enabled: u16,
 		/// Whether Codex failed to read one or more marketplaces.
 		partial: bool,
-		/// Status of the required EGM plugin.
+		/// Availability of the optional EGM plugin.
 		egm: EgmStatus,
 	},
 }
@@ -274,7 +274,7 @@ pub enum DoctorComponent {
 	BlobIntegrity,
 	/// Daemon-private credential storage boundary.
 	CredentialVault,
-	/// Required plugin inventory/readiness.
+	/// Codex plugin inventory and EGM availability.
 	PluginReadiness,
 }
 impl DoctorComponent {
@@ -354,7 +354,7 @@ pub enum DoctorStatus {
 pub enum DoctorIssue {
 	/// A required credential or authenticated boundary was unavailable.
 	Authentication,
-	/// Required plugin readiness was not established.
+	/// The plugin inventory or EGM availability could not be verified.
 	Plugin,
 	/// The typed operator configuration file was absent.
 	ConfigurationMissing,

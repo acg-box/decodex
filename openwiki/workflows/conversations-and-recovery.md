@@ -5,120 +5,98 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T04:04:37.532Z
+    at: 2026-12-23T16:33:36.483Z
 sources:
-  - id: openwiki-source-7ae74e50dfed52e1206b6e48
-    resource: repo://apps/decodex-gpui/src/agent_archive_catalog.rs
-  - id: openwiki-source-6512b631b67649d924c16ba3
-    resource: repo://apps/decodex-gpui/src/agent_archive.rs
-  - id: openwiki-source-dac0b6b29f475a07a99ba3a4
-    resource: repo://apps/decodex-gpui/src/agent_async_questions.rs
-  - id: openwiki-source-bf03f317e64cfefd11f6ea83
-    resource: repo://apps/decodex-gpui/src/agent_attached_branches.rs
-  - id: openwiki-source-4f748464984e05f0240896f2
-    resource: repo://apps/decodex-gpui/src/agent_command_palette_tests.rs
-  - id: openwiki-source-48758ba7d154c82885281d2c
-    resource: repo://apps/decodex-gpui/src/agent_composer.rs
-  - id: openwiki-source-d56ea7499f2ed784b1b6c970
-    resource: repo://apps/decodex-gpui/src/agent_conversation_tab_tests.rs
-  - id: openwiki-source-1bf529ea3f1649ac9a28334a
-    resource: repo://apps/decodex-gpui/src/agent_conversation_tabs.rs
-  - id: openwiki-source-258277a596f7d23ef310055b
-    resource: repo://apps/decodex-gpui/src/agent_draft_merge.rs
-  - id: openwiki-source-5eddd1d872eed61f8ba7e703
-    resource: repo://apps/decodex-gpui/src/agent_draft_storage.rs
-  - id: openwiki-source-9e6b2fcb5c2b3d17fcfda57b
-    resource: repo://apps/decodex-gpui/src/agent_drafts.rs
-  - id: openwiki-source-d701c906e7fcc9ab2d0917bc
-    resource: repo://apps/decodex-gpui/src/agent_inspection.rs
-  - id: openwiki-source-85ab533d66ee904d83d8a21a
-    resource: repo://apps/decodex-gpui/src/agent_item_context_tests.rs
-  - id: openwiki-source-7aecb0d94903aac848b2cdfd
-    resource: repo://apps/decodex-gpui/src/agent_item_context.rs
-  - id: openwiki-source-77ad5024b567271a0f618fd7
-    resource: repo://apps/decodex-gpui/src/agent_list_branch.rs
-  - id: openwiki-source-89a6e0bcef9377afc01425eb
-    resource: repo://apps/decodex-gpui/src/agent_list_status_tests.rs
-  - id: openwiki-source-02f8a02cdfa0616877cdad62
-    resource: repo://apps/decodex-gpui/src/agent_list_status.rs
-  - id: openwiki-source-ae2ce5cda718ede63f50be9b
-    resource: repo://apps/decodex-gpui/src/agent_native_composer.rs
-  - id: openwiki-source-3664c9b8790465805ef686fd
-    resource: repo://apps/decodex-gpui/src/agent_navigation_actions.rs
-  - id: openwiki-source-541c96314da57ad5afa1835e
-    resource: repo://apps/decodex-gpui/src/agent_navigation_sidebar.rs
-  - id: openwiki-source-6a1c55b61be8ac251a493046
-    resource: repo://apps/decodex-gpui/src/agent_portfolio.rs
-  - id: openwiki-source-0eea3c2bab20e4a9d8e3d80a
-    resource: repo://apps/decodex-gpui/src/agent_prompt_confirm_wire_tests.rs
-  - id: openwiki-source-0a913db08f7e3fac688dbce5
-    resource: repo://apps/decodex-gpui/src/agent_prompt_confirm.rs
-  - id: openwiki-source-b2084dffd07b4229957a0f94
-    resource: repo://apps/decodex-gpui/src/agent_prompt_edit.rs
-  - id: openwiki-source-1fce7fb96d5047e0528f5301
-    resource: repo://apps/decodex-gpui/src/agent_prompt_fork_wire_tests.rs
-  - id: openwiki-source-5e245e8cc4db92f2dbe2ba47
-    resource: repo://apps/decodex-gpui/src/agent_prompt_fork.rs
-  - id: openwiki-source-0f9840ddf9e841a062aa905a
-    resource: repo://apps/decodex-gpui/src/agent_prompt_suggestions.rs
-  - id: openwiki-source-56b561d7e6dd906d218aa9d1
-    resource: repo://apps/decodex-gpui/src/agent_read_state.rs
-  - id: openwiki-source-3362ac542db6e3212a621c47
-    resource: repo://apps/decodex-gpui/src/agent_recap_automatic.rs
-  - id: openwiki-source-218f7834832fc84c2fbc7cf7
-    resource: repo://apps/decodex-gpui/src/agent_reconnect_queue_tests.rs
-  - id: openwiki-source-833f63423276cad9a26295cf
-    resource: repo://apps/decodex-gpui/src/agent_resource_owners.rs
-  - id: openwiki-source-9db9edbd5ce47e3b722c8750
-    resource: repo://apps/decodex-gpui/src/agent_sample_request.rs
-  - id: openwiki-source-296a92a9cefecb19f0fc1f95
-    resource: repo://apps/decodex-gpui/src/agent_sample_tests.rs
-  - id: openwiki-source-912dbe8f46e7ec6026887bbe
-    resource: repo://apps/decodex-gpui/src/agent_sample.rs
-  - id: openwiki-source-012d0a3289dff03dd84a5971
-    resource: repo://apps/decodex-gpui/src/agent_side_chat_question.rs
-  - id: openwiki-source-5da2f5dd568514f1f464d177
-    resource: repo://apps/decodex-gpui/src/agent_surface.rs
-  - id: openwiki-source-92ca1d78f1b4ce0789118f6f
-    resource: repo://apps/decodex-gpui/src/agent_task_references.rs
-  - id: openwiki-source-2fb9e466c6aafdf4f4950bc1
-    resource: repo://apps/decodex-gpui/src/agent_timeline_find.rs
-  - id: openwiki-source-d57edbe5de23ebee985fc88b
-    resource: repo://apps/decodex-gpui/src/agent_timeline_inputs.rs
-  - id: openwiki-source-1849030b658783d8ea0855b0
-    resource: repo://apps/decodex-gpui/src/agent_timeline_receipts.rs
-  - id: openwiki-source-73d67d21d29d49e7272436e0
-    resource: repo://apps/decodex-gpui/src/agent_timeline_render.rs
-  - id: openwiki-source-691432bb61082c358b6f9c24
-    resource: repo://apps/decodex-gpui/src/agent_timeline.rs
-  - id: openwiki-source-5606e779f593d160176b0a27
-    resource: repo://apps/decodex-gpui/src/agent_transcript.rs
-  - id: openwiki-source-28bed4ab59e05dbf07917451
-    resource: repo://apps/decodex-gpui/src/agent_work_board.rs
-  - id: openwiki-source-3fa6d6c49e3542409542045b
-    resource: repo://apps/decodex-gpui/src/agent_work_browser.rs
-  - id: openwiki-source-5d032c6be684964aa2c401fa
-    resource: repo://apps/decodex-gpui/src/agent_workspace.rs
-  - id: openwiki-source-f339a4d1910db63ca305c2df
-    resource: repo://apps/decodex-gpui/src/assistant_settings.rs
-  - id: openwiki-source-7a7e7b3407a8222085c2d27e
-    resource: repo://apps/decodex-gpui/src/composer_input.rs
-  - id: openwiki-source-7b89f5bc6ecd604ca4e97dc2
-    resource: repo://apps/decodex-gpui/src/composer_text.rs
-  - id: openwiki-source-1291f5243fa6c9cb52149bda
-    resource: repo://apps/decodex-gpui/src/shell.rs
-  - id: openwiki-source-2f256c95c226c1326d164ad3
-    resource: repo://apps/decodex-gpui/src/ui_feedback.rs
+  - id: openwiki-source-10d75baaa70fb73da48a3517
+    resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-87579f563b92dea38decb6e8
+    resource: repo://apps/decodex-client/src/client/delivery.rs
+  - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
+    resource: repo://apps/decodex-client/src/composer.rs
+  - id: openwiki-source-44aa55887b54590ecc5f8adc
+    resource: repo://apps/decodex-client/src/composer/attachments.rs
+  - id: openwiki-source-8e0113f8f4f34cf41340ecbe
+    resource: repo://apps/decodex-client/src/composer/details.rs
+  - id: openwiki-source-1a68a5d329c6103a6cd7f239
+    resource: repo://apps/decodex-client/src/composer/details/resources.rs
+  - id: openwiki-source-712aec84cbf36be653d4f0ee
+    resource: repo://apps/decodex-client/src/composer/suggestions.rs
+  - id: openwiki-source-aaad73c239fc171e8ea938fb
+    resource: repo://apps/decodex-client/src/composer/voice.rs
+  - id: openwiki-source-37558e60946cba6ea26fab51
+    resource: repo://apps/decodex-client/src/composer/voice/live.rs
+  - id: openwiki-source-089416ff3a3d14ee079fa032
+    resource: repo://apps/decodex-client/src/drafts.rs
+  - id: openwiki-source-6cd357ac4689faa2d8166501
+    resource: repo://apps/decodex-client/src/islands/status.rs
+  - id: openwiki-source-11b45efed81072ca9b970974
+    resource: repo://apps/decodex-client/src/menu.rs
+  - id: openwiki-source-eb88c17a8448e5b1e983d1fb
+    resource: repo://apps/decodex-client/src/prompt.rs
+  - id: openwiki-source-64277aeed315f914a96a92a9
+    resource: repo://apps/decodex-client/src/prompt/jobs.rs
+  - id: openwiki-source-a3724d960bbabd58038454ae
+    resource: repo://apps/decodex-client/src/prompt/recovery.rs
+  - id: openwiki-source-6b9f815602ec204b34e0bf05
+    resource: repo://apps/decodex-client/src/prompt/view.rs
+  - id: openwiki-source-a8d72a32f3efb9415d90b4ad
+    resource: repo://apps/decodex-client/src/requests/history.rs
+  - id: openwiki-source-9ef8fe10e4ffb3541f221d3c
+    resource: repo://apps/decodex-client/src/service/mutation.rs
+  - id: openwiki-source-d37bbd710dfcf123ed91af8d
+    resource: repo://apps/decodex-client/src/settings/recaps.rs
+  - id: openwiki-source-2048a7c98ac2a88b4366b88b
+    resource: repo://apps/decodex-client/src/settings/shortcuts.rs
+  - id: openwiki-source-ca3614b6b603cc3c5850241e
+    resource: repo://apps/decodex-client/src/sidebar.rs
+  - id: openwiki-source-abcfa996db5a60002b69a90e
+    resource: repo://apps/decodex-client/src/sidebar/actions.rs
+  - id: openwiki-source-8e23de0b196b0ddabd529832
+    resource: repo://apps/decodex-client/src/sidebar/catalog.rs
+  - id: openwiki-source-4e0b0cb63b5a53af88a53255
+    resource: repo://apps/decodex-client/src/sidebar/catalog/page.rs
+  - id: openwiki-source-05eb595a839994bf42b19d37
+    resource: repo://apps/decodex-client/src/sidebar/model.rs
+  - id: openwiki-source-388832889562de53e30a3c5e
+    resource: repo://apps/decodex-client/src/sidebar/search.rs
+  - id: openwiki-source-35e85a1805673e76fe8570af
+    resource: repo://apps/decodex-client/src/tabs.rs
+  - id: openwiki-source-13f56920aebe772809cff1b1
+    resource: repo://apps/decodex-client/src/tabs/branches.rs
+  - id: openwiki-source-b76d5e856dde6839194b9f78
+    resource: repo://apps/decodex-client/src/tabs/find.rs
+  - id: openwiki-source-633426c21cddfc21a460d82c
+    resource: repo://apps/decodex-client/src/tabs/options.rs
+  - id: openwiki-source-6783c8d63e108129564421e4
+    resource: repo://apps/decodex-client/src/tabs/transcript.rs
+  - id: openwiki-source-50df2bd2763e6d30f1a5eb4b
+    resource: repo://apps/decodex-client/src/timeline/delivery.rs
+  - id: openwiki-source-a5c30940b519dce06b7f964b
+    resource: repo://apps/decodex-client/src/timeline/find.rs
+  - id: openwiki-source-6a9ce9ff937109b829e63617
+    resource: repo://apps/decodex-client/src/timeline/find/context.rs
+  - id: openwiki-source-adbdf2b821428f511bc84beb
+    resource: repo://apps/decodex-client/src/timeline/pages.rs
+  - id: openwiki-source-784acef896096825c555f092
+    resource: repo://apps/decodex-client/src/timeline/process.rs
+  - id: openwiki-source-471604eaa6ea219a765af16a
+    resource: repo://apps/decodex-client/src/work.rs
+  - id: openwiki-source-9ae6e89df547eb5a4aad9f27
+    resource: repo://apps/decodex-client/src/work/list.rs
+  - id: openwiki-source-86484951f673922b6bf72d8a
+    resource: repo://apps/decodex-client/src/work/overview/inspector.rs
+  - id: openwiki-source-8a460625c5629bcdcf173026
+    resource: repo://apps/decodex-client/src/work/overview/tasks.rs
+  - id: openwiki-source-d3150ae619c8c781abd42785
+    resource: repo://apps/decodex-client/src/work/relations/data.rs
+  - id: openwiki-source-2b5b6afba37d8ecfcda2a965
+    resource: repo://apps/decodex-client/src/work/relations/geometry.rs
+  - id: openwiki-source-fe484c91671dfa1f398a9464
+    resource: repo://apps/decodex-client/src/work/relations/paint.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-b1948e1beb6e361503aa2db1
     resource: repo://crates/decodex-codex/src/app_server_client.rs
-  - id: openwiki-source-ecdf4586908bb6226955607a
-    resource: repo://crates/decodex-codex/src/app_server_client/history_item.rs
-  - id: openwiki-source-08977baecd43b927489f58e8
-    resource: repo://crates/decodex-codex/src/app_server_client/item_context.rs
-  - id: openwiki-source-39451b0d34adbe432c6dac48
-    resource: repo://crates/decodex-codex/src/app_server_client/mcp_progress_tests.rs
   - id: openwiki-source-5e5574d1e537eea39ad3b494
     resource: repo://crates/decodex-codex/src/app_server_client/mcp_progress.rs
   - id: openwiki-source-830a575f82404942511da59b
@@ -141,16 +119,12 @@ sources:
     resource: repo://crates/decodex-protocol/src/agent.rs
   - id: openwiki-source-caeefdea0805519b59a469aa
     resource: repo://crates/decodex-protocol/src/desktop_drafts.rs
-  - id: openwiki-source-c01ab8da738707861c64c143
-    resource: repo://crates/decodex-protocol/src/desktop_message_delivery.rs
   - id: openwiki-source-0e388e008b549ea179c5abe6
     resource: repo://crates/decodex-protocol/src/native_agents.rs
   - id: openwiki-source-95a7168e447de14b4b758f16
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs
   - id: openwiki-source-9e21e877b2d7ad96b0a4d637
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_capacity_tests.rs
-  - id: openwiki-source-a490ea3fbcddb9c007caf196
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
   - id: openwiki-source-4a57fba4bea69171318c6323
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
   - id: openwiki-source-ddbcad5474bc4311e2556223
@@ -159,22 +133,16 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_skills_tests.rs
   - id: openwiki-source-3a1759d9e35679143260ea0f
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs
-  - id: openwiki-source-b2869e6da778a74cb6afc667
-    resource: repo://crates/decodex-runtime/src/account_launch/process.rs
   - id: openwiki-source-720a745d503e0e60ebcad0c5
     resource: repo://crates/decodex-runtime/src/agent_detail.rs
   - id: openwiki-source-c3df87a54ef9d43795de5124
     resource: repo://crates/decodex-runtime/src/agent_message_history.rs
-  - id: openwiki-source-2472acee5fc29ab48001c45d
-    resource: repo://crates/decodex-runtime/src/agent_prompt_edit_host.rs
   - id: openwiki-source-3d25cb6558fde84d70520ac2
     resource: repo://crates/decodex-runtime/src/agent_read_state.rs
   - id: openwiki-source-adc5eb7bfe6eb3c7c00d1ff1
     resource: repo://crates/decodex-runtime/src/agent_recap.rs
   - id: openwiki-source-0fd8aafba525326a72dee733
     resource: repo://crates/decodex-runtime/src/agent_recap/host.rs
-  - id: openwiki-source-ac4b738d63d48fc19492febe
-    resource: repo://crates/decodex-runtime/src/agent_resources.rs
   - id: openwiki-source-c6a513f4a72008998a474ca0
     resource: repo://crates/decodex-runtime/src/agent_titles.rs
   - id: openwiki-source-7111b71a47931c3e55d3ff6f
@@ -187,14 +155,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent.rs
   - id: openwiki-source-4a97944ff4c701a054e27291
     resource: repo://crates/decodex-runtime/src/agent/activity.rs
-  - id: openwiki-source-052a4071b057633df77b1e21
-    resource: repo://crates/decodex-runtime/src/agent/archive.rs
   - id: openwiki-source-13f64682e8d77fd2c031de39
     resource: repo://crates/decodex-runtime/src/agent/assistant.rs
   - id: openwiki-source-25b711b5c98f4b49235a9888
     resource: repo://crates/decodex-runtime/src/agent/image_generation.rs
-  - id: openwiki-source-acd129fd3a88516b785fc929
-    resource: repo://crates/decodex-runtime/src/agent/instructions.md
   - id: openwiki-source-2a0e86d8a9789b05a13deccc
     resource: repo://crates/decodex-runtime/src/agent/prompt_edit.rs
   - id: openwiki-source-fc1953f5b3c611122b91ca17
@@ -209,24 +173,22 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests/native_task_references.rs
   - id: openwiki-source-2e224a468b9f4baeca984e09
     resource: repo://crates/decodex-runtime/src/agent/tests/task_history.rs
-  - id: openwiki-source-a4c75938a6b0995e02960ba0
-    resource: repo://crates/decodex-runtime/src/agent/tests/unsent_input.rs
+  - id: openwiki-source-1c25f1eb2ea8f33c9b46e78e
+    resource: repo://crates/decodex-runtime/src/agent/tests/work_contract.rs
   - id: openwiki-source-64d7588c1af50398568a792e
     resource: repo://crates/decodex-runtime/src/agent/timeline.rs
   - id: openwiki-source-8d3e8e016f038e821f68dd0c
     resource: repo://crates/decodex-runtime/src/agent/timeline/media.rs
   - id: openwiki-source-88f0c8f25b91c6fdaa9933ae
     resource: repo://crates/decodex-runtime/src/agent/timeline/summary.rs
+  - id: openwiki-source-1c07102453cc988039a8b045
+    resource: repo://crates/decodex-runtime/src/application_workspace.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
     resource: repo://crates/decodex-runtime/src/application.rs
   - id: openwiki-source-88b81a215b1bac061dad80ec
     resource: repo://crates/decodex-runtime/tests/native_qualification/model_errors.py
   - id: openwiki-source-c6bea677adcde563202b65b9
     resource: repo://crates/decodex-runtime/tests/native_qualification/response_identity.py
-  - id: openwiki-source-58c0167d31c3e40dc89591ab
-    resource: repo://database/src/agent_fork.rs
-  - id: openwiki-source-19db8626100a957faa6818d2
-    resource: repo://database/src/agent_questions.rs
   - id: openwiki-source-8df40b7eae979cd40a1dfa84
     resource: repo://database/src/agent_task_references.rs
   - id: openwiki-source-82bb214209944301d2efacfb
@@ -237,11 +199,9 @@ sources:
     resource: repo://database/src/agent/collaboration.rs
   - id: openwiki-source-86596187dc9df4e756031ef3
     resource: repo://database/src/agent/deletion.rs
-  - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
-    resource: repo://database/src/assistant.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-19T16:04:48.314Z" }
+generated: { by: "codex", at: "2026-12-23T04:56:08.007Z" }
 ---
 
 # Conversation input, history and recovery
@@ -250,7 +210,7 @@ generated: { by: "codex", at: "2026-12-19T16:04:48.314Z" }
 
 The desktop composer stores editable client drafts. The service accepts a typed command with a stable identity, persists its input and dispatch state, and submits through the retained native Codex connection. Queue acceptance is not proof of provider execution. Thread, turn, account and process identities remain attached to observations and receipts.
 
-The Agent composer and the separate ordinary History workbench share recovery mechanisms but are different consumers. Normal startup does not expose the ordinary workbench as a new navigation destination.
+Use the chat composer for normal input. It sends each request through the service. Opening a draft, inspecting history or reviewing a fork does not submit text.
 
 ## Persistent Agent and Work context
 
@@ -264,7 +224,7 @@ Work Results and command receipts are separate from the conversation's latest re
 
 ### Find an Agent by assignment
 
-Use the expanded sidebar or the conversation browser to read a short task below the conversation title. For example, if Iris checks inventory and Mira checks invoices, press **Command-K**, type **invoices**, then press **Return** to open Mira's conversation. The preview also helps identify the task in the relationship graph. Check the separate status to see if the Agent needs attention.
+In the expanded sidebar, look below the conversation title for the current assignment. In Command-K, search by title, assignment or project. Combine a status with a topic to narrow the list. A match that depends on status includes it in the preview. Open the **Agents** Dock (Command-J) to inspect a participant. In **Up next** (Command-B), select a waiting task to check its prerequisites and latest reply.
 
 For local assignments, Decodex uses the latest confirmed delivery to the current conversation. It skips unconfirmed sends. A later ordinary user prompt clears the earlier assignment from the preview. Peer requests require a matching delivery and current instruction. Native Subagents can show their first native input. A Codex thread preview can therefore differ from the most recent local task.
 
@@ -272,29 +232,27 @@ The list shows up to 120 characters of task text. Decodex omits recognized crede
 
 ## Drafts and uncertain outcomes
 
-`agent_draft_storage` and `ClientDraftStore` keep the current editable input under its original conversation owner. A shared-store conflict merges current edits and unresolved delivery records. It does not create alternative whole-editor copies or a separate recovery manager. The current draft format is version 12. Creation intent is explicit, and execution settings store one exact service tier.
+A saved draft belongs to its profile, project and conversation. Its contents include the editable text, attachments, references and explicit setup choices. A confirmed continuation of the same Assistant can retain the editor on the next native thread. An unrelated thread cannot inherit the draft.
 
-An exact local message has its own delivery state. A positively unsent message shows **Not sent** and **Resend** below its normal user bubble. Resend preserves the original input and its attachments; it does not replace text that the user entered later. Repeated retries refer to one successor event. An **Unconfirmed** message offers **Check status**: an unknown outcome is not safe to resend. Queue acceptance remains separate from native execution.
+While the client waits for acceptance, the message appears in the conversation. A second submission from the same editor is blocked. The accepted receipt clears only the matching input. If you have already moved to another chat, its draft stays intact. After acceptance, the message stays visible until the new history item arrives. If the service stops responding, the temporary preview expires after eight seconds. It does not send anything again.
 
-The original text stays visible and wraps inside the ordinary bubble at the end of the transcript. It scrolls with chat history and is not pinned above the input bar. The status and Resend action share one aligned row. Hover over the failure status to read its reason. There is no separate error panel or disclosure. Archived conversations have no retry accessory.
-
-Persist input before dispatch. A lost response can mean that an operation ran. Check the exact saved receipt or native history before changing its state; do not resend an uncertain command. A later observation from another task, account or generation cannot settle it. Native closing-thread recovery resumes the existing conversation and keeps delivery evidence.
+If a first send needs attention after you leave, look for **New chat (draft)** in the original project or under **Chats**. For **Not sent**, check the message and choose **Resend** if available, or **Dismiss** to clear that failed message. For **Delivery unconfirmed**, use **Check status**. Sending the text again can create a duplicate.
 
 ### Reconnect a saved send
 
-A follow-up can lose its connection while the desktop saves the explicit Send operation. If dispatch has not started, the same live write-ahead slot waits for reconnection. The conversation shows **Waiting for connection. Nothing sent yet** and **Cancel send**. A fresh ready connection resumes the original command key, input, attachments and execution choices only for the same profile, runtime and conversation/thread. Pending requests and compaction keep the send paused. Later edits remain separate and are not cleared by the older input.
+A disconnected client keeps its last confirmed snapshot and unsent draft. Wait for the connection to recover. The connection retry wakes the existing reader. It does not resend the message.
 
-A changed source or target refuses that intent and keeps the draft. Cancel send removes the pending preview and retains current input. An ordinary offline draft is not an accepted send. Application restart, an attempted or uncertain delivery, a steer, a new conversation or a native child input does not gain automatic replay authority from this slot. Use the existing receipt and status workflow for uncertain outcomes.
+An unknown delivery can outlive a connection. The client checks the saved operation when possible. A missing receipt does not establish rejection.
 
 ## Native archive changes
 
 Codex owns archive state. A confirmed archive removes every bound archived conversation, including the Assistant, from the active list and graph. The service keeps stored history and original relationships. Active descendants remain visible as independent roots in the active projection. See [archive synchronization](../architecture/chief-coordination.md#archive-synchronization).
 
-On startup, Decodex waits for the service to finish loading before it checks the saved conversation. If the conversation is active, Decodex restores its editor. If the conversation is archived or missing, Decodex opens **New chat** with its own unsent draft or an empty input. It does not select another active chat, move the old text into the new chat, or send a message. Opening a conversation from **Archived** lets you read it and unarchive it. That read-only view does not reopen at startup.
+The client waits for the initial service snapshot before restoring the draft set. An archived conversation cannot become the active editor through a stale history read.
 
 When you archive the current chat or a refresh confirms its removal, Decodex cancels dictation and keeps the draft with its original work and thread. A failed read or a connection that is still starting does not switch the editor. Live separately checks whether its own conversation was removed or archived. A closed Side chat can return to its source. An unconfirmed delivery keeps its original target for reconciliation.
 
-Archiving ends local pending interactions: never-dispatched input and failed-message retry records are discarded, old questions and request notices are retired, and pending automatic retries and scheduled checks are cancelled. Sent history, claimed delivery receipts, Work and Results remain. The current editor stays under its original owner.
+Archiving retires pending questions for the conversation. Retained editable drafts stay with their original thread. A later restore does not resubmit messages.
 
 After Codex restores the original thread, a positive active-list observation restores its original relationships through the normal background refresh. An application restart is not required. Opening that conversation restores its saved editor under the original work and thread IDs. Native child tabs follow the same complete-list rule and retain their own editor when removed from the active view. Restoration does not replay discarded input or an uncertain command.
 
@@ -306,19 +264,19 @@ Deleting the Assistant chat keeps its stable identity, configuration and learned
 
 ## Branch from the conversation list
 
-For an existing locally managed conversation, choose **Fork** on its list row. Decodex opens that exact source, preserves the current drafts, and reads the latest completed native turn and its own user input. If needed, it uses the existing bounded earlier-history pages. An active turn is not selected. Incomplete, unavailable or summary-only history cannot supply a branch boundary.
+Open a managed conversation and use the message actions on the completed turn you want to keep. Check the source before choosing **Fork after turn**.
 
-Review the source, then choose **Fork**. This uses the existing **Fork** (after this turn) path; creation sends no input. **Cancel** closes the review without changing the source draft. A profile, thread, selected source or history change cancels the pending review. A native-only inventory row without a local source does not offer this shortcut and is not adopted. The [qualification](../testing/upstream-acceptance-boundaries.md#conversation-list-branch-qualification) records the focused checks and limits.
+The fork gets a separate conversation. You can review its draft before sending. Browsing an unmanaged native thread does not grant edit access.
 
 ## Continue after a provider change
 
 Changing the default provider applies to new conversations. Native Codex resumes and continues an existing conversation on its saved provider while that provider remains configured and native policy permits it. Ordinary branches and Side chats keep the saved source provider. Decodex uses this native admission result.
 
-The existing recovery flow requires an actual structured `modelProviderMismatch` on the live native connection. In that case, Decodex keeps history readable and preserves the original draft. The feedback band above the disabled composer names both providers and offers **Fork** for the named current provider.
+A structured provider mismatch or a missing provider can block input. Check the source and current provider names. Restore the saved provider to keep using that thread, or explicitly choose a fork to continue on the current provider.
 
-Choose **Fork** once to create and open a branch on the named current provider. Decodex reads the latest completed native turn, checks the current source and native configuration, and persists the existing fork intent before dispatch. There is no second confirmation. If the source or configuration changed, creation stops. It does not change the original conversation, send input, or bypass native policy.
+Select **Fork** to review the destination and the latest completed source turn. Select **Cancel** to keep the original conversation or **Create fork** to open the branch without sending anything.
 
-Progress and recovery use the same feedback band and bordered buttons. An uncertain result checks the saved fork identity instead of creating another branch. The original draft remains saved.
+Wait for the exact source to load. Check an unfinished edit or fork before attempting another one. A change to the conversation or provider invalidates the previous review.
 
 The new branch receives the reviewed history prefix and the ordinary composer draft through the existing branch flow. The next explicit send shares that inherited context with the chosen provider. Unsent source messages are not retried automatically. Ordinary branching and Side chats retain their source provider; changing providers is this separate explicit choice.
 
@@ -326,22 +284,20 @@ The [qualification record](../testing/upstream-acceptance-boundaries.md#provider
 
 ## Filter existing lists by status
 
-The conversation browser and Work list offer their existing status labels as filters. Choose a label to narrow the current rows, or **All statuses** to clear that choice. Status filtering combines with the existing Project and text search filters; clearing status leaves those filters in place. Work stays grouped by Project.
+Use the Work list filters and search to narrow visible outcomes. A Work status describes the outcome. It does not describe whether a conversation is running.
 
-Each list saves its own view choice. Switching views or opening a conversation does not replace the other list's selection or the source draft. A row that changes status can leave the filtered view; the selected label stays visible even when no rows match, so it can be cleared. Native child labels remain native observations, and Work completion remains an explicit business assessment.
-
-Filtering reads the already retained list. It does not send input, change Work state, discover missing or archived conversations, or adopt unmanaged native rows. Exact row opening and Work detail loading keep their existing identities and ownership. See [the focused qualification](../testing/upstream-acceptance-boundaries.md#list-status-filter-qualification).
+Filtering leaves the underlying records and dispatch state unchanged.
 
 ## Edit or branch at an earlier input
 
-A locked conversation can offer **Fork** when its current native timeline contains a readable user prompt. Clicking it creates and opens a branch from that prompt's turn without a second confirmation. It uses the existing source preparation, native fork and receipt recovery path. It does not acquire the original writer's lease or unlock the source conversation. A stale timeline binding does not offer this entry.
+If another application is writing to the original thread, **Fork** can prepare a separate conversation after its latest completed turn. The client requires the full source history and preserves the writer’s ownership.
 
-Review the exact native item and complete input, including image, skill and mention identity. The confirmation panel offers four explicit choices:
+Open the edit control beside the user message. Check the text, images, skills and references. Review what the action will keep before confirming.
 
 | Choice | Native history | Draft |
 | --- | --- | --- |
-| **Fork** (before this prompt) | Create a fork before the selected input; keep the original conversation unchanged | Restore the edited canonical input on the new branch |
-| **Fork** (after this turn) | Copy the selected completed turn and all earlier turns; keep the original unchanged | Copy the separate ordinary composer draft, including attachments and references; do not prefill the selected historical input |
+| **Fork before input** | Keep the history before the selected input | Review the copied input in a separate draft |
+| **Fork after turn** | Include the selected completed turn | Copy the current composer draft, attachments and references into an empty destination |
 | **Side chat** | Open a temporary native branch at the reviewed source boundary | Open its own composer without sending input. Closing the tab discards the Side chat. |
 | **Remove turns from original and keep draft** | Revert the original before the selected input, removing it and all later turns | Keep the edited draft on the original thread |
 
@@ -355,13 +311,13 @@ For a before-input branch or same-thread edit, projection refresh and durable dr
 
 A saved attached Side chat keeps its original source, Project, role, provider and tool revision. It has its own transcript and starts without a copy of the source Goal. In the source conversation's header, select the **Conversation settings** gear and open **Side chats**. Choose **Open** to continue a verified active Side chat. The list shows up to 100 recent saved Side chats and tells you when there are more. Use **Refresh** to check their current status.
 
-When a saved Side chat is idle, choose its **Archive** action in the header's **Side chats** menu. You can also choose **Archive Side chat** from the source's **Conversation settings**. After Decodex confirms the archive, the branch leaves the active tabs. Its native conversation and source relationship stay saved. Choose **View Archived** from the header menu, or open **Archived** in the sidebar. Select **Restore** for the Side chat, then open it again from the source. Native archive and parent-deletion rules still apply. The [attached-branch acceptance record](../testing/upstream-acceptance-boundaries.md#persistent-attached-branches) describes the original persistent branch fixtures.
+Use **Side chats** or **Conversation settings** to archive an idle saved Side chat. Open **Archived** and select the matching conversation to restore it.
 
-In **Archived**, the row and preview show **From** followed by the source conversation's name, including when the source is archived. Search by words from the Side chat title, source name or project. You can combine words from those fields in one search. If Decodex still has the source relationship but cannot find the source conversation, it shows **Source conversation unavailable**.
+Archived Side chats can show **From** and the source name when available. Select the thread itself to restore or delete it. Two conversations can have the same name.
 
 ## Open Side chats in tabs
 
-The conversation header groups the source and its Side chats in one tab strip. The source tab is **Main**, or **Assistant** for the built-in Assistant. Use **+** beside the tabs or press Option-Command-S to open a temporary Side chat from the source's current native context. Decodex opens it without a second confirmation or a message send.
+The conversation header groups the source and its Side chats in one tab strip. A top-level source tab reads **Main**, or **Assistant** for the personal Assistant. A delegated task identifies the recipient by name and by the agent number when available. If the task has no tab strip, its name stays in the conversation header. Use **+** beside the tabs or press Option-Command-S to open a temporary Side chat from the source's current native context. Decodex opens it without a second confirmation or a message send.
 
 Side chats use their native conversation titles when available. Otherwise they use numbered names such as **Side chat 1** and **Side chat 2**. Active Side chats use the same name on the tab and in the source's **Conversation settings**. Archiving a Side chat preserves its name in **Archived**. For each source, saved chats count in creation order, including archived chats. Temporary Side chats get numbers after the saved ones. Discarding a temporary Side chat leaves saved numbers unchanged.
 
@@ -385,11 +341,11 @@ For older or mixed history, Decodex filters the native content search results. A
 
 ## Finish or cancel an edit
 
-Cancel edit removes the exact saved draft when no confirmation, native receipt, pending handback, fork or send exists. Once a native operation may have run, closing the editor retains its identity for recovery. It does not cancel a confirmed history mutation or make an unknown send safe to repeat.
+**Discard draft** removes the exact saved draft when no confirmation, native receipt, pending handback, fork or send exists. Once a native operation may have run, closing the editor retains its identity for recovery. It does not cancel a confirmed history mutation or make an unknown send safe to repeat.
 
 An accepted edited-input send removes its matching draft without creating a recovered archive copy. A completed after-turn branch removes the finished source edit operation; a before-input branch keeps the canonical draft on its new destination until the user sends it. Explicit Fork is the way to preserve the original conversation while continuing elsewhere.
 
-Unfinished edit entries and Refresh conversation live in Details. The normal timeline shows the active editor or one unresolved-edit notice rather than a list of saved drafts. The current editor and unresolved edit operations retain their own identities; there is no saved-copy list.
+Look for **Review unfinished edit** or **Resume edited draft**. If the original action may have been accepted, use **Check edit status**, **Check fork status** or **Check delivery** before editing again.
 
 ## History and rendering
 
@@ -405,17 +361,15 @@ Complete Markdown export reads the full native conversation through its history 
 
 ### Find conversation text
 
-Open **Cmd-F** or the search control in the conversation header. Type literal text, then use **Previous**, **Next**, Enter or Shift-Enter to move between matching loaded records. Escape closes the query. Find owns Enter while open and preserves the message draft.
+Press Command-F in the conversation or open Find in its header. Enter text and use **Previous match** and **Next match**. The options include **Match case** and **Whole words**. Escape closes Find. Its input stays separate from the draft.
 
-Find reads the existing timeline, including text in folded activity and the retained live reply. It temporarily reveals the current matching group without changing manual disclosures. The matched native text revision stays readable during refresh and resize. Use **Load earlier and search** to extend the search through the existing older cursor. The count covers the loaded window; shortened output and unavailable full tool output remain incomplete. Summary-only history does not provide a complete-search claim. This adds no search database, history importer or new native execution request.
+Find includes folded activities. Choose **Search earlier activity** for retained matches outside the current window. An unavailable page keeps its cursor for a retry.
 
 ### Read items near a known message
 
-Choose **Show in conversation** in an expanded tool or evidence detail. If the exact native item is already loaded, the main conversation scrolls to it, highlights it and temporarily opens its process group. This path does not query history again. Ordinary messages have no nearby-history button.
+When a retained match has an exact native item, inspect its nearby messages. The context reader checks the anchor and scrolls to the match. It keeps a separate cursor in each direction.
 
-If the item is not loaded, the existing native history owner reads that item and up to three earlier and three later items in its exact turn. The main transcript shows this bounded window through the ordinary message and tool renderers. **Earlier messages** and **Later messages** replace the window through native opaque cursors. Item pages have no canonical timeline positions, so they are not joined to a nonadjacent cached page.
-
-**Return to conversation** stays below the conversation header while this window is open. It restores the previous reading position and keeps the composer draft. Find and Latest also return to the ordinary conversation. Background history refresh does not replace the active location. Failed reads retain the current page; a changed runtime or thread discards a late result. A selected native child uses its own exact thread.
+Use **Show earlier context** or **Show later context** for adjacent records. A read failure offers **Retry**. Choose **Jump to this item** to find it in the full conversation, or **Return to conversation** to go back to where you were reading.
 
 This read starts no inference and adds no history store, global search or cross-turn reconstruction. Shortened text and unavailable source data remain explicit. See [the presentation qualification](../testing/upstream-acceptance-boundaries.md#native-item-navigation-presentation-repair) for the executed fixtures and unmeasured installed-app limits.
 
@@ -423,7 +377,7 @@ This read starts no inference and adds no history store, global search or cross-
 
 In the existing Resources panel, choose **Related conversations** for a resource. The service queries the native store with that resource's exact existing type and identity key. Use **All**, **Current** or **Archived** and **Next conversations** to read the native result pages.
 
-**Open conversation** navigates only to an exact current local thread. For a hidden archived conversation, a changed binding or an unmanaged owner, **Copy conversation reference** copies the native identity. This lookup does not adopt that conversation. Account labels use retained local bindings; a missing binding stays unknown. Current account processes share one native store, so the catalog query does not need a separate query for every login.
+**Open conversation** requires a matching local binding. If that binding is unavailable, **Copy thread ID** copies the native reference. An owner lookup does not adopt or restore a conversation.
 
 Only registered native associations are searched. Earlier uploads, PDFs and matching filenames do not create new associations. The lookup adds no file scan, retrospective index, association write or deletion authority.
 
@@ -437,13 +391,13 @@ Native history also keeps one nonempty item identity when a provider assistant m
 
 ## Read state and exact item details
 
-Task preferences shows the native read state for the current root conversation and explicit read/unread actions. Refresh does not acknowledge a result. A mark is bound to the reviewed source and native receipt revision; source drift, an unavailable receipt or a stale revision requires a fresh read rather than an automatic retry. Native child conversations and the Dock's local status are separate.
+Open **Conversation settings > Read status** to mark the connected root conversation as read or unread. The service checks the source and revision before applying the change. Read a fresh state after a conflict.
 
 Expanded tool and file details read the exact native history item through the current `thread/items/read` API. An unavailable read remains an error. This does not replace complete transcript export or add a bulk media loader.
 
 For a generated image, open the activity details to see the path that the execution environment reported. That path can be on another machine. Decodex uses the image data from the call for the preview. **Image available in chat only** means Codex returned the image without a saved file reference.
 
-To use a generated image in a project, tell the Agent which result to keep. You can give a destination such as `assets/hero.png`. The Agent should verify the delivered file and use a new name if the file exists, unless you ask to replace it. The path in the generation details identifies the original image. See [generated image delivery](models-and-settings.md#generated-image-delivery).
+For a managed task, ask the Agent to keep a generated image in your project. Specify its destination and whether an existing file can be replaced. Check the reported path in the result.
 
 For a file move, approval and activity details show **Move destination** once. If Codex also puts the same destination at the end of the diff, Decodex omits that final line from the detail view. It keeps the full diff when the destinations differ or the item has no separate destination. The original history item stays unchanged.
 
@@ -473,9 +427,7 @@ Asynchronous questions keep explicit answers and Skip. Structured replies use an
 
 Only your answer can mention a skill or plugin. If the question asks “Use `$prompt`?” and you answer “No”, the quoted name does not select that skill. You can still request another skill by name in your answer.
 
-An exact native `completed`, `interrupted` or `failed` turn receipt retires that turn's pending question cards. For questions first received live, the desktop returns nonblank unsent custom answers to the ordinary composer in question order. Existing composer text stays first. In the active composer, the append is one undoable edit. For an inactive conversation, the text is saved with its own draft. Nothing is sent automatically.
-
-A pending submission is not recovered as a new answer. Replayed historical questions and a current misalignment finding do not trigger this append. If the composer has no room, the answer remains saved and the UI explains how to make room; an existing history refresh can retry restoration. Thread binding, recovery state and bounded identity reads still apply. This does not interpret an unavailable history read as completion.
+A confirmed terminal turn retires its pending questions. Only current questions can be answered. Wait while the service recovers incomplete question history.
 
 For parent escalation and exact event receipts, use [Agent coordination](../architecture/chief-coordination.md#native-contributions-and-independent-collaboration).
 
@@ -493,11 +445,11 @@ The former manual **Ask separately** popover and composer entry are removed. Nat
 
 ## Next-message suggestions
 
-With **Settings > Agents > Assistance > Next-message suggestions** enabled, the latest completed answer in the selected independent root conversation can trigger one native suggestion request when the conversation and composer are idle and no suggestion request exists. This also applies after the App restarts, the conversation reopens or its local suggestion state is cleared. The preference defaults on. Turning it off prevents new automatic requests; turning it back on can suggest a follow-up for the current answer. It uses the conversation's model and quota. It does not run tools or send input to the parent conversation.
+With **Next-message suggestions** enabled in Settings, an eligible completed answer in an idle root conversation can trigger native sampling. The client checks for an existing request before starting another. The setting is on by default. Opening a conversation without a current suggestion can use quota for a separate sample.
 
-The current suggestion appears inline in the empty composer and wraps with the same width and line-height rules as normal input. Only a new conversation shows a quote; an existing conversation without a suggestion shows the ordinary message placeholder. Focus the same idle conversation's empty message field and press **Tab** to insert the current suggestion as one undoable edit. Send it separately after review. Other fields, Shift-Tab and a nonempty draft keep normal focus navigation. Text entered while the suggestion is generated stays in place. Clear the current draft before accepting a suggestion. A replaced thread or stale sample cannot supply a new draft.
+An inline suggestion wraps in the empty message field. Press **Tab** or select **Use suggestion** to put it in the draft. **Refresh suggestion** asks for another. Acceptance does not send the text.
 
-Existing history and snapshot refreshes observe the new completed answer. Opening saved history, repeated refreshes and failed turns do not trigger generation. Generation can finish while the user edits a draft; it does not replace that draft. Attachments, task references and active voice input also keep the current draft in place. A skipped trigger does not run later when the editor is cleared. Automatic generation does not move the scroll position.
+A failed turn, unanswered question or unconfirmed input cannot provide a fresh completed answer. A suggestion cannot replace an edited draft. Attachments, references and voice capture keep it hidden.
 
 Suggestions use the exact retained native sampling request. Changing the source discards the local suggestion state and permits a new request for the selected source. It does not cancel the parent conversation or resend an uncertain command. A late result cannot supply a draft for a replaced source. An unavailable or failed sample supplies no suggestion. There is no automatic fallback to a tool-enabled prediction fork.
 

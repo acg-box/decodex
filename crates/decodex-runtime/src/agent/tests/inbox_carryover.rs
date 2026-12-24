@@ -51,7 +51,7 @@ async fn large_wake_batch_preserves_whole_events_and_leaves_remainder_unclaimed(
 	let agent = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
 	let inbox = coordinator
 		.store
-		.list_agent_events_for_turn(agent.active_turn_id.unwrap(), 1_000)
+		.list_agent_events_for_turn("agent".into(), agent.active_turn_id.unwrap(), 1_000)
 		.await
 		.unwrap();
 
@@ -100,7 +100,7 @@ async fn later_wake_carries_unhandled_evidence_without_replaying_worker() {
 	let previous = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
 	let event = coordinator
 		.store
-		.list_agent_events_for_turn(previous.active_turn_id.unwrap(), 10)
+		.list_agent_events_for_turn("agent".into(), previous.active_turn_id.unwrap(), 10)
 		.await
 		.unwrap()
 		.remove(0);
@@ -173,7 +173,7 @@ async fn user_turn_preserves_plain_text_and_can_inspect_earlier_unhandled_result
 	let previous = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
 	let event = coordinator
 		.store
-		.list_agent_events_for_turn(previous.active_turn_id.unwrap(), 10)
+		.list_agent_events_for_turn("agent".into(), previous.active_turn_id.unwrap(), 10)
 		.await
 		.unwrap()
 		.remove(0);

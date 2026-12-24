@@ -3,37 +3,36 @@ type: Reference
 title: "Runtime architecture"
 description: "Service ownership, fixed Codex components, shared acquisition and app updates."
 tags: ["decodex", "architecture"]
+verified:
+  - by: openwiki/0.11.0
+    at: 2026-12-24T03:37:01.750Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
-  - id: openwiki-source-0a61b25348131fe1bb6e1d12
-    resource: repo://apps/decodex-gpui/src/agent_context_settings_wire_tests.rs
-  - id: openwiki-source-c76550e85b25876b339f9255
-    resource: repo://apps/decodex-gpui/src/agent_context_settings.rs
-  - id: openwiki-source-7aecb0d94903aac848b2cdfd
-    resource: repo://apps/decodex-gpui/src/agent_item_context.rs
-  - id: openwiki-source-2da3727221b66d60f1a2e9ef
-    resource: repo://apps/decodex-gpui/src/agent_timeline_scroll.rs
-  - id: openwiki-source-f339a4d1910db63ca305c2df
-    resource: repo://apps/decodex-gpui/src/assistant_settings.rs
-  - id: openwiki-source-ae991159453be2ee0c611ac1
-    resource: repo://apps/decodex-gpui/src/bundled_daemon.rs
-  - id: openwiki-source-c1d5f763b821a11957a8c33b
-    resource: repo://apps/decodex-gpui/src/client_lifecycle.rs
-  - id: openwiki-source-e8596cc5aac62aa16bde932b
-    resource: repo://apps/decodex-gpui/src/component_runtime.rs
-  - id: openwiki-source-37f9a508a2aebf9382d3b23f
-    resource: repo://apps/decodex-gpui/src/main.rs
-  - id: openwiki-source-0813b2e35e2133631c0aa4db
-    resource: repo://apps/decodex-gpui/src/settings_components.rs
-  - id: openwiki-source-37be5bb3dc64279420e57b31
-    resource: repo://apps/decodex-gpui/src/settings_native.rs
-  - id: openwiki-source-a16804a567889414868e5d67
-    resource: repo://apps/decodex-gpui/src/settings_surface.rs
-  - id: openwiki-source-cfb92e5db8b3a39d51f6a057
-    resource: repo://apps/decodex-gpui/src/settings_updates.rs
-  - id: openwiki-source-5afd606185b0f01d8fc4f429
-    resource: repo://apps/decodex-gpui/src/shell_diagnostics.rs
+  - id: openwiki-source-82eabf80f5f4afad5a926220
+    resource: repo://apps/decodex-client/src/main.rs
+  - id: openwiki-source-c30500a5d892c38cf45a897b
+    resource: repo://apps/decodex-client/src/menu/activity.rs
+  - id: openwiki-source-db677a1a49d79aa582cd4f1f
+    resource: repo://apps/decodex-client/src/settings/agents.rs
+  - id: openwiki-source-85be06543fe6608d138fce3b
+    resource: repo://apps/decodex-client/src/settings/components.rs
+  - id: openwiki-source-5943824c572191e1173db2d0
+    resource: repo://apps/decodex-client/src/settings/diagnostics.rs
+  - id: openwiki-source-1331fe651a07e4582a41e69c
+    resource: repo://apps/decodex-client/src/settings/general.rs
+  - id: openwiki-source-f1814041f71d2891eea4256e
+    resource: repo://apps/decodex-client/src/settings/memory.rs
+  - id: openwiki-source-d37bbd710dfcf123ed91af8d
+    resource: repo://apps/decodex-client/src/settings/recaps.rs
+  - id: openwiki-source-802da11858733f8575cc8ecf
+    resource: repo://apps/decodex-client/src/startup.rs
+  - id: openwiki-source-b032e47ce96e8ebdaa9da888
+    resource: repo://apps/decodex-client/src/timeline/metrics.rs
+  - id: openwiki-source-5c6a67850ae4e9439aabbf3f
+    resource: repo://apps/decodex-client/src/work/overview.rs
+  - id: openwiki-source-d569fad38b6d7da93f10dc87
+    resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
     resource: repo://automations/upstream/prompts/maintainer.md
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
@@ -66,10 +65,16 @@ sources:
     resource: repo://crates/decodex-components/src/pin.rs
   - id: openwiki-source-69e9fd7efd8c3cd616184e27
     resource: repo://crates/decodex-components/src/ragflow_service.rs
-  - id: openwiki-source-9ecfe8c96199e765ca2b4e1b
-    resource: repo://crates/decodex-components/src/ragflow.rs
   - id: openwiki-source-24182b11ff4140201a4ec1d9
     resource: repo://crates/decodex-core/src/config.rs
+  - id: openwiki-source-34bcccb1e50edcd6c9ca45c3
+    resource: repo://crates/decodex-core/src/work/map.rs
+  - id: openwiki-source-f7f97e67288b00b697ac053c
+    resource: repo://crates/decodex-core/src/work/overview.rs
+  - id: openwiki-source-786dee0d10421aa2c8c5dc22
+    resource: repo://crates/decodex-core/src/work/plan.rs
+  - id: openwiki-source-7b1ea099e84e7191515be6f9
+    resource: repo://crates/decodex-protocol/src/agent_model_settings.rs
   - id: openwiki-source-6230c010baca677fa60c32c1
     resource: repo://crates/decodex-protocol/src/client.rs
   - id: openwiki-source-caeefdea0805519b59a469aa
@@ -84,6 +89,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_code_mode_tests.rs
   - id: openwiki-source-4a57fba4bea69171318c6323
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
+  - id: openwiki-source-f73a01ae43d41991f32d2165
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs
   - id: openwiki-source-8deed3df92ee012fa13bfea8
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_permission_tests.rs
   - id: openwiki-source-ddbcad5474bc4311e2556223
@@ -100,8 +107,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_profile.rs
   - id: openwiki-source-6834db450bf046fc2280bad7
     resource: repo://crates/decodex-runtime/src/account_service/deferred_switch.rs
-  - id: openwiki-source-4e8482c0f2dbe370858a1b11
-    resource: repo://crates/decodex-runtime/src/agent_context_settings_native_tests.rs
   - id: openwiki-source-f2860995fd89f9170b5406cb
     resource: repo://crates/decodex-runtime/src/agent_context_settings.rs
   - id: openwiki-source-c75093d19a3bc72db5836102
@@ -138,6 +143,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/project.rs
   - id: openwiki-source-2a0e86d8a9789b05a13deccc
     resource: repo://crates/decodex-runtime/src/agent/prompt_edit.rs
+  - id: openwiki-source-1a6e9328d4cd6c8e5904f167
+    resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-30c7edf894a639091ecbafc6
     resource: repo://crates/decodex-runtime/src/agent/tests/external_context.rs
   - id: openwiki-source-4f59431f3f6264a65208bdcb
@@ -148,6 +155,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/workspace.rs
   - id: openwiki-source-3c62f617dc1d15daed2c93e4
     resource: repo://crates/decodex-runtime/src/application_collaboration.rs
+  - id: openwiki-source-1c07102453cc988039a8b045
+    resource: repo://crates/decodex-runtime/src/application_workspace.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
     resource: repo://crates/decodex-runtime/src/application.rs
   - id: openwiki-source-3edc2f094826ee56ddec6b73
@@ -174,14 +183,20 @@ sources:
     resource: repo://database/src/agent.rs
   - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
     resource: repo://database/src/assistant.rs
-  - id: openwiki-source-248e8e6ed4afd402a6784968
-    resource: repo://database/src/desktop_settings.rs
   - id: openwiki-source-dc8958560b1230967470835f
     resource: repo://database/src/schema.rs
   - id: openwiki-source-8c78df4b382026886ac50894
     resource: repo://database/src/usage_evidence.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
+  - id: openwiki-source-a81d734fe9cb41496b391d70
+    resource: repo://database/src/works/feedback.rs
+  - id: openwiki-source-0e690ee673d43111221d6483
+    resource: repo://database/src/works/inputs.rs
+  - id: openwiki-source-993fc7fa9d6870e54b748c0b
+    resource: repo://database/src/works/overview.rs
+  - id: openwiki-source-ef655db470795fec43774e80
+    resource: repo://database/src/works/plans.rs
   - id: openwiki-source-87eeaebc39a3d2229938f9d2
     resource: repo://scripts/macos/build_codex_source.mts
   - id: openwiki-source-e8c30c6f5849a5077d7b4aa5
@@ -192,10 +207,9 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-76081c1a47ca8cf32593de34
     resource: repo://scripts/macos/test_decodex_app_stage.sh
-generated: { by: "codex", at: "2026-12-20T03:00:36.006Z" }
-verified:
-  - by: openwiki/0.11.0
-    at: 2026-12-22T06:52:11.872Z
+  - id: openwiki-source-7faaeeb00336bbb1dab06dfd
+    resource: repo://scripts/vnext/prepare_work_store.py
+generated: { by: "codex", at: "2026-12-23T18:20:27.396Z" }
 ---
 
 # Runtime Architecture
@@ -208,11 +222,11 @@ The service owns the local protocol listener, SQLite product state, credentials,
 
 ```mermaid
 flowchart LR
-    UI[GPUI workspace] --> Client[Typed local clients]
-    Menu[In-process Swift menu bar] --> FFI[Native client library]
+    UI[NSH workspace] --> Client[Typed local clients]
+    Menu[NSH menu bar] --> Client
     CLI[decodex commands] --> Service[decodex serve]
     Client --> Service
-    FFI --> Service
+    UI --> Native[Audio and update library]
     Service --> DB[(SQLite)]
     Service --> Codex[Codex app-server]
     UI --> Components[ComponentStore]
@@ -223,15 +237,15 @@ flowchart LR
 
 ## Application and bundle
 
-`Decodex.app` is the macOS GUI. It contains `decodex-gpui`, signed `Contents/Helpers/decodex`, a native-client FFI library, and `libDecodexMenuBar.dylib`. The menu bar and attached glass controls belong to the same app process. They are not extra apps or state owners.
+`Decodex.app` contains the `decodex-client` executable, signed `Contents/Helpers/decodex`, the research bridge and `libDecodexMenuBar.dylib`. The Rust NSH client owns the workspace and menu bar. The native library supplies audio and update integration.
 
-After required component setup, the bundled desktop loads the selected profile. If the profile file is missing, it publishes a private same-UID local configuration and stable service identity. A new local database also receives its initial execution authorization before configuration publication. Existing database files and SQLite recovery files retain their authority. The client connects to the existing local service. If the local endpoint is unavailable, it starts the bundled helper with `serve` in its own process group. The service takes the existing endpoint lock before it opens product state, so concurrent launches share one service. A client timeout or disconnection triggers a reconnect. Quit saves drafts and exits the client. The service continues active turns and keeps pending requests. Reopening the app reads current progress through the same protocol. An incompatible client reports the protocol mismatch.
+An explicit profile connects only to its configured endpoint. With a bundled helper the desktop can initialize a local profile. Local configuration preserves existing database authority and creates the first execution authorization only for a new store. The client probes the endpoint before starting another process. Only an unavailable local endpoint permits it to check the Codex component and launch the helper with `serve`. A protocol mismatch is reported to the user. The service owns running turns and pending requests.
 
 The GUI installer links the user CLI to the bundled helper. The standalone service installer supplies a regular executable instead. These are alternative installation modes.
 
 ## Native runtime and coordination
 
-Codex app-server owns provider threads and execution. Decodex adds durable work relationships and protocol projections. Agent shares a retained account-bound process across its related work; ordinary conversation sessions keep their own runtime/account bindings. Native child approvals resolve through verified ancestry. Account routing, subscription usage, Reset Card redemption, and weekly activation stay service-owned.
+Codex app-server owns provider threads and execution. Decodex adds durable work relationships and protocol projections. Agent shares a retained account-bound process across its related work; ordinary conversation sessions keep their own runtime/account bindings. Native child approvals resolve through verified ancestry. Account routing, subscription usage, Reset Card redemption, and weekly activation stay service-owned. Ordinary chat omits Decodex developer instructions. The personal Assistant and Work assignments have their own coordination context.
 
 Decodex resolves child requests through the verified native parent chain. The integration does not maintain a second child-admission lifecycle.
 
@@ -241,9 +255,19 @@ Retired repository/GitHub effect orchestration does not return through a wiki up
 
 ## Project, Agent and Work boundary
 
-The accepted [Assistant lifecycle design](../decisions/assistant-lifecycle.md) keeps this ownership split. Delegated persistent Agents, multiple durable wakeups, optional RAGFlow Memory and fresh native-context renewal extend the existing service. The selected Assistant exposes typed management tools, and its settings, team membership, independent wakes and native creation/import receipts use the existing immutable Inbox journal. No schema or second executor is added. Renewal keeps the stable Agent, Inbox and Work, then unsubscribes the old native context without Agent archive cleanup. RAGFlow HTTP work uses one bounded background import job on the existing host tick.
+The accepted [Assistant lifecycle design](../decisions/assistant-lifecycle.md) keeps this ownership split. Delegated persistent Agents, multiple durable wakeups, optional RAGFlow Memory and fresh native-context renewal extend the existing service. The selected Assistant exposes typed management tools, and its settings, team membership, independent wakes and native creation/import receipts use the existing immutable Inbox journal. The local workspace service saves validated settings, teams, wake schedules and review details even when the native execution host is unavailable. Delegated Agent creation and native turns require the execution host. Renewal keeps the stable Agent, Inbox and Work, then unsubscribes the old native context without Agent archive cleanup. RAGFlow HTTP work uses one bounded background import job on the existing host tick.
 
-Project and Work are durable business records. A persistent Agent owns one current native conversation and can own several Works. Assistant and Project Lead select responsibilities of existing Agents. `work_read` and `work_manage` expose scoped evidence and atomic decisions. They do not create an execution engine. Native helpers use native spawn, messages, waits and continuation; independent Agents exchange scoped Collaboration Requests through the existing inbox.
+Project and Work are durable business records. A persistent Agent owns one current native conversation and can own several Works. Assistant and Project Lead select responsibilities of existing Agents. `work_read` and `work_manage` expose scoped evidence and atomic decisions. They do not create an execution engine. Native helpers use native spawn, messages, waits and continuation. Independent Agents exchange scoped Collaboration Requests through the existing inbox.
+
+The [LayerFS decision](../decisions/layerfs-workspaces.md) requires versioned working files for managed Work. Today the service checks a file Result against its canonical path in the Agent’s conversation directory and its SHA-256 digest. The macOS integration test exercises separate LayerFS mounts through the native bridge. Production dispatch still uses conversation directories.
+
+The desktop requests `GetWorkMap` for Up next, the Work map or plan review. The service reads a page and its active links in one SQLite transaction. It applies the user's choice of all Work, a project, an owner or a saved plan before pagination. A page contains up to 100 headers and 200 links. Both endpoints must be on that page. The `more_links` flag tells the client when the view omits a link. The client checks the scope, page and link identities before display.
+
+The first page outside a saved plan can include up to four proposals. Saving one creates its outcomes and required inputs in a single transaction. Only the user can start assignments. The service checks the reviewed project and, for saved plans, the command revision. The local map reads queue receipts to show assignment. Codex supplies the execution state. The Agents Dock can open independently of this query.
+
+This user query does not change the Assistant's grants or add the map to the ordinary chat snapshot. The Work list returns scoped headers. Read evidence for one selected outcome in bounded pages. Each continuation must match the same digest. A local decision can be recorded when no Codex account is available. Work that requires a native operation still needs its verified owner.
+
+An accepted outcome binds its requirements and result. Link another outcome as a required input or a reference. A reference is informational. A required dependency must have current evidence before assignment or completion. Record a later observation against the accepted version. A correction can make a directly dependent decision require review. Keep the original acceptance and the new observation separate. See [Project, Agent and Work](../decisions/project-agent-work.md).
 
 The first actual user input can initialize an independent Agent without an Assistant. Native thread metadata is materialized before Project reconciliation. Every independent conversation must attach to the exact process that created or resumed its native thread; a shared account process does not make one Agent the parent of another.
 
@@ -279,19 +303,19 @@ Native `thread/name/set` owns the conversation name. The service rechecks the or
 
 Native name revisions have a separate guard. A manual rename invalidates an outstanding title write. An automatic title update does not invalidate task permissions, model settings or an existing Recap.
 
-SQLite keeps title provenance and the review checkpoint as resolved `conversation_title` observations in the existing indexed inbox journal. They do not wake an Agent or enter transcript pages. The work snapshot reads topics and current bindings in one transaction; local protocol 4.8 supplies the resulting thread-keyed map. No new schema or startup migration is required. Agent identity and Work titles remain separate. See [the title workflow](../workflows/conversations-and-recovery.md#automatic-conversation-titles).
+SQLite keeps title provenance and the review checkpoint as resolved `conversation_title` observations in the indexed Inbox journal. They do not wake an Agent or enter transcript pages. The workspace snapshot reads topics and current bindings in one transaction. The local protocol carries a thread-keyed map. Agent identity and Work titles remain separate. See [the title workflow](../workflows/conversations-and-recovery.md#automatic-conversation-titles).
 
 ## Native history and resource lookup
 
-The read-only local `GetItemContext` query uses the existing native history source for an exact Work, thread, turn and item. It reads a bounded same-turn window and native directional continuations. The source is checked before and after the read; a changed source discards the result. The desktop locates an already loaded exact item without this query. For an unloaded item, it presents the bounded result in the main transcript through the existing message and tool renderers. Native item pages have no canonical timeline ordinals and remain separate from the cached ordinary page. A fixed return action restores the prior reading position. This adds no history store or executor.
+The read-only local `GetItemContext` query uses the existing native history source for an exact Work, thread, turn and item. It reads a bounded same-turn window and native directional continuations. The source is checked before and after the read; a changed source discards the result.
 
 `GetResourceOwners` checks that the selected exact resource belongs to the current conversation, then calls native `thread/attachmentOwner/list`. Native Codex owns the association store, archive filter and cursors. The current account processes use the same native home, so one admitted catalog read covers that store. Local retained bindings supply account labels. Only an exact current local thread can open directly; other owners remain references; lookup creates no new local conversation or file association.
 
-The conversation header and Menu Bar expose the existing source-bound provider usage estimate. Menu Bar uses the native-client FFI and at most eight recent locally managed conversations. It checks the runtime and thread bindings again before publishing the result. Estimates preserve unknown values and do not supply an account total, billing service or local model price table. See [estimate presentation](../workflows/models-and-settings.md#conversation-cost-estimates).
+The client shows turn usage in the conversation. Menu bar activity uses the available daily usage records. Preserve an unknown estimate as unknown. See [estimate presentation](../workflows/models-and-settings.md#conversation-cost-estimates).
 
 ## Native launch policy
 
-Decodex constructs and attests one fixed app-server argument list. It requests native subagent context defaults, Agent message wakeups, and full-fork prefix preservation. Tool description ordering is native-owned; the launch does not request the removed `code_mode_tool_description_first` feature. The dotted prefix option preserves the existing `multi_agent_v2` selection; it does not enable multi-agent execution by itself. The pinned Codex CLI starts the bundled Code Mode host over gRPC on standard input and output. [Native qualification](../../automations/upstream/qualification.json#code_mode_host) records a check of parallel dynamic tool IDs and callback order through the packaged host.
+Decodex starts the pinned Codex app-server over standard input and output. The qualified arguments enable native subagent context defaults, agent message wakeups and fork prefix preservation. The native message board uses persistent storage. The process-local MCP board is disabled. These settings leave the user’s multi-agent selection in place.
 
 The embedded runtime requirement selects the exact component. Development uses a reviewed upstream commit; production selects a qualified official Release. Check the actual component and its generated protocol schema before claiming that an API is available. See [upstream maintenance](../operations/codex-upstream-autopilot.md).
 
@@ -303,7 +327,7 @@ If immediate cleanup cannot finish, `ProcessGroupOwner` transfers the child, its
 
 ## Context defaults
 
-Settings > Agents > Context defaults and Agent preferences > Context defaults expose the same two context features and per-server MCP startup choices. The panel reads the saved user value and the effective project default through the current account-bound app-server. It writes one boolean with the native file path and version from that observation, then reads the result again. It does not store a second preference in SQLite or add a launch argument that forces either setting on.
+Settings > Agents reads available native context preferences and per-server startup choices for the selected conversation. A change carries the review token from that observation. The service uses the native file version and checks the result. SQLite has no second copy of this preference.
 
 The same values can be edited in native `config.toml`:
 
@@ -333,11 +357,11 @@ The per-server cached-catalog switch saves `mcp_servers.<quoted-server>.startup_
 
 ## Components and app updates
 
-`decodex-components` owns the per-user component store, package verification and cache recovery. The GUI and service embed the same runtime requirement. Desktop startup checks Codex App Server, Elephant–Goldfish (EGM), and Archify. If a required component is missing, the app opens **Required components**. Select **Install required components** to download and prepare the missing items. The workspace and its service connection start after all three pass the check. A failed installation keeps setup open for retry.
+`decodex-components` owns the component store, package verification and cache recovery. The bundled client checks for Codex before starting a missing local service. If Codex is missing the connection error provides an installation action. Settings > Components provides separate maintenance actions for Codex, EGM and Archify.
 
 Codex owns EGM installation and enablement through its native plugin lifecycle. Decodex verifies the pinned official Archify release archive before installing its primary skill in the native skill directory. Components retains explicit maintenance for the installed Codex runtime and EGM. See [EGM and Archify](../integrations/elephant-goldfish.md). Sparkle owns application updates in **Settings > General**.
 
-Assistant is built in and always available from the sidebar. Its first use publishes an idle Agent and its role in one SQLite transaction. Components has no Assistant Enable control. The optional RAGFlow component shares lifecycle buttons, version metadata, collapsed details and inline feedback with the other components. It exposes Install, Update and Uninstall. Service connection is automatic; model settings use the component details.
+Assistant is built in. Its first use publishes an idle Agent and its role in one SQLite transaction. **Settings → Components → RAGFlow** offers Install, Update and Uninstall. An explicit installation can initialize the Assistant locally. A configured service shows the saved endpoint and models with a key status. Editing starts with a blank optional key. A matching endpoint can reuse its saved key.
 
 `decodex-components::ragflow` owns a per-user Docker Compose project. Docker must be running. The project contains RAGFlow nightly, compatible Infinity 0.7.4, MySQL, MinIO, Kvrocks and NATS. Only the RAGFlow API is published, on loopback. Install prepares the private account and reads the actual server version and owned image identity. The private receipt retains the project, endpoint and setup state so a retry uses the same installation.
 
@@ -363,7 +387,7 @@ The [portable qualification record](../../automations/upstream/qualification.jso
 
 Read the development lock and current qualification for the selected source, artifact and synthetic consumer limits. Keep the selected runtime, source-review cursor and installed binary as separate identities. A workflow or evidence update does not change those identities.
 
-The development lock and linked qualification identify the current qualified source and artifact. Native cold resume and input retain the saved configured provider after the default provider changes. New conversations use the new default. Ordinary forks keep the saved source provider and exact selected prefix. If native Codex reports a structured `modelProviderMismatch`, the existing explicit recovery action rechecks that live refusal and the current configuration before a separate fork write. It retains the source draft and uncertain-result receipt and sends no input. Current qualification lists the affected native consumers and component cache checks for that artifact. Earlier executions retain their original source and artifact limits. A reusable exact-CLI fixture checks retained reasoning after incomplete or usage-less responses before automatic compaction. Its historical proof and the current executed checks keep separate limits. HumanCommand remains user-deferred in [issue 2585](https://github.com/acg-box/decodex/issues/2585), unsupported and unadvertised. Runtime selection does not install the app or resume the automation.
+A changed default provider can leave a saved thread usable with its original provider. Ordinary forks preserve the source provider and selected prefix. Decodex acts on a structured native refusal for the exact thread and connection. For a missing provider it compares the original identity and current native configuration again. The user can choose a verified alternative in a separate fork. Policy conflicts require a new chat or administrator action. No recovery action automatically sends the unsent input. Current qualification lists the affected native consumers and component cache checks for that artifact. Earlier executions retain their original source and artifact limits. A reusable exact-CLI fixture checks retained reasoning after incomplete or usage-less responses before automatic compaction. Its historical proof and the current executed checks keep separate limits. HumanCommand remains user-deferred in [issue 2585](https://github.com/acg-box/decodex/issues/2585), unsupported and unadvertised. Runtime selection does not install the app or resume the automation.
 
 The separate `retained_project_agent_work.installed_acceptance` entry records the local installed development app, its executable identities and observed behavior. It includes the independent-Agent composer and input-routing repairs. It retains its own limits and does not extend the earlier synthetic native qualification. See [acceptance boundaries](../testing/upstream-acceptance-boundaries.md#project-agent-work-and-global-guardian).
 
@@ -375,17 +399,17 @@ Production staging selects a separate official Release requirement. Release pinn
 
 ## Protocol and safety
 
-The development app uses one current state contract: SQLite schema 62, desktop draft format 12 and local protocol 4.32. Execution settings carry one exact `service_tier`; per-turn commands require explicit override intent. There is no old boolean speed mirror or format upgrade chain. Existing personal development data can be converted directly after stopping the service and backing up its data; this is an operator action outside the application.
+The development build requires SQLite schema 64, desktop draft format 12 and local protocol 4.37. Execution settings carry a single `service_tier`. A per-turn change requires explicit override intent. The application opens only the current schema. For an offline schema 62 or 63 store, the [database procedure](../operations/local-database.md) prepares and verifies a separate copy. The source and sign-in records stay intact.
 
-Clients use same-UID local transport and exact protocol/artifact compatibility. Protocol 4.32 exposes current Project, Agent, Work, Guardian and attached-branch operations. It carries a separate pending status for an account profile while the daemon completes its first observation. The desktop can show saved activity during that wait. An incompatible client fails explicitly; there is no parallel alias rollout. Publication-instance receipts remain enabled for this generation, including reconnect and idempotent command recovery. Credentials do not enter normal product projections. Revisions and stable command identities guard mutations. An unknown outcome requires authoritative readback, not blind retry.
+Clients use same-UID local transport and exact protocol and artifact compatibility. Version 4.37 carries Work plans, method comparisons and Project, Agent, Work, Guardian, attached-branch and provider-recovery observations. A pending account profile can show saved activity while the daemon completes the first observation. Publication-instance receipts support reconnect and idempotent recovery. Normal product views exclude credentials. Revisions and stable command identities guard mutations. Read back an unknown outcome before deciding whether to retry.
 
-Protocol 4.32 lets the desktop request, inspect and cancel a pending shared Codex sign-in change. The service stores one pending request in the shared Codex directory and resumes it after a service restart. The request identifies the source and target accounts without storing credentials. The service waits for native app and CLI processes to stop, then applies the normal sign-in checks. If an attempt was already in progress when the service stopped, the service checks the current sign-in to resolve the attempt. [Account routing and recovery](../operations/accounts-and-routing.md)
+The current protocol lets the desktop request, inspect and cancel a pending shared Codex sign-in change. The service stores one pending request in the shared Codex directory and resumes it after a service restart. The request identifies the source and target accounts without storing credentials. The service waits for native app and CLI processes to stop, then applies the normal sign-in checks. If an attempt was already in progress when the service stopped, the service checks the current sign-in to resolve the attempt. [Account routing and recovery](../operations/accounts-and-routing.md)
 
-Diagnostics covers Decodex product storage, local transport and integration failures. The standalone Codex startup-configuration check, its local query and its dedicated qualification helper are retired. Codex owns its app-server self-diagnostics. Ordinary error and warning presentation and user-requested conversation Markdown export remain supported. This retirement does not qualify an installed protocol 4.0 application against the current service.
+Open Settings > Diagnostics for service checks. Open Settings > Appearance > Advanced rendering to show frame rate and GPU usage. The connection error belongs to the workspace. For an installed artifact, verify its protocol against the running service.
 
 Native shutdown admission errors use code `-32600` and the structured `serverShuttingDown` reason. A missing structured shutdown reason does not establish a shutdown refusal. A classified refusal alone never authorizes replay: callers must establish exact request identity and no prior effects.
 
-Menu Bar visibility and automatic recaps use App-owned local preferences and work without a service connection. SQLite retains quota activation and its optimistic revision. macOS launch-at-login registration is a distinct platform preference. Window material, focus, animation and local panel visibility remain presentation responsibilities.
+The client stores menu bar visibility and the automatic recap preference locally. Automatic recaps require an eligible inactive conversation and a service connection to run. SQLite retains quota activation and its optimistic revision. Launch at login uses the macOS registration service.
 
 ## Packaging and verification
 
@@ -393,7 +417,7 @@ Select full Xcode with `xcode-select`; scripts honor an explicit `DEVELOPER_DIR`
 
 ```sh
 cargo +stable test -p decodex-runtime -p decodex-database -p decodex-codex --lib
-cargo +stable test -p decodex-gpui --bin decodex-gpui
+cargo +stable test -p decodex-client --all-targets
 scripts/macos/test_decodex_app_stage.sh
 ```
 

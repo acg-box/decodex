@@ -1,0 +1,348 @@
+//! Loaded messages (including closed disclosures) come first. Native matches can refer to an
+//! older context that has never been loaded into this viewport.
+mod context;
+pub(super) use context::show_context;
+use decodex_protocol::{ConversationMatch, ConversationSearchMatcher, ConversationSearchOptions};
+use nsh_core::prelude::{
+	Element, ElementRef, Memo, Percentage, Signal, Stored, View, computed, effect, element_ref, px,
+	signal, spawn, stored, untracked,
+};
+use std::{collections::HashSet, rc::Rc};
+
+use super::{Body, Client, Item, Key, Kind, Row};
+use crate::tabs::find;
+
+#[derive(Clone, PartialEq)]
+struct Hit {
+	index: usize,
+	process: Option<Key>,
+	batch: Option<Key>,
+	item: Key,
+	open: bool,
+}
+
+fn matches(query: &str, options: ConversationSearchOptions, rows: &[Rc<Row>]) -> Vec<Hit> {
+	let matcher = ConversationSearchMatcher::new(query, options);
+	matching_items(rows, |item| {
+		matcher.is_match(&item.text)
+			|| matcher.is_match(&item.label)
+			|| item.voice.as_ref().is_some_and(|call| matcher.is_match(&call.text))
+			|| item
+				.activity
+				.as_ref()
+				.is_some_and(|a| matcher.is_match(&a.label) || matcher.is_match(&a.detail))
+			|| item.attachments.iter().any(|label| matcher.is_match(label))
+	})
+}
+
+// Search and direct references must open the same nested group for the same native item.
+fn matching_items(rows: &[Rc<Row>], matches: impl Fn(&Item) -> bool) -> Vec<Hit> {
+	let mut hits = Vec::new();
+	for (index, row) in rows.iter().enumerate() {
+		let (items, process): (&[Rc<Item>], _) = match &row.body {
+			Body::Message(item) => (std::slice::from_ref(item), None),
+			Body::Steps(items) | Body::Tools { items, .. } => (items.as_slice(), Some(&row.key)),
+		};
+		let mut batches = if matches!(row.body, Body::Steps(_)) {
+			super::batches::batches(items)
+		} else {
+			vec![]
+		}
+		.into_iter()
+		.peekable();
+		for (position, item) in items.iter().enumerate() {
+			while batches.peek().is_some_and(|(span, _)| span.end <= position) {
+				batches.next();
+			}
+			if matches(item) {
+				hits.push(Hit {
+					index,
+					process: process.cloned(),
+					batch: batches
+						.peek()
+						.filter(|(span, _)| span.contains(&position))
+						.map(|(_, row)| row.key.clone()),
+					item: item.key.clone(),
+					open: item.kind == Kind::Tool || item.voice.is_some(),
+				});
+			}
+		}
+	}
+	hits
+}
+
+fn key(hit: &ConversationMatch) -> Key {
+	Key::Native(
+		super::Turn {
+			thread: hit.thread_id.as_str().to_owned(),
+			turn: hit.turn_id.as_str().to_owned(),
+		},
+		hit.item_id.as_str().to_owned(),
+	)
+}
+
+#[derive(PartialEq)]
+struct Matches {
+	loaded: Vec<Hit>,
+	indexed: Vec<Rc<ConversationMatch>>,
+}
+
+impl Matches {
+	fn new(loaded: Vec<Hit>, mut indexed: Vec<Rc<ConversationMatch>>) -> Self {
+		let mut seen: HashSet<_> = loaded.iter().map(|hit| hit.item.clone()).collect();
+		indexed.retain(|entry| seen.insert(key(entry)));
+		Self { loaded, indexed }
+	}
+
+	fn keys(&self) -> Vec<Key> {
+		self.loaded
+			.iter()
+			.map(|hit| hit.item.clone())
+			.chain(self.indexed.iter().map(|item| key(item)))
+			.collect()
+	}
+}
+
+// A process and all its command batches occupy one virtual list row. First
+// mount that row if necessary, then align the requested child exactly once.
+#[derive(Clone, Copy)]
+pub(super) struct Selection {
+	pub key: Signal<Option<Key>>,
+	pub viewport: ElementRef,
+	group: Option<ElementRef>,
+	pending: Stored<Option<u32>>,
+	list: ElementRef,
+}
+
+fn child_offset(viewport: f32, top: f32, height: f32) -> f32 {
+	let free = viewport - super::rail::LATEST_CLEARANCE - height;
+	(free * 0.35).max(8.) - top
+}
+
+impl Selection {
+	pub fn in_group(self, group: ElementRef) -> Self {
+		Self { group: Some(group), ..self }
+	}
+
+	pub fn locate(self, highlight: Memo<bool>, body: View) -> View {
+		let Some(group) = self.group else { return body };
+		let item = element_ref();
+		effect(move || {
+			if !highlight.get() {
+				return;
+			}
+			let Some(index) = self.pending.replace(None) else { return };
+			spawn(async move {
+				// Use the whole reading area. The list already excludes any part
+				// of the latest-message button that is currently visible.
+				let viewport = self.viewport.measure();
+				let row = group.measure();
+				let child = item.measure();
+				let (Some(viewport), Some(row), Some(child)) =
+					(viewport.await, row.await, child.await)
+				else {
+					return;
+				};
+				let offset = child_offset(
+					viewport.frame.size.height.0,
+					child.page.y.0 - row.page.y.0,
+					child.frame.size.height.0,
+				);
+				self.list.scroll_to_index(
+					index,
+					Percentage(0.),
+					px(offset),
+					!crate::settings::reduced_motion(),
+				);
+			});
+		});
+		body.element_ref(&item)
+	}
+}
+
+pub(super) fn selected(
+	client: Client,
+	rows: Memo<Vec<Rc<Row>>>,
+	expanded: Signal<HashSet<Key>>,
+	target: ElementRef,
+	cursor: Memo<Option<String>>,
+) -> (Selection, context::Reader) {
+	let terms = computed(move || (find::query(client), find::options(client)));
+	let local = computed(move || {
+		let (query, options) = terms.get();
+		if query.is_empty() {
+			return Vec::new();
+		}
+		rows.with(|rows| matches(&query, options, rows))
+	});
+	let indexed = computed(move || find::messages(client));
+	let hits = computed(move || Matches::new(local.get(), indexed.get()));
+	// Preserve the exact selection when preceding activity arrives, even when an indexed hit
+	// now has its own row on screen. Never carry an old index into a different query.
+	let previous = stored(None::<((String, ConversationSearchOptions), Vec<Key>)>);
+	effect(move || {
+		let scope = terms.get();
+		let keys = hits.with(Matches::keys);
+		let count = keys.len();
+		let position = untracked(|| find::index(client));
+		let selected = previous.with(|old| {
+			let (before, list) = old.as_ref()?;
+			if before != &scope {
+				return None;
+			}
+			let wanted = list.get(position)?;
+			keys.iter().position(|id| id == wanted)
+		});
+		previous.replace(Some((scope, keys)));
+		untracked(move || find::set_count(client, count, selected));
+	});
+	let current = computed(move || hits.with(|all| all.loaded.get(find::index(client)).cloned()));
+	let remote = computed(move || {
+		hits.with(|all| {
+			let index = find::index(client).checked_sub(all.loaded.len())?;
+			all.indexed.get(index).cloned()
+		})
+	});
+	let reader = context::Reader::new(client, remote, cursor);
+	let located = reader.located;
+	let focused = computed(move || {
+		if let Some(wanted) = located.get() {
+			return rows
+				.with(|all| matching_items(all, |item| item.key == wanted).into_iter().next());
+		}
+		current.get()
+	});
+	let pending = stored(None);
+	let key = signal(None);
+	effect(move || {
+		pending.replace(None);
+		let Some(hit) = focused.get() else {
+			key.set(None);
+			return;
+		};
+
+		let nested = hit.process.is_some();
+		if nested || hit.open {
+			expanded.update(|keys| {
+				keys.extend(hit.process);
+				keys.extend(hit.batch);
+				if hit.open {
+					keys.insert(hit.item.clone());
+				}
+			});
+		}
+		let index = hit.index as u32;
+		let scroll = move || {
+			target.scroll_to_index(
+				index,
+				Percentage(0.35),
+				px(0.),
+				!crate::settings::reduced_motion(),
+			)
+		};
+		if nested {
+			pending.replace(Some(index));
+			nsh_core::element::after_render(move || {
+				if pending.get().is_some() {
+					scroll();
+				}
+			});
+		} else {
+			scroll();
+		}
+		// Publish the selection after the row can claim the pending jump.
+		key.set(Some(hit.item));
+	});
+	(Selection { key, viewport: element_ref(), group: None, pending, list: target }, reader)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_jump_places_the_selected_tool_above_the_latest_message_button() {
+		// The row can be much taller than the reading area after groups open.
+		for top in [28., 228., 2400.] {
+			let viewport = 392.;
+			let height = 155.;
+			let y = top + child_offset(viewport, top, height);
+			assert!((y - 67.55).abs() < 0.01);
+			assert!(y + height < viewport - super::super::rail::LATEST_CLEARANCE);
+		}
+		// For an oversized result keep the command header readable.
+		assert_eq!(child_offset(260., 1200., 580.) + 1200., 8.);
+	}
+
+	#[test]
+	fn folded_commands_are_searchable_in_reading_order() {
+		let turn = super::super::Turn { thread: "thread".into(), turn: "turn".into() };
+		let key = Key::Process(turn.clone());
+		let step =
+			Rc::new(Item::new(Key::Native(turn, "result".into()), Kind::Tool, "LISBON train"));
+		let rows = [Rc::new(Row {
+			key: key.clone(),
+			body: Body::Steps(vec![step.clone()]),
+			compact: false,
+		})];
+		let hits = matches("lisbon", Default::default(), &rows);
+		assert!(
+			matches(
+				"lisbon",
+				ConversationSearchOptions { case_sensitive: true, ..Default::default() },
+				&rows
+			)
+			.is_empty()
+		);
+		assert_eq!(hits.len(), 1);
+		assert_eq!(hits[0].process, Some(key));
+		assert_eq!(hits[0].item, step.key);
+	}
+
+	#[test]
+	fn a_tool_reference_opens_only_the_requested_branch_and_turn() {
+		let row = |thread: &str, turn: &str| {
+			let turn = super::super::Turn { thread: thread.into(), turn: turn.into() };
+			Rc::new(Row {
+				key: Key::Process(turn.clone()),
+				body: Body::Steps(vec![Rc::new(Item::new(
+					Key::Native(turn, "read".into()),
+					Kind::Tool,
+					"Read chart.csv",
+				))]),
+				compact: false,
+			})
+		};
+		let rows = [row("retired", "one"), row("new", "one"), row("new", "two")];
+		let turn = super::super::Turn { thread: "new".into(), turn: "one".into() };
+		let wanted = Key::Native(turn.clone(), "read".into());
+		let hits = matching_items(&rows, |item| item.key == wanted);
+		assert_eq!(hits.len(), 1);
+		assert_eq!(hits[0].index, 1);
+		assert_eq!(hits[0].process, Some(Key::Process(turn)));
+		assert!(hits[0].open);
+	}
+
+	#[test]
+	fn search_keeps_repeated_text_from_distinct_turns_or_earlier_assistant_contexts() {
+		use decodex_protocol::{EntityId, WireText};
+		let hit = |thread: &str, turn: &str| {
+			Rc::new(ConversationMatch {
+				thread_id: EntityId::new(thread).unwrap(),
+				turn_id: WireText::new(turn).unwrap(),
+				item_id: WireText::new("reply").unwrap(),
+				snippet: "The same answer".into(),
+			})
+		};
+		let here = hit("current", "one");
+		let loaded =
+			vec![Hit { index: 0, process: None, batch: None, item: key(&here), open: false }];
+		let items =
+			vec![here.clone(), hit("current", "two"), hit("retired", "one"), hit("retired", "one")];
+		let results = Matches::new(loaded, items);
+		assert_eq!(
+			results.keys(),
+			vec![key(&here), key(&hit("current", "two")), key(&hit("retired", "one"))]
+		);
+	}
+}

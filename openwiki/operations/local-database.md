@@ -3,19 +3,30 @@ type: Reference
 title: "Local database operations"
 description: "Current-only SQLite initialization, account routing and durable credential and branch records."
 tags: ["decodex", "architecture"]
+verified:
+  - by: openwiki/0.11.0
+    at: 2026-12-24T03:37:01.750Z
 sources:
-  - id: openwiki-source-5eddd1d872eed61f8ba7e703
-    resource: repo://apps/decodex-gpui/src/agent_draft_storage.rs
-  - id: openwiki-source-f339a4d1910db63ca305c2df
-    resource: repo://apps/decodex-gpui/src/assistant_settings.rs
-  - id: openwiki-source-546812ff3637690f4a184b89
-    resource: repo://apps/decodex-gpui/src/ui_preferences.rs
+  - id: openwiki-source-10d75baaa70fb73da48a3517
+    resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-0065b7ba52ef388a466ae5a2
+    resource: repo://apps/decodex-client/src/settings.rs
+  - id: openwiki-source-f1814041f71d2891eea4256e
+    resource: repo://apps/decodex-client/src/settings/memory.rs
+  - id: openwiki-source-d37bbd710dfcf123ed91af8d
+    resource: repo://apps/decodex-client/src/settings/recaps.rs
+  - id: openwiki-source-7846d0d33dc64e48f7eae691
+    resource: repo://apps/decodex-client/src/work/overview/flow.rs
+  - id: openwiki-source-86484951f673922b6bf72d8a
+    resource: repo://apps/decodex-client/src/work/overview/inspector.rs
   - id: openwiki-source-69e9fd7efd8c3cd616184e27
     resource: repo://crates/decodex-components/src/ragflow_service.rs
   - id: openwiki-source-9ecfe8c96199e765ca2b4e1b
     resource: repo://crates/decodex-components/src/ragflow.rs
   - id: openwiki-source-62c1273bf1b2ac5041d1e920
     resource: repo://crates/decodex-core/src/assistant.rs
+  - id: openwiki-source-6230c010baca677fa60c32c1
+    resource: repo://crates/decodex-protocol/src/client.rs
   - id: openwiki-source-caeefdea0805519b59a469aa
     resource: repo://crates/decodex-protocol/src/desktop_drafts.rs
   - id: openwiki-source-cc0439b23243c3697ba49199
@@ -62,23 +73,32 @@ sources:
     resource: repo://database/src/works.rs
   - id: openwiki-source-c0eb738b42368debe7ef7545
     resource: repo://database/src/works/commands.rs
+  - id: openwiki-source-a81d734fe9cb41496b391d70
+    resource: repo://database/src/works/feedback.rs
+  - id: openwiki-source-993fc7fa9d6870e54b748c0b
+    resource: repo://database/src/works/overview.rs
+  - id: openwiki-source-ef655db470795fec43774e80
+    resource: repo://database/src/works/plans.rs
   - id: openwiki-source-960cb6b925f1fa45c737a735
     resource: repo://scripts/macos/verify_decodex_bundle_contracts.py
-generated: { by: "codex", at: "2026-12-20T03:00:36.006Z" }
-verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-20T03:00:36.006Z
+  - id: openwiki-source-7faaeeb00336bbb1dab06dfd
+    resource: repo://scripts/vnext/prepare_work_store.py
+  - id: openwiki-source-28becc536beea9fc004582e0
+    resource: repo://tests/scripts/test_prepare_work_store.py
+generated: { by: "codex", at: "2026-12-24T03:37:01.750Z" }
 ---
 
 # Local database operations
 
 ## Current schema and ownership
 
-`database/schema.sql` defines the current product schema, version 62. `database/src/schema.rs` initializes empty databases directly and verifies existing databases against that exact application ID, version and structure. There is no migration ledger or historical account-transfer tool. An older database is refused without resetting its contents.
+`database/schema.sql` defines the current product schema, version 64. `database/src/schema.rs` initializes empty databases directly and verifies existing databases against that exact application ID, version and structure. There is no migration ledger or historical account-transfer tool. An older database is refused without resetting its contents.
 
 Project membership, persistent Agent responsibilities, Work, requirements, Materials, Results, Collaboration Requests, Guardian settings and execution receipts are current records in that schema. Native history and current editable input retain separate owners. Program and Domain Pack storage is retired.
 
 Work commands validate the current owner, expected requirements, holds and related evidence inside an immediate transaction. A committed command ID replays only the exact same actor and content. Completion requires current related Results and handled required requests. Old Results stay historical unless a new reuse assessment relates them to current requirements. SQL applies Agent and granted Material scope before bounded reads.
+
+Accepted outcomes, input checks, review dates and feedback belong to Work. A required input can block assignment or completion. A reference leaves those actions available. A review date makes a review visible when due. It starts no model turn. See [Work review and reuse](../workflows/work-review-and-reuse.md).
 
 Native contribution intent and exact direct-call identities are attribution records, not another executor or mailbox. The current schema includes `native_work_deliveries`: one immutable receipt per contribution with exact parent thread/turn, child thread/receiving turn and message identity. A foreign key requires the contribution, and native child/turn/message identity is unique. An identical store-method retry is idempotent; changed identities conflict. A missing received-input receipt remains missing; the service does not invent historical input evidence.
 
@@ -92,11 +112,15 @@ Ordinary input resumes its original native context and recorded tool declaration
 
 Global Guardian stores the Review Details opt-in and private review records. Conversation permission settings have a separate owner. Private records are deduplicated by reviewer thread, turn and item. Records are bounded to 64 KiB and the newest 128; small snapshot previews and exact selected reads stay separate. These records do not grant execution authority or complete Work.
 
-Local clients and service must agree on exact protocol 4.32. Publication-instance and command receipts preserve reconnect and idempotent recovery. Exact native bundle ABI checks remain a separate verification boundary. See [commands](commands-and-validation.md) and [the canonical contract](../decisions/project-agent-work.md).
+The Work map reads existing Work records and active inputs in one read transaction. A scoped page can omit links. If `more_links` is true, open the selected Work to inspect its inputs. The service derives the graph from the current records.
+
+`work_plans` records the proposal state. `work_plan_items` links saved outcomes to one plan and preserves their order. The original proposal remains in the command journal. `work_method_checks` stores both methods for one review and connects them to the earlier feedback. The observation does not replace the original delivery or change assignment permissions.
+
+Local clients and service must agree on exact protocol 4.37. Publication-instance and command receipts preserve reconnect and idempotent recovery. Exact native bundle ABI checks remain a separate verification boundary. See [commands](commands-and-validation.md) and [the canonical contract](../decisions/project-agent-work.md).
 
 ## Authority and paths
 
-The sole normal product store is `~/.decodex/server/decodex.sqlite3`, owned by `decodex serve`. GPUI, the menu-bar library and short-lived CLI commands use the local protocol. They must not inspect or mutate SQLite directly as a fallback.
+The sole normal product store is `~/.decodex/server/decodex.sqlite3`, owned by `decodex serve`. The NSH client, its menu bar and short-lived CLI commands use the local protocol. They must not inspect or mutate SQLite directly as a fallback.
 
 The store uses a serialized connection, owner-private paths and bundled SQLite. The verifier checks the current schema, foreign keys and integrity. This validation is not permission to rebuild a retained database.
 
@@ -106,7 +130,7 @@ Select the app-bundled CLI installation or the standalone local-service installa
 
 Use `decodex --help` and `decodex serve --help` from the installed artifact before operating a host. Use the repository stage/install scripts for that installation mode. Qualify retained data conversion as an explicit operator task before switching to a different schema. A documentation refresh does not authorize deletion of retained data.
 
-The product has no automatic old-format converter. For a retained installation, stop its owning service, verify a one-time conversion against the target schema, and preserve native identity, history, current input and unresolved effects. A fresh database test alone does not prove retained-data preservation.
+Startup does not convert older stores. For a schema 62 or 63 store, stop the service and reconcile active turns before using `python3 scripts/vnext/prepare_work_store.py SOURCE DESTINATION`. Choose a new private destination. The tool reads the original, creates a mode 0600 copy, applies the missing schema definitions and checks the reopened schema and all pre-existing rows. It refuses an existing destination. It neither selects the copy for the client nor resets account sign-ins. Keep the source intact until you have verified the copy.
 
 ## Account routing and recovery
 
@@ -157,7 +181,7 @@ Assistant configuration, team membership, independent wakes, context intent/ackn
 
 A context transition changes the existing Agent binding and appends the existing `agent_thread_revisions` relationship in one immediate transaction. It preserves queued input, Work and independent duties. Exact native creation and import receipts remain authoritative after a missing reply; semantic Memory is not the delivery ledger. Explicit native Agent archive cancels future duties, while retirement of an old Assistant context does not call archive cleanup.
 
-The current schema is 62. No migration chain, duplicate history store or RAGFlow database tables are added. See [Assistant lifecycle](../decisions/assistant-lifecycle.md).
+Assistant settings and RAGFlow add no dedicated tables. See [Assistant lifecycle](../decisions/assistant-lifecycle.md).
 
 ## Independent Agent duty records
 
@@ -189,7 +213,7 @@ The selected Assistant retains its stable identity and saved Memory connection. 
 
 ## Clear a development workspace
 
-The explicit `clear_development_data` maintenance example owns the offline cutover. It uses native Codex APIs to delete exact registered and Decodex-origin contexts, then resets the managed RAGFlow Memory. The database owner clears conversation, Work, collaboration, Assistant duties, history and execution tables in one transaction. Deferred foreign-key checks allow linked records to be removed together. Project lead and member bindings are cleared. Account credentials and operations, account policy, quota-reset receipts, global model defaults and project folder configuration remain.
+The explicit `clear_development_data` maintenance example resets an authorized offline development workspace. It uses native Codex APIs to delete exact registered and Decodex-origin contexts, then resets the managed RAGFlow Memory. The database owner clears conversation, Work, collaboration, Assistant duties, history and execution tables in one transaction. Deferred foreign-key checks allow linked records to be removed together. Project lead and member bindings are cleared. Account credentials and operations, account policy, quota-reset receipts, global model defaults and project folder configuration remain.
 
 The operation rejects an active Agent turn. The caller must stop the local service before Apply; the example checks the service socket. After commit, the owner checkpoints and compacts the database and verifies the current schema and foreign keys. The example removes client drafts, blobs, cache, old database backups and logs. It does not retain old chat content or replay earlier inputs. This is a development data reset, not a schema upgrade.
 

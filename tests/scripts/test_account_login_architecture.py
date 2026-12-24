@@ -32,6 +32,7 @@ class AccountLoginArchitectureTests(unittest.TestCase):
 			for package in metadata["packages"]
 			if package["id"] in metadata["workspace_members"]
 		}
+		self.assertIn("apps/decodex-client/Cargo.toml", members)
 		self.assertIn("crates/decodex-account-login/Cargo.toml", members)
 		owner = toml("crates/decodex-account-login/Cargo.toml")
 		self.assertEqual(owner["package"]["name"], "decodex-account-login")
@@ -41,7 +42,7 @@ class AccountLoginArchitectureTests(unittest.TestCase):
 			toml("crates/decodex-runtime/Cargo.toml")["dependencies"],
 		)
 		for manifest in (
-			"apps/decodex-gpui/Cargo.toml",
+			"apps/decodex-client/Cargo.toml",
 			"crates/decodex-protocol/Cargo.toml",
 		):
 			with self.subTest(manifest=manifest):
@@ -49,12 +50,12 @@ class AccountLoginArchitectureTests(unittest.TestCase):
 					"decodex-account-login", toml(manifest)["dependencies"]
 				)
 
-	def test_gpui_uses_the_protocol_and_has_no_provider_engine(self) -> None:
-		dependencies = toml("apps/decodex-gpui/Cargo.toml")["dependencies"]
+	def test_client_uses_the_protocol_and_has_no_provider_engine(self) -> None:
+		dependencies = toml("apps/decodex-client/Cargo.toml")["dependencies"]
 		self.assertIn("decodex-protocol", dependencies)
 		for owner in ("decodex-account-login", "decodex-database", "decodex-runtime"):
 			self.assertNotIn(owner, dependencies)
-		bridge = read("apps/decodex-gpui/src/account_login.rs")
+		bridge = read("apps/decodex-client/src/accounts/login.rs")
 		for forbidden in (
 			"source_login_adapter",
 			"LoginHome",
@@ -66,15 +67,15 @@ class AccountLoginArchitectureTests(unittest.TestCase):
 			"callback_ports",
 			"reqwest::",
 			"base64::",
+			"url::",
 			"std::thread",
 		):
 			with self.subTest(marker=forbidden):
 				self.assertNotIn(forbidden, bridge)
-		# Prompt fetching, dictation encoding and timestamps do not own account login.
+		# The client can validate MCP links and encode icons outside the login bridge.
 		for provider_dependency in (
 			"getrandom",
 			"httparse",
-			"url",
 			"zeroize",
 		):
 			with self.subTest(dependency=provider_dependency):

@@ -2,7 +2,7 @@
 
 # Decodex
 
-Local agent factory above Codex app-server.
+A local macOS workspace for conversations, accounts and ongoing work with Codex.
 
 [![License](https://img.shields.io/badge/License-GPLv3%20only-blue.svg)](https://spdx.org/licenses/GPL-3.0-only.html)
 [![GitHub tag (latest by date)](https://img.shields.io/github/v/tag/acg-box/decodex)](https://github.com/acg-box/decodex/tags)
@@ -10,91 +10,23 @@ Local agent factory above Codex app-server.
 
 </div>
 
-## Feature Highlights
+## Start here
 
-Decodex is not another coding model or a replacement for Codex. Codex app-server is the
-execution runtime for independent threads. Decodex adds the durable product state and coordination
-needed when one engineer manages many conversations, accounts, dependencies, gates, and
-follow-up actions.
+Use **New chat** to talk to Codex. Open **Assistant** for personal follow-up.
+A Project can group conversations and designate one Agent as its lead. Each Agent
+keeps its own native conversation. Only the selected Assistant can use personal
+RAGFlow Memory.
 
-### Agent Coordination
+Use **Save response as Work** when an answer needs a decision, evidence or a
+later check. A Work record can refer to another result or require a specific
+decision before work can proceed. The Agent graph shows who worked together.
+Work inputs show which conclusions depend on each other.
 
-Project, Agent and Work are separate. A user-created Agent has one current native conversation
-and can own several Works. Open **Assistant** to return to the personal Agent. Only this
-Agent can use personal RAGFlow Memory. **New chat** creates an independent Agent in
-**Chats** or in the selected Project. A Project can designate one Agent as its lead.
-Agents use native Codex Subagents for bounded execution and scoped Collaboration Requests for
-independent peers. Work retains current requirements, Materials, Results and owner assessment
-across service restarts. Global Guardian controls native action review; execution permissions
-remain separate. See the [Project, Agent and Work contract](openwiki/decisions/project-agent-work.md).
-
-## Status
-
-### Supported product slice
-
-```text
-User <-> Agent conversation <-> Codex native Subagents
-              |
-       Project / Work / evidence
-              |
-       scoped Collaboration <-> independent Agent
-```
-
-
-The Agent model chooses its decomposition and checks. Code owns durable state,
-message correlation and coordination receipts; native Codex enforces execution permissions, not a mandatory sequence
-of planning and review roles. A Codex link is absent until readback supplies the exact provider thread ID; a
-Decodex Conversation UUID is never substituted. Provider thread identities are opaque, limited
-to the SQLite-compatible 512-byte boundary, and percent-encoded as exactly one deep-link path
-segment.
-
-The database persists account lifecycle and routing state, credentials, quota facts,
-Conversation and Turn history, runtime-session binding, process-generation fences,
-provider attempts, positive evidence, and command receipts.
-
-Decodex selects an account automatically for new conversations. It prefers known
-available capacity, then uses the configured account order among eligible accounts with
-unknown capacity. An account with a current depleted quota is ineligible.
-
-Switch Codex account updates the shared Codex sign-in. The service validates the
-credential, checks that Codex and ChatGPT are closed before replacing the sign-in,
-and verifies the result. Decodex continues to select accounts automatically.
-
-Account affinity is conversation-scoped. The first route binds one account to the
-RuntimeSession and Codex thread. Later turns keep that account when the pool changes.
-A different conversation can select a different account. If the bound
-account is depleted, this milestone stops for explicit recovery; it does not silently
-replace the account and discard provider cache affinity.
-
-### Removed and deferred surfaces
-
-The active Factory renderer and fixed Program/Review workflow are retired. Public
-Program mutation commands and new-conversation Program binding are removed; hiding
-navigation is not the retirement boundary. Historical Program queries and lineage
-remain readable, and released migrations and recorded data remain intact.
-
-The unsupported WorkItem board, static Coordinator/Agent/Review/Replay preview and
-fake Execution Decision projection remain removed. Remote workers, multi-machine
-coordination and a general automation-authoring product are not part of this slice.
-Automation result intake and due checks are supported through Agent.
-
-Ontology and graph engineering remain central to the direction of Decodex. They will be
-projections over proven Goals, tasks, threads, artifacts, claims, dependencies, gates,
-and evidence. They are not a second speculative execution engine.
-
-Managed Repository orchestration is retired. Decodex does not own repository
-allocation, Git registration, worktree preparation, or commit state machines.
-A new chat uses its selected directory. For a chat without a directory, Decodex reads
-`desktop.projectlessWorkspaceRoot` from Codex and creates a folder for that chat.
-Existing and adopted threads keep their native working directory.
-Repository revision evidence remains available to context and supervised validation.
-The diagnostic report no longer includes a managed-repository component. This change
-uses exact local protocol version 2.41; update the app and service together.
-
-The unused built-in GitHub PR/check-run write-and-verification layer is also
-retired. Agent uses task-authorized tools when GitHub work is requested; Decodex
-does not impose a native PR delivery workflow. This removal does not change Radar,
-Publisher, or repository maintenance automation.
+- [OpenWiki quickstart](openwiki/quickstart.md)
+- [Product direction](openwiki/decisions/product-direction.md)
+- [Projects, Agents and Work](openwiki/decisions/project-agent-work.md)
+- [Accounts and routing](openwiki/operations/accounts-and-routing.md)
+- [Conversation recovery](openwiki/workflows/conversations-and-recovery.md)
 
 ## Workspace Posture
 
@@ -105,27 +37,21 @@ Publisher, or repository maintenance automation.
 - `crates/decodex-protocol/`: bounded same-UID protocol.
 - `apps/decodex-cli/`: the `decodex` composition root, explicit service command, diagnostics,
   and product command client.
-- `apps/decodex-gpui/`: the only desktop GUI and `Decodex.app` packaging source.
+- `apps/decodex-client/`: the Rust client for macOS and the packaging source for `Decodex.app`.
 - `openwiki/`: current product, architecture, operations, and evidence authority.
 
 ## Usage
 
 ### Working with Agent
 
-The Agent tab uses the same local service as the other app surfaces. Select an
-explicit model, reasoning effort, working directory and execution policy before
-starting. Workers use the same model with medium effort. The account-owned process
-remains alive across turns; a worker result can wake the original Agent later.
-Agent process admission uses account readiness and current quota observations.
-The five-hour limit is optional: confirmed absence is distinct from an unknown
-window or a failed query. Accounts are not classified by plan name. Known current
-exhaustion still blocks admission. A newly enrolled account can require a quota
-refresh before its first Agent process starts.
-
-The CLI exposes the same operations:
+The macOS client and CLI use the same local service. Use the CLI to check
+current work, find decisions, and inspect results that need a later review.
 
 ```sh
 decodex agent status
+decodex agent work --filter decision
+decodex agent work --filter due
+decodex agent work --id WORK_ID
 decodex agent start --root-id personal-agent --model MODEL --effort high --cwd /absolute/project --read-only "Coordinate this goal"
 decodex agent send --root-id personal-agent "Report the remaining decisions"
 decodex agent ingest --work-id WORK_ID --source-event-id SOURCE_EVENT_ID "Automation result"
@@ -133,21 +59,10 @@ decodex agent request --event-id EVENT_ID
 ```
 
 Use a stable source event ID for automation results. Repeated delivery of the same
-event does not create another inbox item. Requests need an explicit answer; the
-Agent does not automatically grant execution approvals. An uncertain dispatch
-stays visible and must not be blindly retried. Follow-up checks run while the local
-service is running; this does not promise wakeups after the app and service exit.
-Answer work decisions in the Agent conversation. The Agent records a new decision
-receipt linked to that reply; it does not rewrite the original evidence. Execution
-approval requests remain separate and require an explicit response to the exact
-pending request. Work details and dependencies are available below the conversation.
-Goal completion is also an explicit Agent judgment with related evidence; resolved
-workers do not automatically mark the parent goal complete.
-
-The Agent retains its selected account process while the service runs. Existing
-account-capacity rules still apply to ordinary Conversations that require a separate
-process. The work snapshot is bounded to 100 items, 500 dependencies and 100 pending
-events; exceeding the bound produces an explicit capacity result, not partial data.
+event does not create another inbox item. Check an uncertain dispatch before you
+retry it. Answer a Work question in the corresponding review. Native execution
+approval requires a separate response to the exact pending request.
+See [Agent coordination](openwiki/architecture/chief-coordination.md).
 
 ### Reset Cards
 
@@ -186,17 +101,12 @@ does not provide repository commit, landing, or Git-hook commands. Use the revie
 Git/GitHub workflow for those actions, with exact base/head object IDs and authoritative
 merge readback where required.
 
-For the complete GPUI gate on macOS, select a full Xcode installation with
-`xcode-select` and install its Metal Toolchain component. The macOS packaging scripts
-use the selected developer directory unless you set `DEVELOPER_DIR` explicitly.
+Use a full Xcode installation to build and package the macOS client. The packaging
+scripts use the developer directory selected by `xcode-select`. Set `DEVELOPER_DIR`
+to use a different installation for a build.
 
-```sh
-cargo make check
-```
-
-Start with the [OpenWiki quickstart](openwiki/quickstart.md) for the repository index.
-Generated pages can lag this refactor; current source, tests and
-[Agent coordination](openwiki/architecture/chief-coordination.md) take precedence for the new workflow.
+See [Commands and validation](openwiki/operations/commands-and-validation.md)
+for the current checks.
 
 ### Current architecture
 
@@ -204,7 +114,7 @@ Generated pages can lag this refactor; current source, tests and
   executable also provides the short-lived CLI commands.
 - A bundled SQLite database at `~/.decodex/server/decodex.sqlite3` is the only normal
   product store.
-- `database/` owns migrations, schema verification, storage APIs, transfer tooling, and
+- `database/` owns the current schema, verification, storage APIs, transfer tooling, and
   restart tests.
 - Account credentials are stored in a narrow owner-private SQLite table. They are
   available only to the service credential adapter and never enter protocol output.
@@ -212,47 +122,33 @@ Generated pages can lag this refactor; current source, tests and
   account-bound process. The service owns its lifecycle and correlated event stream;
   one worker finishing does not terminate peer threads. Ordinary Conversations retain
   their existing RuntimeSession account and thread bindings.
-- GPUI and ordinary CLI commands are same-UID Unix WebSocket clients. They do not open SQLite, credential
-  files, or Codex authentication files.
-- The Rust desktop app owns the workspace and the menu bar in one GPUI process.
+- The desktop client and ordinary CLI commands connect to the service over a Unix
+  WebSocket as the same OS user. The service owns the product database and credentials.
+- The macOS client uses the AppKit backend of Longbridge Native Shell (NSH).
+  One `decodex-client` process owns the workspace and the menu bar.
   `Decodex.app` includes the signed `Contents/Helpers/decodex` service for local profiles.
-  The desktop loads its native library for macOS materials, media, and software updates.
-- The desktop client connects to the local service first. When the endpoint is unavailable,
-  it starts `Contents/Helpers/decodex serve` as an independent process. It reuses a
-  compatible service and reports
-  `service_version_mismatch` for any other version. The app-user command at
-  `~/.local/bin/decodex` is a symlink to the bundled helper, never a copied second binary.
+  NSH renders the interface. The native library handles microphone access, dictation and updates.
+- The desktop client first tries to connect to the local service. If the endpoint is
+  unavailable, the bundled app can start `Contents/Helpers/decodex serve` as an
+  independent process. An explicit `DECODEX_CLIENT_PROFILE` requires a running service.
+  If the protocol versions differ, restart the service with the matching build.
+- The app installer links `~/.local/bin/decodex` to the bundled helper.
   The standalone local-service installer instead places one regular `decodex` executable at
   that path for pure CLI and LaunchAgent operation. These installation modes are mutually
   exclusive; neither installer adds coexistence machinery. Running `decodex` without a
   subcommand displays help, and serving is always explicit.
-- **Show Decodex in the menu bar** is a service-owned product preference. **Launch Decodex
-  at login** is an independent macOS `SMAppService.mainApp` preference and is not stored in
-  SQLite. Closing the main window hides Decodex and retains the protocol session, native
-  menu bar, and desktop client. **Quit Decodex** saves drafts and disconnects the client.
+- **Show Decodex in the menu bar** is a local macOS preference. **Launch at login**
+  uses the macOS login item for Decodex. Closing the main window hides Decodex.
+  **Quit Decodex** disconnects the client.
   The local service continues active turns and retains pending approvals. Reopening the app
   attaches to the same service and loads current progress.
 
-Normal startup uses the bundled SQLite database.
+### Local data
 
-### Current persistence format
-
-`database/schema.sql` defines the complete current product schema. New databases
-use this schema directly. The application accepts only the current schema and
-local protocol version; it does not retain historical migration or import paths.
-
-The local protocol accepts one exact version; build commit and package version remain diagnostics,
-not a second compatibility scheme.
-The compatibility allowlist is limited to persisted/internal bytes that existing databases or
-Pack digests already own:
-
-- the `quick_task_requests` table, `quick_task_admission_key` column, and migration identity/file
-  `quick_task_execution_controls` / `0003_quick_task_execution_controls.sql`;
-- persisted command-operation discriminators containing `quick_task` in existing receipts and
-  process-generation evidence;
-- the immutable built-in Pack capability literal `codex.quick_task`.
-
-These names are not product, UI, protocol, or Rust API concepts.
+The app and service require the same local protocol version. The service opens
+only the current [SQLite schema](database/schema.sql). To retain accounts when
+preparing an existing store for the new Work records, follow the
+[offline copy procedure](openwiki/operations/local-database.md) before launch.
 
 ## Support Me
 

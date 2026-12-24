@@ -630,13 +630,71 @@ async fn qualify_independent_chat(
 		.expect("read the independent chat")
 		.codex_thread_id
 		.expect("the independent chat has a native thread");
-	let captured = bodies.lock().expect("read captured model requests");
-	let mut requests =
-		captured.iter().filter(|b| b["client_metadata"]["thread_id"].as_str() == Some(&thread));
-	let body = requests.next().expect("ordinary chat model request").to_string();
+	// Saving a public reply is an explicit local read. Its title and the management
+	// instructions must stay out of a later ordinary model request.
+	use decodex_core::work::{KeptResponse, WorkCommand};
+	let turns = session.client.thread_turns_since(&thread, None).await.expect("saved chat turn");
+	let turn_id = turns.last().expect("one completed turn")["id"].as_str().expect("native turn ID");
+	let history =
+		session.client.thread_read_turn(&thread, turn_id).await.expect("read the original turn");
+	let item = history["thread"]["turns"]
+		.as_array()
+		.expect("complete native history")
+		.iter()
+		.find(|turn| turn["id"] == turn_id)
+		.expect("selected turn")["items"]
+		.as_array()
+		.expect("items in the completed turn")
+		.iter()
+		.find(|item| item["type"] == "agentMessage")
+		.expect("completed public reply");
+	let command = WorkCommand::KeepResponse {
+		response: KeptResponse {
+			id: "kept".into(),
+			project_id: None,
+			title: "SAVED_REPLY_TITLE_SENTINEL".into(),
+			criteria: "SAVED_CRITERIA_SENTINEL".into(),
+			thread_id: thread.clone(),
+			turn_id: turn_id.into(),
+			item_id: item["id"].as_str().expect("public answer ID").into(),
+			excerpt: KeptResponse::excerpt(
+				crate::agent_message_history::assistant_text(item).expect("public answer text"),
+			),
+		},
+	};
+	agent.verify_work_command(id, &command).await.expect("verify the saved reference");
+	store
+		.apply_work_command(id.into(), "save-independent-answer".into(), command, true)
+		.await
+		.expect("save the response");
 
-	assert!(requests.next().is_none());
-	assert!(!body.contains("assistant_memory"));
-	assert!(!body.contains("do not publish"));
-	assert!(!body.contains("Original correction 0"));
+	let followup = "What would you suggest for a day trip?";
+	agent
+		.enqueue_user_message(id, "ordinary-followup", followup)
+		.await
+		.expect("queue a new ordinary message");
+	agent.wake_pending().await.expect("start the follow-up");
+	terminal(agent, &mut session.events, store).await;
+	let captured = bodies.lock().expect("read captured model requests");
+	let requests = captured
+		.iter()
+		.filter(|b| b["client_metadata"]["thread_id"].as_str() == Some(&thread))
+		.collect::<Vec<_>>();
+	assert_eq!(requests.len(), 2, "one request per user message");
+	assert!(requests[1].to_string().contains(followup));
+	for request in requests {
+		let body = request.to_string();
+		assert!(!body.contains("SAVED_REPLY_TITLE_SENTINEL"));
+		assert!(!body.contains("SAVED_CRITERIA_SENTINEL"));
+		assert!(!body.contains("decodex_current_work"));
+		assert!(!body.contains("assistant_memory"));
+		assert!(!body.contains("do not publish"));
+		assert!(!body.contains("Original correction 0"));
+		assert!(!body.contains("decodex_agent_work"));
+		assert!(!body.contains("decodex_agent_skills"));
+		assert!(!body.contains("decodex_work_identity"));
+		assert!(!body.contains("For Decodex Work or collaboration"));
+		assert!(!body.contains("Use Elephant-Goldfish (EGM)"));
+		assert!(!body.contains("you are a persistent Agent with one current native conversation"));
+	}
 }

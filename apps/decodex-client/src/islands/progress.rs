@@ -1,0 +1,525 @@
+//! Scoped task progress above the composer. The transcript already shows the owner's turn.
+use std::{
+	collections::{HashMap, HashSet},
+	time::Duration,
+};
+
+use decodex_protocol::{
+	AgentDispatchStateDto as Dispatch, AgentSnapshotDto, AgentWorkItemDto,
+	AgentWorkKindDto as Kind, AgentWorkStatusDto as Status, EntityId, NativeAgentDto,
+};
+use nsh_base::{ButtonElement, button};
+use nsh_core::{
+	element::{LayoutAnimation, LayoutCurve, LayoutTransition},
+	prelude::{
+		ComponentBuilder, FontWeight, IntoElement, Memo, ParentElement, ReadSignal, Signal, Styled,
+		animate_layout, computed, deg, each, effect, px, resource, rgb, rgba, scroll, signal,
+		spawn, text, timer, use_context, view, when, window,
+	},
+};
+
+use super::{HEIGHT, accent, ink, muted};
+use crate::{Client, Section, icon};
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Group {
+	Attention,
+	Active,
+	Waiting,
+}
+
+#[derive(Clone, PartialEq)]
+pub(crate) struct Row {
+	pub id: String,
+	pub title: String,
+	pub status: &'static str,
+	pub group: Group,
+	pub native: bool,
+}
+
+fn native_state(status: &str) -> Option<(Group, &'static str)> {
+	Some(match status {
+		"active" | "running" => (Group::Active, "Running"),
+		"waitingOnApproval" => (Group::Attention, "Approval needed"),
+		"waitingOnUserInput" => (Group::Attention, "Input needed"),
+		"systemError" => (Group::Attention, "Error"),
+		"idle" | "notLoaded" => return None,
+		_ => (Group::Attention, "Status unavailable"),
+	})
+}
+
+pub(crate) fn task_state(
+	snapshot: &AgentSnapshotDto,
+	item: &AgentWorkItemDto,
+) -> Option<(Group, &'static str)> {
+	let mut pending =
+		snapshot.pending_events.iter().filter(|e| e.work_item_id == item.id).peekable();
+	let has_update = pending.peek().is_some();
+	if pending.any(|e| {
+		matches!(
+			e.event_kind.as_str(),
+			"permission_pending" | "user_input_pending" | "server_request_pending"
+		)
+	}) {
+		return Some((Group::Attention, "Needs you"));
+	}
+	match item.dispatch_state {
+		Dispatch::Unknown => return Some((Group::Attention, "Status unavailable")),
+		Dispatch::Running => return Some((Group::Active, "Running")),
+		Dispatch::Dispatching => return Some((Group::Active, "Starting")),
+		Dispatch::Idle => {},
+	}
+	if item.status == Status::UserDecision {
+		return Some((Group::Attention, "Needs you"));
+	}
+	if item.status == Status::Resolved || item.kind != Kind::Task {
+		return None;
+	}
+	let blocked = snapshot.dependencies.iter().any(|edge| {
+		edge.work_item_id == item.id
+			&& snapshot.work_items.iter().any(|w| {
+				w.id == edge.depends_on_id
+					&& (w.status != Status::Resolved || w.dispatch_state != Dispatch::Idle)
+			})
+	});
+	let status = match item.status {
+		_ if blocked => "Waiting on work",
+		_ if has_update => "Update pending",
+		Status::FollowUp => "Follow-up pending",
+		Status::Wait if item.next_check_at_micros.is_some() => "Scheduled check",
+		_ => "Not running",
+	};
+	Some((Group::Waiting, status))
+}
+
+pub(crate) fn rows(
+	snapshot: &AgentSnapshotDto,
+	current: &str,
+	native: &[NativeAgentDto],
+) -> Vec<Row> {
+	if snapshot.archived_work_ids.contains(current)
+		|| !snapshot.work_items.iter().any(|w| w.id == current)
+	{
+		return Vec::new();
+	}
+
+	let mut tasks = rows_from(snapshot, native, |item| item.id == current);
+	tasks.retain(|row| row.native || row.id != current);
+	tasks
+}
+
+/// Collect each selected root and its descendants once, even if several
+/// project members are also part of the same task tree.
+pub(crate) fn rows_from(
+	snapshot: &AgentSnapshotDto,
+	native: &[NativeAgentDto],
+	include: impl Fn(&AgentWorkItemDto) -> bool,
+) -> Vec<Row> {
+	let mut children = HashMap::<&str, Vec<&AgentWorkItemDto>>::new();
+	let mut threads = HashSet::new();
+	let mut stack = Vec::new();
+	for item in &snapshot.work_items {
+		if include(item) && !snapshot.archived_work_ids.contains(&item.id) {
+			stack.push(item);
+		}
+		if let Some(parent) = &item.parent_goal_id {
+			children.entry(parent).or_default().push(item);
+		}
+		if let Some(thread) = &item.codex_thread_id {
+			threads.insert(thread.as_str());
+		}
+	}
+	let mut seen = HashSet::new();
+	let mut result = Vec::new();
+	while let Some(item) = stack.pop() {
+		if !seen.insert(&item.id) {
+			continue;
+		}
+		if let Some(items) = children.remove(item.id.as_str()) {
+			stack.extend(items);
+		}
+		if snapshot.archived_work_ids.contains(&item.id) {
+			continue;
+		}
+		let Some((group, status)) = task_state(snapshot, item) else { continue };
+		let title = item
+			.codex_thread_id
+			.as_ref()
+			.and_then(|t| {
+				snapshot.assignment_previews.get(t).or_else(|| snapshot.conversation_titles.get(t))
+			})
+			.unwrap_or(&item.title);
+		result.push(Row {
+			id: item.id.clone(),
+			title: title.clone(),
+			group,
+			status,
+			native: false,
+		});
+	}
+	for agent in native {
+		let Some((group, status)) = native_state(&agent.status) else { continue };
+		if !threads.insert(&agent.thread_id) {
+			continue;
+		}
+		let title = if agent.task.trim().is_empty() { &agent.title } else { &agent.task };
+		result.push(Row {
+			id: agent.thread_id.clone(),
+			title: title.split_whitespace().collect::<Vec<_>>().join(" "),
+			group,
+			status,
+			native: true,
+		});
+	}
+	result.sort_by(|a, b| a.group.cmp(&b.group).then(a.id.cmp(&b.id)));
+	result
+}
+
+#[derive(Clone, PartialEq)]
+pub(crate) struct Children {
+	pub owner: String,
+	pub agents: Vec<NativeAgentDto>,
+	pub partial: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Roster(pub Memo<Option<Children>>, nsh_core::prelude::Signal<Option<String>>);
+
+impl Roster {
+	pub(crate) fn request(self, owner: String) {
+		if self.1.get_untracked().as_ref() != Some(&owner) {
+			self.1.set(Some(owner));
+		}
+	}
+}
+
+pub(super) fn observe(client: Client) -> Roster {
+	let selected = computed(move || {
+		(client.visible.get() && client.connected.get()).then(|| client.selected.get()).flatten()
+	});
+	// Each surface that shows agents can request the same roster. An ordinary
+	// chat need not read descendants until a surface actually needs them.
+	let inspecting = computed(move || {
+		crate::workspace::inspecting_agents(client)
+			|| nsh_core::prelude::global::<super::Expansion>().get().active(super::Kind::Work)
+	});
+	let requested = signal(None);
+	effect(move || {
+		let owner = selected.get();
+		if inspecting.get() || requested.get_untracked() != owner {
+			requested.set(owner.filter(|_| inspecting.get()));
+		}
+	});
+	let source = computed(move || {
+		let id = requested.get()?;
+		let snapshot = client.snapshot.get()?;
+		let item = snapshot.work_items.iter().find(|w| w.id == id)?;
+		if snapshot.connection_initializing || snapshot.archived_work_ids.contains(&id) {
+			return None;
+		}
+		Some((
+			client.profile.get()?,
+			EntityId::new(id).ok()?,
+			item.codex_thread_id.clone()?,
+			snapshot.runtime_source.clone()?,
+			item.active_turn_id.clone(),
+		))
+	});
+	let native = resource(
+		move || source.get(),
+		|key, _| async move {
+			let (agents, partial) =
+				crate::background(crate::work::native_descendants(key.0.clone(), key.1.clone()))
+					.await
+					.map_err(|_| ())??;
+			let children = Children { owner: key.1.as_str().to_owned(), agents, partial };
+			Ok::<_, ()>((key, children))
+		},
+	);
+
+	// Poll an open inspector during a turn, or follow already visible active children.
+	effect(move || {
+		let Some(key) = source.get() else { return };
+		if native.loading() {
+			return;
+		}
+		let pending = native.with(|data| {
+			data.is_some_and(|(owner, children)| {
+				*owner == key
+					&& children.agents.iter().any(|a| {
+						matches!(
+							a.status.as_str(),
+							"running" | "active" | "waitingOnApproval" | "waitingOnUserInput"
+						)
+					})
+			})
+		});
+		if (inspecting.get() && key.4.is_some()) || pending {
+			spawn(async move {
+				timer(Duration::from_secs(4)).await;
+				native.refetch();
+			});
+		}
+	});
+
+	Roster(
+		computed(move || {
+			// NSH retains the preceding value during a reload. Never show it under another owner.
+			native.with(|data| {
+				data.filter(|(owner, _)| {
+					source.with(|key| key.as_ref() == Some(owner)) && native.error().is_none()
+				})
+				.map(|(_, children)| children.clone())
+			})
+		}),
+		requested,
+	)
+}
+
+fn progress_rows(client: Client) -> Memo<Vec<Row>> {
+	let Roster(children, _) = use_context().unwrap_or_else(|| observe(client));
+	computed(move || {
+		if !client.connected.get() || !client.visible.get() || client.section.get() != Section::Chat
+		{
+			return Vec::new();
+		}
+		let Some(current) = client.selected.get() else { return Vec::new() };
+		let Some(snapshot) = client.snapshot.get() else { return Vec::new() };
+		children.with(|data| {
+			let active = data
+				.as_ref()
+				.filter(|c| c.owner == current)
+				.map_or(&[][..], |c| c.agents.as_slice());
+			let mut visible = rows(&snapshot, &current, active);
+			if visible.iter().any(|r| r.native) {
+				client.timeline.with(|pages| {
+					let in_discussion = crate::timeline::latest_discussion(pages)
+						.flat_map(|(_, _, call)| call.receiver_thread_ids.iter())
+						.collect::<HashSet<_>>();
+					visible.retain(|r| !r.native || !in_discussion.contains(&r.id));
+				});
+			}
+			visible
+		})
+	})
+}
+
+fn motion_ms() -> f32 {
+	if crate::settings::reduced_motion() { 0. } else { 180. }
+}
+
+fn control() -> ButtonElement {
+	button()
+		.cursor_pointer()
+		.h(px(HEIGHT))
+		.rounded(px(5.))
+		.flex_row()
+		.items_center()
+		.gap(px(6.))
+		.hover(|s| s.bg(rgba(if crate::dark() { 0xffffff10 } else { 0x2619300d })))
+		.focus_visible(|s| s.bg(rgba(0xe49a7038)))
+		.active(|s| s.bg(rgba(0xe49a7048)))
+}
+
+fn detail(client: Client, row: ReadSignal<Row>) -> ButtonElement {
+	control()
+		.px(px(4.))
+		.accessibility_label(move || {
+			row.with(|r| {
+				let action = if r.native { "Show in Agent graph" } else { "Open" };
+				Some(format!("{action}: {} ({})", r.title, r.status).into())
+			})
+		})
+		.on_press(move || {
+			let r = row.get_untracked();
+			if r.native {
+				crate::work::show_thread_in_graph(client, r.id);
+			} else {
+				client.open(r.id);
+			}
+		})
+		.child(view().size(px(5.)).rounded_full().flex_none().bg(move || {
+			rgb(row.with(|r| match r.group {
+				Group::Attention => 0xdaa520,
+				Group::Active => 0x6495ed,
+				Group::Waiting => muted(),
+			}))
+		}))
+		.child(text(move || row.with(|r| r.title.clone())).number_of_lines(1).flex_1().min_w_0())
+		.child(
+			text(move || row.with(|r| r.status))
+				.number_of_lines(1)
+				.text_color(|| rgb(muted()))
+				.max_w(px(180.)),
+		)
+}
+
+pub(crate) fn progress(client: Client, expanded: Signal<bool>) -> impl IntoElement {
+	let rows = progress_rows(client);
+	let count = computed(move || rows.with(Vec::len));
+	when(
+		move || count.get() > 0,
+		move || {
+			view()
+				.flex_none()
+				.mx(px(16.))
+				.mb(px(8.))
+				.rounded(px(8.))
+				.bg(|| rgb(crate::settings::canvas()).blend(rgb(ink()).alpha(0.02)).alpha(0.96))
+				.text_size(px(11.))
+				.line_height(px(16.))
+				.text_color(|| rgb(ink()))
+				.child(
+					control()
+						.px(px(8.))
+						.accessibility_label(move || {
+							Some(format!("Agent tasks ({})", count.get()).into())
+						})
+						.expanded(move || Some(expanded.get()))
+						.on_press(move || {
+							let ms = motion_ms();
+							if ms > 0. {
+								animate_layout(LayoutAnimation::all(LayoutTransition::new(
+									LayoutCurve::EaseOut,
+									ms,
+								)));
+							}
+							expanded.update(|open| *open = !*open);
+						})
+						.child(icon("activity-work", 14., accent))
+						.child(
+							text("Agent tasks")
+								.font_weight(FontWeight::MEDIUM)
+								.flex_1()
+								.number_of_lines(1),
+						)
+						.child(
+							text(move || format!("({})", count.get())).text_color(|| rgb(muted())),
+						)
+						.child(
+							view()
+								.size(px(12.))
+								.items_center()
+								.justify_center()
+								.transition_transform()
+								.ease_out()
+								.duration(motion_ms)
+								.rotate(move || deg(if expanded.get() { 180. } else { 0. }))
+								.child(icon("chevron-down", 10., muted)),
+						),
+				)
+				.child(when(expanded, move || {
+					scroll()
+						.h(move || {
+							px((count.get() as f32 * HEIGHT)
+								.min((window().height.0 * 0.25).clamp(HEIGHT * 2., HEIGHT * 6.)))
+						})
+						.child(view().px(px(8.)).child(each(
+							rows,
+							|r: &Row| (r.native, r.id.clone()),
+							move |row, _| detail(client, row),
+						)))
+				}))
+		},
+	)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{AgentWorkItemDto, Dispatch, Status, rows};
+	use crate::islands::fixtures::{child, item, snapshot};
+	use decodex_protocol::AgentPendingEventDto;
+
+	#[test]
+	fn requesting_the_title_bar_summary_reads_children_without_opening_the_graph() {
+		use crate::islands::{Expansion, Kind};
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+		struct Summary;
+		impl Component for Summary {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let client = crate::Client::new();
+				client.connected.set(true);
+				client.selected.set(Some("route".into()));
+				let roster = super::observe(client);
+				view()
+					.role(AccessibilityRole::Button)
+					.label("Read activity")
+					.on_press(move |_: &PressEvent| {
+						global::<Expansion>().set(Expansion::Preview(Kind::Work))
+					})
+					.child(text(move || roster.1.get().unwrap_or_default()))
+			}
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(480.), px(480.)));
+		core.mount_root(&Root::new::<Summary>(|| ()));
+		let closed = core.commit().expect("summary");
+		let requested = |batch: &nsh_core::MountBatch| {
+			batch.items.iter().any(|i| matches!(i,MountItem::Text{text,..} if text.text=="route"))
+		};
+		assert!(!requested(&closed));
+		let trigger = closed
+			.items
+			.iter()
+			.find_map(|i| match i {
+				MountItem::ViewProps { id, props }
+					if props.accessibility.label.as_deref() == Some("Read activity") =>
+					Some(*id),
+				_ => None,
+			})
+			.unwrap();
+		assert!(core.component_event(trigger, EventKind::Press, &EventPayload::None));
+		assert!(requested(&core.commit().expect("open activity")));
+	}
+
+	#[test]
+	fn progress_keeps_requested_input_first_and_excludes_unrelated_or_finished_tasks() {
+		let mut data = snapshot(vec![
+			item("event", None),
+			item("foreign", None),
+			item("room", Some("event")),
+			item("cancelled", Some("event")),
+			AgentWorkItemDto { status: Status::Resolved, ..item("check", Some("event")) },
+			AgentWorkItemDto { dispatch_state: Dispatch::Running, ..item("venue", Some("room")) },
+			AgentWorkItemDto { dispatch_state: Dispatch::Running, ..item("music", Some("event")) },
+		]);
+		data.archived_work_ids.insert("cancelled".into());
+		data.pending_events.push(AgentPendingEventDto {
+			id: 1,
+			source_event_id: "request".into(),
+			work_item_id: "venue".into(),
+			event_kind: "permission_pending".into(),
+			created_at_micros: 1,
+			delivery_claimed: false,
+		});
+		let visible = rows(&data, "event", &[]);
+		assert_eq!(
+			visible.iter().map(|r| (r.id.as_str(), r.status)).collect::<Vec<_>>(),
+			[("venue", "Needs you"), ("music", "Running"), ("room", "Not running")]
+		);
+		assert!(rows(&data, "foreign", &[]).is_empty());
+	}
+
+	#[test]
+	fn native_progress_ignores_idle_and_duplicate_native_or_local_threads() {
+		let data = snapshot(vec![item("event", None), item("room", Some("event"))]);
+		let visible = rows(
+			&data,
+			"event",
+			&[
+				child("room-thread", "active"),
+				child("done", "idle"),
+				child("bus", "waitingOnApproval"),
+				child("bus", "active"),
+			],
+		);
+		assert_eq!(visible.len(), 2);
+		assert_eq!(
+			(visible[0].title.as_str(), visible[0].status),
+			("Check transit", "Approval needed")
+		);
+		assert!(visible[0].native && !visible[1].native);
+	}
+}

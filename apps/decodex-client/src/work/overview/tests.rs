@@ -1,0 +1,265 @@
+use super::{WorkCard, WorkMap, WorkNext, WorkScope, flow, inspector, scope, tasks};
+use crate::client::tests::snapshot;
+use decodex_protocol::{
+	AgentDependencyDto, AgentDispatchStateDto as Dispatch, AgentWorkKindDto as Kind,
+	AgentWorkStatusDto as Status, ProjectDto,
+	work::{Agent, InputState, WorkDependency, WorkState},
+};
+
+#[test]
+fn assistant_project_lead_and_managed_conversation_have_distinct_scopes() {
+	let mut data = snapshot(&["me", "lead", "note", "other", "research"]);
+	data.assistant.agent_id = Some("me".into());
+	data.agents.push(Agent {
+		id: "other".into(),
+		name: "Planner".into(),
+		assistant: false,
+		native_thread_id: None,
+		managed_conversation_ids: vec!["research".into()],
+		scheduled_wakes: vec![],
+	});
+	data.projects.push(ProjectDto {
+		id: "field".into(),
+		name: "Field Notes".into(),
+		directory: "/field".into(),
+		native_project_id: None,
+		lead_agent_id: Some("lead".into()),
+		agent_ids: vec!["note".into()],
+	});
+	let project = WorkScope::Project("field".into());
+	assert_eq!(scope(&data, Some("me"), Some("field".into())), WorkScope::All);
+	assert_eq!(scope(&data, None, Some("field".into())), project);
+	assert_eq!(scope(&data, Some("lead"), None), project);
+	assert_eq!(scope(&data, Some("note"), None), project);
+	assert_eq!(scope(&data, Some("research"), None), WorkScope::Owner("other".into()));
+	assert_eq!(scope(&data, Some("other"), Some("field".into())), WorkScope::Owner("other".into()));
+	// Imported managed chats can have no parent goal of their own.
+	data.projects[0].agent_ids.push("other".into());
+	assert_eq!(scope(&data, Some("research"), None), project);
+	data.work_items[4].dispatch_state = Dispatch::Running;
+	let rows = tasks::tasks(&data, "lead", &project, &[]);
+	assert!(rows.iter().any(|row| row.id == "research"));
+	assert!(tasks::tasks(&data, "me", &WorkScope::Owner("me".into()), &[]).is_empty());
+	data.projects[0].agent_ids.pop();
+	data.agents[0].id = "me".into();
+	data.agents[0].assistant = true;
+	assert_eq!(scope(&data, Some("research"), None), WorkScope::Owner("me".into()));
+	assert_eq!(scope(&data, Some("me"), None), WorkScope::All);
+}
+
+#[test]
+fn a_project_includes_other_members_tasks_once_without_unrelated_activity() {
+	let mut data = snapshot(&["lead", "author", "report", "proofread", "other"]);
+	data.projects.push(ProjectDto {
+		id: "survey".into(),
+		name: "Survey".into(),
+		directory: "/survey".into(),
+		native_project_id: None,
+		lead_agent_id: Some("lead".into()),
+		agent_ids: vec!["author".into(), "report".into()],
+	});
+	data.work_items[2].parent_goal_id = Some("author".into());
+	data.work_items[3].parent_goal_id = Some("report".into());
+	for item in &mut data.work_items {
+		item.dispatch_state = Dispatch::Running;
+	}
+	assert_eq!(scope(&data, Some("proofread"), None), WorkScope::Project("survey".into()));
+	let scope = WorkScope::Project("survey".into());
+	let ids = |current| {
+		tasks::tasks(&data, current, &scope, &[]).into_iter().map(|r| r.id).collect::<Vec<_>>()
+	};
+	assert_eq!(ids("lead"), ["author", "lead", "proofread", "report"]);
+	assert_eq!(ids("author"), ids("lead"));
+	assert_eq!(ids("proofread"), ids("lead"));
+}
+
+#[test]
+fn the_team_view_names_the_unfinished_input_and_omits_an_unrelated_chat() {
+	let mut data = snapshot(&["Guide", "Examples", "Verify", "Travel"]);
+	data.work_items[3].dispatch_state = Dispatch::Running;
+	for item in &mut data.work_items[1..3] {
+		item.kind = Kind::Task;
+		item.parent_goal_id = Some("Guide".into());
+	}
+	data.work_items[1].dispatch_state = Dispatch::Running;
+	data.dependencies.push(AgentDependencyDto {
+		work_item_id: "Verify".into(),
+		depends_on_id: "Examples".into(),
+	});
+	let owner = WorkScope::Owner("Guide".into());
+	assert_eq!(scope(&data, Some("Verify"), None), owner);
+	let rows = tasks::tasks(&data, "Guide", &owner, &[]);
+	assert_eq!(rows.len(), 2);
+	assert_eq!((rows[0].id.as_str(), rows[0].status), ("Examples", "Running"));
+	assert_eq!(tasks::detail(&data, &data.work_items[2], rows[1].status), "Waiting for Examples");
+	data.archived_work_ids.insert("Examples".into());
+	assert_eq!(
+		tasks::detail(&data, &data.work_items[2], "Waiting on work"),
+		"Waiting for an unavailable task"
+	);
+	data.archived_work_ids.clear();
+	data.work_items[1].status = Status::Resolved;
+	assert_eq!(tasks::tasks(&data, "Guide", &owner, &[])[1].status, "Waiting on work");
+	data.work_items[1].dispatch_state = Dispatch::Idle;
+	let visible = tasks::tasks(&data, "Guide", &owner, &[]);
+	assert_eq!(visible.len(), 1);
+	assert_eq!(visible[0].status, "Not running");
+	assert!(tasks::tasks(&data, "", &WorkScope::All, &[]).iter().any(|t| t.id == "Travel"));
+}
+
+fn card(id: &str, next: WorkNext) -> WorkCard {
+	WorkCard {
+		plan: None,
+		id: id.into(),
+		title: id.into(),
+		project_id: None,
+		owner_agent_id: "me".into(),
+		requirements_id: "v1".into(),
+		state: WorkState::Open,
+		next,
+		question: None,
+		reason: None,
+		resume_condition: None,
+		result_id: None,
+		review_due_on: None,
+	}
+}
+
+#[test]
+fn reference_only_links_never_appear_as_prerequisites_or_make_a_cycle() {
+	let mut map = WorkMap::default();
+	map.page.works = vec![
+		card("Guests", WorkNext::Ready),
+		card("Room", WorkNext::Waiting),
+		card("Invite", WorkNext::Ready),
+	];
+	let link = |from: &str, to: &str, state| WorkDependency {
+		input_work_id: from.into(),
+		work_id: to.into(),
+		state,
+		changed: false,
+	};
+	map.links = vec![
+		link("Guests", "Room", InputState::Waiting),
+		link("Guests", "Invite", InputState::Reference),
+		link("Room", "Guests", InputState::Reference),
+	];
+	let plan = flow::layout::plan(&map);
+	assert_eq!(plan.edges, [(0, 1)]);
+	assert_eq!(plan.singles, [2]);
+	assert_eq!(inspector::subtitle(&map.page.works[0], &map), "Needed by “Room”");
+	assert_eq!(inspector::subtitle(&map.page.works[1], &map), "Waiting for “Guests”");
+	map.links[0].state = InputState::Review;
+	map.links[0].changed = true;
+	map.page.works[1].next = WorkNext::Inputs;
+	assert_eq!(inspector::subtitle(&map.page.works[1], &map), "Recheck “Guests”");
+}
+
+#[test]
+fn two_preconditions_stay_readable_and_a_decision_takes_precedence() {
+	let mut map = WorkMap::default();
+	map.page.works = vec![
+		card("Room", WorkNext::Ready),
+		card("Meals", WorkNext::Ready),
+		card("Budget", WorkNext::Waiting),
+	];
+	map.links = ["Room", "Meals"]
+		.into_iter()
+		.map(|from| WorkDependency {
+			input_work_id: from.into(),
+			work_id: "Budget".into(),
+			state: InputState::Waiting,
+			changed: false,
+		})
+		.collect();
+	assert_eq!(inspector::subtitle(&map.page.works[2], &map), "Waiting for “Room” and “Meals”");
+	map.page.works[2].question = Some("Which limit applies?".into());
+	assert_eq!(inspector::subtitle(&map.page.works[2], &map), "Which limit applies?");
+}
+
+#[test]
+fn saved_goals_cannot_replace_the_agent_dock() {
+	use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+	struct Host;
+	impl Component for Host {
+		type Event = NoEvent;
+		type Props = ();
+
+		fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+			let client = crate::Client::new();
+			let mut data = snapshot(&["Guide"]);
+			data.work_status.revision = 3;
+			client.snapshot.set(Some(data.into()));
+			client.surface.set(crate::Section::Work);
+			super::install(client, computed(|| false));
+			global::<super::WorkView>().set(super::WorkView::Map);
+			crate::work::dock(client)
+		}
+	}
+	let mut core = Core::new(ApproxTextEngine, size(px(1080.), px(422.)));
+	core.mount_root(&Root::new::<Host>(|| ()));
+	let mounted = core.commit().unwrap();
+	assert!(mounted.items.iter().any(|item| matches!(
+        item, MountItem::ViewProps {props,..} if props.accessibility.label.as_deref()==Some("Agent relationships")
+    )));
+}
+
+#[test]
+fn inspecting_an_input_leads_back_to_its_consumer_without_repeating_cycles() {
+	use super::{Inspection, deeper, previous};
+	let initial = deeper(&Inspection::Overview, "budget");
+	let venue = deeper(&initial, "venue");
+	let size = deeper(&venue, "headcount");
+	assert!(deeper(&size, "budget") == initial);
+	assert!(deeper(&size, "venue") == venue);
+	assert!(deeper(&size, "headcount") == size);
+	let Inspection::Outcome { trail, .. } = size else { unreachable!() };
+	assert!(previous(trail) == venue);
+	let Inspection::Outcome { trail, .. } = venue else { unreachable!() };
+	assert!(previous(trail) == initial);
+	assert!(previous(vec![]) == Inspection::Overview);
+}
+
+#[test]
+fn a_waiting_budget_distinguishes_ready_work_from_unchecked_evidence() {
+	let mut map = WorkMap::default();
+	map.page.works = vec![
+		card("Guests", WorkNext::Ready),
+		card("Room", WorkNext::Ready),
+		card("Food", WorkNext::Inputs),
+		card("Budget", WorkNext::Waiting),
+	];
+	map.links = [
+		("Guests", "Room", InputState::Checked),
+		("Guests", "Food", InputState::Review),
+		("Room", "Budget", InputState::Waiting),
+		("Food", "Budget", InputState::Waiting),
+	]
+	.into_iter()
+	.map(|(from, to, state)| WorkDependency {
+		input_work_id: from.into(),
+		work_id: to.into(),
+		state,
+		changed: false,
+	})
+	.collect();
+	assert_eq!(inspector::subtitle(&map.page.works[0], &map), "Answer recorded");
+	assert_eq!(inspector::waiting_on(&map.page.works[1], &map), "Ready to proceed");
+	assert_eq!(inspector::waiting_on(&map.page.works[2], &map), "Check “Guests”");
+}
+
+#[test]
+fn assignment_progress_never_counts_blocked_work_as_dispatched_or_running() {
+	let mut map = WorkMap::default();
+	map.page.works = vec![
+		card("Sources", WorkNext::Assigned),
+		card("Coverage", WorkNext::Assigned),
+		card("Report", WorkNext::Waiting),
+		card("Index", WorkNext::Finished),
+	];
+	assert_eq!(super::plans::progress(&map), "2 assigned, 1 waiting");
+	assert_eq!(super::status(&map.page.works[0]), "Assigned");
+	assert_eq!(inspector::waiting_on(&map.page.works[0], &map), "Assigned");
+	map.page.works[0].next = WorkNext::Saved;
+	assert_eq!(super::status(&map.page.works[0]), "Not started");
+}

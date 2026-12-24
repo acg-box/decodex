@@ -1,0 +1,455 @@
+//! A native one-shot answer is a hint, never an edit or a turn in the conversation.
+use std::time::Duration;
+
+use super::{Client, voice};
+use crate::{
+	icon,
+	settings::{self, ConversationSource, muted},
+};
+use decodex_protocol::{
+	AgentActionDto, AgentClient, AgentCommandResponse, AgentSamplePhase, AgentSampleStatus,
+	IdempotencyKey, WireText,
+};
+use nsh_core::{
+	keymap::When,
+	prelude::{
+		AccessibilityRole, Accessible, Bounds, FontWeight, Interactive, KeyOptions, Memo,
+		ParentElement, Points, Signal, Stored, Styled, View, computed, dynamic, effect, global,
+		on_key_with, px, rgb, rgba, signal, spawn, stored, text, timer, view, when,
+	},
+};
+
+const AUTOMATIC: &str = "DecodexAutomaticPromptSuggestions";
+const PROMPT: &str = "Suggest one useful next message that I could send in this conversation. Write it from my perspective, in the language I have been using. Keep it concise and specific to the latest conversation. Return only the suggested message, without quotes, a heading, or an explanation. Do not execute the task or call tools.";
+
+#[derive(Clone, Copy, PartialEq)]
+struct Enabled(bool);
+impl Default for Enabled {
+	fn default() -> Self {
+		Self(!matches!(settings::preference(AUTOMATIC, None).as_deref(), Some("0" | "false")))
+	}
+}
+pub(crate) fn preference_row() -> View {
+	let enabled = global::<Enabled>();
+	view().border_b(px(0.5)).border_color(rgba(0x88888830)).child(dynamic(move || {
+		settings::toggle(
+			"Next-message suggestions",
+			"Suggest a follow-up after each reply. Uses quota. You choose whether to send.",
+			enabled.get().0,
+			true,
+			move |on| {
+				settings::preference(AUTOMATIC, Some(if on { "true" } else { "false" }));
+				enabled.set(Enabled(on));
+			},
+		)
+	}))
+}
+
+#[derive(Clone, PartialEq)]
+struct Target {
+	owner: ConversationSource,
+	turn: String,
+}
+
+// An undelivered follow-up already occupies the next turn. Reopening the editor
+// after a writer lock must not sample a suggestion for the preceding answer.
+fn awaiting_input(history: Option<&decodex_protocol::AgentHistoryResult>) -> bool {
+	let Some(decodex_protocol::AgentHistoryResult::Available { entries, .. }) = history else {
+		return false;
+	};
+	awaiting_action(entries)
+}
+fn awaiting_action(entries: &[decodex_protocol::AgentHistoryEntryDto]) -> bool {
+	entries
+		.iter()
+		.rev()
+		.find(|entry| {
+			matches!(
+				entry.kind.as_str(),
+				"assistant" | "user" | "unsent_input" | "capacity_retry_pending"
+			)
+		})
+		.is_some_and(|entry| {
+			matches!(entry.kind.as_str(), "unsent_input" | "capacity_retry_pending")
+		})
+}
+
+fn target(client: Client, waiting: Stored<Option<Target>>) -> Option<Target> {
+	if !global::<Enabled>().get().0
+		|| client.pending.get().is_some()
+		|| client.input_preview().is_some()
+		|| client.has_local_input()
+		|| super::blocked(client)
+		|| client.history.with(|h| awaiting_input(h.as_deref()))
+	{
+		return None;
+	}
+	let owner = settings::selected_source(client)?;
+	let snapshot = client.snapshot.get()?;
+	let item = snapshot.work_items.iter().find(|w| w.id == owner.work.as_str())?;
+	if item.parent_goal_id.is_some()
+		|| snapshot.archived_work_ids.contains(&item.id)
+		|| snapshot.pending_events.iter().any(|e| e.work_item_id == item.id)
+	{
+		return None;
+	}
+	// The service can clear an active turn before its history arrives.
+	// Do not generate a new suggestion from the preceding answer in that gap.
+	if let Some(turn) = &item.active_turn_id {
+		waiting.with(|last| *last = Some(Target { owner, turn: turn.clone() }));
+		return None;
+	}
+	let turn =
+		client.timeline.with(|pages| crate::timeline::completed_answer(pages, &owner.thread))?;
+	waiting.with(|last| {
+		if last.as_ref().is_some_and(|p| p.owner == owner && p.turn != turn) {
+			return None;
+		}
+		*last = None;
+		Some(Target { owner, turn })
+	})
+}
+
+fn prompt(previous: Option<&str>) -> Option<WireText> {
+	let value = if let Some(previous) = previous {
+		let text = previous.chars().take(600).collect::<String>();
+		let quoted = serde_json::to_string(&text).ok()?;
+		format!(
+			"{PROMPT}\n\nThe user requested a different suggestion. Choose another useful follow-up instead of repeating this previous suggestion: {quoted}"
+		)
+	} else {
+		PROMPT.to_owned()
+	};
+	WireText::new(value).ok()
+}
+
+fn answer(
+	status: AgentSampleStatus,
+	turn: &str,
+	request: &str,
+	prompt: &WireText,
+) -> Option<String> {
+	if status.phase != AgentSamplePhase::Ready
+		|| status.request_id.as_ref()?.as_str() != request
+		|| status.prompt.as_ref()? != prompt
+	{
+		return None;
+	}
+	let result = status.answer?;
+	if result.source_turn_id.as_str() != turn {
+		return None;
+	}
+	let text = result.text?.trim().to_owned();
+	(!text.is_empty()).then_some(text)
+}
+
+async fn read_sample(target: &Target) -> Option<AgentSampleStatus> {
+	let api = AgentClient::new(target.owner.profile.clone());
+	let id = target.owner.work.clone();
+	crate::background(async move { api.sample(id).await }).await.ok()?.ok()
+}
+
+fn owns(status: &AgentSampleStatus, target: &Target) -> bool {
+	status.work_id == target.owner.work
+		&& status.thread_id.as_ref().map(WireText::as_str) == Some(target.owner.thread.as_str())
+}
+
+async fn sample(target: &Target, previous: Option<&str>) -> Option<String> {
+	let prompt = prompt(previous)?;
+	let request = crate::request_id();
+	let key = IdempotencyKey::new(&request).ok()?;
+	let work = &target.owner.work;
+	if previous.is_none() {
+		// Reopening an idle chat should reuse a current sample. The runtime
+		// invalidates it after a change to history, settings or account.
+		let current = read_sample(target).await?;
+		if owns(&current, target)
+			&& let Some(original) =
+				current.prompt.as_ref().filter(|p| p.as_str().starts_with(PROMPT))
+		{
+			let id = current.request_id.as_ref()?.clone();
+			let question = original.clone();
+			if current.phase == AgentSamplePhase::Pending {
+				return wait_for_answer(target, id.as_str(), &question).await;
+			}
+			if let Some(text) = answer(current, &target.turn, id.as_str(), &question) {
+				return Some(text);
+			}
+		}
+	}
+	let action = AgentActionDto::GenerateSample {
+		work_id: work.clone(),
+		thread_id: WireText::new(&target.owner.thread).ok()?,
+		prompt: prompt.clone(),
+	};
+	let sender = AgentClient::new(target.owner.profile.clone());
+	let response =
+		crate::background(async move { sender.execute(action, key).await }).await.ok()?;
+	match response {
+		Ok(AgentCommandResponse::Accepted { work_id }) if &work_id == work =>
+			wait_for_answer(target, &request, &prompt).await,
+		_ => None,
+	}
+}
+
+async fn wait_for_answer(target: &Target, request: &str, prompt: &WireText) -> Option<String> {
+	loop {
+		let status = read_sample(target).await?;
+		if !owns(&status, target) || status.request_id.as_ref()?.as_str() != request {
+			return None;
+		}
+		if status.phase != AgentSamplePhase::Pending {
+			return answer(status, &target.turn, request, prompt);
+		}
+		timer(Duration::from_millis(500)).await;
+	}
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Hint {
+	editor: nsh_core::prelude::ElementRef,
+	message: Memo<Option<String>>,
+	height: Signal<f32>,
+	refresh: Signal<u64>,
+	pending: Signal<bool>,
+}
+
+impl Hint {
+	pub fn new(
+		client: Client,
+		focused: Signal<bool>,
+		editor: nsh_core::prelude::ElementRef,
+	) -> Self {
+		let waiting = stored(None);
+		let active = computed(move || target(client, waiting));
+		let cached = signal(None::<(Target, String)>);
+		let refresh = signal(0_u64);
+		let pending = signal(false);
+		let eligible = computed(move || {
+			client.draft.with(String::is_empty)
+				&& !client.composer.composing.get()
+				&& !client.composer.has_attachments_or_references()
+				&& !voice::active(client)
+		});
+		let message = computed(move || {
+			if !eligible.get() {
+				return None;
+			}
+			let owner = active.get()?;
+			cached.with(|v| v.as_ref().filter(|(key, _)| key == &owner).map(|(_, s)| s.clone()))
+		});
+		let hint = Self { editor, message, height: signal(0.), refresh, pending };
+		effect(move || {
+			let next = active.get();
+			refresh.get();
+			pending.set(false);
+			let Some(owner) = next else {
+				cached.set(None);
+				return;
+			};
+			if !eligible.get_untracked() {
+				return;
+			}
+			let previous = message.get_untracked();
+			pending.set(true);
+			spawn(async move {
+				if let Some(text) = sample(&owner, previous.as_deref()).await
+					&& active.get_untracked().as_ref() == Some(&owner)
+				{
+					cached.set(Some((owner, text)));
+				}
+				pending.set(false);
+			});
+		});
+		effect(move || {
+			if focused.get()
+				&& hint.visible()
+				&& !pending.get()
+				&& !client.search.get()
+				&& client.section.get() == crate::Section::Chat
+			{
+				on_key_with(
+					"tab",
+					KeyOptions { when: When::Always, for_focus: true, ..Default::default() },
+					move |_| hint.accept(),
+				);
+			}
+		});
+		hint
+	}
+
+	pub fn visible(self) -> bool {
+		self.message.with(Option::is_some)
+	}
+
+	pub fn height(self) -> f32 {
+		if self.visible() { self.height.get() + super::EDITOR_INSETS } else { 0. }
+	}
+
+	fn accept(self) {
+		if !self.pending.get_untracked()
+			&& let Some(text) = self.message.get_untracked()
+		{
+			self.editor.focus();
+			self.editor.insert_text(text);
+		}
+	}
+
+	fn actions(self) -> View {
+		let button = move |label: &'static str| {
+			view()
+				.role(AccessibilityRole::Button)
+				.label(label)
+				.size(px(24.))
+				.items_center()
+				.justify_center()
+				.cursor_pointer()
+				.rounded(px(5.))
+				.hover(|s| s.bg(rgba(0x8994a935)))
+				.focus_visible(|s| s.bg(rgba(0x6991de55)))
+				.focusable(move || !self.pending.get())
+				.opacity(move || if self.pending.get() { 0.55_f32 } else { 1. })
+		};
+		view()
+			.relative()
+			.flex_row()
+			.items_center()
+			.flex_none()
+			.h(px(20.))
+			.w(px(49.))
+			.child(
+				view()
+					.absolute()
+					.left(px(0.))
+					.right(px(0.))
+					.top(px(2.))
+					.h(px(16.))
+					.rounded(px(5.))
+					.bg(rgba(0x8994a931)),
+			)
+			.child(
+				button("Use suggestion (Tab)").on_press(move || self.accept()).child(
+					text("Tab")
+						.text_size(px(10.5))
+						.font_weight(FontWeight::MEDIUM)
+						.text_color(|| rgb(muted())),
+				),
+			)
+			.child(view().h(px(10.)).w(px(0.5)).bg(rgba(0x8994a96a)))
+			.child(
+				button("Refresh suggestion")
+					.on_press(move || {
+						if !self.pending.get_untracked() && self.message.get_untracked().is_some() {
+							self.refresh.update(|n| *n += 1);
+						}
+					})
+					.child(dynamic(move || {
+						let glyph = view().size(px(12.)).child(icon("reset-cards", 12., muted));
+						if self.pending.get() && !settings::reduced_motion() {
+							glyph.animate_spin()
+						} else {
+							glyph
+						}
+					})),
+			)
+	}
+
+	pub fn overlay(self, input: View) -> View {
+		view().relative().w_full().child(input).child(when(
+			move || self.visible(),
+			move || {
+				let origin = signal(None::<(f32, f32)>);
+				view()
+					.absolute()
+					.left(px(super::TEXT_INSET))
+					.top(px(super::TEXT_TOP))
+					.right(px(super::TEXT_INSET))
+					.on_layout(move |b: &Bounds<Points>| self.height.set(b.size.height.0))
+					.child(
+						text(move || self.message.get().unwrap_or_default())
+							.font_family(settings::font_family)
+							.text_size(px(12.5))
+							.line_height(px(super::LINE_HEIGHT))
+							.text_color(|| rgb(muted()))
+							.number_of_lines(6)
+							// Let the native text engine wrap the action group as one unit.
+							.child(view().w(px(55.)).h(px(16.)).on_layout(
+								move |b: &Bounds<Points>| {
+									origin.set(Some((b.origin.x.0 + 6., b.origin.y.0 + 0.5)))
+								},
+							)),
+					)
+					.child(
+						view()
+							.absolute()
+							.left(move || px(origin.get().unwrap_or_default().0))
+							.top(move || px(origin.get().unwrap_or_default().1))
+							.opacity(move || if origin.get().is_some() { 1_f32 } else { 0. })
+							.child(self.actions()),
+					)
+			},
+		))
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use decodex_protocol::{AgentSampleAnswer, EntityId};
+
+	#[test]
+	fn a_system_notice_after_unsent_input_does_not_request_a_suggestion() {
+		let message = |kind: &str| decodex_protocol::AgentHistoryEntryDto {
+			id: 1,
+			native_source: None,
+			turn_id: None,
+			weather: vec![],
+			receipt: None,
+			activity: None,
+			usage: None,
+			duration_ms: None,
+			kind: kind.into(),
+			text: "read".into(),
+			created_at_micros: 1,
+		};
+		let mut entries = vec![message("assistant"), message("unsent_input"), message("system")];
+		assert!(super::awaiting_action(&entries));
+		entries.push(message("assistant"));
+		assert!(!super::awaiting_action(&entries));
+		entries.push(message("capacity_retry_pending"));
+		assert!(super::awaiting_action(&entries));
+	}
+
+	#[test]
+	fn refresh_bounds_and_quotes_the_previous_suggestion() {
+		let prompt = prompt(Some(&format!("a \"line\"\n{}", "字".repeat(601)))).unwrap();
+		let quoted = prompt.as_str().split_once("previous suggestion: ").unwrap().1;
+		let original = serde_json::from_str::<String>(quoted).unwrap();
+		assert!(original.starts_with("a \"line\"\n"));
+		assert_eq!(original.chars().count(), 600);
+	}
+
+	#[test]
+	fn a_late_or_unrelated_answer_never_enters_the_editor() {
+		let current = prompt(None).unwrap();
+		let status = AgentSampleStatus {
+			work_id: EntityId::new("work").unwrap(),
+			thread_id: Some(WireText::new("thread").unwrap()),
+			request_id: Some(WireText::new("latest").unwrap()),
+			prompt: Some(current.clone()),
+			phase: AgentSamplePhase::Ready,
+			answer: Some(AgentSampleAnswer {
+				source_turn_id: WireText::new("t").unwrap(),
+				response_id: WireText::new("r").unwrap(),
+				text: Some(" Use this. ".into()),
+				input_tokens: None,
+				cached_input_tokens: None,
+				output_tokens: None,
+			}),
+		};
+		assert_eq!(answer(status.clone(), "t", "latest", &current).as_deref(), Some("Use this."));
+		assert!(answer(status.clone(), "other", "latest", &current).is_none());
+		assert!(answer(status.clone(), "t", "old", &current).is_none());
+		assert!(answer(status, "t", "latest", &prompt(Some("Different")).unwrap()).is_none());
+	}
+}

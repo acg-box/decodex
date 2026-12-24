@@ -439,7 +439,7 @@ fn fixture_turns_page(request: &Value, history: &Value) -> Value {
 	serde_json::json!({"data":turns,"nextCursor":null})
 }
 
-fn assert_agent_resume(params: &Value, thread: &str, summary: bool, board_default: bool) {
+fn assert_agent_resume(params: &Value, thread: &str, summary: bool) {
 	let endpoint = &params["config"]["mcp_servers.decodex"]["url"];
 
 	assert!(endpoint.as_str().is_some_and(|url| url.starts_with("http://127.0.0.1:")));
@@ -455,9 +455,6 @@ fn assert_agent_resume(params: &Value, thread: &str, summary: bool, board_defaul
 		}
 	});
 
-	if board_default {
-		expected["config"]["features.multi_agent_v2.enabled"] = true.into();
-	}
 	if summary {
 		expected["initialTurnsPage"] =
 			serde_json::json!({"limit":1,"sortDirection":"desc","itemsView":"summary"});
@@ -940,10 +937,7 @@ async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agen
 
 	assert_eq!(ordinary["config"]["mcp_servers.decodex"]["disabled_tools"], private);
 
-	let common_instructions = ordinary["developerInstructions"].as_str().unwrap();
-
-	assert!(!common_instructions.contains("RAGFlow"));
-	assert!(!common_instructions.contains("assistant_memory"));
+	assert!(ordinary.get("developerInstructions").is_none());
 
 	let assistant = agent
 		.store
@@ -964,17 +958,25 @@ async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agen
 
 	let personal_instructions = personal["developerInstructions"].as_str().unwrap();
 
-	assert!(personal_instructions.starts_with(common_instructions));
+	assert!(personal_instructions.starts_with(INSTRUCTIONS));
 	assert!(personal_instructions.contains("RAGFlow"));
 
-	let project_context = agent.turn_application_context(&project, "project-thread").await.unwrap();
-	let assistant_context =
-		agent.turn_application_context(&assistant, "assistant-thread").await.unwrap();
+	let (chat, evidence) = agent.dispatch_input(&project, "Discuss", &[], false).await.unwrap();
 
-	assert_eq!(project_context["decodex_agent_skills"], assistant_context["decodex_agent_skills"]);
-	assert_eq!(project_context["decodex_agent_skills"]["kind"], "application");
+	assert_eq!(chat["additionalContext"], serde_json::json!({}));
+	assert!(evidence.is_empty());
 
-	let skills = project_context["decodex_agent_skills"]["value"].as_str().unwrap();
+	let mut assistant = assistant;
+
+	assistant.codex_thread_id = Some("assistant-thread".into());
+
+	let (personal_turn, _) = agent.dispatch_input(&assistant, "Discuss", &[], false).await.unwrap();
+	let context = &personal_turn["additionalContext"];
+
+	assert_eq!(context["decodex_agent_work"]["kind"], "application");
+	assert_eq!(context["decodex_agent_skills"]["kind"], "application");
+
+	let skills = context["decodex_agent_skills"]["value"].as_str().unwrap();
 
 	assert!(skills.contains("Use Elephant-Goldfish (EGM)") && skills.contains("Use Archify"));
 	assert!(
@@ -1009,12 +1011,13 @@ async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agen
 		iter::from_fn(|| sent.try_recv().ok()).find(|r| r["method"] == "thread/start").unwrap();
 
 	assert_eq!(request["params"]["config"]["mcp_servers.decodex"]["disabled_tools"], private);
-	assert_eq!(request["params"]["developerInstructions"].as_str(), Some(common_instructions));
+	assert!(request["params"].get("developerInstructions").is_none());
 
 	let turn =
 		iter::from_fn(|| sent.try_recv().ok()).find(|r| r["method"] == "turn/start").unwrap();
 
-	assert_eq!(turn["params"]["additionalContext"]["decodex_agent_skills"]["value"], skills);
+	assert_eq!(turn["params"]["additionalContext"], serde_json::json!({}));
+	assert_eq!(turn["params"]["input"][0]["text"], "Inspect another project");
 
 	let other = agent.store.get_agent_work_item("other-project".into()).await.unwrap();
 
@@ -1024,6 +1027,60 @@ async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agen
 			.await
 			.is_err()
 	);
+}
+
+#[tokio::test]
+async fn assistant_tools_limit_team_receipts_and_agent_details() {
+	let (mut agent, _sent, _directory) = fixture().await;
+
+	agent
+		.store
+		.create_assistant(AgentCoordinator::new_conversation_work("assistant").unwrap())
+		.await
+		.unwrap();
+	agent.enqueue_user_message("assistant", "start", "Create Sage for reviews.").await.unwrap();
+	agent.wake_pending().await.unwrap();
+
+	let owner = agent.store.get_agent_work_item("assistant".into()).await.unwrap();
+	let context = agent.work_tool(&owner, "work_read", &serde_json::json!({})).await.unwrap();
+	let create = serde_json::json!({"commandId":"create","command":{
+		"operation":"create_agent","agent_id":"sage","name":"Sage",
+		"instructions":"Review proposals.","project_id":null,
+		"authority_event_id":context["decisionEvents"][0]["eventId"]
+	}});
+	let created = agent.assistant_tool(&owner, "assistant_manage", &create).await.unwrap();
+
+	assert!(created["execution"].is_string());
+
+	let team = serde_json::json!({"commandId":"team","command":{"operation":"put_team","team":{
+		"id":"reviews","name":"Reviews","project_id":null,
+		"members":[{"agent_id":"sage","responsibility":"Review proposals."}]
+	}}});
+	let recorded = agent.assistant_tool(&owner, "assistant_manage", &team).await.unwrap();
+
+	assert_eq!(recorded, serde_json::json!({"recorded":true}));
+
+	let assistant =
+		agent.assistant_tool(&owner, "assistant_read", &serde_json::json!({})).await.unwrap();
+	let work = agent.work_tool(&owner, "work_read", &serde_json::json!({})).await.unwrap();
+
+	assert_eq!(
+		assistant["agents"],
+		serde_json::json!([{"id":owner.id,"name":owner.title},{"id":"sage","name":"Sage"}])
+	);
+	assert_eq!(work["agents"], assistant["agents"]);
+	assert_eq!(work["nativeIdentity"]["threadId"], owner.codex_thread_id.unwrap());
+	assert!(assistant["assistant"]["wakes"].is_array());
+
+	// A later message cannot turn a pending delegation into a user-created Agent.
+	agent.enqueue_user_message("sage", "followup", "Review the catering quote.").await.unwrap();
+
+	let delegated = agent.store.get_agent_work_item("sage".into()).await.unwrap();
+	let thread = agent.work_thread_params(&delegated).await.unwrap();
+
+	assert_eq!(thread["threadSource"], "decodex_assistant");
+
+	assert_eq!(thread["developerInstructions"], INSTRUCTIONS);
 }
 
 #[tokio::test]
@@ -1329,7 +1386,7 @@ async fn serve_fixture(server_io: DuplexStream, history: Value, sent: UnboundedS
 				serde_json::json!({"cwd":configured["cwd"],"thread":{"id":id,"turns":if request["params"]["excludeTurns"] == true { serde_json::json!([]) } else { history[id]["thread"]["turns"].clone() }},"model":configured["model"],"reasoningEffort":configured["reasoningEffort"]})
 			},
 			Some("config/read") =>
-				serde_json::json!({"config":{"features": history.get("_features"),"desktop":{"projectlessWorkspaceRoot":history.get("_chatRoot").cloned().unwrap_or_else(|| serde_json::json!(chat_root.path()))}}}),
+				serde_json::json!({"config":{"features": history.get("_features"),"agents":history.get("_agents"),"desktop":{"projectlessWorkspaceRoot":history.get("_chatRoot").cloned().unwrap_or_else(|| serde_json::json!(chat_root.path()))}}}),
 			Some("thread/start") => {
 				threads += 1;
 
@@ -1395,7 +1452,7 @@ async fn unloaded_thread_resumes_exact_identity_without_new_thread() {
 	assert_eq!(resumes.len(), 1);
 	assert_eq!(resumes[0]["params"]["threadId"], serde_json::json!(original.codex_thread_id));
 
-	assert_agent_resume(&resumes[0]["params"], "opaque thread/1", true, true);
+	assert_agent_resume(&resumes[0]["params"], "opaque thread/1", true);
 }
 
 #[tokio::test]
@@ -2136,7 +2193,7 @@ async fn resolving_prerequisite_releases_authorized_unbound_worker_once() {
 	let agent = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
 	let event = coordinator
 		.store
-		.list_agent_events_for_turn(agent.active_turn_id.clone().unwrap(), 100)
+		.list_agent_events_for_turn(agent.id.clone(), agent.active_turn_id.clone().unwrap(), 100)
 		.await
 		.unwrap()
 		.into_iter()
@@ -2190,7 +2247,7 @@ async fn explicit_user_reply_resolves_worker_decision_without_rewriting_old_evid
 	let agent = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
 	let event = coordinator
 		.store
-		.list_agent_events_for_turn(agent.active_turn_id.clone().unwrap(), 100)
+		.list_agent_events_for_turn(agent.id.clone(), agent.active_turn_id.clone().unwrap(), 100)
 		.await
 		.unwrap()
 		.into_iter()
@@ -2210,7 +2267,7 @@ async fn explicit_user_reply_resolves_worker_decision_without_rewriting_old_evid
 	let agent = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
 	let user = coordinator
 		.store
-		.list_agent_events_for_turn(agent.active_turn_id.clone().unwrap(), 100)
+		.list_agent_events_for_turn(agent.id.clone(), agent.active_turn_id.clone().unwrap(), 100)
 		.await
 		.unwrap()
 		.into_iter()
@@ -2313,8 +2370,9 @@ async fn independent_workers_queue_then_wake_and_continue_same_identity() {
 	}
 
 	assert_eq!(starts.len(), 6);
+	assert_eq!(starts[0]["params"]["additionalContext"], serde_json::json!({}));
 	assert_eq!(
-		starts[0]["params"]["additionalContext"]["decodex_agent_skills"]["kind"],
+		starts[3]["params"]["additionalContext"]["decodex_agent_work"]["kind"],
 		"application"
 	);
 
@@ -2572,10 +2630,12 @@ async fn nested_managers_own_their_inbox_tools_and_workspace_directory() {
 		let manager = index != 3;
 
 		assert_eq!(start["params"]["config"]["mcp_servers.decodex"].is_object(), manager);
-		assert_eq!(
-			start["params"]["developerInstructions"],
-			if manager { INSTRUCTIONS } else { COORDINATION }
-		);
+		let expected = match index {
+			0 | 4 => None,
+			3 => Some(COORDINATION),
+			_ => Some(INSTRUCTIONS),
+		};
+		assert_eq!(start["params"]["developerInstructions"].as_str(), expected);
 	}
 
 	assert_eq!(
@@ -3131,7 +3191,8 @@ async fn steer_uses_exact_running_turn_and_never_starts_a_second_turn() {
 	assert!(agent.steer_work("agent", &turn, "steer-command", "Supplement", &[]).await.is_err());
 	assert!(sent.try_recv().is_err());
 
-	let receipts = agent.store.list_agent_events_for_turn(turn.clone(), 100).await.unwrap();
+	let receipts =
+		agent.store.list_agent_events_for_turn("agent".into(), turn.clone(), 100).await.unwrap();
 
 	assert!(
 		receipts.iter().any(|e| e.event_kind == "user_message" && e.payload.contains("Supplement"))
@@ -4779,7 +4840,7 @@ async fn missed_native_active_turn_recovery_rejects_reverted_readback() {
 			);
 
 			if request["method"] == "thread/resume" {
-				assert_agent_resume(&request["params"], "opaque thread/1", false, false);
+				assert_agent_resume(&request["params"], "opaque thread/1", false);
 			}
 		}
 	}

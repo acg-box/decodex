@@ -3,47 +3,66 @@ type: Reference
 title: "Project, Agent and Work coordination"
 description: "Local work ownership, native conversation dispatch, explicit branches and recovery."
 tags: ["decodex", "architecture"]
+verified:
+  - by: openwiki/0.11.0
+    at: 2026-12-24T03:37:01.750Z
 sources:
-  - id: openwiki-source-bf03f317e64cfefd11f6ea83
-    resource: repo://apps/decodex-gpui/src/agent_attached_branches.rs
-  - id: openwiki-source-d9c9b48c73ee4a2adc90f01c
-    resource: repo://apps/decodex-gpui/src/agent_collaboration_cases.rs
-  - id: openwiki-source-48758ba7d154c82885281d2c
-    resource: repo://apps/decodex-gpui/src/agent_composer.rs
-  - id: openwiki-source-c76550e85b25876b339f9255
-    resource: repo://apps/decodex-gpui/src/agent_context_settings.rs
-  - id: openwiki-source-6f69523179c5058ea4906b5f
-    resource: repo://apps/decodex-gpui/src/agent_detail.rs
-  - id: openwiki-source-5eddd1d872eed61f8ba7e703
-    resource: repo://apps/decodex-gpui/src/agent_draft_storage.rs
-  - id: openwiki-source-1e0b3343cd024646618a1f95
-    resource: repo://apps/decodex-gpui/src/agent_native_agents.rs
-  - id: openwiki-source-5e245e8cc4db92f2dbe2ba47
-    resource: repo://apps/decodex-gpui/src/agent_prompt_fork.rs
-  - id: openwiki-source-c222de0005be9c363ba17232
-    resource: repo://apps/decodex-gpui/src/agent_relation_canvas.rs
-  - id: openwiki-source-5da2f5dd568514f1f464d177
-    resource: repo://apps/decodex-gpui/src/agent_surface.rs
-  - id: openwiki-source-1849030b658783d8ea0855b0
-    resource: repo://apps/decodex-gpui/src/agent_timeline_receipts.rs
-  - id: openwiki-source-0d053d4de2f668168f982629
-    resource: repo://apps/decodex-gpui/src/agent_usage_evidence.rs
-  - id: openwiki-source-f339a4d1910db63ca305c2df
-    resource: repo://apps/decodex-gpui/src/assistant_settings.rs
+  - id: openwiki-source-10d75baaa70fb73da48a3517
+    resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-aaad73c239fc171e8ea938fb
+    resource: repo://apps/decodex-client/src/composer/voice.rs
+  - id: openwiki-source-089416ff3a3d14ee079fa032
+    resource: repo://apps/decodex-client/src/drafts.rs
+  - id: openwiki-source-eb88c17a8448e5b1e983d1fb
+    resource: repo://apps/decodex-client/src/prompt.rs
+  - id: openwiki-source-a3724d960bbabd58038454ae
+    resource: repo://apps/decodex-client/src/prompt/recovery.rs
+  - id: openwiki-source-db677a1a49d79aa582cd4f1f
+    resource: repo://apps/decodex-client/src/settings/agents.rs
+  - id: openwiki-source-f1814041f71d2891eea4256e
+    resource: repo://apps/decodex-client/src/settings/memory.rs
+  - id: openwiki-source-35e85a1805673e76fe8570af
+    resource: repo://apps/decodex-client/src/tabs.rs
+  - id: openwiki-source-13f56920aebe772809cff1b1
+    resource: repo://apps/decodex-client/src/tabs/branches.rs
+  - id: openwiki-source-50df2bd2763e6d30f1a5eb4b
+    resource: repo://apps/decodex-client/src/timeline/delivery.rs
+  - id: openwiki-source-784acef896096825c555f092
+    resource: repo://apps/decodex-client/src/timeline/process.rs
+  - id: openwiki-source-471604eaa6ea219a765af16a
+    resource: repo://apps/decodex-client/src/work.rs
+  - id: openwiki-source-ebf3e73ff3bc2c3e321e6795
+    resource: repo://apps/decodex-client/src/work/context.rs
+  - id: openwiki-source-7c62754dd8954a85c75c4d47
+    resource: repo://apps/decodex-client/src/work/evidence.rs
+  - id: openwiki-source-2c3d8796cca8357bf6d0be34
+    resource: repo://apps/decodex-client/src/work/exchanges.rs
+  - id: openwiki-source-2abe084d20cbd637b45a6b3f
+    resource: repo://apps/decodex-client/src/work/graph.rs
+  - id: openwiki-source-5c6a67850ae4e9439aabbf3f
+    resource: repo://apps/decodex-client/src/work/overview.rs
+  - id: openwiki-source-d3150ae619c8c781abd42785
+    resource: repo://apps/decodex-client/src/work/relations/data.rs
+  - id: openwiki-source-18f223c7492649048835802f
+    resource: repo://apps/decodex-client/src/work/relations/data/calls.rs
+  - id: openwiki-source-6a49e92963dfdd9773ae23eb
+    resource: repo://apps/decodex-client/src/work/relations/data/reviews.rs
+  - id: openwiki-source-3c793186ffb048f2ac143ef8
+    resource: repo://apps/decodex-client/src/work/usage.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-d0b9aaf952250307abc4342e
     resource: repo://crates/decodex-codex/src/app_server_client/archive.rs
   - id: openwiki-source-2b08587e9b26e203156110c8
     resource: repo://crates/decodex-codex/src/app_server_client/context_preferences.rs
+  - id: openwiki-source-05eed4188305f36a07538b31
+    resource: repo://crates/decodex-codex/src/app_server_client/provider_recovery.rs
   - id: openwiki-source-787f8ad27b8519fbed2bd039
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
   - id: openwiki-source-69e9fd7efd8c3cd616184e27
     resource: repo://crates/decodex-components/src/ragflow_service.rs
   - id: openwiki-source-991553c8d747a54ecf5a9376
     resource: repo://crates/decodex-core/src/work.rs
-  - id: openwiki-source-caeefdea0805519b59a469aa
-    resource: repo://crates/decodex-protocol/src/desktop_drafts.rs
   - id: openwiki-source-0d29990b5fd295fa89a495ad
     resource: repo://crates/decodex-protocol/src/model_catalog.rs
   - id: openwiki-source-4a57fba4bea69171318c6323
@@ -52,6 +71,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs
   - id: openwiki-source-725813d500ec103482924456
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs
+  - id: openwiki-source-e0466f2ae5f26ee2e692aa61
+    resource: repo://crates/decodex-runtime/src/agent_collaboration_detail.rs
+  - id: openwiki-source-720a745d503e0e60ebcad0c5
+    resource: repo://crates/decodex-runtime/src/agent_detail.rs
   - id: openwiki-source-c75093d19a3bc72db5836102
     resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-1477615a268800361379ce21
@@ -86,18 +109,16 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests/external_context.rs
   - id: openwiki-source-a7b97dd347fbe2f630692d12
     resource: repo://crates/decodex-runtime/src/agent/tests/native_agent_wake.rs
-  - id: openwiki-source-64d7588c1af50398568a792e
-    resource: repo://crates/decodex-runtime/src/agent/timeline.rs
   - id: openwiki-source-4f59431f3f6264a65208bdcb
     resource: repo://crates/decodex-runtime/src/agent/work_delivery.rs
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
     resource: repo://crates/decodex-runtime/src/agent/work.rs
   - id: openwiki-source-3c62f617dc1d15daed2c93e4
     resource: repo://crates/decodex-runtime/src/application_collaboration.rs
+  - id: openwiki-source-1c07102453cc988039a8b045
+    resource: repo://crates/decodex-runtime/src/application_workspace.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
     resource: repo://crates/decodex-runtime/src/application.rs
-  - id: openwiki-source-c29d70b5569f29b7122f2f6b
-    resource: repo://crates/decodex-runtime/src/native_agents.rs
   - id: openwiki-source-58c0167d31c3e40dc89591ab
     resource: repo://database/src/agent_fork.rs
   - id: openwiki-source-51332b5dcd4b194b62fec905
@@ -118,45 +139,52 @@ sources:
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-d1279ad243eb550afec4d0e6
     resource: repo://database/src/guardian_settings.rs
-  - id: openwiki-source-2b705b409434252a7417e708
-    resource: repo://database/src/usage_evidence_tests.rs
   - id: openwiki-source-8c78df4b382026886ac50894
     resource: repo://database/src/usage_evidence.rs
-  - id: openwiki-source-28af4781ad8d9558410630da
-    resource: repo://database/src/works.rs
   - id: openwiki-source-4e05748daab41d1c9c2f54dd
     resource: repo://database/src/works/collaboration.rs
   - id: openwiki-source-c0eb738b42368debe7ef7545
     resource: repo://database/src/works/commands.rs
-generated: { by: "codex", at: "2026-12-20T03:00:36.006Z" }
-verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-21T05:39:46.595Z
+  - id: openwiki-source-0e690ee673d43111221d6483
+    resource: repo://database/src/works/inputs.rs
+  - id: openwiki-source-993fc7fa9d6870e54b748c0b
+    resource: repo://database/src/works/overview.rs
+  - id: openwiki-source-ef655db470795fec43774e80
+    resource: repo://database/src/works/plans.rs
+  - id: openwiki-source-49a8a05d0b5e9139b2c52469
+    resource: repo://database/src/works/tests/plans.rs
+  - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
+    resource: repo://database/src/works/tests/review.rs
+generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
 ---
 
 # Project, Agent and Work coordination
 
 Project, Agent and Work are separate durable objects. An Agent has one current native conversation. Assistant and Project Lead are responsibilities of an existing Agent. The user can work directly with the Project Lead from discussion through delivery. One Agent can own Work in several Projects. There is no fixed L0/L1/L2 hierarchy or mandatory personal router.
 
-The [accepted contract](../decisions/project-agent-work.md) defines the shared vocabulary and minimum state rules. The default model tools are `work_read` and `work_manage`. The user can create persistent Agents directly. A selected Assistant can also create independent persistent Agents under an exact delivered user delegation. Native Codex supplies bounded Subagents; Decodex does not create a second temporary executor. The former managed-worker creation, continuation, dependency and goal tools have no descriptors or dispatch handlers. They use the ordinary unknown-tool refusal. Durable conversation records preserve native history.
+The [accepted contract](../decisions/project-agent-work.md) defines the shared vocabulary and state rules. A user can create a persistent Agent. The selected Assistant can do so under an exact, delivered user delegation. Native Codex owns temporary Subagents and their execution. The persistent owner decides whether their evidence meets the requirements.
 
 ## Owners and flow
 
 The accepted [Assistant lifecycle design](../decisions/assistant-lifecycle.md) extends this model with delegated persistent-Agent management, optional RAGFlow Memory and fresh native contexts behind one Agent identity. The implementation reuses the existing Work, Collaboration and Inbox owners. Lightweight teams group existing Agents and responsibilities; membership grants no private-history access. Independent wakes retain their own due times. Assistant is built in and always available from the sidebar. Its first use creates an idle independent Agent and selects its role in one transaction. It does not submit a first message. Give it continuing instructions in chat. The optional RAGFlow component uses Install, Update and Uninstall. Installation prepares the service and account. The model form accepts one shared OpenAI-compatible Base URL and optional API key, plus separate extraction and embedding model IDs. Save verifies both APIs and initializes Memory automatically. There is no separate Connect action.
 
-Only the selected personal Assistant receives `assistant_read`, `assistant_manage`, `assistant_memory` and the Assistant-specific instructions when a native context is created. Ordinary project Agents retain the common Work tools and coordination instructions. Back-end checks also reject Assistant-tool calls from other Agents. Existing native conversations retain their original declarations; a local tool revision does not replace a conversation or discard its history.
+Ordinary chat uses the native Codex instructions. New manager threads expose `work_read` and `work_manage` for explicit work. The service adds role instructions for the personal Assistant, an initial delegation or a parent assignment. Only the selected Assistant receives `assistant_read`, `assistant_manage`, `assistant_memory` and personal context. The service checks that role again at use. Existing threads keep their declarations. Saving a reply as Work alone leaves the next ordinary message unchanged.
 
 New Assistant Memory connections learn from completed public dialogue automatically. Bounded recall supplies relevant personal evidence to the Assistant through native untrusted `additionalContext`. Project Agents receive neither this memory context nor its connection. See the [Assistant lifecycle](../decisions/assistant-lifecycle.md#optional-ragflow-knowledge-and-memory) for extraction, scope and failure behavior.
 
-The desktop sends typed commands to the service. SQLite owns Project membership, Agent responsibilities, Work requirements, holds, Results, assessments and Collaboration Requests. Codex owns native threads, turns, Subagents, messages, waits, context, Goals, permissions and enforcement. Work commands persist business decisions; they do not spawn or message native helpers.
+The desktop sends typed commands to the service. SQLite owns Projects, Agent responsibilities, Work requirements, holds, Results, assessments and Collaboration Requests. The local service can save Assistant settings, schedule or cancel future duties and update review details while the native host is unavailable. Creating a delegated Agent needs the live coordinator. Codex owns threads, turns, Subagents, messages, waits, context, Goals, permissions and enforcement.
 
 A new independent conversation can derive its initial settings from its actual first pending user input. An Assistant is not required. Explicit model and compatible effort choices are retained. If a complete catalog omits the selected model or shows an elapsed retirement deadline, creation uses its explicit default when available. The normal model workflow describes this [retirement policy](../workflows/models-and-settings.md#unavailable-models-and-speed). A bound conversation or uncertain native effect never uses this bootstrap path. After native creation, Decodex materializes the thread name before Project reconciliation.
 
 Several independent conversations can share one admitted native process. Each Agent attaches only after that process has created or resumed its exact native thread. The binding preserves the process account, generation and live-owner fences; Project membership alone grants no process authority.
 
-A Work has one accountable Agent, immutable requirements revisions and explicit completion criteria. The owner can perform it directly or use native helpers. `work_read` supplies current scoped evidence. `work_manage` uses a stable command ID and exact content for retries. The service verifies authority from the actual delivered user decision, then applies the command transactionally. A contributor's request is application evidence, not a new user instruction.
+A Work has one accountable Agent, immutable requirements revisions and explicit completion criteria. Use `work_read` to page through authorized headers or inspect one outcome. Shared Assistant headers give access to the selected summary fields only. Use `work_manage` with a stable command ID and the same content for retries. The service checks authority and saves the result transactionally. A peer request carries no user authority.
+
+An Agent can propose a [Work plan](../workflows/work-review-and-reuse.md) with `work_manage`. The proposal creates no assignments. The user can dismiss it, save its outcomes and required inputs, or start the plan. Starting a saved plan checks the current project and instructions. Dispatch uses the existing inbox and checks pauses and required inputs again. A native Codex turn plan describes the current turn and cannot start a Work plan.
 
 The evidence chain is Work -> requirements -> issued instruction -> execution -> Result -> assessment. Native evidence keeps exact thread, turn and item identities. Mutable files keep their digest and execution-directory boundary. Identity checks establish provenance; the owner still judges whether the Result meets the requirements. Native completion, transport delivery, acceptance, a Guardian Review and a read receipt do not complete Work.
+
+Follow [Review and reuse Work](../workflows/work-review-and-reuse.md) to keep an accepted answer, check an input against its source and record what happened later.
 
 A Lead can select the installed original [EGM workflow](../integrations/elephant-goldfish.md) when an independent design review is useful. It uses fresh native reviewers and preserves the original user decision gates. Installing EGM does not start a review or create a separate executor.
 
@@ -184,17 +212,19 @@ Questions first stay within the assignment and existing authority. A Subagent us
 
 ## Native child model metadata
 
-The existing child composer and **Started agent** relationship detail show the child's native model and reasoning effort. A `Thread` observation supplies the current configured values when loaded, or the latest persisted values otherwise. These values are not per-turn execution telemetry. Missing values stay Unknown; Decodex does not substitute the parent's settings.
+Select a native child in the graph or its context view to inspect its last reported model and reasoning effort. Missing values stay unknown. These are thread settings. They cannot establish what ran on a particular turn. The context panel shows the current review assignment next to the child’s thread name. Use the same agent number in the graph to match the two.
 
 Native activity detail keeps a separate creation record. `subAgentActivity` model and effort are resolved creation settings and use **Created with**. Legacy collaboration metadata describes requested settings and uses **Spawn requested**. This presentation preserves native permission and speed ownership and adds no execution request. The retained contract and qualification limits are in `retained_desktop_feedback.child_model_metadata` in the [contract catalog](../../automations/upstream/retained-contracts.json).
 
 ## Read-only collaboration evidence and usage
 
-The existing collaboration history shows locally retained answers beside their exact native question. The join uses the Agent, native thread and question ID. A reply receipt can prove saved text, acknowledged delivery and the receiving turn's terminal outcome. None of these facts resolves the question or completes Work. A reply made through another client can lack a retained body; a question tombstone then remains an unknown disposition rather than an invented answer.
+Select a connection to see each interaction in order. **Show sources** gives the native event, turn and item. A completed turn points from the child back to the parent. A compact send can omit the message text. **Show latest reply** reads the verified child’s most recent public reply on demand. It can come from a different turn. The client never uses it to fill in a missing sent message.
+
+Open collaboration history to inspect a retained question and its answer. The join uses the Agent, native thread and question ID. The UI distinguishes saved answers and delivery. A receipt or a finished receiving turn cannot establish resolution. An answer from another client can leave a question without a locally recorded body.
 
 Independent contribution history uses the request and immutable instruction identities. A repair creates another cycle. Earlier cycles keep their own sources and do not borrow the current cycle's acceptance or owner assessment. Native admission observations append evidence in the existing inbox without rewriting the original request or waking an Agent. The display adds no automatic escalation or acceptance policy.
 
-**Actual usage** in Agent preferences and Work details reads retained native turn receipts. Agent totals count each Agent/thread/turn identity once across retained bindings. Work includes exact Result, native delivery and peer admission references across retained requirements. Several recorded Work references make a turn shared; that turn is excluded from linked-turn totals. A linked turn can also contain other activity. Missing receipts and unobserved native-child usage remain unknown.
+Expand **Recorded usage** in the Agent inspector or the Work detail. Agent totals count each Agent, native thread and turn once. Work uses exact Result, native delivery and peer admission references across retained requirements. A turn referenced by several outcomes appears as shared and is excluded from the linked totals for any one Work. Missing receipts and unobserved child usage remain unknown.
 
 The reader sums known whole-turn input and output deltas, and separately sums recorded native duration. It does not sum cumulative thread counters or convert provider amounts into a bill. Recorded durations can overlap and are not Work elapsed time. Bounded source examples identify the underlying turns; the aggregate still covers all retained matching receipts. See the [qualification limits](../testing/upstream-acceptance-boundaries.md#selected-read-only-views).
 
@@ -202,7 +232,7 @@ The reader sums known whole-turn input and output deltas, and separately sums re
 
 Work, instructions, inbox delivery, requirements, Results, assessments and command receipts survive restart. A retry with the same command ID and exact content returns its committed receipt before mutable external evidence is checked again. Unknown native effects are reconciled from exact history. No missing acknowledgment authorizes replay, a second spawn or optimistic completion.
 
-Changes preserve earlier instructions and Results. An old Result cannot complete a newer requirements revision. A hold blocks new Decodex contributions and completion. It does not roll back or automatically stop an already-running native action, Goal or child. Native interruption remains native-owned.
+Changes preserve earlier instructions, Results and accepted assessments. A revised Work can use an earlier Result only after an explicit reuse decision. Required inputs must still match their checks when the owner completes the Work. A user pause blocks new contributions and completion. Clearing the pause preserves any independent blocker. Running native actions, Goals and children continue unless interrupted through Codex.
 
 Ordinary input resumes the retained native conversation. A newer local tool revision alone does not replace it. The selected Assistant can renew at a safe input boundary through a fresh native thread. Its stable Agent, Work and Inbox remain unchanged; exact previous native contexts remain readable.
 
@@ -214,7 +244,7 @@ The existing inbox owns Decodex user input, async answers and peer application e
 
 Native user queues remain native-owned. They do not carry all local dependency, account, application-evidence and delivery semantics. A future queue cutover would need explicit reconciliation of uncertain admission before any pending input moves. No such cutover is part of this implementation.
 
-The native context preference panel still edits `features.retain_client_tool_outputs`. Recorded application instructions can request bounded retention for `work_instruction`; wake and retry evidence does not request it. Native retention does not replace durable Work records or their owner.
+**Retain marked tool outputs** in Context defaults edits the native `features.retain_client_tool_outputs` preference. A recorded `work_instruction` can request bounded retention. Wake events and capacity retries stay transient. The SQLite record remains authoritative even if Codex drops an output during compaction.
 
 ## Archive synchronization
 
@@ -224,11 +254,11 @@ The reader orders native pages by update time and stops when it finds every requ
 
 Archive observations refresh in the background on a five-second interval. Only one refresh runs at a time within a native process generation; a changed set of bindings can request an earlier refresh. Work snapshots use confirmed observations without waiting for the native read. A new process starts with no inherited observations, and a late result from an earlier process cannot replace them. The service does not write a second archive flag into SQLite.
 
-The active snapshot supplies the work list and relationship graph. Every positively confirmed archived conversation is hidden, including root Agents. Filtering removes incident relationships, pending-event entries and context references from the view. Hidden conversation records leave the active Project view. Live children of a hidden parent remain visible as independent roots in this projection. Stored work and the original hierarchy remain intact. A later positive active observation restores visibility without an application restart.
+The active snapshot supplies the conversation list and the Agents graph. The [Work map](desktop-workspace.md) reads saved goals and their required inputs separately, on demand. Every positively confirmed archived conversation is hidden, including root Agents. Filtering removes incident relationships, pending-event entries and context references from the view. Hidden conversation records leave the active Project view. Live children of a hidden parent remain visible as independent roots in this projection. Stored work and the original hierarchy remain intact. A later positive active observation restores visibility without an application restart.
 
-A confirmed archive also ends local pending interactions. The service discards user input that never reached native dispatch, cancels pending capacity retries, retires old questions and request notices, and clears scheduled checks. It retains sent history, claimed delivery receipts and Work records. Native archive notifications, positive catalog observations and an archived resume rejection use the same cleanup. Restoration does not revive the discarded input. The desktop removes failed-message retry records for that exact conversation and stops voice input when the archived conversation owns the call while keeping the current editor.
+A confirmed archive ends local pending interactions. The service discards user input that never reached dispatch, cancels pending capacity retries, retires old questions and notices, and clears scheduled checks. It retains sent history, claimed delivery receipts and Work records. Native notifications, positive catalog observations and an archived resume rejection use the same cleanup. Restoring a conversation does not resend discarded input. The desktop removes the archived conversation from active navigation, hides retry controls and ends voice capture owned by that conversation. Archive preserves its saved draft.
 
-Native child lists explicitly include all providers and exclude archived threads. Only a complete valid list replaces the previous list. When a child leaves that list, the desktop saves its draft and closes its affected tabs. Removal of one local owner clears only that owner's child state. Other open conversations keep their connection, input and view state.
+The graph reads native descendants for each exact conversation. It bounds discovery to ten pages and tracks results by owner and thread. The Side chats strip uses a separate set of local branch receipts. Native Subagent activity does not create a local branch tab.
 
 An unused local draft has no native archive state. Use the explicit service-owned cleanup command in [Commands and validation](../operations/commands-and-validation.md#discard-an-unused-local-draft). The service rejects cleanup when the target contains real work or references.
 
@@ -236,7 +266,7 @@ An unused local draft has no native archive state. Use the explicit service-owne
 
 Deletion starts from an archived conversation. The service freezes the exact current native thread and its earlier Assistant contexts before it sends native delete requests. It deletes every recorded context, confirms native absence after uncertain replies, then purges local conversation content. A partial failure remains in the Archive list for retry. A repeated request uses the same frozen identities; it does not delete an unrelated conversation.
 
-The local purge removes inbox text, partial outputs, usage, context revisions, pending questions and other conversation state. Only content-free completion receipts remain. Independent Work and its Results retain their own ownership; a referenced Agent identity can remain as an anonymous resolved record. The desktop removes the deleted conversation's drafts and cached transcript.
+The local purge removes inbox text, partial outputs, usage, context revisions, pending questions and other conversation state. It keeps content-free completion receipts. Independently owned Work and Results survive. An Agent identity needed by those records can remain as an anonymous resolved record. On confirmation the desktop removes the matching drafts and transcript state, including stale references in other drafts.
 
 Deleting the selected Assistant conversation preserves its stable identity, configuration and learned RAGFlow Memory. It clears the native binding and returns the Assistant to an empty idle conversation. Archive continues to retain history and does not have deletion semantics.
 
@@ -254,13 +284,17 @@ A user can create a native branch before an input, after its completed turn, or 
 
 Decodex reserves a new local work item before the native request. It saves the acknowledged native ID before a separate history read. A lost creation reply stays uncertain and cannot authorize another fork. Recovery of a known ID validates its exact source boundary and expected visible history without starting a model turn. An attached child starts with no visible turns; native inference still retains the reviewed parent context. The saved source turn IDs remain provenance for the branch boundary.
 
+If Codex reports that the saved provider is missing, review the provider names before you choose **Create fork**. Decodex checks the native thread and configuration again. A change to the default alone does not start recovery. A policy conflict keeps the conversation read-only. You can start a new chat or contact your administrator. Failed input stays unsent until you choose what to do with it.
+
 An ordinary branch is an independent user-created conversation. An attached branch keeps its exact source Agent as its local parent. It is a persistent Agent conversation, not a native Subagent. Both forms keep the source role, Project association and recorded tool version. It does not copy pending inbox work or dependency edges. An acknowledged fork has an explicit ownership record that permits it to use the source process. Independent Agents do not gain that authority from an old parent identifier. A branch does not create another Assistant or silently upgrade native tools.
 
-Before-input branches use the existing canonical input and draft handback owner. After-turn branches do not prefill the selected input. They preserve the source draft and copy its ordinary composer text, attachments and references into the new branch. The **Side chats** list shows retained Decodex creation receipts, including unresolved outcomes. Opening a ready branch uses the existing conversation controls and preserves the source draft. Closing a tab keeps the branch; native Codex owns archive, restore and parent-deletion safeguards. See [conversation recovery](../workflows/conversations-and-recovery.md) for the user actions and uncertain-result behavior.
+Before-input branches use the canonical input and draft handback. After-turn branches keep the source draft. When the new draft is empty and the user is still on the same source, the client copies ordinary text, attachments and references without sending anything.
+
+Open **Conversation settings** and choose **Side chats** to inspect the most recent creation attempts. Refresh an uncertain or acknowledged receipt before taking another action. Only a verified target can open. Close a saved tab to hide it. Closing a temporary tab discards that side chat. An idle saved chat can be archived. See [conversation recovery](../workflows/conversations-and-recovery.md) for the recovery steps.
 
 ## Verification and navigation
 
-Run focused tests in `agent/tests.rs`, `agent/tests/native_subagents.rs`, `agent/tests/archive.rs`, `agent_host.rs` and `agent_visibility.rs`. The desktop archive tests in `agent_native_agents.rs` cover unrelated conversations, retired tabs and retained drafts. Distinguish fixture tests from live provider tests and retained historical receipts.
+Use the focused tests in `agent/tests/external_context.rs`, `agent/tests/native_subagents.rs`, `agent/tests/archive.rs`, `agent_host.rs` and `agent_visibility.rs`. Check `tabs.rs` and `client.rs` for side chat receipts, keyboard navigation and draft cleanup. Distinguish fixture tests, installed-runtime tests and provider runs.
 
 See [Desktop workspace](desktop-workspace.md), [Subscription voice](../integrations/subscription-voice.md), and [Runtime architecture](runtime-architecture.md).
 
