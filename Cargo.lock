@@ -659,8 +659,14 @@ dependencies = [
 [[package]]
 name = "crossbeam-channel"
 version = "0.5.17"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "98b0cc327b5bc766e7fda9c9260cc0fa81b43a8e240440422dff70788e3f9ef1"
+dependencies = [
+ "crossbeam-channel 0.5.17 (git+https://github.com/crossbeam-rs/crossbeam.git?rev=2920c984290229ab4e0ca0452ef09e48a82063f3)",
+]
+
+[[package]]
+name = "crossbeam-channel"
+version = "0.5.17"
+source = "git+https://github.com/crossbeam-rs/crossbeam.git?rev=2920c984290229ab4e0ca0452ef09e48a82063f3#2920c984290229ab4e0ca0452ef09e48a82063f3"
 dependencies = [
  "crossbeam-utils",
 ]
@@ -818,6 +824,7 @@ dependencies = [
  "base64 0.23.1",
  "block2",
  "compiler",
+ "crossbeam-channel 0.5.17",
  "decodex-components",
  "decodex-core",
  "decodex-pro-bridge",
@@ -2290,7 +2297,7 @@ version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "50b6c77c3a652b644850ad3fb2565e4ef26c53bd9e6ad09b88c35aa53c513d47"
 dependencies = [
- "crossbeam-channel",
+ "crossbeam-channel 0.5.17",
  "env_filter",
  "libc",
  "log",
@@ -2351,7 +2358,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bf871d70af90339be4b008449a386ed380cac71a38fa83e9e1435fa89bf9eea5"
 dependencies = [
  "block2",
- "crossbeam-channel",
+ "crossbeam-channel 0.5.17",
  "dispatch2",
  "libc",
  "log",

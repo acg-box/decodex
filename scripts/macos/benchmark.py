@@ -133,10 +133,13 @@ def application(client):
 
 
 @contextmanager
-def workspace(server):
+def workspace(server, workers=0):
+    env = dict(CLEAN_ENV)
+    if workers:
+        env["DECODEX_BENCHMARK_WORKERS"] = str(workers)
     with subprocess.Popen(
         [server, "--long", "--team", "--fleet", "--benchmark"],
-        env=CLEAN_ENV, stdout=subprocess.PIPE, text=True,
+        env=env, stdout=subprocess.PIPE, text=True,
     ) as service:
         try:
             if not select.select([service.stdout], [], [], 15)[0]:
@@ -165,10 +168,10 @@ def workspace(server):
             raise RuntimeError(problems or f"Fixture exited with code {service.returncode}.")
 
 
-def run_once(binary, server, monitor=False, refresh_hz=None):
+def run_once(binary, server, monitor=False, refresh_hz=None, *, workers=0):
     if monitor and refresh_hz is not None:
         raise ValueError("Use the hidden NSH monitor only during warm-up.")
-    with workspace(server) as home:
+    with workspace(server, workers) as home:
         env = {**CLEAN_ENV, "HOME": str(home), "CFFIXED_USER_HOME": str(home),
                "CODEX_HOME": str(home / ".codex"), PROFILE: str(home / ".decodex")}
         if monitor:
@@ -435,7 +438,7 @@ def compare(reference, host):
         raise ValueError("Incomplete baseline samples.") from error
     if recorded != baseline:
         raise ValueError("The saved medians do not match the baseline samples.")
-    changed = {k for k in host if environment.get(k) != host[k]}
+    changed = {k for k in host.keys() | environment.keys() if environment.get(k) != host.get(k)}
     if changed:
         message = "Baseline environment differs in " + ", ".join(sorted(changed)) + "."
         if changed - {"rust", "macos"}:
@@ -548,15 +551,16 @@ def show_refresh(report):
     hz = report["environment"]["refresh_hz"]
     print(f"Display passes at a target of {hz} Hz with the NSH monitor off. Rates and P95 are medians.")
     print("Lowest/s is the slowest complete pass. Max gap and Long/total cover all passes.")
+    print("Target % compares component updates per second with the display refresh rate.")
     print("Long gaps exceed 1.5 target periods. Counts do not measure display FPS.")
     if rates:
         print("Base/s shows the prior NSH component update rate.")
     column = "    Base/s" if rates else ""
-    print(f"Component      Updates/s{column}   Lowest/s    Gap P95 ms   Max gap ms    Long/total   Callbacks/s")
+    print(f"Component      Updates/s{column}   Lowest/s   Target %    Gap P95 ms   Max gap ms    Long/total   Callbacks/s")
     for name, row in report["refresh"].items():
         low = lowest_rate(report["samples"], name)
         previous = f"{rates[name]['updates_s']:>10.1f}" if rates else ""
-        print(f"{name:<14}{row['updates_s']:>10.1f}{previous}{low:>11.1f}"
+        print(f"{name:<14}{row['updates_s']:>10.1f}{previous}{low:>11.1f}{100 * row['updates_s'] / hz:>11.1f}"
               f"{row['p95_ms']:>14.2f}{row['max_gap_ms']:>13.2f}{gap_totals(report['samples'], name):>14}"
               f"{row['callbacks_s']:>14.1f}")
     if detail := longest_gap(report["samples"]):
@@ -570,19 +574,27 @@ def main():
     parser.add_argument("--motion", action="store_true", help="Sample visible scroll changes in the warm-up window")
     parser.add_argument("--refresh", action="store_true",
                         help="Measure component updates at the native display cadence after scoring")
+    parser.add_argument("--pressure", type=int, metavar="WORKERS",
+                        help="Run CPU workers in the fixture during measured launches or filter history by worker count")
     parser.add_argument("--samples", type=int, help="Measured launches after one warm-up (default 5)")
     parser.add_argument("--baseline", type=Path, help="Prior NSH report (JSON). Defaults to the last matching local report")
     parser.add_argument("--output", type=Path, help="Write a new JSON file instead of the timestamped default")
     args = parser.parse_args()
     if args.history and (args.motion or args.refresh or args.samples is not None
                          or args.baseline is not None or args.output is not None):
-        parser.error("Use --history alone.")
+        parser.error("Use --history alone or with --pressure.")
     if args.samples is not None and args.samples < 1:
         parser.error("Use at least one measured launch.")
+    if args.pressure is not None and not 1 <= args.pressure <= (os.cpu_count() or 1):
+        parser.error("Use one or more workers, up to the logical CPU count.")
     count = args.samples or 5
     if sys.platform != "darwin":
         parser.error("Run on macOS with a desktop session.")
-    host = environment(history=args.history)
+    display = environment(history=args.history)
+    host = dict(display)
+    if args.pressure:
+        host["pressure_workers"] = args.pressure
+        print(f"Each measured launch uses {args.pressure} CPU workers in the fixture.", flush=True)
     if args.refresh and (host["reduce_motion"] or host["voice_over"]):
         parser.error("Reduce Motion or VoiceOver disables the animations. Run without --refresh.")
     directory = target_directory()
@@ -613,7 +625,7 @@ def main():
         except BlockingIOError:
             raise RuntimeError("A desktop benchmark is already running in this target directory.") from None
         client, server = build(directory)
-        with application(client) as binary, active_display(host) as check:
+        with application(client) as binary, active_display(display) as check:
             print("Warm-up with the hidden NSH monitor", flush=True)
             if args.motion:
                 report["warmup_frames"], report["warmup_motion"] = observe_warmup(binary, server)
@@ -627,7 +639,8 @@ def main():
             check()
             for index in range(count):
                 print(f"Sample {index+1} of {count}", flush=True)
-                result, _ = run_once(binary, server, refresh_hz=host["refresh_hz"] if args.refresh else None)
+                result, _ = run_once(binary, server, refresh_hz=host["refresh_hz"] if args.refresh else None,
+                                     workers=args.pressure or 0)
                 check()
                 report["samples"].append(result)
     if any(run["window"]["scale"] != host["scale"] for run in report["samples"]):
