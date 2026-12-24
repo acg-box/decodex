@@ -2,7 +2,10 @@
 //! each page on return. No messages or command output are stored here.
 use super::{Client, Key, Row};
 use decodex_protocol::EntityId;
-use nsh_core::prelude::{ElementRef, List, Memo, Signal, effect, px, signal, watch_scroll};
+use nsh_core::prelude::{
+	ElementRef, List, Memo, Percentage, Points, Signal, Spawned, effect, signal, spawn,
+	watch_scroll,
+};
 use std::{
 	cell::{Cell, RefCell},
 	collections::HashSet,
@@ -19,12 +22,11 @@ pub(crate) struct Bookmark {
 struct State {
 	open: HashSet<Key>,
 	anchor: Option<Anchor>,
-	offset: Option<f32>,
 }
 
 struct Anchor {
 	first: Key,
-	index: usize,
+	offset: Points,
 }
 
 #[derive(Clone, Default)]
@@ -61,19 +63,19 @@ impl Reading {
 		expanded
 	}
 
-	// NSH can deliver a new visible range after the scroll that caused it.
-	// Read the key only when that range changes, even after a single jump.
-	fn remember_row(&self, rows: Memo<Vec<Rc<Row>>>, visible: Option<(usize, usize)>) {
+	fn remember(&self, rows: Memo<Vec<Rc<Row>>>, index: usize, offset: Points) {
 		let Some(state) = &self.0 else { return };
-		state.borrow_mut().anchor = visible.and_then(|(index, _)| {
-			rows.with_untracked(|rows| Some(Anchor { first: rows.get(index)?.key.clone(), index }))
+		let mut state = state.borrow_mut();
+		rows.with_untracked(|rows| {
+			let Some(row) = rows.get(index) else { return };
+			if let Some(anchor) = &mut state.anchor
+				&& anchor.first == row.key
+			{
+				anchor.offset = offset;
+			} else {
+				state.anchor = Some(Anchor { first: row.key.clone(), offset });
+			}
 		});
-	}
-
-	fn remember_offset(&self, offset: f32, distance: f32) {
-		if let Some(state) = &self.0 {
-			state.borrow_mut().offset = (distance > 24.).then_some(offset);
-		}
 	}
 
 	pub fn attach(
@@ -84,14 +86,15 @@ impl Reading {
 		visible: Signal<Option<(usize, usize)>>,
 		away: Signal<bool>,
 	) -> List {
-		let (list, offset) = match self.resume(rows) {
-			Some((index, offset)) => (list.initial_scroll_index(index), offset),
-			None => (list.initial_scroll_at_end(), None),
+		let start = self.resume(rows);
+		let list = match start {
+			Some((index, _)) => list.initial_scroll_index(index),
+			None => list.initial_scroll_at_end(),
 		};
-		let restore = Cell::new(offset);
-		let position = self.clone();
-		// NSH reports the offset, viewport and content size together. Expanding a
-		// command or opening a pane can change the distance without a scroll.
+		let restore = Cell::new(start);
+		let pending = Cell::new(None::<Spawned<()>>);
+		// The list estimates unseen rows again on each visit. Only the offset
+		// within a stable row survives, even if the page has not changed.
 		watch_scroll(
 			move || target.node(),
 			move |scroll| {
@@ -101,36 +104,45 @@ impl Reading {
 				let distance =
 					scroll.content_size.height.0 - scroll.size.height.0 - scroll.offset.y.0;
 				away.set(distance > 48.);
-				// The initial row is in place. Restore the position within it once.
-				if let Some(offset) = restore.take() {
-					target.scroll_to_offset(px(offset), false);
+				let Some(state) = &self.0 else { return };
+				if let Some((index, offset)) = restore.take() {
+					target.scroll_to_index(index as u32, Percentage(0.), -offset, false);
 					return;
 				}
-				position.remember_offset(scroll.offset.y.0, distance);
+				if let Some(measurement) = pending.take() {
+					measurement.cancel();
+				}
+				if distance <= 24. {
+					state.borrow_mut().anchor = None;
+					return;
+				}
+				let position = target.measure_scroll_position();
+				let reading = self.clone();
+				pending.set(Some(spawn(async move {
+					if let Some(at) = position.await {
+						reading.remember(rows, at.index as usize, at.offset);
+					}
+				})));
 			},
 		);
 		list.on_viewable_items_change(move |items: &nsh_core::element::ViewableItems| {
-			self.remember_row(rows, items.viewable);
 			visible.set(items.viewable)
 		})
 	}
 
-	fn resume(&self, rows: Memo<Vec<Rc<Row>>>) -> Option<(usize, Option<f32>)> {
+	fn resume(&self, rows: Memo<Vec<Rc<Row>>>) -> Option<(usize, Points)> {
 		let state = self.0.as_ref()?.borrow();
-		let offset = state.offset?;
 		let anchor = state.anchor.as_ref()?;
 		let index =
 			rows.with_untracked(|items| items.iter().position(|row| row.key == anchor.first))?;
-		// When the page changed, let NSH locate the same row. The old absolute
-		// offset is useful only if this row is still at the same index.
-		Some((index, (index == anchor.index).then_some(offset)))
+		Some((index, anchor.offset))
 	}
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use nsh_core::prelude::computed;
+	use nsh_core::prelude::{computed, px};
 
 	#[test]
 	fn expanding_a_command_can_reveal_the_jump_button_without_scrolling() {
@@ -189,7 +201,7 @@ mod tests {
 	}
 
 	#[test]
-	fn a_single_scroll_jump_remembers_the_new_first_row_and_offset() {
+	fn a_single_jump_keeps_the_same_place_across_repeated_visits() {
 		use nsh_core::{
 			ApproxTextEngine, Core, MountItem,
 			element::{JsEvent, Root},
@@ -206,7 +218,7 @@ mod tests {
 				let target = element_ref();
 				let reading = READING.with(Clone::clone);
 				let rows = computed(|| {
-					(0..30)
+					(0..300)
 						.map(|id| {
 							Rc::new(Row {
 								key: Key::Local(id),
@@ -216,11 +228,14 @@ mod tests {
 						})
 						.collect::<Vec<_>>()
 				});
-				let list = list(30usize, |_| view().h(px(80.)))
-					.flex_1()
-					.estimated_item_size(px(80.))
-					.element_ref(&target)
-					.label("Conversation");
+				let list = list(300usize, move |row| {
+					view().h(move || px(if row.index().is_multiple_of(2) { 54. } else { 77. }))
+				})
+				.flex_1()
+				.estimated_item_size(px(88.))
+				.content_padding_y(px(16.))
+				.element_ref(&target)
+				.label("Conversation");
 				view().flex_1().child(reading.attach(
 					list,
 					rows,
@@ -230,42 +245,42 @@ mod tests {
 				))
 			}
 		}
-		let mut core = Core::new(ApproxTextEngine, size(px(480.), px(400.)));
-		core.mount_root(&Root::new::<Reader>(|| ()));
-		let mut list = None;
-		for jump in [None, Some(415.)] {
-			if let Some(offset) = jump {
-				core.set_scroll_offset(list.unwrap(), point(px(0.), px(offset)), u32::MAX);
-			}
-			if let Some(batch) = core.commit() {
-				for item in batch.items {
-					if let MountItem::ViewProps { id, props } = item
-						&& props.accessibility.label.as_deref() == Some("Conversation")
-					{
-						list = Some(id);
+		let mut expected = None;
+		for visit in 0..3 {
+			let mut core = Core::new(ApproxTextEngine, size(px(480.), px(400.)));
+			core.mount_root(&Root::new::<Reader>(|| ()));
+			let mut list = None;
+			for step in 0..8 {
+				if visit == 0 && step == 3 {
+					core.set_scroll_offset(list.unwrap(), point(px(0.), px(12345.)), u32::MAX);
+				}
+				if let Some(batch) = core.commit() {
+					for item in batch.items {
+						if let MountItem::ViewProps { id, props } = item
+							&& props.accessibility.label.as_deref() == Some("Conversation")
+						{
+							list = Some(id);
+						}
 					}
 				}
-			}
-			let mut events = Vec::new();
-			core.take_events(&mut events);
-			for event in events {
-				if let JsEvent::Event(id, EventKind::ViewableItemsChange, payload) = event {
-					core.component_event(id, EventKind::ViewableItemsChange, &payload);
+				let mut events = Vec::new();
+				core.take_events(&mut events);
+				for event in events {
+					if let JsEvent::Event(id, EventKind::ViewableItemsChange, payload) = event {
+						core.component_event(id, EventKind::ViewableItemsChange, &payload);
+					}
 				}
+				core.run_component_tasks();
 			}
+			let position = core.list_scroll_position(list.unwrap()).unwrap();
+			assert!((50..250).contains(&position.index));
+			assert!(position.offset.0 > 0.);
+			assert_eq!(position, *expected.get_or_insert(position), "visit {visit}");
 		}
-		let list = list.unwrap();
-		assert_eq!(core.list_scroll_position(list).unwrap().index, 5);
-		READING.with(|reading| {
-			let state = reading.0.as_ref().unwrap().borrow();
-			let anchor = state.anchor.as_ref().expect("reading anchor");
-			assert_eq!((anchor.index, state.offset), (5, Some(415.)));
-			assert_eq!(anchor.first, Key::Local(5));
-		});
 	}
 
 	#[test]
-	fn return_to_the_same_row_without_replaying_a_stale_offset() {
+	fn an_earlier_page_moves_the_row_but_keeps_its_local_offset() {
 		crate::client::tests::run(|_| {
 			let row = |key| {
 				Rc::new(Row { key, body: super::super::Body::Steps(Vec::new()), compact: false })
@@ -273,16 +288,11 @@ mod tests {
 			let items = signal(vec![row(Key::Local(2)), row(Key::Local(3))]);
 			let rows = computed(move || items.get());
 			let reading = Reading(Some(Rc::default()));
-			reading.remember_offset(230.5, 60.);
-			reading.remember_row(rows, Some((1, 1)));
-			assert_eq!(reading.resume(rows), Some((1, Some(230.5))));
+			reading.remember(rows, 1, px(30.5));
+			assert_eq!(reading.resume(rows), Some((1, px(30.5))));
 			items.update(|list| list.insert(0, row(Key::Local(1))));
-			assert_eq!(reading.resume(rows), Some((2, None)));
+			assert_eq!(reading.resume(rows), Some((2, px(30.5))));
 			items.update(|list| list.truncate(1));
-			assert_eq!(reading.resume(rows), None);
-			reading.remember_row(rows, Some((0, 0)));
-			assert_eq!(reading.resume(rows), Some((0, Some(230.5))));
-			reading.remember_offset(230.5, 24.);
 			assert_eq!(reading.resume(rows), None);
 		});
 	}
