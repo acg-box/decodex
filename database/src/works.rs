@@ -1,6 +1,7 @@
 //! Durable Work ownership. Transactions fence requirements, requests and assessments.
 mod collaboration;
 mod commands;
+pub(crate) mod delivery;
 mod feedback;
 mod inputs;
 mod overview;
@@ -75,6 +76,17 @@ impl SqliteStore {
 		command: WorkCommand,
 		user_authority: bool,
 	) -> Result<(), StoreError> {
+		self.commit_work_command(actor, command_id, command, user_authority, None).await
+	}
+
+	async fn commit_work_command(
+		&self,
+		actor: String,
+		command_id: String,
+		command: WorkCommand,
+		user_authority: bool,
+		reviewed: Option<String>,
+	) -> Result<(), StoreError> {
 		text(&command_id, 512)?;
 
 		let json = encode(&command)?;
@@ -88,6 +100,13 @@ impl SqliteStore {
 
 			if command_applied(&tx, &actor, &command_id, &json)? {
 				return Ok(());
+			}
+
+			if let Some(expected) = reviewed {
+				let WorkCommand::Complete {work_id,..}=&command else {return Err(conflict());};
+				if delivery::evidence(&tx, &actor, work_id)? != Some((expected,false)) {
+					return Err(invalid("Work changed during review. Check the current delivery again."));
+				}
 			}
 
 			let acceptance = match &command {

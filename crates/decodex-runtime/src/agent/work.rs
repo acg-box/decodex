@@ -1,11 +1,7 @@
 //! Business coordination through the existing native input and inbox owners.
-use std::{
-	fs::File,
-	io::{BufReader, Read},
-	path::Path,
-};
-
-use sha2::{Digest as _, Sha256};
+mod delivery;
+use delivery::Evidence;
+use std::{fs::File, path::Path};
 
 use crate::agent::{self, AgentCoordinator, AgentError, AgentWorkItem, Value, native_subagents};
 use decodex_core::work::{
@@ -143,6 +139,11 @@ impl AgentCoordinator {
 			.work_command_applied(agent.id.clone(), command_id.clone(), command.clone())
 			.await?
 		{
+			if matches!(command, WorkCommand::Complete { .. }) {
+				return self
+					.review_delivery(&agent.id, command_id, command, args.get("reviewId"))
+					.await;
+			}
 			self.verify_work_command(&agent.id, &command).await?;
 			self.store.apply_work_command(agent.id.clone(), command_id, command, false).await?;
 		}
@@ -208,27 +209,7 @@ impl AgentCoordinator {
 			return self.verify_input(actor, command).await;
 		}
 		if let WorkCommand::Complete { work_id, expected_requirements, assessment } = command {
-			if assessment.result_ids.is_empty() || assessment.result_ids.len() > 100 {
-				return Err(AgentError::Invalid("Select related current Result evidence".into()));
-			}
-			let inputs = self
-				.store
-				.work_input_results(
-					actor.into(),
-					work_id.clone(),
-					expected_requirements.clone(),
-					assessment.input_check_ids.clone(),
-				)
-				.await?;
-			for result in inputs {
-				self.verify_work_result(&result.agent_id, &result).await?;
-			}
-
-			for id in &assessment.result_ids {
-				let result = self.store.work_result(work_id.clone(), id.clone()).await?;
-
-				self.verify_work_result(&result.agent_id, &result).await?;
-			}
+			self.inspect_delivery(actor, work_id, expected_requirements, assessment).await?;
 		}
 		if let WorkCommand::RecordResult { result } = command {
 			self.verify_work_result(actor, result).await?;
@@ -303,6 +284,14 @@ impl AgentCoordinator {
 		agent: &str,
 		result: &WorkResult,
 	) -> Result<(), AgentError> {
+		self.inspect_work_result(agent, result).await.map(|_| ())
+	}
+
+	async fn inspect_work_result(
+		&self,
+		agent: &str,
+		result: &WorkResult,
+	) -> Result<Evidence, AgentError> {
 		if result.agent_id != agent {
 			return Err(AgentError::Rejected("Result contributor differs from caller".into()));
 		}
@@ -379,7 +368,7 @@ impl AgentCoordinator {
 					}
 				}
 
-				self.verify_native_result_item(thread_id, turn_id, item_id).await?;
+				self.verify_native_result_item(thread_id, turn_id, item_id).await
 			},
 			ResultSource::Artifact { path, sha256 } => {
 				let directory = self.native_chat_directory(&root).await?;
@@ -398,19 +387,12 @@ impl AgentCoordinator {
 
 				let file = File::open(path)
 					.map_err(|_| AgentError::Rejected("Result artifact is unavailable".into()))?;
-				let mut digest = Sha256::new();
-
-				hash_work_file(file, &mut digest)?;
-
-				let actual: String = digest.finalize().iter().map(|b| format!("{b:02x}")).collect();
-
-				if &actual != sha256 {
-					return Err(AgentError::Rejected("Result artifact version changed".into()));
-				}
+				let expected = sha256.clone();
+				tokio::task::spawn_blocking(move || Evidence::artifact(file, &expected))
+					.await
+					.map_err(|_| AgentError::Rejected("Could not check the Result file.".into()))?
 			},
 		}
-
-		Ok(())
 	}
 }
 
@@ -510,26 +492,12 @@ impl AgentCoordinator {
 		thread_id: &str,
 		turn_id: &str,
 		item_id: &str,
-	) -> Result<(), AgentError> {
-		let item = self.client.thread_read_item(thread_id, turn_id, item_id).await?;
-
-		if !item.is_some_and(|value| {
-			matches!(
-				value["type"].as_str(),
-				Some(
-					"agentMessage"
-						| "plan"
-						| "fileChange"
-						| "commandExecution"
-						| "mcpToolCall"
-						| "webSearch"
-				)
-			)
-		}) {
-			return Err(AgentError::Rejected("Exact native Result item was not available".into()));
-		}
-
-		Ok(())
+	) -> Result<Evidence, AgentError> {
+		let item =
+			self.client.thread_read_item(thread_id, turn_id, item_id).await?.ok_or_else(|| {
+				AgentError::Rejected("Exact native Result item was not available".into())
+			})?;
+		Evidence::native(&item)
 	}
 }
 
@@ -691,26 +659,8 @@ impl AgentCoordinator {
 pub(super) fn tools() -> Vec<Value> {
 	vec![
 		serde_json::json!({"type":"function","name":"work_read","description":"Read Decodex Work, decisions, Agent identity and the work_manage contract for tracked outcomes or collaboration with persistent Agents. Use before assigning, recovering or assessing Work. Ordinary chat and native subagents do not require Work records.","inputSchema":{"type":"object","properties":{"query":list_schema(),"workId":{"type":"string","description":"Read evidence for a single authorized Work instead of listing headers."},"nativeContributionId":{"type":"string"},"cursor":{"type":"string"}},"additionalProperties":false}}),
-		serde_json::json!({"type":"function","name":"work_manage","description":"Apply a Work command. Read work_read.commandContract for the operation fields and example, and work_read.nativeIdentity.agentId for your owner identity. Use a stable commandId for retries.","inputSchema":{"type":"object","properties":{"commandId":{"type":"string"},"command":{"type":"object","properties":{"operation":{"type":"string"}},"required":["operation"],"additionalProperties":true}},"required":["commandId","command"],"additionalProperties":false}}),
+		serde_json::json!({"type":"function","name":"work_manage","description":"Apply a Work command. Read work_read.commandContract for the operation fields and example, and work_read.nativeIdentity.agentId for your owner identity. Use a stable commandId for retries.","inputSchema":{"type":"object","properties":{"commandId":{"type":"string"},"reviewId":{"type":"string","description":"For complete only, return this after comparing the evidence with the requirements."},"command":{"type":"object","properties":{"operation":{"type":"string"}},"required":["operation"],"additionalProperties":true}},"required":["commandId","command"],"additionalProperties":false}}),
 	]
-}
-
-fn hash_work_file(file: File, digest: &mut Sha256) -> Result<(), AgentError> {
-	let mut reader = BufReader::new(file);
-	let mut buffer = [0_u8; 65_536];
-
-	loop {
-		let count = Read::read(&mut reader, &mut buffer)
-			.map_err(|_| AgentError::Rejected("Result artifact could not be read".into()))?;
-
-		if count == 0 {
-			break;
-		}
-
-		digest.update(&buffer[..count]);
-	}
-
-	Ok(())
 }
 
 /// Match the actual native user input, never a quotation in an assistant answer.

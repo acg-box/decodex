@@ -339,21 +339,80 @@ async fn qualify_result_isolation(agent: &mut AgentCoordinator, home: &Path) {
 	fs::write(home.join("venue.txt"), "Public venue evidence")
 		.expect("Project and Work qualification fixture");
 
-	manage(
-		agent,
-		"complete-venue",
-		WorkCommand::Complete {
-			work_id: "venue".into(),
-			expected_requirements: "venue-r1".into(),
-			assessment: WorkAssessment {
-				input_check_ids: vec![],
-				requirements_id: "venue-r1".into(),
-				result_ids: vec!["venue-result".into()],
-				summary: "Venue research meets the request".into(),
-				limits: "No reservation".into(),
-			},
+	review_venue(agent, home).await;
+}
+
+async fn review_venue(agent: &mut AgentCoordinator, home: &Path) {
+	let command = WorkCommand::Complete {
+		work_id: "venue".into(),
+		expected_requirements: "venue-r1".into(),
+		assessment: WorkAssessment {
+			input_check_ids: vec![],
+			requirements_id: "venue-r1".into(),
+			result_ids: vec!["venue-result".into()],
+			summary: "Venue research meets the request".into(),
+			limits: "No reservation".into(),
 		},
-	)
-	.await
-	.expect("Project and Work qualification fixture");
+	};
+	let id = "complete-venue";
+	let review = manage(agent, id, command.clone()).await.unwrap();
+	assert_eq!(review["recorded"], false);
+	assert_eq!(review["goal"], "Research venue");
+	assert_eq!(review["results"][0]["excerpt"], "Public venue evidence");
+	assert_eq!(review["results"][0]["resultId"], "venue-result");
+	assert!(review["reviewId"].is_string());
+	let caller = agent.store.get_agent_work_item("sage".into()).await.unwrap();
+	let mut confirm =
+		serde_json::json!({"commandId":id,"command":command,"reviewId":review["reviewId"]});
+	let path = home.join("venue.txt");
+	fs::write(&path, "Unreviewed file").unwrap();
+	assert!(agent.work_tool(&caller, "work_manage", &confirm).await.is_err());
+	fs::write(&path, "Public venue evidence").unwrap();
+	agent
+		.store
+		.apply_work_command(
+			"sage".into(),
+			"ask".into(),
+			WorkCommand::AskDecision {
+				id: "period".into(),
+				work_id: "venue".into(),
+				expected_requirements: "venue-r1".into(),
+				question: "Which month?".into(),
+			},
+			false,
+		)
+		.await
+		.unwrap();
+	assert!(agent.work_tool(&caller, "work_manage", &confirm).await.is_err());
+	agent
+		.store
+		.apply_work_command(
+			"sage".into(),
+			"answer".into(),
+			WorkCommand::AnswerDecision {
+				id: "period".into(),
+				work_id: "venue".into(),
+				expected_requirements: "venue-r1".into(),
+				answer: "May".into(),
+			},
+			true,
+		)
+		.await
+		.unwrap();
+	let updated = agent.work_tool(&caller, "work_manage", &confirm).await.unwrap();
+	assert_eq!(updated["recorded"], false);
+	assert_eq!(updated["changed"], true);
+	assert_eq!(updated["decisions"][0]["answer"], "May");
+	assert_ne!(review["reviewId"], updated["reviewId"]);
+	assert!(agent.store.work_portfolio(Some("venue".into())).await.unwrap().acceptances.is_empty());
+	confirm["reviewId"] = updated["reviewId"].clone();
+	confirm["command"]["assessment"]["summary"] =
+		"The May options meet the cost and capacity criteria.".into();
+	assert_eq!(agent.work_tool(&caller, "work_manage", &confirm).await.unwrap()["recorded"], true);
+	fs::remove_file(path).unwrap();
+	assert_eq!(agent.work_tool(&caller, "work_manage", &confirm).await.unwrap()["recorded"], true);
+	assert_eq!(
+		agent.store.work_portfolio(Some("venue".into())).await.unwrap().acceptances.len(),
+		1
+	);
 }

@@ -5,8 +5,9 @@ use crate::{
 	EnqueueAgentEvent, SqliteStore, StoreError, agent,
 	assistant::{self},
 	error,
+	works::delivery::evidence,
 };
-use decodex_core::{BlobHash, agent_schedule::AgentWake};
+use decodex_core::agent_schedule::AgentWake;
 use serde_json::{Value, json};
 
 pub(crate) const ASSISTANT_KIND: &str = "assistant_internal_wake";
@@ -127,31 +128,6 @@ pub(crate) fn save(
 		.map_err(error::sqlite_error)?;
 	}
 	assistant::record(tx, owner, key, kind, entry)
-}
-
-/// Only observe local facts. Materials, results, decisions and feedback are append-only.
-/// A pause defers observation. Neither the clock nor unrelated conversations are evidence.
-fn evidence(c: &Connection, owner: &str, work: &str) -> Result<Option<(String, bool)>, StoreError> {
-	c.query_row(
-		"SELECT json_array(w.requirements_id,w.state,w.reason,w.resume_condition,
-		(SELECT count(*) FROM work_materials m WHERE m.work_id=w.id),
-		(SELECT count(*) FROM work_results r WHERE r.work_id=w.id),
-		(SELECT count(*) FROM work_result_reuse v WHERE v.work_id=w.id),
-		(SELECT count(*) FROM work_feedback f WHERE f.work_id=w.id),
-		(SELECT json_array(count(*),count(answer)) FROM work_decisions d
-		 WHERE d.work_id=w.id AND d.requirements_id=w.requirements_id),
-		(SELECT json_group_array(json_array(i.id,i.input_requirements_id,i.check_id,
-			i.changed_feedback_id,i.status) ORDER BY i.id)
-		 FROM active_work_inputs i WHERE i.work_id=w.id)
-	), w.user_hold FROM works w WHERE w.id=?1 AND w.owner_agent_id=?2 AND w.state<>'cancelled'",
-		[work, owner],
-		|r| {
-			let facts: String = r.get(0)?;
-			Ok((BlobHash::digest(facts.as_bytes()).to_hex(), r.get(1)?))
-		},
-	)
-	.optional()
-	.map_err(|e| error::sqlite_error(e).into())
 }
 
 fn source(kind: &str) -> &'static str {

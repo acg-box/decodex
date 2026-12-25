@@ -180,6 +180,7 @@ pub use self::{
 pub use agent_deliveries::{DeliveryPage, DeliveryRecord};
 pub use agent_slots::AgentSlot;
 pub use projects::Project;
+pub use works::delivery::WorkDelivery;
 
 #[cfg(test)] use std::fs::OpenOptions;
 #[cfg(unix)] use std::os::unix::fs::MetadataExt as _;

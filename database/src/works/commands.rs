@@ -357,14 +357,14 @@ fn reuse_result(
 	Ok(())
 }
 
-fn complete(
+pub(super) fn check_delivery(
 	c: &Connection,
 	actor: &str,
-	work_id: String,
-	expected_requirements: String,
-	assessment: WorkAssessment,
-) -> Result<(), StoreError> {
-	let w = works::owner(c, &work_id, actor, &expected_requirements)?;
+	work_id: &str,
+	expected_requirements: &str,
+	assessment: &WorkAssessment,
+) -> Result<Work, StoreError> {
+	let w = works::owner(c, work_id, actor, expected_requirements)?;
 
 	works::active(&w)?;
 
@@ -400,6 +400,17 @@ fn complete(
 		return Err(works::invalid("assess or cancel required contributions before completion"));
 	}
 
+	Ok(w)
+}
+
+fn complete(
+	c: &Connection,
+	actor: &str,
+	work_id: String,
+	expected_requirements: String,
+	assessment: WorkAssessment,
+) -> Result<(), StoreError> {
+	check_delivery(c, actor, &work_id, &expected_requirements, &assessment)?;
 	c.execute("UPDATE works SET state='completed',reason=NULL,resume_condition=NULL,assessment_json=?2 WHERE id=?1",rusqlite::params![work_id,works::encode(&assessment)?]).map_err(error::sqlite_error)?;
 
 	Ok(())
