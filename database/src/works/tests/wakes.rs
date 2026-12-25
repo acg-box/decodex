@@ -183,3 +183,44 @@ async fn a_replaced_watch_drops_queued_authority_but_survives_an_old_cancel_retr
 	store.schedule_agent_wake("sage".into(), "replace".into(), replacement).await.unwrap();
 	assert!(pending(&store).await.is_empty());
 }
+
+#[tokio::test]
+async fn quiet_ticks_keep_one_cursor_without_discarding_the_schedule_or_delivery_history() {
+	let (dir, store) = persistent_store();
+	let due = setup(&store).await;
+	let count = || {
+		store.run(|c| {
+			Ok(c.query_row(
+				"SELECT count(*) FROM agent_inbox_events WHERE work_item_id='sage'
+				AND event_kind='agent_internal_wake'",
+				[],
+				|row| row.get::<_, i64>(0),
+			)
+			.unwrap())
+		})
+	};
+	for minute in 0..100 {
+		store.enqueue_scheduled_agent_wakes(due + minute * MINUTE).await.unwrap();
+	}
+	assert!(pending(&store).await.is_empty());
+	assert_eq!(count().await.unwrap(), 2);
+	observe(&store, "count", "event").await;
+	store.enqueue_scheduled_agent_wakes(due + 100 * MINUTE - 1).await.unwrap();
+	assert!(pending(&store).await.is_empty());
+	store.enqueue_scheduled_agent_wakes(due + 100 * MINUTE).await.unwrap();
+	let first = pending(&store).await;
+	assert_eq!(first.len(), 1);
+	assert_eq!(count().await.unwrap(), 2);
+	for minute in 101..110 {
+		store.enqueue_scheduled_agent_wakes(due + minute * MINUTE).await.unwrap();
+	}
+	assert_eq!(count().await.unwrap(), 3);
+	drop(store);
+	let store = SqliteStore::open_test(&dir.path().join("work.db")).unwrap();
+	assert_eq!(pending(&store).await, first);
+	let wakes =
+		store.agents().await.unwrap().into_iter().find(|a| a.id == "sage").unwrap().scheduled_wakes;
+	assert_eq!(wakes, [check(due + 110 * MINUTE)]);
+	store.schedule_agent_wake("sage".into(), "save".into(), check(due)).await.unwrap();
+	assert_eq!(pending(&store).await, first);
+}

@@ -2,10 +2,7 @@
 use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior};
 
 use crate::{
-	EnqueueAgentEvent, SqliteStore, StoreError, agent,
-	assistant::{self},
-	error,
-	works::delivery::evidence,
+	EnqueueAgentEvent, SqliteStore, StoreError, agent, assistant, error, works::delivery::evidence,
 };
 use decodex_core::agent_schedule::AgentWake;
 use serde_json::{Value, json};
@@ -96,12 +93,13 @@ pub(crate) fn save(
 
 	let mut entry = json!({"id":id, "value":value});
 	if !value.is_null() {
+		let now = crate::unix_micros()?;
 		let wake: AgentWake = serde_json::from_value(value).map_err(|_| invalid())?;
 		if wake.id.trim().is_empty()
 			|| wake.id.len() > 128
 			|| wake.instruction.trim().is_empty()
 			|| wake.instruction.len() > 8_192
-			|| !wake.due_at_micros.is_some_and(|due| due > crate::unix_micros().unwrap_or(i64::MAX))
+			|| wake.due_at_micros.is_none_or(|due| due <= now)
 			|| wake.interval_seconds.is_some_and(|s| s < 60)
 		{
 			return Err(invalid());
@@ -127,7 +125,26 @@ pub(crate) fn save(
 		)
 		.map_err(error::sqlite_error)?;
 	}
+	clear_cursor(tx, owner, kind, id)?;
 	assistant::record(tx, owner, key, kind, entry)
+}
+
+/// A check with no delivery is a cursor, not a receipt. Replace only this private
+/// observation in the same transaction. Never prune commands or actual occurrences.
+fn clear_cursor(
+	tx: &Transaction<'_>,
+	owner: &str,
+	kind: &str,
+	id: &str,
+) -> Result<String, StoreError> {
+	let key = json!([kind, "cursor", owner, id]).to_string();
+	tx.execute(
+		"DELETE FROM agent_inbox_events WHERE source_event_id=?1 AND work_item_id=?2
+		AND event_kind=?3 AND disposition='resolved' AND delivered_turn_id IS NULL",
+		[&key, owner, kind],
+	)
+	.map_err(error::sqlite_error)?;
+	Ok(key)
 }
 
 fn source(kind: &str) -> &'static str {
@@ -217,8 +234,15 @@ fn check_due(tx: &Transaction<'_>, owner: &str, kind: &str, now: i64) -> Result<
 			// Preserve the Agent's UTC cadence when occurrences are missed.
 			due.checked_add(((now - due) / period).checked_add(1)?.checked_mul(period)?)
 		});
+		let cursor = if wake.watch_work_id.is_some() {
+			Some(clear_cursor(tx, owner, kind, &wake.id)?)
+		} else {
+			None
+		};
+		// The history query joins an actual delivery to its exact :advance record.
+		let next = cursor.filter(|_| !send).unwrap_or_else(|| format!("{key}:advance"));
 		entry["value"] = json!(wake);
-		assistant::record(tx, owner, &format!("{key}:advance"), kind, entry)?;
+		assistant::record(tx, owner, &next, kind, entry)?;
 	}
 	Ok(())
 }
