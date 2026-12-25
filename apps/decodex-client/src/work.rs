@@ -474,7 +474,7 @@ const STATUSES: [&str; 12] = [
 	"Check inputs",
 	"Open",
 	"Blocked",
-	"Paused",
+	"On hold",
 	"Completed",
 	"Cancelled",
 	"Awaiting assessment",
@@ -489,7 +489,7 @@ fn status_filter(label: &str) -> WorkFilter {
 		"Check inputs" => WorkFilter::Inputs,
 		"Open" => WorkFilter::Open,
 		"Blocked" => WorkFilter::Blocked,
-		"Paused" => WorkFilter::Paused,
+		"On hold" => WorkFilter::Paused,
 		"Completed" => WorkFilter::Completed,
 		"Cancelled" => WorkFilter::Cancelled,
 		"Awaiting assessment" => WorkFilter::Review,
@@ -593,6 +593,16 @@ fn assistant_summary(client: Client, snapshot: &AgentSnapshotDto) -> View {
 				"Context refresh is pending confirmation. You can continue in the current conversation.",
 			))
 		})
+}
+
+#[cfg(test)]
+#[test]
+fn held_work_uses_the_same_label_in_the_list_and_status_filter() {
+	use decodex_protocol::work::{WorkNext, WorkState};
+
+	let label = list::status(WorkNext::Paused, WorkState::Open);
+	assert!(STATUSES.contains(&label));
+	assert_eq!(status_filter(label), WorkFilter::Paused);
 }
 
 #[cfg(test)]
