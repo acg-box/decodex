@@ -5,7 +5,7 @@ description: "Keep an answer, check what other decisions depend on it and compar
 tags: [decodex, work, feedback]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T17:37:19.562Z
+    at: 2026-12-25T17:49:28.977Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -57,6 +57,8 @@ sources:
     resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-64d84463cde7a8aa5ba1bdfd
     resource: repo://crates/decodex-core/src/work/feedback.rs
+  - id: openwiki-source-f7f97e67288b00b697ac053c
+    resource: repo://crates/decodex-core/src/work/overview.rs
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
     resource: repo://crates/decodex-runtime/src/agent/work.rs
   - id: openwiki-source-6085af9603cb7ac0ff3ef1cf
@@ -73,6 +75,8 @@ sources:
     resource: repo://database/src/works/overview.rs
   - id: openwiki-source-ef655db470795fec43774e80
     resource: repo://database/src/works/plans.rs
+  - id: openwiki-source-d09dfdea9b65815f3a76b46c
+    resource: repo://database/src/works/tests.rs
   - id: openwiki-source-e66b948862932de268e5c57b
     resource: repo://database/src/works/tests/inputs.rs
   - id: openwiki-source-a62707ee597411e930158c97
@@ -83,7 +87,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-25T17:37:19.562Z" }
+generated: { by: "codex", at: "2026-12-25T17:49:28.977Z" }
 ---
 
 # Review and reuse Work
@@ -99,6 +103,8 @@ Use Work when an answer needs a decision, evidence or a later check. For example
 Press Command-B. Find **Needs you** in **Overview** for a chat or **Up next** for Work. Select the Work question, enter the decision and choose **Record answer**. To switch tasks before finishing, return to the same goal in this session. **Hide question** keeps unfinished text available through **Resume question**. Quitting the app or switching service sessions ends this recovery.
 
 Use [View all pending items](../architecture/desktop-workspace.md#decisions-and-deliveries) in the bell to find decisions in other projects. For an accepted result, open **Delivered** in the sidebar and select the outcome to check its evidence.
+
+To defer a goal, open it and select **Put on hold**. In the Work list, choose **On hold** in the status filter to find it again. Open the goal and select **Release hold**. Clear the filter to see the goal's current status. An unanswered decision still needs your answer. A task already running can still return a result during the hold.
 
 ## Review a plan before assigning work
 
