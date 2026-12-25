@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T15:24:29.467Z
+    at: 2026-12-25T17:37:19.562Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -99,18 +99,20 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_plan_socket_tests.rs
   - id: openwiki-source-68238f7343c9fc1bd11783f3
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
+  - id: openwiki-source-f6c343b03fd8c79caafffdd3
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_registration_tests.rs
   - id: openwiki-source-9976259de97569ef11093ba6
     resource: repo://crates/decodex-runtime/src/account_launch/process_native_component_tests.rs
   - id: openwiki-source-b2869e6da778a74cb6afc667
     resource: repo://crates/decodex-runtime/src/account_launch/process.rs
-  - id: openwiki-source-c75093d19a3bc72db5836102
-    resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-1a6e9328d4cd6c8e5904f167
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-5af40fd50adccf5d93ff82a0
     resource: repo://crates/decodex-runtime/src/agent/tests/capacity.rs
   - id: openwiki-source-24139c353e393a9759b0267a
     resource: repo://crates/decodex-runtime/src/agent/tests/native_permissions.rs
+  - id: openwiki-source-1c25f1eb2ea8f33c9b46e78e
+    resource: repo://crates/decodex-runtime/src/agent/tests/work_contract.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
     resource: repo://crates/decodex-runtime/src/application.rs
   - id: openwiki-source-49d961f160d9b2b4d4d9a2a8
@@ -155,8 +157,12 @@ sources:
     resource: repo://crates/decodex-webrtc-build/tests/qualify_trust_roots.py
   - id: openwiki-source-b7b32ffdb5400494a6a36b80
     resource: repo://crates/decodex-webrtc-build/tests/trust_roots.json
+  - id: openwiki-source-605dc8d044212b397f13e8d7
+    resource: repo://database/src/agent_schedule.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
+  - id: openwiki-source-c9f290c212ee80724ccf643a
+    resource: repo://database/src/agent/drafts.rs
   - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-7c3b932da49e58b50b150e50
@@ -167,6 +173,8 @@ sources:
     resource: repo://database/src/works/tests/inputs.rs
   - id: openwiki-source-9bcea18744139e8ccc07732f
     resource: repo://database/src/works/tests/method_checks.rs
+  - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
+    resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-c8b1a2a9f2113ec43d4066da
     resource: repo://Makefile.toml
   - id: openwiki-source-b7793decf9d7c9ba48e57e0f
@@ -205,7 +213,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-25T15:24:29.467Z" }
+generated: { by: "codex", at: "2026-12-25T17:37:19.562Z" }
 ---
 
 # Commands and validation
@@ -271,11 +279,16 @@ The native test uses an isolated home and loopback provider. It checks three cle
 
 ## Independent Agent duties
 
-Use an existing persistent Agent identity and an `AgentWake` JSON file. Its fields
-are `id`, `instruction`, `authority_event_id`, `due_at_micros` and
-`interval_seconds`. The due time is a future Unix timestamp in microseconds; a
-direct user command can use zero for the authority reference. A recurring interval
-must be at least 60 seconds. Use a stable idempotency key for the exact request.
+Use an existing persistent Agent identity and an `AgentWake` JSON file. Set
+`id`, `instruction`, `authority_event_id`, `due_at_micros` and, for a recurring
+duty, `interval_seconds`. Use a future Unix timestamp in microseconds and an
+interval of at least 60 seconds. A direct user command can use zero for the
+authority reference. Use a stable idempotency key for the exact request.
+
+To check a local Work only when it changes, add `"watch_work_id": "WORK_ID"`
+to a recurring duty. Substitute the ID of a Work that this Agent owns. Saving
+the duty records the baseline. Leave the field out for a timed reminder or an
+external search. See [recurring checks](../decisions/assistant-lifecycle.md#continuing-duties-and-background-behavior).
 
 ```sh
 decodex agent schedule --agent-id AGENT_ID \
@@ -294,8 +307,8 @@ for its separate standalone Codex cron. General Agent duties continue the existi
 native conversation; upstream maintenance starts a new chat and assigned worktree
 for each occurrence and keeps its former Decodex wake cancelled.
 
-Focused regressions cover cadence and receipt recovery, archive cancellation and
-native input provenance:
+Use these checks for cadence, receipt recovery, archive cancellation and
+native input provenance.
 
 ```sh
 cargo +stable test --locked -p decodex-database project_wakes_keep_their_owner_cadence_and_receipts_across_restart
@@ -306,6 +319,30 @@ cargo +stable test --locked -p decodex-runtime --lib scheduled_project_duty_uses
 The [current qualification](../../automations/upstream/qualification.json) lists
 executed retained native consumers, exact component identities and limits. Its
 loopback tests do not establish a live provider or installed scheduler result.
+
+### Check a watched Work and delivery acceptance
+
+Run the local checks for holds, cancellation, pending changes, feedback scope
+and method retirement. Export `DECODEX_TEST_CODEX_BINARY` with the absolute path of
+the qualified Codex component before the runtime checks.
+
+```sh
+cargo +stable nextest run --offline --locked -p decodex-database --lib \
+  -E 'test(works::tests::wakes::) | test(works::tests::feedback::method_checks::) | test(assistant_checks_use_the_same_baseline_and_keep_their_own_authority)'
+export DECODEX_NATIVE_BINARY="${DECODEX_TEST_CODEX_BINARY:?Select the qualified Codex executable}"
+cargo +stable nextest run --offline --locked -p decodex-runtime --lib --all-features --run-ignored all \
+  -E 'test(native_agent_wake::) | test(native_tests::registration::) | test(registered_and_created_agents_create_work_after_cold_resume) | test(agent::tests::work_contract::) | test(agent::work::delivery::)' \
+  --test-threads 2 --no-fail-fast
+```
+
+The installed binary runs against a scripted local provider. The fixture advances
+the service clock through three quiet checks. Verify no additional request.
+Two new observations must produce one turn on the same thread. Another quiet
+check must not repeat it. The delivery fixture reads `reviewId` from the MCP
+response, confirms the assessment and checks it after restart. The Work contract
+fixture replaces a file before confirmation and checks that acceptance fails.
+These checks measure admission, evidence integrity and recovery. They cannot
+measure a live model's judgment or the system scheduler.
 
 ## Signed native WebRTC checks
 
@@ -372,7 +409,7 @@ Inspect the exact work ID with `decodex --output json agent status`. For a confi
 decodex --output json agent discard-empty --work-id LOCAL_DRAFT_ID --idempotency-key CLEANUP_ID
 ```
 
-Replace both placeholders with explicit identities. The service refuses a root, a bound native thread, active or scheduled work, descendants, inbox history, dependencies, thread revisions and saved prompt input. The transaction removes only an unused local draft. Repeating cleanup for an absent ID succeeds without another effect. Do not remove live rows with direct SQLite writes.
+Replace both placeholders with explicit identities. The service protects roots except for unused local voice drafts. It rejects native bindings, active or scheduled work, descendants, conversation history, dependencies, thread revisions and saved prompt input. The transaction removes only an unused local draft. Repeating cleanup for an absent ID succeeds without another effect. Do not remove live rows with direct SQLite writes.
 
 Archive a real conversation in Codex instead. The Decodex active view follows native archive membership and retains the local history. See [Archive synchronization](../architecture/chief-coordination.md#archive-synchronization).
 
@@ -481,6 +518,8 @@ For a method comparison, open **Review history** after a correction. Use **Test 
 ### Check decisions and notifications
 
 In a terminal, run `cargo +stable run --locked --offline -p decodex-client --example workspace -- --attention`. Keep the service open. In another terminal, put its printed `DECODEX_CLIENT_PROFILE=...` assignment and `cargo +stable run --locked --offline -p decodex-client --bin decodex-client` on the same line. The example uses a temporary Work database and simulated conversations. The permission request cannot run a command. Quit this test client and press Control-C in the first terminal to remove the temporary profile.
+
+For feedback reuse, start the example with `--attention --methods`. In **Automations**, open the change check and follow **Open Work** to **Tide chart guide**. From **New Work** in **Field Notes**, choose the same owner and select **Use a saved method**. Inspect **Previous example**, enter a new goal and edit the criterion. Use Tab and Shift+Tab with the example open. Check that the project, owner and **Save Work** stay visible. Select **Save Work**, open the new goal and follow **Open original Work**. The new goal must have no turn. Start another draft in **Travel** and check that the Field Notes method is absent.
 
 1. Open the bell. Expect three reminders and **View all pending items (4)**. Check the hover or accessibility help for the missing reminder. Open the link. The restored station question needs an answer but has no new reminder.
 2. Open the bell again. Select the slashed bell to enable **Quiet mode**. Only the approval stays visible. Select the trash icon. The list must be empty, with four pending items. Turn off **Quiet mode**. The other two reminders must return. Open **View all pending items (4)**.

@@ -5,7 +5,7 @@ description: "Keep an answer, check what other decisions depend on it and compar
 tags: [decodex, work, feedback]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T14:37:43.541Z
+    at: 2026-12-25T17:37:19.562Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -37,6 +37,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/inputs/picker.rs
   - id: openwiki-source-4901f461c0c4082c91c7cb5b
     resource: repo://apps/decodex-client/src/work/keep.rs
+  - id: openwiki-source-ae59ae7b7e537998187b15ec
+    resource: repo://apps/decodex-client/src/work/keep/methods.rs
   - id: openwiki-source-9ae6e89df547eb5a4aad9f27
     resource: repo://apps/decodex-client/src/work/list.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
@@ -59,10 +61,14 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/work.rs
   - id: openwiki-source-6085af9603cb7ac0ff3ef1cf
     resource: repo://crates/decodex-runtime/src/work_portfolio.rs
+  - id: openwiki-source-c0eb738b42368debe7ef7545
+    resource: repo://database/src/works/commands.rs
   - id: openwiki-source-a81d734fe9cb41496b391d70
     resource: repo://database/src/works/feedback.rs
   - id: openwiki-source-0e690ee673d43111221d6483
     resource: repo://database/src/works/inputs.rs
+  - id: openwiki-source-267fb03822694db484175ed8
+    resource: repo://database/src/works/methods.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
     resource: repo://database/src/works/overview.rs
   - id: openwiki-source-ef655db470795fec43774e80
@@ -77,7 +83,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-24T18:41:53.659Z" }
+generated: { by: "codex", at: "2026-12-25T17:37:19.562Z" }
 ---
 
 # Review and reuse Work
@@ -86,7 +92,7 @@ Use Work when an answer needs a decision, evidence or a later check. For example
 
 ## Start with a goal
 
-1. Open **Work** in the sidebar or press Command-K. Choose **New Work…**. To keep a goal in a project, select that project in Work before you create the goal.
+1. Open **Work** in the sidebar or press Command-K. Choose **New Work…**. Check the project in the form. From **All projects**, select a project or leave **No project** selected.
 2. Check the owner. If two Agents have the same name, match the number with the Agents graph. In an empty profile, use **Set up Assistant**. You can enter the goal and completion criteria before setup.
 3. Choose **Save Work**. This creates a local record without starting a task. To capture a choice, open the goal and select **Add decision**. Enter the question and choose **Save question**.
 
@@ -149,6 +155,17 @@ Use a date on or before today. Include a source except for **Missing evidence** 
 3. Select the due comparison in the right sidebar, or open **Record comparison…** in Work. **Show original evidence** reveals the earlier result. Record the date, finding and source. If the evidence is missing or incomparable, leave the decision open.
 4. Decide whether to keep the change, limit its use or retire it. For **Limit its use**, enter the narrower scope in **Use only for**. You can also decide later. Select **Save comparison**. This preserves the original acceptance and does not change Agent instructions.
 5. Use **Try another case…** to check whether the change still works. Check the retained criterion and scope. Enter fresh predictions.
+
+### Apply a method to a new goal
+
+Use a saved method when the new case falls within its scope. For example, a correction to a tide chart may apply only to stations with a published UTC offset.
+
+1. Open the comparison in **Review history** and select **Use in new Work…**. You can also start with **New Work…**. Select the same project and owner. When a method is available, choose **Use a saved method** and select the original goal by title and date.
+2. Read the scope. Expand **Previous example** to check the earlier prediction and its source. The form suggests the criterion. Enter the new goal and adjust the criterion as needed. The old prediction stays in the example.
+3. To drop the reference, select **Remove method**. Changing the owner or project also removes the reference. The form clears an unchanged suggestion and keeps a criterion that you edited.
+4. Select **Save Work**. This saves the new goal without sending an assignment. Under **Method**, use **Open original Work** to check the earlier review. A contributor who receives the new criteria gets no access to the old case through this reference.
+
+The picker shows up to eight recent choices for that owner and project. A narrower decision replaces the previous scope. Retiring the change removes the suggestion. A new correction, a missed expectation or revised requirements can also withdraw it. The service checks eligibility again when you save. Earlier goals retain their original reference.
 
 ## Revise or reuse
 

@@ -5,7 +5,7 @@ description: "The Mac client, the policy for pending actions and delivery, and h
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T16:35:47.774Z
+    at: 2026-12-25T17:37:19.562Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -35,6 +35,10 @@ sources:
     resource: repo://apps/decodex-client/src/work/evidence.rs
   - id: openwiki-source-bda336dd60fd8a79b9eba391
     resource: repo://apps/decodex-client/src/work/feedback/methods.rs
+  - id: openwiki-source-4901f461c0c4082c91c7cb5b
+    resource: repo://apps/decodex-client/src/work/keep.rs
+  - id: openwiki-source-ae59ae7b7e537998187b15ec
+    resource: repo://apps/decodex-client/src/work/keep/methods.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
     resource: repo://apps/decodex-client/src/work/overview.rs
   - id: openwiki-source-23291ec1d6fd44bed7d670fd
@@ -65,6 +69,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/assistant.rs
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
     resource: repo://crates/decodex-runtime/src/agent/work.rs
+  - id: openwiki-source-b64b52a38baae4a78d1f841f
+    resource: repo://crates/decodex-runtime/src/agent/work/delivery.rs
   - id: openwiki-source-1c07102453cc988039a8b045
     resource: repo://crates/decodex-runtime/src/application_workspace.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
@@ -89,6 +95,8 @@ sources:
     resource: repo://database/src/works/feedback.rs
   - id: openwiki-source-0e690ee673d43111221d6483
     resource: repo://database/src/works/inputs.rs
+  - id: openwiki-source-267fb03822694db484175ed8
+    resource: repo://database/src/works/methods.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
     resource: repo://database/src/works/overview.rs
   - id: openwiki-source-ef655db470795fec43774e80
@@ -103,9 +111,11 @@ sources:
     resource: repo://database/src/works/tests/method_checks.rs
   - id: openwiki-source-49a8a05d0b5e9139b2c52469
     resource: repo://database/src/works/tests/plans.rs
+  - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
+    resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-25T16:35:47.774Z" }
+generated: { by: "codex", at: "2026-12-25T17:37:19.562Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -206,6 +216,8 @@ The [MiniMax report, sections 4.1–4.4](https://arxiv.org/pdf/2612.13801#page=2
 Check this sequence with an attendance forecast. Unchanged evidence must cost no background turn. Several new counts can prompt one check. A report that omits the relevant period needs repair. If a later count shows a bias, let the user try the corrected method on a new event and compare both predictions against a fresh observation. Count unnecessary turns, incorrect acceptances and repeated errors, as well as missed updates.
 
 **Native boundary.** The [Bunny diagram](https://x.com/Shijie_MiniMax/status/2136271293553197533) separates event admission from reporting. In Decodex the existing Inbox, Work and local receipts own those decisions. The [pinned Codex protocol](https://github.com/openai/codex/blob/1c48bf80c58773e3fd012667fa450b66cd5092c0/codex-rs/app-server-protocol/src/protocol/common.rs) and the upstream revision checked for this decision (`f8cc658d4616a071489aa0d2d67a04b57cb20412`) both provide native turns, history and review. The installed development component exposes `thread/items/read` in its experimental schema. Use the existing qualified client. A native review is a turn. The application must still decide whether the selected Work can close.
+
+For the operating rules, see [recurring checks](assistant-lifecycle.md#continuing-duties-and-background-behavior), [delivery acceptance](project-agent-work.md#current-implementation-and-persistence) and [applying a method to another case](../workflows/work-review-and-reuse.md#test-a-change-on-a-new-case).
 
 ## Revisit a decision when evidence changes
 
