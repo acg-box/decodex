@@ -90,7 +90,7 @@ fn frequency(interval: Option<u32>) -> String {
 		.find(|(unit, _)| seconds.is_multiple_of(*unit))
 		.unwrap_or((1, "second"));
 	match seconds / unit {
-		1 => format!("Every 1 {label}"),
+		1 => format!("Every {label}"),
 		count => format!("Every {count} {label}s"),
 	}
 }
@@ -731,7 +731,8 @@ mod tests {
 	#[test]
 	fn frequencies_keep_exact_intervals() {
 		assert_eq!(frequency(None), "Once");
-		assert_eq!(frequency(Some(86_400)), "Every 1 day");
+		assert_eq!(frequency(Some(86_400)), "Every day");
+		assert_eq!(frequency(Some(3600)), "Every hour");
 		assert_eq!(frequency(Some(5_400)), "Every 90 minutes");
 		assert_eq!(frequency(Some(61)), "Every 61 seconds");
 	}

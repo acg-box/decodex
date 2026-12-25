@@ -428,7 +428,7 @@ fn portfolio(client: Client) -> View {
 					.child(
 						actions()
 							.child(overview::selector())
-							.child(project_menu(client, project_filter))
+							.child(project_menu(client, project_filter, "All projects"))
 							.child(view().flex_1())
 							.child(overview::plans::entry(client))
 							.child(when(
@@ -516,15 +516,19 @@ fn status_menu(status: Signal<&'static str>) -> impl IntoElement {
 	})
 }
 
-fn project_menu(client: Client, project: Signal<Option<String>>) -> impl IntoElement {
+fn project_menu(
+	client: Client,
+	project: Signal<Option<String>>,
+	empty: &'static str,
+) -> impl IntoElement {
 	dynamic(move || {
 		let snapshot = client.snapshot.get()?;
 		if snapshot.projects.is_empty() && project.get().is_none() {
 			return None;
 		}
 		let current = project.get();
-		let mut items = vec![MenuButtonItem::new("", "All projects").checked(current.is_none())];
-		let mut label = if current.is_none() { "All projects" } else { "Unavailable project" };
+		let mut items = vec![MenuButtonItem::new("", empty).checked(current.is_none())];
+		let mut label = if current.is_none() { empty } else { "Unavailable project" };
 		for p in &snapshot.projects {
 			let selected = current.as_ref() == Some(&p.id);
 			if selected {

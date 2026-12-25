@@ -104,7 +104,7 @@ pub(super) fn status(next: WorkNext, state: WorkState) -> &'static str {
 	match next {
 		WorkNext::Decision => "Needs your decision",
 		WorkNext::Inputs => "Check inputs",
-		WorkNext::Paused => "Paused",
+		WorkNext::Paused => "On hold",
 		WorkNext::Review => "Open (awaiting assessment)",
 		WorkNext::Blocked => "Blocked",
 		WorkNext::Waiting => "Waiting",

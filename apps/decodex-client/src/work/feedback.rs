@@ -119,6 +119,11 @@ pub(super) fn delivery(
 	for f in p.feedback.iter().filter(|f| &f.requirements_id == revision) {
 		let original = p.review_points.iter().find(|r| r.feedback_id.as_ref() == Some(&f.id));
 		panel = panel.child(outcome(client, f, original.map(|r| &r.point)));
+		if let Some(m) = p.retained_methods.iter().find(|m| m.feedback_id == f.id).cloned() {
+			panel = panel.child(actions().child(action("Use in new Work…", move || {
+				super::keep::from_method(client, m.clone())
+			})));
+		}
 		if !matches!(f.feedback, FeedbackKind::Methods { .. }) {
 			panel = panel.child(methods::offer(client, owner.clone(), f, p));
 		}

@@ -7,8 +7,8 @@ use decodex_protocol::{
 	},
 };
 use nsh_core::prelude::{
-	AnyElement, Element, FluentBuilder, IntoElement, ParentElement, Signal, Styled, View, computed,
-	dynamic, px, resource, signal, view, when,
+	AnyElement, ComponentBuilder, Element, FluentBuilder, IntoElement, ParentElement, Signal,
+	Styled, View, computed, dynamic, px, resource, signal, view, when,
 };
 use std::sync::Arc;
 
@@ -135,23 +135,26 @@ fn contents(
 	if let Some(label) = &portfolio.plan {
 		page = page.child(super::overview::plans::link(client, label));
 	}
-	if let Some(change) = hold_action(work)
-		&& (work.user_hold || portfolio.plan.as_ref().is_none_or(|p| p.started))
-	{
-		let held = work.user_hold;
-		controls = controls.child(
-			action(if held { "Resume Work" } else { "Pause Work" }, move || {
-				client.action(change.clone());
-			})
-			.disabled(move || client.busy.get()),
-		);
-		page = page.child(note(
-			"Pausing stops new assignments and completion. Running actions can still return results.",
-		));
+	if let Some(button) = hold_control(client, work, portfolio) {
+		controls = controls.child(button);
+		if work.user_hold {
+			page = page.child(note(
+				"New assignments and completion are on hold. Running tasks can still return results.",
+			));
+		}
 	}
 	page = page.child(controls);
 	if let Some(panel) = super::feedback::pending(client, work, portfolio, false) {
 		page = page.child(panel);
+	}
+	if let Some(origin) = portfolio.method_origin.as_ref() {
+		let id = origin.work_id.clone();
+		let open = action("Open original Work", move || super::open_work(client, id.clone()));
+		page = page.child(
+			group()
+				.child(heading("Method"))
+				.child(super::keep::methods::details(origin.clone(), open)),
+		);
 	}
 	if let Some(panel) = super::inputs::panel(client, work, portfolio, disclosure) {
 		page = page.child(panel);
@@ -247,7 +250,32 @@ fn contribution(
 		.child(actions().child(action("Open contributor", move || client.open(recipient.clone()))))
 }
 
-pub(super) fn hold_action(work: &Work) -> Option<AgentActionDto> {
+pub(super) fn hold_control(
+	client: Client,
+	work: &Work,
+	portfolio: &WorkPortfolio,
+) -> Option<super::ButtonElement> {
+	let change = hold_action(work)?;
+	if !work.user_hold && portfolio.plan.as_ref().is_some_and(|p| !p.started) {
+		return None;
+	}
+	let (label, help) = if work.user_hold {
+		("Release hold", "Allow new assignments and completion again.")
+	} else {
+		(
+			"Put on hold",
+			"Block new assignments and completion. Running tasks can still return results.",
+		)
+	};
+	Some(
+		action(label, move || client.action(change.clone()))
+			.accessibility_description(help)
+			.tooltip(crate::overlay::hint(help))
+			.disabled(move || client.busy.get()),
+	)
+}
+
+fn hold_action(work: &Work) -> Option<AgentActionDto> {
 	if !matches!(work.state, WorkState::Open | WorkState::Blocked) {
 		return None;
 	}
