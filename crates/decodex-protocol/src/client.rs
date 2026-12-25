@@ -1638,6 +1638,37 @@ impl AgentClient {
 		}
 	}
 
+	/// Fetch method choices only when the local user creates a goal.
+	pub async fn retained_methods(
+		&self,
+		owner_id: EntityId,
+		project_id: Option<EntityId>,
+	) -> Result<Option<Vec<crate::work::RetainedMethod>>, ClientFailure> {
+		self.transport.require_local_profile()?;
+		let query = QueryPayload::ListWorkMethods {
+			owner_id: owner_id.clone(),
+			project_id: project_id.clone(),
+		};
+		let completed = time::timeout(
+			CLIENT_TIMEOUT,
+			self.transport.query_inner("decodex-work-methods", query),
+		)
+		.await
+		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+		close_one_shot_socket(completed.socket).await;
+		match completed.value {
+			QueryResultPayload::WorkMethods(items)
+				if items.as_ref().is_none_or(|list| {
+					list.iter().all(|m| {
+						m.owner_agent_id == owner_id.as_str()
+							&& m.project_id.as_deref() == project_id.as_ref().map(EntityId::as_str)
+					})
+				}) =>
+				Ok(items),
+			_ => Err(ClientFailure::ProtocolMalformed),
+		}
+	}
+
 	/// Read a bounded local Work list. A missing page requires a fresh query.
 	pub async fn work_page(&self, query: WorkQuery) -> Result<Option<WorkPage>, ClientFailure> {
 		self.transport.require_local_profile()?;

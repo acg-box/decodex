@@ -1,8 +1,8 @@
 //! Project Work and Collaboration contracts. Native execution has a separate lifecycle.
 mod feedback;
 pub use feedback::{
-	Comparison, FeedbackKind, MethodCheck, MethodDecision, MethodResult, ReviewPoint,
-	SavedReviewPoint, WorkFeedback,
+	Comparison, FeedbackKind, MethodCheck, MethodDecision, MethodResult, RetainedMethod,
+	ReviewPoint, SavedReviewPoint, WorkFeedback,
 };
 mod inputs;
 mod map;
@@ -111,6 +111,13 @@ pub struct WorkRequirements {
 	pub criteria: String,
 	/// Exact decision or authorized input reference; never a synthesized user message.
 	pub source: String,
+}
+
+impl WorkRequirements {
+	/// A reference to a local comparison is never an authorization event.
+	pub fn method_decision(&self) -> Option<&str> {
+		self.source.strip_prefix("feedback:")
+	}
 }
 
 /// One durable outcome and its accountable Agent.
@@ -353,6 +360,12 @@ impl NativeAssignmentProof {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkPortfolio {
+	/// Methods available from this delivery. Only the user can start a draft.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub retained_methods: Vec<RetainedMethod>,
+	/// Origin of the method selected for this goal, visible to its owner and the user.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub method_origin: Option<RetainedMethod>,
 	/// Local user's link to the plan for a single outcome.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub plan: Option<PlanLabel>,

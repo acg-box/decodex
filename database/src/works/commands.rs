@@ -186,6 +186,9 @@ pub(super) fn create(
 	}
 
 	works::authority(c, actor, &work.requirements.source, user)?;
+	if let Some(id) = work.requirements.method_decision() {
+		works::methods::check(c, actor, work.project_id.as_deref(), id)?;
+	}
 
 	c.execute("INSERT INTO works(id,project_id,owner_agent_id,title,requirements_id,state) VALUES(?1,?2,?3,?4,?5,'open')",rusqlite::params![work.id,work.project_id,actor,work.title,work.requirements.id]).map_err(error::sqlite_error)?;
 
@@ -209,6 +212,9 @@ fn revise(
 	}
 
 	works::authority(c, actor, &r.source, user)?;
+	if let Some(id) = r.method_decision() {
+		works::methods::check(c, actor, w.project_id.as_deref(), id)?;
+	}
 	works::requirements(c, &work_id, &r)?;
 
 	c.execute("UPDATE agent_inbox_events SET disposition='resolved',disposition_note='Requirements changed before admission; owner must issue a current instruction',disposed_at_micros=max(created_at_micros,?2) WHERE disposition IS NULL AND delivered_turn_id IS NULL AND id IN(SELECT i.event_id FROM collaboration_instructions i JOIN collaboration_requests q ON q.id=i.request_id WHERE q.work_id=?1)",rusqlite::params![work_id,crate::unix_micros()?]).map_err(error::sqlite_error)?;

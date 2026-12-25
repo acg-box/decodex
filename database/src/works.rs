@@ -4,6 +4,7 @@ mod commands;
 pub(crate) mod delivery;
 mod feedback;
 mod inputs;
+mod methods;
 mod overview;
 mod plans;
 mod review;

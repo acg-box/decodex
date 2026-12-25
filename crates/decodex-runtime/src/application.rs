@@ -94,29 +94,29 @@ use decodex_protocol::{
 	AccountUnsettledOperationDto, AccountsResult, AgentActivityDetailCursor,
 	AgentAppExposureResult, AgentAppUiCallReview, AgentAppUiReceiptResult, AgentAppUiResult,
 	AgentArchiveResult, AgentAsyncQuestionDto, AgentAutomationHistoryResult,
-	AgentAutomationSchedule, AgentCapabilitiesResult, AgentContextSettingsResult,
-	AgentDependencyDto, AgentDispatchStateDto, AgentGuardianDetailResult, AgentHookSettingsState,
-	AgentInputReceiptsResult, AgentInstallState, AgentIntegrationsResult, AgentLiveMessageKind,
-	AgentLiveReviewerState, AgentMediaRequest, AgentMediaResult, AgentMemoryResult,
-	AgentMisalignmentDto, AgentModelSelectionState, AgentModelSettingsResult,
-	AgentNativeGoalResult, AgentOutputResult, AgentPendingAppUiCall, AgentPendingEventDto,
-	AgentPermissionState, AgentReadStateResult, AgentRequestText, AgentResourcesResult,
-	AgentSampleStatus, AgentScheduledFollowupResult, AgentSearchSettingsResult, AgentSkillsResult,
-	AgentSkillsTarget, AgentSnapshotDto, AgentSteerIdentity, AgentSteerReceiptResult,
-	AgentTaskReferenceDto, AgentTimelineResult, AgentTranscriptRequest, AgentTranscriptResult,
-	AgentTurnUsageDto, AgentUsageDto, AgentUsageEstimateResult, AgentVoiceRequest,
-	AgentVoiceSettingsResult, AgentWorkItemDto, AgentWorkKindDto, AgentWorkStatusDto,
-	AttachedBranchesResult, CausationId, Channel, CodexAuthProjectionResult, CommandEnvelope,
-	CommandError, CommandPayload, ConversationHistoryPage, ConversationHistoryResult,
-	ConversationListCursor, ConversationListPage, ConversationListResult, ConversationModel,
-	ConversationModelReviewResult, ConversationModelSettingsResult, ConversationReadError,
-	ConversationReasoningEffort, ConversationRecoveryAction, ConversationResult, ConversationState,
-	ConversationSummary, ConversationTitle, ConversationTurnOutcome, ConversationWorkingDirectory,
-	CorrelationId, DESKTOP_SETTINGS_ENTITY_ID, DesktopSettingsDto, DesktopSettingsResult,
-	DictationRequest, DoctorCheck, DoctorComponent, DoctorIssue, DoctorReport, DoctorStatus,
-	EntityRevision, EventPayload, HistoryArtifactId, HistoryArtifactReference,
-	HistoryArtifactRevision, HistoryBlobLength, HistoryBlobReference, HistoryCursorToken,
-	HistoryItemDto, HistoryItemKindDto, HistoryItemStatusDto, HistoryPayloadDto, HistoryQueryError,
+	AgentCapabilitiesResult, AgentContextSettingsResult, AgentDependencyDto, AgentDispatchStateDto,
+	AgentGuardianDetailResult, AgentHookSettingsState, AgentInputReceiptsResult, AgentInstallState,
+	AgentIntegrationsResult, AgentLiveMessageKind, AgentLiveReviewerState, AgentMediaRequest,
+	AgentMediaResult, AgentMemoryResult, AgentMisalignmentDto, AgentModelSelectionState,
+	AgentModelSettingsResult, AgentNativeGoalResult, AgentOutputResult, AgentPendingAppUiCall,
+	AgentPendingEventDto, AgentPermissionState, AgentReadStateResult, AgentRequestText,
+	AgentResourcesResult, AgentSampleStatus, AgentScheduledFollowupResult,
+	AgentSearchSettingsResult, AgentSkillsResult, AgentSkillsTarget, AgentSnapshotDto,
+	AgentSteerIdentity, AgentSteerReceiptResult, AgentTaskReferenceDto, AgentTimelineResult,
+	AgentTranscriptRequest, AgentTranscriptResult, AgentTurnUsageDto, AgentUsageDto,
+	AgentUsageEstimateResult, AgentVoiceRequest, AgentVoiceSettingsResult, AgentWorkItemDto,
+	AgentWorkKindDto, AgentWorkStatusDto, AttachedBranchesResult, CausationId, Channel,
+	CodexAuthProjectionResult, CommandEnvelope, CommandError, CommandPayload,
+	ConversationHistoryPage, ConversationHistoryResult, ConversationListCursor,
+	ConversationListPage, ConversationListResult, ConversationModel, ConversationModelReviewResult,
+	ConversationModelSettingsResult, ConversationReadError, ConversationReasoningEffort,
+	ConversationRecoveryAction, ConversationResult, ConversationState, ConversationSummary,
+	ConversationTitle, ConversationTurnOutcome, ConversationWorkingDirectory, CorrelationId,
+	DESKTOP_SETTINGS_ENTITY_ID, DesktopSettingsDto, DesktopSettingsResult, DictationRequest,
+	DoctorCheck, DoctorComponent, DoctorIssue, DoctorReport, DoctorStatus, EntityRevision,
+	EventPayload, HistoryArtifactId, HistoryArtifactReference, HistoryArtifactRevision,
+	HistoryBlobLength, HistoryBlobReference, HistoryCursorToken, HistoryItemDto,
+	HistoryItemKindDto, HistoryItemStatusDto, HistoryPayloadDto, HistoryQueryError,
 	HistorySideEffectState, HistoryText, HistoryTurnRole, IdempotencyKey,
 	InitialModelCatalogRequest, InitialModelCatalogResult, ItemContextResult,
 	MAX_AGENT_DEPENDENCIES, MAX_AGENT_PENDING_EVENTS, MAX_AGENT_SNAPSHOT_BYTES,
@@ -530,6 +530,17 @@ impl ServiceApplication {
 				ProductStore::Available(store) => store.work_map(query.clone()).await.ok(),
 				ProductStore::Unavailable(_) => None,
 			}),
+			QueryPayload::ListWorkMethods { owner_id, project_id } =>
+				QueryResultPayload::WorkMethods(match &self.store {
+					ProductStore::Available(store) => store
+						.retained_methods(
+							owner_id.as_str().into(),
+							project_id.as_ref().map(|id| id.as_str().into()),
+						)
+						.await
+						.ok(),
+					ProductStore::Unavailable(_) => None,
+				}),
 			QueryPayload::ListWork(query) => QueryResultPayload::WorkPage(match &self.store {
 				ProductStore::Available(store) => store.work_page(query.clone()).await.ok(),
 				ProductStore::Unavailable(_) => None,
@@ -776,11 +787,13 @@ impl ServiceApplication {
 		})
 	}
 
-	async fn query_automation_history(
-		&self,
-		schedule: Option<&AgentAutomationSchedule>,
-		before: Option<i64>,
-	) -> QueryResultPayload {
+	async fn query_automation_history(&self, query: &QueryPayload) -> QueryResultPayload {
+		let (schedule, before) = match query {
+			QueryPayload::GetAgentAutomationHistory { before } => (None, *before),
+			QueryPayload::GetAgentAutomationScheduleHistory { schedule, before } =>
+				(Some(schedule), *before),
+			_ => unreachable!("automation history requires a history query"),
+		};
 		let history = match (&self.store, schedule) {
 			(ProductStore::Available(store), Some(schedule)) =>
 				crate::agent_host::AgentHost::automation_schedule_history(store, schedule, before)
@@ -3079,10 +3092,9 @@ impl Application for ServiceApplication {
 				self.query_timeline(work_id, thread_id, cursor.as_ref()).await,
 			QueryPayload::GetAgentScheduledFollowup { work_id, thread_id, turn_id, after } =>
 				self.query_scheduled_followup(work_id, thread_id, turn_id, *after).await,
-			QueryPayload::GetAgentAutomationHistory { before } =>
-				self.query_automation_history(None, *before).await,
-			QueryPayload::GetAgentAutomationScheduleHistory { schedule, before } =>
-				self.query_automation_history(Some(schedule), *before).await,
+			history @ (QueryPayload::GetAgentAutomationHistory { .. }
+			| QueryPayload::GetAgentAutomationScheduleHistory { .. }) =>
+				self.query_automation_history(history).await,
 			QueryPayload::GetAgentHistory { work_id, before } =>
 				self.query_history(work_id.as_str(), *before).await,
 			QueryPayload::GetAgentExchanges { before } => self.query_exchanges(*before).await,
@@ -3107,6 +3119,7 @@ impl Application for ServiceApplication {
 			QueryPayload::GetAgentSnapshot => self.query_agent_snapshot(false).await,
 			QueryPayload::GetAgentArchiveCatalog => self.query_agent_snapshot(true).await,
 			QueryPayload::ListWork(_)
+			| QueryPayload::ListWorkMethods { .. }
 			| QueryPayload::GetWorkMap(_)
 			| QueryPayload::GetWorkDetail { .. }
 			| QueryPayload::GetPrivateReviewDetails { .. }

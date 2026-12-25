@@ -161,3 +161,36 @@ pub struct WorkFeedback {
 	/// How this evidence applies.
 	pub feedback: FeedbackKind,
 }
+
+/// One explicit decision to try a method again. An example belongs to the old case.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetainedMethod {
+	/// Saved user decision for this exact comparison.
+	pub feedback_id: String,
+	/// Owner of both the old and proposed Work.
+	pub owner_agent_id: String,
+	/// None means unprojected Work only.
+	pub project_id: Option<String>,
+	/// Original delivery. The reference grants no access to its history.
+	pub work_id: String,
+	/// Name to show in the chooser.
+	pub title: String,
+	/// Date of the observation.
+	pub observed_on: String,
+	/// Effective scope after the user's decision.
+	pub scope: String,
+	/// The common measure for comparing both methods.
+	pub criterion: String,
+	/// Original proposal, including its old prediction. Do not use it as the new goal.
+	pub prior_example: String,
+	/// Source of the later observation.
+	pub source: String,
+}
+
+impl RetainedMethod {
+	/// Preserve the exact link in the existing requirements record.
+	pub fn reference(&self) -> String {
+		format!("feedback:{}", self.feedback_id)
+	}
+}

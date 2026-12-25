@@ -486,7 +486,14 @@ pub(super) fn details(
 					|r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
 				)
 				.map_err(error::sqlite_error)?;
+			// The assignment grants the criteria, not the owner's earlier review.
+			if requirements.method_decision().is_some() {
+				requirements.source = "user".into();
+			}
 		}
+	}
+	if p.next.is_some() {
+		super::methods::read(c, p, actor)?;
 	}
 	requests(c, p, actor, None)?;
 	let bindings = params![selected, actor, None::<String>, PAGE_SIZE as i64 + 1];
