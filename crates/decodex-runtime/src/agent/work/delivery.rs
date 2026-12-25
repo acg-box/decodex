@@ -1,9 +1,6 @@
 //! The owner assesses actual evidence in the current turn. The service verifies identity,
 //! source versions and observable failures. Private input evidence never enters the response.
-use std::{
-	fs::File,
-	io::{BufReader, Read},
-};
+use std::{fs::File, io::Read};
 
 use decodex_core::{
 	BlobHash,
@@ -27,25 +24,41 @@ pub(super) struct Evidence {
 }
 
 impl Evidence {
-	pub(super) fn artifact(file: File, expected: &str) -> Result<Self, AgentError> {
+	pub(super) fn artifact(mut file: File, expected: &str) -> Result<Self, AgentError> {
 		let mut digest = Sha256::new();
-		let mut reader = BufReader::new(file);
 		let mut buffer = [0_u8; 65_536];
 		let mut sample = Vec::with_capacity(SAMPLE_BYTES);
 		let mut truncated = false;
 		let mut has_content = false;
+		let mut binary = false;
+		let mut carry = 0;
 		loop {
-			let n = reader
-				.read(&mut buffer)
+			let n = file
+				.read(&mut buffer[carry..])
 				.map_err(|_| AgentError::Rejected("Result artifact could not be read".into()))?;
 			if n == 0 {
 				break;
 			}
-			digest.update(&buffer[..n]);
-			has_content |= buffer[..n].iter().any(|b| !b.is_ascii_whitespace());
+			let end = carry + n;
+			let bytes = &buffer[carry..end];
+			digest.update(bytes);
+			has_content |= bytes.iter().any(|b| !b.is_ascii_whitespace());
 			let take = n.min(SAMPLE_BYTES - sample.len());
 			truncated |= n > take;
-			sample.extend_from_slice(&buffer[..take]);
+			sample.extend_from_slice(&bytes[..take]);
+
+			// An ASCII header alone does not make the file text. Check the full
+			// stream, carrying only an incomplete UTF-8 character into the next read.
+			carry = 0;
+			binary |= bytes.contains(&0);
+			if !binary && let Err(error) = std::str::from_utf8(&buffer[..end]) {
+				if error.error_len().is_some() {
+					binary = true;
+				} else {
+					carry = end - error.valid_up_to();
+					buffer.copy_within(error.valid_up_to()..end, 0);
+				}
+			}
 		}
 		let version: String = digest.finalize().iter().map(|b| format!("{b:02x}")).collect();
 		if version != expected {
@@ -63,7 +76,7 @@ impl Evidence {
 				std::str::from_utf8(&sample[..e.valid_up_to()]).ok(),
 			Err(_) => None,
 		}
-		.filter(|s| !s.contains('\0'))
+		.filter(|_| !binary && carry == 0)
 		.map(str::to_owned);
 		Ok(Self { version, kind: "artifact", text, truncated, failed: false, exit_code: None })
 	}
@@ -98,10 +111,16 @@ impl Evidence {
 				truncated = end < body.len();
 			},
 			"commandExecution" | "mcpToolCall" | "fileChange" => {
-				failed=match item["status"].as_str() {
-					Some("failed"|"declined")=>true,
-					Some("completed")=> exit_code.is_some_and(|n|n!=0) || !item["error"].is_null() || item["result"]["isError"]==true,
-					_=>return Err(AgentError::Rejected("The native operation has no final status. Check its result before delivery.".into())),
+				failed = match item["status"].as_str() {
+					Some("failed" | "declined") => true,
+					Some("completed") => {
+						exit_code.is_some_and(|code| code != 0)
+							|| !item["error"].is_null()
+							|| item["result"]["isError"] == true
+					},
+					_ => return Err(AgentError::Rejected(
+						"The native operation has no final status. Check its result before delivery.".into(),
+					)),
 				};
 			},
 			_ => {},
@@ -331,7 +350,12 @@ mod tests {
 		assert!(proof(b"").is_err());
 		assert!(proof(b"   \n").is_err());
 		assert!(proof(b"\0hidden").unwrap().text.is_none());
-		let sample = proof("界".repeat(SAMPLE_BYTES).as_bytes()).unwrap();
+		for suffix in [0, 0xff, 0xe7] {
+			let mut binary = vec![b'a'; SAMPLE_BYTES * 2];
+			binary.push(suffix);
+			assert!(proof(&binary).unwrap().text.is_none());
+		}
+		let sample = proof("界".repeat(32_768).as_bytes()).unwrap();
 		assert!(sample.truncated);
 		assert_eq!(sample.text.unwrap().len(), SAMPLE_BYTES / 3 * 3);
 	}

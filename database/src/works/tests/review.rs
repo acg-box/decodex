@@ -364,8 +364,10 @@ async fn keep_the_original_acceptance_when_criteria_change_and_only_reuse_checke
 	assert_eq!(detail.reuses.len(), 1);
 	assert_eq!(detail.reuses[0].result_id, "plan");
 	assert_eq!(detail.reuses[0].requirements_id, "r2");
+	let command = accept("r2", &["plan"]);
+	let reviewed = store.work_delivery("sage".into(), command.clone()).await.unwrap();
 	store
-		.apply_work_command("sage".into(), "second".into(), accept("r2", &["plan"]), false)
+		.accept_work_delivery("sage".into(), "second".into(), command, reviewed.version)
 		.await
 		.unwrap();
 	let latest = store.work_portfolio(Some("venue".into())).await.unwrap();
@@ -447,6 +449,7 @@ async fn delivery_rechecks_user_answers_inside_the_commit_and_replays_only_the_s
 		assessment: assessment("r1", &["estimate"]),
 	};
 	assert!(s.work_delivery("iris".into(), command.clone()).await.is_err());
+	assert!(s.apply_work_command(actor(), "bypass".into(), command.clone(), false).await.is_err());
 	let before = s.work_delivery(actor(), command.clone()).await.unwrap();
 	assert!(before.decisions.is_empty());
 	apply(

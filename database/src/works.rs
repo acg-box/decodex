@@ -102,18 +102,24 @@ impl SqliteStore {
 				return Ok(());
 			}
 
-			if let Some(expected) = reviewed {
-				let WorkCommand::Complete {work_id,..}=&command else {return Err(conflict());};
-				if delivery::evidence(&tx, &actor, work_id)? != Some((expected,false)) {
-					return Err(invalid("Work changed during review. Check the current delivery again."));
-				}
-			}
-
 			let acceptance = match &command {
-                WorkCommand::Complete {work_id,expected_requirements,..}=>Some((work_id.clone(),expected_requirements.clone())),
-                _=>None,
-            };
-            let changed_work = match &command {
+				WorkCommand::Complete { work_id, expected_requirements, .. } => {
+					if !user_authority {
+						let expected = reviewed.ok_or_else(|| {
+							invalid("Review the delivery before accepting it.")
+						})?;
+						if delivery::evidence(&tx, &actor, work_id)? != Some((expected, false)) {
+							return Err(invalid(
+								"Work changed during review. Check the current delivery again.",
+							));
+						}
+					}
+					Some((work_id.clone(), expected_requirements.clone()))
+				},
+				_ if reviewed.is_some() => return Err(conflict()),
+				_ => None,
+			};
+			let changed_work = match &command {
 				WorkCommand::SetState { work_id, .. } | WorkCommand::SetHold { work_id, .. }
 				| WorkCommand::Revise { work_id, .. }
 				| WorkCommand::Complete { work_id, .. } => Some(work_id.clone()),
