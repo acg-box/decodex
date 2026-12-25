@@ -5,7 +5,7 @@ description: "Source, native fixture, signed desktop, installation and physical 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T15:24:29.467Z
+    at: 2026-12-25T20:26:20.102Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -35,6 +35,8 @@ sources:
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
+  - id: openwiki-source-7eedab1ccdf82ac9ccd3ab32
+    resource: repo://automations/upstream/retained-evidence.json
   - id: openwiki-source-16e6e7418602542c69565bde
     resource: repo://Cargo.lock
   - id: openwiki-source-091210eb4586f0ba4c9d751d
@@ -49,6 +51,8 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/history_summary.rs
   - id: openwiki-source-464d033c9eccea7feb8e422f
     resource: repo://crates/decodex-codex/src/app_server_client/integrations.rs
+  - id: openwiki-source-e3a073e3cde9638037d0df75
+    resource: repo://crates/decodex-codex/src/app_server_client/projects.rs
   - id: openwiki-source-3c78560ba13e524a7178c600
     resource: repo://crates/decodex-codex/src/app_server_client/provider_wait.rs
   - id: openwiki-source-f13eb50e9ef32ef30a001558
@@ -279,7 +283,7 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-24T20:23:33.046Z" }
+generated: { by: "codex", at: "2026-12-25T20:26:20.102Z" }
 ---
 
 # Upstream integration acceptance boundaries
@@ -314,6 +318,8 @@ Workflow-only maintenance uses the checkpoint and portfolio checks in `cargo +st
 Use the [source review](../../automations/upstream/current-review.json) to find the last reviewed upstream commit. The [development lock](../../codex-runtime.lock.json) identifies the source of the selected component. Review can advance beyond that source when the changes require no repair to a retained consumer.
 
 Read the [component qualification](../../automations/upstream/qualification.json) for the Decodex revision, signed CLI and helper hashes, generated schema, executed checks and limits. Compare its upstream source with the end of the [source review](../../automations/upstream/current-review.json). If the review has advanced, use Git history to open both records at the revision that selected the runtime. Check delivery and installed acceptance separately.
+
+The [Project restart fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs) names a persistent conversation before its first turn. After a restart, it checks the thread, Project, working directory and permission settings. To check file access on Unix, inspect the new session log, its directories and the title index in the disposable home while the fixture runs. Record the process creation mask and [observed file modes](../../automations/upstream/qualification.json#session_file_modes) separately. This check cannot establish the permissions of older files.
 
 The [macOS source builder](../../scripts/macos/build_codex_source.mts) uses the sandboxed V8 archive and Rust binding for the version that Codex locks. It checks both files against the upstream checksums before it builds the Code Mode host. The [builder test](../../scripts/macos/build_codex_source.test.mts) covers cache repair, a missing checksum and a download with an incorrect checksum.
 
