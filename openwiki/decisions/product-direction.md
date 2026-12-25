@@ -5,7 +5,7 @@ description: "The Mac client, the policy for pending actions and delivery, and h
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T03:33:24.215Z
+    at: 2026-12-25T16:35:47.774Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -51,6 +51,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/scene.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
+  - id: openwiki-source-ecdf4586908bb6226955607a
+    resource: repo://crates/decodex-codex/src/app_server_client/history_item.rs
   - id: openwiki-source-991553c8d747a54ecf5a9376
     resource: repo://crates/decodex-core/src/work.rs
   - id: openwiki-source-64d84463cde7a8aa5ba1bdfd
@@ -103,7 +105,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-25T03:33:24.215Z" }
+generated: { by: "codex", at: "2026-12-25T16:35:47.774Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -192,6 +194,18 @@ The [Mac sidebar and bell](../architecture/desktop-workspace.md#decisions-and-de
 **Acceptance.** Run a direct chat alongside a multi-project workload. Repeat a request, interrupt typing with a completion, switch projects, reconnect and restart. Confirm that a pending decision survives dismissal, that the actual answer removes it, and that a new request can appear. Use the [local check](../operations/commands-and-validation.md#check-decisions-and-notifications). Count unnecessary switches, repeat prompts and missed decisions alongside correct deliveries. Include research and personal planning cases. Do not trade a missed approval or an unchecked result for fewer interruptions.
 
 The [MiniMax report, sections 4.1–4.4](https://arxiv.org/pdf/2612.13801#page=22) provides design evidence for separating coordination from execution. Its attention estimates use simulated activity. Validate the benefit with actual Decodex use.
+
+## Decide when to wake, accept and reuse
+
+**Decision.** Keep three decisions separate. A timer can make a check due. A verified source can support a delivery. A later observation can improve another task. None of these events grants authority for the next action. Keep the normal Codex chat path unchanged.
+
+1. **Before a background turn**, let a person request updates only when evidence for a specific Work changes. Compare local records before sending an input. Establish the baseline when the user schedules the check. Keep it across restarts and combine changes while a check waits. Respect a pause or cancellation. A reminder at a promised time and a check of an external source must still run. A quiet local database says nothing about a new filing on an external website.
+2. **Before delivery**, compare the actual evidence with the current goal, criteria and answers. Let the service check the exact native item or file, its version and any observable failures. Give the owner the evidence to assess coverage and limitations. An intact file can contain the wrong report. Return an incomplete result for repair in the existing assignment. Use native Codex collaboration for an independent review when the risk warrants it. Keep the user's direct acceptance path. Do not start a second review session for every result.
+3. **Before the next case**, offer relevant feedback at the point of use. Carry the source, applicable scope and criterion with a retained change. Apply a narrower decision to future suggestions and withdraw a retired method. Give the user a chance to edit or discard a proposed goal before saving it. Preserve the original result and review. A local finding does not change global memory, authorize dispatch or share a private history.
+
+Check this sequence with an attendance forecast. Unchanged evidence must cost no background turn. Several new counts can prompt one check. A report that omits the relevant period needs repair. If a later count shows a bias, let the user try the corrected method on a new event and compare both predictions against a fresh observation. Count unnecessary turns, incorrect acceptances and repeated errors, as well as missed updates.
+
+**Native boundary.** The [Bunny diagram](https://x.com/Shijie_MiniMax/status/2136271293553197533) separates event admission from reporting. In Decodex the existing Inbox, Work and local receipts own those decisions. The [pinned Codex protocol](https://github.com/openai/codex/blob/1c48bf80c58773e3fd012667fa450b66cd5092c0/codex-rs/app-server-protocol/src/protocol/common.rs) and the upstream revision checked for this decision (`f8cc658d4616a071489aa0d2d67a04b57cb20412`) both provide native turns, history and review. The installed development component exposes `thread/items/read` in its experimental schema. Use the existing qualified client. A native review is a turn. The application must still decide whether the selected Work can close.
 
 ## Revisit a decision when evidence changes
 
