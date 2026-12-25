@@ -6,6 +6,8 @@ pub(crate) mod progress;
 pub(crate) mod status;
 mod work;
 
+use std::time::Instant;
+
 use nsh_core::prelude::{
 	AccessibilityRole, AccessibilityState, Accessible, Bounds, FontWeight, Interactive,
 	IntoElement, IntoReactive, Memo, MouseEvent, ParentElement, Points, SharedString, Signal,
@@ -106,7 +108,7 @@ struct Readout {
 	live_total: Option<String>,
 	fields: Vec<(&'static str, String)>,
 	live: Vec<(String, String)>,
-	history: Vec<f32>,
+	history: Vec<(Instant, f32)>,
 }
 
 #[derive(Clone, Copy)]
@@ -198,7 +200,7 @@ fn pill(
 	});
 	cleanup(move || close(kind));
 	let name = match kind {
-		Kind::Work => "Work activity",
+		Kind::Work => "Chat activity",
 		Kind::Debug => "Performance",
 	};
 	let symbol = match kind {
@@ -206,23 +208,23 @@ fn pill(
 		Kind::Debug => "activity-performance",
 	};
 
-	view()
+	let radius = move || {
+		let pill = HEIGHT / 2.;
+		px(pill + (crate::overlay::Overlay::Panel.radius() - pill) * frame.get().fraction)
+	};
+	crate::overlay::floating_panel(move || expanded.get())
 		.absolute()
 		.top(px(6.))
 		.left(move || px(geometry::left(kind, room.get(), paired.get(), frame.get().width)))
 		.w(move || px(frame.get().width))
 		.h(move || px(frame.get().height))
-		.rounded(move || px(14. + 6. * frame.get().fraction))
+		.rounded(radius)
 		.overflow_hidden()
 		.window_drag(false)
 		.on_mouse_enter(move |_: &MouseEvent| state.update(|s| *s = s.hover(kind, true)))
 		.on_mouse_leave(move |_: &MouseEvent| state.update(|s| *s = s.hover(kind, false)))
 		.child(dynamic(move || {
-			crate::material(
-				view().absolute().inset_0().rounded(move || px(14. + 6. * frame.get().fraction)),
-				settings::overlay_material(),
-				settings::overlay_clear_glass(),
-			)
+			crate::overlay::backdrop(view().absolute().inset_0().rounded(radius))
 		}))
 		.child(
 			view()
@@ -270,7 +272,7 @@ fn pill(
 }
 
 fn parts(value: &str) -> (&str, f32, &str) {
-	match value.rsplit_once(' ') {
+	match value.split_once(' ') {
 		Some((n, "tok")) => (n, 3., "tok"),
 		Some((n, unit)) => (n, 4., unit),
 		None => (value, 0., ""),
@@ -366,19 +368,7 @@ fn details(data: &Readout, layout: Layout) -> View {
 		rows = rows.child(scroll().max_h(px(88.)).child(view().children(entries)));
 	}
 	if !data.history.is_empty() {
-		rows =
-			rows.child(
-				view()
-					.flex_row()
-					.items_end()
-					.h(px(24.))
-					.gap(px(1.))
-					.role(AccessibilityRole::Image)
-					.label("Recent frame rate relative to display refresh")
-					.children(data.history.iter().map(|&v| {
-						view().flex_1().h(px(v * 24.)).rounded(px(1.)).bg(rgb(accent()))
-					})),
-			);
+		rows = rows.child(performance::sparkline(&data.history, layout.expanded - 24.));
 	}
 	rows
 }
@@ -394,6 +384,7 @@ mod tests {
 	fn token_totals_and_speed_keep_distinct_unit_spacing() {
 		assert_eq!(super::parts("12 tok"), ("12", 3., "tok"));
 		assert_eq!(super::parts("0.0 tok/s"), ("0.0", 4., "tok/s"));
+		assert_eq!(super::parts("2 live chats"), ("2", 4., "live chats"));
 		assert_eq!(super::parts("—"), ("—", 0., ""));
 	}
 
@@ -449,7 +440,7 @@ mod tests {
 			.find_map(|item| match item {
 				MountItem::ViewProps { id, props }
 					if props.accessibility.label.as_deref()
-						== Some("Work activity. Total 8 tok") =>
+						== Some("Chat activity. Total 8 tok") =>
 					Some(*id),
 				_ => None,
 			})

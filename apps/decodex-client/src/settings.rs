@@ -9,6 +9,7 @@ mod cursor;
 mod diagnostics;
 mod general;
 mod memory;
+#[cfg(test)] mod overlay_tests;
 mod recaps;
 mod research;
 mod shortcuts;
@@ -27,16 +28,17 @@ pub(crate) use shortcuts::{account_step, shortcut, shortcut_label};
 use std::future::Future;
 
 use crate::motion::scroll;
-use nsh_base::{ButtonElement, button};
+use nsh_base::{ButtonElement, SelectEntry, SelectItem, SelectValue, button};
 use nsh_core::{
 	Checked,
 	prelude::{
-		AccessibilityRole, AccessibilityState, Accessible, AnyElement, ComponentBuilder, Element,
-		ElementRef, FluentBuilder, FontWeight, Interactive, IntoElement, KeyOptions, Owner,
-		ParentElement, PointerEvents, PressEvent, ResponderEvent, Signal, SignalEquals, Stored,
-		Styled, Text, TouchClaim, View, batch, dynamic, effect, element_ref, font_scale, global,
-		measure_text, next_frame, on_key_with, provide_context, px, rgb, rgba, signal, signal_with,
-		spawn, stored, text, untracked, use_context, view,
+		AccessibilityRole, AccessibilityState, Accessible, AdaptiveColor, AnyElement, Bounds,
+		ComponentBuilder, Element, ElementRef, FluentBuilder, FontWeight, Interactive, IntoElement,
+		KeyOptions, Owner, ParentElement, PointerEvents, Points, PressEvent, ResponderEvent,
+		SharedString, Signal, SignalEquals, Stored, Styled, Text, TouchClaim, View, batch, dynamic,
+		effect, element_ref, font_scale, global, measure_text, next_frame, on_key_with,
+		provide_context, px, rgb, rgba, signal, signal_with, spawn, stored, text, untracked,
+		use_context, view,
 	},
 };
 use objc2_foundation::{NSString, NSUserDefaults};
@@ -92,10 +94,34 @@ pub(crate) fn frost_opacity(surface: usize) -> f32 {
 }
 
 const GLASS: [(&str, &str); 3] = [
-	("Window finish", "DecodexGlassClear"),
-	("Overlay finish", "DecodexPopoverGlassClear"),
-	("Menu bar finish", "DecodexMenuBarGlassClear"),
+	("Window style", "DecodexGlassClear"),
+	("Overlay style", "DecodexPopoverGlassClear"),
+	("Menu bar style", "DecodexMenuBarGlassClear"),
 ];
+const WINDOW_TINT: &str = "DecodexWindowTintPercent";
+
+#[derive(Clone, Copy, Default, PartialEq)]
+struct WindowTint(u8);
+impl WindowTint {
+	fn read() -> Self {
+		Self(
+			preference(WINDOW_TINT, None)
+				.and_then(|s| s.parse::<u8>().ok())
+				.filter(|v| *v <= 100)
+				.unwrap_or(0),
+		)
+	}
+
+	fn save(self) {
+		preference(WINDOW_TINT, Some(&self.0.to_string()));
+	}
+}
+
+pub(crate) fn window_tint() -> Option<AdaptiveColor> {
+	let amount = global::<WindowTint>().get().0;
+
+	(amount > 0).then(|| rgb(palette().shell_material >> 8).alpha(f32::from(amount) / 100.).into())
+}
 
 #[derive(Clone, Copy, Default)]
 struct ClearGlass([bool; GLASS.len()]);
@@ -171,7 +197,7 @@ const SURFACES: [(&str, &str); 4] = [
 	("Window material", "windowMaterial"),
 	("Input bar material", "inputBarMaterial"),
 	("Overlay material", "popoverMaterial"),
-	("Menu bar card material", MENU_MATERIAL),
+	("Menu bar material", MENU_MATERIAL),
 ];
 
 pub(crate) fn window_material() -> Material {
@@ -189,6 +215,7 @@ pub(crate) fn menu_material() -> Material {
 }
 
 pub(crate) fn restore() {
+	global::<WindowTint>().set(WindowTint::read());
 	global::<Materials>().set(Materials(SURFACES.map(|(_, key)| {
 		match preference(key, None).as_deref() {
 			Some("liquid-glass") => Material::LiquidGlass,
@@ -643,19 +670,94 @@ impl SegmentDrag {
 	}
 }
 
-pub(crate) fn segmented<T: Copy + PartialEq + 'static>(
+pub(crate) fn segmented<T>(
 	title: &'static str,
 	options: &[(T, &'static str)],
 	current: T,
 	fixed_width: Option<f32>,
 	change: impl Fn(T, &'static str) + Copy + 'static,
-) -> View {
-	let selected = options.iter().position(|(option, _)| current == *option).unwrap_or_default();
+) -> View
+where
+	T: Copy + PartialEq + 'static,
+{
 	let font_size = 11.5 * font_scale();
 	let width = fixed_width.map(control_size).unwrap_or_else(|| {
 		let face = format!("{font_size}px {}", font_family());
 		options.iter().map(|(_, label)| measure_text(&face, label).0 + 16.).fold(44., f32::max)
 	});
+	// Use the actual row width. The available space also changes with the
+	// navigation column, text size and the number of choices.
+	let natural = (width * options.len() as f32 + 6.).ceil();
+	let compact = signal(false);
+	let options = options.to_vec();
+
+	view()
+		.flex_none()
+		.w(px(natural))
+		.max_w_full()
+		.on_layout(move |bounds: &Bounds<Points>| {
+			compact.set(bounds.size.width.0 + 0.5 < natural);
+		})
+		.child(dynamic(move || {
+			if compact.get() {
+				compact_choices(title, &options, current, change)
+			} else {
+				segments(title, &options, current, width, change)
+			}
+		}))
+}
+
+fn compact_choices<T>(
+	title: &'static str,
+	options: &[(T, &'static str)],
+	current: T,
+	change: impl Fn(T, &'static str) + Copy + 'static,
+) -> View
+where
+	T: Copy + PartialEq + 'static,
+{
+	let open = signal(false);
+	let name = options.iter().find(|(value, _)| *value == current).map_or("", |(_, label)| *label);
+	let label = move || format!("{title} ({name})");
+	let trigger = appearance::trigger(label, open)
+		.w_full()
+		.child(body(name).min_w_0().flex_1().truncate())
+		.child(crate::icon("chevron-down", 10., muted));
+	let entries =
+		options.iter().map(|(_, label)| SelectItem::new(*label, *label)).collect::<Vec<_>>();
+	let options = options.to_vec();
+
+	view().w_full().child(
+		choices(open, trigger, 184.)
+			.accessibility_label(move || Some(SharedString::from(label())))
+			.items(entries)
+			.value(SelectValue::from(name))
+			.render_item(move |entry: &SelectEntry| {
+				choice_label(entry.title.to_string(), entry.value == name)
+			})
+			.on_change(move |value: &Option<SharedString>| {
+				if open.get_untracked()
+					&& let Some(&(next, label)) =
+						options.iter().find(|(_, label)| Some(*label) == value.as_deref())
+					&& next != current
+				{
+					change(next, label);
+				}
+			}),
+	)
+}
+
+fn segments<T>(
+	title: &'static str,
+	options: &[(T, &'static str)],
+	current: T,
+	width: f32,
+	change: impl Fn(T, &'static str) + Copy + 'static,
+) -> View
+where
+	T: Copy + PartialEq + 'static,
+{
+	let selected = options.iter().position(|(option, _)| current == *option).unwrap_or_default();
 	let height = control_size(22.);
 	let slide = position(title, selected as f32);
 	let drag = signal(None::<SegmentDrag>);
@@ -918,7 +1020,22 @@ fn isolated() -> bool {
 
 #[cfg(test)]
 mod tests {
-	use super::SegmentDrag;
+	use super::{SegmentDrag, WINDOW_TINT, WindowTint, preference};
+
+	#[test]
+	fn window_tint_preserves_valid_percentages_and_ignores_invalid_preferences() {
+		for invalid in ["", "invalid", "-1", "101", "256"] {
+			preference(WINDOW_TINT, Some(invalid));
+
+			assert_eq!(WindowTint::read().0, 0);
+		}
+		for percent in [1, 35, 100, 0] {
+			WindowTint(percent).save();
+
+			assert_eq!(WindowTint::read().0, percent);
+		}
+	}
+
 	#[test]
 	fn segment_drag_follows_the_initial_choice_after_the_pointer_moves_three_points() {
 		let mut drag = SegmentDrag::new(112., 1);

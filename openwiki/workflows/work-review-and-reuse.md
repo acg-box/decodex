@@ -5,10 +5,12 @@ description: "Keep an answer, check what other decisions depend on it and compar
 tags: [decodex, work, feedback]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T16:33:36.483Z
+    at: 2026-12-25T14:37:43.541Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-6cd357ac4689faa2d8166501
+    resource: repo://apps/decodex-client/src/islands/status.rs
   - id: openwiki-source-388832889562de53e30a3c5e
     resource: repo://apps/decodex-client/src/sidebar/search.rs
   - id: openwiki-source-471604eaa6ea219a765af16a
@@ -41,6 +43,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/overview.rs
   - id: openwiki-source-23291ec1d6fd44bed7d670fd
     resource: repo://apps/decodex-client/src/work/overview/flow/layout.rs
+  - id: openwiki-source-86484951f673922b6bf72d8a
+    resource: repo://apps/decodex-client/src/work/overview/inspector.rs
   - id: openwiki-source-2707db6496b2eb13039d5a41
     resource: repo://apps/decodex-client/src/work/overview/plans.rs
   - id: openwiki-source-ff8a789414eb0a20a4031ce6
@@ -73,7 +77,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-23T04:56:08.007Z" }
+generated: { by: "codex", at: "2026-12-24T18:41:53.659Z" }
 ---
 
 # Review and reuse Work
@@ -86,21 +90,25 @@ Use Work when an answer needs a decision, evidence or a later check. For example
 2. Check the owner. If two Agents have the same name, match the number with the Agents graph. In an empty profile, use **Set up Assistant**. You can enter the goal and completion criteria before setup.
 3. Choose **Save Work**. This creates a local record without starting a task. To capture a choice, open the goal and select **Add decision**. Enter the question and choose **Save question**.
 
-Open **Up next** (Command-B). Look under **Needs you**. Select the question, enter the decision and choose **Record answer**. To switch tasks before finishing, return to the same goal in this session. **Hide question** keeps unfinished text available through **Resume question**. Quitting the app or switching service sessions ends this recovery.
+Press Command-B. Find **Needs you** in **Overview** for a chat or **Up next** for Work. Select the Work question, enter the decision and choose **Record answer**. To switch tasks before finishing, return to the same goal in this session. **Hide question** keeps unfinished text available through **Resume question**. Quitting the app or switching service sessions ends this recovery.
+
+Use [View all pending items](../architecture/desktop-workspace.md#decisions-and-deliveries) in the bell to find decisions in other projects. For an accepted result, open **Delivered** in the sidebar and select the outcome to check its evidence.
 
 ## Review a plan before assigning work
 
 1. In **Work**, choose **Plan with Assistant…**. Enter the request and send it when ready. For example, ask which of nine articles use independent sources.
-2. In **Up next**, open the proposed plan. Check the project, owners, intended results and dependencies. A proposal starts no assignments.
+2. In the right sidebar, choose **Review plan** for the proposal. Check the project, owners, intended results and dependencies. A proposal starts no assignments.
 3. Choose **Save only** to wait. Find the plan again by title in Work or Command-K, then choose **Review and start…**. To begin now, choose **Start plan**.
 4. Check which outcomes were assigned. An assignment can wait for delivery. Paused goals and unchecked dependencies can prevent work from starting. Inspect the original scope again if the Project was removed.
 
 ## Keep a response
 
-1. Open the original conversation after the answer finishes.
-2. Press Command-K and choose **Save last response as Work…**. Check the answer, goal and completion criteria. Specify the measure, time period and source you expect to use.
+1. Open the original conversation after the answer finishes. Press Command-B and select its question in **Chat outline**.
+2. Choose **Save as Work…** beside the outline heading or **Save this reply as Work…** in Command-K. Check the project and the answer in the draft. Specify the goal, completion criteria, measure, time period and expected source.
 3. Choose **Save Work**. This records the answer without sending another prompt. If the status is uncertain, look in Work before trying again.
 4. In Work, resolve outstanding decisions and check required inputs. Choose **Review results…**, select the evidence you checked and explain how it meets the criteria. Record any limitations. Choose **Mark complete**.
+
+Saving a reply requires an eligible owner for the original thread. If the conversation offers **Quote reply**, use it to continue the discussion in an editable message draft. To record a separate goal, choose **New Work…**.
 
 A decision records a choice. It does not authorize a purchase, a message or another action. If you want the Assistant to track progress, use **Share status…**. This shares the title, owner, identifiers and status for the current requirements. It leaves the questions, answers and evidence private.
 
@@ -138,7 +146,7 @@ Use a date on or before today. Include a source except for **Missing evidence** 
 
 1. In **Review history**, find the observation that prompted the change. Select **Test a change…**. Name a fresh case and specify what it covers. Record both methods and predictions before you see the outcome. Use one criterion and choose **Save comparison plan**.
 2. For example, one method predicts 18% growth and the other predicts 11%. Compare the absolute error in percentage points for the same period and product. A later filing that reports 10% gives errors of 8 and 1 points.
-3. Select the due comparison in **Up next**, or open **Record comparison…** in Work. **Show original evidence** reveals the earlier result. Record the date, finding and source. If the evidence is missing or incomparable, leave the decision open.
+3. Select the due comparison in the right sidebar, or open **Record comparison…** in Work. **Show original evidence** reveals the earlier result. Record the date, finding and source. If the evidence is missing or incomparable, leave the decision open.
 4. Decide whether to keep the change, limit its use or retire it. For **Limit its use**, enter the narrower scope in **Use only for**. You can also decide later. Select **Save comparison**. This preserves the original acceptance and does not change Agent instructions.
 5. Use **Try another case…** to check whether the change still works. Check the retained criterion and scope. Enter fresh predictions.
 

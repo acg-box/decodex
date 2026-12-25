@@ -5,12 +5,10 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T17:30:09.920Z
+    at: 2026-12-25T15:24:29.467Z
 sources:
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs
-  - id: openwiki-source-7c6f8b66f25c1483741cc782
-    resource: repo://apps/decodex-client/src/accounts/cards.rs
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs
   - id: openwiki-source-02d3ae9f81df3d07c13f659c
@@ -23,6 +21,8 @@ sources:
     resource: repo://apps/decodex-client/src/composer/usage.rs
   - id: openwiki-source-e396f23040ea5ac8ca84986e
     resource: repo://apps/decodex-client/src/composer/voice/preferences.rs
+  - id: openwiki-source-6cd357ac4689faa2d8166501
+    resource: repo://apps/decodex-client/src/islands/status.rs
   - id: openwiki-source-a36a5dec1722b98088801a8a
     resource: repo://apps/decodex-client/src/requests/forms.rs
   - id: openwiki-source-0065b7ba52ef388a466ae5a2
@@ -147,7 +147,7 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-generated: { by: "codex", at: "2026-12-23T05:44:39.123Z" }
+generated: { by: "codex", at: "2026-12-25T14:37:43.541Z" }
 ---
 
 # Model selection and settings ownership
@@ -185,7 +185,11 @@ In **Settings > Agents > New conversations**, choose **Permissions** for a new d
 
 Appearance uses one page scroll area for all theme previews. Preview cards wrap to fit the available width and can truncate long names. Each theme has a light and dark palette. Selecting a theme keeps the selected **Color scheme**. **System** follows your Mac’s appearance.
 
-In **Appearance > Materials**, choose **Thin**, **Classic Glass** or **Liquid Glass** independently for the window, input bar and overlays. Menu bar cards offer **Thin** and **Liquid Glass**. The Thin window uses an opaque matte from the selected theme. Classic Glass uses macOS blur. **Frosted** applies the full effect. **Soft** lets more of the background show through while keeping text and controls at full opacity. The input bar shows its blur control when Classic Glass is selected. Window, overlay and menu bar Liquid Glass finishes offer **Regular** and **Clear**.
+In **Appearance > Materials**, choose **Thin**, **Classic Glass** or **Liquid Glass** independently for the window, input bar and [overlays](../architecture/design-language.md#hover-content-and-surfaces). Menu bar cards offer **Thin** and **Liquid Glass**.
+
+Choose the **style** below each material when variants are available. In narrow windows, use the menu in place of the segmented control. Thin uses a solid theme background on the main window. With Classic Glass, choose **Frosted** for full blur or **Soft** to let more of the background through. The text and controls keep their opacity. Liquid Glass offers **Regular** and **Clear** on the window, overlays and menu bar. The input bar uses regular Liquid Glass.
+
+With **Window material** set to **Liquid Glass**, adjust **Window tint** to apply more of the current theme color. Set it to **0%** to restore the default. Changes appear as you drag. The app saves the percentage when the adjustment ends. The main window stays opaque in both glass styles.
 
 Use Escape, Command-W or a click outside the Settings overlay to close it and return to the workspace. Escape dismisses the active control first. If a Reset Card shows a confirmation countdown, Escape cancels the selection and leaves Settings open. It cannot cancel an operation already sent to the service.
 
@@ -197,12 +201,13 @@ The Permissions menu shows each mode and its scope. Check the selected mode befo
 | Retain marked tool outputs | Settings > Agents > Context defaults |
 | Cached MCP catalog, one switch per configured server | Settings > Agents > Context defaults |
 | Next-message suggestions | Settings > Agents > Assistance |
+| Quiet mode, the bell count and optional Agent questions | Settings > General > Notifications (see [Decisions and deliveries](../architecture/desktop-workspace.md#decisions-and-deliveries)) |
 | Automatic task recaps | Settings > General > Background |
 | Choose or test the microphone | Settings > General > Audio |
 | App version and application updates | Settings > General > Updates |
 | Permissions and speed for new Agents | Settings > Agents |
 | Assistant speed access | Settings > Agents > Assistant |
-| Speed instruction for one new Subagent | Composer + > Subagent speed… or Up next > Agent messages > Subagent speed… |
+| Speed instruction for one new Subagent | Composer + > Subagent speed… or Overview > Agent messages > Subagent speed… |
 | Conversation model, Web search, memory, read status and Goal | Conversation settings |
 | Codex App Server and optional components | Settings > Components |
 
@@ -294,7 +299,7 @@ Native model metadata and configuration select V1 or V2 helper behavior. The sel
 
 An eligible native V2 `spawn_agent` call can select a service tier for the Subagent it creates. Omitting the tier lets the Subagent inherit its parent's tier. Native Codex validates the choice. The loopback fixture observes the explicit tier on one Subagent's request and the parent's tier on the root and a sibling without an explicit tier.
 
-From a conversation with an available composer, open **+ > Subagent speed…** in the composer or press Command-B and choose **Agent messages > Subagent speed…** in **Up next**. Choose **Add Standard instruction**, **Add Fast instruction** or **Add Ultrafast instruction**. Fast and Ultrafast are offered when the selected model supports them. The action adds editable text to your current draft for one new Subagent. Review the instruction, add the Subagent's task, and send when ready. Adding the instruction sends no message and does not change a running Subagent.
+From a conversation with an available composer, open **+ > Subagent speed…** in the composer or press Command-B and choose **Agent messages > Subagent speed…** in **Overview** when Agent messages is available. Choose **Add Standard instruction**, **Add Fast instruction** or **Add Ultrafast instruction**. Fast and Ultrafast are offered when the selected model supports them. The action adds editable text to your current draft for one new Subagent. Review the instruction, add the Subagent's task, and send when ready. Adding the instruction sends no message and does not change a running Subagent.
 
 To let the personal Assistant select a speed for eligible later conversation turns, [set up Assistant speed access](../decisions/assistant-lifecycle.md#delegate-conversation-speed).
 

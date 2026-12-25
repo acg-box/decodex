@@ -4,22 +4,30 @@ use super::{Client, Context, Page, WorkView, project_filter};
 use crate::{
 	Section,
 	client::ActionResult,
-	work::{
-		action, actions, body, control, group, heading, note, owner_label, primary, rows, tint,
-	},
+	work::{action, actions, body, control, group, heading, note, owner_label, primary, rows},
 };
 use decodex_protocol::{
 	AgentActionDto, AgentSnapshotDto, EntityId,
-	work::{PlanChoice, PlanLabel, PlanProposal, WorkCommand, WorkMap},
+	work::{
+		PlanChoice, PlanLabel, PlanProposal, PlanSummary, WorkCommand, WorkMap, WorkMapQuery,
+		WorkScope,
+	},
 };
 use nsh_core::prelude::{
 	Element, FluentBuilder, FontWeight, IntoElement, ParentElement, Styled, View, batch, dynamic,
-	global, px, rgba, signal, use_context, view, when,
+	global, px, resource, signal, use_context, view, when,
 };
 
 pub(crate) fn open(client: Client, id: Option<String>) {
-	let scope =
-		if id.is_some() { super::current_scope() } else { decodex_protocol::work::WorkScope::All };
+	let scope = if id.is_some() { super::current_scope() } else { WorkScope::All };
+	show(client, id, scope);
+}
+
+pub(crate) fn open_notification(client: Client, id: String) {
+	show(client, Some(id), WorkScope::All);
+}
+
+fn show(client: Client, id: Option<String>, scope: WorkScope) {
 	batch(|| {
 		// Notifications can point outside the currently selected chat.
 		project_filter().set(scope.project_id().map(str::to_owned));
@@ -34,9 +42,11 @@ pub(crate) fn open(client: Client, id: Option<String>) {
 pub(in crate::work) fn entry(client: Client) -> impl IntoElement {
 	when(
 		move || {
-			client
-				.snapshot
-				.with(|s| s.as_ref().is_some_and(|s| s.work_status.pending_plan.is_some()))
+			client.snapshot.with(|s| {
+				s.as_ref().is_some_and(|s| {
+					s.work_status.first(decodex_protocol::work::WorkNoticeKind::Plan).is_some()
+				})
+			})
 		},
 		move || primary("Review plan", move || open(client, None)),
 	)
@@ -44,25 +54,6 @@ pub(in crate::work) fn entry(client: Client) -> impl IntoElement {
 		action("Plan with Assistant…", move || client.plan_with_assistant())
 			.disabled(move || client.busy.get())
 	})
-}
-
-pub(super) fn summary(client: Client, proposal: &PlanProposal) -> View {
-	let id = proposal.id.clone();
-	let title = &proposal.plan.title;
-	view().min_w_0().child(
-		control(format!("{title} (Review plan)"), move || open(client, Some(id.clone())))
-			.px(px(9.))
-			.py(px(9.))
-			.gap(px(4.))
-			.rounded(px(10.))
-			.bg(rgba(tint()))
-			.child(note("Proposed plan"))
-			.child(heading(title).number_of_lines(3))
-			.child(
-				body(format!("Review {} outcomes", proposal.plan.steps.len()))
-					.text_color(|| nsh_core::prelude::rgb(crate::settings::accent())),
-			),
-	)
 }
 
 pub(in crate::work) fn panel(client: Client) -> View {
@@ -100,16 +91,59 @@ pub(in crate::work) fn panel(client: Client) -> View {
 			};
 			let mut pane = view().flex_1().min_h_0().gap(px(10.));
 			if map.proposals.len() > 1 {
-				pane = pane.child(actions().children(map.proposals.iter().map(|p| {
-					let id = p.id.clone();
-					let active = id == draft.id;
-					control(p.plan.title.clone(), move || open(client, Some(id.clone())))
-						.child(body(&p.plan.title).number_of_lines(2))
-						.disabled(active)
-				})));
+				let caption = |p: &PlanSummary| {
+					super::scoped_caption(client, p.project_id.as_deref(), &p.title)
+				};
+				let items = map
+					.proposals
+					.iter()
+					.map(|p| {
+						crate::work::MenuButtonItem::new(p.id.clone(), caption(p))
+							.checked(p.id == draft.id)
+					})
+					.collect();
+				pane = pane.child(actions().child(crate::work::filter_menu(
+					"Proposed plan",
+					&caption(draft),
+					items,
+					move |id| open(client, Some(id.to_owned())),
+				)));
 			}
-			pane.child(review(client, draft))
+			pane.child(selected_draft(client, context, draft.clone()))
 		}))
+}
+
+// Only the review screen needs the instructions. Never turn a preview into
+// an approval or show a draft from an earlier runtime under a new header.
+fn selected_draft(client: Client, context: Context, header: PlanSummary) -> impl IntoElement {
+	let session = super::source(client);
+	let query = WorkMapQuery { scope: WorkScope::Plan(header.id.clone()), after: None };
+	let selected = resource(
+		move || session.get(),
+		move |origin, _| {
+			let query = query.clone();
+			async move {
+				let map = super::read_map(origin.0.clone(), query).await?;
+				Ok::<_, &'static str>((origin, map.draft))
+			}
+		},
+	);
+	dynamic(move || {
+		if let Some(error) = selected.error() {
+			return context.error(error);
+		}
+		let current = session.get();
+		selected.with(|value| {
+			let Some((_, draft)) = value.filter(|(origin, _)| Some(origin) == current.as_ref())
+			else {
+				return view().child(note("Loading the proposed plan…"));
+			};
+			let Some(draft) = draft.as_deref().filter(|d| header.matches(d)) else {
+				return context.error("This plan changed. Refresh to review it.");
+			};
+			review(client, draft)
+		})
+	})
 }
 
 fn scope_label(snapshot: &AgentSnapshotDto, owner: &str, project: Option<&str>) -> String {

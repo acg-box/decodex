@@ -36,31 +36,67 @@ impl WorkQuery {
 pub struct WorkStatus {
 	/// Last committed Work command.
 	pub revision: i64,
-	/// Oldest visible proposal receipt. No plan text enters the chat snapshot.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub pending_plan: Option<i64>,
-	/// The newest unanswered question on active Work.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub decision: Option<WorkNotice>,
-	/// A required input has a current answer or result to check. Local navigation only.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub input: Option<WorkNotice>,
-	/// Oldest scheduled review due on the user's calendar.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub review: Option<WorkNotice>,
+	/// Current action addresses and recent assessment receipts, without private text.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub notices: Vec<WorkNotice>,
 	/// Refresh the open list at the start of each local day, even without a mutation.
 	#[serde(default, skip_serializing_if = "String::is_empty")]
 	pub local_day: String,
 }
 
-/// A local navigation target for the notification center. The snapshot carries no Work text.
+/// The owning detail view determines what the user may actually do.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkNoticeKind {
+	/// An explicit unanswered decision.
+	Decision,
+	/// A proposed plan awaiting authorization.
+	Plan,
+	/// A new or changed dependency needs checking.
+	Input,
+	/// An outcome comparison is due.
+	Review,
+	/// The current requirements have an accepted assessment.
+	Delivery,
+}
+
+/// A local navigation target. The snapshot carries no Work text.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkNotice {
-	/// Open this Work to read the current request.
-	pub work_id: String,
-	/// Local row identity so dismissing a question does not hide a new one.
+	/// Which record owns the action.
+	pub kind: WorkNoticeKind,
+	/// Plan ID for a proposal, Work ID for all other kinds.
+	pub target: String,
+	/// The source receipt. For a delivery this is the committed command revision.
 	pub sequence: i64,
+	/// Rechecking the same link can concern different requirements or feedback.
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub input_version: String,
+}
+
+impl WorkStatus {
+	/// A destination appears once even if more than one action is possible there.
+	pub fn is_valid(&self) -> bool {
+		let mut seen = std::collections::HashSet::new();
+		self.revision >= 0
+			&& self.notices.len() <= WORK_PAGE_SIZE
+			&& self.notices.iter().all(|n| {
+				n.sequence > 0
+					&& !n.target.is_empty()
+					&& n.target.len() <= 512
+					&& n.input_version.len() <= 80
+					&& (n.kind == WorkNoticeKind::Input || n.input_version.is_empty())
+					&& (!matches!(n.kind, WorkNoticeKind::Plan | WorkNoticeKind::Delivery)
+						|| n.sequence <= self.revision)
+					&& seen.insert((n.kind == WorkNoticeKind::Plan, &n.target))
+			})
+	}
+
+	/// First target of this kind, in presentation order.
+	pub fn first(&self, kind: WorkNoticeKind) -> Option<&WorkNotice> {
+		self.notices.iter().find(|n| n.kind == kind)
+	}
 }
 
 /// Status and next-action choices available to list readers.
@@ -170,7 +206,11 @@ impl WorkFilter {
 		match self {
 			Self::All => true,
 			Self::Due => row.review_due_on.is_some(),
-			Self::Inputs => row.next == WorkNext::Inputs,
+			// A changed prerequisite still affects a prior outcome while
+			// there is nothing available for the user to check.
+			Self::Inputs =>
+				row.next == WorkNext::Inputs
+					|| (row.next == WorkNext::Waiting && row.state == WorkState::Completed),
 			Self::Decision => row.next == WorkNext::Decision,
 			Self::Open => row.state == WorkState::Open && row.next != WorkNext::Paused,
 			Self::Blocked => row.next == WorkNext::Blocked,

@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-24T05:18:06.183Z
+    at: 2026-12-25T15:24:29.467Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -13,24 +13,36 @@ sources:
     resource: repo://apps/decodex-cli/src/lib.rs
   - id: openwiki-source-1c26d6a6c6ca0bf8e6f81960
     resource: repo://apps/decodex-client/examples/workspace.rs
+  - id: openwiki-source-8dece1ae1cf3a8ff02a79493
+    resource: repo://apps/decodex-client/examples/workspace/attention.rs
+  - id: openwiki-source-3116b26d06b5bb98e4445960
+    resource: repo://apps/decodex-client/examples/workspace/steps.rs
   - id: openwiki-source-3c5e1a0ed2740513f09c215a
     resource: repo://apps/decodex-client/native/Package.swift
+  - id: openwiki-source-10d75baaa70fb73da48a3517
+    resource: repo://apps/decodex-client/src/client.rs
   - id: openwiki-source-de14c6c71c4b00022d360313
     resource: repo://apps/decodex-client/src/cloudlet.rs
   - id: openwiki-source-648e2b0fc142f6c5925300f0
     resource: repo://apps/decodex-client/src/composer/voice/native_voice_online_tests.rs
+  - id: openwiki-source-6cd357ac4689faa2d8166501
+    resource: repo://apps/decodex-client/src/islands/status.rs
   - id: openwiki-source-64277aeed315f914a96a92a9
     resource: repo://apps/decodex-client/src/prompt/jobs.rs
   - id: openwiki-source-a3724d960bbabd58038454ae
     resource: repo://apps/decodex-client/src/prompt/recovery.rs
   - id: openwiki-source-6b9f815602ec204b34e0bf05
     resource: repo://apps/decodex-client/src/prompt/view.rs
+  - id: openwiki-source-0065b7ba52ef388a466ae5a2
+    resource: repo://apps/decodex-client/src/settings.rs
   - id: openwiki-source-a1a8ee0986fb229c02750b56
     resource: repo://apps/decodex-client/src/settings/appearance.rs
   - id: openwiki-source-5943824c572191e1173db2d0
     resource: repo://apps/decodex-client/src/settings/diagnostics.rs
   - id: openwiki-source-f1814041f71d2891eea4256e
     resource: repo://apps/decodex-client/src/settings/memory.rs
+  - id: openwiki-source-b032e47ce96e8ebdaa9da888
+    resource: repo://apps/decodex-client/src/timeline/metrics.rs
   - id: openwiki-source-bda336dd60fd8a79b9eba391
     resource: repo://apps/decodex-client/src/work/feedback/methods.rs
   - id: openwiki-source-64e4d277e427e27f51ec8bd2
@@ -193,7 +205,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-24T05:06:17.928Z" }
+generated: { by: "codex", at: "2026-12-25T15:24:29.467Z" }
 ---
 
 # Commands and validation
@@ -465,6 +477,29 @@ The native socket test `installed_recap_public_socket_preserves_parent_and_exact
 Use `--owned-home` and `--filter 'test(installed_assistant_proposes_a_workflow_before_the_user_starts_it)'` with the same runner to test a proposal through the native service and a local provider. Check that the proposal and the saved plan start no assignments. After the user starts the plan, verify delivery to the two independent owners. The third goal still needs both inputs.
 
 For a method comparison, open **Review history** after a correction. Use **Test a change** to record a fresh case and a common criterion. Verify that missing or incomparable evidence leaves the decision open. Record a narrower use on a comparable case. Reopen the app. Check that the original acceptance remains intact and **Try another case** requests fresh predictions.
+
+### Check decisions and notifications
+
+In a terminal, run `cargo +stable run --locked --offline -p decodex-client --example workspace -- --attention`. Keep the service open. In another terminal, put its printed `DECODEX_CLIENT_PROFILE=...` assignment and `cargo +stable run --locked --offline -p decodex-client --bin decodex-client` on the same line. The example uses a temporary Work database and simulated conversations. The permission request cannot run a command. Quit this test client and press Control-C in the first terminal to remove the temporary profile.
+
+1. Open the bell. Expect three reminders and **View all pending items (4)**. Check the hover or accessibility help for the missing reminder. Open the link. The restored station question needs an answer but has no new reminder.
+2. Open the bell again. Select the slashed bell to enable **Quiet mode**. Only the approval stays visible. Select the trash icon. The list must be empty, with four pending items. Turn off **Quiet mode**. The other two reminders must return. Open **View all pending items (4)**.
+3. Decline the command and answer the station question with **East pier**. Confirm that the tide photograph and Lisbon route decisions remain. Open **Delivered → Tide chart guide** and check the restriction to practice readings.
+4. Start a fresh example with `--attention --plans`. Review **Accessible Lisbon walk**, the fifth proposal. Check both steps. Select **Save only**. Verify that the proposal leaves the pending list and no work starts.
+
+Run the focused checks for replacement requests, dismissal, typing, composition, quota recovery and switching chats.
+
+```sh
+cargo +stable nextest run --locked --offline -p decodex-client --all-targets --all-features -E 'test(quota_) or test(late_failures_cannot_replace_feedback_in_another_chat) or test(islands::status)'
+```
+
+Check that an account warning stays in the bell. A blocked send must keep the draft. Recovery must not send it. A delayed failure from a previous chat must not replace feedback in the current chat. Use the [native regression runner](#attached-branch-native-regression-fixtures) for the Codex request and response path. An isolated profile keeps preferences in memory. Test receipt restoration separately.
+
+### Check overlay focus
+
+Run the [temporary workspace](#check-decisions-and-notifications) with `--attention --plans --accounts --long --metrics`. In **Reading a tide chart**, click the last reply footer. Expect **3.2s**. Check that **Cached** shows `1,000(80%)`, **Uncached** shows `250(20%)` and **Reasoning** shows `34(39.1%)`.
+
+Press Command-K and search for `Lisbon`. The search field must get focus and the old panel must close. Use the arrow keys to select the Travel conversation. Return to the tide chart and check the [overlay styles](../architecture/design-language.md#hover-content-and-surfaces) in light and dark mode. In the project sort menu, move focus with the arrow keys. The checkmark must stay on the saved choice until you press Return.
 
 ### Native Project and nested Work follow-up
 

@@ -51,8 +51,8 @@ pub(super) fn mute(client: Client) {
 		state.panel.update(|panel| panel.muted = muted);
 		state.levels.set([0.; 7]);
 	} else {
+		state.report(client, true, "Microphone control failed. Voice stopped.".into());
 		state.retire();
-		client.error("Microphone control failed. Voice stopped.".into());
 	}
 }
 
@@ -222,7 +222,7 @@ fn poll_service(
 					state.panel.update(|panel| panel.answered = true);
 				}
 				if let Some(message) = response.message {
-					client.error(message.as_str().into());
+					state.report(client, true, message.as_str().into());
 				}
 			},
 			AgentVoicePhase::Ended | AgentVoicePhase::Failed => {

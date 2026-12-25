@@ -536,6 +536,7 @@ impl Stage {
 	}
 
 	pub fn fit(self, target: Target<'_>) {
+		self.hover.set(None);
 		self.travel.set(None);
 		if matches!(target, Target::All) {
 			// Keep fitting on the next resize or layout switch without undoing drags.
@@ -565,6 +566,7 @@ impl Stage {
 	}
 
 	fn manual(self) {
+		self.hover.set(None);
 		self.fixed.replace(true);
 		if self.travel.with_untracked(Option::is_some) {
 			self.travel.set(None);

@@ -2,6 +2,9 @@
 //! `cargo +stable run --offline -p decodex-client --example workspace` and pass the
 //! printed DECODEX_CLIENT_PROFILE to the desktop process. Ctrl-C removes the profile.
 //! Add --team for linked project work, recent activity and native subagents.
+//! Add --attention for two projects, a simulated permission prompt, an async
+//! question and a real temporary Work database. No command can execute.
+//! With --attention, add --plans for five proposals across both projects.
 //! With --team, add --parent-managed to make the subagent read-only or
 //! --native-resume to require a connection before sending a direct follow-up.
 //! Add --accounts for two synthetic profiles and cancellable, in-memory switches.
@@ -30,6 +33,7 @@
 //! Add --suggestions to return a canned native sample without a model call.
 
 #[path = "workspace/accounts.rs"] mod accounts;
+#[path = "workspace/attention.rs"] mod attention;
 #[path = "workspace/history.rs"] mod history;
 #[path = "workspace/recovery.rs"] mod recovery;
 #[path = "workspace/reviews.rs"] mod reviews;
@@ -126,7 +130,7 @@ async fn workspace() -> Result<(TempDir, ClientProfile, LocalTransportListener)>
 async fn listen(
 	home: &TempDir,
 	profile: ClientProfile,
-	mut listener: LocalTransportListener,
+	listener: LocalTransportListener,
 ) -> Result<()> {
 	let project = home.path().join("Field Notes");
 	fs::create_dir(&project)?;
@@ -155,8 +159,11 @@ async fn listen(
 			),
 		));
 	}
-	if std::env::args().any(|a| a == "--team") {
+	if std::env::args().any(|a| a == "--team" || a == "--attention") {
 		workspace.add_team();
+	}
+	if std::env::args().any(|a| a == "--attention") {
+		workspace.add_attention(home, std::env::args().any(|a| a == "--plans")).await?;
 	}
 	if std::env::args().any(|s| s == "--catalog") {
 		workspace.add_catalog();
@@ -164,6 +171,14 @@ async fn listen(
 	if std::env::args().any(|s| s == "--accounts") {
 		workspace.accounts = accounts::Fixture::sample();
 	}
+	serve_workspace(profile, listener, workspace).await
+}
+
+async fn serve_workspace(
+	profile: ClientProfile,
+	mut listener: LocalTransportListener,
+	workspace: Workspace,
+) -> Result<()> {
 	let state = Arc::new(Mutex::new(workspace));
 	loop {
 		let stream = match listener.accept().await {
@@ -252,7 +267,7 @@ async fn serve(
 			ClientMessage::Query(query) => {
 				wait_for_update(&state, &query.payload).await;
 
-				let Some(payload) = state.lock().await.query(&id, query.payload) else {
+				let Some(payload) = state.lock().await.route(&id, query.payload).await else {
 					if env::args().any(|s| s == "--benchmark") {
 						println!("Unhandled benchmark query {}", query.query_id.as_str());
 					}
@@ -288,6 +303,12 @@ async fn serve(
 						return Ok(());
 					} else {
 						match command.payload {
+							CommandPayload::Agent { action }
+								if matches!(&*action, AgentActionDto::ManageWork { .. }) =>
+								guard
+									.manage(*action, command.idempotency_key.as_str())
+									.await
+									.map(|work_id| ResultPayload::AgentAccepted { work_id }),
 							agent @ CommandPayload::Agent { .. } => guard
 								.send(agent, command.idempotency_key.as_str())
 								.map(|work_id| ResultPayload::AgentAccepted { work_id }),
@@ -453,6 +474,7 @@ fn exchange(turn: &str, prompt: &str, reply: &str) -> Vec<AgentTimelineContent> 
 }
 
 struct Workspace {
+	work: Option<decodex_database::SqliteStore>,
 	question: Option<decodex_protocol::AgentAsyncQuestionDto>,
 	expired: Option<String>,
 	refuse: bool,
@@ -478,12 +500,13 @@ impl Workspace {
 			agents: Default::default(),
 			guardian: Default::default(),
 			work_status: Default::default(),
+			pending_questions: Default::default(),
 			archived_work_ids: Default::default(),
 			side_chat_sources: Default::default(),
 			agent_slots: Default::default(),
 			conversation_titles: Default::default(),
 			assignment_previews: Default::default(),
-			context_references: vec![],
+			context_references: Default::default(),
 			connection_initializing: false,
 			runtime_source: Some(EntityId::new("example").expect("source")),
 			projects: vec![ProjectDto {
@@ -562,15 +585,16 @@ impl Workspace {
 			));
 		}
 		Self {
+			work: None,
 			expired: None,
-			question: std::env::args().any(|s| s == "--question").then(|| {
-				decodex_protocol::AgentAsyncQuestionDto {
+			question: std::env::args().any(|s| s == "--question" || s == "--attention").then(
+				|| decodex_protocol::AgentAsyncQuestionDto {
 					arrived_live: true,
 					id: decodex_protocol::agent_async_question_id("station", 0),
 					title: "Which station should we check on Friday?".into(),
 					options: vec!["East pier".into(), "Harbor entrance".into()],
-				}
-			}),
+				},
+			),
 			refuse: std::env::args().any(|arg| arg == "--refuse-once"),
 			defer: std::env::args().any(|arg| arg == "--late-receipt"),
 			delayed: None,
@@ -936,10 +960,19 @@ impl Workspace {
 					.unwrap_or_else(|| AgentSampleStatus::idle(work_id)),
 			),
 			QueryPayload::ListWork(_) => QueryResultPayload::WorkPage(Some(Default::default())),
-			QueryPayload::GetAgentArchiveCatalog | QueryPayload::GetAgentSnapshot =>
-				QueryResultPayload::AgentSnapshot(AgentSnapshotResult::Available(
-					self.snapshot.clone(),
-				)),
+			QueryPayload::GetAgentArchiveCatalog | QueryPayload::GetAgentSnapshot => {
+				let mut snapshot = self.snapshot.clone();
+				if let Some(question) = &self.question {
+					snapshot.pending_questions.insert(
+						"tides".into(),
+						decodex_protocol::AgentQuestionTargetDto {
+							id: question.id.clone(),
+							arrived_live: question.arrived_live,
+						},
+					);
+				}
+				QueryResultPayload::AgentSnapshot(AgentSnapshotResult::Available(snapshot))
+			},
 			request @ (QueryPayload::GetAgentPromptEdit { .. }
 			| QueryPayload::GetAgentPromptFork { .. }
 			| QueryPayload::GetAgentPromptInputUpload { .. }
@@ -997,7 +1030,23 @@ impl Workspace {
 				decodex_protocol::AgentExchangesResult::Available {
 					source: EntityId::new("example").ok()?,
 					entries: vec![],
-					questions: vec![],
+					questions: self
+						.question
+						.iter()
+						.map(|q| {
+							let mut question = q.clone();
+							question.options.clear();
+							decodex_protocol::AgentExchangeQuestionDto {
+								work_id: "tides".into(),
+								thread_id: "tides-thread".into(),
+								turn_id: "turn-1".into(),
+								item_id: "station".into(),
+								question,
+								pending: true,
+								answer: None,
+							}
+						})
+						.collect(),
 					questions_truncated: false,
 					next_before: None,
 				},
@@ -1294,6 +1343,15 @@ impl Workspace {
 	fn send(&mut self, payload: CommandPayload, request: &str) -> Option<EntityId> {
 		let CommandPayload::Agent { action } = payload else { return None };
 		let (id, text) = match *action {
+			AgentActionDto::Respond { work_id, event_id, .. } if self.work.is_some() => {
+				let idx = self
+					.snapshot
+					.pending_events
+					.iter()
+					.position(|e| e.id == event_id && e.work_item_id == work_id.as_str())?;
+				self.snapshot.pending_events.remove(idx);
+				return Some(work_id);
+			},
 			AgentActionDto::AnswerQuestion { work_id, question_id, answer }
 				if work_id.as_str() == "tides"
 					&& self.question.as_ref()?.id == question_id.as_str() =>

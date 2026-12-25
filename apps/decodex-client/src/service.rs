@@ -20,7 +20,7 @@ use decodex_protocol::{
 };
 use tokio::sync::{Notify, mpsc as async_mpsc};
 
-pub(crate) use actor::{SnapshotFailure, connection_error};
+pub(crate) use actor::{SnapshotFailure, WorkspaceIssue, connection_error};
 
 pub enum Event {
 	Snapshot(Box<AgentSnapshotDto>),

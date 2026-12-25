@@ -74,6 +74,60 @@ fn a_project_includes_other_members_tasks_once_without_unrelated_activity() {
 }
 
 #[test]
+fn pending_actions_follow_the_project_even_when_a_different_conversation_is_selected() {
+	use decodex_protocol::{
+		AgentPendingEventDto, AgentQuestionTargetDto,
+		work::{WorkNotice, WorkNoticeKind},
+	};
+	crate::client::tests::run(|client| {
+		let mut data = snapshot(&["guide", "check", "flight"]);
+		data.projects.push(ProjectDto {
+			id: "field".into(),
+			name: "Field notes".into(),
+			directory: "/field".into(),
+			native_project_id: None,
+			lead_agent_id: Some("guide".into()),
+			agent_ids: vec![],
+		});
+		data.work_items[1].parent_goal_id = Some("guide".into());
+		data.pending_questions.insert(
+			"check".into(),
+			AgentQuestionTargetDto { id: "station".into(), arrived_live: false },
+		);
+		data.pending_events.push(AgentPendingEventDto {
+			id: 5,
+			work_item_id: "flight".into(),
+			source_event_id: "approve".into(),
+			event_kind: "permission_pending".into(),
+			created_at_micros: 1,
+			is_blocking: None,
+			delivery_claimed: false,
+		});
+		for kind in [WorkNoticeKind::Delivery, WorkNoticeKind::Decision] {
+			data.work_status.notices.push(WorkNotice {
+				kind,
+				target: format!("{kind:?}"),
+				sequence: 1,
+				input_version: String::new(),
+			});
+		}
+		client.snapshot.set(Some(data.into()));
+		client.connected.set(true);
+		client.selected.set(Some("flight".into()));
+		client.surface.set(crate::Section::Work);
+		let local = tasks::pending(client, &WorkScope::Project("field".into()));
+		assert_eq!(local.total, 3);
+		assert_eq!(local.prompts.len(), 1);
+		assert_eq!(local.prompts[0].chat, "check");
+		let all = tasks::pending(client, &WorkScope::All);
+		assert_eq!(all.prompts.len(), 2);
+		assert_eq!(all.prompts[0].chat, "flight");
+		client.connected.set(false);
+		assert_eq!(tasks::pending(client, &WorkScope::All).total, 0);
+	});
+}
+
+#[test]
 fn the_team_view_names_the_unfinished_input_and_omits_an_unrelated_chat() {
 	let mut data = snapshot(&["Guide", "Examples", "Verify", "Travel"]);
 	data.work_items[3].dispatch_state = Dispatch::Running;

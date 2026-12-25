@@ -151,11 +151,12 @@ fn goal_edit(
 
 fn import_objective(panel: Panel, objective: Signal<String>) {
 	let original = objective.get_untracked();
+	let report = panel.client.chat_reporter();
 	spawn(async move {
 		let path = match file_dialog().title("Import goal objective").open_file().await {
 			Ok(Some(path)) => path,
 			Ok(None) => return,
-			Err(_) => return panel.client.error("Could not open the file picker.".into()),
+			Err(_) => return report("Could not open the file picker.".into()),
 		};
 		let result = blocking(move || {
 			use std::io::Read as _;
@@ -173,7 +174,7 @@ fn import_objective(panel: Panel, objective: Signal<String>) {
 		}
 		match result {
 			Ok(Some(text)) => objective.set(text),
-			_ => panel.client.error("Choose a UTF-8 text file up to 64 KiB.".into()),
+			_ => report("Choose a UTF-8 text file up to 64 KiB.".into()),
 		}
 	});
 }

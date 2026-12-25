@@ -2,13 +2,13 @@
 use super::{Stage, controls::button};
 use crate::{
 	icon,
+	overlay::{self, Overlay},
 	settings::{self, ink, muted},
 };
-use nsh_base::{PopoverEvent, popover};
 use nsh_core::prelude::{
-	AccessibilityRole, AccessibilityState, Accessible, Align, Element, FontWeight, Interactive,
-	IntoElement, Memo, MouseEvent, ParentElement, Placement, ReadSignal, Styled, View, computed,
-	dynamic, each, px, rgb, rgba, signal, text, view, when,
+	AccessibilityRole, AccessibilityState, Accessible, Element, FontWeight, Interactive,
+	IntoElement, Memo, MouseEvent, ParentElement, ReadSignal, Styled, View, computed, each, px,
+	rgb, rgba, signal, text, view, when,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -51,95 +51,62 @@ pub(super) fn options(stage: Stage, show_layout: Memo<bool>) -> impl IntoElement
 	let show = stage.menu;
 	let choices = [None, Some(Metric::Tokens), Some(Metric::Time), Some(Metric::Speed)];
 	let buttons = choices.map(|_| nsh_core::prelude::element_ref());
-	popover()
-		.placement(Placement::Bottom)
-		.align(Align::End)
-		.margin(px(8.))
-		.offset(px(4.))
-		.open(move || Some(show.get()))
+	overlay::popover(show)
 		.on_open(move || {
 			let i =
 				choices.iter().position(|m| *m == prefs.get_untracked().metric).unwrap_or_default();
 			buttons[i].focus()
 		})
-		.on_open_change(move |event: &PopoverEvent| {
-			if let PopoverEvent::OpenChange(open, _) = event {
-				show.set(*open);
-			}
-		})
-		.popup_class(|| {
-			Some(
-				if settings::reduced_motion() {
-					"duration-0"
-				} else {
-					"transition-opacity duration-[160ms] ease-out"
-				}
-				.into(),
-			)
-		})
-		.popup_starting_class("opacity-0")
-		.popup_ending_class("opacity-0")
-		.trigger(
-			view()
-				.size(px(24.))
-				.rounded(px(5.))
-				.items_center()
-				.justify_center()
-				.cursor_pointer()
-				.label("Graph options")
-				.tooltip(
-					view().px(px(8.)).py(px(6.)).child(text("Graph options").text_size(px(12.))),
-				)
-				.focusable(true)
-				.role(AccessibilityRole::Button)
-				.hover(|v| v.bg(rgba(0x8897ad35)))
-				.child(dynamic(|| icon("settings", 14., muted))),
-		)
+		.trigger(crate::workspace::toolbar_menu("Graph options", show).child(icon(
+			"settings",
+			14.,
+			move || if show.get() { settings::accent() } else { muted() },
+		)))
 		.child(
-			crate::material(
-				view().rounded(px(10.)).w(|| px(settings::control_size(180.) + 18.)).p(px(6.)),
-				settings::overlay_material(),
-				settings::overlay_clear_glass(),
-			)
-			.child(when(move || !show_layout.get(), move || super::controls::layout(stage)))
-			.child(view().items_center().py(px(4.)).child(super::controls::presentation(stage)))
-			.child(view().w_full().h(px(0.5)).my(px(4.)).bg(rgba(0x88888844)))
-			.children(choices.into_iter().enumerate().map(move |(i, metric)| {
-				let name = match metric {
-					None => "Hide usage",
-					Some(Metric::Tokens) => "Tokens",
-					Some(Metric::Time) => "Agent time",
-					Some(Metric::Speed) => "Token speed",
-				};
-				let missing = computed(move || {
-					metric.is_some_and(|metric| {
-						stage
-							.source
-							.with(|s| !s.rows.iter().any(|r| metric.label(&r.brief).is_some()))
+			Overlay::Menu
+				.view()
+				.w(|| px(settings::control_size(180.) + 18.))
+				.p(px(6.))
+				.child(when(move || !show_layout.get(), move || super::controls::layout(stage)))
+				.child(view().items_center().py(px(4.)).child(super::controls::presentation(stage)))
+				.child(view().w_full().h(px(0.5)).my(px(4.)).bg(rgba(0x88888844)))
+				.children(choices.into_iter().enumerate().map(move |(i, metric)| {
+					let name = match metric {
+						None => "Hide usage",
+						Some(Metric::Tokens) => "Tokens",
+						Some(Metric::Time) => "Agent time",
+						Some(Metric::Speed) => "Token speed",
+					};
+					let missing = computed(move || {
+						metric.is_some_and(|metric| {
+							stage
+								.source
+								.with(|s| !s.rows.iter().any(|r| metric.label(&r.brief).is_some()))
+						})
+					});
+					button(name, move || {
+						prefs.update(|p| p.metric = metric);
+						show.set(false);
 					})
-				});
-				button(name, move || {
-					prefs.update(|p| p.metric = metric);
-					show.set(false);
-				})
-				.w_full()
-				.element_ref(&buttons[i])
-				.disabled(missing)
-				.opacity(move || if missing.get() { 0.4_f32 } else { 1. })
-				.accessibility_state(move || AccessibilityState {
-					selected: prefs.get().metric == metric,
-					disabled: missing.get(),
-					..Default::default()
-				})
-				.flex_row()
-				.justify_between()
-				.px(px(8.))
-				.child(text(name).text_size(px(12.)).text_color(|| rgb(ink())))
-				.child(when(
-					move || prefs.get().metric == metric,
-					|| text("✓").text_size(px(12.)).text_color(|| rgb(ink())),
-				))
-			})),
+					.w_full()
+					.element_ref(&buttons[i])
+					.focus_visible(overlay::focus_choice)
+					.disabled(missing)
+					.opacity(move || if missing.get() { 0.4_f32 } else { 1. })
+					.accessibility_state(move || AccessibilityState {
+						selected: prefs.get().metric == metric,
+						disabled: missing.get(),
+						..Default::default()
+					})
+					.flex_row()
+					.justify_between()
+					.px(px(8.))
+					.child(text(name).text_size(px(12.)).text_color(|| rgb(ink())))
+					.child(when(
+						move || prefs.get().metric == metric,
+						|| text("✓").text_size(px(12.)).text_color(|| rgb(ink())),
+					))
+				})),
 		)
 }
 
@@ -249,7 +216,7 @@ fn segment(s: Stage, row: ReadSignal<Segment>) -> View {
 			width.set(b.size.width.0)
 		})
 		.label(move || row.get().title)
-		.tooltip(view().p(px(6.)).child(text(move || row.get().title).text_size(px(11.))))
+		.tooltip(crate::overlay::hint(move || row.get().title))
 		.on_press(move || s.pick(&row.get_untracked().key, false))
 		.on_mouse_enter(move |_: &MouseEvent| s.hover.set(Some(row.get_untracked().key)))
 		.on_mouse_leave(move |_: &MouseEvent| s.hover.set(None))

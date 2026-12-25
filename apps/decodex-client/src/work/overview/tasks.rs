@@ -2,6 +2,8 @@
 //! dependencies have a different meaning from the inputs of saved Work.
 use super::{Client, Inspection, WorkScope, inspector::row};
 use crate::{
+	Section,
+	attention::{self, Prompt},
 	islands::{
 		Roster,
 		progress::{self, Group},
@@ -11,10 +13,14 @@ use crate::{
 		action, actions, body, graph, group, heading, note, open_child, relations::data::reviews,
 	},
 };
-use decodex_protocol::{AgentSnapshotDto, AgentWorkItemDto as Item, NativeAgentDto};
-use nsh_core::prelude::{
-	Element, FluentBuilder, ParentElement, Styled, View, global, px, use_context, view,
+use decodex_protocol::{
+	AgentClient, AgentExchangesResult, AgentSnapshotDto, AgentWorkItemDto as Item, NativeAgentDto,
 };
+use nsh_core::prelude::{
+	Element, FluentBuilder, Memo, ParentElement, Styled, View, computed, global, px, resource,
+	use_context, view,
+};
+use std::collections::HashMap;
 
 fn related<'a>(snapshot: &'a AgentSnapshotDto, id: &str, downstream: bool) -> Vec<&'a Item> {
 	snapshot
@@ -84,8 +90,6 @@ fn review(item: &Item, status: &str) -> Option<reviews::OwnerReview> {
 fn task(snapshot: &AgentSnapshotDto, item: &Item) -> View {
 	let id = item.id.clone();
 	let (status, color) = match progress::task_state(snapshot, item) {
-		Some((group, "Not running")) if reply(item).is_some() =>
-			("Reply received".into(), tint(group)),
 		Some((group, label)) =>
 			(detail(snapshot, item, review(item, label).map_or(label, |r| r.status)), tint(group)),
 		None if graph::ready(item.dispatch_state, item.status) =>
@@ -102,7 +106,6 @@ pub(in crate::work) fn relationships(client: Client, s: &AgentSnapshotDto, item:
 		if graph::ready(item.dispatch_state, item.status) { "Resolved" } else { "Not running" }
 	});
 	let latest = reply(item);
-	let state = if state == "Not running" && latest.is_some() { "Reply received" } else { state };
 	let review = review(item, state);
 	let state = review.as_ref().map_or(state, |r| r.status);
 	let mut panel = view()
@@ -143,19 +146,111 @@ pub(in crate::work) fn relationships(client: Client, s: &AgentSnapshotDto, item:
 		}
 	}
 	panel.when(client.selected.get().as_ref() != Some(&id), |v| {
-		v.child(actions().child(action("Open conversation", move || client.open(id.clone()))))
+		v.child(actions().child(action("Open conversation", move || {
+			crate::workspace::reveal_request(client, id.clone())
+		})))
 	})
 }
 
-pub(super) fn entries(
+// Apply membership before counting or creating controls. A stale selected chat
+// must not make its way into a different project's Work list.
+#[derive(Clone, Default, PartialEq)]
+pub(super) struct Pending {
+	pub prompts: Vec<Prompt>,
+	pub total: usize,
+}
+
+pub(super) fn pending(client: Client, scope: &WorkScope) -> Pending {
+	let Some(snapshot) =
+		client.snapshot.get().filter(|s| !s.connection_initializing && client.connected.get())
+	else {
+		return Pending::default();
+	};
+	let current = (client.surface.get() == Section::Chat).then(|| client.selected.get()).flatten();
+	let mut prompts = attention::prompts(client, &snapshot);
+	let total = attention::pending_count(&prompts, &snapshot);
+	prompts.retain(|p| {
+		matches!(scope, WorkScope::All) || &p.scope == scope || Some(&p.chat) == current.as_ref()
+	});
+	Pending { prompts, total }
+}
+
+// Fetch the existing public excerpts only when the open inspector has native
+// questions. Never use a reply, an expired prompt or a similarly named chat.
+pub(super) fn question_titles(
 	client: Client,
-	snapshot: &AgentSnapshotDto,
-	scope: &WorkScope,
-) -> Option<View> {
+	pending: Memo<Pending>,
+) -> Memo<HashMap<String, String>> {
+	let session = super::source(client);
+	let key = computed(move || {
+		let ids = pending.with(|p| {
+			p.prompts
+				.iter()
+				.filter(|prompt| prompt.kind == attention::Request::Question)
+				.map(|prompt| prompt.key.clone())
+				.collect::<Vec<_>>()
+		});
+		if ids.is_empty() || !client.visible.get() {
+			return None;
+		}
+		let (profile, source) = session.get()?;
+		Some((profile, source?, ids))
+	});
+	let titles = resource(
+		move || key.get(),
+		|origin, _| async move {
+			let (profile, expected, ids) = origin.clone();
+			let result = crate::background(async move {
+				let AgentExchangesResult::Available { source, questions, .. } =
+					AgentClient::new(profile).exchanges(None).await.ok()?
+				else {
+					return None;
+				};
+				if source != expected {
+					return None;
+				}
+				Some(
+					questions
+						.into_iter()
+						.filter(|q| q.pending)
+						.filter_map(|q| {
+							let id =
+								attention::question_key(&q.work_id, &q.thread_id, &q.question.id);
+							(ids.contains(&id) && !q.question.title.trim().is_empty())
+								.then_some((id, q.question.title))
+						})
+						.collect::<HashMap<_, _>>(),
+				)
+			})
+			.await
+			.ok()
+			.flatten()
+			.ok_or(())?;
+			Ok::<_, ()>((origin, result))
+		},
+	);
+	computed(move || {
+		let Some(current) = key.get() else { return HashMap::new() };
+		titles.with(|value| {
+			value
+				.filter(|(origin, _)| origin == &current)
+				.map(|(_, names)| names.clone())
+				.unwrap_or_default()
+		})
+	})
+}
+
+pub(super) fn activity(client: Client, scope: &WorkScope, prompts: &[Prompt]) -> Option<View> {
+	if client.surface.get() != Section::Chat || !client.connected.get() {
+		return None;
+	}
+	let data = client.snapshot.get().filter(|s| !s.connection_initializing)?;
+	let snapshot = data.as_ref();
 	let current = client.selected.get().unwrap_or_default();
 	let roster = use_context::<Roster>().and_then(|r| r.0.get()).filter(|c| c.owner == current);
 	let children = roster.as_ref().map_or(&[][..], |c| c.agents.as_slice());
-	let visible = tasks(snapshot, &current, scope, children);
+	let mut visible = tasks(snapshot, &current, scope, children);
+	visible.retain(|entry| entry.native || !prompts.iter().any(|p| p.chat == entry.id));
 	if visible.is_empty() {
 		return None;
 	}

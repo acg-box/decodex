@@ -15,7 +15,7 @@ use super::{
 	action, actions, agent_name, body, control, evidence, group, heading, ink, muted, note,
 	open_work, reference_header, rows, source, tint, title,
 };
-use crate::{Client, icon};
+use crate::{Client, attention, icon};
 
 pub(super) fn empty(title: &'static str, detail: Option<&'static str>) -> View {
 	view()
@@ -46,14 +46,6 @@ pub(super) fn empty(title: &'static str, detail: Option<&'static str>) -> View {
 					.text_center(),
 			)
 		})
-}
-
-pub(super) fn request_reason(kind: &str) -> Option<&'static str> {
-	match kind {
-		"permission_pending" => Some("Permission needed"),
-		"user_input_pending" | "server_request_pending" => Some("Answer needed"),
-		_ => None,
-	}
 }
 
 fn exchanges(
@@ -120,9 +112,7 @@ pub(crate) fn collaboration(client: Client) -> View {
         })) if *source==runtime && entries.is_empty() && questions.is_empty())
 		});
 		idle && client.snapshot.with(|snapshot| {
-			snapshot.as_ref().is_some_and(|s| {
-				!s.pending_events.iter().any(|e| request_reason(&e.event_kind).is_some())
-			})
+			snapshot.as_ref().is_some_and(|s| attention::prompts(client, s).is_empty())
 		}) && client
 			.timeline
 			.with(|pages| crate::timeline::latest_discussion(pages).next().is_none())
@@ -269,7 +259,20 @@ fn exchange_page(
 				})
 			})));
 		} else {
+			let prompts = attention::prompts(client, snapshot);
 			for question in questions {
+				// The exchanges reader can lag one snapshot behind a submitted reply.
+				// Show only the pending question its conversation can currently answer.
+				if question.pending {
+					let key = attention::question_key(
+						&question.work_id,
+						&question.thread_id,
+						&question.question.id,
+					);
+					if !prompts.iter().any(|p| p.key == key) {
+						continue;
+					}
+				}
 				page = page.child(question_row(client, snapshot, question));
 			}
 			if *questions_truncated {
@@ -307,26 +310,15 @@ fn name<'a>(snapshot: &'a AgentSnapshotDto, id: &'a str) -> &'a str {
 }
 
 fn requests(client: Client, snapshot: &AgentSnapshotDto) -> View {
-	let mut panel = view().gap(px(4.));
-	let mut seen = BTreeSet::new();
-	for event in &snapshot.pending_events {
-		let Some(reason) = request_reason(&event.event_kind) else {
-			continue;
-		};
-		// The selected conversation presents its first unanswered request.
-		if !seen.insert(&event.work_item_id) {
-			continue;
-		}
-		let chat = event.work_item_id.clone();
-		let label = format!("{} ({reason})", name(snapshot, &chat));
-		panel = panel.child(
-			control(label.clone(), move || {
-				client.open(chat.clone());
-			})
-			.child(body(label)),
-		);
-	}
-	panel
+	view().gap(px(4.)).children(
+		attention::prompts(client, snapshot)
+			.into_iter()
+			.filter(|p| p.kind != attention::Request::Question)
+			.map(|p| {
+				let label = format!("{} ({})", p.caption(true), p.kind.reason());
+				control(label.clone(), move || p.open(client)).child(body(label))
+			}),
+	)
 }
 
 fn question_row(
@@ -345,7 +337,7 @@ fn question_row(
 	let label = format!("{} ({status})", name(snapshot, &chat));
 	group()
 		.child(
-			control(label.clone(), move || client.open(chat.clone()))
+			control(label.clone(), move || crate::workspace::reveal_request(client, chat.clone()))
 				.child(note(label))
 				.child(body(&question.question.title)),
 		)

@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use super::{StoreError, authority, commands, conflict, decode, error, inputs, invalid};
 use decodex_core::work::{
-	PLAN_PREVIEW_LIMIT, PlanAssignment, PlanChoice, PlanProposal, PlanStart, Work, WorkCommand,
-	WorkMapQuery, WorkPlan, WorkRequirements, WorkScope, WorkState,
+	PlanAssignment, PlanChoice, PlanProposal, PlanStart, PlanSummary, WORK_PAGE_SIZE, Work,
+	WorkCommand, WorkMapQuery, WorkPlan, WorkRequirements, WorkScope, WorkState,
 };
 use rusqlite::{Connection, OptionalExtension as _, params};
 use sha2::{Digest as _, Sha256};
@@ -49,7 +49,7 @@ pub(super) fn propose(
 pub(super) fn pending(
 	c: &Connection,
 	query: &WorkMapQuery,
-) -> Result<Vec<PlanProposal>, StoreError> {
+) -> Result<Vec<PlanSummary>, StoreError> {
 	if query.after.is_some() || matches!(query.scope, WorkScope::Plan(_)) {
 		return Ok(Vec::new());
 	}
@@ -57,33 +57,42 @@ pub(super) fn pending(
 		WorkScope::Owner(id) => Some(id),
 		_ => None,
 	};
-	let mut stmt = c
-		.prepare(
-			"SELECT cmd.id, cmd.agent_id, cmd.command_json, p.project_id FROM work_plans p
-         JOIN work_commands cmd ON cmd.id=p.command_id
-         WHERE p.state='draft' AND (?1 IS NULL OR p.project_id=?1) AND (?2 IS NULL OR cmd.agent_id=?2)
-         ORDER BY cmd.rowid LIMIT ?3",
+	let mut statement = c.prepare_cached(
+		"SELECT p.command_id,cmd.agent_id,p.project_id,p.title,json_array_length(cmd.command_json,'$.plan.steps')
+		 FROM work_plans p JOIN work_commands cmd ON cmd.id=p.command_id
+		 WHERE p.state='draft' AND (?1 IS NULL OR p.project_id=?1) AND (?2 IS NULL OR cmd.agent_id=?2)
+		 ORDER BY cmd.rowid LIMIT ?3"
+	).map_err(error::sqlite_error)?;
+	statement
+		.query_map(params![query.scope.project_id(), owner, WORK_PAGE_SIZE as i64], |row| {
+			Ok(PlanSummary {
+				id: row.get(0)?,
+				owner_agent_id: row.get(1)?,
+				project_id: row.get(2)?,
+				title: row.get(3)?,
+				outcomes: usize::from(row.get::<_, u8>(4)?),
+			})
+		})
+		.map_err(error::sqlite_error)?
+		.collect::<Result<_, _>>()
+		.map_err(|e| error::sqlite_error(e).into())
+}
+
+pub(super) fn draft(c: &Connection, id: &str) -> Result<Option<Box<PlanProposal>>, StoreError> {
+	let selected = c
+		.query_row(
+			"SELECT cmd.agent_id,cmd.command_json,p.project_id FROM work_plans p
+		 JOIN work_commands cmd ON cmd.id=p.command_id WHERE p.state='draft' AND p.command_id=?1",
+			[id],
+			|r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
 		)
+		.optional()
 		.map_err(error::sqlite_error)?;
-	let mut rows = stmt
-		.query(params![query.scope.project_id(), owner, PLAN_PREVIEW_LIMIT as i64])
-		.map_err(error::sqlite_error)?;
-	let mut proposals = Vec::new();
-	while let Some(row) = rows.next().map_err(error::sqlite_error)? {
-		let WorkCommand::ProposePlan { mut plan } =
-			decode(row.get(2).map_err(error::sqlite_error)?)?
-		else {
-			return Err(conflict());
-		};
-		// The immutable receipt keeps the original project. The current plan can be detached.
-		plan.project_id = row.get(3).map_err(error::sqlite_error)?;
-		proposals.push(PlanProposal {
-			id: row.get(0).map_err(error::sqlite_error)?,
-			owner_agent_id: row.get(1).map_err(error::sqlite_error)?,
-			plan,
-		});
-	}
-	Ok(proposals)
+	let Some((owner_agent_id, json, project)) = selected else { return Ok(None) };
+	let WorkCommand::ProposePlan { mut plan } = decode(json)? else { return Err(conflict()) };
+	// The immutable receipt keeps the original project. The current plan can be detached.
+	plan.project_id = project;
+	Ok(Some(Box::new(PlanProposal { id: id.into(), owner_agent_id, plan })))
 }
 
 fn authorized(

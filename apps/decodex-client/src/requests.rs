@@ -2,7 +2,7 @@
 mod approvals;
 mod forms;
 mod history;
-pub(crate) use history::{Answer, reconcile_answers, selected as question};
+pub(crate) use history::{Answer, pending_question, reconcile_answers, selected as question};
 mod recovery;
 mod reviews;
 pub(crate) use recovery::recovery;
@@ -52,13 +52,10 @@ fn selected_request(client: Client) -> Option<Pending> {
 		return None;
 	}
 	let work = snapshot.work_items.iter().find(|work| work.id == selected)?;
-	let event = snapshot.pending_events.iter().find(|event| {
-		event.work_item_id == selected
-			&& matches!(
-				event.event_kind.as_str(),
-				"permission_pending" | "user_input_pending" | "server_request_pending"
-			)
-	})?;
+	if snapshot.archived_work_ids.contains(&selected) {
+		return None;
+	}
+	let (event, _) = crate::attention::first(&snapshot, &selected)?;
 	Some(Pending {
 		event: event.clone(),
 		profile: client.profile.get()?,
@@ -88,7 +85,15 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 	let question = computed(move || history::selected(client));
 	timeout::prune(client);
 	effect(move || {
+		if client.confirmed_request.get().is_some() {
+			nsh_core::prelude::set_timeout(std::time::Duration::from_secs(4), move || {
+				client.confirmed_request.set(None);
+			});
+		}
+	});
+	effect(move || {
 		if let Some(current) = pending.get() {
+			client.confirmed_request.set(None);
 			refresh(client, current.event.id);
 		}
 	});
@@ -100,8 +105,12 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 		))
 		.child(dynamic(move || {
 			let Some(target) = pending.get() else {
-				return view()
-					.when(question.get().is_none(), |v| v.child(recovery::paused(client)));
+				return view().when(question.get().is_none(), |v| {
+					v.when_some(client.confirmed_request.get(), |v, (_, message)| {
+						v.child(note(message).mx(px(16.)).mb(px(6.)))
+					})
+					.child(recovery::paused(client))
+				});
 			};
 			let event = target.event.id;
 			let Some((_, details)) = client.request.get().filter(|(id, _)| *id == event) else {
@@ -186,14 +195,28 @@ impl Request {
 				return;
 			}
 			request.client.question_timers.with(|timers| timers.snooze(&request.target));
-			let result =
-				response().and_then(|value| answer(&request.details, &request.params, value));
+			let result = response().and_then(|value| {
+				let message = confirmation(&value);
+				answer(&request.details, &request.params, value).map(|action| (action, message))
+			});
 			match result {
-				Ok(action) => {
+				Ok((action, message)) => {
 					request.sent.set(true);
-					request.client.action(action);
+					let client = request.client;
+					let event = request.target.event.clone();
+					let view = client.reading_view.get_untracked();
+					client.track(action, move |result| {
+						if let crate::client::ActionResult::Accepted(chat) = result
+							&& chat == event.work_item_id
+							&& client.reading_view.get_untracked() == view
+							&& client.selected.get_untracked().as_ref() == Some(&chat)
+							&& selected_request(client).is_none_or(|p| p.event.id == event.id)
+						{
+							client.confirmed_request.set(Some((event.id, message)));
+						}
+					});
 				},
-				Err(message) => request.client.error(message),
+				Err(message) => request.client.chat_error(message),
 			}
 		})
 		.disabled(move || sent.get() || busy.get())
@@ -201,6 +224,19 @@ impl Request {
 
 	fn choice(&self, label: &'static str, response: Value) -> ButtonElement {
 		self.reply(label, move || Ok(response.clone()))
+	}
+}
+
+// Describe only the acknowledged response. An approval does not mean that
+// the command ran, and the most recent assistant text can predate the request.
+fn confirmation(value: &Value) -> &'static str {
+	if value["decision"] == "decline"
+		|| value["action"] == "decline"
+		|| value["permissions"].as_object().is_some_and(|p| p.is_empty())
+	{
+		"Request declined."
+	} else {
+		"Response sent."
 	}
 }
 
@@ -287,7 +323,10 @@ fn field(title: &str, answer: Signal<String>, secret: bool) -> Input {
 		.placeholder("Your answer")
 		.masked(secret)
 		.value(move || answer.get())
-		.on_change(move |v: &str| answer.set(v.to_owned()))
+		.on_change(move |v: &str| {
+			crate::islands::status::writing();
+			answer.set(v.to_owned())
+		})
 		.h(px(32.))
 		.px(px(8.))
 		.text_size(px(13.))

@@ -177,8 +177,9 @@ pub(crate) fn reconcile_answers(client: Client) {
 		current.collect(items, &submitted, &draft).map(|text| (before != items.len(), text))
 	});
 	let Ok((changed, text)) = result else {
-		if client.alert.get_untracked().as_deref() != Some(FULL) {
-			client.error(FULL.into());
+		if !matches!(client.chat_alert.get_untracked(), Some(crate::client::ChatAlert::Error(message)) if message == FULL)
+		{
+			client.chat_error(FULL.into());
 		}
 		return;
 	};
@@ -189,8 +190,9 @@ pub(crate) fn reconcile_answers(client: Client) {
 		let restored = text.is_some();
 		if let Some(text) = text {
 			client.draft.set(text);
-			if client.alert.get_untracked().as_deref() == Some(FULL) {
-				client.alert.set(None);
+			if matches!(client.chat_alert.get_untracked(), Some(crate::client::ChatAlert::Error(message)) if message == FULL)
+			{
+				client.chat_alert.set(None);
 			}
 		}
 		client.book.save_questions(client, &work, thread, restored);

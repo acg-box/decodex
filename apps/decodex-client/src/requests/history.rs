@@ -22,21 +22,38 @@ pub(crate) struct Question {
 	prompt: AgentAsyncQuestionDto,
 }
 
-pub(crate) fn selected(client: Client) -> Option<Question> {
-	if !client.connected.get() || selected_request(client).is_some() {
+pub(crate) fn pending_question<'a>(
+	client: Client,
+	history: &'a AgentHistoryResult,
+	item: &decodex_protocol::AgentWorkItemDto,
+) -> Option<&'a AgentAsyncQuestionDto> {
+	if item.status == decodex_protocol::AgentWorkStatusDto::Resolved {
 		return None;
 	}
-	let history = client.history.get()?;
+	let thread = item.codex_thread_id.as_ref()?;
 	let AgentHistoryResult::Available {
 		questions,
 		questions_recovering: false,
 		expired_question_ids,
 		misalignment: None,
 		..
-	} = &*history
+	} = history
 	else {
 		return None;
 	};
+	client.book.submitted.with(|submitted| {
+		questions.iter().find(|question| {
+			!expired_question_ids.contains(&question.id)
+				&& !submitted.contains(&(item.id.clone(), thread.clone(), question.id.clone()))
+		})
+	})
+}
+
+pub(crate) fn selected(client: Client) -> Option<Question> {
+	if !client.connected.get() || selected_request(client).is_some() {
+		return None;
+	}
+	let history = client.history.get()?;
 	let selected = client.selected.get()?;
 	let snapshot = client.snapshot.get()?;
 	if snapshot.connection_initializing || snapshot.archived_work_ids.contains(&selected) {
@@ -44,12 +61,7 @@ pub(crate) fn selected(client: Client) -> Option<Question> {
 	}
 	let item = snapshot.work_items.iter().find(|item| item.id == selected)?;
 	let thread = item.codex_thread_id.as_deref()?;
-	let prompt = client.book.submitted.with(|submitted| {
-		questions.iter().find(|question| {
-			!expired_question_ids.contains(&question.id)
-				&& !submitted.contains(&(selected.clone(), thread.into(), question.id.clone()))
-		})
-	})?;
+	let prompt = pending_question(client, &history, item)?;
 	Some(Question {
 		profile: client.profile.get()?,
 		source: snapshot.runtime_source.clone(),
@@ -117,7 +129,7 @@ impl Answer {
 					});
 				}
 			},
-			Err(message) => client.error(message),
+			Err(message) => client.chat_error(message),
 		}
 	}
 
@@ -175,7 +187,7 @@ impl Answer {
 						|| row.page.y.0 + row.frame.size.height.0
 							> visible.page.y.0 + visible.frame.size.height.0 + 0.5
 					{
-						self.client.error("Review the full answer before sending.".into());
+						self.client.chat_error("Review the full answer before sending.".into());
 						return;
 					}
 					self.respond(Some(&option));

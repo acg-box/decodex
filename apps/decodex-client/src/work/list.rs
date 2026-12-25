@@ -1,7 +1,7 @@
 //! Work and the command palette use the same authorized, revision-bound list.
 use decodex_protocol::{
 	AgentClient, AgentSnapshotDto,
-	work::{WorkNext, WorkPage, WorkQuery, WorkState},
+	work::{WorkFilter, WorkNext, WorkPage, WorkQuery, WorkState},
 };
 use nsh_core::prelude::{
 	FluentBuilder, FontWeight, IntoElement, Memo, ParentElement, Resource, Signal, Styled, View,
@@ -92,13 +92,7 @@ pub(super) fn panel(
 							}),
 					)
 				})
-				.child(work_list(
-					client,
-					&snapshot,
-					page,
-					filter.get() != WorkQuery::default(),
-					selected,
-				))
+				.child(work_list(client, &snapshot, page, &filter.get(), selected))
 				.when(snapshot.assistant.agent_id.is_some(), |v| {
 					v.child(assistant_summary(client, &snapshot))
 				})
@@ -126,15 +120,17 @@ fn work_list(
 	client: Client,
 	snapshot: &AgentSnapshotDto,
 	page: &WorkPage,
-	filtered: bool,
+	query: &WorkQuery,
 	selected: Signal<Option<String>>,
 ) -> View {
 	let mut list = view().gap(px(12.));
 	if page.works.is_empty() {
-		return list.child(note(if filtered {
-			"No matching Work."
+		return list.child(note(if !query.search.is_empty() || query.filter != WorkFilter::All {
+			"No matching work."
+		} else if query.project_id.is_some() {
+			"No saved work in this project."
 		} else {
-			"Create a goal here or use ⌘K in a chat to save a completed reply."
+			"No saved work yet."
 		}));
 	}
 	// Order project sections by their first result. A missing project name must not hide a Work.

@@ -55,18 +55,16 @@ pub(super) fn panel(client: Client, context: Context) -> View {
 					return page;
 				}
 				if data.page.works.is_empty() {
-					return page.child(
-						inset()
-							.child(heading("No saved work here"))
-							.child(note(
-								"Create a goal or save a reply to track a result. Press ⌘J to see the Agents.",
-							))
-							.child(
+					return page.child(inset().child(heading("No saved work here")).when(
+						crate::work::keep::can_create(client),
+						|v| {
+							v.child(
 								super::actions().child(super::action("New Work…", move || {
 									crate::work::keep::create(client)
 								})),
-							),
-					);
+							)
+						},
+					));
 				}
 				let plan = layout::plan(&data);
 				let rows = &data.page.works;

@@ -16,8 +16,8 @@ use nsh_core::prelude::{
 };
 
 use super::{
-	CONTROL, Client, GAP, Menu, accent, button, creation_defaults, hint, icon, ink, muted, popup,
-	row, separator,
+	CONTROL, Client, GAP, Menu, accent, button, creation_defaults, icon, ink, muted, popup, row,
+	separator,
 };
 
 #[derive(Clone, Copy)]
@@ -772,7 +772,7 @@ pub(super) fn permission_button(client: Client) -> impl IntoElement {
 		.test_id("composer-permissions")
 		.size(px(CONTROL))
 		.label(label)
-		.tooltip(hint(label))
+		.tooltip(crate::overlay::trigger_hint(label, move || client.composer.menu.get().is_some()))
 		.child(dynamic(move || {
 			icon(current_permission(client).map_or("shield", shield), 16., muted)
 		}));
@@ -972,7 +972,7 @@ pub(super) fn subagent_speed(client: Client) -> View {
 						crate::work::reset_inspector();
 						client.composer.focus();
 					} else {
-						client.error(
+						client.chat_error(
 							"Could not add the speed instruction. Your draft is still here.".into(),
 						);
 					}

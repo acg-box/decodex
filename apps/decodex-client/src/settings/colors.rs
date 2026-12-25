@@ -27,7 +27,6 @@ const DECODEX_DARK: Palette = Palette {
 	canvas: 0x141a24,
 	shell_material: 0x181e29f8,
 	content_material: 0x202733f0,
-	topbar_material: 0x1c2431f0,
 	agent_sidebar_material: 0x19212df0,
 	agent_chat_overlay: 0x202733db,
 	sidebar_material: 0x151c27f8,
@@ -35,7 +34,6 @@ const DECODEX_DARK: Palette = Palette {
 	composer_material: 0x2a3342f8,
 	message_material: 0x3a4452ff,
 	surface_overlay_material: 0x2b3443fa,
-	dialog_tint: 0x293446c0,
 	surface_hover: 0x333c4d,
 	selection_fill: 0x2e4568e8,
 	selection_hover: 0x39567aed,
@@ -72,7 +70,6 @@ const DECODEX_LIGHT: Palette = Palette {
 	canvas: 0xf5f6f9,
 	shell_material: 0xeef1f659,
 	content_material: 0xfafbfc78,
-	topbar_material: 0xf0f2f668,
 	agent_sidebar_material: 0xf0f2f658,
 	agent_chat_overlay: 0xf0f2f60e,
 	sidebar_material: 0xeef1f684,
@@ -80,7 +77,6 @@ const DECODEX_LIGHT: Palette = Palette {
 	composer_material: 0xffffff88,
 	message_material: 0xdbdfe6ff,
 	surface_overlay_material: 0xffffff70,
-	dialog_tint: 0xf4f6fab0,
 	surface_hover: 0xe0e6f0,
 	selection_fill: 0x2e63c224,
 	selection_hover: 0x2e63c230,
@@ -319,7 +315,6 @@ pub(crate) struct Palette {
 	pub(crate) canvas: u32,
 	pub(crate) shell_material: u32,
 	pub(crate) content_material: u32,
-	pub(crate) topbar_material: u32,
 	pub(crate) agent_sidebar_material: u32,
 	pub(crate) agent_chat_overlay: u32,
 	pub(crate) sidebar_material: u32,
@@ -327,7 +322,6 @@ pub(crate) struct Palette {
 	pub(crate) composer_material: u32,
 	pub(crate) message_material: u32,
 	pub(crate) surface_overlay_material: u32,
-	pub(crate) dialog_tint: u32,
 	pub(crate) surface_hover: u32,
 	pub(crate) selection_fill: u32,
 	pub(crate) selection_hover: u32,
@@ -383,7 +377,6 @@ impl Palette {
 		let mut palette =
 			Self::from_colors([canvas, sidebar, raised, message], foregrounds, accents);
 
-		palette.dialog_tint = (raised << 8) | 0xb0;
 		palette.text_body = mix(palette.text, palette.text_muted, 25);
 		palette.text_muted = shade(palette.text_muted, 14);
 		palette.blue = shade(palette.blue, 15);
@@ -411,7 +404,6 @@ impl Palette {
 			canvas,
 			shell_material: (canvas << 8) | 0xb0,
 			content_material: (canvas << 8) | 0x78,
-			topbar_material: (sidebar << 8) | 0x68,
 			agent_sidebar_material: (sidebar << 8) | 0x90,
 			agent_chat_overlay: (canvas << 8) | 0x0e,
 			sidebar_material: (sidebar << 8) | 0x84,
@@ -419,7 +411,6 @@ impl Palette {
 			composer_material: (raised << 8) | 0x88,
 			message_material: (message << 8) | 0xff,
 			surface_overlay_material: (raised << 8) | 0xd8,
-			dialog_tint: (raised << 8) | 0xc0,
 			surface_hover: raised,
 			selection_fill: (accent << 8) | 0x1c,
 			selection_hover: (accent << 8) | 0x24,
@@ -517,9 +508,11 @@ mod tests {
 						"{theme} icon {slot}"
 					);
 				}
-				for surface in
-					[colors.canvas, colors.surface_overlay_material >> 8, colors.dialog_tint >> 8]
-				{
+				for surface in [
+					colors.canvas,
+					colors.surface_overlay_material >> 8,
+					colors.surface_raised_material >> 8,
+				] {
 					for fill in [
 						colors.selection_fill,
 						colors.selection_hover,

@@ -163,7 +163,10 @@ impl Brief {
 		} else {
 			0
 		});
-		(ms > 0).then(|| rate.output_tokens as f64 * 1000. / ms as f64)
+		if ms == 0 {
+			return None;
+		}
+		Some(rate.output_tokens as f64 * 1000. / ms as f64)
 	}
 }
 

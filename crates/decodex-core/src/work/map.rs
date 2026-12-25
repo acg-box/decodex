@@ -1,5 +1,5 @@
 //! A local view of authorized outcomes. No thread contents or execution identities.
-use super::{InputState, PLAN_PREVIEW_LIMIT, PlanProposal, WORK_PAGE_SIZE, WorkPage, WorkQuery};
+use super::{InputState, PlanProposal, PlanSummary, WORK_PAGE_SIZE, WorkPage, WorkQuery};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -17,7 +17,7 @@ pub enum WorkScope {
 	Project(String),
 	/// Outcomes assigned to a single Agent.
 	Owner(String),
-	/// A saved or started plan. Only the local user can select a plan.
+	/// One proposed, saved or started plan. Only the local user can select a plan.
 	Plan(String),
 }
 
@@ -86,7 +86,10 @@ pub struct WorkMap {
 	pub start: Option<super::PlanStart>,
 	/// Pending drafts on the first page only. They are not active Work.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
-	pub proposals: Vec<PlanProposal>,
+	pub proposals: Vec<PlanSummary>,
+	/// Full review text for a single proposal requested by its exact ID.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub draft: Option<Box<PlanProposal>>,
 	/// Outcomes in attention order with active chains ahead of independent ready items.
 	pub page: WorkPage,
 	/// Only links with both endpoints in this page.
@@ -105,7 +108,17 @@ impl WorkMap {
 			return false;
 		}
 		let mut drafts = HashSet::new();
-		if self.proposals.len() > PLAN_PREVIEW_LIMIT
+		if let Some(draft) = &self.draft
+			&& (!matches!(&query.scope, WorkScope::Plan(id) if id == &draft.id)
+				|| !self.page.works.is_empty()
+				|| self.page.next_after.is_some()
+				|| draft.owner_agent_id.trim().is_empty()
+				|| draft.owner_agent_id.len() > 512
+				|| draft.plan.validate().is_err())
+		{
+			return false;
+		}
+		if self.proposals.len() > WORK_PAGE_SIZE
 			|| (!self.proposals.is_empty() && query.after.is_some())
 			|| self.proposals.iter().any(|p| {
 				p.id.trim().is_empty()
@@ -113,10 +126,15 @@ impl WorkMap {
 					|| !drafts.insert(&p.id)
 					|| p.owner_agent_id.trim().is_empty()
 					|| p.owner_agent_id.len() > 512
-					|| p.plan.validate().is_err()
+					|| p.title.trim().is_empty()
+					|| p.title.len() > 120
+					|| !(2..=16).contains(&p.outcomes)
+					|| p.project_id
+						.as_ref()
+						.is_some_and(|id| id.trim().is_empty() || id.len() > 512)
 					|| match &query.scope {
 						WorkScope::Owner(id) => id != &p.owner_agent_id,
-						WorkScope::Project(id) => Some(id) != p.plan.project_id.as_ref(),
+						WorkScope::Project(id) => Some(id) != p.project_id.as_ref(),
 						WorkScope::All => false,
 						WorkScope::Plan(_) => true,
 					}

@@ -24,6 +24,7 @@ fn exact_pending_event_and_conversation_own_the_request() {
 		source_event_id: "native".into(),
 		event_kind: "user_input_pending".into(),
 		created_at_micros: 1,
+		is_blocking: None,
 		delivery_claimed: false,
 	};
 	let request = details(QUESTION, &json!({"questions":[{"id":"a","question":"Which day?"}]}));
@@ -152,4 +153,18 @@ fn history_questions_validate_free_text_and_skip_only_the_exact_thread() {
 		matches!(reply(None).unwrap(), AgentActionDto::SkipQuestion { work_id, thread_id, question_id }
 		if work_id == work && thread_id == thread && question_id.as_str() == prompt.id)
 	);
+}
+
+#[test]
+fn confirmation_describes_only_the_sent_response() {
+	for obj in [
+		json!({"decision":"decline"}),
+		json!({"action":"decline"}),
+		json!({"permissions":{},"scope":"turn"}),
+	] {
+		assert_eq!(super::confirmation(&obj), "Request declined.");
+	}
+	for obj in [json!({"decision":"accept"}), json!({"decision":"cancel"}), json!({"answers":{}})] {
+		assert_eq!(super::confirmation(&obj), "Response sent.");
+	}
 }

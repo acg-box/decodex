@@ -41,9 +41,11 @@ struct Context {
 	ready: Signal<bool>,
 	assigned: Signal<bool>,
 	paused: Signal<bool>,
+	assessment: Signal<bool>,
+	show_all_results: Signal<bool>,
 }
 
-fn scope(
+pub(crate) fn scope(
 	snapshot: &AgentSnapshotDto,
 	selected: Option<&str>,
 	project: Option<String>,
@@ -150,13 +152,7 @@ pub(crate) fn install(client: Client, visible: Memo<bool>) {
 		move || key.get(),
 		|key, _| async move {
 			let ((profile, _), query, ..) = key.clone();
-			let value =
-				crate::background(async move { AgentClient::new(profile).work_map(query).await })
-					.await
-					.ok()
-					.and_then(Result::ok)
-					.flatten()
-					.ok_or("Couldn’t read Work. Refresh to try again.")?;
+			let value = read_map(profile, query).await?;
 			Ok((key, Rc::new(value)))
 		},
 	);
@@ -187,7 +183,91 @@ pub(crate) fn install(client: Client, visible: Memo<bool>) {
 		ready: signal(true),
 		assigned: signal(true),
 		paused: signal(false),
+		assessment: signal(false),
+		show_all_results: signal(false),
 	});
+}
+
+async fn read_map(
+	profile: decodex_protocol::ClientProfile,
+	query: WorkMapQuery,
+) -> Result<WorkMap, &'static str> {
+	crate::background(async move { AgentClient::new(profile).work_map(query).await })
+		.await
+		.ok()
+		.and_then(Result::ok)
+		.flatten()
+		.ok_or("Couldn’t read Work. Refresh to try again.")
+}
+
+fn caption(client: Client, project: Option<&str>, title: &str) -> String {
+	client.snapshot.with(|s| {
+		let project =
+			s.as_ref().and_then(|s| s.projects.iter().find(|p| Some(p.id.as_str()) == project));
+		project.map_or_else(|| title.to_owned(), |p| format!("{} / {title}", p.name))
+	})
+}
+
+fn scoped_caption(client: Client, project: Option<&str>, title: &str) -> String {
+	if current_scope().project_id().is_some() {
+		return title.to_owned();
+	}
+	caption(client, project, title)
+}
+
+// Titles stay out of ordinary chat snapshots. Reuse an open overview or read
+// the authorized first page once when the user actually opens the bell.
+pub(crate) fn notification_labels(
+	client: Client,
+	visible: Memo<bool>,
+) -> Memo<std::collections::HashMap<(bool, String), String>> {
+	let context = use_context::<Context>();
+	let session = source(client);
+	let existing = computed(move || {
+		if !visible.get() {
+			return None;
+		}
+		let c = context?;
+		if c.scope.get() == WorkScope::All
+			&& c.cursors.with(Vec::is_empty)
+			&& let Page::Ready(map) = c.page.get()
+		{
+			return Some(map);
+		}
+		None
+	});
+	let key = computed(move || {
+		if !visible.get() || existing.get().is_some() {
+			return None;
+		}
+		Some((session.get()?, version(client)?))
+	});
+	let map = resource(
+		move || key.get(),
+		|key, _| async move {
+			let ((profile, _), _) = key.clone();
+			let data =
+				read_map(profile, WorkMapQuery { scope: WorkScope::All, after: None }).await?;
+			Ok::<_, &'static str>((key, Rc::new(data)))
+		},
+	);
+	computed(move || {
+		let data = existing.get().or_else(|| {
+			let current = key.get()?;
+			map.with(|result| {
+				result.filter(|(origin, _)| origin == &current).map(|(_, data)| data.clone())
+			})
+		});
+		let Some(data) = data else { return Default::default() };
+		data.page
+			.works
+			.iter()
+			.map(|w| ((false, w.id.clone()), caption(client, w.project_id.as_deref(), &w.title)))
+			.chain(data.proposals.iter().map(|p| {
+				((true, p.id.clone()), caption(client, p.project_id.as_deref(), &p.title))
+			}))
+			.collect()
+	})
 }
 
 impl Context {
@@ -264,7 +344,7 @@ pub(super) fn project_filter() -> Signal<Option<String>> {
 }
 
 pub(super) fn current_scope() -> WorkScope {
-	use_context::<Context>().map_or(WorkScope::All, |c| c.scope.get_untracked())
+	use_context::<Context>().map_or(WorkScope::All, |c| c.scope.get())
 }
 
 pub(super) fn created(client: Client, id: String) {
@@ -337,6 +417,29 @@ pub(super) fn reviewing() -> bool {
 
 fn map_visible(client: Client) -> bool {
 	client.surface.get() == Section::Work && client.work_detail.get().is_none() && mapping()
+}
+
+pub(crate) fn show_pending(client: Client) {
+	// Stay in a global chat. Use the existing all-projects Work view when the
+	// current conversation is scoped to one project or owner.
+	let in_work = client.surface.get_untracked() != Section::Chat
+		|| client.browser.is_browsing()
+		|| current_scope() != WorkScope::All;
+	batch(|| {
+		if let Some(c) = use_context::<Context>() {
+			if in_work {
+				c.project.set(None);
+			}
+			c.cursors.set(Vec::new());
+		}
+		if in_work {
+			super::open_list(client);
+		} else {
+			client.section.set(Section::Chat);
+			client.search.set(false);
+		}
+		crate::workspace::reveal_pending(in_work);
+	});
 }
 
 pub(super) fn list_view() {

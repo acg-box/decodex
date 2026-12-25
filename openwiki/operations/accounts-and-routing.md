@@ -5,7 +5,7 @@ description: "Service-owned account routing, usage credits, quota recovery, and 
 tags: [decodex, accounts, operations, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T16:10:33.870Z
+    at: 2026-12-25T14:37:43.541Z
 sources:
   - id: openwiki-source-96374b161003fb4874b09534
     resource: repo://apps/decodex-cli/src/account.rs
@@ -31,6 +31,14 @@ sources:
     resource: repo://apps/decodex-client/src/accounts/service.rs
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-87579f563b92dea38decb6e8
+    resource: repo://apps/decodex-client/src/client/delivery.rs
+  - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
+    resource: repo://apps/decodex-client/src/composer.rs
+  - id: openwiki-source-7569f1e88ffea82b376e4fbf
+    resource: repo://apps/decodex-client/src/composer/welcome.rs
+  - id: openwiki-source-3825fc1430007785a51e9de5
+    resource: repo://apps/decodex-client/src/feedback.rs
   - id: openwiki-source-6cd357ac4689faa2d8166501
     resource: repo://apps/decodex-client/src/islands/status.rs
   - id: openwiki-source-11b45efed81072ca9b970974
@@ -45,6 +53,8 @@ sources:
     resource: repo://apps/decodex-client/src/settings/general.rs
   - id: openwiki-source-2048a7c98ac2a88b4366b88b
     resource: repo://apps/decodex-client/src/settings/shortcuts.rs
+  - id: openwiki-source-802da11858733f8575cc8ecf
+    resource: repo://apps/decodex-client/src/startup.rs
   - id: openwiki-source-2ef958201f21653cb495a5a4
     resource: repo://crates/decodex-codex/src/account_api_banner.rs
   - id: openwiki-source-07160a5020b6489730edb024
@@ -91,7 +101,7 @@ sources:
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-c149198a5b43c9fffa1c7640
     resource: repo://database/tests/conversation_restart.rs
-generated: { by: "codex", at: "2026-12-23T16:10:33.870Z" }
+generated: { by: "codex", at: "2026-12-25T03:33:24.215Z" }
 ---
 
 # Account routing and recovery
@@ -152,7 +162,9 @@ While Accounts is open in Settings or Menu Bar, the desktop waits for the servic
 
 The same row includes the approximate US dollar usage value in parentheses. A row can read `Credits 123 (≈ $4.93)`. The estimate uses the full reported balance at $0.04 per credit, based on the paired Codex Standard token rates. The account’s checkout shows the purchase price for its plan and currency. [Codex token rates](https://learn.chatgpt.com/docs/pricing#token-rates) [Buying usage credits](https://help.openai.com/en/articles/12642688-using-credits-for-flexible-usage-in-chatgpt-personal-plans)
 
-If Decodex cannot restore the native Agent connection because of account quota, it distinguishes a confirmed usage limit from usage limits it could not verify. Open **Settings > Accounts** to check the account. A workspace that already has a confirmed snapshot stays available for reading, and sending pauses. At cold startup, Decodex waits for native archive confirmation before it displays the saved history. The draft stays saved as the service retries the connection. Other connection failures on the opening screen offer **Open Diagnostics**.
+If an account limit prevents reconnection, or if Decodex cannot verify the limit, open the bell. Select **Accounts** under **Usage limits**. The message distinguishes a confirmed limit from a failed check. It appears only in Accounts while that page is open. It clears when the workspace recovers.
+
+You can still read the last confirmed workspace. At cold startup, Decodex waits for native archive confirmation before it shows saved history. If you try to send during an outage, the draft stays in the editor. Review it and send it yourself after recovery. For a connection failure before the first workspace loads, select **Retry** or **Install Codex App Server** on the opening screen.
 
 The public local socket regression checks that a cold workspace with unverified quota returns the account recovery response without an Agent client or a process binding.
 

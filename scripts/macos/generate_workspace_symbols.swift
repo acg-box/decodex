@@ -69,6 +69,8 @@ let symbols = [
     "microphone": "mic",
     "waveform": "waveform",
     "bell": "bell",
+    "bell-quiet": "bell.slash",
+    "bell-quiet-on": "bell.slash.fill",
     "arrow-down": "arrow.down",
     "bell-attention": "bell",
     "bell-info": "bell",

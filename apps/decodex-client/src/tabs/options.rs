@@ -4,17 +4,18 @@
 #[path = "memory.rs"] mod memory;
 #[path = "transcript.rs"] mod transcript;
 
+use crate::overlay::{self, Overlay};
 use decodex_protocol::{
 	AgentActionDto as Action, AgentClient, AgentHistoryResult, AgentHookSettingsState,
 	AgentLiveReviewerState, AgentModelSelectionState, AgentNativeGoalResult, AgentReadStateResult,
 	AgentSearchSettingsResult, ClientProfile, EntityId,
 };
-use nsh_base::{PopoverEvent, popover};
+use nsh_base::PopoverEvent;
 use nsh_core::prelude::{
-	AccessibilityState, Accessible, Align, Bounds, Element, ElementRef, FluentBuilder, FontWeight,
-	Interactive, IntoElement, Memo, Owner, ParentElement, Placement, Points, Signal, Stored,
-	Styled, Text, View, computed, deg, dynamic, effect, element_ref, px, resource, rgb, rgba,
-	scroll, signal, stored, text, view, when, window,
+	AccessibilityState, Accessible, Bounds, Element, ElementRef, FluentBuilder, FontWeight,
+	Interactive, IntoElement, Memo, Owner, ParentElement, Points, Signal, Stored, Styled, Text,
+	View, computed, deg, dynamic, effect, element_ref, px, resource, rgb, rgba, scroll, signal,
+	stored, text, view, when, window,
 };
 
 use super::{Client, caption, control, icon, ink, muted, visible};
@@ -141,14 +142,7 @@ pub(super) fn button(strip: super::Strip) -> impl IntoElement {
 		source.get();
 		open.set(false);
 	});
-	popover()
-		.placement(Placement::Bottom)
-		.align(Align::End)
-		.offset(px(5.))
-		.margin(px(8.))
-		.popup_class("transition-opacity duration-150 ease-out")
-		.popup_starting_class("opacity-0")
-		.popup_ending_class("opacity-0")
+	overlay::controlled_popover(open)
 		.open(move || Some(open.get()))
 		.on_open(move || entry.focus())
 		.on_open_change(move |event: &PopoverEvent| {
@@ -161,7 +155,8 @@ pub(super) fn button(strip: super::Strip) -> impl IntoElement {
 			}
 		})
 		.trigger(
-			control("Conversation settings")
+			super::control_button("Conversation settings".into())
+				.tooltip(overlay::trigger_hint("Conversation settings", move || open.get()))
 				.size(px(24.))
 				.flex_none()
 				.bg(move || if open.get() { super::hover() } else { rgba(0) })
@@ -191,99 +186,97 @@ impl Panel {
 				crate::background(load(profile, page, source)).await.map_err(|_| ())?
 			},
 		);
-		crate::material(
-			view().rounded(px(12.)),
-			settings::overlay_material(),
-			settings::overlay_clear_glass(),
-		)
-		.test_id("conversation-settings-popover")
-		.w(move || {
-			px(if self.page.get() == Page::Connections {
-				(window().width.0 - 32.).min(520.)
-			} else {
-				320.
-			})
-		})
-		.p(px(8.))
-		.gap(px(4.))
-		.child(
-			view()
-				.flex_row()
-				.items_center()
-				.gap(px(6.))
-				.h(px(28.))
-				.px(px(4.))
-				.child(when(
-					move || self.page.get() != Page::Main,
-					move || {
-						control("Back to conversation settings")
-							.element_ref(&self.back)
-							.size(px(22.))
-							.child(icon("chevron-left", 12., muted))
-							.on_press(move || self.navigate(Page::Main))
-					},
-				))
-				.child(
-					text(move || self.page.get().title())
-						.text_size(px(13.))
-						.font_weight(FontWeight::MEDIUM)
-						.text_color(|| rgb(ink()))
-						.flex_1(),
-				)
-				.child(when(
-					move || !matches!(self.page.get(), Page::Main | Page::Connections),
-					move || {
-						control("Refresh")
-							.size(px(22.))
-							.child(icon("restore", 12., muted))
-							.disabled(move || {
-								if self.page.get() == Page::Branches {
-									self.strip.branches.loading()
-								} else {
-									request.loading()
-								}
-							})
-							.on_press(move || {
-								if self.page.get() == Page::Branches {
-									self.strip.branches.refetch()
-								} else {
-									request.refetch()
-								}
-							})
-					},
-				)),
-		)
-		.child(
-			scroll()
-				.max_h(move || {
-					// Let the overview include its usage footer at normal window heights.
-					let limit = if self.page.get() == Page::Main { 560. } else { 480. };
-					px((window().height.0 - 165.).clamp(108., limit))
+		Overlay::Panel
+			.view()
+			.test_id("conversation-settings-popover")
+			.w(move || {
+				px(if self.page.get() == Page::Connections {
+					(window().width.0 - 32.).min(520.)
+				} else {
+					320.
 				})
-				.child(dynamic(move || {
-					match self.page.get() {
-						Page::Main => return self.overview(has_turn.get()),
-						Page::Branches => return branches::panel(self),
-						Page::Connections =>
-							return settings::conversation_connections(self.client),
-						_ => {},
-					}
-					if request.loading() {
-						return group().child(note("Loading…"));
-					}
-					if request.error().is_some() {
-						if self.page.get() == Page::Transcript {
-							return transcript::excerpt(self);
-						}
-						return group()
-							.child(note("Could not read this setting. Refresh to try again."));
-					}
-					let Some(source) = self.source.get() else { return unavailable() };
-					request.with(|v| {
-						v.as_ref().map_or_else(unavailable, |review| self.review(&source, review))
+			})
+			.p(px(8.))
+			.gap(px(4.))
+			.child(
+				view()
+					.flex_row()
+					.items_center()
+					.gap(px(6.))
+					.h(px(28.))
+					.px(px(4.))
+					.child(when(
+						move || self.page.get() != Page::Main,
+						move || {
+							control("Back to conversation settings")
+								.element_ref(&self.back)
+								.size(px(22.))
+								.child(icon("chevron-left", 12., muted))
+								.on_press(move || self.navigate(Page::Main))
+						},
+					))
+					.child(
+						text(move || self.page.get().title())
+							.text_size(px(13.))
+							.font_weight(FontWeight::MEDIUM)
+							.text_color(|| rgb(ink()))
+							.flex_1(),
+					)
+					.child(when(
+						move || !matches!(self.page.get(), Page::Main | Page::Connections),
+						move || {
+							control("Refresh")
+								.size(px(22.))
+								.child(icon("restore", 12., muted))
+								.disabled(move || {
+									if self.page.get() == Page::Branches {
+										self.strip.branches.loading()
+									} else {
+										request.loading()
+									}
+								})
+								.on_press(move || {
+									if self.page.get() == Page::Branches {
+										self.strip.branches.refetch()
+									} else {
+										request.refetch()
+									}
+								})
+						},
+					)),
+			)
+			.child(
+				scroll()
+					.max_h(move || {
+						// Let the overview include its usage footer at normal window heights.
+						let limit = if self.page.get() == Page::Main { 560. } else { 480. };
+						px((window().height.0 - 165.).clamp(108., limit))
 					})
-				})),
-		)
+					.child(dynamic(move || {
+						match self.page.get() {
+							Page::Main => return self.overview(has_turn.get()),
+							Page::Branches => return branches::panel(self),
+							Page::Connections =>
+								return settings::conversation_connections(self.client),
+							_ => {},
+						}
+						if request.loading() {
+							return group().child(note("Loading…"));
+						}
+						if request.error().is_some() {
+							if self.page.get() == Page::Transcript {
+								return transcript::excerpt(self);
+							}
+							return group()
+								.child(note("Could not read this setting. Refresh to try again."));
+						}
+						let Some(source) = self.source.get() else { return unavailable() };
+						request.with(|v| {
+							v.as_ref()
+								.map_or_else(unavailable, |review| self.review(&source, review))
+						})
+					})),
+			)
 	}
 
 	fn navigate(self, page: Page) {
@@ -470,6 +463,7 @@ fn note(value: impl Into<String>) -> Text {
 fn row(label: impl Into<String>, press: impl Fn() + 'static) -> View {
 	let label = label.into();
 	control(label.clone())
+		.focus_visible(overlay::focus_choice)
 		.min_h(px(27.))
 		.w_full()
 		.px(px(6.))

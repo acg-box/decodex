@@ -1,5 +1,7 @@
 use super::*;
-use decodex_core::work::{InputState, PlanChoice, PlanStep, WorkMapQuery, WorkPlan, WorkScope};
+use decodex_core::work::{
+	InputState, PlanChoice, PlanStep, WorkMapQuery, WorkNoticeKind, WorkPlan, WorkScope,
+};
 
 fn example() -> WorkPlan {
 	let step = |key: &str, needs: &[&str]| PlanStep {
@@ -33,10 +35,17 @@ async fn proposing_never_dispatches_and_only_the_user_can_start_the_exact_plan_o
 		store.apply_work_command("sage".into(), "pretend".into(), proposal(), false).await.is_err()
 	);
 	apply(&store, "sage", "offer", proposal()).await;
-	assert!(store.work_status().await.unwrap().pending_plan.is_some());
+	assert!(store.work_status().await.unwrap().first(WorkNoticeKind::Plan).is_some());
 	let map = store.work_map(WorkMapQuery::default()).await.unwrap();
 	assert!(map.matches_query(&WorkMapQuery::default()));
-	assert_eq!(map.proposals[0].plan, example());
+	assert_eq!(map.proposals[0].title, example().title);
+	assert!(map.draft.is_none());
+	let selected = WorkMapQuery { scope: WorkScope::Plan("offer".into()), after: None };
+	let exact = store.work_map(selected.clone()).await.unwrap();
+	assert!(exact.matches_query(&selected));
+	let draft = exact.draft.unwrap();
+	assert!(map.proposals[0].matches(&draft));
+	assert_eq!(draft.plan, example());
 	assert!(map.page.works.is_empty() && map.links.is_empty());
 	assert!(wake("sage").await.unwrap().is_empty());
 	assert!(
@@ -70,7 +79,7 @@ async fn proposing_never_dispatches_and_only_the_user_can_start_the_exact_plan_o
 			.await
 			.is_err()
 	);
-	assert!(store.work_status().await.unwrap().pending_plan.is_none());
+	assert!(store.work_status().await.unwrap().first(WorkNoticeKind::Plan).is_none());
 	let graph = store.work_map(WorkMapQuery::default()).await.unwrap();
 	assert!(graph.proposals.is_empty());
 	assert_eq!(graph.links.len(), 2);
@@ -137,7 +146,7 @@ async fn saved_plan_reopens_by_title_and_assigns_only_current_instructions_once(
 	agents(&store).await;
 	apply(&store, "sage", "offer", proposal()).await;
 	apply(&store, "sage", "save", resolve(PlanChoice::Save)).await;
-	assert!(store.work_status().await.unwrap().pending_plan.is_none());
+	assert!(store.work_status().await.unwrap().first(WorkNoticeKind::Plan).is_none());
 	drop(store);
 	let store = SqliteStore::open_test(&home.path().join("work.db")).unwrap();
 	let query = WorkQuery { search: "community EVENT".into(), ..Default::default() };
@@ -296,7 +305,7 @@ async fn removing_a_project_keeps_its_plans_without_inheriting_scope_or_stale_ap
 	assert_eq!(unaffected.proposals.len(), 1);
 	assert_eq!(unaffected.proposals[0].id, "trip");
 	let all = store.work_map(Default::default()).await.unwrap();
-	assert!(all.proposals.iter().any(|p| p.id == "room" && p.plan.project_id.is_none()));
+	assert!(all.proposals.iter().any(|p| p.id == "room" && p.project_id.is_none()));
 	let saved = store.work_map(by_id.clone()).await.unwrap();
 	assert!(saved.matches_query(&by_id));
 	assert!(saved.page.works.iter().all(|c| c.project_id.is_none()));
@@ -308,4 +317,34 @@ async fn removing_a_project_keeps_its_plans_without_inheriting_scope_or_stale_ap
 	apply(&store, "sage", "another", save("room", None)).await;
 	assert_eq!(store.list_agent_wake_events("sage".into(), 100).await.unwrap().len(), 2);
 	assert!(store.list_agent_wake_events("iris".into(), 100).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn plan_reminders_read_only_headers_and_open_the_exact_draft_even_with_many_pending() {
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	let last = 7;
+	for i in 0..=last {
+		apply(&store, "sage", &format!("offer-{i}"), proposal()).await;
+	}
+	let all = store.work_map(WorkMapQuery::default()).await.unwrap();
+	assert_eq!(all.proposals.len(), last + 1);
+	assert!(all.draft.is_none());
+	assert!(!serde_json::to_string(&all).unwrap().contains("Use confirmed costs only"));
+	let status = store.work_status().await.unwrap();
+	let target = status.notices.last().unwrap();
+	assert_eq!(target.kind, WorkNoticeKind::Plan);
+	assert_eq!(target.target, format!("offer-{last}"));
+	let query = WorkMapQuery { scope: WorkScope::Plan(target.target.clone()), after: None };
+	let exact = store.work_map(query.clone()).await.unwrap();
+	assert!(exact.matches_query(&query));
+	assert!(exact.proposals.is_empty());
+	assert_eq!(exact.draft.as_ref().unwrap().id, target.target);
+	assert!(all.proposals[last].matches(exact.draft.as_ref().unwrap()));
+	assert!(exact.page.works.is_empty() && exact.start.is_none());
+	assert!(
+		!exact
+			.matches_query(&WorkMapQuery { scope: WorkScope::Plan("offer-0".into()), after: None })
+	);
+	assert_eq!(store.work_status().await.unwrap(), status);
 }

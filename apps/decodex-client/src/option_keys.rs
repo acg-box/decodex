@@ -71,6 +71,7 @@ impl OptionKeys {
 			items.len() - 1
 		});
 		button
+			.focus_visible(crate::overlay::focus_choice)
 			.element_ref(&target)
 			.on_press(move || activate())
 			.on_focus(move || self.focused.set(Some(index)))

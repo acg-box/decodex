@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T16:33:36.483Z
+    at: 2026-12-25T03:33:24.215Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -19,6 +19,8 @@ sources:
     resource: repo://apps/decodex-client/src/composer/voice/live.rs
   - id: openwiki-source-089416ff3a3d14ee079fa032
     resource: repo://apps/decodex-client/src/drafts.rs
+  - id: openwiki-source-6cd357ac4689faa2d8166501
+    resource: repo://apps/decodex-client/src/islands/status.rs
   - id: openwiki-source-4929b55ea96ecb704f760727
     resource: repo://apps/decodex-client/src/service.rs
   - id: openwiki-source-db677a1a49d79aa582cd4f1f
@@ -33,8 +35,12 @@ sources:
     resource: repo://apps/decodex-client/src/work/keep.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
     resource: repo://apps/decodex-client/src/work/overview.rs
+  - id: openwiki-source-86484951f673922b6bf72d8a
+    resource: repo://apps/decodex-client/src/work/overview/inspector.rs
   - id: openwiki-source-2707db6496b2eb13039d5a41
     resource: repo://apps/decodex-client/src/work/overview/plans.rs
+  - id: openwiki-source-d569fad38b6d7da93f10dc87
+    resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-69e9fd7efd8c3cd616184e27
@@ -123,7 +129,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-58e225584250806d8658ea09
     resource: repo://scripts/macos/prepare_codex.mts
-generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
+generated: { by: "codex", at: "2026-12-24T18:41:53.659Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -202,7 +208,7 @@ If an existing conversation's directory disappears, select a replacement folder.
 
 The overview in the desktop Assistant view shows all Work available to the local user. `assistant_read` returns the Assistant's authorized Work and the current headers the user has shared. A shared header is bound to the selected requirements revision. It grants no private history, evidence, assignment or assessment rights. The user can change sharing independently. See [Review and reuse Work](../workflows/work-review-and-reuse.md).
 
-Use **Plan with Assistant** in Work to request a proposal. The Assistant can propose outcomes, owners and dependencies. Review the proposal in **Up next**. Only the user can save it or start assignments. A saved plan keeps its dependencies until the user returns to review it. Removing a Project requires a new scope decision.
+Use **Plan with Assistant** in Work to request a proposal. The Assistant can propose outcomes, owners and dependencies. Press Command-B to review the proposal in the right sidebar. Look under **Up next** in Work or **Overview** in the associated chat. Only the user can save it or start assignments. A saved plan keeps its dependencies until the user returns to review it. Removing a Project requires a new scope decision.
 
 ## Delegate Agents and teams
 
@@ -220,7 +226,7 @@ Assign outcome contributions through existing Work and Collaboration Requests. T
 
 The existing 15-second service tick queues due entries in the durable Inbox and advances their own timestamps atomically. Missed recurring occurrences coalesce into one wake. They do not overwrite another duty's next check. An idle Assistant waits without repeated inference. User input and scoped Collaboration results use existing delivery and ownership rules.
 
-Shared instructions request notifications for material changes, outcomes, failures or required user decisions unless the user requested routine reports. This is an Agent instruction, not a separate deterministic notification classifier.
+Shared instructions request notifications for material changes, outcomes, failures or required user decisions unless the user requested routine reports. This instruction guides the Agent's choice of what to report. The [desktop notification controls](../architecture/desktop-workspace.md#decisions-and-deliveries) separately determine when the user sees a reminder.
 
 Execution requires the service and machine to be available. A restart restores saved duties; it does not promise uninterrupted cloud execution. Explicit Agent archive cancels future duties. Retiring an old context during renewal does not run that archive cleanup.
 

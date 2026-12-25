@@ -1,15 +1,17 @@
 //! Keyboard navigation stays in the native command palette and leaves drafts intact.
-use nsh_base::{CommandElement, CommandEntry, CommandItem, command, dialog};
+use nsh_base::{CommandElement, CommandEntry, CommandItem, command};
 use nsh_core::prelude::{
-	Accessible, AnyElement, ComponentBuilder, FluentBuilder, FontWeight, Interactive, IntoElement,
-	ModalAnimation, Owner, ParentElement, SharedString, Signal, Styled, dynamic, px, rgb, rgba,
-	view,
+	AnyElement, ComponentBuilder, FluentBuilder, FontWeight, IntoElement, Owner, ParentElement,
+	SharedString, Signal, Styled, computed, dynamic, px, view,
 };
 
 use super::{
 	Browser, Chat, Origin, actions, caption, catalog, icon, ink, label, model, muted, settings,
 };
-use crate::{Client, Section};
+use crate::{
+	Client, Section,
+	workspace::{Dialog, SEARCH_HEIGHT},
+};
 
 pub(crate) fn search(client: Client) -> impl IntoElement {
 	let catalog = client.browser.selection;
@@ -42,24 +44,27 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 			api.focus();
 		}
 	});
-	let keep = crate::work::keep::capture(client, None, "");
-	let can_keep = keep.is_some();
+
+	let follow_up = computed(move || crate::work::keep::follow_up(client));
+	let choices = computed(move || {
+		let query = query.get().trim().to_lowercase();
+
+		work.with(|page| {
+			commands(
+				client,
+				&query,
+				archived,
+				follow_up.get(),
+				page.filter(|_| {
+					!work.loading() && work.error().is_none() && client.connected.get()
+				}),
+			)
+		})
+	});
+	let height = computed(move || choices.with(|items| search_height(items)));
 	let commands = quick_search(close)
 		.component_ref(&palette)
-		.items(move || {
-			let query = query.get().trim().to_lowercase();
-			work.with(|page| {
-				commands(
-					client,
-					&query,
-					archived,
-					can_keep,
-					page.filter(|_| {
-						!work.loading() && work.error().is_none() && client.connected.get()
-					}),
-				)
-			})
-		})
+		.items(move || choices.get())
 		.filterable(false)
 		.query(move || Some(SharedString::from(query.get())))
 		.on_query_change(move |q: &SharedString| query.set(q.to_string()))
@@ -88,9 +93,12 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 					"work" => crate::work::open_list(client),
 					"work-map" => crate::work::overview::show_map(client),
 					"new-work" => crate::work::keep::create(client),
-					"keep-response" => client.work_draft.set(keep.clone()),
+					"keep-response" => crate::work::keep::FollowUp::Save.open(client),
+					"quote-response" => crate::work::keep::FollowUp::Quote.open(client),
 					"automations" => client.section.set(Section::Automations),
 					"graph" => crate::workspace::show_graph(client),
+					"overview" => crate::workspace::toggle_overview(client),
+					"dock" => crate::workspace::toggle_dock(client),
 					_ =>
 						if let Some(id) = id.strip_prefix("chat:") {
 							client.open(id.to_owned());
@@ -104,65 +112,53 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 		});
 	crate::workspace::dialog(
 		"Search and commands",
-		crate::workspace::Dialog::Palette,
+		Dialog::Search(height),
 		close,
 		view().size_full().font_family(settings::font_family).child(commands),
 	)
 	.into_element()
 }
 
-fn quick_search(close: impl Fn() + 'static) -> CommandElement {
-	let hint = |key: &'static str| {
-		view()
-			.items_center()
-			.justify_center()
-			.min_w(px(18.))
-			.px(px(5.))
-			.h(px(19.))
-			.rounded(px(5.))
-			.bg(rgba(settings::tint()))
-			.border(px(1.))
-			.border_color(rgb(muted()).alpha(0.16))
-			.child(caption(key))
-	};
-	let footer = view()
-		.flex_row()
-		.gap(px(5.))
-		.items_center()
-		.px(px(12.))
-		.h(px(29.))
-		.flex_none()
-		.border_t(px(1.))
-		.border_color(rgb(muted()).alpha(0.1))
-		.child(hint("↑"))
-		.child(hint("↓"))
-		.child(caption("Navigate"))
-		.child(view().flex_1())
-		.child(caption("Open"))
-		.child(hint("↵"));
+fn search_height(items: &[CommandItem]) -> f32 {
+	// The unfiltered list has section headings. Search results are flat.
+	if items.first().is_some_and(|item| item.group.is_some()) {
+		return SEARCH_HEIGHT;
+	}
+
+	(52. + 16. + 36. * items.len().max(1) as f32).min(SEARCH_HEIGHT)
+}
+
+fn quick_search(close: impl Fn() + Copy + 'static) -> CommandElement {
 	command()
 		.flex_1()
 		.min_h(px(0.))
 		.auto_focus(false)
-		.placeholder("Search or jump to…")
+		.placeholder("Search chats and commands…")
 		.accessibility_label("Search and commands")
-		.search_bar_class("flex-row items-center px-[14px] gap-[12px] h-[44px]")
-		.search_prefix(icon("activity-search", 14., muted))
-		.search_suffix(hint("esc"))
+		.search_bar_class(format!(
+			"flex-row items-center pl-[18px] pr-[12px] gap-[12px] h-[52px] border-b border-[#{:08x}]",
+			settings::tint()
+		))
+		.search_prefix(icon("activity-search", 18., muted))
+		.search_suffix(actions::button("Close search (Esc)", "close", muted(), close))
 		.search_class(format!(
-			"text-[#{:06x}] placeholder:text-[#{:06x}] text-[12.5px] h-[36px] flex-1",
+			"text-[#{:06x}] placeholder:text-[#{:06x}] text-[15px] h-[38px] flex-1",
 			ink(),
 			muted()
 		))
-		.list_class("my-[4px] mx-[6px] flex-1")
+		.list_class("m-[8px] flex-1")
 		.separator(false)
-		.group_class("justify-center h-[24px] px-[6px]")
+		.group_class("justify-center h-[26px] px-[10px]")
 		.render_group(|section: &nsh_base::CommandGroup| {
-			view().justify_center().child(caption(section.heading.to_string()))
+			view().h_full().justify_center().child(
+				caption(section.heading.to_string())
+					.text_size(px(11.))
+					.font_weight(FontWeight::MEDIUM),
+			)
 		})
 		.item_class(format!(
-			"cursor-pointer justify-center rounded-[6px] px-[12px] h-[32px] focus:bg-[#{:08x}]",
-			settings::tint()
+			"cursor-pointer justify-center rounded-[10px] px-[10px] h-[36px] {}",
+			crate::overlay::choice_class()
 		))
 		.render_item(|item: &CommandEntry| {
 			let id = item.id.as_ref();
@@ -175,7 +171,10 @@ fn quick_search(close: impl Fn() + 'static) -> CommandElement {
 				"settings" => "settings",
 				"accounts" => "account-switch",
 				"graph" | "work-map" => "graph",
-				"work" => "all-work",
+				"work" | "new-work" | "keep-response" => "all-work",
+				"overview" => "sidebar",
+				"quote-response" => "ask-side-chat",
+				"dock" => "agents",
 				"automations" => "activity-performance",
 				_ if id.starts_with("work:") => "activity-work",
 				_ if id.starts_with("project:") => "navigation-folder",
@@ -183,20 +182,23 @@ fn quick_search(close: impl Fn() + 'static) -> CommandElement {
 				_ => "navigation-chats",
 			};
 			view()
+				.h_full()
 				.flex_row()
 				.items_center()
 				.min_w_0()
 				.gap(px(12.))
-				.child(icon(symbol, 13., muted))
-				.child(label(item.label.to_string(), ink()).min_w_0().flex_1())
+				.child(icon(symbol, 16., muted))
+				.child(label(item.label.to_string(), ink()).text_size(px(13.)).min_w_0().flex_1())
+				.when_some(item.shortcut_label.as_ref(), |row, key| {
+					row.child(caption(key.to_string()).text_size(px(12.)))
+				})
 				.when(id.contains(':'), |row| {
 					row.when_some(item.keywords.first(), |v, location| {
-						v.child(caption(location.to_string()).max_w(px(190.)))
+						v.child(caption(location.to_string()).text_size(px(11.5)).max_w(px(190.)))
 					})
 				})
 		})
 		.empty(view().p(px(12.)).child(label("No matches.", muted())))
-		.footer(footer)
 		.on_cancel(close)
 }
 
@@ -204,7 +206,7 @@ fn commands(
 	client: Client,
 	query: &str,
 	archived: Signal<Vec<Chat>>,
-	can_keep: bool,
+	follow_up: Option<crate::work::keep::FollowUp>,
 	work: Option<&decodex_protocol::work::WorkPage>,
 ) -> Vec<CommandItem> {
 	let mut choices = Vec::new();
@@ -237,14 +239,32 @@ fn commands(
 		("work-map", "Work map", "Dependencies between goals"),
 		("new-work", "New Work…", "Set a goal and completion criteria"),
 		("automations", "Automations", "Schedules and runs"),
+		("overview", "Toggle overview", "Right sidebar"),
+		("dock", "Toggle Agents Dock", "Agent relationships"),
 		("graph", "Graph", "Agent relationships"),
 	] {
-		choices.push(entry(id, title, detail).group("Commands"));
+		if id == "new-work" && !crate::work::keep::can_create(client) {
+			continue;
+		}
+
+		let item = entry(id, title, detail).group("Commands");
+
+		choices.push(match id {
+			"new" => item.shortcut("mod+n"),
+			"settings" => item.shortcut("mod+,"),
+			"overview" => item.shortcut(settings::shortcut("mod+b")),
+			"dock" => item.shortcut(settings::shortcut("mod+j")),
+			_ => item,
+		});
 	}
-	if can_keep {
-		choices.push(
-			entry("keep-response", "Save last response as Work…", "Current chat").group("Commands"),
-		);
+
+	if let Some(next) = follow_up {
+		let id = match next {
+			crate::work::keep::FollowUp::Save => "keep-response",
+			crate::work::keep::FollowUp::Quote => "quote-response",
+		};
+
+		choices.push(entry(id, next.label(), "Current chat response").group("Commands"));
 	}
 	if !query.is_empty() {
 		archived.with(|rows| {
@@ -344,11 +364,12 @@ pub(super) fn chooser(placeholder: &'static str, close: impl Fn() + 'static) -> 
 		.search_class(colors)
 		.list_class("mt-[4px] flex-1")
 		.item_class(format!(
-			"cursor-pointer justify-center rounded-[6px] px-[10px] h-[44px] focus:bg-[#{:08x}]",
-			settings::accent_fill(0x33)
+			"cursor-pointer justify-center rounded-[6px] px-[10px] h-[44px] {}",
+			crate::overlay::choice_class()
 		))
 		.render_item(|item: &CommandEntry| {
 			view()
+				.h_full()
 				.min_w(px(0.))
 				.justify_center()
 				.child(label(item.label.to_string(), ink()))
@@ -363,53 +384,42 @@ pub(super) fn sheet(
 	content: impl IntoElement,
 	close: impl Fn() + Copy + 'static,
 ) -> AnyElement {
-	dialog()
-		.label(title)
-		.animation(if settings::reduced_motion() {
-			ModalAnimation::None
-		} else {
-			ModalAnimation::Fade
-		})
-		.on_cancel(close)
-		.child(
-			view()
-				.size_full()
-				.items_center()
-				.justify_center()
-				.p(px(16.))
-				.child(
-					view()
-						.absolute()
-						.size_full()
-						.bg(rgba(0x00000040))
-						.focusable(false)
-						.on_press(close),
-				)
-				.child(
-					view()
-						.w_full()
-						.max_w(px(540.))
-						.h_full()
-						.max_h(px(466.))
-						.bg(rgb(settings::canvas()))
-						.rounded(px(16.))
-						.p(px(10.))
-						.child(
-							view()
-								.flex_row()
-								.items_center()
-								.pl(px(8.))
-								.child(label(title, ink()).font_weight(FontWeight::MEDIUM).flex_1())
-								.child(actions::button("Close", "close", muted(), close)),
-						)
-						.child(content),
-				),
-		)
-		.into_element()
+	crate::workspace::dialog(
+		title,
+		Dialog::Form,
+		close,
+		view()
+			.size_full()
+			.p(px(10.))
+			.child(
+				view()
+					.flex_row()
+					.items_center()
+					.pl(px(8.))
+					.child(label(title, ink()).font_weight(FontWeight::MEDIUM).flex_1())
+					.child(actions::button("Close", "close", muted(), close)),
+			)
+			.child(content),
+	)
+	.into_element()
 }
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn filtered_results_fit_the_content_and_never_extend_the_search_sheet() {
+		let flat = || super::entry("settings", "Settings", "");
+
+		assert_eq!(super::search_height(&[]), 104.);
+		assert_eq!(super::search_height(&[flat()]), 104.);
+		assert_eq!(super::search_height(&[flat(), flat()]), 140.);
+
+		let grouped = super::search_height(&[flat().group("Commands")]);
+
+		assert_eq!(grouped, super::SEARCH_HEIGHT);
+		assert_eq!(super::search_height(&(0..40).map(|_| flat()).collect::<Vec<_>>()), grouped);
+	}
+
 	#[test]
 	fn combine_status_with_topic_without_changing_the_default_preview() {
 		let details = |q| super::chat_detail(q, "Survey", "Project: Field Notes".into(), "Running");

@@ -183,12 +183,7 @@ pub(super) fn panel(
 			.unwrap_or_default();
 		let mut info = view().gap(px(7.));
 		if !brief.citations.is_empty() {
-			info = info.child(heading("Cited files")).children(
-				brief
-					.citations
-					.iter()
-					.map(|path| files::reference(client, &path.to_string_lossy(), None)),
-			);
+			info = info.child(files::citations(client, &brief.citations));
 		}
 		board.with(|page| {
 			if let Some(posts) = page

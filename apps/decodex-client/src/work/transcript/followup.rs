@@ -282,6 +282,7 @@ fn composer(
 				.auto_correct(false)
 				.value(text)
 				.on_change(move |s: &str| {
+					crate::islands::status::writing();
 					text.set(s.to_owned());
 					let clear = drafts.with(|map| {
 						let d = map.entry(write.clone()).or_default();

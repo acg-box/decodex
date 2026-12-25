@@ -191,6 +191,12 @@ impl Client {
 		if self.pending.get_untracked().is_some() {
 			return;
 		}
+		if self.workspace_issue.get_untracked().is_some()
+			|| self.connection_error.get_untracked().is_some()
+		{
+			self.chat_alert.set(Some(super::ChatAlert::SendPaused));
+			return;
+		}
 		let thread = self.snapshot.with_untracked(|s| {
 			let work = message.work.as_deref()?;
 			s.as_ref()?.work_items.iter().find(|w| w.id == work)?.codex_thread_id.clone()
@@ -199,11 +205,11 @@ impl Client {
 		let owner = message.work.as_deref().and_then(|id| EntityId::new(id).ok());
 		let action = match message.into_action() {
 			Ok(action) => action,
-			Err(error) => return self.error(error),
+			Err(error) => return self.chat_error(error),
 		};
 		let thread_id = match thread.map(WireText::new).transpose() {
 			Ok(id) => id,
-			Err(_) => return self.error("Check the conversation before sending.".into()),
+			Err(_) => return self.chat_error("Check the conversation before sending.".into()),
 		};
 		self.stage_input(
 			Input { action, owner, thread_id, text, state: State::Sending, error: None },
@@ -214,6 +220,7 @@ impl Client {
 	pub(crate) fn can_resend(self, input: &Input) -> bool {
 		input.state == State::Failed
 			&& self.connected.get()
+			&& self.workspace_issue.with(Option::is_none)
 			&& self.pending.get().is_none()
 			&& !composer::blocked(self)
 			&& !composer::voice::active(self)
@@ -241,21 +248,22 @@ impl Client {
 
 	fn stage_input(self, input: Input, previous: Option<Key>) {
 		let Some(service) = self.service.get().filter(|_| self.connected.get_untracked()) else {
-			return self.error("Reconnect to send this message.".into());
+			return self.chat_error("Reconnect to send this message.".into());
 		};
 		let Some(snapshot) = self.snapshot.get_untracked() else { return };
 		let origin = self.location();
 		if !belongs(&input, origin.work.as_deref(), origin.project.as_deref())
 			|| !service::target_matches(&input.action, input.thread_id.as_ref(), &snapshot)
 		{
-			return self
-				.error("The conversation changed. Check the conversation before sending.".into());
+			return self.chat_error(
+				"The conversation changed. Check the conversation before sending.".into(),
+			);
 		}
 		let runtime = snapshot.runtime_source.clone();
 		let key = Key::new(request_id()).expect("UUID is a command identity");
 		let reply = match self.book.stage(self, key.clone(), input.clone(), previous.clone()) {
 			Ok(reply) => reply,
-			Err(reason) => return self.error(reason.into()),
+			Err(reason) => return self.chat_error(reason.into()),
 		};
 		let editor = previous.is_none().then(|| {
 			let mut draft = self.composer.current();
@@ -273,7 +281,7 @@ impl Client {
 			)
 		});
 		self.busy.set(true);
-		self.alert.set(None);
+		self.chat_alert.set(None);
 		self.confirmed_input.set(None);
 		self.posted.set(None);
 		self.pending.set(Some(pending));
@@ -356,7 +364,7 @@ impl Client {
 			Ok(()) => self.checking.update(|set| {
 				set.insert(key.clone());
 			}),
-			Err(message) => self.error(message),
+			Err(message) => self.chat_error(message),
 		}
 	}
 

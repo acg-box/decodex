@@ -1174,6 +1174,9 @@ pub struct AgentPendingEventDto {
 	pub work_item_id: String,
 	/// Source event category.
 	pub event_kind: String,
+	/// Native requestUserInput flag. Absence never makes a request optional.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub is_blocking: Option<bool>,
 	/// Receipt time, in Unix microseconds.
 	pub created_at_micros: i64,
 	/// Whether delivery is claimed. This never means the event is disposed.
@@ -1214,6 +1217,16 @@ pub struct AgentContextReferenceDto {
 	pub delivery_turn_id: Option<String>,
 }
 
+/// Address of the first answerable asynchronous question in a visible conversation.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentQuestionTargetDto {
+	/// Original native question identity. The conversation owns the text and response.
+	pub id: String,
+	/// Reconstructed history can require attention without being a new arrival.
+	pub arrived_live: bool,
+}
+
 /// One bounded work snapshot plus observed runtime identity, including a valid empty state.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -1226,6 +1239,9 @@ pub struct AgentSnapshotDto {
 	pub guardian: Box<GuardianState>,
 	/// Work change counter and notification targets, with no private content.
 	pub work_status: Box<decodex_core::work::WorkStatus>,
+	/// Pending asynchronous questions by conversation, without text or options.
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	pub pending_questions: Box<BTreeMap<String, AgentQuestionTargetDto>>,
 	/// Confirmed native archives included in an explicit archive catalog.
 	#[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
 	pub archived_work_ids: Box<BTreeSet<String>>,
@@ -1241,7 +1257,7 @@ pub struct AgentSnapshotDto {
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	pub assignment_previews: Box<BTreeMap<String, String>>,
 	/// Explicit selected context references, not inferred from prose.
-	pub context_references: Vec<AgentContextReferenceDto>,
+	pub context_references: Box<[AgentContextReferenceDto]>,
 	/// The service is still checking its persisted connection after startup.
 	pub connection_initializing: bool,
 	/// Opaque native source identity; absent until the initial archive view is confirmed.
@@ -1263,6 +1279,9 @@ impl AgentSnapshotDto {
 			self.work_items.iter().any(|work| work.codex_thread_id.as_ref() == Some(thread))
 		};
 
+		self.pending_questions.retain(|id, _| {
+			self.work_items.iter().any(|w| &w.id == id && w.codex_thread_id.is_some())
+		});
 		self.conversation_titles.retain(visible);
 		self.assignment_previews.retain(visible);
 	}
@@ -1274,12 +1293,7 @@ impl AgentSnapshotDto {
 			|value: &Option<String>| value.as_deref().is_none_or(|value| text(value, 512));
 		let ids: HashSet<_> = self.work_items.iter().map(|item| item.id.as_str()).collect();
 
-		self.work_status.revision >= 0
-			&& self.work_status.pending_plan.is_none_or(|n| n > 0 && n <= self.work_status.revision)
-			&& [&self.work_status.decision, &self.work_status.review, &self.work_status.input]
-				.into_iter()
-				.flatten()
-				.all(|n| n.sequence > 0 && text(&n.work_id, 512))
+		self.work_status.is_valid()
 			&& self.projects.len() <= MAX_AGENT_WORK_ITEMS
 			&& self.agents.iter().all(|agent| {
 				agent.scheduled_wakes.len() <= MAX_AGENT_WORK_ITEMS
@@ -1291,6 +1305,10 @@ impl AgentSnapshotDto {
 					})
 			})
 			&& self.archived_work_ids.iter().all(|id| ids.contains(id.as_str()))
+			&& self.pending_questions.iter().all(|(work, q)| {
+				self.work_items.iter().any(|w| &w.id == work && w.codex_thread_id.is_some())
+					&& text(&q.id, 4096)
+			})
 			&& self.conversation_titles.len() <= MAX_AGENT_WORK_ITEMS
 			&& self.assignment_previews.len() <= MAX_AGENT_WORK_ITEMS
 			&& self.conversation_titles.iter().chain(self.assignment_previews.iter()).all(
@@ -1623,12 +1641,13 @@ mod tests {
 				assistant: Default::default(),
 				guardian: Default::default(),
 				work_status: Default::default(),
+				pending_questions: Default::default(),
 				archived_work_ids: Default::default(),
 				agent_slots: Default::default(),
 				conversation_titles: Default::default(),
 				assignment_previews: Default::default(),
 				side_chat_sources: Default::default(),
-				context_references: vec![],
+				context_references: Default::default(),
 				connection_initializing: false,
 				runtime_source: None,
 				projects: vec![],
@@ -1656,12 +1675,13 @@ mod tests {
 				assistant: Default::default(),
 				guardian: Default::default(),
 				work_status: Default::default(),
+				pending_questions: Default::default(),
 				archived_work_ids: Default::default(),
 				agent_slots: Default::default(),
 				conversation_titles: Default::default(),
 				assignment_previews: Default::default(),
 				side_chat_sources: Default::default(),
-				context_references: vec![],
+				context_references: Default::default(),
 				connection_initializing: false,
 				runtime_source: None,
 				projects: vec![],

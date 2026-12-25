@@ -1,6 +1,11 @@
 //! Save a goal or keep a native response without starting a turn.
 use super::{action, actions, body, heading, note, response, rows, search};
-use crate::{Client, Section, client::ActionResult, workspace};
+use crate::{
+	Client, Section,
+	client::ActionResult,
+	timeline::Outline,
+	workspace::{self, Dialog},
+};
 use decodex_protocol::{
 	AgentActionDto, AgentSnapshotDto, AgentTimelineContent as Entry, AgentTimelinePage,
 	ClientProfile, EntityId,
@@ -9,7 +14,6 @@ use decodex_protocol::{
 use nsh_core::prelude::{
 	Element, IntoElement, ParentElement, Signal, Styled, dynamic, px, signal, view,
 };
-use std::collections::HashSet;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Draft {
@@ -60,6 +64,18 @@ fn preferred(
 	choices.iter().any(|(id, _)| id == preferred).then(|| preferred.clone())
 }
 
+fn available(snapshot: &AgentSnapshotDto, scope: &WorkScope) -> bool {
+	(scope == &WorkScope::All && snapshot.assistant.agent_id.is_none())
+		|| !eligible(snapshot, scope).is_empty()
+}
+
+pub(crate) fn can_create(client: Client) -> bool {
+	client.connected.get()
+		&& client.snapshot.with(|data| {
+			data.as_ref().is_some_and(|s| available(s, &super::overview::current_scope()))
+		})
+}
+
 pub(crate) fn create(client: Client) {
 	let Some(snapshot) =
 		client.snapshot.get_untracked().filter(|_| client.connected.get_untracked())
@@ -92,78 +108,139 @@ fn title(value: &str) -> String {
 // identifier in another Assistant context must not qualify the current reply.
 fn answer<'a>(
 	pages: &'a [AgentTimelinePage],
-	thread: &str,
-	requested: Option<(&str, &str)>,
-) -> Option<(&'a str, &'a str, &'a str)> {
-	let mut closed = HashSet::new();
-	for page in pages {
-		if page.thread_id == thread {
-			closed.extend(
-				page.terminal_turns
-					.iter()
-					.filter(|(id, v)| {
-						v.status == "completed" && page.turn_source(id) == Some(thread)
-					})
-					.map(|(turn, _)| turn.as_str()),
-			);
-		}
-		for entry in &page.entries {
-			if page.source_threads.get(&entry.position).unwrap_or(&page.thread_id) == thread
-				&& let Entry::TurnBoundary { turn_id, completed: true, status, .. } = &entry.content
-				&& status.as_deref().is_none_or(|s| s == "completed")
-			{
-				closed.insert(turn_id.as_str());
-			}
-		}
+	thread: &'a str,
+	turn: &str,
+	item: &str,
+) -> Option<&'a str> {
+	if item.is_empty() {
+		return None;
 	}
-	for page in pages.iter().rev() {
-		for entry in page.entries.iter().rev() {
-			if let Entry::Item { turn_id, item_id, kind, phase, text, .. } = &entry.content
+
+	let terminal = pages
+		.iter()
+		.rev()
+		.filter(|page| page.thread_id == thread && page.turn_source(turn) == Some(thread))
+		.find_map(|page| page.terminal_turns.get(turn));
+	let completed = terminal.map_or_else(
+		|| {
+			crate::timeline::own_entries(pages, thread).rev().any(|entry| {
+				matches!(entry,Entry::TurnBoundary {turn_id, completed:true,status,..}
+				if turn == turn_id && status.as_deref().is_none_or(|s| s == "completed"))
+			})
+		},
+		|state| state.status == "completed",
+	);
+
+	if !completed {
+		return None;
+	}
+
+	crate::timeline::own_entries(pages, thread).rev().find_map(|entry| match entry {
+		Entry::Item { turn_id, item_id, kind, phase, text, .. }
+			if turn == turn_id
+				&& item == item_id
 				&& kind == "agentMessage"
 				&& phase.as_deref() != Some("commentary")
-				&& !text.trim().is_empty()
-				&& !item_id.is_empty()
-				&& closed.contains(turn_id.as_str())
-				&& page.source_threads.get(&entry.position).unwrap_or(&page.thread_id) == thread
-				&& requested.is_none_or(|(turn, item)| turn == turn_id && item == item_id)
-			{
-				return Some((turn_id, item_id, text));
-			}
-		}
-	}
-	None
-}
-
-pub(super) fn can_capture(client: Client) -> bool {
-	if client.section.get() != Section::Chat || !client.connected.get() {
-		return false;
-	}
-	let Some(id) = client.selected.get() else { return false };
-	client.snapshot.with(|data| {
-		let Some(thread) = data
-			.as_ref()
-			.and_then(|s| s.agents.iter().find(|a| a.id == id))
-			.and_then(|a| a.native_thread_id.as_deref())
-		else {
-			return false;
-		};
-		client.timeline.with(|pages| answer(pages, thread, None).is_some())
+				&& !text.trim().is_empty() =>
+			Some(text.as_str()),
+		_ => None,
 	})
 }
 
-pub(crate) fn capture(
-	client: Client,
-	exact: Option<(&str, &str, &str)>,
-	passage: &str,
-) -> Option<Draft> {
+// Keep Work linked to an eligible Agent and its exact native thread. A plain
+// conversation can still quote a finished reply into the user's local draft.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum FollowUp {
+	Save,
+	Quote,
+}
+impl FollowUp {
+	pub(crate) fn label(self) -> &'static str {
+		match self {
+			Self::Save => "Save this reply as Work…",
+			Self::Quote => "Quote this reply in draft",
+		}
+	}
+
+	pub(crate) fn open(self, client: Client) {
+		let Some((thread, turn, id)) = focused_reply(client) else { return };
+
+		if follow_up(client) != Some(self) {
+			return;
+		}
+
+		match self {
+			Self::Save => selected(client, &thread, &turn, &id, ""),
+			Self::Quote => {
+				if let Some(text) = client
+					.timeline
+					.with_untracked(|pages| answer(pages, &thread, &turn, &id).map(str::to_owned))
+				{
+					client.quote_reply(&text);
+				} else {
+					client.chat_error("Reopen the completed reply to quote it.".into());
+				}
+			},
+		}
+	}
+}
+
+fn focused_reply(client: Client) -> Option<(String, String, String)> {
+	if client.section.get() != Section::Chat
+		|| !client.connected.get()
+		|| client.browser.is_browsing()
+		|| client.browser.reading()
+	{
+		return None;
+	}
+
+	let id = client.selected.get()?;
+	let reply = nsh_core::prelude::use_context::<Outline>()?.reply()?;
+
+	client.snapshot.with(|data| {
+		let s = data.as_ref()?;
+		let item = s.work_items.iter().find(|item| item.id == id)?;
+
+		(!s.archived_work_ids.contains(&id) && item.codex_thread_id.as_ref() == Some(&reply.0))
+			.then_some(reply)
+	})
+}
+
+pub(crate) fn owns_thread(client: Client, thread: &str) -> bool {
+	let Some(id) = client.selected.get() else { return false };
+	client.snapshot.with(|data| {
+		data.as_ref().is_some_and(|s| {
+			!s.archived_work_ids.contains(&id)
+				&& s.agents
+					.iter()
+					.any(|a| a.id == id && a.native_thread_id.as_deref() == Some(thread))
+		})
+	})
+}
+
+pub(crate) fn follow_up(client: Client) -> Option<FollowUp> {
+	let (thread, _, _) = focused_reply(client)?;
+
+	if owns_thread(client, &thread) {
+		Some(FollowUp::Save)
+	} else if !crate::composer::blocked(client) && !crate::composer::voice::active(client) {
+		Some(FollowUp::Quote)
+	} else {
+		None
+	}
+}
+
+fn capture(client: Client, thread: &str, turn: &str, item: &str, passage: &str) -> Option<Draft> {
 	if client.section.get_untracked() != Section::Chat || !client.connected.get_untracked() {
 		return None;
 	}
 	let owner = client.selected.get_untracked()?;
 	let snapshot = client.snapshot.get_untracked()?;
 	let agent = snapshot.agents.iter().find(|a| a.id == owner)?;
-	let thread = agent.native_thread_id.as_deref()?;
-	if exact.is_some_and(|(id, _, _)| id != thread) {
+
+	if agent.native_thread_id.as_deref() != Some(thread)
+		|| snapshot.archived_work_ids.contains(&owner)
+	{
 		return None;
 	}
 	let project = snapshot
@@ -171,7 +248,7 @@ pub(crate) fn capture(
 		.iter()
 		.find(|p| p.agent_ids.contains(&owner) || p.lead_agent_id.as_ref() == Some(&owner));
 	client.timeline.with_untracked(|pages| {
-		let (turn, item, text) = answer(pages, thread, exact.map(|(_, turn, item)| (turn, item)))?;
+		let text = answer(pages, thread, turn, item)?;
 		let id = crate::request_id();
 		Some(Draft {
 			id: id.clone(),
@@ -197,10 +274,10 @@ pub(crate) fn capture(
 }
 
 pub(crate) fn selected(client: Client, thread: &str, turn: &str, item: &str, passage: &str) {
-	if let Some(source) = capture(client, Some((thread, turn, item)), passage) {
+	if let Some(source) = capture(client, thread, turn, item, passage) {
 		client.work_draft.set(Some(source));
 	} else {
-		client.error(
+		client.chat_error(
 			"Open the completed response in its original conversation and try again.".into(),
 		);
 	}
@@ -300,7 +377,7 @@ pub(crate) fn dialog(client: Client) -> impl IntoElement {
 					super::overview::project_filter().set(None);
 					super::open_list(client);
 				})));
-			return Some(workspace::dialog(name, workspace::Dialog::Notice, close, content));
+			return Some(workspace::dialog(name, Dialog::Notice, close, content));
 		}
 		let owner = signal(source.owner.clone());
 		let title = signal(source.reply.as_ref().map(|r| r.title.clone()).unwrap_or_default());
@@ -368,7 +445,8 @@ pub(crate) fn dialog(client: Client) -> impl IntoElement {
 					.disabled(disabled),
 				),
 			);
-		Some(workspace::dialog(name, workspace::Dialog::Palette, close, content))
+
+		Some(workspace::dialog(name, Dialog::Form, close, content))
 	})
 }
 
@@ -466,6 +544,9 @@ mod tests {
 	#[test]
 	fn new_goals_use_only_available_owners_in_the_original_scope() {
 		let mut snapshot = crate::client::tests::snapshot(&[]);
+
+		assert!(super::available(&snapshot, &WorkScope::All));
+		assert!(!super::available(&snapshot, &WorkScope::Owner("ordinary-chat".into())));
 		snapshot.assistant.agent_id = Some("home".into());
 		for id in ["home", "lead", "analyst", "editor"] {
 			snapshot.agents.push(decodex_protocol::work::Agent {
@@ -511,6 +592,11 @@ mod tests {
 			preferred(&snapshot, &project, &eligible(&snapshot, &project)).as_deref(),
 			Some("analyst")
 		);
+		assert!(super::available(&snapshot, &project));
+
+		snapshot.archived_work_ids.insert("analyst".into());
+
+		assert!(!super::available(&snapshot, &project));
 	}
 
 	fn page(thread: &str, entries: Value) -> AgentTimelinePage {
@@ -539,21 +625,24 @@ mod tests {
 			),
 		];
 		pages[0].source_threads.insert(3, "elsewhere".into());
-		assert_eq!(answer(&pages, "parent", None), Some(("same", "answer", "answer")));
-		assert_eq!(answer(&pages, "parent", Some(("same", "foreign"))), None);
-		assert_eq!(answer(&pages, "parent", Some(("same", "progress"))), None);
-		assert_eq!(answer(&pages, "elsewhere", None), None);
+
+		assert_eq!(answer(&pages, "parent", "same", "answer"), Some("answer"));
+		assert_eq!(answer(&pages, "parent", "same", "foreign"), None);
+		assert_eq!(answer(&pages, "parent", "same", "progress"), None);
+		assert_eq!(answer(&pages, "elsewhere", "same", "answer"), None);
+		assert_eq!(answer(&pages, "parent", "same", "missing"), None);
+		assert_eq!(answer(&pages, "parent", "other", "answer"), None);
 		pages[1].source_threads.insert(4, "elsewhere".into());
-		assert_eq!(answer(&pages, "parent", None), None);
+
+		assert_eq!(answer(&pages, "parent", "same", "answer"), None);
 		pages[1] = serde_json::from_value(json!({"thread_id":"parent","weather":{},"entries":[],
             "terminal_turns":{"same":{"status":"interrupted"}}}))
 		.unwrap();
-		assert_eq!(answer(&pages, "parent", None), None);
+
+		assert_eq!(answer(&pages, "parent", "same", "answer"), None);
 		pages[1].terminal_turns.get_mut("same").unwrap().status = "completed".into();
-		assert_eq!(
-			answer(&pages, "parent", Some(("same", "answer"))),
-			Some(("same", "answer", "answer"))
-		);
+
+		assert_eq!(answer(&pages, "parent", "same", "answer"), Some("answer"));
 	}
 
 	#[test]

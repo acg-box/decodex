@@ -15,19 +15,20 @@ use std::{
 	time::{Duration, Instant},
 };
 
+use crate::overlay::{self, Overlay, hint};
 use decodex_protocol::{
 	AgentAttachmentDto, AgentDispatchStateDto, AgentExecutionOverrides, AgentTaskReferenceDto,
 	AgentVoiceDraft, ConversationWorkingDirectory, EntityId,
 };
-use nsh_base::{OpenChangeReason, PopoverEvent, popover};
+use nsh_base::{OpenChangeReason, PopoverEvent};
 use nsh_core::{
 	element::input,
 	prelude::{
 		AccessibilityRole, Accessible, Align, Bounds, Composition, Element, ElementRef,
-		FileDropEvent, FluentBuilder, Hsla, Interactive, IntoElement, IntoReactive, KeyEvent,
-		Owner, Painter, ParentElement, PasteEvent, Placement, Points, Selection, SharedString,
-		Signal, Stored, Styled, SubmitBehavior, View, batch, canvas, computed, dynamic, px, rgb,
-		rgba, set_timeout, signal, stored, text, view, when,
+		FileDropEvent, FluentBuilder, Hsla, Interactive, IntoElement, KeyEvent, Owner, Painter,
+		ParentElement, PasteEvent, Placement, Points, Selection, Signal, Stored, Styled,
+		SubmitBehavior, View, batch, canvas, computed, dynamic, px, rgb, rgba, set_timeout, signal,
+		stored, text, view, when,
 	},
 };
 
@@ -332,14 +333,6 @@ impl State {
 
 use crate::settings::{accent, ink, muted, palette};
 
-fn glass(radius: f32) -> View {
-	crate::material(
-		view().rounded(px(radius)),
-		crate::settings::overlay_material(),
-		crate::settings::overlay_clear_glass(),
-	)
-}
-
 const TRANSITION: f32 = 200.;
 const CONTROL: f32 = 24.;
 const PRIMARY: f32 = 28.;
@@ -382,14 +375,6 @@ fn button(label: impl Into<String>) -> View {
 		.focus_visible(|s| s.bg(rgba(0x8090ab33)))
 }
 
-fn hint(label: impl IntoReactive<SharedString>) -> View {
-	glass(10.)
-		.px(px(8.))
-		.py(px(6.))
-		.max_w(px(360.))
-		.child(text(label).text_size(px(12.)).line_height(px(18.)).text_color(|| rgb(ink())))
-}
-
 fn symbol_button(name: &str, label: &str, size: f32) -> View {
 	button(label).size(px(CONTROL)).tooltip(hint(label.to_owned())).child(icon(name, size, muted))
 }
@@ -429,20 +414,9 @@ fn popup(client: Client, menu: Menu, trigger: View) -> impl IntoElement {
 	let panel = nsh_core::prelude::element_ref();
 	let initial = nsh_core::prelude::element_ref();
 	let width = extent(move || selection().unwrap_or(menu).width(), 160.);
-	popover()
+	overlay::controlled_popover(state.menu)
 		.placement(if project { Placement::Bottom } else { Placement::Top })
 		.align(if project { Align::Center } else { Align::Start })
-		.margin(px(8.))
-		.offset(px(4.))
-		.popup_class(move || {
-			Some(SharedString::from(if crate::settings::reduced_motion() {
-				"duration-0"
-			} else {
-				"transition-opacity duration-[160ms] ease-out"
-			}))
-		})
-		.popup_starting_class("opacity-0")
-		.popup_ending_class("opacity-0")
 		.open(move || Some(is_open()))
 		.on_open(move || {
 			// Searchable lists already focus their own editor.
@@ -473,7 +447,8 @@ fn popup(client: Client, menu: Menu, trigger: View) -> impl IntoElement {
 		})
 		.trigger(trigger.bg(move || rgba(if is_open() { 0x8090ab33 } else { 0 })))
 		.child(
-			glass(12.)
+			Overlay::Menu
+				.view()
 				.element_ref(&panel)
 				.focusable(!project)
 				.w(move || px(width.get()))
@@ -638,7 +613,7 @@ fn submit(client: Client, text: &str) {
 		return;
 	}
 	if state.imports.busy() {
-		client.error("Wait for attachments to finish loading.".into());
+		client.chat_error("Wait for attachments to finish loading.".into());
 		return;
 	}
 	let work = client.selected.get();
@@ -852,9 +827,12 @@ fn editor(client: Client, answer: Option<Answer>) -> View {
 			})
 			.placeholder_color(|| Hsla::from(rgb(muted())))
 			.value(move || answer.map_or_else(|| handoff.displayed(), |a| a.text.get()))
-			.on_change(move |value: &str| match answer {
-				Some(answer) => answer.change(value),
-				None => handoff.change(value),
+			.on_change(move |value: &str| {
+				crate::islands::status::writing();
+				match answer {
+					Some(answer) => answer.change(value),
+					None => handoff.change(value),
+				}
 			})
 			.on_composition_change(move |event: &Composition| state.composing.set(event.composing))
 			.on_paste(move |event: &PasteEvent| {
@@ -901,6 +879,93 @@ pub(crate) fn input_surface() -> View {
 	}))
 }
 
+fn chat_notice(client: Client) -> impl IntoElement {
+	use crate::{client::ChatAlert, service::WorkspaceIssue, workspace::tile};
+	dynamic(move || {
+		let action = |label: &'static str| {
+			button(label)
+				.flex_none()
+				.px(px(6.))
+				.min_h(px(24.))
+				.child(text(label).text_size(px(12.)).text_color(|| rgb(accent())))
+		};
+		let row = |message: String, confirmed: bool| {
+			view()
+				.role(AccessibilityRole::Status)
+				.w_full()
+				.max_w(px(880.))
+				.min_w_0()
+				.flex_none()
+				.flex_row()
+				.items_center()
+				.gap(px(6.))
+				.pl(px(10.))
+				.pr(px(4.))
+				.py(px(4.))
+				.mb(px(6.))
+				.rounded(px(10.))
+				.bg(|| rgba(palette().hover_fill()))
+				.child(if confirmed {
+					icon("confirm", 14., || palette().status_success)
+				} else {
+					icon("account-warning-amber", 14., || palette().status_warning)
+				})
+				.child(
+					text(message)
+						.selectable(true)
+						.flex_1()
+						.min_w_0()
+						.text_size(px(12.))
+						.line_height(px(17.))
+						.text_color(|| rgb(ink())),
+				)
+		};
+		if let Some(alert) = client.chat_alert.get() {
+			let warning = match alert {
+				ChatAlert::Error(message) => row(message, false),
+				ChatAlert::SendPaused => {
+					let warning = row("Message not sent. Your draft is still here.".into(), false);
+					if matches!(client.workspace_issue.get(), Some(WorkspaceIssue::Quota(_))) {
+						warning.child(
+							action("Accounts")
+								.on_press(move || client.section.set(crate::Section::Accounts)),
+						)
+					} else if let Some(message) = client.connection_error.get() {
+						let recovery = crate::startup::recovery(&message);
+						warning.child(
+							action(recovery.label)
+								.on_press(move || client.connect(recovery.install)),
+						)
+					} else {
+						warning.child(action("Retry connection").on_press(move || client.refresh()))
+					}
+				},
+			};
+			return Some(warning.child(tile(
+				"close",
+				"Dismiss error",
+				|| false,
+				move || client.chat_alert.set(None),
+			)));
+		}
+		let notice = client.confirmed_input.get()?;
+		// The effect owns the timeout. Changing chats or dismissing the notice cancels it.
+		set_timeout(Duration::from_secs(8), move || client.confirmed_input.set(None));
+		let mut confirmation = row("Delivery confirmed.".into(), true);
+		if client.selected.get().is_none() {
+			confirmation = confirmation.child(
+				action("Open conversation").on_press(move || client.open(notice.work.clone())),
+			);
+		}
+		Some(confirmation.child(tile(
+			"close",
+			"Dismiss confirmation",
+			|| false,
+			move || client.confirmed_input.set(None),
+		)))
+	})
+}
+
 pub(crate) fn panel(client: Client) -> impl IntoElement {
 	options::observe(client);
 	let question =
@@ -920,6 +985,7 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 			move || voice::in_background(client),
 			move || voice::background_controls(client),
 		))
+		.child(chat_notice(client))
 		.child(
 			input_surface()
 				.test_id("agent-composer")
@@ -999,7 +1065,9 @@ fn toolbar(client: Client, answer: Option<Answer>) -> impl IntoElement {
 		let control = button("Conversation actions")
 			.test_id("composer-attach")
 			.size(px(CONTROL))
-			.tooltip(hint("Conversation actions"))
+			.tooltip(overlay::trigger_hint("Conversation actions", move || {
+				client.composer.menu.get().is_some()
+			}))
 			.child(
 				when(
 					move || client.composer.imports.busy(),

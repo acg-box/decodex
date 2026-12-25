@@ -60,7 +60,7 @@ pub(crate) fn archived(
 	let mut client = Client::new();
 	client.profile = main.profile;
 	client.browser = main.browser;
-	client.alert = main.alert;
+	client.workspace_alert = main.workspace_alert;
 	client.snapshot.set(Some(snapshot));
 	client.selected.set(Some(work.clone()));
 	let reader = Reader {

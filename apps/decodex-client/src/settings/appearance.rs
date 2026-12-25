@@ -2,14 +2,13 @@
 use super::{
 	Request, action, actions, body, choice_button, divided, group, note, preference, row, toggle,
 };
-use nsh_base::{
-	PopoverEvent, SelectElement, SelectEntry, SelectEvent, SelectItem, SelectValue, popover, select,
-};
+use crate::overlay::{self, Overlay};
+use nsh_base::{SelectElement, SelectEntry, SelectEvent, SelectItem, SelectValue};
 use nsh_core::prelude::{
-	AccessibilityRole, Accessible, Align, AnyElement, Bounds, ComponentBuilder, FluentBuilder,
-	FontWeight, Interactive, IntoElement, Painter, ParentElement, Placement, Points, SharedString,
-	Signal, Styled, View, dynamic, font_scale, global, point, px, reduce_motion, relative, rgb,
-	rgba, run_on_main_thread, screen_reader, set_font_scale, signal, size, view, when,
+	AccessibilityRole, Accessible, AnyElement, Bounds, ComponentBuilder, FluentBuilder, FontWeight,
+	Interactive, IntoElement, Painter, ParentElement, Points, SharedString, Signal, Styled, View,
+	dynamic, font_scale, global, point, px, reduce_motion, relative, rgb, rgba, run_on_main_thread,
+	screen_reader, set_font_scale, signal, size, view, when,
 };
 use serde::{Deserialize, Serialize};
 
@@ -308,44 +307,8 @@ impl FontRole {
 
 // NSH owns pointer and keyboard selection, typeahead, scrolling and focus return.
 pub(crate) fn choices(open: Signal<bool>, trigger: View, width: f32) -> SelectElement {
-	use nsh_core::{
-		GlassEffect,
-		prelude::{MacOsBackdrop, MacOsBackdropMaterial, MacOsViewProps},
-	};
-	let material = super::overlay_material();
-	let backdrop = match material {
-		super::Material::LiquidGlass => MacOsViewProps::default(),
-		super::Material::Thin => {
-			let mut fallback = MacOsBackdrop::default();
-			fallback.material = MacOsBackdropMaterial::Sidebar;
-			MacOsViewProps::default().backdrop(fallback)
-		},
-		super::Material::ClassicGlass =>
-			MacOsViewProps::default().backdrop(MacOsBackdrop::default()),
-	};
-	let glass =
-		if super::overlay_clear_glass() { GlassEffect::Clear } else { GlassEffect::Regular };
-	select()
-		.cover(false)
-		.placement(Placement::Bottom)
-		.align(Align::End)
-		.offset(px(4.))
-		.margin(px(8.))
-		.popup_macos(backdrop)
-		.popup_style(move |s| {
-			let s = s.min_w(px(width)).rounded(px(12.)).p(px(6.)).gap(px(6.));
-			match material {
-				super::Material::LiquidGlass => s.backdrop_blur(px(20.)).glass_effect(glass),
-				_ => s,
-			}
-		})
-		.popup_class(|| Some(SharedString::from(if reduced_motion() {
-			"duration-0"
-		} else {
-			"transition-opacity duration-[160ms] ease-out"
-		})))
-		.popup_starting_class("opacity-0")
-		.popup_ending_class("opacity-0")
+	overlay::dismiss_on_dialog(open);
+	overlay::select(width)
 		.open(move || Some(open.get()))
 		.on_open_change(move |event: &SelectEvent| {
 			if let SelectEvent::OpenChange(value, _) = event {
@@ -353,8 +316,10 @@ pub(crate) fn choices(open: Signal<bool>, trigger: View, width: f32) -> SelectEl
 			}
 		})
 		.item_class(format!(
-			"cursor-pointer justify-center rounded-[5px] selected:bg-[#{:08x}] focus:bg-[#{:08x}] hover:bg-[#{:08x}]",
-			accent_fill(0x21), accent_fill(0x50), accent_fill(0x30),
+			"cursor-pointer justify-center rounded-[5px] selected:bg-[#{:08x}] hover:bg-[#{:08x}] {}",
+			accent_fill(0x21),
+			accent_fill(0x30),
+			overlay::choice_class(),
 		))
 		.trigger(trigger)
 }
@@ -373,41 +338,18 @@ pub(crate) fn choice_label(name: impl Into<String>, checked: bool) -> View {
 
 fn popup(open: Signal<bool>, trigger: View, show: impl Fn() -> View + 'static) -> AnyElement {
 	let width = 260.;
-	popover()
-		.placement(Placement::Bottom)
-		.align(Align::End)
-		.margin(px(8.))
-		.offset(px(4.))
-		.popup_class(|| {
-			Some(SharedString::from(if reduced_motion() {
-				"duration-0"
-			} else {
-				"transition-opacity duration-[160ms] ease-out"
-			}))
-		})
-		.popup_starting_class("opacity-0")
-		.popup_ending_class("opacity-0")
-		.open(move || Some(open.get()))
-		.on_open_change(move |event: &PopoverEvent| {
-			if let PopoverEvent::OpenChange(value, _) = event {
-				open.set(*value)
-			}
-		})
+	overlay::popover(open)
 		.trigger(trigger)
 		.child(when(
 			move || open.get(),
 			move || {
-				crate::material(
-					view()
-						.rounded(px(12.))
-						.w(px(width))
-						.max_w(|| px((nsh_core::element::window().width.0 - 16.).max(100.)))
-						.p(px(8.))
-						.gap(px(6.)),
-					super::overlay_material(),
-					super::overlay_clear_glass(),
-				)
-				.child(show())
+				Overlay::Menu
+					.view()
+					.w(px(width))
+					.max_w(|| px((nsh_core::element::window().width.0 - 16.).max(100.)))
+					.p(px(8.))
+					.gap(px(6.))
+					.child(show())
 			},
 		))
 		.into_element()

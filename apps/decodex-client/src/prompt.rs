@@ -128,10 +128,10 @@ fn run(client: Client, task: Task, existing: Option<Rc<Edit>>) {
 		return;
 	}
 	let Some(profile) = client.profile.get().filter(|_| client.connected.get_untracked()) else {
-		return client.error("Reconnect before editing this message.".into());
+		return client.chat_error("Reconnect before editing this message.".into());
 	};
 	let Some(writer) = client.book.writer() else {
-		return client.error("Local draft storage is unavailable.".into());
+		return client.chat_error("Local draft storage is unavailable.".into());
 	};
 	let message = match &task {
 		Task::Read(m) | Task::Continue(m, _) => m.clone(),
@@ -170,7 +170,7 @@ fn run(client: Client, task: Task, existing: Option<Rc<Edit>>) {
 				return;
 			}
 			let Ok((draft, target, count, result)) = outcome else {
-				return client.error(
+				return client.chat_error(
 					"Could not confirm the request. Reopen the saved draft and check its status."
 						.into(),
 				);
@@ -219,7 +219,7 @@ fn run(client: Client, task: Task, existing: Option<Rc<Edit>>) {
 			}
 			state.show(token.clone(), count);
 			match result {
-				Err(message) if token.is_none() => client.error(message.into()),
+				Err(message) if token.is_none() => client.chat_error(message.into()),
 				Ok(_) if token.is_none() => client.composer.focus(),
 				Ok(message) | Err(message) => state.error(message),
 			}

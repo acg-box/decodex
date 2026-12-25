@@ -5,10 +5,12 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T17:43:39.364Z
+    at: 2026-12-25T14:37:43.541Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
+  - id: openwiki-source-660e888c9c52a31c6c8dcd72
+    resource: repo://apps/decodex-client/src/accounts.rs
   - id: openwiki-source-7c6f8b66f25c1483741cc782
     resource: repo://apps/decodex-client/src/accounts/cards.rs
   - id: openwiki-source-10d75baaa70fb73da48a3517
@@ -29,20 +31,36 @@ sources:
     resource: repo://apps/decodex-client/src/islands.rs
   - id: openwiki-source-56274e1a5607c9009f4917f4
     resource: repo://apps/decodex-client/src/islands/geometry.rs
+  - id: openwiki-source-0124e22879e455c3b6105a56
+    resource: repo://apps/decodex-client/src/islands/performance.rs
+  - id: openwiki-source-6cd357ac4689faa2d8166501
+    resource: repo://apps/decodex-client/src/islands/status.rs
   - id: openwiki-source-6b21da5bb6efaf63c2d410b5
     resource: repo://apps/decodex-client/src/motion.rs
+  - id: openwiki-source-142f8245041ba625eba74f6f
+    resource: repo://apps/decodex-client/src/option_keys.rs
+  - id: openwiki-source-51a14bd446758b265b124f59
+    resource: repo://apps/decodex-client/src/overlay.rs
   - id: openwiki-source-c39bbbd2617b04dd08293242
     resource: repo://apps/decodex-client/src/requests/recovery.rs
   - id: openwiki-source-0065b7ba52ef388a466ae5a2
     resource: repo://apps/decodex-client/src/settings.rs
   - id: openwiki-source-a1a8ee0986fb229c02750b56
     resource: repo://apps/decodex-client/src/settings/appearance.rs
+  - id: openwiki-source-1331fe651a07e4582a41e69c
+    resource: repo://apps/decodex-client/src/settings/general.rs
+  - id: openwiki-source-d2fed90caed277a60a560b62
+    resource: repo://apps/decodex-client/src/settings/overlay_tests.rs
   - id: openwiki-source-ca3614b6b603cc3c5850241e
     resource: repo://apps/decodex-client/src/sidebar.rs
   - id: openwiki-source-abcfa996db5a60002b69a90e
     resource: repo://apps/decodex-client/src/sidebar/actions.rs
+  - id: openwiki-source-316542b39c515329c420149e
+    resource: repo://apps/decodex-client/src/sidebar/options.rs
   - id: openwiki-source-917798e768ff58f17ff9484f
     resource: repo://apps/decodex-client/src/sidebar/rail.rs
+  - id: openwiki-source-388832889562de53e30a3c5e
+    resource: repo://apps/decodex-client/src/sidebar/search.rs
   - id: openwiki-source-8e87f3d266951e874ea0e094
     resource: repo://apps/decodex-client/src/timeline.rs
   - id: openwiki-source-b032e47ce96e8ebdaa9da888
@@ -69,7 +87,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-23T17:30:09.920Z" }
+generated: { by: "codex", at: "2026-12-25T14:37:43.541Z" }
 ---
 
 # Interface geometry and motion
@@ -79,6 +97,8 @@ The macOS client uses one NSH window. Keep the title bar, the reading column and
 ## Activity islands
 
 Work and optional performance information share one layout and one expansion state. Measure the value, label and live total before allocating space. A single activity centers in the available title-bar space. A pair divides that space equally with 6 points between them. Both compact together when there is too little room. Collapsed height is 28 points.
+
+The performance detail uses a line for the last 16 seconds. Each sample compares presented frames with the display refresh rate at that time. A short recording uses only the corresponding part of the time axis.
 
 Only one activity expands at a time. Entering the target starts an 80 ms dwell. Leaving cancels a pending preview. Click to pin or release the details. Press Escape to dismiss them. A change of target starts from the visible frame. The 240 ms transition interpolates width, height and content progress together. Reduce Motion uses the target immediately. Extend the shared geometry and checks for a new activity.
 
@@ -114,7 +134,7 @@ A held first message stays under **New chat (draft)** in its original project or
 
 Keep Assistant, Automations and Work above the scrolling directory. Pinned, Projects and Chats expand independently. Each project can also show its conversations. Section headings must keep their focus and menu targets when new content arrives. Keep pin, archive and deletion actions with their row. A compact rail still needs a usable hit target.
 
-Keep the animated Agents Dock and Up next controls beside the shared activity area. Use the same two icon buttons at every width. Show the name and shortcut on hover. Expose the expanded state to assistive technology. Opening Work must not replace the actors with a map of dependencies.
+Keep the Agents Dock and the right sidebar beside the activity area. Their buttons show the name and shortcut on hover and expose the expanded state to assistive technology. The sidebar shows **Overview** in a conversation and **Up next** in Work. Keep the animated agents in the Dock when you open Work.
 
 Cross-fade the large and small status markers during zoom. Keep visible agent numbers and navigation controls readable. Check that selected names mask the connecting lines. Show only complete lines of text on a resource. When no line fits, use a marker. Hover to read the name and type. Exclude hidden project titles from hit testing and routing.
 
@@ -124,17 +144,33 @@ A running conversation can use three pulsing dots. A result ready for attention 
 
 ## Hover content and surfaces
 
-Use the shared dwell for the history rail, reply details, title activities and the temporary sidebar. An NSH hint can follow the pointer or keyboard focus. A click must remain usable without waiting for a preview. Pressing Escape dismisses the active dialog before the underlying workspace handles the key. The permission button keeps its shield and position. Its hint and accessible name identify a saved draft choice.
+Use the size and shadow for the role of the surface. The difference helps people see which controls belong together. NSH draws the material and shadow. Keep the shadow outside the clipped content.
+
+| Surface | Examples | Corner radius | NSH shadow |
+| --- | --- | --- | --- |
+| Dialog | Search and commands, Settings, forms, document reader | 22 pt | `shadow_lg` |
+| Panel | Notifications, turn details, conversation settings, floating sidebars | 16 pt | `shadow_md` |
+| Menu or preview | Sort and model menus, lists of choices, graph and history previews, hints | 12 pt | `shadow_sm` |
+
+In **Settings** → **Appearance** → **Materials**, choose **Liquid Glass** under **Overlay material** to show **Overlay style**. **Regular** is the default. **Clear** uses the other native glass style. Both apply to dialogs, panels, menus and previews. Menu bar account cards use the panel geometry and the separate menu bar preferences. A docked sidebar and a collapsed activity indicator have no panel shadow.
+
+When a keyboard shortcut opens a dialog, close the previous popover and pinned details. Otherwise they can cover the new controls. Hide a trigger's hint while its menu is open. A thin inner outline identifies the focused choice when a selected row shows through the glass. The checkmark still identifies the saved choice.
+
+Use the shared dwell for the history rail, graph node names, reply details, title activities and the temporary sidebar. An NSH hint can follow the pointer or keyboard focus. A click must remain usable without waiting for a preview. Pressing Escape dismisses the active dialog before the underlying workspace handles the key. The permission button keeps its shield and position. Its hint and accessible name identify a saved draft choice.
 
 Keep a control in place when its label changes. The [Reset Card](../operations/reset-cards.md) keeps the date in the layout as the countdown, spinner and checkmark replace it. The hint and accessible name identify the expiry throughout. In Settings, Escape cancels the selection before it closes the panel.
 
-Choose material separately for the window, input area, overlays and menu bar. Liquid Glass uses NSH’s native glass effect with a regular or clear finish. Classic glass tints a backdrop beneath the content. An explicit macOS backdrop takes precedence over a glass effect, so keep the material paths separate. Text and selection must stay opaque.
+Choose the material separately for the window, input bar, overlays and menu bar. Use the native NSH glass effect for Liquid Glass. Keep the main window opaque so text in other applications cannot show through. **Window tint** sets the strength of the theme color in the glass. At 0%, the window uses the native material without an added color. The input bar keeps the regular glass style. Classic Glass uses a backdrop beneath the content. Keep the backdrop and native glass paths separate. Text and selection must stay opaque.
 
 ## Recovery feedback
 
 Preserve input and provide the next available action. In the isolated stream recovery test the first local stream disconnects. Recovery keeps the original thread and turn, finishes the response and avoids a second input. For a writer conflict, let the user decide when to send again.
 
 ## Theme and controls
+
+Use the current palette for the two groups of title-bar buttons. Leave the space behind each group clear. The window already supplies the background. Tint the selected button and show individual hover, press and keyboard focus feedback. Keep the native window controls and the space reserved for them.
+
+Use the same 24-point square targets in the notification header. Keep 4 points between them. This keeps the focus and hover backgrounds square when the symbols have different widths. Give each icon an accessible name and a hover hint. Show the state of **Quiet mode** with a filled symbol and the theme accent.
 
 Use the current palette and the selected text and code fonts. Verify long labels and user font changes at the actual panel width. A wheel can use smooth interpolation. Trackpad input retains native momentum. A motion preference must not disable the associated action.
 

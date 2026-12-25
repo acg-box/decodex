@@ -4,10 +4,10 @@ use decodex_protocol::{AgentSpendDto, AgentTurnTimingDto, AgentTurnUsageDto};
 use nsh_core::{
 	canvas::{LineCap, LineJoin},
 	prelude::{
-		AccessibilityRole, Accessible, Align, AnyElement, Element, FluentBuilder, HintReason,
-		Interactive, IntoElement, MacOsBackdrop, Painter, ParentElement, Placement, Point,
+		AccessibilityRole, Accessible, Align, AnyElement, Element, FluentBuilder, FontWeight,
+		HintReason, Interactive, IntoElement, Painter, ParentElement, Placement, Point,
 		PointerEvents, Points, Styled, Text, View, canvas, dynamic, element_ref, overlay, px, rgb,
-		rgba, scroll, signal, text, view, when, window,
+		scroll, signal, text, view, when, window,
 	},
 };
 
@@ -209,6 +209,7 @@ fn record(
 					.offset(px(8.))
 					.margin(px(8.));
 				if pinned() {
+					crate::overlay::dismiss_on_dialog(active);
 					popup
 						.on_press_outside(move |_: &Point<Points>| active.set(None))
 						.on_cancel(move || active.set(None))
@@ -298,9 +299,8 @@ impl Share {
 	}
 
 	fn row(self, label: &'static str) -> View {
-		subrow(label)
-			.child(note(grouped(self.count)).tabular_nums())
-			.child(view().w(px(52.)).items_end().child(text(self.percent()).tabular_nums()))
+		let share = note(format!("({})", self.percent())).text_size(px(11.));
+		subrow(label, text(grouped(self.count)).text_color(|| rgb(ink())).child(share))
 	}
 }
 
@@ -326,61 +326,79 @@ fn row((name, value): Row) -> View {
 		.items_center()
 		.justify_between()
 		.min_h(px(20.))
-		.gap(px(12.))
+		.gap(px(8.))
 		.child(text(name))
-		.child(text(value).tabular_nums())
+		.child(text(value).tabular_nums().font_weight(FontWeight::MEDIUM))
 }
 
 fn note(value: impl Into<String>) -> Text {
 	text(value.into()).text_color(move || rgb(muted()))
 }
 
-fn subrow(label: &'static str) -> View {
+fn subrow(label: &'static str, value: Text) -> View {
 	view()
 		.min_h(px(18.))
 		.flex_row()
 		.items_center()
-		.pl(px(10.))
-		.text_size(px(11.))
-		.child(text(label).flex_1())
+		.justify_between()
+		.gap(px(6.))
+		.text_color(|| rgb(muted()))
+		.text_size(px(11.5))
+		.child(text(label))
+		.child(value.tabular_nums().text_right())
 }
 
 fn details(metrics: &Metrics, spend: Option<&AgentSpendDto>) -> View {
 	let usage = metrics.usage.as_ref();
-	let measured = usage.and_then(|usage| usage.details.as_ref());
-	let cached = usage.and_then(Share::cached);
-	let activity_rows = metrics
-		.timing
-		.iter()
-		.flat_map(activity)
-		.map(|(label, value)| subrow(label).child(text(value).tabular_nums()));
-	let totals = view()
-		.children(metrics.duration_ms.map(|ms| row(("Duration", duration(ms)))))
-		.when(metrics.duration_ms.is_none(), |v| {
-			v.children(metrics.status.clone().map(|label| row(("Status", label))))
-		})
-		.children(activity_rows)
-		.children(
-			measured
-				.and_then(|details| details.responses)
-				.map(|calls| row(("Model calls", calls.to_string()))),
-		)
-		.children(usage.map(|u| row(("Input", tokens(u.input_tokens)))))
-		.children(cached.map(|share| share.row("Cached")))
-		.children(cached.map(|share| share.uncached().row("Uncached")))
-		.children(usage.map(|u| row(("Output", tokens(u.output_tokens)))))
-		.children(usage.and_then(Share::reasoning).map(|share| share.row("Reasoning")))
-		.children(
-			spend.map(|s| row((if s.estimated { "Estimated spend" } else { "Spend" }, amount(s)))),
-		)
-		.children(
-			metrics
-				.completed_at_micros
-				.and_then(|at| crate::catalog::reply_end(at, true))
-				.map(|end| row(("Ended", end))),
-		);
+	let mut run = Vec::new();
+	if let Some(ms) = metrics.duration_ms {
+		run.push(row(("Duration", duration(ms))));
+	} else if let Some(status) = &metrics.status {
+		run.push(row(("Status", status.clone())));
+	}
+	for (label, value) in metrics.timing.iter().flat_map(activity) {
+		run.push(subrow(label, text(value)));
+	}
+	if let Some(calls) = usage.and_then(|u| u.details.as_ref()?.responses) {
+		run.push(subrow("Model calls", text(calls.to_string())));
+	}
+
+	let mut counts = Vec::new();
+	if let Some(usage) = usage {
+		counts.push(row(("Input tokens", grouped(usage.input_tokens))));
+		if let Some(share) = Share::cached(usage) {
+			counts.push(share.row("Cached"));
+			counts.push(share.uncached().row("Uncached"));
+		}
+		counts.push(row(("Output tokens", grouped(usage.output_tokens))).mt(px(4.)));
+		if let Some(share) = Share::reasoning(usage) {
+			counts.push(share.row("Reasoning"));
+		}
+	}
+
+	let mut receipt = Vec::new();
+	if let Some(spend) = spend {
+		receipt
+			.push(row((if spend.estimated { "Estimated spend" } else { "Spend" }, amount(spend))));
+	}
+	if let Some(end) =
+		metrics.completed_at_micros.and_then(|at| crate::catalog::reply_end(at, true))
+	{
+		receipt.push(subrow("Ended", text(end)));
+	}
+
+	let mut totals = view();
+	for (index, rows) in
+		[run, counts, receipt].into_iter().filter(|rows| !rows.is_empty()).enumerate()
+	{
+		if index > 0 {
+			totals = totals.child(view().h(px(0.5)).my(px(5.)).bg(|| rgb(muted()).alpha(0.28)));
+		}
+		totals = totals.children(rows);
+	}
 	let body = view()
-		.p(px(12.))
+		.px(px(14.))
+		.py(px(11.))
 		.gap(px(10.))
 		.text_size(px(12.))
 		.line_height(px(18.))
@@ -398,14 +416,9 @@ fn details(metrics: &Metrics, spend: Option<&AgentSpendDto>) -> View {
 				})
 		});
 
-	view()
+	crate::overlay::Overlay::Panel
+		.view()
 		.w(px(260.))
-		.rounded(px(10.))
-		.macos_backdrop(Some(MacOsBackdrop::default()))
-		.bg(move || rgba(if crate::dark() { 0x211f28dd } else { 0xfcfcfddd }))
-		.border(px(0.5))
-		.border_color(move || rgba(if crate::dark() { 0xffffff30 } else { 0x17132026 }))
-		.shadow_md()
 		.child(scroll().max_h(move || window().height - px(56.)).child(body))
 }
 
@@ -421,18 +434,38 @@ mod tests {
 		type Props = ();
 
 		fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
-			super::summary(
+			let open = signal(false);
+			let footer = super::summary(
 				&super::Metrics {
 					duration_ms: Some(1_500),
 					usage: Some(decodex_protocol::AgentTurnUsageDto {
 						input_tokens: 1_280,
 						output_tokens: 17,
-						details: None,
+						details: Some(AgentUsageDetailsDto {
+							turn_cached_input: Some(1_024),
+							turn_reasoning_output: Some(4),
+							responses: Some(2),
+							..Default::default()
+						}),
 					}),
 					..Default::default()
 				},
 				None,
-			)
+			);
+			view()
+				.child(footer)
+				.child(view().label("Show dialog").on_press(move || open.set(true)))
+				.child(when(
+					move || open.get(),
+					move || {
+						crate::workspace::dialog(
+							"Search",
+							crate::workspace::Dialog::Search(computed(|| 190.)),
+							move || open.set(false),
+							text("Search results"),
+						)
+					},
+				))
 		}
 	}
 
@@ -445,7 +478,13 @@ mod tests {
 			.items
 			.iter()
 			.find_map(|item| match item {
-				MountItem::Create { id, .. } if core.listens(*id, EventKind::Press) => Some(*id),
+				MountItem::ViewProps { id, props }
+					if props
+						.accessibility
+						.label
+						.as_deref()
+						.is_some_and(|s| s.starts_with("Turn metrics.")) =>
+					Some(*id),
 				_ => None,
 			})
 			.expect("turn metrics button");
@@ -457,17 +496,51 @@ mod tests {
 		};
 		assert!(shows(&initial, "1.3K"));
 		assert!(!shows(&initial, "—"));
-		assert!(!shows(&initial, "1,280 tok"));
+		assert!(!shows(&initial, "Input tokens"));
 		assert!(core.component_event(trigger, EventKind::Press, &EventPayload::None));
 		let pinned = core.commit().expect("pinned details");
-		assert!(shows(&pinned, "1,280 tok"));
-		assert!(shows(&pinned, "17 tok"));
+		assert!(shows(&pinned, "Input tokens"));
+		assert!(shows(&pinned, "1,280"));
+		assert!(shows(&pinned, "Output tokens"));
+		assert!(shows(&pinned, "17"));
+		let text_id = |label: &str| {
+			pinned
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::Text { id, text, .. } if text.text == label => Some(*id),
+					_ => None,
+				})
+				.unwrap_or_else(|| panic!("missing {label}"))
+		};
+		let right = |label: &str| {
+			let bounds = core.measure(text_id(label)).expect("text bounds");
+			bounds.page.x.0 + bounds.frame.size.width.0
+		};
+		for value in ["1,024(80%)", "256(20%)", "17", "4(23.5%)", "2"] {
+			assert!((right(value) - right("1,280")).abs() <= 1., "right edge of {value}");
+		}
 		assert!(
 			!pinned
 				.items
 				.iter()
 				.any(|item| matches!(item, MountItem::Frame { id, .. } if *id == trigger))
 		);
+		// A shortcut opens a dialog without an intervening outside press.
+		let command = initial
+			.items
+			.iter()
+			.find_map(|item| match item {
+				MountItem::ViewProps { id, props }
+					if props.accessibility.label.as_deref() == Some("Show dialog") =>
+					Some(*id),
+				_ => None,
+			})
+			.expect("dialog action");
+		assert!(core.component_event(command, EventKind::Press, &EventPayload::None));
+		let dialog = core.commit().expect("search");
+		assert!(shows(&dialog, "Search results"));
+		assert!(core.measure(text_id("1,280")).is_none(), "the old panel must not cover results");
 	}
 
 	#[test]

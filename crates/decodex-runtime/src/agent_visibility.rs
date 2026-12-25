@@ -209,10 +209,12 @@ pub(crate) fn retain_active(snapshot: &mut AgentSnapshotDto, archived: &HashSet<
 		!inactive.contains(&edge.work_item_id) && !inactive.contains(&edge.depends_on_id)
 	});
 	snapshot.pending_events.retain(|event| !inactive.contains(&event.work_item_id));
-	snapshot.context_references.retain(|reference| {
+	let mut references = std::mem::take(&mut snapshot.context_references).into_vec();
+	references.retain(|reference| {
 		!inactive.contains(&reference.recipient_work_id)
 			&& !inactive.contains(&reference.source_work_id)
 	});
+	snapshot.context_references = references.into_boxed_slice();
 
 	for workspace in &mut snapshot.projects {
 		workspace.agent_ids.retain(|id| !inactive.contains(id));
@@ -261,12 +263,13 @@ mod tests {
 			assistant: Default::default(),
 			guardian: Default::default(),
 			work_status: Default::default(),
+			pending_questions: Default::default(),
 			archived_work_ids: Default::default(),
 			side_chat_sources: Default::default(),
 			agent_slots: Default::default(),
 			conversation_titles: Default::default(),
 			assignment_previews: Default::default(),
-			context_references: vec![],
+			context_references: Default::default(),
 			connection_initializing: false,
 			runtime_source: None,
 			projects: vec![ProjectDto {

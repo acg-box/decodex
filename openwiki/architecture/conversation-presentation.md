@@ -5,10 +5,8 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-24T03:56:01.049Z
+    at: 2026-12-25T15:24:29.467Z
 sources:
-  - id: openwiki-source-084dda009fcdfaf0e961968c
-    resource: repo://apps/decodex-client/src/catalog.rs
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
   - id: openwiki-source-87579f563b92dea38decb6e8
@@ -29,6 +27,8 @@ sources:
     resource: repo://apps/decodex-client/src/islands/work.rs
   - id: openwiki-source-6b21da5bb6efaf63c2d410b5
     resource: repo://apps/decodex-client/src/motion.rs
+  - id: openwiki-source-51a14bd446758b265b124f59
+    resource: repo://apps/decodex-client/src/overlay.rs
   - id: openwiki-source-a3724d960bbabd58038454ae
     resource: repo://apps/decodex-client/src/prompt/recovery.rs
   - id: openwiki-source-c39bbbd2617b04dd08293242
@@ -91,6 +91,8 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/transition.rs
   - id: openwiki-source-28aeae6362f62ed0a6720dbe
     resource: repo://apps/decodex-client/src/work/files.rs
+  - id: openwiki-source-86484951f673922b6bf72d8a
+    resource: repo://apps/decodex-client/src/work/overview/inspector.rs
   - id: openwiki-source-b59e4a51bfdde4d4c126a55a
     resource: repo://apps/decodex-client/src/work/viewer.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
@@ -129,7 +131,7 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-24T03:56:01.049Z" }
+generated: { by: "codex", at: "2026-12-25T15:24:29.467Z" }
 ---
 
 # Conversation presentation and motion
@@ -156,7 +158,9 @@ When the answer is ready, the process moves under a step count and a horizontal 
 
 The compact footer puts duration or status first and the completion date or time last. A same-day reply shows the local clock. Earlier replies show the month and day. A reply from another year shows the year and keeps the time in details. Hover or press the footer for the activity, model calls, input, output and spend that were actually recorded. If Codex reports no token count or price, the footer omits that field. The composer omits an unknown conversation cost. A recorded zero still shows **$0.00**. Short operations show milliseconds. Longer operations use seconds, minutes, hours or days. The cost uses cents. A positive price below one cent shows **< $0.01**.
 
-The activity indicator shows the output rate during generation. When work is active without a measured rate, it shows the number of active agents. Open it to see who is working. If nothing is active and no total is available, the indicator stays hidden.
+The activity indicator shows the measured output rate during generation. If the rate is unavailable, it shows the number of live chats. Open it to see which chats are active. At rest, a complete empty scope shows **0 tok**. A missing or incomplete total shows **— tok**. The control stays in place so you can inspect the available observations.
+
+The [detail panel](design-language.md#hover-content-and-surfaces) groups timing and model calls, token counts, then spend and completion time. Each reported percentage follows its count in parentheses, as in **1,000(80%)**. The pair shares one right edge so the reader can see which count the percentage describes. Click the footer to keep the panel open. Opening a dialog dismisses it so the panel cannot cover a search result.
 
 The cached share uses cached input divided by total input for the turn. The reasoning share uses reasoning output divided by total output for the turn. A single response count cannot fill either gap. Incomplete coverage or a counter reset can leave these details unavailable. The reply estimate uses API-equivalent prices. Live voice uses its own elapsed-time estimate.
 
@@ -168,7 +172,11 @@ When the service confirms a new native context for the same Assistant, the reade
 
 ## Find in retained history
 
-Use **Find in conversation** to step through matches. Search can combine loaded activity and native message pages. When a native page is unavailable, the result stays incomplete. Load earlier records to inspect more of the conversation. The rail highlights visible exchanges and shows a 320-point preview on hover. **Jump to latest message** returns to the end. Expanding a command can move the latest message out of view. The reading area makes room for the button only while it is visible. Three moving dots indicate an active turn.
+Use **Find in conversation** to step through matches. Search can combine loaded activity and native message pages. When a native page is unavailable, the result stays incomplete. Load earlier records to inspect more of the conversation.
+
+Use the rail at the right edge to move through the conversation. Drag it to scroll or select a tick to jump to a question. The rail highlights visible exchanges and marks the current question in the theme accent. Hover over a tick for a 320-point preview. A dense conversation uses fewer ticks. **Overview > Chat outline** still lists every loaded question across its pages. The outline adjusts its page size to the available height. You can browse earlier questions without moving the conversation. Select a question to move the reading position.
+
+**Jump to latest message** returns to the end. Expanding a command can move the latest message out of view. The reading area makes room for the button only while it is visible. Three moving dots indicate an active turn.
 
 ## Side chat tabs
 

@@ -5,10 +5,18 @@ description: "Service ownership, fixed Codex components, shared acquisition and 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-24T03:37:01.750Z
+    at: 2026-12-25T14:37:43.541Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
+  - id: openwiki-source-57d10841f5fb36da579b15f7
+    resource: repo://apps/decodex-client/src/attention.rs
+  - id: openwiki-source-7569f1e88ffea82b376e4fbf
+    resource: repo://apps/decodex-client/src/composer/welcome.rs
+  - id: openwiki-source-6cd357ac4689faa2d8166501
+    resource: repo://apps/decodex-client/src/islands/status.rs
+  - id: openwiki-source-759b817b68ad8f0d1eb964b7
+    resource: repo://apps/decodex-client/src/islands/status/delivery.rs
   - id: openwiki-source-82eabf80f5f4afad5a926220
     resource: repo://apps/decodex-client/src/main.rs
   - id: openwiki-source-c30500a5d892c38cf45a897b
@@ -31,8 +39,10 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/metrics.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
     resource: repo://apps/decodex-client/src/work/overview.rs
-  - id: openwiki-source-d569fad38b6d7da93f10dc87
-    resource: repo://apps/decodex-client/src/workspace.rs
+  - id: openwiki-source-2707db6496b2eb13039d5a41
+    resource: repo://apps/decodex-client/src/work/overview/plans.rs
+  - id: openwiki-source-8a460625c5629bcdcf173026
+    resource: repo://apps/decodex-client/src/work/overview/tasks.rs
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
     resource: repo://automations/upstream/prompts/maintainer.md
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
@@ -75,6 +85,8 @@ sources:
     resource: repo://crates/decodex-core/src/work/plan.rs
   - id: openwiki-source-7b1ea099e84e7191515be6f9
     resource: repo://crates/decodex-protocol/src/agent_model_settings.rs
+  - id: openwiki-source-eccf08613126ff810078b520
+    resource: repo://crates/decodex-protocol/src/agent.rs
   - id: openwiki-source-6230c010baca677fa60c32c1
     resource: repo://crates/decodex-protocol/src/client.rs
   - id: openwiki-source-caeefdea0805519b59a469aa
@@ -177,10 +189,14 @@ sources:
     resource: repo://database/src/agent_fork.rs
   - id: openwiki-source-fc5ad70343bb20c4e9d12540
     resource: repo://database/src/agent_process/attachments.rs
+  - id: openwiki-source-19db8626100a957faa6818d2
+    resource: repo://database/src/agent_questions.rs
   - id: openwiki-source-82bb214209944301d2efacfb
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
+  - id: openwiki-source-7c1fe4a0f054521cb1d94e08
+    resource: repo://database/src/agent/collaboration.rs
   - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-dc8958560b1230967470835f
@@ -209,7 +225,7 @@ sources:
     resource: repo://scripts/macos/test_decodex_app_stage.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-23T18:20:27.396Z" }
+generated: { by: "codex", at: "2026-12-25T03:33:24.215Z" }
 ---
 
 # Runtime Architecture
@@ -261,11 +277,21 @@ Project and Work are durable business records. A persistent Agent owns one curre
 
 The [LayerFS decision](../decisions/layerfs-workspaces.md) requires versioned working files for managed Work. Today the service checks a file Result against its canonical path in the Agent’s conversation directory and its SHA-256 digest. The macOS integration test exercises separate LayerFS mounts through the native bridge. Production dispatch still uses conversation directories.
 
-The desktop requests `GetWorkMap` for Up next, the Work map or plan review. The service reads a page and its active links in one SQLite transaction. It applies the user's choice of all Work, a project, an owner or a saved plan before pagination. A page contains up to 100 headers and 200 links. Both endpoints must be on that page. The `more_links` flag tells the client when the view omits a link. The client checks the scope, page and link identities before display.
+The desktop requests `GetWorkMap` for the right sidebar, the Work map or plan review. The service reads a page and its active links in one SQLite transaction. It applies the user's choice of all Work, a project, an owner or a saved plan before pagination. A page contains up to 100 headers and 200 links. Both endpoints must be on that page. The `more_links` flag tells the client when the view omits a link. The client checks the scope, page and link identities before display.
 
-The first page outside a saved plan can include up to four proposals. Saving one creates its outcomes and required inputs in a single transaction. Only the user can start assignments. The service checks the reviewed project and, for saved plans, the command revision. The local map reads queue receipts to show assignment. Codex supplies the execution state. The Agents Dock can open independently of this query.
+The first page outside a plan can include up to 100 proposal headers. Each contains the proposal ID, owner, current project, title and outcome count. On selection, the client requests the full draft through `WorkScope::Plan` and checks it against the selected header. If the proposal changed or disappeared, the user must review the current list. Saving one creates its outcomes and required inputs in a single transaction. Only the user can start assignments. The service checks the reviewed project and, for saved plans, the command revision. The local map reads queue receipts to show assignment. Codex supplies the execution state. The Agents Dock can open independently of this query.
 
 This user query does not change the Assistant's grants or add the map to the ordinary chat snapshot. The Work list returns scoped headers. Read evidence for one selected outcome in bounded pages. Each continuation must match the same digest. A local decision can be recorded when no Codex account is available. Work that requires a native operation still needs its verified owner.
+
+### Local decisions and notifications
+
+The service projects small references into the existing Agent snapshot. A native input request carries the Codex `isBlocking` value when available. Only an explicit false value makes that request optional. The current conversation still owns its request and response. For asynchronous questions, the snapshot carries the first current question ID and its live-arrival flag per conversation. History, Agent messages and the sidebar exclude answered, skipped, expired and superseded questions. The open sidebar reads public question titles on demand.
+
+One Work status read gets the command revision, local date and up to 100 notice references in one transaction. A destination has one current action. A draft plan has a separate identity. Changed input versions can produce a new action for the same outcome. Current decisions, plans, checks and due reviews precede recent acceptances. If the snapshot is too large, the service removes optional previews and delivery references before dropping question summaries and remaining Work notices. It preserves native requests.
+
+The client checks a target against current state before navigation. The bell keeps up to 256 dismissal fingerprints in local preferences. Each includes the profile and action identity. It stores no message text in this receipt. The initial observation establishes a baseline for questions and deliveries. A refresh uses the current records and does not initiate another model turn. See [Decisions and deliveries](desktop-workspace.md#decisions-and-deliveries).
+
+### Work evidence and execution
 
 An accepted outcome binds its requirements and result. Link another outcome as a required input or a reference. A reference is informational. A required dependency must have current evidence before assignment or completion. Record a later observation against the accepted version. A correction can make a directly dependent decision require review. Keep the original acceptance and the new observation separate. See [Project, Agent and Work](../decisions/project-agent-work.md).
 
@@ -399,13 +425,13 @@ Production staging selects a separate official Release requirement. Release pinn
 
 ## Protocol and safety
 
-The development build requires SQLite schema 64, desktop draft format 12 and local protocol 4.37. Execution settings carry a single `service_tier`. A per-turn change requires explicit override intent. The application opens only the current schema. For an offline schema 62 or 63 store, the [database procedure](../operations/local-database.md) prepares and verifies a separate copy. The source and sign-in records stay intact.
+The development build requires SQLite schema 64, desktop draft format 12 and local protocol 4.38. Execution settings carry a single `service_tier`. A per-turn change requires explicit override intent. The application opens only the current schema. For an offline schema 62 or 63 store, the [database procedure](../operations/local-database.md) prepares and verifies a separate copy. The source and sign-in records stay intact.
 
-Clients use same-UID local transport and exact protocol and artifact compatibility. Version 4.37 carries Work plans, method comparisons and Project, Agent, Work, Guardian, attached-branch and provider-recovery observations. A pending account profile can show saved activity while the daemon completes the first observation. Publication-instance receipts support reconnect and idempotent recovery. Normal product views exclude credentials. Revisions and stable command identities guard mutations. Read back an unknown outcome before deciding whether to retry.
+Clients use same-UID local transport and exact protocol and artifact compatibility. Version 4.38 carries pending question references, Work notices, plan summaries, method comparisons and Project, Agent, Work, Guardian, attached-branch and provider-recovery observations. A pending account profile can show saved activity while the daemon completes the first observation. Publication-instance receipts support reconnect and idempotent recovery. Normal product views exclude credentials. Revisions and stable command identities guard mutations. Read back an unknown outcome before deciding whether to retry.
 
 The current protocol lets the desktop request, inspect and cancel a pending shared Codex sign-in change. The service stores one pending request in the shared Codex directory and resumes it after a service restart. The request identifies the source and target accounts without storing credentials. The service waits for native app and CLI processes to stop, then applies the normal sign-in checks. If an attempt was already in progress when the service stopped, the service checks the current sign-in to resolve the attempt. [Account routing and recovery](../operations/accounts-and-routing.md)
 
-Open Settings > Diagnostics for service checks. Open Settings > Appearance > Advanced rendering to show frame rate and GPU usage. The connection error belongs to the workspace. For an installed artifact, verify its protocol against the running service.
+Open Settings > Diagnostics for service checks. Open Settings > Appearance > Advanced rendering to show frame rate and GPU usage. Open the bell to select and copy a connection error. Before the workspace loads, you can also copy it on the opening screen. For an installed artifact, verify its protocol against the running service.
 
 Native shutdown admission errors use code `-32600` and the structured `serverShuttingDown` reason. A missing structured shutdown reason does not establish a shutdown refusal. A classified refusal alone never authorizes replay: callers must establish exact request identity and no prior effects.
 
