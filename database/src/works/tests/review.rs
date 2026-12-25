@@ -1,4 +1,5 @@
 use super::*;
+use decodex_core::work::WorkNoticeKind;
 
 async fn assistant(store: &SqliteStore) {
 	store
@@ -299,9 +300,16 @@ async fn keep_the_original_acceptance_when_criteria_change_and_only_reuse_checke
 			.await
 			.is_err()
 	);
+	assert!(store.work_status().await.unwrap().notices.is_empty());
 	let command = accept("r1", &["plan"]);
 	apply(&store, "sage", "accepted", command.clone()).await;
+	let accepted = store.work_status().await.unwrap();
+	assert_eq!(accepted.notices.len(), 1);
+	let receipt = accepted.first(WorkNoticeKind::Delivery).unwrap();
+	assert_eq!(receipt.target, "venue");
+	assert_eq!(receipt.sequence, accepted.revision);
 	apply(&store, "sage", "accepted", command).await;
+	assert_eq!(store.work_status().await.unwrap(), accepted);
 	let mut revised = requirements("r2");
 	revised.criteria = "Verify seating for 80".into();
 	apply(
@@ -315,6 +323,7 @@ async fn keep_the_original_acceptance_when_criteria_change_and_only_reuse_checke
 		},
 	)
 	.await;
+	assert!(store.work_status().await.unwrap().first(WorkNoticeKind::Delivery).is_none());
 	let mut request = transport_request();
 	if let WorkCommand::Request { request } = &mut request {
 		request.instruction.requirements_id = "r2".into();
@@ -360,6 +369,8 @@ async fn keep_the_original_acceptance_when_criteria_change_and_only_reuse_checke
 		.await
 		.unwrap();
 	let latest = store.work_portfolio(Some("venue".into())).await.unwrap();
+	let updated = store.work_status().await.unwrap();
+	assert!(updated.first(WorkNoticeKind::Delivery).unwrap().sequence > receipt.sequence);
 	assert_eq!(latest.acceptances.len(), 2);
 	assert!(!latest.acceptances[0].by_user);
 	assert_eq!(latest.acceptances[0].requirements, revised);
@@ -372,12 +383,16 @@ async fn work_notices_follow_the_current_question_and_skip_paused_or_replaced_re
 	agents(&s).await;
 	apply(&s, "sage", "create", WorkCommand::Create { work: work("venue", "sage") }).await;
 	assert_eq!(s.work_status().await.unwrap().revision, 1);
-	assert!(s.work_status().await.unwrap().decision.is_none());
+	assert!(s.work_status().await.unwrap().first(WorkNoticeKind::Decision).is_none());
 	apply(&s, "sage", "ask", ask()).await;
-	let decodex_core::work::WorkStatus { revision, decision: notice, .. } =
-		s.work_status().await.unwrap();
-	let first = notice.unwrap();
-	assert_eq!(first.work_id, "venue");
+	let status = s.work_status().await.unwrap();
+	let revision = status.revision;
+	let first = status.first(WorkNoticeKind::Decision).unwrap();
+	assert!(status.is_valid());
+	let mut duplicate = status.clone();
+	duplicate.notices.push(first.clone());
+	assert!(!duplicate.is_valid());
+	assert_eq!(first.target, "venue");
 	assert_eq!(revision, 2);
 	let hold = |held| WorkCommand::SetHold {
 		work_id: "venue".into(),
@@ -385,17 +400,20 @@ async fn work_notices_follow_the_current_question_and_skip_paused_or_replaced_re
 		held,
 	};
 	apply(&s, "sage", "hold", hold(true)).await;
-	assert!(s.work_status().await.unwrap().decision.is_none());
+	assert!(s.work_status().await.unwrap().first(WorkNoticeKind::Decision).is_none());
 	apply(&s, "sage", "release", hold(false)).await;
-	assert_eq!(s.work_status().await.unwrap().decision, Some(first.clone()));
+	assert_eq!(s.work_status().await.unwrap().first(WorkNoticeKind::Decision), Some(first));
 	apply(&s, "sage", "answer", answer()).await;
-	assert!(s.work_status().await.unwrap().decision.is_none());
+	assert!(s.work_status().await.unwrap().first(WorkNoticeKind::Decision).is_none());
 	let mut new_question = ask();
 	if let WorkCommand::AskDecision { id, .. } = &mut new_question {
 		*id = "another-question".into();
 	}
 	apply(&s, "sage", "ask-again", new_question).await;
-	assert!(s.work_status().await.unwrap().decision.unwrap().sequence > first.sequence);
+	assert!(
+		s.work_status().await.unwrap().first(WorkNoticeKind::Decision).unwrap().sequence
+			> first.sequence
+	);
 	apply(
 		&s,
 		"sage",
@@ -407,5 +425,5 @@ async fn work_notices_follow_the_current_question_and_skip_paused_or_replaced_re
 		},
 	)
 	.await;
-	assert!(s.work_status().await.unwrap().decision.is_none());
+	assert!(s.work_status().await.unwrap().first(WorkNoticeKind::Decision).is_none());
 }

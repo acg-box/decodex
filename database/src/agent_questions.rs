@@ -15,6 +15,56 @@ pub struct AgentAsyncQuestion {
 	pub question_json: String,
 }
 
+pub(crate) fn async_question(
+	row: &rusqlite::Row<'_>,
+	start: usize,
+) -> rusqlite::Result<AgentAsyncQuestion> {
+	Ok(AgentAsyncQuestion {
+		thread_id: row.get(start)?,
+		turn_id: row.get(start + 1)?,
+		item_id: row.get(start + 2)?,
+		question_id: row.get(start + 3)?,
+		question_json: row.get(start + 4)?,
+		arrived_live: row.get(start + 5)?,
+	})
+}
+
+// History, Agent messages and the sidebar must agree about expired, answered and
+// skipped questions. This predicate runs against the current binding of q to w.
+pub(crate) const PENDING: &str = "
+    w.status<>'resolved' AND NOT EXISTS(SELECT 1 FROM agent_async_answers a WHERE a.work_id=q.work_id
+        AND a.thread_id=q.thread_id AND a.question_id IN (q.question_id,q.item_id))
+    AND NOT EXISTS(SELECT 1 FROM agent_async_skips s WHERE s.work_id=q.work_id
+        AND s.thread_id=q.thread_id AND s.question_id=q.question_id)
+    AND NOT EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=q.work_id
+        AND e.event_kind IN ('agent_turn_completed','worker_turn_completed','capacity_retry')
+        AND json_extract(e.payload,'$.terminal.threadId')=q.thread_id
+        AND json_extract(e.payload,'$.terminal.turn.id')=q.turn_id
+        AND json_extract(e.payload,'$.terminal.turn.status') IN ('completed','interrupted','failed'))";
+
+pub(crate) const CURRENT: &str = "
+    FROM agent_async_questions q JOIN agent_work_items w
+        ON w.id=q.work_id AND w.codex_thread_id=q.thread_id
+    WHERE NOT EXISTS(SELECT 1 FROM agent_async_recovery r
+        WHERE r.work_id=q.work_id AND r.thread_id=q.thread_id)";
+
+/// The first question the conversation can present. Never copy a prompt or its options.
+pub(crate) fn targets(
+	tx: &Transaction<'_>,
+) -> Result<std::collections::BTreeMap<String, (String, bool)>, StoreError> {
+	let sql = format!("SELECT work_id,question_id,arrived_live FROM (
+        SELECT q.work_id,q.question_id,q.arrived_live,
+            row_number() OVER (PARTITION BY q.work_id ORDER BY q.created_at_micros,q.rowid) AS position
+        {CURRENT} AND {PENDING}
+    ) WHERE position=1");
+	tx.prepare_cached(&sql)
+		.map_err(error::sqlite_error)?
+		.query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))
+		.map_err(error::sqlite_error)?
+		.collect::<Result<_, _>>()
+		.map_err(|e| error::sqlite_error(e).into())
+}
+
 impl SqliteStore {
 	/// A transport-uncertain answer is not permission to create another attempt after restart.
 	pub async fn agent_async_answer_pending(
@@ -235,11 +285,14 @@ impl SqliteStore {
 		work: String,
 	) -> Result<Vec<AgentAsyncQuestion>, StoreError> {
 		self.run(move |connection| {
-            let mut statement=connection.prepare("SELECT q.thread_id,q.turn_id,q.item_id,q.question_id,q.question_json,q.arrived_live FROM agent_async_questions q JOIN agent_work_items w ON w.id=q.work_id AND w.codex_thread_id=q.thread_id WHERE q.work_id=?1 AND NOT EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=q.work_id AND e.event_kind IN ('agent_turn_completed','worker_turn_completed','capacity_retry') AND json_extract(e.payload,'$.terminal.threadId')=q.thread_id AND json_extract(e.payload,'$.terminal.turn.id')=q.turn_id AND json_extract(e.payload,'$.terminal.turn.status') IN ('completed','interrupted','failed')) AND NOT EXISTS(SELECT 1 FROM agent_async_recovery r WHERE r.work_id=q.work_id AND r.thread_id=q.thread_id) AND NOT EXISTS(SELECT 1 FROM agent_async_answers a WHERE a.work_id=q.work_id AND a.thread_id=q.thread_id AND a.question_id=q.question_id) AND NOT EXISTS(SELECT 1 FROM agent_async_skips s WHERE s.work_id=q.work_id AND s.thread_id=q.thread_id AND s.question_id=q.question_id) ORDER BY q.created_at_micros,q.rowid LIMIT 33").map_err(error::sqlite_error)?;
-            let result=statement.query_map([work],|row|Ok(AgentAsyncQuestion {arrived_live:row.get(5)?,thread_id:row.get(0)?,turn_id:row.get(1)?,item_id:row.get(2)?,question_id:row.get(3)?,question_json:row.get(4)?})).map_err(error::sqlite_error)?.collect::<Result<Vec<_>,_>>().map_err(error::sqlite_error)?;
-
-            Ok(result)
-        }).await
+			let sql = format!("SELECT q.thread_id,q.turn_id,q.item_id,q.question_id,q.question_json,q.arrived_live
+				{CURRENT} AND q.work_id=?1 AND {PENDING} ORDER BY q.created_at_micros,q.rowid LIMIT 33");
+			connection.prepare_cached(&sql).map_err(error::sqlite_error)?
+				.query_map([work], |row| async_question(row, 0))
+				.map_err(error::sqlite_error)?
+				.collect::<Result<Vec<_>,_>>()
+				.map_err(|err| error::sqlite_error(err).into())
+		}).await
 	}
 
 	/// Expired live cards are separate from pending questions so clients can recover unsent text.

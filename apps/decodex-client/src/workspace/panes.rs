@@ -30,6 +30,8 @@ pub(super) struct Panels {
 	pub expanded: bool,
 	pub dragging: Option<Pane>,
 	pub focused: Option<Pane>,
+	in_work: bool,
+	parked: (bool, bool),
 }
 
 impl Default for Panels {
@@ -48,6 +50,8 @@ impl Default for Panels {
 			expanded: false,
 			dragging: None,
 			focused: None,
+			in_work: false,
+			parked: (false, false),
 		}
 	}
 }
@@ -120,6 +124,24 @@ fn adjust(p: &mut Panels, left: bool, all: bool, delta: f32, defaults: Panels) {
 	}
 }
 
+// Restore the destination before applying an explicit navigation action. The
+// surface effect can then run in either order without undoing that action.
+pub(super) fn select_surface(work: bool) {
+	let panels = global::<Panels>();
+	if panels.with_untracked(|p| p.in_work == work) {
+		return;
+	}
+	panels.update(|p| {
+		p.in_work = work;
+		std::mem::swap(&mut p.show_bottom, &mut p.parked.0);
+		std::mem::swap(&mut p.show_right, &mut p.parked.1);
+		p.expanded = false;
+		p.dock_expanded = false;
+		p.focused = None;
+	});
+	crate::work::reset_inspector();
+}
+
 pub(super) fn bind(client: crate::Client) {
 	use nsh_core::{
 		keymap::When,
@@ -128,21 +150,7 @@ pub(super) fn bind(client: crate::Client) {
 	// Work and Chat share the dividers but remember their own open panels.
 	// Opening a Work detail must never hide the editor behind a maximized Dock.
 	let in_work = nsh_core::prelude::computed(move || client.surface.get() == crate::Section::Work);
-	let parked = stored((false, false));
-	let current = stored(in_work.get_untracked());
-	effect(move || {
-		let active = in_work.get();
-		if current.replace(active) == active {
-			return;
-		}
-		global::<Panels>().update(|p| {
-			(p.show_bottom, p.show_right) = parked.replace((p.show_bottom, p.show_right));
-			p.expanded = false;
-			p.dock_expanded = false;
-			p.focused = None;
-		});
-		crate::work::reset_inspector();
-	});
+	effect(move || select_surface(in_work.get()));
 	let active = move || {
 		matches!(client.section.get(), crate::Section::Chat | crate::Section::Work)
 			&& !client.search.get()
@@ -221,8 +229,8 @@ pub(super) fn divider(pane: Pane, visible: Signal<f32>) -> View {
 		})
 		.transition_colors()
 		.duration(motion)
-		.hover(|v| v.bg(rgba(0x8090aa42)))
-		.focus_visible(|v| v.bg(rgba(0x719bdf60)))
+		.hover(|v| v.bg(|| rgba(settings::palette().pressed_fill())))
+		.focus_visible(|v| v.bg(|| rgba(settings::accent_fill(0x48))))
 		.child(
 			view()
 				.pointer_events(PointerEvents::None)
@@ -291,6 +299,26 @@ pub(super) fn column_inset(width: f32, left: f32, right: f32) -> f32 {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn opening_all_pending_from_chat_survives_the_surface_change_without_moving_the_dock() {
+		crate::client::tests::run(|_| {
+			let panels = global::<Panels>();
+			panels.update(|p| {
+				p.show_bottom = true;
+				p.dock_expanded = true;
+			});
+			super::super::reveal_pending(true);
+			select_surface(true);
+			let work = panels.get();
+			assert!(work.show_right && !work.show_bottom && !work.dock_expanded);
+			select_surface(false);
+			let chat = panels.get();
+			assert!(!chat.show_right && chat.show_bottom && !chat.dock_expanded);
+			select_surface(true);
+			assert!(panels.get().show_right);
+		});
+	}
 
 	#[test]
 	fn resizing_preserves_the_editor_and_the_reading_area() {

@@ -109,7 +109,7 @@ impl AccountObservationService {
 			.subscribe()
 			.wait_for(|pending| {
 				pending.as_ref().is_some_and(|pending| {
-					account.map_or_else(|| pending.is_empty(), |id| !pending.contains(id))
+					account.map_or(pending.is_empty(), |id| !pending.contains(id))
 				})
 			})
 			.await;

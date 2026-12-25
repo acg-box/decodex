@@ -11,13 +11,16 @@ use super::{
 	stream::{LINE, OperationKind},
 	width,
 };
-use crate::settings::{self, ink, muted, palette};
+use crate::{
+	overlay::Overlay,
+	settings::{self, ink, muted, palette},
+};
 use nsh_core::{
 	canvas::{CanvasTextAlign, CanvasTextBaseline},
 	prelude::{
 		AccessibilityRole, Accessible, AnyElement, Bounds, Element, FluentBuilder, Interactive,
 		Painter, ParentElement, PointerEvents, Points, Styled, View, canvas, computed, dynamic,
-		pixel_ratio, point, px, rgb, rgba, size, view,
+		effect, pixel_ratio, point, px, rgb, rgba, set_timeout, signal, size, view,
 	},
 };
 use std::{cell::Cell, f32::consts::TAU};
@@ -372,6 +375,15 @@ pub(super) fn layer(paint: impl Fn() -> Painter + 'static) -> AnyElement {
 }
 
 pub(super) fn layers(stage: Stage) -> View {
+	// Keep hit testing immediate. Leaving the node disposes the pending preview
+	// before it allocates a native material on the moving canvas.
+	let preview = signal(None);
+	effect(move || {
+		preview.set(None);
+		if let Some(key) = stage.hover.get() {
+			set_timeout(crate::motion::HOVER_DELAY, move || preview.set(Some(key)));
+		}
+	});
 	let previous = Cell::new(None);
 	let sheet = computed(move || {
 		let next = Sheet::covering(previous.get(), stage.camera.get(), stage.viewport.get());
@@ -404,13 +416,12 @@ pub(super) fn layers(stage: Stage) -> View {
 		.pointer_events(PointerEvents::None)
 		.child(artwork)
 		.child(targets(stage))
-		.child(dynamic(move || compact_name(stage)))
+		.child(dynamic(move || compact_name(stage, preview.get()?)))
 }
 
 // At overview scale, reveal one readable name without changing any node
 // footprint or intercepting pan, click or drag on the canvas.
-fn compact_name(stage: Stage) -> Option<View> {
-	let key = stage.hover.get()?;
+fn compact_name(stage: Stage, key: String) -> Option<View> {
 	let graph = stage.picture.get().0;
 	let node = graph.nodes.iter().find(|n| n.key == key)?;
 	if node.row.is_some() && graph.layout.activity_visible() {
@@ -453,7 +464,8 @@ fn compact_name(stage: Stage) -> Option<View> {
 			.truncate()
 	};
 	Some(
-		view()
+		Overlay::Menu
+			.view()
 			.absolute()
 			.pointer_events(PointerEvents::None)
 			.left(px((x - width * 0.5).clamp(4., w - width - 4.)))
@@ -461,11 +473,7 @@ fn compact_name(stage: Stage) -> Option<View> {
 			.w(px(width))
 			.h(px(height))
 			.px(px(8.))
-			.rounded(px(7.))
 			.justify_center()
-			.bg(rgba(palette().surface_overlay_material))
-			.border_1()
-			.border_color(rgba(muted() << 8 | 0x40))
 			.child(line(name, ink()))
 			.children(detail.map(|label| line(label, muted()))),
 	)

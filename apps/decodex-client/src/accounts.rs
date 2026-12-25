@@ -11,6 +11,7 @@ pub(crate) use notice::{global_notice, row_notice};
 use crate::{
 	feedback::{Feedback, Tone},
 	motion::scroll,
+	overlay::{Overlay, hint},
 };
 use decodex_protocol::{
 	AccountDto, AccountLoginMethod, AccountProfileEmailDto, AccountProfileResult, CommandPayload,
@@ -19,9 +20,9 @@ use decodex_protocol::{
 use nsh_base::{ButtonElement, button, switch};
 use nsh_core::prelude::{
 	AccessibilityRole, Accessible, CanDrop, ComponentBuilder, DragEvent, DragValue, Element,
-	FluentBuilder, FontWeight, Interactive, IntoElement, IntoReactive, KeyEvent, MouseEvent,
-	ParentElement, Points, ReadSignal, SharedString, Styled, Text, View, cleanup, computed,
-	dynamic, each, open_url, px, rgb, rgba, set_clipboard_text, text, view,
+	FluentBuilder, FontWeight, Interactive, IntoElement, KeyEvent, MouseEvent, ParentElement,
+	Points, ReadSignal, Styled, Text, View, cleanup, computed, dynamic, each, open_url, px, rgb,
+	rgba, set_clipboard_text, text, view,
 };
 
 use self::{
@@ -47,14 +48,22 @@ pub(crate) fn panel(client: crate::Client) -> impl IntoElement {
 			unavailable(client, None, ListError::Offline).into_element()
 		}
 	});
-	view()
-		.w_full()
-		.flex_1()
-		.min_h(px(0.))
-		.items_center()
-		.pt(px(16.))
-		.pb(px(24.))
-		.child(view().w_full().max_w(px(620.)).min_h_0().flex_1().child(inner))
+	view().w_full().flex_1().min_h(px(0.)).items_center().pt(px(16.)).pb(px(24.)).child(
+		view()
+			.w_full()
+			.max_w(px(620.))
+			.min_h_0()
+			.flex_1()
+			.child(dynamic(move || {
+				let issue @ crate::service::WorkspaceIssue::Quota(_) =
+					client.workspace_issue.get()?
+				else {
+					return None;
+				};
+				Some(notice::inline(issue.feedback()).mb(px(12.)))
+			}))
+			.child(inner),
+	)
 }
 
 fn ink() -> u32 {
@@ -117,16 +126,6 @@ fn action(title: impl Into<String>, primary: bool, press: impl Fn() + 'static) -
 		.on_press(press)
 }
 
-fn hint(title: impl IntoReactive<SharedString>) -> View {
-	view().rounded(px(5.)).p(px(6.)).max_w(px(256.)).bg(rgb(ink())).child(
-		text(title).text_size(px(11.5)).line_height(px(16.5)).text_color(rgb(if crate::dark() {
-			0x1a1720
-		} else {
-			0xffffff
-		})),
-	)
-}
-
 fn icon_button(
 	name: &'static str,
 	title: &'static str,
@@ -160,9 +159,9 @@ fn icon_button(
 		.on_press(press)
 }
 
-fn compact_card(body: View, radius: f32) -> View {
+fn compact_card(body: View) -> View {
 	crate::material(
-		body.rounded(px(radius)),
+		Overlay::Panel.frame(body),
 		crate::settings::menu_material(),
 		crate::settings::menu_clear_glass(),
 	)
@@ -177,15 +176,17 @@ pub(crate) fn menu(
 ) -> View {
 	let s = c.map(|c| c.state.get_untracked()).unwrap_or_default();
 	let mut card = view().flex_none().px(px(10.)).py(px(8.)).gap(px(6.)).child(menu_toolbar(c));
-	let panel = view().w_full().min_w_0().max_h(room).p(px(6.)).gap(px(8.));
+	let panel = view().w_full().min_w_0().max_h(room).pt(px(6.));
 	if let Some(controller) = c
 		&& s.load == Load::Ready
 		&& !s.accounts.is_empty()
 	{
 		card = card.child(overview);
-		let list = rows(controller, true);
+		// Reserve the same edge space inside the scroll clip for the card shadows.
+		let list = rows(controller, true).p(px(6.));
 		return panel
-			.child(compact_card(card, 18.))
+			.gap(px(2.))
+			.child(compact_card(card).mx(px(6.)))
 			.child(scroll().min_h_0().flex_shrink(1.).child(list));
 	}
 	let load = match c {
@@ -210,7 +211,7 @@ pub(crate) fn menu(
 		empty = empty.child(recover(problem, c, "Reload accounts", crate::menu::open_diagnostics));
 	}
 	card = card.child(crate::menu::empty_overview()).child(empty);
-	panel.child(compact_card(card, 18.))
+	panel.px(px(6.)).pb(px(6.)).child(compact_card(card))
 }
 
 fn menu_toolbar(c: Option<Controller>) -> View {
@@ -449,7 +450,7 @@ fn rows(c: Controller, compact: bool) -> View {
 			let item = item.child(dynamic(move || {
 				c.state.with(|s| row.with(|r| s.review_for(r).map(|review| confirm(c, r, review))))
 			}));
-			if compact { compact_card(item, 16.) } else { group().child(item) }
+			if compact { compact_card(item) } else { group().child(item) }
 		},
 	))
 }

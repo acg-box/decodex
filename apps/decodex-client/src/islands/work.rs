@@ -56,8 +56,10 @@ impl Sample {
 		};
 		let rate = metrics.rate?;
 		// Whole-turn averages include tool waits. Only generation intervals describe output.
-		(rate.estimated && rate.duration_ms > 0)
-			.then(|| rate.output_tokens as f64 * 1000. / rate.duration_ms as f64)
+		if !rate.estimated || rate.duration_ms == 0 {
+			return None;
+		}
+		Some(rate.output_tokens as f64 * 1000. / rate.duration_ms as f64)
 	}
 }
 
@@ -136,8 +138,18 @@ fn speed(samples: &[Sample]) -> Option<String> {
 	}
 }
 
-fn summary(rows: &[Thread], samples: &[Sample], partial: bool) -> Option<Readout> {
-	let count = total(samples, 0).map(|value| format!("{value} tok"));
+fn summary(rows: &[Thread], samples: &[Sample], partial: bool) -> Readout {
+	// A completed empty scope sums to zero. A missing or incomplete native
+	// sample must not turn into zero or remove the control under the pointer.
+	let amount = |index| {
+		if rows.len() != samples.len() || (partial && rows.is_empty()) {
+			None
+		} else {
+			total(samples, index)
+		}
+		.unwrap_or_else(|| "—".into())
+	};
+	let count = format!("{} tok", amount(0));
 	let mut live = Vec::new();
 	for (thread, sample) in rows.iter().zip(samples).filter(|(t, _)| t.active) {
 		let name = match (thread.slot, thread.name.is_empty()) {
@@ -160,19 +172,24 @@ fn summary(rows: &[Thread], samples: &[Sample], partial: bool) -> Option<Readout
 	}
 	let label = if partial { "Observed" } else { "Total" }.into();
 	let (value, live_total) = if live.is_empty() {
-		(count?, None)
+		(count, None)
 	} else {
 		// Waiting for tools or missing samples do not establish a measured
 		// generation speed. The active count still opens the same live list.
-		(speed(samples).unwrap_or_else(|| format!("{} active", live.len())), count)
+		let value = speed(samples).unwrap_or_else(|| match live.len() {
+			1 => "1 live chat".to_owned(),
+			n => format!("{n} live chats"),
+		});
+
+		(value, Some(count))
 	};
 	let fields = ["Input", "Output", "Cached input", "Reasoning"]
 		.into_iter()
 		.enumerate()
-		.filter_map(|(i, name)| Some((name, total(samples, i + 1)?)))
+		.map(|(i, name)| (name, amount(i + 1)))
 		.collect();
 
-	Some(Readout { label, value, live_total, fields, live, history: vec![] })
+	Readout { label, value, live_total, fields, live, history: vec![] }
 }
 
 #[derive(Clone, PartialEq)]
@@ -229,7 +246,14 @@ pub(super) fn observe(client: Client, roster: Roster) -> Memo<Option<Readout>> {
 		if !client.connected.get() || !client.visible.get() {
 			return None;
 		}
-		Some((client.profile.get()?, client.snapshot.get()?.runtime_source.clone()?))
+
+		let state = client.snapshot.get()?;
+
+		if state.connection_initializing {
+			return None;
+		}
+
+		Some((client.profile.get()?, state.runtime_source.clone()?))
 	});
 	let rows = computed(move || {
 		client.snapshot.with(|s| {
@@ -307,9 +331,6 @@ pub(super) fn observe(client: Client, roster: Roster) -> Memo<Option<Readout>> {
 	computed(move || {
 		scope.get()?;
 		let visible = rows.get();
-		if visible.is_empty() {
-			return None;
-		}
 		let selected = client.selected.get();
 		let page = client.timeline.get();
 		let samples: Vec<_> = saved.with(|cache| {
@@ -332,7 +353,8 @@ pub(super) fn observe(client: Client, roster: Roster) -> Memo<Option<Readout>> {
 				.collect()
 		});
 		let partial = children.with(|data| data.as_ref().is_some_and(|c| c.partial));
-		summary(&visible, &samples, partial)
+
+		Some(summary(&visible, &samples, partial))
 	})
 }
 
@@ -341,6 +363,16 @@ mod tests {
 	use super::{Children, Sample, speed, summary, threads, total};
 	use crate::islands::fixtures::{child, item, snapshot};
 	use decodex_protocol::{AgentOutputRate, AgentThreadMetrics};
+
+	#[test]
+	fn empty_usage_stays_visible_and_distinguishes_a_partial_roster() {
+		let empty = summary(&[], &[], false);
+
+		assert_eq!(empty.value, "0 tok");
+		assert_eq!(empty.fields.len(), 4);
+		assert!(empty.fields.iter().all(|(_, value)| value == "0"));
+		assert_eq!(summary(&[], &[], true).value, "— tok");
+	}
 
 	#[test]
 	fn native_children_contribute_once_and_cannot_restore_an_archived_thread() {
@@ -369,15 +401,20 @@ mod tests {
 		assert_eq!(rows[0].thread, "bus");
 		assert!(rows[0].active);
 		let sample = Sample { counts: [Some(2); 5], ..Default::default() };
-		let readout = summary(&rows, &[sample; 3], children.partial).unwrap();
+		let readout = summary(&rows, &[sample; 3], children.partial);
 		assert_eq!(readout.label, "Observed");
 		assert_eq!(readout.live, [("A4  Planner".into(), "Active".into())]);
 		assert_eq!(readout.live_total.as_deref(), Some("6 tok"));
-		assert_eq!(readout.value, "1 active");
-		let unknown = summary(&rows, &[Sample::default(); 3], false).unwrap();
-		assert!(unknown.fields.is_empty() && unknown.live_total.is_none());
-		assert_eq!(unknown.value, "1 active");
-		assert!(summary(&rows[1..], &[Sample::default(); 2], false).is_none());
+		assert_eq!(readout.value, "1 live chat");
+
+		let unknown = summary(&rows, &[Sample::default(); 3], false);
+
+		assert_eq!(unknown.live_total.as_deref(), Some("— tok"));
+		assert!(unknown.fields.iter().all(|(_, value)| value == "—"));
+		assert_eq!(unknown.value, "1 live chat");
+		assert_eq!(summary(&rows[1..], &[Sample::default(); 2], false).value, "— tok");
+		assert_eq!(summary(&rows[1..], &[sample, Sample::default()], false).value, "— tok");
+		assert_eq!(summary(&rows[1..], &[sample; 2], false).value, "4 tok");
 		state.archived_work_ids.insert("event".into());
 		assert_eq!(threads(&state, Some(&children)).len(), 1);
 	}

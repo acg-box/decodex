@@ -243,13 +243,7 @@ fn chart(first: Date, bars: [u64; DAYS]) -> View {
 				.flex_1()
 				.h(px(HEIGHT))
 				.justify_end()
-				.tooltip(
-					view().rounded(px(5.)).p(px(6.)).bg(rgb(0x252733)).child(
-						text(format!("{date} ({} tokens)", grouped(value)))
-							.text_size(px(11.))
-							.text_color(rgb(0xffffff)),
-					),
-				)
+				.tooltip(crate::overlay::hint(format!("{date} ({} tokens)", grouped(value))))
 				.child(
 					view()
 						.h(px(height))

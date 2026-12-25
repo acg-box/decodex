@@ -76,7 +76,7 @@ pub(super) fn local_button(client: Client, older: Signal<History>, head: History
 					return;
 				}
 				let Some(profile) = client.profile.get() else {
-					client.error("Reconnect to load earlier messages.".into());
+					client.chat_error("Reconnect to load earlier messages.".into());
 					return;
 				};
 				loading.set(true);
@@ -93,7 +93,7 @@ pub(super) fn local_button(client: Client, older: Signal<History>, head: History
 					{
 						older.set(Some(joined));
 					} else {
-						client.error("Earlier messages could not load. Try again.".into());
+						client.chat_error("Earlier messages could not load. Try again.".into());
 					}
 				});
 			})
@@ -403,7 +403,7 @@ pub(crate) fn receive(
 	};
 	let Some((mode, page)) = read(work, thread, result) else {
 		if cursor.is_some() {
-			client.error("Earlier messages could not load. Try again.".into());
+			client.chat_error("Earlier messages could not load. Try again.".into());
 		} else if let Some(reason) = unavailable
 			&& client.timeline.with_untracked(|pages| pages.is_empty())
 		{
@@ -434,7 +434,9 @@ pub(crate) fn receive(
 	}
 	let native = matches!(mode, Mode::Timeline(_));
 	if !merge(Rc::make_mut(&mut pages), cursor, page, native) {
-		client.error("This history page is no longer available. Refresh the conversation.".into());
+		client.chat_error(
+			"This history page is no longer available. Refresh the conversation.".into(),
+		);
 		return;
 	}
 	if cursor.is_none()

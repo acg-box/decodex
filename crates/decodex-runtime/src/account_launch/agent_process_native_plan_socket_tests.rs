@@ -127,7 +127,15 @@ pub(super) async fn check(
 	assert_eq!(requests.load(Ordering::Acquire), 3, "read, propose, reply");
 	assert!(map.page.works.is_empty() && map.links.is_empty());
 	assert_eq!(map.proposals.len(), 1);
-	let draft = &map.proposals[0];
+	let header = &map.proposals[0];
+	assert!(map.draft.is_none());
+	let opened = client
+		.work_map(WorkMapQuery { scope: WorkScope::Plan(header.id.clone()), after: None })
+		.await
+		.expect("read draft")
+		.expect("available draft");
+	let draft = opened.draft.as_ref().expect("exact proposal");
+	assert!(header.matches(draft));
 	assert_eq!(draft.owner_agent_id, id.as_str());
 	assert_eq!(draft.id, "workflow-proposal");
 	assert_eq!(draft.plan.steps.len(), 3);

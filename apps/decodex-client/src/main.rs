@@ -1,5 +1,6 @@
 //! Decodex for macOS. The NSH engine owns UI state and the local service owns execution.
 mod accounts;
+mod attention;
 mod catalog;
 mod client;
 mod cloudlet;
@@ -10,6 +11,7 @@ mod islands;
 mod menu;
 mod motion;
 mod option_keys;
+mod overlay;
 mod prompt;
 mod requests;
 mod service;
@@ -51,7 +53,10 @@ fn icon(name: &str, size: f32, color: impl nsh_core::element::IntoReactive<u32>)
 		if let Some(uri) = cache.get(key) {
 			return Some(uri.clone());
 		}
-		let data = symbol(key).or_else(|| symbol(key.strip_prefix("light/")?))?;
+		let data = match key.strip_prefix("light/") {
+			Some(name) => light_symbol(name).or_else(|| symbol(name)),
+			None => symbol(key),
+		}?;
 		let uri = format!("data:image/png;base64,{}", STANDARD.encode(data));
 		cache.insert(key.to_string(), uri.clone());
 		Some(uri)

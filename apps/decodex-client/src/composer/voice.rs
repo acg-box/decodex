@@ -102,6 +102,10 @@ impl State {
 		})
 	}
 
+	fn report(self, client: Client, live: bool, message: String) {
+		if self.current(client, live) { client.chat_error(message) } else { client.error(message) }
+	}
+
 	fn retire(self) {
 		let Some(target) = self.target.get_untracked() else { return };
 		self.recording.replace(None);
@@ -192,26 +196,26 @@ fn begin(client: Client, live: bool) {
 	let state = client.composer.voice;
 	if state.target.get().is_some() {
 		if in_background(client) {
-			client.error("End the current voice call before using the microphone.".into());
+			client.chat_error("End the current voice call before using the microphone.".into());
 		}
 		return;
 	}
 	let Some(profile) = client.profile.get().filter(|_| client.snapshot.get().is_some()) else {
-		client.error("Connect to the service before using voice.".into());
+		client.chat_error("Connect to the service before using voice.".into());
 		return;
 	};
 	let work = client.selected.get();
 	if let Some(work) = &work
 		&& client.snapshot.with(|s| s.as_ref().is_none_or(|s| s.archived_work_ids.contains(work)))
 	{
-		client.error("Open an active conversation before using voice.".into());
+		client.chat_error("Open an active conversation before using voice.".into());
 		return;
 	}
-	client.alert.set(None);
+	client.chat_alert.set(None);
 	let options = if live {
 		match live::options(client, work.as_deref()) {
 			Ok(options) => Some(options),
-			Err(message) => return client.error(message),
+			Err(message) => return client.chat_error(message),
 		}
 	} else {
 		state.recording.replace(Some(dictation::Recording::new(client.draft.get())));
@@ -232,10 +236,10 @@ fn begin(client: Client, live: bool) {
 				client.refresh();
 			}
 			if state.owns(&id) {
-				state.retire();
 				if let Err(message) = result {
-					client.error(message);
+					state.report(client, live, message);
 				}
+				state.retire();
 			}
 		});
 	});
@@ -301,7 +305,7 @@ pub(crate) fn read(client: Client, text: &str) {
 				*pending = Some(text);
 			}
 		}),
-		Err(_) => client.error("This reply is too long to read aloud in one request.".into()),
+		Err(_) => client.chat_error("This reply is too long to read aloud in one request.".into()),
 	}
 }
 

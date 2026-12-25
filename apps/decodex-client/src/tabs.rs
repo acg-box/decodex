@@ -873,16 +873,19 @@ fn indicator(status: &'static str) -> View {
 
 fn control(label: impl Into<String>) -> View {
 	let label = label.into();
+	control_button(label.clone()).tooltip(crate::overlay::hint(label))
+}
+
+fn control_button(label: String) -> View {
 	view()
 		.role(AccessibilityRole::Button)
-		.label(label.clone())
+		.label(label)
 		.focusable(true)
 		.cursor_pointer()
 		.flex_row()
 		.items_center()
 		.justify_center()
 		.rounded(px(5.))
-		.tooltip(view().px(px(8.)).py(px(5.)).max_w(px(340.)).child(caption(&label, 12., ink())))
 		.hover(|s| s.bg(hover()))
 		.focus_visible(|s| s.bg(hover()))
 		.active(|s| s.bg(rgba(0x8090ab33)))
@@ -927,12 +930,13 @@ mod tests {
 			agents: Default::default(),
 			guardian: Default::default(),
 			work_status: Default::default(),
+			pending_questions: Default::default(),
 			archived_work_ids: Default::default(),
 			side_chat_sources: Box::new([("side".into(), "source".into())].into()),
 			agent_slots: Default::default(),
 			conversation_titles: Box::new([("thread-side".into(), "Venue research".into())].into()),
 			assignment_previews: Default::default(),
-			context_references: vec![],
+			context_references: Default::default(),
 			connection_initializing: false,
 			runtime_source: EntityId::new("account-a").ok(),
 			projects: vec![],

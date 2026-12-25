@@ -47,26 +47,36 @@ pub(super) fn export(panel: Panel, body: &str, partial: bool) -> View {
 			(true, true) => "Save loaded excerpt…",
 			(false, true) => "Copy loaded excerpt",
 		};
-		card=card.child(row(title,move|| {
-			let content=body.clone();
+		card = card.child(row(title, move || {
+			let content = body.clone();
+			let report = panel.client.chat_reporter();
 			panel.open.set(false);
-			panel.owner.run(||spawn(async move {
-				if save {
-					let path=file_dialog().file_name("Conversation.md").save_file().await;
-					match path {
-						Ok(None)=>{},
-						Ok(Some(path))=>{
-							let data=content.as_ref().clone();
-							if !matches!(crate::background(async move {std::fs::write(path,data)}).await,Ok(Ok(()))) {
-								panel.client.error("Could not save the transcript. Choose a writable folder and try again.".into());
-							}
-						},
-						Err(_)=>panel.client.error("Could not open the save dialog.".into()),
+			panel.owner.run(|| {
+				spawn(async move {
+					if save {
+						let path = file_dialog().file_name("Conversation.md").save_file().await;
+						match path {
+							Ok(None) => {},
+							Ok(Some(path)) => {
+								let data = content.as_ref().clone();
+								if !matches!(
+									crate::background(async move { std::fs::write(path, data) })
+										.await,
+									Ok(Ok(()))
+								) {
+									report("Could not save the transcript. Choose a writable folder and try again.".into());
+								}
+							},
+							Err(_) => report("Could not open the save dialog.".into()),
+						}
+					} else if matches!(
+						set_clipboard_text(content.as_ref().clone()).await,
+						ClipboardWrite::Failed
+					) {
+						report("Could not copy the transcript. Try again.".into());
 					}
-				} else if matches!(set_clipboard_text(content.as_ref().clone()).await,ClipboardWrite::Failed) {
-					panel.client.error("Could not copy the transcript. Try again.".into());
-				}
-			}));
+				})
+			});
 		}));
 	}
 	card

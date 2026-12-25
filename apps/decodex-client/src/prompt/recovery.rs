@@ -128,8 +128,9 @@ pub(crate) fn fork_notice(client: Client, change: Option<ProviderChange>) -> Vie
 								|| d.confirmation_key.is_some()
 								|| d.receipt_id.is_some()
 						}) {
-							return client
-								.error("Check the unfinished edit before creating a fork.".into());
+							return client.chat_error(
+								"Check the unfinished edit before creating a fork.".into(),
+							);
 						}
 						run(
 							client,

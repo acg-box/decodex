@@ -20,7 +20,14 @@ use super::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SnapshotFailure {
 	Transport(ClientFailure),
-	Workspace(&'static str),
+	Workspace(WorkspaceIssue),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum WorkspaceIssue {
+	Quota(AgentAccountQuotaRecovery),
+	Unavailable,
+	CapacityExceeded,
 }
 
 pub(super) async fn run(
@@ -168,16 +175,11 @@ async fn poll_snapshot(
 		use SnapshotFailure::{Transport, Workspace};
 		let result = match client.query().await {
 			Ok(AgentSnapshotResult::Available(snapshot)) => Ok(snapshot),
-			Ok(AgentSnapshotResult::AccountQuotaRecovery(AgentAccountQuotaRecovery::Exhausted)) =>
-				Err(Workspace("The account reached its usage limit. Check Accounts.")),
-			Ok(AgentSnapshotResult::AccountQuotaRecovery(
-				AgentAccountQuotaRecovery::Unavailable,
-			)) => Err(Workspace("Could not verify usage limits. Check Accounts.")),
-			Ok(AgentSnapshotResult::Unavailable) =>
-				Err(Workspace("The workspace is unavailable. Check your connection and Accounts.")),
-			Ok(AgentSnapshotResult::CapacityExceeded { .. }) => Err(Workspace(
-				"The workspace exceeds the service limit. A complete list is unavailable.",
-			)),
+			Ok(AgentSnapshotResult::AccountQuotaRecovery(reason)) =>
+				Err(Workspace(WorkspaceIssue::Quota(reason))),
+			Ok(AgentSnapshotResult::Unavailable) => Err(Workspace(WorkspaceIssue::Unavailable)),
+			Ok(AgentSnapshotResult::CapacityExceeded { .. }) =>
+				Err(Workspace(WorkspaceIssue::CapacityExceeded)),
 			Err(failure) => Err(Transport(failure)),
 		};
 		let delay = if result.is_err() { 3 } else { 1 };

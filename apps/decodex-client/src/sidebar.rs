@@ -178,13 +178,7 @@ fn hover() -> Rgba {
 }
 
 fn tip(label: impl Into<String>) -> View {
-	view().rounded(px(6.)).px(px(8.)).py(px(5.)).max_w(px(340.)).bg(rgb(settings::canvas())).child(
-		text(label.into())
-			.font_family(settings::font_family)
-			.text_size(px(12.))
-			.text_color(|| rgb(ink()))
-			.number_of_lines(6),
-	)
+	crate::overlay::hint(label.into())
 }
 
 fn row(selected: bool, label: impl Into<String>, activate: impl Fn() + 'static) -> View {

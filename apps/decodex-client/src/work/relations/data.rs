@@ -341,7 +341,7 @@ fn connect(snapshot: &AgentSnapshotDto, rows: &[Row], edges: &mut Vec<Edge>) {
 			));
 		}
 	}
-	for e in &snapshot.context_references {
+	for e in snapshot.context_references.iter() {
 		if threads.get(&e.source_thread_id).is_some_and(|k| *k == &e.source_work_id) {
 			let label =
 				if e.delivery_turn_id.is_some() { "Shared context" } else { "Context queued" };
@@ -617,12 +617,13 @@ mod tests {
 			agents: Default::default(),
 			guardian: Default::default(),
 			work_status: Default::default(),
+			pending_questions: Default::default(),
 			archived_work_ids: Default::default(),
 			side_chat_sources: Default::default(),
 			agent_slots: Default::default(),
 			conversation_titles: Default::default(),
 			assignment_previews: Default::default(),
-			context_references: vec![],
+			context_references: Default::default(),
 			connection_initializing: false,
 			runtime_source: None,
 			projects: vec![],

@@ -1,10 +1,10 @@
 //! A window remembers how a conversation was being read. Codex still supplies
 //! each page on return. No messages or command output are stored here.
-use super::{Client, Key, Row};
+use super::{Client, Key, Row, rail::Viewport};
 use decodex_protocol::EntityId;
 use nsh_core::prelude::{
-	ElementRef, List, Memo, Percentage, Points, Signal, Spawned, effect, signal, spawn,
-	watch_scroll,
+	ElementRef, Interactive, List, ListLayout, Memo, Percentage, Point, Points, Scrollable, Signal,
+	Spawned, WheelEvent, effect, signal, spawn, watch_scroll,
 };
 use std::{
 	cell::{Cell, RefCell},
@@ -83,8 +83,7 @@ impl Reading {
 		list: List,
 		rows: Memo<Vec<Rc<Row>>>,
 		target: ElementRef,
-		visible: Signal<Option<(usize, usize)>>,
-		away: Signal<bool>,
+		viewport: Viewport,
 	) -> List {
 		let start = self.resume(rows);
 		let list = match start {
@@ -101,9 +100,12 @@ impl Reading {
 				if scroll.size.height.0 <= 0. {
 					return;
 				}
-				let distance =
-					scroll.content_size.height.0 - scroll.size.height.0 - scroll.offset.y.0;
-				away.set(distance > 48.);
+
+				let extent = (scroll.content_size.height.0 - scroll.size.height.0).max(0.);
+				let distance = extent - scroll.offset.y.0;
+
+				viewport.extent.set(extent);
+				viewport.away.set(distance > 48.);
 				let Some(state) = &self.0 else { return };
 				if let Some((index, offset)) = restore.take() {
 					target.scroll_to_index(index as u32, Percentage(0.), -offset, false);
@@ -125,9 +127,13 @@ impl Reading {
 				})));
 			},
 		);
-		list.on_viewable_items_change(move |items: &nsh_core::element::ViewableItems| {
-			visible.set(items.viewable)
-		})
+
+		list.scrollbar(false)
+			.on_scroll_drag_start(move |_: &Point<Points>| viewport.chosen.set(None))
+			.on_wheel(move |_: &WheelEvent| viewport.chosen.set(None))
+			.on_viewable_items_change(move |items: &nsh_core::element::ViewableItems| {
+				viewport.visible.set(items.viewable)
+			})
 	}
 
 	fn resume(&self, rows: Memo<Vec<Rc<Row>>>) -> Option<(usize, Points)> {
@@ -153,7 +159,8 @@ mod tests {
 			type Props = ();
 
 			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
-				let away = signal(false);
+				let viewport = Viewport::new();
+				let away = viewport.away;
 				let target = element_ref();
 				let expanded = signal(false);
 				let list = list(1usize, move |_| {
@@ -165,13 +172,7 @@ mod tests {
 				.element_ref(&target);
 				view()
 					.flex_1()
-					.child(Reading::default().attach(
-						list,
-						computed(Vec::new),
-						target,
-						signal(None),
-						away,
-					))
+					.child(Reading::default().attach(list, computed(Vec::new), target, viewport))
 					.child(text(move || if away.get() { "Jump" } else { "Latest" }))
 			}
 		}
@@ -236,13 +237,8 @@ mod tests {
 				.content_padding_y(px(16.))
 				.element_ref(&target)
 				.label("Conversation");
-				view().flex_1().child(reading.attach(
-					list,
-					rows,
-					target,
-					signal(None),
-					signal(false),
-				))
+
+				view().flex_1().child(reading.attach(list, rows, target, Viewport::new()))
 			}
 		}
 		let mut expected = None;

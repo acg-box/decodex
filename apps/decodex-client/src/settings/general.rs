@@ -1,13 +1,15 @@
 //! Local macOS controls and NSH rendering preferences.
+use nsh_base::SliderValue;
 use nsh_core::prelude::{
-	Appearance, FluentBuilder, IntoElement, ParentElement, Styled, View, dynamic, global, px, rgb,
-	rgba, run_on_main_thread, set_color_scheme, signal, view,
+	Appearance, FluentBuilder, Interactive, IntoElement, ParentElement, Styled, View, dynamic,
+	global, px, rgb, rgba, run_on_main_thread, set_color_scheme, signal, view,
 };
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
 use super::{
-	Client, HiddenMenuBar, Request, action, actions, body, card, column, divided, group,
-	menu_bar_visible, muted, preference, row, segmented, toggle, updates, worker,
+	ClearGlass, Client, FROST_KEYS, GLASS, HiddenMenuBar, Material, Materials, Request, SURFACES,
+	SoftFrost, WindowTint, action, actions, body, card, column, divided, group, menu_bar_visible,
+	muted, preference, row, segmented, toggle, updates, worker,
 };
 
 pub(super) fn panel(client: Client) -> View {
@@ -25,6 +27,14 @@ pub(super) fn panel(client: Client) -> View {
 				use crate::islands::status;
 				divided(vec![
 					toggle(
+						"Quiet mode",
+						status::QUIET_HINT,
+						status::quiet(),
+						true,
+						status::set_quiet,
+					)
+					.into_element(),
+					toggle(
 						"Show notification count",
 						"",
 						status::show_count(),
@@ -34,7 +44,7 @@ pub(super) fn panel(client: Client) -> View {
 					.into_element(),
 					toggle(
 						"Agent questions",
-						"Show a notice when an agent asks a new question in the selected conversation.",
+						"Show new questions that let an agent keep working while you reply.",
 						status::show_questions(),
 						true,
 						status::set_show_questions,
@@ -341,15 +351,8 @@ fn set(_: bool) -> Result<bool, String> {
 }
 
 fn materials() -> View {
-	use super::{Material, Materials, SURFACES};
 	let values = global::<Materials>();
-	let mut rows = vec![
-		view()
-			.min_h(px(40.))
-			.justify_center()
-			.child(super::note("Clear shows more of the background. Soft uses less blur."))
-			.into_element(),
-	];
+	let mut rows = Vec::new();
 	let options = [
 		(Material::Thin, "Thin"),
 		(Material::ClassicGlass, "Classic Glass"),
@@ -357,11 +360,11 @@ fn materials() -> View {
 	];
 	let menu = [options[0], options[2]];
 	for (index, (label, key)) in SURFACES.into_iter().enumerate() {
-		let (description, finish) = match index {
-			0 => ("Background behind the main workspace.", Some(0)),
-			1 => ("Background behind the conversation input.", None),
-			2 => ("For workspace dialogs, menus, previews, and activity islands.", Some(1)),
-			_ => ("For the card that opens from the menu bar.", Some(2)),
+		let (description, style) = match index {
+			0 => ("", Some(0)),
+			1 => ("", None),
+			2 => ("Applies to dialogs, panels, menus, and previews.", Some(1)),
+			_ => ("", Some(2)),
 		};
 		let choices = if key == super::MENU_MATERIAL { &menu[..] } else { &options[..] };
 		let selected = values.get().0[index];
@@ -376,21 +379,72 @@ fn materials() -> View {
 			)
 			.into_element(),
 		);
-		if show_finish(finish, selected) {
-			rows.push(glass_finish(index, finish, selected).into_element());
+
+		if show_style(style, selected) {
+			rows.push(glass_style(index, style, selected).into_element());
+		}
+		if index == 0 && selected == Material::LiquidGlass {
+			rows.push(window_tint().into_element());
 		}
 	}
 	divided(rows)
 }
 
-// The input bar has no independent Liquid Glass finish. Only Classic Glass offers blur.
-fn show_finish(scope: Option<usize>, material: super::Material) -> bool {
-	scope.is_some() || material == super::Material::ClassicGlass
+fn window_tint() -> View {
+	let tint = global::<WindowTint>();
+	let value = |v: &SliderValue| WindowTint(v.end().round().clamp(0., 100.) as u8);
+
+	row(
+		"Window tint",
+		"",
+		view()
+			.w(px(268.))
+			.max_w_full()
+			.h(px(28.))
+			.flex_row()
+			.items_center()
+			.gap(px(12.))
+			.child(
+				view().flex_1().min_w_0().px(px(8.)).child(
+					nsh_base::slider()
+						.accessibility_label("Window tint")
+						.value(move || SliderValue::Single(f64::from(tint.get().0)))
+						.track_class("h-[28px] justify-center cursor-pointer")
+						.indicator_class(format!(
+							"h-[4px] rounded-full bg-[#{:08x}]",
+							super::tint()
+						))
+						.range_class(format!("rounded-full bg-[#{:06x}]", super::accent()))
+						.thumb_class(
+							"size-[14px] rounded-full bg-white shadow-sm focus-visible:ring-2",
+						)
+						.on_change(move |next: &SliderValue| tint.set(value(next)))
+						.on_change_end(move |next: &SliderValue| value(next).save()),
+				),
+			)
+			.child(
+				view()
+					.w(px(super::control_size(36.)))
+					.items_end()
+					.tooltip(crate::overlay::hint("Window tint defaults to 0%."))
+					.child(
+						nsh_core::prelude::text(move || format!("{}%", tint.get().0))
+							.font_family(super::font_family)
+							.text_size(px(11.5))
+							.line_height(px(18.))
+							.text_color(|| rgb(super::ink())),
+					),
+			),
+	)
 }
 
-fn glass_finish(surface: usize, scope: Option<usize>, material: super::Material) -> View {
-	use super::{ClearGlass, FROST_KEYS, GLASS, Material, SoftFrost};
-	let label = scope.map_or("Input bar blur", |i| GLASS[i].0);
+// Thin has no variant. The input bar uses regular Liquid Glass.
+fn show_style(scope: Option<usize>, material: Material) -> bool {
+	material == Material::ClassicGlass || (scope.is_some() && material == Material::LiquidGlass)
+}
+
+fn glass_style(surface: usize, scope: Option<usize>, material: Material) -> View {
+	let label = scope.map_or("Input bar style", |i| GLASS[i].0);
 	let frost = material == Material::ClassicGlass && surface < FROST_KEYS.len();
 	let (options, key, current) = if frost {
 		(
@@ -398,27 +452,13 @@ fn glass_finish(surface: usize, scope: Option<usize>, material: super::Material)
 			FROST_KEYS[surface],
 			global::<SoftFrost>().get().0[surface],
 		)
-	} else if material == Material::LiquidGlass
-		&& let Some(index) = scope
-	{
+	} else {
+		let index = scope.expect("Liquid Glass style");
 		(
 			[(false, "Regular"), (true, "Clear")],
 			GLASS[index].1,
 			global::<ClearGlass>().get().0[index],
 		)
-	} else {
-		let value = if material == Material::Thin { "Matte" } else { "Regular" };
-		return row(
-			label,
-			"",
-			view()
-				.w(px(134.))
-				.h(px(28.))
-				.flex_row()
-				.items_center()
-				.justify_end()
-				.child(super::note(value)),
-		);
 	};
 	row(
 		label,
@@ -439,17 +479,17 @@ fn glass_finish(surface: usize, scope: Option<usize>, material: super::Material)
 
 #[cfg(test)]
 mod tests {
-	use super::{parse_sleep_disabled, show_finish};
+	use super::{parse_sleep_disabled, show_style};
 	use crate::settings::Material;
 
 	#[test]
-	fn only_classic_glass_adds_a_finish_row_to_the_input_bar() {
-		assert!(show_finish(None, Material::ClassicGlass));
-		for material in [Material::Thin, Material::LiquidGlass] {
-			assert!(!show_finish(None, material));
-			for scope in 0..3 {
-				assert!(show_finish(Some(scope), material));
-			}
+	fn only_materials_with_a_choice_get_a_style_row() {
+		assert!(show_style(None, Material::ClassicGlass));
+		assert!(!show_style(None, Material::LiquidGlass));
+
+		for scope in [None, Some(0), Some(1), Some(2)] {
+			assert!(!show_style(scope, Material::Thin));
+			assert_eq!(show_style(scope, Material::LiquidGlass), scope.is_some());
 		}
 	}
 

@@ -3,7 +3,10 @@ use std::collections::BTreeMap;
 
 use rusqlite::{Connection, OptionalExtension as _};
 
-use crate::agent::{self, AgentInboxEvent, SqliteStore, StoreError, error};
+use crate::{
+	agent::{self, AgentInboxEvent, SqliteStore, StoreError, error},
+	agent_questions::{CURRENT, PENDING, async_question},
+};
 
 pub struct AgentCollaborationRecord {
 	pub event: AgentInboxEvent,
@@ -43,13 +46,22 @@ impl SqliteStore {
 
 		self.run(move |connection| {
 			let tx = connection.transaction().map_err(error::sqlite_error)?;
-			let mut rows = tx.prepare("SELECT q.work_id,q.thread_id,q.turn_id,q.item_id,q.question_id,q.question_json,q.arrived_live, NOT EXISTS(SELECT 1 FROM agent_async_answers a WHERE a.work_id=q.work_id AND a.thread_id=q.thread_id AND a.question_id IN(q.question_id,q.item_id)) AND NOT EXISTS(SELECT 1 FROM agent_async_skips s WHERE s.work_id=q.work_id AND s.thread_id=q.thread_id AND s.question_id=q.question_id) AS pending FROM agent_async_questions q JOIN agent_work_items w ON w.id=q.work_id AND w.codex_thread_id=q.thread_id WHERE q.work_id IN (SELECT value FROM json_each(?1)) AND NOT EXISTS(SELECT 1 FROM agent_async_recovery r WHERE r.work_id=q.work_id AND r.thread_id=q.thread_id) ORDER BY pending DESC,q.created_at_micros DESC,q.rowid DESC LIMIT 101").map_err(error::sqlite_error)?
-			.query_map([visible], |row| Ok(AgentCollaborationQuestion { work:row.get(0)?,question:crate::AgentAsyncQuestion {thread_id:row.get(1)?,turn_id:row.get(2)?,item_id:row.get(3)?,question_id:row.get(4)?,question_json:row.get(5)?,arrived_live:row.get(6)?},pending:row.get(7)?,answer:None,answer_outcome:None})).map_err(error::sqlite_error)?.collect::<Result<Vec<_>,_>>().map_err(error::sqlite_error)?;
-
-			for row in &mut rows { reply(&tx,row)?; }
-
+			let sql = format!("SELECT q.work_id,q.thread_id,q.turn_id,q.item_id,q.question_id,q.question_json,q.arrived_live,
+				({PENDING}) AS pending {CURRENT} AND q.work_id IN (SELECT value FROM json_each(?1))
+				ORDER BY pending DESC,q.created_at_micros DESC,q.rowid DESC LIMIT 101");
+			let mut rows = tx.prepare_cached(&sql).map_err(error::sqlite_error)?
+				.query_map([visible], |row| Ok(AgentCollaborationQuestion {
+					work: row.get(0)?,
+					question: async_question(row, 1)?,
+					pending: row.get(7)?,
+					answer: None,
+					answer_outcome: None,
+				})).map_err(error::sqlite_error)?
+				.collect::<Result<Vec<_>,_>>().map_err(error::sqlite_error)?;
+			for row in &mut rows {
+				reply(&tx, row)?;
+			}
 			tx.commit().map_err(error::sqlite_error)?;
-
 			Ok(rows)
 		}).await
 	}

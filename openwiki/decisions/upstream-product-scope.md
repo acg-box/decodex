@@ -5,7 +5,7 @@ description: "Current native integration, account and conversation scope, with e
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-24T03:37:01.750Z
+    at: 2026-12-25T03:33:24.215Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -21,6 +21,8 @@ sources:
     resource: repo://apps/decodex-client/src/composer/usage.rs
   - id: openwiki-source-6cd357ac4689faa2d8166501
     resource: repo://apps/decodex-client/src/islands/status.rs
+  - id: openwiki-source-759b817b68ad8f0d1eb964b7
+    resource: repo://apps/decodex-client/src/islands/status/delivery.rs
   - id: openwiki-source-eb88c17a8448e5b1e983d1fb
     resource: repo://apps/decodex-client/src/prompt.rs
   - id: openwiki-source-64277aeed315f914a96a92a9
@@ -55,6 +57,8 @@ sources:
     resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-28aeae6362f62ed0a6720dbe
     resource: repo://apps/decodex-client/src/work/files.rs
+  - id: openwiki-source-4901f461c0c4082c91c7cb5b
+    resource: repo://apps/decodex-client/src/work/keep.rs
   - id: openwiki-source-d3150ae619c8c781abd42785
     resource: repo://apps/decodex-client/src/work/relations/data.rs
   - id: openwiki-source-3c793186ffb048f2ac143ef8
@@ -155,7 +159,7 @@ sources:
     resource: repo://database/src/agent.rs
   - id: openwiki-source-7c1fe4a0f054521cb1d94e08
     resource: repo://database/src/agent/collaboration.rs
-generated: { by: "codex", at: "2026-12-24T03:37:01.750Z" }
+generated: { by: "codex", at: "2026-12-24T18:41:53.659Z" }
 ---
 
 # Product scope and native ownership
@@ -174,7 +178,7 @@ The default coordination surface uses `work_read` and `work_manage`. Users creat
 
 Permission changes use the selected native conversation's supported profile and reviewer settings. Existing child captures and pending human approvals retain native ownership. Optional private details retain bounded assistant output and terminal metadata without raw reasoning. Exact action associations are unavailable in the selected runtime and remain explicit. This does not select the separate native Guardian V3 experiment.
 
-The current schema and local protocol 4.37 store the business model directly. Decodex reads scoped goals and their links with `GetWorkMap`. This query does not add a tool or a prompt to Codex. Native Projects provide catalog identity and directory context; Decodex retains Work and responsibility associations. A native Project entry does not prove synchronization with desktop saved Projects. Work association is not a new execution sandbox or automatic directory switch.
+The current schema and local protocol 4.38 store the business model directly. Decodex reads scoped goals and their links with `GetWorkMap`. This query does not add a tool or a prompt to Codex. Native Projects provide catalog identity and directory context; Decodex retains Work and responsibility associations. A native Project entry does not prove synchronization with desktop saved Projects. Work association is not a new execution sandbox or automatic directory switch.
 
 The retained-conversation repair reconciles unassigned native Project membership before input and preserves conflicts for inspection. The current schema retains actual native child-input receipts for Work attribution when native configuration permits nested V2 Code Mode. Recovery joins exact evidence without replay. V1 nesting remains supported; V2 keeps its direct-only default. These are repairs to retained integration contracts. Native Project identity and membership and Decodex Project presentation passed in the separate installed qualification. Official desktop saved-Project/sidebar presentation remains unobserved. See the [canonical contract](project-agent-work.md#qualification-and-evidence-limits).
 
@@ -188,7 +192,7 @@ The selected scope includes three views in the existing desktop:
 - **Collaboration history:** Retain exact local question replies, their delivery and receiving-turn outcome, plus independent contribution cycles and explicit owner assessments. A reply or returned contribution does not establish resolution or complete Work. Missing external reply bodies remain unknown.
 - **Actual usage:** Read known whole-turn token deltas and recorded duration for a persistent Agent or retained Work references. Shared Work references, missing counters and unobserved child usage remain explicit. Linked turns can contain other activity; recorded duration is not Work elapsed time and these values are not a bill.
 
-These views are available through local protocol 4.37 and the same source owners. Their reusable regression identities, exact-artifact checks and limits are in `selected_read_views` in the [stable retained contract catalog](../../automations/upstream/retained-contracts.json). Use `archived_desktop_evidence` in the catalog to recover the exact source, selectors and results for the retired client. Check the current NSH app separately.
+These views are available through local protocol 4.38 and the same source owners. Their reusable regression identities, exact-artifact checks and limits are in `selected_read_views` in the [stable retained contract catalog](../../automations/upstream/retained-contracts.json). Use `archived_desktop_evidence` in the catalog to recover the exact source, selectors and results for the retired client. Check the current NSH app separately.
 
 ### Delegated task previews
 
@@ -206,7 +210,7 @@ The source and open Side chats share a tab strip. **+** starts a temporary Side 
 
 Conversation topics are automatic. The service summarizes the first completed user exchange and checks for a sustained topic change after seven more exchanges. Side chat tabs use the topic. The personal Assistant tab reads **Assistant**. Other top-level source tabs read **Main**. A delegated task shows the recipient name and, when assigned, the agent number. A task without side chats uses the same space for its title. This policy reuses isolated native structured requests and native naming. It does not rename the Agent, add a title-generation turn to the source, or change the deferred general exploration of `thread/sample`. See [automatic titles](../workflows/conversations-and-recovery.md#automatic-conversation-titles).
 
-The user replaced the manual **Ask separately** popover with **Ask in side chat**. Completed-response and text-selection actions create an attached Side chat and stage the referenced passage in its unsent draft. The source draft stays separate. The user sends through the normal composer and can continue asking questions. The manual sampler toolbar and menu entries are removed. See [conversation presentation](../architecture/conversation-presentation.md).
+Use **Ask in side chat** on a completed response or a selection. It opens an attached Side chat and stages the passage in its draft. The source draft stays separate. When **Quote reply** is available in the conversation outline, it appends the reply to the current draft. Review either draft before you send it. The manual **Ask separately** sampler is retired. See [conversation presentation](../architecture/conversation-presentation.md).
 
 The native `thread/sample` API remains for next-message suggestions. It produces one response on a temporary inherited fork without executing tools or adding input to the source. Native Codex owns cleanup. Persistent Side chats use `thread/fork` with `attachToSource`; subsequent messages use normal turns. These are different API contracts. This product choice retains sampling and changes only the manual question presentation.
 
@@ -276,7 +280,7 @@ The user also approved these bounded additions:
 
 Item 67 uses the current shared native store. Exact current local conversations can open; hidden archived, replaced or unmanaged owners provide a copied native reference. This does not adopt external conversations or create new associations. **Item 71** is deferred in [issue 2549](https://github.com/acg-box/decodex/issues/2549). **Item 77** is not selected. Items 57 and 64 add no speaker or channel configuration.
 
-**Item 36** is covered by the existing Decodex warning system. Exact unchanged notices stay dismissed until their source changes or recovers; opening Settings does not reset dismissal. This does not select a new native warning viewer or pin controls.
+**Item 36** is covered by the existing Decodex warning system. An unchanged warning stays dismissed until its source changes or recovers. Opening Settings preserves the dismissal. For conversation and Work reminders, see [Decisions and deliveries](../architecture/desktop-workspace.md#decisions-and-deliveries). This does not select a new native warning viewer or pin controls.
 
 **Items 32, 33, 37, 40, 52, 54, 56 and 81 are excluded.** Codex owns its app-server self-diagnostics. Decodex diagnoses its own product and integration failures. The standalone Codex startup-configuration UI, query and dedicated qualification helper are retired. Diagnostic export and upload capabilities are not selected. Ordinary conversation Markdown export and normal error or warning presentation remain retained.
 

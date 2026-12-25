@@ -1,18 +1,20 @@
 //! Route each account message to exactly one control on the current surface.
 #[cfg(test)] mod tests;
 use super::{
-	State, account_needs_login, activity::Receipt, compact_card, hint, label,
-	login::account_readiness_status, note, service::account_rejection_label, warning_for,
+	State, account_needs_login, activity::Receipt, label, login::account_readiness_status, note,
+	service::account_rejection_label, warning_for,
 };
-use crate::feedback::{Feedback, Tone};
+use crate::{
+	feedback::{Feedback, Tone},
+	overlay::{self, Overlay},
+};
 use decodex_protocol::{
 	AccountCommandRejectionDto, AccountDto, AccountLifecycleReadinessDto as Readiness,
 	DeferredCodexAccountSwitchState as Switch, ResetCardOperationResult as Reset,
 };
-use nsh_base::{popover, tooltip};
 use nsh_core::prelude::{
-	AccessibilityRole, Accessible, Align, Element, Interactive, IntoElement, ParentElement,
-	Placement, SharedString, Styled, View, px, rgb, rgba, signal, text, view,
+	AccessibilityRole, Accessible, Element, Interactive, IntoElement, ParentElement, Styled, View,
+	px, rgb, rgba, signal, text, view,
 };
 
 pub(crate) fn global_notice(s: &State) -> Option<Feedback> {
@@ -121,7 +123,6 @@ pub(super) fn inline(message: Feedback) -> View {
 
 pub(super) fn menu_notice(message: Feedback) -> impl IntoElement {
 	let shown = signal(false);
-	let fade = || (!crate::settings::reduced_motion()).then(|| SharedString::from("opacity-0"));
 	let trigger = view()
 		.w(px(20.))
 		.h(px(24.))
@@ -133,37 +134,16 @@ pub(super) fn menu_notice(message: Feedback) -> impl IntoElement {
 		.accessibility_description(message.text.clone())
 		.focusable(true)
 		.cursor_pointer()
-		.tooltip(
-			tooltip().open(move || shown.get().then_some(false)).child(hint(message.text.clone())),
-		)
+		.tooltip(overlay::trigger_hint(message.text.clone(), move || shown.get()))
 		.rounded(px(4.))
 		.hover(|s| s.bg(rgba(super::tint())))
 		.focus_visible(|s| s.bg(rgba(0x719ada60)))
 		.child(glyph(message.tone));
-	popover()
-		.placement(Placement::Bottom)
-		.align(Align::End)
-		.offset(px(4.))
-		.margin(px(6.))
-		.on_open(move || shown.set(true))
-		.on_close(move || shown.set(false))
-		.popup_class(|| {
-			(!crate::settings::reduced_motion())
-				.then(|| SharedString::from("transition-opacity duration-150 ease-out"))
-		})
-		.popup_starting_class(fade)
-		.popup_ending_class(fade)
-		.trigger(trigger)
-		.child(compact_card(
-			view()
-				.max_w(px(230.))
-				.p(px(8.))
-				.border(px(0.5))
-				.border_color(|| rgba(if crate::dark() { 0xffffff30 } else { 0x17132026 }))
-				.shadow_md()
-				.child(
-					label(message.text).text_size(px(11.5)).line_height(px(16.)).selectable(true),
-				),
-			10.,
-		))
+	overlay::popover(shown).trigger(trigger).child(
+		Overlay::Panel
+			.view()
+			.max_w(px(230.))
+			.p(px(10.))
+			.child(label(message.text).text_size(px(11.5)).line_height(px(16.)).selectable(true)),
+	)
 }

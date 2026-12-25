@@ -47,6 +47,7 @@ url.workspace                      = true
 
 [dev-dependencies]
 crossbeam-channel.workspace = true
+decodex-database.workspace  = true
 objc2-app-kit               = { workspace = true, features = ["NSBitmapImageRep", "NSImageRep"] }
 tempfile.workspace          = true
 tokio-tungstenite.workspace = true

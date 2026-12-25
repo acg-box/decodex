@@ -55,12 +55,7 @@ pub(crate) fn task_state(
 	let mut pending =
 		snapshot.pending_events.iter().filter(|e| e.work_item_id == item.id).peekable();
 	let has_update = pending.peek().is_some();
-	if pending.any(|e| {
-		matches!(
-			e.event_kind.as_str(),
-			"permission_pending" | "user_input_pending" | "server_request_pending"
-		)
-	}) {
+	if pending.any(|e| crate::attention::Request::event(e).is_some_and(|r| !r.optional())) {
 		return Some((Group::Attention, "Needs you"));
 	}
 	match item.dispatch_state {
@@ -492,6 +487,7 @@ mod tests {
 			work_item_id: "venue".into(),
 			event_kind: "permission_pending".into(),
 			created_at_micros: 1,
+			is_blocking: None,
 			delivery_claimed: false,
 		});
 		let visible = rows(&data, "event", &[]);

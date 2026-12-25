@@ -199,12 +199,12 @@ fn verification(request: &Request) -> View {
 					return;
 				}
 				let result = open_url(url.as_str().to_owned());
-				let client = current.client;
+				let report = current.client.chat_reporter();
 				drop(spawn(async move {
 					if result.await {
 						opened.set(true);
 					} else {
-						client.error("Could not open the verification page.".into());
+						report("Could not open the verification page.".into());
 					}
 				}));
 			}))

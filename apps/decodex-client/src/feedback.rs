@@ -1,4 +1,7 @@
 //! Account rows, the status item and notifications share one classification at the source.
+use crate::service::WorkspaceIssue;
+use decodex_protocol::AgentAccountQuotaRecovery;
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Tone {
 	Error,
@@ -37,5 +40,24 @@ pub(crate) struct Feedback {
 impl Feedback {
 	pub(crate) fn new(tone: Tone, text: impl Into<String>) -> Self {
 		Self { tone, text: text.into() }
+	}
+}
+
+impl WorkspaceIssue {
+	pub(crate) fn feedback(self) -> Feedback {
+		match self {
+			Self::Quota(AgentAccountQuotaRecovery::Unavailable) =>
+				Feedback::new(Tone::Warning, "Could not verify usage limits."),
+			Self::Quota(AgentAccountQuotaRecovery::Exhausted) =>
+				Feedback::new(Tone::Error, "The account reached its usage limit."),
+			Self::Unavailable => Feedback::new(
+				Tone::Warning,
+				"The workspace is unavailable. Check your connection and Accounts.",
+			),
+			Self::CapacityExceeded => Feedback::new(
+				Tone::Warning,
+				"The workspace exceeds the service limit. A complete list is unavailable.",
+			),
+		}
 	}
 }

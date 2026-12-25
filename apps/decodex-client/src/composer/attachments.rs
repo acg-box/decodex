@@ -107,7 +107,7 @@ pub(super) fn pick(client: Client) {
 					import(client, paths.into_iter().map(Source::Path));
 					super::restore_editor_focus(client);
 				},
-				Err(error) => client.error(format!("Could not open the file picker. {error}")),
+				Err(error) => client.chat_error(format!("Could not open the file picker. {error}")),
 			}
 		});
 	});
@@ -116,7 +116,7 @@ pub(super) fn pick(client: Client) {
 pub(super) fn paste(client: Client, event: &PasteEvent) {
 	// AppKit inserts ordinary text at the selection, including in a mixed paste.
 	if !event.too_large.is_empty() {
-		client.error("An image was too large to paste. Attach the file instead.".into());
+		client.chat_error("An image was too large to paste. Attach the file instead.".into());
 	}
 	let images = event.files.iter().map(|f| Source::Image(f.mime.clone(), f.data.clone().into()));
 	import(client, paths(&event.uris).chain(images));
@@ -124,7 +124,7 @@ pub(super) fn paste(client: Client, event: &PasteEvent) {
 
 pub(super) fn drop_files(client: Client, event: &FileDropEvent) {
 	if !event.links.is_empty() {
-		client.error("Paste web links into your message to include them.".into());
+		client.chat_error("Paste web links into your message to include them.".into());
 	}
 	// A drag from another app can promise a file with no durable local URL.
 	let files = event.files.iter().map(|f| Source::Promised(f.name.clone(), f.data.clone()));
@@ -159,7 +159,7 @@ fn import(client: Client, sources: impl Iterator<Item = Source>) {
 					return;
 				}
 				if client.composer.attachments.with(|a| a.len() >= LIMIT) {
-					client.error(FULL.into());
+					client.chat_error(FULL.into());
 					break;
 				}
 				let result = blocking(move || prepare(file)).await;
@@ -171,8 +171,9 @@ fn import(client: Client, sources: impl Iterator<Item = Source>) {
 						if add(client, ready.attachment.clone()) {
 							ready.temporary = None;
 						},
-					Ok(Err(error)) => client.error(format!("Could not attach the file. {error}")),
-					Err(_) => client.error("Could not read the file. Try again.".into()),
+					Ok(Err(error)) =>
+						client.chat_error(format!("Could not attach the file. {error}")),
+					Err(_) => client.chat_error("Could not read the file. Try again.".into()),
 				}
 			}
 			imports.active.update(|n| *n -= 1);
@@ -257,7 +258,7 @@ fn add(client: Client, file: AgentAttachmentDto) -> bool {
 		return true;
 	}
 	if attachments.with(|items| items.len() >= LIMIT) {
-		client.error(FULL.into());
+		client.chat_error(FULL.into());
 		return false;
 	}
 	attachments.update(|items| items.push(file));
@@ -501,7 +502,7 @@ fn select_reference(client: Client, reference: &AgentTaskReferenceDto) {
 	let mut items = client.composer.references.get();
 	if !items.iter().any(|r| r.work_id == reference.work_id && r.thread_id == reference.thread_id) {
 		if items.len() >= LIMIT {
-			client.error("Select at most 16 conversations.".into());
+			client.chat_error("Select at most 16 conversations.".into());
 			return;
 		}
 		items.push(reference.clone());

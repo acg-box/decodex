@@ -69,6 +69,7 @@ pub(super) fn live_response(
 			}
 			if client.connected.get()
 				&& let Some((turn, id)) = completed.get()
+				&& crate::work::keep::owns_thread(client, &turn.thread)
 			{
 				let origin = source.clone();
 				menu.push(MenuItem::new("Save response as Work…").on_select(move || {

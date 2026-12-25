@@ -1,12 +1,12 @@
 //! Keep the shared navigation preferences, including drafts and unknown fields, intact.
-use nsh_base::{PopoverEvent, popover};
+use crate::overlay::{self, Overlay};
 use nsh_core::prelude::{
-	AccessibilityRole, AccessibilityState, Accessible, Align, Cursor, FluentBuilder, Interactive,
-	IntoElement, ParentElement, Placement, Signal, Styled, px, rgb, view,
+	AccessibilityRole, AccessibilityState, Accessible, Cursor, FluentBuilder, Interactive,
+	IntoElement, ParentElement, Signal, Styled, px, view,
 };
 use serde_json::Value;
 
-use super::{Group, Sidebar, hover, icon, ink, label, muted, row_body, settings};
+use super::{Group, Sidebar, hover, icon, ink, label, muted, row_body};
 
 const KEY: &str = "DecodexNavigation";
 
@@ -74,10 +74,12 @@ impl Sidebar {
 	}
 
 	pub(super) fn options(self, group: Group, open: Signal<bool>) -> impl IntoElement {
+		let title = format!("{} options", group.info().0);
 		let trigger = view()
 			.test_id(&format!("navigation-options-{}", group.key()))
 			.role(AccessibilityRole::Button)
-			.label(format!("{} options", group.info().0))
+			.label(title.clone())
+			.tooltip(overlay::trigger_hint(title, move || open.get()))
 			.w(px(24.))
 			.h(px(24.))
 			.rounded(px(5.))
@@ -88,24 +90,11 @@ impl Sidebar {
 			.focus_visible(|v| v.bg(hover()))
 			.child(icon("navigation-sort", 14., muted));
 		let first = nsh_core::prelude::element_ref();
-		popover()
-			.placement(Placement::Bottom)
-			.align(Align::End)
-			.offset(px(4.))
-			.margin(px(8.))
-			.open(move || Some(open.get()))
-			.on_open(move || first.focus())
-			.on_open_change(move |event: &PopoverEvent| {
-				if let PopoverEvent::OpenChange(value, _) = event {
-					open.set(*value);
-				}
-			})
-			.trigger(trigger)
-			.child(nsh_core::prelude::dynamic(move || {
+		overlay::popover(open).on_open(move || first.focus()).trigger(trigger).child(
+			nsh_core::prelude::dynamic(move || {
 				let preference = self.preferences.get()[group as usize];
 				let keys = crate::option_keys::OptionKeys::new(first);
-				let mut menu =
-					view().w(px(176.)).p(px(4.)).rounded(px(9.)).bg(rgb(settings::canvas()));
+				let mut menu = Overlay::Menu.view().w(px(176.)).p(px(4.));
 				for (name, checked, value) in [
 					(
 						"Last updated",
@@ -145,7 +134,8 @@ impl Sidebar {
 					);
 				}
 				menu
-			}))
+			}),
+		)
 	}
 }
 

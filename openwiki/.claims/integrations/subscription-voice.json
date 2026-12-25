@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:c1391d82985da0307570bfb0be3743c75976eb6303bdd08b0e7057777f65c538",
+  "pageVersion": "sha256:33299a9bcc5a3cf5c01c8ff02b3b87ed476e630753c5b3af1fc64e67435b501a",
   "claims": [
     {
       "id": "claim_93b99ffbc7b84692b730b24680f83bd2",
@@ -103,7 +103,7 @@
       "statement": "Closing the Rust media owner cancels capture and peer work. The shared owner stops hardware independently of transport, reuses released dictation resources, and retires each Live factory on session release. The next Live call prepares a new factory on request.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer/voice.rs#L105-L128",
+          "resource": "repo://apps/decodex-client/src/composer/voice.rs#L109-L132",
           "version": "repo-lines-v1:sha256:ea45aa64e64e59b774ac546b42be1f703b0ea03e8353195a50b1832a64aad952:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhhNDVmNGMxMzQ4MmJlZWUwNjZmYzQ4OTI1NjcwZjUxM2I4MTk1MjgwOWU3NjlmMzcxMmNmOTFiZTgxZjhmYTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRmN2FjN2ZiYjc1MDM1ZTk4MDQ4MWI4NjkwN2U1ZGM2OTY0MzE0MmZjMjJlMGU2OTQ2NDY2YTQ1NDg1MDdmMWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY3YjVlY2Y2MzE5MGRmMDhmMjMyMDg4ODEyMzFiYmFmYTczNjc0NDEzZWJkYWE1ZTlkNTU3YTY4MGI0YzNlZDkifQ"
         },
         {
@@ -181,8 +181,8 @@
       "statement": "Native media ABI 4 uses a static libwebrtc archive with Objective-C linking and bundled third-party license notices.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/build.rs#L1-L25",
-          "version": "repo-lines-v1:sha256:461dfb7c167bd9c94393b86090a46010acf71b14a0441a1645c19645f31567ea:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY5NzkzZDNiZGEwZWQ0Yjk1OTNkOGZkMGVhNmQxNzQ3ODRhN2FhZWQ2OTliMTQ1ZWJmOTNlZjA4ZTgxZGU1YmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNmYWMxOGEzYjU0OTg2OTA0YzI3NzhhNDBjZjVkZWM0ZmViYzU2MmNlNWRhOThlNTY3MmMxZWM2NzY5YWI2MTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
+          "resource": "repo://apps/decodex-client/build.rs#L1-L27",
+          "version": "repo-lines-v1:sha256:49dbecdebea269546c1797ab1d2790fc7787147715ace20c51b000a1374657f5:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY5NzkzZDNiZGEwZWQ0Yjk1OTNkOGZkMGVhNmQxNzQ3ODRhN2FhZWQ2OTliMTQ1ZWJmOTNlZjA4ZTgxZGU1YmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNmYWMxOGEzYjU0OTg2OTA0YzI3NzhhNDBjZjVkZWM0ZmViYzU2MmNlNWRhOThlNTY3MmMxZWM2NzY5YWI2MTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
         },
         {
           "resource": "repo://apps/decodex-client/native/Sources/DecodexNative/VoiceMediaHost.swift#L102-L108",
@@ -387,7 +387,7 @@
       "statement": "Navigation preserves the call's work and session, exposes background Return, Mute and End controls, and keeps other conversation drafts separate; ending the call or confirmed removal/archive of its owner retires local capture.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer/voice.rs#L378-L403",
+          "resource": "repo://apps/decodex-client/src/composer/voice.rs#L382-L407",
           "version": "repo-lines-v1:sha256:13da79937dd5dfe642d34684023c315e11bc02ad9612b9f3ada40c887448c74f:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJlOWEyYTZjMWE1YjAzMjczNWU5YjZmODEwNDYxYTIyM2U3OTgwZGRlOThlYzlkYjA0MTUzZjAwOWNmMzlhZDUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiZWI3N2ZhZWNmZDI4NjU5YTdhMGNmNDJiNTE4NWM4MGEwYzYxZDEwZWFkMWFmYWNlODdjYjljYWNkNjlmMGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMzliOWVhMDVmOTY3YzJjOGY4M2Y3OGRhZWIxMmFlYmI0MzczMTFjNmZhMTAxYTkyYmU5MjRjN2RhZmMzZDYifQ"
         },
         {
@@ -481,7 +481,7 @@
       "statement": "A transient native thread-creation dispatch fence does not publish an unused conversation reservation. Cleanup still requires idle dispatch and no active voice call. Desktop refresh retains unpublished local call owners, while explicit archive and removal of a previously published owner stop local capture.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer/voice.rs#L244-L288",
+          "resource": "repo://apps/decodex-client/src/composer/voice.rs#L248-L292",
           "version": "repo-lines-v1:sha256:0e6493e8767cef8fc763fcb6eb110e4657deaff3c48cc00107906bf37677d193:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4MmZiOTY1YzZjNjFkNmFlN2QzMTM1YzU4N2VhNDRhMzRkYTU5YjA0NGMzNTMwN2ZjMzVmNWUyYTY2NDM1ZmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZmNDE3MmIyODhjZWExMWEzOWIxZDJlMTcyOTc0NDRhNTQ0MDBlOTRkYmIzYmFlODQxMDI2ZWRiYTc0MTJiNTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAwN2FjOGZkMTIyZmM4ZDBmYzdlYzU0MGYwYjdlNGM4MDQxYjQ1MzczMjAyOGUzMzE4ZDkwOTNiMzY2M2U2NGMifQ"
         },
         {
@@ -511,8 +511,8 @@
           "version": "repo-lines-v1:sha256:9ec97fe81dd0f88a0e16a2938bba3e7bf894a34a8cf613dc8a2037ad169d4669:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIzZTRhYTZmZmJlMWFhNDg0NzZhZDk2MDdjMDZmMGRiYmExMWI4OTMyOWI1NGFjN2VjNzhmNzMyZGViNzVjNDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk4NjU3MzU2MmQxMTkwODQzN2ZiYjQ2YTJhODdmNDJmOGZjZGI0YzBjYjYxNzhkZGM3MmU1YWYyMWFhM2JmYWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNhZTcxN2NiZmJjNWNlY2RlMGQyM2M5MmY0YzU1NWE0MjZjYWJhMmQ1OTg1YWU4MTI4MjJlMjNiOTQyNzkyMjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlkYjFkNWYyZmZkODBjZjhiYTY2MDA5Y2VjZjNkMGU3MzUxNjdkYzA1Y2RlM2NhN2RiMTZhYWU0NDIyNzllZTAifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/timeline/metrics.rs#L348-L403",
-          "version": "repo-lines-v1:sha256:b7a2b925d5867f66ada2a9a95e86957a65cbec3050edf6f37c92e06258ad3813:eyJzZWxlY3RlZExpbmVDb3VudCI6NTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJiNTdkMWQwNjRkNjgzNDZmZjcwZGRkODhlNDA0OTY4ZDc5ZDQ2N2ViYTc4NjQzMDU2ZTU0YjlhOGIxYzJhYzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyYTM0NjFjZTFlNWYzYmUxNmE3NmM0NDM1NjFmMjdmN2FiY2YzNmE3OGNhYTcwNjBmMTU3YTA2NWUzODhkZTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE4N2Y0NDAxODczYjU0NGJlYjYwMzczN2ZhNzA0ZDViMTg5ZGM3MDVhMTVlOWIyYzI4MTQxN2Q5ZjFjODdlNTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRkNzBhNjRmNjJjYzNlMmI3NWQ4NDliMjA3NjQ0ZjA2NGMzMDkwNGViMjI1ZGQxMjRjMDM2YjcwOTg3ZGI2ODgifQ"
+          "resource": "repo://apps/decodex-client/src/timeline/metrics.rs#L351-L423",
+          "version": "repo-lines-v1:sha256:2b82ae1ea9aefe45520804c7c33e291fc6998c14d6f80e92f8f68bbb66336dff:eyJzZWxlY3RlZExpbmVDb3VudCI6NzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJiNTdkMWQwNjRkNjgzNDZmZjcwZGRkODhlNDA0OTY4ZDc5ZDQ2N2ViYTc4NjQzMDU2ZTU0YjlhOGIxYzJhYzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkMTRlYTMxNTU5ZGI0YzZhNjU3MzY1ZDc0MDk2Y2MzNTk0MmJlZjQ5NWE0NmQ1NDk4MTczNDU4OTQ5M2I2NDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiYzk4ZDZiMGRjNDkyYzUwMTZkZjEwODA1YTNhNTRlYjljMTg0YTVhNjEzN2U3ZjRiZWNmYTBjMjIwNTUwZDAifQ"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_voice_presentation.rs#L5-L54",
@@ -539,7 +539,7 @@
       "statement": "Settings > General > Audio selects a host-local microphone for dictation and Live. Opening the popover reloads the device list and offers System default and named inputs in a bounded scroll area.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer/voice.rs#L269-L283",
+          "resource": "repo://apps/decodex-client/src/composer/voice.rs#L273-L287",
           "version": "repo-lines-v1:sha256:0b497484b6f3d7bf69235f35ae877f8e90673aa2df45bbd2f2520b2bda6afc81:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJmNTQ1NWIzODFmYjcyZGJlMTRjZGI4NDQzODZiMDU5YjkxNzA3MDNhODc4NWUxYTZhMmVlNjczYmNiNWQ3ZDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE5YWNjYzM4MTE4ZGU3MTQ2Mzk4ZDg4MTgwYjZiZjg1MDdmMDhiYmNmNTgwNTQ0OTUyMDk3YTkzNWNhMDVkNzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE5NWFiMDY0Yjg1Y2M4YmM4YmI5ZjExYTA3ODJhNGVjZjg0YjgyMTRlODNlZmYwM2YyZTQ4ODBkZGE2ZjMxODIifQ"
         },
         {
@@ -589,7 +589,7 @@
       "statement": "Live subscribes to system sleep for the duration of a call. Screen lock and display sleep alone do not trigger this handler. The system sleep preference stays independent.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer/voice.rs#L244-L287",
+          "resource": "repo://apps/decodex-client/src/composer/voice.rs#L248-L291",
           "version": "repo-lines-v1:sha256:80d3cb1d0c6ad8980219042b5823c3c4a73b36a3c234d44e6af6b83e0e870dad:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4MmZiOTY1YzZjNjFkNmFlN2QzMTM1YzU4N2VhNDRhMzRkYTU5YjA0NGMzNTMwN2ZjMzVmNWUyYTY2NDM1ZmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJmMTIyNGQzOTRmMDEzNjNjYzA1YmIyN2YwMTRmNmVkZTE3Y2NiZDNiMGZiMDdmNWVmY2M3YWUwMDFjNWU0Y2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZmNDE3MmIyODhjZWExMWEzOWIxZDJlMTcyOTc0NDRhNTQ0MDBlOTRkYmIzYmFlODQxMDI2ZWRiYTc0MTJiNTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQwNzM2NmU3MzQ1YmZhMDAyNzRhZWFiZTY2NTZiZTk4ODRlOGViZDhiNzAxNWUyNDM5YzA2ZTFkNWFkNzI3ZjgifQ"
         },
         {
@@ -603,7 +603,7 @@
       "statement": "A sleep notification stops only the matching Live session, even during preparation or background navigation. The call loop requests Stop, and the desktop keeps received captions and drafts. A new call requires an explicit start.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer/voice.rs#L244-L287",
+          "resource": "repo://apps/decodex-client/src/composer/voice.rs#L248-L291",
           "version": "repo-lines-v1:sha256:80d3cb1d0c6ad8980219042b5823c3c4a73b36a3c234d44e6af6b83e0e870dad:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4MmZiOTY1YzZjNjFkNmFlN2QzMTM1YzU4N2VhNDRhMzRkYTU5YjA0NGMzNTMwN2ZjMzVmNWUyYTY2NDM1ZmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJmMTIyNGQzOTRmMDEzNjNjYzA1YmIyN2YwMTRmNmVkZTE3Y2NiZDNiMGZiMDdmNWVmY2M3YWUwMDFjNWU0Y2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZmNDE3MmIyODhjZWExMWEzOWIxZDJlMTcyOTc0NDRhNTQ0MDBlOTRkYmIzYmFlODQxMDI2ZWRiYTc0MTJiNTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQwNzM2NmU3MzQ1YmZhMDAyNzRhZWFiZTY2NTZiZTk4ODRlOGViZDhiNzAxNWUyNDM5YzA2ZTFkNWFkNzI3ZjgifQ"
         },
         {
@@ -619,6 +619,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-24T03:37:01.750Z"
+    "at": "2026-12-25T15:24:29.467Z"
   }
 }

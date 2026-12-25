@@ -156,6 +156,7 @@ pub enum AgentStoreSnapshot {
 		work_items: Vec<AgentWorkItem>,
 		dependencies: Vec<AgentDependency>,
 		pending_events: Vec<AgentInboxEvent>,
+		pending_questions: Box<BTreeMap<String, (String, bool)>>,
 	},
 	CapacityExceeded {
 		work_items: u64,
@@ -359,11 +360,12 @@ impl SqliteStore {
             let projects=projects::read_projects(&transaction)?;
             let conversation_titles=agent_titles::titles(&transaction)?;
             let assignment_previews=collaboration::assignment_previews(&transaction)?;
+            let pending_questions = Box::new(crate::agent_questions::targets(&transaction)?);
             let (side_chat_sources, temporary_side_chats)=agent_fork::side_chat_sources(&transaction)?;
 
             transaction.commit().map_err(error::sqlite_error)?;
 
-            Ok(AgentStoreSnapshot::Complete { managers,side_chat_sources,temporary_side_chats,projects,conversation_titles,assignment_previews,work_items, dependencies, pending_events })
+            Ok(AgentStoreSnapshot::Complete { managers,side_chat_sources,temporary_side_chats,projects,conversation_titles,assignment_previews,work_items, dependencies, pending_events,pending_questions })
 		}).await
 	}
 

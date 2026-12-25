@@ -9,18 +9,23 @@ use nsh_core::{
 	desktop::{CloseReason, TitleBarOptions, TitleBarStyle, WindowAttributes},
 	element::desktop,
 	prelude::{
-		AccessibilityRole, AccessibilityState, Accessible, Bounds, Element, Interactive,
-		IntoElement, MacOsBackdrop, MacOsBackdropBlending, MacOsBackdropMaterial, Memo, MouseEvent,
+		AccessibilityRole, AccessibilityState, Accessible, Bounds, Interactive, IntoElement,
+		MacOsBackdrop, MacOsBackdropBlending, MacOsBackdropMaterial, Memo, MouseEvent,
 		ParentElement, Points, Signal, Styled, View, computed, dark, dynamic, effect, global,
-		on_key, point, px, rgb, rgba, set_timeout, signal, size, text, untracked, view, when,
+		on_key, point, px, rgb, rgba, set_timeout, signal, size, untracked, view, when,
 	},
 };
 
 use crate::{
-	Client, Section, composer, icon, islands, requests,
+	Client, Section, composer, icon, islands,
+	overlay::{self, Overlay},
+	requests,
 	settings::{self, Material},
-	sidebar, startup, tabs, timeline, work,
+	sidebar, tabs, timeline, work,
 };
+
+// The command field, two section headers and nine complete results.
+pub(crate) const SEARCH_HEIGHT: f32 = 52. + 16. + 2. * 26. + 9. * 36.;
 
 const RAIL: f32 = 40.;
 
@@ -47,7 +52,7 @@ pub(crate) fn material(surface: View, kind: Material, clear: bool) -> View {
 }
 
 // Tint only the material. Text, selection, and controls keep their normal opacity.
-pub(crate) fn classic(surface: usize) -> View {
+pub(crate) fn classic_backdrop(surface: usize) -> MacOsBackdrop {
 	let mut backdrop = MacOsBackdrop::default();
 	backdrop.material = if surface == 0 {
 		MacOsBackdropMaterial::UnderWindowBackground
@@ -56,10 +61,14 @@ pub(crate) fn classic(surface: usize) -> View {
 	};
 	backdrop.blending = MacOsBackdropBlending::BehindWindow;
 	backdrop.state = nsh_core::MacOsBackdropState::Active;
+	backdrop
+}
+
+pub(crate) fn classic(surface: usize) -> View {
 	view()
 		.absolute()
 		.inset_0()
-		.macos_backdrop(Some(backdrop))
+		.macos_backdrop(Some(classic_backdrop(surface)))
 		.opacity(move || settings::frost_opacity(surface))
 }
 
@@ -70,7 +79,7 @@ fn motion() -> f32 {
 	if reduced() { 0. } else { MOTION as f32 }
 }
 
-pub(crate) fn window(client: Client) -> impl IntoElement {
+fn window_attributes(kind: Material) -> WindowAttributes {
 	let mut title = TitleBarOptions::default();
 	title.style = TitleBarStyle::Hidden;
 	title.height = Some(px(40.));
@@ -78,14 +87,21 @@ pub(crate) fn window(client: Client) -> impl IntoElement {
 	let mut attributes = WindowAttributes::default();
 	attributes.title_bar = Some(title);
 	attributes.min_size = Some(Some(size(px(480.), px(360.))));
-	attributes.transparent = Some(true);
+	// Liquid Glass samples the AppKit window background. A transparent
+	// NSWindow lets text from another app show through the conversation.
+	attributes.transparent = Some(kind != Material::LiquidGlass);
 	attributes.close_on_press = Some(false);
+
+	attributes
+}
+
+pub(crate) fn window(client: Client) -> impl IntoElement {
 	desktop::window()
 		.id("workspace")
 		.title("Decodex".to_owned())
 		.default_size(size(px(1280.), px(850.)))
 		.restore_bounds(std::env::var_os("DECODEX_CLIENT_PROFILE").is_none())
-		.attributes(attributes)
+		.attributes(|| window_attributes(settings::window_material()))
 		.open(client.visible)
 		.on_close_press(move |reason| {
 			if reason == CloseReason::Shortcut && is_settings(client.section.get_untracked()) {
@@ -192,7 +208,8 @@ pub(crate) enum Dialog {
 	Settings,
 	Report,
 	Catalog,
-	Palette,
+	Search(Memo<f32>),
+	Form,
 	Notice,
 }
 
@@ -202,12 +219,36 @@ pub(crate) fn dialog(
 	close: impl Fn() + Copy + 'static,
 	content: impl IntoElement,
 ) -> impl IntoElement {
+	overlay::opening_dialog();
 	// The workspace binds Escape for its floating panes. A dialog without a focused
 	// input must take precedence too. Settings handles its own nested shortcuts.
 	if !matches!(size, Dialog::Settings) {
 		on_key("escape", move |_| close());
 	}
-	let radius = if matches!(size, Dialog::Palette | Dialog::Notice) { 12. } else { 18. };
+
+	let width = match size {
+		Dialog::Search(_) => 560.,
+		Dialog::Form | Dialog::Notice => 544.,
+		_ => 1_000.,
+	};
+	// Reserve the full search area so the field stays still while results filter.
+	let available = move || {
+		let h = nsh_core::element::window().height.0;
+
+		(h - 72.)
+			.min(match size {
+				Dialog::Settings | Dialog::Report => 720.,
+				Dialog::Catalog => (h * 0.62).clamp(352., 480.),
+				Dialog::Search(_) => SEARCH_HEIGHT,
+				Dialog::Form => 420.,
+				Dialog::Notice => 200.,
+			})
+			.max(0.)
+	};
+	let search = match size {
+		Dialog::Search(height) => Some(crate::motion::extent(move || height.get(), 130.)),
+		_ => None,
+	};
 	nsh_core::element::modal()
 		.animation(|| {
 			if reduced() { nsh_core::ModalAnimation::None } else { nsh_core::ModalAnimation::Fade }
@@ -219,56 +260,26 @@ pub(crate) fn dialog(
 			view()
 				.size_full()
 				.items_center()
-				.justify_center()
+				.pt(move || px((nsh_core::element::window().height.0 - available()) * 0.5))
 				.child(
 					view()
 						.absolute()
 						.inset_0()
-						.bg(|| {
-							rgba(if dark() {
-								(settings::canvas() << 8) | 0x52
-							} else {
-								(settings::ink() << 8) | 0x1f
-							})
-						})
+						.bg(|| rgba(if dark() { 0x00000026 } else { 0x00000014 }))
 						.on_press(close),
 				)
 				.child(
-					view()
-						.w(move || {
-							px((nsh_core::element::window().width.0 - 48.).min(
-								if matches!(size, Dialog::Palette | Dialog::Notice) {
-									544.
-								} else {
-									1000.
-								},
-							))
-						})
-						.h(move || {
-							let height = nsh_core::element::window().height.0;
-							px((height - 72.).min(match size {
-								Dialog::Settings | Dialog::Report => 720.,
-								Dialog::Catalog => (height * 0.62).clamp(352., 480.),
-								Dialog::Palette => 420.,
-								Dialog::Notice => 200.,
-							}))
-						})
-						.rounded(px(radius))
-						.overflow_hidden()
-						.child(dynamic(move || {
-							material(
-								view().absolute().inset_0().rounded(px(radius)),
-								settings::overlay_material(),
-								settings::overlay_clear_glass(),
-							)
-						}))
+					Overlay::Dialog
+						.view()
+						.w(move || px((nsh_core::element::window().width.0 - 48.).min(width)))
+						.h(move || px(search.map_or_else(available, |h| available().min(h.get()))))
 						.child(
 							view()
-								.absolute()
-								.inset_0()
-								.bg(|| rgba(settings::palette().dialog_tint)),
-						)
-						.child(content),
+								.size_full()
+								.rounded(px(Overlay::Dialog.radius()))
+								.overflow_hidden()
+								.child(content),
+						),
 				),
 		)
 }
@@ -342,22 +353,21 @@ fn navigation(
 	hovering: Signal<bool>,
 	left: impl Fn() -> f32 + Copy + 'static,
 ) -> View {
-	view()
+	overlay::floating_panel(move || finish.get())
 		.absolute()
 		.top(px(4.))
 		.bottom(px(8.))
 		.left(px(8.))
-		.rounded(px(16.))
+		.rounded(px(Overlay::Panel.radius()))
 		.w(move || px(sidebar_width.get()))
 		.overflow_hidden()
 		.on_mouse_up(|_: &MouseEvent| panes::focus(Some(Pane::Navigation)))
 		.on_mouse_enter(move |_: &MouseEvent| hovering.set(true))
 		.on_mouse_leave(move |_: &MouseEvent| hovering.set(false))
 		.child(dynamic(move || {
-			let overlay = finish.get();
-			let v = view().absolute().inset_0().rounded(px(16.));
-			if overlay {
-				material(v, settings::overlay_material(), settings::overlay_clear_glass())
+			let v = view().absolute().inset_0().rounded(px(Overlay::Panel.radius()));
+			if finish.get() {
+				overlay::backdrop(v)
 			} else {
 				v.bg(rgba(if dark() { 0xffffff07 } else { 0x38405109 }))
 			}
@@ -413,6 +423,8 @@ fn shell(client: Client) -> View {
 			&& panels.get().show_right
 			&& !(forced && panels.get().right_slot(width(), docked.get()) == 0.)
 	});
+
+	timeline::install_outline();
 	work::overview::install(client, right);
 	let right_slot =
 		computed(
@@ -456,7 +468,7 @@ fn shell(client: Client) -> View {
 		client.snapshot.with(Option::is_none)
 			&& (client.connecting.get() || client.connected.get())
 			&& client.connection_error.with(Option::is_none)
-			&& client.alert.with(Option::is_none)
+			&& client.workspace_issue.with(Option::is_none)
 	});
 	let content = destination(client, left_space, right_space);
 	let collaboration = inspector(client, right, right_slot, right_width);
@@ -505,7 +517,6 @@ fn destination(client: Client, left_space: Memo<f32>, right_space: Memo<f32>) ->
 		.min_w_0()
 		.ml(move || px(left_space.get()))
 		.mr(move || px(right_space.get()))
-		.child(alerts(client))
 		.child(when(
 			move || client.surface.get() != Section::Chat && composer::voice::in_background(client),
 			move || composer::voice::background_controls(client),
@@ -534,13 +545,13 @@ fn inspector(
 	let panels = global::<Panels>();
 	let width = move || nsh_core::element::window().width.0;
 	let finish = floating_finish(right, move || right_slot.get() == 0., right_width, 0.);
-	view()
+	overlay::floating_panel(move || finish.get())
 		.absolute()
 		.top(px(4.))
 		.bottom(px(8.))
 		.right(px(8.))
 		.w(move || px(right_width.get()))
-		.rounded(px(16.))
+		.rounded(px(Overlay::Panel.radius()))
 		.overflow_hidden()
 		.child(when(
 			move || right.get() || right_width.get() > 0.,
@@ -549,13 +560,10 @@ fn inspector(
 					.h_full()
 					.w(move || px(panels.get().overview_width(width())))
 					.child(dynamic(move || {
-						let surface = view().absolute().inset_0().rounded(px(16.));
+						let surface =
+							view().absolute().inset_0().rounded(px(Overlay::Panel.radius()));
 						if finish.get() {
-							material(
-								surface,
-								settings::overlay_material(),
-								settings::overlay_clear_glass(),
-							)
+							overlay::backdrop(surface)
 						} else {
 							surface.bg(rgba(if dark() { 0xffffff09 } else { 0x38405109 }))
 						}
@@ -567,41 +575,39 @@ fn inspector(
 }
 
 fn backdrop() -> View {
-	view()
-		.absolute()
-		.inset_0()
-		.child(dynamic(|| {
+	view().absolute().inset_0().child(dynamic(|| {
+		let base = view().absolute().inset_0();
+		let kind = settings::window_material();
+
+		if kind == Material::LiquidGlass {
+			return material(base, kind, settings::clear_glass())
+				.glass_tint_color(settings::window_tint);
+		}
+
+		let colors = settings::palette();
+		let tint = rgba(colors.shell_material);
+
+		if kind == Material::Thin {
 			let mut backdrop = MacOsBackdrop::default();
-			backdrop.material = MacOsBackdropMaterial::WindowBackground;
+
+			backdrop.material = MacOsBackdropMaterial::Sidebar;
 			backdrop.blending = MacOsBackdropBlending::BehindWindow;
-			let v = view().absolute().inset_0();
-			match settings::window_material() {
-				Material::LiquidGlass =>
-					v.backdrop_blur(px(20.)).glass_effect(if settings::clear_glass() {
-						GlassEffect::Clear
-					} else {
-						GlassEffect::Regular
-					}),
-				Material::Thin => {
-					backdrop.material = MacOsBackdropMaterial::Sidebar;
-					v.macos_backdrop(Some(backdrop))
-				},
-				Material::ClassicGlass => classic(0),
-			}
-		}))
-		.child(view().absolute().inset_0().bg(|| {
-			let colors = settings::palette();
-			let tint = rgba(colors.shell_material);
-			match settings::window_material() {
-				Material::Thin => rgb(colors.canvas).blend(tint),
-				// NSGlassEffectView supplies the backdrop. Only tint the
-				// glass, keeping the reading plane and control ink separate.
-				Material::LiquidGlass if !dark() && !settings::clear_glass() => tint.alpha(0.57),
-				_ if dark() && colors.canvas == 0x141a24 => rgba(0x1b2231b0),
-				_ if dark() => tint.alpha(0.69),
-				_ => tint.alpha(0.35),
-			}
-		}))
+
+			return base
+				.macos_backdrop(Some(backdrop))
+				.child(view().absolute().inset_0().bg(rgb(colors.canvas).blend(tint)));
+		}
+
+		base.child(classic(0)).child(view().absolute().inset_0().bg(
+			if dark() && colors.canvas == 0x141a24 {
+				rgba(0x1b2231b0)
+			} else if dark() {
+				tint.alpha(0.69)
+			} else {
+				tint.alpha(0.35)
+			},
+		))
+	}))
 }
 
 fn work_progress(
@@ -663,6 +669,7 @@ fn split(client: Client, section: Section, left: Memo<f32>, right: Memo<f32>) ->
 		.flex_1()
 		.min_w_0()
 		.min_h_0()
+		.rounded(px(16.))
 		.overflow_hidden()
 		.bg(|| {
 			let colors = settings::palette();
@@ -671,7 +678,8 @@ fn split(client: Client, section: Section, left: Memo<f32>, right: Memo<f32>) ->
 					rgba(colors.content_material),
 				Material::Thin if dark() => rgba(0xffffff06),
 				Material::Thin => rgba(colors.surface_overlay_material).alpha(0.69),
-				_ => rgba(colors.agent_chat_overlay).alpha(0.055),
+				Material::LiquidGlass => rgba(0),
+				Material::ClassicGlass => rgba(colors.agent_chat_overlay).alpha(14. / 255.),
 			}
 		})
 		.on_layout(move |bounds: &Bounds<Points>| available.set(bounds.size.height.0))
@@ -752,40 +760,69 @@ fn split(client: Client, section: Section, left: Memo<f32>, right: Memo<f32>) ->
 		)
 }
 
-fn tile(name: &'static str, label: &'static str, click: impl Fn() + 'static) -> View {
-	let size = if matches!(name, "sidebar" | "graph" | "agents") { 20. } else { 16. };
+pub(crate) fn toolbar_menu(label: &'static str, open: Signal<bool>) -> View {
+	toolbar_icon(label, move || open.get())
+		.tooltip(overlay::trigger_hint(label, move || open.get()))
+}
+
+pub(crate) fn toolbar_button(
+	label: &'static str,
+	selected: impl Fn() -> bool + Copy + 'static,
+) -> View {
+	toolbar_icon(label, selected).tooltip(overlay::hint(label))
+}
+
+fn toolbar_icon(label: &'static str, selected: impl Fn() -> bool + Copy + 'static) -> View {
 	view()
-		.w(px(24.))
-		.h(px(24.))
+		.flex_none()
+		.size(px(24.))
 		.items_center()
 		.justify_center()
 		.role(AccessibilityRole::Button)
 		.label(label)
 		.focusable(true)
-		.tooltip(view().px(px(8.)).py(px(6.)).child(text(label).text_size(px(12.))))
 		.cursor_pointer()
 		.rounded(px(5.))
 		.transition_colors()
 		.duration(motion)
 		.ease_out()
-		.hover(|v| v.bg(rgba(0x8897ad35)))
-		.focus_visible(|v| v.bg(rgba(0x719bdf60)))
-		.child(dynamic(move || icon(name, size, settings::muted)))
+		.bg(move || rgba(if selected() { settings::accent_fill(0x24) } else { 0 }))
+		.hover(|s| {
+			s.bg(move || {
+				rgba(if selected() {
+					settings::accent_fill(0x38)
+				} else {
+					settings::palette().pressed_fill()
+				})
+			})
+		})
+		.active(|s| s.bg(|| rgba(settings::accent_fill(0x4a))))
+		.focus_visible(|s| s.bg(|| rgba(settings::accent_fill(0x48))))
+}
+
+pub(crate) fn tile(
+	name: &'static str,
+	label: &'static str,
+	selected: impl Fn() -> bool + Copy + 'static,
+	click: impl Fn() + 'static,
+) -> View {
+	let size = match name {
+		"sidebar" | "graph" | "agents" => 20.,
+		"bell-quiet" | "bell-quiet-on" => 18.,
+		_ => 16.,
+	};
+
+	toolbar_button(label, selected)
+		.child(icon(
+			name,
+			size,
+			move || if selected() { settings::accent() } else { settings::muted() },
+		))
 		.on_press(click)
 }
 
 fn group() -> View {
-	view()
-		.h(px(28.))
-		.flex_none()
-		.flex_row()
-		.items_center()
-		.px(px(4.))
-		.gap(px(4.))
-		.rounded(px(8.))
-		.bg(|| rgb(settings::palette().topbar_material >> 8))
-		.border(px(1.))
-		.border_color(|| rgba(if dark() { 0xffffff12 } else { 0x00000012 }))
+	view().h(px(28.)).flex_none().flex_row().items_center().px(px(5.)).gap(px(4.))
 }
 
 pub(crate) fn panel_surface(client: Client) {
@@ -798,6 +835,29 @@ pub(crate) fn panel_surface(client: Client) {
 
 pub(crate) fn reveal_work() {
 	global::<Panels>().update(|p| p.dock_expanded = false);
+}
+
+/// A floating inspector must not cover the native request the user just opened.
+pub(crate) fn reveal_request(client: Client, chat: String) {
+	let width = nsh_core::element::window().width.0;
+	nsh_core::prelude::batch(|| {
+		client.open(chat);
+		panes::select_surface(false);
+		global::<NarrowPreview>().set(NarrowPreview(false));
+		global::<Panels>().update(|p| {
+			p.dock_expanded = false;
+			if p.right_slot(width, false) == 0. {
+				p.show_right = false;
+			}
+		});
+	});
+}
+
+pub(crate) fn reveal_pending(in_work: bool) {
+	panes::select_surface(in_work);
+	work::reset_inspector();
+	reveal_work();
+	examine_graph();
 }
 
 pub(crate) fn toggle_overview(client: Client) {
@@ -851,7 +911,7 @@ fn header(client: Client, toggle: impl Fn() + 'static) -> View {
 	let navigation = move || !chat_expanded() && !client.compact.get();
 	let graph = move || !chat_expanded() && panels.get().show_bottom;
 	let collaboration = move || !chat_expanded() && panels.get().show_right;
-	let selected = || rgba(if dark() { 0xffffff0c } else { 0x0000000c });
+
 	view()
 		.h(px(40.))
 		.flex_none()
@@ -863,24 +923,22 @@ fn header(client: Client, toggle: impl Fn() + 'static) -> View {
 		.z_index(20)
 		.child(
 			group()
-				.pl(px(78.))
+				.pl(px(79.))
 				.gap(px(0.))
 				.child(
-					tile("sidebar", "Toggle sidebar", toggle)
+					tile("sidebar", "Toggle sidebar", navigation, toggle)
 						.mr(px(6.))
 						.accessibility_state(move || AccessibilityState {
 							expanded: Some(navigation()),
 							..Default::default()
-						})
-						.bg(move || if navigation() { selected() } else { rgba(0) })
-						.opacity(move || if navigation() { 1_f32 } else { 0.55 }),
+						}),
 				)
 				.child(
-					tile("back", "Back", move || client.travel(false))
+					tile("back", "Back", || false, move || client.travel(false))
 						.opacity(move || if client.back_available() { 1. } else { 0.25_f32 }),
 				)
 				.child(
-					tile("forward", "Forward", move || client.travel(true))
+					tile("forward", "Forward", || false, move || client.travel(true))
 						.opacity(enabled(client.can_forward)),
 				),
 		)
@@ -896,104 +954,89 @@ fn header(client: Client, toggle: impl Fn() + 'static) -> View {
 		.child(
 			group()
 				.child(
-					tile("graph", "Toggle Agents Dock (⌘J)", move || toggle_dock(client))
+					tile("graph", "Toggle Agents Dock (⌘J)", graph, move || toggle_dock(client))
 						.accessibility_state(move || AccessibilityState {
 							expanded: Some(graph()),
 							..Default::default()
-						})
-						.bg(move || if graph() { selected() } else { rgba(0) })
-						.opacity(move || if graph() { 1_f32 } else { 0.65 }),
+						}),
 				)
 				.child(
-					tile("agents", "Up next (⌘B)", move || toggle_overview(client))
-						.accessibility_state(move || AccessibilityState {
-							expanded: Some(collaboration()),
-							..Default::default()
-						})
-						.bg(move || if collaboration() { selected() } else { rgba(0) })
-						.opacity(move || if collaboration() { 1_f32 } else { 0.65 }),
+					tile("agents", "Toggle overview (⌘B)", collaboration, move || {
+						toggle_overview(client)
+					})
+					.accessibility_state(move || AccessibilityState {
+						expanded: Some(collaboration()),
+						..Default::default()
+					}),
 				)
 				.child(view().w(px(1.)).h(px(12.)).bg(|| rgba(settings::ink() << 8 | 0x29)))
 				.child(islands::status::panel(client, status))
-				.child(tile("settings", "Open settings", move || {
-					if matches!(
-						client.section.get_untracked(),
-						Section::Settings | Section::Accounts
-					) {
-						close_settings(client)
-					} else {
-						settings::open_general(client)
-					}
-				})),
+				.child(tile(
+					"settings",
+					"Open settings",
+					move || is_settings(client.section.get()),
+					move || {
+						if is_settings(client.section.get_untracked()) {
+							close_settings(client)
+						} else {
+							settings::open_general(client)
+						}
+					},
+				)),
 		)
 }
 
-fn alerts(client: Client) -> impl IntoElement {
-	dynamic(move || {
-		let offline = client.connection_error.get();
-		let Some(message) = offline.clone().or_else(|| client.alert.get()) else {
-			let Some(notice) = client.confirmed_input.get() else { return view() };
-			// Expire only the visible confirmation. NSH cancels the timer when the
-			// banner is dismissed, replaced, or the conversation opens.
-			nsh_core::prelude::set_timeout(std::time::Duration::from_secs(8), move || {
-				client.confirmed_input.set(None);
-			});
-			let work = notice.work;
-			let mut row = view()
-				.flex_none()
-				.flex_row()
-				.items_center()
-				.justify_center()
-				.gap(px(8.))
-				.p(px(6.))
-				.child(
-					text("Delivery confirmed.")
-						.text_size(px(12.))
-						.text_color(|| rgb(settings::ink())),
-				);
-			if client.selected.get().is_none() {
-				row = row.child(
-					view()
-						.role(AccessibilityRole::Button)
-						.focusable(true)
-						.cursor_pointer()
-						.label("Open conversation")
-						.child(
-							text("Open conversation")
-								.text_size(px(12.))
-								.text_color(|| rgb(settings::accent())),
-						)
-						.on_press(move || client.open(work.clone())),
-				);
+#[cfg(test)]
+mod tests {
+	use nsh_core::{
+		ApproxTextEngine, Core, MountItem,
+		element::Root,
+		prelude::{self, Component, IntoElement, NoEvent, ParentElement, Scope},
+	};
+
+	use crate::{settings::Material, workspace};
+
+	#[test]
+	fn toolbar_groups_leave_the_window_visible_behind_unselected_buttons() {
+		struct Toolbar;
+
+		impl Component for Toolbar {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				workspace::group()
+					.child(workspace::toolbar_button("Back", || false))
+					.child(workspace::toolbar_button("Dock", || true))
 			}
-			return row.child(tile("close", "Dismiss confirmation", move || {
-				client.confirmed_input.set(None)
-			}));
-		};
-		let recovery = startup::recovery(&message);
-		let mut banner = view()
-			.flex_none()
-			.flex_row()
-			.items_center()
-			.gap(px(8.))
-			.m(px(8.))
-			.p(px(8.))
-			.rounded(px(10.))
-			.bg(rgba(0xf3894c23))
-			.child(text(message).selectable(true).flex_1().text_size(px(12.)));
-		if offline.is_some() {
-			banner = banner.child(
-				view()
-					.role(AccessibilityRole::Button)
-					.focusable(true)
-					.cursor_pointer()
-					.label(recovery.label)
-					.child(text(recovery.label).text_size(px(12.)))
-					.on_press(move || client.connect(recovery.install)),
-			);
-		} else {
-			banner = banner.child(tile("close", "Dismiss error", move || client.alert.set(None)))
 		}
-		banner
-	})
+
+		let mut core =
+			Core::new(ApproxTextEngine, prelude::size(prelude::px(480.), prelude::px(40.)));
+
+		core.mount_root(&Root::new::<Toolbar>(|| ()));
+
+		let frame = core.commit().expect("toolbar");
+		let fills = frame
+			.items
+			.iter()
+			.filter_map(|item| match item {
+				MountItem::ViewStyle { style, .. } if style.background_color.0 & 0xff != 0 =>
+					Some(style.background_color.0),
+				_ => None,
+			})
+			.collect::<Vec<_>>();
+
+		assert_eq!(fills.len(), 1, "Only the selected button has a background.");
+		assert!(fills[0] & 0xff < 0xff);
+	}
+
+	#[test]
+	fn glass_keeps_the_workspace_opaque_with_either_style() {
+		assert_eq!(workspace::window_attributes(Material::LiquidGlass).transparent, Some(false));
+
+		for kind in [Material::ClassicGlass, Material::Thin] {
+			assert_eq!(workspace::window_attributes(kind).transparent, Some(true));
+		}
+	}
 }

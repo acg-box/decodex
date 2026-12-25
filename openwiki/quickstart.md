@@ -5,7 +5,7 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-24T05:18:06.183Z
+    at: 2026-12-25T14:37:43.541Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -13,6 +13,10 @@ sources:
     resource: repo://apps/decodex-client/examples/workspace.rs
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-7569f1e88ffea82b376e4fbf
+    resource: repo://apps/decodex-client/src/composer/welcome.rs
+  - id: openwiki-source-6cd357ac4689faa2d8166501
+    resource: repo://apps/decodex-client/src/islands/status.rs
   - id: openwiki-source-82eabf80f5f4afad5a926220
     resource: repo://apps/decodex-client/src/main.rs
   - id: openwiki-source-11b45efed81072ca9b970974
@@ -121,7 +125,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-24T03:37:01.750Z" }
+generated: { by: "codex", at: "2026-12-25T03:33:24.215Z" }
 ---
 
 # OpenWiki quickstart
@@ -132,15 +136,17 @@ Start with the [product direction](decisions/product-direction.md) and [desktop 
 
 A Project groups related work. Each Work records an outcome, requirements and evidence. An Agent can own multiple outcomes. Codex runs the conversation. Use the personal Assistant to follow the status you have shared and the decisions that need your attention.
 
-Open **Work** in the sidebar and choose **New Work…** to record a goal and completion criteria. Saving it does not launch an Agent. To keep a finished answer, press Command-K and choose **Save last response as Work…**. In Work, check results, add a dependency or plan a later review. To compare a change with the previous method, use **Test a change…** in Review history. See [Review and reuse Work](workflows/work-review-and-reuse.md).
+Open **Work** in the sidebar and choose **New Work…** to record a goal and completion criteria. Saving it does not launch an Agent. In Work, check results, add a dependency or plan a later review. To compare a change with the previous method, use **Test a change…** in Review history. See [Review and reuse Work](workflows/work-review-and-reuse.md).
 
-For several connected goals, use **Plan with Assistant…**. Review the proposal in **Up next**. Save it for later or start assignments. Open **Map** in Work to see required dependencies.
+For several connected goals, use **Plan with Assistant…**. Review the proposal in the right sidebar. Save it for later or start assignments. Open **Map** in Work to see required dependencies.
 
 ## Memory, collaboration and usage views
 
 Use **Settings > Components** for managed components. The bundled app probes the local service first and checks Codex before launching a missing service. Use **Settings > Agents** for native context preferences and **Settings > General** for the app version and update action.
 
-Open **Up next** (Command-B) for decisions and reviews. Inspect a waiting task to see its prerequisite. Choose **Agent messages** for requests and exchanges. Open the owning conversation to reply.
+Press Command-B for decisions and reviews. Find **Needs you** in **Overview** for a chat or **Up next** for Work. Use the bell to [see all pending items or turn on Quiet mode](architecture/desktop-workspace.md#decisions-and-deliveries). Clearing a reminder leaves the decision open. Inspect a waiting task to see its prerequisite. Choose **Agent messages** for requests and exchanges. Open the owning conversation to reply.
+
+Use **Chat outline** to return to a question. The highlighted question identifies the reply you can reuse. **Quote reply** adds the answer to your message draft. When an eligible Agent owns the thread, choose **Save as Work…** to review the answer and goal before saving. Command-K offers the same action for the selected reply.
 
 Open the [Agents Dock](architecture/desktop-workspace.md#information-hierarchy) (Command-J) to see who is involved. Inspect a connection to read the original activity and, when available, the latest reply. Turn metrics describe a reply. The menu bar shows daily account activity.
 
@@ -154,7 +160,7 @@ A top-level source tab reads **Main** or **Assistant**. A delegated conversation
 
 ## Find and reconnect
 
-Command-K opens search and commands. Command-F searches the conversation. **Search earlier activity** can extend the current page. On a connection error, read the selectable message before retrying. A new provider default applies to new conversations. An existing conversation retains its configured provider.
+Command-K opens search and commands. Command-F searches the conversation. **Search earlier activity** can extend the current page. If you lose the connection, open the bell to copy the message or retry. Before the first workspace loads, use the recovery action on the opening screen. A new provider default applies to new conversations. An existing conversation retains its configured provider.
 
 ## Side chat from an earlier message
 
@@ -191,7 +197,7 @@ Each completed reply keeps its copy control. Use **Ask in side chat** on an elig
 ## Current boundaries
 
 - The NSH client and CLI use the local protocol. The bundle includes `decodex` for `decodex serve`.
-- The local formats are protocol 4.37, SQLite schema 64 and desktop draft format 12. Startup verifies the current layout. See [Local database operations](operations/local-database.md) for the separate offline copy check.
+- The local formats are protocol 4.38, SQLite schema 64 and desktop draft format 12. Startup verifies the current layout. See [Local database operations](operations/local-database.md) for the separate offline copy check.
 - All verified plans use the same account controls. OAuth and imported PAT credentials retain native identity, quota and entitlement checks. Decodex excludes organization administration. See [Accounts](operations/accounts-and-routing.md).
 - The service verifies the shared sign-in before it confirms a switch. A deferred switch waits for Codex clients to exit and can be cancelled by request ID. Decodex selects accounts for new conversations separately. Same-account refresh adopts a valid non-older native winner instead of restoring a losing token.
 - Unknown submission outcomes require exact receipts or native history. They do not authorize replay. Unavailable conversations keep readable history.

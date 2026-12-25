@@ -5,29 +5,12 @@ use crate::{
 	workspace,
 };
 use nsh_core::prelude::{
-	AccessibilityRole, Accessible, FontWeight, Interactive, Painter, ParentElement, PointerEvents,
-	Signal, Styled, View, canvas, computed, dynamic, px, rgb, rgba, text, view, when,
+	FontWeight, Interactive, Painter, ParentElement, PointerEvents, Signal, Styled, View, canvas,
+	computed, dynamic, px, rgb, rgba, text, view, when,
 };
 
 pub(in crate::work) fn button(label: &'static str, click: impl Fn() + 'static) -> View {
-	view()
-		.flex_none()
-		.size(px(24.))
-		.items_center()
-		.justify_center()
-		.role(AccessibilityRole::Button)
-		.label(label)
-		.focusable(true)
-		.tooltip(view().px(px(8.)).py(px(6.)).child(text(label).text_size(px(12.))))
-		.cursor_pointer()
-		.rounded(px(5.))
-		.transition_colors()
-		.duration(|| if settings::reduced_motion() { 0. } else { 120_f32 })
-		.ease_out()
-		.hover(|s| s.bg(rgba(0x8897ad35)))
-		.active(|s| s.bg(rgba(0x8090ab44)))
-		.focus_visible(|s| s.bg(rgba(0x719bdf60)))
-		.on_press(click)
+	workspace::toolbar_button(label, || false).on_press(click)
 }
 fn tile(name: &'static str, label: &'static str, click: impl Fn() + 'static) -> View {
 	button(label, click).child(dynamic(move || icon(name, 14., muted)))

@@ -479,13 +479,7 @@ pub(crate) fn heading() -> View {
 		.role(AccessibilityRole::Button)
 		.label("Open Decodex")
 		.focusable(true)
-		.tooltip(
-			view()
-				.rounded(px(5.))
-				.p(px(6.))
-				.bg(rgb(0x252733))
-				.child(text("Open Decodex").text_size(px(11.)).text_color(rgb(0xffffff))),
-		)
+		.tooltip(crate::overlay::hint("Open Decodex"))
 		.rounded(px(5.))
 		.hover(|style| style.bg(rgba(if dark { 0xffffff14 } else { 0x2619300e })))
 		.focus_visible(|style| style.bg(rgba(0x719ada60)))
@@ -679,6 +673,14 @@ mod tests {
 			}
 		}
 		let popup = window.expect("NSH status popup");
+		assert!(
+			opened.items.iter().any(|item| matches!(item,
+				MountItem::ViewStyle {style, ..} if style.border_radius == px(16.)
+					&& style.glass_effect == nsh_core::GlassEffect::Regular
+					&& style.effects.as_ref().is_some_and(|e| !e.box_shadows.is_empty())
+			)),
+			"menu bar uses the panel geometry with its own glass"
+		);
 		assert!(
 			height.is_some_and(|h| h > px(40.) && h <= px(800. - SCREEN_MARGIN)),
 			"height {height:?}"

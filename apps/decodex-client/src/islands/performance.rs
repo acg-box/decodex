@@ -1,11 +1,15 @@
 //! NSH reports the app's presented frames. Host counters have distinct process and system scopes.
-use std::time::{Duration, Instant};
+use std::{
+	f32::consts::TAU,
+	time::{Duration, Instant},
+};
 
 use nsh_core::{
 	element::{Lifecycle, PerfStats},
 	prelude::{
-		FpsMode, Signal, cleanup, computed, effect, fps_enabled, lifecycle, perf_stats,
-		set_fps_enabled, set_fps_mode, signal, spawn, timer, untracked,
+		self, AccessibilityRole, Accessible, FpsMode, IntoElement, Painter, Signal, Styled,
+		cleanup, computed, effect, fps_enabled, lifecycle, perf_stats, set_fps_enabled,
+		set_fps_mode, signal, spawn, timer, untracked,
 	},
 };
 
@@ -16,7 +20,7 @@ pub(super) struct Readout {
 	pub(super) summary: String,
 	pub(super) rows: Vec<(&'static str, String)>,
 	/// Recent FPS divided by the corresponding measured display refresh rate.
-	pub(super) history: Vec<f32>,
+	pub(super) history: Vec<(Instant, f32)>,
 }
 
 impl Readout {
@@ -50,11 +54,66 @@ impl Readout {
 			if self.history.len() == 30 {
 				self.history.remove(0);
 			}
-			self.history.push((fps / hz).min(1.));
+
+			let now = Instant::now();
+
+			if self
+				.history
+				.last()
+				.is_some_and(|&(at, _)| now.duration_since(at) > Duration::from_secs(2))
+			{
+				self.history.clear();
+			}
+
+			self.history.push((now, (fps / hz).min(1.)));
 		} else {
 			self.history.clear();
 		}
 	}
+}
+
+// Keep one time scale from the first sample. Redraw with the measurement,
+// without a frame loop that would change the very rate we are measuring.
+fn points(history: &[(Instant, f32)], width: f32) -> Vec<(f32, f32)> {
+	let Some(&(end, _)) = history.last() else { return Vec::new() };
+
+	history
+		.iter()
+		.map(|&(at, value)| {
+			let x = 2. + (width - 4.) * (1. - end.duration_since(at).as_secs_f32() / 16.);
+
+			(x, 22. - 20. * value)
+		})
+		.filter(|&(x, _)| x >= 0.)
+		.collect()
+}
+
+pub(super) fn sparkline(history: &[(Instant, f32)], width: f32) -> impl IntoElement {
+	let samples = points(history, width);
+
+	prelude::canvas(move || {
+		let color = prelude::rgb(crate::settings::accent());
+		let Some(&(mut x, mut y)) = samples.first() else { return Painter::new() };
+		let mut path =
+			Painter::new().stroke_color(color).line_width(1.8).begin_path().move_to(x, y);
+
+		for &(u, v) in &samples[1..] {
+			let mid = prelude::px((x + u) * 0.5);
+
+			path = path.bezier_curve_to(
+				prelude::point(mid, prelude::px(y)),
+				prelude::point(mid, prelude::px(v)),
+				prelude::point(prelude::px(u), prelude::px(v)),
+			);
+			(x, y) = (u, v);
+		}
+
+		path.stroke().begin_path().fill_color(color).arc(x, y, 2., 0., TAU).fill()
+	})
+	.w_full()
+	.h(prelude::px(24.))
+	.role(AccessibilityRole::Image)
+	.label("Recent frame rate relative to display refresh")
 }
 
 pub(super) fn observe(client: Client) -> Signal<Readout> {
@@ -82,7 +141,11 @@ pub(super) fn observe(client: Client) -> Signal<Readout> {
 				let current = process_usage();
 				let cpu = current.zip(previous).and_then(|((now, used, _), (then, old, _))| {
 					let elapsed = now.duration_since(then).as_secs_f64();
-					(elapsed > 0. && used >= old).then(|| 100. * (used - old) / elapsed)
+					if elapsed > 0. && used >= old {
+						Some(100. * (used - old) / elapsed)
+					} else {
+						None
+					}
 				});
 				previous = current;
 				let mut next = value.get_untracked();
@@ -195,6 +258,16 @@ mod host {
 #[cfg(test)]
 mod tests {
 	use super::{PerfStats, Readout};
+	use std::time::{Duration, Instant};
+
+	#[test]
+	fn sparkline_uses_elapsed_time_and_does_not_stretch_short_history() {
+		let now = Instant::now();
+		let history =
+			[(now - Duration::from_secs(17), 1.), (now - Duration::from_secs(4), 0.5), (now, 1.)];
+
+		assert_eq!(super::points(&history, 164.), [(122., 12.), (162., 2.)]);
+	}
 
 	#[test]
 	fn idle_is_distinct_from_missing() {
@@ -208,7 +281,7 @@ mod tests {
 		assert_eq!(value.summary, "0 FPS");
 		assert_eq!(value.rows[1].1, "0%");
 		assert_eq!(value.rows[5].1, "—");
-		assert_eq!(value.history, [0.]);
+		assert_eq!(value.history[0].1, 0.);
 	}
 
 	#[test]
@@ -223,7 +296,13 @@ mod tests {
 		stats.refresh_rate = Some(60.);
 		value.record(Some(stats), None, None, None);
 		assert_eq!(value.history.len(), 30);
-		assert_eq!(value.history[28..], [0.5, 1.]);
+		assert_eq!((value.history[28].1, value.history[29].1), (0.5, 1.));
+
+		value.history.last_mut().unwrap().0 -= std::time::Duration::from_secs(5);
+
+		value.record(Some(stats), None, None, None);
+
+		assert_eq!(value.history.len(), 1);
 		stats.refresh_rate = None;
 		value.record(Some(stats), None, None, None);
 		assert!(value.history.is_empty());

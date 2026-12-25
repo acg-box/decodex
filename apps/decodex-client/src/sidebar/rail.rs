@@ -121,9 +121,10 @@ fn pulse<T: Element>(glyph: T, period: f32, shift: f32, depth: f32) -> T {
 
 pub(super) fn initial_ink(status: &str) -> u32 {
 	match status {
-		"Running" | "Starting" | "Result ready" => settings::palette().status_info,
-		"Permission needed" | "Answer needed" | "Needs attention" | "Needs you" | "Blocked" =>
-			settings::palette().status_warning,
+		"Running" | "Starting" | "Answer requested" | "Result ready" =>
+			settings::palette().status_info,
+		"Permission needed" | "Answer needed" | "Request pending" | "Needs attention"
+		| "Needs you" | "Blocked" => settings::palette().status_warning,
 		"Failed" => settings::palette().status_error,
 		_ => ink(),
 	}
@@ -132,7 +133,7 @@ pub(super) fn initial_ink(status: &str) -> u32 {
 pub(super) fn mark(status: &'static str, reveal: Memo<f32>) -> Option<View> {
 	let color = initial_ink(status);
 	let indicator = match status {
-		"Result ready" => view().size(px(6.)).rounded_full().bg(rgb(color)),
+		"Answer requested" | "Result ready" => view().size(px(6.)).rounded_full().bg(rgb(color)),
 		"Running" | "Starting" =>
 			view().flex_row().items_center().gap(px(1.5)).children((0..3).map(|index| {
 				pulse(
@@ -142,8 +143,9 @@ pub(super) fn mark(status: &'static str, reveal: Memo<f32>) -> Option<View> {
 					0.34,
 				)
 			})),
-		"Permission needed" | "Answer needed" | "Needs attention" | "Needs you" | "Blocked"
-		| "Failed" => view().size(px(6.)).border_1().rounded_full().border_color(rgb(color)),
+		"Permission needed" | "Answer needed" | "Request pending" | "Needs attention"
+		| "Needs you" | "Blocked" | "Failed" =>
+			view().size(px(6.)).border_1().rounded_full().border_color(rgb(color)),
 		_ => return None,
 	};
 	Some(

@@ -113,7 +113,7 @@ pub(super) fn countdown(request: Request, inputs: Vec<Signal<String>>) -> impl I
 				});
 				if running
 					&& request.current()
-					&& client.alert.get_untracked().is_none()
+					&& client.chat_alert.get_untracked().is_none()
 					&& ticking.claim(Instant::now())
 				{
 					if let Ok(action) =

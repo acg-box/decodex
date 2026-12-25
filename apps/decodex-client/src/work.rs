@@ -260,9 +260,9 @@ fn control(name: impl IntoReactive<SharedString>, press: impl Fn() + 'static) ->
 		.px(px(8.))
 		.py(px(4.))
 		.justify_center()
-		.hover(|s| s.bg(rgba(tint())))
-		.focus_visible(|s| s.bg(rgba(0xe49a7038)))
-		.active(|s| s.bg(rgba(0xe49a7048)))
+		.hover(|s| s.bg(|| rgba(crate::settings::palette().hover_fill())))
+		.focus_visible(|s| s.bg(|| rgba(crate::settings::accent_fill(0x38))))
+		.active(|s| s.bg(|| rgba(crate::settings::accent_fill(0x48))))
 		.disabled_style(|s| s.opacity(0.48))
 		.on_press(press)
 }
@@ -297,7 +297,10 @@ fn field(label: &'static str, query: Signal<String>) -> Input {
 		.label(label)
 		.placeholder(label)
 		.value(move || query.get())
-		.on_change(move |value: &str| query.set(value.to_owned()))
+		.on_change(move |value: &str| {
+			crate::islands::status::writing();
+			query.set(value.to_owned())
+		})
 		.px(px(9.))
 		.text_size(px(12.5))
 		.text_color(|| rgb(ink()))
@@ -341,7 +344,13 @@ fn agent_name<'a>(snapshot: &'a AgentSnapshotDto, id: &'a str) -> &'a str {
 }
 
 fn owner_label(snapshot: &AgentSnapshotDto, id: &str) -> String {
-	let name = agent_name(snapshot, id);
+	let name = snapshot
+		.agents
+		.iter()
+		.find(|a| a.id == id)
+		.map(|a| a.name.as_str())
+		.or_else(|| snapshot.work_items.iter().find(|w| w.id == id).map(|w| title(snapshot, w)))
+		.unwrap_or(id);
 	if snapshot.agents.iter().any(|agent| agent.id != id && agent.name == name) {
 		// Use the same display slot as the Agents graph. Commands always use the exact ID.
 		return match snapshot.agent_slots.get(id) {
@@ -422,7 +431,10 @@ fn portfolio(client: Client) -> View {
 							.child(project_menu(client, project_filter))
 							.child(view().flex_1())
 							.child(overview::plans::entry(client))
-							.child(action("New Work…", move || keep::create(client))),
+							.child(when(
+								move || keep::can_create(client),
+								move || action("New Work…", move || keep::create(client)),
+							)),
 					)
 					.child(when(overview::mapping, move || overview::map_panel(client)).otherwise(
 						move || {
@@ -545,8 +557,8 @@ fn filter_menu(
 		.px(px(8.))
 		.rounded(px(6.))
 		.bg(rgba(tint()))
-		.hover(|s| s.bg(rgba(0xe49a7024)))
-		.focus_visible(|s| s.bg(rgba(0xe49a7038)))
+		.hover(|s| s.bg(|| rgba(crate::settings::accent_fill(0x24))))
+		.focus_visible(|s| s.bg(|| rgba(crate::settings::accent_fill(0x38))))
 		.flex_row()
 		.gap(px(6.))
 		.items_center()

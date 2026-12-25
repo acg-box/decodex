@@ -15,6 +15,7 @@ mod pages;
 mod process;
 pub(crate) use process::{participant_links, read_output};
 mod rail;
+pub(crate) use rail::{Outline, install_outline};
 mod reading;
 pub(crate) use reading::Bookmark;
 mod reveal;
@@ -86,7 +87,7 @@ fn action(label: &'static str) -> View {
 		.border(px(0.5))
 		.border_color(rgba(0))
 		.focus_visible(|style| style.border_color(rgb(crate::settings::accent())))
-		.tooltip(view().px(px(8.)).py(px(5.)).child(text(label).text_size(px(12.))))
+		.tooltip(crate::overlay::hint(label))
 }
 
 pub(crate) fn panel(client: Client, offset: Memo<f32>) -> impl IntoElement {
@@ -190,8 +191,7 @@ fn conversation(
 
 	let cursor = computed(move || saved.with(|saved| saved.cursor.clone()));
 	let (selected_hit, contexts) = find::selected(client, rows, expanded, target, cursor);
-	let away = signal(false);
-	let visible = signal(None);
+	let viewport = rail::Viewport::new();
 	let arrival = cloudlet::Arrival::new(false, move || {
 		client.selected.with(Option::is_some)
 			&& client.history.with(Option::is_none)
@@ -200,6 +200,7 @@ fn conversation(
 			&& !tail.get()
 			&& !voice::live(client)
 			&& client.connection_error.with(Option::is_none)
+			&& client.workspace_issue.with(Option::is_none)
 	});
 	let transcript = list(
 		move || rows.with(Vec::len) + usize::from(tail.get()),
@@ -260,7 +261,7 @@ fn conversation(
 			header(client, &saved.get(), archive)
 		}
 	}));
-	let transcript = reading.attach(transcript, rows, target, visible, away);
+	let transcript = reading.attach(transcript, rows, target, viewport);
 	let original = view()
 		.element_ref(&selected_hit.viewport)
 		.flex_1()
@@ -279,12 +280,12 @@ fn conversation(
 			),
 		)
 		.child(arrival.feedback())
-		.child(rail::navigation(rows, visible, busy, target))
+		.child(rail::navigation(rows, viewport, busy, target, archive.is_none()))
 		.child(when(
 			move || rows.with(Vec::is_empty) && !tail.get() && !voice::live(client),
 			move || dynamic(move || empty(client)),
 		))
-		.child(rail::latest(offset, target, away, busy));
+		.child(rail::latest(offset, target, viewport, busy));
 	contexts.reader(client, rows, offset, original)
 }
 
@@ -655,6 +656,7 @@ fn footer_actions(
 		.label(move || if copied.get() { "Copied" } else { label })
 		.on_press(move || {
 			let value = value();
+			let report = client.chat_reporter();
 			spawn(async move {
 				match set_clipboard_text(value).await {
 					ClipboardWrite::Written => {
@@ -662,7 +664,7 @@ fn footer_actions(
 						set_timeout(Duration::from_millis(1200), move || copied.set(false));
 					},
 					ClipboardWrite::Failed =>
-						client.error("Could not copy the response. Try again.".into()),
+						report("Could not copy the response. Try again.".into()),
 					ClipboardWrite::Requested => {},
 				}
 			});

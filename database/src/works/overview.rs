@@ -1,7 +1,8 @@
 //! Apply the viewer and the current assignment before ranking, searching or paging Work.
 use decodex_core::work::{
 	WORK_MAP_LINK_LIMIT, Work, WorkCard, WorkDependency, WorkMap, WorkMapQuery, WorkNext,
-	WorkNotice, WorkPage, WorkPortfolio, WorkQuery, WorkRequirements, WorkScope, WorkStatus,
+	WorkNotice, WorkNoticeKind, WorkPage, WorkPortfolio, WorkQuery, WorkRequirements, WorkScope,
+	WorkStatus,
 };
 use rusqlite::{Connection, params};
 
@@ -32,6 +33,10 @@ impl SqliteStore {
 			let proposals = super::plans::pending(&tx, &query)?;
 			let mut map = WorkMap { page, proposals, ..WorkMap::default() };
 			if let WorkScope::Plan(id) = &query.scope
+				&& map.page.works.is_empty()
+			{
+				map.draft = super::plans::draft(&tx, id)?;
+			} else if let WorkScope::Plan(id) = &query.scope
 				&& map
 					.page
 					.works
@@ -93,42 +98,87 @@ impl SqliteStore {
 		self.run(move |c| page(c, &query, Viewer::Assistant(&actor), None)).await
 	}
 
-	/// Read local navigation targets, calendar day and change counter without evidence bodies.
+	/// Read the current targets in the same transaction as their refresh watermark.
 	pub async fn work_status(&self) -> Result<WorkStatus, StoreError> {
 		self.run(|c| {
-            c.query_row(
-                "SELECT rev.value,d.work_id,d.rowid,review.work_id,review.sequence,date('now','localtime'),pending.work_id,pending.sequence,
-                    (SELECT min(cmd.rowid) FROM work_plans draft JOIN work_commands cmd ON cmd.id=draft.command_id WHERE draft.state='draft')
-                 FROM (SELECT coalesce(max(rowid),0) AS value FROM work_commands) rev
-                 LEFT JOIN work_decisions d ON d.rowid=(
-                    SELECT q.rowid FROM work_decisions q JOIN works w ON w.id=q.work_id
-                    WHERE q.answer IS NULL AND q.requirements_id=w.requirements_id
-                      AND w.state IN ('open','blocked') AND NOT w.user_hold
-                    ORDER BY q.rowid DESC LIMIT 1
-                 )
-                 LEFT JOIN (SELECT work_id,sequence FROM due_work_reviews ORDER BY review_on,sequence LIMIT 1) review ON TRUE
-                 LEFT JOIN (
-                    SELECT i.work_id,l.rowid AS sequence
-                    FROM work_links l JOIN active_work_inputs i ON i.id=l.id JOIN works w ON w.id=i.work_id
-                    WHERE i.status='review' AND NOT w.user_hold AND w.state IN ('open','completed')
-                      AND NOT EXISTS (
-                        SELECT 1 FROM work_decisions q WHERE q.work_id=w.id
-                        AND q.requirements_id=w.requirements_id AND q.answer IS NULL
-                      )
-                    ORDER BY l.rowid LIMIT 1
-                 ) pending ON TRUE",
-                 [],|row|{
-                    let target=|index:usize| -> rusqlite::Result<Option<WorkNotice>> {
-                        Ok(match row.get(index+1)? {
-                            Some(sequence)=>Some(WorkNotice{work_id:row.get(index)?,sequence}),
-                            None=>None
-                        })
-                    };
-                    Ok(WorkStatus{revision:row.get(0)?,decision:target(1)?,review:target(3)?,local_day:row.get(5)?,input:target(6)?,pending_plan:row.get(8)?})
-                },
-            ).map_err(|e|error::sqlite_error(e).into())
-        }).await
+			let tx = c.transaction().map_err(error::sqlite_error)?;
+			let (revision, local_day) = tx
+				.query_row(
+					"SELECT coalesce(max(rowid),0),date('now','localtime') FROM work_commands",
+					[],
+					|row| Ok((row.get(0)?, row.get(1)?)),
+				)
+				.map_err(error::sqlite_error)?;
+			let notices = if revision == 0 { Vec::new() } else { work_notices(&tx)? };
+			tx.commit().map_err(error::sqlite_error)?;
+			Ok(WorkStatus { revision, local_day, notices })
+		})
+		.await
 	}
+}
+
+// Keep one action per destination. A draft has its own namespace. Each
+// replacement question, input check, comparison or acceptance has a new key.
+// Titles, questions, evidence and instructions stay in the on-demand reads.
+fn work_notices(c: &Connection) -> Result<Vec<WorkNotice>, StoreError> {
+	// A receipt can only announce a new acceptance. Read the latest page
+	// here. The scoped map keeps historical deliveries available on demand.
+	const TARGETS: &str = "WITH recent AS (
+		SELECT work_id,requirements_id,command_id FROM work_acceptances ORDER BY rowid DESC LIMIT ?1
+	), targets(kind,target,receipt,version,ordering) AS (
+		SELECT 'decision',d.work_id,d.rowid,'',-d.rowid FROM work_decisions d
+		JOIN works w ON w.id=d.work_id AND w.requirements_id=d.requirements_id
+		WHERE d.answer IS NULL AND w.state IN ('open','blocked') AND NOT w.user_hold
+		UNION ALL
+		SELECT 'plan',p.command_id,c.rowid,'',c.rowid FROM work_plans p
+		JOIN work_commands c ON c.id=p.command_id WHERE p.state='draft'
+		UNION ALL
+		SELECT 'input',i.work_id,l.rowid,json_array(r.rowid,u.rowid,f.rowid),l.rowid
+		FROM work_links l JOIN active_work_inputs i ON i.id=l.id JOIN works w ON w.id=i.work_id
+		JOIN work_requirements r ON r.work_id=i.work_id AND r.id=i.requirements_id
+		JOIN work_requirements u ON u.work_id=i.input_work_id AND u.id=i.input_requirements_id
+		LEFT JOIN work_feedback f ON f.id=i.changed_feedback_id
+		WHERE i.status='review' AND NOT w.user_hold AND w.state IN ('open','completed')
+		UNION ALL
+		SELECT 'review',work_id,sequence,'',review_on FROM due_work_reviews
+		UNION ALL
+		SELECT 'delivery',a.work_id,c.rowid,'',-c.rowid FROM recent a
+		JOIN works w ON w.id=a.work_id AND w.requirements_id=a.requirements_id
+		JOIN work_commands c ON c.id=a.command_id
+		WHERE w.state='completed' AND w.assessment_json IS NOT NULL
+		  AND NOT EXISTS (SELECT 1 FROM active_work_inputs i WHERE i.work_id=w.id
+		      AND i.status IN ('waiting','review'))
+	) SELECT kind,target,receipt,version FROM targets
+	ORDER BY CASE kind WHEN 'decision' THEN 0 WHEN 'plan' THEN 1 WHEN 'input' THEN 2
+		WHEN 'review' THEN 3 ELSE 4 END,ordering,receipt";
+	let mut stmt = c.prepare_cached(TARGETS).map_err(error::sqlite_error)?;
+	let mut rows = stmt.query([PAGE_SIZE as i64]).map_err(error::sqlite_error)?;
+	let mut seen = std::collections::HashSet::new();
+	let mut notices = Vec::new();
+	while let Some(row) = rows.next().map_err(error::sqlite_error)? {
+		let kind = match row.get::<_, String>(0).map_err(error::sqlite_error)?.as_str() {
+			"decision" => WorkNoticeKind::Decision,
+			"plan" => WorkNoticeKind::Plan,
+			"input" => WorkNoticeKind::Input,
+			"review" => WorkNoticeKind::Review,
+			"delivery" => WorkNoticeKind::Delivery,
+			_ => return Err(invalid("invalid Work notice")),
+		};
+		let target: String = row.get(1).map_err(error::sqlite_error)?;
+		if !seen.insert((kind == WorkNoticeKind::Plan, target.clone())) {
+			continue;
+		}
+		notices.push(WorkNotice {
+			kind,
+			target,
+			sequence: row.get(2).map_err(error::sqlite_error)?,
+			input_version: row.get(3).map_err(error::sqlite_error)?,
+		});
+		if notices.len() == PAGE_SIZE {
+			break;
+		}
+	}
+	Ok(notices)
 }
 
 // These parameters have the same meaning in each child query. A manual read may inspect a
@@ -222,7 +272,8 @@ pub(super) fn page(
 	)
 	SELECT id,project_id,owner_agent_id,title,requirements_id,state,reason,resume_condition,CASE WHEN owned THEN result_id END,
 	  CASE WHEN state='cancelled' THEN 5
-           WHEN state='completed' AND needs_input IS NOT NULL THEN -2
+           WHEN state='completed' AND needs_input=1 THEN -2
+           WHEN state='completed' AND needs_input=2 THEN 4
            WHEN state='completed' THEN 5
 	       WHEN user_hold THEN 0
             WHEN pending_question IS NOT NULL THEN -1
@@ -251,7 +302,11 @@ pub(super) fn page(
             SELECT work_id FROM chain UNION ALL SELECT input_work_id FROM chain
         ) THEN 2
         ELSE priority END,
-        review_due_on,priority,id"
+        review_due_on,priority,
+        CASE WHEN ?7 AND priority=5 THEN (
+            SELECT a.rowid FROM work_acceptances a
+            WHERE a.work_id=evidence.id AND a.requirements_id=evidence.requirements_id
+        ) END DESC,id"
 	);
 	let mut statement = c.prepare(&sql).map_err(error::sqlite_error)?;
 	let mut rows = statement

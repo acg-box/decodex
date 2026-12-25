@@ -5,7 +5,7 @@ description: "Accepted architecture, shared English vocabulary, minimum Work and
 tags: ["decodex", "architecture", "agents", "contracts", "guardian"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T18:20:27.396Z
+    at: 2026-12-25T03:33:24.215Z
 sources:
   - id: openwiki-source-9f74f8cc21d2fa33e52b5171
     resource: repo://apps/decodex-cli/src/agent/work.rs
@@ -15,6 +15,8 @@ sources:
     resource: repo://apps/decodex-client/src/client.rs
   - id: openwiki-source-87579f563b92dea38decb6e8
     resource: repo://apps/decodex-client/src/client/delivery.rs
+  - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
+    resource: repo://apps/decodex-client/src/composer.rs
   - id: openwiki-source-66b800d93c5373e8e2dd2b23
     resource: repo://apps/decodex-client/src/requests.rs
   - id: openwiki-source-4929b55ea96ecb704f760727
@@ -109,7 +111,7 @@ sources:
     resource: repo://database/src/works/tests/inputs.rs
   - id: openwiki-source-49a8a05d0b5e9139b2c52469
     resource: repo://database/src/works/tests/plans.rs
-generated: { by: "codex", at: "2026-12-23T18:20:27.396Z" }
+generated: { by: "codex", at: "2026-12-24T18:41:53.659Z" }
 ---
 
 # Project, Agent and Work contract
@@ -313,7 +315,7 @@ This example illustrates the contract. The places, amounts and outcomes are assu
 
 ## Current implementation and persistence
 
-The current schema stores Project membership, persistent Agent responsibilities and separate Work directly. Protocol 4.37 accepts one exact revision. The service does not carry a second business-name API, historical migration chain or Program model. Native identities, inbox receipts and recorded history remain distinct from current Result qualification.
+The current schema stores Project membership, persistent Agent responsibilities and separate Work directly. Protocol 4.38 accepts one exact revision. The service does not carry a second business-name API, historical migration chain or Program model. Native identities, inbox receipts and recorded history remain distinct from current Result qualification.
 
 Immutable native child-input receipts preserve exact delivery identity. Several independently owned native conversations can share an admitted account process. Received assignment proof records plaintext or native task identity. These records neither grant another Agent's private history nor invent missing input.
 
@@ -335,11 +337,11 @@ Ordinary input retains its native context and tool set. A newer local tool revis
 
 A Project association is business scope. A native conversation still has one actual execution directory, Project and permission boundary. Work association does not switch them. Pause Work blocks new assignments and completion. Use native controls for actions, Goals and children that are already running. These limits are visible in the UI.
 
-**Plan with Assistant** opens an editable request. The Assistant can propose a set of goals, owners and dependencies. The proposal grants no assignment authority. Review it in **Up next**. Save it for later or start eligible assignments. Review the current scope again if the Project changes. Required evidence and pauses can still prevent an assignment.
+**Plan with Assistant** opens an editable request. The Assistant can propose a set of goals, owners and dependencies. The proposal grants no assignment authority. Review it in the right sidebar for the current project. Save it for later or start eligible assignments. Review the current scope again if the Project changes. Required evidence and pauses can still prevent an assignment.
 
 ### Find Work from a fresh session
 
-Open **Up next** (Command-B) to act on a request. Open **Map** in **Work** to follow a required input to its consumer. References stay in the details. Only links with both endpoints on the page appear on the map. Inspect the selected goal if the map omits links. The Assistant still needs its own access to each header or item of evidence.
+Press Command-B to act on a request under **Overview** in a conversation or **Up next** in Work. Open **Map** in **Work** to follow a required input to its consumer. References stay in the details. Only links with both endpoints on the page appear on the map. Inspect the selected goal if the map omits links. The Assistant still needs its own access to each header or item of evidence.
 
 Use the **Agents** Dock (Command-J) to inspect the participants in a conversation or Project. It keeps the same purpose when Work exists.
 

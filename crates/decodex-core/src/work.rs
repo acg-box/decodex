@@ -11,14 +11,14 @@ mod overview;
 mod plan;
 pub use inputs::{InputEvidence, InputState, WorkInputCheck, WorkInputGate, WorkLink};
 pub use plan::{
-	PLAN_PREVIEW_LIMIT, PlanAssignment, PlanChoice, PlanLabel, PlanProposal, PlanStart, PlanStep,
-	WorkPlan,
+	PlanAssignment, PlanChoice, PlanLabel, PlanProposal, PlanStart, PlanStep, PlanSummary, WorkPlan,
 };
 mod review;
 pub use review::{KeptResponse, WorkAcceptance, WorkDecision, WorkOverviewGrant, WorkReuse};
 
 pub use overview::{
-	WORK_PAGE_SIZE, WorkCard, WorkFilter, WorkNext, WorkNotice, WorkPage, WorkQuery, WorkStatus,
+	WORK_PAGE_SIZE, WorkCard, WorkFilter, WorkNext, WorkNotice, WorkNoticeKind, WorkPage,
+	WorkQuery, WorkStatus,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};

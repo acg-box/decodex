@@ -1,5 +1,5 @@
 use super::*;
-use decodex_core::work::{Comparison, FeedbackKind, ReviewPoint, WorkFeedback};
+use decodex_core::work::{Comparison, FeedbackKind, ReviewPoint, WorkFeedback, WorkNoticeKind};
 
 pub(super) async fn delivered() -> (TempDir, SqliteStore) {
 	let (home, store) = persistent_store();
@@ -81,7 +81,7 @@ async fn a_delivery_survives_a_missed_forecast_and_another_review_after_restart(
 		apply(&s, "sage", id, cmd).await;
 	}
 	let status = s.work_status().await.unwrap();
-	assert_eq!(status.review.as_ref().unwrap().work_id, "venue");
+	assert_eq!(status.first(WorkNoticeKind::Review).unwrap().target, "venue");
 	let list = s.work_page(due()).await.unwrap();
 	assert_eq!(list.works.len(), 1);
 	assert_eq!(list.works[0].review_due_on.as_deref(), Some("2024-02-29"));
@@ -96,7 +96,10 @@ async fn a_delivery_survives_a_missed_forecast_and_another_review_after_restart(
 	)
 	.await;
 	reject(&s, cancel("past")).await;
-	assert_ne!(s.work_status().await.unwrap().review, status.review);
+	assert_ne!(
+		s.work_status().await.unwrap().first(WorkNoticeKind::Review),
+		status.first(WorkNoticeKind::Review)
+	);
 	drop(s);
 	let s = SqliteStore::open_test(&home.path().join("work.db")).unwrap();
 	let saved = selected(&s).await;
@@ -117,7 +120,7 @@ async fn a_delivery_survives_a_missed_forecast_and_another_review_after_restart(
 		},
 	)
 	.await;
-	assert!(s.work_status().await.unwrap().review.is_none());
+	assert!(s.work_status().await.unwrap().first(WorkNoticeKind::Review).is_none());
 	assert!(s.work_page(due()).await.unwrap().works.is_empty());
 	assert!(s.list_agent_wake_events("sage".into(), 10).await.unwrap().is_empty());
 }
@@ -182,7 +185,7 @@ async fn only_a_user_can_review_an_exact_accepted_result_with_valid_dates_and_ev
 		},
 	)
 	.await;
-	assert!(s.work_status().await.unwrap().review.is_none());
+	assert!(s.work_status().await.unwrap().first(WorkNoticeKind::Review).is_none());
 }
 
 #[tokio::test]

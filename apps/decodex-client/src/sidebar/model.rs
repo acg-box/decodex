@@ -41,15 +41,14 @@ impl Chat {
 			assignment,
 			project: None,
 			updated: w.updated_at_micros,
-			status: s
-				.pending_events
-				.iter()
-				.filter(|event| event.work_item_id == w.id)
-				.find_map(|event| match event.event_kind.as_str() {
-					"permission_pending" => Some("Permission needed"),
-					"user_input_pending" | "server_request_pending" => Some("Answer needed"),
-					_ => None,
+			status: crate::attention::first(s, &w.id)
+				.map(|(_, kind)| kind)
+				.or_else(|| {
+					s.pending_questions
+						.contains_key(&w.id)
+						.then_some(crate::attention::Request::Question)
 				})
+				.map(|request| request.reason())
 				.unwrap_or(match w.dispatch_state {
 					Dispatch::Running => "Running",
 					Dispatch::Dispatching => "Starting",
@@ -130,7 +129,12 @@ pub(super) fn conversations(s: &AgentSnapshotDto) -> Vec<Chat> {
 			if row.idle
 				&& !matches!(
 					row.status,
-					"Permission needed" | "Answer needed" | "Needs you" | "Resolved"
+					"Permission needed"
+						| "Answer needed"
+						| "Answer requested"
+						| "Request pending"
+						| "Needs you"
+						| "Resolved"
 				)
 				&& blocked.contains(&w.id)
 			{
@@ -217,12 +221,13 @@ pub(super) mod tests {
 			agents: Default::default(),
 			guardian: Default::default(),
 			work_status: Default::default(),
+			pending_questions: Default::default(),
 			archived_work_ids: Default::default(),
 			side_chat_sources: Default::default(),
 			agent_slots: Default::default(),
 			conversation_titles: Default::default(),
 			assignment_previews: Default::default(),
-			context_references: Vec::new(),
+			context_references: Default::default(),
 			connection_initializing: false,
 			runtime_source: None,
 			projects: vec![ProjectDto {
@@ -293,12 +298,15 @@ pub(super) mod tests {
 			work_item_id: "venue".into(),
 			event_kind: "permission_pending".into(),
 			created_at_micros: 1,
+			is_blocking: None,
 			delivery_claimed: true,
 		});
 		let status = |s: &AgentSnapshotDto| Chat::saved(s, &s.work_items[2], None).status;
 		assert_eq!(status(&s), "Permission needed");
 		s.pending_events[0].event_kind = "user_input_pending".into();
 		assert_eq!(status(&s), "Answer needed");
+		s.pending_events[0].is_blocking = Some(false);
+		assert_eq!(status(&s), "Answer requested");
 		s.pending_events.clear();
 		assert_eq!(status(&s), "Running");
 	}

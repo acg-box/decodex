@@ -5,7 +5,7 @@ pub(crate) use delivery::{Confirmation, PendingInput, preview};
 
 use crate::{
 	composer, menu, request_id,
-	service::{Event as Update, Service, SnapshotFailure, connection_error},
+	service::{Event as Update, Service, SnapshotFailure, WorkspaceIssue, connection_error},
 	settings, startup,
 	tabs::SideChatSource,
 };
@@ -31,6 +31,12 @@ pub(crate) enum Section {
 	Automations,
 	Settings,
 	Accounts,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ChatAlert {
+	Error(String),
+	SendPaused,
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Hash, Debug)]
@@ -74,14 +80,14 @@ pub(crate) enum ActionResult {
 }
 
 enum Completion {
-	Tracked(Box<dyn FnOnce(ActionResult)>),
+	Tracked(Option<u64>, Box<dyn FnOnce(ActionResult)>),
 	Sent { from: Location, input: Rc<PendingInput> },
 	Open(Origin),
 	SideChat(Origin, Box<SideChatSource>, String),
 	Register(Origin),
 	Remove { work: String, thread: Option<String>, parent: Option<String>, permanent: bool },
 	AddedProject(Origin),
-	Refresh,
+	Refresh(Option<u64>),
 }
 
 // Keep room for the question. Large transcripts must also fit while a fork is pending.
@@ -141,10 +147,13 @@ pub(crate) struct Client {
 	pub timeline: Signal<Rc<Vec<AgentTimelinePage>>>,
 	pub live: Signal<Rc<Vec<AgentLiveMessageDto>>>,
 	pub request: Signal<Option<(i64, Rc<AgentRequestResult>)>>,
+	pub confirmed_request: Signal<Option<(i64, &'static str)>>,
 	pub question_timers: Stored<crate::requests::Timers>,
 	pub busy: Signal<bool>,
 	pub connection_error: Signal<Option<String>>,
-	pub alert: Signal<Option<String>>,
+	pub workspace_issue: Signal<Option<WorkspaceIssue>>,
+	pub workspace_alert: Signal<Option<(String, String)>>,
+	pub chat_alert: Signal<Option<ChatAlert>>,
 	pub connected: Signal<bool>,
 	pub connecting: Signal<bool>,
 	pub visible: Signal<bool>,
@@ -196,12 +205,15 @@ impl Client {
 			bookmarks: stored(HashMap::new()),
 			live: signal(Rc::default()),
 			request: signal(None),
+			confirmed_request: signal(None),
 			question_timers: stored(Default::default()),
 			busy: signal(false),
 			connected: signal(false),
 			connecting: signal(false),
 			connection_error: signal(None),
-			alert: signal(None),
+			workspace_issue: signal(None),
+			workspace_alert: signal(None),
+			chat_alert: signal(None),
 			window: stored(None),
 			#[cfg(feature = "desktop-benchmark")]
 			benchmark_list: stored(None),
@@ -235,6 +247,7 @@ impl Client {
 		}
 		self.connecting.set(true);
 		self.connection_error.set(None);
+		self.workspace_issue.set(None);
 		let (tx, rx) = tokio::sync::oneshot::channel();
 		let result = std::thread::Builder::new().name("decodex-startup".into()).spawn(move || {
 			let connect = || {
@@ -305,11 +318,12 @@ impl Client {
 		batch(|| {
 			self.profile.set(None);
 			self.connected.set(false);
+			self.workspace_issue.set(None);
 		});
 		menu::connected(None);
 		let abandoned = self.receipts.with(std::mem::take);
 		for (_, completion) in abandoned {
-			if let Completion::Tracked(done) = completion {
+			if let Completion::Tracked(_, done) = completion {
 				done(ActionResult::Unknown);
 			}
 		}
@@ -449,8 +463,6 @@ impl Client {
 			nav.drafts.remove(&to).unwrap_or_default()
 		});
 		batch(|| {
-			self.alert.set(None);
-			self.confirmed_input.set(None);
 			self.posted.set(None);
 			self.clear_view();
 			if follow {
@@ -610,7 +622,7 @@ impl Client {
 			for completion in receipts.values_mut() {
 				if matches!(completion, Completion::Sent { from, .. } if from.work.as_deref() == Some(id))
 				{
-					*completion = Completion::Refresh;
+					*completion = Completion::Refresh(None);
 				}
 			}
 		});
@@ -709,6 +721,8 @@ impl Client {
 	}
 
 	fn clear_view(self) {
+		self.chat_alert.set(None);
+		self.confirmed_input.set(None);
 		self.reading_view.update(|id| *id = id.wrapping_add(1));
 		self.timeline_mode.set(crate::timeline::Mode::Native);
 		self.timeline.set(Rc::default());
@@ -720,6 +734,7 @@ impl Client {
 		self.live.set(Rc::default());
 		self.awaiting.replace(None);
 		self.request.set(None);
+		self.confirmed_request.set(None);
 	}
 
 	pub fn assistant(self) {
@@ -772,6 +787,14 @@ impl Client {
 
 	fn open_side_chat(self, work: String, quote: &str) {
 		self.open(work);
+		self.append_quote(quote);
+	}
+
+	pub(crate) fn quote_reply(self, reply: &str) {
+		self.append_quote(&quoted_passage(reply));
+	}
+
+	fn append_quote(self, quote: &str) {
 		if !quote.is_empty() {
 			let mut draft = self.draft.get_untracked();
 			let separator = if draft.is_empty() { "" } else { "\n\n" };
@@ -780,7 +803,7 @@ impl Client {
 				draft.push_str(quote);
 				self.draft.set(draft);
 			} else {
-				self.error("Could not add the passage. Your current draft is kept.".into());
+				self.chat_error("Could not add the passage. Your current draft is kept.".into());
 			}
 		}
 		self.composer.focus();
@@ -788,14 +811,14 @@ impl Client {
 
 	fn submit(self, op: impl FnOnce(&Service) -> Result<String, String>, on_result: Completion) {
 		let Some(service) = self.service.get() else {
-			return self.error("Connect to the local service first.".into());
+			return self
+				.report_failure(Some(&on_result), "Connect to the local service first.".into());
 		};
 		match op(&service) {
-			Err(message) => self.error(message),
+			Err(message) => self.report_failure(Some(&on_result), message),
 			Ok(key) => {
 				self.receipts.with(|entries| entries.insert(key, on_result));
 				self.busy.set(true);
-				self.alert.set(None);
 			},
 		}
 	}
@@ -808,7 +831,7 @@ impl Client {
 					self.section.get_untracked(),
 					Section::Settings | Section::Accounts
 				) =>
-				Completion::Refresh,
+				Completion::Refresh(None),
 			AgentActionDto::CreateAssistant { .. } | AgentActionDto::OpenSideChat { .. } =>
 				Completion::Open(self.origin()),
 			AgentActionDto::ArchiveConversation { work_id, thread_id }
@@ -832,14 +855,15 @@ impl Client {
 				parent: None,
 				permanent: true,
 			},
-			_ => Completion::Refresh,
+			_ => Completion::Refresh(self.action_view(action)),
 		}
 	}
 
 	/// Receipts outlive the view where the user submitted the command. Handlers update
 	/// client-owned state only, keyed to the submitted target.
 	pub fn track(self, action: AgentActionDto, done: impl FnOnce(ActionResult) + 'static) {
-		self.submit(|s| s.execute(action), Completion::Tracked(Box::new(done)));
+		let view = self.action_view(&action);
+		self.submit(|s| s.execute(action), Completion::Tracked(view, Box::new(done)));
 	}
 
 	pub fn action(self, action: AgentActionDto) {
@@ -854,7 +878,7 @@ impl Client {
 				s.as_ref()?.work_items.iter().find(|item| Some(&item.id) == current.as_ref())?;
 			Some((item.id.clone(), item.active_turn_id.clone()?))
 		}) {
-			self.submit(|s| s.stop(&work, &turn), Completion::Refresh)
+			self.submit(|s| s.stop(&work, &turn), Completion::Refresh(self.chat_view()))
 		}
 	}
 
@@ -862,8 +886,75 @@ impl Client {
 		self.submit(|s| s.add_project(directory), Completion::AddedProject(self.origin()))
 	}
 
-	pub fn error(self, message: String) {
-		self.alert.set(Some(message));
+	fn chat_view(self) -> Option<u64> {
+		(self.section.get_untracked() == Section::Chat
+			&& !self.browser.reading()
+			&& !self.browser.is_browsing())
+		.then(|| self.reading_view.get_untracked())
+	}
+
+	fn action_view(self, action: &AgentActionDto) -> Option<u64> {
+		// The inspector, Dock and sidebar can all issue commands over an unrelated chat.
+		match action {
+			AgentActionDto::ManageWork { .. }
+			| AgentActionDto::SetProjectLead { .. }
+			| AgentActionDto::DeleteProject { .. }
+			| AgentActionDto::AddProject { .. }
+			| AgentActionDto::PrepareNativeAgent { .. }
+			| AgentActionDto::NativeAgentInput { .. }
+			| AgentActionDto::ArchiveNativeThread { .. }
+			| AgentActionDto::DeleteNativeThread { .. }
+			| AgentActionDto::RestoreArchivedThread { .. } => None,
+			_ => self.chat_view(),
+		}
+	}
+
+	fn report_failure(self, completion: Option<&Completion>, message: String) {
+		// Only a receipt for this editor can take the place of its current feedback.
+		let here = match completion {
+			Some(Completion::Tracked(Some(view), _) | Completion::Refresh(Some(view))) =>
+				self.chat_view() == Some(*view),
+			Some(Completion::Open(origin) | Completion::SideChat(origin, ..)) =>
+				self.origin() == *origin,
+			Some(Completion::Sent { from, .. }) => self.location() == *from,
+			Some(Completion::Remove { work, thread, .. }) =>
+				self.selected.get_untracked().as_ref() == Some(work)
+					&& self.snapshot.with_untracked(|s| {
+						s.as_ref().is_some_and(|s| {
+							s.work_items
+								.iter()
+								.any(|w| &w.id == work && &w.codex_thread_id == thread)
+						})
+					}),
+			_ => false,
+		};
+		if here { self.chat_error(message) } else { self.error(message) }
+	}
+
+	pub(crate) fn chat_error(self, message: String) {
+		if self.chat_view().is_some() {
+			self.chat_alert.set(Some(ChatAlert::Error(message)));
+		} else {
+			self.error(message);
+		}
+	}
+
+	/// An asynchronous operation can finish after its chat has been replaced.
+	pub(crate) fn chat_reporter(self) -> impl Fn(String) + Copy {
+		let view = self.chat_view();
+		move |message| {
+			if view.is_some() && view == self.chat_view() {
+				self.chat_error(message);
+			} else {
+				self.error(message);
+			}
+		}
+	}
+
+	/// Workspace failures have no implicit connection to the open editor.
+	pub(crate) fn error(self, message: String) {
+		// A second failed action is a new notification even if the text is identical.
+		self.workspace_alert.set(Some((request_id(), message)));
 	}
 
 	pub fn older(self, cursor: &str) {
@@ -906,6 +997,10 @@ impl Client {
 		let current = self.location();
 		match update {
 			Update::Snapshot(snapshot) => batch(|| {
+				self.workspace_issue.set(None);
+				if self.chat_alert.get_untracked() == Some(ChatAlert::SendPaused) {
+					self.chat_alert.set(None);
+				}
 				self.reachable();
 				self.update_snapshot(Rc::from(snapshot));
 			}),
@@ -913,17 +1008,18 @@ impl Client {
 				// Preserve the displayed history and drafts. Disable actions that
 				// require the service until it answers another read.
 				self.connected.set(false);
+				self.workspace_issue.set(None);
 				self.connection_error.set(Some(connection_error(error)));
 			},
-			Update::SnapshotFailed(SnapshotFailure::Workspace(message)) => {
+			Update::SnapshotFailed(SnapshotFailure::Workspace(issue)) => {
+				self.workspace_issue.set(Some(issue));
 				self.reachable();
-				self.error(message.to_owned());
 			},
 			Update::Checked { key, work } => self.checked(&key, work),
 			Update::Accepted { key, work } => {
 				self.book.resolve(self, &key, None);
 				match self.take_receipt(&key) {
-					Some(Completion::Tracked(done)) => done(ActionResult::Accepted(work)),
+					Some(Completion::Tracked(_, done)) => done(ActionResult::Accepted(work)),
 					Some(Completion::Sent { from, input })
 						if from == current
 							&& !work.is_empty()
@@ -969,20 +1065,19 @@ impl Client {
 					&key,
 					Some((decodex_protocol::DesktopMessageState::Failed, message.clone())),
 				);
-				match self.take_receipt(&key) {
-					Some(Completion::Tracked(done)) => done(ActionResult::Rejected),
+				let completion = self.take_receipt(&key);
+				if !saved {
+					self.report_failure(completion.as_ref(), message);
+				}
+				match completion {
+					Some(Completion::Tracked(_, done)) => done(ActionResult::Rejected),
 					Some(Completion::Sent { from, .. }) if from == current =>
 						self.composer.refresh_settings(),
 					_ => {},
 				}
-				if !saved {
-					self.error(message);
-				}
 			},
 			Update::Unknown { key, message } => {
-				if let Some(Completion::Tracked(done)) = self.take_receipt(&key) {
-					done(ActionResult::Unknown);
-				}
+				let completion = self.take_receipt(&key);
 				if !self.book.resolve(
 					self,
 					&key,
@@ -992,7 +1087,10 @@ impl Client {
 							.into(),
 					)),
 				) {
-					self.error(message);
+					self.report_failure(completion.as_ref(), message);
+				}
+				if let Some(Completion::Tracked(_, done)) = completion {
+					done(ActionResult::Unknown);
 				}
 			},
 			Update::Request { event_id, result } if self.awaiting.get() == Some(event_id) => {
@@ -1026,7 +1124,10 @@ pub(crate) mod tests {
 	};
 	use nsh_core::element::{Runtime, create_root};
 
-	use super::{Client, Completion, Location, Section, SideChatSource, Update, quoted_passage};
+	use super::{
+		ChatAlert, Client, Completion, Location, Section, SideChatSource, Update, WorkspaceIssue,
+		quoted_passage,
+	};
 
 	pub(crate) fn run(check: impl FnOnce(Client)) {
 		let runtime = Runtime::default();
@@ -1099,10 +1200,115 @@ pub(crate) mod tests {
 			assert!(client.connection_error.get().is_none());
 			assert_eq!(client.draft.get(), "Keep my notes");
 			lost();
-			client.receive(Update::SnapshotFailed(SnapshotFailure::Workspace("Check Accounts.")));
+			let issue =
+				WorkspaceIssue::Quota(decodex_protocol::AgentAccountQuotaRecovery::Unavailable);
+			client.receive(Update::SnapshotFailed(SnapshotFailure::Workspace(issue)));
 			assert!(client.connected.get());
 			assert!(client.connection_error.get().is_none());
-			assert_eq!(client.alert.get().as_deref(), Some("Check Accounts."));
+			assert_eq!(client.workspace_issue.get(), Some(issue));
+			assert!(client.chat_alert.get().is_none());
+			client.receive(Update::Snapshot(snapshot(&["active"])));
+			assert!(client.workspace_issue.get().is_none());
+			assert_eq!(client.draft.get(), "Keep my notes");
+		});
+	}
+
+	#[test]
+	fn quota_blocks_only_an_attempted_send_and_recovery_never_resends_it() {
+		use crate::service::{Message, SnapshotFailure};
+		use decodex_protocol::AgentAccountQuotaRecovery::{Exhausted, Unavailable};
+
+		run(|client| {
+			let fault = |reason| {
+				client.receive(Update::SnapshotFailed(SnapshotFailure::Workspace(
+					WorkspaceIssue::Quota(reason),
+				)))
+			};
+			fault(Unavailable);
+			assert!(client.connected.get());
+			assert!(client.chat_alert.get().is_none());
+			assert!(client.workspace_alert.get().is_none());
+			let text = "Check the Lisbon route for steps.";
+			client.draft.set(text.into());
+			client.send(Message { text: text.into(), ..Default::default() });
+			assert_eq!(client.chat_alert.get(), Some(ChatAlert::SendPaused));
+			assert!(client.pending.get().is_none());
+			fault(Exhausted);
+			assert_eq!(client.workspace_issue.get(), Some(WorkspaceIssue::Quota(Exhausted)));
+			client.receive(Update::Snapshot(snapshot(&["Lisbon"])));
+			assert!(client.chat_alert.get().is_none());
+			assert!(client.workspace_issue.get().is_none());
+			assert!(client.receipts.with(|entries| entries.is_empty()));
+			assert_eq!(client.draft.get(), text);
+			client.chat_error("Could not attach the map.".into());
+			fault(Unavailable);
+			client.receive(Update::Snapshot(snapshot(&["Lisbon"])));
+			assert_eq!(
+				client.chat_alert.get(),
+				Some(ChatAlert::Error("Could not attach the map.".into()))
+			);
+		});
+	}
+
+	#[test]
+	fn late_failures_cannot_replace_feedback_in_another_chat() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["Lisbon", "Tides"])));
+			client.open("Lisbon".into());
+			let origin = client.chat_view();
+			let report = client.chat_reporter();
+			client.receipts.with(|entries| {
+				entries.insert("late".into(), Completion::Refresh(origin));
+				entries.insert(
+					"uncertain".into(),
+					Completion::Tracked(
+						origin,
+						Box::new(|result| {
+							assert!(matches!(result, super::ActionResult::Unknown));
+						}),
+					),
+				);
+			});
+			client.chat_error("Could not attach the map.".into());
+			client.open("Tides".into());
+			assert!(client.chat_alert.get().is_none());
+			client.chat_error("Check the tide table.".into());
+			report("Could not copy the route.".into());
+			let first = client.workspace_alert.get().unwrap();
+			assert_eq!(first.1, "Could not copy the route.");
+			report(first.1.clone());
+			assert_ne!(first.0, client.workspace_alert.get().unwrap().0);
+			client.receive(Update::Rejected {
+				key: "late".into(),
+				message: "Route unavailable.".into(),
+			});
+			assert_eq!(
+				client.workspace_alert.get().as_ref().map(|(_, message)| message.as_str()),
+				Some("Route unavailable.")
+			);
+			client.receive(Update::Unknown {
+				key: "uncertain".into(),
+				message: "Check the route.".into(),
+			});
+			assert_eq!(
+				client.workspace_alert.get().as_ref().map(|(_, message)| message.as_str()),
+				Some("Check the route.")
+			);
+			assert_eq!(
+				client.chat_alert.get(),
+				Some(ChatAlert::Error("Check the tide table.".into()))
+			);
+			client.receipts.with(|entries| {
+				entries.insert("current".into(), Completion::Refresh(client.chat_view()));
+			});
+			client.receive(Update::Rejected {
+				key: "current".into(),
+				message: "Table unavailable.".into(),
+			});
+			assert_eq!(
+				client.chat_alert.get(),
+				Some(ChatAlert::Error("Table unavailable.".into()))
+			);
 		});
 	}
 
@@ -1112,12 +1318,13 @@ pub(crate) mod tests {
 			agents: Default::default(),
 			guardian: Default::default(),
 			work_status: Default::default(),
+			pending_questions: Default::default(),
 			archived_work_ids: Default::default(),
 			side_chat_sources: Default::default(),
 			agent_slots: Default::default(),
 			conversation_titles: Default::default(),
 			assignment_previews: Default::default(),
-			context_references: Vec::new(),
+			context_references: Default::default(),
 			connection_initializing: false,
 			runtime_source: Some(EntityId::new("runtime").unwrap()),
 			projects: Vec::new(),
@@ -1192,6 +1399,7 @@ pub(crate) mod tests {
 				work_item_id: "locked".into(),
 				event_kind: "thread_in_use_needs_attention".into(),
 				created_at_micros: 1,
+				is_blocking: None,
 				delivery_claimed: false,
 			});
 			client.receive(Update::Snapshot(locked));
@@ -1207,6 +1415,28 @@ pub(crate) mod tests {
 			assert!(!crate::composer::blocked(client));
 			assert_eq!(client.draft.get(), "Keep this draft");
 			assert!(client.pending.get().is_none());
+		});
+	}
+
+	#[test]
+	fn quoting_a_reply_preserves_the_open_chat_and_its_unsent_draft() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["one", "two"])));
+			client.open("one".into());
+			client.draft.set("My notes".into());
+			client.quote_reply("Line 1\n\n答案");
+
+			assert_eq!(client.selected.get().as_deref(), Some("one"));
+			assert_eq!(client.draft.get(), "My notes\n\n> Line 1\n> \n> 答案\n\n");
+			assert!(client.pending.get().is_none());
+
+			client.open("two".into());
+
+			assert!(client.draft.get().is_empty());
+
+			client.open("one".into());
+
+			assert!(client.draft.get().ends_with("> 答案\n\n"));
 		});
 	}
 
@@ -1228,7 +1458,9 @@ pub(crate) mod tests {
 			pending_passage(client);
 			accept(client, "side");
 			assert_eq!(client.draft.get(), "x".repeat(MAX_HISTORY_INLINE_BYTES));
-			assert!(client.alert.get().unwrap().contains("draft is kept"));
+			assert!(
+				matches!(client.chat_alert.get(), Some(ChatAlert::Error(message)) if message.contains("draft is kept"))
+			);
 		});
 	}
 

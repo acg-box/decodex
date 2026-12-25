@@ -7,9 +7,10 @@ use std::{
 };
 
 use nsh_core::prelude::{
-	AccessibilityRole, Accessible, Element, FluentBuilder, FontWeight, Interactive, IntoElement,
-	ParentElement, Signal, Styled, View, blocking, dynamic, open_url, provide_context, px,
-	resource, reveal_path, signal, spawn, use_context, view, when,
+	AccessibilityRole, AccessibilityState, Accessible, Element, FluentBuilder, FontWeight,
+	Interactive, IntoElement, ParentElement, Signal, Styled, View, blocking, computed, deg,
+	dynamic, open_url, provide_context, px, resource, reveal_path, signal, spawn, use_context,
+	view, when,
 };
 use sha2::{Digest as _, Sha256};
 
@@ -18,6 +19,73 @@ use crate::{
 	work::{action, actions, body, note, viewer},
 	workspace::{Dialog, dialog},
 };
+
+// A chat can cite several files. Keep the exact path and its actions one
+// disclosure away, without reading or resolving anything on expansion.
+pub(super) fn citations(client: Client, paths: &[PathBuf]) -> View {
+	view().min_w_0().gap(px(1.)).child(super::heading("Cited files").px(px(5.))).children(
+		paths.iter().map(|path| {
+			let full = path.to_string_lossy().into_owned();
+			let title = path
+				.file_name()
+				.map(|s| s.to_string_lossy())
+				.unwrap_or_else(|| path.to_string_lossy());
+			let open = signal(false);
+			let display = if paths.iter().any(|p| p != path && p.file_name() == path.file_name()) {
+				match path.parent().and_then(Path::file_name) {
+					Some(parent) => format!("{title} ({})", parent.to_string_lossy()),
+					None => title.into_owned(),
+				}
+			} else {
+				title.into_owned()
+			};
+
+			view()
+				.min_w_0()
+				.child(
+					view()
+						.role(AccessibilityRole::Button)
+						.label(format!("{display} ({full})"))
+						.tooltip(crate::overlay::hint(full.clone()))
+						.accessibility_state(move || AccessibilityState {
+							expanded: Some(open.get()),
+							..Default::default()
+						})
+						.focusable(true)
+						.cursor_pointer()
+						.flex_row()
+						.items_center()
+						.gap(px(7.))
+						.px(px(5.))
+						.min_h(px(28.))
+						.rounded(px(6.))
+						.hover(|v| v.bg(nsh_core::prelude::rgba(crate::settings::tint())))
+						.focus_visible(|v| {
+							v.bg(nsh_core::prelude::rgba(crate::settings::accent_fill(0x32)))
+						})
+						.on_press(move || open.update(|v| *v = !*v))
+						.child(crate::icon("document", 14., crate::settings::muted))
+						.child(body(display).flex_1().min_w_0().truncate())
+						.child(
+							view()
+								.size(px(12.))
+								.items_center()
+								.justify_center()
+								.transition_transform()
+								.ease_out()
+								.duration(|| {
+									if crate::settings::reduced_motion() { 0. } else { 180_f32 }
+								})
+								.rotate(move || deg(if open.get() { 0. } else { -90. }))
+								.child(crate::icon("chevron-down", 11., crate::settings::muted)),
+						),
+				)
+				.child(crate::motion::disclosure(computed(move || open.get()), None, move || {
+					view().px(px(5.)).pb(px(6.)).child(reference(client, &full, None))
+				}))
+		}),
+	)
+}
 
 pub(super) fn reference(client: Client, reference: &str, digest: Option<&str>) -> View {
 	let panel = view()

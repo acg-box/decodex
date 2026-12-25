@@ -1,18 +1,34 @@
 ---
 type: Decision
 title: "Product direction, client architecture and feedback across iterations"
-description: "The Rust and NSH client decision, macOS cutover, account preservation and feedback across projects and accounts."
+description: "The Mac client, the policy for pending actions and delivery, and how to improve outcomes across projects and accounts."
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-24T03:37:01.750Z
+    at: 2026-12-25T03:33:24.215Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
   - id: openwiki-source-bb00b4ac55e7582d5a15e8a4
     resource: repo://apps/decodex-client/Cargo.toml
+  - id: openwiki-source-57d10841f5fb36da579b15f7
+    resource: repo://apps/decodex-client/src/attention.rs
+  - id: openwiki-source-10d75baaa70fb73da48a3517
+    resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-87579f563b92dea38decb6e8
+    resource: repo://apps/decodex-client/src/client/delivery.rs
+  - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
+    resource: repo://apps/decodex-client/src/composer.rs
+  - id: openwiki-source-6cd357ac4689faa2d8166501
+    resource: repo://apps/decodex-client/src/islands/status.rs
+  - id: openwiki-source-759b817b68ad8f0d1eb964b7
+    resource: repo://apps/decodex-client/src/islands/status/delivery.rs
   - id: openwiki-source-82eabf80f5f4afad5a926220
     resource: repo://apps/decodex-client/src/main.rs
+  - id: openwiki-source-66b800d93c5373e8e2dd2b23
+    resource: repo://apps/decodex-client/src/requests.rs
+  - id: openwiki-source-a8d72a32f3efb9415d90b4ad
+    resource: repo://apps/decodex-client/src/requests/history.rs
   - id: openwiki-source-471604eaa6ea219a765af16a
     resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
@@ -59,6 +75,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/work_portfolio.rs
   - id: openwiki-source-003f00974f49a9f106bbcbea
     resource: repo://database/schema.sql
+  - id: openwiki-source-605dc8d044212b397f13e8d7
+    resource: repo://database/src/agent_schedule.rs
+  - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
+    resource: repo://database/src/assistant.rs
   - id: openwiki-source-7c3b932da49e58b50b150e50
     resource: repo://database/src/development_reset.rs
   - id: openwiki-source-c0eb738b42368debe7ef7545
@@ -71,6 +91,8 @@ sources:
     resource: repo://database/src/works/overview.rs
   - id: openwiki-source-ef655db470795fec43774e80
     resource: repo://database/src/works/plans.rs
+  - id: openwiki-source-5305916cc4b61ac75840ba25
+    resource: repo://database/src/works/review.rs
   - id: openwiki-source-d09dfdea9b65815f3a76b46c
     resource: repo://database/src/works/tests.rs
   - id: openwiki-source-a62707ee597411e930158c97
@@ -81,7 +103,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-24T03:37:01.750Z" }
+generated: { by: "codex", at: "2026-12-25T03:33:24.215Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -134,11 +156,11 @@ Compare frames during sidebar, panel, activity island, composer and step transit
 
 Use the [Mac workspace](../architecture/desktop-workspace.md#information-hierarchy) to answer three different questions.
 
-- **What needs me?** Open **Up next** (Command-B). Review a plan, answer a question, check a changed input or record an observation. Each request names the affected goal. Activity and other waits follow the requests.
+- **What needs me?** Press Command-B. The right sidebar opens **Overview** in a chat or **Up next** in Work. Review a plan, answer a question, check a changed input or record an observation. Each request names the conversation or goal. Deliveries, activity and other waits follow the requests.
 - **Who is involved?** Open the **Agents** Dock (Command-J) to see the animated Agents and their relationships. Inspect an Agent or return to its conversation. Saving Work does not change this shortcut.
 - **What depends on this?** Open **Map** in **Work**. The map shows required dependencies even if one Agent owns the entire chain. References stay in the details.
 
-Up next and the Work map read a scoped page on demand. The Dock uses the existing conversation relationships. Opening any of these views needs no model call.
+The right sidebar and the Work map read a scoped page on demand. The Dock uses the existing conversation relationships. Opening any of these views needs no model call.
 
 **Decide where to focus.** Give the user one personal Assistant for an overview of authorized work. Distinguish decisions that need the user from waits for other people or data. Identify the account and project before the user acts. Preserve each account's access rules, including for summaries. Let the user open a direct chat without involving the Assistant.
 
@@ -147,6 +169,29 @@ Up next and the Work map read a scoped page on demand. The Dock uses the existin
 **Review before assignment.** Use **Plan with Assistant** for a workflow. Check the scope, owners and dependencies. The proposal creates no assignments. **Save only** keeps it available for later review. **Start plan** sends eligible assignments and leaves blocked outcomes waiting. Assignment does not imply execution.
 
 **Keep execution native.** Use Codex for ordinary conversations, context, permissions, recovery, temporary Subagents and supported messaging or Board tools. Use Decodex for durable Work, access to shared evidence, dependencies and user decisions. Keep simple conversations lightweight. The user need not create a project, draw a graph or select a team to ask a question.
+
+## Protect the user's attention
+
+**Decision.** A person can leave several jobs running and return to one short list of actions. Optimize for correct decisions and accepted results per interruption. A direct chat still goes straight to Codex. Keep the personal Assistant available across subjects and authorized projects. Do not require a single permanent thread, a coordinator turn for every request or an Agent for each step.
+
+The [Mac sidebar and bell](../architecture/desktop-workspace.md#decisions-and-deliveries) share the same sources. The Agent Inbox records scheduled work. Codex owns its requests and responses. Work records decisions, input checks and assessments. A person can clear a reminder now and still find the action later.
+
+| What happened | Where it belongs | What the user can do |
+| --- | --- | --- |
+| A permission request or a blocking question stops work | Put the action first in the relevant right sidebar. Keep essential approvals reachable even in quiet mode. | Open the originating conversation and use its existing request control. |
+| An Agent asks a nonblocking question, a plan awaits review, an input changes or a review becomes due | Show the decision and the affected conversation or goal. Group repeated reports for the same action. | Inspect the original evidence and answer, review or defer in the owning view. |
+| A Work has an accepted outcome | Make the delivery available for inspection without requiring acknowledgement to continue. | Open the result and check its evidence and limits. |
+| An Agent starts, waits, retries or reports routine progress | Keep the detail in activity, the conversation or the Dock. | Inspect it on demand. No decision is implied. |
+
+**Ownership.** Use Codex for turn execution, compaction, approvals, user input, collaboration and resolution. Preserve the original instruction and its scope when a decision must outlive a thread. Use Work requirements, input checks, result references and user decisions for durable obligations. A completed turn or a worker report alone cannot mark Work complete. Validate the artifact against current requirements before accepting it. Reopen the source when a claim needs evidence.
+
+**Delivery.** Derive the list from current authorized records. Apply access and scope before grouping or counting. Keep feedback next to the conversation that caused it. Route account and workspace issues to the bell so switching chats does not make an unrelated conversation look broken. Show a local recovery action when the issue blocks an attempted send. Give the local user a cross-project view in the Assistant and Work. A display scope grants no additional Agent access. Use the same action identity and destination in the sidebar and bell. Only one reminder should survive repeated delivery. Dismissal affects the reminder alone. A replacement request has its own identity. Remove resolved actions everywhere, including after reconnect. Do not replay history as new arrivals. Recheck the source before acting.
+
+**Interruptions.** Apply the policy in code. Hold routine notice changes while the user writes. Combine them when the user pauses and discard any that became obsolete. Quiet mode suppresses optional notices. Keep the list available on demand. Do not steal focus, open the sidebar, send a message or call a model simply to refresh the list. On this Mac, existing domain records are the recoverable queue. Keep only the local presentation receipts needed to prevent repeats. Future external channels require separate authorization and delivery receipts.
+
+**Acceptance.** Run a direct chat alongside a multi-project workload. Repeat a request, interrupt typing with a completion, switch projects, reconnect and restart. Confirm that a pending decision survives dismissal, that the actual answer removes it, and that a new request can appear. Use the [local check](../operations/commands-and-validation.md#check-decisions-and-notifications). Count unnecessary switches, repeat prompts and missed decisions alongside correct deliveries. Include research and personal planning cases. Do not trade a missed approval or an unchecked result for fewer interruptions.
+
+The [MiniMax report, sections 4.1–4.4](https://arxiv.org/pdf/2612.13801#page=22) provides design evidence for separating coordination from execution. Its attention estimates use simulated activity. Validate the benefit with actual Decodex use.
 
 ## Revisit a decision when evidence changes
 

@@ -1,7 +1,7 @@
 mod observations;
 
 use super::*;
-use decodex_core::work::{InputEvidence, InputState, WorkMapQuery, WorkScope};
+use decodex_core::work::{InputEvidence, InputState, WorkMapQuery, WorkNoticeKind, WorkScope};
 
 fn link(target: &str, source: &str, required: bool) -> WorkCommand {
 	WorkCommand::LinkInput {
@@ -147,8 +147,8 @@ async fn a_required_input_blocks_a_selected_assignment_until_the_user_checks_an_
 	};
 	apply(&s, "iris", "ask", q).await;
 	let status = s.work_status().await.unwrap();
-	assert_eq!(status.decision.unwrap().work_id, "capacity");
-	assert!(status.input.is_none());
+	assert_eq!(status.first(WorkNoticeKind::Decision).unwrap().target, "capacity");
+	assert!(status.first(WorkNoticeKind::Input).is_none());
 	let use_answer =
 		check("venue", "capacity", "r1", InputEvidence::Decision { id: "people".into() });
 	refuse(&s, "sage", "not-answered", use_answer.clone()).await;
@@ -166,9 +166,9 @@ async fn a_required_input_blocks_a_selected_assignment_until_the_user_checks_an_
 	.await;
 	assert!(pending().await.unwrap().is_empty());
 	let status = s.work_status().await.unwrap();
-	assert!(status.decision.is_none());
-	let notice = status.input.as_ref().unwrap();
-	assert_eq!(notice.work_id, "venue");
+	assert!(status.first(WorkNoticeKind::Decision).is_none());
+	let notice = status.first(WorkNoticeKind::Input).unwrap();
+	assert_eq!(notice.target, "venue");
 	assert!(notice.sequence > 0);
 	assert!(!serde_json::to_string(&status).unwrap().contains("capacity"));
 	let p = selected(&s, "venue").await;
@@ -184,7 +184,7 @@ async fn a_required_input_blocks_a_selected_assignment_until_the_user_checks_an_
 	)
 	.await;
 	apply(&s, "sage", "confirm", use_answer).await;
-	assert!(s.work_status().await.unwrap().input.is_none());
+	assert!(s.work_status().await.unwrap().first(WorkNoticeKind::Input).is_none());
 	assert_eq!(pending().await.unwrap()[0].id, id);
 	assert!(selected(&s, "capacity").await.links[0].downstream);
 	let p = selected(&s, "venue").await;
@@ -212,13 +212,11 @@ async fn a_required_input_blocks_a_selected_assignment_until_the_user_checks_an_
 	assert_eq!(selected(&s, "venue").await.links[0].state, InputState::Waiting);
 }
 
-#[tokio::test]
-async fn check_only_direct_consumers_and_keep_other_deliveries_and_private_sources_after_restart() {
-	let (home, s) = persistent_store();
-	agents(&s).await;
+async fn prepare_event_dependencies(s: &SqliteStore) {
+	agents(s).await;
 	for id in ["people", "venue", "food", "budget", "notice", "music"] {
-		apply(&s, "sage", id, WorkCommand::Create { work: work(id, "sage") }).await;
-		evidence(&s, id, "sage", "r1").await;
+		apply(s, "sage", id, WorkCommand::Create { work: work(id, "sage") }).await;
+		evidence(s, id, "sage", "r1").await;
 	}
 	for (target, source) in [
 		("venue", "people"),
@@ -227,8 +225,14 @@ async fn check_only_direct_consumers_and_keep_other_deliveries_and_private_sourc
 		("budget", "food"),
 		("notice", "budget"),
 	] {
-		apply(&s, "sage", &format!("link-{target}-{source}"), link(target, source, true)).await;
+		apply(s, "sage", &format!("link-{target}-{source}"), link(target, source, true)).await;
 	}
+}
+
+#[tokio::test]
+async fn check_only_direct_consumers_and_keep_other_deliveries_and_private_sources_after_restart() {
+	let (home, s) = persistent_store();
+	prepare_event_dependencies(&s).await;
 	refuse(&s, "sage", "long cycle", link("people", "notice", true)).await;
 	refuse(&s, "sage", "self", link("venue", "venue", false)).await;
 	apply(&s, "sage", "ref", link("music", "people", false)).await;
@@ -296,7 +300,11 @@ async fn check_only_direct_consumers_and_keep_other_deliveries_and_private_sourc
 	let affected = || s.work_page(WorkQuery { filter: WorkFilter::Inputs, ..Default::default() });
 	let ids =
 		|p: decodex_core::work::WorkPage| p.works.into_iter().map(|w| w.id).collect::<Vec<_>>();
-	assert_eq!(ids(affected().await.unwrap()), ["food", "venue"]);
+	let waiting = affected().await.unwrap();
+	assert!(waiting.works.iter().all(|w| w.next == WorkNext::Waiting));
+	assert_eq!(ids(waiting), ["food", "venue"]);
+	let notices = s.work_status().await.unwrap().notices;
+	assert!(!notices.iter().any(|n| n.target == "food" || n.target == "venue"));
 	let venue = selected(&s, "venue").await;
 	assert_eq!(venue.works[0].state, WorkState::Completed);
 	assert_eq!(venue.links[0].state, InputState::Waiting);
@@ -306,6 +314,9 @@ async fn check_only_direct_consumers_and_keep_other_deliveries_and_private_sourc
 	refuse(&s, "sage", "old receipt", check("venue", "people", "r1", used("people-r1"))).await;
 	evidence(&s, "people", "sage", "r2").await;
 	apply(&s, "sage", "people-r2", finish("people", "r2", vec![])).await;
+	assert!(affected().await.unwrap().works.iter().all(|w| w.next == WorkNext::Inputs));
+	let notices = s.work_status().await.unwrap().notices;
+	assert_eq!(notices.iter().filter(|n| n.kind == WorkNoticeKind::Input).count(), 2);
 	refuse(&s, "sage", "old result", check("venue", "people", "r2", used("people-r1"))).await;
 	apply(&s, "sage", "checked-r2", check("venue", "people", "r2", used("people-r2"))).await;
 	assert_eq!(ids(affected().await.unwrap()), ["food"]);
@@ -325,10 +336,45 @@ async fn check_only_direct_consumers_and_keep_other_deliveries_and_private_sourc
 		},
 	)
 	.await;
-	assert_eq!(ids(affected().await.unwrap()), ["budget", "food"]);
+	// Food can be checked now. Budget is affected, but needs the new menu first.
+	let mixed = affected().await.unwrap();
+	assert_eq!(mixed.works[0].next, WorkNext::Inputs);
+	assert_eq!(mixed.works[1].next, WorkNext::Waiting);
+	assert_eq!(ids(mixed), ["food", "budget"]);
+	let actions = s.work_status().await.unwrap().notices;
+	assert!(actions.iter().any(|n| n.target == "food" && n.kind == WorkNoticeKind::Input));
+	assert!(!actions.iter().any(|n| n.target == "budget"));
 	assert_eq!(checked(&selected(&s, "notice").await), notice);
 	let events = s.list_agent_wake_events("sage".into(), 10).await.unwrap();
 	assert!(events.is_empty());
+}
+
+#[tokio::test]
+async fn accepted_results_are_newest_first_even_when_the_map_spans_several_pages() {
+	let (_home, s) = persistent_store();
+	agents(&s).await;
+	let limit = decodex_core::work::WORK_PAGE_SIZE;
+	for i in 0..=limit {
+		let id = format!("study-{i:03}");
+		apply(&s, "sage", &id, WorkCommand::Create { work: work(&id, "sage") }).await;
+		evidence(&s, &id, "sage", "r1").await;
+		apply(&s, "sage", &format!("done-{i}"), finish(&id, "r1", vec![])).await;
+	}
+	let first = s.work_map(Default::default()).await.unwrap();
+	let status = s.work_status().await.unwrap();
+	assert_eq!(status.notices.len(), limit);
+	assert_eq!(first.page.works.len(), limit);
+	assert_eq!(first.page.works[0].id, format!("study-{limit:03}"));
+	for (row, notice) in first.page.works.iter().zip(status.notices) {
+		assert_eq!(notice.kind, WorkNoticeKind::Delivery);
+		assert_eq!(notice.target, row.id);
+	}
+	let rest = s
+		.work_map(WorkMapQuery { after: first.page.next_after, ..Default::default() })
+		.await
+		.unwrap();
+	assert_eq!(rest.page.works.len(), 1);
+	assert_eq!(rest.page.works[0].id, "study-000");
 }
 
 #[tokio::test]

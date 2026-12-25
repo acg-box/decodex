@@ -3,8 +3,32 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-/// Bound the number of drafts sent with the first page of the local overview.
-pub const PLAN_PREVIEW_LIMIT: usize = 4;
+/// A proposed plan in a local list. Only an exact review reads its instructions.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanSummary {
+	/// The immutable proposal command.
+	pub id: String,
+	/// Existing Agent that would own every outcome.
+	pub owner_agent_id: String,
+	/// Current project. This can change if the original project is removed.
+	pub project_id: Option<String>,
+	/// User-visible name.
+	pub title: String,
+	/// Number of proposed outcomes.
+	pub outcomes: usize,
+}
+
+impl PlanSummary {
+	/// The selected header must still describe the full proposal before review.
+	pub fn matches(&self, draft: &PlanProposal) -> bool {
+		self.id == draft.id
+			&& self.owner_agent_id == draft.owner_agent_id
+			&& self.project_id == draft.plan.project_id
+			&& self.title == draft.plan.title
+			&& self.outcomes == draft.plan.steps.len()
+	}
+}
 
 /// An outcome in a proposed plan. Keys have meaning only within this draft.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]

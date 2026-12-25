@@ -82,10 +82,16 @@ async fn a_check_names_the_latest_received_correction_and_survives_a_duplicate_s
 	apply(&s, "iris", "saw-q2", with_feedback("report-q2")).await;
 	let original = selected(&s, "budget").await;
 	let stale = finish("budget", "r1", checked(&original));
+	let mut previous = None;
 	for (id, date) in [("second", "2024-06-04"), ("third", "2024-05-01")] {
 		let mut entry = finding(id, FeedbackKind::Correction);
 		entry.observed_on = date.into();
 		apply(&s, "sage", id, WorkCommand::RecordFeedback { entry }).await;
+		let status = s.work_status().await.unwrap();
+		let action = status.first(WorkNoticeKind::Input).unwrap();
+		assert_eq!(action.target, "budget");
+		assert_ne!(previous.as_ref(), Some(action));
+		previous = Some(action.clone());
 		let changed = selected(&s, "budget").await;
 		assert_eq!(changed.links[0].changed_feedback_id.as_deref(), Some(id));
 		assert!(changed.input_gates[0].check_id.is_none());

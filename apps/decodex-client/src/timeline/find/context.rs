@@ -40,9 +40,7 @@ pub(in crate::timeline) fn show_context(hit: Reference) -> Option<View> {
 }
 
 fn navigation(label: &'static str, help: &'static str, action: impl Fn() + 'static) -> View {
-	command(label, action)
-		.accessibility_description(help)
-		.tooltip(view().px(px(8.)).py(px(6.)).child(text(help).text_size(px(12.))))
+	command(label, action).accessibility_description(help).tooltip(crate::overlay::hint(help))
 }
 
 fn command(label: &'static str, action: impl Fn() + 'static) -> View {

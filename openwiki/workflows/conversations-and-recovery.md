@@ -5,8 +5,10 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T16:33:36.483Z
+    at: 2026-12-25T14:37:43.541Z
 sources:
+  - id: openwiki-source-57d10841f5fb36da579b15f7
+    resource: repo://apps/decodex-client/src/attention.rs
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
   - id: openwiki-source-87579f563b92dea38decb6e8
@@ -81,6 +83,8 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/process.rs
   - id: openwiki-source-471604eaa6ea219a765af16a
     resource: repo://apps/decodex-client/src/work.rs
+  - id: openwiki-source-4901f461c0c4082c91c7cb5b
+    resource: repo://apps/decodex-client/src/work/keep.rs
   - id: openwiki-source-9ae6e89df547eb5a4aad9f27
     resource: repo://apps/decodex-client/src/work/list.rs
   - id: openwiki-source-86484951f673922b6bf72d8a
@@ -189,6 +193,8 @@ sources:
     resource: repo://crates/decodex-runtime/tests/native_qualification/model_errors.py
   - id: openwiki-source-c6bea677adcde563202b65b9
     resource: repo://crates/decodex-runtime/tests/native_qualification/response_identity.py
+  - id: openwiki-source-19db8626100a957faa6818d2
+    resource: repo://database/src/agent_questions.rs
   - id: openwiki-source-8df40b7eae979cd40a1dfa84
     resource: repo://database/src/agent_task_references.rs
   - id: openwiki-source-82bb214209944301d2efacfb
@@ -201,7 +207,7 @@ sources:
     resource: repo://database/src/agent/deletion.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-23T04:56:08.007Z" }
+generated: { by: "codex", at: "2026-12-24T18:41:53.659Z" }
 ---
 
 # Conversation input, history and recovery
@@ -224,7 +230,9 @@ Work Results and command receipts are separate from the conversation's latest re
 
 ### Find an Agent by assignment
 
-In the expanded sidebar, look below the conversation title for the current assignment. In Command-K, search by title, assignment or project. Combine a status with a topic to narrow the list. A match that depends on status includes it in the preview. Open the **Agents** Dock (Command-J) to inspect a participant. In **Up next** (Command-B), select a waiting task to check its prerequisites and latest reply.
+In the expanded sidebar, look below the conversation title for the current assignment. In Command-K, search by title, assignment or project. Combine a status with a topic to narrow the list. A match that depends on status includes it in the preview. Open the **Agents** Dock (Command-J) to inspect a participant. Press Command-B to open **Overview**. Select a waiting task to check its prerequisites and latest available reply.
+
+To continue a discussion in the same chat, open **Chat outline** and select a question. Check the highlighted question. When **Quote reply** is available, use it to add the answer to the composer. You can edit the draft before you send it. To start a separate conversation, use [Ask in side chat](#ask-about-a-passage-in-a-side-chat).
 
 For local assignments, Decodex uses the latest confirmed delivery to the current conversation. It skips unconfirmed sends. A later ordinary user prompt clears the earlier assignment from the preview. Peer requests require a matching delivery and current instruction. Native Subagents can show their first native input. A Codex thread preview can therefore differ from the most recent local task.
 
@@ -427,7 +435,7 @@ Asynchronous questions keep explicit answers and Skip. Structured replies use an
 
 Only your answer can mention a skill or plugin. If the question asks “Use `$prompt`?” and you answer “No”, the quoted name does not select that skill. You can still request another skill by name in your answer.
 
-A confirmed terminal turn retires its pending questions. Only current questions can be answered. Wait while the service recovers incomplete question history.
+For questions in another conversation, use [Needs you](../architecture/desktop-workspace.md#decisions-and-deliveries). Clearing a reminder preserves the question. A confirmed terminal turn retires its pending questions. Only current questions can be answered. Wait while the service recovers incomplete question history.
 
 For parent escalation and exact event receipts, use [Agent coordination](../architecture/chief-coordination.md#native-contributions-and-independent-collaboration).
 

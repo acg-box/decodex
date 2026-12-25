@@ -5515,17 +5515,37 @@ fn project_dto(w: Project) -> ProjectDto {
 	}
 }
 
-// Optional previews must never displace the underlying conversations or their status.
+// Keep the primary conversation and request projection intact even if optional
+// navigation hints do not fit. Full records remain available in Work or history.
 fn valid_agent_snapshot(snapshot: &mut AgentSnapshotDto) -> bool {
 	if snapshot.is_valid() {
 		return true;
 	}
-	if snapshot.assignment_previews.is_empty() {
+	if !snapshot.assignment_previews.is_empty() {
+		snapshot.assignment_previews.clear();
+		if snapshot.is_valid() {
+			return true;
+		}
+	}
+	let notices = &mut snapshot.work_status.notices;
+	if let Some(delivery) =
+		notices.iter().position(|n| n.kind == decodex_core::work::WorkNoticeKind::Delivery)
+	{
+		notices.truncate(delivery);
+		if snapshot.is_valid() {
+			return true;
+		}
+	}
+	if !snapshot.pending_questions.is_empty() {
+		snapshot.pending_questions.clear();
+		if snapshot.is_valid() {
+			return true;
+		}
+	}
+	if snapshot.work_status.notices.is_empty() {
 		return false;
 	}
-
-	snapshot.assignment_previews.clear();
-
+	snapshot.work_status.notices.clear();
 	snapshot.is_valid()
 }
 
@@ -6048,6 +6068,28 @@ async fn query_agent_usage(store: &SqliteStore, id: &str) -> Option<AgentUsageDt
 	serde_json::from_value(usage).ok()
 }
 
+fn snapshot_pending_event(event: AgentInboxEvent) -> AgentPendingEventDto {
+	// Forward only Codex's own scheduling flag. A missing or malformed flag
+	// must not suppress a request, and no prompt belongs in the snapshot.
+	let is_blocking = if event.event_kind == "user_input_pending" {
+		serde_json::from_str::<serde_json::Value>(&event.payload)
+			.ok()
+			.filter(|p| p["method"] == "item/tool/requestUserInput")
+			.and_then(|p| p["params"]["isBlocking"].as_bool())
+	} else {
+		None
+	};
+	AgentPendingEventDto {
+		is_blocking,
+		id: event.id,
+		source_event_id: event.source_event_id,
+		work_item_id: event.work_item_id,
+		event_kind: event.event_kind,
+		created_at_micros: event.created_at_micros,
+		delivery_claimed: event.delivered_turn_id.is_some(),
+	}
+}
+
 async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSnapshotResult {
 	let ProductStore::Available(store) = store else {
 		return decodex_protocol::AgentSnapshotResult::Unavailable;
@@ -6068,6 +6110,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 		assignment_previews,
 		side_chat_sources,
 		temporary_side_chats,
+		pending_questions,
 	) = match records {
 		AgentStoreSnapshot::CapacityExceeded { work_items, dependencies, pending_events } => {
 			return decodex_protocol::AgentSnapshotResult::CapacityExceeded {
@@ -6086,6 +6129,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 			assignment_previews,
 			side_chat_sources,
 			temporary_side_chats,
+			pending_questions,
 		} => (
 			work_items,
 			dependencies,
@@ -6096,17 +6140,19 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 			assignment_previews,
 			side_chat_sources,
 			temporary_side_chats,
+			pending_questions,
 		),
 	};
 	let counts = (work_items.len() as u64, dependencies.len() as u64, pending_events.len() as u64);
 	let Some(context_references) = query_agent_context_references(store).await else {
 		return decodex_protocol::AgentSnapshotResult::Unavailable;
 	};
-	let (Ok(agents), Ok(guardian), Ok(work_status)) =
+	let (Ok(agents), Ok(guardian), Ok(mut work_status)) =
 		(store.agents().await, store.guardian_state().await, store.work_status().await)
 	else {
 		return decodex_protocol::AgentSnapshotResult::Unavailable;
 	};
+	let notices = std::mem::take(&mut work_status.notices);
 	let mut snapshot = AgentSnapshotDto {
 		agents: Box::new(agents),
 		assistant: match store.assistant_state().await {
@@ -6115,12 +6161,13 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 		},
 		guardian: Box::new(guardian),
 		work_status: Box::new(work_status),
+		pending_questions: Default::default(),
 		archived_work_ids: Default::default(),
 		side_chat_sources: Box::new(side_chat_sources),
 		agent_slots: Default::default(),
 		conversation_titles: Box::new(conversation_titles),
 		assignment_previews: Default::default(),
-		context_references,
+		context_references: context_references.into_boxed_slice(),
 		connection_initializing: false,
 		runtime_source: None,
 		projects: projects.into_iter().map(project_dto).collect(),
@@ -6135,17 +6182,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 				depends_on_id: edge.depends_on_id,
 			})
 			.collect(),
-		pending_events: pending_events
-			.into_iter()
-			.map(|event| AgentPendingEventDto {
-				id: event.id,
-				source_event_id: event.source_event_id,
-				work_item_id: event.work_item_id,
-				event_kind: event.event_kind,
-				created_at_micros: event.created_at_micros,
-				delivery_claimed: event.delivered_turn_id.is_some(),
-			})
-			.collect(),
+		pending_events: pending_events.into_iter().map(snapshot_pending_event).collect(),
 	};
 
 	add_side_chat_titles(&mut snapshot, &temporary_side_chats);
@@ -6158,7 +6195,14 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 		};
 	}
 
+	snapshot.work_status.notices = notices;
 	*snapshot.assignment_previews = assignment_previews;
+	*snapshot.pending_questions = (*pending_questions)
+		.into_iter()
+		.map(|(work, (id, arrived_live))| {
+			(work, decodex_protocol::AgentQuestionTargetDto { id, arrived_live })
+		})
+		.collect();
 
 	match project_started_conversations(store, snapshot).await {
 		Some(snapshot) => decodex_protocol::AgentSnapshotResult::Available(snapshot),
@@ -7273,6 +7317,20 @@ mod tests {
 		snapshot.agent_slots.clone_from(&base.agent_slots);
 
 		assert!(base.is_valid());
+		assert!(!snapshot.is_valid());
+		assert!(super::valid_agent_snapshot(&mut snapshot));
+		assert_eq!(snapshot, base);
+		use decodex_core::work::{WorkNotice, WorkNoticeKind};
+		snapshot.work_status.notices.push(WorkNotice {
+			kind: WorkNoticeKind::Decision,
+			target: "venue".into(),
+			sequence: 1,
+			input_version: String::new(),
+		});
+		snapshot.pending_questions.insert(
+			"reviewer".into(),
+			decodex_protocol::AgentQuestionTargetDto { id: "question".into(), arrived_live: true },
+		);
 		assert!(!snapshot.is_valid());
 		assert!(super::valid_agent_snapshot(&mut snapshot));
 		assert_eq!(snapshot, base);
@@ -8724,6 +8782,9 @@ mod tests {
 				.await
 				.unwrap();
 			let result = super::query_agent_request(owner, event.id).await;
+			let header = super::snapshot_pending_event(event);
+			assert_eq!(header.is_blocking, blocking.as_bool());
+			assert!(!serde_json::to_string(&header).unwrap().contains("questions"));
 
 			if blocking.is_boolean() {
 				let decodex_protocol::AgentRequestResult::Available { request_json, .. } = result

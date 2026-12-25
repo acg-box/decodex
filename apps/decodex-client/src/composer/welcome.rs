@@ -76,7 +76,10 @@ fn verified_empty(history: Option<&AgentHistoryResult>) -> bool {
 }
 
 pub(super) fn placeholder(client: Client) -> String {
-	if client.draft.with(String::is_empty) && client.alert.with(Option::is_none) && empty(client) {
+	if client.draft.with(String::is_empty)
+		&& client.chat_alert.with(Option::is_none)
+		&& empty(client)
+	{
 		QUOTE.clone()
 	} else {
 		"Message".into()
@@ -84,6 +87,33 @@ pub(super) fn placeholder(client: Client) -> String {
 }
 
 pub(crate) fn welcome(client: Client) -> impl IntoElement {
+	dynamic(move || {
+		// On first launch an installation or connection failure has no chat to return to.
+		if client.snapshot.with(Option::is_none)
+			&& let Some(message) = client.connection_error.get()
+		{
+			let recovery = crate::startup::recovery(&message);
+			return view()
+				.flex_1()
+				.items_center()
+				.justify_center()
+				.gap(px(8.))
+				.px(px(16.))
+				.child(text(message).selectable(true).max_w(px(440.)).text_color(|| rgb(ink())))
+				.child(
+					button(recovery.label)
+						.px(px(8.))
+						.h(px(28.))
+						.child(text(recovery.label).text_color(|| rgb(super::accent())))
+						.on_press(move || client.connect(recovery.install)),
+				)
+				.into_element();
+		}
+		start(client).into_element()
+	})
+}
+
+fn start(client: Client) -> impl IntoElement {
 	let arrived = signal(crate::settings::reduced_motion());
 	let opacity =
 		crate::motion::extent(move || if arrived.get() { 1. } else { 0. }, super::TRANSITION);
@@ -225,12 +255,12 @@ fn choose_folder(client: Client, choice: Choice) {
 				Ok(Some(path)) => path,
 				Ok(None) => return,
 				Err(error) =>
-					return client.error(format!("Could not open the folder picker. {error}")),
+					return client.chat_error(format!("Could not open the folder picker. {error}")),
 			};
 			let Some(cwd) =
 				path.to_str().and_then(|path| ConversationWorkingDirectory::new(path).ok())
 			else {
-				return client.error("Choose an available working folder.".into());
+				return client.chat_error("Choose an available working folder.".into());
 			};
 			match choice {
 				Choice::Draft => client.composer.cwd.set(Some(cwd.as_str().into())),
