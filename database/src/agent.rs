@@ -17,6 +17,12 @@ const CURRENT_WORK_EVENT: &str = r#"
             AND w.owner_agent_id=e.work_item_id AND w.state='open' AND w.user_hold=0
             AND NOT EXISTS(SELECT 1 FROM active_work_inputs i WHERE i.work_id=w.id AND i.status IN('review','waiting'))
         ) ELSE 0 END
+        WHEN e.event_kind='followup_due' AND (instr(e.source_event_id,'["agent_wake_due",')=1
+            OR instr(e.source_event_id,'["assistant_wake_due",')=1) THEN CASE
+            WHEN NOT json_valid(e.payload) THEN 0
+            WHEN json_type(e.payload,'$.watchWorkId') IS NULL THEN 1
+            ELSE EXISTS(SELECT 1 FROM works w WHERE w.id=json_extract(e.payload,'$.watchWorkId')
+                AND w.owner_agent_id=e.work_item_id AND w.state<>'cancelled' AND w.user_hold=0) END
         WHEN e.event_kind='collaboration_result' THEN CASE WHEN json_valid(e.payload) THEN EXISTS(
             SELECT 1 FROM collaboration_requests q JOIN works w ON w.id=q.work_id
             JOIN collaboration_instructions i ON i.id=q.instruction_id AND i.request_id=q.id

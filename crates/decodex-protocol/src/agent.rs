@@ -1302,6 +1302,11 @@ impl AgentSnapshotDto {
 							&& text(&wake.instruction, 8_192)
 							&& wake.due_at_micros.is_none_or(|due| due >= 0)
 							&& wake.interval_seconds.is_none_or(|seconds| seconds >= 60)
+							&& wake.watch_work_id.as_deref().is_none_or(|id| {
+								wake.interval_seconds.is_some()
+									&& !id.trim().is_empty()
+									&& id.len() <= 512
+							})
 					})
 			})
 			&& self.archived_work_ids.iter().all(|id| ids.contains(id.as_str()))

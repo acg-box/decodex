@@ -640,6 +640,7 @@ impl Workspace {
 			assistant: false,
 			managed_conversation_ids: vec![],
 			scheduled_wakes: vec![decodex_protocol::AssistantWake {
+				watch_work_id: None,
 				id: "tide-summary".into(),
 				instruction: "Compare the latest tide observations and update the field notebook."
 					.into(),

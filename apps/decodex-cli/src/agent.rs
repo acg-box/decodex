@@ -36,6 +36,7 @@ pub enum AgentCommand {
 		idempotency_key: Option<String>,
 	},
 	/// Save one independent duty from an AgentWake JSON file.
+	/// Set watch_work_id on a recurring check to run only when the Agent's own Work changes.
 	Schedule {
 		#[arg(long)]
 		agent_id: String,

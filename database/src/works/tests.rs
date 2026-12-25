@@ -2,6 +2,7 @@ mod feedback;
 mod inputs;
 mod plans;
 mod review;
+mod wakes;
 
 use decodex_core::work::{WorkFilter, WorkNext, WorkQuery};
 use serde_json::Value;

@@ -218,7 +218,7 @@ fn revise(
 }
 
 fn set_state(
-	c: &Connection,
+	c: &Transaction<'_>,
 	actor: &str,
 	command: WorkCommand,
 	user: bool,
@@ -251,6 +251,7 @@ fn set_state(
 	if state == WorkState::Cancelled {
 		works::text(reason.as_deref().unwrap_or_default(), 4_096)?;
 		collaboration::cancel_work(c, &work_id)?;
+		crate::agent_schedule::cancel_matching(c, actor, Some(&work_id), &work_id)?;
 	}
 
 	c.execute(
