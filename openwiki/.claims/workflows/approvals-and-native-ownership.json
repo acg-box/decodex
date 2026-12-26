@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:1f4d15740707f260764abc35d54ebd159be7f99668c5058d5884d8c160c85e0c",
+  "pageVersion": "sha256:cd0f934f708d6e485915466d00d9878891f980bb3713b23c245a14d8d26869c6",
   "claims": [
     {
       "id": "claim_180212e57d1d44369eb0d24fc94defa4",
@@ -96,7 +96,7 @@
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/native_settings.rs",
-          "version": "repo-file-v1:sha256:b6e834fefbdcb84a53b568f4fe8e5510be4645ea8951629a685f25f7faa22b43"
+          "version": "repo-file-v1:sha256:ea75a1ce4311849786b04dbc1202786deeb38e4cbfcad96376edd251155040d9"
         },
         {
           "resource": "repo://database/src/guardian_settings.rs",
@@ -110,11 +110,11 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:b5f40ea71b61bad4083d921260cb9ac7535df4dbdc99671d70ff3fac970d19cc"
+          "version": "repo-file-v1:sha256:dbda3ef0ffe0747c1ea017c347ea9e88fde6a515c04be726fbc80288d2ee5064"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/assistant.rs",
-          "version": "repo-file-v1:sha256:006fd13292d4c8c02f2c3f2a0e515541c87ab222a299c69add0324fefcdf2819"
+          "version": "repo-file-v1:sha256:79893bd9a04733f7534d453e743f7194c1bb34a4ca028a8badc9e67aa2516cd5"
         },
         {
           "resource": "repo://database/src/assistant.rs",
@@ -191,6 +191,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T16:10:57.425Z"
+    "at": "2026-12-26T17:03:08.231Z"
   }
 }

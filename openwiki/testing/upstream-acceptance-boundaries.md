@@ -5,7 +5,7 @@ description: "Source, native fixture, signed desktop, installation and physical 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T16:10:57.425Z
+    at: 2026-12-26T17:03:08.231Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -109,8 +109,12 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_guardian_evidence_tests.rs
   - id: openwiki-source-053611cb863c8c6865cef2ca
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_hook_settings_tests.rs
+  - id: openwiki-source-09ac6c98b6f09556484690ac
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_live_model_tests.rs
   - id: openwiki-source-8d32d49a0bc31600300d9335
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_lookup_tests.rs
+  - id: openwiki-source-1146df4fb3e10ed1c98ee6e1
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_mcp_output_tests.rs
   - id: openwiki-source-ead7f3ba21ec266ad1e56243
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_mcp_sharing_tests.rs
   - id: openwiki-source-19796bbb5939eefbc15bb222
@@ -311,7 +315,7 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-26T16:10:57.425Z" }
+generated: { by: "codex", at: "2026-12-26T17:03:08.231Z" }
 ---
 
 # Upstream integration acceptance boundaries
@@ -763,7 +767,7 @@ The ignored prediction fixture checks parent context and tool-catalog inheritanc
 
 Run the prediction compaction fixture against the selected CLI when the native compaction policy changes. Its local provider reports token use above the background threshold for a sample, a prediction fork and the ordinary source thread. The prediction continues after a tool call and starts another turn with its inherited context. In legacy and paginated history, only the source must send a background compaction request. Provider context-limit errors and explicit model-requested resets need separate checks. See the [fixture](../../crates/decodex-runtime/tests/native_qualification/prediction_compaction.py) and the [current qualification](../../automations/upstream/qualification.json#direct_protocol_regressions).
 
-The native launch fixture checks admitted production arguments and the resulting child-context, Agent-message wake and fork-prefix configuration values while retaining boolean and table forms of the user's multi-agent selection. A configuration readback alone does not prove every feature's behavior. Semantic prefix preservation does not prove provider cache savings. Synthetic context-limit and compaction probes do not prove real-provider latency or cost improvements. The pinned CLI uses gRPC over standard input and output for the packaged Code Mode host. Check the [native Code Mode qualification](../../automations/upstream/qualification.json#code_mode_host) for the exact helper and exercised paths.
+The native launch fixture checks boolean and table forms of the user’s multi-agent selection. It tests explicit opt-in, opt-out and unset values for context limits, settings tools and fork prefixes. It also checks the [launch exceptions](../workflows/models-and-settings.md#native-launch-defaults). Test the effects separately. Check that a model change reaches the next step of the same turn, a mixed MCP result retains its image and caption, an idle parent wakes once and a Board reply keeps its original topic after restart. Semantic prefix preservation does not prove provider cache savings. Synthetic context-limit and compaction probes do not prove real-provider latency or cost improvements. The pinned CLI uses gRPC over standard input and output for the packaged Code Mode host. Check the [native Code Mode qualification](../../automations/upstream/qualification.json#code_mode_host) for the exact helper and exercised paths.
 
 ## Question routing, completion and cancellation
 

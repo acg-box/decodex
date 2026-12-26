@@ -5,7 +5,7 @@ description: "Accepted architecture, shared English vocabulary, minimum Work and
 tags: ["decodex", "architecture", "agents", "contracts", "guardian"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T16:10:57.425Z
+    at: 2026-12-26T17:03:08.231Z
 sources:
   - id: openwiki-source-9f74f8cc21d2fa33e52b5171
     resource: repo://apps/decodex-cli/src/agent/work.rs
@@ -55,6 +55,8 @@ sources:
     resource: repo://crates/decodex-protocol/src/lib.rs
   - id: openwiki-source-1b314e86ab2f1adbc0ede4c8
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs
+  - id: openwiki-source-f6c343b03fd8c79caafffdd3
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_registration_tests.rs
   - id: openwiki-source-c75093d19a3bc72db5836102
     resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-1477615a268800361379ce21
@@ -71,6 +73,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/guardian_details.rs
   - id: openwiki-source-cd44bbfa50ac15a596e824a2
     resource: repo://crates/decodex-runtime/src/agent/guardian.rs
+  - id: openwiki-source-1bebc823fa8b6426acb4d5e2
+    resource: repo://crates/decodex-runtime/src/agent/native_settings.rs
   - id: openwiki-source-2fd274a65db230908814f7da
     resource: repo://crates/decodex-runtime/src/agent/native_turns.rs
   - id: openwiki-source-419a87794b421322302c7d9e
@@ -125,7 +129,7 @@ sources:
     resource: repo://database/src/works/tests/reply.rs
   - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
     resource: repo://database/src/works/tests/wakes.rs
-generated: { by: "codex", at: "2026-12-26T07:02:35.558Z" }
+generated: { by: "codex", at: "2026-12-26T17:03:08.231Z" }
 ---
 
 # Project, Agent and Work contract
@@ -355,7 +359,7 @@ Immutable native child-input receipts preserve exact delivery identity. Several 
 
 The default tool revision advertises `work_read` and `work_manage`. Managed temporary-worker creation/continuation, subordinate-manager creation and old goal/dependency tools are absent from both tool descriptors and dispatch. Such a call receives the ordinary unknown-tool refusal. Existing automation and native recovery remain; no duplicate Work controller, native mailbox or permanent review department is introduced.
 
-Ordinary input retains its native context and tool set. A newer local tool revision does not replace the conversation. The selected Assistant can renew at a safe input boundary through a fresh native thread. Exact creation receipts and the existing thread-revision relationship preserve its identity and history. Unknown native effects require readback; previous native history alone grants no input authority.
+Ordinary chat retains its native context. [Work tools](../architecture/chief-coordination.md#owners-and-flow) use MCP on the same thread after a restart. The selected Assistant can renew at a safe input boundary through a fresh native thread. Exact creation receipts and the existing thread-revision relationship preserve its identity and history. If a native effect is uncertain, read it back. Prior history alone grants no input authority.
 
 A Project association is business scope. A native conversation still has one actual execution directory, Project and permission boundary. Work association does not switch them. **Put on hold** blocks new assignments, watched checks and completion. Running tasks can still return Results. Use native controls for actions, Goals and children already running. **Release hold** preserves any separate blocker.
 

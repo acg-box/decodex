@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T16:10:57.425Z
+    at: 2026-12-26T17:03:08.231Z
 sources:
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs
@@ -93,6 +93,14 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
   - id: openwiki-source-0e358270c96d169f6749e8c8
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_image_storage_tests.rs
+  - id: openwiki-source-09ac6c98b6f09556484690ac
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_live_model_tests.rs
+  - id: openwiki-source-1146df4fb3e10ed1c98ee6e1
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_mcp_output_tests.rs
+  - id: openwiki-source-725813d500ec103482924456
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs
+  - id: openwiki-source-f5d073da07bcb17ee416f3b5
+    resource: repo://crates/decodex-runtime/src/account_launch/process_native_control_tests.rs
   - id: openwiki-source-b2869e6da778a74cb6afc667
     resource: repo://crates/decodex-runtime/src/account_launch/process.rs
   - id: openwiki-source-f4a9f4bcee102e076f5c5398
@@ -153,7 +161,7 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-generated: { by: "codex", at: "2026-12-26T07:02:35.558Z" }
+generated: { by: "codex", at: "2026-12-26T17:03:08.231Z" }
 ---
 
 # Model selection and settings ownership
@@ -245,7 +253,7 @@ Codex controls the original file. Its default location is under Codex home. Deco
 
 ## Confirm a session settings change
 
-Codex can ask to change reasoning effort or the limit for concurrent Subagents in this conversation. Review the exact request before accepting. The service limits a recognized settings form to its current-session options. A request without supported fields can be declined or cancelled.
+When `config_tools` is enabled in Codex, the model can ask to change reasoning effort or the limit for concurrent Subagents in this conversation. Review the request before accepting it. The service limits a recognized form to the current session. Decline or cancel a request with no supported fields.
 
 The signed-runtime fixture for the Codex revision in the [runtime lock](../../codex-runtime.lock.json) proposes High reasoning effort and four concurrent Subagents. It changes the form to Low and five, verifies both effective values in the same session, and checks that the configuration file is unchanged.
 
@@ -361,9 +369,20 @@ A source-bound background read refreshes the amount after an idle conversation u
 
 ## Native launch defaults
 
-The app-server launch enables native child context limits, Agent message wakeups, `config_tools`, `step_model_switching`, mixed direct MCP output and fork-prefix preservation. It uses the native disk-backed Agent message board so the same tree can reopen it after a restart. Native configuration controls the spawn parameters and helper version. Decodex does not install a replacement tool router.
+Follow Codex defaults for experimental features unless an existing workflow needs a tested exception. The signed development runtime uses [Codex f8cc658d46](https://github.com/openai/codex/tree/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs). The [upstream main revision inspected separately](https://github.com/openai/codex/tree/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs) does not determine the features of the installed binary. Check each upgrade with its generated schema, default configuration and behavioral tests.
 
-Native Codex retains transport selection. The integration does not force shared gRPC hosting or a global tool-output retention setting. Fork-prefix preservation and child context limits have bounded compatibility evidence; they do not establish provider cache savings, latency improvements or better model answers. Follow [acceptance boundaries](../testing/upstream-acceptance-boundaries.md) when evaluating those effects.
+Leave `config_tools`, `subagent_default_context_limits` and `multi_agent_v2.preserve_fork_prefix` to Codex. The first setting lets the model propose session changes. It does not control the desktop model picker. Codex also owns spawn parameters, helper version and transport selection.
+
+The development launcher enables four native features for specific behavior.
+
+| Feature | Behavior to verify |
+| --- | --- |
+| `step_model_switching` | A model change applies to the next step of an active turn. |
+| `mcp_direct_call_mixed_output` | A direct MCP result can carry JSON, an image and a separate caption. |
+| `wake_on_agent_messages` | A child that finishes after its parent becomes idle can wake the parent once. |
+| `agent_message_board` | A reply after restart retains the original topic. Use the native disk-backed Board. The process-local Board cannot retain that history. |
+
+Keep the user’s multi-agent selection. These checks do not establish cache savings, lower latency or better answers. See [acceptance boundaries](../testing/upstream-acceptance-boundaries.md#native-additions-and-limits).
 
 ## Explicit model catalogs
 

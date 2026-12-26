@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:750df63d85a4b1cca147236421d5e2c31a72d10562a1d3f35e89817cbf7b0e97",
+  "pageVersion": "sha256:687e0e6e102ede4f946aa8a8851970882d5a3b0adb31bb17352ad03320846b58",
   "claims": [
     {
       "id": "claim_3f139c853db04d169600a9ee50a8d9b8",
@@ -148,15 +148,15 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:b5f40ea71b61bad4083d921260cb9ac7535df4dbdc99671d70ff3fac970d19cc"
+          "version": "repo-file-v1:sha256:dbda3ef0ffe0747c1ea017c347ea9e88fde6a515c04be726fbc80288d2ee5064"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/assistant.rs",
-          "version": "repo-file-v1:sha256:006fd13292d4c8c02f2c3f2a0e515541c87ab222a299c69add0324fefcdf2819"
+          "version": "repo-file-v1:sha256:79893bd9a04733f7534d453e743f7194c1bb34a4ca028a8badc9e67aa2516cd5"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/tests.rs",
-          "version": "repo-file-v1:sha256:fe16da2da4b8785a02c035a12c6c297d30b3027cd62eb1390b47608cd71fd636"
+          "version": "repo-file-v1:sha256:e61fd7f6c75539413ca51579201ecf9644f75724aeb01e936684eb1de3c4b3f5"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/ragflow.rs",
@@ -216,15 +216,15 @@
     },
     {
       "id": "claim_e2d28c839ef54eb69a89c5ed3c09b89e",
-      "statement": "The production app-server launch enables native mixed output for direct MCP calls. A compatible model can receive one copy of the structured data together with the image and a distinct caption. On success, Codex omits an equivalent plain JSON fallback. Additional media can increase context use and expose more data.",
+      "statement": "Native mixed direct MCP output sends a compatible model one structured block, its image and distinct text. Media can increase data exposure and context use.",
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_mcp_output_tests.rs#L19-L130",
           "version": "repo-lines-v1:sha256:dd875992b6e1ae24ac27db8c0d0d8c394f83e0ea210e867c05f566ba8dfd3b04:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJiMDU2M2E4ODU5ODkxOTc1ZTdiOGUzN2MwYTgzNDRmOWFiNDBkYjJjMGY2NWIwNzA3YmY2ZTNlNjQ2NTNkYzE2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI3ODA3ZDY2OTM5ZTBjYzY3NWJhZmRiYzAwY2E2MTY3ODFjMGUwODhjZjkzNWYzYzk2M2M2YzhmMjJkOWJiZjkyIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
         },
         {
-          "resource": "repo://crates/decodex-runtime/src/account_launch/process.rs#L139-L166",
-          "version": "repo-lines-v1:sha256:e5d12e83a3078793cc0c59e105b449af40d174daca03d4bca480e2110ece5c3c:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc5ZjEzMmYxMWQwZTc0NjM0NmZiN2JkMDRlZGI3ODExOTI1NjQ1NDM2NDJhZTg5Y2NlNGY5NTlmZGM2Zjc5ZWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwMmQyYzBkNmRjNWU3NGQ5MmZhMTRiOTFkYmVhMjY0MDkwYmViMzVmZGI5MTg4ZDliMzQxMTgxZGNlOWY0Y2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVjNTkzOTRkMjkxNTg3MTI3ZmEzZTM2MzBjZmFmNzdiN2Y1MGE3YzZhYjhjYmU3MTE0YTk5NzkwZDVlMTlkMDMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNhNmU0ZjMxZGM3MTM2OTU2NmI1MWNjMWExOTVkNDUwY2RmODU3NWU2ZDdhNzYxYzU2NDJiYTMwMjVkYzM0NzMifQ"
+          "resource": "repo://crates/decodex-runtime/src/account_launch/process.rs#L145-L150",
+          "version": "repo-lines-v1:sha256:954c20e2c39e9a4204fd6a8ad042985f09c7a38410d0ae58415c0c2d1551d939:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDhhNDk5NDg5NDczZmYxZmRmMTVkNDRlNDM4OTQ0OTI5OTYyNDI1NDk1OGFiMTk3MDdmMDFkNmNjZDE2MTE2MiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGU0YzY2Y2Q1ZjM2YjRjMTk5ZWRjYTYzZWEwZGUzZThjMjE0ZmM2MzY4MWQyMDliMzU2OGE4YTI3MTQ5OGM3MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTc3MGU4Y2RjYjgyZTdhOGEyMTVkNWM5MGViNmE2ZWYyY2U5MmZjOGQ2ZTI2ODBhYjQ1YzAzMjlkMDY0NjIwYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTIxMzRmYjZmYTFmNzJlYzAyYzM2MTc2YjJmMDg2NjNhMDMwY2FhYmQ2NzdhZDg4NWFjMjM4Nzg5ZTRiNWZiMyJ9"
         }
       ]
     },
@@ -289,6 +289,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T16:10:57.425Z"
+    "at": "2026-12-26T17:03:08.231Z"
   }
 }

@@ -5,7 +5,7 @@ description: "Current native integration, account and conversation scope, with e
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T16:10:57.425Z
+    at: 2026-12-26T17:03:08.231Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -163,7 +163,7 @@ sources:
     resource: repo://database/src/agent.rs
   - id: openwiki-source-7c1fe4a0f054521cb1d94e08
     resource: repo://database/src/agent/collaboration.rs
-generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
+generated: { by: "codex", at: "2026-12-26T17:03:08.231Z" }
 ---
 
 # Product scope and native ownership
@@ -178,7 +178,7 @@ The [Project, Agent and Work contract](project-agent-work.md) is the accepted an
 
 Native permissions and private Review Details are selected product scope. Each conversation owns its permission mode; the global Guardian control only enables optional review records. Review Details are observation, not permission or Work acceptance. The retained contract catalog records an earlier installed scenario with two Projects, four Works, independent-Agent input and approval ownership, Pause/Resume, restart recovery and a Workspace/Full Access sequence. That historical qualification does not establish the current installed artifact or general model quality. Official Codex desktop Project presentation remains unobserved.
 
-The default coordination surface uses `work_read` and `work_manage`. Users create persistent Agents directly. The selected Assistant can also create them under an exact delivered user delegation. Native Subagents own temporary execution. Managed-worker/manager creation and old goal/dependency tools are absent from tool descriptors and dispatch. Unsupported names receive the ordinary unknown-tool refusal. Native history and recorded tool declarations stay bound to their original conversations.
+The [coordination tools](../architecture/chief-coordination.md#owners-and-flow) expose `work_read` and `work_manage` over MCP. Users create persistent Agents directly. The selected Assistant can also create them under an exact delivered user delegation. Native Subagents own temporary execution. Retired tool names cannot create workers, managers, goals or dependencies. The service leaves each conversation and its native history in place.
 
 Permission changes use the selected native conversation's supported profile and reviewer settings. Existing child captures and pending human approvals retain native ownership. Optional private details retain bounded assistant output and terminal metadata without raw reasoning. Exact action associations are unavailable in the selected runtime and remain explicit. This does not select the separate native Guardian V3 experiment.
 
@@ -374,7 +374,7 @@ Eligible root conversations expose native read receipts in **Conversation settin
 
 The client also exposes a bounded, explicitly invoked ephemeral prediction fork. It inherits the loaded parent's context, tools and permissions. It is not a tool-free recap or an automatic background job. Its caller must own authorization and event routing. Next-message suggestions use the separate native sampling path described above; the isolated recap path remains separate.
 
-Native launch policy requests full-fork prefix preservation, model-specific subagent context defaults and Agent message wakeups. Tool ordering stays native-owned; the removed description-first feature is not requested. The pinned native CLI uses gRPC over standard input and output for the packaged Code Mode host.
+Use the [native launch defaults](../workflows/models-and-settings.md#native-launch-defaults) for experimental features. Codex controls helper context limits, fork prefixes and tool ordering. The pinned CLI uses gRPC over standard input and output for the packaged Code Mode host.
 
 **Settings → Agents → Context defaults** uses the same native configuration as manual `config.toml` edits. An omitted value follows the native default. Project configuration can override a saved user value. Explicit off remains valid. Changing a default does not restart a loaded thread. The panel displays effective values and any differing saved values.
 
