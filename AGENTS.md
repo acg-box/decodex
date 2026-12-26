@@ -113,6 +113,11 @@ verify actual workflow registration before claiming scheduled refresh. See
   protocol schema, and tests before implementing a local replacement.
 - Record the upstream commit and distinguish upstream main from capabilities in
   the installed Codex binary. Generate schemas from that binary to verify support.
+- Check the development build version against the latest stable Codex release
+  on each upstream review, even when the source cursor is current. A version
+  gap can change the model catalog. Rebuild from reviewed source and compare
+  native `model/list` efforts and tiers with the same account and provider.
+  Keep gaps pending until verified. Never relabel a prepared binary.
 - Reuse native conversation, usage, context, recovery, and agent capabilities when
   supported. Keep Decodex-specific presentation and coordination in this repository.
 - When upstream changes [usage refresh](openwiki/operations/accounts-and-routing.md#usage-refresh)

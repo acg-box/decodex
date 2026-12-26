@@ -4,10 +4,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
-import { digest, saveCheckpoint } from "./checkpoint.mts";
+import { catalogBaseline, digest, saveCheckpoint } from "./checkpoint.mts";
 
 const sha = (digit: string) => digit.repeat(40);
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+test("a reviewed source commit can still miss model capabilities due to its build version", () => {
+  const current = "rust-v0.180.0\n";
+  assert.equal(catalogBaseline(`0.171.0+decodex.${sha("b")}`, current).status, "update_required");
+  assert.equal(catalogBaseline("0.9.0", "rust-v0.10.0").status, "update_required");
+  assert.equal(catalogBaseline(`0.180.0+decodex.${sha("c")}`, current).status, "current");
+  assert.equal(catalogBaseline("0.181.0", current).status, "current");
+  for (const tag of [undefined, "", "rust-v0.181.0-alpha.1", "unrelated"]) {
+    assert.equal(catalogBaseline("0.180.0", tag).status, "unverified");
+  }
+});
 
 test("portable evidence identifies the current retained contract catalog", () => {
   const router = JSON.parse(readFileSync(new URL("./retained-evidence.json", import.meta.url), "utf8"));
@@ -138,9 +149,10 @@ test("a pending-only save cannot write a caller-supplied cursor or counter", () 
 test("CLI inspection is read-only and rejects unknown options", () => fixture((directory) => {
   const before = readFileSync(join(directory, "state.json"), "utf8");
   const script = new URL("./checkpoint.mts", import.meta.url);
-  const shown = spawnSync(process.execPath, ["--experimental-strip-types", script.pathname, "--automation-dir", directory], { encoding: "utf8" });
+  const shown = spawnSync(process.execPath, ["--experimental-strip-types", script.pathname, "--automation-dir", directory], { encoding: "utf8", env: { ...process.env, PATH: directory } });
   assert.equal(shown.status, 0, shown.stderr);
   assert.equal(JSON.parse(shown.stdout).cursor, sha("a"));
+  assert.equal(JSON.parse(shown.stdout).catalog_baseline.status, "unverified");
   assert.equal(readFileSync(join(directory, "state.json"), "utf8"), before);
   const invalid = spawnSync(process.execPath, [script.pathname, "--unknown"], { encoding: "utf8" });
   assert.equal(invalid.status, 1);
