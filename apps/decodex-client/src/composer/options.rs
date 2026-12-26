@@ -528,13 +528,16 @@ fn selected_model(client: Client) -> Option<AgentModelDto> {
 }
 
 fn effort(client: Client) -> Option<ConversationReasoningEffort> {
-	let selected = client
-		.composer
-		.execution
-		.get()
-		.reasoning_effort
-		.or_else(|| client.composer.options.catalog.get().settings.reasoning_effort.clone());
-	let Some(model) = selected_model(client) else { return selected };
+	let requested = client.composer.execution.get().reasoning_effort;
+	let model = selected_model(client);
+	if let Some(level) = requested {
+		return match model {
+			Some(model) => crate::settings::reasoning::on_model_switch(Some(level), &model),
+			None => Some(level),
+		};
+	}
+	let selected = client.composer.options.catalog.get().settings.reasoning_effort.clone();
+	let Some(model) = model else { return selected };
 	selected.filter(|level| model.efforts.contains(level)).or(model.default_effort)
 }
 
@@ -559,10 +562,13 @@ pub(crate) fn effort_label(level: &ConversationReasoningEffort) -> String {
 }
 
 fn choose_model(client: Client, model: &AgentModelDto) {
-	let level = crate::settings::reasoning::on_model_switch(effort(client), model);
+	// Like speed, keep the requested stop while browsing. Only send a supported value.
+	let level = effort(client).or_else(|| model.default_effort.clone());
 	client.composer.execution.update(|choice| {
 		choice.model = Some(model.model.clone());
-		choice.reasoning_effort = level;
+		if choice.reasoning_effort.is_none() {
+			choice.reasoning_effort = level;
+		}
 	});
 }
 
@@ -718,11 +724,14 @@ pub(super) fn execution(client: Client) -> AgentExecutionOverrides {
 	if let Some(model) = selected_model(client) {
 		let requested = speed(client);
 		let effective = model.effective_service_tier(&requested);
-		if client.composer.options.catalog.get().initial {
+		let initial = client.composer.options.catalog.get().initial;
+		if initial || choice.reasoning_effort.is_some() {
+			choice.reasoning_effort = effort(client);
+		}
+		if initial {
 			// Carry this draft's resolved settings into native creation, never into a resumed
 			// thread.
 			choice.model = Some(model.model);
-			choice.reasoning_effort = effort(client);
 			choice.service_tier = Some(effective);
 		} else if effective != requested {
 			choice.service_tier = Some(effective);
@@ -959,16 +968,32 @@ fn model_choices(client: Client, initial: nsh_core::prelude::ElementRef) -> impl
 				let requested = speed(client);
 				let effective = model.effective_service_tier(&requested);
 				let manual = manual_speed(client);
+				let unavailable = client
+					.composer
+					.execution
+					.get()
+					.reasoning_effort
+					.filter(|requested| !model.efforts.contains(requested));
 				let named =
 					model.service_tiers.iter().any(|entry| {
 						!matches!(entry.id.as_str(), "default" | "priority" | "ultrafast")
 					}) || !matches!(effective.as_str(), "default" | "priority" | "ultrafast");
-				if requested == effective && manual.is_none() && !named {
+				if requested == effective && manual.is_none() && !named && unavailable.is_none() {
 					return None;
 				}
 				Some(
 					view()
 						.child(separator())
+						.when_some(unavailable, |menu, level| {
+							let name = effort_label(&level);
+							menu.child(note(match effort(client) {
+								Some(fallback) => format!(
+									"{name} unavailable. Using {}.",
+									effort_label(&fallback)
+								),
+								None => format!("{name} unavailable for this model."),
+							}))
+						})
 						.when(named, |group| {
 							let option = |label: String, tier: ServiceTier| {
 								row(label, tier == effective, move || {
@@ -1434,7 +1459,7 @@ mod tests {
 			let ordinary = catalog_model("ordinary");
 			let mut catalog = super::Catalog { initial: true, ..Default::default() };
 			catalog.settings.model = Some(supported.model.clone());
-			catalog.models = vec![supported, ordinary.clone()];
+			catalog.models = vec![supported.clone(), ordinary.clone()];
 			client.composer.options.catalog.set(catalog.into());
 			client
 				.composer
@@ -1443,6 +1468,15 @@ mod tests {
 			assert_eq!(super::effort(client), Some(Effort::Persistent));
 			assert_eq!(super::execution(client).reasoning_effort.unwrap().as_str(), "persistent");
 			super::choose_model(client, &ordinary);
+			assert_eq!(super::execution(client).reasoning_effort, ordinary.default_effort);
+			assert_eq!(super::effort(client), ordinary.default_effort);
+			super::choose_model(client, &supported);
+			assert_eq!(super::execution(client).reasoning_effort, Some(Effort::Persistent));
+			super::choose_model(client, &ordinary);
+			client.composer.execution.update(|draft| {
+				draft.reasoning_effort.clone_from(&ordinary.default_effort);
+			});
+			super::choose_model(client, &supported);
 			assert_eq!(super::execution(client).reasoning_effort, ordinary.default_effort);
 		});
 	}
