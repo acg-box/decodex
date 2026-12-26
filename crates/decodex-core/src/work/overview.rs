@@ -36,6 +36,9 @@ impl WorkQuery {
 pub struct WorkStatus {
 	/// Last committed Work command.
 	pub revision: i64,
+	/// Local reply links can change the delivery view without committing a Work command.
+	#[serde(default)]
+	pub latest_reply_link: i64,
 	/// Current action addresses and recent assessment receipts, without private text.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub notices: Vec<WorkNotice>,
@@ -160,6 +163,12 @@ pub enum WorkNext {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkCard {
+	/// Short assessment in the local user's list. This never enters Agent context.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub delivery_preview: Option<String>,
+	/// The latest unsaved suggestion on the local user's list. It is not an observation.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub draft_preview: Option<String>,
 	/// A local search hit outside the title. Excludes directory paths and file contents.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub search_excerpt: Option<String>,
@@ -259,6 +268,8 @@ impl WorkPage {
 						.as_ref()
 						.is_none_or(|id| row.project_id.as_ref() == Some(id))
 					&& query.filter.matches(row)
+					&& row.delivery_preview.as_ref().is_none_or(|s| s.len() <= 1024)
+					&& row.draft_preview.as_ref().is_none_or(|s| s.len() <= 1024)
 					&& row
 						.search_excerpt
 						.as_ref()

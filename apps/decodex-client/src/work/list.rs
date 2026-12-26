@@ -1,7 +1,7 @@
 //! Work and the command palette use the same authorized, revision-bound list.
 use decodex_protocol::{
 	AgentClient, AgentSnapshotDto,
-	work::{WorkFilter, WorkNext, WorkPage, WorkQuery, WorkState},
+	work::{WorkCard, WorkFilter, WorkNext, WorkPage, WorkQuery, WorkState},
 };
 use nsh_core::prelude::{
 	FluentBuilder, FontWeight, IntoElement, Memo, ParentElement, Resource, Signal, Styled, View,
@@ -19,7 +19,7 @@ pub(crate) fn work_pages(
 	query: impl Fn() -> Option<WorkQuery> + 'static,
 ) -> Resource<WorkPage, &'static str> {
 	let session = source(client);
-	let key = computed(move || Some((session.get()?, super::version(client)?, query()?)));
+	let key = computed(move || Some((session.get()?, super::delivery_version(client)?, query()?)));
 	resource(
 		move || key.get(),
 		|((profile, _), _, query), _| async move {
@@ -93,9 +93,12 @@ pub(super) fn panel(
 					)
 				})
 				.child(work_list(client, &snapshot, page, &filter.get(), selected))
-				.when(snapshot.assistant.agent_id.is_some(), |v| {
-					v.child(assistant_summary(client, &snapshot))
-				})
+				.when(
+					snapshot.assistant.context_pending
+						|| !snapshot.assistant.teams.is_empty()
+						|| snapshot.assistant.wakes.iter().any(|w| w.due_at_micros.is_some()),
+					|v| v.child(assistant_summary(client, &snapshot)),
+				)
 		})
 	}))
 }
@@ -116,6 +119,30 @@ pub(super) fn status(next: WorkNext, state: WorkState) -> &'static str {
 	}
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Group {
+	Attention,
+	Active,
+	Saved,
+	Done,
+	Cancelled,
+}
+
+fn group(work: &WorkCard) -> Group {
+	if work.review_due_on.is_some()
+		|| matches!(work.next, WorkNext::Decision | WorkNext::Inputs | WorkNext::Review)
+	{
+		return Group::Attention;
+	}
+	match work.next {
+		WorkNext::Finished if work.state == WorkState::Completed => Group::Done,
+		WorkNext::Finished => Group::Cancelled,
+		WorkNext::Ready | WorkNext::Saved => Group::Saved,
+		_ if work.plan.as_ref().is_some_and(|p| !p.started) => Group::Saved,
+		_ => Group::Active,
+	}
+}
+
 fn work_list(
 	client: Client,
 	snapshot: &AgentSnapshotDto,
@@ -123,99 +150,124 @@ fn work_list(
 	query: &WorkQuery,
 	selected: Signal<Option<String>>,
 ) -> View {
-	let mut list = view().gap(px(12.));
+	let mut list = view().gap(px(18.));
 	if page.works.is_empty() {
-		return list.child(note(if !query.search.is_empty() || query.filter != WorkFilter::All {
-			"No matching work."
+		return if !query.search.is_empty() || query.filter != WorkFilter::All {
+			list.child(note("No matching work."))
 		} else if query.project_id.is_some() {
-			"No saved work in this project."
-		} else if snapshot.work_status.first(decodex_protocol::work::WorkNoticeKind::Plan).is_some()
-		{
-			"A plan is ready for review."
+			list.child(note("No saved work in this project."))
 		} else {
-			"Start with a goal and what you want delivered."
-		}));
+			list
+		};
 	}
-	// Order project sections by their first result. A missing project name must not hide a Work.
-	let mut seen = std::collections::HashSet::new();
-	for first in &page.works {
-		let project = first.project_id.as_deref();
-		if !seen.insert(project) {
-			continue;
-		}
-		let name = project.map_or("No Project", |id| {
-			snapshot.projects.iter().find(|p| p.id == id).map_or("Unavailable project", |p| &p.name)
-		});
-		let mut section = view().gap(px(4.)).child(heading(name));
-		let project_rows = || page.works.iter().filter(|w| w.project_id.as_deref() == project);
-		let mut shown = std::collections::HashSet::new();
-		for first in project_rows() {
-			let key = first.plan.as_ref().map(|p| &p.id);
-			if !shown.insert(key) {
+	let unfiltered = query.search.is_empty() && query.filter == WorkFilter::All;
+	for (kind, title) in [
+		(Group::Attention, "Needs you"),
+		(Group::Active, "In progress"),
+		(Group::Saved, "Saved"),
+		(Group::Done, "Completed"),
+		(Group::Cancelled, "Cancelled"),
+	] {
+		let mut section = view().gap(px(3.)).child(heading(title).text_color(|| rgb(muted())));
+		let mut plans = std::collections::HashSet::new();
+		let mut any = false;
+		for work in page.works.iter().filter(|w| group(w) == kind) {
+			any = true;
+			if let Some(plan) = &work.plan
+				&& !plan.started
+				&& unfiltered
+			{
+				if plans.insert(&plan.id) {
+					section = section.child(super::overview::plans::link(client, plan));
+				}
 				continue;
 			}
-			if let Some(plan) = first.plan.as_ref() {
-				section = section.child(super::overview::plans::link(client, plan));
-			}
-			for work in project_rows().filter(|w| w.plan.as_ref().map(|p| &p.id) == key) {
-				let id = work.id.clone();
-				let owner = owner_label(snapshot, &work.owner_agent_id);
-				let status = status(work.next, work.state);
-				let label = match work.review_due_on.as_ref() {
-					Some(date) => format!("{} ({status}) Review due {date}", work.title),
-					None => format!("{} ({status})", work.title),
-				};
-				let attention = matches!(
-					work.next,
-					WorkNext::Decision
-						| WorkNext::Inputs
-						| WorkNext::Review
-						| WorkNext::Blocked
-						| WorkNext::Paused
-				);
-				section = section.child(
-					control(label, move || selected.set(Some(id.clone())))
-						.ml(px(if key.is_some() { 16. } else { 0. }))
-						.child(
-							view()
-								.flex_row()
-								.items_center()
-								.gap(px(10.))
-								.child(icon("activity-work", 15., muted))
-								.child(
-									view()
-										.flex_1()
-										.min_w(px(0.))
-										.gap(px(2.))
-										.child(
-											body(work.title.clone())
-												.font_weight(FontWeight::MEDIUM),
-										)
-										.child(note(format!("Owner: {owner}")))
-										.when_some(work.search_excerpt.as_ref(), |v, hit| {
-											v.child(note(hit).number_of_lines(2))
-										})
-										.when_some(work.review_due_on.as_ref(), |v, on| {
-											v.child(
-												note(format!("Review due {on}"))
-													.text_color(|| rgb(accent())),
-											)
-										})
-										.when_some(
-											work.question.as_ref().or(work.reason.as_ref()),
-											|v, reason| v.child(note(reason).number_of_lines(2)),
-										),
-								)
-								.child(
-									note(status)
-										.when(attention, |t| t.text_color(|| rgb(accent()))),
-								)
-								.child(icon("forward", 12., muted)),
-						),
-				);
-			}
+			section = section.child(row(snapshot, work, selected));
 		}
-		list = list.child(section);
+		if any {
+			list = list.child(section);
+		}
 	}
 	list
+}
+
+fn row(
+	snapshot: &AgentSnapshotDto,
+	work: &WorkCard,
+	selected: Signal<Option<String>>,
+) -> impl IntoElement {
+	let id = work.id.clone();
+	let state = status(work.next, work.state);
+	let next = match work.next {
+		WorkNext::Decision => "Answer",
+		WorkNext::Inputs => "Check input",
+		_ if work.draft_preview.is_some() => "Review feedback",
+		_ if work.review_due_on.is_some() => "Review due",
+		WorkNext::Review => "Review result",
+		WorkNext::Ready | WorkNext::Finished => "",
+		_ => state,
+	};
+	let mut label = format!("{} ({state})", work.title);
+	if !next.is_empty() && state != next {
+		label.push_str(&format!(" {next}"));
+	}
+	let owner = owner_label(snapshot, &work.owner_agent_id);
+	let context = work
+		.plan
+		.as_ref()
+		.map(|p| p.title.as_str())
+		.or_else(|| {
+			work.project_id.as_deref().map(|id| {
+				snapshot
+					.projects
+					.iter()
+					.find(|p| p.id == id)
+					.map_or("Unavailable project", |p| &p.name)
+			})
+		})
+		.or_else(|| {
+			(snapshot.assistant.agent_id.as_ref() != Some(&work.owner_agent_id))
+				.then_some(owner.as_str())
+		});
+	let detail = work
+		.search_excerpt
+		.as_deref()
+		.or(work.question.as_deref())
+		.or(work.draft_preview.as_deref())
+		.or(work.reason.as_deref())
+		.or(work.delivery_preview.as_deref())
+		.filter(|s| s.trim() != work.title);
+	let mut content = view().flex_1().min_w_0().gap(px(2.));
+	if let Some(context) = context {
+		label.push_str(&format!(" ({context})"));
+		content = content.child(note(context).number_of_lines(1));
+	}
+	let attention = group(work) == Group::Attention || work.draft_preview.is_some();
+	control(label, move || selected.set(Some(id.clone()))).py(px(9.)).px(px(6.)).child(
+		view()
+			.flex_row()
+			.items_center()
+			.gap(px(10.))
+			.child(
+				content
+					.child(
+						body(&work.title)
+							.text_size(px(13.5))
+							.font_weight(FontWeight::MEDIUM)
+							.number_of_lines(2),
+					)
+					.when_some(detail, |v, text| {
+						v.child(
+							note(text.replace(['\n', '\r'], " "))
+								.text_size(px(12.5))
+								.line_height(px(18.))
+								.number_of_lines(1),
+						)
+					}),
+			)
+			.when(!next.is_empty(), |v| {
+				v.child(note(next).when(attention, |t| t.text_color(|| rgb(accent()))))
+			})
+			.child(icon("chevron-right", 11., muted)),
+	)
 }

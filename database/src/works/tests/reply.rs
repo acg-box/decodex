@@ -212,8 +212,13 @@ async fn a_reply_can_prepare_an_editable_note_but_only_the_user_can_save_feedbac
 			.await
 			.is_err()
 	);
+	let baseline = store.work_status().await.unwrap();
 	propose(note.clone()).await.unwrap();
+	let linked = store.work_status().await.unwrap();
+	assert!(linked.latest_reply_link > baseline.latest_reply_link);
+	assert_eq!(linked.revision, baseline.revision);
 	propose(note.clone()).await.unwrap();
+	assert_eq!(store.work_status().await.unwrap().latest_reply_link, linked.latest_reply_link);
 	let edit = WorkFeedback { finding: "First quarter growth was 12%.".into(), ..note.clone() };
 	assert!(propose(edit.clone()).await.is_err());
 	finish(&store, "reply").await;
@@ -239,6 +244,15 @@ async fn a_reply_can_prepare_an_editable_note_but_only_the_user_can_save_feedbac
 	let before = read().await.unwrap();
 	assert!(before.feedback.is_empty());
 	assert_eq!(before.feedback_drafts, [note]);
+	let list = store.work_page(Default::default()).await.unwrap();
+	let row = list.works.iter().find(|w| w.id == "venue").unwrap();
+	assert_eq!(row.draft_preview.as_deref(), Some(before.feedback_drafts[0].finding.as_str()));
+	assert_eq!(
+		row.delivery_preview.as_deref(),
+		Some(before.acceptances[0].assessment.summary.as_str())
+	);
+	let agent = store.agent_work_page("sage".into(), Default::default()).await.unwrap();
+	assert!(agent.works.iter().all(|w| w.draft_preview.is_none() && w.delivery_preview.is_none()));
 	assert!(store.work_portfolio(None).await.unwrap().feedback_drafts.is_empty());
 	let owner = store.agent_work_portfolio("sage".into(), Some("venue".into())).await.unwrap();
 	assert!(owner.feedback_drafts.is_empty());
@@ -256,5 +270,7 @@ async fn a_reply_can_prepare_an_editable_note_but_only_the_user_can_save_feedbac
 	assert_eq!(after.works, before.works);
 	assert_eq!(after.feedback, [edit]);
 	assert!(after.feedback_drafts.is_empty());
+	let list = store.work_page(Default::default()).await.unwrap();
+	assert!(list.works.iter().all(|w| w.draft_preview.is_none()));
 	assert!(after.retained_methods.is_empty());
 }

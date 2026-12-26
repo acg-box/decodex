@@ -236,6 +236,31 @@ fn group() -> View {
 	view().gap(px(6.)).py(px(8.)).border_t_1().border_color(rgba(tint()))
 }
 
+fn disclosure(
+	label: impl Into<String>,
+	initial: bool,
+	content: impl Fn() -> View + 'static,
+) -> View {
+	let label = label.into();
+	let expanded = signal(initial);
+	let open = computed(move || expanded.get());
+	view()
+		.min_w_0()
+		.child(
+			actions().child(
+				control(label.clone(), move || expanded.update(|v| *v = !*v))
+					.expanded(move || Some(open.get()))
+					.flex_row()
+					.items_center()
+					.gap(px(6.))
+					.px(px(2.))
+					.child(crate::timeline::arrow(open))
+					.child(note(label).text_size(px(12.5))),
+			),
+		)
+		.child(crate::motion::disclosure(open, None, content))
+}
+
 fn heading(value: impl Into<String>) -> Text {
 	text(value.into())
 		.text_size(px(12.5))
@@ -379,6 +404,13 @@ fn version(client: Client) -> Option<(i64, String)> {
 		.with(|s| s.as_ref().map(|s| (s.work_status.revision, s.work_status.local_day.clone())))
 }
 
+fn delivery_version(client: Client) -> Option<(i64, String, i64)> {
+	client.snapshot.with(|s| {
+		let status = &s.as_ref()?.work_status;
+		Some((status.revision, status.local_day.clone(), status.latest_reply_link))
+	})
+}
+
 pub(crate) fn open_list(client: Client) {
 	batch(|| {
 		overview::list_view();
@@ -418,66 +450,135 @@ fn portfolio(client: Client) -> View {
 		filter: status_filter(status.get()),
 		after: None,
 	});
-	page("Work")
-		.child(when(
-			move || selected.get().is_none() && !reviews.get() && !overview::reviewing(),
-			move || {
+	let searching = signal(status.get_untracked() != "All statuses");
+	let home = move || selected.get().is_none() && !reviews.get() && !overview::reviewing();
+	let board = when(home, move || {
+		let header = actions()
+			.gap(px(10.))
+			.child(
+				text("Work")
+					.text_size(px(18.))
+					.line_height(px(25.))
+					.font_weight(FontWeight::SEMIBOLD)
+					.text_color(|| rgb(ink())),
+			)
+			.child(project_menu(client, project_filter, "All projects"))
+			.child(view().flex_1())
+			.child(overview::selector())
+			.child(
 				view()
-					.gap(px(12.))
-					.flex_1()
-					.min_h_0()
-					.child(
-						actions()
-							.child(overview::selector())
-							.child(project_menu(client, project_filter, "All projects"))
-							.child(view().flex_1())
-							.child(overview::plans::entry(client))
-							.child(when(
-								move || keep::can_create(client),
-								move || {
-									dynamic(move || {
-										let create = move || keep::create(client);
-										if client.snapshot.with(|s| {
-											s.as_ref().is_some_and(|s| {
-												s.work_status.first(decodex_protocol::work::WorkNoticeKind::Plan).is_some()
-											})
-										}) {
-											action("New Work…", create)
-										} else {
-											primary("New Work…", create)
-										}
-									})
-								},
-							)),
-					)
-					.child(when(overview::mapping, move || overview::map_panel(client)).otherwise(
+					.flex_row()
+					.items_center()
+					.child(when(
+						move || !overview::mapping(),
 						move || {
-							view()
-								.flex_1()
-								.min_h_0()
-								.gap(px(8.))
-								.child(search("Search Work", query))
-								.child(
-									actions()
-										.child(status_menu(status))
-										.child(action("Guardian history", move || {
-											reviews.set(true)
-										})),
-								)
-								.child(list::panel(client, filter, selected))
+							use nsh_core::prelude::Interactive;
+							crate::workspace::toolbar_button("Search and filter Work", move || {
+								searching.get()
+							})
+							.w(px(20.))
+							.on_press(move || {
+								searching.update(|open| *open = !*open);
+								query.set(String::new());
+							})
+							.child(icon(
+								"activity-search",
+								15.,
+								muted,
+							))
 						},
 					))
-			},
-		))
-		.child(when(
-			move || selected.get().is_none() && !overview::reviewing() && reviews.get(),
-			move || guardian::panel(client, reviews),
-		))
-		.child(when(
-			move || selected.get().is_none() && overview::reviewing(),
-			move || overview::plans::panel(client),
-		))
-		.child(detail)
+					.child(more(client, reviews)),
+			);
+		view()
+			.gap(px(16.))
+			.flex_1()
+			.min_h_0()
+			.child(header)
+			.child(overview::plans::entry(client))
+			.child(when(overview::mapping, move || overview::map_panel(client)).otherwise(
+				move || {
+					view()
+						.flex_1()
+						.min_h_0()
+						.gap(px(16.))
+						.child(
+							when(
+								move || searching.get(),
+								move || {
+									actions()
+										.child(
+											search("Search Work", query)
+												.auto_focus(true)
+												.flex_1()
+												.min_w(px(128.)),
+										)
+										.child(status_menu(status))
+								},
+							)
+							.otherwise(move || keep::entry(client, project_filter)),
+						)
+						.child(when(
+							move || !searching.get() && status.get() != "All statuses",
+							move || actions().child(status_menu(status)),
+						))
+						.child(list::panel(client, filter, selected))
+				},
+			))
+	});
+	view().flex_1().min_w_0().min_h_0().items_center().p(px(20.)).child(
+		view()
+			.flex_1()
+			.min_h_0()
+			.min_w_0()
+			.w_full()
+			.max_w(move || {
+				px(if overview::mapping() && home() {
+					nsh_core::element::window().width.0
+				} else {
+					780.
+				})
+			})
+			.child(board)
+			.child(when(
+				move || selected.get().is_none() && !overview::reviewing() && reviews.get(),
+				move || guardian::panel(client, reviews),
+			))
+			.child(when(
+				move || selected.get().is_none() && overview::reviewing(),
+				move || overview::plans::panel(client),
+			))
+			.child(detail),
+	)
+}
+
+fn more(client: Client, reviews: Signal<bool>) -> impl IntoElement {
+	menu_button()
+		.accessibility_label("Work options")
+		.w(px(20.))
+		.h(px(24.))
+		.items_center()
+		.justify_center()
+		.cursor_pointer()
+		.rounded(px(5.))
+		.hover(|v| v.bg(|| rgba(crate::settings::palette().hover_fill())))
+		.focus_visible(|v| v.bg(|| rgba(crate::settings::accent_fill(0x38))))
+		.items(move || {
+			let mut items = Vec::new();
+			if keep::can_create(client) {
+				items.push(MenuButtonItem::new("new", "New Work…"));
+			}
+			items.push(MenuButtonItem::new("plan", "Plan a workflow…"));
+			items.push(MenuButtonItem::new("guardian", "Guardian history"));
+			items
+		})
+		.on_select(move |id: &SharedString| match id.as_ref() {
+			"new" => keep::create(client),
+			"plan" => client.plan_with_assistant(),
+			"guardian" => reviews.set(true),
+			_ => (),
+		})
+		.child(text("•••").text_size(px(10.)).text_color(|| rgb(muted())))
 }
 
 const STATUS_KEY: &str = "DecodexWorkListStatus";

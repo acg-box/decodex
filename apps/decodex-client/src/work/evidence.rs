@@ -3,12 +3,13 @@ use decodex_protocol::{
 	AgentActionDto, AgentClient, AgentTimelineContent, EntityId, ItemContextRequest,
 	ItemContextResult, WireText,
 	work::{
-		CollaborationState, ResultSource, Work, WorkCommand, WorkPortfolio, WorkResult, WorkState,
+		CollaborationState, ResultSource, Work, WorkAssessment, WorkCommand, WorkPortfolio,
+		WorkResult, WorkState,
 	},
 };
 use nsh_core::prelude::{
-	AnyElement, ComponentBuilder, Element, FluentBuilder, IntoElement, ParentElement, Signal,
-	Styled, View, computed, dynamic, px, resource, signal, view, when,
+	AnyElement, ComponentBuilder, Element, FluentBuilder, FontWeight, IntoElement, ParentElement,
+	Signal, Styled, View, computed, dynamic, px, resource, signal, view, when,
 };
 use std::sync::Arc;
 
@@ -47,7 +48,7 @@ fn read(client: Client, selected: Signal<Option<String>>, compact: bool) -> impl
 		selection.get();
 	});
 	let detail = resource(
-		move || Some((selection.get()?, super::version(client)?)),
+		move || Some((selection.get()?, super::delivery_version(client)?)),
 		|(key, _), _| async move {
 			let ((profile, _), id) = &key;
 			let data = load(profile.clone(), id.clone()).await?;
@@ -78,21 +79,44 @@ fn read(client: Client, selected: Signal<Option<String>>, compact: bool) -> impl
 					move || !compact,
 					move || {
 						actions()
-							.child(action("Back to Work", move || selected.set(None)))
-							.child(action("Refresh Work", move || detail.refetch()))
+							.justify_between()
+							.child(
+								super::control("Back to Work", move || selected.set(None))
+									.flex_row()
+									.items_center()
+									.gap(px(5.))
+									.px(px(2.))
+									.child(crate::icon("chevron-left", 12., super::muted))
+									.child(body("Work")),
+							)
+							.child(dynamic(move || {
+								let data = visible.get().ok()?;
+								let work = data.works.first()?;
+								let owner = work.owner_agent_id.clone();
+								let title = work.title.clone();
+								let start = start_control(client, work, &data);
+								Some(
+									actions()
+										.when(start.is_none(), |v| {
+											v.children(hold_control(client, work, &data))
+										})
+										.child(action("Continue in chat", move || {
+											client.discuss_work(&owner, &title)
+										}))
+										.children(start),
+								)
+							}))
 					},
 				))
 				.child(rows(dynamic(move || match visible.get() {
 					Ok(portfolio) if compact => super::overview::preview(client, &portfolio),
-					Ok(portfolio) => contents(client, &portfolio.works[0], &portfolio, disclosure),
-					Err(message) => view().child(note(message)).when(
-						compact && message != "Reading Work…",
-						|v| {
+					Ok(portfolio) => contents(client, &portfolio, disclosure),
+					Err(message) =>
+						view().child(note(message)).when(message != "Reading Work…", |v| {
 							v.child(
 								actions().child(action("Refresh Work", move || detail.refetch())),
 							)
-						},
-					),
+						}),
 				})))
 		},
 	)
@@ -100,96 +124,266 @@ fn read(client: Client, selected: Signal<Option<String>>, compact: bool) -> impl
 
 fn contents(
 	client: Client,
-	work: &Work,
-	portfolio: &WorkPortfolio,
+	portfolio: &Arc<WorkPortfolio>,
 	disclosure: super::inputs::Disclosure,
 ) -> View {
+	let work = &portfolio.works[0];
 	let owner = work.owner_agent_id.clone();
 	let title = work.title.clone();
-	let snapshot = client.snapshot.get_untracked();
-	let display =
-		|id: &str| snapshot.as_ref().map_or_else(|| id.to_owned(), |s| owner_label(s, id));
-	let mut controls =
-		actions().child(action("Discuss with owner", move || client.discuss_work(&owner, &title)));
-	let mut page = view()
-		.gap(px(8.))
-		.child(heading(format!(
-			"{} ({})",
-			work.title,
-			portfolio
-				.next
-				.map(|next| super::list::status(next, work.state))
-				.unwrap_or("Status unavailable")
-		)))
-		.child(note(format!("Owner: {}", display(&work.owner_agent_id))))
-		.when(work.requirements.goal != work.title, |v| {
-			v.child(body(&work.requirements.goal).selectable(true))
-		})
-		.child(
-			body(format!("Completion criteria: {}", work.requirements.criteria)).selectable(true),
-		)
-		.when_some(work.reason.as_ref(), |v, reason| v.child(note(format!("Reason: {reason}"))))
-		.when_some(work.resume_condition.as_ref(), |v, condition| {
-			v.child(note(format!("Resume: {condition}")))
-		});
-
-	if let Some(label) = &portfolio.plan {
-		page = page.child(super::overview::plans::link(client, label));
+	let display = client
+		.snapshot
+		.with_untracked(|s| s.as_ref().map_or_else(|| owner.clone(), |s| owner_label(s, &owner)));
+	let delivered = work.assessment.as_ref().filter(|a| {
+		work.state == WorkState::Completed && a.requirements_id == work.requirements.id
+	});
+	let receipt = portfolio
+		.acceptances
+		.iter()
+		.find(|a| a.work_id == work.id && a.requirements.id == work.requirements.id);
+	let status = if let Some(accepted) = receipt.filter(|_| delivered.is_some()) {
+		let by = if accepted.by_user { "you" } else { &display };
+		let date = crate::catalog::timestamp(accepted.accepted_at_micros);
+		format!("Accepted by {by} on {date}")
+	} else {
+		let state = portfolio
+			.next
+			.map(|n| super::list::status(n, work.state))
+			.unwrap_or("Status unavailable");
+		format!("{display} ({state})")
+	};
+	let mut page = view().min_w_0().gap(px(14.)).child(
+		view()
+			.gap(px(4.))
+			.child(
+				heading(&title)
+					.selectable(true)
+					.text_size(px(19.))
+					.line_height(px(26.))
+					.font_weight(FontWeight::SEMIBOLD),
+			)
+			.child(note(status).text_size(px(12.))),
+	);
+	if let Some(delivery) = delivered {
+		page = page.child(delivery_summary(client, work, portfolio, delivery));
+	} else {
+		page = page
+			.child(requirements(work))
+			.when_some(work.reason.as_ref(), |v, reason| v.child(body(reason).selectable(true)))
+			.when_some(work.resume_condition.as_ref(), |v, condition| {
+				v.child(note(format!("Resume: {condition}")).selectable(true))
+			});
 	}
-	if let Some(button) = hold_control(client, work, portfolio) {
-		controls = controls.child(button);
-		if work.user_hold {
-			page = page.child(note(
-				"New assignments and completion are on hold. Running tasks can still return results.",
-			));
+	if work.user_hold {
+		page = page.child(note(
+			"New assignments and completion are on hold. Running tasks can still return results.",
+		));
+	}
+	if let Some(plan) = &portfolio.plan {
+		page = page.child(super::overview::plans::link(client, plan));
+	}
+	let pending = portfolio.decisions.iter().any(|d| {
+		d.requirements_id == work.requirements.id
+			&& d.answer.is_none()
+			&& matches!(work.state, WorkState::Open | WorkState::Blocked)
+	});
+	if pending && let Some(panel) = super::review::panel(client, work, portfolio) {
+		page = page.child(panel);
+	}
+	if !portfolio.links.is_empty()
+		&& let Some(panel) = super::inputs::panel(client, work, portfolio, disclosure)
+	{
+		page = page.child(panel);
+	}
+	if portfolio.has_more {
+		page = page.child(note(
+			"More evidence is in storage. Ask the owner to review it before assessment.",
+		));
+	}
+	if delivered.is_none() {
+		page = page.child(results(client, work, portfolio));
+		if let Some(panel) = assessment::review(client, work, portfolio) {
+			page = page.child(panel);
 		}
 	}
-	page = page.child(controls);
 	if let Some(panel) = super::feedback::pending(client, work, portfolio, false) {
 		page = page.child(panel);
 	}
-	if let Some(origin) = portfolio.method_origin.as_ref() {
+	if let Some(accepted) = receipt
+		&& let Some(panel) = super::feedback::delivery(client, work, portfolio, accepted)
+	{
+		page = page.child(panel);
+	}
+	if let Some(origin) = portfolio.method_origin.clone() {
 		let id = origin.work_id.clone();
-		let open = action("Open original Work", move || super::open_work(client, id.clone()));
-		page = page.child(
-			group()
-				.child(heading("Method"))
-				.child(super::keep::methods::details(origin.clone(), open)),
-		);
+		page = page.child(super::disclosure("Method used", false, move || {
+			let id = id.clone();
+			let open = action("Open original Work", move || super::open_work(client, id.clone()));
+			super::keep::methods::details(origin.clone(), open)
+		}));
 	}
-	if let Some(panel) = super::inputs::panel(client, work, portfolio, disclosure) {
-		page = page.child(panel);
+	if let Some(earlier) = assessment::earlier_deliveries(client, portfolio) {
+		page = page.child(earlier);
 	}
-	if let Some(panel) = super::review::panel(client, work, portfolio) {
-		page = page.child(panel);
+	page.child(extra_details(client, portfolio.clone(), delivered.is_some(), pending, disclosure))
+}
+
+fn delivery_summary(
+	client: Client,
+	work: &Work,
+	portfolio: &WorkPortfolio,
+	delivery: &WorkAssessment,
+) -> View {
+	let mut summary = view()
+		.gap(px(10.))
+		.child(crate::timeline::response(&delivery.summary))
+		.when(!delivery.limits.trim().is_empty(), |v| {
+			v.child(note(format!("Limits: {}", delivery.limits)).selectable(true))
+		});
+	let mut included = delivery
+		.result_ids
+		.iter()
+		.filter_map(|id| portfolio.results.iter().find(|r| &r.id == id && r.work_id == work.id))
+		.collect::<Vec<_>>();
+	let missing = included.len() != delivery.result_ids.len();
+	included.sort_by_key(|r| !matches!(r.source, ResultSource::Artifact { .. }));
+	let mut contributions = Vec::new();
+	for result in included {
+		if matches!(result.source, ResultSource::NativeItem { .. })
+			&& result.native_contribution_id.is_some()
+		{
+			let label = portfolio
+				.native_contributions
+				.iter()
+				.find(|n| {
+					Some(&n.id) == result.native_contribution_id.as_ref()
+						&& n.work_id == result.work_id
+				})
+				.map(|n| crate::timeline::assignment_label(&n.instruction).to_owned());
+			contributions.push((label, result.clone()));
+			continue;
+		}
+		summary = summary.child(match &result.source {
+			ResultSource::Artifact { path, sha256 } => files::delivery(client, path, sha256),
+			ResultSource::NativeItem { thread_id, turn_id, item_id } =>
+				read_source(client, result, thread_id, turn_id, item_id),
+		});
+		if !result.limits.trim().is_empty() && result.limits.trim() != delivery.limits.trim() {
+			summary =
+				summary.child(note(format!("Result limits: {}", result.limits)).selectable(true));
+		}
 	}
-	if let Some(history) = assessment::delivery(client, work, portfolio) {
-		page = page.child(history);
+	if !contributions.is_empty() {
+		summary = summary.child(super::disclosure(
+			format!("Subagent contributions ({})", contributions.len()),
+			false,
+			move || {
+				view().gap(px(14.)).children(contributions.iter().map(|(label, r)| {
+					view()
+						.gap(px(4.))
+						.when_some(label.as_deref(), |v, title| {
+							v.child(heading(title).number_of_lines(2).selectable(true))
+						})
+						.child(body(&r.summary).selectable(true))
+						.when(!r.limits.is_empty(), |v| {
+							v.child(note(format!("Limits: {}", r.limits)).selectable(true))
+						})
+				}))
+			},
+		));
 	}
-	let mut results = group().child(heading("Results"));
-	let mut empty = true;
+	if missing {
+		summary = summary.child(note("An original result is outside this page of evidence."));
+	}
+
+	summary
+}
+
+fn extra_details(
+	client: Client,
+	data: Arc<WorkPortfolio>,
+	completed: bool,
+	pending: bool,
+	disclosure: super::inputs::Disclosure,
+) -> View {
+	group().child(super::disclosure("Details", false, move || {
+		let work = &data.works[0];
+		let mut extra = view().gap(px(10.));
+		if completed {
+			extra = extra
+				.when(
+					work.requirements.goal.trim() != work.title.trim()
+						|| work.requirements.criteria.trim() != work.requirements.goal.trim(),
+					|v| v.child(heading("Original request")),
+				)
+				.child(requirements(work))
+				.child(results(client, work, &data));
+		}
+		if ready(&data) {
+			extra = extra.child(actions().children(hold_control(client, work, &data)));
+		}
+		if !pending && let Some(panel) = super::review::panel(client, work, &data) {
+			extra = extra.child(panel);
+		}
+		if data.links.is_empty()
+			&& let Some(panel) = super::inputs::panel(client, work, &data, disclosure)
+		{
+			extra = extra.child(panel);
+		}
+		extra.child(details(client, work, &data))
+	}))
+}
+
+fn requirements(work: &Work) -> View {
+	let r = &work.requirements;
+	view()
+		.gap(px(5.))
+		.when(r.goal.trim() != work.title.trim(), |v| v.child(body(&r.goal).selectable(true)))
+		.when(r.criteria.trim() != r.goal.trim(), |v| {
+			v.child(note(format!("Completion criteria: {}", r.criteria)).selectable(true))
+		})
+}
+
+fn contributor(client: Client, id: &str) -> String {
+	client
+		.snapshot
+		.with_untracked(|s| s.as_ref().map_or_else(|| id.to_owned(), |s| owner_label(s, id)))
+}
+
+fn results(client: Client, work: &Work, portfolio: &WorkPortfolio) -> View {
+	let mut panel = view().gap(px(10.));
 	for result in portfolio.results.iter().filter(|r| r.work_id == work.id) {
-		empty = false;
-		let mut row = result_view(client, result, display(&result.agent_id));
+		let included = work.assessment.as_ref().filter(|a| {
+			work.state == WorkState::Completed
+				&& a.requirements_id == work.requirements.id
+				&& a.result_ids.contains(&result.id)
+		});
+		let mut row = result_view(client, result, contributor(client, &result.agent_id), included);
 		if let Some(check) = assessment::earlier(client, work, portfolio, result) {
 			row = row.child(check);
 		}
-		results = results.child(row);
+		panel = panel.child(group().child(row));
 	}
-	page = page.child(results.when(empty, |v| v.child(note("No Results have been recorded."))));
-	if let Some(panel) = assessment::review(client, work, portfolio) {
-		page = page.child(panel);
-	}
+	panel
+}
+
+fn details(client: Client, work: &Work, portfolio: &WorkPortfolio) -> View {
+	let mut page = view().gap(px(8.));
 	if let Some(revise) = assessment::revise(client, work) {
 		page = page.child(revise);
 	}
-	page = page.child(usage::recorded(client, work)).child(assessment::identities(
-		"Work details",
-		format!(
-			"Work: {}\nRequirements: {}\nSource: {}",
-			work.id, work.requirements.id, work.requirements.source
-		),
-	));
+	let mut ids = format!(
+		"Work: {}\nRequirements: {}\nSource: {}",
+		work.id, work.requirements.id, work.requirements.source
+	);
+	if let Some(a) = &work.assessment {
+		ids.push_str(&format!("\nAccepted results: {}", a.result_ids.join(", ")));
+		if !a.input_check_ids.is_empty() {
+			ids.push_str(&format!("\nInput checks: {}", a.input_check_ids.join(", ")));
+		}
+	}
+	page = page
+		.child(usage::recorded(client, work))
+		.child(assessment::identities("Work details", ids));
 	for material in portfolio.materials.iter().filter(|m| m.work_id == work.id) {
 		page = page.child(
 			group()
@@ -198,7 +392,11 @@ fn contents(
 		);
 	}
 	for request in portfolio.collaborations.iter().filter(|r| r.work_id == work.id) {
-		page = page.child(contribution(client, request, display(&request.recipient_agent_id)));
+		page = page.child(contribution(
+			client,
+			request,
+			contributor(client, &request.recipient_agent_id),
+		));
 	}
 	for native in portfolio.native_contributions.iter().filter(|n| n.work_id == work.id) {
 		page = page.child(
@@ -215,9 +413,7 @@ fn contents(
 				))),
 		);
 	}
-	page.when(portfolio.has_more, |v| {
-		v.child(note("More evidence is in storage. Ask the owner to review it before assessment."))
-	})
+	page
 }
 
 fn contribution(
@@ -249,6 +445,42 @@ fn contribution(
 		})
 		.when_some(request.note.as_ref(), |v, message| v.child(note(message)))
 		.child(actions().child(action("Open contributor", move || client.open(recipient.clone()))))
+}
+
+fn ready(p: &WorkPortfolio) -> bool {
+	p.plan.is_none() && p.next == Some(decodex_protocol::work::WorkNext::Ready)
+}
+
+fn start_control(client: Client, work: &Work, p: &WorkPortfolio) -> Option<super::ButtonElement> {
+	if !ready(p) || work.user_hold || work.state != WorkState::Open {
+		return None;
+	}
+	let owner = work.owner_agent_id.clone();
+	let request = AgentActionDto::ManageWork {
+		agent_id: EntityId::new(&owner).ok()?,
+		command: WorkCommand::Start {
+			work_id: work.id.clone(),
+			expected_requirements: work.requirements.id.clone(),
+		},
+	};
+	let help = "Send the saved request to the owner. Uses account quota.";
+	Some(
+		super::primary("Start task", move || {
+			if client.busy.get_untracked() {
+				return;
+			}
+			let owner = owner.clone();
+			client.track(request.clone(), move |result| match result {
+				crate::client::ActionResult::Accepted(_) => client.open(owner),
+				crate::client::ActionResult::Rejected => client.refresh(),
+				crate::client::ActionResult::Unknown =>
+					client.error("Start status is unknown. Check Work before trying again.".into()),
+			});
+		})
+		.accessibility_description(help)
+		.tooltip(crate::overlay::hint(help))
+		.disabled(move || client.busy.get() || !client.connected.get()),
+	)
 }
 
 pub(super) fn hold_control(
@@ -291,51 +523,70 @@ fn hold_action(work: &Work) -> Option<AgentActionDto> {
 	})
 }
 
-fn result_view(client: Client, result: &WorkResult, contributor: String) -> View {
+fn result_view(
+	client: Client,
+	result: &WorkResult,
+	contributor: String,
+	included: Option<&WorkAssessment>,
+) -> View {
 	let mut ids = format!("Result: {}\nRequirements: {}", result.id, result.requirements_id);
 	if let ResultSource::NativeItem { thread_id, turn_id, item_id } = &result.source {
 		ids.push_str(&format!("\nThread: {thread_id}\nTurn: {turn_id}\nItem: {item_id}"));
 	}
 	let mut panel = view()
 		.gap(px(5.))
-		.child(crate::timeline::response(&result.summary))
+		.when(included.is_none_or(|a| a.summary.trim() != result.summary.trim()), |v| {
+			v.child(crate::timeline::response(&result.summary))
+		})
 		.child(note(format!("From {contributor}")))
-		.when(!result.limits.is_empty(), |v| {
-			v.child(note(format!("Limits: {}", result.limits)).selectable(true))
-		});
+		.when(
+			!result.limits.is_empty()
+				&& included.is_none_or(|a| a.limits.trim() != result.limits.trim()),
+			|v| v.child(note(format!("Limits: {}", result.limits)).selectable(true)),
+		);
 	match &result.source {
 		ResultSource::Artifact { path, sha256 } =>
 			panel.child(files::artifact(client, path, sha256, ids)),
 		ResultSource::NativeItem { thread_id, turn_id, item_id } => {
-			panel = panel.child(assessment::identities("Source details", ids));
 			let agent = result.agent_id.clone();
-			let work = client
-				.snapshot
-				.get_untracked()
-				.and_then(|s| {
-					s.work_items
-						.iter()
-						.find(|w| w.codex_thread_id.as_ref() == Some(thread_id))
-						.map(|w| w.id.clone())
-				})
-				.unwrap_or_else(|| agent.clone());
-			let request = item_request(&work, thread_id, turn_id, item_id);
-			let show = signal(false);
-			panel = panel.child(
-				actions()
-					.child(action("Open contributing Agent", move || client.open(agent.clone())))
-					.when(request.is_some(), |v| {
-						v.child(dynamic(move || {
-							action(
-								if show.get() { "Hide source" } else { "Read source" },
-								move || show.update(|open| *open = !*open),
-							)
-						}))
-					}),
-			);
-			panel.child(when(move || show.get(), move || native_item(client, request.clone())))
+			panel = panel.child(assessment::identities("Source details", ids));
+			panel
+				.child(
+					actions().child(action("Open contributing Agent", move || {
+						client.open(agent.clone())
+					})),
+				)
+				.child(read_source(client, result, thread_id, turn_id, item_id))
 		},
 	}
+}
+
+fn read_source(
+	client: Client,
+	result: &WorkResult,
+	thread_id: &str,
+	turn_id: &str,
+	item_id: &str,
+) -> View {
+	let agent = result.agent_id.clone();
+	let work = client
+		.snapshot
+		.get_untracked()
+		.and_then(|s| {
+			s.work_items
+				.iter()
+				.find(|w| w.codex_thread_id.as_deref() == Some(thread_id))
+				.map(|w| w.id.clone())
+		})
+		.unwrap_or_else(|| agent.clone());
+	let request = item_request(&work, thread_id, turn_id, item_id);
+
+	let Some(request) = request else {
+		return view().child(note("The original message is unavailable."));
+	};
+	super::disclosure("Read source", false, move || {
+		view().child(native_item(client, Some(request.clone())))
+	})
 }
 
 pub(super) fn item_request(

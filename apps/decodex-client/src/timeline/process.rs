@@ -36,7 +36,7 @@ fn close_item(keys: &mut HashSet<Key>, key: &Key) -> bool {
 	true
 }
 
-pub(super) fn arrow(open: Memo<bool>) -> View {
+pub(crate) fn arrow(open: Memo<bool>) -> View {
 	view()
 		.size(px(12.))
 		.items_center()
@@ -293,14 +293,21 @@ pub(super) fn activity(client: Client, item: &Item, expanded: Signal<HashSet<Key
 	let heading =
 		progress.map_or_else(|| label.to_string(), |progress| format!("{label} ({progress})"));
 	let lines = activity.and_then(|a| a.retained_output_lines);
-	let elapsed = activity.and_then(|a| a.duration_ms).map(metrics::activity_elapsed);
+	let subagent = activity.is_some_and(|a| a.kind == "subAgentActivity");
+	// The duration of a start or finish event is not the duration of the child task.
+	let elapsed =
+		activity.filter(|_| !subagent).and_then(|a| a.duration_ms).map(metrics::activity_elapsed);
 	let source = detail_source(item);
 	let expandable = source.is_some() || !details.is_empty();
+	let assignment = if subagent { super::assignment_label(&item.text) } else { "" };
 	let mut row = if !expandable {
 		view().flex_row().items_center()
 	} else {
-		let accessible =
-			elapsed.as_ref().map_or_else(|| heading.clone(), |time| format!("{heading} ({time})"));
+		let accessible = if !assignment.is_empty() {
+			format!("{heading} {assignment}")
+		} else {
+			elapsed.as_ref().map_or_else(|| heading.clone(), |time| format!("{heading} ({time})"))
+		};
 		control(&accessible)
 			.accessibility_state(move || AccessibilityState {
 				expanded: Some(open.get()),
@@ -324,13 +331,16 @@ pub(super) fn activity(client: Client, item: &Item, expanded: Signal<HashSet<Key
 		)
 		.child(
 			text(heading)
-				.flex_1()
+				.when(assignment.is_empty(), |t| t.flex_1())
 				.min_w_0()
 				.truncate()
 				.text_color(|| rgb(ink()))
 				.text_size(px(12.))
 				.line_height(px(18.)),
-		);
+		)
+		.when(!assignment.is_empty(), |v| {
+			v.child(caption(assignment).flex_1().min_w_0().truncate())
+		});
 	if !matches!(status, "completed" | "recorded" | "") {
 		row = row.child(caption(readable_status(status)).text_color(rgb(color)));
 	}

@@ -12,7 +12,15 @@ use sha2::{Digest as _, Sha256};
 
 fn check_scope(c: &Connection, actor: &str, plan: &WorkPlan) -> Result<(), StoreError> {
 	plan.validate().map_err(invalid)?;
-	if let Some(project) = &plan.project_id {
+	check_project(c, actor, plan.project_id.as_deref())
+}
+
+pub(super) fn check_project(
+	c: &Connection,
+	actor: &str,
+	project: Option<&str>,
+) -> Result<(), StoreError> {
+	if let Some(project) = project {
 		let member: bool = c
 			.query_row(
 				"SELECT EXISTS(SELECT 1 FROM projects p WHERE p.id=?1 AND
@@ -23,7 +31,7 @@ fn check_scope(c: &Connection, actor: &str, plan: &WorkPlan) -> Result<(), Store
 			)
 			.map_err(error::sqlite_error)?;
 		if !member {
-			return Err(invalid("The plan owner does not belong to this project."));
+			return Err(invalid("The owner does not belong to this project."));
 		}
 	}
 	Ok(())

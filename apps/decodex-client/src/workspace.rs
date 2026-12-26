@@ -633,6 +633,8 @@ fn work_progress(
 				.child(
 					view()
 						.flex_none()
+						.items_center()
+						.px(px(16.))
 						.on_layout(move |b: &Bounds<Points>| progress_height.set(b.size.height.0))
 						.child(islands::progress(client, progress_expanded)),
 				)

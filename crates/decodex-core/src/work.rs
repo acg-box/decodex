@@ -301,7 +301,12 @@ pub struct NativeContribution {
 impl NativeContribution {
 	/// A native-compatible name retained across retries of this assignment.
 	pub fn native_task_name(&self) -> String {
-		let digest: String = Sha256::digest(self.id.as_bytes())
+		Self::task_name_for(&self.id)
+	}
+
+	/// Match a recorded Work assignment to its native activity without exporting its prompt.
+	pub fn task_name_for(id: &str) -> String {
+		let digest: String = Sha256::digest(id.as_bytes())
 			.iter()
 			.take(16)
 			.map(|byte| format!("{byte:02x}"))
@@ -569,6 +574,13 @@ pub enum WorkCommand {
 	Assign {
 		/// New open outcome and the action authorized by its requirements.
 		work: Work,
+	},
+	/// Assign a saved standalone goal after the user reviews the current requirements.
+	Start {
+		/// The saved outcome.
+		work_id: String,
+		/// The exact revision the user chose to send.
+		expected_requirements: String,
 	},
 	/// Change only this Work's requirements and retain all prior instructions and Results.
 	Revise {

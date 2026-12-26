@@ -620,8 +620,8 @@ impl SqliteStore {
 		}).await
 	}
 
-	/// Only an assignment delivered to this native turn supplies a task title.
-	pub async fn assigned_work_titles(
+	/// Replay the instruction delivered to this turn, even after the requirements change.
+	pub async fn assigned_work_goals(
 		&self,
 		work: String,
 		thread: String,
@@ -636,10 +636,13 @@ impl SqliteStore {
 			connection
 				.prepare(&format!(
 					"{TURN_FOLLOWUP_DELIVERIES}
-				 SELECT d.delivered_turn_id,w.title FROM deliveries d JOIN works w
+				 SELECT d.delivered_turn_id,
+				        CASE WHEN json_type(d.payload,'$.instruction')='text'
+				             THEN json_extract(d.payload,'$.instruction') ELSE w.title END
+				 FROM deliveries d JOIN works w
 				   ON w.id=CASE WHEN json_valid(d.payload) THEN json_extract(d.payload,'$.workId') END
 				 WHERE d.work_item_id=w.owner_agent_id AND d.work_item_id=?1
-				   AND d.source_event_id=json_array('work_assigned',w.id)
+				   AND d.source_event_id IN (json_array('work_assigned',w.id),json_array('work_assigned',w.id,json_extract(d.payload,'$.requirementsId')))
 				 ORDER BY d.id"
 				))
 				.map_err(error::sqlite_error)?
@@ -649,6 +652,40 @@ impl SqliteStore {
 				.map_err(error::sqlite_error)?
 				.collect::<Result<Vec<_>, _>>()
 				.map_err(|e| error::sqlite_error(e).into())
+		})
+		.await
+	}
+
+	/// Short local labels for recorded native dispatches on the current owner's turns.
+	/// They describe the assignment. They cannot prove child delivery or completion.
+	pub async fn native_assignment_previews(
+		&self,
+		work: String,
+		thread: String,
+		turns: BTreeSet<String>,
+	) -> Result<Vec<(String, String, String)>, StoreError> {
+		validate_followup_turns(&work, &thread, &turns)?;
+		let turns = serde_json::to_string(&turns).expect("serializable identities");
+		self.run(move |c| {
+			c.prepare(
+				"SELECT d.turn_id,n.id,substr(n.instruction,1,160)
+				FROM native_work_dispatches d JOIN native_work_contributions n ON n.id=d.contribution_id
+				JOIN works w ON w.id=n.work_id
+				WHERE w.owner_agent_id=?1 AND d.thread_id=?2 AND d.turn_id IN (SELECT value FROM json_each(?3))
+				LIMIT 100",
+			)
+			.map_err(error::sqlite_error)?
+			.query_map(rusqlite::params![work, thread, turns], |row| {
+				let id: String = row.get(1)?;
+				Ok((
+					row.get(0)?,
+					decodex_core::work::NativeContribution::task_name_for(&id),
+					row.get(2)?,
+				))
+			})
+			.map_err(error::sqlite_error)?
+			.collect::<Result<Vec<_>, _>>()
+			.map_err(|e| error::sqlite_error(e).into())
 		})
 		.await
 	}

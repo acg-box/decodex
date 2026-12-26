@@ -75,8 +75,33 @@ pub(super) fn apply(
 			if !user {
 				return Err(works::invalid("assigning Work requires a user decision"));
 			}
+			works::plans::check_project(c, actor, work.project_id.as_deref())?;
 			create(c, actor, &work, true)?;
 			queue(c, &work)
+		},
+		WorkCommand::Start { work_id, expected_requirements } => {
+			if !user {
+				return Err(works::invalid("assigning Work requires a user decision"));
+			}
+			let w = works::owner(c, &work_id, actor, &expected_requirements)?;
+			works::active(&w)?;
+			works::plans::check_project(c, actor, w.project_id.as_deref())?;
+			if let Some(id) = w.requirements.method_decision() {
+				works::methods::check(c, actor, w.project_id.as_deref(), id)?;
+			}
+			// Reuse the exact readiness decision shown in Work, in the write transaction.
+			let page = works::overview::page(
+				c,
+				&Default::default(),
+				works::overview::Viewer::User,
+				Some(&work_id),
+			)?;
+			if !page.works.first().is_some_and(|card| {
+				card.plan.is_none() && card.next == decodex_core::work::WorkNext::Ready
+			}) {
+				return Err(works::conflict());
+			}
+			queue(c, &w)
 		},
 		WorkCommand::Revise { work_id, expected_requirements, requirements: r } =>
 			revise(c, actor, work_id, expected_requirements, r, user),
@@ -151,7 +176,8 @@ fn bind_subagent(
 
 pub(super) fn queue(c: &Transaction<'_>, work: &Work) -> Result<(), StoreError> {
 	let event = EnqueueAgentEvent {
-		source_event_id: serde_json::json!(["work_assigned", work.id]).to_string(),
+		source_event_id: serde_json::json!(["work_assigned", work.id, work.requirements.id])
+			.to_string(),
 		work_item_id: work.owner_agent_id.clone(),
 		event_kind: "followup_due".into(),
 		payload: serde_json::json!({

@@ -1,5 +1,12 @@
 //! Describe completed activity from the public native projection.
 use decodex_protocol::{AgentActivityDto, AgentCollaborationDto};
+use unicode_segmentation::UnicodeSegmentation;
+
+/// Keep the first sentence in the user's language. Never manufacture a role or a translation.
+pub(crate) fn assignment_label(text: &str) -> &str {
+	let line = text.trim().lines().next().unwrap_or_default();
+	line.split_sentence_bounds().next().unwrap_or_default().trim()
+}
 
 #[derive(PartialEq)]
 enum Operation {
@@ -128,6 +135,12 @@ pub(super) fn subagent_label(
 		return None;
 	}
 	let name = activity.detail.rsplit('/').next().filter(|name| !name.is_empty())?;
+	if name
+		.strip_prefix("work_")
+		.is_some_and(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+	{
+		return Some(activity.label.clone());
+	}
 	// Observations outside saved timeline items only carry the projected activity label.
 	let event = match collaboration {
 		Some(call) => call.tool.strip_prefix("subAgentActivity/")?,
@@ -210,7 +223,20 @@ mod tests {
 	}
 
 	#[test]
+	fn assignment_labels_keep_decimals_and_stop_before_the_example() {
+		assert_eq!(assignment_label("Check 2.5 m. Do not edit."), "Check 2.5 m.");
+		assert_eq!(assignment_label("核对距离。展签原文：请猜一猜！"), "核对距离。");
+		assert_eq!(assignment_label("Check opening times\nOriginal report"), "Check opening times");
+	}
+
+	#[test]
 	fn subagent_events_preserve_the_native_name_and_prefer_the_recorded_kind() {
+		let generated = activity(
+			"subAgentActivity",
+			"Subagent started",
+			"/root/work_b598e6364b5192692f60cf6fe36fc6c9",
+		);
+		assert_eq!(subagent_label(&generated, None).as_deref(), Some("Subagent started"));
 		let event = activity("subAgentActivity", "Subagent started", "/root/parent/pi_baseline");
 		assert_eq!(subagent_label(&event, None).as_deref(), Some("Started subagent pi_baseline"));
 		let call = AgentCollaborationDto {

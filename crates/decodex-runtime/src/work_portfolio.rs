@@ -13,7 +13,14 @@ pub(crate) fn assigned_goal<'a>(
 ) -> Option<&'a str> {
 	let work = value["workId"].as_str()?;
 	if event.event_kind != "followup_due"
-		|| event.source_event_id != serde_json::to_string(&("work_assigned", work)).ok()?
+		|| (event.source_event_id != serde_json::to_string(&("work_assigned", work)).ok()?
+			&& event.source_event_id
+				!= serde_json::to_string(&(
+					"work_assigned",
+					work,
+					value["requirementsId"].as_str()?,
+				))
+				.ok()?)
 	{
 		return None;
 	}
@@ -24,6 +31,7 @@ pub(crate) fn starts_work(command: &WorkCommand) -> bool {
 	matches!(
 		command,
 		WorkCommand::Assign { .. }
+			| WorkCommand::Start { .. }
 			| WorkCommand::StartPlan { .. }
 			| WorkCommand::ResolvePlan { choice: decodex_core::work::PlanChoice::Start, .. }
 	)

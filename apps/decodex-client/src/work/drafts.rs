@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 #[derive(Clone, Debug, Hash, Eq, PartialEq)]
 pub(super) enum Form {
+	Request,
 	Decision(Option<String>),
 	Input { link: String, source_revision: String, evidence: Vec<InputEvidence> },
 	Requirements,

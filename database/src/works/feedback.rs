@@ -2,7 +2,7 @@
 use super::{StoreError, conflict, encode, error, invalid, overview, text};
 use decodex_core::work::{
 	Comparison, FeedbackKind, MethodCheck, MethodDecision, MethodResult, ReviewPoint,
-	SavedReviewPoint, WorkCommand, WorkFeedback, WorkPortfolio,
+	SavedReviewPoint, WorkCard, WorkCommand, WorkFeedback, WorkPortfolio,
 };
 use rusqlite::{Connection, OptionalExtension as _, params};
 
@@ -229,6 +229,50 @@ fn record(c: &Connection, actor: &str, entry: WorkFeedback) -> Result<(), StoreE
 	Ok(())
 }
 
+// Resolve the same receipt on the local list and on a specific delivery. Look up
+// only the visible owners' reply links, once per owner rather than once per row.
+const PROPOSALS: &str = "
+	WITH visible AS (SELECT id,owner_agent_id FROM works WHERE id IN (SELECT value FROM json_each(?1))),
+	proposals AS (
+	    SELECT l.id, w.id AS work_id, l.payload
+	    FROM (SELECT DISTINCT owner_agent_id FROM visible) owner
+	    CROSS JOIN agent_inbox_events l ON l.work_item_id=owner.owner_agent_id
+	        AND l.event_kind='assistant_internal_work_link'
+	    JOIN visible w ON w.id=json_extract(l.payload,'$.draft.work_id')
+	        AND w.owner_agent_id=l.work_item_id
+	    WHERE NOT EXISTS(SELECT 1 FROM work_feedback f
+	        WHERE f.id=json_extract(l.payload,'$.draft.id') AND f.work_id=w.id
+	          AND f.requirements_id=json_extract(l.payload,'$.draft.requirements_id')
+	          AND f.result_id=json_extract(l.payload,'$.draft.result_id'))
+	)";
+
+pub(super) fn preview(c: &Connection, cards: &mut [WorkCard]) -> Result<(), StoreError> {
+	if cards.is_empty() {
+		return Ok(());
+	}
+	let ids = encode(&cards.iter().map(|w| &w.id).collect::<Vec<_>>())?;
+	let sql = format!(
+		"{PROPOSALS}, latest AS (
+		    SELECT p.work_id, MAX(p.id) AS id FROM proposals p JOIN works w ON w.id=p.work_id
+		    WHERE w.state='completed' AND w.requirements_id=json_extract(p.payload,'$.draft.requirements_id')
+		    GROUP BY p.work_id)
+		SELECT w.id, substr(json_extract(e.payload,'$.draft.finding'),1,192),
+		       substr(json_extract(w.assessment_json,'$.summary'),1,192)
+		FROM works w LEFT JOIN latest ON latest.work_id=w.id
+		LEFT JOIN agent_inbox_events e ON e.id=latest.id WHERE w.id IN (SELECT id FROM visible)"
+	);
+	let mut stmt = c.prepare_cached(&sql).map_err(error::sqlite_error)?;
+	let mut rows = stmt.query([ids]).map_err(error::sqlite_error)?;
+	while let Some(row) = rows.next().map_err(error::sqlite_error)? {
+		let id: String = row.get(0).map_err(error::sqlite_error)?;
+		if let Some(card) = cards.iter_mut().find(|w| w.id == id) {
+			card.draft_preview = row.get(1).map_err(error::sqlite_error)?;
+			card.delivery_preview = row.get(2).map_err(error::sqlite_error)?;
+		}
+	}
+	Ok(())
+}
+
 pub(super) fn read(
 	c: &Connection,
 	p: &mut WorkPortfolio,
@@ -295,21 +339,14 @@ pub(super) fn read(
 	p.feedback = entries.into_iter().map(|(_, entry)| entry).collect();
 	// Read the original proposals only for an explicit local detail request. A
 	// saved edit replaces its proposal even when the receipt is on an older page.
-	if actor.is_none()
-		&& p.next.is_some()
-		&& let [work] = p.works.as_slice()
-	{
+	if actor.is_none() && p.next.is_some() {
 		p.feedback_drafts = super::json_rows(
 			c,
-			"SELECT json_extract(l.payload,'$.draft') FROM agent_inbox_events l
-			 WHERE l.work_item_id=?1 AND l.event_kind='assistant_internal_work_link'
-			   AND json_extract(l.payload,'$.draft.work_id')=?2
-			   AND NOT EXISTS(SELECT 1 FROM work_feedback f
-			       WHERE f.id=json_extract(l.payload,'$.draft.id') AND f.work_id=?2
-			         AND f.requirements_id=json_extract(l.payload,'$.draft.requirements_id')
-			         AND f.result_id=json_extract(l.payload,'$.draft.result_id'))
-			 ORDER BY l.id DESC LIMIT ?3",
-			params![work.owner_agent_id, work.id, super::PAGE_SIZE as i64 + 1],
+			&format!(
+				"{PROPOSALS} SELECT json_extract(payload,'$.draft')
+			 FROM proposals ORDER BY id DESC LIMIT ?2"
+			),
+			params![selected, super::PAGE_SIZE as i64 + 1],
 		)?;
 		overview::cap(&mut p.feedback_drafts, &mut p.has_more);
 		p.feedback_drafts.reverse();

@@ -194,6 +194,31 @@ fn options(outcome: bool, choice: Signal<Option<Kind>>) -> View {
 	}))
 }
 
+fn preview(kind: Option<Kind>, date: String, finding: String, source: String) -> View {
+	let label = match kind {
+		Some(Kind::Preference) => "Review preference",
+		Some(Kind::Correction) => "Review correction",
+		_ => "Review observation",
+	};
+	view()
+		.gap(px(6.))
+		.child(actions().child(heading(label)).child(note(date)))
+		.child(body(finding).text_size(px(13.5)).line_height(px(20.)).selectable(true))
+		.when(!source.trim().is_empty(), |v| {
+			v.child(note(format!("Source: {source}")).selectable(true))
+		})
+}
+
+fn scope(kind: Option<&FeedbackKind>) -> &'static str {
+	if kind.is_some_and(FeedbackKind::requires_input_review) {
+		"Work that relies on this result will need a new input check. Completed Work stays complete. You and the owner can read the feedback."
+	} else if matches!(kind, Some(FeedbackKind::Preference)) {
+		"You and the owner can read this note. It won’t apply automatically."
+	} else {
+		"You and the owner can read this feedback. The original delivery stays unchanged."
+	}
+}
+
 pub(super) fn observation(
 	client: Client,
 	target: Target,
@@ -214,11 +239,12 @@ pub(super) fn observation(
 	let source =
 		draft.field("source", proposal.as_ref().and_then(|p| p.source.clone()).unwrap_or_default());
 	let comparison = review.is_some();
-	let choice = signal((!comparison).then(|| match proposal.map(|p| p.feedback) {
+	let initial = (!comparison).then(|| match proposal.as_ref().map(|p| &p.feedback) {
 		Some(FeedbackKind::Correction) => Kind::Correction,
 		Some(FeedbackKind::Preference) => Kind::Preference,
 		_ => Kind::Observation,
-	}));
+	});
+	let choice = signal(initial);
 	let selected = computed(move || match choice.get()? {
 		Kind::Observation => Some(FeedbackKind::Observation),
 		Kind::Correction => Some(FeedbackKind::Correction),
@@ -241,6 +267,9 @@ pub(super) fn observation(
 	};
 	let disabled = blocked.clone();
 	let label = if comparison { "Save comparison" } else { "Save feedback" };
+	let editing = signal(
+		proposal.is_none() || draft.has_text() || nsh_core::prelude::untracked(error.clone()),
+	);
 	let save = super::super::primary(label, move || {
 		if blocked() {
 			return;
@@ -265,36 +294,54 @@ pub(super) fn observation(
 		);
 	})
 	.disabled(disabled);
-	view()
-		.gap(px(5.))
-		.child(options(comparison, choice))
-		.when(comparison, |v| {
-			v.child(note(
-				"Compare the same measure and period. If they differ, choose “Not comparable”.",
-			))
-		})
-		.child(heading("Observation date"))
-		.child(search("Observation date (YYYY-MM-DD)", date))
-		.child(when(error, || note("Enter a valid date on or before today (YYYY-MM-DD).")))
-		.child(response(
-			if comparison { "What did you find?" } else { "What happened or should change?" },
-			finding,
-		))
-		.child(dynamic(move || {
-			note(if needs_source() { "Source (required)" } else { "Source (optional)" })
-		}))
-		.child(search("Source or reference", source))
-		.child(when(too_long, || note("Limit the finding to 16 KiB and the source to 4 KiB.")))
-		.child(dynamic(move || {
-			note(if selected.get().as_ref().is_some_and(FeedbackKind::requires_input_review) {
-                "Work that relies on this result will need a new input check. Completed Work stays complete. You and the Work owner can read the feedback."
-            } else if choice.get() == Some(Kind::Preference) {
-				"This saves a note for you and the Work owner. It does not change future instructions."
-			} else {
-				"This keeps the original delivery unchanged. You and the Work owner can read the feedback."
+	let form = move || {
+		let error = error.clone();
+		view()
+			.gap(px(5.))
+			.child(options(comparison, choice))
+			.when(comparison, |v| {
+				v.child(note(
+					"Compare the same measure and period. If they differ, choose “Not comparable”.",
+				))
 			})
-		}))
-		.child(actions().child(save).child(action("Cancel", move || { draft.discard(); close() })))
+			.child(heading("Observation date"))
+			.child(search("Observation date (YYYY-MM-DD)", date))
+			.child(when(error, || note("Enter a valid date on or before today (YYYY-MM-DD).")))
+			.child(response(
+				if comparison { "What did you find?" } else { "What happened or should change?" },
+				finding,
+			))
+			.child(dynamic(move || {
+				note(if needs_source() { "Source (required)" } else { "Source (optional)" })
+			}))
+			.child(search("Source or reference", source))
+			.child(when(too_long, || note("Limit the finding to 16 KiB and the source to 4 KiB.")))
+	};
+	view()
+		.gap(px(8.))
+		.child(
+			when(move || editing.get(), form)
+				.otherwise(move || preview(choice.get(), date.get(), finding.get(), source.get())),
+		)
+		.child(dynamic(move || note(scope(selected.get().as_ref()))))
+		.child(actions().child(save).child(dynamic(move || {
+			if !editing.get() {
+				return action("Edit…", move || editing.set(true));
+			}
+			let original = proposal.clone();
+			action("Cancel", move || {
+				draft.discard();
+				if let Some(value) = &original {
+					date.set(value.observed_on.clone());
+					source.set(value.source.clone().unwrap_or_default());
+					finding.set(value.finding.clone());
+					choice.set(initial);
+					editing.set(false);
+				} else {
+					close();
+				}
+			})
+		})))
 }
 
 #[cfg(test)]

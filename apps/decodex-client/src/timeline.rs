@@ -13,7 +13,7 @@ mod model;
 mod pacing;
 mod pages;
 mod process;
-pub(crate) use process::{participant_links, read_output};
+pub(crate) use process::{arrow, participant_links, read_output};
 mod rail;
 pub(crate) use rail::{Outline, install_outline};
 mod reading;
@@ -26,6 +26,7 @@ pub(crate) use pages::{
 mod batches;
 mod rich_text;
 mod step_labels;
+pub(crate) use step_labels::assignment_label;
 mod transition;
 
 use std::{collections::HashSet, rc::Rc, time::Duration};
@@ -652,18 +653,16 @@ fn footer(client: Client, item: Memo<Rc<Item>>, metrics: &model::Metrics) -> Vie
 		.child(metrics::summary(metrics, Some(actions)))
 }
 
-fn footer_actions(
+pub(crate) fn copy_action(
 	client: Client,
 	label: &'static str,
-	content: impl Fn() -> String + Clone + 'static,
+	content: impl Fn() -> String + 'static,
 ) -> View {
 	let copied = signal(false);
-	let source = computed(move || crate::tabs::creation_source(client));
-	let value = content.clone();
-	let copy = action(label)
+	action(label)
 		.label(move || if copied.get() { "Copied" } else { label })
 		.on_press(move || {
-			let value = value();
+			let value = content();
 			let report = client.chat_reporter();
 			spawn(async move {
 				match set_clipboard_text(value).await {
@@ -671,8 +670,7 @@ fn footer_actions(
 						copied.set(true);
 						set_timeout(Duration::from_millis(1200), move || copied.set(false));
 					},
-					ClipboardWrite::Failed =>
-						report("Could not copy the response. Try again.".into()),
+					ClipboardWrite::Failed => report("Could not copy the text. Try again.".into()),
 					ClipboardWrite::Requested => {},
 				}
 			});
@@ -683,7 +681,16 @@ fn footer_actions(
 			} else {
 				icon("copy", 14., muted)
 			}
-		}));
+		}))
+}
+
+fn footer_actions(
+	client: Client,
+	label: &'static str,
+	content: impl Fn() -> String + Clone + 'static,
+) -> View {
+	let source = computed(move || crate::tabs::creation_source(client));
+	let copy = copy_action(client, label, content.clone());
 	let ask = dynamic(move || {
 		let owner = source.get()?;
 		let content = content.clone();

@@ -111,6 +111,7 @@ impl AgentCoordinator {
 				| WorkCommand::ResolvePlan { .. }
 				| WorkCommand::StartPlan { .. }
 				| WorkCommand::Assign { .. }
+				| WorkCommand::Start { .. }
 				| WorkCommand::PlanReview { .. }
 				| WorkCommand::CancelReview { .. }
 				| WorkCommand::RecordFeedback { .. }

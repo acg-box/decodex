@@ -368,51 +368,62 @@ fn choice(chosen: Signal<BTreeSet<String>>, id: String, text: String) -> View {
 	))
 }
 
-pub(super) fn delivery(client: Client, w: &Work, p: &WorkPortfolio) -> Option<View> {
-	if p.acceptances.is_empty() && w.assessment.is_none() {
+pub(super) fn earlier_deliveries(
+	client: Client,
+	data: &std::sync::Arc<WorkPortfolio>,
+) -> Option<View> {
+	let w = &data.works[0];
+	if !data.acceptances.iter().any(|a| a.work_id == w.id && a.requirements.id != w.requirements.id)
+	{
 		return None;
 	}
-	let mut page = group();
-	if let Some(a) = &w.assessment
-		&& !p.acceptances.iter().any(|old| old.requirements.id == w.requirements.id)
-	{
-		page = page.child(heading("Delivery accepted")).child(summary(a));
-	}
-	for accepted in &p.acceptances {
-		let current = accepted.requirements.id == w.requirements.id;
-		let by = if accepted.by_user { "you" } else { "the owner" };
-		let label = if current { "Accepted" } else { "Earlier delivery accepted" };
-		let stamp = crate::catalog::timestamp(accepted.accepted_at_micros);
-		let has_feedback =
-			p.feedback.iter().any(|entry| entry.requirements_id == accepted.requirements.id);
-		let details = view()
-			.gap(px(4.))
-			.child(heading(format!("{label} by {by}")))
-			.child(note(if has_feedback {
-				format!("Original assessment ({stamp})")
-			} else {
-				stamp
-			}))
-			.when(!current, |v| {
-				v.child(body(&accepted.requirements.goal).selectable(true)).child(
-					note(format!("Criteria: {}", accepted.requirements.criteria)).selectable(true),
-				)
-			})
-			.child(summary(&accepted.assessment))
-			.when_some(super::feedback::delivery(client, w, p, accepted), |v, followup| {
-				v.child(followup)
-			});
-		page = page.child(details);
-	}
-	Some(page)
+	let p = data.clone();
+	let open = p
+		.feedback_drafts
+		.iter()
+		.any(|f| f.work_id == w.id && f.requirements_id != w.requirements.id)
+		|| client.feedback_draft.with(|v| {
+			v.as_ref().is_some_and(|f| f.work_id == w.id && f.requirements_id != w.requirements.id)
+		});
+	Some(super::disclosure("Earlier deliveries", open, move || {
+		let w = &p.works[0];
+		let mut page = view().gap(px(10.));
+		for accepted in p
+			.acceptances
+			.iter()
+			.filter(|a| a.work_id == w.id && a.requirements.id != w.requirements.id)
+		{
+			let by = if accepted.by_user { "you" } else { "the owner" };
+			let stamp = crate::catalog::timestamp(accepted.accepted_at_micros);
+			let r = &accepted.requirements;
+			page = page.child(
+				group()
+					.child(heading(format!("Accepted by {by} on {stamp}")))
+					.child(body(&r.goal).selectable(true))
+					.when(r.criteria.trim() != r.goal.trim(), |v| {
+						v.child(
+							note(format!("Completion criteria: {}", r.criteria)).selectable(true),
+						)
+					})
+					.child(summary(&accepted.assessment))
+					.when_some(super::feedback::delivery(client, w, &p, accepted), |v, panel| {
+						v.child(panel)
+					}),
+			);
+		}
+		page
+	}))
 }
 
 fn summary(value: &WorkAssessment) -> View {
-	let ids = format!(
+	let mut ids = format!(
 		"Requirements: {}\nResults: {}",
 		value.requirements_id,
 		value.result_ids.join(", ")
 	);
+	if !value.input_check_ids.is_empty() {
+		ids.push_str(&format!("\nInput checks: {}", value.input_check_ids.join(", ")));
+	}
 	view()
 		.gap(px(4.))
 		.child(body(&value.summary).selectable(true))

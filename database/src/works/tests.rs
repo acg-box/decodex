@@ -148,6 +148,61 @@ async fn apply(store: &SqliteStore, actor: &str, id: &str, command: WorkCommand)
 }
 
 #[tokio::test]
+async fn a_saved_goal_queues_only_the_reviewed_ready_revision_once() {
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	apply(&store, "sage", "save", WorkCommand::Create { work: work("venue", "sage") }).await;
+	let pending = || store.list_agent_wake_events("sage".into(), 10);
+	let start = |id: &str, who: &str, rev: &str, user| {
+		store.apply_work_command(
+			who.into(),
+			id.into(),
+			WorkCommand::Start { work_id: "venue".into(), expected_requirements: rev.into() },
+			user,
+		)
+	};
+	assert!(pending().await.unwrap().is_empty());
+	assert!(start("agent", "sage", "r1", false).await.is_err());
+	assert!(start("other", "iris", "r1", true).await.is_err());
+	let hold = |held| WorkCommand::SetHold {
+		work_id: "venue".into(),
+		expected_requirements: "r1".into(),
+		held,
+	};
+	apply(&store, "sage", "pause", hold(true)).await;
+	assert!(start("held", "sage", "r1", true).await.is_err());
+	apply(&store, "sage", "resume", hold(false)).await;
+	start("send", "sage", "r1", true).await.unwrap();
+	start("send", "sage", "r1", true).await.unwrap();
+	assert!(start("double", "sage", "r1", true).await.is_err());
+	assert_eq!(pending().await.unwrap().len(), 1);
+	assert_eq!(
+		store.work_page(Default::default()).await.unwrap().works[0].next,
+		WorkNext::Assigned
+	);
+	let mut updated = requirements("r2");
+	updated.goal = "Check the south entrance".into();
+	apply(
+		&store,
+		"sage",
+		"revise",
+		WorkCommand::Revise {
+			work_id: "venue".into(),
+			expected_requirements: "r1".into(),
+			requirements: updated,
+		},
+	)
+	.await;
+	assert!(pending().await.unwrap().is_empty());
+	assert!(start("stale", "sage", "r1", true).await.is_err());
+	start("updated", "sage", "r2", true).await.unwrap();
+	let queued = pending().await.unwrap();
+	assert_eq!(queued.len(), 1);
+	assert!(queued[0].payload.contains("Check the south entrance"));
+	assert_eq!(store.work_portfolio(None).await.unwrap().works.len(), 1);
+}
+
+#[tokio::test]
 async fn assigning_the_same_work_after_restart_wakes_its_owner_only_once() {
 	let root = tempfile::tempdir().unwrap();
 	let path = root.path().join("assign.db");
@@ -182,14 +237,17 @@ async fn assigning_the_same_work_after_restart_wakes_its_owner_only_once() {
 			.count(),
 		1
 	);
-	let task_titles = |thread: &str| {
-		store.assigned_work_titles("sage".into(), thread.into(), ["dispatch".into()].into())
+	let assigned = |thread: &str| {
+		store.assigned_work_goals("sage".into(), thread.into(), ["dispatch".into()].into())
 	};
-	assert!(task_titles("sage").await.unwrap().is_empty());
+	assert!(assigned("sage").await.unwrap().is_empty());
 	store.begin_agent_dispatch_with_events("sage".into(), vec![events[0].id]).await.unwrap();
 	store.acknowledge_agent_dispatch("sage".into(), "dispatch".into()).await.unwrap();
-	assert_eq!(task_titles("sage").await.unwrap(), [("dispatch".into(), "update-digest".into())]);
-	assert!(task_titles("iris").await.unwrap().is_empty());
+	assert_eq!(
+		assigned("sage").await.unwrap(),
+		[("dispatch".into(), "Prepare an accessible plan".into())]
+	);
+	assert!(assigned("iris").await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -679,6 +737,20 @@ async fn native_binding_and_completion_intents_stay_separate_after_restart() {
 	assert!(p.native_contributions[0].child_thread_id.is_none());
 	assert_eq!(p.works[0].state, WorkState::Open);
 	assert!(store.native_work_delivery("native-routes".into()).await.unwrap().is_none());
+	let previews = |owner: &str, thread: &str, turn: &str| {
+		store.native_assignment_previews(owner.into(), thread.into(), [turn.into()].into())
+	};
+	assert_eq!(
+		previews("sage", "sage", "parent-turn").await.unwrap(),
+		[(
+			"parent-turn".into(),
+			p.native_contributions[0].native_task_name(),
+			"Check the accessible route".into()
+		)]
+	);
+	assert!(previews("iris", "sage", "parent-turn").await.unwrap().is_empty());
+	assert!(previews("sage", "other", "parent-turn").await.unwrap().is_empty());
+	assert!(previews("sage", "sage", "other").await.unwrap().is_empty());
 
 	let delivery = NativeWorkDelivery {
 		parent_thread_id: "sage".into(),

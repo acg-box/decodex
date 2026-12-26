@@ -50,10 +50,6 @@ pub(in crate::work) fn entry(client: Client) -> impl IntoElement {
 		},
 		move || primary("Review plan", move || open(client, None)),
 	)
-	.otherwise(move || {
-		action("Plan a workflow…", move || client.plan_with_assistant())
-			.disabled(move || client.busy.get())
-	})
 }
 
 pub(in crate::work) fn panel(client: Client) -> View {
@@ -287,13 +283,19 @@ pub(in crate::work) fn link(client: Client, plan: &PlanLabel) -> impl IntoElemen
 	control(format!("{caption}: {}", plan.title), move || visit(client, id.clone()))
 		.flex_row()
 		.items_center()
-		.gap(px(5.))
-		.child(crate::icon("graph", 15., crate::settings::muted))
+		.gap(px(10.))
+		.px(px(6.))
+		.py(px(9.))
 		.child(
-			body(&plan.title).font_weight(FontWeight::MEDIUM).number_of_lines(2).flex_1().min_w_0(),
+			body(&plan.title)
+				.text_size(px(13.5))
+				.font_weight(FontWeight::MEDIUM)
+				.number_of_lines(2)
+				.flex_1()
+				.min_w_0(),
 		)
-		.child(note(if plan.started { "View plan" } else { "Not started" }))
-		.child(crate::icon("forward", 12., crate::settings::muted))
+		.child(note(if plan.started { "View plan" } else { "Plan" }))
+		.child(crate::icon("chevron-right", 11., crate::settings::muted))
 }
 
 fn saved(client: Client, context: Context) -> View {

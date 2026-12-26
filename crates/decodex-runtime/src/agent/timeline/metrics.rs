@@ -40,13 +40,53 @@ pub(crate) async fn enrich(
 	.await
 }
 
-pub(crate) async fn enrich_contents<'a>(
+async fn work_labels(
 	store: &SqliteStore,
 	work: &str,
 	thread: &str,
-	contents: impl Iterator<Item = &'a mut AgentTimelineContent>,
+	contents: &mut [&mut AgentTimelineContent],
 ) -> Result<(), StoreError> {
-	let mut contents = contents.collect::<Vec<_>>();
+	// A native activity has a path but no task text. Match only our own recorded
+	// name on this owner's exact thread and turn. Keep the original path and
+	// collaboration receipt intact, including when no assignment matches.
+	let mut agents = contents
+		.iter_mut()
+		.filter_map(|entry| {
+			let AgentTimelineContent::Item {
+				turn_id,
+				activity: Some(a),
+				collaboration: Some(call),
+				text,
+				..
+			} = &mut **entry
+			else {
+				return None;
+			};
+			if a.kind != "subAgentActivity" || !text.is_empty() || call.sender_thread_id != thread {
+				return None;
+			}
+			let name = a.detail.rsplit('/').next()?.strip_prefix("work_")?;
+			(name.len() == 32).then_some((turn_id.clone(), a.detail.as_str(), text))
+		})
+		.collect::<Vec<_>>();
+	if !agents.is_empty() {
+		let hints = store
+			.native_assignment_previews(
+				work.into(),
+				thread.into(),
+				agents.iter().map(|v| v.0.clone()).collect(),
+			)
+			.await?;
+		for (turn, path, text) in agents.drain(..) {
+			if let Some((_, _, instruction)) = hints
+				.iter()
+				.find(|(t, n, _)| *t == turn && path.rsplit('/').next() == Some(n.as_str()))
+				&& !decodex_core::contains_credential_material(instruction)
+			{
+				*text = instruction.lines().next().unwrap_or_default().trim().to_owned();
+			}
+		}
+	}
 	// A Work assignment uses native tool output with the same name as other wakes.
 	// Preserve its authority and recover the visible goal only from a delivery receipt.
 	let mut assignments = contents
@@ -59,15 +99,15 @@ pub(crate) async fn enrich_contents<'a>(
 		})
 		.collect::<Vec<_>>();
 	if !assignments.is_empty() {
-		let titles = store
-			.assigned_work_titles(
+		let delivered = store
+			.assigned_work_goals(
 				work.into(),
 				thread.into(),
 				assignments.iter().map(|v| v.0.clone()).collect(),
 			)
 			.await?;
 		for (turn, kind, text, truncated) in assignments.drain(..) {
-			let goals = titles
+			let goals = delivered
 				.iter()
 				.filter(|(id, _)| id == &turn)
 				.map(|(_, s)| s.as_str())
@@ -78,6 +118,18 @@ pub(crate) async fn enrich_contents<'a>(
 			}
 		}
 	}
+
+	Ok(())
+}
+
+pub(crate) async fn enrich_contents<'a>(
+	store: &SqliteStore,
+	work: &str,
+	thread: &str,
+	contents: impl Iterator<Item = &'a mut AgentTimelineContent>,
+) -> Result<(), StoreError> {
+	let mut contents = contents.collect::<Vec<_>>();
+	work_labels(store, work, thread, &mut contents).await?;
 	let items = contents
 		.iter()
 		.filter_map(|entry| match &**entry {

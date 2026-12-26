@@ -118,6 +118,36 @@ fn local_path(reference: &str) -> Option<PathBuf> {
 	.then_some(file)
 }
 
+/// A single click reads the exact delivery. Other file types keep their viewer confirmation.
+pub(super) fn delivery(client: Client, path: &str, hash: &str) -> View {
+	let Some(file) = local_path(path) else { return reference(client, path, Some(hash)) };
+	let name = file.file_name().and_then(|s| s.to_str()).unwrap_or(path).to_owned();
+	let Some(reader) = use_context::<Reader>().filter(|_| document(&file)) else {
+		return view().gap(px(5.)).child(body(name).selectable(true)).child(file_actions(
+			client,
+			file,
+			Some(hash),
+		));
+	};
+	let hash = hash.to_owned();
+	super::actions().child(
+		super::control(format!("Read {name} in Decodex"), move || {
+			reader.show(file.clone(), Some(hash.clone()))
+		})
+		.max_w(nsh_core::prelude::relative(1.))
+		.flex_row()
+		.items_center()
+		.gap(px(9.))
+		.px(px(12.))
+		.py(px(10.))
+		.rounded(px(10.))
+		.bg(|| nsh_core::prelude::rgba(super::tint()))
+		.child(crate::icon("document", 17., super::accent))
+		.child(body(name).font_weight(FontWeight::MEDIUM).min_w_0().truncate())
+		.child(crate::icon("chevron-right", 11., super::muted)),
+	)
+}
+
 pub(super) fn artifact(client: Client, path: &str, hash: &str, ids: String) -> View {
 	let Some(file) = local_path(path) else {
 		return reference(client, path, Some(hash))

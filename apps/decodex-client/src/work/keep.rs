@@ -1,5 +1,7 @@
 //! Save a response, save a goal, or explicitly queue a new assignment.
 pub(super) mod methods;
+mod request;
+pub(super) use request::entry;
 
 use super::{action, actions, body, heading, note, primary, response, search};
 use crate::{
@@ -16,18 +18,21 @@ use decodex_protocol::{
 	},
 };
 use nsh_core::prelude::{
-	Element, IntoElement, ParentElement, Signal, Styled, dynamic, px, signal, view,
+	Accessible, Element, IntoElement, ParentElement, Signal, Styled, View, dynamic, px, signal,
+	view,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Draft {
 	id: String,
+	request: Option<Signal<String>>,
 	profile: Option<ClientProfile>,
 	runtime: Option<EntityId>,
 	scope: WorkScope,
 	owner: Option<String>,
 	reply: Option<KeptResponse>,
 	method: Option<RetainedMethod>,
+	preference: Option<String>,
 }
 
 fn eligible(snapshot: &AgentSnapshotDto, scope: &WorkScope) -> Vec<(String, String)> {
@@ -82,61 +87,92 @@ pub(crate) fn can_create(client: Client) -> bool {
 }
 
 pub(crate) fn create(client: Client) {
+	if let Some(draft) = new_goal(client, None) {
+		client.work_draft.set(Some(draft));
+	}
+}
+
+fn new_goal(client: Client, request: Option<Signal<String>>) -> Option<Draft> {
 	let Some(snapshot) =
 		client.snapshot.get_untracked().filter(|_| client.connected.get_untracked())
 	else {
 		client.error("Connect before creating Work.".into());
-		return;
+		return None;
 	};
 	let scope = super::overview::current_scope();
 	let choices = eligible(&snapshot, &scope);
-	// New Work is a first-use entry point just like opening Assistant. This
-	// prepares only its idle local identity. Starting a turn requires Save and start.
-	if scope == WorkScope::All
-		&& choices.is_empty()
-		&& snapshot.assistant.agent_id.is_none()
-		&& !client.busy.get_untracked()
-		&& let Ok(agent_id) = EntityId::new(crate::request_id())
-	{
-		client.track(AgentActionDto::CreateAssistant { agent_id }, move |_| client.refresh());
+	if scope == WorkScope::All && choices.is_empty() && snapshot.assistant.agent_id.is_none() {
+		prepare_assistant(client);
 	}
-	client.work_draft.set(Some(Draft {
+	Some(Draft {
 		id: crate::request_id(),
+		request,
 		profile: client.profile.get_untracked(),
 		runtime: snapshot.runtime_source.clone(),
 		owner: preferred(&snapshot, &scope, &choices),
 		scope,
 		reply: None,
 		method: None,
-	}));
+		preference: None,
+	})
 }
 
-/// A retained method opens the normal editor. The user chooses whether to start.
-pub(super) fn from_method(client: Client, method: RetainedMethod) {
+// This creates only an idle local identity. The user submits a separate assignment.
+fn prepare_assistant(client: Client) {
+	if !client.busy.get_untracked()
+		&& let Ok(agent_id) = EntityId::new(crate::request_id())
+	{
+		client.track(AgentActionDto::CreateAssistant { agent_id }, move |_| client.refresh());
+	}
+}
+
+/// Reuse opens a local draft. Only the explicit start action assigns the new goal.
+fn reuse(client: Client, owner: &str, project: Option<&str>) -> Option<Draft> {
+	if client.work_draft.with_untracked(Option::is_some) {
+		return None;
+	}
 	let Some(snapshot) =
 		client.snapshot.get_untracked().filter(|_| client.connected.get_untracked())
 	else {
 		client.error("Connect before creating Work.".into());
-		return;
+		return None;
 	};
-	let owner = method.owner_agent_id.clone();
-	let scope = method
-		.project_id
-		.clone()
-		.map_or_else(|| WorkScope::Owner(owner.clone()), WorkScope::Project);
-	if !eligible(&snapshot, &scope).iter().any(|(id, _)| id == &owner) {
+	let scope =
+		project.map_or_else(|| WorkScope::Owner(owner.into()), |id| WorkScope::Project(id.into()));
+	if !eligible(&snapshot, &scope).iter().any(|(id, _)| id == owner) {
 		client.error("The original owner is unavailable for this Work.".into());
-		return;
+		return None;
 	}
-	client.work_draft.set(Some(Draft {
+	Some(Draft {
 		id: crate::request_id(),
+		request: None,
 		profile: client.profile.get_untracked(),
 		runtime: snapshot.runtime_source.clone(),
 		scope,
-		owner: Some(owner),
+		owner: Some(owner.into()),
 		reply: None,
-		method: Some(method),
-	}));
+		method: None,
+		preference: None,
+	})
+}
+
+pub(super) fn from_method(client: Client, method: RetainedMethod) {
+	if let Some(mut draft) = reuse(client, &method.owner_agent_id, method.project_id.as_deref()) {
+		draft.method = Some(method);
+		client.work_draft.set(Some(draft));
+	}
+}
+
+pub(super) fn from_preference(
+	client: Client,
+	owner: &str,
+	project: Option<&str>,
+	preference: &str,
+) {
+	if let Some(mut draft) = reuse(client, owner, project) {
+		draft.preference = Some(preference.into());
+		client.work_draft.set(Some(draft));
+	}
 }
 
 fn title(value: &str) -> String {
@@ -306,6 +342,7 @@ fn capture(client: Client, thread: &str, turn: &str, item: &str, passage: &str) 
 		let id = crate::request_id();
 		Some(Draft {
 			id: id.clone(),
+			request: None,
 			profile: client.profile.get_untracked(),
 			scope: project.map_or_else(
 				|| WorkScope::Owner(owner.clone()),
@@ -314,6 +351,7 @@ fn capture(client: Client, thread: &str, turn: &str, item: &str, passage: &str) 
 			owner: Some(owner),
 			runtime: snapshot.runtime_source.clone(),
 			method: None,
+			preference: None,
 			reply: Some(KeptResponse {
 				id,
 				project_id: project.map(|p| p.id.clone()),
@@ -448,7 +486,10 @@ pub(crate) fn dialog(client: Client) -> impl IntoElement {
 			.project_id()
 			.and_then(|id| snapshot.projects.iter().find(|p| p.id == id))
 			.map_or_else(|| "No project".into(), |p| format!("Project: {}", p.name));
-		let choices = eligible(&snapshot, &source.scope);
+		let mut choices = eligible(&snapshot, &source.scope);
+		if source.preference.is_some() {
+			choices.retain(|(id, _)| Some(id) == source.owner.as_ref());
+		}
 		let setup = choices.is_empty()
 			&& source.scope == WorkScope::All
 			&& snapshot.assistant.agent_id.is_none();
@@ -469,18 +510,19 @@ pub(crate) fn dialog(client: Client) -> impl IntoElement {
 		}
 		let owner = signal(source.owner.clone());
 		let project = signal(source.scope.project_id().map(str::to_owned));
-		let title = signal(source.reply.as_ref().map(|r| r.title.clone()).unwrap_or_default());
+		let (title, criteria) = source.fields();
 		let from_reply = source.reply.is_some();
 		let method = signal(source.method.clone());
-		let criteria =
-			signal(source.method.as_ref().map(|m| m.criterion.clone()).unwrap_or_default());
 		let feedback = signal(None);
 		let disabled = move || {
 			!client.connected.get()
 				|| client.busy.get()
 				|| owner.with(Option::is_none)
 				|| !valid(title, if from_reply { 120 } else { 16_384 })
-				|| !valid(criteria, 16_384)
+				|| criteria.with(|s| {
+					s.trim().len() > 16_384
+						|| ((from_reply || method.with(Option::is_some)) && s.trim().is_empty())
+				})
 		};
 		// Keep the project and owner visible when a long example or the keyboard
 		// scrolls the fields. The save controls stay outside this scroll area too.
@@ -500,7 +542,7 @@ pub(crate) fn dialog(client: Client) -> impl IntoElement {
 			fields = fields.child(body(&reply.excerpt).number_of_lines(3).selectable(true));
 		} else if setup {
 			fields = fields.child(set_up_owner(client, owner, feedback));
-		} else {
+		} else if source.preference.is_none() {
 			fields = fields.child(methods::picker(client, project, owner, method, criteria));
 		}
 		let save = move |start: bool| {
@@ -535,31 +577,56 @@ pub(crate) fn dialog(client: Client) -> impl IntoElement {
 				.child(action("Save Work", save(false)).disabled(disabled))
 				.child(primary("Save and start", save(true)).disabled(disabled))
 		};
-		let (label, goal) = if from_reply {
-			("Title", search("Title", title))
-		} else {
-			("Goal", response("Goal", title))
-		};
 		let content = view()
 			.size_full()
 			.p(px(18.))
 			.gap(px(8.))
 			.child(heading(name))
 			.child(context)
-			.child(
-				crate::motion::scroll().flex_1().min_h(px(0.)).child(
-					fields
-						.child(heading(label))
-						.child(goal.auto_focus(true))
-						.child(heading("Completion criteria"))
-						.child(response("What will you check?", criteria)),
-				),
-			)
+			.child(request_fields(fields, from_reply, title, criteria, method))
 			.child(save_hint(client, from_reply, title, criteria, feedback))
 			.child(controls);
 
 		Some(workspace::dialog(name, Dialog::Form, close, content))
 	})
+}
+
+fn request_fields(
+	fields: View,
+	from_reply: bool,
+	title: Signal<String>,
+	criteria: Signal<String>,
+	method: Signal<Option<RetainedMethod>>,
+) -> impl IntoElement {
+	let (label, goal) = if from_reply {
+		("Title", search("Title", title))
+	} else {
+		("Goal", response("Goal", title))
+	};
+	let caption = move || {
+		if from_reply || method.with(Option::is_some) {
+			"Completion criteria"
+		} else {
+			"Completion criteria (optional)"
+		}
+	};
+	crate::motion::scroll().flex_1().min_h(px(0.)).child(
+		fields
+			.child(heading(label))
+			.child(goal.auto_focus(true))
+			.child(dynamic(move || heading(caption())))
+			.child(
+				response(
+					if from_reply {
+						"What will you check?"
+					} else {
+						"Leave blank to check against your request."
+					},
+					criteria,
+				)
+				.label(caption),
+			),
+	)
 }
 
 fn save_hint(
@@ -594,6 +661,22 @@ fn valid(field: Signal<String>, limit: usize) -> bool {
 }
 
 impl Draft {
+	// Edit a copy so cancelling never changes the request, example or saved preference.
+	fn fields(&self) -> (Signal<String>, Signal<String>) {
+		let title = self
+			.reply
+			.as_ref()
+			.map(|r| r.title.clone())
+			.or_else(|| self.request.and_then(|v| v.try_get()))
+			.unwrap_or_default();
+		let criteria = self
+			.preference
+			.clone()
+			.or_else(|| self.method.as_ref().map(|m| m.criterion.clone()))
+			.unwrap_or_default();
+		(signal(title), signal(criteria))
+	}
+
 	fn save(
 		self,
 		client: Client,
@@ -617,6 +700,7 @@ impl Draft {
 				&& client.selected.get_untracked().as_ref() == Some(&agent)
 		};
 		if (from_reply && (!original() || self.owner.as_ref() != Some(&agent)))
+			|| (self.preference.is_some() && self.owner.as_ref() != Some(&agent))
 			|| self.profile != client.profile.get_untracked()
 			|| !client.snapshot.with_untracked(|s| {
 				s.as_ref().is_some_and(|s| {
@@ -628,7 +712,14 @@ impl Draft {
 			return;
 		}
 		let goal = goal.trim().to_owned();
-		let criteria = criteria.trim().to_owned();
+		let criteria = if criteria.trim().is_empty() && !from_reply && !from_method {
+			goal.clone()
+		} else {
+			criteria.trim().to_owned()
+		};
+		let request = self.request;
+		let initial = request.and_then(|v| v.try_get());
+		let dialog = client.work_draft.with_untracked(|v| v.is_some());
 		let work = self.id;
 		let command = if let Some(mut response) = self.reply {
 			response.title = goal;
@@ -658,12 +749,23 @@ impl Draft {
 			if start { WorkCommand::Assign { work } } else { WorkCommand::Create { work } }
 		};
 		client.track(AgentActionDto::ManageWork { agent_id, command }, move |result| {
-			if !client.work_draft.with_untracked(|v| v.as_ref().is_some_and(|d| d.id == work)) {
+			if dialog
+				&& !client.work_draft.with_untracked(|v| v.as_ref().is_some_and(|d| d.id == work))
+			{
 				return;
 			}
 			match result {
 				ActionResult::Accepted(_) => {
-					client.work_draft.set(None);
+					if let Some(field) = request {
+						if field.try_get() == initial {
+							field.try_set(String::new());
+						} else if !dialog {
+							return;
+						}
+					}
+					if dialog {
+						client.work_draft.set(None);
+					}
 					if start {
 						client.open(agent);
 					} else if !from_reply {
