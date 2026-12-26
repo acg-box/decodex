@@ -94,8 +94,8 @@ pub(super) fn attach(
 	let payload = encode(&link)?;
 	let now = crate::unix_micros()?;
 	// Limit the optional controls on one timeline boundary. Keep a confirmed
-	// delivery in Work even if there is no room for another shortcut. A draft
-	// has no other entry point, so tell the caller if it cannot be shown.
+	// delivery even without a shortcut. A draft needs the same receipt in
+	// both views, so tell the caller if it cannot be stored.
 	let (count, bytes): (u32, u32) = c
 		.query_row(
 			"SELECT count(*),coalesce(sum(length(CAST(payload AS BLOB))),0) FROM agent_inbox_events

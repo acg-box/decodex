@@ -375,6 +375,9 @@ pub struct WorkPortfolio {
 	/// Later outcomes, factual corrections and preferences.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub feedback: Vec<WorkFeedback>,
+	/// Unsaved proposals from replies. Only the local user can review these on a delivery.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub feedback_drafts: Vec<WorkFeedback>,
 	/// Current action from the same authorized projection as the list. Only for exact reads.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub next: Option<WorkNext>,

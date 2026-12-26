@@ -154,10 +154,11 @@ async fn feedback_drafts_keep_their_original_order_and_do_not_silently_displace_
 	finish(&store, "reply").await;
 	let cards = links(&store, "reply").await;
 	assert_eq!(cards.len(), 8);
+	let detail = store.work_portfolio(Some("venue".into())).await.unwrap();
+	assert_eq!(detail.feedback_drafts.len(), cards.len());
 	for (id, card) in cards.iter().enumerate() {
-		assert!(
-			matches!(card, WorkTurnLink::Delivery { draft: Some(note), .. } if note.id == format!("observed-{id}"))
-		);
+		assert!(matches!(card, WorkTurnLink::Delivery { draft: Some(note), .. }
+				if note.id == format!("observed-{id}") && **note == detail.feedback_drafts[id]));
 	}
 }
 
@@ -222,7 +223,7 @@ async fn a_reply_can_prepare_an_editable_note_but_only_the_user_can_save_feedbac
 			work_id: "venue".into(),
 			title: "venue".into(),
 			feedback_saved: false,
-			draft: Some(Box::new(note))
+			draft: Some(Box::new(note.clone()))
 		}]
 	);
 	let (events, _) = store.read_agent_transcript("sage".into(), None, 30).await.unwrap();
@@ -237,6 +238,10 @@ async fn a_reply_can_prepare_an_editable_note_but_only_the_user_can_save_feedbac
 	let read = || store.work_portfolio(Some("venue".into()));
 	let before = read().await.unwrap();
 	assert!(before.feedback.is_empty());
+	assert_eq!(before.feedback_drafts, [note]);
+	assert!(store.work_portfolio(None).await.unwrap().feedback_drafts.is_empty());
+	let owner = store.agent_work_portfolio("sage".into(), Some("venue".into())).await.unwrap();
+	assert!(owner.feedback_drafts.is_empty());
 	apply(&store, "sage", "confirm", save).await;
 	assert_eq!(
 		links(&store, "reply").await,
@@ -250,5 +255,6 @@ async fn a_reply_can_prepare_an_editable_note_but_only_the_user_can_save_feedbac
 	let after = read().await.unwrap();
 	assert_eq!(after.works, before.works);
 	assert_eq!(after.feedback, [edit]);
+	assert!(after.feedback_drafts.is_empty());
 	assert!(after.retained_methods.is_empty());
 }

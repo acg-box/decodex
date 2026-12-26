@@ -220,6 +220,22 @@ pub(super) fn delivery(
 				})),
 		);
 	}
+	for entry in p.feedback_drafts.iter().filter(|entry| {
+		entry.work_id == w.id
+			&& &entry.requirements_id == revision
+			&& results.iter().any(|(target, _)| target.result == entry.result_id)
+	}) {
+		let draft = entry.clone();
+		panel = panel.child(
+			actions()
+				.child(super::primary("Review feedback", move || {
+					client.feedback_draft.set(Some(draft.clone()))
+				}))
+				.child(
+					note(format!("Draft: {}", entry.finding)).number_of_lines(2).flex_1().min_w_0(),
+				),
+		);
+	}
 	Some(panel.child(editor::start(client, results)))
 }
 

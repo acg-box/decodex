@@ -293,5 +293,26 @@ pub(super) fn read(
 	overview::cap(&mut entries, &mut p.has_more);
 	entries.sort_unstable_by_key(|(sequence, _)| std::cmp::Reverse(*sequence));
 	p.feedback = entries.into_iter().map(|(_, entry)| entry).collect();
+	// Read the original proposals only for an explicit local detail request. A
+	// saved edit replaces its proposal even when the receipt is on an older page.
+	if actor.is_none()
+		&& p.next.is_some()
+		&& let [work] = p.works.as_slice()
+	{
+		p.feedback_drafts = super::json_rows(
+			c,
+			"SELECT json_extract(l.payload,'$.draft') FROM agent_inbox_events l
+			 WHERE l.work_item_id=?1 AND l.event_kind='assistant_internal_work_link'
+			   AND json_extract(l.payload,'$.draft.work_id')=?2
+			   AND NOT EXISTS(SELECT 1 FROM work_feedback f
+			       WHERE f.id=json_extract(l.payload,'$.draft.id') AND f.work_id=?2
+			         AND f.requirements_id=json_extract(l.payload,'$.draft.requirements_id')
+			         AND f.result_id=json_extract(l.payload,'$.draft.result_id'))
+			 ORDER BY l.id DESC LIMIT ?3",
+			params![work.owner_agent_id, work.id, super::PAGE_SIZE as i64 + 1],
+		)?;
+		overview::cap(&mut p.feedback_drafts, &mut p.has_more);
+		p.feedback_drafts.reverse();
+	}
 	Ok(())
 }
