@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T14:46:36.434Z
+    at: 2026-12-26T15:05:44.721Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -213,7 +213,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-26T09:11:19.501Z" }
+generated: { by: "codex", at: "2026-12-26T15:05:44.721Z" }
 ---
 
 # Commands and validation
@@ -343,6 +343,8 @@ response, confirms the assessment and checks it after restart. The Work contract
 fixture replaces a file before confirmation and checks that acceptance fails.
 These checks measure admission, evidence integrity and recovery. They cannot
 measure a live model's judgment or the system scheduler.
+
+The registration test asks about train schedules in an ordinary chat. Its first turn must send one model request without Work tool definitions, an Assistant role or `update_plan`. On the next turn, Codex must find `work_read` and `work_manage` through native tool search and create Work on the same thread. Check that the second user message supplies the decision for that Work.
 
 ## Signed native WebRTC checks
 
