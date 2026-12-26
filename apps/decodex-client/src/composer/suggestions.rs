@@ -164,7 +164,26 @@ fn awaiting_action(entries: &[decodex_protocol::AgentHistoryEntryDto]) -> bool {
 }
 
 fn target(client: Client, waiting: Stored<Option<Target>>) -> Option<Target> {
-	if !global::<Enabled>().get().0
+	let selected =
+		if global::<Enabled>().get().0 { settings::selected_source(client) } else { None };
+	waiting.with(|last| {
+		if last.as_ref().map(|v| &v.owner) != selected.as_ref() {
+			*last = None;
+		}
+	});
+	let owner = selected?;
+	let snapshot = client.snapshot.get()?;
+	let item = snapshot.work_items.iter().find(|w| w.id == owner.work.as_str())?;
+	if item.parent_goal_id.is_some() || snapshot.archived_work_ids.contains(&item.id) {
+		return None;
+	}
+	// The delivered user message stays pending until this turn completes. Observe
+	// its native ID now, but wait for all outstanding actions before sampling.
+	if let Some(turn) = &item.active_turn_id {
+		waiting.with(|last| *last = Some(Target { owner, turn: turn.clone() }));
+		return None;
+	}
+	if snapshot.pending_events.iter().any(|e| e.work_item_id == item.id)
 		|| client.pending.get().is_some()
 		|| client.input_preview().is_some()
 		|| client.has_local_input()
@@ -173,25 +192,11 @@ fn target(client: Client, waiting: Stored<Option<Target>>) -> Option<Target> {
 	{
 		return None;
 	}
-	let owner = settings::selected_source(client)?;
-	let snapshot = client.snapshot.get()?;
-	let item = snapshot.work_items.iter().find(|w| w.id == owner.work.as_str())?;
-	if item.parent_goal_id.is_some()
-		|| snapshot.archived_work_ids.contains(&item.id)
-		|| snapshot.pending_events.iter().any(|e| e.work_item_id == item.id)
-	{
-		return None;
-	}
-	// The service can clear an active turn before its history arrives.
-	// Do not generate a new suggestion from the preceding answer in that gap.
-	if let Some(turn) = &item.active_turn_id {
-		waiting.with(|last| *last = Some(Target { owner, turn: turn.clone() }));
-		return None;
-	}
+	// History can lag the snapshot. Never sample the previous answer in that gap.
 	let turn =
 		client.timeline.with(|pages| crate::timeline::completed_answer(pages, &owner.thread))?;
 	waiting.with(|last| {
-		if last.as_ref().is_some_and(|p| p.owner == owner && p.turn != turn) {
+		if last.as_ref().is_some_and(|p| p.turn != turn) {
 			return None;
 		}
 		Some(Target { owner, turn })
@@ -529,7 +534,39 @@ mod tests {
 	}
 
 	#[test]
-	fn revisiting_history_is_cache_only_and_quick_replies_never_replace_text_or_send() {
+	fn a_claimed_message_still_identifies_the_turn_until_its_answer_arrives() {
+		with_chat(|client| {
+			let mut snapshot = crate::client::tests::snapshot(&["museum"]);
+			let item = &mut snapshot.work_items[0];
+			item.active_turn_id = Some("live".into());
+			item.dispatch_state = decodex_protocol::AgentDispatchStateDto::Running;
+			snapshot.pending_events.push(decodex_protocol::AgentPendingEventDto {
+				id: 1,
+				source_event_id: "ask".into(),
+				work_item_id: "museum".into(),
+				event_kind: "user_message".into(),
+				is_blocking: None,
+				created_at_micros: 1,
+				delivery_claimed: true,
+			});
+			client.snapshot.set(Some(snapshot.into()));
+			let waiting = stored(None);
+			let active = computed(move || target(client, waiting));
+			assert!(active.get().is_none());
+			let answer =
+				Target { owner: settings::selected_source(client).unwrap(), turn: "live".into() };
+			waiting.with(|pending| {
+				assert!(just_finished(pending, &answer));
+				assert!(!just_finished(pending, &answer));
+				*pending = Some(answer);
+			});
+			client.selected.set(None);
+			assert!(active.get().is_none());
+			assert!(waiting.with(|pending| pending.is_none()));
+		});
+	}
+
+	fn with_chat(check: impl FnOnce(Client)) {
 		use decodex_core::{DecodexClientConfig, DecodexRoot};
 		use decodex_protocol::ClientProfile;
 		crate::client::tests::run(|client| {
@@ -540,6 +577,13 @@ mod tests {
 			client.connected.set(true);
 			client.snapshot.set(Some(crate::client::tests::snapshot(&["museum", "other"]).into()));
 			client.selected.set(Some("museum".into()));
+			check(client);
+		});
+	}
+
+	#[test]
+	fn revisiting_history_is_cache_only_and_quick_replies_never_replace_text_or_send() {
+		with_chat(|client| {
 			let owner = settings::selected_source(client).unwrap();
 			let target = Target { owner: owner.clone(), turn: "last".into() };
 			let mut waiting = Some(target.clone());
