@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:661f56f51fe1c1b6e5d9a53cac407979caa0835cebc166856a66c4a8e67704b3",
+  "pageVersion": "sha256:e4e74d3ef72fe283888bbe9915b945ab85ac49b4a6d34e8c0500cd20980e0ebe",
   "claims": [
     {
       "id": "claim_3f139c853db04d169600a9ee50a8d9b8",
@@ -27,7 +27,7 @@
       "statement": "The account-owned bridge rejects local plugin management and retired widget resource/tool-call methods while retaining native integration observations.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs#L914-L958",
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs#L940-L984",
           "version": "repo-lines-v1:sha256:a5013f2bd233e9a4782523788ae118f4f3198261b37f1deca64356f6bd158c65:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzMjA3MjY3ZDgwNWNlODdjN2IxYTY5ODQzMGNhYTQ2MjEwMGI1OGU0ZWVlYTFmZDljZmVjNmY3ZDdmYzQ2MWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhMTQzNjE0OTYzYTQxMDE2YWE1NjVlYzM4YThjYWIyYjI2MzkxMmZhYTkzMzRkYjkwOWQzNzk0ZDllYmMzNGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM0MzI5ZmRjYzY1NDhhOGU4MmVjYTIwMTIyYzlmMzE1ZjE3MDk3YTk0Y2IzM2YwMGQwMmRlMTg4MDkwNTExZTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU2MDc4ZmIyYjIwYTEzOGJhYjViZDYwM2UzNzU0MzZlYjNjMGM5MmI0MjY3NjkxNjM0ZDg2YzVjZGZkMDAwZjIifQ"
         }
       ]
@@ -74,7 +74,7 @@
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs",
-          "version": "repo-file-v1:sha256:ffcf40e5e971ef693e34f18225af8f15e7fe2466a9609d52e0987bae70547a38"
+          "version": "repo-file-v1:sha256:ad3755c68f6950de3eac1200087a8e9cb0f9a780ac797c4a89a9b2390575aae7"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_integrations.rs",
@@ -133,7 +133,7 @@
           "version": "repo-lines-v1:sha256:995aff0946ef357cc98121a793fa7bf2f98944070fa3856db0cbbb0366e5a2c0:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Nzg1Yzc4NzVlNDU0MTkyYmE4NmMyNjhiZWEzN2Y1NjcyZmM0MzNiOWFjMTE0Y2M0YTllODhlYmU5ZWEzNTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFiNDA2NmJmZTBmZWQ3ZDU5N2VhNWEwNTZmNjRiMTAxYjVkZTUyYjYwY2FmM2NhMzU5N2M0Y2Y2NzAyNWFkMjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFjZDg5NjAxYjVhZjU4ZTIyM2VkZjcxMDk3NjkzZDY5MzhmYTdmM2M3NTY3YmE2YzBkMjhiNmQzMWNhYTY4Y2MifQ"
         },
         {
-          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs#L385-L419",
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs#L389-L423",
           "version": "repo-lines-v1:sha256:53ef3515728e38927aa626dab85c74aa1d2608b1d9db12bc57fa461b7fcc6c13:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxYTAyNDE5ZGY0ZTJlODcwODIwNzI4YjlmZTliY2Q1NGQxYmU5Y2M0MjAwNzJhNTE3YThhN2UyYmM1NWJjYjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUyNjUxZDgwYzkwNzUzNDZjYzk3OWRmYzZmYTMyYTBmMTliYjgwNGQwNzNjZjRjYTllYWViOTFkNDgwNzFjNTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyOTY0MDc5YzNjNWM4MTUyMGVmMzNhMmI5ZDJlMTVhMWI4NGQ3MjgwZGI4NTkwZGNkNjU3NDdlM2UwMTJhNDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEzOTA0YTY1YTgwYmI4Y2VjNjA2NDZmM2U2NDYzZDAzOTU3MzZkMDUzZmZmY2YwNTEzNTg2ODBjYjdlNTg2M2EifQ"
         },
         {
@@ -148,7 +148,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:958470a7960978e4f31a11d90a00f3f15bfb820a89d8003e0562c0cd289333a1"
+          "version": "repo-file-v1:sha256:9337e61ff435192aab8023ddc578b60d8698e55fce5a6f169e0fb99b35305925"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/assistant.rs",
@@ -156,7 +156,7 @@
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/tests.rs",
-          "version": "repo-file-v1:sha256:7059a38956ec53a92ffa7313aacafdb13d709b75de5059c530f0c109f0565a18"
+          "version": "repo-file-v1:sha256:ea861deb944f81a9f71e98748f76c039a85a7f9c85d2d0fc28f6173256a22239"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/ragflow.rs",
@@ -289,6 +289,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T07:20:58.751Z"
+    "at": "2026-12-26T09:02:37.271Z"
   }
 }
