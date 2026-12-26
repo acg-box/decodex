@@ -110,13 +110,16 @@ fn dismiss() -> bool {
 	false
 }
 
-fn side_chat_available(client: Client) -> bool {
+fn conversation_visible(client: Client) -> bool {
 	client.visible.get()
 		&& client.section.get() == Section::Chat
 		&& !client.search.get()
 		&& !client.browser.reading()
 		&& !client.browser.is_browsing()
-		&& crate::tabs::can_create(client)
+}
+
+fn side_chat_available(client: Client) -> bool {
+	conversation_visible(client) && crate::tabs::can_create(client)
 }
 
 pub(crate) fn open_commands(client: Client) {
@@ -149,7 +152,9 @@ pub(crate) fn search_keys(client: Client) {
 pub(crate) fn install(client: Client) {
 	let side_chat = computed(move || side_chat_available(client));
 	let can_find = computed(move || crate::tabs::find::available(client));
-	effect(move || application_menu(client, side_chat.get(), can_find.get()));
+	let can_export =
+		computed(move || conversation_visible(client) && crate::tabs::can_export(client));
+	effect(move || application_menu(client, side_chat.get(), can_find.get(), can_export.get()));
 	let status = global::<Status>();
 
 	status.update(move |state| state.client = Some(client));
@@ -228,7 +233,7 @@ pub(crate) fn open_diagnostics() {
 	}
 }
 
-fn application_menu(client: Client, side_chat: bool, can_find: bool) {
+fn application_menu(client: Client, side_chat: bool, can_find: bool, can_export: bool) {
 	let visible = client.visible.get();
 	let title_search = client.browser.searchable();
 	let next = visible && can_find && !title_search;
@@ -271,6 +276,12 @@ fn application_menu(client: Client, side_chat: bool, can_find: bool) {
 							client.ask_in_side_chat("");
 						}
 					}),
+				MenuItem::separator(),
+				MenuItem::new("Export Transcript…").disabled(!can_export).on_select(move || {
+					if conversation_visible(client) {
+						crate::tabs::open_transcript(client);
+					}
+				}),
 				MenuItem::separator(),
 				MenuItem::role(MenuRole::Close).label("Close Window"),
 			],
@@ -615,7 +626,7 @@ mod tests {
 	}
 
 	#[test]
-	fn temporary_chat_shortcut_is_disabled_without_an_active_chat() {
+	fn file_menu_disables_side_chat_and_export_without_an_active_chat() {
 		let initial = mounted_core().commit().unwrap();
 		let files = initial
 			.items
@@ -637,6 +648,8 @@ mod tests {
 			files.iter().any(|item| matches!(item, NativeItem::Action(a)
 			if a.label == "New Temporary Side Chat" && a.shortcut == Some(shortcut) && !a.enabled))
 		);
+		assert!(files.iter().any(|item| matches!(item, NativeItem::Action(a)
+			if a.label == "Export Transcript…" && !a.enabled)));
 	}
 
 	#[test]
