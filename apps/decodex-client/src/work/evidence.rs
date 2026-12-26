@@ -227,18 +227,53 @@ fn contents(
 	page.child(extra_details(client, portfolio.clone(), delivered.is_some(), pending, disclosure))
 }
 
+// Only an unambiguous, current reply from the owner can replace the assessment
+// on first read. Files, mixed deliveries and incomplete pages keep the overview.
+fn single_reply<'a>(work: &Work, results: &'a [WorkResult]) -> Option<&'a WorkResult> {
+	let mut reply = None;
+	for id in &work.assessment.as_ref()?.result_ids {
+		let result = results.iter().find(|r| &r.id == id && r.work_id == work.id)?;
+		if !matches!(result.source, ResultSource::NativeItem { .. }) {
+			return None;
+		}
+		if result.native_contribution_id.is_some() {
+			continue;
+		}
+		if reply.is_some()
+			|| result.instruction_id.is_some()
+			|| result.agent_id != work.owner_agent_id
+			|| result.requirements_id != work.requirements.id
+		{
+			return None;
+		}
+		reply = Some(result);
+	}
+	reply
+}
+
 fn delivery_summary(
 	client: Client,
 	work: &Work,
 	portfolio: &WorkPortfolio,
 	delivery: &WorkAssessment,
 ) -> View {
-	let mut summary = view()
-		.gap(px(10.))
-		.child(crate::timeline::response(&delivery.summary))
-		.when(!delivery.limits.trim().is_empty(), |v| {
-			v.child(note(format!("Limits: {}", delivery.limits)).selectable(true))
-		});
+	let reply = single_reply(work, &portfolio.results);
+	let mut summary = view().gap(px(10.));
+	if let Some(result) = reply {
+		let limits =
+			if result.limits.trim().is_empty() { &delivery.limits } else { &result.limits };
+		summary = summary
+			.child(original_item(
+				client,
+				result_request(client, result),
+				Some(result.summary.clone()),
+			))
+			.when(!limits.trim().is_empty(), |v| {
+				v.child(note(format!("Limits: {limits}")).selectable(true))
+			});
+	} else {
+		summary = summary.child(assessment_summary(delivery));
+	}
 	let mut included = delivery
 		.result_ids
 		.iter()
@@ -248,6 +283,9 @@ fn delivery_summary(
 	included.sort_by_key(|r| !matches!(r.source, ResultSource::Artifact { .. }));
 	let mut contributions = Vec::new();
 	for result in included {
+		if reply.is_some_and(|r| r.id == result.id) {
+			continue;
+		}
 		if matches!(result.source, ResultSource::NativeItem { .. })
 			&& result.native_contribution_id.is_some()
 		{
@@ -264,8 +302,7 @@ fn delivery_summary(
 		}
 		summary = summary.child(match &result.source {
 			ResultSource::Artifact { path, sha256 } => files::delivery(client, path, sha256),
-			ResultSource::NativeItem { thread_id, turn_id, item_id } =>
-				read_source(client, result, thread_id, turn_id, item_id),
+			ResultSource::NativeItem { .. } => read_source(client, result),
 		});
 		if !result.limits.trim().is_empty() && result.limits.trim() != delivery.limits.trim() {
 			summary =
@@ -298,6 +335,15 @@ fn delivery_summary(
 	summary
 }
 
+fn assessment_summary(delivery: &WorkAssessment) -> View {
+	view()
+		.gap(px(10.))
+		.child(crate::timeline::response(&delivery.summary))
+		.when(!delivery.limits.trim().is_empty(), |v| {
+			v.child(note(format!("Limits: {}", delivery.limits)).selectable(true))
+		})
+}
+
 fn extra_details(
 	client: Client,
 	data: Arc<WorkPortfolio>,
@@ -309,6 +355,11 @@ fn extra_details(
 		let work = &data.works[0];
 		let mut extra = view().gap(px(10.));
 		if completed {
+			if let Some(assessment) = &work.assessment
+				&& single_reply(work, &data.results).is_some()
+			{
+				extra = extra.child(heading("Acceptance")).child(assessment_summary(assessment));
+			}
 			extra = extra
 				.when(
 					work.requirements.goal.trim() != work.title.trim()
@@ -547,7 +598,7 @@ fn result_view(
 	match &result.source {
 		ResultSource::Artifact { path, sha256 } =>
 			panel.child(files::artifact(client, path, sha256, ids)),
-		ResultSource::NativeItem { thread_id, turn_id, item_id } => {
+		ResultSource::NativeItem { .. } => {
 			let agent = result.agent_id.clone();
 			panel = panel.child(assessment::identities("Source details", ids));
 			panel
@@ -556,18 +607,15 @@ fn result_view(
 						client.open(agent.clone())
 					})),
 				)
-				.child(read_source(client, result, thread_id, turn_id, item_id))
+				.child(read_source(client, result))
 		},
 	}
 }
 
-fn read_source(
-	client: Client,
-	result: &WorkResult,
-	thread_id: &str,
-	turn_id: &str,
-	item_id: &str,
-) -> View {
+fn result_request(client: Client, result: &WorkResult) -> Option<ItemContextRequest> {
+	let ResultSource::NativeItem { thread_id, turn_id, item_id } = &result.source else {
+		return None;
+	};
 	let agent = result.agent_id.clone();
 	let work = client
 		.snapshot
@@ -575,13 +623,15 @@ fn read_source(
 		.and_then(|s| {
 			s.work_items
 				.iter()
-				.find(|w| w.codex_thread_id.as_deref() == Some(thread_id))
+				.find(|w| w.codex_thread_id.as_ref() == Some(thread_id))
 				.map(|w| w.id.clone())
 		})
 		.unwrap_or_else(|| agent.clone());
-	let request = item_request(&work, thread_id, turn_id, item_id);
+	item_request(&work, thread_id, turn_id, item_id)
+}
 
-	let Some(request) = request else {
+fn read_source(client: Client, result: &WorkResult) -> View {
+	let Some(request) = result_request(client, result) else {
 		return view().child(note("The original message is unavailable."));
 	};
 	super::disclosure("Read source", false, move || {
@@ -606,53 +656,80 @@ pub(super) fn item_request(
 }
 
 pub(super) fn native_item(client: Client, request: Option<ItemContextRequest>) -> AnyElement {
+	original_item(client, request, None)
+}
+
+fn item_text(
+	item: AgentTimelineContent,
+	request: &ItemContextRequest,
+	reply_only: bool,
+) -> Option<(String, bool)> {
+	let AgentTimelineContent::Item {
+		item_id,
+		turn_id,
+		kind,
+		text,
+		activity,
+		attachments,
+		truncated,
+		..
+	} = item
+	else {
+		return None;
+	};
+	if item_id != request.item_id.as_str() || turn_id != request.turn_id.as_str() {
+		return None;
+	}
+	if reply_only
+		&& (kind != "agentMessage" || activity.is_some() || truncated || !attachments.is_empty())
+	{
+		return None;
+	}
+	let value = if text.is_empty() {
+		activity.map(|a| format!("{}\n{}", a.label, a.detail)).unwrap_or_default()
+	} else {
+		text
+	};
+	(!value.trim().is_empty()).then_some((value, truncated))
+}
+
+fn original_item(
+	client: Client,
+	request: Option<ItemContextRequest>,
+	saved_summary: Option<String>,
+) -> AnyElement {
+	let reply_only = saved_summary.is_some();
 	let source = resource(
 		move || Some((client.profile.get()?, request.clone()?)),
-		|(profile, request), _| async move {
+		move |(profile, request), _| async move {
 			let exact = request.clone();
-			let Ok(Ok(ItemContextResult::Available { items, .. })) = crate::background(
-				async move { AgentClient::new(profile).item_context(exact).await },
-			)
-			.await
+			let Ok(Ok(ItemContextResult::Available { request: echoed, items, .. })) =
+				crate::background(
+					async move { AgentClient::new(profile).item_context(exact).await },
+				)
+				.await
 			else {
 				return Err(());
 			};
-			items
-				.into_iter()
-				.find_map(|item| match item {
-					AgentTimelineContent::Item {
-						item_id,
-						turn_id,
-						text,
-						activity,
-						truncated,
-						..
-					} if item_id == request.item_id.as_str()
-						&& turn_id == request.turn_id.as_str() =>
-					{
-						let value = if text.is_empty() {
-							activity
-								.map(|a| format!("{}\n{}", a.label, a.detail))
-								.unwrap_or_default()
-						} else {
-							text
-						};
-						(!value.is_empty()).then_some((value, truncated))
-					},
-					_ => None,
-				})
-				.ok_or(())
+			if echoed != request {
+				return Err(());
+			}
+			items.into_iter().find_map(|item| item_text(item, &request, reply_only)).ok_or(())
 		},
 	);
 	dynamic(move || {
 		if source.loading() {
 			return view().child(note("Reading the original item…"));
 		}
-		source.with(|value| match value {
-			Some((value, truncated)) => view()
+		source.with(|value| match (value, &saved_summary) {
+			(Some((value, truncated)), _) => view()
 				.child(crate::timeline::response(value))
 				.when(*truncated, |v| v.child(note("This item is incomplete."))),
-			None => view().child(note(
+			(None, Some(summary)) => view()
+				.gap(px(5.))
+				.child(note("Saved summary. Check Details for the original source."))
+				.child(crate::timeline::response(summary)),
+			(None, None) => view().child(note(
 				"The original item is unavailable. Open the contributing Agent to check the source.",
 			)),
 		})
@@ -661,15 +738,17 @@ pub(super) fn native_item(client: Client, request: Option<ItemContextRequest>) -
 
 #[cfg(test)]
 mod tests {
-	use super::hold_action;
+	use super::{hold_action, item_request, item_text, single_reply};
 	use decodex_protocol::{
-		AgentActionDto,
-		work::{Work, WorkCommand, WorkRequirements, WorkState},
+		AgentActionDto, AgentTimelineContent,
+		work::{
+			ResultSource, Work, WorkAssessment, WorkCommand, WorkRequirements, WorkResult,
+			WorkState,
+		},
 	};
 
-	#[test]
-	fn pausing_only_changes_the_selected_outcome_and_revision() {
-		let mut work = Work {
+	fn venue() -> Work {
+		Work {
 			id: "venue".into(),
 			owner_agent_id: "organizer".into(),
 			project_id: None,
@@ -685,7 +764,83 @@ mod tests {
 			resume_condition: None,
 			user_hold: false,
 			assessment: None,
+		}
+	}
+
+	#[test]
+	fn only_one_accepted_owner_message_can_lead_the_delivery() {
+		let mut work = venue();
+		work.state = WorkState::Completed;
+		work.assessment = Some(WorkAssessment {
+			input_check_ids: vec![],
+			requirements_id: work.requirements.id.clone(),
+			result_ids: vec!["check".into(), "reply".into()],
+			summary: "Verified seats".into(),
+			limits: String::new(),
+		});
+		let reply = WorkResult {
+			id: "reply".into(),
+			work_id: work.id.clone(),
+			agent_id: work.owner_agent_id.clone(),
+			requirements_id: work.requirements.id.clone(),
+			instruction_id: None,
+			native_contribution_id: None,
+			source: ResultSource::NativeItem {
+				thread_id: "t".into(),
+				turn_id: "a".into(),
+				item_id: "m".into(),
+			},
+			summary: "80 seats".into(),
+			limits: String::new(),
 		};
+		let mut check = WorkResult {
+			id: "check".into(),
+			native_contribution_id: Some("visit".into()),
+			..reply.clone()
+		};
+		assert!(single_reply(&work, std::slice::from_ref(&reply)).is_none());
+		assert!(single_reply(&work, std::slice::from_ref(&check)).is_none());
+		let results = [check.clone(), reply.clone()];
+		assert_eq!(single_reply(&work, &results), Some(&reply));
+		check.native_contribution_id = None;
+		assert!(single_reply(&work, &[check.clone(), reply.clone()]).is_none());
+		check.source = ResultSource::Artifact { path: "map.pdf".into(), sha256: "0".repeat(64) };
+		assert!(single_reply(&work, &[check, reply]).is_none());
+	}
+
+	#[test]
+	fn an_automatic_preview_requires_exact_complete_message_text() {
+		let request = item_request("venue", "t", "a", "m").unwrap();
+		let item = |turn: &str, id: &str, kind: &str, truncated| AgentTimelineContent::Item {
+			turn_id: turn.into(),
+			item_id: id.into(),
+			kind: kind.into(),
+			phase: None,
+			text: "80 seats".into(),
+			truncated,
+			activity: None,
+			collaboration: None,
+			attachments: vec![],
+		};
+		let exact = item("a", "m", "agentMessage", false);
+		assert_eq!(item_text(exact, &request, true), Some(("80 seats".into(), false)));
+		for other in [
+			item("a", "m", "agentMessage", true),
+			item("a", "m", "commandExecution", false),
+			item("b", "m", "agentMessage", false),
+			item("a", "other", "agentMessage", false),
+		] {
+			assert!(item_text(other, &request, true).is_none());
+		}
+		assert_eq!(
+			item_text(item("a", "m", "agentMessage", true), &request, false),
+			Some(("80 seats".into(), true))
+		);
+	}
+
+	#[test]
+	fn pausing_only_changes_the_selected_outcome_and_revision() {
+		let mut work = venue();
 		let Some(AgentActionDto::ManageWork {
 			agent_id,
 			command: WorkCommand::SetHold { work_id, expected_requirements, held },
