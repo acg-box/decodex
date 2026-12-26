@@ -14,8 +14,8 @@ use nsh_core::{
 	keymap::When,
 	prelude::{
 		AccessibilityRole, Accessible, Bounds, FontWeight, Interactive, KeyOptions, Memo,
-		ParentElement, Points, Signal, Stored, Styled, View, cleanup, computed, dynamic, effect,
-		global, on_key_with, px, rgb, rgba, signal, spawn, stored, text, timer, view, when,
+		ParentElement, Placement, Points, Signal, Stored, Styled, View, cleanup, computed, dynamic,
+		effect, global, on_key_with, px, rgb, rgba, signal, spawn, stored, text, timer, view, when,
 	},
 };
 
@@ -107,7 +107,11 @@ impl QuestionHint {
 					.border_color(|| rgb(settings::muted()).alpha(0.45))
 					.bg(|| rgba(settings::tint()))
 					.focus_visible(crate::overlay::focus_choice)
-					.tooltip(crate::overlay::hint("Insert into draft"))
+					.tooltip(
+						nsh_base::tooltip()
+							.placement(Placement::Bottom)
+							.child(crate::overlay::hint("Insert into draft")),
+					)
 					.child(
 						text(reply.clone())
 							.min_w_0()
