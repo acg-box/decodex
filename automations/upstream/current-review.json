@@ -90,7 +90,7 @@
       "tests_executed": [
         {
           "selector": "timeline::step_labels::tests::web_actions_and_file_edits_count_operations",
-          "artifact": "https://github.com/acg-box/decodex/commit/e88cfcbbcc2700c2649c7f0a7678c32f233738df",
+          "artifact": "https://github.com/acg-box/decodex/commit/8d1f5867bdd95fe8400c0a0680924bb5b78cbe50",
           "result": "passed"
         }
       ],

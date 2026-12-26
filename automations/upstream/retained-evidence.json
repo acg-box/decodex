@@ -83,7 +83,7 @@
   "validation": "automations/upstream/qualification.json#decodex_validation",
   "current_delivery": {
     "source_commit_references": [
-      "https://github.com/acg-box/decodex/commit/e88cfcbbcc2700c2649c7f0a7678c32f233738df"
+      "https://github.com/acg-box/decodex/commit/8d1f5867bdd95fe8400c0a0680924bb5b78cbe50"
     ],
     "status": "Use the native delivery record for the merge and install results."
   },

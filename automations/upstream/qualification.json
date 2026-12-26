@@ -5,9 +5,9 @@
   "development_version": "0.180.0+decodex.2c3aa99b28a441c46d5ccff3deb0e794d7cef93b",
   "upstream_source_reference": "https://github.com/openai/codex/commit/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b",
   "decodex_main_baseline": "9d7e72d3f33d1d54ca5fa6ef94cde5793f248618",
-  "decodex_source_revision": "https://github.com/acg-box/decodex/commit/e88cfcbbcc2700c2649c7f0a7678c32f233738df",
+  "decodex_source_revision": "https://github.com/acg-box/decodex/commit/8d1f5867bdd95fe8400c0a0680924bb5b78cbe50",
   "delivery_reference": [
-    "https://github.com/acg-box/decodex/commit/e88cfcbbcc2700c2649c7f0a7678c32f233738df"
+    "https://github.com/acg-box/decodex/commit/8d1f5867bdd95fe8400c0a0680924bb5b78cbe50"
   ],
   "runtime_pin_sha256": "d303fae8b0d78a6dcf4a2329d73b097c84f030b5657964b9ca07a8d772a55654",
   "artifact": {
@@ -472,7 +472,7 @@
   "fixture_source_sha256": {
     "Cargo.lock": "c022ab0a08617d38dbde487ebebc11e25a70c91ea5a79bd0299c1b5e8f064b79",
     "apps/decodex-client/src/client/delivery.rs": "efbfe164f11668e1a54dac463359b70ca0e0219b9033ec2f8c1df34f7f55d992",
-    "apps/decodex-client/src/composer/options.rs": "0b54d38ffcddbc95cda1377abbcd0dd61ae114ac6dc1f20c2adb6167c2f9cd80",
+    "apps/decodex-client/src/composer/options.rs": "d660789644eab847d0e9373994599a73594be10fcf91595c11de5517ad11c877",
     "apps/decodex-client/src/composer/suggestions.rs": "0cecce660c24a85dcf448d15f32613cdd48cb19f1f0494563d7a3b83141f66cf",
     "apps/decodex-client/src/option_keys.rs": "16349b5ecc3b918562f9535f3b45a97070f58cdeb8a3e89a36878f2f763555d1",
     "apps/decodex-client/src/settings.rs": "45c38b111b77710ed08a0b9ffdb5b4da3be893a87ae1ce23cbbec8c5d0b995c7",
@@ -689,7 +689,9 @@
         "On a large local collection, native deletion confirmed the removal of the owned test conversation after more than 24 seconds. Both the retained thread file and the local conversation were absent after confirmation.",
         "A fresh signed build displayed a highlighted question in a Markdown list, kept it visible on hover and offered two editable replies. The last reasoning stop accepted a click at the center and near the outer edge. Left arrow immediately selected the next lower visible level. Switching from GPT-6.3-Astra Persistent to GPT-6.2-Astra selected Medium and kept a two-stop slider with these preferences.",
         "On the corrected build, switching back restored Persistent. Explicitly choosing XHigh replaced that request. After choosing a reply the stationary pointer did not open usage details. Moving to the footer opened the details and pressing it pinned them.",
-        "In the final picker the first two model rows and slider retained their screen positions when a fallback appeared and disappeared. Keyboard navigation moved directly from Persistent to XHigh and back. After leaving with an unsent draft and returning, clearing the draft restored both suggestions for a list item. The sample stayed ready and the conversation still had one turn."
+        "In the final picker the first two model rows and slider retained their screen positions when a fallback appeared and disappeared. Keyboard navigation moved directly from Persistent to XHigh and back. After leaving with an unsent draft and returning, clearing the draft restored both suggestions for a list item. The sample stayed ready and the conversation still had one turn.",
+        "An independent desktop tester selected a bilingual reply, opened another chat and returned to edit the draft in Chinese. Clearing it restored both options. The tester confirmed the two model-specific level sets and the difference between a temporary fallback and a new explicit selection.",
+        "The macOS accessibility tree reported the current model and reasoning level after pointer and keyboard changes. The temporary fallback to Medium matched the visible value. The native hint appeared above the reasoning group without covering the selected level."
       ],
       "limits": "The speed controls reflect server capabilities. These checks did not measure service speed or guarantee that the model always supplies two usable replies. An external server can still require authorization from macOS."
     }
