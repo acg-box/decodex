@@ -7,7 +7,7 @@ mod personal_access_token;
 pub(crate) use oauth::OpenAiCredentialRefresher;
 
 use std::{
-	collections::HashMap,
+	collections::{HashMap, HashSet},
 	error::Error,
 	fmt::{Debug, Display, Formatter, Write as _},
 	sync::{
@@ -361,18 +361,50 @@ impl AccountService {
 		Ok(SharedCodexAuthSnapshot::PersonalAccessToken { version, token })
 	}
 
+	async fn current_shared_credential(
+		&self,
+	) -> Result<Box<ImportedCredential>, CodexAuthProjectionInspection> {
+		let StableSharedAuthRead::Ready(snapshot) = self.shared_auth.read_current_stable() else {
+			return Err(CodexAuthProjectionInspection::Unavailable);
+		};
+
+		match self.resolve_shared_pat(*snapshot).await {
+			Ok(SharedCodexAuthSnapshot::Managed { credential, .. }) => Ok(credential),
+			Ok(_) => Err(CodexAuthProjectionInspection::Unmanaged),
+			Err(_) => Err(CodexAuthProjectionInspection::Unavailable),
+		}
+	}
+
+	/// Activity affects polling only. Do not acquire a busy account's credential lock
+	/// or grant routing authority based on the shared sign-in.
+	pub(crate) async fn active_observation_accounts(
+		&self,
+		accounts: &[AccountInspection],
+	) -> HashSet<AccountId> {
+		if accounts.is_empty() {
+			return HashSet::new();
+		}
+
+		let mut active = self.store.ready_process_accounts().await.unwrap_or_default();
+
+		if let Ok(credential) = self.current_shared_credential().await
+			&& let Some(current) = accounts.iter().find(|item| {
+				item.account
+					.credential
+					.as_ref()
+					.is_some_and(|binding| binding.provider == credential.provider)
+			}) {
+			active.insert(current.account.account_id.clone());
+		}
+
+		active
+	}
+
 	/// Match the safe shared Codex auth identity against current credential-negative bindings.
 	pub(crate) async fn codex_auth_projection(&self) -> CodexAuthProjectionInspection {
-		let credential = match self.shared_auth.read_current_stable() {
-			StableSharedAuthRead::Ready(snapshot) => match self.resolve_shared_pat(*snapshot).await
-			{
-				Ok(SharedCodexAuthSnapshot::Managed { credential, .. }) => credential,
-				Ok(_) => return CodexAuthProjectionInspection::Unmanaged,
-				Err(_) => return CodexAuthProjectionInspection::Unavailable,
-			},
-			StableSharedAuthRead::Waiting | StableSharedAuthRead::Unavailable => {
-				return CodexAuthProjectionInspection::Unavailable;
-			},
+		let credential = match self.current_shared_credential().await {
+			Ok(credential) => credential,
+			Err(status) => return status,
 		};
 		let provider_account_id = credential.provider.account_id();
 		let candidate = match self.store.account_by_provider(&credential.provider).await {
@@ -8272,6 +8304,26 @@ mod tests {
 		(generation, initial)
 	}
 
+	async fn mark_refresh_process_ready(store: &SqliteStore, generation: &ProcessGenerationId) {
+		let identity = decodex_core::ProcessIdentity::new(
+			ProcessBootIdentity::new("fixture-boot").unwrap(),
+			1_234,
+			decodex_core::ProcessStartIdentity::new("fixture-start").unwrap(),
+			1_234,
+			1_234,
+		)
+		.unwrap();
+
+		assert!(matches!(
+			store.bind_process_generation_identity(generation, 1, &identity).await.unwrap(),
+			decodex_database::ProcessGenerationMutationOutcome::Applied(_)
+		));
+		assert!(matches!(
+			store.mark_process_generation_ready(generation, 2).await.unwrap(),
+			decodex_database::ProcessGenerationMutationOutcome::Applied(_)
+		));
+	}
+
 	// Keep a newer credential available for both a live and a retiring process.
 	pub(crate) async fn generation_with_successor(
 		provider: &str,
@@ -8290,22 +8342,8 @@ mod tests {
 		)));
 		let account = service.inspect(&account_id).await.unwrap().account;
 		let (generation, initial) = prepare_refresh_process(&store, &account).await;
-		let identity = decodex_core::ProcessIdentity::new(
-			ProcessBootIdentity::new("fixture-boot").unwrap(),
-			1_234,
-			decodex_core::ProcessStartIdentity::new("fixture-start").unwrap(),
-			1_234,
-			1_234,
-		)
-		.unwrap();
-		assert!(matches!(
-			store.bind_process_generation_identity(&generation, 1, &identity).await.unwrap(),
-			decodex_database::ProcessGenerationMutationOutcome::Applied(_)
-		));
-		assert!(matches!(
-			store.mark_process_generation_ready(&generation, 2).await.unwrap(),
-			decodex_database::ProcessGenerationMutationOutcome::Applied(_)
-		));
+
+		mark_refresh_process_ready(&store, &generation).await;
 		let binding = crate::account_launch::process::AccountBinding::shared_home_bound(
 			account_id.clone(),
 			initial.clone(),
@@ -8332,6 +8370,38 @@ mod tests {
 		}
 
 		(directory, binding)
+	}
+
+	#[tokio::test]
+	async fn usage_activity_follows_ready_processes_and_the_shared_sign_in() {
+		let (_directory, store, service, id, _) =
+			independently_owned_observation_service(Err(CredentialRefreshError::Unavailable)).await;
+		let accounts = service.list().await.unwrap();
+
+		assert!(service.active_observation_accounts(&accounts).await.is_empty());
+
+		let (generation, _) = prepare_refresh_process(&store, &accounts[0].account).await;
+
+		assert!(service.active_observation_accounts(&accounts).await.is_empty());
+
+		mark_refresh_process_ready(&store, &generation).await;
+
+		assert!(service.active_observation_accounts(&accounts).await.contains(&id));
+
+		store.mark_process_generation_stopping(&generation, 3).await.unwrap();
+
+		assert!(service.active_observation_accounts(&accounts).await.is_empty());
+
+		let shared = Arc::new(RefreshRaceSharedAuthFile::new(
+			"observed-account",
+			shared_bundle("observed-account", "shared-access", i64::MAX),
+		));
+		let service = service
+			.with_shared_auth_coordinator(test_coordinator(shared, CodexLiveness::MayBeRunning));
+
+		// The shared sign-in must first pass the native file stability check.
+		assert!(service.active_observation_accounts(&accounts).await.is_empty());
+		assert!(service.active_observation_accounts(&accounts).await.contains(&id));
 	}
 
 	#[tokio::test]

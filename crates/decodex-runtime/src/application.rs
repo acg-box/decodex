@@ -14,6 +14,7 @@ use std::{
 	borrow::Cow,
 	collections::{BTreeSet, HashMap},
 	future::{self, Future},
+	num::NonZeroU32,
 	pin::Pin,
 	sync::{
 		Arc,
@@ -629,13 +630,14 @@ impl ServiceApplication {
 					}
 				}
 			}
+			if let Some(agent) = &self.agent
+				&& let Some((source, revision)) = agent.snapshot_source().await
+				&& before.as_ref() == Some(&source)
+			{
+				snapshot.runtime_source = Some(source);
+				snapshot.model_catalog_revision = NonZeroU32::new(revision);
+			}
 
-			let after = match &self.agent {
-				Some(agent) => agent.runtime_source().await,
-				None => None,
-			};
-
-			snapshot.runtime_source = if before == after { after } else { None };
 			snapshot.connection_initializing |= initializing
 				|| self.agent.as_ref().is_some_and(|agent| agent.connection_initializing());
 
@@ -6170,6 +6172,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 		context_references: context_references.into_boxed_slice(),
 		connection_initializing: false,
 		runtime_source: None,
+		model_catalog_revision: None,
 		projects: projects.into_iter().map(project_dto).collect(),
 		work_items: work_items
 			.into_iter()

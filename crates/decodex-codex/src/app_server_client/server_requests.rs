@@ -3,7 +3,7 @@ use std::{
 	collections::HashMap,
 	sync::{
 		Arc, Mutex,
-		atomic::{AtomicU64, Ordering},
+		atomic::{AtomicU32, AtomicU64, Ordering},
 	},
 };
 
@@ -252,6 +252,10 @@ impl ServerRequests {
 		self.2.load(Ordering::Acquire)
 	}
 
+	pub(super) fn model_catalog_revision(&self) -> u32 {
+		self.9.model_catalog_revision.load(Ordering::Acquire)
+	}
+
 	pub(super) fn history_revision(&self) -> u64 {
 		self.1.load(Ordering::Acquire)
 	}
@@ -447,6 +451,12 @@ impl ServerRequests {
 			self.2.fetch_add(1, Ordering::AcqRel);
 		}
 		if let ServerEvent::Notification { method, params } = event
+			&& method == "model/list/changed"
+			&& params["modelProvider"].as_str().is_some_and(|provider| !provider.is_empty())
+		{
+			self.9.model_catalog_revision.fetch_add(1, Ordering::AcqRel);
+		}
+		if let ServerEvent::Notification { method, params } = event
 			&& method == "thread/reverted"
 			&& params["threadId"].as_str().is_some_and(|id| !id.is_empty())
 		{
@@ -532,6 +542,7 @@ impl ServerRequestGuard {
 
 #[derive(Default)]
 struct Observations {
+	model_catalog_revision: AtomicU32,
 	mcp_progress: McpProgress,
 	output: OutputRates,
 	timing: ObservedTimings,

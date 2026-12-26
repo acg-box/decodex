@@ -28,8 +28,9 @@ impl AccountApiRuntime {
 	pub(crate) async fn observe_and_activate(
 		&self,
 		account_id: &AccountId,
+		details: bool,
 	) -> AccountApiObservation {
-		let observation = self.observe_account(account_id).await;
+		let observation = self.observe_account(account_id, details).await;
 		let Some(weekly) = observation.inventory.as_ref().ok().and_then(|inventory| {
 			inventory
 				.quota_windows
@@ -124,7 +125,7 @@ impl AccountApiRuntime {
 
 		// Read the provider's reset time even on ambiguous transport termination; never resend
 		// just because a completed minimal request still rounds to 0 percent used.
-		self.observe_account(account_id).await
+		self.observe_account(account_id, true).await
 	}
 }
 

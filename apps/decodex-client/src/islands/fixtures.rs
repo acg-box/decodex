@@ -35,6 +35,7 @@ pub(super) fn snapshot(work_items: Vec<AgentWorkItemDto>) -> AgentSnapshotDto {
 		context_references: Default::default(),
 		connection_initializing: false,
 		runtime_source: None,
+		model_catalog_revision: None,
 		projects: vec![],
 		dependencies: vec![],
 		pending_events: vec![],

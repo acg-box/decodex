@@ -230,6 +230,7 @@ pub(super) mod tests {
 			context_references: Default::default(),
 			connection_initializing: false,
 			runtime_source: None,
+			model_catalog_revision: None,
 			projects: vec![ProjectDto {
 				native_project_id: None,
 				lead_agent_id: None,

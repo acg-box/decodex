@@ -554,6 +554,11 @@ impl AppServerClient {
 		self.closed.send_replace(true);
 	}
 
+	/// The default model catalog changed on this connection. The next read starts at page one.
+	pub fn model_catalog_revision(&self) -> u32 {
+		self.server_requests.model_catalog_revision()
+	}
+
 	/// Connection-local history invalidation counter, observed before queued owner events.
 	/// Any native thread revert invalidates cached history on this connection.
 	pub fn history_revision(&self) -> u64 {
@@ -1333,6 +1338,36 @@ mod tests {
 		time::timeout(Duration::from_secs(2), reader.read_line(&mut line)).await.unwrap().unwrap();
 
 		serde_json::from_str(&line).unwrap()
+	}
+
+	#[tokio::test]
+	async fn catalog_notifications_are_connection_local_and_preserve_history() {
+		let (incoming, frames) = mpsc::channel(8);
+		let (outgoing, _writes) = mpsc::channel(8);
+		let (client, mut events) = AppServerClient::from_framed(1, frames, outgoing).unwrap();
+		let (_other, frames) = mpsc::channel(8);
+		let (outgoing, _writes) = mpsc::channel(8);
+		let (replacement, _events) = AppServerClient::from_framed(1, frames, outgoing).unwrap();
+		let guard = client.history_guard(0).unwrap();
+
+		for (params, expected) in [
+			(serde_json::json!({}), 0),
+			(serde_json::json!({"modelProvider":"openai"}), 1),
+			(serde_json::json!({"modelProvider":"other"}), 2),
+		] {
+			incoming
+				.send(Ok(serde_json::json!({"method":"model/list/changed","params":params})))
+				.await
+				.unwrap();
+
+			time::timeout(Duration::from_secs(2), events.recv()).await.unwrap().unwrap();
+
+			assert_eq!(client.model_catalog_revision(), expected);
+		}
+
+		assert!(guard.is_live());
+		assert_eq!(client.question_revision(), 0);
+		assert_eq!(replacement.model_catalog_revision(), 0);
 	}
 
 	#[tokio::test]

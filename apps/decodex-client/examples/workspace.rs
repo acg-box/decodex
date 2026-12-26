@@ -509,6 +509,7 @@ impl Workspace {
 			context_references: Default::default(),
 			connection_initializing: false,
 			runtime_source: Some(EntityId::new("example").expect("source")),
+			model_catalog_revision: None,
 			projects: vec![ProjectDto {
 				id: "field-notes".into(),
 				name: "Field Notes".into(),

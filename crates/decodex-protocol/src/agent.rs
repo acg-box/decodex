@@ -1,6 +1,9 @@
 //! Read-only Agent work projection. This does not report runtime readiness.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::{
+	collections::{BTreeMap, BTreeSet, HashSet},
+	num::NonZeroU32,
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -1263,6 +1266,9 @@ pub struct AgentSnapshotDto {
 	/// Opaque native source identity; absent until the initial archive view is confirmed.
 	/// A present source permits reads during recovery, not command execution.
 	pub runtime_source: Option<EntityId>,
+	/// Invalidation hint for this runtime only. It does not change the send or draft identity.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub model_catalog_revision: Option<NonZeroU32>,
 	/// Saved folders with explicit conversation membership.
 	pub projects: Vec<ProjectDto>,
 	/// All work records.
@@ -1650,6 +1656,7 @@ mod tests {
 				context_references: Default::default(),
 				connection_initializing: false,
 				runtime_source: None,
+				model_catalog_revision: None,
 				projects: vec![],
 				work_items: vec![],
 				dependencies: vec![],
@@ -1684,6 +1691,7 @@ mod tests {
 				context_references: Default::default(),
 				connection_initializing: false,
 				runtime_source: None,
+				model_catalog_revision: None,
 				projects: vec![],
 				work_items: vec![],
 				dependencies: vec![],
