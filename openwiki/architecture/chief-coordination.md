@@ -5,7 +5,7 @@ description: "Local work ownership, native conversation dispatch, explicit branc
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T20:09:52.047Z
+    at: 2026-12-26T20:23:01.496Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -161,7 +161,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-26T17:03:08.231Z" }
+generated: { by: "codex", at: "2026-12-26T20:23:01.496Z" }
 ---
 
 # Project, Agent and Work coordination
@@ -242,7 +242,7 @@ Work, instructions, inbox delivery, requirements, Results, assessments and comma
 
 Changes preserve earlier instructions, Results and accepted assessments. A revised Work can use an earlier Result only after an explicit reuse decision. Required inputs must still match their checks when the owner completes the Work. A user pause blocks new contributions and completion. Clearing the pause preserves any independent blocker. Running native actions, Goals and children continue unless interrupted through Codex.
 
-Ordinary input resumes the retained native conversation. A newer local tool revision alone does not replace it. The selected Assistant can renew at a safe input boundary through a fresh native thread. Its stable Agent, Work and Inbox remain unchanged; exact previous native contexts remain readable.
+Ordinary input resumes the retained native conversation. The selected Assistant can renew at a safe input boundary through a fresh native thread. Its stable Agent, Work and Inbox remain unchanged. Exact previous native contexts remain readable.
 
 Known external ownership rejects input before enqueueing it. A race can leave accepted but unsent input; that input remains a user-decision record and needs a fresh explicit send when ownership returns. One Agent's external writer does not block unrelated Agents. Prior-boot process death still requires positive kernel evidence; optional metadata failures do not close the shared transport.
 

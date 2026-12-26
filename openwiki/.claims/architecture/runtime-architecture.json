@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:cc26e782bf7d063e447ab3087af3be3ced967efb34ef49c1098b6b1d6cdf0f7c",
+  "pageVersion": "sha256:fd009771b42332df4d1d38f747e787fd145df92392938a0618f6fbd51e44c05b",
   "claims": [
     {
       "id": "claim_613df7e7c10d49d28b26d6db94c525e5",
@@ -1359,10 +1359,24 @@
           "version": "repo-lines-v1:sha256:acbf4349d83635e23065601df3b62cad9b226ef0bf5543ecf146c55711021312:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE3NDQ4OWNlZmNjNGQzYzIwZTdmZGFkZTRiZDNlY2ZlZWM3ZTQwNmFiZmYyZTBkZjcyZGRiYjMxMmVmZjE2MTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYyOGVmNzI3YmFhYTZhM2NkMzdjN2I1YTk1ZDgwZWNlZGQzN2UzYzhiN2MzZDE0MmVlZDYyOWQ4ZGYyZmI0MTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyMDQ4ZTcxZDJjY2JhODc5YjZhMGE1ODQ4YjA1NmQ4NTFiMmI4ZGJhYmJiYTY3YTUyOWVkMzUzMzkzMGIwYjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRjYzA4NzI3Zjc1Njg4Zjk1MjAyODIyM2YxMWY4MTM2ZTJlYWYwMzdmNDFjZmY0YmQ2NmEyYWQ3ZmE5MzgzZWYifQ"
         }
       ]
+    },
+    {
+      "id": "claim_cd2f2146bab84753b8be837e7a03340f",
+      "statement": "The Agent host configures the Decodex MCP endpoint for manager threads and leaves deferred tool discovery to Codex.",
+      "evidence": [
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent.rs#L495-L521",
+          "version": "repo-lines-v1:sha256:d66192837a4c3f69f3c3e9b91f9d62a5d3c8e26f630a2eff96d2569a78611af5:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVmZTM3Yjc2Y2NiNzM2YjBjNjM4NDY1ODFhMjUxZTU0OTgzNTIxZjgzYmMwNTU0YmEwMzhjNDIzMWRjM2ZhNzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEwMjQwODY4OGQ0Njg5ZWZhMDRhZWQ2ZTMyZGUwOGZiYjE1NmIxZWEyNmFhNGFjZmRmMWM5M2M2NjgwM2Y0NDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI3ZjA1ZGZlYTRjNmFiZjMxNWMxNjM5OThjZGM3MWQxNTQ5Nzc2OWIyNDIyMGMyNWM2ZDBiYjBmNGQxZGE2NDQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjliYmYxOGM1N2NkZTkyOGI3OThjMWVhNzM1MTBjNzdiMzhiZDgzYmRmZTg2ZDY0YWUwOGFhN2NhNTU1MTliMjQifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent/managed_tools.rs#L63-L100",
+          "version": "repo-lines-v1:sha256:951aa57d3ea51d20d84195ef4688e02e5768ab62b05063e02a31b7fce3466207:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEzMGEzMTZjZGNlMjZiMzgwYWM3ZDdhOTJhZjZjODMwOTE4MWEyNGZkMWM5YzUwNGVjOWNlZTIyMDcxODk3NTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc1ZDJhZmU2NWJiYzYzNWM3NTJjYjZhZDM0ZWEwN2Y2MTcwYTRmOTdkYzAzZjgyNWYwN2Y0ZjJlNzY1OWUwNTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE0YWRhNTMyODY0OTE2YjEzNmY2NmUzNTNlNjg3ZWRmOGQyZDY1Y2NiZmNlMjdjZGI2NTA0MzgyMDRkMjhlODAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI5ZTgxMjdjZDkwZTdmZWUwMTVlMTEwYjM3ZGRmYWQ5NDlhM2MzNjYzYTdjNjlmMjcyNjRlY2RlNzkxMmViYmUifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T20:09:52.047Z"
+    "at": "2026-12-26T20:23:01.496Z"
   }
 }
