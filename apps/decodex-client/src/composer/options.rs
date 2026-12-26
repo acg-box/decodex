@@ -1076,6 +1076,14 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 		let levels = levels.clone();
 		move || current.with(|value| value.as_ref().is_some_and(|level| levels.contains(level)))
 	});
+	// Anchor above the heading as well as the track so the current level stays visible.
+	let group = group.when(levels.len() > 1, |group| {
+		group.tooltip(
+			nsh_base::tooltip()
+				.disabled(move || !active.get())
+				.child(super::hint(levels.iter().map(effort_label).collect::<Vec<_>>().join(", "))),
+		)
+	});
 	group.child(dynamic(move || {
 		if !active.get() || levels.len() == 1 {
 			return view().flex_row().flex_wrap().gap(px(4.)).px(px(4.)).when(
@@ -1119,9 +1127,6 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 		view().px(px(7.)).child(
 			view()
 				.relative()
-				.tooltip(super::hint(
-					levels.iter().map(effort_label).collect::<Vec<_>>().join(", "),
-				))
 				.child(
 					crate::settings::slider()
 						.component_ref(&slider)
