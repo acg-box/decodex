@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T09:02:37.271Z
+    at: 2026-12-26T09:11:19.501Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -213,7 +213,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-26T09:02:37.271Z" }
+generated: { by: "codex", at: "2026-12-26T09:11:19.501Z" }
 ---
 
 # Commands and validation
@@ -692,7 +692,7 @@ Each native step has up to three seconds within a shared nine-second limit that 
 
 After the service prepares Codex, concurrent reports share the simulations that are in progress. Each report checks the live Codex session separately. If one reader disconnects, the other readers can still get the results. The service cancels the run when the last reader leaves. A request after completion starts new simulations, even if a slower reader still needs the previous results.
 
-To check this behavior, run `installed_diagnostics_with_saved_history_checks_read_only_capabilities` with the [native regression runner](#attached-branch-native-regression-fixtures). It checks three reports on separate connections with the same saved history. The three sets of checks must agree. The simulations must pass without sending an extra request to the account provider.
+To check this behavior, run `installed_diagnostics_with_saved_history_checks_read_only_capabilities` with the [native regression runner](#attached-branch-native-regression-fixtures). It first checks the idle service. It then saves one conversation and compares three simultaneous reports from separate connections. All three reports must agree. In both states, conversation search must pass as a simulation. The checks must send no additional requests to the account provider.
 
 In the JSON report, `evidence.source` identifies the plugin inventory as `codex_plugins` and the four temporary checks as `simulation`. Check `status` for the outcome. A simulation failure alone gives no evidence of damage to user data.
 
