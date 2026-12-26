@@ -21,7 +21,7 @@ impl CapabilityExt for Capability {
 			Self::ThreadArchive => Some("thread/archive"),
 			Self::PaginatedHistory => None,
 			Self::NativeCollaboration => None,
-			Self::ThreadSearch => Some("thread/search"),
+			Self::ThreadSearch => None,
 		}
 	}
 
@@ -34,6 +34,10 @@ impl SchemaContract {
 	/// Report the installed schema's capability marker without claiming live support.
 	pub fn advertises_capability(&self, capability: Capability) -> bool {
 		match capability {
+			Capability::ThreadSearch =>
+				self.advertises_request("thread/search/stream")
+					&& self.advertises_request("thread/search/stream/cancel")
+					&& self.advertises_notification(crate::app_server_client::SEARCH_PARTIAL_METHOD),
 			Capability::NativeCollaboration => self.advertises_collaboration(),
 			Capability::PaginatedHistory => self.advertises_paginated_history(),
 			_ => capability.schema_method().is_some_and(|method| self.advertises_request(method)),

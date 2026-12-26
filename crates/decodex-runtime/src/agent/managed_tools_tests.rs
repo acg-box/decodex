@@ -22,6 +22,81 @@ use decodex_database::ProcessGenerationMutationOutcome;
 const THREAD: &str = "registered-thread";
 const CURRENT_TURN: &str = "current-turn";
 
+#[tokio::test]
+async fn an_ended_tool_or_cancelled_mcp_request_stops_its_own_native_search() {
+	use std::time::Duration;
+
+	use rmcp::{
+		ServerHandler as _,
+		model::{CallToolRequestParams, CallToolResponse, RequestId},
+		service::{RequestContext, serve_directly},
+	};
+	use serde_json::json;
+	use tokio::{sync::mpsc, time::timeout};
+
+	let (mut agent, _sent, _directory) = crate::agent::tests::fixture_with_history(json!({})).await;
+	let manager = agent.start_agent("lead", "Review a museum exhibit").await.unwrap();
+	let thread = manager.codex_thread_id.unwrap();
+	let turn = manager.active_turn_id.unwrap();
+	let (wire, incoming) = mpsc::channel(8);
+	let (outgoing, mut sent) = mpsc::channel(8);
+	let (client, _events) = AppServerClient::from_framed(1, incoming, outgoing).unwrap();
+	agent.client = client;
+	let catalog = agent.managed_tools.catalog.clone();
+	let (server, _peer) = io::duplex(4096);
+	let service = serve_directly(catalog.clone(), server, None);
+
+	for id in ["stop-mcp", "stop-turn"] {
+		let arguments = json!({"searchTerm":"exhibit"});
+		agent.managed_tools.observe("item/started",&json!({"threadId":thread,"turnId":turn,
+			"item":{"id":id,"type":"mcpToolCall","server":"decodex","tool":"agent_read_work","arguments":arguments}}));
+		let mut ctx = RequestContext::new(RequestId::Number(3), service.peer().clone());
+		ctx.meta.insert("threadId".into(), json!(thread));
+		ctx.meta.insert("callId".into(), json!(id));
+		let stop = ctx.ct.clone();
+		let req = CallToolRequestParams::new("agent_read_work")
+			.with_arguments(arguments.as_object().unwrap().clone());
+		let service_call = catalog.call_tool(req, ctx);
+		let execution = async {
+			let call = agent.managed_tools.rx.recv().await.unwrap();
+			agent.finish_managed_tool(call).await;
+
+			let list = sent.recv().await.unwrap();
+			assert_eq!(list["method"], "thread/list");
+			wire.send(Ok(
+				json!({"id":list["id"],"result":{"data":[{"id":thread,"historyMode":"legacy"}]}}),
+			))
+			.await
+			.unwrap();
+			let stream = sent.recv().await.unwrap();
+			assert_eq!(stream["method"], "thread/search/stream");
+			if id == "stop-mcp" {
+				stop.cancel();
+			} else {
+				agent
+					.managed_tools
+					.observe("turn/completed", &json!({"threadId":thread,"turn":{"id":turn}}));
+			}
+			let cancel = sent.recv().await.unwrap();
+			assert_eq!(cancel["method"], "thread/search/stream/cancel");
+			assert_eq!(cancel["params"]["requestId"], stream["id"]);
+			wire.send(Ok(json!({"id":cancel["id"],"result":{}}))).await.unwrap();
+			wire.send(Ok(json!({"id":stream["id"],"error":{"code":-32600,"message":"cancelled"}})))
+				.await
+				.unwrap();
+		};
+		let (response, ()) =
+			timeout(Duration::from_secs(3), async { tokio::join!(service_call, execution) })
+				.await
+				.unwrap();
+		let CallToolResponse::Complete(result) = response.unwrap() else {
+			panic!("expected a completed tool call")
+		};
+		assert_eq!(result.is_error, Some(true));
+	}
+	service.cancel().await.unwrap();
+}
+
 fn queued_call(
 	agent: &mut AgentCoordinator,
 	decision: i64,
@@ -43,6 +118,7 @@ fn queued_call(
 		Call {
 			key: (presented_thread.into(), id.into()),
 			native: NativeCall {
+				claimed: false,
 				turn: observed_turn.into(),
 				tool: "work_manage".into(),
 				arguments,
@@ -64,7 +140,10 @@ async fn call(
 
 	agent.finish_managed_tool(call).await;
 
-	admitted.await.unwrap().await.unwrap()
+	match admitted.await.unwrap().await.unwrap()? {
+		super::ToolOutput::Complete(value) => Ok(value),
+		super::ToolOutput::Search(_) => panic!("unexpected search"),
+	}
 }
 
 #[tokio::test]

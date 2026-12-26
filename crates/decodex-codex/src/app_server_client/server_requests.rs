@@ -9,6 +9,7 @@ use std::{
 
 use serde_json::{self, Value};
 use sha2::{Digest as _, Sha256};
+use tokio::sync::watch;
 
 use crate::{
 	ThreadTokenUsage,
@@ -283,7 +284,10 @@ impl ServerRequests {
 			ReplyState::Pending => {
 				rows.remove(id);
 			},
-			ReplyState::AwaitResolution => request.reply = ReplyState::Sent,
+			ReplyState::AwaitResolution => {
+				request.reply = ReplyState::Sent;
+				request.resolved = None;
+			},
 			ReplyState::Sent => return Err(ClientError::StaleRequest),
 		}
 
@@ -405,6 +409,7 @@ impl ServerRequests {
 						turn: params["turnId"].as_str().map(str::to_owned),
 						digest,
 						reply,
+						resolved: None,
 					},
 				);
 			},
@@ -531,6 +536,20 @@ impl ServerRequestGuard {
 		Arc::ptr_eq(&self.requests.0, &requests.0)
 	}
 
+	/// Wait for the transport to retire this specific request, even when its
+	/// coordinator is busy. The entry owns the only sender and drops it on removal.
+	pub async fn resolved(&self) {
+		let mut closed = {
+			let Ok(mut entries) = self.requests.0.lock() else { return };
+			let Some(entry) = entries.get_mut(&self.id) else { return };
+			if entry.digest != self.digest || matches!(entry.reply, ReplyState::Sent) {
+				return;
+			}
+			entry.resolved.get_or_insert_with(|| watch::channel(()).0).subscribe()
+		};
+		let _ = closed.changed().await;
+	}
+
 	/// Whether the transport still observes this exact request as unresolved.
 	pub fn is_live(&self) -> bool {
 		self.requests.0.lock().is_ok_and(|rows| {
@@ -555,6 +574,7 @@ struct Entry {
 	turn: Option<String>,
 	digest: [u8; 32],
 	reply: ReplyState,
+	resolved: Option<watch::Sender<()>>,
 }
 
 enum ReplyState {

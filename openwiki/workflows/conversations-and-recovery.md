@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T07:17:52.111Z
+    at: 2026-12-26T09:02:37.271Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -103,6 +103,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/paint.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
+  - id: openwiki-source-f02ae41e2bd15dda85dc86b9
+    resource: repo://codex-runtime.lock.json
   - id: openwiki-source-b1948e1beb6e361503aa2db1
     resource: repo://crates/decodex-codex/src/app_server_client.rs
   - id: openwiki-source-5e5574d1e537eea39ad3b494
@@ -111,6 +113,8 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/prediction.rs
   - id: openwiki-source-05eed4188305f36a07538b31
     resource: repo://crates/decodex-codex/src/app_server_client/provider_recovery.rs
+  - id: openwiki-source-b98cb6687dd82a0339ef2aa6
+    resource: repo://crates/decodex-codex/src/app_server_client/search.rs
   - id: openwiki-source-f13eb50e9ef32ef30a001558
     resource: repo://crates/decodex-codex/src/app_server_client/server_requests.rs
   - id: openwiki-source-70cef05a60580eb56e0ed4e5
@@ -119,6 +123,8 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/temporary_structured.rs
   - id: openwiki-source-787f8ad27b8519fbed2bd039
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
+  - id: openwiki-source-94ab358e26530c95b1eff0d1
+    resource: repo://crates/decodex-codex/src/capability.rs
   - id: openwiki-source-3f3906c6a18399735bd2c213
     resource: repo://crates/decodex-core/src/conversation.rs
   - id: openwiki-source-67a8dd518ed404cf3556afd6
@@ -167,6 +173,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/assistant.rs
   - id: openwiki-source-25b711b5c98f4b49235a9888
     resource: repo://crates/decodex-runtime/src/agent/image_generation.rs
+  - id: openwiki-source-9362fc658f5d65c2d3384d29
+    resource: repo://crates/decodex-runtime/src/agent/managed_tools_tests.rs
+  - id: openwiki-source-94cfe9c7e1f35b609966fca3
+    resource: repo://crates/decodex-runtime/src/agent/managed_tools.rs
   - id: openwiki-source-2a0e86d8a9789b05a13deccc
     resource: repo://crates/decodex-runtime/src/agent/prompt_edit.rs
   - id: openwiki-source-fc1953f5b3c611122b91ca17
@@ -215,7 +225,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-26T07:17:52.111Z" }
+generated: { by: "codex", at: "2026-12-26T09:02:37.271Z" }
 ---
 
 # Conversation input, history and recovery
@@ -353,9 +363,13 @@ A manager can read the selected conversation after Codex confirms delivery of yo
 
 Ask the manager to find an earlier message, for example an invoice number. It can search its own Work, earlier versions of its own conversations, assigned conversations and delivered references. Another manager's team stays outside that scope. Archived conversations require a separate search.
 
-For paginated history, Decodex asks Codex to search visible messages in the permitted conversations. A page lists up to 20 matching conversations, most recent first. If a new reply changes the order, the next page skips conversations already checked. Start a new search if the set of permitted conversations changes.
+For paginated history, Decodex first calls `thread/list` with the permitted thread IDs. It asks Codex for the first visible match in each of those conversations with `thread/searchOccurrences`. This avoids a scan of unrelated messages. The native streaming request has no filter for a list of thread IDs. A Work page lists up to 20 matching conversations, most recent first. If a new reply changes the order, the next page skips conversations already checked. Start a new search if the set of permitted conversations changes.
 
-For older or mixed history, Decodex filters the native content search results. An empty page can still have a continuation. Before it returns evidence, Decodex checks access again. Reading a result does not resume the task or send a message.
+For older or mixed history, Decodex uses `thread/search/stream`. Codex searches the files, including compressed history, and supplies the final page, order and cursor. Decodex filters the results by Work access. An empty page can still have a continuation. Before returning a result, Decodex checks that the conversation still belongs to the same permitted Work. Reading a result does not resume the task or send a message.
+
+`thread/search/partial` reports possible matches. A tool that accepts progress can receive one update after a match in scope. No provisional text, identities or counts enter the tool result. The first update can take time on a large history. If the caller stops the search, the turn ends or the stream reaches its 60-second limit, Decodex sends `thread/search/stream/cancel` with the original request ID on the same connection. Other searches continue. A cancellation acknowledgement only confirms receipt. The original response determines the outcome.
+
+The [Codex protocol at `f8cc658d`](https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/app-server-protocol/src/protocol/common.rs#L922-L950) defines these experimental methods. The [pinned build](../../codex-runtime.lock.json) matched upstream `main` at verification. Check the schema from the installed binary for the stream, partial notification and cancellation method after an upgrade. [Diagnostics](../operations/commands-and-validation.md#diagnostics-and-macos-packaging) checks a temporary sample separately.
 
 ## Finish or cancel an edit
 

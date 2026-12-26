@@ -415,7 +415,7 @@
         "crates/decodex-runtime/src/agent_sample_host.rs#AgentHost::start_sample,#run_sample,#sample_status",
         "crates/decodex-runtime/src/agent_sample.rs#Samples::start,#finish,#status",
         "crates/decodex-runtime/src/account_launch/agent_process.rs#validate_inherited_request",
-        "crates/decodex-codex/src/app_server_client/sample.rs#AppServerClient::sample_thread_cancellable,#sample_response,#is_thread_sample_cancel",
+        "crates/decodex-codex/src/app_server_client/sample.rs#AppServerClient::sample_thread_cancellable,#sample_response,#is_request_cancel",
         "crates/decodex-runtime/src/agent_sample.rs#Samples::cancel_request"
       ],
       "tests_read": {
@@ -2499,12 +2499,14 @@
     },
     {
       "id": "manager-history-search",
-      "contract": "For paginated Work, restrict manager searches to owned threads, assigned conversations and exact references in delivered user messages. For an exact read, trace the task to its first manager. Check access again before returning evidence. Preserve recency order and skip previously checked threads when a reply moves a conversation. Check saved history independently of full content search in diagnostics.",
-      "behavior_limits": "The paginated path searches visible native messages. Mixed or legacy history and existing native cursors use native content search with scope filtering. Full search can still time out. A timeout alone does not establish that a conversation was lost.",
+      "contract": "For Work, restrict manager searches to owned threads, assigned conversations and exact references in delivered user messages. For an exact read, trace the task to its first manager. Check access again before returning evidence. Preserve recency order and skip previously checked threads when a reply moves a conversation. For cross-conversation content search, use thread/search/stream. Treat partial matches as progress only. Use the final native page and cursor for results. When the caller leaves or the search times out, send thread/search/stream/cancel with the original request ID on the same connection.",
+      "behavior_limits": "Use thread/searchOccurrences for authorized conversations with paginated history. The stream has no filter for a set of thread IDs. For mixed or legacy history and existing native cursors, filter native results by scope. A large search can still time out. A timeout alone does not establish that a conversation was lost.",
       "source_symbols": [
         "database/src/agent_task_references.rs#SqliteStore::agent_history_scope",
         "database/src/agent_task_references.rs#SqliteStore::agent_history_binding",
-        "crates/decodex-runtime/src/agent/task_history.rs#AgentCoordinator::search_work_history",
+        "crates/decodex-runtime/src/agent/task_history.rs#WorkSearch::run",
+        "crates/decodex-runtime/src/agent/managed_tools.rs#Catalog::search",
+        "crates/decodex-codex/src/app_server_client/search.rs#AppServerClient::search_threads",
         "crates/decodex-runtime/src/agent/task_history/scoped.rs#page",
         "crates/decodex-runtime/src/native_capability_diagnostics.rs#Capabilities::check",
         "crates/decodex-runtime/src/native_capability_diagnostics.rs#Capabilities::check_saved_history"
@@ -2517,21 +2519,25 @@
         "crates/decodex-runtime/src/agent/tests/task_history.rs#exact_search_rechecks_the_delivered_reference_before_returning_evidence",
         "crates/decodex-runtime/src/agent/tests/task_history.rs#native_search_filters_foreign_work_and_preserves_cursor_and_exact_sources",
         "crates/decodex-runtime/src/agent/tests/native_task_references.rs#native_task_reference_round_trip",
-        "crates/decodex-runtime/src/native_diagnostics.rs#slow_search_does_not_consume_the_saved_history_checks",
+        "crates/decodex-runtime/src/agent/tests/task_history.rs#only_scoped_progress_and_still_authorized_final_results_reach_work",
+        "crates/decodex-runtime/src/agent/managed_tools_tests.rs#an_ended_tool_or_cancelled_mcp_request_stops_its_own_native_search",
+        "crates/decodex-codex/src/app_server_client/search.rs#cancellation_and_progress_belong_only_to_their_search",
+        "crates/decodex-runtime/src/native_diagnostics.rs#live_diagnostics_read_one_saved_turn_without_a_content_search",
         "crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs#installed_diagnostics_with_saved_history_checks_read_only_capabilities"
       ],
-      "upstream_reference": "https://github.com/openai/codex/commit/bdf9511ddee7a8c9eeaa70f4510b1773ad9f33bd",
-      "delivery_reference": "https://github.com/acg-box/decodex/commit/c93e2a1efae0286db0d0f32968780fbe3211f2b8"
+      "upstream_reference": "https://github.com/openai/codex/commit/f8cc658d4616a071489aa0d2d67a04b57cb20412",
+      "delivery_reference": "https://github.com/acg-box/decodex/commit/ffb92331397dfd8826a7768ca129048f02f02fb9"
     },
     {
       "id": "diagnostic-self-tests",
-      "contract": "Read plugin/installed from the active Codex process. Report EGM status and aggregate counts without disclosing optional plugin names. Keep incomplete catalogs and missing installations distinct. Label storage integrity, conversation archiving and native collaboration as simulations. Use disposable data and a local model fixture. Select fixed replies by a per-run route and test step. Do not deserialize model request bodies. Share the running simulations across concurrent reports from the same prepared service. Check the live session for each report.",
-      "behavior_limits": "The catalog reports installation and enablement. The simulations do not audit existing files, change user conversations or call a paid model. Only a supported, completed test can pass. Keep live session failures independent of the simulations. Start fresh simulations after completion. Keep the run alive until the last reader leaves or the run finishes.",
+      "contract": "Read plugin/installed from the active Codex process. Report EGM status and aggregate counts without disclosing optional plugin names. Keep incomplete catalogs and missing installations distinct. Label storage integrity, conversation search, archiving and native collaboration as simulations. Search the temporary conversation before archiving it. Require its ID and sample text on the final native page. Read saved history separately without a full content search. Use disposable data and a local model fixture. Select fixed replies by a per-run route and test step. Do not deserialize model request bodies. Share the running simulations across concurrent reports from the same prepared service. Check the live session for each report.",
+      "behavior_limits": "The catalog reports installation and enablement. The simulations do not audit existing files, change user conversations or call a paid model. A search of the sample does not measure the speed of a full history search. Only a supported, completed test can pass. Keep live session failures independent of the simulations. Start fresh simulations after completion. Keep the run alive until the last reader leaves or the run finishes.",
       "source_symbols": [
         "crates/decodex-runtime/src/application.rs#ServiceApplication::refreshed_doctor",
         "crates/decodex-runtime/src/native_diagnostics/plugins.rs#read",
         "crates/decodex-runtime/src/native_diagnostics/simulations.rs#Simulations::share",
         "crates/decodex-runtime/src/native_diagnostics/simulations.rs#check_bytes",
+        "crates/decodex-runtime/src/native_diagnostics/simulations.rs#search_sample",
         "crates/decodex-runtime/src/native_diagnostics/simulations.rs#archive_round_trip",
         "crates/decodex-runtime/src/native_diagnostics/simulations.rs#delegated_reply",
         "crates/decodex-runtime/src/account_launch/process.rs#AttestedAppServerProfile::diagnostic_command",
@@ -2543,6 +2549,7 @@
         "crates/decodex-runtime/src/native_diagnostics/plugins.rs#incomplete_inventory_does_not_imply_a_missing_plugin",
         "crates/decodex-runtime/src/native_diagnostics/simulations.rs#storage_sample_does_not_override_an_unavailable_store",
         "crates/decodex-runtime/src/native_diagnostics/simulations.rs#only_a_thread_in_the_test_home_on_the_local_provider_can_receive_input",
+        "crates/decodex-runtime/src/native_diagnostics/simulations.rs#search_needs_the_sample_in_the_final_page_of_the_exact_conversation",
         "crates/decodex-runtime/src/native_diagnostics/simulations.rs#collaboration_needs_the_matching_successful_child_turn_and_parent",
         "crates/decodex-runtime/src/native_diagnostics/simulations.rs#a_failed_test_leaves_other_results_and_missing_capabilities_intact",
         "crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs#installed_diagnostics_with_saved_history_checks_read_only_capabilities",
@@ -2551,8 +2558,8 @@
         "crates/decodex-runtime/src/native_diagnostics/simulations.rs#overlapping_reports_share_one_run_but_a_refresh_skips_completed_results",
         "crates/decodex-runtime/src/native_diagnostics/simulations.rs#dropping_one_reader_preserves_the_run_until_the_last_reader_leaves"
       ],
-      "upstream_reference": "https://github.com/openai/codex/commit/e9cc1a7d7f5bd5405e3c4b34112ea91f50fdcfbc",
-      "delivery_reference": "https://github.com/acg-box/decodex/commit/6dd0ed94695e4d6d8ebded9171db5a2e5c1548e3"
+      "upstream_reference": "https://github.com/openai/codex/commit/f8cc658d4616a071489aa0d2d67a04b57cb20412",
+      "delivery_reference": "https://github.com/acg-box/decodex/commit/ffb92331397dfd8826a7768ca129048f02f02fb9"
     },
     {
       "id": "mcp-task-live-progress",

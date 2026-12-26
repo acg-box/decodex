@@ -1,6 +1,6 @@
 //! Bounded read-only checks against the retained native Agent connection.
 
-use std::{future::Future, time::Duration};
+use std::future::Future;
 
 use serde_json::Value;
 use tokio::time;
@@ -14,10 +14,6 @@ use decodex_protocol::{
 	AppServerCapability, CodexDiagnosticIssue, DoctorCheck, DoctorComponent, DoctorIssue,
 	DoctorStatus,
 };
-
-// A native content search can also scan compressed history. Leave headroom for the
-// service round trip inside the 15-second Doctor client timeout.
-const SEARCH_BUDGET: Duration = Duration::from_secs(10);
 
 pub(super) struct Capabilities {
 	issues: [Option<CodexDiagnosticIssue>; AppServerCapability::ALL.len()],
@@ -57,17 +53,13 @@ impl Capabilities {
 			self.set(AppServerCapability::Initialize, None);
 		}
 
-		let (account, search, ()) = tokio::join!(
+		let (account, ()) = tokio::join!(
 			when_enabled(self.can_run(AppServerCapability::AccountRead), account(client)),
-			when_enabled(self.can_run(AppServerCapability::ThreadSearch), thread_search(client)),
 			self.check_saved_history(client),
 		);
 
 		if let Some(account) = account {
 			self.set(AppServerCapability::AccountRead, account.err());
-		}
-		if let Some(search) = search {
-			self.set(AppServerCapability::ThreadSearch, search.err());
 		}
 	}
 
@@ -141,9 +133,7 @@ pub(super) async fn request(
 	method: &'static str,
 	params: Value,
 ) -> Result<Value, CodexDiagnosticIssue> {
-	let budget = if method == "thread/search" { SEARCH_BUDGET } else { CHECK_BUDGET };
-
-	match time::timeout(budget, client.request(method, params)).await {
+	match time::timeout(CHECK_BUDGET, client.request(method, params)).await {
 		Ok(Ok(result)) => Ok(result),
 		Ok(Err(ClientError::Remote(error))) if error.code == -32_601 =>
 			Err(CodexDiagnosticIssue::MethodUnsupported),
@@ -165,7 +155,9 @@ fn index(capability: AppServerCapability) -> usize {
 fn schema_only(capability: AppServerCapability) -> bool {
 	matches!(
 		capability,
-		AppServerCapability::ThreadArchive | AppServerCapability::NativeCollaboration
+		AppServerCapability::ThreadArchive
+			| AppServerCapability::ThreadSearch
+			| AppServerCapability::NativeCollaboration
 	)
 }
 
@@ -236,24 +228,6 @@ async fn thread_list(client: &AppServerClient) -> Result<Option<String>, CodexDi
 	let rows = page_rows(&page)?;
 
 	rows.first().map(|row| id(&row["id"]).map(str::to_owned)).transpose()
-}
-
-async fn thread_search(client: &AppServerClient) -> Result<(), CodexDiagnosticIssue> {
-	let page = request(
-		client,
-		"thread/search",
-		serde_json::json!({
-			"searchTerm":"decodex-diagnostics-6fbaf35a-e051-49e6-a172-7b6afd99a1ea",
-			"limit":1, "archived":false, "currentAccountOnly":true
-		}),
-	)
-	.await?;
-
-	for row in page_rows(&page)? {
-		id(&row["thread"]["id"])?;
-	}
-
-	Ok(())
 }
 
 async fn read_thread(

@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T07:17:52.111Z
+    at: 2026-12-26T09:11:19.501Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -213,7 +213,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-26T07:17:52.111Z" }
+generated: { by: "codex", at: "2026-12-26T09:11:19.501Z" }
 ---
 
 # Commands and validation
@@ -676,19 +676,25 @@ scripts/macos/stage_decodex_app.sh
 scripts/macos/test_decodex_app_stage.sh
 ```
 
-Use `--output json doctor` to identify the check that timed out. The `status` and `doctor` commands use the same report. When a Codex process is active, Decodex checks a saved conversation as soon as it has a thread ID. It can read the conversation details and a page of history while the full content search is still running.
+Use `decodex --output json doctor` to identify the check that timed out. `status` and `doctor` use the same report. With an active Codex session, Decodex can read a saved conversation and one page of its history. Each request to the active session has a two-second limit. Check `thread_read` and `paginated_history` for these results.
 
-The search has up to 10 seconds. Each other read on the active Codex session has up to 2 seconds. If only `thread_search` reports `check_timed_out`, check `thread_read` and `paginated_history` separately. A ready result means that the sampled read succeeded. A search timeout alone gives no evidence of lost messages.
+The `thread_search` check uses a temporary conversation. A search of all saved messages can scan compressed files and exceed the time available for diagnostics. A successful check shows that Codex found the sample. It does not measure search latency or coverage for your history. To verify a saved message, [search for a known phrase in your Work](../workflows/conversations-and-recovery.md#search-across-a-managers-work).
 
 In **Settings > Diagnostics**, use **Run checks** to get a new report. **Codex plugins** reads `plugin/installed` from the active Codex session. A complete list shows how many installed plugins are enabled. EGM is optional. A disabled, restricted or missing EGM installation appears in the plugin details and does not count as a service outage. If there is no session, open an Agent conversation and run the checks again. If the list is incomplete, an absent entry cannot prove that EGM is missing.
 
-The checks under **Simulations** use temporary data. The storage test reads a sample and checks that the store rejects it after a change to its contents. The other two tests run a separate instance of the installed Codex runtime with a temporary home and local simulated replies. The local simulator selects a fixed reply from the test address and step. It does not read message text. One test archives and restores a test conversation. The other checks the reply from a child Agent, its parent and the completion of both turns. These tests use no account quota. They do not check existing files, change saved conversations or test a remote model.
+The four checks under **Simulations** use temporary data and no account quota. Storage checks that a changed sample fails the integrity check. The other three checks share one verified Codex process with a temporary home. They can run without an active account session. A local provider selects a fixed reply by route and step without reading message text. Only the first request on the delegation route can ask for a child.
+
+- **Conversation search** must find the sample text and the correct conversation ID on the final result page. A partial match alone cannot pass the check.
+- **Conversation archiving** uses the same conversation. It checks the active, archived and restored states.
+- **Multi-agent collaboration** verifies the child’s reply, its parent and the completion of both turns.
+
+Each native step has up to three seconds within a shared nine-second limit that includes startup. If the deadline expires, completed checks keep their results. If several simulations time out together, run the checks again when the Mac is less busy.
 
 After the service prepares Codex, concurrent reports share the simulations that are in progress. Each report checks the live Codex session separately. If one reader disconnects, the other readers can still get the results. The service cancels the run when the last reader leaves. A request after completion starts new simulations, even if a slower reader still needs the previous results.
 
-To check this behavior, run `installed_diagnostics_with_saved_history_checks_read_only_capabilities` with the [native regression runner](#attached-branch-native-regression-fixtures). It checks three reports on separate connections with the same saved history. The three sets of checks must agree. The simulations must pass without sending an extra request to the account provider.
+To check this behavior, run `installed_diagnostics_with_saved_history_checks_read_only_capabilities` with the [native regression runner](#attached-branch-native-regression-fixtures). It first checks the idle service. It then saves one conversation and compares three simultaneous reports from separate connections. All three reports must agree. In both states, conversation search must pass as a simulation. The checks must send no additional requests to the account provider.
 
-In the JSON report, inspect `evidence.source` on each of these checks. The value `codex_plugins` identifies the plugin inventory. The value `simulation` identifies a test with temporary data. Check `status` for the result. A simulation failure alone gives no evidence of damage to user data.
+In the JSON report, `evidence.source` identifies the plugin inventory as `codex_plugins` and the four temporary checks as `simulation`. Check `status` for the outcome. A simulation failure alone gives no evidence of damage to user data.
 
 Use the selected Xcode toolchain to build the macOS client, Swift libraries and application icon. The scripts use the selected developer directory unless `DEVELOPER_DIR` is set. No Beta-specific path is required. The canonical stage script requires valid configured signing authority and rejects ad-hoc signing. It packages the `decodex-client` executable, the Decodex and Pro bridge helpers, the Swift native library and Sparkle. It embeds a runtime requirement, not the Codex binary or schemas. Neither staging nor application startup compiles Codex. Development staging uses `codex-runtime.lock.json`; set `DECODEX_BUILD_CHANNEL=release` for official Release staging, which requires `codex-runtime.release.lock.json` to cover the current baseline. Staging does not install the app. `DECODEX_SPARKLE_PUBLIC_KEY` supplies the public update key when configuring a distributable app; the private signing key is not an app input.
 

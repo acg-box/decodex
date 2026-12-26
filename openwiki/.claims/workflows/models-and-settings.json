@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:654f567543cad29f36fcf9ab8c4bb4e0cf447c93e48aff2112fa9547aaead9fe",
+  "pageVersion": "sha256:693f3757fb928ee0e167b2fb1e44fb185533d0cb5604020f2f8eb6ceb4658630",
   "claims": [
     {
       "id": "claim_f0c37462522f4442acd94d53819ef75c",
@@ -488,7 +488,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:958470a7960978e4f31a11d90a00f3f15bfb820a89d8003e0562c0cd289333a1"
+          "version": "repo-file-v1:sha256:9337e61ff435192aab8023ddc578b60d8698e55fce5a6f169e0fb99b35305925"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/assistant.rs",
@@ -919,7 +919,7 @@
       "statement": "Decodex skill guidance for a managed task prioritizes a named image destination and requires verification before reporting a saved path.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-runtime/src/agent.rs#L2863-L2879",
+          "resource": "repo://crates/decodex-runtime/src/agent.rs#L2891-L2907",
           "version": "repo-lines-v1:sha256:145331bbdd5a0b8de61d7f44a59a8c77de3560617129e7a8971442cefbcea0fc:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI1M2FjNDNkNDUxZjYyZWQzMTVhN2UyY2NlOTJhYWEwNWVkM2Q4MzZlMDM3NWRiNjA3ZTUwMGMzNWYzYjM1NGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUwZTZhNWUwZWNlNjg2YmIzOTRlOTFlNDM0YzNhZDE1NDRkMTgwMTBlYTIzYjE5ZTY2OTUzYmYwOWRmZWZmNzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdhYzJiMjc0NGE1OGVlZDkxMGI1NDJhNzQyNjEyMjhlMzFmNWUwODBkNTcyYmJhMjQxZGIwNDNlNDNkNTllYTMifQ"
         },
         {
@@ -989,7 +989,7 @@
           "version": "repo-lines-v1:sha256:685a60e631168618917f73f228778cf0785ff339c077c48fdd8c0c05f6a2f713:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE3LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI1ZmEzOTE4Y2M4OGFjOTk1YzBiNmQ0ZDJlODA5ZTFlMzg4NDViYTA4NTRlNjhlNjkyNmM2YjI5NjY2MmJiOWE0IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI5M2JiNGE5YWVhYzM1OWE4ZWVhMjk3N2NjNDc0YzBkNzQ5MTYxZDRjNDMxMjNiNjQ0M2NkNTdjYzMyYTkyNDlmIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI0NDJkOGIyYmMzZmZjNDUyYzg5YzRlYTk4NmQwYjhlZmYxYjQ0OWMwNTU3ZTgxMDg5MWEzYmEyYzkwNWI3MmJlIn0"
         },
         {
-          "resource": "repo://crates/decodex-codex/src/app_server_client/server_requests.rs#L453-L458",
+          "resource": "repo://crates/decodex-codex/src/app_server_client/server_requests.rs#L458-L463",
           "version": "repo-lines-v1:sha256:723f3f623d0e4620ef5ae7083ff67bc75045f8a372792b70883ab7cf713c55dd:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTI2MDg5ZDFjNTgyYzE3YTE3OTQ0NWU0YjcxZmM5NTY0NWQyZWY2YWQzMDVkM2U4ZThlMzllYTU2MjZiNjcwMiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjRlZmM0OTQxOGQyNmRjZjEyOWIyMmE2YWEyMTEwOGNlZWMzNzY3N2EzMmQwOGU5ZDVmZWUzNWRkYTY2YmI5ZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjcxYjZiZDVjNmIxZDMxNmE4MmIwMzY2MTFkNGIwMmEyMjIxNmEyMTE1MmMwNjY5ODcyOTIzMmI5ZWM2MWNiNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNWQwMTA0OTVjNmQ4MzlmYzgxZWJmNWVjMmRhMDI5NTdhYzA3MWEzZGI4NWYyNGFiMzdkZmViMmQzZTUxZDdkMCJ9"
         },
         {
@@ -1023,6 +1023,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T07:02:35.558Z"
+    "at": "2026-12-26T09:02:37.271Z"
   }
 }

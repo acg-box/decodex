@@ -565,11 +565,17 @@ async fn check_diagnostics(
 	assert_eq!(plugins.codex_issue, Some(CodexDiagnosticIssue::NoActiveProcess));
 	assert_eq!(plugins.evidence, None);
 
-	for component in [
-		DoctorComponent::AppServerCapability(AppServerCapability::ThreadArchive),
-		DoctorComponent::AppServerCapability(AppServerCapability::NativeCollaboration),
-		DoctorComponent::BlobIntegrity,
-	] {
+	let simulations = [
+		AppServerCapability::ThreadSearch,
+		AppServerCapability::ThreadArchive,
+		AppServerCapability::NativeCollaboration,
+	];
+
+	for component in simulations
+		.map(DoctorComponent::AppServerCapability)
+		.into_iter()
+		.chain([DoctorComponent::BlobIntegrity])
+	{
 		let check = idle.check(component).expect("idle simulation");
 
 		assert_eq!(check.status, DoctorStatus::Ready, "{check:?}");
@@ -594,10 +600,7 @@ async fn check_diagnostics(
 		let check = report
 			.check(DoctorComponent::AppServerCapability(capability))
 			.expect("real service returns each capability");
-		let simulated = matches!(
-			capability,
-			AppServerCapability::ThreadArchive | AppServerCapability::NativeCollaboration
-		);
+		let simulated = simulations.contains(&capability);
 
 		assert_eq!(check.status, DoctorStatus::Ready, "{check:?}");
 		assert_eq!(check.codex_issue, None, "{check:?}");

@@ -407,6 +407,21 @@ async fn read_history(
 	assert!(text.contains("Second native history input"));
 	assert!(text.contains("Native bridge answer"));
 
+	let page = client
+		.search_threads(
+			serde_json::json!({"searchTerm":"First native history input","archived":false,"limit":1}),
+			|_| async {},
+		)
+		.await
+		.expect("streaming search across the retained account bridge");
+
+	assert_eq!(page["data"][0]["thread"]["id"], thread_id);
+	assert!(
+		page["data"][0]["snippet"]
+			.as_str()
+			.is_some_and(|s| s.contains("First native history input"))
+	);
+
 	qualify_media(client, thread_id, &entries).await;
 
 	assert_eq!(requests.load(Ordering::Acquire), 2, "history reads started model work");

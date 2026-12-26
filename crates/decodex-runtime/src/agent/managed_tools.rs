@@ -7,7 +7,7 @@ use rmcp::{
 	ErrorData, RoleServer, ServerHandler,
 	model::{
 		CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ListToolsResult,
-		PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+		PaginatedRequestParams, ProgressNotificationParam, ServerCapabilities, ServerConfig, Tool,
 	},
 	service::RequestContext,
 	transport::streamable_http_server::{
@@ -22,11 +22,13 @@ use tokio::{
 	time,
 };
 
-use crate::agent::{AgentCoordinator, AgentError, ServerEvent, assistant};
+use crate::agent::{
+	AgentCoordinator, AgentError, ServerEvent, ToolOutput, assistant, task_history::WorkSearch,
+};
 
 type CallKey = (String, String);
 
-type ToolResponse = oneshot::Receiver<Result<Value, String>>;
+type ToolResponse = oneshot::Receiver<Result<ToolOutput, String>>;
 
 pub(crate) struct Call {
 	key: CallKey,
@@ -88,6 +90,29 @@ impl ManagedTools {
 	}
 
 	pub(super) fn observe(&self, method: &str, params: &Value) {
+		if matches!(
+			method,
+			"turn/completed"
+				| "thread/closed"
+				| "thread/archived"
+				| "thread/deleted"
+				| "thread/reverted"
+		) {
+			let Some(thread) = params["threadId"].as_str() else { return };
+			let turn = params["turn"]["id"].as_str();
+			self.observed.send_if_modified(|calls| {
+				let before = calls.len();
+				calls.retain(|(owner, _), call| {
+					owner != thread
+						|| (method == "turn/completed" && Some(call.turn.as_str()) != turn)
+				});
+				calls.len() != before
+			});
+			return;
+		}
+		if !matches!(method, "item/started" | "item/completed") {
+			return;
+		}
 		let item = &params["item"];
 
 		if item["type"] != "mcpToolCall" || item["server"] != "decodex" {
@@ -109,6 +134,7 @@ impl ManagedTools {
 				calls.insert(
 					key,
 					NativeCall {
+						claimed: false,
 						turn: turn.into(),
 						tool: tool.into(),
 						arguments: item["arguments"].clone(),
@@ -137,6 +163,7 @@ impl Default for ManagedTools {
 
 #[derive(Clone, PartialEq)]
 struct NativeCall {
+	claimed: bool,
 	turn: String,
 	tool: String,
 	arguments: Value,
@@ -168,16 +195,16 @@ impl ServerHandler for Catalog {
 		req: CallToolRequestParams,
 		ctx: RequestContext<RoleServer>,
 	) -> Result<CallToolResponse, ErrorData> {
+		let id = |name| ctx.meta.get(name).and_then(Value::as_str).map(str::to_owned);
+		let (Some(thread), Some(call_id)) = (id("threadId"), id("callId")) else {
+			return Ok(CallToolResult::error(vec![ContentBlock::text(
+				"Missing native call identity",
+			)])
+			.into());
+		};
+		let key = (thread, call_id);
 		let (admit, mut admitted) = oneshot::channel();
 		let enqueue = async {
-			let id = |name| {
-				ctx.meta
-					.get(name)
-					.and_then(Value::as_str)
-					.map(str::to_owned)
-					.ok_or("Missing native call identity")
-			};
-			let key = (id("threadId")?, id("callId")?);
 			let mut observed = self.observed.clone();
 			let native = time::timeout(
 				Duration::from_secs(5),
@@ -187,6 +214,7 @@ impl ServerHandler for Catalog {
 			.map_err(|_| "No matching native tool call")?
 			.map_err(|_| "Connection closed")?
 			.get(&key)
+			.filter(|call| !call.claimed)
 			.cloned()
 			.ok_or("Native call ended")?;
 
@@ -196,7 +224,10 @@ impl ServerHandler for Catalog {
 				return Err("Tool call does not match its native item");
 			}
 
-			self.tx.send(Call { key, native, admit }).await.map_err(|_| "Connection closed")?;
+			self.tx
+				.send(Call { key: key.clone(), native, admit })
+				.await
+				.map_err(|_| "Connection closed")?;
 
 			(&mut admitted).await.map_err(|_| "Connection closed")
 		};
@@ -217,11 +248,43 @@ impl ServerHandler for Catalog {
 			Err(reason) => Err(reason.into()),
 		};
 
+		let result = match result {
+			Ok(ToolOutput::Search(search)) => self.search(&key, search, &ctx).await,
+			Ok(ToolOutput::Complete(value)) => Ok(value),
+			Err(reason) => Err(reason),
+		};
 		Ok(match result {
 			Ok(value) => CallToolResult::success(vec![ContentBlock::text(value.to_string())]),
 			Err(reason) => CallToolResult::error(vec![ContentBlock::text(reason)]),
 		}
 		.into())
+	}
+}
+
+impl Catalog {
+	// The MCP caller owns this read. Ending the call drops the corresponding native
+	// stream, without changing the completion contract for admitted mutations.
+	async fn search(
+		&self,
+		key: &CallKey,
+		search: WorkSearch,
+		ctx: &RequestContext<RoleServer>,
+	) -> Result<Value, String> {
+		let mut observed = self.observed.clone();
+		let run = search.run(|| async {
+			if let Some(token) = ctx.meta.get_progress_token() {
+				let progress = ProgressNotificationParam::new(token, 1.)
+					.with_message("Checking matching conversations…");
+				let _ = ctx.peer.notify_progress(progress).await;
+			}
+		});
+		tokio::select! {
+			biased;
+			_ = ctx.ct.cancelled() => Err("Search cancelled".into()),
+			_ = observed.wait_for(|calls| !calls.get(key).is_some_and(|call| call.claimed)) =>
+				Err("Native call ended".into()),
+			result = run => result.map_err(|e| e.to_string()),
+		}
 	}
 }
 
@@ -260,9 +323,13 @@ impl AgentCoordinator {
 		let mut live = false;
 
 		self.managed_tools.observed.send_modify(|calls| {
-			if calls.get(&call.key) == Some(&call.native) {
-				calls.remove(&call.key);
-
+			if let Some(current) = calls.get_mut(&call.key)
+				&& !current.claimed
+				&& current == &call.native
+			{
+				// Keep the identity until native completes the item or ends its turn.
+				current.claimed = true;
+				current.arguments = Value::Null;
 				live = true;
 			}
 		});
