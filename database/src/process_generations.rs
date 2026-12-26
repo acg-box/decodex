@@ -1,5 +1,7 @@
 //! Sole durable writer for local ProcessGeneration authority.
 
+use std::collections::HashSet;
+
 use rusqlite::{self, Connection, OptionalExtension as _, Transaction, TransactionBehavior};
 
 use crate::{FreshConversationProcessGeneration, SqliteStore, StoreError, account_lifecycle};
@@ -120,6 +122,27 @@ impl SqliteStore {
 			transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 			Ok(outcome)
+		})
+		.await
+	}
+
+	/// Read only activity for account refresh scheduling, without loading credential bindings.
+	pub async fn ready_process_accounts(&self) -> Result<HashSet<AccountId>, StoreError> {
+		self.run(|connection| {
+			let mut statement = connection
+				.prepare(
+					"SELECT DISTINCT account_id FROM process_generations WHERE state = 'ready'",
+				)
+				.map_err(account_lifecycle::sql_error)?;
+
+			statement
+				.query_map([], |row| row.get::<_, String>(0))
+				.map_err(account_lifecycle::sql_error)?
+				.map(|id| {
+					AccountId::new(id.map_err(account_lifecycle::sql_error)?)
+						.map_err(|_| incompatible("generation account"))
+				})
+				.collect()
 		})
 		.await
 	}

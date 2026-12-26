@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:2868dc6aadbb82b41518681b5b5db512435ebd3637abb66942f617576263507a",
+  "pageVersion": "sha256:59d32fbe02cef08995fe7506076414b8e3c041266e5344b38ee927fbb4508b3d",
   "claims": [
     {
       "id": "claim_2be91f3b07f54663a6f4b76c366b7238",
@@ -22,13 +22,13 @@
         },
         {
           "resource": "repo://database/src/process_generations.rs",
-          "version": "repo-file-v1:sha256:80cb1a24ada2d5608d6f4fe9b6574035d8a931cd2bb4d96c478c34e03f3588e5"
+          "version": "repo-file-v1:sha256:ed4e2e4ed17a114b1801cdff960ebce6f600c32a6b2f2507d9a737cff2787963"
         }
       ]
     }
   ],
   "verification": {
-    "by": "openwiki/0.10.1",
-    "at": "2026-12-20T03:00:36.006Z"
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-26T06:17:47.811Z"
   }
 }

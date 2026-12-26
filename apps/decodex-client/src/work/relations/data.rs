@@ -626,6 +626,7 @@ mod tests {
 			context_references: Default::default(),
 			connection_initializing: false,
 			runtime_source: None,
+			model_catalog_revision: None,
 			projects: vec![],
 			work_items,
 			dependencies: vec![edge("source", "result")],

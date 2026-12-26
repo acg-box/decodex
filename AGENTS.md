@@ -115,6 +115,10 @@ verify actual workflow registration before claiming scheduled refresh. See
   the installed Codex binary. Generate schemas from that binary to verify support.
 - Reuse native conversation, usage, context, recovery, and agent capabilities when
   supported. Keep Decodex-specific presentation and coordination in this repository.
+- When upstream changes [usage refresh](openwiki/operations/accounts-and-routing.md#usage-refresh)
+  or [model discovery](openwiki/workflows/models-and-settings.md#model-catalog-and-startup),
+  compare the official client triggers and intervals. Update the retained tests
+  and owning page together. Keep inactive accounts on a slower schedule.
 - Keep reference checkouts out of tracked application sources. Do not execute
   upstream setup scripts merely to read source or compare protocols.
 

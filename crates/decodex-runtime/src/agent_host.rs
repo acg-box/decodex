@@ -692,6 +692,10 @@ impl AgentHost {
 	}
 
 	pub(crate) async fn runtime_source(&self) -> Option<EntityId> {
+		self.snapshot_source().await.map(|(source, _)| source)
+	}
+
+	pub(crate) async fn snapshot_source(&self) -> Option<(EntityId, u32)> {
 		let (generation, account, revision, client) = self.runtime.agent_usage_source().await?;
 
 		if !self.archive_visibility.lock().await.ready_for(generation.as_str()) {
@@ -708,7 +712,7 @@ impl AgentHost {
 		let digest =
 			Sha256::digest(value).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
 
-		EntityId::new(digest).ok()
+		Some((EntityId::new(digest).ok()?, client.model_catalog_revision()))
 	}
 
 	pub(crate) async fn usage_estimate(&self, work: &str) -> AgentUsageEstimateResult {

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:a37254318397492c704570fc36d38aefefd6f4cf6d7450bda5f795bedd496043",
+  "pageVersion": "sha256:25e91721cd4a434f05ef5fd48e60b312e1b0b81a338312204dc9da1653de15b7",
   "claims": [
     {
       "id": "claim_0cb251fa04a54e8d8923b6e334a500f9",
@@ -22,7 +22,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/account_api/activation.rs",
-          "version": "repo-file-v1:sha256:e78a91d58e0417d9880c0da5a0f7db52db0f91966994d987ad162ba3eee83f5c"
+          "version": "repo-file-v1:sha256:6f2ff1bb3d2a0d8b72f41d7fc1bce75b3aa7e30819d2da3fe47d78f7fabaad57"
         }
       ]
     },
@@ -31,7 +31,7 @@
       "statement": "Quota activation reads native policy through a short-lived account-bound app-server process and shuts it down before the direct Responses request.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-runtime/src/account_api/activation.rs#L91-L106",
+          "resource": "repo://crates/decodex-runtime/src/account_api/activation.rs#L92-L107",
           "version": "repo-lines-v1:sha256:b557c37ae40f17652f7df0d597e6ee8f2e5d36ea7c7f481a5cd0f08592367167:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY2YjcyMzY1MWIyZTdkNDllNzFiZDc0Yjk5MzczMzNlNzIwNmIyNmQ4Mjg2NjUxNTc3NTkzYjBhM2IwMTNjM2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1ODFlN2NmYzRmMGExYWM5OWEzMjI4YTM0ZjJlYmZhNGU0NjhkOGE4MmUzN2QxNDBkMGU2NmM1MTY0ODBhMGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBjZTM0MzUzMjg4M2RlMjBiYWQzNmE0MDQzNjRmYWQ2MjdkYjRmYmNlMzQ1ZDUyNDI3Yzg1ZGUwOWVjMjg1ZmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM5NDhiZjQxMzc3MWFkNTcxYTAzNThlNTU2MGRmNjI3NTEzMGRmZDliM2Q1NzU3ZmYwNjlmNjRkMTBiYzkyMGYifQ"
         },
         {
@@ -59,7 +59,7 @@
       "statement": "Settings > Accounts exposes the Auto-activate weekly quota control.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/accounts.rs#L481-L510",
+          "resource": "repo://apps/decodex-client/src/accounts.rs#L511-L540",
           "version": "repo-lines-v1:sha256:fae14674ef733d909364169ebe5f58814fcaee2734e754d5b4e86ef72413e886:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQwMjVmYjQ0N2I5NjAwNmZlMmQ5ZTcxNTg0NTFjODhhNjE4NDI5MDU2NThkYzQ3YjYxZmJjNDJiNmI2YmVmN2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE1OGIwZDc4NjQyMTIwOWNjYzA5YmQwMjU1YjM1MDZiNWU4MjNkZDIzN2MyYWZlN2M2MTdhNjMxODFhZDAwOWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIwMmU5Mzg3NTlkY2E5NDAwODA0Mjg1NTdiNWQyOWViNDZiOWViZGI1MTc1NjI3NzRjMjNhYTUyMjlkMzczYzcifQ"
         }
       ]
@@ -67,6 +67,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-23T04:09:26.741Z"
+    "at": "2026-12-26T06:17:47.811Z"
   }
 }

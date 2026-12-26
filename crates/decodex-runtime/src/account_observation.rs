@@ -16,7 +16,7 @@ use tokio::{
 		watch::{Receiver, Sender},
 	},
 	task::{Id, JoinError, JoinSet},
-	time::{self, Instant, MissedTickBehavior},
+	time::{self, Instant},
 };
 
 use crate::{
@@ -41,7 +41,10 @@ use decodex_core::{
 use decodex_protocol::{AccountObservationSignal, AccountRecoveryResult, EntityId, EntityRevision};
 use recovery::CachedAccountBanner;
 
-const OBSERVATION_REFRESH_INTERVAL: Duration = Duration::from_secs(15);
+// This is a local activity check. Only due accounts contact the provider.
+const ACTIVITY_CHECK: Duration = Duration::from_secs(15);
+const INACTIVE_REFRESH: Duration = Duration::from_secs(120);
+const FASTEST_REFRESH: Duration = Duration::from_secs(5);
 const OBSERVATION_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// One daemon-lifecycle observer that refreshes independent accounts concurrently.
@@ -245,17 +248,8 @@ impl AccountObservationService {
 	pub(crate) async fn daemon_service(self, mut stop: Receiver<bool>) {
 		let reset_card_wakeup =
 			self.reset_cards.as_ref().map(ApiResetCardRuntime::observation_wakeup);
-		let mut interval = time::interval_at(
-			Instant::now() + OBSERVATION_REFRESH_INTERVAL,
-			OBSERVATION_REFRESH_INTERVAL,
-		);
-
-		interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
-
-		let mut desired = HashMap::new();
-		let mut in_flight = HashMap::new();
-		let mut pending = HashSet::new();
-		let mut task_accounts = HashMap::new();
+		let mut next = Instant::now() + ACTIVITY_CHECK;
+		let mut schedule = ObservationSchedule::default();
 		let mut observations = JoinSet::new();
 		let mut initial_tasks = None;
 
@@ -275,56 +269,34 @@ impl AccountObservationService {
 					continue;
 				},
 				() = self.refresh_requested.notified() => {
-					self.schedule_current_accounts(
-						true,
-						&mut desired,
-						&mut in_flight,
-						&mut pending,
-						&mut task_accounts,
-						&mut observations,
-					).await;
+					next = self.schedule_current_accounts(true, &mut schedule, &mut observations).await;
 				},
 				() = optional_notification(reset_card_wakeup.as_ref()) => {
-					self.schedule_current_accounts(
-						true,
-						&mut desired,
-						&mut in_flight,
-						&mut pending,
-						&mut task_accounts,
-						&mut observations,
-					).await;
+					next = self.schedule_current_accounts(true, &mut schedule, &mut observations).await;
 				},
-				_ = interval.tick() => {
-					self.schedule_current_accounts(
-						false,
-						&mut desired,
-						&mut in_flight,
-						&mut pending,
-						&mut task_accounts,
-						&mut observations,
-					).await;
+				() = time::sleep_until(next) => {
+					next = self.schedule_current_accounts(false, &mut schedule, &mut observations).await;
 				},
 				result = observations.join_next_with_id(), if !observations.is_empty() => {
-					self.finish_observation(
-						result,
-						&desired,
-						&mut in_flight,
-						&mut pending,
-						&mut task_accounts,
-						&mut observations,
-					).await;
+					self.finish_observation(result, &mut schedule, &mut observations).await;
+
+					next = next.min(Instant::now() + FASTEST_REFRESH);
 				},
 			}
 
 			if !self.initial_observation_pending.borrow().as_ref().is_some_and(HashSet::is_empty) {
-				let initial = initial_tasks
-					.get_or_insert_with(|| task_accounts.keys().copied().collect::<HashSet<_>>());
+				let initial = initial_tasks.get_or_insert_with(|| {
+					schedule.task_accounts.keys().copied().collect::<HashSet<_>>()
+				});
 
-				initial.retain(|task| task_accounts.contains_key(task));
+				initial.retain(|task| schedule.task_accounts.contains_key(task));
 				// Both successful and failed checks finish their initial task. A queued
 				// refresh has a new task ID and cannot keep initial admission waiting.
 				self.initial_observation_pending.send_replace(Some(
-					initial.iter().filter_map(|task| task_accounts.get(task).cloned()).collect(),
+					initial
+						.iter()
+						.filter_map(|task| schedule.task_accounts.get(task).cloned())
+						.collect(),
 				));
 			}
 		}
@@ -336,61 +308,74 @@ impl AccountObservationService {
 
 	async fn schedule_current_accounts(
 		&self,
-		queue_in_flight_successor: bool,
-		desired: &mut HashMap<AccountId, i64>,
-		in_flight: &mut HashMap<AccountId, Id>,
-		pending: &mut HashSet<AccountId>,
-		task_accounts: &mut HashMap<Id, AccountId>,
+		requested: bool,
+		schedule: &mut ObservationSchedule,
 		observations: &mut JoinSet<AccountObservationOutcome>,
-	) {
-		// Observation scheduling only needs the account registry.  Reading routing here takes the
-		// database-wide routing lock and conflicts with the quota fact writer, even though routing
-		// cannot change which provider snapshot belongs to an account.  Keep Route reads on their
-		// own capability path so a transient routing serialization failure cannot stop observation.
+	) -> Instant {
+		// Read the registry without the database-wide routing lock held by quota writers.
 		let Ok(accounts) = self.accounts.list().await else {
-			return;
+			return Instant::now() + ACTIVITY_CHECK;
 		};
-		let current = accounts
-			.into_iter()
-			.filter(|inspection| account_observation_is_schedulable(&inspection.account))
-			.map(|inspection| (inspection.account.account_id, inspection.account.revision))
-			.collect::<HashMap<_, _>>();
-		let cache_pruned = {
-			let mut state = self.state.write().await;
+		let active = self.accounts.active_observation_accounts(&accounts).await;
+		let now = Instant::now();
+		let mut next = now + ACTIVITY_CHECK;
+		let wall = current_unix_micros().unwrap_or_default();
+		let mut current = HashMap::new();
+		let mut due = HashMap::new();
 
-			state.retain_current(&current)
-		};
+		for inspection in accounts {
+			let account = inspection.account;
 
-		if cache_pruned {
+			if !account_observation_is_schedulable(&account) {
+				continue;
+			}
+
+			let id = &account.account_id;
+			let interval = refresh_interval(&account, active.contains(id), wall);
+
+			if requested
+				|| schedule.desired.get(id) != Some(&account.revision)
+				|| schedule.due(id, interval, now, &mut next)
+			{
+				due.insert(id.clone(), account.revision);
+			}
+
+			current.insert(account.account_id, account.revision);
+		}
+
+		if self.state.write().await.retain_current(&current) {
 			self.advance_observation_generation();
 		}
 
-		pending.retain(|account_id| current.contains_key(account_id));
+		schedule.pending.retain(|id| current.contains_key(id));
 
-		*desired = current;
+		let unchanged = |id: &AccountId, _: &mut Instant| {
+			current.contains_key(id) && schedule.desired.get(id) == current.get(id)
+		};
 
-		for (account_id, account_revision) in
-			plan_observation_round(desired, in_flight, pending, queue_in_flight_successor)
+		schedule.completed.retain(unchanged);
+		schedule.details.retain(unchanged);
+
+		schedule.desired = current;
+
+		for (id, revision) in
+			plan_observation_round(&due, &schedule.in_flight, &mut schedule.pending, requested)
 		{
-			self.spawn_observation(
-				account_id,
-				account_revision,
-				in_flight,
-				task_accounts,
-				observations,
-			)
-			.await;
+			self.spawn_observation(id, revision, requested, schedule, observations).await;
 		}
+
+		next
 	}
 
 	async fn spawn_observation(
 		&self,
 		account_id: AccountId,
 		account_revision: i64,
-		in_flight: &mut HashMap<AccountId, Id>,
-		task_accounts: &mut HashMap<Id, AccountId>,
+		requested: bool,
+		schedule: &mut ObservationSchedule,
 		observations: &mut JoinSet<AccountObservationOutcome>,
 	) {
+		let details = schedule.include_details(&account_id, requested, Instant::now());
 		let cache_generation = self.state.write().await.cache_generation(&account_id);
 		let accounts = Arc::clone(&self.accounts);
 		let api = self.api.clone();
@@ -398,7 +383,7 @@ impl AccountObservationService {
 		let task_account_id = account_id.clone();
 		let task = observations.spawn(async move {
 			let api_observation = match api {
-				Some(api) => Some(api.observe_and_activate(&task_account_id).await),
+				Some(api) => Some(api.observe_and_activate(&task_account_id, details).await),
 				None => None,
 			};
 			let banner = api_observation
@@ -435,35 +420,36 @@ impl AccountObservationService {
 						)
 						.await,
 					);
-					let profile = match profiles {
-						Some(profiles) => Some(match (observation.provider, observation.profile) {
-							(Some(provider), Ok(profile)) =>
-								profiles
-									.observe_provider_profile(
-										&task_account_id,
-										observation.account_revision,
-										provider,
-										profile,
-									)
-									.await,
-							(_, Err(error)) =>
-								profiles
-									.status_after_failure(
-										&task_account_id,
-										account_revision,
-										map_profile_api_error(error),
-									)
-									.await,
-							(None, Ok(_)) =>
-								profiles
-									.status_after_failure(
-										&task_account_id,
-										account_revision,
-										AccountProfileRuntimeError::AccountChanged,
-									)
-									.await,
-						}),
-						None => None,
+					let profile = match (profiles, observation.profile.transpose()) {
+						(Some(profiles), Some(result)) =>
+							Some(match (observation.provider, result) {
+								(Some(provider), Ok(profile)) =>
+									profiles
+										.observe_provider_profile(
+											&task_account_id,
+											observation.account_revision,
+											provider,
+											profile,
+										)
+										.await,
+								(_, Err(error)) =>
+									profiles
+										.status_after_failure(
+											&task_account_id,
+											account_revision,
+											map_profile_api_error(error),
+										)
+										.await,
+								(None, Ok(_)) =>
+									profiles
+										.status_after_failure(
+											&task_account_id,
+											account_revision,
+											AccountProfileRuntimeError::AccountChanged,
+										)
+										.await,
+							}),
+						_ => None,
 					};
 
 					(reset_cards, profile)
@@ -501,17 +487,14 @@ impl AccountObservationService {
 		});
 		let task_id = task.id();
 
-		in_flight.insert(account_id.clone(), task_id);
-		task_accounts.insert(task_id, account_id);
+		schedule.in_flight.insert(account_id.clone(), task_id);
+		schedule.task_accounts.insert(task_id, account_id);
 	}
 
 	async fn finish_observation(
 		&self,
 		result: Option<Result<(Id, AccountObservationOutcome), JoinError>>,
-		desired: &HashMap<AccountId, i64>,
-		in_flight: &mut HashMap<AccountId, Id>,
-		pending: &mut HashSet<AccountId>,
-		task_accounts: &mut HashMap<Id, AccountId>,
+		schedule: &mut ObservationSchedule,
 		observations: &mut JoinSet<AccountObservationOutcome>,
 	) {
 		let (task_id, observation) = match result {
@@ -519,17 +502,19 @@ impl AccountObservationService {
 			Some(Err(error)) => (error.id(), None),
 			None => return,
 		};
-		let Some(account_id) = task_accounts.remove(&task_id) else {
+		let Some(account_id) = schedule.task_accounts.remove(&task_id) else {
 			return;
 		};
 
-		if in_flight.get(&account_id) == Some(&task_id) {
-			in_flight.remove(&account_id);
+		if schedule.in_flight.get(&account_id) == Some(&task_id) {
+			schedule.in_flight.remove(&account_id);
+			// Even a failed or timed out request starts a fresh wait.
+			schedule.completed.insert(account_id.clone(), Instant::now());
 		}
 
 		if let Some(observation) = observation
 			&& observation.account_id == account_id
-			&& desired.get(&account_id) == Some(&observation.requested_revision)
+			&& schedule.desired.get(&account_id) == Some(&observation.requested_revision)
 		{
 			let published = {
 				let mut state = self.state.write().await;
@@ -542,17 +527,11 @@ impl AccountObservationService {
 			}
 		}
 
-		if pending.remove(&account_id)
-			&& let Some(account_revision) = desired.get(&account_id)
+		if schedule.pending.remove(&account_id)
+			&& let Some(account_revision) = schedule.desired.get(&account_id)
 		{
-			self.spawn_observation(
-				account_id,
-				*account_revision,
-				in_flight,
-				task_accounts,
-				observations,
-			)
-			.await;
+			self.spawn_observation(account_id, *account_revision, true, schedule, observations)
+				.await;
 		}
 	}
 
@@ -560,6 +539,44 @@ impl AccountObservationService {
 		self.observation_generation.send_modify(|generation| {
 			*generation = generation.wrapping_add(1);
 		});
+	}
+}
+
+#[derive(Default)]
+struct ObservationSchedule {
+	desired: HashMap<AccountId, i64>,
+	in_flight: HashMap<AccountId, Id>,
+	pending: HashSet<AccountId>,
+	task_accounts: HashMap<Id, AccountId>,
+	completed: HashMap<AccountId, Instant>,
+	details: HashMap<AccountId, Instant>,
+}
+impl ObservationSchedule {
+	fn include_details(&mut self, id: &AccountId, requested: bool, now: Instant) -> bool {
+		if !requested
+			&& self
+				.details
+				.get(id)
+				.is_some_and(|last| now.duration_since(*last) < Duration::from_secs(60))
+		{
+			return false;
+		}
+
+		self.details.insert(id.clone(), now);
+
+		true
+	}
+
+	fn due(&self, id: &AccountId, interval: Duration, now: Instant, next: &mut Instant) -> bool {
+		if let Some(last) = self.completed.get(id)
+			&& *last + interval > now
+		{
+			*next = (*next).min(*last + interval);
+
+			return false;
+		}
+
+		true
 	}
 }
 
@@ -737,6 +754,28 @@ pub(super) fn account_observation_is_schedulable(account: &AccountRecord) -> boo
 		&& account.credential.is_some()
 		&& (account.unsettled_operation.is_none()
 			|| account_service::rejected_refresh_recovery(account).is_some())
+}
+
+/// Follow Codex TUI rate_limit_refresh_interval for the two account windows.
+fn refresh_interval(account: &AccountRecord, active: bool, now: i64) -> Duration {
+	if !active {
+		return INACTIVE_REFRESH;
+	}
+
+	let used = [account.five_hour_quota, account.seven_day_quota]
+		.into_iter()
+		.filter_map(|window| window.current())
+		.filter(|window| window.resets_at_unix_micros > now)
+		.map(|window| window.used_percent)
+		.max()
+		.unwrap_or_default();
+
+	match used {
+		99.. => FASTEST_REFRESH,
+		90.. => Duration::from_secs(15),
+		75.. => Duration::from_secs(30),
+		_ => Duration::from_secs(60),
+	}
 }
 
 fn has_optional_five_absence(windows: &[AccountApiQuotaWindow; 2], now: i64) -> bool {
@@ -1321,12 +1360,12 @@ mod tests {
 		assert!(pending.is_empty());
 	}
 
-	#[test]
-	fn rejected_refresh_can_be_probed_while_ambiguous_recovery_stays_suppressed() {
+	fn account_record() -> AccountRecord {
 		let account_id = account(9);
 		let operation_id = AccountOperationId::new("22000000-0000-4000-8000-000000000099").unwrap();
 		let provider = ProviderIdentity::new(AccountProvider::Chatgpt, "provider-9").unwrap();
-		let mut record = AccountRecord {
+
+		AccountRecord {
 			account_id,
 			label: "Morgan".to_owned(),
 			enabled: true,
@@ -1350,7 +1389,68 @@ mod tests {
 			five_hour_quota: AccountQuotaWindowObservation::unknown(300).unwrap(),
 			seven_day_quota: AccountQuotaWindowObservation::unknown(10_080).unwrap(),
 			tombstoned: false,
+		}
+	}
+
+	#[test]
+	fn account_polling_tracks_the_fuller_live_window_and_slows_inactive_accounts() {
+		let mut record = account_record();
+		let usage = |duration, percent, resets| AccountQuotaWindowObservation {
+			duration_minutes: duration,
+			observed_at_unix_micros: Some(1),
+			disposition: AccountQuotaDisposition::Current(
+				AccountQuotaWindow::new(duration, percent, resets).unwrap(),
+			),
 		};
+		let interval =
+			|record: &AccountRecord, active| super::refresh_interval(record, active, 10).as_secs();
+
+		assert_eq!(interval(&record, true), 60);
+
+		for (used, delay) in
+			[(0, 60), (74, 60), (75, 30), (89, 30), (90, 15), (98, 15), (99, 5), (100, 5), (20, 60)]
+		{
+			record.five_hour_quota = usage(300, used, 20);
+
+			assert_eq!(interval(&record, true), delay);
+			assert_eq!(interval(&record, false), 120);
+		}
+
+		record.seven_day_quota = usage(10_080, 99, 20);
+
+		assert_eq!(interval(&record, true), 5);
+
+		record.seven_day_quota = usage(10_080, 99, 10);
+
+		assert_eq!(interval(&record, true), 60);
+	}
+
+	#[test]
+	fn completion_starts_the_wait_and_fast_usage_does_not_repeat_details() {
+		let mut schedule = super::ObservationSchedule::default();
+		let id = account(7);
+		let now = time::Instant::now();
+		let secs = Duration::from_secs;
+		let mut next = now + secs(15);
+
+		assert!(schedule.due(&id, secs(120), now, &mut next));
+		assert!(schedule.include_details(&id, false, now));
+
+		schedule.completed.insert(id.clone(), now);
+
+		assert!(!schedule.due(&id, secs(5), now + secs(4), &mut next));
+		assert_eq!(next, now + secs(5));
+		assert!(schedule.due(&id, secs(5), next, &mut next));
+		assert!(!schedule.include_details(&id, false, next));
+		assert!(!schedule.due(&id, secs(120), now + secs(119), &mut next));
+		assert!(schedule.due(&id, secs(120), now + secs(120), &mut next));
+		assert!(schedule.include_details(&id, false, now + secs(60)));
+		assert!(schedule.include_details(&id, true, now + secs(61)));
+	}
+
+	#[test]
+	fn rejected_refresh_can_be_probed_while_ambiguous_recovery_stays_suppressed() {
+		let mut record = account_record();
 
 		assert!(account_observation::account_observation_is_schedulable(&record));
 

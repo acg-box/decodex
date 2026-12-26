@@ -939,6 +939,7 @@ mod tests {
 			context_references: Default::default(),
 			connection_initializing: false,
 			runtime_source: EntityId::new("account-a").ok(),
+			model_catalog_revision: None,
 			projects: vec![],
 			work_items: vec![item("source"), item("side")],
 			dependencies: vec![],

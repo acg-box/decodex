@@ -1160,7 +1160,13 @@
       "account_launch::agent_process::native_tests::model_recovery::installed_model_recovery_preserves_task_policy_and_does_not_replay_turns",
       "account_launch::agent_process::native_tests::models::installed_model_selection_changes_next_inference_and_survives_restart"
     ],
-    "scope": "Loopback model discovery, account changes, selection and recovery through native reads. No direct desktop invalidation on model/list/changed. The provider denial race is upstream source evidence."
+    "scope": "Loopback model discovery, account changes, selection and recovery through native reads. The provider denial race is upstream source evidence.",
+    "refresh_followup": {
+      "decodex_source_revision": "https://github.com/acg-box/decodex/commit/853a28a7b0f3bd35cfe367e426b8fdc4c1e4af09",
+      "artifact": "f8cc658d4616a071489aa0d2d67a04b57cb20412",
+      "native_test": "account_launch::agent_process::native_tests::model_access::native_catalog_change_invalidates_the_picker_without_a_turn",
+      "scope": "The signed development CLI reported a change in available reasoning options through model/list/changed. The next native read saw the new options without another HTTP catalog request or turn. The other usage-and-model-refresh tests passed with local fixtures. The installed baseline schema lacks this event. No live account, installed desktop or hosted client qualification."
+    }
   },
   "session_file_modes": {
     "baseline": {

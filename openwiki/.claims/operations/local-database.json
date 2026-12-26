@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:306b87641e56f19e70d034215c1e3e840bbb5744d9dd7be08a2497ece955cde4",
+  "pageVersion": "sha256:ba977ec18aa83ff9855cf01d47f2670b6fb2839442a8bcfc6b778f4ae27b111a",
   "claims": [
     {
       "id": "claim_e8d1527490f540cdafcbe921403c8c3c",
@@ -17,11 +17,11 @@
       "statement": "An immediate Codex account switch serializes switches, locks the target, checks the shared sign-in and verifies the projected account before completion.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-runtime/src/account_service.rs#L555-L620",
+          "resource": "repo://crates/decodex-runtime/src/account_service.rs#L587-L652",
           "version": "repo-lines-v1:sha256:7ca8f109031929bd0e42155fcd0b5a2ade8453b844e132da46d7cd3f212b0fb5:eyJzZWxlY3RlZExpbmVDb3VudCI6NjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5NGZkMGQ4Y2QwMDk1MGY2ZDNhODg2MGVjMGI0NzRjNTJmNGVhMmIyZjIzZTUxZjVhNDYzOGQxODVlOTg3ZWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ5OWRiOTgzYzM1MWY4OTViZDIxOWY5OTBmMmZjNGEyMzRhYzI0Y2Y3ODgzYTQ5MTAyNmI3YmJjNzYxY2MzMDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYxMDllMGIxYTYxY2NmYTM4MzdkZGZiYjI5YTYzZTY2NTU3N2E3NmNiMDkxM2NjYjRhMWUxNzU2OGRjOWUxMzEifQ"
         },
         {
-          "resource": "repo://crates/decodex-runtime/src/account_service.rs#L891-L1096",
+          "resource": "repo://crates/decodex-runtime/src/account_service.rs#L923-L1128",
           "version": "repo-lines-v1:sha256:e0dd54980c8cc9b5f8400ed9be26c2b07483143a5bdaf291009d2937cd9d68a9:eyJzZWxlY3RlZExpbmVDb3VudCI6MjA2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI4MjE3MDlmN2E4YWM0MDBhZDZkNTQwYTM3MDVhNjdiMjhmZGVmNTAyZGMwMTUxODMzM2JlMjUzNzM0MzkyODdmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI3ZGQzOTdkNWNkYjRjNDBjYmNhYmY5ODhkODUzNDg3NjYzNWQwZTVhNTAzNGVjNjcwZGZmMWQyZWRlNmI5Nzc2IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJmYWFkMDgwM2MwZTBmZGNmMTZmN2RiZjI1ODQ3NTQ4ZjYwOGNkZTQxMmE0YmRjNjhlNzg4OTU2ZDgzMzllNGIwIn0"
         }
       ]
@@ -32,7 +32,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/account_service.rs",
-          "version": "repo-file-v1:sha256:01b4b4def87bf7d187677160c43101f994e809f978fa8891ad66c6213c67f8fe"
+          "version": "repo-file-v1:sha256:883b2f803ae7bd1ddbf8d83373507d09adabffe7239315185df718f728d1426c"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/shared_auth_coordinator.rs",
@@ -279,7 +279,7 @@
       "statement": "Current conversation requests store one required service tier without a duplicate fast flag. The service owns quota activation preferences; the App owns menu-bar visibility and automatic recap preferences. Desktop draft format 12 requires explicit creation intent and one service tier.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/settings.rs#L237-L250",
+          "resource": "repo://apps/decodex-client/src/settings.rs#L238-L251",
           "version": "repo-lines-v1:sha256:96580312c854a02cb2a7ae3170daa6d9fedbdb953e941b21570e95979dc9332c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUyMWYxOGRkOWI3NmE4OThlMWJlZmMyZDAyYTc1MTNmMmVmNWFkZjZmZGIwMjQ2ZTVlNzU1Y2IwNmZjYzc0MjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYxZTUyYTgyYzFlYmE2NTA5MjJlNDFiZGI3OTFjZWI1NDZkNTYwZGQxYjM5MzM2MzA2Y2NkZDhhN2Y0NTgxYmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVjMjc1ZDhiZTRjMDI1YWYzNmFjMDEyYzE5MTA5YzZkY2FjNWNkZWE1NGNkMTU3NTkzNzQwMGY0ZjE1ZTEyYjcifQ"
         },
         {
@@ -323,7 +323,7 @@
       "statement": "After confirmed deletion of all owned native contexts, the database purges conversation-local content with SQLite secure_delete and a WAL checkpoint; the desktop removes saved drafts and history caches, while content-free deletion receipts preserve idempotence.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L1725-L1851",
+          "resource": "repo://apps/decodex-client/src/client.rs#L1923-L2049",
           "version": "repo-lines-v1:sha256:5d68169611a004822e58502c0aa81444a7f937f4d579389edd3a644a899e65ec:eyJzZWxlY3RlZExpbmVDb3VudCI6MTI3LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJiNjlmM2ZhYzUzZWQ5NzU0YmQ5ZDc2NjllMzE0YWYwYjMzMmEwMjk5ZjM0NGVmMDJjMjZiZGNiYWIwMWNmZDlhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJmMzViNGZkNmIxNzA0YTM3YWM0YmI0MTRjYTNmZjdmNTExMDZhYmE1ZTAxODU3ZTkzNmRiNDM5ZmUwODc2NDM1IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI4MDgyYWZjM2UxZDJmNDg2NDAwODA2YWU1ZTA0OGRkNmE2OTQ0YjhkOTAxMTgyODZlMGE4NzM5ZTI2M2IyMzQ5IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIxYWQ2NDEyYjU5ZTllYjM3MjcyMjEyNGQ2NTkxYThlZTRmM2Y1OWI5MzQyNTMyNmI3NTVkMzVhMWQ4Y2RkZGZhIn0"
         },
         {
@@ -405,7 +405,7 @@
           "version": "repo-lines-v1:sha256:7066f5b0499dbba1b6cf927d40d5e2dd25a76862d47b63cb1abad5c879f95746:eyJzZWxlY3RlZExpbmVDb3VudCI6ODUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlhNTdmNzc3ZTk4MTI5ODg4NDA5ZjEwYjQ3NTNkYzU4NzRkNDc5ZjM4NWYyYzNlZGZjNjVlYTE5MWY5YTFhMTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMxMjU4NWZmMmU4NWZjODNmNjI0OWE3OGQ3NmQ1Y2IzN2Q5YzExMWQ1MTBkNzE0NTMwYzcxZDQ1OTI1YmYyYWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYwMTAyZmFmMjM1ZDY3MGZhZjRlMTA0MGE1MGU1NzI0NWVmYTA2NmNkNWE3YzkyODFiNjk0N2M4OTVjZWI0OTcifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/work/overview/inspector.rs#L769-L865",
+          "resource": "repo://apps/decodex-client/src/work/overview/inspector.rs#L767-L863",
           "version": "repo-lines-v1:sha256:58b2bf8bc6db2923e652579080c3f0140b28f5cbb174282a62250d7aab8b3ac8:eyJzZWxlY3RlZExpbmVDb3VudCI6OTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5ZDI1YjdlZDk4YmMxOTI1MGJkMDM0MTg0NGFlOTc0MGFmMmQ0NTdhNTk5NDc0NTA1ZTY0NTFhOGNjNjc3NTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY0MjQyNjRiYjJkY2RlYzIzMzA1ZmNkMTc1ZmQ3OTQ3MjExY2YxYTE1MWY4MGFjYmRiZDBhODFlYTM1MTE3NWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY2NGRiMWVkYjc1NmU3MDcxZGU1YzY4ZjRjY2M2OWVkZWFlOWMzMTEzZjMwMjViNTdjMWE2ZjEyZTk3ODU2NzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRmMzU0ZGZjM2ViMzNkNWQzMjQxODVkN2E3YTJjNzE3ODI1MGQ3NDFmNDQ1N2E1MzUzZmU4MmYxNGZkMTg2ZjIifQ"
         },
         {
@@ -435,6 +435,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-24T18:41:53.659Z"
+    "at": "2026-12-26T06:17:47.811Z"
   }
 }

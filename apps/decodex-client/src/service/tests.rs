@@ -80,6 +80,7 @@ fn snapshot() -> AgentSnapshotDto {
 		context_references: Default::default(),
 		connection_initializing: false,
 		runtime_source: Some(EntityId::new("runtime").expect("runtime")),
+		model_catalog_revision: None,
 		projects: Vec::new(),
 		work_items: vec![AgentWorkItemDto {
 			id: "venue".into(),
