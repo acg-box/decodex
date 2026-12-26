@@ -164,6 +164,11 @@ async fn qualify_inference(
 	assert_eq!(bodies.len(), 1);
 	assert_eq!(bodies[0]["body"]["model"], "catalog-model");
 	assert_eq!(base_instructions(&bodies[0]["body"]), instructions(explicit));
+	// Standard Responses accepts content kinds but not per-content attribution.
+	let items = bodies[0]["body"]["input"].as_array().expect("native Responses input");
+	assert!(items.iter().all(|item| {
+		item["internal_chat_message_metadata_passthrough"].get("content_item_metadata").is_none()
+	}));
 }
 
 async fn serve(listener: tokio::net::TcpListener, calls: Arc<Mutex<Vec<Value>>>, explicit: bool) {

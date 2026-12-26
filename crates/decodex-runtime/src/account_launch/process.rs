@@ -135,13 +135,10 @@ pub const MAX_PROCESS_QUARANTINE: usize = 64;
 
 // Native defaults qualified against the locked runtime. Keep transport selection
 // native-owned; shared gRPC Code Mode hosting has no measured local benefit yet.
-// Codex owns context limits, fork prefixes, spawn parameters and settings tools.
-pub(crate) const APP_SERVER_ARGS: [&str; 16] = [
+// Codex owns provider metadata, context limits, fork prefixes and settings tools.
+pub(crate) const APP_SERVER_ARGS: [&str; 14] = [
 	"app-server",
 	"--stdio",
-	// The live Responses endpoint rejects this pin's content_item_metadata field.
-	"--disable",
-	"content_item_kinds",
 	// Live model changes must reach the next step without starting another turn.
 	"--enable",
 	"step_model_switching",
@@ -6708,8 +6705,6 @@ pub(crate) mod tests {
 			[
 				"app-server",
 				"--stdio",
-				"--disable",
-				"content_item_kinds",
 				"--enable",
 				"step_model_switching",
 				"--enable",

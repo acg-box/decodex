@@ -73,7 +73,7 @@ pub(super) async fn setup_with_requests(
 		response,
 	));
 
-	fs::write(home.path().join("config.toml"),format!("model=\"gpt-5.6-sol\"\nmodel_provider=\"fixture\"\n[features]\ngoals=true\nguardian_approval=true\ncontent_item_kinds=true\nenable_request_compression=false\n[model_providers.fixture]\nname=\"OpenAI\"\nbase_url=\"http://{address}\"\nwire_api=\"responses\"\nrequires_openai_auth=false\nsupports_websockets=false\n")).expect("Project and Work qualification fixture");
+	fs::write(home.path().join("config.toml"),format!("model=\"gpt-5.6-sol\"\nmodel_provider=\"fixture\"\n[features]\ngoals=true\nguardian_approval=true\nenable_request_compression=false\n[model_providers.fixture]\nname=\"OpenAI\"\nbase_url=\"http://{address}\"\nwire_api=\"responses\"\nrequires_openai_auth=false\nsupports_websockets=false\n")).expect("Project and Work qualification fixture");
 
 	let session = NativeSession::with_arguments(
 		&binary,

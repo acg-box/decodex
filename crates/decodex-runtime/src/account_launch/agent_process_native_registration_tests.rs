@@ -765,6 +765,14 @@ async fn ordinary_chat_can_start_work_on_the_same_native_thread() {
 		let [first] = captured.as_slice() else { panic!("Expected one ordinary model request") };
 		let payload = first.to_string();
 
+		// The Lite fixture accepts native content attribution. Codex strips that field
+		// for standard Responses. Do not suppress it for every model at launch.
+		assert!(first["input"].as_array().expect("model input").iter().any(|item| {
+			let metadata = &item["internal_chat_message_metadata_passthrough"];
+			metadata["content_item_kinds"].is_array()
+				&& metadata["content_item_metadata"].is_array()
+		}));
+
 		// The fixture model supports native tool search. Work remains discoverable
 		// without the full schema or the Assistant role in the first request.
 		for marker in [
