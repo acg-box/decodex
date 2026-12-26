@@ -14,13 +14,15 @@ use nsh_core::{
 	keymap::When,
 	prelude::{
 		AccessibilityRole, Accessible, Bounds, FontWeight, Interactive, KeyOptions, Memo,
-		ParentElement, Points, Signal, Stored, Styled, View, computed, dynamic, effect, global,
-		on_key_with, px, rgb, rgba, signal, spawn, stored, text, timer, view, when,
+		ParentElement, Points, Signal, Stored, Styled, View, cleanup, computed, dynamic, effect,
+		global, on_key_with, px, rgb, rgba, signal, spawn, stored, text, timer, view, when,
 	},
 };
 
 const AUTOMATIC: &str = "DecodexAutomaticPromptSuggestions";
-const PROMPT: &str = "Suggest one useful next message that I could send in this conversation. Write it from my perspective, in the language I have been using. Keep it concise and specific to the latest conversation. Return only the suggested message, without quotes, a heading, or an explanation. Do not execute the task or call tools.";
+const PROMPT: &str = r#"Suggest my next message in the language I have been using. Use concise, specific words from my perspective. Return only JSON. Do not execute anything or call tools.
+Normally return {"message":"one useful follow-up"}.
+Only if the last assistant reply explicitly asks me to make one decision with two clear alternatives, return {"question":"exact short quote of that question","replies":["first answer","second answer"]}. Copy a unique, contiguous phrase of the visible question verbatim without Markdown. Each answer must be a short, distinct message I could edit. Do not invent a decision or suggest granting permissions."#;
 
 #[derive(Clone, Copy, PartialEq)]
 struct Enabled(bool);
@@ -34,7 +36,7 @@ pub(crate) fn preference_row() -> View {
 	view().border_b(px(0.5)).border_color(rgba(0x88888830)).child(dynamic(move || {
 		settings::toggle(
 			"Next-message suggestions",
-			"Suggest a follow-up after each reply. Uses quota. You choose whether to send.",
+			"Suggest a follow-up or highlight a choice after a new reply. Uses quota. You decide what to send.",
 			enabled.get().0,
 			true,
 			move |on| {
@@ -49,6 +51,93 @@ pub(crate) fn preference_row() -> View {
 struct Target {
 	owner: ConversationSource,
 	turn: String,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Suggestion {
+	Message { message: String },
+	Choice { question: String, replies: [String; 2] },
+}
+
+impl Suggestion {
+	fn parse(raw: &str) -> Option<Self> {
+		let raw = raw.trim();
+		let json = raw.strip_prefix("```json").and_then(|s| s.strip_suffix("```")).unwrap_or(raw);
+		let value: Self = serde_json::from_str(json).ok()?;
+		let short = |s: &str, limit| {
+			!s.trim().is_empty() && !s.contains(char::is_control) && s.chars().count() <= limit
+		};
+		match &value {
+			Self::Message { message } if short(message, 600) => Some(value),
+			Self::Choice { question, replies }
+				if short(question, 180)
+					&& replies.iter().all(|s| short(s, 80))
+					&& replies[0].trim() != replies[1].trim() =>
+				Some(value),
+			_ => None,
+		}
+	}
+}
+
+/// Only the current final answer may display its suggested replies. The editor owns their lifetime.
+#[derive(Clone, PartialEq)]
+pub(crate) struct QuestionHint {
+	target: Target,
+	pub(crate) question: String,
+	replies: [String; 2],
+}
+
+impl QuestionHint {
+	pub(crate) fn matches(&self, thread: &str, turn: &str) -> bool {
+		self.target.owner.thread == thread && self.target.turn == turn
+	}
+
+	pub(crate) fn buttons(&self, client: Client) -> View {
+		view().flex_row().flex_wrap().gap(px(6.)).pt(px(9.)).children(
+			self.replies.iter().enumerate().map(|(index, reply)| {
+				let hint = self.clone();
+				super::button(format!("Insert reply: {reply}"))
+					.max_w_full()
+					.min_h(px(28.))
+					.px(px(11.))
+					.py(px(5.))
+					.rounded(px(14.))
+					.border(px(0.5))
+					.border_color(|| rgb(settings::muted()).alpha(0.45))
+					.bg(|| rgba(settings::tint()))
+					.focus_visible(crate::overlay::focus_choice)
+					.tooltip(crate::overlay::hint("Insert into draft"))
+					.child(
+						text(reply.clone())
+							.min_w_0()
+							.text_size(px(12.))
+							.line_height(px(17.))
+							.text_color(|| rgb(settings::ink())),
+					)
+					.on_press(move || hint.insert(client, index))
+			}),
+		)
+	}
+
+	fn insert(&self, client: Client, index: usize) {
+		if client.composer.question_hint.with_untracked(|hint| hint.as_ref() == Some(self))
+			&& settings::selected_source(client).as_ref() == Some(&self.target.owner)
+			&& eligible(client)
+			&& let Some(reply) = self.replies.get(index)
+		{
+			client.draft.set(reply.clone());
+			client.composer.focus();
+		}
+	}
+}
+
+fn eligible(client: Client) -> bool {
+	client.draft.with(String::is_empty)
+		&& !client.composer.composing.get()
+		&& !client.composer.importing()
+		&& !client.composer.has_attachments_or_references()
+		&& !voice::active(client)
 }
 
 // An undelivered follow-up already occupies the next turn. Reopening the editor
@@ -105,9 +194,12 @@ fn target(client: Client, waiting: Stored<Option<Target>>) -> Option<Target> {
 		if last.as_ref().is_some_and(|p| p.owner == owner && p.turn != turn) {
 			return None;
 		}
-		*last = None;
 		Some(Target { owner, turn })
 	})
+}
+
+fn just_finished(waiting: &mut Option<Target>, target: &Target) -> bool {
+	waiting.take().as_ref() == Some(target)
 }
 
 fn prompt(previous: Option<&str>) -> Option<WireText> {
@@ -154,7 +246,7 @@ fn owns(status: &AgentSampleStatus, target: &Target) -> bool {
 		&& status.thread_id.as_ref().map(WireText::as_str) == Some(target.owner.thread.as_str())
 }
 
-async fn sample(target: &Target, previous: Option<&str>) -> Option<String> {
+async fn sample(target: &Target, previous: Option<&str>, fresh: bool) -> Option<String> {
 	let prompt = prompt(previous)?;
 	let request = crate::request_id();
 	let key = IdempotencyKey::new(&request).ok()?;
@@ -175,6 +267,11 @@ async fn sample(target: &Target, previous: Option<&str>) -> Option<String> {
 			if let Some(text) = answer(current, &target.turn, id.as_str(), &question) {
 				return Some(text);
 			}
+		}
+		// A history read must not resume a dormant native thread, start its external
+		// connections or spend quota just to populate a suggestion.
+		if !fresh {
+			return None;
 		}
 	}
 	let action = AgentActionDto::GenerateSample {
@@ -222,21 +319,31 @@ impl Hint {
 	) -> Self {
 		let waiting = stored(None);
 		let active = computed(move || target(client, waiting));
-		let cached = signal(None::<(Target, String)>);
+		let cached = signal(None::<(Target, Suggestion)>);
 		let refresh = signal(0_u64);
 		let pending = signal(false);
-		let eligible = computed(move || {
-			client.draft.with(String::is_empty)
-				&& !client.composer.composing.get()
-				&& !client.composer.has_attachments_or_references()
-				&& !voice::active(client)
-		});
-		let message = computed(move || {
+		let eligible = computed(move || eligible(client));
+		let visible = computed(move || {
 			if !eligible.get() {
 				return None;
 			}
 			let owner = active.get()?;
-			cached.with(|v| v.as_ref().filter(|(key, _)| key == &owner).map(|(_, s)| s.clone()))
+			cached.with(|v| v.as_ref().filter(|(key, _)| key == &owner).cloned())
+		});
+		let message = computed(move || match visible.get() {
+			Some((_, Suggestion::Message { message })) => Some(message),
+			_ => None,
+		});
+		let question = client.composer.question_hint;
+		effect(move || {
+			question.set(match visible.get() {
+				Some((target, Suggestion::Choice { question, replies })) =>
+					Some(QuestionHint { target, question, replies }),
+				_ => None,
+			});
+		});
+		cleanup(move || {
+			question.try_set(None);
 		});
 		let hint = Self { editor, message, height: signal(0.), refresh, pending };
 		effect(move || {
@@ -247,16 +354,18 @@ impl Hint {
 				cached.set(None);
 				return;
 			};
+			let fresh = waiting.with(|last| just_finished(last, &owner));
 			if !eligible.get_untracked() {
 				return;
 			}
 			let previous = message.get_untracked();
 			pending.set(true);
 			spawn(async move {
-				if let Some(text) = sample(&owner, previous.as_deref()).await
+				if let Some(text) = sample(&owner, previous.as_deref(), fresh).await
+					&& let Some(suggestion) = Suggestion::parse(&text)
 					&& active.get_untracked().as_ref() == Some(&owner)
 				{
-					cached.set(Some((owner, text)));
+					cached.set(Some((owner, suggestion)));
 				}
 				pending.set(false);
 			});
@@ -396,6 +505,72 @@ impl Hint {
 mod tests {
 	use super::*;
 	use decodex_protocol::{AgentSampleAnswer, EntityId};
+
+	#[test]
+	fn a_suggestion_is_one_draft_or_two_distinct_choices_never_raw_model_output() {
+		assert!(matches!(
+			Suggestion::parse(r#"{"message":"Shorten the sign."}"#),
+			Some(Suggestion::Message { message }) if message == "Shorten the sign."
+		));
+		assert!(matches!(
+			Suggestion::parse(r#"{"question":"中文还是双语？","replies":["用中文","用双语"]}"#),
+			Some(Suggestion::Choice { .. })
+		));
+		for bad in [
+			"call tools now",
+			r#"{"question":"Which?","replies":["Yes","Yes "]}"#,
+			r#"{"question":"Which?","replies":["Yes","No","Sometimes"]}"#,
+			r#"{"question":"Which?","replies":["Yes","No"],"send":true}"#,
+			r#"{"message":" "}"#,
+			r#"{"question":"Which?","replies":["One","Two\nmore"]}"#,
+		] {
+			assert!(Suggestion::parse(bad).is_none());
+		}
+	}
+
+	#[test]
+	fn revisiting_history_is_cache_only_and_quick_replies_never_replace_text_or_send() {
+		use decodex_core::{DecodexClientConfig, DecodexRoot};
+		use decodex_protocol::ClientProfile;
+		crate::client::tests::run(|client| {
+			let home = tempfile::TempDir::new_in("/private/tmp").unwrap();
+			let root = DecodexRoot::from_home(home.path()).unwrap();
+			DecodexClientConfig::load_or_initialize_local(&root.paths()).unwrap();
+			client.profile.set(Some(ClientProfile::load(root.as_path(), None).unwrap()));
+			client.connected.set(true);
+			client.snapshot.set(Some(crate::client::tests::snapshot(&["museum", "other"]).into()));
+			client.selected.set(Some("museum".into()));
+			let owner = settings::selected_source(client).unwrap();
+			let target = Target { owner: owner.clone(), turn: "last".into() };
+			let mut waiting = Some(target.clone());
+			assert!(just_finished(&mut waiting, &target));
+			assert!(!just_finished(&mut waiting, &target));
+			let earlier = Target { owner, turn: "previous".into() };
+			assert!(!just_finished(&mut Some(earlier), &target));
+			let hint = QuestionHint {
+				target,
+				question: "Which sign?".into(),
+				replies: ["Local".into(), "Bilingual".into()],
+			};
+			client.composer.question_hint.set(Some(hint.clone()));
+			client.selected.set(Some("other".into()));
+			hint.insert(client, 0);
+			assert!(client.draft.get().is_empty());
+			client.selected.set(Some("museum".into()));
+			client.composer.composing.set(true);
+			hint.insert(client, 0);
+			assert!(client.draft.get().is_empty());
+			client.composer.composing.set(false);
+			hint.insert(client, 1);
+			hint.insert(client, 0);
+			assert_eq!(client.draft.get(), "Bilingual");
+			assert!(client.pending.get().is_none());
+			client.composer.question_hint.set(None);
+			client.draft.set(String::new());
+			hint.insert(client, 0);
+			assert!(client.draft.get().is_empty());
+		});
+	}
 
 	#[test]
 	fn a_system_notice_after_unsent_input_does_not_request_a_suggestion() {
