@@ -2852,7 +2852,11 @@ impl AgentClient {
 			| AgentActionDto::SetVoicePreference { .. }
 			| AgentActionDto::SetSearchPreference { .. }
 			| AgentActionDto::SetContextPreference { .. } => Some(Duration::from_secs(65)),
-			AgentActionDto::ArchiveNativeThread { .. }
+			// The sidebar actions use the same native operations and also verify
+			// the local binding. A delete can include archiving the live chat.
+			AgentActionDto::ArchiveConversation { .. }
+			| AgentActionDto::DeleteConversation { .. }
+			| AgentActionDto::ArchiveNativeThread { .. }
 			| AgentActionDto::DeleteNativeThread { .. }
 			| AgentActionDto::RestoreArchivedThread { .. }
 			| AgentActionDto::DeleteArchivedThread { .. } => Some(RESET_CARD_CLIENT_TIMEOUT),
@@ -5333,12 +5337,26 @@ max_entry_bytes = 0
 
 			listener.cleanup().expect("Agent protocol fixture succeeds");
 		});
-		let result = AgentClient::new(profile)
+		let mut client = AgentClient::new(profile);
+		let work_id = EntityId::new("personal").expect("Agent protocol fixture succeeds");
+		let action = if matches!(mode, "archive" | "delete") {
+			// These operations must not inherit the short per-read budget for a send.
+			client.transport.timeout = Duration::ZERO;
+			let thread_id = WireText::new("conversation").expect("Agent protocol fixture succeeds");
+			if mode == "archive" {
+				AgentActionDto::ArchiveConversation { work_id, thread_id }
+			} else {
+				AgentActionDto::DeleteConversation { work_id, thread_id }
+			}
+		} else {
+			AgentActionDto::Send {
+				root_id: work_id,
+				text: HistoryText::new("Hello").expect("Agent protocol fixture succeeds"),
+			}
+		};
+		let result = client
 			.execute(
-				AgentActionDto::Send {
-					root_id: EntityId::new("personal").expect("Agent protocol fixture succeeds"),
-					text: HistoryText::new("Hello").expect("Agent protocol fixture succeeds"),
-				},
+				action,
 				IdempotencyKey::new("agent-once").expect("Agent protocol fixture succeeds"),
 			)
 			.await
@@ -5347,6 +5365,16 @@ max_entry_bytes = 0
 		task.await.expect("Agent protocol fixture succeeds");
 
 		result
+	}
+
+	#[tokio::test]
+	async fn sidebar_archive_and_delete_use_the_native_history_timeout_without_resending() {
+		for mode in ["archive", "delete"] {
+			assert!(matches!(
+				agent_command_exchange(mode).await,
+				AgentCommandResponse::Accepted { work_id } if work_id.as_str() == "personal"
+			));
+		}
 	}
 
 	#[tokio::test]
