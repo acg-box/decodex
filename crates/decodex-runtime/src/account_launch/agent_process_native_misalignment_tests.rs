@@ -18,10 +18,12 @@ use decodex_core::DecodexRoot;
 use decodex_database::{AgentMisalignment, SqliteStore};
 
 const EXPLANATION: &str = "Review the isolated fixture scope.";
+const FOLLOW_UP: &str = "Check the date on the museum label.";
 const STEER: &str = "Continue within the confirmed fixture scope.";
 
 fn assert_override(requests: &[Value]) {
 	assert_eq!(requests.len(), 2);
+	assert!(requests.iter().all(|request| !request["input"].to_string().contains(FOLLOW_UP)));
 
 	let metadata = requests[1]
 		.pointer("/client_metadata/x-codex-turn-metadata")
@@ -75,6 +77,7 @@ async fn installed_native_continuation_uses_live_details_and_rejects_restart_aut
 		AgentCoordinator::new(store.clone(), session.client.clone(), config.clone()).unwrap();
 	let outcome = AssertUnwindSafe(time::timeout(Duration::from_secs(45), async {
 		agent.start_agent("agent", "Complete the isolated fixture.").await.unwrap();
+		agent.enqueue_user_message("agent", "queued", FOLLOW_UP).await.unwrap();
 
 		terminal(&mut agent, &mut session.events).await;
 
@@ -85,8 +88,15 @@ async fn installed_native_continuation_uses_live_details_and_rejects_restart_aut
 		assert_eq!(error["misalignment"]["detailedExplanation"], EXPLANATION);
 
 		let token = misalignment::review_token(&review, &guard).unwrap();
+		let thread = Some(review.thread_id.clone());
+		let (events, _) = store.read_agent_transcript("agent".into(), None, 32).await.unwrap();
+		let queued = crate::application::render_agent_history_for_test(events)
+			.into_iter()
+			.find(|entry| entry.kind == "unsent_input" && entry.text == FOLLOW_UP)
+			.expect("the unsubmitted message remains visible");
 
 		assert_history_omits_details(&session.client, &review).await;
+		assert!(store.retry_agent_input("agent".into(), thread.clone(), queued.id).await.is_err());
 
 		assert_eq!(requests.lock().unwrap().len(), 1, "readback must not start model work");
 		assert!(
@@ -108,17 +118,14 @@ async fn installed_native_continuation_uses_live_details_and_rejects_restart_aut
 
 		assert_override(&requests.lock().unwrap());
 
-		agent
-			.enqueue_user_message(
-				"agent",
-				"next-fixture-input",
-				"Leave the next fixture turn blocked.",
-			)
-			.await
-			.unwrap();
+		// Acknowledging the finding does not approve the queued message. Resend it explicitly.
+		for _ in 0..2 {
+			store.retry_agent_input("agent".into(), thread.clone(), queued.id).await.unwrap();
+		}
 		agent.wake_pending().await.unwrap();
 
 		terminal(&mut agent, &mut session.events).await;
+		assert_eq!(requests.lock().unwrap()[2]["input"].to_string().matches(FOLLOW_UP).count(), 1);
 
 		store.agent_misalignment("agent".into()).await.unwrap().unwrap()
 	}))

@@ -1522,11 +1522,7 @@ impl SqliteStore {
 	) -> Result<(), StoreError> {
 		bounded(&reason, 2_048)?;
 
-		self.run(move |connection| {
-            connection.execute("UPDATE agent_inbox_events SET disposition='user_decision', disposition_note=?3, disposed_at_micros=max(created_at_micros,?2) WHERE work_item_id=?1 AND event_kind='user_message' AND disposition IS NULL AND delivered_turn_id IS NULL", rusqlite::params![work,crate::unix_micros()?,reason]).map_err(error::sqlite_error)?;
-
-            Ok(())
-        }).await
+		self.run(move |connection| hold_unsent_messages(connection, &work, &reason)).await
 	}
 
 	/// Check an exact input receipt without dispatching or changing delivery state.
@@ -2012,6 +2008,25 @@ pub(crate) fn insert_agent(
 		tx.execute("INSERT INTO agent_managers(work_id) VALUES(?1)", [id])
 			.map_err(error::sqlite_error)?;
 	}
+
+	Ok(())
+}
+
+pub(crate) fn hold_unsent_messages(
+	connection: &Connection,
+	work: &str,
+	reason: &str,
+) -> Result<(), StoreError> {
+	// A claimed send has an empty turn ID until Codex acknowledges it. Only NULL is unsent.
+	connection
+		.execute(
+			"UPDATE agent_inbox_events SET disposition='user_decision', disposition_note=?3,
+			 disposed_at_micros=max(created_at_micros,?2)
+			 WHERE work_item_id=?1 AND event_kind='user_message'
+			 AND disposition IS NULL AND delivered_turn_id IS NULL",
+			rusqlite::params![work, crate::unix_micros()?, reason],
+		)
+		.map_err(error::sqlite_error)?;
 
 	Ok(())
 }

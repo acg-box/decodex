@@ -4300,6 +4300,20 @@ async fn misalignment_precaution_survives_reopen_and_blocks_ordinary_dispatch() 
 	let reopened = SqliteStore::open(&root.paths()).unwrap();
 
 	assert_eq!(reopened.agent_misalignment("agent".into()).await.unwrap(), Some(saved));
+
+	let (events, _) = reopened.read_agent_transcript("agent".into(), None, 32).await.unwrap();
+	let entries = application::render_agent_history_for_test(events);
+	let queued = entries.iter().find(|row| row.text == "Queued work").expect("saved follow-up");
+
+	assert_eq!(queued.kind, "unsent_input");
+	assert!(queued.receipt.as_ref().unwrap().unsent_reason.is_some());
+	assert!(
+		reopened
+			.retry_agent_input("agent".into(), Some("opaque thread/1".into()), queued.id)
+			.await
+			.is_err()
+	);
+	assert!(reopened.list_undelivered_agent_events(100).await.unwrap().is_empty());
 }
 
 #[tokio::test]
