@@ -5,7 +5,7 @@ description: "The Mac client, the policy for pending actions and delivery, and h
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T17:37:19.562Z
+    at: 2026-12-26T05:44:18.845Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -33,6 +33,8 @@ sources:
     resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
     resource: repo://apps/decodex-client/src/work/evidence.rs
+  - id: openwiki-source-e4a47fe3dc5e0a337002a867
+    resource: repo://apps/decodex-client/src/work/feedback.rs
   - id: openwiki-source-bda336dd60fd8a79b9eba391
     resource: repo://apps/decodex-client/src/work/feedback/methods.rs
   - id: openwiki-source-4901f461c0c4082c91c7cb5b
@@ -111,11 +113,13 @@ sources:
     resource: repo://database/src/works/tests/method_checks.rs
   - id: openwiki-source-49a8a05d0b5e9139b2c52469
     resource: repo://database/src/works/tests/plans.rs
+  - id: openwiki-source-437220c9467face2bf9227d4
+    resource: repo://database/src/works/tests/reply.rs
   - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-25T17:37:19.562Z" }
+generated: { by: "codex", at: "2026-12-26T05:44:18.845Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -166,6 +170,10 @@ Compare frames during sidebar, panel, activity island, composer and step transit
 
 ## Where to find the next action
 
+**Start with one request.** A person can describe a result in their own words. Use that request as the test for completion unless they supply a separate check. Make the recipient and the action to start work clear. Leave project selection, methods and dependencies available without requiring a planning exercise. Reading Work or entering text must not start a model turn.
+
+**Return to a result.** Put the question that needs an answer or the delivered result first. Keep limitations with the result. Distinguish an unsaved suggestion from a recorded observation and keep both separate from the original assessment. Show the original request, source identifiers and administrative controls on demand. Repeated forms and activity records make it hard to see what changed. A person should be able to resume the same conversation from the result.
+
 Use the [Mac workspace](../architecture/desktop-workspace.md#information-hierarchy) to answer three different questions.
 
 - **What needs me?** Press Command-B. The right sidebar opens **Overview** in a chat or **Up next** in Work. Review a plan, answer a question, check a changed input or record an observation. Each request names the conversation or goal. Deliveries, activity and other waits follow the requests.
@@ -178,7 +186,7 @@ The right sidebar and the Work map read a scoped page on demand. The Dock uses t
 
 **Follow the work.** Show which outcome needs which Result or decision. Explain what is waiting and what can proceed in parallel. This view must work with one Agent. Keep the Agent tree for inspecting who did what. An existing Agent can serve as Project Lead when coordination helps. Avoid a permanent role for every step.
 
-**Review before assignment.** Use **Plan with Assistant** for a workflow. Check the scope, owners and dependencies. The proposal creates no assignments. **Save only** keeps it available for later review. **Start plan** sends eligible assignments and leaves blocked outcomes waiting. Assignment does not imply execution.
+**Review before assignment.** Use **Plan a workflow…** for a workflow. Check the scope, owners and dependencies. The proposal creates no assignments. **Save only** keeps it available for later review. **Start plan** sends eligible assignments and leaves blocked outcomes waiting. Assignment does not imply execution.
 
 **Keep execution native.** Use Codex for ordinary conversations, context, permissions, recovery, temporary Subagents and supported messaging or Board tools. Use Decodex for durable Work, access to shared evidence, dependencies and user decisions. Keep simple conversations lightweight. The user need not create a project, draw a graph or select a team to ask a question.
 
