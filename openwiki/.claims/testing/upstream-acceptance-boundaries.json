@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:96abf124cb9529fc63df3525a7f2b4f4c1a6e5a6ce206f48737db015e6caf20e",
+  "pageVersion": "sha256:23393a0891f8349df985e0c7fa7d3cf77e0673d252b7c864fd3035a2b8faa3bd",
   "claims": [
     {
       "id": "claim_2dd4ad01dd984b80a22d9cb9c9bfd397",
@@ -2103,10 +2103,28 @@
           "version": "repo-lines-v1:sha256:18a5f7831e011815e97e58aacfe1038d0da9b0378e1b2a4ad46d456ca73d98f3:eyJzZWxlY3RlZExpbmVDb3VudCI6ODksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg5NThiYjkwMTQ5ZjU1NjQ3NDEyZGYxZDJhOWEzNDg5NDYyMDEzOTllMGUzMzY3MjcxZDRlNjY5ZmYzZjNjMjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyNTk0MjRhMDg0YjJmODEyNWJiMDBiYWE5OWIzYzM2NjA2ZjE1MTBkZDdhNmY1ZWU3NmRhZjFlZmFiYmJmYWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI4ZjM0ODkwZjYzODk3YWU0M2IxMTM0NzU0OGM2YmEwYjRmY2I3OWY4YWUxNDVmMDQ5MDBmZWYwMTQxMTM1NjIifQ"
         }
       ]
+    },
+    {
+      "id": "claim_32053e5019c042c18c14cd51146c8940",
+      "statement": "The native Project reconciliation fixture names a persistent conversation before the first turn and checks its identity, Project, working directory and permissions after restart. File creation modes require a separate observation in the disposable home.",
+      "evidence": [
+        {
+          "resource": "repo://automations/upstream/retained-evidence.json#L111-L111",
+          "version": "repo-lines-v1:sha256:326d7eea384125211c7af9aa5fd441d7c3017f9f2fb021f0693f7fe55f5b759a:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzI2ZDdlZWEzODQxMjUyMTFjN2FmOWFhNWZkNDQxZDdjMzAxN2Y5ZjJmYjAyMWYwNjkzZjdmZTU1ZjViNzU5YSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzI2ZDdlZWEzODQxMjUyMTFjN2FmOWFhNWZkNDQxZDdjMzAxN2Y5ZjJmYjAyMWYwNjkzZjdmZTU1ZjViNzU5YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTVhNmFjYTNmYmJkODk4MThhMjk2OGE3YmE0OTdlMWNiYjk3YzgzYWU1ZmNmYWEzNjYxYmIwOTIxMTNhZWI3ZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjIsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYzI3OGNlNGIxMmE0MzUzMWM4N2M3YTgwNGVkYjQ4ZmM2YjYzNmY2YjY5Y2MxZjFkNThjYmQxNmVkYWNiZjNiZSJ9"
+        },
+        {
+          "resource": "repo://crates/decodex-codex/src/app_server_client/projects.rs#L110-L131",
+          "version": "repo-lines-v1:sha256:c2de4672eb5f39ad49ddde0922a0616f39f4904f4847a73b2d418981806cef4c:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU2MDYxN2Q1YTg3M2Q1YzU5ZmUzY2FjNzE2N2IyODY4M2QxZmE0NWZmNzg4OGFhMDQ1MmVlZWY0YjAwYmMxN2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg1ZGViOTgzMTkzOTI1YjYwOTZlOWQ1Zjc1ODAwZThmN2M5NmI0NDc2NzEwNzc2MjMyZWFkZDFlYmQ1NzlhNmYifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs#L148-L217",
+          "version": "repo-lines-v1:sha256:ed787757f4c68aa1e62c82bd26dec389df8a1772c45bfbed27e7f12b48a6e4c6:eyJzZWxlY3RlZExpbmVDb3VudCI6NzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxOTQ4NGVlZGYzNjRmYjhjMTJmMWViOThmYmY2YTliNGY2NTBmNDI3ODc0YThkNzM1OTAxMGFhZGU0MzFiYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZiYjFjMjFhMTY0OThlOTI3NjI4Y2EyNWQ1NDkzYzk4ODhhMDYwOWY4NTlmMDE0NTBmMzZjNzMyNmIxODc4NzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY1Yzk1NzZjNjcxYzY1NzEzZGRiOGFiNGU2NGQxY2MwYTA3Y2YzMDUzMjMyYzQ2YWFkYmYxOGU0MTAyMTgyN2IifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-25T15:24:29.467Z"
+    "at": "2026-12-25T20:26:20.102Z"
   }
 }
