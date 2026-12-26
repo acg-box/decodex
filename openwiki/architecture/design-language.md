@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T14:37:43.541Z
+    at: 2026-12-26T07:17:52.111Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -41,8 +41,12 @@ sources:
     resource: repo://apps/decodex-client/src/option_keys.rs
   - id: openwiki-source-51a14bd446758b265b124f59
     resource: repo://apps/decodex-client/src/overlay.rs
+  - id: openwiki-source-c4be380216954ee5555c7ba3
+    resource: repo://apps/decodex-client/src/requests/approvals.rs
   - id: openwiki-source-c39bbbd2617b04dd08293242
     resource: repo://apps/decodex-client/src/requests/recovery.rs
+  - id: openwiki-source-e3755e6113e0bf0d940de34a
+    resource: repo://apps/decodex-client/src/requests/tests.rs
   - id: openwiki-source-0065b7ba52ef388a466ae5a2
     resource: repo://apps/decodex-client/src/settings.rs
   - id: openwiki-source-a1a8ee0986fb229c02750b56
@@ -87,7 +91,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-25T14:37:43.541Z" }
+generated: { by: "codex", at: "2026-12-26T07:17:52.111Z" }
 ---
 
 # Interface geometry and motion
@@ -123,6 +127,8 @@ Use the glass outline as the reference. The center of the first attachment previ
 Align the draft, the suggestion and the ends of the divider with the visible plus, about 13 points from the sides. Check visible text against the top and bottom edges. TextKit adds space within each line. The bearings of Chinese characters and Latin letters can differ.
 
 Keep files, folders, skills and references above the draft at every width. The header can wrap without moving items into the toolbar when usage changes. Separate the header from the draft with a one-pixel rule. Leave 4 points between items on both axes. Shorten the name before hiding the preview or remove control. Show import progress in the attachment button so it takes no extra row.
+
+Use the same input surface for [requests and decisions](../workflows/approvals-and-native-ownership.md#respond-in-the-composer). Put the short reason on its own line. Put **Command** on the leading edge and the decision buttons on the trailing edge below it. The command can grow into the space between these rows. Keep long text inside its own scroll area so the user can reach the decisions at any scroll position.
 
 ## Conversation start
 

@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T17:37:19.562Z
+    at: 2026-12-26T07:17:52.111Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -213,7 +213,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-25T17:37:19.562Z" }
+generated: { by: "codex", at: "2026-12-26T07:17:52.111Z" }
 ---
 
 # Commands and validation
@@ -513,7 +513,7 @@ The native socket test `installed_recap_public_socket_preserves_parent_and_exact
 
 Use `--owned-home` and `--filter 'test(installed_assistant_proposes_a_workflow_before_the_user_starts_it)'` with the same runner to test a proposal through the native service and a local provider. Check that the proposal and the saved plan start no assignments. After the user starts the plan, verify delivery to the two independent owners. The third goal still needs both inputs.
 
-For a method comparison, open **Review history** after a correction. Use **Test a change** to record a fresh case and a common criterion. Verify that missing or incomparable evidence leaves the decision open. Record a narrower use on a comparable case. Reopen the app. Check that the original acceptance remains intact and **Try another case** requests fresh predictions.
+For a method comparison, open a recorded correction on the original result. Use **Test a change…** to record a fresh case and a common criterion. Verify that missing or incomparable evidence leaves the decision open. Record a narrower use on a comparable case. Reopen the app. Check that the original acceptance remains intact and **Try another case…** requests fresh predictions.
 
 ### Check decisions and notifications
 

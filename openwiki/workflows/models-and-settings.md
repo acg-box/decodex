@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T06:17:47.811Z
+    at: 2026-12-26T07:02:35.558Z
 sources:
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs
@@ -141,6 +141,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/turn_execution.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
     resource: repo://crates/decodex-runtime/src/application.rs
+  - id: openwiki-source-30e52b0ee83f8ef6ee2ae7ef
+    resource: repo://crates/decodex-runtime/src/conversation/model_catalog.rs
   - id: openwiki-source-3edc2f094826ee56ddec6b73
     resource: repo://crates/decodex-runtime/src/ragflow.rs
   - id: openwiki-source-07c9cc033899826079f8efb5
@@ -151,7 +153,7 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-generated: { by: "codex", at: "2026-12-26T06:17:47.811Z" }
+generated: { by: "codex", at: "2026-12-26T07:02:35.558Z" }
 ---
 
 # Model selection and settings ownership
@@ -277,11 +279,13 @@ On a connection that supports `model/list/changed`, Codex can signal a change be
 
 If the catalog expires while the menu is open and the window has focus, the client reads it again. Otherwise, the next menu opening or return to the window checks for expiry. A fresh catalog needs no extra read. This also works with Codex versions that lack the notification. If the list is unavailable, the focused window retries after 5, 15, 30 and 60 seconds, then every five minutes. A successful read resets the retry interval.
 
-The composer model menu opens only when the current catalog contains models. A known model stays visible while its catalog refreshes or is unavailable. Without a known model, the closed control shows `-`. Initialization does not ask the user to select a model. The popover contains model choices.
+The composer keeps the known model during a refresh. Before the first observation it shows **Loading models…**. If the first list is empty or the new thread's settings have not arrived, it retries once after 300 milliseconds. A provider refusal takes precedence. **Models unavailable** opens a menu with **Retry** and a reminder to check the working folder and account. **Choose model** opens available choices when there is no selection.
 
 See the [composer](../../apps/decodex-client/src/composer/options.rs), [usage refresh](../operations/accounts-and-routing.md#usage-refresh) and [upgrade checks](../testing/upstream-acceptance-boundaries.md#usage-and-model-refresh).
 
-An idle Assistant without a native thread uses the existing initial model-catalog query. Its local Agent record does not imply a running Codex connection. The desktop remembers the most recently selected or submitted model, reasoning level and speed as one group in host-local session preferences. Reading metadata or opening an old conversation does not change this group. A new conversation uses its own draft choices first, then the remembered group, then native defaults. Without a remembered model, it uses the current native catalog default. The catalog default comes from native `isDefault` metadata; the desktop does not guess a release from model names. Native configuration supplies a fallback when the provider reports no catalog default. These preferences do not rewrite native global configuration or a supported retained conversation's saved settings. Existing windows and drafts keep their own choices.
+An idle Assistant without a native thread uses the existing initial model-catalog query. Its local Agent record does not imply a running Codex connection. Without an explicit account, the initial query can use the retained Agent connection. Check its generation, account revision and working directory before accepting the result. The first assignment waits up to ten seconds for a concurrent catalog read to release the lock.
+
+The desktop remembers the most recently selected or submitted model, reasoning level and speed as one group in host-local session preferences. Reading metadata or opening an old conversation does not change this group. A new conversation uses its own draft choices first, then the remembered group, then native defaults. Without a remembered model, it uses the current native catalog default. The catalog default comes from native `isDefault` metadata; the desktop does not guess a release from model names. Native configuration supplies a fallback when the provider reports no catalog default. These preferences do not rewrite native global configuration or a supported retained conversation's saved settings. Existing windows and drafts keep their own choices.
 
 A Live call can exist before the first text message. Do not assume that a voice record supplies the effective text model. Review the model and permissions before sending.
 

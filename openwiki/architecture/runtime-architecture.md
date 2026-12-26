@@ -5,7 +5,7 @@ description: "Service ownership, fixed Codex components, shared acquisition and 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T06:17:47.811Z
+    at: 2026-12-26T07:20:58.751Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -163,6 +163,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/work_delivery.rs
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
     resource: repo://crates/decodex-runtime/src/agent/work.rs
+  - id: openwiki-source-b64b52a38baae4a78d1f841f
+    resource: repo://crates/decodex-runtime/src/agent/work/delivery.rs
   - id: openwiki-source-eefcc1937d138170352d73d0
     resource: repo://crates/decodex-runtime/src/agent/workspace.rs
   - id: openwiki-source-3c62f617dc1d15daed2c93e4
@@ -213,6 +215,8 @@ sources:
     resource: repo://database/src/works/overview.rs
   - id: openwiki-source-ef655db470795fec43774e80
     resource: repo://database/src/works/plans.rs
+  - id: openwiki-source-437220c9467face2bf9227d4
+    resource: repo://database/src/works/tests/reply.rs
   - id: openwiki-source-87eeaebc39a3d2229938f9d2
     resource: repo://scripts/macos/build_codex_source.mts
   - id: openwiki-source-e8c30c6f5849a5077d7b4aa5
@@ -225,7 +229,7 @@ sources:
     resource: repo://scripts/macos/test_decodex_app_stage.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-25T03:33:24.215Z" }
+generated: { by: "codex", at: "2026-12-26T07:20:58.751Z" }
 ---
 
 # Runtime Architecture
@@ -287,7 +291,7 @@ This user query does not change the Assistant's grants or add the map to the ord
 
 The service projects small references into the existing Agent snapshot. A native input request carries the Codex `isBlocking` value when available. Only an explicit false value makes that request optional. The current conversation still owns its request and response. For asynchronous questions, the snapshot carries the first current question ID and its live-arrival flag per conversation. History, Agent messages and the sidebar exclude answered, skipped, expired and superseded questions. The open sidebar reads public question titles on demand.
 
-One Work status read gets the command revision, local date and up to 100 notice references in one transaction. A destination has one current action. A draft plan has a separate identity. Changed input versions can produce a new action for the same outcome. Current decisions, plans, checks and due reviews precede recent acceptances. If the snapshot is too large, the service removes optional previews and delivery references before dropping question summaries and remaining Work notices. It preserves native requests.
+One Work status read gets the command revision, local date, latest reply link and up to 100 notice references in one transaction. A proposed note changes a reply link. It can refresh a delivery without changing the revision used to start a plan. A destination has one current action. A draft plan has a separate identity. Changed input versions can produce a new action for the same outcome. Current decisions, plans, checks and due reviews precede recent acceptances. If the snapshot is too large, the service removes optional previews and delivery references before dropping question summaries and remaining Work notices. It preserves native requests.
 
 The client checks a target against current state before navigation. The bell keeps up to 256 dismissal fingerprints in local preferences. Each includes the profile and action identity. It stores no message text in this receipt. The initial observation establishes a baseline for questions and deliveries. A refresh uses the current records and does not initiate another model turn. See [Decisions and deliveries](desktop-workspace.md#decisions-and-deliveries).
 

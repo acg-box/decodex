@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T17:37:19.562Z
+    at: 2026-12-26T07:17:52.111Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -35,6 +35,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/automations.rs
   - id: openwiki-source-4901f461c0c4082c91c7cb5b
     resource: repo://apps/decodex-client/src/work/keep.rs
+  - id: openwiki-source-3e93919acac8abe29178fb48
+    resource: repo://apps/decodex-client/src/work/keep/request.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
     resource: repo://apps/decodex-client/src/work/overview.rs
   - id: openwiki-source-86484951f673922b6bf72d8a
@@ -139,14 +141,14 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-58e225584250806d8658ea09
     resource: repo://scripts/macos/prepare_codex.mts
-generated: { by: "codex", at: "2026-12-25T17:37:19.562Z" }
+generated: { by: "codex", at: "2026-12-26T07:17:52.111Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
 
 ## Status and purpose
 
-The sidebar opens one personal Assistant and initializes it on first use. In an empty workspace, **Set up Assistant** in **New Work** creates the owner in place. The form keeps the goal and completion criteria. Saving the goal does not start a model turn. This Agent accepts continuing instructions, coordinates Work, manages teams and uses optional RAGFlow Memory. Native context renewal keeps the same user-visible conversation. Independent chats and project Agents have their own histories and Work.
+The sidebar opens one personal Assistant and initializes it on first use. In an empty workspace, focusing the Work request can create an idle Assistant. Task options also provide **Set up Assistant** if setup is still needed. The form keeps the request and completion criteria. **Save Work** stores them locally. **Start** and **Save and start** assign the goal. This Agent accepts continuing instructions, coordinates Work, manages teams and uses optional RAGFlow Memory. Native context renewal keeps the same user-visible conversation. Independent chats and project Agents have their own histories and Work.
 
 Codex executes native threads, turns, tools and approvals. Decodex stores Agent identity, relationships, Work and delivery records. First use atomically creates or returns the personal Assistant. Concurrent clients resolve the same Agent. The service and desktop use the shared local Decodex protocol and SQLite.
 
@@ -218,7 +220,7 @@ If an existing conversation's directory disappears, select a replacement folder.
 
 The overview in the desktop Assistant view shows all Work available to the local user. `assistant_read` returns the Assistant's authorized Work and the current headers the user has shared. A shared header is bound to the selected requirements revision. It grants no private history, evidence, assignment or assessment rights. The user can change sharing independently. See [Review and reuse Work](../workflows/work-review-and-reuse.md).
 
-Use **Plan with Assistant** in Work to request a proposal. The Assistant can propose outcomes, owners and dependencies. Press Command-B to review the proposal in the right sidebar. Look under **Up next** in Work or **Overview** in the associated chat. Only the user can save it or start assignments. A saved plan keeps its dependencies until the user returns to review it. Removing a Project requires a new scope decision.
+In Work, open **Work options** and choose **Plan a workflow…** to request a proposal. The Assistant can propose outcomes, owners and dependencies. Press Command-B to review the proposal in the right sidebar. Look under **Up next** in Work or **Overview** in the associated chat. Only the user can save it or start assignments. A saved plan keeps its dependencies until the user returns to review it. Removing a Project requires a new scope decision.
 
 ## Delegate Agents and teams
 

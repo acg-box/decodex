@@ -5,7 +5,7 @@ description: "The Mac client, the policy for pending actions and delivery, and h
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T05:44:18.845Z
+    at: 2026-12-26T07:17:52.111Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -41,6 +41,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/keep.rs
   - id: openwiki-source-ae59ae7b7e537998187b15ec
     resource: repo://apps/decodex-client/src/work/keep/methods.rs
+  - id: openwiki-source-3e93919acac8abe29178fb48
+    resource: repo://apps/decodex-client/src/work/keep/request.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
     resource: repo://apps/decodex-client/src/work/overview.rs
   - id: openwiki-source-23291ec1d6fd44bed7d670fd
@@ -119,7 +121,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-26T05:44:18.845Z" }
+generated: { by: "codex", at: "2026-12-26T07:17:52.111Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -237,7 +239,7 @@ Use [Review and reuse Work](../workflows/work-review-and-reuse.md) for forecasts
 
 ## Check whether a better method transfers
 
-Use **Test a change** in Review history to compare two methods. Name a fresh case, specify what the test covers, and record both predictions or procedures against the same criterion. Keep the failure that prompted the change with the original delivery.
+Open the feedback on a delivery and use **Test a change…** to compare two methods. Name a fresh case, specify what the test covers, and record both predictions or procedures against the same criterion. Keep the failure that prompted the change with the original delivery.
 
 When the evidence is available, record the comparison. Leave the decision open if the evidence is missing or incomparable. Otherwise keep, limit or retire the change, or defer the decision. **Try another case** carries the criterion and applicable scope forward. Enter both predictions again. No decision edits Agent instructions or grants access to another project.
 

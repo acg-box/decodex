@@ -5,7 +5,7 @@ description: "Keep an answer, check what other decisions depend on it and compar
 tags: [decodex, work, feedback]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T05:23:32.217Z
+    at: 2026-12-26T07:02:35.558Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -41,6 +41,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/keep.rs
   - id: openwiki-source-ae59ae7b7e537998187b15ec
     resource: repo://apps/decodex-client/src/work/keep/methods.rs
+  - id: openwiki-source-3e93919acac8abe29178fb48
+    resource: repo://apps/decodex-client/src/work/keep/request.rs
   - id: openwiki-source-9ae6e89df547eb5a4aad9f27
     resource: repo://apps/decodex-client/src/work/list.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
@@ -85,7 +87,7 @@ sources:
     resource: repo://database/src/works/tests/reply.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-26T05:23:32.217Z" }
+generated: { by: "codex", at: "2026-12-26T07:02:35.558Z" }
 ---
 
 # Review and reuse Work
@@ -94,10 +96,10 @@ Use Work when an answer needs a decision, evidence or a later check. For example
 
 ## Start with a goal
 
-1. Open **Work** in the sidebar or press Command-K. Choose **New Work…**. Check the project in the form. From **All projects**, select a project or leave **No project** selected.
-2. Check the owner. If two Agents have the same name, match the number with the Agents graph. If there is no owner under **All projects**, the form prepares an idle Assistant. If setup fails, choose **Set up Assistant** to try again. No message is sent during setup.
-3. Enter the goal and completion criteria. The list uses a short title. The owner gets the full goal.
-4. Choose **Save Work** to keep a local record. Choose **Save and start** to send the assignment to its owner and use account quota. **Work queued** means the assignment is waiting. You do not need to send another message.
+1. Open **Work** in the sidebar. In **List**, type what you want done. Check the owner below the request. If the request is ready, choose **Start**. This sends the assignment and can use account quota.
+2. For more options, select the owner before you send the request. You can also choose **New Work…** from Command-K. Check the project and owner. For a new personal Assistant, setup can finish before you send a message.
+3. Leave the criteria blank to check the result against your request. The list uses a short title. The owner receives the full request.
+4. In task options, **Save and start** sends the assignment. **Save Work** stores the goal without starting it. To start a saved goal later, open it and choose **Start task**. **Work queued** means that the assignment is waiting. Sending a second message can duplicate the request.
 
 To capture a choice, open the goal and select **Add decision**. Enter the question and choose **Save question**.
 
@@ -109,7 +111,7 @@ To defer a goal, open it and select **Put on hold**. In the Work list, choose **
 
 ## Review a plan before assigning work
 
-1. In **Work**, choose **Plan a workflow…**. Complete the request in the Assistant chat and send it when ready. For example, ask which of nine articles use independent sources.
+1. In **Work**, open **Work options** and choose **Plan a workflow…**. Complete the request in the Assistant chat and send it when ready. For example, ask which of nine articles use independent sources.
 2. Choose **Review plan** below the reply or in the right sidebar. Check the project, owners, intended results and dependencies. A proposal starts no assignments. Choose **Dismiss…** to discard it.
 3. Choose **Save only** to wait. Select **View plan** below the original reply or find the plan by title in Work or Command-K. Choose **Review and start…** when ready. To begin directly from a proposal, choose **Start plan**.
 4. Check which outcomes were assigned. An assignment can wait for delivery. Paused goals and unchecked dependencies can prevent work from starting. Inspect the original scope again if the Project was removed.
@@ -142,9 +144,11 @@ Open the **Agents** [Dock](../architecture/desktop-workspace.md#information-hier
 
 ## Compare a result with later evidence
 
-Choose **View result** below the original reply. To find the same Work later, enter a title, a phrase from the current goal or criteria, or a result filename in **Search Work**. This local search does not read file contents or chat history. For a supported text file, choose **Read in Decodex** to check the file against the recorded digest. Open **Source details** to inspect the reference.
+Choose **View result** below the original reply. To find the same task later, open **Search and filter Work**. Search by title, a phrase in the goal or criteria, or a result filename. This search reads local records. It does not read file contents or chat history.
 
-Choose **Discuss with owner** to continue in the owner's chat. Check the message before sending. An existing draft stays in place. If the owner prepares feedback, select **Review feedback** below the reply. Check the result, observation date, finding and source. Edit the draft if necessary and choose **Save feedback**. **View saved feedback** reopens the record. A message alone does not save feedback.
+For a single accepted text reply from the owner, the first view shows the complete original message when available. **Details** contains the acceptance summary, the original request and the sources. A saved summary is marked if Decodex cannot display the original. For a file delivery, select the filename to read supported text after a digest check. Expand **Subagent contributions** to see the checks behind the result.
+
+Choose **Continue in chat** to continue in the owner's chat. Check the message before sending. An existing draft stays in place. If the owner prepares feedback, select **Review feedback** below the reply. Check the result, observation date, finding and source. Edit the draft if necessary and choose **Save feedback**. **View saved feedback** reopens the record. A message alone does not save feedback.
 
 On the accepted result, choose **Plan review…**. Enter an expected outcome and date. For example, compare checked-in attendees with registrations for the same event. A due review appears under **Review due** in Work. No Agent starts automatically. You can cancel a planned review without deleting the delivery.
 
@@ -157,11 +161,13 @@ Choose **Compare outcome…** and record the observation date, finding and sourc
 | The check-in report is unavailable. | **Missing evidence** |
 | The report includes walk-ins and does not distinguish registrations. | **Not comparable** |
 
-Use a date on or before today. Include a source except for **Missing evidence** or a preference. To record a finding without a scheduled comparison, choose **Add feedback…**. Keep **Observed outcome** for a measurement. Select a correction if the original fact was wrong. A preference stays with the result. You can copy it into a later request.
+Use a date on or before today. Include a source except for **Missing evidence** or a preference. To record a finding without a scheduled comparison, choose **Add feedback…**. Keep **Observed outcome** for a measurement. Select a correction if the original fact was wrong. A preference stays with the result.
+
+For example, a teacher asks for a familiar object beside each measurement. Select **Review feedback** and check the proposed preference. Choose **Save feedback**. Under **Saved preference**, choose **Use in new Work…**. The new draft has a blank goal and editable completion criteria for the same owner and project. Enter a new task, such as a paper airplane question. Check that the answer explains 12 meters as 24 floor tiles of 50 centimeters each. The old file and acceptance record stay intact.
 
 ## Test a change on a new case
 
-1. In **Review history**, find the observation that prompted the change. Select **Test a change…**. Name a fresh case and specify what it covers. Record both methods and predictions before you see the outcome. Use one criterion and choose **Save comparison plan**.
+1. Open the observation that prompted the change. Use **Earlier feedback** for an older observation. Select **Test a change…**. Name a fresh case and specify what it covers. Record both methods and predictions before you see the outcome. Use one criterion and choose **Save comparison plan**.
 2. For example, one method predicts 18% growth and the other predicts 11%. Compare the absolute error in percentage points for the same period and product. A later filing that reports 10% gives errors of 8 and 1 points.
 3. Select the due comparison in the right sidebar, or open **Record comparison…** in Work. **Show original evidence** reveals the earlier result. Record the date, finding and source. If the evidence is missing or incomparable, leave the decision open.
 4. Decide whether to keep the change, limit its use or retire it. For **Limit its use**, enter the narrower scope in **Use only for**. You can also decide later. Select **Save comparison**. This preserves the original acceptance and does not change Agent instructions.
@@ -171,10 +177,10 @@ Use a date on or before today. Include a source except for **Missing evidence** 
 
 Use a saved method when the new case falls within its scope. For example, a correction to a tide chart may apply only to stations with a published UTC offset.
 
-1. Open the comparison in **Review history** and select **Use in new Work…**. You can also start with **New Work…**. Select the same project and owner. When a method is available, choose **Use a saved method** and select the original goal by title and date.
+1. Open the comparison on the original result and select **Use in new Work…**. You can also start with **New Work…**. Select the same project and owner. When a method is available, choose **Use a saved method** and select the original goal by title and date.
 2. Read the scope. Expand **Previous example** to check the earlier prediction and its source. The form suggests the criterion. Enter the new goal and adjust the criterion as needed. The old prediction stays in the example.
 3. To drop the reference, select **Remove method**. Changing the owner or project also removes the reference. The form clears an unchanged suggestion and keeps a criterion that you edited.
-4. Select **Save Work** for a local record or **Save and start** to assign the new goal. Under **Method**, use **Open original Work** to check the earlier review. A contributor who receives the new criteria gets no access to the old case through this reference.
+4. Select **Save Work** for a local record or **Save and start** to assign the new goal. Under **Method used**, use **Open original Work** to check the earlier review. A contributor who receives the new criteria gets no access to the old case through this reference.
 
 The picker shows up to eight recent choices for that owner and project. A narrower decision replaces the previous scope. Retiring the change removes the suggestion. A new correction, a missed expectation or revised requirements can also withdraw it. The service checks eligibility again when you save. Earlier goals retain their original reference.
 

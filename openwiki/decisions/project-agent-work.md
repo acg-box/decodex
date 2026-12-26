@@ -5,7 +5,7 @@ description: "Accepted architecture, shared English vocabulary, minimum Work and
 tags: ["decodex", "architecture", "agents", "contracts", "guardian"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T05:23:32.217Z
+    at: 2026-12-26T07:02:35.558Z
 sources:
   - id: openwiki-source-9f74f8cc21d2fa33e52b5171
     resource: repo://apps/decodex-cli/src/agent/work.rs
@@ -125,7 +125,7 @@ sources:
     resource: repo://database/src/works/tests/reply.rs
   - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
     resource: repo://database/src/works/tests/wakes.rs
-generated: { by: "codex", at: "2026-12-26T05:23:32.217Z" }
+generated: { by: "codex", at: "2026-12-26T07:02:35.558Z" }
 ---
 
 # Project, Agent and Work contract
@@ -359,7 +359,9 @@ Ordinary input retains its native context and tool set. A newer local tool revis
 
 A Project association is business scope. A native conversation still has one actual execution directory, Project and permission boundary. Work association does not switch them. **Put on hold** blocks new assignments, watched checks and completion. Running tasks can still return Results. Use native controls for actions, Goals and children already running. **Release hold** preserves any separate blocker.
 
-**New Work…** can prepare the local Assistant on first use. **Save Work** stores the goal. **Save and start** also queues it. An eligible assignment can establish the first native connection without a separate chat message. It keeps its original application authority. A scheduled check alone cannot take this path.
+A Work request can prepare the local Assistant on first use. **Start** and **Save and start** queue a new assignment. **Save Work** stores the goal without assigning it. An eligible assignment can establish the first native connection without a separate chat message. It keeps its original application authority. A scheduled check alone cannot take this path.
+
+For a saved standalone goal, **Start task** assigns the existing requirements once. Only the user can authorize it. Check the owner, project, required inputs, hold state, current revision and any selected method in the write transaction. A plan keeps its own start decision. This prevents a second click or a stale page from sending an obsolete request.
 
 **Plan a workflow…** opens an editable request. The proposal grants no assignment authority. Select **Review plan** below the reply or in Work. The user can dismiss the proposal, save it or start eligible assignments. Check the Project again before starting. Required inputs and holds still apply. A saved plan stays accessible from its original reply.
 

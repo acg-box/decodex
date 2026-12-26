@@ -5,12 +5,22 @@ title: "Approvals and native request ownership"
 description: "Complete request evidence, native child ownership, Guardian observations and explicit decisions."
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T14:37:43.541Z
+    at: 2026-12-26T07:02:35.558Z
 sources:
+  - id: openwiki-source-10d75baaa70fb73da48a3517
+    resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
+    resource: repo://apps/decodex-client/src/composer.rs
   - id: openwiki-source-02d3ae9f81df3d07c13f659c
     resource: repo://apps/decodex-client/src/composer/creation_defaults.rs
   - id: openwiki-source-85bda217d74cf8d41aad24cc
     resource: repo://apps/decodex-client/src/composer/options.rs
+  - id: openwiki-source-66b800d93c5373e8e2dd2b23
+    resource: repo://apps/decodex-client/src/requests.rs
+  - id: openwiki-source-c4be380216954ee5555c7ba3
+    resource: repo://apps/decodex-client/src/requests/approvals.rs
+  - id: openwiki-source-e3755e6113e0bf0d940de34a
+    resource: repo://apps/decodex-client/src/requests/tests.rs
   - id: openwiki-source-db677a1a49d79aa582cd4f1f
     resource: repo://apps/decodex-client/src/settings/agents.rs
   - id: openwiki-source-213a313c7b1a4ae120f9a3fb
@@ -37,7 +47,7 @@ sources:
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-d1279ad243eb550afec4d0e6
     resource: repo://database/src/guardian_settings.rs
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-26T07:02:35.558Z" }
 ---
 
 # Approvals and native request ownership
@@ -49,6 +59,14 @@ The implemented [Assistant lifecycle](../decisions/assistant-lifecycle.md) prese
 Codex enforces native permissions, tool policy and provider execution. Decodex presents complete evidence and sends an explicit decision for the current request. A rendered panel, saved setting or Guardian observation is not execution permission.
 
 Native child requests resolve through verified thread-spawn ancestry to the local owner. The resolver bounds traversal and rejects cycles or mismatched parents. A fork alone does not establish child authority, and inspecting a child does not grant it local manager-tool authority.
+
+## Respond in the composer
+
+A pending command, permission request or question uses the input area of its conversation. It keeps the user's message draft. Check the reason and open **Command** to inspect or copy the exact command. Keep the decision buttons in reach while the command scrolls. Use the decisions that Codex offers for that request.
+
+A local command can start collapsed if it has one short reason and a choice to allow it once. Open the details first for terminal input, a remote environment, extra permissions, a network approval or unfamiliar decisions. An empty or multiline reason also opens the details. The reason describes the request. It does not change the command or prove that it is safe.
+
+When the request leaves the pending list, clear its details even if the same turn continues. Ignore a late response for that request. This keeps old controls out of the next decision.
 
 ## Complete evidence before a decision
 

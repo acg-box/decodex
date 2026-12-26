@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T05:23:32.217Z
+    at: 2026-12-26T07:17:52.111Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -215,7 +215,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-26T05:23:32.217Z" }
+generated: { by: "codex", at: "2026-12-26T07:17:52.111Z" }
 ---
 
 # Conversation input, history and recovery
@@ -302,7 +302,7 @@ The [qualification record](../testing/upstream-acceptance-boundaries.md#provider
 
 ## Filter existing lists by status
 
-Use the Work list filters and search to narrow visible outcomes. A Work status describes the outcome. It does not describe whether a conversation is running.
+Choose **Search and filter Work** in the list to narrow visible outcomes. A Work status describes the outcome. It does not describe whether a conversation is running.
 
 Filtering leaves the underlying records and dispatch state unchanged.
 
