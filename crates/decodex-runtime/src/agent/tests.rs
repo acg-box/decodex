@@ -3471,6 +3471,31 @@ async fn native_request_resolution_requires_exact_thread_and_request_identity() 
 }
 
 #[tokio::test]
+async fn withheld_questions_stay_out_of_live_and_recovered_inboxes() {
+	let (mut coordinator, _sent, _directory) = fixture().await;
+	coordinator.start_agent("agent", "Coordinate").await.unwrap();
+	let hidden = serde_json::json!({
+		"type":"agentMessage","delivery":"async","id":"hidden","text":"Withheld question",
+		"questions":[{"title":"Choose","options":["A","B"]}],"moderation":{"moderated":true}
+	});
+	coordinator
+		.handle_event(ServerEvent::Notification {
+			method: "item/completed".into(),
+			params: serde_json::json!({"threadId":"opaque thread/1","turnId":"opaque turn/1","item":hidden}),
+		})
+		.await
+		.unwrap();
+	assert!(coordinator.store.read_agent_async_questions("agent".into()).await.unwrap().is_empty());
+	let mut projection = Projection::default();
+	projection.observe("opaque thread/1", "opaque turn/1", &hidden).unwrap();
+	assert!(projection.questions.is_empty());
+	let turn = serde_json::json!({"items":[hidden]});
+	let (messages, _) = result_messages::collect(Some(&turn));
+	assert_eq!(messages[0]["text"], "");
+	assert!(messages[0].get("questions").is_none());
+}
+
+#[tokio::test]
 async fn async_question_answers_survive_replay_and_reopening_without_waking_work() {
 	let (mut coordinator, mut sent, directory) = fixture().await;
 

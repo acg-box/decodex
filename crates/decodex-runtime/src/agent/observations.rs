@@ -392,8 +392,7 @@ impl AgentCoordinator {
 		if method != "thread/tokenUsage/updated"
 			&& !(method == "item/completed"
 				&& (params["item"]["type"] == "contextCompaction"
-					|| (params["item"]["type"] == "agentMessage"
-						&& params["item"]["delivery"] == "async")))
+					|| public_async_message(&params["item"])))
 		{
 			return Ok(());
 		}
@@ -473,10 +472,7 @@ impl AgentCoordinator {
 
 				("token_usage", identity, value)
 			},
-			"item/completed"
-				if params["item"]["type"] == "agentMessage"
-					&& params["item"]["delivery"] == "async" =>
-			{
+			"item/completed" if public_async_message(&params["item"]) => {
 				let item_id = agent::exact(params, "/item/id")?;
 				let (messages, truncated) =
 					result_messages::collect(Some(&serde_json::json!({"items":[params["item"]]})));
@@ -559,7 +555,7 @@ impl AgentCoordinator {
 		item: &Value,
 		live: bool,
 	) -> Result<(), AgentError> {
-		if item["type"] == "agentMessage" && item["delivery"] == "async" {
+		if public_async_message(item) {
 			if let (Some(item_id), Ok(questions)) =
 				(item["id"].as_str(), decodex_protocol::project_agent_async_questions(item))
 				&& !questions.is_empty()
@@ -651,6 +647,12 @@ pub(crate) fn usage_text(value: &Value) -> Option<String> {
 	}
 
 	Some(text)
+}
+
+pub(super) fn public_async_message(item: &Value) -> bool {
+	item["type"] == "agentMessage"
+		&& item["delivery"] == "async"
+		&& app_server_client::answer_is_visible(&item["moderation"])
 }
 
 pub(super) fn retires_async_questions(item: &Value) -> bool {

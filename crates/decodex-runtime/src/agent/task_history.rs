@@ -9,7 +9,7 @@ use serde_json::Value;
 use tokio::time;
 
 use crate::agent::{self, AgentCoordinator, AgentError, AgentWorkItem};
-use decodex_codex::app_server_client::AppServerClient;
+use decodex_codex::app_server_client::{AppServerClient, answer_is_visible};
 use decodex_database::SqliteStore;
 
 const PAGE_SIZE: usize = 20;
@@ -261,6 +261,7 @@ fn summarize_turn(turn: &Value, outputs: bool) -> Value {
 fn summarize_item(item: &Value, outputs: bool) -> Value {
 	let mut result = serde_json::json!({});
 	let mut truncated = false;
+	let withheld = item["type"] == "agentMessage" && !answer_is_visible(&item["moderation"]);
 
 	for field in [
 		"id",
@@ -286,6 +287,9 @@ fn summarize_item(item: &Value, outputs: bool) -> Value {
 		"agentPath",
 		"review",
 	] {
+		if (withheld && field == "text") || (item["type"] == "reasoning" && field == "content") {
+			continue;
+		}
 		if let Some(value) = item.get(field) {
 			// User content contains attachment references; never inline media bytes.
 			result[field] = bounded(value, 0, &mut truncated);
@@ -411,6 +415,23 @@ fn project_page(
 #[cfg(test)]
 mod tests {
 	use crate::agent::task_history::{self};
+
+	#[test]
+	fn work_history_keeps_public_summaries_and_omits_withheld_text_even_with_outputs() {
+		let turn = serde_json::json!({"id":"turn","items":[
+			{"id":"hidden","type":"agentMessage","text":"hidden body","moderation":{"moderated":true}},
+			{"id":"summary","type":"reasoning","content":["private reasoning"],"summary":["Reviewing sources"]},
+			{"id":"public","type":"agentMessage","text":"Public reply"}
+		]});
+		for outputs in [false, true] {
+			let result = task_history::summarize_turn(&turn, outputs);
+			assert_eq!(result["items"][0]["id"], "hidden");
+			assert!(!result.to_string().contains("hidden body"));
+			assert!(!result.to_string().contains("private reasoning"));
+			assert_eq!(result["items"][1]["summary"][0], "Reviewing sources");
+			assert_eq!(result["items"][2]["text"], "Public reply");
+		}
+	}
 
 	#[test]
 	fn summary_reports_omitted_items_and_unicode_truncation() {

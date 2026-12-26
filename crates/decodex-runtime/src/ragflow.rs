@@ -5,7 +5,7 @@ use reqwest::{Client, Method, Url, redirect::Policy};
 use serde_json::Value;
 
 use crate::agent::{self, AgentError};
-use decodex_codex::app_server_client::AppServerClient;
+use decodex_codex::app_server_client::{AppServerClient, assistant_text};
 use decodex_components::{ComponentStore, ragflow};
 use decodex_core::assistant::{MemoryImportStatus, RagflowConnection};
 use decodex_database::SqliteStore;
@@ -369,7 +369,7 @@ fn memory_exchange(items: &Value) -> Result<Option<(String, String)>, AgentError
 			}
 		} else if item["type"] == "agentMessage"
 			&& (item["phase"].is_null() || item["phase"] == "final_answer")
-			&& let Some(text) = item["text"].as_str()
+			&& let Some(text) = assistant_text(item).filter(|text| !text.trim().is_empty())
 		{
 			output.push(text);
 		}
@@ -479,6 +479,13 @@ mod tests {
 				"I will keep work updates brief.".into()
 			))
 		);
+
+		let mut hidden = dialogue.clone();
+
+		hidden[4]["moderation"] =
+			serde_json::json!({"moderated":true,"display":{"version":1,"mode":"hide"}});
+
+		assert!(ragflow::memory_exchange(&hidden).unwrap().is_none());
 
 		for (index, field) in [(0, "content"), (4, "text")] {
 			let mut sensitive = dialogue.clone();

@@ -8,6 +8,15 @@ use decodex_core::work::{
 	InputEvidence, InputState, KeptResponse, ResultSource, WorkCommand, WorkQuery, WorkResult,
 };
 
+/// Contribution previews and delivery checks read the same public text.
+fn output_text(item: &Value) -> Option<&str> {
+	match item["type"].as_str()? {
+		"agentMessage" => crate::agent_message_history::assistant_text(item),
+		"plan" => item["text"].as_str(),
+		_ => None,
+	}
+}
+
 pub(super) fn list_query(args: &Value) -> Result<WorkQuery, AgentError> {
 	match args.get("query") {
 		None => Ok(WorkQuery::default()),
@@ -627,7 +636,11 @@ impl AgentCoordinator {
 					)
 				)
 			}) {
-				outputs.push(serde_json::json!({"threadId":child,"turnId":turn["id"],"itemId":item["id"],"kind":item["type"],"status":turn["status"],"text":item["text"].as_str().map(|s|s.chars().take(4_096).collect::<String>())}));
+				let text = output_text(item).map(|s| s.chars().take(4_096).collect::<String>());
+				outputs.push(
+					serde_json::json!({"threadId":child,"turnId":turn["id"],"itemId":item["id"],
+					"kind":item["type"],"status":turn["status"],"text":text}),
+				);
 			}
 		}
 

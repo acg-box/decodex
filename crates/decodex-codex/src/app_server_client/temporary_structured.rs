@@ -7,7 +7,7 @@ use tokio::{
 	time,
 };
 
-use crate::app_server_client::{AppServerClient, ClientError, ServerEvent};
+use crate::app_server_client::{AppServerClient, ClientError, ServerEvent, assistant_text};
 
 const DEADLINE: Duration = Duration::from_secs(30);
 const MAX_RESPONSE: usize = 8 * 1_024;
@@ -237,13 +237,15 @@ async fn collect(
 					&& params["turnId"] == turn
 					&& params["item"]["type"] == "agentMessage"
 				{
-					let text = params["item"]["text"].as_str().ok_or(ClientError::InvalidFrame)?;
+					let text = assistant_text(&params["item"]).ok_or(ClientError::InvalidFrame)?;
 
 					if text.len() > MAX_RESPONSE {
 						return Err(ClientError::FrameTooLarge);
 					}
 
-					output = Some(text.to_owned());
+					// A withheld item supersedes any earlier draft. A later public result
+					// can still arrive before turn/completed.
+					output = (!text.is_empty()).then(|| text.to_owned());
 				} else if method == "turn/completed" && params["turn"]["id"] == turn {
 					return if params["turn"]["status"] == "completed" {
 						output.ok_or(ClientError::InvalidFrame)

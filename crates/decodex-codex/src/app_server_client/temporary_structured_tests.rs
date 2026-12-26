@@ -132,6 +132,37 @@ async fn collector_keeps_latest_exact_turn_and_rejects_incomplete_or_oversized_r
 }
 
 #[tokio::test]
+async fn a_withheld_final_answer_cannot_supply_a_structured_result() {
+	let (tx, mut rx) = mpsc::channel(3);
+	let mut hidden = message("thread", "turn", "withheld");
+	let ServerEvent::Notification { params, .. } = &mut hidden else { unreachable!() };
+
+	params["item"]["moderation"] = serde_json::json!({"moderated":true});
+
+	for event in
+		[message("thread", "turn", "earlier"), hidden, completed("thread", "turn", "completed")]
+	{
+		tx.send(event).await.unwrap();
+	}
+
+	assert!(temporary_structured::collect(&mut rx, "thread", "turn").await.is_err());
+}
+
+#[tokio::test]
+async fn a_public_final_result_can_follow_a_withheld_intermediate_message() {
+	let (tx, mut rx) = mpsc::channel(3);
+	let mut hidden = message("thread", "turn", "withheld");
+	let ServerEvent::Notification { params, .. } = &mut hidden else { unreachable!() };
+	params["item"]["moderation"] = serde_json::json!({"moderated":true});
+	for event in
+		[hidden, message("thread", "turn", "final"), completed("thread", "turn", "completed")]
+	{
+		tx.send(event).await.unwrap();
+	}
+	assert_eq!(temporary_structured::collect(&mut rx, "thread", "turn").await.unwrap(), "final");
+}
+
+#[tokio::test]
 async fn cancellation_waits_for_turn_identity_then_interrupts_and_detaches() {
 	let (local, remote) = io::duplex(16_384);
 	let (read, write) = io::split(local);

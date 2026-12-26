@@ -68,7 +68,7 @@ pub use self::{
 		NativeGoalUpdate, NativeThreadGoal, NativeThreadGoalStatus, is_goal_attachment_write,
 		is_native_goal_update,
 	},
-	history::{HISTORY_ITEM_PAGE_SIZE, ThreadMessageItems},
+	history::{HISTORY_ITEM_PAGE_SIZE, ThreadMessageItems, answer_is_visible, assistant_text},
 	history_item::is_thread_image_read,
 	hooks::{HookSettingsChange, HookSettingsReview, HookSettingsWrite, is_hook_settings_write},
 	initialize::InitializeCapabilities,
