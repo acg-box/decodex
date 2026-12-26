@@ -5,8 +5,12 @@ use decodex_protocol::{
 	AgentDispatchStateDto as Dispatch, AgentHistoryResult, AgentLiveMessageDto,
 	AgentLiveMessageKind, AgentRequestResult, AgentTimelineContent as Content, AgentTimelinePage,
 };
-use nsh_core::prelude::{Memo, computed};
-use std::{cell::RefCell, rc::Rc, time::Instant};
+use nsh_core::prelude::{Memo, computed, effect, set_timeout, signal};
+use std::{
+	cell::RefCell,
+	rc::Rc,
+	time::{Duration, Instant},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Status {
@@ -87,6 +91,15 @@ pub(super) fn status(
 	source: Memo<Current>,
 ) -> Memo<Option<Status>> {
 	let clock = RefCell::new(None);
+	let slow_start = signal(false);
+	effect(move || {
+		slow_start.set(false);
+		if matches!(source.get(), Some((None, Dispatch::Dispatching, None))) {
+			// The native thread can be waiting on system UI before it accepts any input.
+			// The source owns this timeout. A thread acknowledgement cancels it.
+			set_timeout(Duration::from_secs(10), move || slow_start.set(true));
+		}
+	});
 	computed(move || {
 		let (thread, dispatch, active) = source.get()?;
 		let (action, label) = match dispatch {
@@ -94,7 +107,12 @@ pub(super) fn status(
 				clock.take();
 				return None;
 			},
+			Dispatch::Dispatching if thread.is_none() && slow_start.get() =>
+				(State::Waiting, "Waiting for Codex. Check for a macOS permission prompt."),
+			Dispatch::Dispatching if thread.is_none() => (State::Working, "Starting Codex…"),
 			Dispatch::Dispatching => (State::Working, "Sending…"),
+			Dispatch::Unknown if thread.is_none() && active.is_none() =>
+				(State::Attention, "Codex did not finish starting."),
 			Dispatch::Unknown => (
 				State::Attention,
 				"Delivery is unconfirmed. Check the conversation before resending.",

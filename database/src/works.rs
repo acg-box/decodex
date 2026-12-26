@@ -1,4 +1,5 @@
 //! Durable Work ownership. Transactions fence requirements, requests and assessments.
+mod chat;
 mod collaboration;
 mod commands;
 pub(crate) mod delivery;
@@ -154,6 +155,9 @@ impl SqliteStore {
                 tx.execute("INSERT INTO work_acceptances(work_id,requirements_id,command_id,by_user,accepted_at_micros)
                     VALUES(?1,?2,?3,?4,?5)",rusqlite::params![work,requirements,command_id,user_authority,crate::unix_micros()?])
                     .map_err(crate::error::sqlite_error)?;
+				if !user_authority {
+					chat::link(&tx, &actor, &work, &command_id, None)?;
+				}
             }
 			tx.commit().map_err(crate::error::sqlite_error)?;
 

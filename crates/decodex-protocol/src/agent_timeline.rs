@@ -196,6 +196,9 @@ pub enum AgentTimelineContent {
 		usage_summary: Option<String>,
 		/// Compact token counts for this exact turn.
 		usage: Option<AgentTurnUsageDto>,
+		/// Local Work receipts attached to this exact native turn.
+		#[serde(default, skip_serializing_if = "Vec::is_empty")]
+		work_links: Vec<decodex_core::work::WorkTurnLink>,
 		/// Local observations, absent for unobserved or recovered turns.
 		#[serde(default, skip_serializing_if = "Option::is_none")]
 		timing: Option<AgentTurnTimingDto>,

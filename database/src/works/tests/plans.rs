@@ -3,7 +3,7 @@ use decodex_core::work::{
 	InputState, PlanChoice, PlanStep, WorkMapQuery, WorkNoticeKind, WorkPlan, WorkScope,
 };
 
-fn example() -> WorkPlan {
+pub(super) fn example() -> WorkPlan {
 	let step = |key: &str, needs: &[&str]| PlanStep {
 		key: key.into(),
 		title: key.into(),

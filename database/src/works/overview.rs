@@ -321,19 +321,30 @@ pub(super) fn page(
 			plan
 		])
 		.map_err(error::sqlite_error)?;
-	collect_page(&mut rows, query)
+	collect_page(&mut rows, query, matches!(viewer, Viewer::User).then_some(c))
 }
 
-fn collect_page(rows: &mut rusqlite::Rows<'_>, query: &WorkQuery) -> Result<WorkPage, StoreError> {
+fn collect_page(
+	rows: &mut rusqlite::Rows<'_>,
+	query: &WorkQuery,
+	local: Option<&Connection>,
+) -> Result<WorkPage, StoreError> {
 	let mut page = WorkPage::default();
 	let mut started = query.after.is_none();
 	let search = query.search.trim().to_lowercase();
 	// Fold Unicode titles in Rust. SQLite's built-in lower() covers ASCII only.
 	// Stop after one extra authorized match, before loading any evidence bodies.
 	while let Some(row) = rows.next().map_err(error::sqlite_error)? {
-		let card = card(row)?;
-		if !query.filter.matches(&card) || !card.matches_search(&search) {
+		let mut card = card(row)?;
+		if !query.filter.matches(&card) {
 			continue;
+		}
+		if !card.matches_search(&search) {
+			let Some(c) = local else { continue };
+			card.search_excerpt = search_details(c, &card, &search)?;
+			if card.search_excerpt.is_none() {
+				continue;
+			}
 		}
 		if !started {
 			started = query.after.as_ref() == Some(&card.id);
@@ -349,6 +360,50 @@ fn collect_page(rows: &mut rusqlite::Rows<'_>, query: &WorkQuery) -> Result<Work
 		return Err(invalid("Work list changed. Start with the first page."));
 	}
 	Ok(page)
+}
+
+// Search only saved metadata for an explicit local query. No files or conversation
+// transcripts are opened, and an Agent cannot probe a shared goal through searches.
+fn search_details(
+	c: &Connection,
+	card: &WorkCard,
+	search: &str,
+) -> Result<Option<String>, StoreError> {
+	let mut stmt = c.prepare_cached(
+		"SELECT goal,criteria,NULL FROM work_requirements WHERE work_id=?1 AND id=?2
+		 UNION ALL SELECT NULL,NULL,json_extract(r.record_json,'$.source.path')
+		 FROM work_results r WHERE r.work_id=?1 AND (r.requirements_id=?2 OR EXISTS(
+			SELECT 1 FROM work_result_reuse u WHERE u.work_id=?1 AND u.requirements_id=?2 AND u.result_id=r.id
+		 ))"
+	).map_err(error::sqlite_error)?;
+	let mut rows =
+		stmt.query(params![card.id, card.requirements_id]).map_err(error::sqlite_error)?;
+	while let Some(row) = rows.next().map_err(error::sqlite_error)? {
+		for i in 0..3 {
+			let Some(raw) = row.get::<_, Option<String>>(i).map_err(error::sqlite_error)? else {
+				continue;
+			};
+			let text = if i == 2 {
+				std::path::Path::new(&raw).file_name().and_then(|s| s.to_str()).unwrap_or_default()
+			} else {
+				&raw
+			};
+			let lower = text.to_lowercase();
+			let Some(index) = lower.find(search) else { continue };
+			let start = lower.ceil_char_boundary(index.saturating_sub(54));
+			let end = lower.floor_char_boundary((index + search.len() + 78).min(lower.len()));
+			let hit = &lower[start..end];
+			// Unicode case folding can change byte offsets. Preserve the original where possible.
+			let shown = text.get(start..end).filter(|v| v.to_lowercase() == hit).unwrap_or(hit);
+			return Ok(Some(format!(
+				"{}{}{}",
+				if start == 0 { "" } else { "…" },
+				shown,
+				if end == lower.len() { "" } else { "…" }
+			)));
+		}
+	}
+	Ok(None)
 }
 
 fn excerpt(text: Option<String>) -> Option<String> {
@@ -369,6 +424,7 @@ fn card(row: &rusqlite::Row<'_>) -> Result<WorkCard, StoreError> {
 		.transpose()?;
 	let saved = plan.as_ref().is_some_and(|p| !p.started);
 	Ok(WorkCard {
+		search_excerpt: None,
 		plan,
 		review_due_on: row.get(11).map_err(error::sqlite_error)?,
 		question: excerpt(row.get(10).map_err(error::sqlite_error)?),

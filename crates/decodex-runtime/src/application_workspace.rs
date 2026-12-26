@@ -148,6 +148,11 @@ impl ServiceApplication {
 fn offline(action: &AgentActionDto) -> AgentHostError {
 	AgentHostError::Rejected(match action {
 		AgentActionDto::ManageWork {
+			command: decodex_core::work::WorkCommand::Assign { .. },
+			..
+		} =>
+			"Work was not saved or started. Check Accounts and Components in Settings, then try again.",
+		AgentActionDto::ManageWork {
 			command:
 				decodex_core::work::WorkCommand::StartPlan { .. }
 				| decodex_core::work::WorkCommand::ResolvePlan {

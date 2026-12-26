@@ -51,7 +51,7 @@ pub(in crate::work) fn entry(client: Client) -> impl IntoElement {
 		move || primary("Review plan", move || open(client, None)),
 	)
 	.otherwise(move || {
-		action("Plan with Assistant…", move || client.plan_with_assistant())
+		action("Plan a workflow…", move || client.plan_with_assistant())
 			.disabled(move || client.busy.get())
 	})
 }

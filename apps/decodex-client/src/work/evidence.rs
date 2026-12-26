@@ -105,11 +105,12 @@ fn contents(
 	disclosure: super::inputs::Disclosure,
 ) -> View {
 	let owner = work.owner_agent_id.clone();
+	let title = work.title.clone();
 	let snapshot = client.snapshot.get_untracked();
 	let display =
 		|id: &str| snapshot.as_ref().map_or_else(|| id.to_owned(), |s| owner_label(s, id));
 	let mut controls =
-		actions().child(action("Discuss with owner", move || client.open(owner.clone())));
+		actions().child(action("Discuss with owner", move || client.discuss_work(&owner, &title)));
 	let mut page = view()
 		.gap(px(8.))
 		.child(heading(format!(
@@ -297,16 +298,16 @@ fn result_view(client: Client, result: &WorkResult, contributor: String) -> View
 	}
 	let mut panel = view()
 		.gap(px(5.))
-		.child(body(&result.summary).selectable(true))
+		.child(crate::timeline::response(&result.summary))
 		.child(note(format!("From {contributor}")))
 		.when(!result.limits.is_empty(), |v| {
 			v.child(note(format!("Limits: {}", result.limits)).selectable(true))
-		})
-		.child(assessment::identities("Source details", ids));
+		});
 	match &result.source {
 		ResultSource::Artifact { path, sha256 } =>
-			panel.child(files::reference(client, path, Some(sha256))),
+			panel.child(files::artifact(client, path, sha256, ids)),
 		ResultSource::NativeItem { thread_id, turn_id, item_id } => {
+			panel = panel.child(assessment::identities("Source details", ids));
 			let agent = result.agent_id.clone();
 			let work = client
 				.snapshot

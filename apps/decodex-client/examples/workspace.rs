@@ -473,6 +473,7 @@ fn exchange(turn: &str, prompt: &str, reply: &str) -> Vec<AgentTimelineContent> 
 			completed_at_micros: None,
 			duration_ms: Some(3248),
 			usage_summary: None,
+			work_links: Vec::new(),
 			usage: None,
 			timing: None,
 			error: None,

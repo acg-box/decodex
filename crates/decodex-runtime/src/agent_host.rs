@@ -1716,10 +1716,16 @@ impl AgentHost {
 
 						self.recaps.note_input(&request.action);
 
+						let first_assignment = active.is_none() && matches!(&request.action,
+							AgentActionDto::ManageWork { command, .. } if crate::work_portfolio::starts_work(command));
 						let outcome = self.handle(request.key,request.action,&mut active).await;
+						let connect = first_assignment && outcome.is_ok();
 						let _ = request.reply.send(outcome);
 
-						if !suppress_wake && let Some((root,agent,_)) = active.as_mut() {
+						if connect {
+							// Restore dispatches the same persisted inbox, including on restart.
+							active = self.restore().await;
+						} else if !suppress_wake && let Some((root,agent,_)) = active.as_mut() {
 							self.record_delivery(root, agent.wake_pending().await).await;
 						}
 					},
@@ -2708,7 +2714,7 @@ impl AgentHost {
 			AgentActionDto::Send { root_id, text } =>
 				self.accept_message(&root_id, &text, &key, input_options.as_ref(), active).await,
 			AgentActionDto::RetryInput { work_id, thread_id, event_id } =>
-				self.retry_input(work_id.as_str(), thread_id.as_str(), event_id, active).await,
+				self.retry_input((&work_id, thread_id.as_ref()), event_id, active).await,
 			AgentActionDto::Interrupt { work_id, turn_id } =>
 				Self::interrupt_action(work_id.as_str(), turn_id.as_str(), active).await,
 
@@ -2795,13 +2801,13 @@ impl AgentHost {
 
 	async fn retry_input(
 		&self,
-		work: &str,
-		thread: &str,
+		(work, thread): (&EntityId, Option<&WireText>),
 		event_id: i64,
 		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
 	) -> Result<String, AgentHostError> {
+		let work = work.as_str();
 		self.store
-			.retry_agent_input(work.into(), thread.into(), event_id)
+			.retry_agent_input(work.into(), thread.map(|id| id.as_str().to_owned()), event_id)
 			.await
 			.map_err(|_| "This message cannot be retried. Refresh its delivery status.")?;
 

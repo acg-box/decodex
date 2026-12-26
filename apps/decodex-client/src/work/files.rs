@@ -104,26 +104,57 @@ pub(super) fn reference(client: Client, reference: &str, digest: Option<&str>) -
 		})));
 	}
 
+	let Some(file) = local_path(reference) else { return panel };
+	panel.child(file_actions(client, file, digest))
+}
+
+fn local_path(reference: &str) -> Option<PathBuf> {
 	// Work artifact paths are stored as filesystem paths, not URL-encoded links.
 	let file = PathBuf::from(reference);
-	if !file.is_absolute()
-		|| reference.starts_with("//")
-		|| reference.chars().any(char::is_control)
-		|| file.components().any(|part| part == Component::ParentDir)
-	{
-		return panel;
-	}
+	(file.is_absolute()
+		&& !reference.starts_with("//")
+		&& !reference.chars().any(char::is_control)
+		&& !file.components().any(|part| part == Component::ParentDir))
+	.then_some(file)
+}
+
+pub(super) fn artifact(client: Client, path: &str, hash: &str, ids: String) -> View {
+	let Some(file) = local_path(path) else {
+		return reference(client, path, Some(hash))
+			.child(super::assessment::identities("Source details", ids));
+	};
+	let title = file.file_name().and_then(|s| s.to_str()).unwrap_or(path);
+	view()
+		.gap(px(4.))
+		.child(body(title).selectable(true))
+		.child(file_actions(client, file, Some(hash)))
+		.child(super::assessment::identities(
+			"Source details",
+			format!("{ids}\nFile: {path}\nSHA-256: {hash}"),
+		))
+}
+
+fn file_actions(client: Client, file: PathBuf, digest: Option<&str>) -> View {
 	let readable = document(&file);
 	let reader = use_context::<Reader>();
 	let reveal = file.clone();
-	let mut buttons = actions().child(action("Show in Finder", move || {
+	let finder = action("Show in Finder", move || {
 		let path = reveal.clone();
 		spawn(async move {
 			if reveal_path(path).await.is_err() {
 				client.error("Finder could not locate this file. Check its path.".into());
 			}
 		});
-	}));
+	});
+	// The local reader verifies the recorded bytes before displaying any text.
+	if readable && let (Some(reader), Some(digest)) = (reader, digest) {
+		let hash = digest.to_owned();
+		return actions()
+			.child(action("Read in Decodex", move || reader.show(file.clone(), Some(hash.clone()))))
+			.child(finder);
+	}
+	let panel = view().gap(px(4.));
+	let mut buttons = actions().child(finder);
 	let Some(verb) = readable.then_some("Read file").or_else(|| viewer::action(&file)) else {
 		return panel.child(buttons);
 	};
@@ -214,11 +245,11 @@ impl Reader {
 		dynamic(move || {
 			let report = self.0.get()?;
 			let close = move || self.0.set(None);
-			Some(dialog("Document", Dialog::Report, close, Self::page(client, report)))
+			Some(dialog("Document", Dialog::Report, close, self.page(client, report)))
 		})
 	}
 
-	fn page(client: Client, report: Report) -> View {
+	fn page(self, client: Client, report: Report) -> View {
 		let path = report.path.clone();
 		let plain = path.extension().is_some_and(|s| s.eq_ignore_ascii_case("txt"));
 		let title = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -278,14 +309,26 @@ impl Reader {
 				});
 			})))
 		});
-		view().size_full().min_h_0().min_w_0().pt(px(36.)).child(
-			crate::motion::scroll()
-				.test_id("document-viewport")
-				.flex_1()
-				.min_h_0()
-				.px(px(24.))
-				.child(reading),
-		)
+		view()
+			.size_full()
+			.min_h_0()
+			.min_w_0()
+			.child(view().h(px(36.)).px(px(10.)).flex_row().items_center().justify_end().child(
+				crate::workspace::tile(
+					"close",
+					"Close document",
+					|| false,
+					move || self.0.set(None),
+				),
+			))
+			.child(
+				crate::motion::scroll()
+					.test_id("document-viewport")
+					.flex_1()
+					.min_h_0()
+					.px(px(24.))
+					.child(reading),
+			)
 	}
 }
 

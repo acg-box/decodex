@@ -427,7 +427,7 @@ pub(super) fn identities(label: &'static str, data: String) -> View {
 	view()
 		.gap(px(4.))
 		.child(actions().child(dynamic(move || {
-			action(if open.get() { "Hide identifiers" } else { label }, move || {
+			action(if open.get() { "Hide details" } else { label }, move || {
 				open.update(|v| *v = !*v)
 			})
 		})))

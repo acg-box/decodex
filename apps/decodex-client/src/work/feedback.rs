@@ -8,13 +8,59 @@ use decodex_protocol::{
 	AgentActionDto, EntityId,
 	work::{
 		Comparison, FeedbackKind, ReviewPoint, SavedReviewPoint, Work, WorkAcceptance, WorkCommand,
-		WorkFeedback, WorkPortfolio,
+		WorkFeedback, WorkPortfolio, WorkTurnLink,
 	},
 };
 use nsh_core::prelude::{
 	ClipboardWrite, Element, FluentBuilder, ParentElement, Signal, Styled, View, px,
 	set_clipboard_text, signal, spawn, view, when,
 };
+
+pub(crate) fn turn_link(client: Client, link: WorkTurnLink) -> View {
+	let row = |title: String, button: nsh_core::prelude::View| {
+		view()
+			.flex_row()
+			.items_center()
+			.gap(px(8.))
+			.py(px(4.))
+			.child(button)
+			.child(note(title).number_of_lines(1).flex_1().min_w_0())
+	};
+	match link {
+		WorkTurnLink::Delivery { work_id, title, draft, feedback_saved } => {
+			let label = if feedback_saved {
+				"View saved feedback"
+			} else if draft.is_some() {
+				"Review feedback"
+			} else {
+				"View result"
+			};
+			row(
+				title,
+				view().child(action(label, move || {
+					client.feedback_draft.set(draft.as_deref().cloned());
+					super::open_work(client, work_id.clone());
+				})),
+			)
+		},
+		WorkTurnLink::Plan { plan_id, title, saved } =>
+			if saved {
+				row(
+					title,
+					view().child(action("View plan", move || {
+						super::overview::plans::visit(client, plan_id.clone())
+					})),
+				)
+			} else {
+				row(
+					title,
+					view().child(super::primary("Review plan", move || {
+						super::overview::plans::open_notification(client, plan_id.clone())
+					})),
+				)
+			},
+	}
+}
 
 #[derive(Clone)]
 struct Target {
@@ -82,6 +128,7 @@ pub(super) fn outcome(
 		FeedbackKind::Outcome { comparison, .. } => verdict(comparison),
 		FeedbackKind::Methods { result, .. } => methods::verdict(result),
 		FeedbackKind::Correction => "Factual correction",
+		FeedbackKind::Observation => "Observed outcome",
 		FeedbackKind::Preference => "Preference",
 	};
 	view()
@@ -157,6 +204,21 @@ pub(super) fn delivery(
 		.collect::<Vec<_>>();
 	if results.is_empty() {
 		return Some(panel);
+	}
+	if let Some(entry) = client.feedback_draft.get()
+		&& entry.work_id == w.id
+		&& &entry.requirements_id == revision
+		&& !p.feedback.iter().any(|f| f.id == entry.id)
+		&& let Some((target, summary)) = results.iter().find(|(t, _)| t.result == entry.result_id)
+	{
+		return Some(
+			panel
+				.child(heading("Review feedback"))
+				.child(note(summary).number_of_lines(2).selectable(true))
+				.child(editor::observation(client, target.clone(), None, Some(entry), move || {
+					client.feedback_draft.set(None)
+				})),
+		);
 	}
 	Some(panel.child(editor::start(client, results)))
 }

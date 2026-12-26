@@ -293,6 +293,7 @@ fn missing_folder(client: Client) -> Option<MissingChatFolder> {
 #[derive(Clone, PartialEq, Eq)]
 enum Block {
 	Archived,
+	RetryStart(EntityId, i64),
 	Folder(MissingChatFolder),
 	Provider(crate::prompt::ProviderChange),
 	ProviderUnavailable(String),
@@ -376,8 +377,24 @@ fn block(client: Client) -> Option<Block> {
 		});
 		return Some(Block::Notice(reason, detail));
 	}
-	(item.dispatch_state == AgentDispatchStateDto::Unknown)
-		.then_some(Block::Notice("Connection interrupted. Checking delivery…", None))
+	if item.dispatch_state != AgentDispatchStateDto::Unknown {
+		return None;
+	}
+	if item.codex_thread_id.is_none()
+		&& item.active_turn_id.is_none()
+		&& item.parent_goal_id.is_none()
+		&& matches!(
+			item.status,
+			decodex_protocol::AgentWorkStatusDto::Open | decodex_protocol::AgentWorkStatusDto::Wait
+		)
+		&& let Some(event) = snapshot.pending_events.iter().find(|event| {
+			event.work_item_id == work
+				&& event.event_kind == "user_message"
+				&& !event.delivery_claimed
+		}) {
+		return Some(Block::RetryStart(EntityId::new(work).ok()?, event.id));
+	}
+	Some(Block::Notice("Delivery is unconfirmed.", None))
 }
 
 fn account_guidance(detail: &str) -> Option<&'static str> {
@@ -423,6 +440,23 @@ pub(super) fn notice(client: Client) -> impl IntoElement {
 			},
 			Block::Archived => notice
 				.child(message("Restore this archived conversation to send a message.".into())),
+			Block::RetryStart(work_id, event_id) => notice
+				.flex_row()
+				.justify_center()
+				.child(message("Your message is still queued.".into()))
+				.child(
+					action("Try again")
+						.disabled(move || client.busy.get() || !client.connected.get())
+						.on_press(move || {
+							if current.get() == Some(Block::RetryStart(work_id.clone(), event_id)) {
+								client.action(AgentActionDto::RetryInput {
+									work_id: work_id.clone(),
+									thread_id: None,
+									event_id,
+								});
+							}
+						}),
+				),
 			Block::Provider(change) =>
 				notice.child(crate::prompt::fork_notice(client, Some(change))),
 			Block::InUse(..) => notice.child(crate::prompt::fork_notice(client, None)),
@@ -556,6 +590,34 @@ pub(super) fn projects(client: Client) -> impl IntoElement {
 #[cfg(test)]
 mod tests {
 	use super::{AgentHistoryResult, verified_empty};
+
+	#[test]
+	fn retry_start_requires_an_unbound_chat_and_a_pending_user_message() {
+		use super::{Block, block};
+		use decodex_protocol::{AgentDispatchStateDto, AgentPendingEventDto};
+		crate::client::tests::run(|client| {
+			let mut view = crate::client::tests::snapshot(&["new"]);
+			view.work_items[0].dispatch_state = AgentDispatchStateDto::Unknown;
+			view.pending_events.push(AgentPendingEventDto {
+				id: 19,
+				source_event_id: "message".into(),
+				work_item_id: "new".into(),
+				event_kind: "user_message".into(),
+				is_blocking: None,
+				created_at_micros: 1,
+				delivery_claimed: false,
+			});
+			client.selected.set(Some("new".into()));
+			client.snapshot.set(Some(view.clone().into()));
+			assert!(!matches!(block(client), Some(Block::RetryStart(..))));
+			view.work_items[0].codex_thread_id = None;
+			client.snapshot.set(Some(view.clone().into()));
+			assert!(matches!(block(client), Some(Block::RetryStart(_, 19))));
+			view.pending_events[0].delivery_claimed = true;
+			client.snapshot.set(Some(view.into()));
+			assert!(!matches!(block(client), Some(Block::RetryStart(..))));
+		});
+	}
 
 	#[test]
 	fn only_a_complete_empty_history_allows_an_existing_chat_to_show_the_welcome() {

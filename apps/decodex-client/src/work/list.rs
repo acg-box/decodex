@@ -129,8 +129,11 @@ fn work_list(
 			"No matching work."
 		} else if query.project_id.is_some() {
 			"No saved work in this project."
+		} else if snapshot.work_status.first(decodex_protocol::work::WorkNoticeKind::Plan).is_some()
+		{
+			"A plan is ready for review."
 		} else {
-			"No saved work yet."
+			"Start with a goal and what you want delivered."
 		}));
 	}
 	// Order project sections by their first result. A missing project name must not hide a Work.
@@ -189,6 +192,9 @@ fn work_list(
 												.font_weight(FontWeight::MEDIUM),
 										)
 										.child(note(format!("Owner: {owner}")))
+										.when_some(work.search_excerpt.as_ref(), |v, hit| {
+											v.child(note(hit).number_of_lines(2))
+										})
 										.when_some(work.review_due_on.as_ref(), |v, on| {
 											v.child(
 												note(format!("Review due {on}"))

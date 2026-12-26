@@ -163,6 +163,7 @@ fn the_team_view_names_the_unfinished_input_and_omits_an_unrelated_chat() {
 
 fn card(id: &str, next: WorkNext) -> WorkCard {
 	WorkCard {
+		search_excerpt: None,
 		plan: None,
 		id: id.into(),
 		title: id.into(),

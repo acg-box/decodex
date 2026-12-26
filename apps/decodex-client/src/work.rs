@@ -6,6 +6,7 @@ mod context;
 mod drafts;
 mod evidence;
 mod feedback;
+pub(crate) use feedback::turn_link;
 pub(crate) mod keep;
 mod list;
 pub(crate) mod overview;
@@ -433,7 +434,20 @@ fn portfolio(client: Client) -> View {
 							.child(overview::plans::entry(client))
 							.child(when(
 								move || keep::can_create(client),
-								move || action("New Work…", move || keep::create(client)),
+								move || {
+									dynamic(move || {
+										let create = move || keep::create(client);
+										if client.snapshot.with(|s| {
+											s.as_ref().is_some_and(|s| {
+												s.work_status.first(decodex_protocol::work::WorkNoticeKind::Plan).is_some()
+											})
+										}) {
+											action("New Work…", create)
+										} else {
+											primary("New Work…", create)
+										}
+									})
+								},
 							)),
 					)
 					.child(when(overview::mapping, move || overview::map_panel(client)).otherwise(

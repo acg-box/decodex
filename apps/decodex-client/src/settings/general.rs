@@ -406,18 +406,9 @@ fn window_tint() -> View {
 			.gap(px(12.))
 			.child(
 				view().flex_1().min_w_0().px(px(8.)).child(
-					nsh_base::slider()
+					super::slider()
 						.accessibility_label("Window tint")
 						.value(move || SliderValue::Single(f64::from(tint.get().0)))
-						.track_class("h-[28px] justify-center cursor-pointer")
-						.indicator_class(format!(
-							"h-[4px] rounded-full bg-[#{:08x}]",
-							super::tint()
-						))
-						.range_class(format!("rounded-full bg-[#{:06x}]", super::accent()))
-						.thumb_class(
-							"size-[14px] rounded-full bg-white shadow-sm focus-visible:ring-2",
-						)
 						.on_change(move |next: &SliderValue| tint.set(value(next)))
 						.on_change_end(move |next: &SliderValue| value(next).save()),
 				),

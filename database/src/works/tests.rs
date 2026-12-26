@@ -1,6 +1,7 @@
 mod feedback;
 mod inputs;
 mod plans;
+mod reply;
 mod review;
 mod wakes;
 
@@ -181,6 +182,14 @@ async fn assigning_the_same_work_after_restart_wakes_its_owner_only_once() {
 			.count(),
 		1
 	);
+	let task_titles = |thread: &str| {
+		store.assigned_work_titles("sage".into(), thread.into(), ["dispatch".into()].into())
+	};
+	assert!(task_titles("sage").await.unwrap().is_empty());
+	store.begin_agent_dispatch_with_events("sage".into(), vec![events[0].id]).await.unwrap();
+	store.acknowledge_agent_dispatch("sage".into(), "dispatch".into()).await.unwrap();
+	assert_eq!(task_titles("sage").await.unwrap(), [("dispatch".into(), "update-digest".into())]);
+	assert!(task_titles("iris").await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -888,6 +897,34 @@ async fn collaboration_history_keeps_repair_cycles_and_exact_native_delivery_sou
 		store.read_agent_collaboration(vec!["iris".into()], Some(current.event.id)).await.unwrap();
 
 	assert_eq!(older[0].event.id, earlier.event.id);
+}
+
+#[tokio::test]
+async fn local_search_finds_the_current_goal_and_file_without_exposing_private_paths() {
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	let mut goal = work("gallery", "sage");
+	goal.requirements.goal = format!("{} NOAA 9414290", "展签".repeat(81));
+	goal.requirements.criteria = "Explain local time".into();
+	apply(&store, "sage", "goal", WorkCommand::Create { work: goal }).await;
+	let mut record = result("bay", "gallery", "r1", "sage", None);
+	record.source = ResultSource::Artifact {
+		path: "/private-folder/Harbor-Label.md".into(),
+		sha256: "a".repeat(64),
+	};
+	apply(&store, "sage", "result", WorkCommand::RecordResult { result: record }).await;
+	let query = |s: &str| WorkQuery { search: s.into(), ..WorkQuery::default() };
+	for term in ["9414290", "harbor-label.md", "LOCAL TIME"] {
+		let page = store.work_page(query(term)).await.unwrap();
+		assert!(page.matches_query(&query(term)));
+		assert!(!page.matches_query(&query("absent")));
+		assert_eq!(page.works.len(), 1);
+		let hit = page.works[0].search_excerpt.as_deref().unwrap();
+		assert!(!hit.contains("private-folder"));
+		assert!(store.agent_work_page("sage".into(), query(term)).await.unwrap().works.is_empty());
+	}
+	assert!(store.work_page(query("private-folder")).await.unwrap().works.is_empty());
+	assert!(store.work_page(query("gallery")).await.unwrap().works[0].search_excerpt.is_none());
 }
 
 #[tokio::test]

@@ -32,6 +32,7 @@ fn done(turn: &str) -> Content {
 		timing: None,
 		error: None,
 		usage_summary: None,
+		work_links: Vec::new(),
 	}
 }
 
@@ -140,6 +141,44 @@ fn assistant_renewal_matches_terminal_activity_and_scheduled_markers_by_source()
 	assert_eq!(live.len(), 1);
 	let rows = Saved::read(&[page], None, None).rows;
 	assert!(!rows.iter().any(|row| matches!(row.key, Key::Scheduled(_) | Key::Process(_))));
+}
+
+#[test]
+fn a_work_reply_and_its_actions_survive_a_later_automatic_completion() {
+	let delivery = |turn: &str| {
+		let mut boundary = done(turn);
+		let Content::TurnBoundary { work_links, .. } = &mut boundary else { unreachable!() };
+		work_links.push(decodex_protocol::work::WorkTurnLink::Delivery {
+			work_id: turn.into(),
+			title: turn.into(),
+			draft: None,
+			feedback_saved: false,
+		});
+		boundary
+	};
+	let page = local_page(
+		"thread".into(),
+		vec![
+			message("plan", "ask", "userMessage", "Prepare a label."),
+			message("plan", "answer", "agentMessage", "Review the plan."),
+			done("plan"),
+			message("check", "answer", "agentMessage", "The original label."),
+			delivery("check"),
+			message("final", "answer", "agentMessage", "Saved."),
+			delivery("final"),
+			message("extra", "answer", "agentMessage", "New evidence."),
+			done("extra"),
+		],
+	);
+	let rows = Saved::read(&[page], None, None).rows;
+	assert_eq!(rows.len(), 5);
+	assert_eq!(shown(&rows[1]).text, "Review the plan.");
+	assert_eq!(shown(&rows[2]).text, "The original label.");
+	assert_eq!(shown(&rows[3]).text, "Saved.");
+	assert_eq!(shown(&rows[4]).text, "New evidence.");
+	for row in &rows[2..4] {
+		assert_eq!(shown(row).metrics.as_ref().unwrap().work_links.len(), 1);
+	}
 }
 
 #[test]
@@ -586,6 +625,15 @@ fn a_suggestion_belongs_only_to_the_latest_complete_answer_in_this_thread() {
 	);
 	let eligible = |page: &_| super::completed_answer(std::slice::from_ref(page), "chat");
 	assert_eq!(eligible(&page).as_deref(), Some("a"));
+	if let Content::TurnBoundary { work_links, .. } = &mut page.entries[1].content {
+		work_links.push(decodex_protocol::work::WorkTurnLink::Plan {
+			saved: false,
+			plan_id: "visit".into(),
+			title: "Visit a museum".into(),
+		});
+	}
+	assert!(eligible(&page).is_none());
+	page.entries[1].content = done("a");
 	page.source_threads.insert(0, "parent".into());
 	assert!(eligible(&page).is_none());
 	page.source_threads.clear();

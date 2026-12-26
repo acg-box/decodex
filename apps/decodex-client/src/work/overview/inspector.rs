@@ -815,6 +815,7 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 	};
 	let id = work.id.clone();
 	let owner = work.owner_agent_id.clone();
+	let title = work.title.clone();
 	let snapshot = client.snapshot.get_untracked();
 	let mut page = view()
 		.gap(px(8.))
@@ -886,7 +887,7 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 						open_work(client, id.clone());
 					},
 				))
-				.child(action("Discuss with owner", move || client.open(owner.clone())))
+				.child(action("Discuss with owner", move || client.discuss_work(&owner, &title)))
 				.when_some(evidence::hold_control(client, work, data), |v, button| v.child(button)),
 		),
 	)

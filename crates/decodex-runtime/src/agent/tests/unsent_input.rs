@@ -97,13 +97,13 @@ async fn explicit_retry_uses_the_original_input_once_through_normal_dispatch() {
 
 	agent
 		.store
-		.retry_agent_input("agent".into(), "opaque thread/1".into(), event.id)
+		.retry_agent_input("agent".into(), Some("opaque thread/1".into()), event.id)
 		.await
 		.unwrap();
 	agent.wake_pending().await.unwrap();
 	agent
 		.store
-		.retry_agent_input("agent".into(), "opaque thread/1".into(), event.id)
+		.retry_agent_input("agent".into(), Some("opaque thread/1".into()), event.id)
 		.await
 		.unwrap();
 	agent.wake_pending().await.unwrap();

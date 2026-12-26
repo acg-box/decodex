@@ -505,7 +505,11 @@ fn message_body(
 	let error = initial.kind == Kind::Error;
 	let mut body = view().min_w_0().gap(px(4.)).when(user, |v| delivery::surface(v.self_end()));
 	if initial.kind == Kind::Task {
-		body = body.child(caption("Task input"));
+		body = body.child(caption(if initial.label.is_empty() {
+			"Task input"
+		} else {
+			initial.label.as_str()
+		}));
 	} else if initial.kind == Kind::Plan {
 		body = body.child(caption(if initial.label.is_empty() {
 			"Proposed plan"
@@ -641,7 +645,11 @@ fn user_bubble(client: Client, initial: &Item, body: View) -> View {
 fn footer(client: Client, item: Memo<Rc<Item>>, metrics: &model::Metrics) -> View {
 	let actions =
 		footer_actions(client, "Copy response", move || item.with_untracked(|i| i.text.clone()));
-	view().child(metrics::summary(metrics, Some(actions)))
+	view()
+		.children(
+			metrics.work_links.iter().cloned().map(|link| crate::work::turn_link(client, link)),
+		)
+		.child(metrics::summary(metrics, Some(actions)))
 }
 
 fn footer_actions(

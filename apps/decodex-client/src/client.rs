@@ -130,6 +130,7 @@ pub(crate) struct Client {
 	pub compact: Signal<bool>,
 	pub work_detail: Signal<Option<String>>,
 	pub work_draft: Signal<Option<crate::work::keep::Draft>>,
+	pub feedback_draft: Signal<Option<decodex_protocol::work::WorkFeedback>>,
 	pub draft: Signal<String>,
 	pub parked_new_chats: Signal<HashSet<Option<String>>>,
 	pub pending: Signal<Option<Rc<PendingInput>>>,
@@ -191,6 +192,7 @@ impl Client {
 			compact: signal(false),
 			work_detail: signal(None),
 			work_draft: signal(None),
+			feedback_draft: signal(None),
 			draft: signal(String::new()),
 			parked_new_chats: signal(HashSet::new()),
 			pending: signal(None),
@@ -387,6 +389,15 @@ impl Client {
 	pub fn open(self, id: String) {
 		let to = self.snapshot.with_untracked(|s| Location::chat(id, s.as_deref()));
 		self.navigate(to, true);
+	}
+
+	pub(crate) fn discuss_work(self, owner: &str, title: &str) {
+		self.open(owner.to_owned());
+		if self.draft.get_untracked().is_empty() && !self.composer.has_attachments_or_references() {
+			self.quote_reply(title);
+		} else {
+			self.composer.focus();
+		}
 	}
 
 	pub fn new_chat(self, project: Option<String>) {
@@ -1414,6 +1425,21 @@ pub(crate) mod tests {
 			client.receive(Update::Snapshot(snapshot(&["locked", "idle"])));
 			assert!(!crate::composer::blocked(client));
 			assert_eq!(client.draft.get(), "Keep this draft");
+			assert!(client.pending.get().is_none());
+		});
+	}
+
+	#[test]
+	fn discussing_work_quotes_the_title_only_into_an_empty_owner_draft() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["one", "two"])));
+			client.open("one".into());
+			client.draft.set("Unsent caption".into());
+			client.discuss_work("two", "September exhibit");
+			assert_eq!(client.selected.get().as_deref(), Some("two"));
+			assert_eq!(client.draft.get(), "> September exhibit\n\n");
+			client.discuss_work("one", "New exhibition");
+			assert_eq!(client.draft.get(), "Unsent caption");
 			assert!(client.pending.get().is_none());
 		});
 	}

@@ -43,6 +43,19 @@ pub(super) fn propose(
 		params![id, plan.project_id, plan.title],
 	)
 	.map_err(error::sqlite_error)?;
+	if !user {
+		super::chat::attach(
+			c,
+			actor,
+			id,
+			decodex_core::work::WorkTurnLink::Plan {
+				saved: false,
+				plan_id: id.to_owned(),
+				title: plan.title.clone(),
+			},
+			None,
+		)?;
+	}
 	Ok(())
 }
 

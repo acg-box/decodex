@@ -120,7 +120,7 @@ impl AgentHost {
 		let mut effort = execution.reasoning_effort.clone();
 		let catalog = self
 			.runtime
-			.initial_model_catalog(
+			.initial_execution_catalog(
 				&format!("agent-initial-{}", root.id),
 				InitialModelCatalogRequest {
 					working_directory: directory,
@@ -210,10 +210,24 @@ async fn pending_creation_input(
 	}
 
 	let events = store.list_agent_wake_events(root.id.clone(), 100).await.ok()?;
-	let input = events.iter().find(|e| {
+	let Some(input) = events.iter().find(|e| {
 		matches!(e.event_kind.as_str(), "user_message" | "assistant_instruction")
 			&& e.delivered_turn_id.is_none()
-	})?;
+	}) else {
+		// The first request can be an explicit Work assignment. Keep its original
+		// tool authority and use the same native defaults as a new conversation.
+		return events
+			.iter()
+			.any(|event| {
+				event.work_item_id == root.id
+					&& event.delivered_turn_id.is_none()
+					&& event.event_kind == "followup_due"
+					&& serde_json::from_str(&event.payload).is_ok_and(|value| {
+						crate::work_portfolio::assigned_goal(event, &value).is_some()
+					})
+			})
+			.then(AgentExecutionOverrides::default);
+	};
 	let payload: Value = serde_json::from_str(&input.payload).ok()?;
 
 	if payload["source"] != "user"
@@ -263,6 +277,72 @@ mod tests {
 			None,
 			"invalid existing targets still pass through native directory admission"
 		);
+	}
+
+	#[tokio::test]
+	async fn the_first_work_assignment_can_connect_without_a_chat_message() {
+		use decodex_core::work::{Work, WorkCommand, WorkRequirements, WorkState};
+		let temporary = tempfile::tempdir().unwrap();
+		let root = DecodexRoot::new(temporary.path().canonicalize().unwrap()).unwrap();
+		let store = SqliteStore::open(&root.paths()).unwrap();
+		let item =
+			AgentCoordinator::reserve_root(&store, "sage", "Check an exhibit").await.unwrap();
+		let work = Work {
+			id: "label".into(),
+			project_id: None,
+			owner_agent_id: item.id.clone(),
+			title: "Exhibit".into(),
+			requirements: WorkRequirements {
+				id: "r1".into(),
+				goal: "Prepare an exhibit label".into(),
+				criteria: "Give the date and station".into(),
+				source: "user".into(),
+			},
+			state: WorkState::Open,
+			reason: None,
+			resume_condition: None,
+			user_hold: false,
+			assessment: None,
+		};
+		let local = WorkCommand::Create { work: Work { id: "saved".into(), ..work.clone() } };
+		assert!(!crate::work_portfolio::starts_work(&local));
+		store.apply_work_command(item.id.clone(), "save".into(), local, true).await.unwrap();
+		assert!(initial_settings::restore_candidate(&store).await.is_none());
+		let start = WorkCommand::Assign { work };
+		assert!(crate::work_portfolio::starts_work(&start));
+		store.apply_work_command(item.id.clone(), "start".into(), start, true).await.unwrap();
+		drop(store);
+		let store = SqliteStore::open(&root.paths()).unwrap();
+		let (owner, settings) = initial_settings::restore_candidate(&store).await.unwrap();
+		assert_eq!(owner.id, item.id);
+		assert!(settings.is_none());
+		assert_eq!(
+			initial_settings::pending_creation_input(&store, &owner).await,
+			Some(Default::default())
+		);
+		let hold = |held| WorkCommand::SetHold {
+			work_id: "label".into(),
+			expected_requirements: "r1".into(),
+			held,
+		};
+		store.apply_work_command(item.id.clone(), "pause".into(), hold(true), true).await.unwrap();
+		assert!(initial_settings::restore_candidate(&store).await.is_none());
+		assert!(initial_settings::pending_creation_input(&store, &owner).await.is_none());
+		store
+			.apply_work_command(item.id.clone(), "resume".into(), hold(false), true)
+			.await
+			.unwrap();
+		let events = store.list_agent_wake_events(item.id.clone(), 100).await.unwrap();
+		assert_eq!(events.len(), 1);
+		assert_eq!(events[0].event_kind, "followup_due");
+		assert_eq!(
+			crate::work_portfolio::assigned_goal(
+				&events[0],
+				&serde_json::from_str(&events[0].payload).unwrap()
+			),
+			Some("Prepare an exhibit label")
+		);
+		assert!(initial_settings::restore_candidate(&store).await.is_some());
 	}
 
 	#[tokio::test]

@@ -134,6 +134,31 @@ impl ConversationRuntime {
 		let Ok(permit) = self.inner.initial_catalog.clone().try_lock_owned() else {
 			return InitialModelCatalogResult::Unavailable;
 		};
+		self.catalog_with_permit(key, request, permit).await
+	}
+
+	/// The first assignment can arrive during a speculative composer read.
+	/// Wait for that read to release its account before selecting the execution defaults.
+	pub(crate) async fn initial_execution_catalog(
+		&self,
+		key: &str,
+		request: InitialModelCatalogRequest,
+	) -> InitialModelCatalogResult {
+		let Ok(permit) =
+			time::timeout(Duration::from_secs(10), self.inner.initial_catalog.clone().lock_owned())
+				.await
+		else {
+			return InitialModelCatalogResult::Unavailable;
+		};
+		self.catalog_with_permit(key, request, permit).await
+	}
+
+	async fn catalog_with_permit(
+		&self,
+		key: &str,
+		request: InitialModelCatalogRequest,
+		permit: tokio::sync::OwnedMutexGuard<()>,
+	) -> InitialModelCatalogResult {
 		let (reply, received) = oneshot::channel();
 		let mut workers = self.inner.workers.lock().await;
 
@@ -168,11 +193,49 @@ impl ConversationRuntime {
 		request: InitialModelCatalogRequest,
 	) -> Option<InitialModelCatalogResult> {
 		let runtime = self.clone();
-		let (account_id, account_revision, working_directory, (models, defaults)) = self
-			.discover_initial_metadata(key, request, move |child, directory| {
+		// A new chat on the retained Agent uses its existing process. Selecting a new
+		// process would skip that account as occupied, even when it is the only one.
+		let (account_id, account_revision, working_directory, (models, defaults)) = if request
+			.purpose
+			== ModelCatalogPurpose::Agent
+			&& request.account_id.is_none()
+			&& self.agent_client().is_some()
+		{
+			let (generation, account, revision, client) = self.agent_usage_source().await?;
+			let cwd = request.working_directory.as_str();
+			let directory = SelectedWorkingDirectory::acquire(cwd).ok()?;
+			if !self.inner.store.account_is_ready_at_revision(&account, revision).await.ok()? {
+				return None;
+			}
+			let defaults = client.initial_model_defaults(cwd).await.ok()?;
+			let catalog = crate::agent_capabilities::read_catalog(&client).await?;
+			let defaults = InitialModelDefaults {
+				configured: project_native_defaults(defaults.configured)?,
+				managed: project_native_defaults(defaults.managed)?,
+				catalog_model: catalog.default_model,
+			};
+			let (after, owner, current, _) = self.agent_usage_source().await?;
+			if generation != after
+				|| account != owner
+				|| revision != current
+				|| self.is_shutting_down()
+				|| !self.inner.store.account_is_ready_at_revision(&account, revision).await.ok()?
+			{
+				return None;
+			}
+			directory.revalidate().ok()?;
+			(
+				EntityId::new(account.as_str()).ok()?,
+				revision,
+				request.working_directory,
+				(catalog.models, defaults),
+			)
+		} else {
+			self.discover_initial_metadata(key, request, move |child, directory| {
 				read_initial_defaults(child, directory, || runtime.is_shutting_down())
 			})
-			.await?;
+			.await?
+		};
 		let result = InitialModelCatalogResult::Available {
 			account_id,
 			account_revision,

@@ -620,6 +620,39 @@ impl SqliteStore {
 		}).await
 	}
 
+	/// Only an assignment delivered to this native turn supplies a task title.
+	pub async fn assigned_work_titles(
+		&self,
+		work: String,
+		thread: String,
+		turns: BTreeSet<String>,
+	) -> Result<Vec<(String, String)>, StoreError> {
+		validate_followup_turns(&work, &thread, &turns)?;
+		if turns.is_empty() {
+			return Ok(Vec::new());
+		}
+		let turns = serde_json::to_string(&turns).expect("serializable identities");
+		self.run(move |connection| {
+			connection
+				.prepare(&format!(
+					"{TURN_FOLLOWUP_DELIVERIES}
+				 SELECT d.delivered_turn_id,w.title FROM deliveries d JOIN works w
+				   ON w.id=CASE WHEN json_valid(d.payload) THEN json_extract(d.payload,'$.workId') END
+				 WHERE d.work_item_id=w.owner_agent_id AND d.work_item_id=?1
+				   AND d.source_event_id=json_array('work_assigned',w.id)
+				 ORDER BY d.id"
+				))
+				.map_err(error::sqlite_error)?
+				.query_map(rusqlite::params![work, thread, turns, true], |r| {
+					Ok((r.get(0)?, r.get(1)?))
+				})
+				.map_err(error::sqlite_error)?
+				.collect::<Result<Vec<_>, _>>()
+				.map_err(|e| error::sqlite_error(e).into())
+		})
+		.await
+	}
+
 	/// Read scheduled follow-ups delivered to the verified native turns on this page.
 	pub async fn read_agent_scheduled_followup_turns(
 		&self,

@@ -94,6 +94,9 @@ impl AgentCoordinator {
 		if args["command"]["operation"].as_str() == Some("message_thread") {
 			return self.thread_command(agent, args).await;
 		}
+		if args["command"]["operation"].as_str() == Some("propose_feedback") {
+			return self.propose_feedback(agent, args).await;
+		}
 
 		let command: WorkCommand = serde_json::from_value(args["command"].clone())
 			.map_err(|e| AgentError::Invalid(format!("invalid Work command: {e}")))?;
@@ -126,7 +129,8 @@ impl AgentCoordinator {
 		if let WorkCommand::ProposePlan { .. } = &command {
 			receipt["proposalId"] = command_id.clone().into();
 			receipt["status"] =
-				"Awaiting user review in Up next. No assignments have started.".into();
+				"Choose Review plan below this reply or in Work. No assignments have started."
+					.into();
 		}
 		if let WorkCommand::PrepareSubagent { contribution } = &command {
 			receipt["nativePrompt"] = contribution.native_prompt().into();
@@ -149,6 +153,35 @@ impl AgentCoordinator {
 		}
 
 		Ok(receipt)
+	}
+
+	async fn propose_feedback(
+		&self,
+		agent: &AgentWorkItem,
+		args: &Value,
+	) -> Result<Value, AgentError> {
+		let (Some(thread), Some(turn)) = (&agent.codex_thread_id, &agent.active_turn_id) else {
+			return Err(AgentError::Invalid("Agent has no active reply.".into()));
+		};
+		let command = agent::exact(args, "/commandId")?;
+		let mut entry = args["command"]["entry"].clone();
+		let fields = entry
+			.as_object_mut()
+			.ok_or_else(|| AgentError::Invalid("Include a feedback entry.".into()))?;
+		let id = decodex_core::BlobHash::digest(
+			serde_json::json!(["feedback", agent.id, thread, turn, command]).to_string().as_bytes(),
+		)
+		.to_hex();
+		fields.insert("id".into(), id.into());
+		let entry = serde_json::from_value(entry)
+			.map_err(|e| AgentError::Invalid(format!("Invalid feedback draft: {e}")))?;
+		self.store
+			.propose_work_feedback(agent.id.clone(), thread.clone(), turn.clone(), command, entry)
+			.await?;
+		Ok(serde_json::json!({
+			"recorded":false,"draft":true,
+			"next":"The user can review the draft below this reply and save it. Keep the button labels exact if mentioned: \"Review feedback\", \"Save feedback\". The original delivery is unchanged."
+		}))
 	}
 
 	async fn verify_input(&self, actor: &str, command: &WorkCommand) -> Result<(), AgentError> {

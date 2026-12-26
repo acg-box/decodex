@@ -150,7 +150,11 @@ fn plan(c: &Connection, actor: &str, p: ReviewPoint) -> Result<(), StoreError> {
 	Ok(())
 }
 
-fn record(c: &Connection, actor: &str, entry: WorkFeedback) -> Result<(), StoreError> {
+pub(super) fn validate(
+	c: &Connection,
+	actor: &str,
+	entry: &WorkFeedback,
+) -> Result<(), StoreError> {
 	accepted(c, actor, &entry.work_id, &entry.requirements_id, &entry.result_id)?;
 	text(&entry.id, 512)?;
 	text(&entry.finding, 16_384)?;
@@ -165,6 +169,11 @@ fn record(c: &Connection, actor: &str, entry: WorkFeedback) -> Result<(), StoreE
 	) {
 		return Err(invalid("Include the source for this observation or correction."));
 	}
+	Ok(())
+}
+
+fn record(c: &Connection, actor: &str, entry: WorkFeedback) -> Result<(), StoreError> {
+	validate(c, actor, &entry)?;
 	let review = match &entry.feedback {
 		FeedbackKind::Methods { review_id, result, decision } => {
 			if matches!(result, MethodResult::Unknown | MethodResult::Incomparable)

@@ -69,7 +69,7 @@ impl Recovery {
 				self.paused = None;
 				return Some(work_id);
 			},
-			Action::RetryInput { work_id, thread_id, event_id: 51 }
+			Action::RetryInput { work_id, thread_id: Some(thread_id), event_id: 51 }
 				if thread_id.as_str() == "tides-thread" =>
 				(work_id, 51),
 			Action::CancelCapacityRetry { work_id, event_id: 52 } => (work_id, 52),

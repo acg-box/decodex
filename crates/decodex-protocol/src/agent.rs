@@ -1059,8 +1059,8 @@ pub enum AgentActionDto {
 	RetryInput {
 		/// Conversation that owns the saved input.
 		work_id: EntityId,
-		/// Native conversation displayed when the user chose Retry.
-		thread_id: WireText,
+		/// Exact native conversation at Retry, or none if creation never returned a thread.
+		thread_id: Option<WireText>,
 		/// Exact saved input; its full content and attachments remain service-owned.
 		event_id: i64,
 	},

@@ -2,7 +2,7 @@
 mod feedback;
 pub use feedback::{
 	Comparison, FeedbackKind, MethodCheck, MethodDecision, MethodResult, RetainedMethod,
-	ReviewPoint, SavedReviewPoint, WorkFeedback,
+	ReviewPoint, SavedReviewPoint, WorkFeedback, WorkTurnLink,
 };
 mod inputs;
 mod map;

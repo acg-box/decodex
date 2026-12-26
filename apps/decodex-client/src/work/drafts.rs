@@ -18,6 +18,7 @@ pub(super) enum Form {
 	Plan(String),
 	Method(String),
 	Feedback { result: String, review: Option<String> },
+	Proposal(String),
 }
 
 #[derive(Clone, Debug, Hash, Eq, PartialEq)]
@@ -51,6 +52,7 @@ pub(super) fn install(client: Client) {
 	let drafts = stored(Session::default());
 	effect(move || {
 		source.get();
+		client.feedback_draft.set(None);
 		drafts.with(|s| {
 			s.entries.clear();
 			s.generation = s.generation.wrapping_add(1);
@@ -120,6 +122,13 @@ impl Draft {
 			move |result| {
 				if matches!(result, ActionResult::Accepted(_)) {
 					self.store.try_with(|s| s.accepted(self.generation, &key, submitted.as_ref()));
+					if let Form::Proposal(id) = &key.form
+						&& client
+							.feedback_draft
+							.with_untracked(|d| d.as_ref().is_some_and(|f| &f.id == id))
+					{
+						client.feedback_draft.set(None);
+					}
 				}
 			},
 		);

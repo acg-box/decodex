@@ -235,10 +235,14 @@ pub(crate) fn latest_discussion(
 
 pub(crate) fn completed_answer(pages: &[Page], thread: &str) -> Option<String> {
 	let mut recent = own_entries(pages, thread).rev();
-	let Content::TurnBoundary { turn_id: id, completed: true, status, .. } = recent.next()? else {
+	let Content::TurnBoundary { turn_id: id, completed: true, status, work_links, .. } =
+		recent.next()?
+	else {
 		return None;
 	};
-	if status.as_deref() != Some("completed") {
+	// A Work action already supplies the next step. A sample has no way to know
+	// whether the user has reviewed a plan or saved an observation in the client.
+	if status.as_deref() != Some("completed") || !work_links.is_empty() {
 		return None;
 	}
 	let final_text = recent.take_while(|e| !matches!(e, Content::TurnBoundary { .. })).any(|e| {

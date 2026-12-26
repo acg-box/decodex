@@ -3,8 +3,31 @@ use sha2::{Digest as _, Sha256};
 
 use crate::agent_host::AgentHostError;
 use decodex_core::work::{InputEvidence, WorkCommand};
-use decodex_database::{SqliteStore, StoreError};
+use decodex_database::{AgentInboxEvent, SqliteStore, StoreError};
 use decodex_protocol::{MAX_WORK_DETAIL_BYTES, WORK_DETAIL_PAGE_BYTES, WorkDetailResult};
+
+/// Scheduled checks use the same event kind. Only a user assignment has this identity.
+pub(crate) fn assigned_goal<'a>(
+	event: &AgentInboxEvent,
+	value: &'a serde_json::Value,
+) -> Option<&'a str> {
+	let work = value["workId"].as_str()?;
+	if event.event_kind != "followup_due"
+		|| event.source_event_id != serde_json::to_string(&("work_assigned", work)).ok()?
+	{
+		return None;
+	}
+	value["instruction"].as_str()
+}
+
+pub(crate) fn starts_work(command: &WorkCommand) -> bool {
+	matches!(
+		command,
+		WorkCommand::Assign { .. }
+			| WorkCommand::StartPlan { .. }
+			| WorkCommand::ResolvePlan { choice: decodex_core::work::PlanChoice::Start, .. }
+	)
+}
 
 /// A user can maintain local records without activating a model or dispatching inbox events.
 /// Commands that need native evidence or schedule delivery stay on the Agent host.

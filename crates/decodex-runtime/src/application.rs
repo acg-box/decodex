@@ -4935,6 +4935,13 @@ fn agent_history_event_display(
 				("user", agent_user_message_text(value)),
 			"voice_assistant" => ("assistant", agent_user_message_text(value)),
 
+			"followup_due" => {
+				let goal = crate::work_portfolio::assigned_goal(event, value)?;
+				if event.disposition.is_some() || event.delivered_turn_id.is_some() {
+					return None;
+				}
+				("work_assignment", goal.to_owned())
+			},
 			"work_instruction" => ("instruction", value["text"].as_str().unwrap_or("").to_owned()),
 			"assistant_message" => {
 				if let (Some(turn), Some(item)) =

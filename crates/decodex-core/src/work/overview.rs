@@ -11,7 +11,7 @@ pub const WORK_PAGE_SIZE: usize = 100;
 pub struct WorkQuery {
 	/// Restrict the list to one exact project.
 	pub project_id: Option<String>,
-	/// Literal text in a title. No query language or wildcard expansion.
+	/// Literal title text. A local user can also search goals, criteria and result filenames.
 	pub search: String,
 	/// Status or next action.
 	pub filter: WorkFilter,
@@ -160,6 +160,9 @@ pub enum WorkNext {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkCard {
+	/// A local search hit outside the title. Excludes directory paths and file contents.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub search_excerpt: Option<String>,
 	/// Plan membership is private to the local overview.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub plan: Option<super::PlanLabel>,
@@ -196,6 +199,7 @@ impl WorkCard {
 	pub fn matches_search(&self, folded: &str) -> bool {
 		folded.is_empty()
 			|| self.title.to_lowercase().contains(folded)
+			|| self.search_excerpt.as_ref().is_some_and(|s| s.to_lowercase().contains(folded))
 			|| self.plan.as_ref().is_some_and(|p| p.title.to_lowercase().contains(folded))
 	}
 }
@@ -255,6 +259,10 @@ impl WorkPage {
 						.as_ref()
 						.is_none_or(|id| row.project_id.as_ref() == Some(id))
 					&& query.filter.matches(row)
+					&& row
+						.search_excerpt
+						.as_ref()
+						.is_none_or(|s| !search.is_empty() && s.len() <= 1024)
 					&& row.matches_search(&search)
 					&& row.plan.as_ref().is_none_or(|p| {
 						!p.title.trim().is_empty()

@@ -190,6 +190,7 @@ fn write_reviews(text: &mut String, p: &WorkPortfolio) {
 				format!("Method comparison {} ({result:?})  {decision}", plain(review_id))
 			},
 			FeedbackKind::Preference => "Preference".into(),
+			FeedbackKind::Observation => "Observed outcome".into(),
 			FeedbackKind::Correction => "Correction".into(),
 		};
 		let _ = write!(
