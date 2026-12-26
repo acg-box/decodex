@@ -34,7 +34,7 @@ use nsh_core::{
 
 use crate::{Client, icon, motion::extent, requests::Answer, service::Message};
 use options::initial_request;
-pub(crate) use options::{memory_enabled, speed_label};
+pub(crate) use options::{available_efforts, effort_label, memory_enabled, speed_label};
 pub(crate) use welcome::{blocked, empty, welcome};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -59,7 +59,7 @@ impl Menu {
 	fn width(self) -> f32 {
 		match self {
 			Self::Permissions => 260.,
-			Self::Model => 282.,
+			Self::Model => 260.,
 			Self::References | Self::Project => 280.,
 			Self::Skills | Self::Details => 320.,
 			_ => 224.,
@@ -384,7 +384,7 @@ fn row(label: impl Into<String>, checked: bool, action: impl Fn() + 'static) -> 
 	choice(label, checked).on_press(action)
 }
 
-fn choice(label: impl Into<String>, checked: bool) -> View {
+fn choice(label: impl Into<String>, checked: impl nsh_core::element::IntoReactive<bool>) -> View {
 	let label = label.into();
 	button(label.clone())
 		.w_full()
@@ -400,7 +400,7 @@ fn choice(label: impl Into<String>, checked: bool) -> View {
 				.flex_1()
 				.truncate(),
 		)
-		.when(checked, |item| item.child(icon("confirm", 12., ink)))
+		.child(when(checked, || icon("confirm", 12., ink)))
 }
 
 fn separator() -> View {

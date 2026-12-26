@@ -15,8 +15,8 @@ use decodex_protocol::{
 };
 use nsh_core::prelude::{
 	AccessibilityRole, Accessible, FluentBuilder, Interactive, IntoElement, Memo, ParentElement,
-	Signal, Styled, View, computed, dynamic, effect, font_scale, measure_text, px, rgb, rgba,
-	scroll, signal, spawn, stored, text, timer, view, when, window,
+	Signal, Styled, View, computed, dynamic, effect, font_scale, measure_text, px, rgb, scroll,
+	signal, spawn, stored, text, timer, view, when, window,
 };
 
 use super::{
@@ -428,7 +428,19 @@ fn effort(client: Client) -> Option<ConversationReasoningEffort> {
 	selected.filter(|level| model.efforts.contains(level)).or(model.default_effort)
 }
 
-fn effort_label(level: &ConversationReasoningEffort) -> String {
+pub(crate) fn available_efforts(client: Client) -> Vec<ConversationReasoningEffort> {
+	client.composer.options.catalog.with(|catalog| {
+		let mut available = Vec::new();
+		for level in catalog.models.iter().flat_map(|model| &model.efforts) {
+			if !available.contains(level) {
+				available.push(level.clone());
+			}
+		}
+		available
+	})
+}
+
+pub(crate) fn effort_label(level: &ConversationReasoningEffort) -> String {
 	match level {
 		ConversationReasoningEffort::XHigh => "XHigh".into(),
 		ConversationReasoningEffort::Custom(_) => level.as_str().into(),
@@ -776,78 +788,44 @@ pub(super) fn model_menu(
 	})
 }
 
-const SHORT_LIST: usize = 5;
-
-// Keep the chosen model in view, even when it falls below the first page.
-fn model_indices(count: usize, active: usize, expanded: bool) -> Vec<usize> {
-	if expanded || count <= SHORT_LIST + 1 {
-		return (0..count).collect();
-	}
-	let last = active.max(SHORT_LIST - 1);
-	(0..SHORT_LIST - 1).chain([last]).collect()
-}
-
 fn model_choices(client: Client, initial: nsh_core::prelude::ElementRef) -> impl IntoElement {
 	let selected = computed(move || model(client));
-	let expanded = signal(false);
 	let levels =
 		computed(move || selected_model(client).map(|model| model.efforts).unwrap_or_default());
+	let models = computed(move || client.composer.options.catalog.get().models.clone());
+	let model_list = scroll()
+		// Keep the reasoning control within reach on short windows.
+		.max_h(move || px((window().height.0 - 204.).clamp(88., 208.)))
+		.child(dynamic(move || {
+			let models = models.get();
+			// Keep the focused row mounted when its checkmark moves.
+			let chosen = selected.get_untracked();
+			let keys = crate::option_keys::OptionKeys::new(initial);
+			let active =
+				models.iter().position(|entry| Some(&entry.model) == chosen.as_ref()).unwrap_or(0);
+			view().gap(px(2.)).children(models.into_iter().enumerate().map(|(index, entry)| {
+				let id = entry.model.clone();
+				let checked = move || selected.with(|model| model.as_ref() == Some(&id));
+				let name = match entry.specialty.as_deref() {
+					Some("cyber") => format!("{} (Cybersecurity)", entry.name),
+					Some(specialty) => format!("{} ({specialty})", entry.name),
+					None => entry.name.clone(),
+				};
+				keys.attach(super::choice(name, checked), index == active, move || {
+					keys.focus_at(index);
+					choose_model(client, &entry);
+				})
+			}))
+		}));
 	scroll().max_h(move || px((window().height.0 - 128.).max(140.))).child(
 		view()
 			.test_id("model-options")
 			.gap(px(2.))
-			.child(dynamic(move || {
-				let catalog = client.composer.options.catalog.get();
-				let chosen = selected.get();
-				let keys = crate::option_keys::OptionKeys::new(initial);
-				let models = &catalog.models;
-				let active = models
-					.iter()
-					.position(|entry| Some(&entry.model) == chosen.as_ref())
-					.unwrap_or(0);
-				let indices = model_indices(models.len(), active, expanded.get());
-				let more = indices.len() < models.len();
-				let refocus = move || {
-					nsh_core::element::after_render(move || {
-						if client.composer.menu.get() == Some(Menu::Model) {
-							initial.focus();
-						}
-					})
-				};
-				view()
-					.gap(px(2.))
-					.children(indices.into_iter().map(|index| {
-						let entry = &models[index];
-						let checked = Some(&entry.model) == chosen.as_ref();
-						let name = match entry.specialty.as_deref() {
-							Some("cyber") => format!("{} (Cybersecurity)", entry.name),
-							Some(specialty) => format!("{} ({specialty})", entry.name),
-							None => entry.name.clone(),
-						};
-						let model = entry.clone();
-						keys.attach(super::choice(name, checked), index == active, move || {
-							choose_model(client, &model);
-							refocus();
-						})
-					}))
-					.when(more, |list| {
-						list.child(keys.attach(
-							super::choice("More models", false).child(icon(
-								"chevron-down",
-								11.,
-								muted,
-							)),
-							false,
-							move || {
-								expanded.set(true);
-								refocus();
-							},
-						))
-					})
-			}))
+			.child(model_list)
 			.child(dynamic(move || {
 				let levels = levels.get();
-				(levels.len() > 1).then(|| reasoning(client, levels))
+				(levels.len() > 1)
+					.then(|| reasoning(client, crate::settings::reasoning::visible(levels)))
 			}))
 			.child(dynamic(move || {
 				let model = selected_model(client)?;
@@ -897,59 +875,86 @@ fn model_choices(client: Client, initial: nsh_core::prelude::ElementRef) -> impl
 }
 
 fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
-	use ConversationReasoningEffort::Persistent;
+	use nsh_base::SliderValue;
+	use nsh_core::prelude::PointerEvents;
 	let current = computed(move || effort(client));
-	let persistent = levels.contains(&Persistent);
-	let option = move |level: ConversationReasoningEffort| {
-		let mode = level == Persistent;
-		let label = if mode { "Persistent mode".to_owned() } else { effort_label(&level) };
-		let value = level.clone();
-		let selected = computed(move || current.get().as_ref() == Some(&value));
-		nsh_base::radio()
-			.accessibility_label(Some(label.clone().into()))
-			.checked(move || selected.get())
-			.on_change(move |_: &bool| {
-				client.composer.execution.update(|choice| {
-					choice.reasoning_effort = Some(level.clone());
-				});
-			})
-			.child(
-				view()
-					.flex_row()
-					.h(px(26.))
-					.px(px(6.))
-					.rounded(px(6.))
-					.items_center()
-					.justify_center()
-					.cursor_pointer()
-					.bg(move || {
-						rgba(if selected.get() { crate::settings::accent_fill(0x44) } else { 0 })
-					})
-					.hover(|s| s.bg(rgba(crate::settings::tint())))
-					.when(mode, |v| {
-						v.justify_between().tooltip(super::hint(
-							"Codex keeps working on this task. Choose a reasoning level to exit Persistent mode.",
-						))
-					})
-					.child(text(label).text_size(px(12.)).text_color(|| rgb(ink())).truncate())
-					.when(mode, |v| {
-						v.child(when(move || selected.get(), || icon("confirm", 12., ink)))
-					}),
-			)
+	let label =
+		move || current.get().as_ref().map(effort_label).unwrap_or_else(|| "Default".into());
+	let choose = move |level: &ConversationReasoningEffort| {
+		client.composer.execution.update(|choice| choice.reasoning_effort = Some(level.clone()));
 	};
-	// Codex sends Persistent as an effort, but it changes how long the Agent works.
-	view().child(separator()).child(note("Reasoning")).child(
-		nsh_base::radio_group().accessibility_label(Some("Reasoning".into())).child(
-			view()
-				.gap(px(3.))
-				.child(
-					view().flex_row().flex_wrap().gap(px(2.)).justify_between().children(
-						levels.into_iter().filter(|value| *value != Persistent).map(option),
-					),
-				)
-				.when(persistent, |group| group.child(option(Persistent))),
-		),
-	)
+	let group = view().child(separator()).child(
+		view()
+			.flex_row()
+			.items_center()
+			.justify_between()
+			.px(px(8.))
+			.h(px(22.))
+			.child(text("Reasoning").text_size(px(12.)).text_color(|| rgb(muted())).flex_none())
+			.child(text(label).text_size(px(12.)).text_color(|| rgb(ink())).truncate()),
+	);
+
+	if levels.is_empty() {
+		return group.child(note("This model has none of your selected levels."));
+	}
+	// Never turn a display preference into an override for an existing conversation.
+	// When its current level is hidden there is no truthful position for the thumb.
+	let active = computed({
+		let levels = levels.clone();
+		move || current.with(|value| value.as_ref().is_some_and(|level| levels.contains(level)))
+	});
+	group.child(dynamic(move || {
+		if !active.get() || levels.len() == 1 {
+			return view().flex_row().flex_wrap().gap(px(4.)).px(px(4.)).when(
+				!active.get(),
+				|row| {
+					row.children(levels.iter().cloned().map(|level| {
+						let name = effort_label(&level);
+						button(format!("Use {name} reasoning"))
+							.px(px(6.))
+							.h(px(26.))
+							.child(text(name).text_size(px(12.)).text_color(|| rgb(accent())))
+							.on_press(move || choose(&level))
+					}))
+				},
+			);
+		}
+		let values = levels.clone();
+		let choices = levels.clone();
+		let count = levels.len();
+		let marks = view()
+			.absolute()
+			.left(px(-3.))
+			.right(px(-3.))
+			.top(px(11.))
+			.flex_row()
+			.justify_between()
+			.pointer_events(PointerEvents::None)
+			.children(
+				(0..count)
+					.map(|_| view().size(px(6.)).rounded(px(3.)).bg(|| rgb(muted()).alpha(0.55))),
+			);
+		view().px(px(15.)).child(
+			view().relative().child(marks).child(
+				crate::settings::slider()
+					.accessibility_label(move || Some(format!("Reasoning: {}", label()).into()))
+					.min(0.)
+					.max((count - 1) as f64)
+					.step(1.)
+					.value(move || {
+						let index = current.with(|value| {
+							values.iter().position(|level| Some(level) == value.as_ref())
+						});
+						SliderValue::Single(index.unwrap_or(0) as f64)
+					})
+					.on_change(move |next: &SliderValue| {
+						if let Some(level) = choices.get(next.start() as usize) {
+							choose(level);
+						}
+					}),
+			),
+		)
+	}))
 }
 
 fn note(message: impl Into<String>) -> impl IntoElement {
@@ -1238,20 +1243,22 @@ mod tests {
 	};
 
 	#[test]
-	fn the_short_list_preserves_the_current_model_and_reveals_the_whole_catalog() {
-		for count in 1..30 {
-			for selected in 0..count {
-				let short = super::model_indices(count, selected, false);
-				assert!(short.contains(&selected));
-				assert!(short.starts_with(&[0]));
-				assert!(short.windows(2).all(|pair| pair[0] < pair[1]));
-				assert_eq!(short.len(), if count <= 6 { count } else { 5 });
-				assert_eq!(
-					super::model_indices(count, selected, true),
-					(0..count).collect::<Vec<_>>()
-				);
-			}
-		}
+	fn the_slider_catalog_keeps_native_model_order_and_merges_shared_levels_once() {
+		use crate::composer::creation_defaults::tests::catalog_model;
+		use decodex_protocol::ConversationReasoningEffort as E;
+		crate::client::tests::run(|client| {
+			let mut first = catalog_model("first");
+			let mut second = catalog_model("second");
+			let custom = E::new("focused").unwrap();
+			first.efforts = vec![E::Medium, E::XHigh, E::Persistent];
+			second.efforts = vec![E::Low, E::Medium, custom.clone()];
+			let catalog = super::Catalog { models: vec![first, second], ..Default::default() };
+			client.composer.options.catalog.set(catalog.into());
+			assert_eq!(
+				super::available_efforts(client),
+				vec![E::Medium, E::XHigh, E::Persistent, E::Low, custom]
+			);
+		});
 	}
 
 	#[test]

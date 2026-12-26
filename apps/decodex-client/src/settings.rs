@@ -10,6 +10,7 @@ mod diagnostics;
 mod general;
 mod memory;
 #[cfg(test)] mod overlay_tests;
+pub(crate) mod reasoning;
 mod recaps;
 mod research;
 mod shortcuts;
@@ -234,6 +235,7 @@ pub(crate) fn restore() {
 	}
 	global::<HiddenMenuBar>()
 		.set(HiddenMenuBar(preference("DecodexMenuBarVisible", None).as_deref() == Some("hidden")));
+	reasoning::restore();
 	appearance::restore();
 	general::apply_appearance();
 	updates::start();
