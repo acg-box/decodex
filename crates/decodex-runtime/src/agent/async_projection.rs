@@ -17,7 +17,7 @@ pub(super) struct Projection {
 }
 impl Projection {
 	pub fn observe(&mut self, thread: &str, turn: &str, item: &Value) -> Result<(), AgentError> {
-		if item["type"] == "agentMessage" && item["delivery"] == "async" {
+		if observations::public_async_message(item) {
 			let questions = decodex_protocol::project_agent_async_questions(item)
 				.map_err(|error| AgentError::Invalid(error.into()))?;
 			let id = item["id"]

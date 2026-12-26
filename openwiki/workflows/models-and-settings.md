@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T14:46:36.434Z
+    at: 2026-12-26T16:10:57.425Z
 sources:
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs

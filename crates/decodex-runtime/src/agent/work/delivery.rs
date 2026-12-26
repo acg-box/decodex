@@ -101,7 +101,7 @@ impl Evidence {
 		match kind {
 			"agentMessage" | "plan" => {
 				let body =
-					item["text"].as_str().filter(|s| !s.trim().is_empty()).ok_or_else(|| {
+					super::output_text(item).filter(|s| !s.trim().is_empty()).ok_or_else(|| {
 						AgentError::Rejected(
 							"The native output is empty. Select a completed public item.".into(),
 						)
@@ -300,6 +300,7 @@ mod tests {
 		);
 		for item in [
 			json!({"type":"agentMessage","text":"  "}),
+			json!({"type":"agentMessage","text":"Not public","moderation":{"moderated":true}}),
 			json!({"type":"reasoning","text":"private"}),
 			json!({"type":"commandExecution","status":"inProgress"}),
 			json!({"type":"fileChange"}),

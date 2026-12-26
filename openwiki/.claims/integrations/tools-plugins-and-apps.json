@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b7c9c372a7b76a9152b445697864416e58f68e8cdb8c287e3ae42bd51072a0f2",
+  "pageVersion": "sha256:750df63d85a4b1cca147236421d5e2c31a72d10562a1d3f35e89817cbf7b0e97",
   "claims": [
     {
       "id": "claim_3f139c853db04d169600a9ee50a8d9b8",
@@ -156,11 +156,11 @@
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/tests.rs",
-          "version": "repo-file-v1:sha256:cf751c1c75f05886acb3f5258f07b107e908d9fea6f1d00ea3008d466e994523"
+          "version": "repo-file-v1:sha256:fe16da2da4b8785a02c035a12c6c297d30b3027cd62eb1390b47608cd71fd636"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/ragflow.rs",
-          "version": "repo-file-v1:sha256:9fe0c93bb7c5f4ad05b915718030208da3decd7de52f127f3893c2ffa6bb12d3"
+          "version": "repo-file-v1:sha256:eb5ebe5b8a15d8a5e104900870fbbd8ca8026c13bb72b8386a5c82a908a337b6"
         }
       ]
     },
@@ -198,7 +198,7 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-client/src/composer.rs#L484-L498",
-          "version": "repo-lines-v1:sha256:8f7e74942db61d5ca70b9df3b8443d94bd818b4cfc29f702a21f7d87ee728bf2:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFiMTlkNzZmOTg3NzE5MzhhYWU3ZGM5OWI4YWY1MDgyMzkwMTFjYmM2NjFjNjJiNDY4ZGM1OTZhZmEzYmUxYzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiM2ExOGJmMTNiNzBlYzgyNGRmNmE3YzBmMmFiNDdkMzRhOWNjYjlhZTYwMmMxM2I2MTFjYWI5NmFmN2I3ZDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIzYTQ1OTQ1MGQzZjRhM2ViOGViZjU3NmUzOGFjYTRhM2MxNmNmOWRmOGJjZDI4NzllNTIwOTk3ZjFmMzk0NjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNjZWUxMzllNWZlMmEzODlhZDBhNTBiZDZhOTcxYTRhOGUxZWE2NTJjZTRmNjNmNDJiYTA1ODQ0NDc3MmNiNWEifQ"
+          "version": "repo-lines-v1:sha256:f9d80eeb27e8d3899c7b5695f74aeb268b4ec34a9c090ce7c02d9135961e3512:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFiMTlkNzZmOTg3NzE5MzhhYWU3ZGM5OWI4YWY1MDgyMzkwMTFjYmM2NjFjNjJiNDY4ZGM1OTZhZmEzYmUxYzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiM2ExOGJmMTNiNzBlYzgyNGRmNmE3YzBmMmFiNDdkMzRhOWNjYjlhZTYwMmMxM2I2MTFjYWI5NmFmN2I3ZDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIzYTQ1OTQ1MGQzZjRhM2ViOGViZjU3NmUzOGFjYTRhM2MxNmNmOWRmOGJjZDI4NzllNTIwOTk3ZjFmMzk0NjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNjZWUxMzllNWZlMmEzODlhZDBhNTBiZDZhOTcxYTRhOGUxZWE2NTJjZTRmNjNmNDJiYTA1ODQ0NDc3MmNiNWEifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/composer.rs#L504-L519",
@@ -289,6 +289,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T15:32:45.115Z"
+    "at": "2026-12-26T16:10:57.425Z"
   }
 }

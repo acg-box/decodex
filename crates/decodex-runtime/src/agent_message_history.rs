@@ -7,6 +7,7 @@ use serde_json::Value;
 use tokio::time;
 
 use crate::{agent, agent_message_history::excerpts::Exchange};
+pub(crate) use decodex_codex::app_server_client::assistant_text;
 use decodex_codex::app_server_client::{AppServerClient, ClientError, MAX_FRAME_BYTES};
 
 pub(crate) struct History {
@@ -123,18 +124,6 @@ pub(crate) fn select(messages: &[Message]) -> Vec<Exchange> {
 	exchanges.reverse();
 
 	exchanges
-}
-
-/// Apply the native answer display decision before text enters a local view or result.
-pub(crate) fn assistant_text(item: &Value) -> Option<&str> {
-	let text = item["text"].as_str()?;
-	let moderation = &item["moderation"];
-	let display = &moderation["display"];
-	let visible = moderation.is_null()
-		|| (display.is_null() && moderation["moderated"] == false)
-		|| (display["version"] == 1 && display["mode"] == "show");
-
-	Some(if visible { text } else { "" })
 }
 
 pub(crate) async fn read(

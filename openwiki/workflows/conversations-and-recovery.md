@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T15:32:45.115Z
+    at: 2026-12-26T16:10:57.425Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -131,6 +131,8 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/temporary_structured.rs
   - id: openwiki-source-787f8ad27b8519fbed2bd039
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
+  - id: openwiki-source-c74a36002c9586e6dbafa9b9
+    resource: repo://crates/decodex-codex/src/app_server_client/transcript.rs
   - id: openwiki-source-94ab358e26530c95b1eff0d1
     resource: repo://crates/decodex-codex/src/capability.rs
   - id: openwiki-source-3f3906c6a18399735bd2c213
@@ -159,6 +161,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_skills_tests.rs
   - id: openwiki-source-3a1759d9e35679143260ea0f
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs
+  - id: openwiki-source-e0466f2ae5f26ee2e692aa61
+    resource: repo://crates/decodex-runtime/src/agent_collaboration_detail.rs
   - id: openwiki-source-720a745d503e0e60ebcad0c5
     resource: repo://crates/decodex-runtime/src/agent_detail.rs
   - id: openwiki-source-c3df87a54ef9d43795de5124
@@ -183,12 +187,16 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/activity.rs
   - id: openwiki-source-13f64682e8d77fd2c031de39
     resource: repo://crates/decodex-runtime/src/agent/assistant.rs
+  - id: openwiki-source-6e91ea695daa42f5ed1edb74
+    resource: repo://crates/decodex-runtime/src/agent/async_projection.rs
   - id: openwiki-source-25b711b5c98f4b49235a9888
     resource: repo://crates/decodex-runtime/src/agent/image_generation.rs
   - id: openwiki-source-9362fc658f5d65c2d3384d29
     resource: repo://crates/decodex-runtime/src/agent/managed_tools_tests.rs
   - id: openwiki-source-94cfe9c7e1f35b609966fca3
     resource: repo://crates/decodex-runtime/src/agent/managed_tools.rs
+  - id: openwiki-source-c128f93c524a45d623373bc4
+    resource: repo://crates/decodex-runtime/src/agent/observations.rs
   - id: openwiki-source-2a0e86d8a9789b05a13deccc
     resource: repo://crates/decodex-runtime/src/agent/prompt_edit.rs
   - id: openwiki-source-fc1953f5b3c611122b91ca17
@@ -213,12 +221,18 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/timeline/media.rs
   - id: openwiki-source-88f0c8f25b91c6fdaa9933ae
     resource: repo://crates/decodex-runtime/src/agent/timeline/summary.rs
+  - id: openwiki-source-b1dd4c8ab85f342314daa6f1
+    resource: repo://crates/decodex-runtime/src/agent/work.rs
+  - id: openwiki-source-b64b52a38baae4a78d1f841f
+    resource: repo://crates/decodex-runtime/src/agent/work/delivery.rs
   - id: openwiki-source-1c07102453cc988039a8b045
     resource: repo://crates/decodex-runtime/src/application_workspace.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
     resource: repo://crates/decodex-runtime/src/application.rs
   - id: openwiki-source-c29d70b5569f29b7122f2f6b
     resource: repo://crates/decodex-runtime/src/native_agents.rs
+  - id: openwiki-source-3edc2f094826ee56ddec6b73
+    resource: repo://crates/decodex-runtime/src/ragflow.rs
   - id: openwiki-source-88b81a215b1bac061dad80ec
     resource: repo://crates/decodex-runtime/tests/native_qualification/model_errors.py
   - id: openwiki-source-c6bea677adcde563202b65b9
@@ -243,7 +257,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-26T15:32:45.115Z" }
+generated: { by: "codex", at: "2026-12-26T16:10:57.425Z" }
 ---
 
 # Conversation input, history and recovery
@@ -421,7 +435,15 @@ Current native timeline readers preserve complete selected items through paging.
 
 An active MCP tool can show a message such as **Scanning 12 of 30 partitions** beside its name. Decodex shows the latest message it receives for that call. Some servers send no updates. A message can be skipped or shortened. Wait for the tool result to confirm completion. The message disappears when the call ends or the connection closes. It does not enter saved history or wake the Agent.
 
-Complete Markdown export reads the full native conversation through its history owner. The service transfers bounded chunks tied to the exact source and export token, then releases the temporary document. The desktop can save it to a file or copy it. **Loaded excerpt** is a distinct action and must not be described as a complete export when older history is not loaded.
+### Export a conversation
+
+Open the conversation and choose **File > Export Transcript…**. **Conversation actions** and **Conversation settings** also open the same panel. Choose **Save Markdown…** or **Copy Markdown**. A success message appears in the original chat after a confirmed write. Canceling the save dialog leaves the file unchanged.
+
+For paginated history, Decodex reads the turn headers and one ordered stream of items across turns. This avoids a request for every turn. Codex defers image data. Decodex writes image placeholders and keeps command output. The service sends the Markdown in chunks bound to the source and export token. It then releases the temporary document.
+
+If the complete read fails, the panel can offer a **loaded excerpt**. This includes only the loaded text from the selected native thread. It can omit earlier messages and shorten long entries. A separate label keeps an excerpt from being mistaken for the full conversation.
+
+Codex determines which replies can appear. The same decision applies to exported replies, child replies, Work previews and evidence, question recovery and optional memory imports. A withheld reply cannot supply the text of a result. A reasoning item can contribute its public summary. See [Native answer display](../testing/upstream-acceptance-boundaries.md#native-answer-display).
 
 ### Find conversation text
 

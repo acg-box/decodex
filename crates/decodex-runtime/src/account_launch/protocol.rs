@@ -200,6 +200,13 @@ pub struct ProtocolThreadItem {
 	pub client_id: Option<SensitiveString>,
 	#[serde(default)]
 	pub text: Option<SensitiveString>,
+	#[serde(default, rename = "moderation", deserialize_with = "answer_hidden")]
+	pub answer_hidden: bool,
+}
+
+// Keep the display decision only. Recovery does not need the moderation details.
+fn answer_hidden<'de, D: serde::Deserializer<'de>>(de: D) -> Result<bool, D::Error> {
+	Ok(!decodex_codex::app_server_client::answer_is_visible(&Value::deserialize(de)?))
 }
 
 #[derive(Deserialize)]

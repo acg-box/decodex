@@ -5,7 +5,7 @@ description: "The Mac client, the policy for pending actions and delivery, and h
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T14:46:36.434Z
+    at: 2026-12-26T16:10:57.425Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs

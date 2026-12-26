@@ -35,12 +35,37 @@ impl Source {
 		if !client.connected.get() || state.connection_initializing {
 			return None;
 		}
+		// The settings popover is anchored to the tab strip for this family.
+		super::Family::source(&state, &item)?;
 		let work = visible(&state, &item)?;
 		Some(Self {
 			work: EntityId::new(item).ok()?,
 			thread: EntityId::new(work.codex_thread_id.as_deref()?).ok()?,
 			runtime: state.runtime_source.clone()?,
 		})
+	}
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ConversationSettings {
+	open: Signal<bool>,
+	page: Signal<Page>,
+}
+
+impl ConversationSettings {
+	pub(crate) fn new() -> Self {
+		Self { open: signal(false), page: signal(Page::Main) }
+	}
+}
+
+pub(crate) fn can_export(client: Client) -> bool {
+	Source::selected(client).is_some()
+}
+
+pub(crate) fn open_transcript(client: Client) {
+	if can_export(client) {
+		client.conversation_settings.page.set(Page::Transcript);
+		client.conversation_settings.open.set(true);
 	}
 }
 
@@ -122,8 +147,7 @@ struct Panel {
 pub(super) fn button(strip: super::Strip) -> impl IntoElement {
 	let client = strip.client;
 	let source = computed(move || Source::selected(client));
-	let open = signal(false);
-	let page = signal(Page::Main);
+	let ConversationSettings { open, page } = client.conversation_settings;
 	let entry = element_ref();
 	let panel = Panel {
 		client,
@@ -144,7 +168,13 @@ pub(super) fn button(strip: super::Strip) -> impl IntoElement {
 	});
 	overlay::controlled_popover(open)
 		.open(move || Some(open.get()))
-		.on_open(move || entry.focus())
+		.on_open(move || {
+			if page.get() == Page::Main {
+				entry.focus();
+			} else {
+				panel.back.focus();
+			}
+		})
 		.on_open_change(move |event: &PopoverEvent| {
 			if let PopoverEvent::OpenChange(shown, _) = event {
 				if *shown {
@@ -263,14 +293,14 @@ impl Panel {
 						if request.loading() {
 							return group().child(note("Loading…"));
 						}
+						let Some(source) = self.source.get() else { return unavailable() };
 						if request.error().is_some() {
 							if self.page.get() == Page::Transcript {
-								return transcript::excerpt(self);
+								return transcript::excerpt(self, &source);
 							}
 							return group()
 								.child(note("Could not read this setting. Refresh to try again."));
 						}
-						let Some(source) = self.source.get() else { return unavailable() };
 						request.with(|v| {
 							v.as_ref()
 								.map_or_else(unavailable, |review| self.review(&source, review))
@@ -440,7 +470,7 @@ impl Panel {
 			Review::Live(state) => edits::live(self, source, state),
 			Review::Hooks(state) => edits::hooks(self, source, state),
 			Review::Memory(summary) => memory::panel(self, source, summary),
-			Review::Transcript(body) => transcript::export(self, body, false),
+			Review::Transcript(body) => transcript::export(self, source, body, false),
 			_ => unavailable(),
 		}
 	}

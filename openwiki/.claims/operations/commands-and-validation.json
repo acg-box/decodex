@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:83ec8e15376fc8fc4a31297e29a378adbe89ea7e9798dc47a1b184399fb37bfa",
+  "pageVersion": "sha256:63c2a060ea3c0524293946f1cadb6edea7f6b592204f7a859c675a81f588a5e3",
   "claims": [
     {
       "id": "claim_8fa9284d970947ab9981d4144ecb9648",
@@ -588,7 +588,7 @@
         },
         {
           "resource": "repo://crates/decodex-runtime/src/ragflow.rs",
-          "version": "repo-file-v1:sha256:9fe0c93bb7c5f4ad05b915718030208da3decd7de52f127f3893c2ffa6bb12d3"
+          "version": "repo-file-v1:sha256:eb5ebe5b8a15d8a5e104900870fbbd8ca8026c13bb72b8386a5c82a908a337b6"
         }
       ]
     },
@@ -1671,11 +1671,11 @@
       "statement": "The client tests check quota recovery with no automatic resend and verify that late failures do not replace the current chat message.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L1238-L1273",
+          "resource": "repo://apps/decodex-client/src/client.rs#L1257-L1292",
           "version": "repo-lines-v1:sha256:e638179e5a4709f07d69d8e9fecb81c1ea7057b7ce8a6789fc2d12f952ea6709:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzNWI0ZmQ2YjE3MDRhMzdhYzRiYjQxNGNhM2ZmN2Y1MTEwNmFiYTVlMDE4NTdlOTM2ZGI0MzlmZTA4NzY0MzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFjYjVmODUwYmU4YTU3Y2I0ZWFhNjJhZjNhYWJiZjJlOTBmN2I5NjYzMDcxM2Y2ZTQxMDEzYjkwYzMxOGNkMWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ0ZmVmMjNiY2QyZWU1ZDE3MDlmNTQ4YWFiNGQzZjA4YTY0N2M1YmU0NjA2ODUwY2RlM2FiODkyMzgxMTAzZDcifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L1275-L1322",
+          "resource": "repo://apps/decodex-client/src/client.rs#L1319-L1366",
           "version": "repo-lines-v1:sha256:1f13e92e8ae772a01cb615cb9317a98d180e23e8c5a5ab154a0d9ba4e13087c9:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzNWI0ZmQ2YjE3MDRhMzdhYzRiYjQxNGNhM2ZmN2Y1MTEwNmFiYTVlMDE4NTdlOTM2ZGI0MzlmZTA4NzY0MzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmYWQxMjFmZGRlZGRmNGU0NzJmYzUyZDgxNDU3Y2VmMThjYmU2ZDg0MzNiMjQ0Y2NmMmYxMjYyNmRmNjc5YzciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFjYjVmODUwYmU4YTU3Y2I0ZWFhNjJhZjNhYWJiZjJlOTBmN2I5NjYzMDcxM2Y2ZTQxMDEzYjkwYzMxOGNkMWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE5YWU1NTU1NmMwMjRmM2FjOGQyYmNjY2I5OWQyMjEwMWE3MDM4NjZjZTg1ZTZhZTc3YWZkM2FlZTRiZWE4YmYifQ"
         },
         {
@@ -1789,6 +1789,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T15:05:44.721Z"
+    "at": "2026-12-26T16:10:57.425Z"
   }
 }

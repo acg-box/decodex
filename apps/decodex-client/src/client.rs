@@ -37,6 +37,7 @@ pub(crate) enum Section {
 pub(crate) enum ChatAlert {
 	Error(String),
 	SendPaused,
+	Confirmed { message: &'static str, at: std::time::Instant },
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Hash, Debug)]
@@ -138,6 +139,7 @@ pub(crate) struct Client {
 	pub checking: Signal<HashSet<decodex_protocol::IdempotencyKey>>,
 	pub confirmed_input: Signal<Option<Confirmation>>,
 	pub composer: composer::State,
+	pub conversation_settings: crate::tabs::ConversationSettings,
 	pub native: crate::work::transcript::Inputs,
 	pub book: crate::drafts::Book,
 	pub prompt: crate::prompt::State,
@@ -200,6 +202,7 @@ impl Client {
 			checking: signal(HashSet::new()),
 			confirmed_input: signal(None),
 			composer: composer::State::new(),
+			conversation_settings: crate::tabs::ConversationSettings::new(),
 			history: signal(None),
 			timeline: signal(Rc::default()),
 			timeline_mode: signal(crate::timeline::Mode::Native),
@@ -961,6 +964,10 @@ impl Client {
 		}
 	}
 
+	pub(crate) fn has_chat_error(self) -> bool {
+		matches!(self.chat_alert.get_untracked(), Some(ChatAlert::Error(_) | ChatAlert::SendPaused))
+	}
+
 	/// An asynchronous operation can finish after its chat has been replaced.
 	pub(crate) fn chat_reporter(self) -> impl Fn(String) + Copy {
 		let view = self.chat_view();
@@ -969,6 +976,18 @@ impl Client {
 				self.chat_error(message);
 			} else {
 				self.error(message);
+			}
+		}
+	}
+
+	/// A late confirmation belongs only to its original editor and must leave errors visible.
+	pub(crate) fn chat_confirmation(self) -> impl Fn(&'static str) + Copy {
+		let view = self.chat_view();
+		move |message| {
+			if view.is_some() && view == self.chat_view() && !self.has_chat_error() {
+				// Repeating the same action restarts the confirmation timeout.
+				self.chat_alert
+					.set(Some(ChatAlert::Confirmed { message, at: std::time::Instant::now() }));
 			}
 		}
 	}
@@ -1269,6 +1288,31 @@ pub(crate) mod tests {
 				client.chat_alert.get(),
 				Some(ChatAlert::Error("Could not attach the map.".into()))
 			);
+		});
+	}
+
+	#[test]
+	fn export_confirmations_stay_in_the_original_chat_and_preserve_errors() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["Lisbon", "Tides"])));
+			client.open("Lisbon".into());
+			let confirm = client.chat_confirmation();
+			confirm("Transcript saved.");
+			assert!(matches!(
+				client.chat_alert.get(),
+				Some(ChatAlert::Confirmed { message: "Transcript saved.", .. })
+			));
+			assert!(!client.has_chat_error());
+			client.chat_error("Could not attach the map.".into());
+			confirm("Transcript copied.");
+			assert!(client.has_chat_error());
+			client.open("Tides".into());
+			confirm("Transcript saved.");
+			assert!(client.chat_alert.get().is_none());
+			client.open("Lisbon".into());
+			confirm("Transcript saved.");
+			assert!(client.chat_alert.get().is_none());
+			assert!(client.workspace_alert.get().is_none());
 		});
 	}
 
@@ -1596,11 +1640,13 @@ pub(crate) mod tests {
 				let client = Client::new();
 				client.receive(Update::Snapshot(snapshot(&["main"])));
 				client.selected.set(Some("main".into()));
-				view().size_full().child(crate::tabs::panel(client)).child(
-					view().label("Update conversations").on_press(move || {
+				view()
+					.size_full()
+					.child(crate::tabs::panel(client))
+					.child(crate::composer::panel(client))
+					.child(view().label("Update conversations").on_press(move || {
 						client.receive(Update::Snapshot(snapshot(&["main", "other"])))
-					}),
-				)
+					}))
 			}
 		}
 
@@ -1608,6 +1654,7 @@ pub(crate) mod tests {
 		let mut app = Core::new(ApproxTextEngine, window);
 		app.set_environment(Environment {
 			window,
+			reduce_motion: true,
 			pixel_ratio: 2.,
 			os: nsh_core::platform::Os::MacOs,
 			..Default::default()
@@ -1616,6 +1663,10 @@ pub(crate) mod tests {
 		let mut buttons = std::collections::HashMap::new();
 		let mut focus = None;
 		for (expected, press) in [
+			(None, "Conversation actions"),
+			(Some("Add attachments…"), "Export transcript"),
+			(Some("Back to conversation settings"), "Back to conversation settings"),
+			(Some("Export transcript"), "Conversation settings"),
 			(None, "Conversation settings"),
 			(Some("Conversation details…"), "Memory summary (read-only)"),
 			(Some("Back to conversation settings"), "Back to conversation settings"),

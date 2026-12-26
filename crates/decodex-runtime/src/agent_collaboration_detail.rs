@@ -1,7 +1,7 @@
 //! Expand native collaboration evidence on demand. Compact events have no reply body.
 use serde_json::Value;
 
-use decodex_codex::app_server_client::{AppServerClient, ClientError};
+use decodex_codex::app_server_client::{AppServerClient, ClientError, assistant_text};
 
 pub(super) fn parts(item: &Value) -> Vec<String> {
 	let mut parts = Vec::new();
@@ -61,9 +61,10 @@ fn reply(turn: &Value) -> Option<&str> {
 	let items = turn["items"].as_array()?;
 	let messages = || items.iter().rev().filter(|item| item["type"] == "agentMessage");
 
-	messages().find(|item| item["phase"] == "final_answer").or_else(|| messages().next())?["text"]
-		.as_str()
-		.filter(|text| !text.is_empty())
+	let reply =
+		messages().find(|item| item["phase"] == "final_answer").or_else(|| messages().next())?;
+
+	assistant_text(reply).filter(|text| !text.is_empty())
 }
 
 #[cfg(test)]
@@ -79,6 +80,11 @@ mod tests {
 		]});
 
 		assert_eq!(collaboration_detail::reply(&turn), Some("Use Markdown."));
+
+		turn["items"][0]["moderation"] = serde_json::json!({"moderated":true});
+
+		// Do not substitute commentary for an answer that Codex withheld.
+		assert_eq!(collaboration_detail::reply(&turn), None);
 
 		turn["items"] = serde_json::json!([{"type":"reasoning","text":"private"}]);
 

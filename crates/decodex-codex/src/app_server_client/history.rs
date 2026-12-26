@@ -20,6 +20,23 @@ const PAGE_SIZE: usize = 100;
 const MAX_TURN_ITEMS: usize = MAX_PAGES * PAGE_SIZE;
 const MAX_ITEM_PAGES: usize = MAX_TURN_ITEMS.div_ceil(HISTORY_ITEM_PAGE_SIZE);
 
+/// Follow the native display decision. A missing decision on a moderated answer
+/// or an unsupported display version cannot authorize its text.
+pub fn answer_is_visible(moderation: &Value) -> bool {
+	let display = &moderation["display"];
+
+	moderation.is_null()
+		|| (display.is_null() && moderation["moderated"] == false)
+		|| (display["version"] == 1 && display["mode"] == "show")
+}
+
+/// Keep the item identity and position even if Codex withholds its text.
+pub fn assistant_text(item: &Value) -> Option<&str> {
+	let text = item["text"].as_str()?;
+
+	Some(if answer_is_visible(&item["moderation"]) { text } else { "" })
+}
+
 /// Match an ordered item stream to native turn headers, including empty turns.
 /// Callers impose a deadline on the complete read and can stop at a turn boundary.
 pub struct ThreadMessageItems<'a> {
@@ -140,7 +157,7 @@ impl ThreadMessageItems<'_> {
 }
 
 impl AppServerClient {
-	/// Read original messages across turns, deferring image bytes for text-only consumers.
+	/// Read ordered items across turns. Keep command and tool output, but defer image bytes.
 	pub fn thread_message_items<'a>(
 		&'a self,
 		thread: &'a str,
@@ -275,20 +292,15 @@ impl AppServerClient {
 	pub async fn thread_markdown_transcript(&self, thread: &str) -> Result<String, ClientError> {
 		time::timeout(Duration::from_secs(60), async {
 			let mut turns = self.turn_headers(thread, None, false).await?;
+			let mut items = self.thread_message_items(thread, false);
 			let mut budget = MAX_FRAME_BYTES;
 
 			for turn in &mut turns {
-				if !turn["items"].is_array()
-					|| turn.get("itemsView").is_some_and(|view| view != "full")
-				{
-					let id = turn["id"].as_str().ok_or(ClientError::InvalidFrame)?;
-
-					turn["items"] = self.read_turn_items(thread, id, &mut budget).await?;
-				} else {
-					charge(turn, &mut budget)?;
-				}
+				items.load(turn).await?;
+				charge(turn, &mut budget)?;
 			}
 
+			items.finish()?;
 			transcript::render(&turns)
 		})
 		.await
@@ -717,14 +729,22 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn markdown_export_hydrates_every_turn_and_item_page_in_order() {
+	async fn markdown_export_reads_one_ordered_stream_across_turns_and_pages() {
 		let (result, requests) = run(vec![
 			("thread/read", metadata()),
 			("thread/turns/list", serde_json::json!({"data":[{"id":"new","itemsView":"notLoaded"}],"nextCursor":"older"})),
-			("thread/turns/list", serde_json::json!({"data":[{"id":"old","itemsView":"notLoaded"}],"nextCursor":null})),
-			("thread/items/list", serde_json::json!({"data":[{"turnId":"old","item":{"id":"a","type":"userMessage","content":[{"type":"text","text":"First question"}]}}],"nextCursor":"next"})),
-			("thread/items/list", serde_json::json!({"data":[{"turnId":"old","item":{"id":"b","type":"agentMessage","text":"First answer"}}],"nextCursor":null})),
-			("thread/items/list", serde_json::json!({"data":[{"turnId":"new","item":{"id":"c","type":"agentMessage","text":"Last answer"}}],"nextCursor":null})),
+			("thread/turns/list", serde_json::json!({"data":[{"id":"empty","itemsView":"notLoaded"},{"id":"old","itemsView":"notLoaded"}],"nextCursor":null})),
+			("thread/items/list", serde_json::json!({"data":[
+				{"turnId":"old","item":{"id":"a","type":"userMessage","content":[
+					{"type":"text","text":"First question"},
+					{"type":"image","imageRef":{"turnId":"old","itemId":"a","index":0}}
+				]}}
+			],"nextCursor":"next"})),
+			("thread/items/list", serde_json::json!({"data":[
+				{"turnId":"old","item":{"id":"b","type":"agentMessage","text":"First answer"}},
+				{"turnId":"new","item":{"id":"c","type":"commandExecution","command":"wc notes","aggregatedOutput":"20 lines"}},
+				{"turnId":"new","item":{"id":"d","type":"agentMessage","text":"Last answer"}}
+			],"nextCursor":null})),
 		], Some(Some("__export_test__"))).await;
 		let result = result.unwrap();
 		let text = result.as_str().unwrap();
@@ -734,11 +754,40 @@ mod tests {
 
 		assert!(question < first_answer);
 		assert!(first_answer < last_answer);
+		assert!(text.contains("[Image attachment]"));
+		assert!(text.contains("wc notes\n20 lines"));
 		assert_eq!(requests[2]["params"]["cursor"], "older");
 		assert_eq!(requests[4]["params"]["cursor"], "next");
-		assert_eq!(requests[3]["params"]["turnId"], "old");
-		assert_eq!(requests[4]["params"]["turnId"], "old");
-		assert_eq!(requests[5]["params"]["turnId"], "new");
+		for request in &requests[3..] {
+			assert_eq!(request["params"]["sortDirection"], "asc");
+			assert_eq!(request["params"]["deferImages"], true);
+			assert!(request["params"].get("turnId").is_none());
+			assert!(request["params"].get("deferOutput").is_none());
+		}
+	}
+
+	#[tokio::test]
+	async fn markdown_export_rejects_items_outside_the_listed_turns() {
+		let (result, _) = run(
+			vec![
+				("thread/read", metadata()),
+				(
+					"thread/turns/list",
+					serde_json::json!({"data":[{"id":"original","itemsView":"notLoaded"}],"nextCursor":null}),
+				),
+				(
+					"thread/items/list",
+					serde_json::json!({"data":[
+				{"turnId":"original","item":{"id":"a","type":"agentMessage","text":"Original answer"}},
+				{"turnId":"added","item":{"id":"b","type":"agentMessage","text":"Later answer"}}
+			],"nextCursor":null}),
+				),
+			],
+			Some(Some("__export_test__")),
+		)
+		.await;
+
+		assert!(matches!(result, Err(ClientError::InvalidFrame)));
 	}
 
 	#[tokio::test]

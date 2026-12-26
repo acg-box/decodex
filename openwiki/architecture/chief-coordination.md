@@ -5,7 +5,7 @@ description: "Local work ownership, native conversation dispatch, explicit branc
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T15:32:45.115Z
+    at: 2026-12-26T16:10:57.425Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -29,8 +29,6 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/delivery.rs
   - id: openwiki-source-784acef896096825c555f092
     resource: repo://apps/decodex-client/src/timeline/process.rs
-  - id: openwiki-source-471604eaa6ea219a765af16a
-    resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-ebf3e73ff3bc2c3e321e6795
     resource: repo://apps/decodex-client/src/work/context.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
@@ -73,8 +71,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs
   - id: openwiki-source-e0466f2ae5f26ee2e692aa61
     resource: repo://crates/decodex-runtime/src/agent_collaboration_detail.rs
-  - id: openwiki-source-720a745d503e0e60ebcad0c5
-    resource: repo://crates/decodex-runtime/src/agent_detail.rs
   - id: openwiki-source-c75093d19a3bc72db5836102
     resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-1477615a268800361379ce21

@@ -487,10 +487,10 @@ fn actions(client: Client, panel: ElementRef, initial: ElementRef) -> impl IntoE
 	let availability = computed(move || {
 		let details = client.selected.get().is_some();
 		let blocked = details && (welcome::blocked(client) || voice::active(client));
-		(details, blocked, speed_target(client).is_some())
+		(details, blocked, crate::tabs::can_export(client), speed_target(client).is_some())
 	});
 	dynamic(move || {
-		let (details, blocked, speed) = availability.get();
+		let (details, blocked, export, speed) = availability.get();
 
 		let keys = crate::option_keys::OptionKeys::new(initial);
 		let state = client.composer;
@@ -525,6 +525,12 @@ fn actions(client: Client, panel: ElementRef, initial: ElementRef) -> impl IntoE
 						panel.focus();
 					})
 				})
+			})
+			.when(export, |v| {
+				v.child(keys.attach(item("document", "Export transcript"), false, move || {
+					state.menu.set(None);
+					crate::tabs::open_transcript(client);
+				}))
 			})
 			.child(keys.attach(
 				item("navigation-assistant", "Manage Assistant speed…"),
@@ -922,6 +928,10 @@ fn chat_notice(client: Client) -> impl IntoElement {
 		};
 		if let Some(alert) = client.chat_alert.get() {
 			let warning = match alert {
+				ChatAlert::Confirmed { message, .. } => {
+					set_timeout(Duration::from_secs(3), move || client.chat_alert.set(None));
+					return Some(row(message.into(), true));
+				},
 				ChatAlert::Error(message) => row(message, false),
 				ChatAlert::SendPaused => {
 					let warning = row("Message not sent. Your draft is still here.".into(), false);

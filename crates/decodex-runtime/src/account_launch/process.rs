@@ -4550,7 +4550,7 @@ pub(super) fn project_exact_submitted_turn(
 	let mut assistant_text = String::new();
 
 	for item in &turn.items {
-		if item.kind.as_str() != "agentMessage" {
+		if item.kind.as_str() != "agentMessage" || item.answer_hidden {
 			continue;
 		}
 
@@ -9719,6 +9719,7 @@ pub(crate) mod tests {
 					"items": [
 						{"type": "userMessage", "clientId": client_id},
 						{"type": "agentMessage", "text": "Hello "},
+						{"type": "agentMessage", "text": "hidden", "moderation": {"moderated": true}},
 						{"type": "agentMessage", "text": "world"}
 					]
 				}

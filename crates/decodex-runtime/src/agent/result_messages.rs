@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 
 use serde_json::Value;
 
-use crate::agent_message_history;
+use decodex_codex::app_server_client::answer_is_visible;
 
 const MAX_BYTES: usize = 48_000;
 
@@ -126,8 +126,11 @@ pub(crate) fn usage(params: &Value) -> Option<Value> {
 fn displayed_message(item: &Value) -> Value {
 	let mut message = item.clone();
 
-	if let Some(text) = agent_message_history::assistant_text(item) {
-		message["text"] = text.into();
+	if !answer_is_visible(&item["moderation"]) {
+		message["text"] = "".into();
+		if let Some(fields) = message.as_object_mut() {
+			fields.remove("questions");
+		}
 	}
 
 	message

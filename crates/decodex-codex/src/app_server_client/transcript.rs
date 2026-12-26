@@ -1,7 +1,7 @@
 //! Markdown presentation of complete native conversation items.
 use serde_json::Value;
 
-use crate::app_server_client::{ClientError, MAX_FRAME_BYTES};
+use crate::app_server_client::{ClientError, MAX_FRAME_BYTES, assistant_text};
 
 pub(super) fn render(turns: &[Value]) -> Result<String, ClientError> {
 	let mut output = String::from("# Conversation\n\n");
@@ -39,7 +39,7 @@ pub(super) fn render(turns: &[Value]) -> Result<String, ClientError> {
 				Some("agentMessage") => section(
 					&mut output,
 					"Assistant",
-					item["text"].as_str().ok_or(ClientError::InvalidFrame)?,
+					assistant_text(item).ok_or(ClientError::InvalidFrame)?,
 				),
 				Some("plan") => section(&mut output, "Plan", item["text"].as_str().unwrap_or("")),
 				Some("reasoning") => {
@@ -163,6 +163,20 @@ mod tests {
 	use serde_json;
 
 	use crate::app_server_client::transcript;
+
+	#[test]
+	fn markdown_respects_the_native_answer_display_decision() {
+		let text = transcript::render(&[serde_json::json!({"items":[
+			{"type":"agentMessage","text":"Visible answer","moderation":{"moderated":true,"display":{"version":1,"mode":"show","trustedContacts":"check"}}},
+			{"type":"agentMessage","text":"Hidden answer","moderation":{"moderated":true,"display":{"version":1,"mode":"hide"}}},
+			{"type":"agentMessage","text":"Blocked answer","moderation":{"moderated":true,"display":{"version":1,"mode":"block"}}},
+			{"type":"agentMessage","text":"Unknown answer","moderation":{"moderated":true,"display":{"version":2,"mode":"show"}}},
+			{"type":"agentMessage","text":"Unconfirmed answer","moderation":{"moderated":true}}
+		]})]).unwrap();
+
+		assert_eq!(text, "# Conversation\n\n## Assistant\n\nVisible answer\n\n");
+	}
+
 	#[test]
 	fn markdown_omits_synthetic_nested_review_prompts_but_retains_next_user() {
 		let synthetic = serde_json::json!({"type":"userMessage","content":[{"type":"text","text":"Synthetic review prompt"}]});

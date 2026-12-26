@@ -407,6 +407,16 @@ async fn read_history(
 	assert!(text.contains("Second native history input"));
 	assert!(text.contains("Native bridge answer"));
 
+	let markdown = client.thread_markdown_transcript(thread_id).await.expect("complete export");
+
+	assert_eq!(markdown.matches("[Image attachment]").count(), 2);
+	assert_eq!(markdown.matches("Native bridge answer").count(), 2);
+	assert!(!markdown.contains(PNG));
+	assert!(
+		markdown.find("First native history input").expect("first input in transcript")
+			< markdown.find("Second native history input").expect("second input in transcript")
+	);
+
 	let page = client
 		.search_threads(
 			serde_json::json!({"searchTerm":"First native history input","archived":false,"limit":1}),
