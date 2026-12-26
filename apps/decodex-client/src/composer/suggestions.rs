@@ -14,8 +14,9 @@ use nsh_core::{
 	keymap::When,
 	prelude::{
 		AccessibilityRole, Accessible, Bounds, FontWeight, Interactive, KeyOptions, Memo,
-		ParentElement, Placement, Points, Signal, Stored, Styled, View, cleanup, computed, dynamic,
-		effect, global, on_key_with, px, rgb, rgba, signal, spawn, stored, text, timer, view, when,
+		ParentElement, Placement, Points, PressEvent, Signal, Stored, Styled, View, cleanup,
+		computed, dynamic, effect, global, on_key_with, px, rgb, rgba, signal, spawn, stored, text,
+		timer, view, when,
 	},
 };
 
@@ -103,6 +104,7 @@ impl QuestionHint {
 	}
 
 	pub(crate) fn buttons(&self, client: Client) -> View {
+		let press = nsh_core::prelude::use_context::<crate::timeline::metrics::ReplyPress>();
 		view().flex_row().flex_wrap().gap(px(6.)).pt(px(9.)).children(
 			self.replies.iter().enumerate().map(|(index, reply)| {
 				let hint = self.clone();
@@ -128,7 +130,12 @@ impl QuestionHint {
 							.line_height(px(17.))
 							.text_color(|| rgb(settings::ink())),
 					)
-					.on_press(move || hint.insert(client, index))
+					.on_press(move |event: &PressEvent| {
+						if let Some(press) = press {
+							press.0.set((event.clicks > 0).then_some(event.page_position));
+						}
+						hint.insert(client, index);
+					})
 			}),
 		)
 	}

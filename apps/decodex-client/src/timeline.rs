@@ -504,6 +504,9 @@ fn message_body(
 	}
 	let user = matches!(initial.kind, Kind::User | Kind::Task);
 	let error = initial.kind == Kind::Error;
+	if initial.kind == Kind::Answer {
+		nsh_core::prelude::provide_context(metrics::ReplyPress(signal(None)));
+	}
 	let mut body = view().min_w_0().gap(px(4.)).when(user, |v| delivery::surface(v.self_end()));
 	if initial.kind == Kind::Task {
 		body = body.child(caption(if initial.label.is_empty() {

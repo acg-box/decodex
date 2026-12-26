@@ -5,13 +5,29 @@ use nsh_core::{
 	canvas::{LineCap, LineJoin},
 	prelude::{
 		AccessibilityRole, Accessible, Align, AnyElement, Element, FluentBuilder, FontWeight,
-		HintReason, Interactive, IntoElement, Painter, ParentElement, Placement, Point,
-		PointerEvents, Points, Styled, Text, View, canvas, dynamic, element_ref, overlay, px, rgb,
-		scroll, signal, text, view, when, window,
+		HintReason, Interactive, IntoElement, MouseEvent, Painter, ParentElement, Placement, Point,
+		PointerEvents, Points, Signal, Styled, Text, View, canvas, dynamic, element_ref, overlay,
+		px, rgb, scroll, signal, text, view, when, window,
 	},
 };
 
 use super::{ink, model::Metrics, muted};
+
+// Removing a suggested reply can move this answer's metrics under the stationary pointer.
+#[derive(Clone, Copy)]
+pub(crate) struct ReplyPress(pub Signal<Option<Point<Points>>>);
+
+impl ReplyPress {
+	fn moved(self, to: Point<Points>) {
+		if self.0.get_untracked().is_some_and(|p| p != to) {
+			self.0.set(None);
+		}
+	}
+
+	fn allows(self, why: HintReason) -> bool {
+		why == HintReason::Focus || self.0.get().is_none()
+	}
+}
 
 const CLOCK: &str = "M5.5 1.25a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 1 1 0-8.5M5.5 2.5V5.5L7.5 6.5";
 const STATUS: &str = "M5.5 2a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7";
@@ -182,6 +198,7 @@ fn record(
 		cells.push((SPEND, cost));
 	}
 	let trigger = |end: bool, label: String, content: View| {
+		let press = nsh_core::prelude::use_context::<ReplyPress>();
 		let metrics = metrics.clone();
 		let spend = spend.cloned();
 		let anchor = element_ref();
@@ -200,6 +217,10 @@ fn record(
 			.opacity(move || if pinned() { 1. } else { 0.85_f32 })
 			.hover(|style| style.opacity(1.))
 			.focus_visible(|style| style.opacity(1.))
+			.when_some(press, |item, click| {
+				item.on_mouse_move(move |event: &MouseEvent| click.moved(event.page_position))
+					.on_mouse_leave(move |_: &MouseEvent| click.0.set(None))
+			})
 			.on_press(move || active.update(|value| *value = (*value != Some(end)).then_some(end)))
 			.child(dynamic(move || {
 				let popup = overlay()
@@ -215,16 +236,21 @@ fn record(
 						.on_cancel(move || active.set(None))
 						.child(details(&metrics, spend.as_ref()))
 				} else {
-					let visible = signal(false);
+					let reason = signal(None);
 					let data = metrics.clone();
 					let spend = spend.clone();
 					popup
 						.hint(crate::motion::HOVER_DELAY)
 						.pointer_events(PointerEvents::None)
-						.on_hint_show(move |_: &HintReason| visible.set(true))
-						.on_hint_hide(move |_: &HintReason| visible.set(false))
+						.on_hint_show(move |why: &HintReason| reason.set(Some(*why)))
+						.on_hint_hide(move |_: &HintReason| reason.set(None))
 						.child(when(
-							move || visible.get() && active.get().is_none(),
+							move || {
+								active.get().is_none()
+									&& reason.get().is_some_and(|why| {
+										press.is_none_or(|click| click.allows(why))
+									})
+							},
 							move || details(&data, spend.as_ref()),
 						))
 				}
@@ -467,6 +493,19 @@ mod tests {
 					},
 				))
 		}
+	}
+
+	#[test]
+	fn a_footer_that_moves_under_a_reply_click_waits_for_pointer_motion() {
+		crate::client::tests::run(|_| {
+			let click = super::ReplyPress(signal(Some(point(px(60.), px(45.)))));
+			click.moved(point(px(60.), px(45.)));
+			assert!(!click.allows(HintReason::Instant));
+			assert!(!click.allows(HintReason::Pointer));
+			assert!(click.allows(HintReason::Focus));
+			click.moved(point(px(64.), px(45.)));
+			assert!(click.allows(HintReason::Pointer));
+		});
 	}
 
 	#[test]
