@@ -301,7 +301,7 @@
       "commit": "44a0abce8a464da69b3e470f2301dc825b499aee",
       "behavior": "After the first successful default catalog reply, one native watcher compares the full in-memory picker snapshot and default provider. It emits model/list/changed only on visible metadata, list or provider differences, including cache and access changes. Named non-default requests do not replace the watcher. Filtering still precedes pagination.",
       "classification": "optional_decision",
-      "decodex_consumer": "In apps/decodex-client/src/composer/options.rs#observe,read_catalog,model_button the next-turn model menu uses the selected source and refreshes after 60 seconds when available or two seconds otherwise. crates/decodex-codex/src/app_server_client.rs#dispatch accepts notifications. The desktop does not subscribe to this provider-only event. crates/decodex-runtime/src/agent_capabilities.rs#read_catalog_inner starts without a cursor and excludes hidden models. Keep the existing refresh. Defer immediate invalidation until stale choices impede a real selection and the signal can be tied to the current account and process across reconnects.",
+      "decodex_consumer": "The initial review classified desktop invalidation as an optional policy. The approved follow-up now uses the connection revision in apps/decodex-client/src/composer/options.rs#observe. The runtime reads model/list from the first page and excludes hidden models. See the usage-and-model-refresh contract in retained-contracts.json.",
       "implementation_symbols": [
         "codex-rs/app-server/src/model_catalog.rs#watch_model_list,ModelListWatch,notify_if_changed",
         "codex-rs/app-server/src/request_processors/catalog_processor.rs#model_list,model_page",
@@ -408,7 +408,7 @@
         }
       ],
       "validation_limits": [
-        "Account, pagination, access and model recovery fixtures cover the retained reads. The notification timing and suppression assertions are upstream source evidence. No live menu observation or refresh policy change."
+        "The initial review covered account, pagination, access and recovery fixtures. See qualification.json#model_catalog.refresh_followup for the later native notification test and desktop policy checks."
       ],
       "source_review_complete": true,
       "upstream_pr": "https://github.com/openai/codex/pull/70618",
