@@ -5,7 +5,7 @@ description: "Service-owned account routing, usage credits, quota recovery, and 
 tags: [decodex, accounts, operations, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T14:37:43.541Z
+    at: 2026-12-26T06:17:47.811Z
 sources:
   - id: openwiki-source-96374b161003fb4874b09534
     resource: repo://apps/decodex-cli/src/account.rs
@@ -65,6 +65,8 @@ sources:
     resource: repo://crates/decodex-protocol/src/account_recovery.rs
   - id: openwiki-source-268229e2b9f21dae93c32513
     resource: repo://crates/decodex-protocol/src/wire.rs
+  - id: openwiki-source-84719462dc44acb0bf71023b
+    resource: repo://crates/decodex-runtime/src/account_api.rs
   - id: openwiki-source-b52eea0658a5f27f944ae338
     resource: repo://crates/decodex-runtime/src/account_api/activation.rs
   - id: openwiki-source-7415e92f61bcf0ca4195142c
@@ -101,7 +103,7 @@ sources:
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-c149198a5b43c9fffa1c7640
     resource: repo://database/tests/conversation_restart.rs
-generated: { by: "codex", at: "2026-12-25T03:33:24.215Z" }
+generated: { by: "codex", at: "2026-12-26T06:17:47.811Z" }
 ---
 
 # Account routing and recovery
@@ -151,6 +153,25 @@ Ordinary model requests and quota activation respect the reviewed native account
 For every plan, credit and usage actions open personal settings. Decodex does not open administrator billing pages or request credit or usage increases from an organization owner. Unsupported buttons in a provider notice do not suppress model restrictions or fallback information. Decodex rechecks the account, revision and current notice before preparing an action.
 
 A missing peak statistic stays unknown. Keep credential values out of routing feedback and diagnostics.
+
+## Usage refresh
+
+The daemon checks usage for each account. Settings and Menu Bar share the result. An account is active when a ready Codex process uses it or it matches the shared Codex sign-in. The daemon checks activity locally at least every 15 seconds during normal operation. Only accounts due for a check need a provider request.
+
+For active accounts, follow the Codex terminal client's `rate_limit_refresh_interval`. Use the higher **percentage used** in the current five-hour and seven-day windows. Ignore expired windows. Decodex has no separate model-specific quota window.
+
+| Usage | Wait after the last check finishes |
+| --- | --- |
+| Below 75% or unknown | 60 seconds |
+| 75% to below 90% | 30 seconds |
+| 90% to below 99% | 15 seconds |
+| 99% or more | 5 seconds |
+
+Decodex waits **120 seconds** for an inactive account at any usage level. This reduces background requests and leaves time to retry before the five-minute routing limit. For example, an account with 8% of its weekly allowance left and 50% of its five-hour allowance left uses a 15-second interval while active. It uses 120 seconds while inactive.
+
+A failure or timeout also starts a new wait. Checks for one account cannot overlap. Startup, sign-in and reset actions can request an earlier check. Repeated requests during a check share one follow-up. Routine checks less than a minute after a detail read skip profile and Reset Card detail requests. Authentication recovery can require a full read.
+
+See the [daemon schedule](../../crates/decodex-runtime/src/account_observation.rs), [account activity and routing rules](../../crates/decodex-runtime/src/account_service.rs), [model catalog](../workflows/models-and-settings.md#model-catalog-and-startup) and [upgrade checks](../testing/upstream-acceptance-boundaries.md#usage-and-model-refresh).
 
 ## Usage credits and startup recovery
 

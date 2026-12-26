@@ -390,6 +390,7 @@ fn the_native_list_expands_steps_without_remounting_the_reply_actions() {
 				context_references: Default::default(),
 				connection_initializing: false,
 				runtime_source: None,
+				model_catalog_revision: None,
 				projects: Vec::new(),
 				work_items: vec![AgentWorkItemDto {
 					id: "test".into(),

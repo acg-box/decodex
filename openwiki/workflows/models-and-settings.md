@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T15:24:29.467Z
+    at: 2026-12-26T06:17:47.811Z
 sources:
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs
@@ -71,6 +71,8 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/provider_recovery.rs
   - id: openwiki-source-3515e2ff1d1ef96caaa97617
     resource: repo://crates/decodex-codex/src/app_server_client/search_preferences.rs
+  - id: openwiki-source-f13eb50e9ef32ef30a001558
+    resource: repo://crates/decodex-codex/src/app_server_client/server_requests.rs
   - id: openwiki-source-787f8ad27b8519fbed2bd039
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
   - id: openwiki-source-5186d5aa506036d23eae1396
@@ -137,6 +139,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests/native_session_settings.rs
   - id: openwiki-source-2d6de0f454e69bbff3bf6e5b
     resource: repo://crates/decodex-runtime/src/agent/turn_execution.rs
+  - id: openwiki-source-a09c082db4ad1473c4d1e557
+    resource: repo://crates/decodex-runtime/src/application.rs
   - id: openwiki-source-3edc2f094826ee56ddec6b73
     resource: repo://crates/decodex-runtime/src/ragflow.rs
   - id: openwiki-source-07c9cc033899826079f8efb5
@@ -147,7 +151,7 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-generated: { by: "codex", at: "2026-12-25T14:37:43.541Z" }
+generated: { by: "codex", at: "2026-12-26T06:17:47.811Z" }
 ---
 
 # Model selection and settings ownership
@@ -267,9 +271,15 @@ The composer measures the model and reasoning text at the current font scale. It
 
 ## Model catalog and startup
 
-The client reads the catalog for the selected source. A populated catalog refreshes after 60 seconds. An unavailable catalog permits a retry after two seconds. Changing the source invalidates earlier replies.
+The client reads the catalog when the selected source changes. It discards replies from an earlier source. Codex owns the online catalog and its cache. Decodex uses the same five-minute freshness period for a populated menu.
 
-The composer model menu opens only when the current catalog contains models. Opening it does not start another metadata read. A known model stays visible while its catalog refreshes or is unavailable. Without a known model, the closed control shows `-`. Initialization does not ask the user to select a model. The popover contains model choices instead of a loading or empty-state layout.
+On a connection that supports `model/list/changed`, Codex can signal a change before five minutes pass. The notification identifies the provider. It contains no choices. The next workspace snapshot carries the connection's new catalog revision. The composer reads the current catalog again from the first page with hidden models excluded. For example, a new reasoning option can appear while you draft a report. The refresh does not send the draft or change your model selection.
+
+If the catalog expires while the menu is open and the window has focus, the client reads it again. Otherwise, the next menu opening or return to the window checks for expiry. A fresh catalog needs no extra read. This also works with Codex versions that lack the notification. If the list is unavailable, the focused window retries after 5, 15, 30 and 60 seconds, then every five minutes. A successful read resets the retry interval.
+
+The composer model menu opens only when the current catalog contains models. A known model stays visible while its catalog refreshes or is unavailable. Without a known model, the closed control shows `-`. Initialization does not ask the user to select a model. The popover contains model choices.
+
+See the [composer](../../apps/decodex-client/src/composer/options.rs), [usage refresh](../operations/accounts-and-routing.md#usage-refresh) and [upgrade checks](../testing/upstream-acceptance-boundaries.md#usage-and-model-refresh).
 
 An idle Assistant without a native thread uses the existing initial model-catalog query. Its local Agent record does not imply a running Codex connection. The desktop remembers the most recently selected or submitted model, reasoning level and speed as one group in host-local session preferences. Reading metadata or opening an old conversation does not change this group. A new conversation uses its own draft choices first, then the remembered group, then native defaults. Without a remembered model, it uses the current native catalog default. The catalog default comes from native `isDefault` metadata; the desktop does not guess a release from model names. Native configuration supplies a fallback when the provider reports no catalog default. These preferences do not rewrite native global configuration or a supported retained conversation's saved settings. Existing windows and drafts keep their own choices.
 

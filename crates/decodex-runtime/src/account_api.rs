@@ -146,7 +146,7 @@ pub(crate) struct AccountApiObservation {
 	pub(crate) account_revision: i64,
 	pub(crate) provider: Option<ProviderIdentity>,
 	pub(crate) inventory: Result<AccountApiInventory, AccountApiRuntimeError>,
-	pub(crate) profile: Result<AccountApiProfile, AccountApiRuntimeError>,
+	pub(crate) profile: Result<Option<AccountApiProfile>, AccountApiRuntimeError>,
 }
 
 /// The singleton backend API adapter shared by background observation and reset-card effects.
@@ -197,7 +197,7 @@ impl AccountApiRuntime {
 			.map_err(map_request_error)?;
 		let usage = decodex_codex::decode_account_api_usage(&body).map_err(map_protocol_error)?;
 
-		self.enrich_inventory(credential, usage).await
+		self.enrich_inventory(credential, usage, true).await
 	}
 
 	/// One attempt only. Any transport/protocol failure leaves the durable operation uncertain.
@@ -233,8 +233,12 @@ impl AccountApiRuntime {
 	}
 
 	/// Observe profile, usage, and reset-credit details through one shared auth/request boundary.
-	pub(crate) async fn observe_account(&self, account_id: &AccountId) -> AccountApiObservation {
-		let first = self.observe_with_current_credential(account_id).await;
+	async fn observe_account(
+		&self,
+		account_id: &AccountId,
+		details: bool,
+	) -> AccountApiObservation {
+		let first = self.observe_with_current_credential(account_id, details).await;
 
 		if !first.requires_auth_retry() {
 			return first.into_observation();
@@ -246,7 +250,7 @@ impl AccountApiRuntime {
 			return first.with_auth_retry_error(error).into_observation();
 		}
 
-		let second = self.observe_with_current_credential(account_id).await;
+		let second = self.observe_with_current_credential(account_id, true).await;
 
 		if !second.requires_auth_retry() {
 			return second.into_observation();
@@ -275,6 +279,7 @@ impl AccountApiRuntime {
 	async fn observe_with_current_credential(
 		&self,
 		account_id: &AccountId,
+		details: bool,
 	) -> PendingAccountApiObservation {
 		let phase = Phase::new("account_observation_credential");
 		let credential = match self
@@ -299,6 +304,8 @@ impl AccountApiRuntime {
 			);
 		}
 
+		// A recovery probe must still check both endpoints before clearing an auth error.
+		let details = details || credential.is_recovery_probe();
 		let usage = async {
 			let body = self
 				.request_json(Method::GET, USAGE_PATH, &credential, None)
@@ -318,13 +325,13 @@ impl AccountApiRuntime {
 		// Start conditional detail reads as soon as usage is known. Keep every read
 		// under this exact credential's existing account lock and auth-retry boundary.
 		let (usage_accepted, inventory, profile) =
-			observe_provider_reads(usage, profile, |usage| {
-				self.enrich_inventory(&credential, usage)
+			observe_provider_reads(usage, profile, details, |usage| {
+				self.enrich_inventory(&credential, usage, details)
 			})
 			.await;
 
 		if usage_accepted
-			&& profile.is_ok()
+			&& matches!(profile, Ok(Some(_)))
 			&& let Err(error) = self.accounts.accept_observation_recovery(&credential).await
 		{
 			return PendingAccountApiObservation::failed(
@@ -351,6 +358,7 @@ impl AccountApiRuntime {
 		&self,
 		credential: &AccountApiCredential,
 		usage: AccountApiUsage,
+		details: bool,
 	) -> Result<AccountApiInventory, AccountApiRuntimeError> {
 		let account_id = credential.binding.provider.account_id();
 		let bundle = credential.stored.bundle();
@@ -372,7 +380,9 @@ impl AccountApiRuntime {
 					)
 				})
 				.unwrap_or_default();
-		let Some(reported_available_count) = usage.reported_available_count else {
+		let Some(reported_available_count) =
+			usage.reported_available_count.filter(|count| details || *count == 0)
+		else {
 			return Ok(AccountApiInventory {
 				account_revision: credential.account_revision,
 				ordinary_usage_allowed,
@@ -381,7 +391,7 @@ impl AccountApiRuntime {
 				banner: banner.clone(),
 				recovery_context: recovery_context.clone(),
 				quota_windows: usage.quota_windows,
-				reported_available_count: None,
+				reported_available_count: usage.reported_available_count,
 				details_complete: false,
 				credits: Vec::new(),
 			});
@@ -624,11 +634,12 @@ fn should_retry_reset_credit_details(
 async fn observe_provider_reads<F>(
 	usage: impl Future<Output = Result<AccountApiUsage, AccountApiRuntimeError>>,
 	profile: impl Future<Output = Result<AccountApiProfile, AccountApiRuntimeError>>,
+	details: bool,
 	enrich: impl FnOnce(AccountApiUsage) -> F,
 ) -> (
 	bool,
 	Result<AccountApiInventory, AccountApiRuntimeError>,
-	Result<AccountApiProfile, AccountApiRuntimeError>,
+	Result<Option<AccountApiProfile>, AccountApiRuntimeError>,
 )
 where
 	F: Future<Output = Result<AccountApiInventory, AccountApiRuntimeError>>,
@@ -639,6 +650,7 @@ where
 			Err(error) => (false, Err(error)),
 		}
 	};
+	let profile = async { if details { profile.await.map(Some) } else { Ok(None) } };
 	let ((usage_accepted, inventory), profile) = tokio::join!(inventory, profile);
 
 	(usage_accepted, inventory, profile)
@@ -730,6 +742,19 @@ mod tests {
 	}
 
 	#[tokio::test]
+	async fn fast_usage_check_skips_the_profile_request() {
+		let (_, _, profile) = account_api::observe_provider_reads(
+			async { Err(AccountApiRuntimeError::ProviderUnavailable) },
+			async { panic!("usage-only check polled the profile") },
+			false,
+			|_| async { panic!("no usable summary") },
+		)
+		.await;
+
+		assert_eq!(profile, Ok(None));
+	}
+
+	#[tokio::test]
 	async fn usage_details_start_before_a_delayed_profile_completes() {
 		let usage = decodex_codex::decode_account_api_usage(
 			br#"{"rate_limit":{"primary_window":{"used_percent":8,"limit_window_seconds":18000,"reset_at":1800000000}},"rate_limit_reset_credits":{"available_count":1}}"#,
@@ -743,6 +768,7 @@ mod tests {
 
 				Err(AccountApiRuntimeError::Unauthorized)
 			},
+			true,
 			|_| async {
 				details_started.send(()).expect("profile must still be observed");
 
@@ -764,6 +790,7 @@ mod tests {
 		let (usage_accepted, inventory, profile) = account_api::observe_provider_reads(
 			async { Err(AccountApiRuntimeError::Unauthorized) },
 			async { Err(AccountApiRuntimeError::ProtocolUnavailable) },
+			true,
 			|_| async { panic!("failed usage must not request detail inventory") },
 		)
 		.await;

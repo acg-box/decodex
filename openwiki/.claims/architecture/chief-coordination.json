@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:e034cc95d0cae7d4a6b4ffa3c15e8ae2a5622f7b703e4ce07fcad58439c2aa5c",
+  "pageVersion": "sha256:ad51aa5d8da63d198935e3cd98040335e7b91032e4d2b5e26508e739e0b29bed",
   "claims": [
     {
       "id": "claim_43786e7afb4249548ed4fab09e0e4afa",
@@ -30,7 +30,7 @@
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_host.rs",
-          "version": "repo-file-v1:sha256:47aeab1518153a63b54f770145dfa56aeb5acc7a03d4e5d08408087f3d2bddcd"
+          "version": "repo-file-v1:sha256:4f940deb52f2ce51c47ecba82d8dcb8e43c163c8a9b086e49480bf40df7231bf"
         }
       ]
     },
@@ -108,11 +108,11 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent_host.rs",
-          "version": "repo-file-v1:sha256:47aeab1518153a63b54f770145dfa56aeb5acc7a03d4e5d08408087f3d2bddcd"
+          "version": "repo-file-v1:sha256:4f940deb52f2ce51c47ecba82d8dcb8e43c163c8a9b086e49480bf40df7231bf"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_visibility.rs",
-          "version": "repo-file-v1:sha256:c01676ee19af56cb7d9da2509e3f1ccb6786c97af107f1279b47a03863dec5d3"
+          "version": "repo-file-v1:sha256:2d1e056909ae2557a796f130a15a3550bda6144265d04bc391b63377610359dd"
         }
       ]
     },
@@ -144,7 +144,7 @@
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_visibility.rs",
-          "version": "repo-file-v1:sha256:c01676ee19af56cb7d9da2509e3f1ccb6786c97af107f1279b47a03863dec5d3"
+          "version": "repo-file-v1:sha256:2d1e056909ae2557a796f130a15a3550bda6144265d04bc391b63377610359dd"
         }
       ]
     },
@@ -285,7 +285,7 @@
       "statement": "Native V2 continuation and V1 waits retain native ownership without Ultra; V1 nested Work attribution and V2 nesting explicitly permitted by native configuration are qualified while the V2 default remains direct-only.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L2966-L2971",
+          "resource": "repo://automations/upstream/retained-contracts.json#L2993-L2998",
           "version": "repo-lines-v1:sha256:6d3d1b45b5c7c121f34e0db1209c3c7cd5a04e94598d1207e38fea7b1d5d6d87:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNmE5OWM5MWVkOGY4ZmNkZTc4OTYyMDZmZDM5Y2RlNmYxNDc1OWQ3N2U2OGE1N2NmOGNkY2JiMGI3MTUxZmQwNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiN2VkYWU2MWRhNTgzMGYzNDY3Njg3ODg2MWE2MTVlMWNlYmUwYjU5ZjNhZmZlMWY3NmRkZWUyYTBmNzM4MTcwMSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTk5ZTU3NjZlOGI0Mjk2NjY0ZjAxOWI1NTA2NjQxZmYzM2VkNDIyNzc5YTFjNTA4ZjRiMDM2MjQ1N2RmNjVmZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDM5MjIzZDJkZWJlZTc1N2YwYzlmNzkzMWUzNWU4NTYyNjUyNjdkYjYyNTU4ZTRlOGFjNGUyOWY4OGQxYWUxZCJ9"
         },
         {
@@ -381,7 +381,7 @@
       "statement": "The control acceptance follow-up verified native owner links and exact encrypted delivery for the old venue and lodging helpers. Their own returned messages identified the expected contributions, but prepared-plaintext proof remained unavailable and no inferred Work binding was written.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L3622-L3673",
+          "resource": "repo://automations/upstream/retained-contracts.json#L3649-L3700",
           "version": "repo-lines-v1:sha256:8073c6320907a7bfb00f2f544498133bc8df82becbfdbf7fc92b965ba5f639a3:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQzZTBhYWIxMWFmZWMyN2I0NTg4YmY2ODFmOTEzZjNhZjgwNzQwYTY4NGY5YzI0MzdkZmFhNGVjNGQ2NDRkYzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJmZWEwMmExM2E5ZDAwMmVjZWUxM2ZkMTMzNzNiMWQ2NWZlNWEwYzRiOTI0Mzk4M2UxN2ZkZTEzNDUzYTIyOTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVhZDdlY2Q5ZGUxOTU4OTVlOTcwYWM3ZDIzZWMwOTViYjFhZDEwYTc4YjYwNmI5ODRmYzAzNmE3ZmY1NmNlNjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNjMjU5MzBjZDdjZWVhODkxMWRmYjRkZTE3MmE5OTgwMjI2YzhlZmNmNTU5MTk1OGVjZmVlMDU0NmU0ZWU4ZjQifQ"
         }
       ]
@@ -443,7 +443,7 @@
           "version": "repo-lines-v1:sha256:e9008b0761734bb597de801834ee954a79bf3f7c4eecf227b58e21cbaaf231b2:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNiMGUzZGYyNTVlNGI4M2ZlYzk0NjljZjA1ZTUwMTExNmUzOTJkMDFhM2Q1M2UzNWUxOWY0M2FiZjY2ZGRiZWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEyMWM5NWVjNDUxZTI1YWVjYjVhODg0YmRmZTBhNWViMWY2NGFlYWYzNTViZGY2NmQ4Y2I3M2RkMmJlMjNmNDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJjNDM2MjNhNTgyMTcyOGVjOWE5N2U5Nzc1NjRkNzk1ZDMzMzZkN2YyYWQzZWNlZDQ0MDI4YjdmODI1NmYwZmYifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/tabs.rs#L1047-L1084",
+          "resource": "repo://apps/decodex-client/src/tabs.rs#L1051-L1088",
           "version": "repo-lines-v1:sha256:d970245e42762cf7dc77130c6be6485dab35c5d7057a441c685876f5a080f862:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMxMWNlOWJmODhmZWZmYjhhMDc5MjRlY2YzOTI5NWY3YWNiYWFkOWFlZDIyYWUzYzE4ZGFjNDBlZDQ4YWNhMWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1NzJiZWFlZjNhNDNjYTYwOTJjNTk4Y2MwMjU1M2NlN2UwYzdlMjc5MjMzZDFmNzMxNjkzZTBhZTg1OWU3ZTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoyLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQwMzk5NDVmNzEzY2VjY2MyYTJiZTk4MWFiNWM1ZWVhMzdmOTVmOTc2OWU1NzVjZDhlZDlhOWZjYmFmZGYwNmEifQ"
         },
         {
@@ -489,7 +489,7 @@
       "statement": "Archive retires the conversation from active navigation, disables retry controls and stops a matching local voice session. It preserves drafts until confirmed deletion.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L2049-L2073",
+          "resource": "repo://apps/decodex-client/src/client.rs#L2050-L2074",
           "version": "repo-lines-v1:sha256:b1a55b2c61a2b9e5def1bcc6c29e63a440fea91f724167797b0809b5a1887791:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVhMjkwMTQ0ZmNlMjUwYTJmZjAwZDA0MDhhMWZhMjRlM2Y2YzU5MmE3MjRhODA5NzVhYmFhMDVmYWZkMmI5NmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRjYjNkM2JhNWExNmNkMDY2ZjY1MTk1MTRmZWQwMmE2YzhjYTE2ZWQzNjdiMWRlYTM0MjgwYmUyYTU3NGY3ZmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBkMTk3ODI1NmUxMTIzM2Q0MmYyOWE5NjI0ZTY3NGJiZGExZTFiZWNjNmVmZGQ0NDI3MGQ3NDE1OGRlMGRmMmIifQ"
         },
         {
@@ -650,7 +650,7 @@
         },
         {
           "resource": "repo://crates/decodex-runtime/src/application.rs",
-          "version": "repo-file-v1:sha256:b8036fd994a533fd130031fecfa5c3cd5d102ea4ff38d5da640e3024ca244e9e"
+          "version": "repo-file-v1:sha256:5410848db8a16ec7b6c7721f1a4f742618c75b5dd47426b012181d12bfacf62d"
         },
         {
           "resource": "repo://database/src/agent/deletion.rs",
@@ -663,7 +663,7 @@
       "statement": "On confirmed deletion the service removes conversation content and retains independent Work references. The client removes matching draft, transcript and reference state after confirmation, keeping unrelated drafts intact.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L1922-L1991",
+          "resource": "repo://apps/decodex-client/src/client.rs#L1923-L1992",
           "version": "repo-lines-v1:sha256:366152379690f57bec5d494a3404ec3037faa4764fa4ffd4795af695ffdfb181:eyJzZWxlY3RlZExpbmVDb3VudCI6NzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI2OWYzZmFjNTNlZDk3NTRiZDlkNzY2OWUzMTRhZjBiMzMyYTAyOTlmMzQ0ZWYwMmMyNmJkY2JhYjAxY2ZkOWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIwZTRjZTEwZTMzN2FjM2EwNjk1MmFjZDIzMTBmNThhM2UwZjgyOTRkMTg2NWEwMGFlMzU0YWVmN2MzYWQ3NWMifQ"
         },
         {
@@ -791,7 +791,7 @@
           "version": "repo-lines-v1:sha256:debae3fe39a8cf7c3900498c89859d27eac6ce842a98ab78a74a80bacfce5326:eyJzZWxlY3RlZExpbmVDb3VudCI6NzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1ZDlhZjdlNjMxZDBkYTM1YWYxMDdkNGE4MTI2MzRkZDkyMWVkMzU3YzQ3NDhiOGQ0ZDNiODk2MzVmYTVkOWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM5Mjg5ZGY1M2NjMWFkZmEzZGVlZTFiZGY1ZTc1YjI1YzFhMTBjNWQ4OTliZTAxYzA1YTg3NzRlNzBiYjI1Y2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY3ODBjMTA2ODI3MWZhOGI3ODA3YTU1YTE3NGFmNTdmOWM0NzljZDRkZjY2Njg5ZGI1YTEzNDhlYmE2MTZmZDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJlOGY4MGEwYTk0YzIzZGQyMWY2Njk2ZWQzZWFiMDJiMjgxMDAzNWZiYmVmNGIwMmQ5ZTM2MjNmODhlNTIzNTAifQ"
         },
         {
-          "resource": "repo://crates/decodex-runtime/src/application.rs#L529-L533",
+          "resource": "repo://crates/decodex-runtime/src/application.rs#L530-L534",
           "version": "repo-lines-v1:sha256:3a1691382a9bcfcd1ea034d9d5d2197412c350c67b47c5e18d76e65562a3c98d:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzJiNmEwNTA2YWI1ZGQ3ZGI1MzllOTRlNmFkNzA0ZWY1ZmQ4MjBlOTA2NWU2ZjJkYTkyZmIyM2RkNzgyMWFiMiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTM1OTc1YzdiMDNhYjIxZTU4NzUxNTliYWY4YjkxNjE2ZTJiNmE4MzFjYjgxMmZjN2ZiMDMzYTllYzc0YmJlZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZDM4YWM3NTUwODc2ODU5ZmE2YTViOGE2ZmNmODUwYmI3OWUxNGRlYzAyNTVkOGEzZmIyN2RmN2NlODA4ZmVkMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZGUwN2FhZTRkNmM4ZjFkNzc5ZGZjYzA4NDJmMjZhNTVhOTE3NWYxN2ZlNjYyMmFhMGZiYTJlZjRlZjdhZDUzZiJ9"
         },
         {
@@ -841,6 +841,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-25T03:33:24.215Z"
+    "at": "2026-12-26T06:17:47.811Z"
   }
 }

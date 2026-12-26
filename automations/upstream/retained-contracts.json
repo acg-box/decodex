@@ -1155,6 +1155,33 @@
       "limits": "HTTP 404 and two SSE forms executed on exact artifacts; HTTP 400/403 and WebSocket mappings have source-test coverage, not this artifact transport fixture."
     },
     {
+      "id": "usage-and-model-refresh",
+      "contract": "Follow the Codex TUI usage thresholds for active accounts. Slow down inactive accounts and avoid overlapping reads. Follow native catalog invalidation and cache lifetime. Refresh choices without changing the selected model or sending a turn.",
+      "source_symbols": [
+        "codex-rs/tui/src/chatwidget/rate_limits.rs#rate_limit_refresh_interval",
+        "codex-rs/tui/src/app/rate_limit_refresh.rs#poll_deadline",
+        "codex-rs/models-manager/src/manager.rs#DEFAULT_MODEL_CACHE_TTL",
+        "codex-rs/app-server/src/model_catalog.rs#notify_if_changed",
+        "codex-rs/app-server/src/request_processors/catalog_processor.rs#model_list",
+        "crates/decodex-runtime/src/account_observation.rs#refresh_interval",
+        "crates/decodex-runtime/src/account_service.rs#active_observation_accounts",
+        "crates/decodex-codex/src/app_server_client/server_requests.rs",
+        "apps/decodex-client/src/composer/options.rs#observe"
+      ],
+      "tests": [
+        "account_observation::tests::account_polling_tracks_the_fuller_live_window_and_slows_inactive_accounts",
+        "account_observation::tests::completion_starts_the_wait_and_fast_usage_does_not_repeat_details",
+        "account_service::tests::usage_activity_follows_ready_processes_and_the_shared_sign_in",
+        "account_api::tests::fast_usage_check_skips_the_profile_request",
+        "composer::options::tests::catalog_waits_for_expiry_and_coalesces_focus_with_the_timer",
+        "composer::options::tests::model_change_refreshes_only_the_catalog_and_reconnect_replaces_its_source",
+        "app_server_client::tests::catalog_notifications_are_connection_local_and_preserve_history",
+        "account_launch::agent_process::native_tests::model_access::native_catalog_change_invalidates_the_picker_without_a_turn"
+      ],
+      "evidence": "qualification.json#model_catalog.refresh_followup",
+      "limits": "Decodex has two account quota windows and no per-model usage bucket. Inactive account timing and retries are local policy. The native fixture uses loopback endpoints."
+    },
+    {
       "id": "large-explicit-model-catalog",
       "contract": "An explicitly configured model catalog is not truncated at the default 1 MiB body limit; native model/list retains its valid selected model.",
       "source_symbols": [

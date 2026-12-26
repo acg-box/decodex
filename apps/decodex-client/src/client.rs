@@ -1327,6 +1327,7 @@ pub(crate) mod tests {
 			context_references: Default::default(),
 			connection_initializing: false,
 			runtime_source: Some(EntityId::new("runtime").unwrap()),
+			model_catalog_revision: None,
 			projects: Vec::new(),
 			dependencies: Vec::new(),
 			pending_events: Vec::new(),

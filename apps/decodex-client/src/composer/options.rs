@@ -1,5 +1,10 @@
 //! Model and permission observations are scoped to the selected service, thread and folder.
-use std::{cmp::Reverse, env, rc::Rc, time::Duration};
+use std::{
+	cmp::Reverse,
+	env,
+	rc::Rc,
+	time::{Duration, Instant},
+};
 
 use decodex_protocol::{
 	AgentActionDto, AgentCapabilitiesResult, AgentClient, AgentExecutionOverrides, AgentModelDto,
@@ -12,13 +17,15 @@ use nsh_base::{SliderValue, slider};
 use nsh_core::prelude::{
 	AccessibilityRole, Accessible, FluentBuilder, Interactive, IntoElement, IntoReactive, Memo,
 	ParentElement, SharedString, Signal, Styled, View, computed, dynamic, effect, font_scale,
-	measure_text, px, rgb, rgba, scroll, signal, spawn, text, timer, view, window,
+	measure_text, px, rgb, rgba, scroll, signal, spawn, stored, text, timer, view, window,
 };
 
 use super::{
 	CONTROL, Client, GAP, Menu, accent, button, creation_defaults, icon, ink, muted, popup, row,
 	separator,
 };
+
+const CATALOG_FRESHNESS: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Clone, Copy)]
 pub(super) struct State {
@@ -44,6 +51,35 @@ impl State {
 
 	pub(super) fn review(self) {
 		self.review.update(|revision| *revision += 1);
+	}
+}
+
+#[derive(Default)]
+struct CatalogRefresh {
+	due: Option<Instant>,
+	failures: usize,
+}
+impl CatalogRefresh {
+	fn schedule(&mut self, available: bool, now: Instant) -> Duration {
+		let delay = if available {
+			self.failures = 0;
+
+			CATALOG_FRESHNESS
+		} else {
+			let retry = [5, 15, 30, 60].get(self.failures).copied();
+
+			self.failures = self.failures.saturating_add(1);
+
+			retry.map_or(CATALOG_FRESHNESS, Duration::from_secs)
+		};
+
+		self.due = Some(now + delay);
+
+		delay
+	}
+
+	fn take_due(&mut self, now: Instant) -> bool {
+		self.due.take_if(|deadline| *deadline <= now).is_some()
 	}
 }
 
@@ -75,6 +111,7 @@ pub(super) fn initial_request(client: Client) -> Option<InitialModelCatalogReque
 		.get()
 		.or_else(|| project.map(|project| project.directory.clone()))
 		.or_else(|| env::var("HOME").ok())?;
+
 	Some(InitialModelCatalogRequest {
 		working_directory: ConversationWorkingDirectory::new(directory).ok()?,
 		purpose: ModelCatalogPurpose::Agent,
@@ -92,22 +129,63 @@ fn source(client: Client) -> Option<Source> {
 	};
 	let initial = if thread.is_none() { Some(initial_request(client)?) } else { None };
 	let account = thread.as_ref().and_then(|_| client.timeline_mode.get().account().cloned());
+
 	Some(Source { work, thread, runtime: snapshot.runtime_source.clone(), account, initial })
 }
 
 pub(super) fn observe(client: Client) {
 	let state = client.composer.options;
 	let context = computed(move || source(client));
+	// A notification carries no choices. Re-read the current source using the same filters.
+	// Keep it out of the source identity so an open menu and the draft survive a refresh.
+	let revision = computed(move || catalog_revision(client));
+	let schedule = stored(CatalogRefresh::default());
+	let window = nsh_core::element::desktop::current_window();
+	let refresh_if_due = move || {
+		if schedule.with(|refresh| refresh.take_due(Instant::now())) {
+			state.refresh_settings();
+		}
+	};
+
+	window.on_focus_change(move |focused| {
+		if focused {
+			refresh_if_due();
+		}
+	});
+
+	effect(move || {
+		if client.composer.menu.get() == Some(Menu::Model) {
+			refresh_if_due();
+		}
+	});
 	// A new source cancels its predecessor's task. Unrelated snapshot refreshes retain the
 	// existing editor, catalog and native observations.
 	effect(move || {
 		context.get();
+		schedule.replace(CatalogRefresh::default());
 		state.catalog.set(Rc::new(Catalog::default()));
 	});
+
 	effect(move || {
 		let selected = context.get();
-		let refresh = state.refresh.get();
+		let refresh = (state.refresh.get(), revision.get());
+
+		schedule.with(|refresh| refresh.due = None);
+
+		let window = window.clone();
+		let wait_for_refresh = async move |available| {
+			let delay = schedule.with(|refresh| refresh.schedule(available, Instant::now()));
+
+			timer(delay).await;
+
+			// A closed picker waits for focus or the next open. Retry an unavailable list
+			// while visible so the disabled control can recover.
+			window.state().is_none_or(|s| s.focused)
+				&& (!available || client.composer.menu.get() == Some(Menu::Model))
+				&& schedule.with(|refresh| refresh.take_due(Instant::now()))
+		};
 		let (Some(profile), Some(selected)) = (client.profile.get(), selected) else { return };
+
 		spawn(async move {
 			loop {
 				let source = selected.clone();
@@ -122,13 +200,18 @@ pub(super) fn observe(client: Client) {
 					read_catalog(service, source, remembered, refused).await
 				})
 				.await;
-				if context.get() != Some(selected.clone()) || refresh != state.refresh.get() {
+
+				if context.get() != Some(selected.clone())
+					|| refresh != (state.refresh.get(), revision.get())
+				{
 					return;
 				}
 				let result = result.ok().flatten();
 				// A transient read failure on the same account must not re-enable the editor.
 				if result.is_none() && refused {
-					timer(Duration::from_secs(2)).await;
+					if !wait_for_refresh(false).await {
+						return;
+					}
 					continue;
 				}
 				let mut catalog = result.unwrap_or_default();
@@ -140,10 +223,26 @@ pub(super) fn observe(client: Client) {
 				if !available && client.composer.menu.get() == Some(Menu::Model) {
 					client.composer.menu.set(None);
 				}
-				timer(Duration::from_secs(if available { 60 } else { 2 })).await;
+				if !wait_for_refresh(available).await {
+					return;
+				}
 			}
 		});
 	});
+
+	observe_permissions(client, context);
+}
+
+fn catalog_revision(client: Client) -> Option<u32> {
+	let snapshot = client.snapshot.get()?;
+
+	snapshot.runtime_source.as_ref()?;
+
+	snapshot.model_catalog_revision.map(|revision| revision.get())
+}
+
+fn observe_permissions(client: Client, context: Memo<Option<Source>>) {
+	let state = client.composer.options;
 	let dispatch = computed(move || {
 		let id = client.selected.get()?;
 		let snapshot = client.snapshot.get()?;
@@ -983,7 +1082,10 @@ pub(super) fn subagent_speed(client: Client) -> View {
 
 #[cfg(test)]
 mod tests {
+	use std::num::NonZeroU32;
+
 	use super::{allowed, permission_matches, subagent_instruction, version};
+	use crate::client;
 	use decodex_protocol::{
 		AgentPermissionProfile, AgentPermissionState, EntityId, MAX_HISTORY_INLINE_BYTES,
 		ServiceTier, WireText,
@@ -1154,6 +1256,61 @@ mod tests {
 			"Review sources\n\nUse Fast speed (`service_tier` = `priority`) for one new subagent working on this task."
 		);
 		assert!(subagent_instruction(&tier, &"x".repeat(MAX_HISTORY_INLINE_BYTES)).is_none());
+	}
+
+	#[test]
+	fn catalog_waits_for_expiry_and_coalesces_focus_with_the_timer() {
+		let now = super::Instant::now();
+		let mut refresh = super::CatalogRefresh::default();
+		let secs = super::Duration::from_secs;
+
+		assert!(!refresh.take_due(now));
+
+		for delay in [5, 15, 30, 60, 300, 300] {
+			assert_eq!(refresh.schedule(false, now), secs(delay));
+		}
+
+		assert_eq!(refresh.schedule(true, now), secs(300));
+		assert!(!refresh.take_due(now + secs(299)));
+		assert!(refresh.take_due(now + secs(300)));
+		assert!(!refresh.take_due(now + secs(301)));
+		assert_eq!(refresh.schedule(false, now), secs(5));
+	}
+
+	#[test]
+	fn model_change_refreshes_only_the_catalog_and_reconnect_replaces_its_source() {
+		client::tests::run(|client| {
+			client.selected.set(Some("work".into()));
+
+			let mut data = client::tests::snapshot(&["work"]);
+
+			client.snapshot.set(Some(data.clone().into()));
+
+			let original = super::source(client).unwrap();
+
+			assert_eq!(super::catalog_revision(client), None);
+
+			data.model_catalog_revision = NonZeroU32::new(2);
+
+			client.snapshot.set(Some(data.clone().into()));
+
+			assert_eq!(super::catalog_revision(client), Some(2));
+			assert!(super::source(client) == Some(original.clone()));
+
+			data.runtime_source = None;
+
+			client.snapshot.set(Some(data.clone().into()));
+
+			assert_eq!(super::catalog_revision(client), None);
+
+			data.runtime_source = EntityId::new("another-account").ok();
+			data.model_catalog_revision = None;
+
+			client.snapshot.set(Some(data.into()));
+
+			assert!(super::source(client) != Some(original));
+			assert_eq!(super::catalog_revision(client), None);
+		})
 	}
 
 	#[test]
