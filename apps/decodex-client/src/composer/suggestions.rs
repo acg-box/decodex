@@ -62,18 +62,27 @@ enum Suggestion {
 
 impl Suggestion {
 	fn parse(raw: &str) -> Option<Self> {
+		fn visible(s: &str) -> &str {
+			// Compare the rendered edges without stripping joiners inside words or emoji.
+			s.trim_matches(|ch: char| {
+				ch.is_whitespace()
+					|| matches!(ch, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+						| '\u{2060}'..='\u{2069}' | '\u{feff}')
+			})
+		}
+
 		let raw = raw.trim();
 		let json = raw.strip_prefix("```json").and_then(|s| s.strip_suffix("```")).unwrap_or(raw);
 		let value: Self = serde_json::from_str(json).ok()?;
 		let short = |s: &str, limit| {
-			!s.trim().is_empty() && !s.contains(char::is_control) && s.chars().count() <= limit
+			!visible(s).is_empty() && !s.contains(char::is_control) && s.chars().count() <= limit
 		};
 		match &value {
 			Self::Message { message } if short(message, 600) => Some(value),
 			Self::Choice { question, replies }
 				if short(question, 180)
 					&& replies.iter().all(|s| short(s, 80))
-					&& replies[0].trim() != replies[1].trim() =>
+					&& visible(&replies[0]) != visible(&replies[1]) =>
 				Some(value),
 			_ => None,
 		}
@@ -532,6 +541,8 @@ mod tests {
 			r#"{"question":"Which?","replies":["Yes","No"],"send":true}"#,
 			r#"{"message":" "}"#,
 			r#"{"question":"Which?","replies":["One","Two\nmore"]}"#,
+			r#"{"question":"Which?","replies":["\u200b","Two"]}"#,
+			r#"{"question":"Which?","replies":["是","\u200b是\u200b"]}"#,
 		] {
 			assert!(Suggestion::parse(bad).is_none());
 		}

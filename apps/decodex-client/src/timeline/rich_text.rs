@@ -117,6 +117,16 @@ pub(super) fn live_response(
 // The sample can quote text but cannot provide offsets or edit the answer.
 // Match one visible passage with the same parser and UTF-16 coordinates as NSH.
 fn question_range(markdown: &str, question: &str) -> Option<TextViewRange> {
+	fn contains_question(blocks: &[Block], question: &str) -> bool {
+		blocks.iter().any(|block| match block {
+			Block::Paragraph { .. } | Block::Heading { .. } =>
+				block.plain_text().contains(question),
+			Block::List { items, .. } =>
+				items.iter().any(|item| contains_question(&item.children, question)),
+			_ => false,
+		})
+	}
+
 	let doc = nsh_base::text_view::Parser::new()
 		.options(options(false))
 		.plugin(super::math::ReplyMath)
@@ -127,10 +137,8 @@ fn question_range(markdown: &str, question: &str) -> Option<TextViewRange> {
 	let start = plain.find(question)?;
 	if question.is_empty()
 		|| plain.rfind(question)? != start
-		|| !doc.blocks.iter().any(|block| {
-			matches!(block, Block::Paragraph { .. } | Block::Heading { .. })
-				&& block.plain_text().contains(question)
-		}) {
+		|| !contains_question(&doc.blocks, question)
+	{
 		return None;
 	}
 	let start = u32::try_from(plain[..start].encode_utf16().count()).ok()?;
@@ -358,6 +366,14 @@ mod tests {
 		assert!(super::question_range(&format!("{answer}\n\n{answer}"), question).is_none());
 		assert!(super::question_range(&format!("```\n{question}\n```"), question).is_none());
 		assert!(super::question_range(&format!("> {question}"), question).is_none());
+		assert!(super::question_range(&format!("- > {question}"), question).is_none());
+		let list = format!("1. 🧭 Route\n2. Sign\n   - {question}");
+		let mark = super::question_range(&list, question).unwrap();
+		let units: Vec<_> = parser(false).markdown(&list).plain_text().encode_utf16().collect();
+		assert_eq!(
+			String::from_utf16(&units[mark.start as usize..mark.end as usize]).unwrap(),
+			question
+		);
 	}
 
 	fn parser(streaming: bool) -> Parser {
