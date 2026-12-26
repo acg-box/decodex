@@ -231,7 +231,7 @@ async fn serve(listener: tokio::net::TcpListener, calls: Arc<Mutex<Vec<Value>>>,
 			#[cfg(target_os = "macos")]
 			{
 				let pin = decodex_components::RuntimeLock::embedded().expect("reviewed runtime");
-				assert_eq!(version, pin.version.split(['+', '-']).next().unwrap());
+				assert_eq!(Some(version), pin.version.split(['+', '-']).next());
 			}
 
 			if explicit {
@@ -241,7 +241,7 @@ async fn serve(listener: tokio::net::TcpListener, calls: Arc<Mutex<Vec<Value>>>,
 			let mut model = effort::fixture_model("catalog-model", "high");
 			model["supported_reasoning_levels"]
 				.as_array_mut()
-				.unwrap()
+				.expect("fixture model reasoning levels")
 				.push(serde_json::json!({"effort":"persistent","description":"Persistent mode"}));
 
 			model["model_messages"]["instructions_template"] =
