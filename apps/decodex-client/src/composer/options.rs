@@ -93,6 +93,15 @@ struct Catalog {
 	settings: InitialExecutionDefaults,
 }
 
+impl Catalog {
+	fn needs_initial_retry(&self) -> bool {
+		// During handoff the model list can arrive before the new thread's settings.
+		// A new draft with no configured default is a valid choice, however.
+		self.provider_refusal.is_none()
+			&& (self.models.is_empty() || (!self.initial && self.settings.model.is_none()))
+	}
+}
+
 #[derive(Clone, PartialEq)]
 struct Source {
 	work: Option<String>,
@@ -218,12 +227,7 @@ pub(super) fn observe(client: Client) {
 				}
 				let mut catalog =
 					result.unwrap_or_else(|| Catalog { observed: true, ..Default::default() });
-				// A send can replace the initial selection while its discovery is still
-				// in flight. Retry that first empty read once before reporting a failure.
-				if retry_initial_read
-					&& catalog.models.is_empty()
-					&& catalog.provider_refusal.is_none()
-				{
+				if retry_initial_read && catalog.needs_initial_retry() {
 					retry_initial_read = false;
 					timer(Duration::from_millis(300)).await;
 					continue;
@@ -1135,6 +1139,19 @@ mod tests {
 		AgentPermissionProfile, AgentPermissionState, EntityId, MAX_HISTORY_INLINE_BYTES,
 		ServiceTier, WireText,
 	};
+
+	#[test]
+	fn the_model_list_can_arrive_before_native_thread_settings() {
+		let model = crate::composer::creation_defaults::tests::catalog_model("example");
+		let mut catalog = super::Catalog { initial: true, ..Default::default() };
+		assert!(catalog.needs_initial_retry());
+		catalog.models.push(model.clone());
+		assert!(!catalog.needs_initial_retry());
+		catalog.initial = false;
+		assert!(catalog.needs_initial_retry());
+		catalog.settings.model = Some(model.model);
+		assert!(!catalog.needs_initial_retry());
+	}
 
 	#[test]
 	fn model_label_distinguishes_loading_failure_and_a_choice() {
