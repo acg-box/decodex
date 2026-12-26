@@ -233,6 +233,36 @@ pub(crate) fn open_diagnostics() {
 	}
 }
 
+fn file_menu(client: Client, side_chat: bool, can_export: bool) -> MenuItem {
+	MenuItem::submenu(
+		"File",
+		[
+			MenuItem::new("New Chat").shortcut(&crate::settings::shortcut("mod+n")).on_select(
+				move || {
+					client.show_workspace();
+					client.new_chat(None);
+				},
+			),
+			MenuItem::new("New Temporary Side Chat")
+				.shortcut(&crate::settings::shortcut("mod+alt+s"))
+				.disabled(!side_chat)
+				.on_select(move || {
+					if side_chat_available(client) {
+						client.ask_in_side_chat("");
+					}
+				}),
+			MenuItem::separator(),
+			MenuItem::new("Export Transcript…").disabled(!can_export).on_select(move || {
+				if conversation_visible(client) {
+					crate::tabs::open_transcript(client);
+				}
+			}),
+			MenuItem::separator(),
+			MenuItem::role(MenuRole::Close).label("Close Window"),
+		],
+	)
+}
+
 fn application_menu(client: Client, side_chat: bool, can_find: bool, can_export: bool) {
 	let visible = client.visible.get();
 	let title_search = client.browser.searchable();
@@ -259,33 +289,7 @@ fn application_menu(client: Client, side_chat: bool, can_find: bool, can_export:
 				MenuItem::role(MenuRole::Quit),
 			],
 		),
-		MenuItem::submenu(
-			"File",
-			[
-				MenuItem::new("New Chat").shortcut(&crate::settings::shortcut("mod+n")).on_select(
-					move || {
-						client.show_workspace();
-						client.new_chat(None);
-					},
-				),
-				MenuItem::new("New Temporary Side Chat")
-					.shortcut(&crate::settings::shortcut("mod+alt+s"))
-					.disabled(!side_chat)
-					.on_select(move || {
-						if side_chat_available(client) {
-							client.ask_in_side_chat("");
-						}
-					}),
-				MenuItem::separator(),
-				MenuItem::new("Export Transcript…").disabled(!can_export).on_select(move || {
-					if conversation_visible(client) {
-						crate::tabs::open_transcript(client);
-					}
-				}),
-				MenuItem::separator(),
-				MenuItem::role(MenuRole::Close).label("Close Window"),
-			],
-		),
+		file_menu(client, side_chat, can_export),
 		MenuItem::submenu(
 			"View",
 			[
