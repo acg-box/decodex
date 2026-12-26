@@ -665,7 +665,7 @@ impl Strip {
 						.child(icon("plus", 12., muted))
 						.when(label_new, |v| {
 							v.child(caption(
-								if opening { "Opening…" } else { "New" },
+								if opening { "Opening…" } else { "Side chat" },
 								11.5,
 								muted(),
 							))
