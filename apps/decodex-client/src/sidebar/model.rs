@@ -19,6 +19,7 @@ pub(super) struct Chat {
 	pub project: Option<String>,
 	pub updated: i64,
 	pub status: &'static str,
+	pub unread: bool,
 	pub idle: bool,
 	pub external: bool,
 }
@@ -41,6 +42,9 @@ impl Chat {
 			assignment,
 			project: None,
 			updated: w.updated_at_micros,
+			unread: !s.connection_initializing
+				&& s.runtime_source.is_some()
+				&& thread.is_some_and(|id| s.unread_threads.contains_key(id)),
 			status: crate::attention::first(s, &w.id)
 				.map(|(_, kind)| kind)
 				.or_else(|| {
@@ -75,8 +79,17 @@ impl Chat {
 			project: None,
 			updated: candidate.updated_at_micros,
 			status: "Codex conversation",
+			unread: false,
 			idle: true,
 			external: true,
+		}
+	}
+
+	// A pending decision, running turn or local handoff keeps its existing indicator.
+	pub fn indicator(&self) -> &'static str {
+		match self.status {
+			"Open" | "Waiting" | "Follow-up" | "Resolved" if self.unread => "Unread",
+			status => status,
 		}
 	}
 
@@ -227,6 +240,7 @@ pub(super) mod tests {
 			agent_slots: Default::default(),
 			conversation_titles: Default::default(),
 			assignment_previews: Default::default(),
+			unread_threads: Default::default(),
 			context_references: Default::default(),
 			connection_initializing: false,
 			runtime_source: None,

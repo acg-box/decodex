@@ -148,7 +148,10 @@ where
 
 	let deadline = Instant::now() + Duration::from_secs(25);
 	let operation = async {
-		let limits: &[u32] = if cursor.is_some() { &[15, 7, 3, 1] } else { &[30, 15, 7, 3, 1] };
+		let first = cursor.is_none();
+		let limits: &[u32] = if first { &[30, 15, 7, 3, 1] } else { &[15, 7, 3, 1] };
+		// A smaller projection can reuse the headers only within this source-checked read.
+		let mut headers = None;
 
 		for &limit in limits {
 			let Some(current) = source().await else {
@@ -171,7 +174,7 @@ where
 
 			match response {
 				Ok(value) =>
-					match project_native_page(store, &before, &value, cursor.is_none()).await {
+					match project_native_page(store, &before, &value, first, &mut headers).await {
 						Ok(mut page) => {
 							let enrichment_deadline = (Instant::now() + Duration::from_secs(1))
 								.min(deadline - Duration::from_millis(200));
@@ -179,7 +182,7 @@ where
 							if Instant::now() < enrichment_deadline {
 								page.terminal_turns = time::timeout_at(
 									enrichment_deadline,
-									terminal_turns(&before.client, &page),
+									terminal_turns(&before.client, &page, headers.as_deref()),
 								)
 								.await
 								.unwrap_or_default();
@@ -545,6 +548,7 @@ async fn project_native_page(
 	source: &Source,
 	value: &Value,
 	first_page: bool,
+	headers: &mut Option<Vec<Value>>,
 ) -> Result<AgentTimelinePage, ProjectionError> {
 	let client = &source.client;
 	let work = &source.key.work;
@@ -569,7 +573,14 @@ async fn project_native_page(
 		.await;
 
 		if first_page {
-			page.thread_metrics = statistics::read(client, store, work, thread).await.map(Box::new);
+			if headers.is_none() {
+				*headers = client.thread_turns_since(thread, None).await.ok();
+			}
+
+			if let Some(turns) = headers {
+				page.thread_metrics =
+					statistics::read(client, store, work, thread, turns).await.map(Box::new);
+			}
 		}
 	}
 
@@ -632,6 +643,7 @@ async fn scheduled_followup_turns<'a>(
 async fn terminal_turns(
 	client: &AppServerClient,
 	page: &AgentTimelinePage,
+	headers: Option<&[Value]>,
 ) -> BTreeMap<String, AgentTimelineTurnOutcome> {
 	let mut needed = BTreeSet::new();
 	let mut completed = BTreeSet::new();
@@ -651,6 +663,22 @@ async fn terminal_turns(
 		needed.remove(turn_id);
 	}
 
+	if needed.is_empty() {
+		return BTreeMap::new();
+	}
+
+	if let Some(headers) = headers {
+		return headers
+			.iter()
+			.filter_map(|header| {
+				let turn_id = needed.take(header["id"].as_str()?)?;
+
+				Some((turn_id, terminal_outcome(&header["status"], &header["error"])?))
+			})
+			.collect();
+	}
+
+	// Older pages and failed full reads can still resolve the visible turns alone.
 	client
 		.thread_turn_headers(&page.thread_id, needed)
 		.await
@@ -736,7 +764,10 @@ mod tests {
 	use tokio::io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
 	use crate::{
-		agent::timeline::{self, AgentTimelineContent, ProjectionError, Value, activity, board},
+		agent::{
+			tests,
+			timeline::{self, AgentTimelineContent, ProjectionError, Value, activity, board},
+		},
 		agent_usage_estimate::{Source, SourceKey},
 	};
 	use decodex_codex::app_server_client::AppServerClient;
@@ -1172,6 +1203,33 @@ mod tests {
 		);
 	}
 
+	fn assert_mixed_page(case: &str, result: AgentTimelineResult) {
+		let AgentTimelineResult::Available { page, .. } = result else {
+			panic!("missing mixed timeline page");
+		};
+
+		assert_eq!(page.next_cursor.as_deref(), Some("older"));
+		assert_eq!(
+			page.entries.iter().map(|entry| entry.position).collect::<Vec<_>>(),
+			[815, 817, 871, 872]
+		);
+		assert_eq!(
+			page.thread_metrics.as_ref().and_then(|metrics| metrics.completed_ms),
+			(case == "first").then_some(2_000)
+		);
+
+		if case != "unsupported" {
+			assert_eq!(page.terminal_turns.len(), 1);
+
+			let outcome = &page.terminal_turns["failed"];
+
+			assert_eq!(outcome.status, "failed");
+			assert_eq!(outcome.error.as_ref().unwrap().message, "Quota reached");
+		} else {
+			assert!(page.terminal_turns.is_empty());
+		}
+	}
+
 	#[tokio::test]
 	async fn reasoning_origins_read_earlier_native_item_pages_without_local_handoff() {
 		let (local, remote) = io::duplex(65_536);
@@ -1229,7 +1287,10 @@ mod tests {
 
 	#[tokio::test]
 	async fn mixed_pages_read_missing_terminal_outcomes_without_moving_items_or_cursors() {
-		for case in ["supported", "unsupported", "changed"] {
+		let (agent, _sent, _directory) = tests::fixture_with_history(Value::Null).await;
+
+		for case in ["first", "first_without_stats", "supported", "unsupported", "changed"] {
+			let first = matches!(case, "first" | "first_without_stats");
 			let (local, remote) = io::duplex(65_536);
 			let (reader, writer) = io::split(local);
 			let (client, _events) = AppServerClient::from_io(reader, writer);
@@ -1249,17 +1310,29 @@ mod tests {
 					item(872, "running")
 				],"nextCursor":"older","activeRealtimeSessionAtPageStart":null});
 				let header_page = serde_json::json!({"data":[
-					{"id":"unrelated","status":"interrupted"},
-					{"id":"resolved","status":"failed"},
 					{"id":"running","status":"inProgress"},
-					{"id":"failed","status":"failed","error":{"message":"Quota reached"}}
+					{"id":"failed","status":"failed","durationMs":1_500,"error":{"message":"Quota reached"}},
+					{"id":"resolved","status":"failed","durationMs":400},
+					{"id":"unrelated","status":"interrupted","durationMs":100}
 				],"nextCursor":null});
-
-				for (method, result) in [
+				let mut responses = vec![
 					("thread/read", serde_json::json!({"thread":{"id":"thread"}})),
 					("thread/timeline/list", mixed_page),
-					("thread/turns/list", header_page),
-				] {
+				];
+
+				if first {
+					let mode = if case == "first" { "paginated" } else { "unknown" };
+
+					responses.push((
+						"thread/read",
+						serde_json::json!({"thread":{"id":"thread","historyMode":mode}}),
+					));
+				}
+
+				// Only one header page is available for both metrics and missing outcomes.
+				responses.push(("thread/turns/list", header_page));
+
+				for (method, result) in responses {
 					let request: Value =
 						serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
 
@@ -1267,7 +1340,10 @@ mod tests {
 					assert_eq!(request["params"]["threadId"], "thread");
 
 					if method == "thread/timeline/list" {
-						assert_eq!(request["params"]["cursor"], "same-cursor");
+						assert_eq!(
+							request["params"]["cursor"].as_str(),
+							(!first).then_some("same-cursor")
+						);
 					}
 
 					let mut response = serde_json::json!({"id":request["id"],"result":result});
@@ -1287,7 +1363,7 @@ mod tests {
 			});
 			let calls = AtomicUsize::new(0);
 			let result = timeline::read(
-				None,
+				first.then_some(&agent.store),
 				|| {
 					let observation = calls.fetch_add(1, Ordering::SeqCst);
 					let client = client.clone();
@@ -1312,7 +1388,7 @@ mod tests {
 						})
 					}
 				},
-				Some("same-cursor"),
+				(!first).then_some("same-cursor"),
 			)
 			.await;
 
@@ -1324,26 +1400,7 @@ mod tests {
 				continue;
 			}
 
-			let AgentTimelineResult::Available { page, .. } = result else {
-				panic!("missing mixed timeline page");
-			};
-
-			assert_eq!(page.next_cursor.as_deref(), Some("older"));
-			assert_eq!(
-				page.entries.iter().map(|entry| entry.position).collect::<Vec<_>>(),
-				[815, 817, 871, 872]
-			);
-
-			if case == "supported" {
-				assert_eq!(page.terminal_turns.len(), 1);
-
-				let outcome = &page.terminal_turns["failed"];
-
-				assert_eq!(outcome.status, "failed");
-				assert_eq!(outcome.error.as_ref().unwrap().message, "Quota reached");
-			} else {
-				assert!(page.terminal_turns.is_empty());
-			}
+			assert_mixed_page(case, result);
 		}
 	}
 

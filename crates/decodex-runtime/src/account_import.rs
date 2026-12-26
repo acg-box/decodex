@@ -17,7 +17,7 @@ use libc::{O_CLOEXEC, O_NOFOLLOW};
 use serde::{Deserialize, de::IgnoredAny};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-use crate::host_credentials::CredentialSecretBundle;
+use crate::host_credentials::{CredentialSecretBundle, NativeLogin, OAuthProvenance};
 use decodex_core::{AccountProvider, ProviderIdentity};
 
 const MAX_CREDENTIAL_FILE_BYTES: u64 = 256 * 1_024;
@@ -80,6 +80,8 @@ struct SharedCodexTokens {
 	access_token: String,
 	refresh_token: String,
 	account_id: String,
+	oauth_provenance: Option<OAuthProvenance>,
+	login_owner_id: Option<String>,
 }
 
 #[derive(Deserialize, Zeroize, ZeroizeOnDrop)]
@@ -115,21 +117,42 @@ struct ExpiryClaims {
 	exp: i64,
 }
 
-// Keep optional usage identity separate so a malformed permission claim does not
-// prevent an otherwise valid credential from being imported or refreshed.
+// Keep subject claims separate from email, plan and expiration. Either OAuth
+// token can identify the user, and access tokens need not carry profile fields.
 #[derive(Deserialize, Zeroize, ZeroizeOnDrop)]
-struct UsageIdentityClaims {
+struct SubjectClaims {
 	#[serde(rename = "https://api.openai.com/auth")]
-	authority: Option<UsageIdentityAuthority>,
+	authority: Option<SubjectAuthority>,
 }
 
 #[derive(Deserialize, Zeroize, ZeroizeOnDrop)]
-struct UsageIdentityAuthority {
+struct SubjectAuthority {
 	chatgpt_account_id: Option<String>,
 	chatgpt_user_id: Option<String>,
 	user_id: Option<String>,
 	#[serde(default)]
 	chatgpt_account_is_fedramp: bool,
+}
+impl SubjectAuthority {
+	fn read(token: &str) -> Result<Option<Self>, CredentialImportError> {
+		validate_token(token)?;
+
+		let mut claims: SubjectClaims = decode_claims(token)?;
+
+		Ok(claims.authority.take())
+	}
+
+	fn user(mut self) -> Result<Option<Zeroizing<String>>, CredentialImportError> {
+		// Match Codex token_data.rs precedence for older grants.
+		let Some(user) = self.chatgpt_user_id.take().or_else(|| self.user_id.take()) else {
+			return Ok(None);
+		};
+		let user = Zeroizing::new(user);
+
+		validate_scalar(&user, MAX_PROVIDER_ACCOUNT_ID_BYTES)?;
+
+		Ok(Some(user))
+	}
 }
 
 /// Local input before a PAT has been hydrated by the account-service network owner.
@@ -149,33 +172,36 @@ pub(crate) enum CredentialImportError {
 	Store,
 }
 
-#[derive(Clone, Copy)]
-enum SourceKind {
-	SharedCodex,
-	VersionedImport,
-}
-
 /// Read the normal Codex-owned shared auth file without modifying it.
 pub(crate) fn read_shared_codex_credential() -> Result<CredentialSource, CredentialImportError> {
 	let home = env::var_os("HOME")
 		.filter(|value| !value.is_empty())
 		.ok_or(CredentialImportError::UnsafeSource)?;
 
-	read_credential_file(&PathBuf::from(home).join(".codex/auth.json"), SourceKind::SharedCodex)
+	parse_shared_codex_source(&read_credential_file(&PathBuf::from(home).join(".codex/auth.json"))?)
 }
 
 /// Read one explicit owner-private source selected by a credential-negative descriptor.
 pub(crate) fn read_explicit_credential_file(
 	descriptor: &str,
 ) -> Result<CredentialSource, CredentialImportError> {
-	read_explicit_source(descriptor, SourceKind::VersionedImport)
+	parse_versioned_source(&read_explicit_source(descriptor)?)
 }
 
-/// Read one explicit owner-private Codex auth file for an existing-account reauthentication.
-pub(crate) fn read_explicit_shared_codex_credential_file(
+/// Read only the OAuth grant from a completed, private Codex login.
+/// Browser sign-in can also write an API key. It is never installed or used for refresh.
+pub(crate) fn read_login_credential_file(
 	descriptor: &str,
-) -> Result<CredentialSource, CredentialImportError> {
-	read_explicit_source(descriptor, SourceKind::SharedCodex)
+) -> Result<ImportedCredential, CredentialImportError> {
+	let bytes = read_explicit_source(descriptor)?;
+	let auth: SharedCodexAuth =
+		serde_json::from_slice(&bytes).map_err(|_| CredentialImportError::InvalidCredential)?;
+
+	if auth.auth_mode.as_deref() != Some("chatgpt") {
+		return Err(CredentialImportError::InvalidCredential);
+	}
+
+	import_oauth_grant(auth)
 }
 
 pub(crate) fn parse_shared_codex_source(
@@ -196,10 +222,7 @@ pub(crate) fn parse_shared_codex_source(
 /// Read the usage user identity only for the selected non-FedRAMP credential.
 /// This parses an already owned credential; it is not JWT signature verification.
 pub(crate) fn usage_user_id(id_token: &str, account_id: &str) -> Option<Zeroizing<String>> {
-	validate_token(id_token).ok()?;
-
-	let mut claims: UsageIdentityClaims = decode_claims(id_token).ok()?;
-	let mut authority = claims.authority.take()?;
+	let authority = SubjectAuthority::read(id_token).ok()??;
 
 	if authority.chatgpt_account_is_fedramp
 		|| authority.chatgpt_account_id.as_deref() != Some(account_id)
@@ -207,17 +230,65 @@ pub(crate) fn usage_user_id(id_token: &str, account_id: &str) -> Option<Zeroizin
 		return None;
 	}
 
-	let user_id = authority.chatgpt_user_id.take().or_else(|| authority.user_id.take())?;
+	authority.user().ok().flatten()
+}
 
-	validate_scalar(&user_id, MAX_PROVIDER_ACCOUNT_ID_BYTES).ok()?;
+/// A workspace can contain multiple users. Compare every available subject claim
+/// before importing or replacing a grant, including grants from older Codex versions.
+pub(crate) fn credential_user(
+	account_id: &str,
+	bundle: &CredentialSecretBundle,
+) -> Result<Option<Zeroizing<String>>, CredentialImportError> {
+	if let Some(user) = bundle.personal_access_token_user_id() {
+		return Ok(Some(Zeroizing::new(user.to_owned())));
+	}
 
-	Some(Zeroizing::new(user_id))
+	let mut user = None;
+
+	for token in [bundle.id_token(), Some(bundle.access_token())].into_iter().flatten() {
+		// Versioned imports can supply opaque bearer tokens and a separate expiry.
+		// Inspect every JWT-shaped token, including malformed or conflicting claims.
+		if token.split('.').take(4).count() != 3 {
+			continue;
+		}
+
+		let Some(authority) = SubjectAuthority::read(token)? else {
+			continue;
+		};
+
+		if authority.chatgpt_account_id.as_deref().is_some_and(|value| value != account_id) {
+			return Err(CredentialImportError::ProviderMismatch);
+		}
+
+		if let Some(subject) = authority.user()? {
+			if user.as_ref().is_some_and(|previous| previous != &subject) {
+				return Err(CredentialImportError::ProviderMismatch);
+			}
+
+			user = Some(subject);
+		}
+	}
+
+	Ok(user)
+}
+
+/// A known user must survive reauthentication, provider rotation and shared-file recovery.
+pub(crate) fn matches_credential_user(
+	account_id: &str,
+	current: &CredentialSecretBundle,
+	replacement: &CredentialSecretBundle,
+) -> bool {
+	match (credential_user(account_id, current), credential_user(account_id, replacement)) {
+		(Ok(None), Ok(_)) => true,
+		(Ok(Some(current)), Ok(Some(next))) => current == next,
+		_ => false,
+	}
 }
 
 pub(crate) fn parse_shared_codex(
 	bytes: &[u8],
 ) -> Result<ImportedCredential, CredentialImportError> {
-	let mut auth: SharedCodexAuth =
+	let auth: SharedCodexAuth =
 		serde_json::from_slice(bytes).map_err(|_| CredentialImportError::InvalidCredential)?;
 
 	if auth.auth_mode.as_deref().is_some_and(|mode| mode != "chatgpt")
@@ -226,29 +297,7 @@ pub(crate) fn parse_shared_codex(
 		return Err(CredentialImportError::InvalidCredential);
 	}
 
-	let identity = decode_chatgpt_identity(&auth.tokens.id_token)?;
-
-	if identity.provider.account_id() != auth.tokens.account_id {
-		return Err(CredentialImportError::ProviderMismatch);
-	}
-
-	validate_scalar(&auth.tokens.account_id, MAX_PROVIDER_ACCOUNT_ID_BYTES)?;
-	validate_token(&auth.tokens.access_token)?;
-	validate_token(&auth.tokens.refresh_token)?;
-
-	let expiry = decode_expiry_micros(&auth.tokens.access_token)?;
-	let bundle = CredentialSecretBundle::chatgpt(
-		mem::take(&mut auth.tokens.access_token),
-		mem::take(&mut auth.tokens.refresh_token),
-		Some(mem::take(&mut auth.tokens.id_token)),
-		identity.plan_type,
-		identity.provider_email,
-		"bearer".to_owned(),
-		expiry,
-	)
-	.map_err(|_| CredentialImportError::Store)?;
-
-	Ok(ImportedCredential { provider: identity.provider, bundle })
+	import_oauth_grant(auth)
 }
 
 pub(crate) fn decode_chatgpt_identity(
@@ -292,10 +341,48 @@ pub(crate) fn decode_expiry_micros(token: &str) -> Result<i64, CredentialImportE
 		.ok_or(CredentialImportError::InvalidCredential)
 }
 
-fn read_explicit_source(
-	descriptor: &str,
-	source_kind: SourceKind,
-) -> Result<CredentialSource, CredentialImportError> {
+fn import_oauth_grant(
+	mut auth: SharedCodexAuth,
+) -> Result<ImportedCredential, CredentialImportError> {
+	let identity = decode_chatgpt_identity(&auth.tokens.id_token)?;
+
+	if identity.provider.account_id() != auth.tokens.account_id {
+		return Err(CredentialImportError::ProviderMismatch);
+	}
+
+	validate_scalar(&auth.tokens.account_id, MAX_PROVIDER_ACCOUNT_ID_BYTES)?;
+	validate_token(&auth.tokens.access_token)?;
+	validate_token(&auth.tokens.refresh_token)?;
+
+	let native_login = NativeLogin {
+		oauth_provenance: auth.tokens.oauth_provenance.take(),
+		login_owner_id: auth.tokens.login_owner_id.take(),
+	};
+
+	if !native_login.supported() {
+		return Err(CredentialImportError::InvalidCredential);
+	}
+
+	let expiry = decode_expiry_micros(&auth.tokens.access_token)?;
+	let mut bundle = CredentialSecretBundle::chatgpt(
+		mem::take(&mut auth.tokens.access_token),
+		mem::take(&mut auth.tokens.refresh_token),
+		Some(mem::take(&mut auth.tokens.id_token)),
+		identity.plan_type,
+		identity.provider_email,
+		"bearer".to_owned(),
+		expiry,
+	)
+	.map_err(|_| CredentialImportError::Store)?;
+
+	bundle.native_login = native_login;
+
+	credential_user(identity.provider.account_id(), &bundle)?;
+
+	Ok(ImportedCredential { provider: identity.provider, bundle })
+}
+
+fn read_explicit_source(descriptor: &str) -> Result<Zeroizing<Vec<u8>>, CredentialImportError> {
 	if descriptor.is_empty() || descriptor.len() > 4_096 || descriptor.chars().any(char::is_control)
 	{
 		return Err(CredentialImportError::InvalidSource);
@@ -307,13 +394,10 @@ fn read_explicit_source(
 		return Err(CredentialImportError::InvalidSource);
 	}
 
-	read_credential_file(path, source_kind)
+	read_credential_file(path)
 }
 
-fn read_credential_file(
-	path: &Path,
-	source_kind: SourceKind,
-) -> Result<CredentialSource, CredentialImportError> {
+fn read_credential_file(path: &Path) -> Result<Zeroizing<Vec<u8>>, CredentialImportError> {
 	validate_components(path)?;
 
 	let mut options = OpenOptions::new();
@@ -324,12 +408,7 @@ fn read_credential_file(
 
 	validate_open_file(&file)?;
 
-	let bytes = read_bounded(file)?;
-
-	match source_kind {
-		SourceKind::SharedCodex => parse_shared_codex_source(&bytes),
-		SourceKind::VersionedImport => parse_versioned_source(&bytes),
-	}
+	read_bounded(file)
 }
 
 fn validate_components(path: &Path) -> Result<(), CredentialImportError> {
@@ -462,6 +541,8 @@ fn parse_versioned_import(bytes: &[u8]) -> Result<ImportedCredential, Credential
 		import.access_token_expires_at_unix_micros,
 	)
 	.map_err(|_| CredentialImportError::Store)?;
+
+	credential_user(provider.account_id(), &bundle)?;
 
 	Ok(ImportedCredential { provider, bundle })
 }
@@ -636,7 +717,7 @@ mod tests {
 	}
 
 	#[test]
-	fn explicit_shared_codex_source_parses_only_owner_private_auth_json() {
+	fn private_login_source_parses_only_owner_private_auth_json() {
 		let account_id = "fresh-provider-account";
 		let id_token = token(serde_json::json!({
 			"email": "fresh@example.test",
@@ -657,11 +738,7 @@ mod tests {
 			},
 			"last_refresh": null
 		}));
-		let super::CredentialSource::Oauth(imported) =
-			account_import::read_explicit_shared_codex_credential_file(&path).unwrap()
-		else {
-			panic!("expected OAuth source")
-		};
+		let imported = account_import::read_login_credential_file(&path).unwrap();
 
 		assert_eq!(imported.provider.account_id(), account_id);
 		assert_eq!(imported.bundle.provider_email(), Some("fresh@example.test"));
@@ -669,9 +746,145 @@ mod tests {
 	}
 
 	#[test]
-	fn explicit_shared_codex_source_rejects_relative_public_or_wrong_shape_inputs() {
+	fn versioned_imports_allow_opaque_bearers_but_validate_jwt_claims() {
+		let id = token(serde_json::json!({
+			"https://api.openai.com/auth":{"chatgpt_account_id":"workspace","chatgpt_user_id":"member"}
+		}));
+		let import = |access: &str| {
+			let value = serde_json::json!({
+				"schema":"decodex/account-credential-import/1","provider":"chatgpt",
+				"provider_account_id":"workspace","id_token":id,"access_token":access,
+				"refresh_token":"fixture","token_type":"bearer","access_token_expires_at_unix_micros":4_000_000_000_000_000_i64,
+			});
+
+			account_import::parse_versioned_import(&serde_json::to_vec(&value).unwrap())
+		};
+		let saved = import("synthetic.token").unwrap();
+		let replacement = import("rotated").unwrap();
+
+		assert!(account_import::matches_credential_user(
+			"workspace",
+			&saved.bundle,
+			&replacement.bundle
+		));
+		assert!(import("header.invalid!.signature").is_err());
+		assert!(import("header..signature").is_err());
+	}
+
+	#[test]
+	fn login_and_import_reject_conflicting_workspace_or_user_claims() {
+		let id = token(serde_json::json!({
+			"https://api.openai.com/auth":{"chatgpt_account_id":"workspace","chatgpt_user_id":"one"}
+		}));
+
+		for (workspace, user, valid) in [
+			("workspace", "one", true),
+			("workspace", "two", false),
+			("other", "one", false),
+			("workspace", "", false),
+		] {
+			let access = token(serde_json::json!({
+				"exp": 4_000_000_000_i64,
+				"https://api.openai.com/auth":{"chatgpt_account_id":workspace,"user_id":user}
+			}));
+			let auth = serde_json::json!({
+				"auth_mode":"chatgpt",
+				"tokens":{"id_token":id,"access_token":access,"refresh_token":"fixture","account_id":"workspace"}
+			});
+			let shared = account_import::parse_shared_codex(&serde_json::to_vec(&auth).unwrap());
+			let (_directory, path) = owner_private_json(auth);
+
+			assert_eq!(shared.is_ok(), valid);
+			assert_eq!(account_import::read_login_credential_file(&path).is_ok(), valid);
+
+			let import = serde_json::json!({
+				"schema":"decodex/account-credential-import/1","provider":"chatgpt",
+				"provider_account_id":"workspace","id_token":id,"access_token":access,
+				"refresh_token":"fixture","token_type":"bearer","access_token_expires_at_unix_micros":4_000_000_000_000_000_i64,
+			});
+
+			assert_eq!(
+				account_import::parse_versioned_import(&serde_json::to_vec(&import).unwrap())
+					.is_ok(),
+				valid
+			);
+		}
+	}
+
+	#[test]
+	fn native_login_keeps_only_the_chatgpt_grant_and_checks_its_refresh_authority() {
+		let mut native = serde_json::json!({
+			"auth_mode": "chatgpt",
+			"OPENAI_API_KEY": "synthetic-api-key",
+			"tokens": {
+				"id_token": token(serde_json::json!({"https://api.openai.com/auth": {"chatgpt_account_id": "workspace"}})),
+				"access_token": token(serde_json::json!({"exp": 2_000_000_000_i64})),
+				"refresh_token": "synthetic-refresh",
+				"account_id": "workspace",
+				"login_owner_id": "native-grant",
+				"oauth_provenance": {
+					"issuer": "https://auth.openai.com",
+					"client_id": decodex_account_login::OAUTH_CLIENT_ID,
+				}
+			},
+			"last_refresh": "2026-12-01T12:00:00Z"
+		});
+		let (_temp, path) = owner_private_json(native.clone());
+		let imported = account_import::read_login_credential_file(&path).unwrap();
+
+		assert_eq!(imported.provider.account_id(), "workspace");
+		assert_eq!(imported.bundle.refresh_token(), Some("synthetic-refresh"));
+		assert!(!imported.bundle.is_personal_access_token());
+		assert_eq!(imported.bundle.native_login.login_owner_id.as_deref(), Some("native-grant"));
+		assert!(
+			account_import::parse_shared_codex_source(&serde_json::to_vec(&native).unwrap())
+				.is_err()
+		);
+
+		native["OPENAI_API_KEY"] = serde_json::Value::Null;
+
+		let (_temp, path) = owner_private_json(native.clone());
+
+		assert!(account_import::read_login_credential_file(&path).is_ok());
+
+		let shared =
+			account_import::parse_shared_codex(&serde_json::to_vec(&native).unwrap()).unwrap();
+
+		assert!(shared.bundle.native_login == imported.bundle.native_login);
+
+		for (pointer, value) in [
+			("/auth_mode", "unexpected"),
+			("/tokens/oauth_provenance/issuer", "unexpected"),
+			("/tokens/oauth_provenance/client_id", "unexpected"),
+			("/tokens/login_owner_id", ""),
+			("/tokens/login_owner_id", "owner\nother"),
+			("/tokens/account_id", "unexpected"),
+		] {
+			let mut invalid = native.clone();
+
+			*invalid.pointer_mut(pointer).unwrap() = value.into();
+
+			assert!(
+				account_import::parse_shared_codex(&serde_json::to_vec(&invalid).unwrap()).is_err(),
+				"{pointer}"
+			);
+
+			let (_temp, path) = owner_private_json(invalid);
+
+			assert!(account_import::read_login_credential_file(&path).is_err(), "{pointer}");
+		}
+
+		native["personal_access_token"] = "synthetic-pat".into();
+
+		let (_temp, path) = owner_private_json(native);
+
+		assert!(account_import::read_login_credential_file(&path).is_err());
+	}
+
+	#[test]
+	fn private_login_source_rejects_relative_public_or_wrong_shape_inputs() {
 		assert!(matches!(
-			account_import::read_explicit_shared_codex_credential_file("auth.json"),
+			account_import::read_login_credential_file("auth.json"),
 			Err(CredentialImportError::InvalidSource)
 		));
 
@@ -681,14 +894,14 @@ mod tests {
 		}));
 
 		assert!(matches!(
-			account_import::read_explicit_shared_codex_credential_file(&path),
+			account_import::read_login_credential_file(&path),
 			Err(CredentialImportError::InvalidCredential)
 		));
 
 		fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
 
 		assert!(matches!(
-			account_import::read_explicit_shared_codex_credential_file(&path),
+			account_import::read_login_credential_file(&path),
 			Err(CredentialImportError::UnsafeSource)
 		));
 	}
@@ -697,8 +910,12 @@ mod tests {
 	fn native_and_versioned_pat_files_require_identity_hydration() {
 		let native = serde_json::json!({"auth_mode":"personalAccessToken","OPENAI_API_KEY":null,"personal_access_token":"synthetic-pat"});
 		let (_temp, path) = owner_private_json(native.clone());
+
+		assert!(account_import::read_login_credential_file(&path).is_err());
+
 		let super::CredentialSource::PersonalAccessToken(token) =
-			account_import::read_explicit_shared_codex_credential_file(&path).unwrap()
+			account_import::parse_shared_codex_source(&serde_json::to_vec(&native).unwrap())
+				.unwrap()
 		else {
 			panic!("expected PAT source")
 		};

@@ -5,7 +5,7 @@ description: "Local work ownership, native conversation dispatch, explicit branc
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T09:02:37.271Z
+    at: 2026-12-26T14:46:36.434Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -105,6 +105,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/prompt_edit.rs
   - id: openwiki-source-fc1953f5b3c611122b91ca17
     resource: repo://crates/decodex-runtime/src/agent/skill_usage.md
+  - id: openwiki-source-1a6e9328d4cd6c8e5904f167
+    resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-30c7edf894a639091ecbafc6
     resource: repo://crates/decodex-runtime/src/agent/tests/external_context.rs
   - id: openwiki-source-a7b97dd347fbe2f630692d12
@@ -155,7 +157,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
+generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
 ---
 
 # Project, Agent and Work coordination
@@ -242,7 +244,7 @@ Known external ownership rejects input before enqueueing it. A race can leave ac
 
 The existing inbox owns Decodex user input, async answers and peer application evidence. These retain different provenance and recovery rules. Decodex validates dispatch state, dependencies and native ownership, records intent, then submits the exact native turn. It does not write the same input to a second native queue.
 
-Native user queues remain native-owned. They do not carry all local dependency, account, application-evidence and delivery semantics. A future queue cutover would need explicit reconciliation of uncertain admission before any pending input moves. No such cutover is part of this implementation.
+Keep one pending copy until the service can admit it. A native queue can start the next input after a turn stops for confirmation. This could bypass a pending decision. Decodex submits admitted input through `turn/start` or `turn/steer`. Use `clientUserMessageId` to match a receipt, never as proof that a retry is safe. A later wake cannot reuse a delivered message's text, attachments or one-time settings.
 
 **Retain marked tool outputs** in Context defaults edits the native `features.retain_client_tool_outputs` preference. A recorded `work_instruction` can request bounded retention. Wake events and capacity retries stay transient. The SQLite record remains authoritative even if Codex drops an output during compaction.
 
@@ -250,7 +252,7 @@ Native user queues remain native-owned. They do not carry all local dependency, 
 
 Codex owns the archive state. The service observes the exact native thread IDs bound to retained local work. It searches active threads first, then searches archived threads for the remaining IDs. Both lists include every provider and source kind. A positive archived observation hides the exact conversation, including a root Agent; a positive active observation restores it. An absent ID, an empty title or a completed status does not authorize deletion.
 
-The reader orders native pages by update time and stops when it finds every requested ID. It does not need to read the entire archive. Native thread metadata supplies working-directory filters when every binding can be read. Otherwise, the reader scans the complete catalogs. Transport frame limits, per-page deadlines, and retained-ID and cursor budgets bound the operation. Valid positive observations remain usable if a later page fails or times out. IDs without positive evidence retain their previous visibility. Attached native threads are hidden from ordinary `thread/list`. Their exact `attachedToThreadId` query supplies archive membership, including empty forks. A failed metadata or attachment-filter read leaves the observation unknown.
+The reader sends up to 100 `includedThreadIds` per `thread/list` request. It keeps confirmed matches when a later page fails and leaves the other bindings unchanged. It never widens the search to a full catalog scan. For unlisted Side chats, verify the native source of each fork and group only those with the same `attachedToThreadId`. Check both lists for that source, including empty forks. A failed read leaves the state unknown.
 
 Archive observations refresh in the background on a five-second interval. Only one refresh runs at a time within a native process generation; a changed set of bindings can request an earlier refresh. Work snapshots use confirmed observations without waiting for the native read. A new process starts with no inherited observations, and a late result from an earlier process cannot replace them. The service does not write a second archive flag into SQLite.
 

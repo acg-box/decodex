@@ -1,5 +1,5 @@
 //! Read receipts through the retained native bridge, including cold persistence.
-use std::{env, fs, sync::atomic::AtomicUsize};
+use std::{collections::HashSet, env, fs, iter, sync::atomic::AtomicUsize};
 
 use tokio::{net::TcpListener, time};
 
@@ -7,6 +7,7 @@ use crate::account_launch::agent_process::native_tests::{
 	self, Arc, Duration, NativeSession, Ordering, ServerEvent,
 };
 use decodex_codex::app_server_client::{ClientError, NativeUnreadPosition};
+
 #[tokio::test]
 #[ignore = "requires DECODEX_TEST_CODEX_BINARY; isolated native read receipts"]
 async fn installed_native_read_state_preserves_new_results_and_cold_marks() {
@@ -33,6 +34,9 @@ async fn check_durable_read_state(source: &str) {
         let mut session=NativeSession::start(&binary,home.path());
         let started=session.client.thread_start(serde_json::json!({"cwd":home.path(),"threadSource":source,"historyMode":"paginated","approvalPolicy":"never","sandbox":"read-only"})).await.expect("native receipt fixture");
         let thread=started["thread"]["id"].as_str().expect("native receipt fixture").to_owned();
+        let directory = |s: &NativeSession| s.client.observe_unread_threads(iter::once(thread.as_str()));
+
+        assert!(directory(&session).is_empty());
 
         // Persist a visible result before expecting a durable receipt.
         finish_turn(&mut session,&thread).await;
@@ -40,6 +44,7 @@ async fn check_durable_read_state(source: &str) {
         let first=session.client.thread_read_state(&thread).await.expect("native receipt fixture").expect("native receipt fixture");
 
         assert!(matches!(first.first_unread,Some(NativeUnreadPosition::Turn{..})));
+        assert_eq!(directory(&session)[&thread],first.revision);
         assert_eq!(session.client.thread_read_state(&thread).await.expect("native receipt fixture"),Some(first.clone()),"reading must not acknowledge");
 
         finish_turn(&mut session,&thread).await;
@@ -48,6 +53,7 @@ async fn check_durable_read_state(source: &str) {
 
         assert_eq!(first.first_unread,second.first_unread);
         assert_ne!(first.revision,second.revision);
+        assert_eq!(directory(&session)[&thread],second.revision);
 
         let guard=session.client.history_guard(session.client.history_revision()).expect("native receipt fixture");
 
@@ -57,6 +63,7 @@ async fn check_durable_read_state(source: &str) {
         let read=session.client.update_thread_read_state(&thread,&second.revision,true,guard).await.expect("native receipt fixture");
 
         assert!(read.first_unread.is_none());
+        assert!(directory(&session).is_empty());
 
         let guard=session.client.history_guard(session.client.history_revision()).expect("native receipt fixture");
         let unread=session.client.update_thread_read_state(&thread,&read.revision,false,guard).await.expect("native receipt fixture");
@@ -68,6 +75,13 @@ async fn check_durable_read_state(source: &str) {
 
         let reopened=NativeSession::start(&binary,home.path());
 
+        assert!(directory(&reopened).is_empty());
+
+        let ids=HashSet::from([thread.clone()]);
+
+        reopened.client.observe_thread_archives(&ids).await;
+
+        assert_eq!(directory(&reopened)[&thread],unread.revision);
         assert_eq!(reopened.client.thread_read_state(&thread).await.expect("native receipt fixture"),Some(unread));
 
         let ephemeral=reopened.client.thread_start(serde_json::json!({"cwd":home.path(),"ephemeral":true,"approvalPolicy":"never","sandbox":"read-only"})).await.expect("native receipt fixture");

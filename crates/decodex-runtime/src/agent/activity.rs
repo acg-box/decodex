@@ -3,15 +3,19 @@
 use serde_json::Value;
 
 use crate::agent::image_generation;
-use decodex_protocol::AgentActivityDto;
+use decodex_protocol::{AgentActivityAction, AgentActivityDto};
 
 pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDto> {
 	let item = &params["item"];
 	let kind = item["type"].as_str()?;
-	let label = if kind == "commandExecution" {
-		command_label(item, completed)
-	} else {
-		activity_label(item, kind, completed)?.to_owned()
+	let declined = item["status"] == "declined";
+	let sign_in = kind == "mcpToolCall" && completed && authentication_required(item);
+	let action = if declined || sign_in { None } else { public_action(item, kind) };
+	let label = match kind {
+		"commandExecution" if declined => "Command declined".into(),
+		"commandExecution" => command_label(action.as_ref(), completed),
+		"mcpToolCall" if sign_in => "Sign-in required".into(),
+		_ => activity_label(item, kind, action.as_ref(), completed)?.to_owned(),
 	};
 	let detail = match kind {
 		// Native 0e675021 records the requested duration, not elapsed time.
@@ -53,37 +57,22 @@ pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDt
 
 			server.map_or_else(|| tool.to_owned(), |server| format!("{server}/{tool}"))
 		},
-		"commandExecution" => item["exitCode"].as_i64().map_or_else(String::new, |code| {
-			// Native 0e675021 uses -1 when no process exit status is available.
-			if code == -1 { "Exit status unavailable".into() } else { format!("Exit code {code}") }
-		}),
+		"commandExecution" if !declined =>
+			item["exitCode"].as_i64().map_or_else(String::new, |code| {
+				// Native 0e675021 uses -1 when no process exit status is available.
+				if code == -1 {
+					"Exit status unavailable".into()
+				} else {
+					format!("Exit code {code}")
+				}
+			}),
 		"imageGeneration" => image_generation::quota_detail(item).unwrap_or_default(),
 		"fileChange" => item["changes"]
 			.as_array()
 			.map_or_else(String::new, |changes| format!("{} files", changes.len())),
 		_ => String::new(),
 	};
-	let failed = item["status"] == "failed"
-		|| item["success"] == false
-		|| item["exitCode"].as_i64().is_some_and(|code| code != 0);
-	let status = if kind == "sleep" {
-		// A saved SleepItem has no outcome. Do not invent a success or failure.
-		if completed { "recorded" } else { "waiting" }
-	} else if !completed {
-		"running"
-	} else if kind == "commandExecution" && item["exitCode"] == -1 {
-		// Native unified exec uses -1 when termination has no observed exit status.
-		// A failed collection is not evidence that the command itself exited nonzero.
-		"unreported"
-	} else if search_exit_without_failure(item) {
-		"exited"
-	} else if failed {
-		"failed"
-	} else if item["status"] == "declined" {
-		"declined"
-	} else {
-		"completed"
-	};
+	let status = activity_status(item, kind, completed, declined);
 	let timestamp =
 		|key: &str| params[key].as_u64().or_else(|| item[key].as_u64()).filter(|&ms| ms > 0);
 	let start = timestamp("startedAtMs");
@@ -91,12 +80,13 @@ pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDt
 	let reported = (kind != "sleep").then(|| item["durationMs"].as_u64()).flatten();
 
 	Some(AgentActivityDto {
+		action,
 		retained_output_lines: (kind == "commandExecution")
 			.then(|| item["aggregatedOutput"].as_str())
 			.flatten()
 			.filter(|text| !decodex_core::contains_credential_material(text))
 			.map(|text| text.lines().count() as u64),
-		review: review::observe(item, completed),
+		review: review::observe(item, completed && !declined),
 		turn_id: params["turnId"].as_str()?.into(),
 		item_id: item["id"].as_str()?.into(),
 		kind: kind.into(),
@@ -114,6 +104,32 @@ pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDt
 			.then(|| decodex_core::activity_elapsed_ms(kind, status, reported, start, end))
 			.flatten(),
 	})
+}
+
+fn activity_status(item: &Value, kind: &str, completed: bool, declined: bool) -> &'static str {
+	let failed = item["status"] == "failed"
+		|| item["success"] == false
+		|| item["exitCode"].as_i64().is_some_and(|code| code != 0);
+
+	if kind == "sleep" {
+		// A saved SleepItem has no outcome. Do not invent a success or failure.
+		if completed { "recorded" } else { "waiting" }
+	} else if !completed {
+		"running"
+	} else if declined {
+		// Codex also uses exit code -1 for a command the user declined.
+		"declined"
+	} else if kind == "commandExecution" && item["exitCode"] == -1 {
+		// Native unified exec uses -1 when termination has no observed exit status.
+		// A failed collection is not evidence that the command itself exited nonzero.
+		"unreported"
+	} else if search_exit_without_failure(item) {
+		"exited"
+	} else if failed {
+		"failed"
+	} else {
+		"completed"
+	}
 }
 
 fn authentication_required(item: &Value) -> bool {
@@ -140,41 +156,71 @@ fn search_exit_without_failure(item: &Value) -> bool {
 			.is_some_and(|actions| actions.iter().any(|action| action["type"] == "search"))
 }
 
-// openai/codex afce0bf4 and the installed e9cc1a7 schema share CommandAction.
-// As in the TUI, only a single action can name the whole execution.
-fn command_label(item: &Value, completed: bool) -> String {
-	if item["status"] == "declined" {
-		return "Command declined".into();
-	}
-	let fallback = if completed { "Command" } else { "Running command" };
-	let Some([action]) = item["commandActions"].as_array().map(Vec::as_slice) else {
-		return fallback.into();
-	};
-	let (verb, target, generic) = match action["type"].as_str() {
-		Some("read") => (
+// openai/codex f8cc658d and the installed schema expose these fields in live and saved items.
+fn public_action(item: &Value, kind: &str) -> Option<AgentActivityAction> {
+	Some(match kind {
+		"commandExecution" => {
+			// A single step can name a target only when the execution has one native action.
+			let [action] = item["commandActions"].as_array()?.as_slice() else { return None };
+
+			match action["type"].as_str()? {
+				"read" =>
+					AgentActivityAction::Read(public_basename(&action["name"]).map(str::to_owned)),
+				"listFiles" => AgentActivityAction::ListFiles(
+					public_basename(&action["path"]).map(str::to_owned),
+				),
+				"search" =>
+					AgentActivityAction::Search(public_basename(&action["path"]).map(str::to_owned)),
+				"unknown" => AgentActivityAction::Command(
+					public_basename(&item["scriptPath"])
+						.or_else(|| action["command"].as_str().and_then(program_name))?
+						.into(),
+				),
+				_ => return None,
+			}
+		},
+		"webSearch" => match item["action"]["type"].as_str()? {
+			"openPage" => AgentActivityAction::OpenPage,
+			"findInPage" => AgentActivityAction::FindInPage,
+			"search" => AgentActivityAction::WebSearch,
+			_ => return None,
+		},
+		"mcpToolCall" if item["server"] == "cua_repl" && item["tool"] == "js" =>
+			AgentActivityAction::Browser,
+		"mcpToolCall" => AgentActivityAction::McpTool,
+		"subAgentActivity" => match item["kind"].as_str()? {
+			"started" => AgentActivityAction::SubagentStarted,
+			"interacted" => AgentActivityAction::SubagentInteracted,
+			"interrupted" => AgentActivityAction::SubagentInterrupted,
+			"completed" => AgentActivityAction::SubagentCompleted,
+			_ => return None,
+		},
+		_ => return None,
+	})
+}
+
+fn command_label(action: Option<&AgentActivityAction>, completed: bool) -> String {
+	let (verb, target, generic) = match action {
+		Some(AgentActivityAction::Read(target)) => (
 			if completed { "Read" } else { "Reading" },
-			public_basename(&action["name"]),
+			target,
 			if completed { "File read" } else { "Reading files" },
 		),
-		Some("listFiles") => (
+		Some(AgentActivityAction::ListFiles(target)) => (
 			if completed { "Listed files in" } else { "Listing files in" },
-			public_basename(&action["path"]),
+			target,
 			if completed { "Listed files" } else { "Listing files" },
 		),
-		Some("search") => (
+		Some(AgentActivityAction::Search(target)) => (
 			if completed { "Searched in" } else { "Searching in" },
-			public_basename(&action["path"]),
+			target,
 			if completed { "Searched files" } else { "Searching files" },
 		),
-		Some("unknown") => (
-			if completed { "Ran" } else { "Running" },
-			public_basename(&item["scriptPath"])
-				.or_else(|| action["command"].as_str().and_then(program_name)),
-			fallback,
-		),
-		_ => return fallback.into(),
+		Some(AgentActivityAction::Command(name)) =>
+			return if completed { format!("Ran {name}") } else { format!("Running {name}") },
+		_ => return if completed { "Command".into() } else { "Running command".into() },
 	};
-	target.map_or_else(|| generic.into(), |name| format!("{verb} {name}"))
+	target.as_deref().map_or_else(|| generic.into(), |name| format!("{verb} {name}"))
 }
 
 fn public_basename(path: &Value) -> Option<&str> {
@@ -217,23 +263,27 @@ fn program_name(command: &str) -> Option<&str> {
 	Some(program)
 }
 
-fn activity_label(item: &Value, kind: &str, completed: bool) -> Option<&'static str> {
+fn activity_label(
+	item: &Value,
+	kind: &str,
+	action: Option<&AgentActivityAction>,
+	completed: bool,
+) -> Option<&'static str> {
 	Some(match kind {
 		"reasoning" => "Thinking",
 		"fileChange" => "Editing files",
-		"mcpToolCall" if completed && authentication_required(item) => "Sign-in required",
 		"mcpToolCall" | "dynamicToolCall" => "Using tool",
-		"webSearch" => match item.pointer("/action/type").and_then(Value::as_str) {
-			Some("openPage") => "Opening web page",
-			Some("findInPage") => "Finding text on page",
+		"webSearch" => match action {
+			Some(AgentActivityAction::OpenPage) => "Opening web page",
+			Some(AgentActivityAction::FindInPage) => "Finding text on page",
 			_ => "Searching the web",
 		},
 		"collabAgentToolCall" => "Coordinating agents",
-		"subAgentActivity" => match item["kind"].as_str()? {
-			"started" => "Subagent started",
-			"interacted" => "Message sent to subagent",
-			"interrupted" => "Subagent interrupted",
-			"completed" => "Subagent completed a turn",
+		"subAgentActivity" => match action? {
+			AgentActivityAction::SubagentStarted => "Subagent started",
+			AgentActivityAction::SubagentInteracted => "Message sent to subagent",
+			AgentActivityAction::SubagentInterrupted => "Subagent interrupted",
+			AgentActivityAction::SubagentCompleted => "Subagent completed a turn",
 			_ => return None,
 		},
 		"functionCallOutput" if item["namespace"] == "decodex" && item["name"] == "work_wake" =>
@@ -254,26 +304,40 @@ fn activity_label(item: &Value, kind: &str, completed: bool) -> Option<&'static 
 
 #[cfg(test)]
 mod tests {
-
-	use crate::agent::activity;
+	use crate::agent::{activity, timeline};
+	use decodex_protocol::{AgentActivityAction, AgentActivityDto, AgentTimelineContent};
 
 	#[test]
 	fn command_titles_only_expose_selected_public_facts() {
-		use serde_json::json;
 		for (actions, expected) in [
-			(json!([{"type":"read", "name":"src/main.rs"}]), "Read main.rs"),
-			(json!([{"type":"read", "name":"sk-abcdefghijklmnopqrstuvwxyz123456"}]), "File read"),
-			(json!([{"type":"read", "name":"file\ntext"}]), "File read"),
-			(json!([{"type":"listFiles", "path":null}]), "Listed files"),
-			(json!([{"type":"search","path":"repo/src","query":"private"}]), "Searched in src"),
-			(json!([{"type":"unknown","command":"git status --short"}]), "Ran git status"),
-			(json!([{"type":"unknown","command":"/usr/bin/python3 -c 'private'"}]), "Ran python3"),
-			(json!([{"type":"unknown","command":"git private"}]), "Ran git"),
-			(json!([{"type":"unknown","command":"TOKEN=private env"}]), "Command"),
-			(json!([{"type":"unknown","command":"git status && git diff"}]), "Command"),
-			(json!([{"type":"listFiles"}, {"type":"read", "name":"main.rs"}]), "Command"),
+			(serde_json::json!([{"type":"read", "name":"src/main.rs"}]), "Read main.rs"),
+			(
+				serde_json::json!([{"type":"read", "name":"sk-abcdefghijklmnopqrstuvwxyz123456"}]),
+				"File read",
+			),
+			(serde_json::json!([{"type":"read", "name":"file\ntext"}]), "File read"),
+			(serde_json::json!([{"type":"listFiles", "path":null}]), "Listed files"),
+			(
+				serde_json::json!([{"type":"search","path":"repo/src","query":"private"}]),
+				"Searched in src",
+			),
+			(
+				serde_json::json!([{"type":"unknown","command":"git status --short"}]),
+				"Ran git status",
+			),
+			(
+				serde_json::json!([{"type":"unknown","command":"/usr/bin/python3 -c 'private'"}]),
+				"Ran python3",
+			),
+			(serde_json::json!([{"type":"unknown","command":"git private"}]), "Ran git"),
+			(serde_json::json!([{"type":"unknown","command":"TOKEN=private env"}]), "Command"),
+			(serde_json::json!([{"type":"unknown","command":"git status && git diff"}]), "Command"),
+			(
+				serde_json::json!([{"type":"listFiles"}, {"type":"read", "name":"main.rs"}]),
+				"Command",
+			),
 		] {
-			let row = json!({"turnId":"turn","item":{"type":"commandExecution","id":"item",
+			let row = serde_json::json!({"turnId":"turn","item":{"type":"commandExecution","id":"item",
 				"command":"private","cwd":"/private","commandActions":actions,"exitCode":0}});
 			let completed = activity::project(&row, true).unwrap();
 			assert_eq!(completed.label, expected);
@@ -283,12 +347,68 @@ mod tests {
 	}
 
 	#[test]
+	fn native_command_facts_survive_live_events_receipts_and_replay() {
+		for (actions, expected) in [
+			(
+				serde_json::json!([{"type":"read","name":"private/tides.csv"}]),
+				Some(AgentActivityAction::Read(Some("tides.csv".into()))),
+			),
+			(
+				serde_json::json!([{"type":"read","name":"sk-abcdefghijklmnopqrstuvwxyz123456"}]),
+				Some(AgentActivityAction::Read(None)),
+			),
+			(
+				serde_json::json!([{"type":"listFiles","path":"private/notes"}]),
+				Some(AgentActivityAction::ListFiles(Some("notes".into()))),
+			),
+			(
+				serde_json::json!([{"type":"search","query":"private","path":null}]),
+				Some(AgentActivityAction::Search(None)),
+			),
+			(
+				serde_json::json!([{"type":"unknown","command":"git diff private"}]),
+				Some(AgentActivityAction::Command("git diff".into())),
+			),
+			(serde_json::json!([{"type":"read","name":"private"},{"type":"search"}]), None),
+			(serde_json::json!([{"type":"unknown","command":"git diff && cat private"}]), None),
+			(serde_json::json!([{"type":"future","name":"private"}]), None),
+		] {
+			for (status, completed) in [("inProgress", false), ("completed", true)] {
+				let row = serde_json::json!({"turnId":"turn","item":{"type":"commandExecution","id":"item",
+					"status":status,"command":"private","cwd":"/private","commandActions":actions}});
+				let live = activity::project(&row, completed).unwrap();
+				let AgentTimelineContent::Item { activity: Some(saved), .. } =
+					timeline::ordinary(&row).unwrap()
+				else {
+					panic!("missing command")
+				};
+				let receipt = serde_json::to_string(&live).unwrap();
+
+				assert_eq!(live.action, expected);
+				assert_eq!(saved, live);
+				assert_eq!(serde_json::from_str::<AgentActivityDto>(&receipt).unwrap(), live);
+				assert!(!receipt.contains("private") && !receipt.contains("sk-"));
+			}
+		}
+	}
+
+	#[test]
 	fn plugin_scripts_use_native_attribution_without_claiming_declined_work_ran() {
 		let mut row = serde_json::json!({"turnId":"turn","item":{"type":"commandExecution","id":"item",
 			"scriptPath":"scripts/verify.mjs","commandActions":[{"type":"unknown","command":"node scripts/verify.mjs"}]}});
-		assert_eq!(activity::project(&row, false).unwrap().label, "Running verify.mjs");
+		let running = activity::project(&row, false).unwrap();
+
+		assert_eq!(running.label, "Running verify.mjs");
+		assert_eq!(running.action, Some(AgentActivityAction::Command("verify.mjs".into())));
 		row["item"]["status"] = "declined".into();
-		assert_eq!(activity::project(&row, true).unwrap().label, "Command declined");
+		row["item"]["exitCode"] = serde_json::json!(-1);
+
+		let declined = activity::project(&row, true).unwrap();
+
+		assert_eq!(declined.label, "Command declined");
+		assert_eq!(declined.status, "declined");
+		assert!(declined.action.is_none() && declined.detail.is_empty());
+		assert!(!serde_json::to_string(&declined).unwrap().contains("verify.mjs"));
 	}
 
 	#[test]
@@ -368,23 +488,43 @@ mod tests {
 		let old = serde_json::json!({"turn_id":"turn","item_id":"item","kind":"mcpToolCall","status":"completed","label":"Using tool","detail":"docs","duration_ms":null});
 		let old: decodex_protocol::AgentActivityDto = serde_json::from_value(old).unwrap();
 
-		assert!(old.plugin_id.is_none() && old.read_only_hint.is_none());
+		assert!(old.action.is_none() && old.plugin_id.is_none() && old.read_only_hint.is_none());
 	}
 
 	#[test]
 	fn web_action_labels_do_not_expose_raw_parameters() {
-		for (kind, label) in [
-			("search", "Searching the web"),
-			("openPage", "Opening web page"),
-			("findInPage", "Finding text on page"),
-			("other", "Searching the web"),
+		for (kind, action, label) in [
+			("search", Some(AgentActivityAction::WebSearch), "Searching the web"),
+			("openPage", Some(AgentActivityAction::OpenPage), "Opening web page"),
+			("findInPage", Some(AgentActivityAction::FindInPage), "Finding text on page"),
+			("other", None, "Searching the web"),
 		] {
-			let params = serde_json::json!({"turnId":"t","item":{"id":"i","type":"webSearch","action":{"type":kind,"url":"private","pattern":"private"}}});
+			let params = serde_json::json!({"turnId":"t","item":{"id":"i","type":"webSearch","action":{"type":kind,"query":"private","url":"private","pattern":"private"}}});
 			let activity = activity::project(&params, true).unwrap();
 
+			assert_eq!(activity.action, action);
+			assert_eq!(activity::project(&params, false).unwrap().action, action);
 			assert_eq!(activity.label, label);
 			assert!(activity.detail.is_empty());
 			assert_eq!(activity.status, "completed");
+			assert!(!serde_json::to_string(&activity).unwrap().contains("private"));
+		}
+	}
+
+	#[test]
+	fn only_the_native_browser_tool_sets_the_browser_action() {
+		for (server, tool, expected) in [
+			("cua_repl", "js", Some(AgentActivityAction::Browser)),
+			("cua_repl", "other", Some(AgentActivityAction::McpTool)),
+			("other", "js", Some(AgentActivityAction::McpTool)),
+			("cua_repl\n", "js", Some(AgentActivityAction::McpTool)),
+		] {
+			let row = serde_json::json!({"turnId":"t","item":{"type":"mcpToolCall","id":"tool",
+				"server":server,"tool":tool,"arguments":{"code":"private"}}});
+			let activity = activity::project(&row, true).unwrap();
+
+			assert_eq!(activity.action, expected);
+			assert!(!serde_json::to_string(&activity).unwrap().contains("private"));
 		}
 	}
 
@@ -403,6 +543,7 @@ mod tests {
 			let activity = activity::project(&value, true).expect("activity");
 
 			assert_eq!(activity.label, "Sign-in required");
+			assert!(activity.action.is_none());
 			assert_eq!(activity.status, "failed");
 			assert_eq!(activity.detail, "docs/search");
 			assert!(!serde_json::to_string(&activity).expect("json").contains("PRIVATE"));
@@ -424,13 +565,21 @@ mod tests {
 		] {
 			value["item"]["result"]["_meta"]["mcp/www_authenticate"] = challenge;
 
-			assert_eq!(activity::project(&value, true).expect("other failure").label, "Using tool");
+			let failed = activity::project(&value, true).expect("other failure");
+
+			assert_eq!(failed.label, "Using tool");
+			assert_eq!(failed.action, Some(AgentActivityAction::McpTool));
 		}
 	}
 
 	#[test]
 	fn subagent_projection_rejects_unknown_or_malformed_identity() {
 		let good = serde_json::json!({"turnId":"turn","item":{"id":"item","type":"subAgentActivity","kind":"started","agentThreadId":"child","agentPath":"/root/worker"}});
+
+		assert_eq!(
+			activity::project(&good, true).unwrap().action,
+			Some(AgentActivityAction::SubagentStarted)
+		);
 
 		for (field, bad) in [
 			("kind", serde_json::json!("future")),

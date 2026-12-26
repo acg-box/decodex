@@ -186,6 +186,7 @@ impl ServiceBootstrap {
 					store.clone(),
 					Arc::clone(accounts),
 					account_observations.clone(),
+					native_preparation.clone(),
 					login_system_proxy_fallback,
 				))),
 			_ => None,

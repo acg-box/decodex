@@ -68,6 +68,8 @@ pub use self::{
 		NativeGoalUpdate, NativeThreadGoal, NativeThreadGoalStatus, is_goal_attachment_write,
 		is_native_goal_update,
 	},
+	history::{HISTORY_ITEM_PAGE_SIZE, ThreadMessageItems},
+	history_item::is_thread_image_read,
 	hooks::{HookSettingsChange, HookSettingsReview, HookSettingsWrite, is_hook_settings_write},
 	initialize::InitializeCapabilities,
 	live_settings::{
@@ -104,7 +106,7 @@ pub use self::{
 	},
 	thread_model_settings::NativeThreadModelSettings,
 	thread_plugins::NativeTaskPlugins,
-	usage::{ThreadUsageEstimate, ThreadUsageEstimateGroup},
+	usage::{RATE_LIMITS_UPDATED, ThreadUsageEstimate, ThreadUsageEstimateGroup},
 };
 pub use guardian_settings::is_thread_reviewer_selection;
 pub use mcp_progress::MCP_PROGRESS_METHOD;
@@ -211,12 +213,10 @@ pub enum ServerEvent {
 		/// Request parameters; no implied approval is granted.
 		params: Value,
 	},
-	/// A response with no matching local request, retained for reconciliation.
+	/// A response with no local waiter. Late private reads must not publish their payload.
 	UnmatchedResponse {
 		/// Unmatched provider identity.
 		id: RequestId,
-		/// Provider response without interpretation or replay.
-		result: Result<Value, RpcError>,
 	},
 	/// Terminal connection failure.
 	Closed(ClientError),
@@ -908,6 +908,28 @@ fn dispatch(
 	router: &EventRouter,
 ) -> Result<(), ClientError> {
 	let server_requests = &router.requests;
+
+	// Only the account service consumes this advisory. Never publish account data
+	// to the conversation event queue or use an empty token-count event as a quota.
+	if frame["method"] == RATE_LIMITS_UPDATED && frame.get("id").is_none() {
+		let limits = &frame["params"]["rateLimits"];
+
+		if [
+			"primary",
+			"secondary",
+			"credits",
+			"individualLimit",
+			"spendControlReached",
+			"rateLimitReachedType",
+		]
+		.iter()
+		.any(|key| !limits[*key].is_null())
+		{
+			server_requests.rate_limit_updates().send_modify(|n| *n = n.wrapping_add(1));
+		}
+
+		return Ok(());
+	}
 	// Provisional matches can contain unrelated conversation text. Route them only to
 	// the originating search, never through the shared event queue or saved history.
 	if frame["method"] == SEARCH_PARTIAL_METHOD && frame.get("id").is_none() {
@@ -955,7 +977,7 @@ fn dispatch(
 			return Ok(());
 		}
 
-		ServerEvent::UnmatchedResponse { id, result }
+		ServerEvent::UnmatchedResponse { id }
 	};
 
 	// Progress has no delivery obligations. Only public item starts can open a slot.
@@ -1362,6 +1384,47 @@ mod tests {
 		time::timeout(Duration::from_secs(2), reader.read_line(&mut line)).await.unwrap().unwrap();
 
 		serde_json::from_str(&line).unwrap()
+	}
+
+	#[tokio::test]
+	async fn rate_limit_hints_wake_only_the_connected_account_and_never_reach_chat() {
+		let (incoming, frames) = mpsc::channel(8);
+		let (outgoing, _writes) = mpsc::channel(8);
+		let (client, mut events) = AppServerClient::from_framed(1, frames, outgoing).unwrap();
+		let (_other, frames) = mpsc::channel(8);
+		let (outgoing, _other_writes) = mpsc::channel(8);
+		let (other, _events) = AppServerClient::from_framed(1, frames, outgoing).unwrap();
+		let guard = client.history_guard(0).unwrap();
+		let updates = client.observe_rate_limit_updates();
+		let unrelated = other.observe_rate_limit_updates();
+
+		for limits in [
+			serde_json::json!({"limitId":"codex","primary":null,"secondary":null}),
+			serde_json::json!({"primary":{"usedPercent":45}}),
+			serde_json::json!({"spendControlReached":false}),
+		] {
+			incoming
+				.send(Ok(serde_json::json!({
+					"method":"account/rateLimits/updated", "params":{"rateLimits":limits}
+				})))
+				.await
+				.unwrap();
+		}
+
+		// The next public notification is a barrier for all three private frames.
+		incoming
+			.send(Ok(serde_json::json!({"method":"turn/completed","params":{}})))
+			.await
+			.unwrap();
+
+		let event = time::timeout(Duration::from_secs(2), events.recv()).await.unwrap().unwrap();
+
+		assert!(
+			matches!(event, ServerEvent::Notification {method,..} if method == "turn/completed")
+		);
+		assert_eq!(*updates.borrow(), 2);
+		assert_eq!(*unrelated.borrow(), 0);
+		assert!(guard.is_live());
 	}
 
 	#[tokio::test]
@@ -1933,7 +1996,10 @@ mod tests {
 			.await
 			.unwrap();
 
-		assert!(matches!(events.recv().await, Some(ServerEvent::UnmatchedResponse { .. })));
+		assert!(matches!(
+			events.recv().await,
+			Some(ServerEvent::UnmatchedResponse { id }) if serde_json::json!(id) == canceled_ids[0]
+		));
 		assert!(!task.is_finished());
 
 		incoming

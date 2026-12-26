@@ -500,10 +500,8 @@ struct Workspace {
 }
 
 impl Workspace {
-	fn new(directory: String) -> Self {
-		let time = now();
-		let benchmark = env::args().any(|s| s == "--benchmark");
-		let snapshot = AgentSnapshotDto {
+	fn field_notes(directory: String, time: i64) -> AgentSnapshotDto {
+		AgentSnapshotDto {
 			assistant: Default::default(),
 			agents: Default::default(),
 			guardian: Default::default(),
@@ -514,6 +512,7 @@ impl Workspace {
 			agent_slots: Default::default(),
 			conversation_titles: Default::default(),
 			assignment_previews: Default::default(),
+			unread_threads: Default::default(),
 			context_references: Default::default(),
 			connection_initializing: false,
 			runtime_source: Some(EntityId::new("example").expect("source")),
@@ -532,7 +531,13 @@ impl Workspace {
 			],
 			dependencies: vec![],
 			pending_events: vec![],
-		};
+		}
+	}
+
+	fn new(directory: String) -> Self {
+		let time = now();
+		let benchmark = env::args().any(|s| s == "--benchmark");
+		let snapshot = Self::field_notes(directory, time);
 		let mut saved = exchange(
 			"turn-1",
 			"Draft a short guide to reading a tide chart for the field notebook.",
@@ -983,7 +988,9 @@ impl Workspace {
 						},
 					);
 				}
-				QueryResultPayload::AgentSnapshot(AgentSnapshotResult::Available(snapshot))
+				QueryResultPayload::AgentSnapshot(AgentSnapshotResult::Available(Box::new(
+					snapshot,
+				)))
 			},
 			request @ (QueryPayload::GetAgentPromptEdit { .. }
 			| QueryPayload::GetAgentPromptFork { .. }

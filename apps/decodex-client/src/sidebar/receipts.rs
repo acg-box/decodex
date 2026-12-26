@@ -1,5 +1,5 @@
-//! A completion belongs to one work, thread and update. Reading an older revision
-//! must not clear a result that arrived while its conversation was loading.
+//! These local handoffs belong to one work, thread and update. Opening a conversation
+//! clears only that handoff. The native unread mark requires an explicit user action.
 use std::collections::{BTreeMap, HashSet};
 
 use decodex_protocol::{
@@ -151,7 +151,7 @@ impl Receipts {
 		Self { results, reopened }
 	}
 
-	pub fn unread(self, id: &str) -> bool {
+	pub fn result_ready(self, id: &str) -> bool {
 		self.results.with(|ids| ids.contains(id))
 	}
 
@@ -162,11 +162,103 @@ impl Receipts {
 
 #[cfg(test)]
 mod tests {
-	use super::{AgentWorkStatusDto, baseline, receipt, unread};
+	use super::{
+		super::model::{Chat, tests::fixture},
+		AgentWorkStatusDto, baseline, receipt, unread,
+	};
+	use decodex_protocol::{AgentDispatchStateDto, EntityId};
+
+	#[test]
+	fn native_read_hints_are_limited_to_visible_roots_on_a_ready_source() {
+		let mut s = fixture();
+
+		s.runtime_source = Some(EntityId::new("source").unwrap());
+		s.work_items[4].parent_goal_id = Some("venue".into());
+
+		assert_eq!(s.read_state_threads().collect::<Vec<_>>(), ["thread-personal", "thread-venue"]);
+
+		for thread in ["thread-side", "thread-past", "thread-note", "unknown"] {
+			s.unread_threads.insert(thread.into(), "receipt".into());
+
+			assert!(!s.is_valid());
+
+			s.unread_threads.clear();
+		}
+
+		s.unread_threads.insert("thread-venue".into(), "receipt".into());
+
+		assert!(s.is_valid());
+
+		s.connection_initializing = true;
+
+		assert!(!s.is_valid());
+		assert!(!Chat::saved(&s, &s.work_items[2], None).unread);
+	}
+
+	#[test]
+	fn native_unread_is_independent_of_work_handoffs_and_keeps_attention_priority() {
+		let mut s = fixture();
+		let row = |s: &super::AgentSnapshotDto| Chat::saved(s, &s.work_items[2], None);
+
+		s.runtime_source = Some(EntityId::new("source").unwrap());
+
+		let mut seen = baseline(&s);
+
+		assert_eq!(row(&s).indicator(), "Open");
+
+		s.unread_threads.insert("thread-venue".into(), "native-revision".into());
+
+		assert!(s.is_valid());
+		assert_eq!(row(&s).indicator(), "Unread");
+		assert!(!unread(&seen, &s, &s.work_items[2]));
+
+		s.work_items[2].dispatch_state = AgentDispatchStateDto::Running;
+
+		assert_eq!(row(&s).indicator(), "Running");
+
+		s.work_items[2].dispatch_state = AgentDispatchStateDto::Idle;
+		s.work_items[2].status = AgentWorkStatusDto::UserDecision;
+
+		assert_eq!(row(&s).indicator(), "Needs you");
+
+		s.work_items[2].status = AgentWorkStatusDto::Resolved;
+
+		s.unread_threads.clear();
+
+		assert!(unread(&seen, &s, &s.work_items[2]));
+
+		s.unread_threads.insert("thread-venue".into(), "new".into());
+
+		let mut ready = row(&s);
+
+		ready.status = "Result ready";
+
+		assert_eq!(ready.indicator(), "Result ready");
+
+		seen.insert("venue".into(), receipt(&s.work_items[2]));
+
+		assert!(!unread(&seen, &s, &s.work_items[2]));
+		assert_eq!(row(&s).indicator(), "Unread");
+
+		s.runtime_source = None;
+
+		assert!(!s.is_valid());
+		assert!(!row(&s).unread);
+
+		s.runtime_source = Some(EntityId::new("new-source").unwrap());
+		s.work_items[2].codex_thread_id = Some("replacement".into());
+
+		assert!(!row(&s).unread);
+
+		s.retain_conversation_labels();
+
+		assert!(s.unread_threads.is_empty());
+		assert!(s.is_valid());
+	}
 
 	#[test]
 	fn old_receipts_never_clear_a_new_result_or_a_rebound_thread() {
-		let mut s = super::super::model::tests::fixture();
+		let mut s = fixture();
 		s.work_items[2].status = AgentWorkStatusDto::Resolved;
 		let mut seen = baseline(&s);
 		assert!(!unread(&seen, &s, &s.work_items[2]));

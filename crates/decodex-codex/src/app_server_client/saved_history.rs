@@ -31,7 +31,7 @@ impl AppServerClient {
 			.request(
 				"thread/items/list",
 				serde_json::json!({
-					"threadId":thread,"cursor":cursor,"limit":limit,"sortDirection":"desc"
+					"threadId":thread,"cursor":cursor,"limit":limit,"sortDirection":"desc","deferImages":true
 				}),
 			)
 			.await?;
@@ -177,6 +177,10 @@ mod tests {
 
 				if method == "thread/items/list" {
 					assert_eq!(request["params"]["cursor"], "native-newer");
+					assert_eq!(request["params"]["deferImages"], true);
+					assert!(request["params"].get("deferOutput").is_none());
+				} else {
+					assert!(request["params"].get("deferImages").is_none());
 				}
 
 				write

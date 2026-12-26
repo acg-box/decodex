@@ -15,12 +15,10 @@ pub(super) async fn read(
 	store: &SqliteStore,
 	work: &str,
 	thread: &str,
+	turns: &[Value],
 ) -> Option<AgentThreadMetrics> {
-	// This existing native path pages only turn headers; never load transcript bodies to count
-	// time.
-	let turns = client.thread_turns_since(thread, None).await.ok()?;
 	let now = u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis()).ok()?;
-	let mut result = durations(&turns, now);
+	let mut result = durations(turns, now);
 
 	result.generating = client.is_generating_output(thread);
 
@@ -160,8 +158,10 @@ mod tests {
 			agent.handle_event(ServerEvent::Notification { method: "thread/tokenUsage/updated".into(), params: serde_json::json!({"threadId":"child","turnId":turn,"tokenUsage":{"total":counts,"last":counts,"modelContextWindow":128_000}}) }).await.unwrap();
 		}
 		for _ in 0..2 {
-			let stats =
-				statistics::read(&agent.client, &agent.store, "agent", "child").await.unwrap();
+			let turns = agent.client.thread_turns_since("child", None).await.unwrap();
+			let stats = statistics::read(&agent.client, &agent.store, "agent", "child", &turns)
+				.await
+				.unwrap();
 
 			assert_eq!(stats.completed_ms, Some(4_000));
 			assert_eq!(stats.active_ms, None);
@@ -215,7 +215,8 @@ mod tests {
 		)
 		.unwrap();
 
-		let measured = statistics::read(&agent.client, &agent.store, "agent", "child")
+		let turns = agent.client.thread_turns_since("child", None).await.unwrap();
+		let measured = statistics::read(&agent.client, &agent.store, "agent", "child", &turns)
 			.await
 			.unwrap()
 			.rate

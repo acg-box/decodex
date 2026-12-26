@@ -250,36 +250,53 @@ async fn complete_legacy_question_recovery_reads_history_once_for_many_turns() {
 #[tokio::test]
 async fn incomplete_question_projection_keeps_positive_steer_receipts_without_replay() {
 	let question = serde_json::json!({"id":"duplicate-question","type":"agentMessage","delivery":"async","questions":[{"title":"Continue?"}]});
-	let history = serde_json::json!({"opaque thread/1":{"thread":{"id":"opaque thread/1","historyMode":"legacy","turns":[{"id":"opaque turn/1","status":"inProgress","items":[
-		{"id":"native-receipt","type":"userMessage","clientId":"exact-submission","content":[]},
-		question.clone(), question
-	]}]}}});
-	let (mut agent, mut sent, _directory) = tests::fixture_with_history(history).await;
+	let receipt = serde_json::json!({"id":"native-receipt","type":"userMessage","clientId":"exact-submission","content":[]});
 
-	agent.start_agent("agent", "Coordinate").await.unwrap();
+	for (mode, turns, expected) in [
+		(
+			"legacy",
+			serde_json::json!([{"id":"opaque turn/1","status":"inProgress","items":[receipt, question, question]}]),
+			vec!["thread/read", "thread/read"],
+		),
+		(
+			"paginated",
+			serde_json::json!([
+				{"id":"later","status":"completed","items":[question, question]},
+				{"id":"opaque turn/1","status":"completed","items":[receipt]}
+			]),
+			vec!["thread/read", "thread/turns/list", "thread/items/list"],
+		),
+	] {
+		let history = serde_json::json!({"opaque thread/1":{"thread":{"id":"opaque thread/1","historyMode":mode,"turns":turns}}});
+		let (mut agent, mut sent, _directory) = tests::fixture_with_history(history).await;
 
-	let pending = agent
-		.store
-		.begin_agent_steer(
-			"agent".into(),
-			"opaque turn/1".into(),
-			"exact-submission".into(),
-			serde_json::json!({"text":"Saved input","source":"user"}).to_string(),
-		)
-		.await
-		.unwrap();
+		agent.start_agent("agent", "Coordinate").await.unwrap();
 
-	agent.store.queue_agent_async_reconnection().await.unwrap();
+		let pending = agent
+			.store
+			.begin_agent_steer(
+				"agent".into(),
+				"opaque turn/1".into(),
+				"exact-submission".into(),
+				serde_json::json!({"text":"Keep my reservation.","source":"user"}).to_string(),
+			)
+			.await
+			.unwrap();
 
-	while sent.try_recv().is_ok() {}
+		agent.store.queue_agent_async_reconnection().await.unwrap();
 
-	agent.recover_async_questions().await.unwrap();
+		while sent.try_recv().is_ok() {}
 
-	assert!(agent.store.get_agent_inbox_event(pending).await.unwrap().disposition.is_some());
-	assert!(agent.store.agent_async_questions_recovering("agent".into()).await.unwrap());
+		agent.recover_async_questions().await.unwrap();
 
-	while let Ok(request) = sent.try_recv() {
-		assert_eq!(request["method"], "thread/read", "recovery must not resubmit input");
+		assert!(agent.store.get_agent_inbox_event(pending).await.unwrap().disposition.is_some());
+		assert!(agent.store.agent_async_questions_recovering("agent".into()).await.unwrap());
+
+		for method in expected {
+			assert_eq!(sent.try_recv().unwrap()["method"], method);
+		}
+
+		assert!(sent.try_recv().is_err(), "recovery must not resubmit input");
 	}
 }
 
@@ -415,11 +432,99 @@ async fn independent_question_headers_are_prefetched_without_submitting_turns() 
 }
 
 #[tokio::test]
-async fn paginated_question_recovery_reads_items_concurrently_in_turn_order() {
+async fn paginated_question_recovery_reads_twelve_turns_in_four_requests() {
+	let mut turns = Vec::new();
+
+	for n in (0..12).rev() {
+		let mut items = vec![
+			serde_json::json!({"id":format!("tool-{n}"),"type":"commandExecution","aggregatedOutput":"OK"}),
+		];
+
+		if n == 8 {
+			// This correction retires only questions from before the steering message.
+			items.push(
+				serde_json::json!({"id":"steer","type":"userMessage","clientId":"native-steer",
+				"content":[{"type":"text","text":"Use the new venue."}]}),
+			);
+		}
+
+		items.push(serde_json::json!({"id":format!("question-{n}"),"type":"agentMessage","delivery":"async","questions":[{"title":"Continue?"}]}));
+		turns
+			.push(serde_json::json!({"id":format!("turn-{n}"),"status":"completed","items":items}));
+	}
+
+	let history = serde_json::json!({"opaque thread/1":{"thread":{
+		"id":"opaque thread/1","historyMode":"paginated","turns":turns
+	}}});
+	let (mut agent, mut sent, _directory) = tests::fixture_with_history(history).await;
+
+	agent.start_agent("agent", "Coordinate").await.unwrap();
+	agent
+		.store
+		.request_agent_async_recovery("opaque thread/1".into(), "steer".into())
+		.await
+		.unwrap();
+
+	while sent.try_recv().is_ok() {}
+
+	agent.recover_async_questions().await.unwrap();
+
+	assert_eq!(sent.try_recv().unwrap()["method"], "thread/read");
+
+	let headers = sent.try_recv().unwrap();
+	let items = sent.try_recv().unwrap();
+
+	assert_eq!(headers["method"], "thread/turns/list");
+	assert_eq!(headers["params"]["itemsView"], "notLoaded");
+	assert_eq!(headers["params"]["sortDirection"], "desc");
+	assert_eq!(items["method"], "thread/items/list");
+	assert_eq!(
+		items["params"],
+		serde_json::json!({
+			"threadId":"opaque thread/1","cursor":null,"limit":16,"sortDirection":"asc","deferImages":true
+		})
+	);
+
+	let next = sent.try_recv().unwrap();
+
+	assert_eq!(next["method"], "thread/items/list");
+	assert_eq!(next["params"]["cursor"], "16");
+	assert!(sent.try_recv().is_err());
+	assert!(!agent.store.agent_async_questions_recovering("agent".into()).await.unwrap());
+
+	let questions = agent.store.read_agent_async_questions("agent".into()).await.unwrap();
+	let all = agent.store.read_agent_collaboration_questions(vec!["agent".into()]).await.unwrap();
+
+	assert_eq!(
+		questions.iter().map(|q| q.turn_id.as_str()).collect::<Vec<_>>(),
+		vec!["turn-8", "turn-9", "turn-10", "turn-11"]
+	);
+	assert_eq!(all.len(), 12);
+	assert_eq!(all.iter().filter(|row| row.pending).count(), 4);
+}
+
+#[tokio::test]
+async fn paginated_recovery_reaches_a_question_and_receipt_after_nine_mib_of_tool_output() {
 	let (mut agent, _sent, _directory) = tests::fixture().await;
 
 	agent.start_agent("agent", "Coordinate").await.unwrap();
-	agent.store.queue_agent_async_reconnection().await.unwrap();
+
+	let pending = agent
+		.store
+		.begin_agent_steer(
+			"agent".into(),
+			"opaque turn/1".into(),
+			"client-id".into(),
+			serde_json::json!({"text":"Keep my reservation.","source":"user"}).to_string(),
+		)
+		.await
+		.unwrap();
+
+	agent
+		.store
+		.request_agent_async_recovery("opaque thread/1".into(), "receipt".into())
+		.await
+		.unwrap();
 
 	let (incoming, frames) = mpsc::channel(8);
 	let (outgoing, mut writes) = mpsc::channel(8);
@@ -427,58 +532,93 @@ async fn paginated_question_recovery_reads_items_concurrently_in_turn_order() {
 
 	agent.client = client;
 
-	let (release, finished) = oneshot::channel();
 	let server = tokio::spawn(async move {
-		let request = writes.recv().await.unwrap();
+		let mut headers = vec![
+			serde_json::json!({"id":"opaque turn/1","status":"inProgress","itemsView":"notLoaded"}),
+		];
 
-		assert_eq!(request["method"], "thread/read");
+		headers.extend((0..64).rev().map(
+			|n| serde_json::json!({"id":format!("turn-{n}"),"status":"completed","itemsView":"notLoaded"}),
+		));
 
-		incoming.send(Ok(serde_json::json!({"id":request["id"],"result":{"thread":{"id":"opaque thread/1","historyMode":"paginated","turns":[]}}}))).await.unwrap();
+		for (method, result) in [
+			(
+				"thread/read",
+				serde_json::json!({"thread":{"id":"opaque thread/1","historyMode":"paginated"}}),
+			),
+			("thread/turns/list", serde_json::json!({"data":headers,"nextCursor":null})),
+		] {
+			let request = writes.recv().await.unwrap();
 
-		let request = writes.recv().await.unwrap();
+			assert_eq!(request["method"], method);
 
-		assert_eq!(request["method"], "thread/turns/list");
+			incoming
+				.send(Ok(serde_json::json!({"id":request["id"],"result":result})))
+				.await
+				.unwrap();
+		}
 
-		let headers: Vec<_> = (0..4).rev().map(|n| serde_json::json!({"id":format!("turn-{n}"),"status":"completed","itemsView":"notLoaded","items":[]})).collect();
+		// Every turn and page fits comfortably. Together these 128 pages exceed one frame.
+		let text = "x".repeat(72 * 1_024);
 
-		incoming
-			.send(Ok(
-				serde_json::json!({"id":request["id"],"result":{"data":headers,"nextCursor":null}}),
-			))
-			.await
-			.unwrap();
-
-		let mut requests = Vec::new();
-
-		for _ in 0..4 {
+		for n in 0..128 {
 			let request = writes.recv().await.unwrap();
 
 			assert_eq!(request["method"], "thread/items/list");
+			assert_eq!(
+				request["params"]["cursor"],
+				serde_json::json!((n > 0).then(|| n.to_string()))
+			);
 
-			requests.push(request);
+			incoming.send(Ok(serde_json::json!({"id":request["id"],"result":{
+				"data":[{"turnId":format!("turn-{}", n / 2),"item":{
+					"id":format!("call-{n}"),"type":"mcpToolCall","result":{"content":[{"type":"text","text":text}]}
+				}}],
+				"nextCursor":(n+1).to_string()
+			}}))).await.unwrap();
 		}
-		for request in requests.into_iter().rev() {
-			let turn = request["params"]["turnId"].as_str().unwrap();
-			let item = serde_json::json!({"id":format!("question-{turn}"),"type":"agentMessage","delivery":"async","questions":[{"title":"Continue?"}]});
 
-			incoming.send(Ok(serde_json::json!({"id":request["id"],"result":{"data":[{"turnId":turn,"item":item}],"nextCursor":null}}))).await.unwrap();
-		}
+		let request = writes.recv().await.unwrap();
 
-		let _ = finished.await;
+		assert_eq!(request["params"]["cursor"], "128");
+
+		incoming.send(Ok(serde_json::json!({"id":request["id"],"result":{"data":[
+			{"turnId":"opaque turn/1","item":{"id":"receipt","type":"userMessage","clientId":"client-id","content":[{"type":"text","text":"Keep my reservation."}]}},
+			{"turnId":"opaque turn/1","item":{"id":"question","type":"agentMessage","delivery":"async","questions":[{"title":"Which table?"}]}}
+		],"nextCursor":null}}))).await.unwrap();
 	});
 
-	time::timeout(Duration::from_secs(3), agent.recover_async_questions()).await.unwrap().unwrap();
+	agent.recover_async_questions().await.unwrap();
 
 	assert!(!agent.store.agent_async_questions_recovering("agent".into()).await.unwrap());
+	assert!(agent.store.get_agent_inbox_event(pending).await.unwrap().disposition.is_some());
 
 	let questions = agent.store.read_agent_async_questions("agent".into()).await.unwrap();
 
-	assert_eq!(
-		questions.iter().map(|q| q.turn_id.as_str()).collect::<Vec<_>>(),
-		vec!["turn-0", "turn-1", "turn-2", "turn-3"]
-	);
-
-	let _ = release.send(());
+	assert_eq!(questions.len(), 1);
+	assert_eq!(questions[0].item_id, "question");
 
 	server.await.unwrap();
+}
+
+#[tokio::test]
+async fn an_empty_latest_turn_preserves_the_native_failure_after_paginated_recovery() {
+	let history = serde_json::json!({"opaque thread/1":{"thread":{
+		"id":"opaque thread/1","historyMode":"paginated","turns":[
+			{"id":"opaque turn/1","status":"failed","items":[],"error":{"codexErrorInfo":"misalignmentPolicyViolation"}},
+			{"id":"earlier","status":"completed","items":[
+				{"id":"input","type":"userMessage","content":[{"type":"text","text":"Plan a trip."}]}
+			]}
+		]
+	}}});
+	let (mut agent, _sent, _directory) = tests::fixture_with_history(history).await;
+
+	agent.start_agent("agent", "Coordinate").await.unwrap();
+	agent.store.queue_agent_async_reconnection().await.unwrap();
+	agent.recover_async_questions().await.unwrap();
+
+	let failure = agent.store.agent_misalignment("agent".into()).await.unwrap().unwrap();
+
+	assert_eq!(failure.turn_id, "opaque turn/1");
+	assert!(!agent.store.agent_async_questions_recovering("agent".into()).await.unwrap());
 }

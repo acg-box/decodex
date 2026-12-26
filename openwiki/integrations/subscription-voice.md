@@ -5,7 +5,7 @@ description: "Native subscription audio ownership, per-call voice settings and o
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T15:24:29.467Z
+    at: 2026-12-26T14:46:36.434Z
 sources:
   - id: openwiki-source-95772fa38252ded838ec3a2f
     resource: repo://.config/nextest.toml
@@ -57,12 +57,12 @@ sources:
     resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-c990afbb3dfa828de42edbc3
     resource: repo://crates/decodex-codex/src/app_server_client/realtime_preferences.rs
-  - id: openwiki-source-a9a90ca34e6ca9f516d3d482
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_voice_settings_start_tests.rs
   - id: openwiki-source-2446905cd66169ccfd107760
     resource: repo://crates/decodex-runtime/src/agent_voice_presentation.rs
   - id: openwiki-source-a11095ee2d127564345b4574
     resource: repo://crates/decodex-runtime/src/agent/conversation_drafts.rs
+  - id: openwiki-source-1a6e9328d4cd6c8e5904f167
+    resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-91dfc90839432583cfb2a467
     resource: repo://crates/decodex-runtime/src/agent/voice_persistence_tests.rs
   - id: openwiki-source-b415683824e98dc4ed730738
@@ -93,7 +93,7 @@ sources:
     resource: repo://scripts/macos/run_native_voice_tests.py
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
-generated: { by: "codex", at: "2026-12-24T15:26:14.344Z" }
+generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
 ---
 
 # Subscription dictation and live voice
@@ -125,7 +125,7 @@ The versioned `decodex_dictation_create_v2` symbol binds the Rust session to the
 
 The coordinator uses native `thread/realtime/start` and `thread/realtime/stop` with the owned Agent thread and connection generation. A prior text turn is not required. Starting from a local editor reserves its conversation scope when signaling begins. The editor captures its model, reasoning, speed and permission settings for native thread creation. The host prepares the connection, and the coordinator uses the existing fenced thread-creation path. Realtime then starts without an ordinary text turn. Native transcript deltas and completion events update durable conversation observations; they are not simulated worker steps.
 
-The desktop starts local media preparation immediately instead of requiring a voice-settings read from a thread that does not yet exist. The service checks managed voice policy before native thread creation. The native backend selects the account voice during realtime signaling. Existing threads retain their native context. Connection and media errors use the existing conversation feedback.
+The desktop starts local media preparation immediately instead of requiring a voice-settings read from a thread that does not yet exist. The service checks managed voice policy before native thread creation. The native backend selects the account voice during realtime signaling. Existing threads resume with their native settings. Decodex does not force the legacy realtime feature on. Connection and media errors use the existing conversation feedback.
 
 Local transcript storage keeps newer received text when a delayed final is a shorter prefix of that text. The saved text remains marked incomplete. An empty final does not erase the received tail; normal closure can save it. Expanded finals and normal transcription corrections still replace provisional text. Saving a transcript never resubmits it as native input.
 

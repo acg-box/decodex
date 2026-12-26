@@ -19,6 +19,13 @@ use decodex_protocol::{
 use futures_util::{StreamExt as _, stream};
 use nsh_core::prelude::{Owner, Signal, Stored, signal, spawn, stored, timer};
 
+type AccountSnapshot = (
+	Result<AccountsResult, ClientFailure>,
+	Result<CodexAuthProjectionResult, ClientFailure>,
+	Result<Option<DeferredCodexAccountSwitchDto>, ClientFailure>,
+	Result<decodex_protocol::DesktopSettingsResult, ClientFailure>,
+);
+
 #[derive(Clone, PartialEq)]
 pub(crate) enum Review {
 	Remove,
@@ -332,82 +339,22 @@ impl Controller {
 		self.run(async move {
 			let client = AccountClient::new(profile.clone());
 			let result = background(async move {
-				tokio::join!(
+				// Once a deferred request disappears, both the sign-in and account revisions
+				// must come from after that change. A live request keeps the next refresh armed.
+				let pending = client.deferred_codex_account_switch().await;
+				let (accounts, current, weekly) = tokio::join!(
 					client.list(),
 					client.codex_auth_projection(),
-					client.deferred_codex_account_switch(),
 					client.desktop_settings()
-				)
+				);
+
+				(accounts, current, pending, weekly)
 			})
 			.await;
-			if self.generation.get() != generation {
+
+			if !self.apply_snapshot(generation, result) {
 				return;
 			}
-			let Ok((
-				Ok(AccountsResult::Available { mut accounts, routing }),
-				current,
-				pending,
-				weekly,
-			)) = result
-			else {
-				self.state.update(|s| {
-					s.load = Load::Failed(match result {
-						Ok((Err(error), ..)) =>
-							ListError::read_failed(error, !s.accounts.is_empty()),
-						_ => ListError::Unavailable,
-					});
-					s.readback = false;
-					s.busy = false;
-					s.current = None;
-					s.review = None;
-					s.emails = None;
-					s.details.clear();
-				});
-				return;
-			};
-			if let Some(order) = &routing {
-				accounts.sort_by_key(|a| order.order.iter().position(|id| id == &a.account_id));
-			}
-			self.state.update(|s| {
-				s.load = Load::Ready;
-				s.readback = false;
-				s.busy = false;
-				s.current = match current {
-					Ok(CodexAuthProjectionResult::Current {
-						account_id, account_revision, ..
-					}) => Some((account_id, account_revision)),
-					_ => None,
-				};
-				s.switches_available = pending.is_ok();
-				s.pending = pending.ok().flatten();
-				s.weekly = match weekly {
-					Ok(decodex_protocol::DesktopSettingsResult::Available(settings)) =>
-						Some(settings),
-					_ => None,
-				};
-				s.routing = routing;
-				s.expanded.retain(|id| accounts.iter().any(|a| &a.account_id == id));
-				s.details.retain(|id, _| {
-					let before = s.accounts.iter().find(|a| &a.account_id == id);
-					before.is_some_and(|old| {
-						accounts.iter().any(|a| {
-							&a.account_id == id && a.account_revision == old.account_revision
-						})
-					})
-				});
-				if let Some((id, revision, _)) = &s.review
-					&& !accounts
-						.iter()
-						.any(|a| &a.account_id == id && a.account_revision == *revision)
-				{
-					s.review = None;
-				}
-				s.accounts = accounts;
-				if s.unconfirmed_switch.as_ref().is_some_and(|command| command.confirmed(s)) {
-					s.unconfirmed_switch = None;
-					s.message = None;
-				}
-			});
 			self.reload_details(profile, generation).await;
 			if self.generation.get() == generation
 				&& self.state.with_untracked(State::needs_refresh)
@@ -418,6 +365,81 @@ impl Controller {
 				}
 			}
 		});
+	}
+
+	fn apply_snapshot(self, generation: u64, result: Result<AccountSnapshot, String>) -> bool {
+		if self.generation.get() != generation {
+			return false;
+		}
+
+		let Ok((Ok(AccountsResult::Available { mut accounts, routing }), current, pending, weekly)) =
+			result
+		else {
+			self.state.update(|s| {
+				s.load = Load::Failed(match result {
+					Ok((Err(error), ..)) => ListError::read_failed(error, !s.accounts.is_empty()),
+					_ => ListError::Unavailable,
+				});
+				s.readback = false;
+				s.busy = false;
+				s.current = None;
+				s.review = None;
+				s.emails = None;
+
+				s.details.clear();
+			});
+
+			return false;
+		};
+
+		if let Some(order) = &routing {
+			accounts.sort_by_key(|a| order.order.iter().position(|id| id == &a.account_id));
+		}
+
+		self.state.update(|s| {
+			s.load = Load::Ready;
+			s.readback = false;
+			s.busy = false;
+			s.current = match current {
+				Ok(CodexAuthProjectionResult::Current { account_id, account_revision, .. }) =>
+					Some((account_id, account_revision)),
+				_ => None,
+			};
+			s.switches_available = pending.is_ok();
+			s.pending = pending.ok().flatten();
+			s.weekly = match weekly {
+				Ok(decodex_protocol::DesktopSettingsResult::Available(settings)) => Some(settings),
+				_ => None,
+			};
+			s.routing = routing;
+
+			s.expanded.retain(|id| accounts.iter().any(|a| &a.account_id == id));
+
+			s.details.retain(|id, _| {
+				let before = s.accounts.iter().find(|a| &a.account_id == id);
+
+				before.is_some_and(|old| {
+					accounts
+						.iter()
+						.any(|a| &a.account_id == id && a.account_revision == old.account_revision)
+				})
+			});
+
+			if let Some((id, revision, _)) = &s.review
+				&& !accounts.iter().any(|a| &a.account_id == id && a.account_revision == *revision)
+			{
+				s.review = None;
+			}
+
+			s.accounts = accounts;
+
+			if s.unconfirmed_switch.as_ref().is_some_and(|command| command.confirmed(s)) {
+				s.unconfirmed_switch = None;
+				s.message = None;
+			}
+		});
+
+		true
 	}
 
 	async fn reload_details(self, profile: ClientProfile, generation: u64) {
@@ -632,7 +654,16 @@ pub(crate) fn account_rejection_label(rejection: AccountCommandRejectionDto) -> 
 
 #[cfg(test)]
 mod tests {
+	use nsh_core::{
+		ApproxTextEngine, Core, MountBatch, MountItem,
+		element::Root,
+		prelude::{self, Accessible as _, Interactive as _, ParentElement as _},
+	};
+
 	use super::*;
+	use crate::accounts::{self, cards::checks};
+	use decodex_core::{DecodexClientConfig, DecodexRoot};
+	use decodex_protocol::DesktopSettingsResult;
 
 	#[test]
 	fn account_read_errors_distinguish_reconnecting_from_retrying_the_list() {
@@ -687,6 +718,118 @@ mod tests {
 		assert!(state.needs_refresh());
 		state.details.get_mut(&id).unwrap().receipt = Receipt::Idle;
 		assert!(!state.needs_refresh());
+	}
+
+	#[test]
+	fn the_open_menu_replaces_waiting_with_the_confirmed_account_and_ignores_late_reads() {
+		fn snapshot(
+			pending: Option<DeferredCodexAccountSwitchState>,
+			revision: Option<u64>,
+		) -> AccountSnapshot {
+			let (mut row, _) = checks::inventory(0);
+			let pending = pending.map(|state| DeferredCodexAccountSwitchDto {
+				account_id: row.account_id.clone(),
+				request_id: IdempotencyKey::new("switch").unwrap(),
+				state,
+			});
+			let current = match revision {
+				Some(revision) => {
+					row.account_revision = EntityRevision(revision);
+
+					CodexAuthProjectionResult::Current {
+						account_id: row.account_id.clone(),
+						account_revision: row.account_revision,
+						projection_digest: Sha256Digest::new("a".repeat(64)).unwrap(),
+					}
+				},
+				None => CodexAuthProjectionResult::Unavailable,
+			};
+
+			(
+				Ok(AccountsResult::Available { accounts: vec![row], routing: None }),
+				Ok(current),
+				Ok(pending),
+				Ok(DesktopSettingsResult::Unavailable),
+			)
+		}
+
+		#[prelude::component]
+		fn OpenMenu() -> impl prelude::IntoElement {
+			let home = tempfile::TempDir::new_in("/private/tmp").unwrap();
+			let root = DecodexRoot::from_home(home.path()).unwrap();
+
+			DecodexClientConfig::load_or_initialize_local(&root.paths()).unwrap();
+
+			let c = Controller::bind(ClientProfile::load(root.as_path(), None).unwrap());
+
+			prelude::cleanup(move || drop(home));
+
+			assert!(c.apply_snapshot(
+				c.advance(),
+				Ok(snapshot(Some(DeferredCodexAccountSwitchState::Waiting), None))
+			));
+			assert!(c.state.with_untracked(State::needs_refresh));
+
+			let earlier = c.advance();
+
+			prelude::view()
+				.child(accounts::rows(c, true))
+				.child(prelude::view().label("Complete").on_press(move || {
+					assert!(c.apply_snapshot(c.advance(), Ok(snapshot(None, Some(2)))));
+					assert!(!c.apply_snapshot(
+						earlier,
+						Ok(snapshot(Some(DeferredCodexAccountSwitchState::Applying), None))
+					));
+					assert!(!c.state.with_untracked(State::needs_refresh));
+				}))
+				.child(prelude::view().label("Reject").on_press(move || {
+					let blocked = DeferredCodexAccountSwitchState::Blocked {
+						reason: AccountCommandRejectionDto::AuthWriteFailed,
+					};
+
+					assert!(c.apply_snapshot(c.advance(), Ok(snapshot(Some(blocked), None))));
+					assert!(!c.state.with_untracked(State::needs_refresh));
+					assert!(c.state.with_untracked(|s| s.current.is_none()));
+				}))
+		}
+
+		let mut core =
+			Core::new(ApproxTextEngine, prelude::size(prelude::px(288.), prelude::px(420.)));
+
+		core.mount_root(&Root::of::<OpenMenu>());
+
+		let button = |batch: &MountBatch, label: &str| {
+			batch.items.iter().find_map(|item| match item {
+				MountItem::ViewProps { id, props }
+					if props.accessibility.label.as_deref() == Some(label) =>
+					Some(*id),
+				_ => None,
+			})
+		};
+		let first = core.commit().unwrap();
+
+		assert!(button(&first, "Cancel Codex account switch").is_some());
+
+		let mut send = |name| {
+			let id = button(&first, name).unwrap();
+
+			assert!(core.component_event(
+				id,
+				prelude::EventKind::Press,
+				&prelude::EventPayload::None
+			));
+
+			core.commit().unwrap()
+		};
+		let settled = send("Complete");
+
+		assert!(button(&settled, "Current Codex account").is_some());
+		assert!(button(&settled, "Cancel Codex account switch").is_none());
+
+		let rejected = send("Reject");
+
+		assert!(button(&rejected, "Account status").is_some());
+		assert!(button(&rejected, "Switch Codex to this account").is_some());
 	}
 
 	#[test]

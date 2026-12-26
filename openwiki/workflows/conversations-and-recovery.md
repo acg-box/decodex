@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T09:02:37.271Z
+    at: 2026-12-26T14:46:36.434Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -61,6 +61,8 @@ sources:
     resource: repo://apps/decodex-client/src/sidebar/catalog/page.rs
   - id: openwiki-source-05eb595a839994bf42b19d37
     resource: repo://apps/decodex-client/src/sidebar/model.rs
+  - id: openwiki-source-490187e3a4dce27c22ea2371
+    resource: repo://apps/decodex-client/src/sidebar/receipts.rs
   - id: openwiki-source-388832889562de53e30a3c5e
     resource: repo://apps/decodex-client/src/sidebar/search.rs
   - id: openwiki-source-35e85a1805673e76fe8570af
@@ -107,12 +109,16 @@ sources:
     resource: repo://codex-runtime.lock.json
   - id: openwiki-source-b1948e1beb6e361503aa2db1
     resource: repo://crates/decodex-codex/src/app_server_client.rs
+  - id: openwiki-source-287986f96665747974c1de26
+    resource: repo://crates/decodex-codex/src/app_server_client/history.rs
   - id: openwiki-source-5e5574d1e537eea39ad3b494
     resource: repo://crates/decodex-codex/src/app_server_client/mcp_progress.rs
   - id: openwiki-source-830a575f82404942511da59b
     resource: repo://crates/decodex-codex/src/app_server_client/prediction.rs
   - id: openwiki-source-05eed4188305f36a07538b31
     resource: repo://crates/decodex-codex/src/app_server_client/provider_recovery.rs
+  - id: openwiki-source-87a9eb554f6bd4b9a3431415
+    resource: repo://crates/decodex-codex/src/app_server_client/read_state.rs
   - id: openwiki-source-b98cb6687dd82a0339ef2aa6
     resource: repo://crates/decodex-codex/src/app_server_client/search.rs
   - id: openwiki-source-f13eb50e9ef32ef30a001558
@@ -141,6 +147,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_capacity_tests.rs
   - id: openwiki-source-4a57fba4bea69171318c6323
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
+  - id: openwiki-source-21c0991a686dae637a3616cd
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_read_state_tests.rs
   - id: openwiki-source-ddbcad5474bc4311e2556223
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_service_tests.rs
   - id: openwiki-source-4474c7ac8350396b75f4752c
@@ -203,6 +211,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/application_workspace.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
     resource: repo://crates/decodex-runtime/src/application.rs
+  - id: openwiki-source-c29d70b5569f29b7122f2f6b
+    resource: repo://crates/decodex-runtime/src/native_agents.rs
   - id: openwiki-source-88b81a215b1bac061dad80ec
     resource: repo://crates/decodex-runtime/tests/native_qualification/model_errors.py
   - id: openwiki-source-c6bea677adcde563202b65b9
@@ -225,7 +235,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-26T09:02:37.271Z" }
+generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
 ---
 
 # Conversation input, history and recovery
@@ -235,6 +245,8 @@ generated: { by: "codex", at: "2026-12-26T09:02:37.271Z" }
 The desktop composer stores editable client drafts. The service accepts a typed command with a stable identity, persists its input and dispatch state, and submits through the retained native Codex connection. Queue acceptance is not proof of provider execution. Thread, turn, account and process identities remain attached to observations and receipts.
 
 Use the chat composer for normal input. It sends each request through the service. Opening a draft, inspecting history or reviewing a fork does not submit text.
+
+A reply to a running conversation uses the active turn ID reported by Codex. If the turn finishes during the check, the service stops that submission. The [pending input rules](../architecture/chief-coordination.md#inbox-and-native-queues) also apply after a restart.
 
 ## Persistent Agent and Work context
 
@@ -271,6 +283,12 @@ A disconnected client keeps its last confirmed snapshot and unsent draft. Wait f
 An unknown delivery can outlive a connection. The client checks the saved operation when possible. A missing receipt does not establish rejection.
 
 If creation stopped before a native thread was bound, **Try again** can release the original queued input. The service checks the same owner and message and rejects the action if any delivery was already claimed. A turn with an unknown outcome still needs a status check. Startup guidance can appear while the client waits for a macOS prompt.
+
+## Read status
+
+The sidebar can show **Unread** for a visible top-level conversation. Codex supplies the initial status in `thread/list` and sends `thread/readState/changed` for later changes. A pending decision, a running turn or a Work result takes precedence. A Work result has a separate local receipt. Opening a conversation or reading its history does not mark the native conversation as read.
+
+To change the native status, open **Read status** and choose **Mark as read** or **Mark as unread**. The update applies to the revision you reviewed. If a new result arrived in the meantime, check the current status again.
 
 ## Native archive changes
 

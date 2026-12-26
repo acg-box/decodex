@@ -5,7 +5,7 @@ description: "Service-owned account effects, synchronous routing and exact crede
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T06:17:47.811Z
+    at: 2026-12-26T14:46:36.434Z
 sources:
   - id: openwiki-source-230c7c1843682509316cd745
     resource: repo://apps/decodex-cli/tests/account_route_process.rs
@@ -21,6 +21,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_service.rs
   - id: openwiki-source-6834db450bf046fc2280bad7
     resource: repo://crates/decodex-runtime/src/account_service/deferred_switch.rs
+  - id: openwiki-source-8f2097b5cf560d992ed89670
+    resource: repo://crates/decodex-runtime/src/account_service/tests/credential_identity.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
     resource: repo://crates/decodex-runtime/src/application.rs
   - id: openwiki-source-82e4f987f46e34e31621081e
@@ -33,7 +35,7 @@ sources:
     resource: repo://database/src/account_lifecycle.rs
   - id: openwiki-source-dc8958560b1230967470835f
     resource: repo://database/src/schema.rs
-generated: { by: "codex", at: "2026-12-23T05:44:39.123Z" }
+generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
 ---
 
 # Account lifecycle authority
@@ -50,6 +52,8 @@ Send `SwitchCodexAccount` with the target ID to change the shared sign-in. This 
 
 If the shared OAuth sign-in belongs to a removed or unknown account, the command returns `shared_login_replacement_required` with a display label and confirmation. OAuth files with tokens and no `auth_mode` use the same check. A second command can send `replace_shared_login` with that confirmation and a new idempotency key. The digest binds the shared file version to the target ID and target revision. The service stores both command results through its existing receipt mechanism.
 
+A workspace ID alone cannot identify a person. A different known user in the same workspace has an independent sign-in. The service can refresh the enrolled user separately. Switching away from the other user requires a new replacement confirmation. If the identity is missing and credentials conflict, the service leaves the sign-in unchanged.
+
 The service checks for a live native credential owner and verifies the exact shared file version before a cross-account switch. The service replaces the sign-in only if the shared file still matches. It reads the result back before it records success. A conflicting owner or a changed file stops the switch. Other saved credentials stay intact.
 
 Use `DeferCodexAccountSwitch` to wait for the shared sign-in to become idle. A deferred switch can survive a restart. Cancellation must match both the account and the request ID.
@@ -58,7 +62,9 @@ Desktop controllers accept only results matching generation, server identity, pr
 
 ## Refresh convergence
 
-Passive shared-auth observation requires a stable two-poll source and one known account with the exact stored credential bundle. A different bundle is reported as unmanaged; this observation does not import it. For a refresh of the exact projected family, Decodex mirrors its successor conditionally; if Codex wins the race with a valid non-older bundle, Decodex adopts that winner without another provider refresh or losing-token writeback.
+Passive observation requires two matching file samples and the exact credential of one known account. The service samples the file after a successful write. A verified exact read also contributes a sample, including when the target was already current. A change requires another matching sample. This lets an open menu show a confirmed switch without waiting for a second opening. Passive observation never imports an unfamiliar credential.
+
+Decodex mirrors a refreshed credential only while the shared source still matches. If Codex has already saved a valid successor for that user, Decodex can adopt it without another provider request. A credential older than the stored one cannot replace it.
 
 A generation-bound refresh callback may return a registry successor only for the same provider, a strictly newer credential, a non-older account revision and the exact process binding in `Starting` or `Ready`. A process in `Stopping` cannot receive the successor. Invalid or uncertain bindings fail closed. Credentials and raw auth responses must not be logged or sent through UI projections.
 

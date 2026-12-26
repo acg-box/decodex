@@ -837,6 +837,7 @@ mod tests {
 			assignment: Some(format!("From {id}")),
 			project: Some("Field Notes".into()),
 			status: "Archived",
+			unread: false,
 			idle: true,
 			external: false,
 		}

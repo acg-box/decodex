@@ -5,7 +5,7 @@ description: "Source, native fixture, signed desktop, installation and physical 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T09:11:19.501Z
+    at: 2026-12-26T14:46:36.434Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -47,6 +47,8 @@ sources:
     resource: repo://automations/upstream/retained-evidence.json
   - id: openwiki-source-16e6e7418602542c69565bde
     resource: repo://Cargo.lock
+  - id: openwiki-source-f02ae41e2bd15dda85dc86b9
+    resource: repo://codex-runtime.lock.json
   - id: openwiki-source-091210eb4586f0ba4c9d751d
     resource: repo://crates/decodex-account-login/src/system_proxy.rs
   - id: openwiki-source-b1948e1beb6e361503aa2db1
@@ -83,6 +85,8 @@ sources:
     resource: repo://crates/decodex-components/tests/official_release.rs
   - id: openwiki-source-2c430be4c0b9757cb1299437
     resource: repo://crates/decodex-protocol/src/mcp_elicitation.rs
+  - id: openwiki-source-84719462dc44acb0bf71023b
+    resource: repo://crates/decodex-runtime/src/account_api.rs
   - id: openwiki-source-95a7168e447de14b4b758f16
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs
   - id: openwiki-source-9e21e877b2d7ad96b0a4d637
@@ -119,6 +123,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs
   - id: openwiki-source-725813d500ec103482924456
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs
+  - id: openwiki-source-3a78881838b105b08d85c40f
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_quota_tests.rs
   - id: openwiki-source-21c0991a686dae637a3616cd
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_read_state_tests.rs
   - id: openwiki-source-6679c12e96a1c58567fe0162
@@ -149,12 +155,16 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_permission_tests.rs
   - id: openwiki-source-a9a90ca34e6ca9f516d3d482
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_voice_settings_start_tests.rs
+  - id: openwiki-source-a0063c7b07a1bc990ee9af6c
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process.rs
   - id: openwiki-source-f5d073da07bcb17ee416f3b5
     resource: repo://crates/decodex-runtime/src/account_launch/process_native_control_tests.rs
   - id: openwiki-source-322084ad97a65cdd5246cbad
     resource: repo://crates/decodex-runtime/src/account_launch/process_refresh_native_tests.rs
   - id: openwiki-source-b2869e6da778a74cb6afc667
     resource: repo://crates/decodex-runtime/src/account_launch/process.rs
+  - id: openwiki-source-f60d5027a41206063e757b44
+    resource: repo://crates/decodex-runtime/src/account_login_native_tests.rs
   - id: openwiki-source-ba9677fef0b3a23f71d07771
     resource: repo://crates/decodex-runtime/src/agent_capabilities.rs
   - id: openwiki-source-4e8482c0f2dbe370858a1b11
@@ -293,7 +303,7 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-26T07:02:35.558Z" }
+generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
 ---
 
 # Upstream integration acceptance boundaries
@@ -337,6 +347,16 @@ Run `native_catalog_change_invalidates_the_picker_without_a_turn` with `DECODEX_
 Use the [source review](../../automations/upstream/current-review.json) to find the last reviewed upstream commit. The [development lock](../../codex-runtime.lock.json) identifies the source of the selected component. Review can advance beyond that source when the changes require no repair to a retained consumer.
 
 Read the [component qualification](../../automations/upstream/qualification.json) for the Decodex revision, signed CLI and helper hashes, generated schema, executed checks and limits. Compare its upstream source with the end of the [source review](../../automations/upstream/current-review.json). If the review has advanced, use Git history to open both records at the revision that selected the runtime. Check delivery and installed acceptance separately.
+
+**Native service checks**
+
+The native service review compared [upstream main at 2c3aa99](https://github.com/openai/codex/tree/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b) with the installed CLI built from [f8cc658](https://github.com/openai/codex/tree/f8cc658d4616a071489aa0d2d67a04b57cb20412). Use the selected executable to generate both the stable and experimental schemas. A method on upstream main alone cannot establish installed support.
+
+The selected stable schema exposes `thread/list.includedThreadIds` and `turn/start.clientUserMessageId`. Its experimental schema includes the `readStates` result, deferred item images and `thread/images/read`. The main timeline request has no `deferImages` field. Check the [read receipts](../../crates/decodex-runtime/src/account_launch/agent_process_native_read_state_tests.rs) and the [selected image](../../crates/decodex-runtime/src/account_launch/agent_process_native_tests.rs) after a cold restart. Neither read should start a model turn.
+
+Test [native quota reads](../../crates/decodex-runtime/src/account_launch/agent_process_native_quota_tests.rs) with a loopback provider and distinct counts in the summary and detail responses. Verify the [private sign-in home](../../crates/decodex-runtime/src/account_login_native_tests.rs) with an isolated temporary directory. These checks do not spend a credit or establish a live provider sign-in.
+
+Before adopting a native write, check the effect of retries and redirects. The pinned queue can submit the next message after a turn stops for confirmation. The reset client can repeat a POST on HTTP 307 or 308. Keep [pending input](../architecture/chief-coordination.md#inbox-and-native-queues) and [redemption](../operations/reset-cards.md#ownership-and-safety) under their existing owners until these behaviors change.
 
 The [Project restart fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs) names a persistent conversation before its first turn. After a restart, it checks the thread, Project, working directory and permission settings. To check file access on Unix, inspect the new session log, its directories and the title index in the disposable home while the fixture runs. Record the process creation mask and [observed file modes](../../automations/upstream/qualification.json#session_file_modes) separately. This check cannot establish the permissions of older files.
 

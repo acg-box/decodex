@@ -936,6 +936,7 @@ mod tests {
 			agent_slots: Default::default(),
 			conversation_titles: Box::new([("thread-side".into(), "Venue research".into())].into()),
 			assignment_previews: Default::default(),
+			unread_threads: Default::default(),
 			context_references: Default::default(),
 			connection_initializing: false,
 			runtime_source: EntityId::new("account-a").ok(),

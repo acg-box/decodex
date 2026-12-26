@@ -78,7 +78,7 @@ pub use self::{
 		AccountRecoveryState,
 	},
 	agent::{
-		AgentAccountQuotaRecovery, AgentActionDto, AgentActivityDetailCursor,
+		AgentAccountQuotaRecovery, AgentActionDto, AgentActivityAction, AgentActivityDetailCursor,
 		AgentActivityDetailResult, AgentActivityDto, AgentAttachmentDto, AgentCapabilitiesResult,
 		AgentContextReferenceDto, AgentDependencyDto, AgentDispatchStateDto, AgentHistoryEntryDto,
 		AgentHistoryReceiptDto, AgentHistoryResult, AgentHistorySourceDto,

@@ -257,11 +257,12 @@ pub(super) fn activity(client: Client, item: &Item, expanded: Signal<HashSet<Key
 	let activity = item.activity.as_deref();
 	let named =
 		activity.and_then(|a| super::step_labels::subagent_label(a, item.collaboration.as_deref()));
-	let label = named.as_deref().unwrap_or_else(|| match activity {
-		Some(a) if a.label == "Using tool" && !a.detail.is_empty() => a.detail.as_str(),
-		Some(a) if !a.label.is_empty() => a.label.as_str(),
-		_ if !item.label.is_empty() => &item.label,
-		_ => "Tool result",
+	let label = named.as_deref().unwrap_or_else(|| {
+		match activity.map(super::step_labels::activity_title) {
+			Some(label) if !label.is_empty() => label,
+			_ if !item.label.is_empty() => &item.label,
+			_ => "Tool result",
+		}
 	});
 	let status = activity.map_or("", |a| a.status.as_str());
 	let color =

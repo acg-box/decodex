@@ -55,6 +55,23 @@ pub(super) async fn read_http_body(socket: &mut TcpStream) -> Value {
 
 fn response_item(body: &Value, serial: usize, witness: &Mutex<bool>) -> Value {
 	let input = body["input"].as_array().unwrap();
+
+	if serial == 1 {
+		// The first chat advertises native collaboration. Codex can send tool
+		// declarations at the top level or in incremental additional_tools items.
+		let tools = input
+			.iter()
+			.filter(|item| item["type"] == "additional_tools")
+			.map(|item| &item["tools"])
+			.chain(body.get("tools"))
+			.map(Value::to_string)
+			.collect::<String>();
+
+		assert!(tools.contains("spawn_agent"));
+		assert!(!tools.contains("update_plan"));
+		assert!(!tools.contains("work_read") && !tools.contains("agent_read_work"));
+	}
+
 	let output = |call: &str| {
 		input.iter().find(|v| v["type"] == "function_call_output" && v["call_id"] == call)
 	};

@@ -121,7 +121,7 @@ fn pulse<T: Element>(glyph: T, period: f32, shift: f32, depth: f32) -> T {
 
 pub(super) fn initial_ink(status: &str) -> u32 {
 	match status {
-		"Running" | "Starting" | "Answer requested" | "Result ready" =>
+		"Running" | "Starting" | "Answer requested" | "Result ready" | "Unread" =>
 			settings::palette().status_info,
 		"Permission needed" | "Answer needed" | "Request pending" | "Needs attention"
 		| "Needs you" | "Blocked" => settings::palette().status_warning,
@@ -133,7 +133,8 @@ pub(super) fn initial_ink(status: &str) -> u32 {
 pub(super) fn mark(status: &'static str, reveal: Memo<f32>) -> Option<View> {
 	let color = initial_ink(status);
 	let indicator = match status {
-		"Answer requested" | "Result ready" => view().size(px(6.)).rounded_full().bg(rgb(color)),
+		"Answer requested" | "Result ready" | "Unread" =>
+			view().size(px(6.)).rounded_full().bg(rgb(color)),
 		"Running" | "Starting" =>
 			view().flex_row().items_center().gap(px(1.5)).children((0..3).map(|index| {
 				pulse(

@@ -29,7 +29,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::{
 	account_import::{self, CredentialSource, ImportedCredential},
-	host_credentials::CredentialSecretBundle,
+	host_credentials::{CredentialSecretBundle, NativeLogin, OAuthProvenance},
 };
 
 const AUTH_FILE_NAME: &CStr = c"auth.json";
@@ -141,6 +141,8 @@ struct ExistingTokens {
 	access_token: String,
 	refresh_token: String,
 	account_id: String,
+	oauth_provenance: Option<OAuthProvenance>,
+	login_owner_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -160,6 +162,10 @@ struct IdentityOnlyAuth {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct IdentityOnlyTokens {
+	#[serde(rename = "oauth_provenance", default)]
+	_oauth_provenance: Option<IgnoredAny>,
+	#[serde(rename = "login_owner_id", default)]
+	_login_owner_id: Option<IgnoredAny>,
 	#[serde(rename = "id_token", default)]
 	_id_token: Option<IgnoredAny>,
 	#[serde(rename = "access_token", default)]
@@ -693,6 +699,8 @@ fn encode_auth(
 	#[derive(Serialize)]
 
 	struct Tokens<'a> {
+		#[serde(flatten)]
+		native_login: &'a NativeLogin,
 		id_token: &'a str,
 		access_token: &'a str,
 		refresh_token: &'a str,
@@ -712,6 +720,7 @@ fn encode_auth(
 		auth_mode: "chatgpt",
 		api_key: None,
 		tokens: Tokens {
+			native_login: &bundle.native_login,
 			id_token,
 			access_token: bundle.access_token(),
 			refresh_token: bundle
@@ -766,6 +775,8 @@ fn current_auth_matches(
 	Ok(auth.auth_mode == "chatgpt"
 		&& auth.api_key.is_none()
 		&& auth.tokens.account_id == provider_account_id
+		&& auth.tokens.oauth_provenance == bundle.native_login.oauth_provenance
+		&& auth.tokens.login_owner_id == bundle.native_login.login_owner_id
 		&& Some(auth.tokens.id_token.as_str()) == id_token
 		&& auth.tokens.access_token == bundle.access_token()
 		&& Some(auth.tokens.refresh_token.as_str()) == bundle.refresh_token())
@@ -1478,6 +1489,41 @@ mod tests {
 		let mode = fs::metadata(home.path().join(".codex/auth.json")).unwrap().permissions().mode();
 
 		assert_eq!(mode & 0o777, 0o600);
+	}
+
+	#[test]
+	fn projection_keeps_native_login_ownership_and_refresh_authority() {
+		let home = fixture_home();
+		let directory = auth_projection::open_codex_directory(home.path()).unwrap();
+		let mut credential = bundle(Some("id-one"), "one");
+		let source = serde_json::json!({
+			"issuer": "https://auth.openai.com",
+			"client_id": decodex_account_login::OAUTH_CLIENT_ID,
+		});
+
+		credential.native_login.oauth_provenance =
+			Some(serde_json::from_value(source.clone()).unwrap());
+		credential.native_login.login_owner_id = Some("native-grant".into());
+
+		auth_projection::project_to_directory(&directory, &credential, "provider-one").unwrap();
+
+		let file = home.path().join(".codex/auth.json");
+		let inode = fs::metadata(&file).unwrap().ino();
+
+		auth_projection::project_to_directory(&directory, &credential, "provider-one").unwrap();
+
+		assert_eq!(fs::metadata(&file).unwrap().ino(), inode);
+
+		let auth = read_auth(home.path());
+
+		assert_eq!(auth["tokens"]["oauth_provenance"], source);
+		assert_eq!(auth["tokens"]["login_owner_id"], "native-grant");
+
+		credential.native_login.login_owner_id = Some("replacement".into());
+
+		auth_projection::project_to_directory(&directory, &credential, "provider-one").unwrap();
+
+		assert_eq!(read_auth(home.path())["tokens"]["login_owner_id"], "replacement");
 	}
 
 	#[test]

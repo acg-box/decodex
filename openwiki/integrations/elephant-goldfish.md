@@ -5,7 +5,7 @@ description: "Set up optional native components and use the original design, ind
 tags: ["components", "egm", "plugins", "review"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-24T18:41:53.659Z
+    at: 2026-12-26T14:46:36.434Z
 sources:
   - id: openwiki-source-0065b7ba52ef388a466ae5a2
     resource: repo://apps/decodex-client/src/settings.rs

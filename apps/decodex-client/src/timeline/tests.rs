@@ -1,5 +1,7 @@
 //! Fixtures use native IDs rather than text to distinguish later revisions and repeated prompts.
-use decodex_protocol::{AgentActivityDto, AgentLiveMessageKind, AgentTurnUsageDto};
+use decodex_protocol::{
+	AgentActivityAction, AgentActivityDto, AgentLiveMessageKind, AgentTurnUsageDto,
+};
 
 use super::{
 	AgentLiveMessageDto, Content, EntityId, Mode, ResultPage, local_page, merge, read, retire,
@@ -216,6 +218,7 @@ fn worker_wakes_fold_once_and_a_late_tool_stays_with_its_original_prompt() {
 
 fn activity(item: &str) -> AgentActivityDto {
 	AgentActivityDto {
+		action: Some(AgentActivityAction::WebSearch),
 		turn_id: "visit".into(),
 		item_id: item.into(),
 		label: "Checked notices".into(),
@@ -426,6 +429,7 @@ fn the_native_list_expands_steps_without_remounting_the_reply_actions() {
 				agent_slots: Default::default(),
 				conversation_titles: Default::default(),
 				assignment_previews: Default::default(),
+				unread_threads: Default::default(),
 				context_references: Default::default(),
 				connection_initializing: false,
 				runtime_source: None,

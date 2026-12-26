@@ -1,11 +1,11 @@
 //! Resolve exact native media and keep each byte chunk bound to the same source and content.
 #[cfg(unix)] use std::os::unix::fs::OpenOptionsExt as _;
-use std::{fs::OpenOptions, future::Future, io::Read, path::Path, time::Duration};
+use std::{fs::OpenOptions, future::Future, io::Read, path::Path, sync::Arc, time::Duration};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use tokio::{task, time};
+use tokio::{sync::Mutex, task, time};
 
 use crate::agent_usage_estimate::{Source, SourceKey};
 use decodex_codex::app_server_client::ClientError;
@@ -13,62 +13,225 @@ use decodex_protocol::{
 	AGENT_MEDIA_CHUNK_BYTES, AgentMediaRequest, AgentMediaResult, EntityId, MAX_AGENT_MEDIA_BYTES,
 };
 
+// Keep at most one decoded deferred image per host. A miss, including eviction by
+// another transfer, takes the ordinary exact read and verifies the same fingerprint.
+const TRANSFER_LIFETIME: Duration = Duration::from_secs(120);
+
+#[derive(Clone, Default)]
+pub(crate) struct Transfers(Arc<Mutex<Option<Transfer>>>);
+impl Transfers {
+	pub(crate) async fn read<F, Fut>(
+		&self,
+		source: F,
+		directory: impl Fn(&SourceKey) -> Option<String>,
+		request: &AgentMediaRequest,
+	) -> AgentMediaResult
+	where
+		F: Fn() -> Fut,
+		Fut: Future<Output = Option<Source>>,
+	{
+		if request.offset as usize >= MAX_AGENT_MEDIA_BYTES
+			|| (request.offset > 0 && request.fingerprint.is_none())
+		{
+			return AgentMediaResult::Unavailable;
+		}
+
+		let Some(before) = source().await else { return AgentMediaResult::Unavailable };
+
+		if before.key.work != request.work_id.as_str()
+			|| before.key.thread != request.thread_id.as_str()
+			|| before.client.history_guard(before.key.history_revision).is_none()
+		{
+			return AgentMediaResult::Unavailable;
+		}
+
+		let mut image = None;
+		let result = if let Some(chunk) = self.continuation(&before, request).await {
+			chunk
+		} else {
+			let read = load(&before, request, directory(&before.key));
+
+			match time::timeout(Duration::from_secs(25), read).await {
+				Ok(Ok((attachment, deferred))) => {
+					let chunk = attachment.chunk(&before.key, request);
+
+					if deferred && request.offset == 0 {
+						image = Some(attachment);
+					}
+
+					chunk
+				},
+				Ok(Err(error)) => error,
+				Err(_) => AgentMediaResult::Unavailable,
+			}
+		};
+		let Some(after) = source().await else { return AgentMediaResult::Unavailable };
+
+		if before.key != after.key
+			|| before.client.connection_identity() != after.client.connection_identity()
+			|| after.client.history_guard(after.key.history_revision).is_none()
+		{
+			return AgentMediaResult::Unavailable;
+		}
+
+		if let Some(image) = image
+			&& image.bytes.len() > AGENT_MEDIA_CHUNK_BYTES
+			&& matches!(result, AgentMediaResult::Available { .. })
+		{
+			self.start(before, request, image).await;
+		}
+
+		result
+	}
+
+	async fn continuation(
+		&self,
+		source: &Source,
+		request: &AgentMediaRequest,
+	) -> Option<AgentMediaResult> {
+		if request.offset == 0 {
+			return None;
+		}
+
+		let mut active = self.0.lock().await;
+
+		active.take_if(|t| t.expires <= time::Instant::now());
+
+		let transfer = active.as_ref()?;
+		let same_attachment = transfer.owner == source.key
+			&& transfer.connection == source.client.connection_identity()
+			&& transfer.turn == request.turn_id
+			&& transfer.item == request.item_id
+			&& transfer.index == request.index;
+
+		if !same_attachment {
+			// A known fingerprint cannot be used with a different binding or coordinate.
+			return (request.fingerprint.as_ref() == Some(&transfer.image.fingerprint))
+				.then_some(AgentMediaResult::Unavailable);
+		}
+
+		let result = transfer.image.chunk(&source.key, request);
+
+		if matches!(result, AgentMediaResult::Available { .. })
+			&& request.offset as usize + AGENT_MEDIA_CHUNK_BYTES >= transfer.image.bytes.len()
+		{
+			*active = None;
+		}
+
+		Some(result)
+	}
+
+	async fn start(&self, source: Source, request: &AgentMediaRequest, image: Attachment) {
+		let expires = time::Instant::now() + TRANSFER_LIFETIME;
+		let active = Arc::downgrade(&self.0);
+		let mut expiry = task::JoinSet::new();
+
+		expiry.spawn(async move {
+			time::sleep_until(expires).await;
+
+			if let Some(active) = active.upgrade() {
+				active.lock().await.take_if(|transfer| transfer.expires <= time::Instant::now());
+			}
+		});
+		*self.0.lock().await = Some(Transfer {
+			owner: source.key,
+			connection: source.client.connection_identity().into(),
+			turn: request.turn_id.clone(),
+			item: request.item_id.clone(),
+			index: request.index,
+			image,
+			expires,
+			_expiry: expiry,
+		});
+	}
+}
+
+struct Transfer {
+	owner: SourceKey,
+	connection: String,
+	turn: EntityId,
+	item: EntityId,
+	index: u32,
+	image: Attachment,
+	expires: time::Instant,
+	// Dropping or replacing the image also cancels its one-shot expiry task.
+	_expiry: task::JoinSet<()>,
+}
+
+struct Attachment {
+	mime: String,
+	bytes: Vec<u8>,
+	fingerprint: EntityId,
+}
+impl Attachment {
+	fn new(
+		key: &SourceKey,
+		connection: &str,
+		request: &AgentMediaRequest,
+		source_key: Option<&str>,
+		mime: String,
+		bytes: Vec<u8>,
+	) -> Self {
+		let mut hash = Sha256::new();
+
+		// Structured fields bind every source transition and the exact native attachment.
+		hash.update(
+			serde_json::to_vec(&serde_json::json!([
+				connection,
+				key.generation.as_str(),
+				key.account.as_str(),
+				key.revision,
+				key.history_revision,
+				key.work,
+				key.thread,
+				request.turn_id,
+				request.item_id,
+				request.index,
+				source_key,
+				mime
+			]))
+			.expect("JSON values serialize"),
+		);
+		hash.update(&bytes);
+
+		let digest: String = hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+
+		Self { mime, bytes, fingerprint: EntityId::new(digest).expect("SHA-256") }
+	}
+
+	fn chunk(&self, key: &SourceKey, request: &AgentMediaRequest) -> AgentMediaResult {
+		let bytes = &self.bytes;
+
+		if request.fingerprint.as_ref().is_some_and(|expected| expected != &self.fingerprint) {
+			return AgentMediaResult::Unavailable;
+		}
+
+		let start = request.offset as usize;
+
+		if start >= bytes.len() {
+			return AgentMediaResult::Unavailable;
+		}
+
+		let end = (start + AGENT_MEDIA_CHUNK_BYTES).min(bytes.len());
+		let Ok(account_id) = EntityId::new(key.account.as_str()) else {
+			return AgentMediaResult::Unavailable;
+		};
+
+		AgentMediaResult::Available {
+			request: Box::new(request.clone()),
+			account_id,
+			fingerprint: self.fingerprint.clone(),
+			mime_type: self.mime.clone(),
+			total_bytes: bytes.len() as u32,
+			bytes: bytes[start..end].to_vec(),
+		}
+	}
+}
+
 enum Media<'a> {
 	Uri(&'a str),
 	Encoded(&'a str, &'a str),
 	Local(&'a str),
-}
-
-pub(crate) async fn read<F, Fut>(
-	source: F,
-	directory: impl Fn(&SourceKey) -> Option<String>,
-	request: &AgentMediaRequest,
-) -> AgentMediaResult
-where
-	F: Fn() -> Fut,
-	Fut: Future<Output = Option<Source>>,
-{
-	if request.offset as usize >= MAX_AGENT_MEDIA_BYTES
-		|| (request.offset > 0 && request.fingerprint.is_none())
-	{
-		return AgentMediaResult::Unavailable;
-	}
-
-	let Some(before) = source().await else { return AgentMediaResult::Unavailable };
-
-	if before.key.work != request.work_id.as_str()
-		|| before.key.thread != request.thread_id.as_str()
-	{
-		return AgentMediaResult::Unavailable;
-	}
-
-	let response = time::timeout(Duration::from_secs(25), async {
-		let item = before
-			.client
-			.thread_read_item(
-				request.thread_id.as_str(),
-				request.turn_id.as_str(),
-				request.item_id.as_str(),
-			)
-			.await
-			.map_err(client_error)?
-			.ok_or(AgentMediaResult::Unavailable)?;
-		let media = locate(&item, request.index as usize)?;
-
-		resolve(media, directory(&before.key).as_deref()).await
-	})
-	.await;
-	let Some(after) = source().await else { return AgentMediaResult::Unavailable };
-
-	if before.key != after.key {
-		return AgentMediaResult::Unavailable;
-	}
-
-	match response {
-		Ok(Ok((mime, bytes))) => chunk(&before.key, request, mime, bytes),
-		Ok(Err(result)) => result,
-		Err(_) => AgentMediaResult::Unavailable,
-	}
 }
 
 fn locate(item: &Value, index: usize) -> std::result::Result<Media<'_>, AgentMediaResult> {
@@ -146,7 +309,11 @@ fn locate(item: &Value, index: usize) -> std::result::Result<Media<'_>, AgentMed
 				.filter(|data| !data.is_empty())
 				.ok_or(AgentMediaResult::Unsupported)?;
 
-			Ok(Media::Encoded("image/png", data))
+			if data.starts_with("data:image/") {
+				Ok(Media::Uri(data))
+			} else {
+				Ok(Media::Encoded("image/png", data))
+			}
 		},
 		_ => Err(AgentMediaResult::Unsupported),
 	}
@@ -257,60 +424,41 @@ fn sniff(bytes: &[u8]) -> Option<&'static str> {
 		None
 	}
 }
-
-fn chunk(
-	key: &SourceKey,
+async fn load(
+	source: &Source,
 	request: &AgentMediaRequest,
-	mime: String,
-	bytes: Vec<u8>,
-) -> AgentMediaResult {
-	let mut hash = Sha256::new();
-
-	// Structured fields bind every source transition and the exact native attachment.
-	hash.update(
-		serde_json::to_vec(&serde_json::json!([
-			key.generation.as_str(),
-			key.account.as_str(),
-			key.revision,
-			key.history_revision,
-			key.work,
-			key.thread,
-			request.turn_id,
-			request.item_id,
+	directory: Option<String>,
+) -> Result<(Attachment, bool), AgentMediaResult> {
+	let item = source
+		.client
+		.thread_read_media_item(
+			request.thread_id.as_str(),
+			request.turn_id.as_str(),
+			request.item_id.as_str(),
 			request.index,
-			mime
-		]))
-		.expect("JSON values serialize"),
-	);
-	hash.update(&bytes);
-
-	let digest: String = hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
-
-	if request.fingerprint.as_ref().is_some_and(|expected| expected.as_str() != digest) {
-		return AgentMediaResult::Unavailable;
-	}
-
-	let start = request.offset as usize;
-
-	if start >= bytes.len() {
-		return AgentMediaResult::Unavailable;
-	}
-
-	let end = (start + AGENT_MEDIA_CHUNK_BYTES).min(bytes.len());
-	let (Ok(account_id), Ok(fingerprint)) =
-		(EntityId::new(key.account.as_str()), EntityId::new(digest))
-	else {
-		return AgentMediaResult::Unavailable;
+		)
+		.await
+		.map_err(client_error)?
+		.ok_or(AgentMediaResult::Unavailable)?;
+	let index = request.index as usize;
+	let media = locate(&item, index)?;
+	let (mime, bytes) = resolve(media, directory.as_deref()).await?;
+	let reference = match item["type"].as_str() {
+		Some("imageGeneration") => &item["imageRef"],
+		Some("userMessage") if item["content"][index]["type"] == "image" =>
+			&item["content"][index]["imageRef"],
+		_ => &Value::Null,
 	};
+	let attachment = Attachment::new(
+		&source.key,
+		source.client.connection_identity(),
+		request,
+		reference["sourceKey"].as_str(),
+		mime,
+		bytes,
+	);
 
-	AgentMediaResult::Available {
-		request: Box::new(request.clone()),
-		account_id,
-		fingerprint,
-		mime_type: mime,
-		total_bytes: bytes.len() as u32,
-		bytes: bytes[start..end].to_vec(),
-	}
+	Ok((attachment, reference.is_object()))
 }
 
 async fn resolve(

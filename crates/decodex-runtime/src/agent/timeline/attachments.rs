@@ -28,7 +28,9 @@ pub(super) fn project(item: &Value) -> (Vec<AgentTimelineAttachment>, bool) {
 					"Generated image",
 					AgentTimelineAttachmentSource::Stored,
 				))
-			} else if item["result"].as_str().is_some_and(|result| !result.is_empty()) {
+			} else if item["imageRef"].is_object()
+				|| item["result"].as_str().is_some_and(|result| !result.is_empty())
+			{
 				one(make(
 					0,
 					"imageGeneration",
@@ -179,6 +181,8 @@ fn describe(index: u32, part: &Value) -> (AgentTimelineAttachment, bool) {
 			if part["url"].as_str().is_none()
 				&& part["fileId"].as_str().is_some_and(|id| !id.is_empty()) =>
 			make(index, "image", "Stored image", AgentTimelineAttachmentSource::Stored),
+		Some("image") if part["imageRef"].is_object() =>
+			make(index, "image", "Image", AgentTimelineAttachmentSource::Inline),
 		Some(kind @ ("image" | "audio")) => {
 			let source = uri_source(part["url"].as_str());
 

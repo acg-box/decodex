@@ -35,7 +35,7 @@ pub(super) async fn enrich(client: &AppServerClient, page: &mut AgentTimelinePag
 		ids.sort_unstable();
 		ids.dedup();
 
-		let Ok(items) = client.thread_read_items(&page.thread_id, &turn, &ids).await else {
+		let Ok(items) = client.thread_read_display_items(&page.thread_id, &turn, &ids).await else {
 			continue;
 		};
 

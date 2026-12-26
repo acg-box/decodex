@@ -1,16 +1,161 @@
-//! Read one exact turn through the native history pages without hydrating the whole thread.
+//! Read exact turns or ordered streams of native history without resuming the thread.
 
-use std::{collections::HashSet, time::Duration};
+use std::{
+	collections::{HashSet, VecDeque},
+	mem,
+	time::Duration,
+};
 
 use serde_json::Value;
 use tokio::time;
 
 use crate::app_server_client::{AppServerClient, ClientError, MAX_FRAME_BYTES, transcript};
 
+/// Keep sixteen 64 KiB native command outputs below the 8 MiB frame limit
+/// even if JSON escapes each byte as six characters. Leave room for metadata.
+pub const HISTORY_ITEM_PAGE_SIZE: usize = 16;
+
 const MAX_PAGES: usize = 128;
 const PAGE_SIZE: usize = 100;
+const MAX_TURN_ITEMS: usize = MAX_PAGES * PAGE_SIZE;
+const MAX_ITEM_PAGES: usize = MAX_TURN_ITEMS.div_ceil(HISTORY_ITEM_PAGE_SIZE);
+
+/// Match an ordered item stream to native turn headers, including empty turns.
+/// Callers impose a deadline on the complete read and can stop at a turn boundary.
+pub struct ThreadMessageItems<'a> {
+	client: &'a AppServerClient,
+	thread: &'a str,
+	newest_first: bool,
+	pages: Pages,
+	pending: VecDeque<Value>,
+	more: bool,
+}
+impl ThreadMessageItems<'_> {
+	async fn fetch(&mut self) -> Result<(), ClientError> {
+		let mut page = self
+			.client
+			.request(
+				"thread/items/list",
+				serde_json::json!({
+					"threadId":self.thread, "cursor":self.pages.cursor, "limit":HISTORY_ITEM_PAGE_SIZE,
+					"sortDirection":if self.newest_first {"desc"} else {"asc"},
+					"deferImages":true
+				}),
+			)
+			.await?;
+
+		if page["nextCursor"].as_str().is_some_and(|s| s.len() > 4_096) {
+			return Err(ClientError::InvalidFrame);
+		}
+
+		self.more = self.pages.advance_cursor(&page)?;
+
+		let rows =
+			page.get_mut("data").and_then(Value::as_array_mut).ok_or(ClientError::InvalidFrame)?;
+
+		if rows.len() > HISTORY_ITEM_PAGE_SIZE {
+			return Err(ClientError::InvalidFrame);
+		}
+
+		self.pending = mem::take(rows).into();
+
+		Ok(())
+	}
+
+	/// Keep full legacy turns inline. Hydrate paginated headers in native order.
+	pub async fn load(&mut self, turn: &mut Value) -> Result<(), ClientError> {
+		if turn["items"].is_array() && turn.get("itemsView").is_none_or(|view| view == "full") {
+			return Ok(());
+		}
+
+		let id = turn["id"].as_str().ok_or(ClientError::InvalidFrame)?;
+
+		turn["items"] = self.read_turn(id).await?;
+
+		Ok(())
+	}
+
+	/// Supply turn IDs in the requested order. Items within each turn are chronological.
+	pub async fn read_turn(&mut self, id: &str) -> Result<Value, ClientError> {
+		if [self.thread, id].iter().any(|s| s.is_empty() || s.len() > 512) {
+			return Err(ClientError::InvalidFrame);
+		}
+
+		// Only the current turn and a single bounded response are held in memory.
+		let mut budget = MAX_FRAME_BYTES;
+		// One extra page can be necessary to see that the next row belongs to another turn.
+		let mut pages = MAX_ITEM_PAGES + 1;
+		let mut items = Vec::new();
+		let mut ids = HashSet::new();
+
+		loop {
+			while self.pending.is_empty() && self.more {
+				pages = pages.checked_sub(1).ok_or(ClientError::CapacityExceeded)?;
+
+				self.fetch().await?;
+			}
+
+			let Some(entry) = self.pending.front_mut() else { break };
+			let turn = entry["turnId"]
+				.as_str()
+				.filter(|s| !s.is_empty() && s.len() <= 512)
+				.ok_or(ClientError::InvalidFrame)?;
+
+			if turn != id {
+				break;
+			}
+			if items.len() >= MAX_TURN_ITEMS {
+				return Err(ClientError::CapacityExceeded);
+			}
+
+			charge(entry, &mut budget)?;
+
+			let item = entry["item"].take();
+			let item_id =
+				item["id"].as_str().filter(|s| !s.is_empty()).ok_or(ClientError::InvalidFrame)?;
+
+			if !ids.insert(item_id.to_owned()) {
+				return Err(ClientError::InvalidFrame);
+			}
+
+			items.push(item);
+			self.pending.pop_front();
+		}
+
+		if self.newest_first {
+			items.reverse();
+		}
+
+		Ok(Value::Array(items))
+	}
+
+	/// Unmatched rows after the last header indicate an unknown or out-of-order turn.
+	pub fn finish(self) -> Result<(), ClientError> {
+		if !self.pending.is_empty() {
+			return Err(ClientError::InvalidFrame);
+		}
+
+		Ok(())
+	}
+}
 
 impl AppServerClient {
+	/// Read original messages across turns, deferring image bytes for text-only consumers.
+	pub fn thread_message_items<'a>(
+		&'a self,
+		thread: &'a str,
+		newest_first: bool,
+	) -> ThreadMessageItems<'a> {
+		ThreadMessageItems {
+			client: self,
+			thread,
+			newest_first,
+			pages: Pages::default(),
+			pending: VecDeque::new(),
+			more: true,
+		}
+	}
+
 	/// Read one native page of recent task history without resuming or executing the thread.
 	/// The caller must retain the exact thread identity when using the opaque next cursor.
 	/// Oversized, incomplete, repeated-cursor, or mismatched responses are errors.
@@ -159,6 +304,30 @@ impl AppServerClient {
 		Ok(turns.last().and_then(|turn| turn["id"].as_str()).map(str::to_owned))
 	}
 
+	/// Read the newest header on an already identified thread. Only the server
+	/// knows which turn is active. A missing or malformed ID cannot authorize input.
+	pub async fn thread_latest_turn_header(
+		&self,
+		thread: &str,
+	) -> Result<Option<Value>, ClientError> {
+		let page = self
+			.request(
+				"thread/turns/list",
+				serde_json::json!({
+					"threadId":thread,"cursor":null,"limit":1,
+					"sortDirection":"desc","itemsView":"notLoaded"
+				}),
+			)
+			.await?;
+
+		match data(&page)?.as_slice() {
+			[] if page["nextCursor"].is_null() => Ok(None),
+			[turn] if turn["id"].as_str().is_some_and(|id| !id.is_empty() && id.len() <= 512) =>
+				Ok(Some(turn.clone())),
+			_ => Err(ClientError::InvalidFrame),
+		}
+	}
+
 	async fn turn_headers(
 		&self,
 		thread: &str,
@@ -202,6 +371,8 @@ impl AppServerClient {
 
 				Ok(turns[start..].to_vec())
 			},
+			Some("paginated") if latest =>
+				Ok(self.thread_latest_turn_header(thread).await?.into_iter().collect()),
 			Some("paginated") => {
 				let mut pages = Pages::default();
 				let mut budget = MAX_FRAME_BYTES;
@@ -209,7 +380,7 @@ impl AppServerClient {
 				let mut ids = HashSet::new();
 
 				loop {
-					let page = self.request("thread/turns/list", serde_json::json!({"threadId":thread,"cursor":pages.cursor,"limit":if latest {1} else {PAGE_SIZE},"sortDirection":"desc","itemsView":"notLoaded"})).await?;
+					let page = self.request("thread/turns/list", serde_json::json!({"threadId":thread,"cursor":pages.cursor,"limit":PAGE_SIZE,"sortDirection":"desc","itemsView":"notLoaded"})).await?;
 
 					charge(&page, &mut budget)?;
 
@@ -229,10 +400,6 @@ impl AppServerClient {
 						}
 
 						turns.push(turn.clone());
-
-						if latest {
-							return Ok(turns);
-						}
 					}
 
 					if !pages.advance(&page)? {
@@ -346,14 +513,20 @@ impl AppServerClient {
 					"thread/items/list",
 					serde_json::json!({
 						"threadId":thread,"turnId":turn,"cursor":pages.cursor,
-						"limit":PAGE_SIZE,"sortDirection":"asc"
+					"limit":HISTORY_ITEM_PAGE_SIZE,"sortDirection":"asc"
 					}),
 				)
 				.await?;
 
 			charge(&page, budget)?;
 
-			for entry in data(&page)? {
+			let rows = data(&page)?;
+
+			if rows.len() > HISTORY_ITEM_PAGE_SIZE {
+				return Err(ClientError::InvalidFrame);
+			}
+
+			for entry in rows {
 				if entry["turnId"].as_str() != Some(turn) {
 					return Err(ClientError::InvalidFrame);
 				}
@@ -368,8 +541,11 @@ impl AppServerClient {
 				items.push(item.clone());
 			}
 
-			if !pages.advance(&page)? {
+			if !pages.advance_cursor(&page)? {
 				return Ok(Value::Array(items));
+			}
+			if pages.seen.len() >= MAX_ITEM_PAGES {
+				return Err(ClientError::CapacityExceeded);
 			}
 		}
 	}
@@ -379,16 +555,31 @@ impl AppServerClient {
 struct Pages {
 	cursor: Option<String>,
 	seen: HashSet<String>,
+	cursor_bytes: usize,
 }
 impl Pages {
 	fn advance(&mut self, page: &Value) -> Result<bool, ClientError> {
+		let more = self.advance_cursor(page)?;
+
+		if self.seen.len() >= MAX_PAGES {
+			return Err(ClientError::CapacityExceeded);
+		}
+
+		Ok(more)
+	}
+
+	// Streamed turns have separate page limits but share cursor-cycle detection.
+	fn advance_cursor(&mut self, page: &Value) -> Result<bool, ClientError> {
 		match page.get("nextCursor") {
 			Some(Value::Null) => Ok(false),
 			Some(Value::String(next)) if !next.is_empty() => {
 				if !self.seen.insert(next.clone()) {
 					return Err(ClientError::InvalidFrame);
 				}
-				if self.seen.len() >= MAX_PAGES {
+
+				self.cursor_bytes += next.len() + mem::size_of::<String>();
+
+				if self.cursor_bytes > MAX_FRAME_BYTES {
 					return Err(ClientError::CapacityExceeded);
 				}
 
@@ -496,6 +687,17 @@ mod tests {
 		let result = match mode {
 			Some(Some("__page_test__")) =>
 				client.thread_history_page("thread/opaque", Some("before"), 2).await,
+			Some(Some("__stream_test__")) =>
+				async {
+					let mut items = client.thread_message_items("thread/opaque", false);
+
+					items.read_turn("old").await?;
+					items.read_turn("new").await?;
+					items.finish()?;
+
+					Ok(Value::Null)
+				}
+				.await,
 			Some(Some("__export_test__")) =>
 				client.thread_markdown_transcript("thread/opaque").await.map(Value::String),
 			Some(Some("__latest_test__")) =>
@@ -534,6 +736,108 @@ mod tests {
 		assert!(first_answer < last_answer);
 		assert_eq!(requests[2]["params"]["cursor"], "older");
 		assert_eq!(requests[4]["params"]["cursor"], "next");
+		assert_eq!(requests[3]["params"]["turnId"], "old");
+		assert_eq!(requests[4]["params"]["turnId"], "old");
+		assert_eq!(requests[5]["params"]["turnId"], "new");
+	}
+
+	#[tokio::test]
+	async fn ordered_item_pages_reject_unmatched_repeated_and_incomplete_rows() {
+		let row = |turn: &str, id: &str| {
+			serde_json::json!({
+				"turnId":turn,"item":{"id":id,"type":"agentMessage","text":"Evidence"}
+			})
+		};
+		let earlier = row("old", "a");
+		let later = row("new", "b");
+		let oversized: Vec<_> =
+			(0..=history::HISTORY_ITEM_PAGE_SIZE).map(|n| row("new", &n.to_string())).collect();
+
+		for page in [
+			serde_json::json!({"data":[row("unknown", "c")],"nextCursor":null}),
+			serde_json::json!({"data":[later,row("old", "c")],"nextCursor":null}),
+			serde_json::json!({"data":[earlier],"nextCursor":null}),
+			serde_json::json!({"data":[row("new", "")],"nextCursor":null}),
+			serde_json::json!({"data":[later],"nextCursor":"again"}),
+			serde_json::json!({"data":[later]}),
+			serde_json::json!({"data":oversized,"nextCursor":null}),
+		] {
+			let (result, _) = run(
+				vec![
+					(
+						"thread/items/list",
+						serde_json::json!({"data":[earlier],"nextCursor":"again"}),
+					),
+					("thread/items/list", page),
+				],
+				Some(Some("__stream_test__")),
+			)
+			.await;
+
+			assert!(matches!(result, Err(ClientError::InvalidFrame)));
+		}
+	}
+
+	#[tokio::test]
+	async fn escaped_command_output_across_two_turns_fits_the_native_transport() {
+		// Codex caps durable command output at 64 KiB before JSON encoding.
+		// Each turn fits, but 24 such outputs in a single reply would exceed 9 MiB.
+		let output = "\0".repeat(64 * 1_024);
+		let rows: Vec<_> = (0..24)
+			.map(|i| {
+				serde_json::json!({
+					"turnId":if i < 12 {"old"} else {"new"},
+					"item":{"id":i.to_string(),"type":"commandExecution","aggregatedOutput":output}
+				})
+			})
+			.collect();
+		let pages = rows
+			.chunks(history::HISTORY_ITEM_PAGE_SIZE)
+			.enumerate()
+			.map(|(i, chunk)| {
+				let next = (i == 0).then_some("second");
+
+				("thread/items/list", serde_json::json!({"data":chunk,"nextCursor":next}))
+			})
+			.collect();
+		let (result, requests) = run(pages, Some(Some("__stream_test__"))).await;
+
+		result.unwrap();
+
+		assert_eq!(requests.len(), 2);
+		assert_eq!(requests[0]["params"]["limit"], history::HISTORY_ITEM_PAGE_SIZE);
+		assert_eq!(requests[1]["params"]["cursor"], "second");
+	}
+
+	#[tokio::test]
+	async fn smaller_stream_pages_keep_the_exact_turn_item_limit() {
+		for next_turn in ["new", "old"] {
+			let mut pages = Vec::new();
+
+			for start in (0..history::MAX_TURN_ITEMS).step_by(history::HISTORY_ITEM_PAGE_SIZE) {
+				let data = (start..start + history::HISTORY_ITEM_PAGE_SIZE)
+					.map(|id| serde_json::json!({"turnId":"old","item":{"id":id.to_string()}}))
+					.collect::<Vec<_>>();
+
+				pages.push((
+					"thread/items/list",
+					serde_json::json!({"data":data,"nextCursor":start.to_string()}),
+				));
+			}
+
+			pages.push((
+				"thread/items/list",
+				serde_json::json!({"data":[{"turnId":next_turn,"item":{"id":"last"}}],"nextCursor":null}),
+			));
+
+			let (result, _) = run(pages, Some(Some("__stream_test__"))).await;
+
+			if next_turn == "new" {
+				assert!(result.is_ok());
+			} else {
+				assert!(matches!(result, Err(ClientError::CapacityExceeded)));
+			}
+		}
 	}
 
 	#[tokio::test]

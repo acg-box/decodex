@@ -652,6 +652,9 @@ impl ServiceApplication {
 			snapshot.connection_initializing |= initializing
 				|| self.agent.as_ref().is_some_and(|agent| agent.connection_initializing());
 
+			if snapshot.runtime_source.is_none() || snapshot.connection_initializing {
+				snapshot.unread_threads.clear();
+			}
 			if !valid_agent_snapshot(snapshot) {
 				result = decodex_protocol::AgentSnapshotResult::Unavailable;
 			}
@@ -5543,6 +5546,13 @@ fn valid_agent_snapshot(snapshot: &mut AgentSnapshotDto) -> bool {
 	if snapshot.is_valid() {
 		return true;
 	}
+	if !snapshot.unread_threads.is_empty() {
+		snapshot.unread_threads.clear();
+
+		if snapshot.is_valid() {
+			return true;
+		}
+	}
 	if !snapshot.assignment_previews.is_empty() {
 		snapshot.assignment_previews.clear();
 		if snapshot.is_valid() {
@@ -6189,6 +6199,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 		agent_slots: Default::default(),
 		conversation_titles: Box::new(conversation_titles),
 		assignment_previews: Default::default(),
+		unread_threads: Default::default(),
 		context_references: context_references.into_boxed_slice(),
 		connection_initializing: false,
 		runtime_source: None,
@@ -6227,17 +6238,16 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 		})
 		.collect();
 
-	match project_started_conversations(store, snapshot).await {
-		Some(snapshot) => decodex_protocol::AgentSnapshotResult::Available(snapshot),
-		None => decodex_protocol::AgentSnapshotResult::Unavailable,
-	}
+	project_started_conversations(store, snapshot).await
 }
 
 async fn project_started_conversations(
 	store: &SqliteStore,
 	mut snapshot: AgentSnapshotDto,
-) -> Option<AgentSnapshotDto> {
-	let drafts = store.unpublished_agent_conversation_drafts().await.ok()?;
+) -> decodex_protocol::AgentSnapshotResult {
+	let Ok(drafts) = store.unpublished_agent_conversation_drafts().await else {
+		return decodex_protocol::AgentSnapshotResult::Unavailable;
+	};
 
 	snapshot.work_items.retain(|work| !drafts.contains(&work.id));
 	snapshot.pending_events.retain(|event| !drafts.contains(&event.work_item_id));
@@ -6248,7 +6258,11 @@ async fn project_started_conversations(
 		project.agent_ids.retain(|id| !drafts.contains(id));
 	}
 
-	valid_agent_snapshot(&mut snapshot).then_some(snapshot)
+	if valid_agent_snapshot(&mut snapshot) {
+		decodex_protocol::AgentSnapshotResult::Available(Box::new(snapshot))
+	} else {
+		decodex_protocol::AgentSnapshotResult::Unavailable
+	}
 }
 
 async fn query_agent_context_references(
@@ -7306,7 +7320,7 @@ mod tests {
 
 		assert_eq!(
 			serde_json::from_slice::<decodex_protocol::AgentSnapshotDto>(&wire).unwrap(),
-			snapshot
+			*snapshot
 		);
 
 		let mut base = snapshot.clone();
@@ -7885,6 +7899,7 @@ mod tests {
 		store.acknowledge_agent_dispatch("chosen".into(), "turn".into()).await.unwrap();
 
 		let activity = decodex_protocol::AgentActivityDto {
+			action: None,
 			retained_output_lines: None,
 			review: None,
 			turn_id: "turn".into(),

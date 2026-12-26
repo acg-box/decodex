@@ -244,15 +244,21 @@ impl Sidebar {
 
 	pub(super) fn chat(self, mut chat: Chat, group: Group, location: &str) -> View {
 		let selected = !chat.external && self.selected(&chat.id);
-		if chat.status == "Resolved" && self.receipts.unread(&chat.id) {
+
+		chat.unread = chat.unread && self.source.get().is_some();
+
+		if chat.status == "Resolved" && self.receipts.result_ready(&chat.id) {
 			chat.status = "Result ready";
 		}
+
+		let indicator = chat.indicator();
 		let id = chat.id.clone();
 		let preview = chat.external.then(|| chat.clone());
 		let description = format!(
-			"{} ({location})\n{}{}",
+			"{} ({location})\n{}{}{}",
 			chat.title,
 			chat.status,
+			if chat.unread { " (unread)" } else { "" },
 			chat.assignment.as_ref().map_or(String::new(), |s| format!("\n{s}"))
 		);
 		let key = if let Some(project) = &chat.project {
@@ -323,8 +329,8 @@ impl Sidebar {
 				let space = settings::control_size(base);
 				px(space + (action_space - space) * motion.progress.get())
 			})
-			.child(self.title(group, &chat.title, Some(chat.status), Some(motion)))
-			.children(rail::mark(chat.status, reveal));
+			.child(self.title(group, &chat.title, Some(indicator), Some(motion)))
+			.children(rail::mark(indicator, reveal));
 		let extra = if chat.assignment.is_some() { 17. } else { 0. };
 		motion
 			.track(root)

@@ -24,7 +24,7 @@ use decodex_core::{
 	DecodexRoot,
 	work::{ResultSource, ThreadRegistration, WorkAssessment, WorkCommand, WorkResult, WorkState},
 };
-use decodex_database::{AgentDisposition, SqliteStore};
+use decodex_database::{AgentDisposition, EnqueueAgentEvent, SqliteStore};
 
 type ModelOutput = Arc<Mutex<VecDeque<Value>>>;
 
@@ -714,6 +714,93 @@ async fn installed_assistant_checks_for_local_changes_before_spending_a_turn() {
 	.await
 	.expect("native schedule deadline");
 	backend.abort();
+}
+
+#[tokio::test]
+#[ignore = "requires DECODEX_TEST_CODEX_BINARY; isolated ordinary chat to Work transition"]
+async fn ordinary_chat_can_start_work_on_the_same_native_thread() {
+	let (home, mut session, next, requests, backend) = setup().await;
+	let authority =
+		OwnedReviewer::new(home.path(), &session.client, "fixture-host", "host-turn").await;
+	let store = &authority.store;
+	let mut agent = coordinator(store, &session, home.path());
+	let actor = "ordinary";
+
+	agent.bind_native_generation(authority.key.generation.clone());
+
+	AgentCoordinator::create_conversation(
+		store,
+		actor,
+		EnqueueAgentEvent {
+			source_event_id: "train-times".into(),
+			work_item_id: actor.into(),
+			event_kind: "user_message".into(),
+			payload:
+				serde_json::json!({"source":"user","text":"How can I compare train schedules?"})
+					.to_string(),
+		},
+		None,
+	)
+	.await
+	.unwrap();
+
+	agent.wake_pending().await.unwrap();
+
+	let thread = store.get_agent_work_item(actor.into()).await.unwrap().codex_thread_id.unwrap();
+
+	project_work::finish(&mut session, &mut agent, &thread).await;
+
+	assert!(store.work_portfolio(None).await.unwrap().works.is_empty());
+
+	assert_thread_tools(&session, &thread, actor).await;
+
+	{
+		let captured = requests.lock().expect("captured ordinary chat");
+		let [first] = captured.as_slice() else { panic!("Expected one ordinary model request") };
+		let payload = first.to_string();
+
+		// The fixture model supports native tool search. Work remains discoverable
+		// without the full schema or the Assistant role in the first request.
+		for marker in [
+			"decodex_agent_work",
+			"decodex_agent_skills",
+			"you are a persistent Agent with one current native conversation",
+			"assistant_memory",
+			"work_manage",
+			"work_read",
+			"update_plan",
+		] {
+			assert!(!payload.contains(marker), "Unexpected first-turn context {marker}");
+		}
+	}
+
+	let work = "compare-trains";
+	let decision = user_decision(&mut agent, store, actor, work).await;
+
+	next.lock().unwrap().extend([
+		serde_json::json!({
+			"type":"tool_search_call", "call_id":"find-work", "execution":"client",
+			"arguments":{"query":"work_read work_manage","limit":5}
+		}),
+		read_work(actor),
+		create_call(work, actor, decision, MCP),
+	]);
+
+	let history = deliver(&mut agent, &mut session, store, actor, &thread).await;
+
+	assert_owned_work(&authority, &history, actor, &thread, work, decision, None).await;
+
+	backend.abort();
+
+	let captured = requests.lock().unwrap();
+	let tools = captured
+		.iter()
+		.flat_map(|request| request["input"].as_array().unwrap())
+		.find(|item| item["type"] == "tool_search_output" && item["call_id"] == "find-work")
+		.expect("Codex returned the matching tools")["tools"]
+		.to_string();
+
+	assert!(tools.contains("work_manage") && tools.contains("work_read"));
 }
 
 #[tokio::test]

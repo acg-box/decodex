@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3b8af0e722e7e9132b4b194a4123f2b0f28f2aa2fd8ca6b53d80c90d516f5021",
+  "pageVersion": "sha256:df11586ed5f51167617ee85e1671ad0993631e5ded1d3a639b05fc222f70bafc",
   "claims": [
     {
       "id": "claim_180212e57d1d44369eb0d24fc94defa4",
@@ -8,7 +8,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent/native_subagents.rs",
-          "version": "repo-file-v1:sha256:9e5e9c8cf88442215235adba888e636353fb70fb0526124dd839670fed18fcec"
+          "version": "repo-file-v1:sha256:c4c7ffb01ae75106b8ce38318a15bd9daa705cfa6ad885cbf1297b95e7e662ba"
         }
       ]
     },
@@ -96,7 +96,7 @@
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/native_settings.rs",
-          "version": "repo-file-v1:sha256:f1dc49e113bfef98f13a3f5f55c2813dd038b60f43071253d974e8ddb03bb3b2"
+          "version": "repo-file-v1:sha256:b6e834fefbdcb84a53b568f4fe8e5510be4645ea8951629a685f25f7faa22b43"
         },
         {
           "resource": "repo://database/src/guardian_settings.rs",
@@ -110,7 +110,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:9337e61ff435192aab8023ddc578b60d8698e55fce5a6f169e0fb99b35305925"
+          "version": "repo-file-v1:sha256:b5f40ea71b61bad4083d921260cb9ac7535df4dbdc99671d70ff3fac970d19cc"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/assistant.rs",
@@ -149,7 +149,7 @@
       "statement": "The selected conversation uses its composer for a pending request and keeps the message draft. A late read cannot restore a resolved approval.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L1414-L1454",
+          "resource": "repo://apps/decodex-client/src/client.rs#L1415-L1455",
           "version": "repo-lines-v1:sha256:cc4b1b06915f05ead54d48294e7bc9a55aa6270b4550a59e53e0e9de48a45b1b:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzNWI0ZmQ2YjE3MDRhMzdhYzRiYjQxNGNhM2ZmN2Y1MTEwNmFiYTVlMDE4NTdlOTM2ZGI0MzlmZTA4NzY0MzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiYjZlMDJiMWJiOWFmYzI4OGQyZjRjMTkwNTFiM2QxMDdlMWZkNmY4OTNiYTQwYmRjZGY2YzdiZDlhYzMzYzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRiYTQ4NDkwZTczZjFkZWVlZTg5MjkzMmQ2MmI3YTM0YzhjMTgwOGNjMWNhOWFjOGIyMTRiMGNiMjk5N2EwNWEifQ"
         },
         {
@@ -191,6 +191,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T09:02:37.271Z"
+    "at": "2026-12-26T14:46:36.434Z"
   }
 }

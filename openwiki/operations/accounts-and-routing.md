@@ -5,7 +5,7 @@ description: "Service-owned account routing, usage credits, quota recovery, and 
 tags: [decodex, accounts, operations, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T06:17:47.811Z
+    at: 2026-12-26T14:46:36.434Z
 sources:
   - id: openwiki-source-96374b161003fb4874b09534
     resource: repo://apps/decodex-cli/src/account.rs
@@ -69,6 +69,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_api.rs
   - id: openwiki-source-b52eea0658a5f27f944ae338
     resource: repo://crates/decodex-runtime/src/account_api/activation.rs
+  - id: openwiki-source-1f5a631bc18a2ba4f49b83d1
+    resource: repo://crates/decodex-runtime/src/account_api/connected.rs
   - id: openwiki-source-7415e92f61bcf0ca4195142c
     resource: repo://crates/decodex-runtime/src/account_import.rs
   - id: openwiki-source-68238f7343c9fc1bd11783f3
@@ -97,13 +99,15 @@ sources:
     resource: repo://crates/decodex-runtime/src/application.rs
   - id: openwiki-source-bcf46230aacf1bf02db52366
     resource: repo://crates/decodex-runtime/src/bootstrap.rs
+  - id: openwiki-source-a67672a943dfe221574b2501
+    resource: repo://crates/decodex-runtime/src/shared_auth_coordinator.rs
   - id: openwiki-source-63bea5f3704fcd7e4b161192
     resource: repo://database/src/account_lifecycle.rs
   - id: openwiki-source-9b561c5dd3054cdff0599fb9
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-c149198a5b43c9fffa1c7640
     resource: repo://database/tests/conversation_restart.rs
-generated: { by: "codex", at: "2026-12-26T06:17:47.811Z" }
+generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
 ---
 
 # Account routing and recovery
@@ -156,7 +160,9 @@ A missing peak statistic stays unknown. Keep credential values out of routing fe
 
 ## Usage refresh
 
-The daemon checks usage for each account. Settings and Menu Bar share the result. An account is active when a ready Codex process uses it or it matches the shared Codex sign-in. The daemon checks activity locally at least every 15 seconds during normal operation. Only accounts due for a check need a provider request.
+The daemon checks usage for each account. Settings and Menu Bar share the result. An account is active when a ready Codex process uses it or it matches the shared Codex sign-in. The daemon checks activity locally at least every 15 seconds during normal operation. A local activity check by itself makes no provider request.
+
+For an existing Codex connection, the daemon first checks the account, user, credential and revision. It calls `account/rateLimits/read` only for a match. A connection change invalidates the read. The daemon can use the account API directly when there is no eligible connection or no usable native summary. If Codex reports an ambiguous internal error on the summary, the daemon checks the HTTP status once. Only a confirmed 401 can trigger an authorization retry. A native `account/rateLimits/updated` event can request a fresh check after at least five seconds. Its payload cannot replace a verified account observation.
 
 For active accounts, follow the Codex terminal client's `rate_limit_refresh_interval`. Use the higher **percentage used** in the current five-hour and seven-day windows. Ignore expired windows. Decodex has no separate model-specific quota window.
 
@@ -205,13 +211,13 @@ The meters can use a newer reading from the card inventory for the same account 
 
 The **5h** and **7d** meters show the remaining allowance. A dash indicates unknown usage. A window that does not apply has no row. The **Credits** row appears for a positive numeric balance. Settings and Menu Bar size the time column for the longest local reset date in the list. If the row is too narrow, the date moves below the meter. The label, bar and percentage stay together.
 
-Foundation formats quota resets and card expiry dates with the macOS locale, time zone and hour cycle. A figure space aligns single-digit days with double-digit days. The display format does not change the reset time.
+Foundation formats quota resets and card expiry dates with the macOS locale, time zone and hour cycle. The meter measures and draws the dates with the same font and tabular digits. Single-digit days have no extra padding. The bar can shrink to keep the full date on one line.
 
 Settings and Menu Bar share the usage chart’s blue-gray for affirmative account controls and healthy quota meters. Both views use the same color for their usage charts. Warning and critical quota states retain their own colors.
 
 During sign-in, the toolbar shows **Cancel**. When a link or device code becomes available, the toolbar also shows **Copy link** or **Copy code** and **Open sign-in page**. These actions fit within the minimum window width.
 
-The **Sign in again** control shows a person with a plus sign. **Switch Codex to this account** uses opposing arrows in every state. The current account shows blue-gray arrows on a highlighted background. When a switch is pending, its target gets a lighter background and the current account keeps its highlight. The stronger highlight moves when the service confirms the new sign-in. A missing command response releases the command lock at its deadline. The desktop checks the service for the pending request and current sign-in.
+The **Sign in again** control shows a person with a plus sign. **Switch Codex to this account** uses opposing arrows in every state. The current account shows blue-gray arrows on a highlighted background. When a switch is pending, its target gets a lighter background and the current account keeps its highlight. The stronger highlight moves when the service confirms the new sign-in. The open menu reads the pending request first, then the current sign-in and account revisions together. It ignores replies from earlier reads. A missing command response releases the command lock at its deadline. The desktop checks the service for the pending request and current sign-in.
 
 A temporary command lock pauses related account actions. Wait for the server result before starting another change.
 

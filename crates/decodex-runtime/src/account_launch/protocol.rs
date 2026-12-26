@@ -103,13 +103,12 @@ pub struct ExactThreadListParams<'a> {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExactThreadStateListParams<'a> {
+	pub included_thread_ids: [&'a ExactThreadId; 1],
 	pub source_kinds: &'a [&'a str],
-	#[serde(skip_serializing_if = "Option::is_none")]
-	pub search_term: Option<&'a str>,
+	pub model_providers: &'a [&'a str],
+	pub use_state_db_only: bool,
 	pub archived: bool,
 	pub limit: u32,
-	#[serde(skip_serializing_if = "Option::is_none")]
-	pub cursor: Option<&'a str>,
 }
 
 #[derive(Debug, Deserialize)]

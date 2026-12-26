@@ -164,30 +164,20 @@ impl SharedAuthCoordinator {
 		self.liveness.observe()
 	}
 
+	fn sample_stamp(&self) -> Result<Option<SharedCodexAuthFileStamp>, CodexAuthProjectionError> {
+		// Keep the samples in read order. A pre-switch stamp must not replace a newer one.
+		let mut state = self.state.lock().map_err(|_| CodexAuthProjectionError::Unavailable)?;
+		let stamp = self.file.stamp()?;
+
+		Ok(state.observe(&stamp).then_some(stamp))
+	}
+
 	pub(crate) fn read_current_stable(&self) -> StableSharedAuthRead {
-		let stamp = match self.file.stamp() {
-			Ok(stamp) => stamp,
+		let stamp = match self.sample_stamp() {
+			Ok(Some(stamp)) => stamp,
+			Ok(None) => return StableSharedAuthRead::Waiting,
 			Err(_) => return StableSharedAuthRead::Unavailable,
 		};
-		let mut state = match self.state.lock() {
-			Ok(state) => state,
-			Err(_) => return StableSharedAuthRead::Unavailable,
-		};
-
-		if state.candidate.as_ref() != Some(&stamp) {
-			state.candidate = Some(stamp);
-			state.consecutive = 1;
-
-			return StableSharedAuthRead::Waiting;
-		}
-
-		state.consecutive = state.consecutive.saturating_add(1);
-
-		if state.consecutive < REQUIRED_STABLE_POLLS {
-			return StableSharedAuthRead::Waiting;
-		}
-
-		drop(state);
 
 		match self.file.read(&stamp) {
 			Ok(snapshot) => StableSharedAuthRead::Ready(Box::new(snapshot)),
@@ -199,20 +189,30 @@ impl SharedAuthCoordinator {
 	pub(crate) fn read_current_exact(
 		&self,
 	) -> Result<Box<SharedCodexAuthSnapshot>, CodexAuthProjectionError> {
+		let mut state = self.state.lock().map_err(|_| CodexAuthProjectionError::Unavailable)?;
 		let stamp = self.file.stamp()?;
+		let snapshot = self.file.read(&stamp)?;
 
-		self.file.read(&stamp).map(Box::new)
+		// A recovered or already-current switch can finish without another write.
+		state.observe(&stamp);
+
+		Ok(Box::new(snapshot))
 	}
 
-	/// Replace one proved same-account source without requiring external Codex quiescence.
-	/// The Account Service must prove the provider and credential lineage before this call.
+	/// The Account Service checks the source and any required process handoff before a write.
 	pub(crate) fn project_exact_source(
 		&self,
 		bundle: &CredentialSecretBundle,
 		provider_account_id: &str,
 		expected: &SharedCodexAuthVersion,
 	) -> Result<(), CodexAuthProjectionError> {
-		self.file.project(bundle, provider_account_id, expected)
+		self.file.project(bundle, provider_account_id, expected)?;
+
+		// Take the first ordinary sample before a completed switch clears its pending request.
+		// The next reader must still match the stamp and verify the live credentials.
+		let _ = self.sample_stamp();
+
+		Ok(())
 	}
 }
 
@@ -243,6 +243,18 @@ impl SharedAuthFilePort for ProductionSharedAuthFile {
 struct StableReadState {
 	candidate: Option<SharedCodexAuthFileStamp>,
 	consecutive: u8,
+}
+impl StableReadState {
+	fn observe(&mut self, stamp: &SharedCodexAuthFileStamp) -> bool {
+		if self.candidate.as_ref() != Some(stamp) {
+			self.candidate = Some(stamp.clone());
+			self.consecutive = 0;
+		}
+
+		self.consecutive = self.consecutive.saturating_add(1);
+
+		self.consecutive >= REQUIRED_STABLE_POLLS
+	}
 }
 
 struct ProductionCodexLiveness;

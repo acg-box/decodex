@@ -27,7 +27,9 @@ use tokio::{
 
 use crate::account_launch::process::{AccountBinding, InboundFrame, SupervisedProcess};
 use decodex_codex::{
-	app_server_client::{self, AppServerClient, ClientError, RequestId, ServerEvent},
+	app_server_client::{
+		self, AppServerClient, ClientError, RATE_LIMITS_UPDATED, RequestId, ServerEvent,
+	},
 	schema::ACCOUNT_REFRESH_CALLBACK_METHOD,
 };
 
@@ -161,8 +163,11 @@ struct Header<'a> {
 	method: Option<&'a str>,
 }
 
-pub(super) const ADVISORY_METHODS: [&str; 2] =
-	[app_server_client::MCP_PROGRESS_METHOD, app_server_client::SEARCH_PARTIAL_METHOD];
+pub(super) const ADVISORY_METHODS: [&str; 3] = [
+	app_server_client::MCP_PROGRESS_METHOD,
+	app_server_client::SEARCH_PARTIAL_METHOD,
+	RATE_LIMITS_UPDATED,
+];
 
 impl Header<'_> {
 	fn advisory(&self) -> bool {
@@ -284,8 +289,11 @@ fn pump(
 			if header.id.is_some() {
 				return Err(ClientError::InvalidFrame);
 			}
-
-			continue;
+			// This one advisory is consumed inside the client. It never enters
+			// the conversation event stream or the persistent inbox.
+			if header.method != Some(RATE_LIMITS_UPDATED) {
+				continue;
+			}
 		}
 
 		// Do not let advisory messages displace a result, request or tool boundary.
@@ -356,6 +364,10 @@ fn validate_inherited_request(method: &Value, params: &Value) -> Option<Result<(
 
 fn validate_catalog_method(method: &Value, params: &Value) -> Option<Result<(), ClientError>> {
 	let valid = match method.as_str()? {
+		"account/rateLimits/read" =>
+			params.as_object().is_some_and(|fields| fields.len() == 1)
+				&& params["excludeResetCreditDetails"].is_boolean(),
+		"thread/images/read" => app_server_client::is_thread_image_read(params),
 		"account/voiceSettings/read" => params.is_null(),
 		"account/voiceSettings/write" =>
 			params.as_object().is_some_and(|fields| fields.len() == 1)
@@ -600,6 +612,50 @@ mod tests {
 
 	fn test_runtime() -> tokio::runtime::Runtime {
 		tokio::runtime::Builder::new_current_thread().build().unwrap()
+	}
+
+	#[test]
+	fn connected_account_reads_cannot_change_provider_or_consume_credit() {
+		let valid = |method: &str, params| {
+			agent_process::validate_outbound_method(&Value::from(method), &params).is_ok()
+		};
+		let read = "account/rateLimits/read";
+
+		for exclude in [true, false] {
+			assert!(valid(read, serde_json::json!({"excludeResetCreditDetails":exclude})));
+		}
+		for params in [
+			serde_json::json!({}),
+			serde_json::json!({"excludeResetCreditDetails":"true"}),
+			serde_json::json!({"excludeResetCreditDetails":true,"modelProvider":"external"}),
+		] {
+			assert!(!valid(read, params));
+		}
+
+		assert!(!valid(
+			"account/rateLimitResetCredit/consume",
+			serde_json::json!({
+				"creditId":"fixture-only", "idempotencyKey":"fixture-key"
+			})
+		));
+		assert!(agent_process::is_advisory(
+			br#"{"method":"account/rateLimits/updated","params":{"rateLimits":{}}}"#
+		));
+	}
+
+	#[test]
+	fn pending_input_cannot_bypass_a_required_review_after_a_failed_turn() {
+		// Codex f8cc658d drains queued input on failure, including a precautionary stop.
+		// Keep admission in the same inbox as Work until native dispatch supports a hold.
+		let input = serde_json::json!({
+			"threadId":"chat", "clientUserMessageId":"new",
+			"input":[{"type":"text","text":"Include opening hours.","text_elements":[]}]
+		});
+
+		assert!(
+			agent_process::validate_outbound_method(&Value::from("thread/queue/add"), &input)
+				.is_err()
+		);
 	}
 
 	#[test]

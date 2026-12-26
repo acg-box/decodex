@@ -1,55 +1,24 @@
-//! Retry a one-time code only after a connection failure, before any HTTP response.
+//! OAuth refresh transport with a single connection-failure fallback.
 #[cfg(target_os = "macos")]
 #[path = "system_proxy_macos.rs"]
 mod macos;
 
-use std::{
-	future::Future,
-	time::{Duration, Instant},
+use std::time::{Duration, Instant};
+
+use reqwest::{
+	Error, Proxy,
+	blocking::Response,
+	header::{HeaderMap, HeaderValue},
+	redirect::Policy,
+	retry,
 };
-
-use reqwest::{Proxy, redirect::Policy};
 use serde::Serialize;
-use tokio::{task, time};
 
-use crate::{Cancellation, Config, OAUTH_CLIENT_ID};
-
-// Async login and blocking service refresh share the same transport policy.
-// Neither redirects nor automatic retries may replay a one-time credential.
-macro_rules! configure_client {
-	($builder:expr, $timeout:expr, $connect_timeout:expr, $route:expr) => {{
-		let mut builder = $builder
-			.redirect(Policy::none())
-			.retry(reqwest::retry::never())
-			.connect_timeout($timeout.min($connect_timeout))
-			.timeout($timeout)
-			.user_agent(concat!("decodex/", env!("CARGO_PKG_VERSION")))
-			.default_headers({
-				let mut headers = reqwest::header::HeaderMap::new();
-				headers.insert(
-					"originator",
-					reqwest::header::HeaderValue::from_static(crate::OAUTH_ORIGINATOR),
-				);
-				headers
-			});
-		if let Some(route) = $route {
-			builder = builder.no_proxy();
-			if let Route::Proxy(proxy) = route {
-				builder = builder.proxy(*proxy);
-			}
-		}
-		builder
-	}};
-}
+use crate::{OAUTH_CLIENT_ID, OAUTH_ORIGINATOR};
 
 // Native external-auth callbacks time out after 10 seconds (upstream c2f7fe89).
 // Leave time for persistence and the reply; a proxy fallback shares this budget.
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(8);
-
-pub(super) enum Route {
-	Direct,
-	Proxy(Box<Proxy>),
-}
 
 /// Secret-free transport outcome. A request that might have reached the provider is not replayed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -58,6 +27,11 @@ pub enum RefreshTransportError {
 	Unavailable,
 	/// The provider may have consumed the refresh token.
 	Ambiguous,
+}
+
+enum Route {
+	Direct,
+	Proxy(Box<Proxy>),
 }
 
 #[cfg(target_os = "macos")]
@@ -76,7 +50,6 @@ enum SystemProxyDecision {
 }
 
 /// Blocking OAuth transport for the account service's blocking worker.
-/// Uses the same network policy and destination-specific proxy resolution as login.
 pub struct RefreshTransport {
 	client: reqwest::blocking::Client,
 }
@@ -87,14 +60,27 @@ impl RefreshTransport {
 	}
 
 	fn client(route: Option<Route>) -> Result<reqwest::blocking::Client, RefreshTransportError> {
-		configure_client!(
-			reqwest::blocking::Client::builder(),
-			REFRESH_TIMEOUT,
-			Duration::from_secs(2),
-			route
-		)
-		.build()
-		.map_err(|_| RefreshTransportError::Unavailable)
+		let mut headers = HeaderMap::new();
+
+		headers.insert("originator", HeaderValue::from_static(OAUTH_ORIGINATOR));
+
+		let mut builder = reqwest::blocking::Client::builder()
+			.redirect(Policy::none())
+			.retry(retry::never())
+			.connect_timeout(Duration::from_secs(2))
+			.timeout(REFRESH_TIMEOUT)
+			.user_agent(concat!("decodex/", env!("CARGO_PKG_VERSION")))
+			.default_headers(headers);
+
+		if let Some(route) = route {
+			builder = builder.no_proxy();
+
+			if let Route::Proxy(proxy) = route {
+				builder = builder.proxy(*proxy);
+			}
+		}
+
+		builder.build().map_err(|_| RefreshTransportError::Unavailable)
 	}
 
 	/// Exchange a refresh token once; retry only a connection failure using the system route.
@@ -102,7 +88,7 @@ impl RefreshTransport {
 		&self,
 		endpoint: &str,
 		refresh_token: &str,
-	) -> Result<reqwest::blocking::Response, RefreshTransportError> {
+	) -> Result<Response, RefreshTransportError> {
 		self.refresh_with_route(endpoint, refresh_token, resolve_blocking)
 	}
 
@@ -110,8 +96,8 @@ impl RefreshTransport {
 		&self,
 		endpoint: &str,
 		refresh_token: &str,
-		resolve_route: impl FnOnce(&str) -> Result<Route, crate::Error>,
-	) -> Result<reqwest::blocking::Response, RefreshTransportError> {
+		resolve_route: impl FnOnce(&str) -> Result<Route, RefreshTransportError>,
+	) -> Result<Response, RefreshTransportError> {
 		#[derive(Serialize)]
 		struct Grant<'a> {
 			client_id: &'static str,
@@ -129,8 +115,7 @@ impl RefreshTransport {
 		match send(&self.client, REFRESH_TIMEOUT) {
 			Ok(response) => Ok(response),
 			Err(error) if error.is_connect() => {
-				let route =
-					resolve_route(endpoint).map_err(|_| RefreshTransportError::Unavailable)?;
+				let route = resolve_route(endpoint)?;
 				let remaining = REFRESH_TIMEOUT
 					.checked_sub(started.elapsed())
 					.filter(|duration| !duration.is_zero())
@@ -143,42 +128,7 @@ impl RefreshTransport {
 	}
 }
 
-pub(super) fn client(
-	config: &Config,
-	route: Option<Route>,
-) -> Result<reqwest::Client, crate::Error> {
-	#[cfg(test)]
-	let route = route.or_else(|| config.fallback_proxy_fixture.as_ref().map(|_| Route::Direct));
-
-	configure_client!(
-		reqwest::Client::builder(),
-		config.http_timeout,
-		Duration::from_secs(10),
-		route
-	)
-	.build()
-	.map_err(|_| crate::Error::Unavailable)
-}
-
-pub(super) async fn exchange(
-	config: &Config,
-	client: &reqwest::Client,
-	body: &str,
-	cancellation: &Cancellation,
-	deadline: Instant,
-) -> Result<reqwest::Response, crate::Error> {
-	#[cfg(test)]
-	if let Some(proxy) = &config.fallback_proxy_fixture {
-		return exchange_with_route(config, client, body, cancellation, deadline, |_| async {
-			Proxy::all(proxy).map(Box::new).map(Route::Proxy).map_err(|_| crate::Error::Unavailable)
-		})
-		.await;
-	}
-
-	exchange_with_route(config, client, body, cancellation, deadline, resolve).await
-}
-
-fn classify_refresh_transport(error: reqwest::Error) -> RefreshTransportError {
+fn classify_refresh_transport(error: Error) -> RefreshTransportError {
 	if error.is_builder() || error.is_connect() {
 		RefreshTransportError::Unavailable
 	} else {
@@ -186,19 +136,19 @@ fn classify_refresh_transport(error: reqwest::Error) -> RefreshTransportError {
 	}
 }
 
-fn resolve_blocking(url: &str) -> Result<Route, crate::Error> {
+fn resolve_blocking(url: &str) -> Result<Route, RefreshTransportError> {
 	#[cfg(target_os = "macos")]
 	{
 		match macos::resolve(url) {
 			SystemProxyDecision::Proxy { url } => Proxy::all(url)
 				.map(Box::new)
 				.map(Route::Proxy)
-				.map_err(|_| crate::Error::Unavailable),
+				.map_err(|_| RefreshTransportError::Unavailable),
 			SystemProxyDecision::Direct => Ok(Route::Direct),
 			SystemProxyDecision::Unavailable { failure } => {
 				let _ = failure;
 
-				Err(crate::Error::Unavailable)
+				Err(RefreshTransportError::Unavailable)
 			},
 		}
 	}
@@ -206,66 +156,8 @@ fn resolve_blocking(url: &str) -> Result<Route, crate::Error> {
 	{
 		let _ = url;
 
-		Err(crate::Error::Unavailable)
+		Err(RefreshTransportError::Unavailable)
 	}
-}
-
-async fn exchange_with_route<F, R>(
-	config: &Config,
-	initial: &reqwest::Client,
-	body: &str,
-	cancellation: &Cancellation,
-	deadline: Instant,
-	resolve_route: F,
-) -> Result<reqwest::Response, crate::Error>
-where
-	F: FnOnce(String) -> R,
-	R: Future<Output = Result<Route, crate::Error>>,
-{
-	let url = crate::endpoint(config, "oauth/token")?;
-	// Preserve the transport classification until the replay decision. Redirects are
-	// disabled on both clients; a timeout after sending a POST never enters this branch.
-	let response = crate::cancellable(cancellation, deadline, async {
-		Ok(initial
-			.post(url.clone())
-			.header("Content-Type", "application/x-www-form-urlencoded")
-			.body(body.to_owned())
-			.send()
-			.await)
-	})
-	.await?;
-
-	match response {
-		Ok(response) => Ok(response),
-		Err(error) if error.is_connect() && config.system_proxy_fallback => {
-			let route = tokio::select! {
-				biased;
-
-				_ = cancellation.cancelled() => return Err(crate::Error::Cancelled),
-				route = time::timeout(crate::remaining(deadline)?, resolve_route(url.to_string())) =>
-					route.map_err(|_| crate::Error::TimedOut)??,
-			};
-			let fallback = client(config, Some(route))?;
-
-			crate::cancellable(
-				cancellation,
-				deadline,
-				fallback
-					.post(url)
-					.header("Content-Type", "application/x-www-form-urlencoded")
-					.body(body.to_owned())
-					.send(),
-			)
-			.await
-		},
-		Err(_) => Err(crate::Error::Unavailable),
-	}
-}
-
-async fn resolve(url: String) -> Result<Route, crate::Error> {
-	task::spawn_blocking(move || resolve_blocking(&url))
-		.await
-		.map_err(|_| crate::Error::Unavailable)?
 }
 
 #[cfg(test)]

@@ -385,6 +385,10 @@ for line in sys.stdin:
         elif "sourceKinds" in message["params"] or "searchTerm" in message["params"]:
             if "sourceKinds" in message["params"]:
                 assert "searchTerm" not in message["params"]
+                assert message["params"]["includedThreadIds"] == [exact_thread_id]
+                assert message["params"]["limit"] == 1
+                assert message["params"]["useStateDbOnly"] is True
+                assert message["params"]["modelProviders"] == []
                 assert "appServer" in message["params"]["sourceKinds"]
                 assert "exec" in message["params"]["sourceKinds"]
             else:
@@ -395,8 +399,10 @@ for line in sys.stdin:
             if mode in {"exact-current-schema", "exact-escaped-title"}:
                 for item in data:
                     item.pop("archived", None)
-            if mode == "exact-escaped-title":
-                data.append({"id": "unrelated", "preview": "A different title\nwith a second line"})
+            if mode == "exact-foreign-state":
+                data = [{"id": "unrelated"}]
+            if mode == "exact-both-states":
+                data = [dict(exact_thread)]
             if mode == "exact-malformed-list":
                 data = [{**exact_thread, "createdAt": "not-a-timestamp"}]
             result = {"data": data, "nextCursor": None}
@@ -414,16 +420,24 @@ for line in sys.stdin:
     elif method in {"thread/turns/list", "thread/items/list"} and mode.startswith("exact-paged-"):
         params = message["params"]
         assert params["threadId"] == exact_thread["id"]
-        assert params["limit"] == 100 and params["sortDirection"] == "asc"
+        assert params["limit"] == (100 if method == "thread/turns/list" else 16)
+        assert params["sortDirection"] == "asc"
         cursor = params.get("cursor")
         if method == "thread/turns/list":
             assert params["itemsView"] == "notLoaded"
+            assert "deferImages" not in params
             result = {"data": [{"id": "provider-turn-1", "status": "completed", "items": [], "itemsView": "notLoaded"}], "nextCursor": None}
             if mode == "exact-paged-summary":
                 result["data"][0]["itemsView"] = "summary"
         else:
             assert "itemsView" not in params
+            assert params["deferImages"] is True
+            assert "deferOutput" not in params
             item = {"id": "u1", "type": "userMessage", "clientId": "50000000-0000-4000-8000-000000000001"} if cursor is None else {"id": "a1", "type": "agentMessage", "text": "Paged response"}
+            if cursor is None:
+                item["content"] = [{"type": "image", "imageRef": {
+                    "turnId": "provider-turn-1", "itemId": "u1", "index": 0,
+                }}]
             if mode == "exact-paged-duplicate-client" and cursor:
                 item = {"id": "u2", "type": "userMessage", "clientId": "50000000-0000-4000-8000-000000000001"}
             if mode == "exact-paged-duplicate-item" and cursor:

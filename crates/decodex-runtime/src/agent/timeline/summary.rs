@@ -272,7 +272,7 @@ mod tests {
 				"thread/turns/list" => {
 					assert_eq!(
 						request["params"],
-						serde_json::json!({"threadId":"thread","cursor":null,"limit":100,"sortDirection":"desc","itemsView":"summary"})
+						serde_json::json!({"threadId":"thread","cursor":null,"limit":100,"sortDirection":"desc","itemsView":"summary","deferImages":true})
 					);
 
 					observed.store(1, Ordering::Release);

@@ -1,4 +1,6 @@
-//! Singleton daemon owner for provider authorization and AccountService installation.
+//! Singleton daemon owner for native authorization and AccountService installation.
+
+#[path = "account_login_native.rs"] mod native;
 
 use std::{
 	path::Path,
@@ -11,15 +13,20 @@ use std::{
 };
 
 use serde::Serialize;
-use tokio::{runtime::Handle, task, time};
+use tokio::{
+	runtime::Handle,
+	sync::{watch, watch::Sender},
+	task, time,
+};
 
 use crate::{
 	ApplicationPublication,
 	account_observation::AccountObservationService,
 	account_service::{AccountLifecycleError, AccountService},
 	application::{self},
+	native_preparation::NativePreparation,
 };
-use decodex_account_login::{self, Cancellation, Config, LoginEvent, LoginHome, LoginMethod};
+use decodex_account_login::LoginHome;
 use decodex_core::{AccountId, AccountOperationId};
 use decodex_database::{
 	AccountCommandKind, AccountCommandReceiptClaim, CommandIdentity, SqliteStore,
@@ -27,8 +34,9 @@ use decodex_database::{
 use decodex_protocol::{
 	AccountCommandRejectionDto, AccountLoginFailure, AccountLoginInstallMode, AccountLoginMethod,
 	AccountLoginPrompt, AccountLoginRequest, AccountLoginStart, AccountLoginState,
-	AccountLoginStatus, AccountLoginUrl, CommandError, EntityId, ResultPayload, WireText,
+	AccountLoginStatus, AccountLoginUrl, CommandError, EntityId, ResultPayload,
 };
+use native::Authorization;
 
 const INSTALL_DISPATCH_ATTEMPTS: usize = 3;
 const INSTALL_REPLAY_DELAY: Duration = Duration::from_millis(100);
@@ -40,19 +48,20 @@ pub(crate) struct AccountLoginManager {
 	session: std::sync::Mutex<Option<Session>>,
 	closed: AtomicBool,
 	authority: Option<AccountLoginInstallAuthority>,
-	provider: Option<Config>,
+	provider: Option<native::Provider>,
 }
 impl AccountLoginManager {
 	pub(crate) fn new(
 		store: SqliteStore,
 		accounts: Arc<AccountService>,
 		observations: Option<AccountObservationService>,
+		preparation: Option<NativePreparation>,
 		system_proxy_fallback: bool,
 	) -> Self {
 		let provider = decodex_account_login::cleanup_stale_login_homes()
-			.and_then(|()| Config::production())
-			.map(|config| config.with_system_proxy_fallback(system_proxy_fallback))
-			.ok();
+			.ok()
+			.and(preparation)
+			.map(|preparation| native::Provider { preparation, system_proxy_fallback });
 
 		Self {
 			operation: tokio::sync::Mutex::new(()),
@@ -148,7 +157,7 @@ impl AccountLoginManager {
 		if self.closed.load(Ordering::Acquire)
 			&& let Some(session) = slot.as_ref()
 		{
-			session.shared.cancellation.cancel();
+			session.shared.cancel();
 		}
 
 		current
@@ -173,7 +182,7 @@ impl AccountLoginManager {
 				return failed(session_id.clone(), AccountLoginFailure::SessionNotFound);
 			};
 
-			session.shared.cancellation.cancel();
+			session.shared.cancel();
 
 			(Arc::clone(&session.shared), session.worker.take())
 		};
@@ -201,7 +210,7 @@ impl AccountLoginManager {
 		self.closed.store(true, Ordering::Release);
 
 		if let Some(session) = self.lock_session().as_ref() {
-			session.shared.cancellation.cancel();
+			session.shared.cancel();
 		}
 	}
 
@@ -248,7 +257,7 @@ impl Drop for AccountLoginManager {
 		let worker =
 			self.session.get_mut().unwrap_or_else(PoisonError::into_inner).as_mut().and_then(
 				|session| {
-					session.shared.cancellation.cancel();
+					session.shared.cancel();
 
 					session.worker.take()
 				},
@@ -264,7 +273,7 @@ impl Drop for AccountLoginManager {
 
 struct Shared {
 	status: std::sync::Mutex<AccountLoginStatus>,
-	cancellation: Cancellation,
+	cancellation: Sender<bool>,
 }
 impl Shared {
 	fn new(session_id: EntityId, method: AccountLoginMethod) -> Self {
@@ -275,8 +284,43 @@ impl Shared {
 
 		Self {
 			status: std::sync::Mutex::new(status(session_id, state, None, None, None, None)),
-			cancellation: Cancellation::default(),
+			cancellation: watch::channel(false).0,
 		}
+	}
+
+	fn cancel(&self) {
+		self.cancellation.send_replace(true);
+	}
+
+	fn is_cancelled(&self) -> bool {
+		*self.cancellation.borrow()
+	}
+
+	async fn cancelled(&self) {
+		let _ = self.cancellation.subscribe().wait_for(|cancelled| *cancelled).await;
+	}
+
+	/// Serialize the transition with cancellation. Once installation starts, report its
+	/// actual receipt even if the user closes the sign-in sheet.
+	fn begin_install(&self) -> bool {
+		let cancelled = self.cancellation.borrow();
+
+		if *cancelled {
+			return false;
+		}
+
+		let mut current = self.lock_status();
+
+		*current = status(
+			current.session_id.clone(),
+			AccountLoginState::Installing,
+			None,
+			None,
+			None,
+			None,
+		);
+
+		true
 	}
 
 	fn status(&self) -> AccountLoginStatus {
@@ -470,70 +514,44 @@ fn run_login_session(
 	start: AccountLoginStart,
 	runtime: Handle,
 	authority: Option<&AccountLoginInstallAuthority>,
-	provider: Option<&Config>,
+	provider: Option<&native::Provider>,
 ) -> AccountLoginStatus {
 	let session_id = start.session_id.clone();
 	let (Some(authority), Some(provider)) = (authority, provider) else {
 		return failed(session_id, AccountLoginFailure::ServiceUnavailable);
 	};
-	let mut home = match LoginHome::create(start.session_id.as_str()) {
-		Ok(home) => home,
-		Err(_) => return failed(session_id, AccountLoginFailure::ServiceUnavailable),
-	};
-	let event_session_id = start.session_id.clone();
-	let provider_method = match start.method {
-		AccountLoginMethod::BrowserRedirect => LoginMethod::BrowserRedirect,
-		AccountLoginMethod::DeviceCode => LoginMethod::DeviceCode,
-	};
-	let provider_result = decodex_account_login::run(
-		provider,
-		provider_method,
-		home.path(),
-		&runtime,
-		&shared.cancellation,
-		|event| publish_provider_event(shared, &event_session_id, event),
-	);
-
-	if let Err(error) = provider_result {
-		let current = shared.status();
-		let status = if is_terminal(&current) {
-			current
-		} else if error == decodex_account_login::Error::Cancelled {
-			status(session_id.clone(), AccountLoginState::Cancelled, None, None, None, None)
-		} else {
-			failed(session_id.clone(), map_provider_error(error))
+	let mut home =
+		match LoginHome::create(start.session_id.as_str(), provider.system_proxy_fallback) {
+			Ok(home) => home,
+			Err(_) => return failed(session_id, AccountLoginFailure::ServiceUnavailable),
 		};
-
-		return finalize_login_status(&mut home, session_id, status);
-	}
-
-	let credential_path = match home.credential_path() {
-		Ok(path) => path,
-		Err(_) => {
-			let status = failed(session_id.clone(), AccountLoginFailure::LoginFailed);
-
-			return finalize_login_status(&mut home, session_id, status);
+	let result = runtime.block_on(provider.run(shared, &start, &home));
+	let terminal = match result {
+		Ok(Authorization::Completed) if !shared.is_cancelled() => match home.credential_path() {
+			Ok(path) => install_login(shared, &start, &runtime, authority, &path),
+			Err(_) => failed(session_id.clone(), AccountLoginFailure::LoginFailed),
 		},
+		Ok(_) => status(session_id.clone(), AccountLoginState::Cancelled, None, None, None, None),
+		Err(error) => failed(session_id.clone(), error),
 	};
 
-	if shared.cancellation.is_cancelled() {
-		let status =
-			status(session_id.clone(), AccountLoginState::Cancelled, None, None, None, None);
+	finalize_login_status(&mut home, session_id, terminal)
+}
 
-		return finalize_login_status(&mut home, session_id, status);
+fn install_login(
+	shared: &Shared,
+	start: &AccountLoginStart,
+	runtime: &Handle,
+	authority: &AccountLoginInstallAuthority,
+	credential_path: &Path,
+) -> AccountLoginStatus {
+	let session_id = start.session_id.clone();
+
+	if !shared.begin_install() {
+		return status(session_id, AccountLoginState::Cancelled, None, None, None, None);
 	}
 
-	shared.set_status(status(
-		session_id.clone(),
-		AccountLoginState::Installing,
-		None,
-		None,
-		None,
-		None,
-	));
-
-	let installed = runtime.block_on(authority.install(&start, &credential_path));
-	let terminal = match installed {
+	match runtime.block_on(authority.install(start, credential_path)) {
 		Ok(resolved_account_id) => status(
 			session_id.clone(),
 			AccountLoginState::Completed,
@@ -542,46 +560,7 @@ fn run_login_session(
 			None,
 			Some(resolved_account_id),
 		),
-		Err(failure) => failed(session_id.clone(), failure),
-	};
-
-	finalize_login_status(&mut home, session_id, terminal)
-}
-
-fn publish_provider_event(shared: &Shared, session_id: &EntityId, event: LoginEvent) {
-	let converted = match event {
-		LoginEvent::BrowserAuthorization { authorization_url } =>
-			AccountLoginUrl::new(authorization_url).map(|authorization_url| {
-				status(
-					session_id.clone(),
-					AccountLoginState::WaitingForBrowser,
-					None,
-					Some(authorization_url),
-					None,
-					None,
-				)
-			}),
-		LoginEvent::DeviceAuthorization { verification_url, user_code } =>
-			AccountLoginUrl::new(verification_url).and_then(|verification_url| {
-				WireText::new(user_code).map(|user_code| {
-					status(
-						session_id.clone(),
-						AccountLoginState::WaitingForBrowser,
-						Some(AccountLoginPrompt { verification_url, user_code }),
-						None,
-						None,
-						None,
-					)
-				})
-			}),
-	};
-
-	match converted {
-		Ok(status) => shared.set_status(status),
-		Err(_) => {
-			shared.set_status(failed(session_id.clone(), AccountLoginFailure::LoginFailed));
-			shared.cancellation.cancel();
-		},
+		Err(failure) => failed(session_id, failure),
 	}
 }
 
@@ -603,19 +582,6 @@ fn finalize_login_status(
 	};
 
 	failed(session_id, failure)
-}
-
-fn map_provider_error(error: decodex_account_login::Error) -> AccountLoginFailure {
-	match error {
-		decodex_account_login::Error::TimedOut => AccountLoginFailure::LoginTimedOut,
-		decodex_account_login::Error::DeviceAuthorizationRejected =>
-			AccountLoginFailure::DeviceAuthorizationRejected,
-		decodex_account_login::Error::Persistence => AccountLoginFailure::ServiceUnavailable,
-		decodex_account_login::Error::Cancelled
-		| decodex_account_login::Error::Unavailable
-		| decodex_account_login::Error::Rejected
-		| decodex_account_login::Error::InvalidResponse => AccountLoginFailure::LoginFailed,
-	}
 }
 
 fn install_identity(
@@ -784,9 +750,9 @@ mod tests {
 	use crate::account_login::{
 		self, AccountLoginFailure, AccountLoginInstallMode, AccountLoginManager,
 		AccountLoginMethod, AccountLoginStart, AccountLoginState, Arc, Duration, EntityId, Handle,
-		Ordering, ResultPayload, Session, Shared, WireText,
+		Ordering, ResultPayload, Session, Shared,
 	};
-	use decodex_protocol::{EntityRevision, IdempotencyKey};
+	use decodex_protocol::{EntityRevision, IdempotencyKey, WireText};
 
 	fn entity(value: &str) -> EntityId {
 		EntityId::new(value).expect("fixture identity")
@@ -825,6 +791,24 @@ mod tests {
 	}
 
 	#[test]
+	fn cancellation_before_install_prevents_the_credential_handoff() {
+		let session_id = entity("018f0f9e-7b6e-4a31-8f4c-1d2e3f405162");
+		let early = Shared::new(session_id.clone(), AccountLoginMethod::DeviceCode);
+
+		early.cancel();
+
+		assert!(!early.begin_install());
+
+		let late = Shared::new(session_id, AccountLoginMethod::DeviceCode);
+
+		assert!(late.begin_install());
+
+		late.cancel();
+
+		assert_eq!(late.status().state, AccountLoginState::Installing);
+	}
+
+	#[test]
 	fn manager_drop_cancels_and_reaps_its_worker_off_thread() {
 		let manager = AccountLoginManager::unavailable_for_test();
 		let start = start("078f0f9e-7b6e-4a31-8f4c-1d2e3f405168", AccountLoginMethod::DeviceCode);
@@ -833,7 +817,7 @@ mod tests {
 		let settled = Arc::new(AtomicBool::new(false));
 		let worker_settled = Arc::clone(&settled);
 		let worker = thread::spawn(move || {
-			while !worker_shared.cancellation.is_cancelled() {
+			while !worker_shared.is_cancelled() {
 				thread::yield_now();
 			}
 
@@ -928,7 +912,7 @@ mod tests {
 		let runtime = Handle::current();
 		let (release_sender, release_receiver) = oneshot::channel();
 		let worker = thread::spawn(move || {
-			while !worker_shared.cancellation.is_cancelled() {
+			while !worker_shared.is_cancelled() {
 				thread::yield_now();
 			}
 
@@ -971,7 +955,7 @@ mod tests {
 		let runtime = Handle::current();
 		let (release_sender, release_receiver) = oneshot::channel();
 		let worker = thread::spawn(move || {
-			while !worker_shared.cancellation.is_cancelled() {
+			while !worker_shared.is_cancelled() {
 				thread::yield_now();
 			}
 

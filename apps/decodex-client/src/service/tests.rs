@@ -15,7 +15,7 @@ use tempfile::TempDir;
 use tokio::time;
 use tokio_tungstenite::{WebSocketStream, tungstenite::Message as Frame};
 
-use super::{Event, Message, Service, mutation};
+use crate::service::{Event, Message, Service, mutation, view::Source};
 
 #[test]
 fn only_a_new_message_creates_a_conversation_and_steering_keeps_the_exact_turn() {
@@ -77,6 +77,7 @@ fn snapshot() -> AgentSnapshotDto {
 		agent_slots: Default::default(),
 		conversation_titles: Default::default(),
 		assignment_previews: Default::default(),
+		unread_threads: Default::default(),
 		context_references: Default::default(),
 		connection_initializing: false,
 		runtime_source: Some(EntityId::new("runtime").expect("runtime")),
@@ -101,6 +102,66 @@ fn snapshot() -> AgentSnapshotDto {
 }
 
 type Socket = WebSocketStream<LocalTransportStream>;
+
+#[test]
+fn selected_chat_ignores_other_turns_and_observes_its_own_changes() {
+	let mut before = snapshot();
+	let (source, active) = Source::from_snapshot(&before, "venue", 1).expect("selected chat");
+
+	assert!(active);
+
+	let mut next = before.clone();
+
+	next.work_items.push(AgentWorkItemDto {
+		id: "travel".into(),
+		codex_thread_id: Some("travel-thread".into()),
+		..before.work_items[0].clone()
+	});
+	next.unread_threads.insert("travel-thread".into(), "new".into());
+
+	assert!(!source.changed(&before, &next));
+
+	before = next.clone();
+
+	next.unread_threads.insert("venue-thread".into(), "revision-1".into());
+
+	assert!(source.changed(&before, &next));
+
+	before = next.clone();
+
+	next.unread_threads.insert("venue-thread".into(), "revision-2".into());
+
+	assert!(source.changed(&before, &next));
+
+	next.unread_threads.clear();
+
+	assert!(!source.changed(&before, &next), "marking read does not change history");
+
+	next.work_items[0].active_turn_id = None;
+	next.work_items[0].dispatch_state = AgentDispatchStateDto::Idle;
+
+	assert!(source.changed(&before, &next));
+
+	let (idle, active) = Source::from_snapshot(&next, "venue", 1).expect("same chat");
+
+	assert!(source == idle && !active);
+
+	before = next.clone();
+	next.work_status.latest_reply_link += 1;
+
+	assert!(source.changed(&before, &next));
+
+	next = before.clone();
+	next.runtime_source = EntityId::new("after-rollback").ok();
+
+	assert!(source.changed(&before, &next));
+
+	next = before.clone();
+
+	next.archived_work_ids.insert("venue".into());
+
+	assert!(source.changed(&before, &next));
+}
 
 async fn fixture() -> (TempDir, ClientProfile, LocalTransportListener) {
 	let home = TempDir::new_in("/private/tmp").expect("private test directory");
@@ -315,8 +376,6 @@ async fn lost_archive_or_restore_reply_requires_the_requested_state_of_the_exact
 
 #[test]
 fn a_restored_or_rebound_chat_has_an_independent_source() {
-	use super::view::Source;
-
 	let mut state = snapshot();
 	let original = Source::from_snapshot(&state, "venue", 1);
 	assert!(original.is_some());
@@ -336,7 +395,7 @@ fn a_restored_or_rebound_chat_has_an_independent_source() {
 fn visible_query(payload: QueryPayload) -> QueryResultPayload {
 	match payload {
 		QueryPayload::GetAgentSnapshot =>
-			QueryResultPayload::AgentSnapshot(AgentSnapshotResult::Available(snapshot())),
+			QueryResultPayload::AgentSnapshot(AgentSnapshotResult::Available(Box::new(snapshot()))),
 		QueryPayload::GetAgentHistory { work_id, before: None } if work_id.as_str() == "venue" =>
 			QueryResultPayload::AgentHistory(AgentHistoryResult::Available {
 				missing_folder: None,

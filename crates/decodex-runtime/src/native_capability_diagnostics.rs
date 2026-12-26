@@ -265,7 +265,8 @@ async fn read_history(
 		client,
 		"thread/items/list",
 		serde_json::json!({
-			"threadId":thread,"turnId":turn_id,"limit":1,"deferOutput":{"commandExecution":true}
+			"threadId":thread,"turnId":turn_id,"limit":1,"deferImages":true,
+			"deferOutput":{"commandExecution":true,"mcpToolCall":true}
 		}),
 	)
 	.await?;

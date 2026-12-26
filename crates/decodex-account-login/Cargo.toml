@@ -1,6 +1,6 @@
 [package]
 authors.workspace    = true
-description          = "Bounded source-derived OpenAI Codex account-login engine for decodex serve."
+description          = "Private Codex login homes and OAuth refresh transport for decodex serve."
 edition.workspace    = true
 homepage.workspace   = true
 license.workspace    = true
@@ -12,21 +12,14 @@ version.workspace    = true
 workspace = true
 
 [dependencies]
-base64     = { workspace = true }
-getrandom  = { workspace = true }
-httparse   = { workspace = true }
-libc       = { workspace = true }
-reqwest    = { workspace = true }
-serde      = { workspace = true }
-serde_json = { workspace = true }
-sha2       = { workspace = true }
-time       = { workspace = true }
-tokio      = { workspace = true }
-url        = { workspace = true }
-zeroize    = { workspace = true, features = ["derive", "serde"] }
+libc    = { workspace = true }
+reqwest = { workspace = true }
+serde   = { workspace = true }
 
 [dev-dependencies]
-tempfile = { workspace = true }
+serde_json = { workspace = true }
+tempfile   = { workspace = true }
+tokio      = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = { workspace = true }

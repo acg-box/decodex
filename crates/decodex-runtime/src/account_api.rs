@@ -2,6 +2,7 @@
 #![cfg_attr(all(feature = "process-acceptance-fixture", debug_assertions), allow(dead_code))]
 
 mod activation;
+mod connected;
 mod routing_cookies;
 
 use std::{future::Future, sync::Arc, time::Duration};
@@ -9,10 +10,8 @@ use std::{future::Future, sync::Arc, time::Duration};
 use reqwest::{Method, StatusCode, redirect::Policy, retry};
 use serde_json::Value;
 use tokio::time;
-use zeroize::Zeroizing;
 
 use crate::{
-	account_import,
 	account_service::{
 		AccountApiCredential, AccountLifecycleError, AccountService, CredentialRefreshError,
 	},
@@ -156,6 +155,8 @@ pub(crate) struct AccountApiRuntime {
 	store: SqliteStore,
 	client: reqwest::Client,
 	activation_profile: Option<NativePreparation>,
+	#[cfg(test)]
+	loopback_port: Option<u16>,
 }
 impl AccountApiRuntime {
 	/// Build the account client; only model activation needs the optional native policy profile.
@@ -166,7 +167,14 @@ impl AccountApiRuntime {
 	) -> Result<Self, AccountApiRuntimeError> {
 		let client = account_http_client()?;
 
-		Ok(Self { accounts, store, client, activation_profile })
+		Ok(Self {
+			accounts,
+			store,
+			client,
+			activation_profile,
+			#[cfg(test)]
+			loopback_port: None,
+		})
 	}
 
 	pub(crate) async fn reset_session(
@@ -191,16 +199,14 @@ impl AccountApiRuntime {
 		&self,
 		credential: &AccountApiCredential,
 	) -> Result<AccountApiInventory, AccountApiRuntimeError> {
-		let body = self
-			.request_json(Method::GET, USAGE_PATH, credential, None)
-			.await
-			.map_err(map_request_error)?;
-		let usage = decodex_codex::decode_account_api_usage(&body).map_err(map_protocol_error)?;
+		let usage = self.read_usage(credential, true).await?;
 
 		self.enrich_inventory(credential, usage, true).await
 	}
 
 	/// One attempt only. Any transport/protocol failure leaves the durable operation uncertain.
+	/// The pinned native consumer uses a redirect-following backend client. A 307 or 308
+	/// can replay the POST body. Use the no-redirect, no-retry client after the send barrier.
 	pub(crate) async fn consume_exact_reset_credit(
 		&self,
 		credential: &AccountApiCredential,
@@ -306,14 +312,7 @@ impl AccountApiRuntime {
 
 		// A recovery probe must still check both endpoints before clearing an auth error.
 		let details = details || credential.is_recovery_probe();
-		let usage = async {
-			let body = self
-				.request_json(Method::GET, USAGE_PATH, &credential, None)
-				.await
-				.map_err(map_request_error)?;
-
-			decodex_codex::decode_account_api_usage(&body).map_err(map_protocol_error)
-		};
+		let usage = self.read_usage(&credential, details);
 		let profile = async {
 			let body = self
 				.request_json(Method::GET, PROFILE_PATH, &credential, None)
@@ -354,6 +353,23 @@ impl AccountApiRuntime {
 		}
 	}
 
+	async fn read_usage(
+		&self,
+		credential: &AccountApiCredential,
+		details: bool,
+	) -> Result<AccountApiUsage, AccountApiRuntimeError> {
+		if let Some(usage) = connected::connected_usage(credential, details).await? {
+			return Ok(usage);
+		}
+
+		let body = self
+			.request_json(Method::GET, USAGE_PATH, credential, None)
+			.await
+			.map_err(map_request_error)?;
+
+		decodex_codex::decode_account_api_usage(&body).map_err(map_protocol_error)
+	}
+
 	async fn enrich_inventory(
 		&self,
 		credential: &AccountApiCredential,
@@ -361,13 +377,7 @@ impl AccountApiRuntime {
 		details: bool,
 	) -> Result<AccountApiInventory, AccountApiRuntimeError> {
 		let account_id = credential.binding.provider.account_id();
-		let bundle = credential.stored.bundle();
-		let user_id = bundle
-			.personal_access_token_user_id()
-			.map(|user_id| Zeroizing::new(user_id.to_owned()))
-			.or_else(|| {
-				bundle.id_token().and_then(|token| account_import::usage_user_id(token, account_id))
-			});
+		let user_id = credential.usage_user();
 		let (ordinary_usage_allowed, conditions, credit_balance, banner, recovery_context) =
 			user_id
 				.map(|user_id| {
@@ -380,82 +390,49 @@ impl AccountApiRuntime {
 					)
 				})
 				.unwrap_or_default();
-		let Some(reported_available_count) =
-			usage.reported_available_count.filter(|count| details || *count == 0)
+		let mut inventory = AccountApiInventory {
+			account_revision: credential.account_revision,
+			ordinary_usage_allowed,
+			conditions,
+			credit_balance,
+			banner,
+			recovery_context,
+			quota_windows: usage.quota_windows,
+			reported_available_count: usage.reported_available_count,
+			details_complete: usage.reported_available_count == Some(0),
+			credits: Vec::new(),
+		};
+		let Some(count) = usage.reported_available_count.filter(|count| details && *count > 0)
 		else {
-			return Ok(AccountApiInventory {
-				account_revision: credential.account_revision,
-				ordinary_usage_allowed,
-				conditions,
-				credit_balance,
-				banner: banner.clone(),
-				recovery_context: recovery_context.clone(),
-				quota_windows: usage.quota_windows,
-				reported_available_count: usage.reported_available_count,
-				details_complete: false,
-				credits: Vec::new(),
-			});
+			return Ok(inventory);
+		};
+		let mut rows = match usage.reset_credits {
+			// Even a complete-looking empty list must not erase the independent
+			// summary or replace a known-good card inventory for this revision.
+			Some(rows) if rows.reported_available_count != count => return Ok(inventory),
+			Some(rows) => Ok(rows),
+			None => self.request_reset_credit_details(credential).await,
 		};
 
-		if reported_available_count == 0 {
-			return Ok(AccountApiInventory {
-				account_revision: credential.account_revision,
-				ordinary_usage_allowed,
-				conditions,
-				credit_balance,
-				banner: banner.clone(),
-				recovery_context: recovery_context.clone(),
-				quota_windows: usage.quota_windows,
-				reported_available_count: Some(0),
-				details_complete: true,
-				credits: Vec::new(),
-			});
-		}
-
-		let mut details = self.request_reset_credit_details(credential).await;
-
-		if should_retry_reset_credit_details(reported_available_count, &details) {
-			// The summary and detail endpoints are independent provider projections. One bounded
-			// successor read absorbs their common short convergence window without delaying any
-			// other account's observation owner.
+		if should_retry_reset_credit_details(count, &rows) {
+			// A bounded successor absorbs the short convergence window between projections.
 			time::sleep(RESET_CREDIT_DETAIL_RETRY_DELAY).await;
 
-			details = self.request_reset_credit_details(credential).await;
+			rows = self.request_reset_credit_details(credential).await;
 		}
 
-		match details {
-			Ok(details)
-				if reset_credit_details_are_complete(reported_available_count, &details) =>
-				Ok(AccountApiInventory {
-					account_revision: credential.account_revision,
-					ordinary_usage_allowed,
-					conditions,
-					credit_balance,
-					banner: banner.clone(),
-					recovery_context: recovery_context.clone(),
-					quota_windows: usage.quota_windows,
-					reported_available_count: Some(reported_available_count),
-					details_complete: true,
-					credits: details.credits,
-				}),
-			Err(AccountApiRuntimeError::Unauthorized) => Err(AccountApiRuntimeError::Unauthorized),
-			Ok(_) | Err(_) => Ok(AccountApiInventory {
-				// Preserve the fresh quota projection even when the optional details do not
-				// converge. The observation cache retains a same-revision complete public
-				// inventory, if one exists, and a later daemon round retries this bounded
-				// provider read.
-				account_revision: credential.account_revision,
-				ordinary_usage_allowed,
-				conditions,
-				credit_balance,
-				banner: banner.clone(),
-				recovery_context: recovery_context.clone(),
-				quota_windows: usage.quota_windows,
-				reported_available_count: Some(reported_available_count),
-				details_complete: false,
-				credits: Vec::new(),
-			}),
+		match rows {
+			Ok(rows) if reset_credit_details_are_complete(count, &rows) => {
+				inventory.details_complete = true;
+				inventory.credits = rows.credits;
+			},
+			Err(AccountApiRuntimeError::Unauthorized) =>
+				return Err(AccountApiRuntimeError::Unauthorized),
+			// Keep fresh quota facts independent of incomplete reset-credit details.
+			Ok(_) | Err(_) => {},
 		}
+
+		Ok(inventory)
 	}
 
 	async fn request_reset_credit_details(
@@ -497,9 +474,14 @@ impl AccountApiRuntime {
 			RESET_CREDITS_PATH => "account_api_reset_details",
 			_ => "account_api_request",
 		});
+		let url = format!("{BACKEND_API_BASE}{path}");
+		#[cfg(test)]
+		let url = self
+			.loopback_port
+			.map_or(url, |port| format!("http://127.0.0.1:{port}/backend-api{path}"));
 		let mut request = self
 			.client
-			.request(method, format!("{BACKEND_API_BASE}{path}"))
+			.request(method, url)
 			.bearer_auth(credential.stored.bundle().access_token())
 			.header("ChatGPT-Account-Id", credential.binding.provider.account_id())
 			.header("Accept", "application/json")
