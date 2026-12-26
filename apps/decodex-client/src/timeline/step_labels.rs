@@ -1,5 +1,5 @@
 //! Describe completed activity from the public native projection.
-use decodex_protocol::{AgentActivityDto, AgentCollaborationDto};
+use decodex_protocol::{AgentActivityAction, AgentActivityDto, AgentCollaborationDto};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Keep the first sentence in the user's language. Never manufacture a role or a translation.
@@ -25,30 +25,25 @@ enum Operation {
 
 impl Operation {
 	fn from_activity(activity: &AgentActivityDto) -> (Self, Option<&str>) {
-		let kind = match activity.kind.as_str() {
-			// Use only the public captions, including original labels from saved receipts.
-			"commandExecution" =>
-				return match activity.label.split_once(' ') {
-					Some(("Ran", name)) => (Self::Command, Some(name)),
-					Some(("Read", name)) => (Self::Read, Some(name)),
-					Some(("Listed", text)) => (Self::List, text.strip_prefix("files in ")),
-					Some(("Searched", text)) => (Self::Search, text.strip_prefix("in ")),
-					Some(("Reading", _) | ("File", "read")) => (Self::Read, None),
-					Some(("Listing", _) | ("File", "listing")) => (Self::List, None),
-					Some(("Searching", _) | ("File", "search")) => (Self::Search, None),
-					_ => (Self::Command, None),
-				},
-			"fileChange" => Self::Edit,
-			"webSearch" => match activity.label.as_str() {
-				"Opening web page" => Self::OpenPage,
-				"Finding text on page" => Self::FindInPage,
-				_ => Self::WebSearch,
-			},
-			"mcpToolCall" if activity.detail == "cua_repl/js" => Self::Browser,
-			"mcpToolCall" => Self::Mcp,
-			_ => Self::Tool,
-		};
-		(kind, None)
+		// Old receipts without native actions keep the category of the original item.
+		match (activity.kind.as_str(), activity.action.as_ref()) {
+			("commandExecution", Some(AgentActivityAction::Command(name))) =>
+				(Self::Command, Some(name)),
+			("commandExecution", Some(AgentActivityAction::Read(name))) =>
+				(Self::Read, name.as_deref()),
+			("commandExecution", Some(AgentActivityAction::ListFiles(name))) =>
+				(Self::List, name.as_deref()),
+			("commandExecution", Some(AgentActivityAction::Search(name))) =>
+				(Self::Search, name.as_deref()),
+			("commandExecution", _) => (Self::Command, None),
+			("fileChange", _) => (Self::Edit, None),
+			("webSearch", Some(AgentActivityAction::OpenPage)) => (Self::OpenPage, None),
+			("webSearch", Some(AgentActivityAction::FindInPage)) => (Self::FindInPage, None),
+			("webSearch", _) => (Self::WebSearch, None),
+			("mcpToolCall", Some(AgentActivityAction::Browser)) => (Self::Browser, None),
+			("mcpToolCall", _) => (Self::Mcp, None),
+			_ => (Self::Tool, None),
+		}
 	}
 
 	fn phrase(&self, count: usize, names: [Option<&str>; 2]) -> String {
@@ -92,6 +87,22 @@ pub(super) fn command_icon(activity: &AgentActivityDto) -> &'static str {
 	}
 }
 
+pub(super) fn activity_title(activity: &AgentActivityDto) -> &str {
+	let show_tool = match activity.kind.as_str() {
+		// A failed call without an identified action can carry a sign-in warning,
+		// including in receipts that predate the structured action.
+		"mcpToolCall" =>
+			activity.status != "failed"
+				|| matches!(
+					activity.action,
+					Some(AgentActivityAction::Browser | AgentActivityAction::McpTool)
+				),
+		"dynamicToolCall" => true,
+		_ => false,
+	};
+	if show_tool && !activity.detail.is_empty() { &activity.detail } else { &activity.label }
+}
+
 pub(super) fn operation_summary<'a>(
 	activities: impl IntoIterator<Item = &'a AgentActivityDto>,
 	main_agent: bool,
@@ -131,26 +142,34 @@ pub(super) fn subagent_label(
 	activity: &AgentActivityDto,
 	collaboration: Option<&AgentCollaborationDto>,
 ) -> Option<String> {
-	if activity.kind != "subAgentActivity" || activity.detail == "Subagent" {
+	if activity.kind != "subAgentActivity" {
 		return None;
 	}
-	let name = activity.detail.rsplit('/').next().filter(|name| !name.is_empty())?;
+
+	// Only a native absolute AgentPath can supply a name. Redaction text cannot.
+	let name =
+		activity.detail.strip_prefix('/')?.rsplit('/').next().filter(|name| !name.is_empty())?;
 	if name
 		.strip_prefix("work_")
 		.is_some_and(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
 	{
 		return Some(activity.label.clone());
 	}
-	// Observations outside saved timeline items only carry the projected activity label.
-	let event = match collaboration {
-		Some(call) => call.tool.strip_prefix("subAgentActivity/")?,
-		None => activity.label.as_str(),
-	};
-	Some(match event {
-		"started" | "Subagent started" => format!("Started subagent {name}"),
-		"interacted" | "Message sent to subagent" => format!("Sent a message to subagent {name}"),
-		"interrupted" | "Subagent interrupted" => format!("Subagent {name} was interrupted"),
-		"completed" | "Subagent completed a turn" => format!("Subagent {name} finished its turn"),
+
+	// Live observations can arrive before the saved collaboration item.
+	let event = collaboration.map(|call| call.tool.as_str());
+	Some(match (event, activity.action.as_ref()) {
+		(Some("subAgentActivity/started"), _)
+		| (None, Some(AgentActivityAction::SubagentStarted)) => format!("Started subagent {name}"),
+		(Some("subAgentActivity/interacted"), _)
+		| (None, Some(AgentActivityAction::SubagentInteracted)) =>
+			format!("Sent a message to subagent {name}"),
+		(Some("subAgentActivity/interrupted"), _)
+		| (None, Some(AgentActivityAction::SubagentInterrupted)) =>
+			format!("Subagent {name} was interrupted"),
+		(Some("subAgentActivity/completed"), _)
+		| (None, Some(AgentActivityAction::SubagentCompleted)) =>
+			format!("Subagent {name} finished its turn"),
 		_ => return None,
 	})
 }
@@ -167,12 +186,16 @@ mod tests {
 		.unwrap()
 	}
 
+	fn action(kind: &str, action: AgentActivityAction) -> AgentActivityDto {
+		AgentActivityDto { action: Some(action), ..activity(kind, "操作已完成", "") }
+	}
+
 	#[test]
 	fn operation_counts_keep_first_appearance_and_distinguish_browser_calls() {
-		let page = activity("webSearch", "Opening web page", "");
+		let page = action("webSearch", AgentActivityAction::OpenPage);
 		let command = activity("commandExecution", "Command", "Exit code 0");
-		let browser = activity("mcpToolCall", "Using tool", "cua_repl/js");
-		let other = activity("mcpToolCall", "Using tool", "other/js");
+		let browser = action("mcpToolCall", AgentActivityAction::Browser);
+		let other = activity("mcpToolCall", "Using tool", "cua_repl/js");
 		assert_eq!(
 			operation_summary([&page, &command, &command], true),
 			"Main agent opened a web page and ran 2 commands"
@@ -185,36 +208,83 @@ mod tests {
 	}
 
 	#[test]
+	fn tool_titles_preserve_sign_in_warnings_without_matching_prose() {
+		let mut call = activity("mcpToolCall", "请登录", "maps/find");
+
+		call.status = "failed".into();
+
+		assert_eq!(activity_title(&call), "请登录");
+
+		call.action = Some(AgentActivityAction::McpTool);
+
+		assert_eq!(activity_title(&call), "maps/find");
+
+		call.action = None;
+		call.status = "running".into();
+
+		assert_eq!(activity_title(&call), "maps/find");
+
+		let unrelated = activity("commandExecution", "Using tool", "Exit code 0");
+
+		assert_eq!(activity_title(&unrelated), "Using tool");
+	}
+
+	#[test]
 	fn command_groups_keep_short_names_and_distinguish_native_file_actions() {
-		let command = |label| activity("commandExecution", label, "Exit code 0");
-		let status = command("Ran git status");
-		let diff = command("Ran git diff");
+		let command = |fact| action("commandExecution", fact);
+		let status = command(AgentActivityAction::Command("git status".into()));
+		let diff = command(AgentActivityAction::Command("git diff".into()));
+		let cargo = command(AgentActivityAction::Read(Some("Cargo.toml".into())));
+		let lib = command(AgentActivityAction::Read(Some("lib.rs".into())));
 		assert_eq!(operation_summary([&status, &diff], false), "Ran git status and git diff");
 		assert_eq!(operation_summary([&status, &status], false), "Ran 2 commands");
 		assert_eq!(operation_summary([&status, &diff, &status], false), "Ran 3 commands");
 		assert_eq!(
 			operation_summary(
 				[
-					&command("Listed files in src"),
-					&command("Read Cargo.toml"),
-					&command("File read"),
-					&command("Searched in src"),
+					&command(AgentActivityAction::ListFiles(Some("src".into()))),
+					&cargo,
+					&command(AgentActivityAction::Read(None)),
+					&command(AgentActivityAction::Search(Some("src".into()))),
 					&diff
 				],
 				false
 			),
 			"Listed src, read files, searched src, and ran git diff"
 		);
-		assert_eq!(
-			operation_summary([&command("Read Cargo.toml"), &command("Read lib.rs")], false),
-			"Read Cargo.toml and lib.rs"
-		);
+		assert_eq!(operation_summary([&cargo, &lib], false), "Read Cargo.toml and lib.rs");
+	}
+
+	#[test]
+	fn captions_cannot_supply_or_override_actions_targets_or_icons() {
+		let mut read =
+			action("commandExecution", AgentActivityAction::Read(Some("tides.csv".into())));
+		let search = action("commandExecution", AgentActivityAction::Search(None));
+		let mut page = action("webSearch", AgentActivityAction::OpenPage);
+
+		for caption in ["Ran other", "Read another.csv", "已找到文本", ""] {
+			read.label = caption.into();
+			page.label = caption.into();
+
+			assert_eq!(command_icon(&read), "document");
+			assert_eq!(command_icon(&search), "activity-search");
+			assert_eq!(
+				operation_summary([&read, &search, &page], false),
+				"Read tides.csv, searched files, and opened a web page"
+			);
+		}
+
+		let old = activity("commandExecution", "Read another.csv", "");
+		let web = activity("webSearch", "Opening web page", "");
+
+		assert_eq!(command_icon(&old), "activity-command");
+		assert_eq!(operation_summary([&old, &web], false), "Ran a command and searched the web");
 	}
 
 	#[test]
 	fn web_actions_and_file_edits_count_operations() {
-		let search = activity("webSearch", "Searching the web", "");
-		let find = activity("webSearch", "Finding text on page", "");
+		let search = action("webSearch", AgentActivityAction::WebSearch);
+		let find = action("webSearch", AgentActivityAction::FindInPage);
 		let edit = activity("fileChange", "Editing files", "3 files");
 		assert_eq!(
 			operation_summary([&search, &find, &edit], false),
@@ -237,7 +307,14 @@ mod tests {
 			"/root/work_b598e6364b5192692f60cf6fe36fc6c9",
 		);
 		assert_eq!(subagent_label(&generated, None).as_deref(), Some("Subagent started"));
-		let event = activity("subAgentActivity", "Subagent started", "/root/parent/pi_baseline");
+
+		let mut event =
+			activity("subAgentActivity", "Subagent started", "/root/parent/pi_baseline");
+
+		assert_eq!(subagent_label(&event, None), None);
+
+		event.label = "已完成".into();
+		event.action = Some(AgentActivityAction::SubagentStarted);
 		assert_eq!(subagent_label(&event, None).as_deref(), Some("Started subagent pi_baseline"));
 		let call = AgentCollaborationDto {
 			model: None,
@@ -253,5 +330,9 @@ mod tests {
 			subagent_label(&event, Some(&call)).as_deref(),
 			Some("Subagent pi_baseline finished its turn")
 		);
+
+		event.detail = "已隐藏名称".into();
+
+		assert_eq!(subagent_label(&event, Some(&call)), None);
 	}
 }

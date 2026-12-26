@@ -240,6 +240,60 @@ async fn native_agent_inspection_requires_exact_ancestry_and_never_starts_work()
 }
 
 #[tokio::test]
+async fn direct_input_uses_the_verified_child_metadata_and_one_header_only_while_active() {
+	for (state, latest, allowed) in [
+		("idle", "completed", true),
+		("active", "inProgress", true),
+		("active", "completed", false),
+	] {
+		let mut native = child("child", "opaque thread/1");
+
+		native["thread"]["canAcceptDirectInput"] = true.into();
+		native["thread"]["status"] = serde_json::json!({"type":state});
+		native["thread"]["historyMode"] = "paginated".into();
+		native["thread"]["turns"] = serde_json::json!([{"id":"newest","status":latest,"items":[]}]);
+
+		let (mut agent, mut sent, _directory) =
+			tests::fixture_with_history(serde_json::json!({"child":native})).await;
+
+		agent.start_agent("agent", "Coordinate").await.unwrap();
+
+		while sent.try_recv().is_ok() {}
+
+		let result =
+			native_agents::read(&agent.store, &agent.client, "agent", Some("child"), None).await;
+
+		if allowed {
+			let NativeAgentsResult::Conversation { active_turn, can_input: Some(true), .. } =
+				result
+			else {
+				panic!("expected input availability")
+			};
+
+			assert_eq!(active_turn.as_deref(), (state == "active").then_some("newest"));
+		} else {
+			assert_eq!(result, NativeAgentsResult::Unavailable);
+		}
+
+		let metadata = sent.try_recv().expect("one membership and metadata read");
+
+		assert_eq!(metadata["method"], "thread/read");
+		assert_ne!(metadata["params"]["includeTurns"], true);
+
+		if state == "active" {
+			let page = sent.try_recv().expect("active turn header");
+
+			assert_eq!(page["method"], "thread/turns/list");
+			assert_eq!(page["params"]["limit"], 1);
+			assert_eq!(page["params"]["itemsView"], "notLoaded");
+			assert_eq!(page["params"]["sortDirection"], "desc");
+		}
+
+		assert!(sent.try_recv().is_err());
+	}
+}
+
+#[tokio::test]
 async fn native_prepare_resumes_only_owned_unknown_capability_without_sending_input() {
 	let mut history = serde_json::json!({});
 
@@ -253,6 +307,7 @@ async fn native_prepare_resumes_only_owned_unknown_capability_without_sending_in
 
 		value["thread"]["turns"] = serde_json::json!([]);
 		value["thread"]["canAcceptDirectInput"] = capability;
+		value["thread"]["status"] = serde_json::json!({"type":"idle"});
 		history[id] = value;
 	}
 

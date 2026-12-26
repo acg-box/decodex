@@ -37,7 +37,7 @@ use crate::{
 		misalignment, native_subagents, registration,
 		research::{self, Events},
 		task_history, timeline,
-		timeline::{MAX_TIMELINE_BYTES, media, metrics},
+		timeline::{MAX_TIMELINE_BYTES, media::Transfers, metrics},
 		workspace,
 	},
 	agent_api_pricing, agent_app_exposure, agent_capabilities, agent_context_settings,
@@ -136,6 +136,7 @@ pub(crate) struct AgentHost {
 	titles: Titles,
 	samples: Samples,
 	transcripts: Transcripts,
+	media: Transfers,
 	weather_cache: Arc<Mutex<Option<CachedWeather>>>,
 	api_prices: crate::agent_api_pricing::Prices,
 	archive_visibility: Arc<Mutex<crate::agent_visibility::ArchiveVisibility>>,
@@ -164,6 +165,7 @@ impl AgentHost {
 			titles: Default::default(),
 			samples: Default::default(),
 			transcripts: Default::default(),
+			media: Default::default(),
 			prompt_edits: Default::default(),
 			side_chats: Default::default(),
 			weather_cache: Arc::new(Mutex::new(None)),
@@ -594,6 +596,11 @@ impl AgentHost {
 
 			return;
 		};
+
+		if !include_archived {
+			// Track roots before archive filtering can promote their children.
+			*snapshot.unread_threads = client.observe_unread_threads(snapshot.read_state_threads());
+		}
 
 		crate::agent_visibility::ArchiveVisibility::refresh(
 			&self.archive_visibility,
@@ -1500,12 +1507,13 @@ impl AgentHost {
 	}
 
 	pub(crate) async fn media(&self, request: &AgentMediaRequest) -> AgentMediaResult {
-		media::read(
-			|| self.timeline_source(request.work_id.as_str(), request.thread_id.as_str()),
-			|key| self.runtime.agent_input_directory(&key.generation),
-			request,
-		)
-		.await
+		self.media
+			.read(
+				|| self.timeline_source(request.work_id.as_str(), request.thread_id.as_str()),
+				|key| self.runtime.agent_input_directory(&key.generation),
+				request,
+			)
+			.await
 	}
 
 	pub(crate) async fn integrations(&self, work: &str) -> AgentIntegrationsResult {
@@ -2128,6 +2136,7 @@ impl AgentHost {
 
 	async fn native_agent_input(
 		&self,
+		key: &str,
 		ids: (&str, &str),
 		text: &str,
 		expected_turn: Option<&str>,
@@ -2135,32 +2144,26 @@ impl AgentHost {
 		let (work, thread) = ids;
 		let client = self.runtime.agent_client().ok_or("Agent connection unavailable")?;
 		let result = native_agents::read(&self.store, &client, work, Some(thread), None).await;
-		let decodex_protocol::NativeAgentsResult::Conversation {
-			can_input: Some(true),
-			active_turn,
-			..
-		} = result
-		else {
-			return Err("This native agent does not accept direct input. Ask its parent agent to follow up.".into());
+		let active_turn = match result {
+			decodex_protocol::NativeAgentsResult::Conversation { can_input: Some(false), .. } =>
+				return Err("This native agent does not accept direct input. Ask its parent agent to follow up.".into()),
+			decodex_protocol::NativeAgentsResult::Conversation { can_input: Some(true), active_turn, .. }
+				if active_turn.as_deref() == expected_turn => active_turn,
+			_ => return Err("Agent state changed. Review the conversation before sending.".into()),
 		};
-
-		if active_turn.as_deref() != expected_turn {
-			return Err("Agent state changed. Review the conversation before sending.".into());
-		}
-
 		let input = serde_json::json!([{"type":"text","text":text}]);
 		let result = if let Some(turn) = active_turn {
 			client
 				.request(
 					"turn/steer",
-					serde_json::json!({"threadId":thread,"expectedTurnId":turn,"input":input}),
+					serde_json::json!({"threadId":thread,"expectedTurnId":turn,"clientUserMessageId":key,"input":input}),
 				)
 				.await
 		} else {
 			client
 				.request(
 					"turn/start",
-					serde_json::json!({"threadId":thread,"input":input,"turnTrigger":"user"}),
+					serde_json::json!({"threadId":thread,"clientUserMessageId":key,"input":input,"turnTrigger":"user"}),
 				)
 				.await
 		};
@@ -2669,6 +2672,7 @@ impl AgentHost {
 				self.prepare_native_agent(work_id.as_str(), thread_id.as_str(), active).await,
 			AgentActionDto::NativeAgentInput { work_id, thread_id, text, expected_turn } =>
 				self.native_agent_input(
+					&key,
 					(work_id.as_str(), thread_id.as_str()),
 					text.as_str(),
 					expected_turn.as_ref().map(|turn| turn.as_str()),

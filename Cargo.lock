@@ -783,20 +783,13 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 name = "decodex-account-login"
 version = "0.2.0"
 dependencies = [
- "base64 0.23.1",
  "core-foundation",
- "getrandom 0.4.4",
- "httparse",
  "libc",
  "reqwest 0.13.5",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
- "time",
  "tokio",
- "url",
- "zeroize",
 ]
 
 [[package]]

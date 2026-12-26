@@ -283,7 +283,7 @@ impl ConversationRuntime {
 			.lock()
 			.unwrap_or_else(PoisonError::into_inner)
 			.as_ref()
-			.and_then(|process| process.client.clone())
+			.and_then(|process| process.client.as_deref().cloned())
 	}
 
 	pub(crate) async fn model_capabilities(&self, conversation: &str) -> AgentCapabilitiesResult {
@@ -437,7 +437,12 @@ impl ConversationRuntime {
 
 	pub(crate) fn agent_catalog_client(&self) -> Option<(ProcessGenerationId, AppServerClient)> {
 		self.inner.agent_process.lock().unwrap_or_else(PoisonError::into_inner).as_ref().and_then(
-			|process| process.client.clone().map(|client| (process.generation_id.clone(), client)),
+			|process| {
+				process
+					.client
+					.as_deref()
+					.map(|client| (process.generation_id.clone(), client.clone()))
+			},
 		)
 	}
 
@@ -458,7 +463,11 @@ impl ConversationRuntime {
 			let slot = self.inner.agent_process.lock().unwrap_or_else(PoisonError::into_inner);
 			let process = slot.as_ref()?;
 
-			(process.root_id.clone(), process.generation_id.clone(), process.client.clone()?)
+			(
+				process.root_id.clone(),
+				process.generation_id.clone(),
+				process.client.as_deref()?.clone(),
+			)
 		};
 		let binding = self.inner.store.read_agent_process_binding(&root).await.ok()??;
 
@@ -536,8 +545,8 @@ impl ConversationRuntime {
 		&self,
 		request: StartAgentProcess,
 	) -> Result<AgentConnection, AgentLaunchError> {
-		self.inner.launch_profile.profile().await.ok_or(AgentLaunchError::Unavailable)?;
-
+		let profile =
+			self.inner.launch_profile.profile().await.ok_or(AgentLaunchError::Unavailable)?;
 		let phase = Phase::new("agent_admission_locks");
 		let _launch = self.inner.agent_launch.lock().await;
 		let _catalog = self.inner.initial_catalog.lock().await;
@@ -597,6 +606,10 @@ impl ConversationRuntime {
 			});
 
 		let phase = Phase::new("agent_launch_account");
+		let quota_binding =
+			(profile.diagnostic_schema().advertises_request("account/rateLimits/read")
+				&& credential.matches_quota_user())
+			.then(|| credential.binding.clone());
 		let process = match self
 			.launch_account_process(
 				&account_id,
@@ -641,24 +654,39 @@ impl ConversationRuntime {
 			return Err(AgentLaunchError::Unavailable);
 		}
 
-		self.retain_agent_client(&client)?;
+		let connection =
+			AgentConnection { client, events, account_id, process_generation_id: generation_id };
 
-		Ok(AgentConnection { client, events, account_id, process_generation_id: generation_id })
+		self.retain_agent_client(&connection, quota_binding)?;
+
+		Ok(connection)
 	}
 
-	fn retain_agent_client(&self, client: &AppServerClient) -> Result<(), AgentLaunchError> {
+	fn retain_agent_client(
+		&self,
+		connection: &AgentConnection,
+		quota_binding: Option<ProcessGenerationAccountBinding>,
+	) -> Result<(), AgentLaunchError> {
 		let mut slot = self.inner.agent_process.lock().unwrap_or_else(PoisonError::into_inner);
-		let Some(slot) = slot.as_mut() else {
-			client.close();
+		let Some(slot) = slot.as_mut().filter(|slot| {
+			slot.generation_id == connection.process_generation_id && !self.is_shutting_down()
+		}) else {
+			connection.client.close();
 
 			return Err(AgentLaunchError::Unavailable);
 		};
+		let client = Arc::new(connection.client.clone());
 
-		slot.client = Some(client.clone());
-
-		if self.is_shutting_down() {
-			client.close();
+		if let Some(binding) = quota_binding {
+			self.inner.accounts.bind_connected_quota(
+				connection.account_id.clone(),
+				connection.process_generation_id.clone(),
+				binding,
+				&client,
+			);
 		}
+
+		slot.client = Some(client);
 
 		Ok(())
 	}
@@ -6382,7 +6410,7 @@ struct RetainedAgentProcess {
 	root_id: String,
 	working_directory: String,
 	generation_id: ProcessGenerationId,
-	client: Option<AppServerClient>,
+	client: Option<Arc<AppServerClient>>,
 }
 
 struct LocalTask {
@@ -7745,7 +7773,7 @@ mod tests {
 			working_directory: "/fixture".into(),
 			root_id: "agent".into(),
 			generation_id: generation.clone(),
-			client: Some(client),
+			client: Some(std::sync::Arc::new(client)),
 		}));
 		let mut retirement = Box::pin(super::retire_agent_process_slot(&slot, |id| {
 			assert_eq!(id, generation);
@@ -7807,7 +7835,7 @@ mod tests {
 		let (client, _) =
 			decodex_codex::app_server_client::AppServerClient::from_io(reader, writer);
 
-		slot.client = Some(client);
+		slot.client = Some(std::sync::Arc::new(client));
 
 		assert!(super::agent_retirement_retry(Some(&slot), "agent").is_err());
 		assert!(!super::agent_retirement_retry(None, "agent").unwrap());

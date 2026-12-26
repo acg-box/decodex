@@ -31,7 +31,7 @@ use crate::{
 		AccountProfileRefreshStatus, AccountProfileRuntime, AccountProfileRuntimeError,
 		AccountProfileRuntimeResult,
 	},
-	account_service::{self, AccountService},
+	account_service::{self, AccountService, ConnectedQuota},
 };
 use decodex_codex::{AccountApiCreditBalance, AccountApiQuotaWindow};
 use decodex_core::{
@@ -252,6 +252,8 @@ impl AccountObservationService {
 		let mut schedule = ObservationSchedule::default();
 		let mut observations = JoinSet::new();
 		let mut initial_tasks = None;
+		let mut connected = self.accounts.connected_quota();
+		let mut hints = QuotaHints::subscribe(&mut connected);
 
 		loop {
 			if *stop.borrow() {
@@ -281,6 +283,27 @@ impl AccountObservationService {
 					self.finish_observation(result, &mut schedule, &mut observations).await;
 
 					next = next.min(Instant::now() + FASTEST_REFRESH);
+				},
+				Ok(()) = connected.changed() => {
+					hints = QuotaHints::subscribe(&mut connected);
+
+					continue;
+				},
+				source = QuotaHints::next(&mut hints) => {
+					let id = source.account_id;
+					let revision = source.binding.account_revision;
+
+					if schedule.accepts_hint(&id, revision, Instant::now())
+						&& let Ok(current) = self.accounts.inspect(&id).await
+						&& current.account.revision == revision
+						&& current.account.credential.as_ref() == Some(&source.binding.credential)
+						&& !current.account.tombstoned && current.account.unsettled_operation.is_none()
+						&& source.client.strong_count() > 0
+					{
+						self.spawn_observation(id, revision, false, &mut schedule, &mut observations).await;
+					}
+
+					continue;
 				},
 			}
 
@@ -542,6 +565,44 @@ impl AccountObservationService {
 	}
 }
 
+// Coalesce a burst from one retained child. No notification is a full quota snapshot.
+struct QuotaHints {
+	source: ConnectedQuota,
+	updates: Receiver<u64>,
+	due: Option<Instant>,
+}
+impl QuotaHints {
+	fn subscribe(connected: &mut Receiver<Option<ConnectedQuota>>) -> Option<Self> {
+		let source = connected.borrow_and_update().clone()?;
+		let updates = source.client.upgrade()?.observe_rate_limit_updates();
+
+		Some(Self { source, updates, due: None })
+	}
+
+	async fn next(hints: &mut Option<Self>) -> ConnectedQuota {
+		let Some(hints) = hints else { return future::pending().await };
+		// Keep the deadline across cancellation by another daemon event.
+		let due = match hints.due {
+			Some(due) => due,
+			None => {
+				if hints.updates.changed().await.is_err() {
+					return future::pending().await;
+				}
+
+				*hints.due.insert(Instant::now() + FASTEST_REFRESH)
+			},
+		};
+
+		time::sleep_until(due).await;
+
+		hints.updates.borrow_and_update();
+
+		hints.due = None;
+
+		hints.source.clone()
+	}
+}
+
 #[derive(Default)]
 struct ObservationSchedule {
 	desired: HashMap<AccountId, i64>,
@@ -552,6 +613,12 @@ struct ObservationSchedule {
 	details: HashMap<AccountId, Instant>,
 }
 impl ObservationSchedule {
+	fn accepts_hint(&self, id: &AccountId, revision: i64, now: Instant) -> bool {
+		self.desired.get(id) == Some(&revision)
+			&& !self.in_flight.contains_key(id)
+			&& self.completed.get(id).is_some_and(|last| *last + FASTEST_REFRESH <= now)
+	}
+
 	fn include_details(&mut self, id: &AccountId, requested: bool, now: Instant) -> bool {
 		if !requested
 			&& self
@@ -1297,8 +1364,8 @@ mod tests {
 		AccountOperationPhase, AccountOperationStatus, AccountProvider, AccountQuotaDisposition,
 		AccountQuotaObservationError, AccountQuotaWindow, AccountQuotaWindowObservation,
 		AccountRecord, AccountState, CredentialBinding, CredentialFingerprint,
-		CredentialStoreSchemaVersion, CredentialVersion, ProviderIdentity, ResetCardDescriptor,
-		ResetCardTimestamp,
+		CredentialStoreSchemaVersion, CredentialVersion, ProcessGenerationAccountBinding,
+		ProviderIdentity, ResetCardDescriptor, ResetCardTimestamp,
 	};
 	use decodex_database::AccountProfileSnapshot;
 
@@ -1904,6 +1971,66 @@ mod tests {
 	fn account(index: u16) -> AccountId {
 		AccountId::new(format!("00000000-0000-4000-8000-{index:012}"))
 			.expect("fixture account ID is canonical")
+	}
+
+	#[tokio::test(start_paused = true)]
+	async fn connected_hints_coalesce_across_daemon_wakeups_for_only_the_bound_revision() {
+		let record = account_record();
+		let id = record.account_id;
+		let (events, updates) = watch::channel(0);
+		let mut hints = Some(super::QuotaHints {
+			source: super::ConnectedQuota {
+				account_id: id.clone(),
+				generation_id: decodex_core::ProcessGenerationId::new(
+					"32000000-0000-4000-8000-000000000009",
+				)
+				.expect("generation"),
+				binding: ProcessGenerationAccountBinding::new(
+					record.revision,
+					record.credential.expect("binding"),
+					"1".repeat(64),
+				)
+				.expect("process"),
+				client: std::sync::Weak::new(),
+			},
+			updates,
+			due: None,
+		});
+		let mut schedule = super::ObservationSchedule::default();
+		let start = time::Instant::now();
+
+		schedule.desired.insert(id.clone(), record.revision);
+		schedule.completed.insert(id.clone(), start);
+		events.send_replace(1);
+
+		let interrupted =
+			time::timeout(Duration::from_secs(2), super::QuotaHints::next(&mut hints));
+
+		assert!(interrupted.await.is_err());
+		assert!(!schedule.accepts_hint(&id, record.revision, time::Instant::now()));
+
+		events.send_replace(2);
+
+		let source = super::QuotaHints::next(&mut hints).await;
+		let now = time::Instant::now();
+
+		assert_eq!(now - start, Duration::from_secs(5));
+		assert!(schedule.accepts_hint(&source.account_id, source.binding.account_revision, now));
+		assert!(!schedule.accepts_hint(&id, record.revision + 1, now));
+		assert!(!schedule.accepts_hint(&account(2), record.revision, now));
+		assert!(
+			time::timeout(Duration::from_secs(6), super::QuotaHints::next(&mut hints))
+				.await
+				.is_err()
+		);
+
+		drop(events);
+
+		assert!(
+			time::timeout(Duration::from_secs(6), super::QuotaHints::next(&mut hints))
+				.await
+				.is_err()
+		);
 	}
 
 	#[tokio::test]

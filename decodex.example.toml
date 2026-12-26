@@ -48,9 +48,9 @@ max_bytes       = 134217728
 max_entries     = 2048
 max_entry_bytes = 4194304
 
-# Independent Decodex account-login policy on the server host. Restart the daemon
-# after changes. This does not change the native Codex configuration.
+# The daemon applies this policy to each private Codex login home. Restart
+# the daemon after changes. Your shared Codex settings stay unchanged.
 [login]
-# On macOS, retry an unsent authorization-code exchange through the system route.
-# HTTP responses, redirects, and failures after sending the code are not retried.
+# On macOS, Codex can try the system proxy after a connection failure.
+# Codex handles redirects. After a redirect it will not try the fallback route.
 system_proxy_fallback = true

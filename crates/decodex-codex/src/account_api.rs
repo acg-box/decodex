@@ -1,7 +1,8 @@
-//! Typed decoding for the authenticated Codex account backend API.
+//! Typed decoding for authenticated Codex and direct account reads.
 //!
-//! This module deliberately contains no HTTP client, credential, process, or UI code.  The
-//! backend API is the stable provider boundary used by the daemon account observer.
+//! This module contains no HTTP client, credential, process, or UI code.
+
+mod rate_limits;
 
 use std::{
 	collections::BTreeSet,
@@ -147,6 +148,8 @@ pub struct AccountApiUsage {
 	pub quota_windows: [AccountApiQuotaWindow; 2],
 	/// Provider-reported available reset-credit count, if supplied.
 	pub reported_available_count: Option<u64>,
+	/// Optional native card details. Compare their count with the independent usage summary.
+	pub reset_credits: Option<AccountApiResetCredits>,
 	ordinary_usage_allowed: Option<bool>,
 	conditions: AccountUsageConditions,
 	credit_balance: Option<AccountApiCreditBalance>,
@@ -384,29 +387,12 @@ pub fn decode_account_api_usage(bytes: &[u8]) -> Result<AccountApiUsage, Account
 			.map(str::to_owned)
 	};
 	let conditions = decode_usage_conditions(object, ordinary_usage_allowed)?;
-	let credit_balance = match (conditions.has_credits, conditions.unlimited_credits) {
-		(Some(has_credits), Some(unlimited)) => {
-			let (balance_micros, balance_decimal) = object
-				.get("credits")
-				.and_then(|credits| credits.get("balance"))
-				.and_then(Value::as_str)
-				.and_then(decode_credit_balance)
-				.map(|(micros, decimal)| (Some(micros), decimal))
-				.unwrap_or_default();
-
-			Some(AccountApiCreditBalance {
-				has_credits,
-				unlimited,
-				balance_micros,
-				balance_decimal,
-			})
-		},
-		_ => None,
-	};
+	let credit_balance = credit_balance(conditions, object.get("credits"));
 
 	Ok(AccountApiUsage {
 		quota_windows,
 		reported_available_count,
+		reset_credits: None,
 		ordinary_usage_allowed,
 		conditions,
 		credit_balance,
@@ -428,6 +414,58 @@ pub fn decode_account_api_reset_credits(
 	let object = payload.as_object().ok_or(AccountApiProtocolError::MalformedResponse)?;
 	let reported_available_count = decode_reset_credit_summary(object.get("available_count"))?
 		.ok_or(AccountApiProtocolError::MalformedResponse)?;
+
+	decode_credit_rows(object, reported_available_count, ["reset_type", "granted_at", "expires_at"])
+}
+
+/// Decode one direct consume response.
+pub fn decode_account_api_consume(
+	bytes: &[u8],
+) -> Result<AccountApiConsumeOutcome, AccountApiProtocolError> {
+	ensure_body_limit(bytes)?;
+
+	let payload: Value =
+		serde_json::from_slice(bytes).map_err(|_| AccountApiProtocolError::MalformedResponse)?;
+	let object = payload.as_object().ok_or(AccountApiProtocolError::MalformedResponse)?;
+
+	match required_text(object.get("code"))? {
+		"reset" => Ok(AccountApiConsumeOutcome::Reset),
+		"nothing_to_reset" => Ok(AccountApiConsumeOutcome::NothingToReset),
+		"no_credit" => Ok(AccountApiConsumeOutcome::NoCredit),
+		"already_redeemed" => Ok(AccountApiConsumeOutcome::AlreadyRedeemed),
+		_ => Err(AccountApiProtocolError::UnknownConsumeOutcome),
+	}
+}
+
+fn credit_balance(
+	conditions: AccountUsageConditions,
+	credits: Option<&Value>,
+) -> Option<AccountApiCreditBalance> {
+	match (conditions.has_credits, conditions.unlimited_credits) {
+		(Some(has_credits), Some(unlimited)) => {
+			let (balance_micros, balance_decimal) = credits
+				.and_then(|credits| credits.get("balance"))
+				.and_then(Value::as_str)
+				.and_then(decode_credit_balance)
+				.map(|(micros, decimal)| (Some(micros), decimal))
+				.unwrap_or_default();
+
+			Some(AccountApiCreditBalance {
+				has_credits,
+				unlimited,
+				balance_micros,
+				balance_decimal,
+			})
+		},
+		_ => None,
+	}
+}
+
+fn decode_credit_rows(
+	object: &Map<String, Value>,
+	reported_available_count: u64,
+	[reset_type, grant, expiry]: [&str; 3],
+) -> Result<AccountApiResetCredits, AccountApiProtocolError> {
 	let (credits, mut details_complete) = match object.get("credits") {
 		None | Some(Value::Null) => (Vec::new(), false),
 		Some(Value::Array(values)) =>
@@ -449,7 +487,7 @@ pub fn decode_account_api_reset_credits(
 						continue;
 					}
 					if status != "available"
-						|| !is_codex_reset_type(required_text(credit.get("reset_type"))?)
+						|| !is_codex_reset_type(required_text(credit.get(reset_type))?)
 					{
 						details_complete = false;
 
@@ -457,12 +495,12 @@ pub fn decode_account_api_reset_credits(
 					}
 
 					let id = required_text(credit.get("id"))?;
-					let Some(expires_at) = credit.get("expires_at") else {
+					let Some(expires_at) = credit.get(expiry) else {
 						details_complete = false;
 
 						continue;
 					};
-					let granted_at = match parse_provider_timestamp(credit.get("granted_at")) {
+					let granted_at = match parse_provider_timestamp(credit.get(grant)) {
 						Some(value) => value,
 						None => {
 							details_complete = false;
@@ -521,25 +559,6 @@ pub fn decode_account_api_reset_credits(
 	Ok(AccountApiResetCredits { reported_available_count, credits, details_complete })
 }
 
-/// Decode one direct consume response.
-pub fn decode_account_api_consume(
-	bytes: &[u8],
-) -> Result<AccountApiConsumeOutcome, AccountApiProtocolError> {
-	ensure_body_limit(bytes)?;
-
-	let payload: Value =
-		serde_json::from_slice(bytes).map_err(|_| AccountApiProtocolError::MalformedResponse)?;
-	let object = payload.as_object().ok_or(AccountApiProtocolError::MalformedResponse)?;
-
-	match required_text(object.get("code"))? {
-		"reset" => Ok(AccountApiConsumeOutcome::Reset),
-		"nothing_to_reset" => Ok(AccountApiConsumeOutcome::NothingToReset),
-		"no_credit" => Ok(AccountApiConsumeOutcome::NoCredit),
-		"already_redeemed" => Ok(AccountApiConsumeOutcome::AlreadyRedeemed),
-		_ => Err(AccountApiProtocolError::UnknownConsumeOutcome),
-	}
-}
-
 fn decode_usage_conditions(
 	object: &Map<String, Value>,
 	included_usage_allowed: Option<bool>,
@@ -564,18 +583,7 @@ fn decode_usage_conditions(
 				.get("type")
 				.and_then(Value::as_str)
 				.is_some_and(|kind| is_bounded_scalar(kind, 512)) =>
-			match value["type"].as_str() {
-				Some(
-					"workspace_owner_credits_depleted"
-					| "workspace_member_credits_depleted"
-					| "workspace_owner_usage_limit_reached"
-					| "workspace_member_usage_limit_reached",
-				) => Some(true),
-				// A generic included limit can use paid credits. Without an explicit included
-				// denial, keep the observed limit blocking rather than infer credit permission.
-				Some("rate_limit_reached") => Some(included_usage_allowed != Some(false)),
-				_ => None,
-			},
+			rate_limit_reached(value["type"].as_str(), included_usage_allowed),
 		Some(_) => return Err(AccountApiProtocolError::MalformedResponse),
 	};
 
@@ -585,6 +593,21 @@ fn decode_usage_conditions(
 		spend_control_reached: boolean("spend_control", "reached")?,
 		rate_limit_reached,
 	})
+}
+
+fn rate_limit_reached(kind: Option<&str>, included_usage_allowed: Option<bool>) -> Option<bool> {
+	match kind {
+		Some(
+			"workspace_owner_credits_depleted"
+			| "workspace_member_credits_depleted"
+			| "workspace_owner_usage_limit_reached"
+			| "workspace_member_usage_limit_reached",
+		) => Some(true),
+		// A generic included limit can use paid credits. Without an explicit included
+		// denial, keep the observed limit blocking rather than infer credit permission.
+		Some("rate_limit_reached") => Some(included_usage_allowed != Some(false)),
+		_ => None,
+	}
 }
 
 fn decode_credit_balance(value: &str) -> Option<(i64, Option<String>)> {

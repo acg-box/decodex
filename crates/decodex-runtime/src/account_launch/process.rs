@@ -13,6 +13,7 @@ mod bundle_snapshot;
 mod context_preferences_native_tests;
 #[path = "exact_history.rs"] mod exact_history;
 #[path = "executable_discovery.rs"] mod executable_discovery;
+#[path = "process_login.rs"] mod login;
 #[cfg(target_os = "macos")]
 #[path = "managed_codex.rs"]
 mod managed_codex;
@@ -94,8 +95,8 @@ use crate::{
 			self, AccountReadResponse, ClientInfo, ExactThreadListParams, ExactThreadReadParams,
 			ExactThreadStateListParams, InitializeCapabilities, InitializeParams,
 			InitializeResponse, JsonRpcError, JsonRpcResponse, MAX_APP_SERVER_FRAME_BYTES,
-			ProtocolThread, SensitiveString, ThreadArchiveParams, ThreadArchiveResponse,
-			ThreadListParams, ThreadListResponse, ThreadReadParams, ThreadReadResponse,
+			ProtocolThread, ThreadArchiveParams, ThreadArchiveResponse, ThreadListParams,
+			ThreadListResponse, ThreadReadParams, ThreadReadResponse,
 		},
 	},
 	native_config_warning,
@@ -175,7 +176,6 @@ const STDIO_ONLY_ATTESTED_PLATFORM: &str = "macos-aarch64";
 const PROTOCOL_QUEUE_CAPACITY: usize = 64;
 const MAX_CONVERSATION_BUFFERED_EVENTS: usize = PROTOCOL_QUEUE_CAPACITY;
 const THREAD_LIST_LIMIT: usize = 100;
-const MAX_EXACT_THREAD_STATE_SCAN_PAGES: usize = 64;
 const THREAD_LIST_PROBE_SEARCH_TERM: &str = "decodex-capability-probe-no-match-6f5aa91b28cf4bc6";
 const MAX_VERSION_OUTPUT_BYTES: u64 = 4 * 1_024;
 const MAX_EXECUTABLE_BYTES: u64 = 512 * 1_024 * 1_024;
@@ -2706,8 +2706,7 @@ impl SupervisedProcess {
 				timeout,
 			)
 			.map_err(ExactReconciliationError::from_rpc)?;
-		let archived =
-			self.resolve_exact_thread_archived_state(&response.thread, thread_id, timeout)?;
+		let archived = self.resolve_exact_thread_archived_state(thread_id, timeout)?;
 		let facts = protocol::exact_thread_facts(&response.thread, archived)
 			.map_err(|_| ExactReconciliationError::InvalidResult)?;
 
@@ -2732,38 +2731,18 @@ impl SupervisedProcess {
 
 	fn resolve_exact_thread_archived_state(
 		&mut self,
-		thread: &ProtocolThread,
 		thread_id: &ExactThreadId,
 		timeout: Duration,
 	) -> Result<bool, ExactReconciliationError> {
-		if self.exact_thread_is_listed(thread, thread_id, true, timeout)? {
-			return Ok(true);
-		}
-		if self.exact_thread_is_listed(thread, thread_id, false, timeout)? {
-			return Ok(false);
-		}
+		let mut membership = None;
 
-		Err(ExactReconciliationError::InvalidResult)
-	}
-
-	fn exact_thread_is_listed(
-		&mut self,
-		thread: &ProtocolThread,
-		thread_id: &ExactThreadId,
-		archived: bool,
-		timeout: Duration,
-	) -> Result<bool, ExactReconciliationError> {
-		// A title can change in Codex independently of our last thread read.
-		// Scan exact IDs across all sources instead of filtering by a stale title.
-		let _ = thread;
-		let search_term = None;
-		let mut cursor = None;
-
-		for _ in 0..MAX_EXACT_THREAD_STATE_SCAN_PAGES {
+		// A title or directory can change between reads. Query only the exact ID.
+		for archived in [false, true] {
 			let response = self
 				.request_rpc::<_, ThreadListResponse>(
 					"thread/list",
 					&ExactThreadStateListParams {
+						included_thread_ids: [thread_id],
 						source_kinds: &[
 							"cli",
 							"vscode",
@@ -2776,41 +2755,28 @@ impl SupervisedProcess {
 							"subAgentOther",
 							"unknown",
 						],
-						search_term,
+						model_providers: &[],
+						use_state_db_only: true,
 						archived,
-						limit: MAX_EXACT_THREAD_LIST_RESULTS as u32,
-						cursor: cursor.as_deref(),
+						limit: 1,
 					},
 					timeout,
 				)
 				.map_err(ExactReconciliationError::from_rpc)?;
-			let matched =
-				response.data.iter().any(|candidate| candidate.id.as_str() == thread_id.as_str());
 
-			if response.data.len() > MAX_EXACT_THREAD_LIST_RESULTS {
-				return Err(ExactReconciliationError::InvalidResult);
-			}
-			if matched {
-				return Ok(true);
-			}
-
-			let next = match response.next_cursor {
-				Some(next) if !next.as_str().is_empty() => next,
-				Some(_) => return Err(ExactReconciliationError::InvalidResult),
-				None => return Ok(false),
-			};
-
-			if cursor
-				.as_ref()
-				.is_some_and(|previous: &SensitiveString| previous.as_str() == next.as_str())
-			{
+			if response.next_cursor.is_some() {
 				return Err(ExactReconciliationError::InvalidResult);
 			}
 
-			cursor = Some(next);
+			match response.data.as_slice() {
+				[] => {},
+				[row] if row.id.as_str() == thread_id.as_str() && membership.is_none() =>
+					membership = Some(archived),
+				_ => return Err(ExactReconciliationError::InvalidResult),
+			}
 		}
 
-		Err(ExactReconciliationError::InvalidResult)
+		membership.ok_or(ExactReconciliationError::InvalidResult)
 	}
 
 	fn reconcile_archive(
@@ -9584,6 +9550,18 @@ pub(crate) mod tests {
 			ArchiveReconciliationOutcome::Archived
 		);
 		assert!(process.read_exact_thread(&exact, timeout).unwrap().facts.archived);
+	}
+
+	#[test]
+	fn exact_archive_state_rejects_incomplete_foreign_or_contradictory_membership() {
+		for mode in ["exact-list-more", "exact-foreign-state", "exact-both-states"] {
+			let (_temp, mut process) = initialized_bound_process(mode);
+
+			assert!(matches!(
+				process.read_exact_thread(&exact_thread_id(), Duration::from_secs(2)),
+				Err(super::ExactReconciliationError::InvalidResult)
+			));
+		}
 	}
 
 	#[test]

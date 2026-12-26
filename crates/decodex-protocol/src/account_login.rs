@@ -244,6 +244,8 @@ pub enum AccountLoginFailure {
 	OutcomeUnknown,
 	/// No in-memory session matches the requested UUID.
 	SessionNotFound,
+	/// The native browser callback cannot listen on its loopback port.
+	BrowserPortUnavailable,
 	/// Another global session is active or the same UUID names different input.
 	Busy,
 }

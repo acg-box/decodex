@@ -9,7 +9,7 @@ use std::{
 
 use serde_json::{self, Value};
 use sha2::{Digest as _, Sha256};
-use tokio::sync::watch;
+use tokio::sync::watch::{self, Sender};
 
 use crate::{
 	ThreadTokenUsage,
@@ -22,6 +22,7 @@ use crate::{
 		permission_observations::SettingsObservations,
 		provider_recovery::ProviderRefusals,
 		provider_wait::ProviderWait,
+		read_state::ReadStates,
 		settings_guard::SettingsRevisions,
 	},
 };
@@ -42,6 +43,14 @@ pub(super) struct ServerRequests(
 	Arc<Observations>,
 );
 impl ServerRequests {
+	pub(super) fn rate_limit_updates(&self) -> &Sender<u64> {
+		&self.9.rate_limit_updates
+	}
+
+	pub(super) fn read_states(&self) -> &Mutex<ReadStates> {
+		&self.9.read_states
+	}
+
 	pub(super) fn mcp_progress(&self) -> &McpProgress {
 		&self.9.mcp_progress
 	}
@@ -295,6 +304,10 @@ impl ServerRequests {
 	}
 
 	pub(super) fn clear(&self) {
+		if let Ok(mut states) = self.read_states().lock() {
+			states.clear();
+		}
+
 		self.9.providers.clear();
 		self.9.names.clear();
 		self.9.timing.clear();
@@ -323,6 +336,11 @@ impl ServerRequests {
 
 		let Some(thread) = params["threadId"].as_str() else { return };
 
+		if method == "thread/readState/changed"
+			&& let Ok(mut states) = self.read_states().lock()
+		{
+			states.changed(thread, &params["readState"]);
+		}
 		if method == "thread/name/updated" {
 			self.9.names.invalidate(thread);
 		}
@@ -561,6 +579,8 @@ impl ServerRequestGuard {
 
 #[derive(Default)]
 struct Observations {
+	rate_limit_updates: Sender<u64>,
+	read_states: Mutex<ReadStates>,
 	model_catalog_revision: AtomicU32,
 	mcp_progress: McpProgress,
 	output: OutputRates,
@@ -574,7 +594,7 @@ struct Entry {
 	turn: Option<String>,
 	digest: [u8; 32],
 	reply: ReplyState,
-	resolved: Option<watch::Sender<()>>,
+	resolved: Option<Sender<()>>,
 }
 
 enum ReplyState {

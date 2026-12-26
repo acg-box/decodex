@@ -69,7 +69,7 @@ use decodex_database::{
 };
 use decodex_protocol::{
 	AgentAsyncQuestionDto, AgentAttachmentDto, AgentExecutionOverrides, AgentModelDto,
-	AgentTaskReferenceDto, ConversationReasoningEffort, MemoryImportStatus,
+	AgentTaskReferenceDto, ConversationReasoningEffort, IdempotencyKey, MemoryImportStatus,
 };
 use file_changes::PendingFileChanges;
 use managed_tools::ManagedTools;
@@ -525,13 +525,12 @@ impl AgentCoordinator {
 		});
 
 		if manager {
-			// Keep the tools for a first assignment. Ordinary chats inherit native instructions.
 			if assistant.is_some() || delegated || item.parent_goal_id.is_some() {
 				Self::apply_agent_role(&mut params, assistant.as_ref());
 			}
 
-			Self::enable_agent_features(&mut params);
-
+			// A later assignment needs these tools on the same thread. Codex defers
+			// MCP schemas when the model supports tool search.
 			if self.store.uses_agent_mcp_tools(item.id.clone()).await? {
 				self.managed_tools.configure(&mut params, assistant.is_some()).await?;
 			} else {
@@ -549,9 +548,7 @@ impl AgentCoordinator {
 		if item.codex_thread_id.is_none() {
 			let mode = pending
 				.iter()
-				.find(|event| {
-					event.event_kind == "user_message" && event.delivered_turn_id.is_none()
-				})
+				.find(|event| fresh_user_message(event))
 				.and_then(|event| serde_json::from_str::<Value>(&event.payload).ok())
 				.and_then(|value| value.pointer("/options/permissionMode").cloned())
 				.filter(|value| !value.is_null())
@@ -1252,7 +1249,7 @@ impl AgentCoordinator {
 
 		let exact_target = inbox.iter().any(|event| {
 			event.event_kind == "async_question_answer"
-				|| (event.event_kind == "user_message"
+				|| (fresh_user_message(event)
 					&& serde_json::from_str::<Value>(&event.payload)
 						.is_ok_and(|payload| payload.pointer("/options/canonicalInput").is_some()))
 		});
@@ -1507,6 +1504,10 @@ impl AgentCoordinator {
 		let mut params = serde_json::json!({"threadId":thread,
             "input":[{"type":"text","text":prompt,"text_elements":[]}]});
 
+		if !retry && let Some(key) = client_user_message_id(events) {
+			params["clientUserMessageId"] = serde_json::json!(key);
+		}
+
 		let mut external = Vec::new();
 		let mut receipts = Vec::new();
 		let mut has_user_input = false;
@@ -1518,7 +1519,7 @@ impl AgentCoordinator {
 		for event in events {
 			only_instructions &= event.event_kind == "work_instruction";
 
-			if event.event_kind == "user_message" {
+			if fresh_user_message(event) {
 				has_user_input = true;
 
 				self.apply_saved_input(item, thread, &event.payload, &mut params).await?;
@@ -2755,9 +2756,7 @@ impl AgentCoordinator {
 				});
 			}
 
-			let batch = if let Some(input) = events.iter().find(|event| {
-				event.event_kind == "user_message" && event.delivered_turn_id.is_none()
-			}) {
+			let batch = if let Some(input) = events.iter().find(|event| fresh_user_message(event)) {
 				let mut carried = vec![input.clone()];
 
 				carried.extend(
@@ -3112,8 +3111,30 @@ fn resume_error(error: ClientError, thread: &str) -> AgentError {
 	thread_mutation_error(error, thread)
 }
 
+// An interrupted turn can leave an unresolved receipt. Carry its ID as evidence,
+// never its text, attachments or overrides as a new instruction.
+fn fresh_user_message(event: &AgentInboxEvent) -> bool {
+	event.event_kind == "user_message" && event.delivered_turn_id.is_none()
+}
+
+fn client_user_message_id(events: &[AgentInboxEvent]) -> Option<String> {
+	// Work receipts can accompany a single fresh message.
+	let mut fresh = events.iter().filter(|event| event.delivered_turn_id.is_none());
+	let event = fresh.next()?;
+
+	if event.event_kind != "user_message" || fresh.next().is_some() {
+		return None;
+	}
+
+	let (kind, work, key): (String, String, String) =
+		serde_json::from_str(&event.source_event_id).ok()?;
+
+	(kind == "user_message" && work == event.work_item_id && IdempotencyKey::new(&key).is_ok())
+		.then_some(key)
+}
+
 fn wake_message(batch: &[AgentInboxEvent]) -> Result<String, AgentError> {
-	if let Some(event) = batch.iter().find(|event| event.event_kind == "user_message") {
+	if let Some(event) = batch.iter().find(|event| fresh_user_message(event)) {
 		let payload: Value = serde_json::from_str(&event.payload)
 			.map_err(|_| AgentError::Invalid("invalid saved user message".into()))?;
 

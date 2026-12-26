@@ -12,10 +12,10 @@ use crate::account_launch::{
 	},
 	protocol::{ProtocolThread, ProtocolThreadItem, ProtocolTurn, SensitiveString},
 };
-
-const PAGE_SIZE: usize = 100;
+use decodex_codex::app_server_client::HISTORY_ITEM_PAGE_SIZE;
 
 trait Record {
+	const PAGE_SIZE: usize;
 	const MAXIMUM: usize;
 	fn size(&self) -> usize;
 }
@@ -29,6 +29,8 @@ struct Params<'a> {
 	sort_direction: &'static str,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	items_view: Option<&'static str>,
+	#[serde(skip_serializing_if = "std::ops::Not::not")]
+	defer_images: bool,
 }
 
 #[derive(Deserialize)]
@@ -47,6 +49,7 @@ struct Item {
 }
 impl Record for Item {
 	const MAXIMUM: usize = MAX_EXACT_THREAD_READ_ITEMS;
+	const PAGE_SIZE: usize = HISTORY_ITEM_PAGE_SIZE;
 
 	fn size(&self) -> usize {
 		self.turn_id.len().saturating_add(item_size(&self.item))
@@ -127,22 +130,24 @@ impl SupervisedProcess {
 		let mut cursors: Vec<SensitiveString> = Vec::new();
 		let mut data = Vec::new();
 
-		for _ in 0..128 {
+		for _ in 0..128.max(T::MAXIMUM.div_ceil(T::PAGE_SIZE)) {
 			let page = self
 				.request_rpc::<_, Page<T>>(
 					if turns { "thread/turns/list" } else { "thread/items/list" },
 					&Params {
 						thread_id: id,
 						cursor: cursors.last().map(SensitiveString::as_str),
-						limit: PAGE_SIZE,
+						limit: T::PAGE_SIZE,
 						sort_direction: "asc",
 						items_view: turns.then_some("notLoaded"),
+						// Reconciliation uses client IDs and assistant text.
+						defer_images: !turns,
 					},
 					remaining(started, timeout)?,
 				)
 				.map_err(ExactReconciliationError::from_rpc)?;
 
-			if page.data.len() > PAGE_SIZE
+			if page.data.len() > T::PAGE_SIZE
 				|| data.len().saturating_add(page.data.len()) > T::MAXIMUM
 			{
 				return Err(ExactReconciliationError::InvalidResult);
@@ -174,6 +179,7 @@ impl SupervisedProcess {
 
 impl Record for ProtocolTurn {
 	const MAXIMUM: usize = MAX_EXACT_THREAD_READ_TURNS;
+	const PAGE_SIZE: usize = 100;
 
 	fn size(&self) -> usize {
 		self.id

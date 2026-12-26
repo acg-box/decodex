@@ -48,13 +48,13 @@ impl Debug for ResponseUsageMetadata {
 	}
 }
 
-struct MetadataBudget(usize);
-impl Write for MetadataBudget {
+pub(crate) struct JsonBudget(pub(crate) usize);
+impl Write for JsonBudget {
 	fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
 		self.0 = self
 			.0
 			.checked_sub(bytes.len())
-			.ok_or_else(|| Error::other("usage metadata exceeds storage budget"))?;
+			.ok_or_else(|| Error::other("usage exceeds size limit"))?;
 
 		Ok(bytes.len())
 	}
@@ -94,7 +94,7 @@ pub fn decode_response_usage(params: &Value) -> Option<ResponseUsage> {
 				_ => return None,
 			};
 			let metadata = value.get("metadata").filter(|value| !value.is_null());
-			let mut budget = MetadataBudget(32 * 1_024);
+			let mut budget = JsonBudget(32 * 1_024);
 			let metadata_omitted =
 				metadata.is_some_and(|value| serde_json::to_writer(&mut budget, value).is_err());
 

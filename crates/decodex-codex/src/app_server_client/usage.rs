@@ -1,8 +1,12 @@
 //! Native backend estimates, distinct from live token counters and account quotas.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::sync::watch::Receiver;
 
 use crate::app_server_client::{AppServerClient, ClientError};
+
+/// Native account-level quota notification.
+pub const RATE_LIMITS_UPDATED: &str = "account/rateLimits/updated";
 
 /// Provider estimates for one exact thread; integer micros preserve precision.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -45,6 +49,24 @@ pub struct ThreadUsageEstimateGroup {
 }
 
 impl AppServerClient {
+	/// Subscribe to coalesced quota hints from this connection. The account owner
+	/// must recheck the binding before using any subsequent read.
+	pub fn observe_rate_limit_updates(&self) -> Receiver<u64> {
+		self.server_requests.rate_limit_updates().subscribe()
+	}
+
+	/// Read the connected account only. No thread can select another provider.
+	pub async fn account_rate_limits(
+		&self,
+		exclude_reset_credit_details: bool,
+	) -> Result<Value, ClientError> {
+		self.request(
+			"account/rateLimits/read",
+			serde_json::json!({"excludeResetCreditDetails":exclude_reset_credit_details}),
+		)
+		.await
+	}
+
 	/// Read backend estimates without a model turn. None means unavailable data, not zero.
 	pub async fn thread_usage_estimate(
 		&self,

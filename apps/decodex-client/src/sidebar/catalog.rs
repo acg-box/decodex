@@ -235,7 +235,7 @@ impl Catalog {
 			}
 			self.loading.set(false);
 			if let Ok(Some((rows, cursor, data))) = result {
-				self.saved.replace(data.map(Rc::new));
+				self.saved.replace(data.map(Rc::from));
 				self.next.set(cursor);
 				self.rows.update(|saved| {
 					let mut seen: std::collections::HashSet<_> =

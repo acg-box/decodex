@@ -105,9 +105,26 @@ class AccountLoginArchitectureTests(unittest.TestCase):
 		license_text = read(
 			"crates/decodex-account-login/third_party/openai-codex-LICENSE-APACHE"
 		)
-		self.assertIn("rust-v0.148.0-alpha.9", notice)
-		self.assertIn("9392c3fa5bcda342b5b96a1a04d67b2f781617c2", notice)
+		self.assertIn("src/system_proxy_macos.rs", notice)
+		self.assertIn("595cc91e8cbb1c2ca822d0311dcf12709410c582", notice)
 		self.assertIn("Apache License", license_text)
+
+	def test_login_uses_only_the_attested_private_app_server(self) -> None:
+		adapter = read("crates/decodex-runtime/src/account_login_native.rs")
+		launch = read("crates/decodex-runtime/src/account_launch/process_login.rs")
+		owner = read("crates/decodex-account-login/src/lib.rs")
+		for method in ("account/login/start", "account/login/completed", "account/login/cancel"):
+			self.assertIn(method, adapter)
+			self.assertIn(method, launch)
+		for marker in ("spawn_private_stdio_suspended", "attest_and_resume", "ProcessGroupOwner"):
+			self.assertIn(marker, launch)
+		for forbidden in (
+			"Command::new", "--device-auth", "generate_pkce", "exchange_code_for_tokens",
+			"deviceauth/usercode", "deviceauth/token", "reqwest::Client", "println!", "dbg!",
+			"tracing::",
+		):
+			with self.subTest(marker=forbidden):
+				self.assertNotIn(forbidden, owner + adapter + launch)
 
 	def test_protocol_login_surface_is_dedicated_and_not_durable(self) -> None:
 		wire = read("crates/decodex-protocol/src/wire.rs")

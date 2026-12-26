@@ -140,14 +140,15 @@ pub(super) fn nested(items: &[Rc<Item>]) -> Vec<Rc<Row>> {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use decodex_protocol::{AgentActivityDto, AgentCollaborationDto};
+	use decodex_protocol::{AgentActivityAction, AgentActivityDto, AgentCollaborationDto};
 
-	fn item(key: &str, kind: &str, label: &str) -> Rc<Item> {
+	fn item(key: &str, kind: &str, action: Option<AgentActivityAction>) -> Rc<Item> {
 		let turn = Turn { thread: "root".into(), turn: "analysis".into() };
 		let mut item = Item::new(Key::Native(turn, key.into()), Kind::Tool, "");
 		item.activity = Some(Box::new(AgentActivityDto {
+			action,
 			kind: kind.into(),
-			label: label.into(),
+			label: "已记录".into(),
 			turn_id: "analysis".into(),
 			item_id: key.into(),
 			status: if kind == "sleep" { "recorded" } else { "completed" }.into(),
@@ -163,7 +164,7 @@ mod tests {
 		Rc::new(item)
 	}
 	fn agent(key: &str, tool: &str, receiver: &str) -> Rc<Item> {
-		let mut item = item(key, "collabAgentToolCall", "Coordinating agents");
+		let mut item = item(key, "collabAgentToolCall", None);
 		Rc::make_mut(&mut item).collaboration = Some(Rc::new(AgentCollaborationDto {
 			model: None,
 			reasoning_effort: None,
@@ -181,8 +182,12 @@ mod tests {
 	fn completed_pairs_retain_live_identity_on_wait_and_replay() {
 		let mut items = vec![
 			agent("launch", "spawnAgent", "reader"),
-			item("status", "commandExecution", "Ran git status"),
-			item("diff", "commandExecution", "Ran git diff"),
+			item(
+				"status",
+				"commandExecution",
+				Some(AgentActivityAction::Command("git status".into())),
+			),
+			item("diff", "commandExecution", Some(AgentActivityAction::Command("git diff".into()))),
 		];
 		let first = nested(&items);
 		assert_eq!(first.len(), 2);
@@ -202,12 +207,20 @@ mod tests {
 
 	#[test]
 	fn an_intervening_input_failed_command_and_read_from_another_thread_break_a_run() {
-		let first = item("file1", "commandExecution", "Read tide.csv");
-		let second = item("file2", "commandExecution", "Read data.md");
+		let first = item(
+			"file1",
+			"commandExecution",
+			Some(AgentActivityAction::Read(Some("tide.csv".into()))),
+		);
+		let second = item(
+			"file2",
+			"commandExecution",
+			Some(AgentActivityAction::Read(Some("data.md".into()))),
+		);
 		assert!(
 			matches!(&nested(&[first.clone(),second.clone()])[0].body, Body::Tools{label,..} if label=="Read tide.csv and data.md")
 		);
-		for variant in ["input", "failed", "running", "another_thread", "attachment"] {
+		for variant in ["input", "failed", "declined", "running", "another_thread", "attachment"] {
 			let mut after = second.clone();
 			let edited = Rc::make_mut(&mut after);
 			match variant {
@@ -225,7 +238,7 @@ mod tests {
 
 	#[test]
 	fn only_adjacent_complete_waits_report_a_total() {
-		let mut items = [item("one", "sleep", "Wait"), item("two", "sleep", "Wait")];
+		let mut items = [item("one", "sleep", None), item("two", "sleep", None)];
 		assert!(matches!(&nested(&items)[0].body,Body::Tools{label,..} if label=="Wait ×2  1.5s"));
 		Rc::make_mut(&mut items[1]).activity.as_mut().unwrap().status = "waiting".into();
 		assert!(matches!(&nested(&items)[0].body,Body::Tools{label,..} if label=="Wait ×2"));

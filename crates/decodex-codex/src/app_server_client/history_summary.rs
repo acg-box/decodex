@@ -19,29 +19,48 @@ impl AppServerClient {
 		}
 
 		time::timeout(Duration::from_secs(10), async {
-            let metadata = self.thread_read(serde_json::json!({"threadId":thread})).await?;
+			let metadata = self.thread_read(serde_json::json!({"threadId":thread})).await?;
 
-            if metadata["thread"]["id"] != thread || metadata["thread"]["historyMode"] != "paginated" {
-                return Err(ClientError::InvalidFrame);
-            }
+			if metadata["thread"]["id"] != thread
+				|| metadata["thread"]["historyMode"] != "paginated"
+			{
+				return Err(ClientError::InvalidFrame);
+			}
 
-            let page = self.request("thread/turns/list", serde_json::json!({"threadId":thread,"cursor":null,"limit":limit,"sortDirection":"desc","itemsView":"summary"})).await?;
-            let turns = page["data"].as_array().ok_or(ClientError::InvalidFrame)?;
+			let page = self
+				.request(
+					"thread/turns/list",
+					serde_json::json!({
+						"threadId":thread,"cursor":null,"limit":limit,"sortDirection":"desc",
+						"itemsView":"summary","deferImages":true
+					}),
+				)
+				.await?;
+			let turns = page["data"].as_array().ok_or(ClientError::InvalidFrame)?;
 
-            if turns.len() > limit as usize { return Err(ClientError::CapacityExceeded); }
+			if turns.len() > limit as usize {
+				return Err(ClientError::CapacityExceeded);
+			}
 
-            let mut ids = HashSet::new();
+			let mut ids = HashSet::new();
 
-            for turn in turns {
-                let id = turn["id"].as_str().filter(|id| !id.is_empty() && id.len() <= 512).ok_or(ClientError::InvalidFrame)?;
+			for turn in turns {
+				let id = turn["id"]
+					.as_str()
+					.filter(|id| !id.is_empty() && id.len() <= 512)
+					.ok_or(ClientError::InvalidFrame)?;
 
-                if !ids.insert(id) || !turn["items"].is_array() || turn["itemsView"] != "summary" {
-                    return Err(ClientError::InvalidFrame);
-                }
-            }
+				if !ids.insert(id) || !turn["items"].is_array() || turn["itemsView"] != "summary" {
+					return Err(ClientError::InvalidFrame);
+				}
+			}
 
-            Ok(serde_json::json!({"threadId":thread,"turns":turns.iter().rev().collect::<Vec<_>>()}))
-        }).await.map_err(|_| ClientError::Io)?
+			Ok(
+				serde_json::json!({"threadId":thread,"turns":turns.iter().rev().collect::<Vec<_>>()}),
+			)
+		})
+		.await
+		.map_err(|_| ClientError::Io)?
 	}
 }
 
@@ -126,7 +145,7 @@ mod tests {
 				),
 				(
 					"thread/turns/list",
-					serde_json::json!({"threadId":"thread","cursor":null,"limit":2,"sortDirection":"desc","itemsView":"summary"}),
+					serde_json::json!({"threadId":"thread","cursor":null,"limit":2,"sortDirection":"desc","itemsView":"summary","deferImages":true}),
 					serde_json::json!({"data":[{"id":"new","itemsView":"summary","items":[]},{"id":"old","itemsView":"summary","items":[]}],"nextCursor":"full-history-cursor-must-not-escape"}),
 				),
 			] {

@@ -80,8 +80,9 @@ impl AgentHost {
 				.map_err(|_| "Prompt preview is unavailable")?;
 		let options = serde_json::json!({"execution":execution,"attachments":[],"taskReferences":[],
 			"canonicalInput":{"id":input_id,"threadId":thread_id,"editReceiptId":edit_receipt_id,"sha256":sha256}});
-		let mut params =
-			serde_json::json!({"threadId":thread_id,"input":input.content,"turnTrigger":"user"});
+		let mut params = serde_json::json!({
+			"threadId":thread_id,"clientUserMessageId":key,"input":input.content,"turnTrigger":"user"
+		});
 
 		agent::apply_message_options(
 			&mut params,

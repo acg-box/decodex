@@ -44,42 +44,46 @@ pub(crate) async fn read(
 	cursor: Option<&str>,
 ) -> NativeAgentsResult {
 	let result = time::timeout(Duration::from_secs(10), async {
-        let owner = store.get_agent_work_item(work.into()).await.ok()?;
-        let root = owner.codex_thread_id?;
+		if let Some(thread) = thread {
+			return read_conversation(store, client, work, thread).await;
+		}
 
-        if let Some(thread) = thread {
-            let verified = native_subagents::request_owner(store,client,thread).await.ok()?;
+		let owner = store.get_agent_work_item(work.into()).await.ok()?;
+		let root = owner.codex_thread_id?;
+		let value = client
+			.request(
+				"thread/list",
+				serde_json::json!({
+					"ancestorThreadId":root,
+					"sourceKinds":["subAgentThreadSpawn"],
+					"archived":false,
+					"modelProviders":[],
+					"sortKey":"recency_at",
+					"sortDirection":"desc",
+					"limit":100,
+					"cursor":cursor,
+					"useStateDbOnly":true
+				}),
+			)
+			.await
+			.ok()?;
+		let data = value["data"].as_array()?;
 
-            if verified.id != work { return None; }
+		if data.len() > 100 {
+			return None;
+		}
 
-            let value = client.thread_read(serde_json::json!({"threadId":thread,"includeTurns":true})).await.ok()?;
-            let mut result = conversation(&value,thread)?;
+		let agents = data.iter().map(observation).collect::<Option<Vec<_>>>()?;
+		let next_cursor = match value.get("nextCursor") {
+			Some(Value::Null) => None,
+			Some(Value::String(cursor)) if !cursor.is_empty() && cursor.len() <= 4_096 =>
+				Some(cursor.clone()),
+			_ => return None,
+		};
 
-            if let NativeAgentsResult::Conversation { permission_mode, service_tier, .. } = &mut result {
-                *permission_mode = client.configured_task_permissions(thread)
-                    .filter(|(_, guard)| guard.is_live()).and_then(|(facts, _)| facts.mode());
-                *service_tier = client.configured_task_models(thread)
-                    .filter(|(_, guard)| guard.is_live())
-                    .map(|(facts, _)| facts.service_tier.unwrap_or_else(|| "default".into()));
-            }
-
-            return Some(result);
-        }
-
-        let value = client.request("thread/list",serde_json::json!({"ancestorThreadId":root,"sourceKinds":["subAgentThreadSpawn"],"archived":false,"modelProviders":[],"sortKey":"recency_at","sortDirection":"desc","limit":100,"cursor":cursor,"useStateDbOnly":true})).await.ok()?;
-        let data = value["data"].as_array()?;
-
-        if data.len()>100 {return None;}
-
-        let agents = data.iter().map(observation).collect::<Option<Vec<_>>>()?;
-        let next_cursor = match value.get("nextCursor") {
-            Some(Value::Null) => None,
-            Some(Value::String(cursor)) if !cursor.is_empty() && cursor.len() <= 4_096 => Some(cursor.clone()),
-            _ => return None,
-        };
-
-        Some(NativeAgentsResult::Available { agents, next_cursor })
-    }).await;
+		Some(NativeAgentsResult::Available { agents, next_cursor })
+	})
+	.await;
 
 	result.ok().flatten().unwrap_or(NativeAgentsResult::Unavailable)
 }
@@ -189,22 +193,65 @@ fn conversation(value: &Value, thread: &str) -> Option<NativeAgentsResult> {
 		return None;
 	}
 
-	let turns = value.pointer("/thread/turns")?.as_array()?;
-
 	Some(NativeAgentsResult::Conversation {
 		model: native_setting(&value["thread"], "model"),
 		reasoning_effort: native_setting(&value["thread"], "reasoningEffort"),
 		thread_id: thread.into(),
 		can_input: value.pointer("/thread/canAcceptDirectInput").and_then(Value::as_bool),
-		active_turn: turns
-			.iter()
-			.rev()
-			.find(|t| t["status"] == "inProgress")
-			.and_then(|t| t["id"].as_str())
-			.map(str::to_owned),
+		active_turn: None,
 		permission_mode: None,
 		service_tier: None,
 	})
+}
+
+async fn read_conversation(
+	store: &SqliteStore,
+	client: &AppServerClient,
+	work: &str,
+	thread: &str,
+) -> Option<NativeAgentsResult> {
+	let guard = client.thread_settings_guard(thread)?;
+	let value = native_subagents::input_metadata(store, client, work, thread).await.ok()?;
+	let mut result = conversation(&value, thread)?;
+	let NativeAgentsResult::Conversation {
+		can_input,
+		active_turn,
+		permission_mode,
+		service_tier,
+		..
+	} = &mut result
+	else {
+		return None;
+	};
+
+	// Only a direct reply to a running thread needs a turn ID. A transition
+	// between the two reads must never turn a steer into a new submission.
+	if *can_input == Some(true) {
+		match value.pointer("/thread/status/type")?.as_str()? {
+			"active" => {
+				let latest = client.thread_latest_turn_header(thread).await.ok()??;
+
+				if latest["status"] != "inProgress" {
+					return None;
+				}
+
+				*active_turn = Some(latest["id"].as_str()?.to_owned());
+			},
+			"idle" | "systemError" => {},
+			_ => return None,
+		}
+	}
+
+	*permission_mode = client
+		.configured_task_permissions(thread)
+		.filter(|(_, guard)| guard.is_live())
+		.and_then(|(facts, _)| facts.mode());
+	*service_tier = client
+		.configured_task_models(thread)
+		.filter(|(_, guard)| guard.is_live())
+		.map(|(facts, _)| facts.service_tier.unwrap_or_else(|| "default".into()));
+
+	guard.is_live().then_some(result)
 }
 #[cfg(test)]
 mod tests {
@@ -225,7 +272,7 @@ mod tests {
 	use decodex_protocol::AgentPermissionState;
 
 	#[test]
-	fn native_input_metadata_keeps_turn_identity_and_does_not_guess_capability() {
+	fn native_input_metadata_does_not_guess_capability_or_infer_activity_from_items() {
 		let mut v = serde_json::json!({"thread":{"id":"child","turns":[{"id":"t","status":"inProgress","items":[{"id":"u","type":"userMessage","content":[{"text":"Check"}]},{"id":"a","type":"agentMessage","text":"Result"}]}]}});
 		let Some(NativeAgentsResult::Conversation { can_input, active_turn, .. }) =
 			native_agents::conversation(&v, "child")
@@ -234,7 +281,7 @@ mod tests {
 		};
 
 		assert_eq!(can_input, None);
-		assert_eq!(active_turn.as_deref(), Some("t"));
+		assert_eq!(active_turn, None);
 		assert!(matches!(
 			native_agents::conversation(&v, "child"),
 			Some(NativeAgentsResult::Conversation { model: None, reasoning_effort: None, .. })
@@ -294,8 +341,9 @@ mod tests {
 				let result = match method {
 					"thread/read" => {
 						assert_eq!(request["params"]["threadId"], "saved-thread");
+						assert!(request["params"].get("includeTurns").is_none());
 
-						serde_json::json!({"thread":{"id":"saved-thread","canAcceptDirectInput":true,"turns":[]}})
+						serde_json::json!({"thread":{"id":"saved-thread","canAcceptDirectInput":true,"status":{"type":"idle"},"turns":[]}})
 					},
 					"thread/resume" => {
 						assert_eq!(

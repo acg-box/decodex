@@ -2,18 +2,23 @@
 
 use std::{mem, time::Duration};
 
-use futures_util::{Stream, StreamExt as _, stream};
+use futures_util::{StreamExt as _, stream};
 use sha2::{Digest as _, Sha256};
 use tokio::time::{self, Instant};
 
 use crate::{
 	agent::{
-		self, AgentCoordinator, AgentError, EnqueueAgentEvent, Value, async_projection::Projection,
+		self, AgentCoordinator, AgentError, EnqueueAgentEvent, Value,
+		async_projection::{MAX_RECOVERY_ROWS, Projection},
 		misalignment, result_messages, timeline,
 	},
 	startup_trace::Phase,
 };
-use decodex_codex::{ThreadTokenUsage, app_server_client, guardian};
+use decodex_codex::{
+	ThreadTokenUsage,
+	app_server_client::{self, AppServerClient},
+	guardian,
+};
 use decodex_database::AgentGuardianObservation;
 
 struct RecoveredPrecaution {
@@ -32,7 +37,7 @@ struct PreparedQuestions {
 }
 impl PreparedQuestions {
 	async fn read(
-		client: &app_server_client::AppServerClient,
+		client: &AppServerClient,
 		thread: &str,
 		required: Option<&str>,
 	) -> Result<Self, app_server_client::ClientError> {
@@ -41,7 +46,7 @@ impl PreparedQuestions {
 		let turns = time::timeout_at(deadline, client.thread_turns_since(thread, None))
 			.await
 			.map_err(|_| app_server_client::ClientError::Io)??;
-		let prepared = Self {
+		let mut prepared = Self {
 			turn_ids: turns
 				.iter()
 				.filter_map(|turn| turn["id"].as_str().map(str::to_owned))
@@ -52,13 +57,10 @@ impl PreparedQuestions {
 			complete: true,
 			saw_required: required.is_none(),
 		};
-		let reads = recovery_turn_items(client.clone(), thread.into(), turns, deadline);
-		let mut prepared = prepared;
+		let mut pages = client.thread_message_items(thread, false);
 
-		tokio::pin!(reads);
-
-		while let Some(result) = reads.next().await {
-			let Ok(native_turn) = result else {
+		for mut native_turn in turns {
+			let Ok(Ok(())) = time::timeout_at(deadline, pages.load(&mut native_turn)).await else {
 				prepared.complete = false;
 
 				break;
@@ -84,6 +86,12 @@ impl PreparedQuestions {
 
 			for item in items {
 				if let Some(client) = steer_client_id(item) {
+					if prepared.receipts.len() >= MAX_RECOVERY_ROWS {
+						prepared.complete = false;
+
+						break;
+					}
+
 					prepared.receipts.push((turn.into(), client.into()));
 				}
 
@@ -99,6 +107,12 @@ impl PreparedQuestions {
 			if !prepared.complete {
 				break;
 			}
+		}
+
+		if pages.finish().is_err() {
+			// Unmatched rows leave the latest turn unverified. Keep exact earlier receipts.
+			prepared.complete = false;
+			prepared.precaution = None;
 		}
 
 		Ok(prepared)
@@ -666,42 +680,10 @@ pub(super) fn retires_async_questions(item: &Value) -> bool {
 	!parts.is_empty()
 }
 
-fn recovery_turn_items(
-	client: app_server_client::AppServerClient,
-	thread: String,
-	turns: Vec<Value>,
-	deadline: Instant,
-) -> impl Stream<Item = Result<Value, app_server_client::ClientError>> {
-	// Fetch missing pages concurrently, then apply each turn in native order.
-	stream::iter(
-		turns
-			.into_iter()
-			.map(move |header| read_turn_items(client.clone(), thread.clone(), header, deadline)),
-	)
-	.buffered(4)
-}
-
 fn steer_client_id(item: &Value) -> Option<&str> {
 	if item["type"] != "userMessage" {
 		return None;
 	}
 
 	item["clientId"].as_str().filter(|id| !id.is_empty() && id.len() <= 512)
-}
-
-async fn read_turn_items(
-	client: decodex_codex::app_server_client::AppServerClient,
-	thread: String,
-	mut header: Value,
-	deadline: Instant,
-) -> Result<Value, app_server_client::ClientError> {
-	if !header["items"].is_array() || header.get("itemsView").is_some_and(|view| view != "full") {
-		let turn = header["id"].as_str().ok_or(app_server_client::ClientError::InvalidFrame)?;
-
-		header["items"] = time::timeout_at(deadline, client.thread_read_turn_items(&thread, turn))
-			.await
-			.map_err(|_| app_server_client::ClientError::Io)??;
-	}
-
-	Ok::<_, app_server_client::ClientError>(header)
 }

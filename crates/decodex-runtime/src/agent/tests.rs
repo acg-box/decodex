@@ -84,17 +84,19 @@ impl FixtureFaults {
 		history: &Value,
 		writer: &mut WriteHalf<DuplexStream>,
 	) -> Option<bool> {
-		if self.deleted && request["method"] == "thread/read" {
-			writer
-				.write_all(
-					format!(
-						"{}\n",
-						serde_json::json!({"id":request["id"],"error":{"code":-32_600,"message":"thread not found"}})
-					)
-					.as_bytes(),
-				)
-				.await
-				.unwrap();
+		if request["method"] == "thread/read"
+			&& (self.deleted || history["_archive_read_unavailable"] == true)
+		{
+			let thread = request["params"]["threadId"].as_str().unwrap();
+			let message = if self.deleted {
+				format!("thread not loaded: {thread}")
+			} else {
+				"temporarily unavailable".into()
+			};
+			let reply =
+				serde_json::json!({"id":request["id"],"error":{"code":-32_600,"message":message}});
+
+			writer.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
 
 			return Some(true);
 		}
@@ -405,22 +407,34 @@ fn live_review_token(agent: &AgentCoordinator, review: &AgentMisalignment) -> St
 }
 
 fn fixture_items_page(request: &Value, history: &Value) -> Value {
-	let id = request["params"]["threadId"].as_str().unwrap();
-	let turn_id = &request["params"]["turnId"];
-	let turn = history[id]["thread"]["turns"]
+	let params = &request["params"];
+	let id = params["threadId"].as_str().unwrap();
+	// Turn fixtures are newest first. Items within a turn are oldest first.
+	let mut entries: Vec<_> = history[id]["thread"]["turns"]
 		.as_array()
 		.unwrap()
 		.iter()
-		.find(|turn| turn["id"] == *turn_id)
-		.unwrap();
-	let entries: Vec<_> = turn["items"]
-		.as_array()
-		.unwrap()
-		.iter()
-		.map(|item| serde_json::json!({"turnId":turn_id,"item":item}))
+		.rev()
+		.filter(|turn| params["turnId"].is_null() || turn["id"] == params["turnId"])
+		.flat_map(|turn| {
+			turn["items"]
+				.as_array()
+				.unwrap()
+				.iter()
+				.map(move |item| serde_json::json!({"turnId":turn["id"],"item":item}))
+		})
 		.collect();
 
-	serde_json::json!({"data":entries,"nextCursor":null})
+	if params["sortDirection"] == "desc" {
+		entries.reverse();
+	}
+
+	let start = params["cursor"].as_str().map_or(0, |s| s.parse::<usize>().unwrap());
+	let limit = params["limit"].as_u64().unwrap_or(100) as usize;
+	let end = (start + limit).min(entries.len());
+	let next = (end < entries.len()).then(|| end.to_string());
+
+	serde_json::json!({"data":&entries[start..end],"nextCursor":next})
 }
 
 fn fixture_turns_page(request: &Value, history: &Value) -> Value {
@@ -449,8 +463,6 @@ fn assert_agent_resume(params: &Value, thread: &str, summary: bool) {
 		"excludeTurns": true,
 		"config": {
 			"features.guardian_recorded_items": false,
-			"tools.update_plan.enabled": true,
-			"features.realtime_conversation": true,
 			"mcp_servers.decodex": {"url":endpoint,"required":true,"default_tools_approval_mode":"approve","disabled_tools":["assistant_read","assistant_manage","assistant_memory"]}
 		}
 	});
@@ -986,6 +998,8 @@ async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agen
 
 	for params in [&ordinary, &personal] {
 		assert!(params["config"].get("tools.image_generation.storage").is_none());
+		assert!(params["config"].get("tools.update_plan.enabled").is_none());
+		assert!(params["config"].get("features.realtime_conversation").is_none());
 	}
 
 	while sent.try_recv().is_ok() {}
@@ -2754,6 +2768,7 @@ async fn queued_user_messages_keep_native_turn_boundaries() {
 
 	assert_eq!(starts.len(), 1);
 	assert_eq!(starts[0]["params"]["input"][0]["text"], "First message\nwith a second line");
+	assert_eq!(starts[0]["params"]["clientUserMessageId"], "first");
 
 	complete(&mut coordinator, "agent").await;
 
@@ -2765,6 +2780,7 @@ async fn queued_user_messages_keep_native_turn_boundaries() {
 
 	assert_eq!(starts.len(), 1);
 	assert_eq!(starts[0]["params"]["input"][0]["text"], "Second message");
+	assert_eq!(starts[0]["params"]["clientUserMessageId"], "second");
 	assert!(
 		coordinator
 			.store
@@ -2781,6 +2797,65 @@ async fn queued_user_messages_keep_native_turn_boundaries() {
 	assert!(agent::wake_evidence(&evidence).to_string().contains("Background evidence"));
 	assert!(!message.contains("source_event_id"));
 	assert!(!message.contains("delivered_turn_id"));
+}
+
+#[tokio::test]
+async fn background_wake_does_not_replay_a_delivered_user_message() {
+	let (mut coordinator, mut sent, _directory) = fixture().await;
+
+	AgentCoordinator::reserve_root(&coordinator.store, "agent", "Agent").await.unwrap();
+
+	coordinator.enqueue_user_message("agent", "first", "Do this just once").await.unwrap();
+	coordinator.wake_pending().await.unwrap();
+
+	let work = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
+	let turn = work.active_turn_id.unwrap();
+	let original = coordinator
+		.store
+		.list_agent_events_for_turn("agent".into(), turn.clone(), 10)
+		.await
+		.unwrap();
+
+	assert_eq!(original.len(), 1);
+	assert_eq!(original[0].event_kind, "user_message");
+	assert_eq!(agent::client_user_message_id(&original), None);
+
+	// Terminate the native turn before its inbox receipt is acknowledged.
+	coordinator.store.complete_agent_turn("agent".into(), turn).await.unwrap();
+	coordinator
+		.store
+		.enqueue_agent_event(EnqueueAgentEvent {
+			source_event_id: "background-result".into(),
+			work_item_id: "agent".into(),
+			event_kind: "automation_result".into(),
+			payload: serde_json::json!({"result":"New evidence"}).to_string(),
+		})
+		.await
+		.unwrap();
+	coordinator.wake_pending().await.unwrap();
+
+	let starts: Vec<_> = iter::from_fn(|| sent.try_recv().ok())
+		.filter(|request| request["method"] == "turn/start")
+		.collect();
+
+	assert_eq!(starts.len(), 2);
+	assert_eq!(starts[0]["params"]["clientUserMessageId"], "first");
+
+	let wake = &starts[1]["params"];
+
+	assert_eq!(wake["turnTrigger"], "automation");
+	assert_eq!(wake["input"], serde_json::json!([]));
+	assert_eq!(wake["toolOutput"]["name"], "work_wake");
+	assert!(wake.get("clientUserMessageId").is_none());
+	assert!(!wake.to_string().contains("Do this just once"));
+
+	let receipts: Value = serde_json::from_str(
+		wake["additionalContext"]["decodex_inbox_receipts"]["value"].as_str().unwrap(),
+	)
+	.unwrap();
+
+	assert_eq!(receipts[0]["id"], original[0].id);
+	assert!(receipts[0].get("payload").is_none());
 }
 
 #[tokio::test]

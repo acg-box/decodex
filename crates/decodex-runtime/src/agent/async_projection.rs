@@ -2,7 +2,10 @@
 use std::collections::BTreeSet;
 
 use crate::agent::{AgentError, Value, observations};
+use decodex_codex::app_server_client::MAX_FRAME_BYTES;
 use decodex_database::AgentAsyncQuestion;
+
+pub(super) const MAX_RECOVERY_ROWS: usize = 8_192;
 
 #[derive(Default)]
 pub(super) struct Projection {
@@ -10,16 +13,10 @@ pub(super) struct Projection {
 	pub answers: BTreeSet<String>,
 	seen: BTreeSet<String>,
 	bytes: usize,
-	items: usize,
+	retired: usize,
 }
 impl Projection {
 	pub fn observe(&mut self, thread: &str, turn: &str, item: &Value) -> Result<(), AgentError> {
-		self.bytes = self.bytes.saturating_add(item.to_string().len());
-		self.items += 1;
-
-		if self.bytes > 8 * 1_024 * 1_024 || self.items > 8_192 {
-			return Err(AgentError::Invalid("native question history exceeds read bounds".into()));
-		}
 		if item["type"] == "agentMessage" && item["delivery"] == "async" {
 			let questions = decodex_protocol::project_agent_async_questions(item)
 				.map_err(|error| AgentError::Invalid(error.into()))?;
@@ -32,17 +29,26 @@ impl Projection {
 					return Err(AgentError::Invalid("duplicate native question identity".into()));
 				}
 
+				let question_json =
+					serde_json::to_string(&question).expect("serializable question");
+
+				self.bytes += turn.len() + id.len() + question.id.len() + question_json.len();
+
 				self.questions.push(AgentAsyncQuestion {
 					arrived_live: false,
 					thread_id: thread.into(),
 					turn_id: turn.into(),
 					item_id: id.into(),
-					question_id: question.id.clone(),
-					question_json: serde_json::to_string(&question).expect("serializable question"),
+					question_id: question.id,
+					question_json,
 				});
 			}
 		} else if observations::retires_async_questions(item) {
-			self.answers.extend(self.seen.iter().cloned());
+			for index in self.retired..self.questions.len() {
+				self.answer(self.questions[index].question_id.clone());
+			}
+
+			self.retired = self.questions.len();
 		} else if item["type"] == "userMessage" {
 			let mut content = item["content"]
 				.as_array()
@@ -57,10 +63,27 @@ impl Projection {
 					.as_str()
 					.and_then(decodex_protocol::parse_agent_async_question_replies)
 			{
-				self.answers.extend(replies.into_iter().map(|r| r.question_item_id));
+				for reply in replies {
+					self.answer(reply.question_item_id);
+				}
 			}
+		}
+		// Match the store's projection limits. Discarded tool output consumes no space here.
+		if self.bytes > MAX_FRAME_BYTES
+			|| self.questions.len() > MAX_RECOVERY_ROWS
+			|| self.answers.len() > MAX_RECOVERY_ROWS
+		{
+			return Err(AgentError::Invalid("native question history exceeds read bounds".into()));
 		}
 
 		Ok(())
+	}
+
+	fn answer(&mut self, id: String) {
+		let bytes = id.len();
+
+		if self.answers.insert(id) {
+			self.bytes += bytes;
+		}
 	}
 }

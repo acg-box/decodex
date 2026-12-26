@@ -1,5 +1,8 @@
 //! Qualify restored native token counters through the real Agent and SQLite owners.
 #[path = "agent_process_native_output_rate_tests.rs"] mod output_rate;
+#[cfg(target_os = "macos")]
+#[path = "agent_process_native_quota_tests.rs"]
+mod quota;
 
 use std::{env, fs, sync::atomic::AtomicUsize};
 

@@ -37,8 +37,11 @@ impl AppServerClient {
 			);
 		}
 
-		let anchor =
-			self.thread_read_item(thread, turn, item).await?.ok_or(ClientError::InvalidFrame)?;
+		let anchor = self
+			.thread_read_display_items(thread, turn, &[item])
+			.await?
+			.remove(item)
+			.ok_or(ClientError::InvalidFrame)?;
 		let start = serde_json::json!({"type":"item","itemId":item});
 		let earlier = self.item_context_page(thread, turn, start.clone(), true).await?;
 		let later = self.item_context_page(thread, turn, start, false).await?;
@@ -66,7 +69,8 @@ impl AppServerClient {
 		before: bool,
 	) -> Result<Value, ClientError> {
 		let mut page = self.request("thread/items/list", serde_json::json!({
-			"threadId":thread,"turnId":turn,"cursor":cursor,"limit":3,"sortDirection":if before {"desc"} else {"asc"}
+			"threadId":thread,"turnId":turn,"cursor":cursor,"limit":3,"sortDirection":if before {"desc"} else {"asc"},
+			"deferImages":true,"deferOutput":{"mcpToolCall":true}
 		})).await?;
 
 		for key in ["nextCursor", "backwardsCursor"] {
@@ -122,6 +126,13 @@ mod tests {
 			for serial in 0..4 {
 				let request: Value =
 					serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+
+				assert_eq!(request["params"]["deferImages"], true);
+				assert_eq!(
+					request["params"]["deferOutput"],
+					serde_json::json!({"mcpToolCall":true})
+				);
+
 				let response = if serial == 0 {
 					assert_eq!(request["method"], "thread/items/read");
 

@@ -194,7 +194,7 @@ pub(super) fn credential_refresh_result(
 		return Err(CredentialRefreshError::Ambiguous);
 	}
 
-	let bundle = CredentialSecretBundle::chatgpt(
+	let mut bundle = CredentialSecretBundle::chatgpt(
 		mem::take(&mut *access_token),
 		mem::take(&mut *refresh_token),
 		Some(mem::take(&mut *id_token)),
@@ -204,6 +204,8 @@ pub(super) fn credential_refresh_result(
 		expires_at_micros,
 	)
 	.map_err(|_| CredentialRefreshError::Ambiguous)?;
+
+	bundle.native_login = current.native_login.clone();
 
 	Ok(CredentialRefreshResult { returned_provider: identity.provider, bundle })
 }
@@ -246,7 +248,7 @@ mod tests {
 			"email":"fixture@example.test",
 			"https://api.openai.com/auth":{"chatgpt_account_id":"fixture-account","chatgpt_plan_type":"pro"}
 		}));
-		let current = CredentialSecretBundle::chatgpt(
+		let mut current = CredentialSecretBundle::chatgpt(
 			access.clone(),
 			"fixture-old-refresh".into(),
 			Some(identity),
@@ -256,6 +258,9 @@ mod tests {
 			4_000_000_000_000_000,
 		)
 		.unwrap();
+
+		current.native_login.login_owner_id = Some("native-grant".into());
+
 		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 
 		listener.set_nonblocking(true).unwrap();
@@ -336,6 +341,7 @@ mod tests {
 		assert_eq!(refreshed.returned_provider.account_id(), "fixture-account");
 		assert_eq!(refreshed.bundle.id_token(), current.id_token());
 		assert_eq!(refreshed.bundle.refresh_token(), Some("fixture-new-refresh"));
+		assert!(refreshed.bundle.native_login == current.native_login);
 		assert!(matches!(
 			adapter.exchange(&current, &endpoint),
 			Err(CredentialRefreshError::Unavailable)

@@ -144,8 +144,6 @@ impl AgentCoordinator {
 				let assistant = self.store.assistant_settings(item.id.clone()).await?.is_some();
 
 				self.managed_tools.configure(&mut params, assistant).await?;
-
-				Self::enable_agent_features(&mut params);
 			} else if item.parent_goal_id.is_none() && !self.is_manager(&item.id).await? {
 				params["config"]["thread_unload_delay_secs"] = serde_json::json!(0);
 			}
@@ -206,11 +204,6 @@ impl AgentCoordinator {
 			)),
 			None => serde_json::json!(instructions),
 		};
-	}
-
-	pub(super) fn enable_agent_features(params: &mut Value) {
-		params["config"]["tools.update_plan.enabled"] = serde_json::json!(true);
-		params["config"]["features.realtime_conversation"] = serde_json::json!(true);
 	}
 
 	pub(super) fn disable_native_memory(params: &mut Value) {

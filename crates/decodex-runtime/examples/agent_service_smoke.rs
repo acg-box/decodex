@@ -284,7 +284,7 @@ async fn snapshot(client: &AgentClient) -> SmokeResult<AgentSnapshotDto> {
 		AgentSnapshotResult::Available(snapshot) => {
 			reliability::record_threads(&snapshot);
 
-			Ok(snapshot)
+			Ok(*snapshot)
 		},
 		_ => Err("Agent snapshot unavailable".into()),
 	}

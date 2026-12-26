@@ -353,6 +353,39 @@ async fn delete_refuses_active_threads_and_preserves_rejected_or_uncertain_archi
 }
 
 #[tokio::test]
+async fn a_failed_read_keeps_the_deletion_plan_for_an_unlisted_side_chat() {
+	let (mut agent, _requests, _directory) =
+		tests::fixture_with_history(serde_json::json!({"_archived":true})).await;
+	let thread = "opaque thread/1";
+
+	agent.start_agent("agent", "Initial").await.unwrap();
+	agent.store.request_agent_thread_deletion("agent".into(), thread.into()).await.unwrap();
+
+	// Attached chats are absent from both ordinary lists even when they still exist.
+	let (reopened, mut sent, _reopened_directory) = tests::fixture_with_history(
+		serde_json::json!({"_archived":true,"_not_listed":true,"_archive_read_unavailable":true}),
+	)
+	.await;
+
+	agent.client = reopened.client.clone();
+
+	assert!(matches!(
+		agent.delete_archived_thread("agent", thread).await,
+		Err(AgentError::Transport(ClientError::Remote(_)))
+	));
+	assert!(agent.store.deleted_agent_thread_ids().await.unwrap().is_empty());
+	assert!(
+		agent
+			.store
+			.agent_thread_deletion_plan("agent".into(), thread.into())
+			.await
+			.unwrap()
+			.is_some()
+	);
+	assert!(!iter::from_fn(|| sent.try_recv().ok()).any(|r| r["method"] == "thread/delete"));
+}
+
+#[tokio::test]
 async fn delete_reconciles_a_lost_reply_only_when_explicit_intent_was_recorded() {
 	let (mut agent, _initial_requests, _directory) =
 		tests::fixture_with_history(serde_json::json!({"_archived":true})).await;

@@ -5,13 +5,14 @@ mod oauth;
 mod personal_access_token;
 
 pub(crate) use oauth::OpenAiCredentialRefresher;
+#[cfg(test)] pub(crate) use tests::{connected_quota_fixture, generation_with_successor};
 
 use std::{
 	collections::{HashMap, HashSet},
 	error::Error,
 	fmt::{Debug, Display, Formatter, Write as _},
 	sync::{
-		Arc,
+		Arc, Weak,
 		atomic::{AtomicBool, AtomicU64, Ordering},
 	},
 	time::{Duration, SystemTime, UNIX_EPOCH},
@@ -36,6 +37,7 @@ use crate::{
 	},
 	shared_auth_coordinator::{CodexLiveness, SharedAuthCoordinator, StableSharedAuthRead},
 };
+use decodex_codex::app_server_client::AppServerClient;
 use decodex_core::{
 	AccountId, AccountLifecycleReadiness, AccountOperation, AccountOperationId,
 	AccountOperationKind, AccountOperationPhase, AccountProvider, AccountQuotaDisposition,
@@ -91,7 +93,7 @@ pub(crate) struct CodexAccountSwitchResult {
 	pub(crate) projection_digest: String,
 }
 
-/// Short-lived credential projection for the direct provider backend API.
+/// Short-lived credential projection for authenticated account reads and reset.
 ///
 /// This projection intentionally has no Codex executable, callback, or process-generation
 /// requirement.  The account lock remains held until the provider request owner drops it, so one
@@ -103,6 +105,8 @@ pub(crate) struct AccountApiCredential {
 	pub(crate) binding: CredentialBinding,
 	/// Registry revision read together with the binding.
 	pub(crate) account_revision: i64,
+	/// The retained process can revoke this source during a read, before taking the lock.
+	pub(crate) quota_source: Option<Receiver<Option<ConnectedQuota>>>,
 	/// A failed renewal may still have usable access. Only a successful read clears it.
 	recovery_probe: Option<AccountOperationId>,
 	/// Per-account lifecycle lock retained across the bounded provider request.
@@ -111,6 +115,19 @@ pub(crate) struct AccountApiCredential {
 impl AccountApiCredential {
 	pub(crate) fn is_recovery_probe(&self) -> bool {
 		self.recovery_probe.is_some()
+	}
+
+	pub(crate) fn usage_user(&self) -> Option<Zeroizing<String>> {
+		let bundle = self.stored.bundle();
+
+		bundle.personal_access_token_user_id().map(|id| Zeroizing::new(id.to_owned())).or_else(
+			|| {
+				account_import::usage_user_id(
+					bundle.id_token()?,
+					self.binding.provider.account_id(),
+				)
+			},
+		)
 	}
 }
 
@@ -123,6 +140,15 @@ impl Debug for AccountApiCredential {
 			.field("account_revision", &self.account_revision)
 			.finish()
 	}
+}
+
+/// Non-secret launch evidence for the retained Agent connection.
+#[derive(Clone)]
+pub(crate) struct ConnectedQuota {
+	pub(crate) account_id: AccountId,
+	pub(crate) generation_id: ProcessGenerationId,
+	pub(crate) binding: ProcessGenerationAccountBinding,
+	pub(crate) client: Weak<AppServerClient>,
 }
 
 /// Account projection paired with its current exact host-store readiness.
@@ -151,6 +177,19 @@ pub struct AccountProcessCredential {
 	pub binding: ProcessGenerationAccountBinding,
 	pub(crate) launch_guard: OwnedMutexGuard<()>,
 }
+impl AccountProcessCredential {
+	/// Only subscribe to a child that projects the same user as the account API.
+	pub(crate) fn matches_quota_user(&self) -> bool {
+		let bundle = self.stored.bundle();
+		let account = self.binding.credential.provider.account_id();
+
+		// A PAT already carries the verified whoami user. For external OAuth, Codex
+		// f8cc658d4616 reads the access token user in login/src/auth/manager.rs.
+		bundle.is_personal_access_token()
+			|| quota_users_match(account, bundle.id_token(), bundle.access_token())
+	}
+}
+
 impl Debug for AccountProcessCredential {
 	fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
 		formatter
@@ -239,6 +278,7 @@ pub struct AccountService {
 	callback_ready: AtomicBool,
 	callback_profile_sha256: std::sync::Mutex<Option<String>>,
 	quota_changes: Sender<()>,
+	connected_quota: Sender<Option<ConnectedQuota>>,
 }
 impl AccountService {
 	/// Assemble one coordinator from its three narrow infrastructure ports.
@@ -259,6 +299,7 @@ impl AccountService {
 			callback_ready: AtomicBool::new(false),
 			callback_profile_sha256: std::sync::Mutex::new(None),
 			quota_changes: watch::channel(()).0,
+			connected_quota: watch::channel(None).0,
 		}
 	}
 
@@ -393,11 +434,24 @@ impl AccountService {
 					.credential
 					.as_ref()
 					.is_some_and(|binding| binding.provider == credential.provider)
+					&& !self.shared_user_differs(&item.account, &credential)
 			}) {
 			active.insert(current.account.account_id.clone());
 		}
 
 		active
+	}
+
+	fn shared_user_differs(&self, account: &AccountRecord, shared: &ImportedCredential) -> bool {
+		account.credential.as_ref().is_some_and(|binding| {
+			self.credentials.read_exact(&account.account_id, binding).is_ok_and(|stored| {
+				different_credential_users(
+					shared.provider.account_id(),
+					stored.bundle(),
+					&shared.bundle,
+				)
+			})
+		})
 	}
 
 	/// Match the safe shared Codex auth identity against current credential-negative bindings.
@@ -452,8 +506,6 @@ impl AccountService {
 
 	async fn codex_switch_source(
 		&self,
-		target_account_id: &AccountId,
-		target_binding: &CredentialBinding,
 		snapshot: SharedCodexAuthSnapshot,
 	) -> Result<CodexSwitchSource, AccountLifecycleError> {
 		let credential = match self.resolve_shared_pat(snapshot).await? {
@@ -468,23 +520,21 @@ impl AccountService {
 				return Ok(CodexSwitchSource::External("Unrecognized Codex sign-in".to_owned()));
 			},
 		};
-		let account_id = if target_binding.provider == credential.provider {
-			target_account_id.clone()
-		} else {
-			match self.store.account_by_provider(&credential.provider).await? {
-				Some(account) if account.tombstoned => {
-					return Ok(CodexSwitchSource::External(account.label));
-				},
-				Some(account) => account.account_id,
-				None => {
-					return Ok(CodexSwitchSource::External(stable_account_alias(
-						&credential.provider,
-					)));
-				},
-			}
+		let Some(account) = self.store.account_by_provider(&credential.provider).await? else {
+			return Ok(CodexSwitchSource::External(stable_account_alias(&credential.provider)));
 		};
 
-		Ok(CodexSwitchSource::Enrolled(CodexSwitchSourceAccount { account_id, credential }))
+		if account.tombstoned {
+			return Ok(CodexSwitchSource::External(account.label));
+		}
+		if self.shared_user_differs(&account, &credential) {
+			return Ok(CodexSwitchSource::External("another ChatGPT user".to_owned()));
+		}
+
+		Ok(CodexSwitchSource::Enrolled(CodexSwitchSourceAccount {
+			account_id: account.account_id,
+			credential,
+		}))
 	}
 
 	async fn reconcile_codex_switch_source(
@@ -763,7 +813,7 @@ impl AccountService {
 		};
 		let version = stable.version().clone();
 		let source = self
-			.codex_switch_source(command.account_id, target_binding, stable)
+			.codex_switch_source(stable)
 			.await
 			.map_err(CodexAccountSwitchFailure::Lifecycle)
 			.and_then(|source| command.confirm_source(&version, source));
@@ -1170,7 +1220,10 @@ impl AccountService {
 				.map_err(AccountLifecycleError::from)
 				.map_err(SharedAuthProjectionError::Rejected)?;
 
-			if identity.provider != binding.provider {
+			if identity.provider != binding.provider
+				|| account_import::credential_user(binding.provider.account_id(), stored.bundle())
+					.is_err()
+			{
 				return Err(SharedAuthProjectionError::Rejected(
 					AccountLifecycleError::ProviderMismatch,
 				));
@@ -1250,7 +1303,7 @@ impl AccountService {
 		.await
 	}
 
-	/// Enroll from one owner-private Codex device-login auth file and retain the terminal result in
+	/// Enroll from one owner-private Codex login file and retain the terminal result in
 	/// the logical-command journal.
 	#[allow(clippy::too_many_arguments)] // The journal, operation, account, source, and response owner are independent authority inputs.
 	pub(crate) async fn enroll_from_credential_file_command<F>(
@@ -1267,11 +1320,7 @@ impl AccountService {
 			+ Send
 			+ 'static,
 	{
-		let imported = match personal_access_token::resolve_import(
-			account_import::read_explicit_shared_codex_credential_file(source_descriptor),
-		)
-		.await
-		{
+		let imported = match account_import::read_login_credential_file(source_descriptor) {
 			Ok(imported) => imported,
 			Err(error) => {
 				return self
@@ -1530,6 +1579,22 @@ impl AccountService {
 		previous_provider_account_id: Option<&str>,
 		last_projected: &CredentialBinding,
 	) -> Result<ChatgptTokenProjection, AccountLifecycleError> {
+		// The callback and quota replies use the same bridge. Revoke this connection
+		// before waiting for a quota reader that may hold the account lock.
+		self.connected_quota.send_if_modified(|source| {
+			if source.as_ref().is_some_and(|source| {
+				source.generation_id == *callback_generation.0
+					&& source.account_id == *account_id
+					&& source.binding == *callback_generation.1
+			}) {
+				*source = None;
+
+				return true;
+			}
+
+			false
+		});
+
 		let lock = self.lock_for(account_id)?;
 		let _guard = lock.lock().await;
 
@@ -1642,6 +1707,11 @@ impl AccountService {
 			&shared,
 			Some(SharedCodexAuthSnapshot::Managed { credential, .. })
 				if credential.provider != current.provider
+					|| different_credential_users(
+						current.provider.account_id(),
+						stored.bundle(),
+						&credential.bundle,
+					)
 		);
 		let shared_is_unmanaged = matches!(
 			&shared,
@@ -1652,51 +1722,57 @@ impl AccountService {
 		);
 		let mut projected_source = None;
 
-		if let Some(SharedCodexAuthSnapshot::Managed { version, credential }) = shared
-			&& credential.provider == current.provider
+		if let Some(SharedCodexAuthSnapshot::Managed { version, mut credential }) = shared
+			&& !shared_is_other_managed_account
 		{
-			if same_refresh_bundle(stored.bundle(), &credential.bundle) {
-				projected_source = Some(version);
-			} else if self.refresh_predecessor(account_id, current).await?.as_ref().is_some_and(
-				|previous| bundle_matches_binding(account_id, previous, &credential.bundle),
-			) {
-				let _ = self.shared_auth.project_exact_source(
-					stored.bundle(),
-					current.provider.account_id(),
-					&version,
-				);
-				let latest = self
-					.shared_auth
-					.read_current_exact()
-					.map_err(|_| CredentialRefreshError::OwnerBusy)?;
-				let SharedCodexAuthSnapshot::Managed { credential: latest, .. } = *latest else {
-					return Err(CredentialRefreshError::OwnerBusy);
-				};
-
-				if latest.provider != current.provider {
-					return Err(CredentialRefreshError::OwnerBusy);
-				}
-				if same_refresh_bundle(stored.bundle(), &latest.bundle) {
-					return Ok(RefreshResolution::Current);
-				}
-
-				if let Some(winner) =
-					matching_shared_refresh(current, stored.bundle(), now_unix_micros, Ok(*latest))
+			if !same_refresh_bundle(stored.bundle(), &credential.bundle) {
+				if let Some(previous) = self.refresh_predecessor(account_id, current).await?
+					&& bundle_matches_binding(account_id, &previous, &credential.bundle)
 				{
-					return Ok(RefreshResolution::Rotate {
-						refreshed: winner,
-						projected_source: None,
-					});
+					if !account_import::matches_credential_user(
+						current.provider.account_id(),
+						&credential.bundle,
+						stored.bundle(),
+					) {
+						return Err(CredentialRefreshError::OwnerBusy);
+					}
+
+					let _ = self.shared_auth.project_exact_source(
+						stored.bundle(),
+						current.provider.account_id(),
+						&version,
+					);
+					let latest = self
+						.shared_auth
+						.read_current_exact()
+						.map_err(|_| CredentialRefreshError::OwnerBusy)?;
+					let SharedCodexAuthSnapshot::Managed { credential: latest, .. } = *latest
+					else {
+						return Err(CredentialRefreshError::OwnerBusy);
+					};
+
+					if latest.provider != current.provider {
+						return Err(CredentialRefreshError::OwnerBusy);
+					}
+					if same_refresh_bundle(stored.bundle(), &latest.bundle) {
+						return Ok(RefreshResolution::Current);
+					}
+
+					credential = latest;
 				}
 
-				return Err(CredentialRefreshError::OwnerBusy);
-			} else if let Some(shared) =
-				matching_shared_refresh(current, stored.bundle(), now_unix_micros, Ok(*credential))
-			{
-				return Ok(RefreshResolution::Rotate { refreshed: shared, projected_source: None });
-			} else {
-				return Err(CredentialRefreshError::OwnerBusy);
+				let refreshed = matching_shared_refresh(
+					current,
+					stored.bundle(),
+					now_unix_micros,
+					Ok(*credential),
+				)
+				.ok_or(CredentialRefreshError::OwnerBusy)?;
+
+				return Ok(RefreshResolution::Rotate { refreshed, projected_source: None });
 			}
+
+			projected_source = Some(version);
 		}
 
 		let independently_owned_observation =
@@ -1746,6 +1822,16 @@ impl AccountService {
 		.map_err(|_| CredentialRefreshError::Ambiguous)?;
 
 		match result {
+			// A refresh can consume the old token. If its replacement changes users,
+			// preserve the original grant and require recovery without replaying it.
+			Ok(refreshed)
+				if refreshed.returned_provider == current.provider
+					&& !account_import::matches_credential_user(
+						current.provider.account_id(),
+						stored.bundle(),
+						&refreshed.bundle,
+					) =>
+				Err(CredentialRefreshError::Ambiguous),
 			Ok(refreshed) => Ok(RefreshResolution::Rotate { refreshed, projected_source }),
 			Err(error @ (CredentialRefreshError::Rejected | CredentialRefreshError::Ambiguous)) =>
 				recover_failed_refresh_from_shared(
@@ -2257,16 +2343,13 @@ impl AccountService {
 			source_descriptor,
 			account,
 		} = input;
-		let (current, imported, target) = match self
-			.reauthentication_material(
-				account,
-				expected_account_revision,
-				account_id,
-				&operation_id,
-				source_descriptor,
-			)
-			.await
-		{
+		let (current, imported, target) = match self.reauthentication_material(
+			account,
+			expected_account_revision,
+			account_id,
+			&operation_id,
+			source_descriptor,
+		) {
 			Ok(material) => material,
 			Err(error) => {
 				return self.complete_account_command_error(lease, error, build_response).await;
@@ -2372,7 +2455,7 @@ impl AccountService {
 		resolve_reauthentication_store_effect(rotation, target_is_exact)
 	}
 
-	async fn reauthentication_material(
+	fn reauthentication_material(
 		&self,
 		account: &AccountRecord,
 		expected_account_revision: i64,
@@ -2382,13 +2465,15 @@ impl AccountService {
 	) -> Result<(CredentialBinding, ImportedCredential, CredentialBinding), AccountLifecycleError>
 	{
 		let current = reauthentication_current(account, expected_account_revision)?;
-		let imported = personal_access_token::resolve_import(
-			account_import::read_explicit_shared_codex_credential_file(source_descriptor),
-		)
-		.await?;
-		let target = reauthentication_target(&current, account_id, operation_id, &imported)?;
-
-		self.credentials.read_exact(account_id, &current)?;
+		let imported = account_import::read_login_credential_file(source_descriptor)?;
+		let stored = self.credentials.read_exact(account_id, &current)?;
+		let target = reauthentication_target(
+			&current,
+			stored.bundle(),
+			account_id,
+			operation_id,
+			&imported,
+		)?;
 
 		Ok((current, imported, target))
 	}
@@ -3676,7 +3761,44 @@ impl AccountService {
 		self.quota_changes.subscribe()
 	}
 
-	/// Persist one direct usage response with an atomic account revision fence.
+	pub(crate) fn bind_connected_quota(
+		&self,
+		account_id: AccountId,
+		generation_id: ProcessGenerationId,
+		binding: ProcessGenerationAccountBinding,
+		client: &Arc<AppServerClient>,
+	) {
+		self.connected_quota.send_replace(Some(ConnectedQuota {
+			account_id,
+			generation_id,
+			binding,
+			client: Arc::downgrade(client),
+		}));
+	}
+
+	pub(crate) fn connected_quota(&self) -> Receiver<Option<ConnectedQuota>> {
+		self.connected_quota.subscribe()
+	}
+
+	// A refreshed or replaced credential is independent of this process's original proof.
+	fn quota_source(
+		&self,
+		account_id: &AccountId,
+		revision: i64,
+		credential: &CredentialBinding,
+	) -> Option<Receiver<Option<ConnectedQuota>>> {
+		let mut active = self.connected_quota();
+		let matches = active.borrow_and_update().as_ref().is_some_and(|source| {
+			source.account_id == *account_id
+				&& source.binding.account_revision == revision
+				&& source.binding.credential == *credential
+				&& source.client.strong_count() > 0
+		});
+
+		matches.then_some(active)
+	}
+
+	/// Persist one authenticated usage response with an atomic account revision fence.
 	pub(crate) async fn observe_usage(
 		&self,
 		account_id: &AccountId,
@@ -4398,6 +4520,7 @@ impl AccountService {
 
 		Ok(AccountApiCredential {
 			stored,
+			quota_source: self.quota_source(account_id, account.revision, &binding),
 			binding,
 			account_revision: account.revision,
 			recovery_probe,
@@ -4597,6 +4720,7 @@ impl AccountService {
 
 		Ok(AccountApiCredential {
 			stored,
+			quota_source: self.quota_source(account_id, account.revision, &binding),
 			binding,
 			account_revision: account.revision,
 			recovery_probe: None,
@@ -5481,6 +5605,14 @@ pub(crate) fn account_quota_observed_after(account: &AccountRecord, after: i64, 
 	})
 }
 
+fn quota_users_match(account: &str, id: Option<&str>, access: &str) -> bool {
+	let Some(user) = id.and_then(|token| account_import::usage_user_id(token, account)) else {
+		return false;
+	};
+
+	account_import::usage_user_id(access, account).as_ref() == Some(&user)
+}
+
 fn codex_auth_projection_digest(account: &AccountRecord, binding: &CredentialBinding) -> String {
 	let digest = Sha256::new()
 		.chain_update(CODEX_AUTH_PROJECTION_DOMAIN)
@@ -5775,11 +5907,17 @@ fn reauthentication_current(
 
 fn reauthentication_target(
 	current: &CredentialBinding,
+	current_bundle: &CredentialSecretBundle,
 	account_id: &AccountId,
 	operation_id: &AccountOperationId,
 	imported: &ImportedCredential,
 ) -> Result<CredentialBinding, AccountLifecycleError> {
-	if imported.provider != current.provider {
+	if imported.provider != current.provider
+		|| !account_import::matches_credential_user(
+			current.provider.account_id(),
+			current_bundle,
+			&imported.bundle,
+		) {
 		return Err(AccountLifecycleError::ProviderMismatch);
 	}
 
@@ -5834,11 +5972,39 @@ fn classify_shared_refresh_convergence(
 		return SharedRefreshConvergence::Current;
 	}
 	if bundle_matches_binding(account_id, expected, &credential.bundle) {
+		// Older journal entries can predate the user check at rotation. Do not
+		// mirror one user's successor over another user's shared credential.
+		if !account_import::matches_credential_user(
+			target.provider.account_id(),
+			&credential.bundle,
+			target_bundle,
+		) {
+			return SharedRefreshConvergence::Conflict;
+		}
+
 		return SharedRefreshConvergence::Previous(version);
+	}
+	if different_credential_users(target.provider.account_id(), target_bundle, &credential.bundle) {
+		return SharedRefreshConvergence::Unrelated;
 	}
 
 	matching_shared_refresh(target, target_bundle, now_unix_micros, Ok(*credential))
 		.map_or(SharedRefreshConvergence::Conflict, SharedRefreshConvergence::Winner)
+}
+
+// Missing or inconsistent subject claims cannot prove that a grant has a separate owner.
+fn different_credential_users(
+	workspace: &str,
+	first: &CredentialSecretBundle,
+	second: &CredentialSecretBundle,
+) -> bool {
+	matches!(
+		(
+			account_import::credential_user(workspace, first),
+			account_import::credential_user(workspace, second),
+		),
+		(Ok(Some(first)), Ok(Some(second))) if first != second
+	)
 }
 
 fn matching_shared_refresh(
@@ -5857,7 +6023,12 @@ fn matching_shared_refresh(
 					.is_some_and(|expiry| expiry > now_unix_micros)
 				&& imported.bundle.access_token_expires_at_unix_micros()
 					>= current_bundle.access_token_expires_at_unix_micros()
-				&& !same_refresh_bundle(current_bundle, &imported.bundle) =>
+				&& !same_refresh_bundle(current_bundle, &imported.bundle)
+				&& account_import::matches_credential_user(
+					current.provider.account_id(),
+					current_bundle,
+					&imported.bundle,
+				) =>
 			Some(CredentialRefreshResult {
 				returned_provider: imported.provider,
 				bundle: imported.bundle,
@@ -5878,6 +6049,7 @@ fn recover_failed_refresh_from_shared(
 
 fn same_refresh_bundle(first: &CredentialSecretBundle, second: &CredentialSecretBundle) -> bool {
 	first.access_token() == second.access_token()
+		&& first.native_login == second.native_login
 		&& first.refresh_token() == second.refresh_token()
 		&& first.id_token() == second.id_token()
 		&& first.plan_type() == second.plan_type()
@@ -6024,10 +6196,9 @@ const fn store_error_observation(
 	}
 }
 
-#[cfg(test)] pub(crate) use tests::generation_with_successor;
-
 #[cfg(test)]
 mod tests {
+	mod credential_identity;
 	mod plan_scope;
 	mod startup_cache;
 
@@ -6071,7 +6242,7 @@ mod tests {
 		host_credentials::SqliteCredentialStore,
 		shared_auth_coordinator::{
 			CodexLiveness, CodexLivenessObservation, CodexLivenessPort, SharedAuthCoordinator,
-			SharedAuthFilePort,
+			SharedAuthFilePort, StableSharedAuthRead,
 		},
 	};
 	use decodex_codex::AccountApiUsage;
@@ -6113,6 +6284,7 @@ mod tests {
 		provider: ProviderIdentity,
 		bundle: CredentialSecretBundle,
 		sequence: u64,
+		next_read_error: Option<CodexAuthProjectionError>,
 		winner_on_project: Option<CredentialSecretBundle>,
 	}
 
@@ -6186,6 +6358,7 @@ mod tests {
 						.expect("provider identity"),
 					bundle,
 					sequence: 1,
+					next_read_error: None,
 					winner_on_project: None,
 				}),
 				project_attempts: AtomicUsize::new(0),
@@ -6226,7 +6399,12 @@ mod tests {
 			&self,
 			expected: &SharedCodexAuthFileStamp,
 		) -> Result<SharedCodexAuthSnapshot, CodexAuthProjectionError> {
-			let state = self.state.lock().map_err(|_| CodexAuthProjectionError::Unavailable)?;
+			let mut state = self.state.lock().map_err(|_| CodexAuthProjectionError::Unavailable)?;
+
+			if let Some(error) = state.next_read_error.take() {
+				return Err(error);
+			}
+
 			let version = Self::version(state.sequence);
 
 			if &version.stamp != expected {
@@ -6280,6 +6458,29 @@ mod tests {
 		}
 	}
 
+	pub(crate) async fn connected_quota_fixture()
+	-> (TempDir, SqliteStore, Arc<AccountService>, AccountId, AccountId) {
+		let directory = tempfile::tempdir().expect("isolated quota fixture");
+		let root =
+			DecodexRoot::new(directory.path().canonicalize().expect("fixture path")).expect("root");
+		let store = SqliteStore::open(&root.paths()).expect("isolated store");
+		let accounts = Arc::new(
+			AccountService::new(
+				store.clone(),
+				Arc::new(SqliteCredentialStore::new(store.clone())),
+				Arc::new(UnusedCredentialRefresher),
+			)
+			.with_shared_auth_coordinator(test_coordinator(
+				Arc::new(UnmanagedSharedAuthFile),
+				CodexLiveness::Quiescent,
+			)),
+		);
+		let id = install_route_pat_account(&store, &accounts, 1).await;
+		let other = install_route_pat_account(&store, &accounts, 2).await;
+
+		(directory, store, accounts, id, other)
+	}
+
 	fn test_coordinator(
 		file: Arc<dyn SharedAuthFilePort>,
 		liveness: CodexLiveness,
@@ -6292,6 +6493,50 @@ mod tests {
 		liveness: Arc<dyn CodexLivenessPort>,
 	) -> Arc<SharedAuthCoordinator> {
 		Arc::new(SharedAuthCoordinator::with_ports(liveness, file))
+	}
+
+	#[test]
+	fn only_successful_exact_readbacks_count_toward_a_stable_shared_sign_in() {
+		let file = Arc::new(RefreshRaceSharedAuthFile::new("pat-provider-1", route_pat_bundle(1)));
+		let auth = test_coordinator(file.clone(), CodexLiveness::Quiescent);
+
+		file.state.lock().unwrap().next_read_error = Some(CodexAuthProjectionError::SourceChanged);
+
+		assert!(auth.read_current_exact().is_err());
+		assert!(matches!(auth.read_current_stable(), StableSharedAuthRead::Waiting));
+
+		file.state.lock().unwrap().sequence += 1;
+
+		assert!(auth.read_current_exact().is_ok());
+		assert!(matches!(auth.read_current_stable(), StableSharedAuthRead::Ready(_)));
+
+		// A later external change still needs two matching observations.
+		file.state.lock().unwrap().sequence += 1;
+
+		assert!(matches!(auth.read_current_stable(), StableSharedAuthRead::Waiting));
+		assert!(matches!(auth.read_current_stable(), StableSharedAuthRead::Ready(_)));
+	}
+
+	#[test]
+	fn quota_source_requires_the_same_account_and_user_in_both_oauth_tokens() {
+		let token = |account: &str, user: &str| {
+			let payload = URL_SAFE_NO_PAD.encode(
+				serde_json::json!({
+					"https://api.openai.com/auth": {"chatgpt_account_id":account, "chatgpt_user_id":user}
+				})
+				.to_string(),
+			);
+
+			format!("header.{payload}.signature")
+		};
+		let id = token("workspace", "user");
+		let matches = |access: &str| super::quota_users_match("workspace", Some(&id), access);
+
+		assert!(matches(&token("workspace", "user")));
+		assert!(!matches(&token("workspace", "other")));
+		assert!(!matches(&token("other", "user")));
+		assert!(!matches("opaque"));
+		assert!(!super::quota_users_match("workspace", None, &id));
 	}
 
 	#[test]
@@ -6507,6 +6752,7 @@ mod tests {
 		let imported = imported("reauth-provider", "new-access", 3_000_000);
 		let target = account_service::reauthentication_target(
 			&current,
+			&shared_bundle("reauth-provider", "old-access", 2_000_000),
 			&account_id,
 			&operation_id,
 			&imported,
@@ -6537,6 +6783,7 @@ mod tests {
 		assert!(matches!(
 			account_service::reauthentication_target(
 				&current,
+				&shared_bundle("expected-provider", "old-access", 2_000_000),
 				&account_id,
 				&operation_id,
 				&mismatched
@@ -6824,7 +7071,7 @@ mod tests {
 		format!("header.{payload}.signature")
 	}
 
-	fn owner_private_shared_codex_auth(
+	fn owner_private_login_auth(
 		provider_account_id: &str,
 		email: &str,
 	) -> (tempfile::TempDir, String) {
@@ -6842,6 +7089,11 @@ mod tests {
 				"access_token": access_token,
 				"refresh_token": "device-login-refresh",
 				"account_id": provider_account_id,
+				"login_owner_id": "device-login",
+				"oauth_provenance": {
+					"issuer": "https://auth.openai.com",
+					"client_id": decodex_account_login::OAUTH_CLIENT_ID,
+				},
 			},
 			"last_refresh": null,
 		});
@@ -7234,7 +7486,7 @@ mod tests {
 		let current = binding("shared-provider-account", 7);
 		let selected = account_service::matching_shared_refresh(
 			&current,
-			&current_bundle(),
+			&shared_bundle("shared-provider-account", "old-access", 2_000_000),
 			OBSERVED_AT_MICROS,
 			Ok(imported("shared-provider-account", "shared-access", 3_000_000)),
 		)
@@ -7551,7 +7803,12 @@ mod tests {
 					),
 					"access_token": format!("header.{access_payload}.signature"),
 					"refresh_token": "verified-refresh",
-					"account_id": "old-provider-account"
+					"account_id": "old-provider-account",
+					"login_owner_id": "verified-login",
+					"oauth_provenance": {
+						"issuer": "https://auth.openai.com",
+						"client_id": decodex_account_login::OAUTH_CLIENT_ID,
+					}
 				},
 				"last_refresh": null
 			}))
@@ -7756,6 +8013,28 @@ mod tests {
 				assert_eq!(shared.project_attempts.load(Ordering::Relaxed), 1);
 				assert!(deferred_switch::pending_switch_at(&fd, &owner).is_none());
 				assert_eq!(shared.state.lock().unwrap().bundle.access_token(), "synthetic-pat-2");
+				assert!(matches!(
+					service.codex_auth_projection().await,
+					super::CodexAuthProjectionInspection::Current { account_id, .. }
+						if account_id == target
+				));
+
+				// The target can already be current after a native app exits.
+				let request = IdempotencyKey::new("deferred-2").unwrap();
+
+				service.store_deferred_switch(&fd, &owner, &request, &target).await.unwrap();
+
+				shared.state.lock().unwrap().sequence += 1;
+
+				service.poll_deferred_switch_at(&fd, &owner).await.unwrap();
+
+				assert_eq!(shared.project_attempts.load(Ordering::Relaxed), 1);
+				assert!(deferred_switch::pending_switch_at(&fd, &owner).is_none());
+				assert!(matches!(
+					service.codex_auth_projection().await,
+					super::CodexAuthProjectionInspection::Current { account_id, .. }
+						if account_id == target
+				));
 			}
 		}
 	}
@@ -7829,9 +8108,7 @@ mod tests {
 		};
 
 		assert!(matches!(
-			service
-				.codex_switch_source(target, account.credential.as_ref().unwrap(), unknown)
-				.await,
+			service.codex_switch_source(unknown).await,
 			Err(AccountLifecycleError::AuthSourceAccountUnknown)
 		));
 	}
@@ -7927,6 +8204,19 @@ mod tests {
 		expiry: i64,
 		provider_id: &str,
 	) -> ObservationFixture {
+		observation_service_with_bundle(
+			refresh,
+			provider_id,
+			shared_bundle(provider_id, "expired-access", expiry),
+		)
+		.await
+	}
+
+	async fn observation_service_with_bundle(
+		refresh: Result<CredentialRefreshResult, CredentialRefreshError>,
+		provider_id: &str,
+		bundle: CredentialSecretBundle,
+	) -> ObservationFixture {
 		let directory = tempfile::tempdir().expect("temporary product root");
 		let root = DecodexRoot::new(fs::canonicalize(directory.path()).expect("canonical root"))
 			.expect("typed product root");
@@ -7939,7 +8229,6 @@ mod tests {
 			.expect("provider identity");
 		let enrollment_id = AccountOperationId::new("22000000-0000-4000-8000-000000000041")
 			.expect("enrollment identity");
-		let bundle = shared_bundle(provider.account_id(), "expired-access", expiry);
 		let binding = bundle
 			.binding_for(
 				&account_id,
@@ -9392,7 +9681,7 @@ mod tests {
 			},
 		};
 		let (_source_directory, source_descriptor) =
-			owner_private_shared_codex_auth("device-login-provider", "device-login@example.test");
+			owner_private_login_auth("device-login-provider", "device-login@example.test");
 		let response = service
 			.enroll_from_credential_file_command(
 				lease,
@@ -9503,7 +9792,7 @@ mod tests {
 			},
 		};
 		let (_source_directory, source_descriptor) =
-			owner_private_shared_codex_auth(provider.account_id(), "duplicate@example.test");
+			owner_private_login_auth(provider.account_id(), "duplicate@example.test");
 		let response = service
 			.enroll_from_credential_file_command(
 				lease,
@@ -9674,7 +9963,7 @@ mod tests {
 			},
 		};
 		let (_restore_source, restore_descriptor) =
-			owner_private_shared_codex_auth(provider.account_id(), "restored@example.test");
+			owner_private_login_auth(provider.account_id(), "restored@example.test");
 		let restored = service
 			.enroll_from_credential_file_command(
 				restore_lease,
@@ -9809,7 +10098,7 @@ mod tests {
 			},
 		};
 		let (_initial_source, initial_descriptor) =
-			owner_private_shared_codex_auth(provider.account_id(), "initial@example.test");
+			owner_private_login_auth(provider.account_id(), "initial@example.test");
 		let initial = service
 			.enroll_from_credential_file_command(
 				enrollment_lease,

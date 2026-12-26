@@ -93,6 +93,7 @@ impl Controller {
 		if !self.begin("Starting sign-in…", existing.map(|row| &row.account_id)) {
 			return;
 		}
+		let enrolling = existing.is_none();
 		let profile = self.profile.get();
 		self.run(async move {
 			let client = AccountLoginController::new(profile.clone());
@@ -113,7 +114,10 @@ impl Controller {
 							Tone::Warning,
 						_ => Tone::Error,
 					};
-					self.finish(Some(Feedback::new(tone, account_login_status_label(&status))));
+					self.finish(Some(Feedback::new(
+						tone,
+						account_login_status_label(&status, enrolling),
+					)));
 					return;
 				}
 				let session = status.session_id.clone();
@@ -130,7 +134,7 @@ impl Controller {
 						if s.cancelling {
 							"Cancelling sign-in…".into()
 						} else {
-							account_login_status_label(&status)
+							account_login_status_label(&status, enrolling)
 						},
 					));
 					s.login = Some(status);
@@ -151,7 +155,7 @@ impl Controller {
 	}
 }
 
-fn account_login_status_label(status: &AccountLoginStatus) -> String {
+fn account_login_status_label(status: &AccountLoginStatus, enrolling: bool) -> String {
 	match status.state {
 		AccountLoginState::OpeningBrowser => "Opening browser…".into(),
 		AccountLoginState::RequestingCode => "Requesting sign-in code…".into(),
@@ -160,13 +164,16 @@ fn account_login_status_label(status: &AccountLoginStatus) -> String {
 		AccountLoginState::Completed => "Signed in.".into(),
 		AccountLoginState::Failed => status.failure.map_or_else(
 			|| "Could not sign in. Try again.".into(),
-			|failure| account_login_failure_message(failure).into(),
+			|failure| account_login_failure_message(failure, enrolling).into(),
 		),
 		AccountLoginState::Cancelled => "Sign-in cancelled.".into(),
 	}
 }
 
-fn account_login_failure_message(failure: decodex_protocol::AccountLoginFailure) -> &'static str {
+fn account_login_failure_message(
+	failure: decodex_protocol::AccountLoginFailure,
+	enrolling: bool,
+) -> &'static str {
 	match failure {
 		decodex_protocol::AccountLoginFailure::LoginFailed => "Sign-in failed. Try again.",
 		decodex_protocol::AccountLoginFailure::DeviceAuthorizationRejected =>
@@ -189,6 +196,10 @@ fn account_login_failure_message(failure: decodex_protocol::AccountLoginFailure)
 			"Account already added. Choose another account on the sign-in page.",
 		decodex_protocol::AccountLoginFailure::OutcomeUnknown =>
 			"Sign-in unconfirmed. Check Accounts before retrying.",
+		decodex_protocol::AccountLoginFailure::BrowserPortUnavailable if enrolling =>
+			"Browser sign-in needs port 1455. Choose Device code or try again later.",
+		decodex_protocol::AccountLoginFailure::BrowserPortUnavailable =>
+			"Browser sign-in needs port 1455. Close the app using it and try again.",
 		decodex_protocol::AccountLoginFailure::Busy => "Finish or cancel the current sign-in.",
 	}
 }
@@ -260,6 +271,15 @@ fn account_readiness_label(readiness: AccountLifecycleReadinessDto) -> &'static 
 mod tests {
 	use super::*;
 	use decodex_protocol::{AccountQuotaStateDto, AccountQuotaWindowDto};
+
+	#[test]
+	fn port_conflict_offers_device_code_only_when_adding_an_account() {
+		let failure = decodex_protocol::AccountLoginFailure::BrowserPortUnavailable;
+
+		assert!(account_login_failure_message(failure, true).contains("Device code"));
+		assert!(!account_login_failure_message(failure, false).contains("Device code"));
+		assert!(account_login_failure_message(failure, false).contains("1455"));
+	}
 
 	#[test]
 	fn browser_and_device_enrollment_create_separate_service_owned_sessions() {

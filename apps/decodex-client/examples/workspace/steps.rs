@@ -1,5 +1,7 @@
 //! Public projection fixtures. These rows never invoke a tool or a provider.
-use decodex_protocol::{AgentActivityDetailResult, AgentActivityDto, AgentTimelineContent};
+use decodex_protocol::{
+	AgentActivityAction, AgentActivityDetailResult, AgentActivityDto, AgentTimelineContent,
+};
 pub(super) fn metrics(saved: &mut [AgentTimelineContent], time: i64) {
 	for (i, item) in saved.iter_mut().rev().enumerate() {
 		if let AgentTimelineContent::TurnBoundary {
@@ -36,11 +38,18 @@ pub(super) fn metrics(saved: &mut [AgentTimelineContent], time: i64) {
 		}
 	}
 }
-fn operation(turn: &str, key: &str, label: String, duration: u64) -> AgentTimelineContent {
+fn operation(
+	turn: &str,
+	key: &str,
+	label: String,
+	action: AgentActivityAction,
+	duration: u64,
+) -> AgentTimelineContent {
 	let mut entry = super::item(turn, "commandExecution", "");
 	if let AgentTimelineContent::Item { item_id, activity, .. } = &mut entry {
 		*item_id = format!("{turn}-{key}");
 		*activity = Some(AgentActivityDto {
+			action: Some(action),
 			turn_id: turn.into(),
 			item_id: item_id.clone(),
 			label,
@@ -63,7 +72,13 @@ pub(super) fn review(
 	turn: &str,
 	step: decodex_protocol::AgentReviewActivity,
 ) -> AgentTimelineContent {
-	let mut item = operation(turn, "review", "Read review instructions".into(), 12);
+	let mut item = operation(
+		turn,
+		"review",
+		"Read review instructions".into(),
+		AgentActivityAction::Read(None),
+		12,
+	);
 	if let AgentTimelineContent::Item { activity: Some(activity), .. } = &mut item {
 		activity.review = Some(step);
 		activity.retained_output_lines = Some(1);
@@ -79,6 +94,7 @@ pub(super) fn exchanges() -> impl Iterator<Item = AgentTimelineContent> {
 			{
 				*item_id = format!("viewpoint-{}", i + 1);
 				*activity = Some(AgentActivityDto {
+					action: None,
 					turn_id: "turn-live".into(),
 					item_id: item_id.clone(),
 					label: "Subagent".into(),
@@ -121,11 +137,35 @@ pub(super) fn sample(
 		*phase = Some("commentary".into());
 	}
 	[
-		operation(turn, "table", format!("Read {source}"), 32),
-		operation(turn, "locations", format!("Read {index}"), 8),
+		operation(
+			turn,
+			"table",
+			format!("Read {source}"),
+			AgentActivityAction::Read(Some(source.into())),
+			32,
+		),
+		operation(
+			turn,
+			"locations",
+			format!("Read {index}"),
+			AgentActivityAction::Read(Some(index.into())),
+			8,
+		),
 		note,
-		operation(turn, "files", "Listed files in notes".into(), 44),
-		operation(turn, "search", "Searched in notes".into(), 1060),
+		operation(
+			turn,
+			"files",
+			"Listed files in notes".into(),
+			AgentActivityAction::ListFiles(Some("notes".into())),
+			44,
+		),
+		operation(
+			turn,
+			"search",
+			"Searched in notes".into(),
+			AgentActivityAction::Search(Some("notes".into())),
+			1060,
+		),
 	]
 }
 

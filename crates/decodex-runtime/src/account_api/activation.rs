@@ -364,7 +364,9 @@ mod tests {
 
 	#[tokio::test]
 	async fn production_client_never_redirects_or_replays_activation() {
-		for status in ["307 Temporary Redirect", "503 Service Unavailable"] {
+		for status in
+			["307 Temporary Redirect", "308 Permanent Redirect", "503 Service Unavailable"]
+		{
 			let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("backend");
 			let address = listener.local_addr().expect("address");
 			let server = tokio::spawn(async move {

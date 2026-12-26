@@ -34,7 +34,8 @@ async fn off_page_references_share_one_native_read_and_keep_exact_media_indices(
 			assert_eq!(request["method"], "thread/items/read");
 			assert_eq!(
 				request["params"],
-				serde_json::json!({"threadId":"thread","turnId":"old-turn","itemIds":["image","message"]})
+				serde_json::json!({"threadId":"thread","turnId":"old-turn","itemIds":["image","message"],
+					"deferImages":true,"deferOutput":{"mcpToolCall":true}})
 			);
 
 			let result = serde_json::json!({"data":[

@@ -44,24 +44,14 @@ impl Recent {
 			_ => return Err(ClientError::InvalidFrame),
 		}
 
-		self.bytes = self.bytes.saturating_add(items.to_string().len());
-
-		if self.bytes > MAX_FRAME_BYTES {
-			return Err(ClientError::CapacityExceeded);
-		}
-
 		let items = items.as_array().ok_or(ClientError::InvalidFrame)?;
-		let filtered: Vec<_> = items
-			.iter()
-			.filter(|item| {
-				(!self.voice || !agent::voice_handoff(item))
-					&& (!self.final_only
-						|| item["type"] != "agentMessage"
-						|| item["phase"].as_str().is_none_or(|phase| phase == "final_answer"))
-			})
-			.cloned()
-			.collect();
-		let mut next = visible(&filtered)?;
+		let filtered = items.iter().filter(|item| {
+			(!self.voice || !agent::voice_handoff(item))
+				&& (!self.final_only
+					|| item["type"] != "agentMessage"
+					|| item["phase"].as_str().is_none_or(|phase| phase == "final_answer"))
+		});
+		let mut next = visible(filtered)?;
 
 		if self.voice {
 			for message in &mut next {
@@ -77,6 +67,12 @@ impl Recent {
 			} else {
 				"\n[Native turn interrupted]"
 			});
+		}
+
+		self.bytes += next.iter().map(|message| message.text.len()).sum::<usize>();
+
+		if self.bytes > MAX_FRAME_BYTES {
+			return Err(ClientError::CapacityExceeded);
 		}
 
 		next.reverse();
@@ -185,7 +181,7 @@ fn finish(exchanges: Vec<Exchange>, latest_turn: Option<String>) -> Result<Histo
 	Ok(History { exchanges, latest_turn })
 }
 
-fn visible(items: &[Value]) -> Result<Vec<Message>, ClientError> {
+fn visible<'a>(items: impl IntoIterator<Item = &'a Value>) -> Result<Vec<Message>, ClientError> {
 	let mut messages = Vec::new();
 
 	for item in items {
@@ -253,6 +249,16 @@ async fn read_inner(
 				return Err(ClientError::InvalidFrame);
 			}
 
+			// Migration can finish between the metadata read and the legacy read.
+			if let Some(mode) = history["thread"].get("historyMode") {
+				if mode == "paginated" {
+					return read_pages(client, thread, recent).await;
+				}
+				if mode != "legacy" {
+					return Err(ClientError::InvalidFrame);
+				}
+			}
+
 			let turns = history["thread"]["turns"].as_array().ok_or(ClientError::InvalidFrame)?;
 
 			for turn in turns.iter().rev().take(64) {
@@ -279,9 +285,17 @@ async fn read_pages(
 ) -> Result<History, ClientError> {
 	let mut cursor: Option<String> = None;
 	let mut cursors = HashSet::new();
+	let mut item_pages = client.thread_message_items(thread, true);
 
 	for _ in 0..8 {
-		let page=client.request("thread/turns/list",serde_json::json!({"threadId":thread,"cursor":cursor,"limit":8,"sortDirection":"desc","itemsView":"notLoaded"})).await?;
+		let page = client
+			.request(
+				"thread/turns/list",
+				serde_json::json!({
+					"threadId":thread, "cursor":cursor, "limit":8, "sortDirection":"desc", "itemsView":"notLoaded"
+				}),
+			)
+			.await?;
 		let turns = page["data"].as_array().ok_or(ClientError::InvalidFrame)?;
 
 		if turns.len() > 8 {
@@ -289,7 +303,7 @@ async fn read_pages(
 		}
 
 		for turn in turns {
-			let items = client.thread_read_turn_items(thread, turn_id(turn)?).await?;
+			let items = item_pages.read_turn(turn_id(turn)?).await?;
 
 			if recent.push(turn, &items)? {
 				return recent.finish();
@@ -297,7 +311,11 @@ async fn read_pages(
 		}
 
 		match page.get("nextCursor").ok_or(ClientError::InvalidFrame)? {
-			Value::Null => return recent.finish(),
+			Value::Null => {
+				item_pages.finish()?;
+
+				return recent.finish();
+			},
 			Value::String(next)
 				if !next.is_empty() && next.len() <= 4_096 && cursors.insert(next.clone()) =>
 				cursor = Some(next.clone()),

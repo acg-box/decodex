@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
+use decodex_account_login::OAUTH_CLIENT_ID;
 use decodex_core::{
 	AccountId, AccountOperationId, AccountProvider, CredentialBinding, CredentialFingerprint,
 	CredentialStoreSchemaVersion, CredentialVersion, ProviderIdentity,
@@ -65,9 +66,42 @@ pub trait HostCredentialStore: Send + Sync {
 	) -> Result<(), CredentialStoreError>;
 }
 
+/// Codex keeps these fields across token rotation. Older grants have neither.
+/// An absent provenance must stay absent even if the token names a known issuer.
+#[derive(Clone, Default, Eq, PartialEq, Deserialize, Serialize, Zeroize, ZeroizeOnDrop)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NativeLogin {
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub(crate) oauth_provenance: Option<OAuthProvenance>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub(crate) login_owner_id: Option<String>,
+}
+impl NativeLogin {
+	fn is_empty(&self) -> bool {
+		self.oauth_provenance.is_none() && self.login_owner_id.is_none()
+	}
+
+	pub(crate) fn supported(&self) -> bool {
+		self.oauth_provenance.as_ref().is_none_or(|source| {
+			source.issuer == "https://auth.openai.com" && source.client_id == OAUTH_CLIENT_ID
+		}) && self
+			.login_owner_id
+			.as_ref()
+			.is_none_or(|id| !id.is_empty() && id.len() <= 512 && !id.chars().any(char::is_control))
+	}
+}
+
+#[derive(Clone, Eq, PartialEq, Deserialize, Serialize, Zeroize, ZeroizeOnDrop)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct OAuthProvenance {
+	issuer: String,
+	client_id: String,
+}
+
 /// Secret bundle kept only in the host credential store and short-lived daemon memory.
 #[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct CredentialSecretBundle {
+	pub(crate) native_login: NativeLogin,
 	access_token: String,
 	refresh_token: Option<String>,
 	id_token: Option<String>,
@@ -89,6 +123,7 @@ impl CredentialSecretBundle {
 		access_token_expires_at_unix_micros: i64,
 	) -> Result<Self, CredentialStoreError> {
 		let bundle = Self {
+			native_login: NativeLogin::default(),
 			access_token,
 			refresh_token: Some(refresh_token),
 			id_token,
@@ -134,6 +169,7 @@ impl CredentialSecretBundle {
 		}
 
 		Ok(Self {
+			native_login: NativeLogin::default(),
 			access_token,
 			refresh_token: None,
 			id_token: None,
@@ -248,6 +284,7 @@ impl StoredCredential {
 				token_type: String::new(),
 				access_token_expires_at_unix_micros: None,
 				personal_access_token_user_id: None,
+				native_login: NativeLogin::default(),
 			},
 		)
 	}
@@ -281,6 +318,9 @@ struct PersistedCredential {
 	access_token_expires_at_unix_micros: Option<i64>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	personal_access_token_user_id: Option<String>,
+	// Keep the encoded bytes and fingerprints of existing vault entries unchanged.
+	#[serde(default, skip_serializing_if = "NativeLogin::is_empty")]
+	native_login: NativeLogin,
 }
 impl PersistedCredential {
 	fn new(
@@ -309,6 +349,7 @@ impl PersistedCredential {
 			token_type: mem::take(&mut bundle.token_type),
 			access_token_expires_at_unix_micros: bundle.access_token_expires_at_unix_micros,
 			personal_access_token_user_id: bundle.personal_access_token_user_id.take(),
+			native_login: mem::take(&mut bundle.native_login),
 		}
 	}
 
@@ -340,7 +381,8 @@ impl PersistedCredential {
 
 	fn into_bundle(mut self) -> Result<CredentialSecretBundle, CredentialStoreError> {
 		if self.schema_version == CredentialStoreSchemaVersion::V2.get() {
-			if self.refresh_token.is_some()
+			if !self.native_login.is_empty()
+				|| self.refresh_token.is_some()
 				|| self.id_token.is_some()
 				|| self.access_token_expires_at_unix_micros.is_some()
 				|| self.token_type != "bearer"
@@ -359,11 +401,12 @@ impl PersistedCredential {
 		}
 		if self.schema_version != CredentialStoreSchemaVersion::V1.get()
 			|| self.personal_access_token_user_id.is_some()
+			|| !self.native_login.supported()
 		{
 			return Err(CredentialStoreError::CorruptBundle);
 		}
 
-		CredentialSecretBundle::chatgpt(
+		let mut bundle = CredentialSecretBundle::chatgpt(
 			mem::take(&mut self.access_token),
 			self.refresh_token.take().ok_or(CredentialStoreError::CorruptBundle)?,
 			self.id_token.take(),
@@ -371,7 +414,11 @@ impl PersistedCredential {
 			mem::take(&mut self.provider_email),
 			mem::take(&mut self.token_type),
 			self.access_token_expires_at_unix_micros.ok_or(CredentialStoreError::CorruptBundle)?,
-		)
+		)?;
+
+		bundle.native_login = mem::take(&mut self.native_login);
+
+		Ok(bundle)
 	}
 
 	fn account_id(&self) -> Result<AccountId, CredentialStoreError> {
@@ -565,6 +612,32 @@ mod personal_access_token_tests {
 		assert!(!bundle.is_personal_access_token());
 		assert_eq!(bundle.refresh_token(), Some("synthetic-refresh"));
 		assert_eq!(bundle.access_token_expires_at_unix_micros(), Some(100));
+	}
+
+	#[test]
+	fn native_login_round_trips_without_accepting_another_refresh_authority() {
+		let mut record: serde_json::Value = serde_json::from_slice(OAUTH_RECORD).unwrap();
+
+		record["native_login"] = serde_json::json!({
+			"login_owner_id": "native-grant",
+			"oauth_provenance": {
+				"issuer": "https://auth.openai.com",
+				"client_id": decodex_account_login::OAUTH_CLIENT_ID,
+			}
+		});
+
+		let (decoded, _) = host_credentials::decode(serde_json::to_vec(&record).unwrap()).unwrap();
+		let encoded = host_credentials::encode(&decoded).unwrap();
+		let (restored, _) = host_credentials::decode(encoded.to_vec()).unwrap();
+		let bundle = restored.into_bundle().unwrap();
+
+		assert_eq!(serde_json::to_value(&bundle.native_login).unwrap(), record["native_login"]);
+
+		record["native_login"]["oauth_provenance"]["issuer"] = "https://other.example".into();
+
+		let (foreign, _) = host_credentials::decode(serde_json::to_vec(&record).unwrap()).unwrap();
+
+		assert!(foreign.into_bundle().is_err());
 	}
 
 	#[test]

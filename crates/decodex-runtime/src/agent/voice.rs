@@ -252,10 +252,7 @@ impl AgentCoordinator {
 		};
 
 		if !self.loaded_threads.contains(&thread) {
-			let mut params = self.resume_observer_params(&thread, false).await?;
-
-			params["config"]["features.realtime_conversation"] = serde_json::json!(true);
-
+			let params = self.resume_observer_params(&thread, false).await?;
 			let resumed = match self.client.thread_resume(params).await {
 				Ok(resumed) => resumed,
 				Err(error) => {

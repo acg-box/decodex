@@ -1,11 +1,12 @@
 use std::slice;
 
-use tokio::io;
-#[cfg(test)] use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::{
 	agent::timeline,
-	agent_message_history::{self, AppServerClient, Exchange, Recent, Value, excerpts},
+	agent_message_history::{
+		self, AppServerClient, Exchange, MAX_FRAME_BYTES, Recent, Value, excerpts,
+	},
 };
 
 fn render(exchanges: &[Exchange]) -> String {
@@ -112,102 +113,156 @@ fn voice_history_skips_internal_handoff_but_keeps_native_task_output_and_anchor(
 	assert!(!rendered.contains("User:"));
 }
 
-#[tokio::test]
-async fn native_turn_and_item_pages_are_joined_without_model_requests() {
-	let (local, remote) = io::duplex(16_384);
-	let (read, write) = io::split(local);
-	let (client, _events) = AppServerClient::from_io(read, write);
+fn serve(replies: Vec<(&'static str, Value)>) -> (AppServerClient, JoinHandle<Vec<Value>>) {
+	let (incoming, frames) = mpsc::channel(8);
+	let (outgoing, mut writes) = mpsc::channel(8);
+	let (client, _events) = AppServerClient::from_framed(1, frames, outgoing).unwrap();
 	let server = tokio::spawn(async move {
-		let replies = [
-			(
-				"thread/read",
-				serde_json::json!({"thread":{"id":"source","historyMode":"paginated"}}),
-			),
-			("thread/turns/list", serde_json::json!({"data":[],"nextCursor":"older"})),
-			(
-				"thread/turns/list",
-				serde_json::json!({"data":[{"id":"turn","status":"completed"}],"nextCursor":null}),
-			),
-			(
-				"thread/items/list",
-				serde_json::json!({"data":[{"turnId":"turn","item":{"id":"user","type":"userMessage","content":[{"type":"text","text":"Keep the current goal"}]}}],"nextCursor":"more"}),
-			),
-			(
-				"thread/items/list",
-				serde_json::json!({"data":[{"turnId":"turn","item":{"id":"answer","type":"agentMessage","text":"Tested; not deployed"}}],"nextCursor":null}),
-			),
-		];
-		let (read, mut write) = io::split(remote);
-		let mut lines = BufReader::new(read).lines();
+		let mut requests = Vec::new();
 
-		for (index, (method, result)) in replies.into_iter().enumerate() {
-			let request: Value =
-				serde_json::from_str(&lines.next_line().await.expect("read").expect("request"))
-					.expect("JSON");
+		for (method, result) in replies {
+			let request = writes.recv().await.expect("history request");
 
 			assert_eq!(request["method"], method);
 			assert_eq!(request["params"]["threadId"], "source");
 
-			if index == 2 {
-				assert_eq!(request["params"]["cursor"], "older");
-			}
-			if index == 4 {
-				assert_eq!(request["params"]["cursor"], "more");
+			if method == "thread/items/list" {
+				assert!(request["params"].get("turnId").is_none());
+				assert_eq!(request["params"]["sortDirection"], "desc");
+				assert_eq!(request["params"]["deferImages"], true);
 			}
 
-			write
-				.write_all(
-					format!("{}\n", serde_json::json!({"id":request["id"],"result":result}))
-						.as_bytes(),
-				)
+			incoming
+				.send(Ok(serde_json::json!({"id":request["id"],"result":result})))
 				.await
-				.expect("reply");
+				.unwrap();
+			requests.push(request);
 		}
+
+		requests
 	});
+
+	(client, server)
+}
+
+#[test]
+fn recent_message_budget_excludes_discarded_tool_output_and_bounds_kept_text() {
+	let mut recent = Recent { bytes: MAX_FRAME_BYTES - 4, ..Default::default() };
+	let messages = serde_json::json!([
+		{"id":"tool","type":"commandExecution","aggregatedOutput":"Ignored tool output"},
+		{"id":"answer","type":"agentMessage","text":"Done"}
+	]);
+
+	recent.push(&serde_json::json!({"id":"turn","status":"completed"}), &messages).unwrap();
+
+	assert_eq!(recent.bytes, super::MAX_FRAME_BYTES);
+	assert!(matches!(
+		recent.push(&serde_json::json!({"id":"more","status":"completed"}), &messages),
+		Err(super::ClientError::CapacityExceeded)
+	));
+}
+
+#[tokio::test]
+async fn recent_messages_keep_steering_and_turn_status_across_pages_and_migration() {
+	let (client, server) = serve(vec![
+		("thread/read", serde_json::json!({"thread":{"id":"source","historyMode":"legacy"}})),
+		(
+			"thread/read",
+			serde_json::json!({"thread":{"id":"source","historyMode":"paginated","turns":[]}}),
+		),
+		(
+			"thread/turns/list",
+			serde_json::json!({"data":[
+			{"id":"empty","status":"completed","itemsView":"notLoaded","items":[]},
+			{"id":"latest","status":"failed","itemsView":"notLoaded","items":[]}
+		],"nextCursor":"older"}),
+		),
+		(
+			"thread/items/list",
+			serde_json::json!({"data":[
+			{"turnId":"latest","item":{"id":"steer","type":"userMessage","clientId":"client-1","content":[{"type":"text","text":"Keep the same date."}]}}
+		],"nextCursor":"more"}),
+		),
+		(
+			"thread/items/list",
+			serde_json::json!({"data":[
+			{"turnId":"latest","item":{"id":"user","type":"userMessage","content":[{"type":"text","text":"Use this venue."},{"type":"image","imageRef":{"turnId":"latest","itemId":"user","index":1}}]}},
+			{"turnId":"prior","item":{"id":"answer","type":"agentMessage","text":"Sent the list."}},
+			{"turnId":"prior","item":{"id":"user","type":"userMessage","content":[{"type":"text","text":"Find venues."}]}}
+		],"nextCursor":null}),
+		),
+		(
+			"thread/turns/list",
+			serde_json::json!({"data":[{"id":"prior","status":"completed"}],"nextCursor":null}),
+		),
+	]);
 	let prepared = super::read(&client, "source", false).await.expect("complete native pages");
+	let requests = server.await.unwrap();
 
-	assert_eq!(prepared.latest_turn.as_deref(), Some("turn"));
-	assert!(render(&prepared.exchanges).contains("Keep the current goal"));
-	assert!(render(&prepared.exchanges).contains("Tested; not deployed"));
+	assert_eq!(requests[1]["params"]["includeTurns"], true);
+	assert_eq!(requests[4]["params"]["cursor"], "more");
+	assert_eq!(requests[5]["params"]["cursor"], "older");
+	assert_eq!(prepared.latest_turn.as_deref(), Some("empty"));
+	assert_eq!(
+		render(&prepared.exchanges),
+		"User: Find venues.\n\nAssistant: Sent the list.\n\nPending user request: Use this venue.\n[Image attachment]\n[Native turn failed]\n\nKeep the same date."
+	);
+}
 
-	server.await.expect("fixture");
+#[tokio::test]
+async fn title_reads_eight_complete_exchanges_without_fetching_older_pages() {
+	let mut turns = Vec::new();
+	let mut data = Vec::new();
+
+	for n in (1..=8).rev() {
+		let id = format!("turn-{n}");
+
+		turns.push(
+			serde_json::json!({"id":id,"status":"completed","items":[],"itemsView":"notLoaded"}),
+		);
+		data.push(serde_json::json!({"turnId":id,"item":{"id":"answer","type":"agentMessage","text":format!("Answer {n}"),"phase":"final_answer"}}));
+
+		if n == 1 {
+			data.push(serde_json::json!({"turnId":id,"item":{"id":"intermediate","type":"agentMessage","text":"PRIVATE_INTERMEDIATE_TEXT","phase":"commentary"}}));
+			data.push(serde_json::json!({"turnId":id,"item":{"id":"steer","type":"userMessage","content":[{"type":"text","text":"Include the map."}]}}));
+		}
+
+		data.push(serde_json::json!({"turnId":id,"item":{"id":"prompt","type":"userMessage","content":[{"type":"text","text":format!("Request {n}")}]}}));
+	}
+
+	data.push(serde_json::json!({"turnId":"older","item":{"id":"answer","type":"agentMessage","text":"PRIVATE_OLDER_ANSWER"}}));
+
+	let tail = data.split_off(16);
+	let (client, server) = serve(vec![
+		("thread/read", serde_json::json!({"thread":{"id":"source","historyMode":"paginated"}})),
+		("thread/turns/list", serde_json::json!({"data":turns,"nextCursor":"older-turns"})),
+		("thread/items/list", serde_json::json!({"data":data,"nextCursor":"continue"})),
+		("thread/items/list", serde_json::json!({"data":tail,"nextCursor":"older-items"})),
+	]);
+	let history = super::read_for_title(&client, "source").await.unwrap();
+	let requests = server.await.unwrap();
+
+	assert_eq!(requests[1]["params"]["itemsView"], "notLoaded");
+	assert_eq!(history.exchanges.len(), 8);
+	assert_eq!(history.exchanges[0].user, "Request 1\n\nInclude the map.");
+	assert_eq!(history.exchanges[7].assistant, "Answer 8");
+	assert!(!render(&history.exchanges).contains("PRIVATE_"));
 }
 
 #[tokio::test]
 async fn assistant_history_after_voice_keeps_public_exchange_without_internal_delegation() {
-	let (local, remote) = io::duplex(16_384);
-	let (read, write) = io::split(local);
-	let (client, _events) = AppServerClient::from_io(read, write);
-	let server = tokio::spawn(async move {
-		let (read, mut write) = io::split(remote);
-		let mut lines = BufReader::new(read).lines();
-
-		for (method, result) in [
-			("thread/read", serde_json::json!({"thread":{"id":"source","historyMode":"legacy"}})),
-			(
-				"thread/read",
-				serde_json::json!({"thread":{"id":"source","turns":[{"id":"voice-task","status":"completed","items":[
-					{"type":"userMessage","content":[{"type":"text","text":"Keep the current instructions"}]},
-					{"type":"userMessage","content":[{"type":"text","text":"<realtime_delegation><input>PRIVATE_INTERNAL_HANDOFF</input></realtime_delegation>"}]},
-					{"type":"agentMessage","phase":"commentary","text":"PRIVATE_INTERMEDIATE_TEXT"},
-					{"type":"agentMessage","phase":"final_answer","text":"Verified public result"}
-				]}]}}),
-			),
-		] {
-			let request: Value =
-				serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-
-			assert_eq!(request["method"], method);
-
-			write
-				.write_all(
-					format!("{}\n", serde_json::json!({"id":request["id"],"result":result}))
-						.as_bytes(),
-				)
-				.await
-				.unwrap();
-		}
-	});
+	let (client, server) = serve(vec![
+		("thread/read", serde_json::json!({"thread":{"id":"source","historyMode":"legacy"}})),
+		(
+			"thread/read",
+			serde_json::json!({"thread":{"id":"source","turns":[{"id":"voice-task","status":"completed","items":[
+				{"type":"userMessage","content":[{"type":"text","text":"Keep the current instructions"}]},
+				{"type":"userMessage","content":[{"type":"text","text":"<realtime_delegation><input>PRIVATE_INTERNAL_HANDOFF</input></realtime_delegation>"}]},
+				{"type":"agentMessage","phase":"commentary","text":"PRIVATE_INTERMEDIATE_TEXT"},
+				{"type":"agentMessage","phase":"final_answer","text":"Verified public result"}
+			]}]}}),
+		),
+	]);
 	let prepared = agent_message_history::read_for_assistant(&client, "source").await.unwrap();
 	let text = render(&prepared.exchanges);
 

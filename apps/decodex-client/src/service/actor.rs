@@ -54,7 +54,11 @@ pub(super) async fn run(
 					if snapshot.as_ref() != Some(&next) || force {
 						// On this single-thread runtime new reads cannot run until we yield.
 						// Discard the old live paint before making the new binding visible.
-						bind(&mut view, &client, &events, Some(&next), selected.as_ref(), force);
+						if force || view.as_ref().zip(snapshot.as_ref())
+							.is_none_or(|(view, previous)| view.source.changed(previous, &next))
+						{
+							bind(&mut view, &client, &events, Some(&next), selected.as_ref(), force);
+						}
 						events.publish(Event::Snapshot(Box::new(next.clone())));
 						snapshot = Some(next);
 					}
@@ -153,15 +157,15 @@ fn bind(
 		Source::from_snapshot(snapshot, work, *generation)
 	});
 	match source {
-		Some(source) if view.as_ref().is_some_and(|v| v.source == source) =>
+		Some((source, active)) if view.as_ref().is_some_and(|v| v.source == source) =>
 			if let Some(v) = view {
-				v.refresh(force);
+				v.refresh(active, force);
 			},
 		_ => {
 			// Drop cancels all reads for the old runtime, including output observation.
 			*view = None;
 			events.clear_output();
-			*view = source.map(|source| View::open(source, client, events));
+			*view = source.map(|(source, active)| View::open(source, active, client, events));
 		},
 	}
 }
@@ -174,7 +178,7 @@ async fn poll_snapshot(
 	loop {
 		use SnapshotFailure::{Transport, Workspace};
 		let result = match client.query().await {
-			Ok(AgentSnapshotResult::Available(snapshot)) => Ok(snapshot),
+			Ok(AgentSnapshotResult::Available(snapshot)) => Ok(*snapshot),
 			Ok(AgentSnapshotResult::AccountQuotaRecovery(reason)) =>
 				Err(Workspace(WorkspaceIssue::Quota(reason))),
 			Ok(AgentSnapshotResult::Unavailable) => Err(Workspace(WorkspaceIssue::Unavailable)),

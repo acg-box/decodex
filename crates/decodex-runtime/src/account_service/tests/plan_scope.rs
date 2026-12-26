@@ -473,7 +473,7 @@ async fn device_login_and_reauthentication_follow_the_provider_across_plans() {
 	let account = account_id(1);
 	let provider = "login-account";
 	let email = "fixture@example.invalid";
-	let (_source, path) = super::owner_private_shared_codex_auth(provider, email);
+	let (_source, path) = super::owner_private_login_auth(provider, email);
 	let mut source: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
 	let set_plan = |plan: &str, source: &mut Value| {
 		source["tokens"]["id_token"] = tests::identity_token(provider, email, plan).into();

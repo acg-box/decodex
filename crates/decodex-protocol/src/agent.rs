@@ -112,6 +112,9 @@ pub enum AgentRequestResult {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AgentActivityDto {
+	/// Selected native action, absent in older receipts and for ambiguous commands.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub action: Option<AgentActivityAction>,
 	/// Retained command output lines available behind its disclosure, not discarded output.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub retained_output_lines: Option<u64>,
@@ -144,6 +147,38 @@ pub struct AgentActivityDto {
 	pub native_timestamp_ms: Option<u64>,
 	/// Provider-reported duration or elapsed native lifecycle time, when available.
 	pub duration_ms: Option<u64>,
+}
+
+/// Public action facts independent of the wording of an activity label.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "kind", content = "target", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AgentActivityAction {
+	/// Read one file, with its public basename when available.
+	Read(Option<String>),
+	/// List files, with the public directory name when available.
+	ListFiles(Option<String>),
+	/// Search files, with the public target name and no query.
+	Search(Option<String>),
+	/// A public program or script name without arbitrary arguments.
+	Command(String),
+	/// Search the web.
+	WebSearch,
+	/// Open a web page.
+	OpenPage,
+	/// Find text on a web page.
+	FindInPage,
+	/// Invoke the native browser tool.
+	Browser,
+	/// Invoke an MCP tool without an authentication challenge.
+	McpTool,
+	/// A subagent started.
+	SubagentStarted,
+	/// The parent sent a message to a subagent.
+	SubagentInteracted,
+	/// A subagent was interrupted.
+	SubagentInterrupted,
+	/// A subagent finished a turn.
+	SubagentCompleted,
 }
 
 /// A successfully read instruction from the original EGM plugin.
@@ -1259,6 +1294,10 @@ pub struct AgentSnapshotDto {
 	/// Latest confirmed assignment for a native thread. This text conveys no execution status.
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	pub assignment_previews: Box<BTreeMap<String, String>>,
+	/// Native unread revisions by visible root thread, scoped to this runtime source.
+	/// Absence can also mean unavailable. Only an explicit read-state review permits a mark.
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	pub unread_threads: Box<BTreeMap<String, String>>,
 	/// Explicit selected context references, not inferred from prose.
 	pub context_references: Box<[AgentContextReferenceDto]>,
 	/// The service is still checking its persisted connection after startup.
@@ -1279,6 +1318,18 @@ pub struct AgentSnapshotDto {
 	pub pending_events: Vec<AgentPendingEventDto>,
 }
 impl AgentSnapshotDto {
+	/// Visible root bindings that can carry a native read-state hint.
+	pub fn read_state_threads(&self) -> impl Iterator<Item = &str> {
+		self.work_items
+			.iter()
+			.filter(|work| {
+				work.parent_goal_id.is_none()
+					&& !self.side_chat_sources.contains_key(&work.id)
+					&& !self.archived_work_ids.contains(&work.id)
+			})
+			.filter_map(|work| work.codex_thread_id.as_deref())
+	}
+
 	/// Discard labels for threads removed from the current view.
 	pub fn retain_conversation_labels(&mut self) {
 		let visible = |thread: &String, _: &mut String| {
@@ -1290,6 +1341,7 @@ impl AgentSnapshotDto {
 		});
 		self.conversation_titles.retain(visible);
 		self.assignment_previews.retain(visible);
+		self.unread_threads.retain(visible);
 	}
 
 	/// Check count, text, relation, timestamp, and encoded-size bounds.
@@ -1316,6 +1368,14 @@ impl AgentSnapshotDto {
 					})
 			})
 			&& self.archived_work_ids.iter().all(|id| ids.contains(id.as_str()))
+			&& (self.unread_threads.is_empty()
+				|| (self.runtime_source.is_some() && !self.connection_initializing))
+			&& self.unread_threads.len() <= MAX_AGENT_WORK_ITEMS
+			&& self.unread_threads.iter().all(|(thread, revision)| {
+				text(revision, 512)
+					&& !revision.chars().any(char::is_control)
+					&& self.read_state_threads().any(|id| id == thread)
+			})
 			&& self.pending_questions.iter().all(|(work, q)| {
 				self.work_items.iter().any(|w| &w.id == work && w.codex_thread_id.is_some())
 					&& text(&q.id, 4096)
@@ -1395,7 +1455,7 @@ pub enum AgentAccountQuotaRecovery {
 #[serde(tag = "outcome", content = "data", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AgentSnapshotResult {
 	/// Complete data, including an empty work store.
-	Available(AgentSnapshotDto),
+	Available(Box<AgentSnapshotDto>),
 	/// The owner store or current native visibility cannot be verified.
 	Unavailable,
 	/// Review the account before the workspace can connect to Codex.
@@ -1647,7 +1707,7 @@ mod tests {
 	#[test]
 	fn agent_snapshot_roundtrip_retains_empty_available_and_explicit_capacity_failure() {
 		for value in [
-			AgentSnapshotResult::Available(AgentSnapshotDto {
+			AgentSnapshotResult::Available(Box::new(AgentSnapshotDto {
 				agents: Default::default(),
 				assistant: Default::default(),
 				guardian: Default::default(),
@@ -1657,6 +1717,7 @@ mod tests {
 				agent_slots: Default::default(),
 				conversation_titles: Default::default(),
 				assignment_previews: Default::default(),
+				unread_threads: Default::default(),
 				side_chat_sources: Default::default(),
 				context_references: Default::default(),
 				connection_initializing: false,
@@ -1666,7 +1727,7 @@ mod tests {
 				work_items: vec![],
 				dependencies: vec![],
 				pending_events: vec![],
-			}),
+			})),
 			AgentSnapshotResult::Unavailable,
 			AgentSnapshotResult::AccountQuotaRecovery(AgentAccountQuotaRecovery::Unavailable),
 			AgentSnapshotResult::AccountQuotaRecovery(AgentAccountQuotaRecovery::Exhausted),
@@ -1692,6 +1753,7 @@ mod tests {
 				agent_slots: Default::default(),
 				conversation_titles: Default::default(),
 				assignment_previews: Default::default(),
+				unread_threads: Default::default(),
 				side_chat_sources: Default::default(),
 				context_references: Default::default(),
 				connection_initializing: false,

@@ -84,7 +84,7 @@ use crate::{
 		AccountBinding, AgentProcessBridge, AppServerClient, Arc, AtomicBool, ClientError,
 		InboundFrame, JoinHandle, Ordering, ServerEvent, Value, Write, mpsc, mpsc::Receiver,
 	},
-	agent::{timeline, timeline::media},
+	agent::{timeline, timeline::media::Transfers},
 	agent_usage_estimate::{Source, SourceKey},
 };
 use decodex_core::{AccountId, ProcessGenerationId};
@@ -453,32 +453,33 @@ async fn qualify_media(client: &AppServerClient, thread_id: &str, entries: &[Age
 		offset: 0,
 		fingerprint: None,
 	};
-	let result = media::read(
-		|| {
-			let client = client.clone();
+	let result = Transfers::default()
+		.read(
+			|| {
+				let client = client.clone();
 
-			async move {
-				Some(Source {
-					client,
-					key: SourceKey {
-						history_revision: 0,
-						generation: ProcessGenerationId::new(
-							"10000000-0000-4000-8000-000000000002",
-						)
-						.expect("native history fixture operation"),
-						account: AccountId::new("10000000-0000-4000-8000-000000000001")
+				async move {
+					Some(Source {
+						key: SourceKey {
+							history_revision: client.history_revision(),
+							generation: ProcessGenerationId::new(
+								"10000000-0000-4000-8000-000000000002",
+							)
 							.expect("native history fixture operation"),
-						revision: 1,
-						thread: thread_id.into(),
-						work: "work".into(),
-					},
-				})
-			}
-		},
-		|_| None,
-		&request,
-	)
-	.await;
+							account: AccountId::new("10000000-0000-4000-8000-000000000001")
+								.expect("native history fixture operation"),
+							revision: 1,
+							thread: thread_id.into(),
+							work: "work".into(),
+						},
+						client,
+					})
+				}
+			},
+			|_| None,
+			&request,
+		)
+		.await;
 	let AgentMediaResult::Available { bytes, total_bytes, mime_type, .. } = result else {
 		panic!("native source image did not resolve through the retained bridge: {result:?}");
 	};

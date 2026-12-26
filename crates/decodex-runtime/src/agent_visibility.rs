@@ -269,6 +269,7 @@ mod tests {
 			agent_slots: Default::default(),
 			conversation_titles: Default::default(),
 			assignment_previews: Default::default(),
+			unread_threads: Default::default(),
 			context_references: Default::default(),
 			connection_initializing: false,
 			runtime_source: None,
@@ -694,16 +695,9 @@ mod tests {
 		ArchiveVisibility::refresh(&cache, "process", client, threads).await;
 
 		assert!(outgoing.try_recv().is_err(), "one refresh per interval");
-		assert_eq!(request["method"], "thread/read");
-
-		incoming
-			.send(Ok(serde_json::json!({
-				"id":request["id"],"result":{"thread":{"id":"archived","cwd":"/workspace"}}
-			})))
-			.await
-			.unwrap();
-
-		let request = outgoing.recv().await.unwrap();
+		assert_eq!(request["method"], "thread/list");
+		assert_eq!(request["params"]["archived"], false);
+		assert_eq!(request["params"]["includedThreadIds"], serde_json::json!(["archived"]));
 
 		incoming
 			.send(Ok(serde_json::json!({
@@ -714,6 +708,8 @@ mod tests {
 
 		let request = outgoing.recv().await.unwrap();
 
+		assert_eq!(request["method"], "thread/list");
+		assert_eq!(request["params"]["includedThreadIds"], serde_json::json!(["archived"]));
 		assert_eq!(request["params"]["archived"], true);
 
 		incoming

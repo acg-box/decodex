@@ -223,10 +223,14 @@ mod tests {
 			"thread/items/list" if history == History::SavedTurn => {
 				assert_eq!(
 					params,
-					&serde_json::json!({"threadId":"selected","turnId":"saved-turn","limit":1,"deferOutput":{"commandExecution":true}})
+					&serde_json::json!({
+						"threadId":"selected","turnId":"saved-turn","limit":1,"deferImages":true,
+						"deferOutput":{"commandExecution":true,"mcpToolCall":true}
+					})
 				);
 
-				serde_json::json!({"data":[],"nextCursor":null})
+				serde_json::json!({"data":[{"turnId":"saved-turn","item":{"id":"input","type":"userMessage",
+					"content":[{"type":"image","imageRef":{"turnId":"saved-turn","itemId":"input","index":0}}]}}],"nextCursor":null})
 			},
 			_ => panic!("unexpected native diagnostic method: {method}"),
 		};

@@ -797,8 +797,6 @@ async fn deferred_sign_in_survives_restart_and_respects_exact_cancel() {
 
 	fixture.set_codex_running(false);
 
-	wait_for_projection(&client, ACCOUNT_B).await;
-
 	let deadline = time::Instant::now() + Duration::from_secs(5);
 
 	while client.deferred_codex_account_switch().await.unwrap().is_some() {
@@ -807,11 +805,14 @@ async fn deferred_sign_in_survives_restart_and_respects_exact_cancel() {
 		time::sleep(Duration::from_millis(50)).await;
 	}
 
-	let CodexAuthProjectionResult::Current { account_revision, .. } =
+	// An open menu reads once when the request disappears. No other poll should be necessary.
+	let CodexAuthProjectionResult::Current { account_id, account_revision, .. } =
 		client.codex_auth_projection().await.unwrap()
 	else {
 		panic!("shared auth readback must have a confirmed account");
 	};
+
+	assert_eq!(account_id, entity(ACCOUNT_B));
 
 	fixture.assert_exact_readback(ACCOUNT_B, PROVIDER_B, &target, account_revision).await;
 
