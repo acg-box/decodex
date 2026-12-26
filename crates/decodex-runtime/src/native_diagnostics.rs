@@ -106,10 +106,7 @@ mod tests {
 		sync::atomic::{AtomicBool, Ordering},
 	};
 
-	use tokio::{
-		io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader},
-		time::{self, Duration, Instant},
-	};
+	use tokio::io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
 	use crate::native_diagnostics::{
 		self, AppServerClient, NativeProcessDiagnostics, ProcessGenerationId, Value,
@@ -146,13 +143,6 @@ mod tests {
 	}
 
 	fn mock_native(history: History) -> (AppServerClient, tokio::task::JoinHandle<()>) {
-		mock_with_slow_search(history, 0)
-	}
-
-	fn mock_with_slow_search(
-		history: History,
-		seconds: u64,
-	) -> (AppServerClient, tokio::task::JoinHandle<()>) {
 		let (local, remote) = io::duplex(4_096);
 		let (reader, writer) = io::split(local);
 		let (client, events) = AppServerClient::from_io(reader, writer);
@@ -161,11 +151,10 @@ mod tests {
 			let (reader, mut writer) = io::split(remote);
 			let mut lines = BufReader::new(reader).lines();
 			let mut methods = HashSet::new();
-			let mut delayed = None;
 			let request_count = match history {
-				History::MissingThread => 5,
-				History::MissingTurn => 7,
-				History::SavedTurn => 8,
+				History::MissingThread => 4,
+				History::MissingTurn => 6,
+				History::SavedTurn => 7,
 			};
 
 			for _ in 0..request_count {
@@ -178,18 +167,6 @@ mod tests {
 				let mut reply = mock_reply(history, method, &request["params"]);
 
 				reply["id"] = request["id"].clone();
-
-				if seconds > 0 && method == "thread/search" {
-					delayed = Some(reply);
-
-					continue;
-				}
-
-				writer.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
-			}
-
-			if let Some(reply) = delayed {
-				time::sleep(std::time::Duration::from_secs(seconds)).await;
 
 				writer.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
 			}
@@ -222,21 +199,6 @@ mod tests {
 				} else {
 					serde_json::json!({"data":[{"id":"selected"}],"nextCursor":null})
 				}
-			},
-			"thread/search" => {
-				assert_eq!(params["limit"], 1);
-				assert_eq!(params["currentAccountOnly"], true);
-				assert!(
-					params["searchTerm"]
-						.as_str()
-						.is_some_and(|term| term.starts_with("decodex-diagnostics-"))
-				);
-
-				if history != History::SavedTurn {
-					return serde_json::json!({"error":{"code":-32_601,"message":"Method not found"}});
-				}
-
-				serde_json::json!({"data":[],"nextCursor":null})
 			},
 			"thread/read" if history != History::MissingThread => {
 				assert_eq!(
@@ -338,7 +300,7 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn native_diagnostics_checks_one_saved_turn_and_reports_method_rejection() {
+	async fn live_diagnostics_read_one_saved_turn_without_a_content_search() {
 		for history in [History::MissingTurn, History::SavedTurn] {
 			let (client, server) = mock_native(history);
 			let generation =
@@ -371,51 +333,12 @@ mod tests {
 			);
 			assert_eq!(
 				result.capability(AppServerCapability::ThreadSearch).codex_issue,
-				if history == History::SavedTurn {
-					None
-				} else {
-					Some(CodexDiagnosticIssue::MethodUnsupported)
-				}
+				Some(CodexDiagnosticIssue::RuntimeUnavailable)
 			);
 			assert_eq!(
 				result.capability(AppServerCapability::ThreadArchive).codex_issue,
 				Some(CodexDiagnosticIssue::RuntimeUnavailable)
 			);
-		}
-	}
-
-	#[tokio::test(start_paused = true)]
-	async fn slow_search_does_not_consume_the_saved_history_checks() {
-		for seconds in [4, 30] {
-			let (client, server) = mock_with_slow_search(History::SavedTurn, seconds);
-			let generation =
-				ProcessGenerationId::new("10000000-0000-4000-8000-000000000001").unwrap();
-			let started = Instant::now();
-			let report =
-				native_diagnostics::read(|| Some((generation.clone(), client.clone())), None).await;
-
-			for capability in [
-				AppServerCapability::ThreadList,
-				AppServerCapability::ThreadRead,
-				AppServerCapability::PaginatedHistory,
-			] {
-				assert_eq!(
-					report.capability(capability).status,
-					DoctorStatus::Ready,
-					"{capability:?}"
-				);
-			}
-
-			let search = report.capability(AppServerCapability::ThreadSearch);
-
-			if seconds == 4 {
-				assert_eq!(search.status, DoctorStatus::Ready);
-			} else {
-				assert_eq!(search.codex_issue, Some(CodexDiagnosticIssue::CheckTimedOut));
-				assert!(started.elapsed() < Duration::from_secs(15));
-			}
-
-			server.abort();
 		}
 	}
 }

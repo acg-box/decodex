@@ -10,6 +10,7 @@ use tokio::time;
 
 use crate::agent::{self, AgentCoordinator, AgentError, AgentWorkItem};
 use decodex_codex::app_server_client::AppServerClient;
+use decodex_database::SqliteStore;
 
 const PAGE_SIZE: usize = 20;
 const SOURCE_KINDS: &[&str] = &[
@@ -25,6 +26,10 @@ const SOURCE_KINDS: &[&str] = &[
 	"unknown",
 ];
 
+pub(super) fn is_work_search(args: &Value) -> bool {
+	args.get("searchTerm").is_some() && args.get("id").is_none() && args.get("threadId").is_none()
+}
+
 impl AgentCoordinator {
 	pub(super) async fn read_work_history(
 		&self,
@@ -34,12 +39,12 @@ impl AgentCoordinator {
 		if args.get("id").is_some() != args.get("threadId").is_some() {
 			return Err(AgentError::Invalid("id and threadId must be supplied together".into()));
 		}
-		if args.get("searchTerm").is_some() && args.get("id").is_none() {
+		if is_work_search(args) {
 			if !self.is_manager(&agent.id).await? {
 				return Err(AgentError::Invalid("history reading requires a manager".into()));
 			}
 
-			return self.search_work_history(agent, args).await;
+			return WorkSearch::new(self, agent, args).run(|| async {}).await;
 		}
 
 		let id = agent::exact(args, "/id")?;
@@ -107,34 +112,81 @@ impl AgentCoordinator {
 
 		Ok(result)
 	}
+}
 
-	async fn search_work_history(
-		&self,
-		agent: &AgentWorkItem,
-		args: &Value,
+/// Read-only work can run outside the coordinator so it can receive interrupts.
+/// Codex owns the search. The manager scope restricts both progress and evidence.
+pub(super) struct WorkSearch {
+	store: SqliteStore,
+	client: AppServerClient,
+	manager: String,
+	args: Value,
+}
+
+impl WorkSearch {
+	pub(super) fn new(owner: &AgentCoordinator, agent: &AgentWorkItem, args: &Value) -> Self {
+		Self {
+			store: owner.store.clone(),
+			client: owner.client.clone(),
+			manager: agent.id.clone(),
+			args: args.clone(),
+		}
+	}
+
+	pub(super) async fn run<F: Future<Output = ()>>(
+		self,
+		on_match: impl FnOnce() -> F,
 	) -> Result<Value, AgentError> {
-		let (term, cursor) = search_input(args)?;
+		let (term, cursor) = search_input(&self.args)?;
 		let term = term.trim();
-		let archived = match args.get("archived") {
+		let archived = match self.args.get("archived") {
 			None => false,
 			Some(Value::Bool(value)) => *value,
 			_ => return Err(AgentError::Invalid("archived must be boolean".into())),
 		};
-		let scope = self.store.agent_history_scope(agent.id.clone()).await?;
-		let page = time::timeout(Duration::from_secs(20), async {
-			if let Some(page) =
-				scoped::page(&self.client, &scope, &agent.id, term, archived, cursor).await?
-			{
-				Ok(page)
-			} else {
-				native_page(&self.client, term, cursor, None, archived, PAGE_SIZE).await
-			}
-		})
+		let scope = self.store.agent_history_scope(self.manager.clone()).await?;
+		let timed_out =
+			|_| AgentError::Invalid("Native search timed out. Try a specific conversation.".into());
+		let scoped = time::timeout(
+			Duration::from_secs(20),
+			scoped::page(&self.client, &scope, &self.manager, term, archived, cursor),
+		)
 		.await
-		.map_err(|_| AgentError::Invalid("native search timed out".into()))??;
+		.map_err(timed_out)??;
+		let page = if let Some(page) = scoped {
+			page
+		} else {
+			// Legacy history cannot use searchOccurrences. The stream can be quiet
+			// during compressed history discovery, including for a valid empty page.
+			let params = serde_json::json!({
+				"searchTerm":term, "cursor":cursor, "limit":PAGE_SIZE,
+				"archived":archived,"sortKey":"recency_at","sourceKinds":SOURCE_KINDS
+			});
+			// A provisional match may be repeated or disappear. Report progress
+			// once, without forwarding provisional text, identities or counts.
+			let mut first_match = Some(on_match);
+			let search = self.client.search_threads(params, |rows| {
+				let progress = if first_match.is_some()
+					&& rows.iter().any(|row| {
+						row["thread"]["id"].as_str().is_some_and(|id| scope.contains_key(id))
+					}) {
+					first_match.take()
+				} else {
+					None
+				};
+				async move {
+					if let Some(report) = progress {
+						report().await;
+					}
+				}
+			});
+			let result =
+				time::timeout(Duration::from_secs(60), search).await.map_err(timed_out)??;
+			project_page(&result, cursor, None, PAGE_SIZE)?
+		};
 		// A native hit grants no access. A transfer during the search cannot change
 		// the owner or grant a result outside the original set.
-		let current = self.store.agent_history_scope(agent.id.clone()).await?;
+		let current = self.store.agent_history_scope(self.manager).await?;
 		let mut matches = Vec::new();
 
 		for row in page["data"].as_array().expect("validated search page") {
@@ -169,12 +221,9 @@ pub(crate) async fn native_history_search(
 ) -> Result<Value, AgentError> {
 	let (term, cursor) = search_input(args)?;
 
-	time::timeout(
-		Duration::from_secs(20),
-		native_page(client, term, cursor, Some(thread), false, PAGE_SIZE),
-	)
-	.await
-	.map_err(|_| AgentError::Invalid("native search timed out".into()))?
+	time::timeout(Duration::from_secs(20), occurrences(client, term, cursor, thread, PAGE_SIZE))
+		.await
+		.map_err(|_| AgentError::Invalid("native search timed out".into()))?
 }
 
 fn search_input(args: &Value) -> Result<(&str, Option<&str>), AgentError> {
@@ -298,25 +347,25 @@ fn bounded(value: &Value, depth: usize, truncated: &mut bool) -> Value {
 	}
 }
 
-async fn native_page(
+async fn occurrences(
 	client: &AppServerClient,
 	query: &str,
 	cursor: Option<&str>,
-	thread: Option<&str>,
-	archived: bool,
+	thread: &str,
 	limit: usize,
 ) -> Result<Value, AgentError> {
-	let mut params = serde_json::json!({"searchTerm":query,"cursor":cursor,"limit":limit});
-	let method = if let Some(thread) = thread {
-		params["threadId"] = serde_json::json!(thread);
-		"thread/searchOccurrences"
-	} else {
-		params["archived"] = serde_json::json!(archived);
-		params["sortKey"] = serde_json::json!("recency_at");
-		params["sourceKinds"] = serde_json::json!(SOURCE_KINDS);
-		"thread/search"
-	};
-	let page = client.request(method, params).await?;
+	let params =
+		serde_json::json!({"searchTerm":query,"cursor":cursor,"limit":limit,"threadId":thread});
+	let page = client.request("thread/searchOccurrences", params).await?;
+	project_page(&page, cursor, Some(thread), limit)
+}
+
+fn project_page(
+	page: &Value,
+	cursor: Option<&str>,
+	thread: Option<&str>,
+	limit: usize,
+) -> Result<Value, AgentError> {
 	let invalid = || AgentError::Invalid("invalid or oversized native search page".into());
 	let rows = page["data"].as_array().filter(|rows| rows.len() <= limit).ok_or_else(invalid)?;
 	let next = match page.get("nextCursor").ok_or_else(invalid)? {

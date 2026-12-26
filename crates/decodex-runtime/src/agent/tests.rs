@@ -1365,7 +1365,7 @@ async fn serve_fixture(server_io: DuplexStream, history: Value, sent: UnboundedS
 			Some("thread/backgroundTerminals/list") => history["_background"].clone(),
 			Some("thread/backgroundTerminals/terminate") =>
 				serde_json::json!({"terminated":history["_terminated"]}),
-			Some("thread/search") => history["_search"].clone(),
+			Some("thread/search/stream") => history["_search"].clone(),
 			Some("thread/searchOccurrences") =>
 				history["_occurrences"][request["params"]["threadId"].as_str().unwrap()].clone(),
 			Some("thread/goal/get") => serde_json::json!({"goal":history["_goal"]}),

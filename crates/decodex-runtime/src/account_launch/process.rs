@@ -3464,22 +3464,24 @@ impl InboundFrame {
 		Ok(())
 	}
 
-	fn is_mcp_progress(&self) -> bool {
+	fn is_advisory(&self) -> bool {
 		// The native writer puts the method before its parameters. Avoid parsing
 		// ordinary frames or moving credential callbacks out of zeroizing storage.
 		let Some(first) = self.blocks.first() else { return false };
 		let prefix = &first.bytes[..self.len.min(INBOUND_BLOCK_BYTES)];
 
-		let method = decodex_codex::app_server_client::MCP_PROGRESS_METHOD.as_bytes();
-
-		if !prefix[..prefix.len().min(128)].windows(method.len()).any(|part| part == method) {
+		let header = &prefix[..prefix.len().min(128)];
+		if !super::agent_process::ADVISORY_METHODS
+			.iter()
+			.any(|method| header.windows(method.len()).any(|part| part == method.as_bytes()))
+		{
 			return false;
 		}
 
 		if self.len <= INBOUND_BLOCK_BYTES {
-			super::agent_process::is_mcp_progress(prefix)
+			super::agent_process::is_advisory(prefix)
 		} else {
-			super::agent_process::is_mcp_progress(&self.contiguous())
+			super::agent_process::is_advisory(&self.contiguous())
 		}
 	}
 
@@ -5906,7 +5908,7 @@ fn pump_stdout(
 				}) {
 				let mut complete = mem::replace(&mut frame, InboundFrame::new());
 
-				if complete.is_mcp_progress() {
+				if complete.is_advisory() {
 					let Ok(slot) = progress_slots.clone().try_acquire_owned() else { continue };
 
 					complete.progress_slot = Some(slot);

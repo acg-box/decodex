@@ -128,6 +128,7 @@ impl AppServerClient {
 				reply,
 				guard: Some(Guard::History(guard)),
 				written: Some(written),
+				partials: None,
 			})
 			.await
 			.map_err(|_| ClientError::Closed)?;
@@ -187,7 +188,7 @@ pub fn is_thread_sample(params: &Value) -> bool {
 }
 
 /// Admit only a bounded original request identity, with no thread or turn mutation.
-pub fn is_thread_sample_cancel(params: &Value) -> bool {
+pub fn is_request_cancel(params: &Value) -> bool {
 	params.as_object().is_some_and(|p| p.len() == 1)
 		&& serde_json::from_value::<RequestId>(params["requestId"].clone()).is_ok_and(|id| match id
 		{

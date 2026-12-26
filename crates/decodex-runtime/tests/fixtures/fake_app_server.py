@@ -54,8 +54,9 @@ if sys.argv[1] == "generate-json-schema":
         index = sys.argv.index("--orphan-pid")
         child = spawn_ready_descendant(Path(sys.argv[index + 1]), "0.25")
     requests = ["initialize", "account/read", "account/login/start", "thread/start", "thread/list", "thread/search", "thread/read", "thread/resume", "thread/name/set", "turn/start", "account/rateLimits/read", "collaborationMode/list", "thread/archive"]
+    requests.extend(["thread/search/stream", "thread/search/stream/cancel"])
     server_requests = ["account/chatgptAuthTokens/refresh"]
-    notifications = ["thread/started", "turn/started", "item/started", "item/completed", "turn/completed"]
+    notifications = ["thread/search/partial", "thread/started", "turn/started", "item/started", "item/completed", "turn/completed"]
     if "--conversation-contract" in sys.argv:
         requests.append("turn/interrupt")
         notifications.append("item/agentMessage/delta")
@@ -63,7 +64,7 @@ if sys.argv[1] == "generate-json-schema":
         requests.remove("thread/list")
     if "--missing-optional-methods" in sys.argv:
         requests.remove("thread/read")
-        requests.remove("thread/search")
+        requests.remove("thread/search/stream")
         requests.remove("thread/archive")
 
     missing_optional = "--missing-optional" in sys.argv

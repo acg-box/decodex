@@ -128,6 +128,22 @@ impl AgentConfig {
 	}
 }
 
+// Long read-only searches return to their caller without blocking turn interrupts
+// or taking ownership of the coordinator. Mutations still finish on the actor.
+enum ToolOutput {
+	Complete(Value),
+	Search(task_history::WorkSearch),
+}
+
+fn tool_response(result: Result<Value, AgentError>) -> Value {
+	let success = result.is_ok();
+	let text = match result {
+		Ok(value) => value.to_string(),
+		Err(error) => error.to_string(),
+	};
+	serde_json::json!({"success":success,"contentItems":[{"type":"inputText","text":text}]})
+}
+
 /// Coordinate durable business records around native Codex execution and Subagents.
 pub struct AgentCoordinator {
 	managed_tools: ManagedTools,
@@ -2020,6 +2036,7 @@ impl AgentCoordinator {
 	pub async fn handle_event(&mut self, event: ServerEvent) -> Result<(), AgentError> {
 		if let ServerEvent::Notification { method, params } = &event {
 			self.side_chats.observe(method, params);
+			self.managed_tools.observe(method, params);
 		}
 
 		self.voice_event(&event).await?;
@@ -2089,8 +2106,6 @@ impl AgentCoordinator {
 			ServerEvent::Notification { method, params }
 				if method == "item/started" || method == "item/completed" =>
 			{
-				self.managed_tools.observe(&method, &params);
-
 				if method == "item/completed" {
 					agent_slots::observe_native_close(&self.store, &params["item"]).await?;
 				}
@@ -2225,19 +2240,27 @@ impl AgentCoordinator {
 			&& item.kind == AgentWorkKind::Goal
 			&& self.is_manager(&item.id).await?
 		{
-			let result = self.authorized_tool(&item, &params, false).await;
-			let success = result.is_ok();
-			let text = match result {
-				Ok(value) => value.to_string(),
-				Err(error) => error.to_string(),
+			let result = match self.authorized_tool(&item, &params, false).await {
+				Ok(ToolOutput::Complete(value)) => Ok(value),
+				Err(error) => Err(error),
+				Ok(ToolOutput::Search(search)) => {
+					let Some(guard) = self.client.server_request_guard(&id, &method, &params)
+					else {
+						return Ok(());
+					};
+					let client = self.client.clone();
+					tokio::spawn(async move {
+						let result = tokio::select! {
+							biased;
+							_ = guard.resolved() => return,
+							result = search.run(|| async {}) => result,
+						};
+						let _ = client.respond_guarded(id, tool_response(result), guard).await;
+					});
+					return Ok(());
+				},
 			};
-
-			self.client
-				.respond(
-					id,
-					serde_json::json!({"success":success,"contentItems":[{"type":"inputText","text":text}]}),
-				)
-				.await?;
+			self.client.respond(id, tool_response(result)).await?;
 		} else {
 			let payload = self
 				.request_payload(&id, &method, &params, item.codex_thread_id.as_deref())
@@ -2407,7 +2430,7 @@ impl AgentCoordinator {
 		item: &AgentWorkItem,
 		params: &Value,
 		mcp: bool,
-	) -> Result<Value, AgentError> {
+	) -> Result<ToolOutput, AgentError> {
 		let thread = exact(params, "/threadId")?;
 
 		if item.codex_thread_id.as_deref() != Some(thread.as_str())
@@ -2427,7 +2450,12 @@ impl AgentCoordinator {
 			return Err(AgentError::Rejected("The Agent process has changed.".into()));
 		}
 
-		self.tool(item, params).await
+		let args = &params["arguments"];
+		if params["tool"] == "agent_read_work" && task_history::is_work_search(args) {
+			return Ok(ToolOutput::Search(task_history::WorkSearch::new(self, item, args)));
+		}
+
+		self.tool(item, params).await.map(ToolOutput::Complete)
 	}
 
 	async fn tool(&mut self, agent: &AgentWorkItem, params: &Value) -> Result<Value, AgentError> {

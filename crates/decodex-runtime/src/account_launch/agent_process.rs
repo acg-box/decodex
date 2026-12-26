@@ -161,10 +161,17 @@ struct Header<'a> {
 	method: Option<&'a str>,
 }
 
-pub(super) fn is_mcp_progress(frame: &[u8]) -> bool {
-	serde_json::from_slice::<Header<'_>>(frame).is_ok_and(|header| {
-		header.id.is_none() && header.method == Some(app_server_client::MCP_PROGRESS_METHOD)
-	})
+pub(super) const ADVISORY_METHODS: [&str; 2] =
+	[app_server_client::MCP_PROGRESS_METHOD, app_server_client::SEARCH_PARTIAL_METHOD];
+
+impl Header<'_> {
+	fn advisory(&self) -> bool {
+		self.id.is_none() && self.method.is_some_and(|m| ADVISORY_METHODS.contains(&m))
+	}
+}
+
+pub(super) fn is_advisory(frame: &[u8]) -> bool {
+	serde_json::from_slice::<Header<'_>>(frame).is_ok_and(|header| header.advisory())
 }
 
 fn finish_bridge(
@@ -282,10 +289,7 @@ fn pump(
 		}
 
 		// Do not let advisory messages displace a result, request or tool boundary.
-		if header.id.is_none()
-			&& header.method == Some(app_server_client::MCP_PROGRESS_METHOD)
-			&& events.capacity() <= events.max_capacity() / 2
-		{
+		if header.advisory() && events.capacity() <= events.max_capacity() / 2 {
 			continue;
 		}
 
@@ -341,8 +345,8 @@ fn validate_inherited_request(method: &Value, params: &Value) -> Option<Result<(
 				.then_some(())
 				.ok_or(ClientError::InvalidFrame),
 		),
-		"thread/sample/cancel" => Some(
-			app_server_client::is_thread_sample_cancel(params)
+		"thread/sample/cancel" | "thread/search/stream/cancel" => Some(
+			app_server_client::is_request_cancel(params)
 				.then_some(())
 				.ok_or(ClientError::InvalidFrame),
 		),
@@ -488,7 +492,7 @@ fn validate_outbound_method(method: &Value, params: &Value) -> Result<(), Client
 				| "thread/loaded/list"
 				| "thread/backgroundTerminals/list"
 				| "thread/backgroundTerminals/terminate"
-				| "thread/search"
+				| "thread/search/stream"
 				| "thread/searchOccurrences"
 				| "thread/goal/get"
 				| "thread/turns/list"
@@ -596,6 +600,28 @@ mod tests {
 
 	fn test_runtime() -> tokio::runtime::Runtime {
 		tokio::runtime::Builder::new_current_thread().build().unwrap()
+	}
+
+	#[test]
+	fn streaming_search_cancels_an_exact_request_and_only_partials_are_advisory() {
+		let cancel = serde_json::json!("thread/search/stream/cancel");
+		for params in
+			[serde_json::json!({"requestId":19}), serde_json::json!({"requestId":"opaque"})]
+		{
+			assert!(agent_process::validate_outbound_method(&cancel, &params).is_ok());
+		}
+		for params in [
+			serde_json::json!({}),
+			serde_json::json!({"requestId":true}),
+			serde_json::json!({"requestId":19,"threadId":"not-allowed"}),
+		] {
+			assert!(agent_process::validate_outbound_method(&cancel, &params).is_err());
+		}
+		assert!(agent_process::is_advisory(
+			br#"{"method":"thread/search/partial","params":{"requestId":19,"data":[]}}"#
+		));
+		assert!(!agent_process::is_advisory(br#"{"id":19,"result":{"data":[]}}"#));
+		assert!(!agent_process::is_advisory(br#"{"id":20,"method":"thread/search/partial"}"#));
 	}
 
 	#[test]

@@ -407,13 +407,104 @@ async fn native_search_filters_foreign_work_and_preserves_cursor_and_exact_sourc
 	assert_eq!(requests.len(), 3);
 	assert_eq!(requests[0]["method"], "thread/list");
 	assert_eq!(requests[0]["params"]["archived"], true);
-	assert_eq!(requests[1]["method"], "thread/search");
+	assert_eq!(requests[1]["method"], "thread/search/stream");
 	assert_eq!(requests[1]["params"]["archived"], true);
 	assert_eq!(requests[2]["method"], "thread/searchOccurrences");
 	assert_eq!(
 		agent.store.get_agent_work_item("agent".into()).await.unwrap().active_turn_id,
 		manager.active_turn_id
 	);
+}
+
+#[tokio::test]
+async fn only_scoped_progress_and_still_authorized_final_results_reach_work() {
+	use serde_json::json;
+	use tokio::sync::mpsc;
+
+	let (mut agent, _sent, directory) = tests::fixture().await;
+	let manager = agent.start_agent("lead", "Inspect the exhibit").await.unwrap();
+	let thread = manager.codex_thread_id.as_deref().unwrap();
+	let root = DecodexRoot::new(directory.path().canonicalize().unwrap().join("root")).unwrap();
+	let db = Connection::open(root.paths().product_database_file()).unwrap();
+	let (wire, incoming) = mpsc::channel(8);
+	let (outgoing, mut sent) = mpsc::channel(8);
+	let (client, _events) = AppServerClient::from_framed(1, incoming, outgoing).unwrap();
+	agent.client = client;
+	let args = json!({"searchTerm":"exhibit","cursor":"native-page"});
+	let search = agent::task_history::WorkSearch::new(&agent, &manager, &args);
+	let (progress, mut received) = mpsc::unbounded_channel();
+	let run = search.run(|| {
+		progress.send(()).unwrap();
+		async {}
+	});
+	let provider = async {
+		let request = sent.recv().await.unwrap();
+		assert_eq!(request["method"], "thread/search/stream");
+		assert_eq!(request["params"]["cursor"], "native-page");
+		for source in ["private", thread] {
+			wire.send(Ok(
+				json!({"method":"thread/search/partial","params":{"requestId":request["id"],
+				"data":[{"thread":{"id":source},"snippet":"provisional"}]}}),
+			))
+			.await
+			.unwrap();
+		}
+		received.recv().await.unwrap();
+		assert_eq!(
+			db.execute(
+				"UPDATE agent_work_items SET codex_thread_id='replacement' WHERE id='lead'",
+				[]
+			)
+			.unwrap(),
+			1
+		);
+		wire.send(Ok(json!({"id":request["id"],"result":{"data":[{"thread":{"id":thread},"snippet":"revoked"}],"nextCursor":"native-more"}}))).await.unwrap();
+	};
+	let (page, ()) = tokio::join!(run, provider);
+	let page = page.unwrap();
+	assert_eq!(page["matches"], json!([]));
+	assert_eq!(page["nextCursor"], "native-more");
+	assert!(received.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn resolving_a_native_tool_request_stops_search_without_a_late_tool_reply() {
+	use serde_json::json;
+	use tokio::sync::mpsc;
+
+	let (mut agent, _sent, directory) = tests::fixture().await;
+	let manager = agent.start_agent("lead", "Inspect the exhibit").await.unwrap();
+	let root = DecodexRoot::new(directory.path().canonicalize().unwrap().join("root")).unwrap();
+	let db = Connection::open(root.paths().product_database_file()).unwrap();
+	assert_eq!(
+		db.execute("UPDATE agent_tool_versions SET version=4 WHERE work_id='lead'", []).unwrap(),
+		1
+	);
+	let (wire, incoming) = mpsc::channel(8);
+	let (outgoing, mut sent) = mpsc::channel(8);
+	let (client, mut events) = AppServerClient::from_framed(1, incoming, outgoing).unwrap();
+	agent.client = client;
+	let thread = manager.codex_thread_id.unwrap();
+	wire.send(Ok(json!({"id":"read","method":"item/tool/call","params":{"threadId":thread,
+		"turnId":manager.active_turn_id,"tool":"agent_read_work","arguments":{"searchTerm":"exhibit","cursor":"native-page"}}}))).await.unwrap();
+	tokio::time::timeout(std::time::Duration::from_secs(3), async {
+		agent.handle_event(events.recv().await.unwrap()).await.unwrap();
+		let stream = sent.recv().await.unwrap();
+		assert_eq!(stream["method"], "thread/search/stream");
+		wire.send(Ok(
+			json!({"method":"serverRequest/resolved","params":{"threadId":thread,"requestId":"read"}}),
+		))
+		.await
+		.unwrap();
+		let cancel = sent.recv().await.unwrap();
+		assert_eq!(cancel["method"], "thread/search/stream/cancel");
+		assert_eq!(cancel["params"]["requestId"], stream["id"]);
+		wire.send(Ok(json!({"id":cancel["id"],"result":{}}))).await.unwrap();
+		wire.send(Ok(json!({"id":stream["id"],"result":{"data":[]}}))).await.unwrap();
+	})
+	.await
+	.unwrap();
+	assert!(sent.try_recv().is_err());
 }
 
 #[tokio::test]

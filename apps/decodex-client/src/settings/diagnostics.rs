@@ -23,8 +23,9 @@ const HEALTH_CORE_COMPONENTS: [DoctorComponent; 8] = [
 	DoctorComponent::SharedCodexHome,
 	DoctorComponent::CredentialVault,
 ];
-const SIMULATIONS: [DoctorComponent; 3] = [
+const SIMULATIONS: [DoctorComponent; 4] = [
 	DoctorComponent::BlobIntegrity,
+	DoctorComponent::AppServerCapability(AppServerCapability::ThreadSearch),
 	DoctorComponent::AppServerCapability(AppServerCapability::ThreadArchive),
 	DoctorComponent::AppServerCapability(AppServerCapability::NativeCollaboration),
 ];
@@ -481,6 +482,8 @@ fn simulation_presentation(check: &DoctorCheck) -> HealthPresentation {
 		let detail = match check.component {
 			DoctorComponent::BlobIntegrity =>
 				"Decodex read the sample and rejected the damaged copy.",
+			DoctorComponent::AppServerCapability(AppServerCapability::ThreadSearch) =>
+				"Codex found the sample message in a temporary conversation.",
 			DoctorComponent::AppServerCapability(AppServerCapability::ThreadArchive) =>
 				"Codex archived a test conversation and restored it.",
 			DoctorComponent::AppServerCapability(AppServerCapability::NativeCollaboration) =>
@@ -497,6 +500,8 @@ fn simulation_presentation(check: &DoctorCheck) -> HealthPresentation {
 		let detail = match check.component {
 			DoctorComponent::BlobIntegrity =>
 				"The temporary sample failed the storage test. Run checks again.",
+			DoctorComponent::AppServerCapability(AppServerCapability::ThreadSearch) =>
+				"Codex could not find the sample message. Run checks again.",
 			DoctorComponent::AppServerCapability(AppServerCapability::ThreadArchive) =>
 				"Codex could not archive and restore the test conversation. Run checks again.",
 			_ => "Decodex could not verify the child Agent’s reply. Run checks again.",
@@ -788,9 +793,12 @@ mod tests {
 	fn simulation_results_explain_the_sample_and_keep_the_source_when_copied() {
 		let mut checks = vec![];
 
-		for (component, detail) in
-			SIMULATIONS.into_iter().zip(["damaged copy", "restored it", "child Agent"])
-		{
+		for (component, detail) in SIMULATIONS.into_iter().zip([
+			"damaged copy",
+			"sample message",
+			"restored it",
+			"child Agent",
+		]) {
 			let sample = DoctorCheck::new(component, DoctorStatus::Ready)
 				.with_evidence(DoctorEvidence::Simulation);
 			let state = check_presentation(component, Some(&sample));
@@ -808,7 +816,7 @@ mod tests {
 		)
 		.unwrap();
 		let text = report_text(State::Ready, Some(&report));
-		assert_eq!(text.matches("simulation").count(), 3);
+		assert_eq!(text.matches("simulation").count(), SIMULATIONS.len());
 
 		let component = DoctorComponent::AppServerCapability(AppServerCapability::ThreadArchive);
 		let failed =

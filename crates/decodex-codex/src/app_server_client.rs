@@ -39,6 +39,7 @@ mod recovery_auth;
 mod resume;
 mod sample;
 mod saved_history;
+mod search;
 mod search_preferences;
 mod server_requests;
 mod settings_guard;
@@ -91,7 +92,7 @@ pub use self::{
 	recovery_auth::NativeRecoveryAuth,
 	sample::{
 		MAX_SAMPLE_OUTPUT_BYTES, MAX_SAMPLE_PROMPT_BYTES, NativeThreadSample,
-		NativeThreadSampleOutcome, is_thread_sample, is_thread_sample_cancel,
+		NativeThreadSampleOutcome, is_request_cancel, is_thread_sample,
 	},
 	search_preferences::{NativeSearchSettings, is_search_mode_write},
 	server_requests::{HistoryGuard, ServerRequestGuard, invalidates_question_state},
@@ -112,6 +113,7 @@ pub use projects::{
 	is_project_create, is_project_list, is_project_read, is_thread_name_selection,
 	is_thread_project_assignment,
 };
+pub use search::SEARCH_PARTIAL_METHOD;
 
 use std::{
 	collections::HashMap,
@@ -261,6 +263,7 @@ enum Outbound {
 		reply: Reply,
 		guard: Option<Guard>,
 		written: Option<oneshot::Sender<RequestId>>,
+		partials: Option<mpsc::Sender<Vec<Value>>>,
 	},
 	Message {
 		value: Value,
@@ -658,6 +661,7 @@ impl AppServerClient {
 				reply,
 				guard: Some(Guard::History(guard)),
 				written: None,
+				partials: None,
 			})
 			.await
 			.map_err(|_| ClientError::Closed)?;
@@ -699,6 +703,7 @@ impl AppServerClient {
 				reply,
 				guard: Some(Guard::Request(guard)),
 				written: None,
+				partials: None,
 			})
 			.await
 			.map_err(|_| ClientError::Closed)?;
@@ -753,6 +758,7 @@ impl AppServerClient {
 				reply,
 				guard: None,
 				written: None,
+				partials: None,
 			})
 			.await
 			.map_err(|_| ClientError::Closed)?;
@@ -874,6 +880,7 @@ impl AppServerProcess {
 
 struct PendingReply {
 	reply: Reply,
+	partials: Option<mpsc::Sender<Vec<Value>>>,
 	permissions: Option<PermissionHydration>,
 	provider_thread: Option<String>,
 }
@@ -901,6 +908,12 @@ fn dispatch(
 	router: &EventRouter,
 ) -> Result<(), ClientError> {
 	let server_requests = &router.requests;
+	// Provisional matches can contain unrelated conversation text. Route them only to
+	// the originating search, never through the shared event queue or saved history.
+	if frame["method"] == SEARCH_PARTIAL_METHOD && frame.get("id").is_none() {
+		search::route(frame, pending);
+		return Ok(());
+	}
 	let object = frame.as_object().ok_or(ClientError::InvalidFrame)?;
 	let id = object
 		.get("id")
@@ -1097,12 +1110,23 @@ async fn run_frames(
 
 						if let Err(error) = result { break error; }
 					},
-					Outbound::Request { method, params, reply, written, .. } => {
-						// Timed-out callers must not consume admission slots indefinitely.
-						// This releases bookkeeping only; it does not cancel or replay native work.
-						pending.retain(|_, request| !request.reply.is_closed());
+					Outbound::Request { method, params, reply, written, partials, .. } => {
+						// A live search needs room for both the original response and its
+						// cancellation. Only its own cancel can spend the second slot.
+						if method == search::CANCEL
+							&& let Some(id) = params["requestId"].as_i64()
+							&& let Some(search) = pending.get_mut(&RequestId::Number(id))
+						{
+							search.partials = None;
+						}
+						let mut slots = 1 + usize::from(partials.is_some());
+						pending.retain(|_, request| {
+							if request.reply.is_closed() { return false; }
+							slots += 1 + usize::from(request.partials.is_some());
+							true
+						});
 
-						if pending.len() >= MAX_PENDING_REQUESTS {
+						if slots > MAX_PENDING_REQUESTS {
 							let _ = reply.send(Err(ClientError::RequestQueueFull));
 
 							continue;
@@ -1134,7 +1158,7 @@ async fn run_frames(
 							continue;
 						}
 
-						pending.insert(id.clone(), PendingReply{reply,permissions,provider_thread});
+						pending.insert(id.clone(), PendingReply{reply,permissions,provider_thread,partials});
 
 						if let Err(error) = result { break error; }
 

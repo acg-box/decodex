@@ -116,7 +116,10 @@ pub enum Command {
 	ValidateLocalDatabase,
 	/// Summarize service readiness while retaining every typed check.
 	Status,
-	/// Render the complete authoritative diagnostic report.
+	/// Show all diagnostic checks.
+	///
+	/// Simulations use temporary data. Conversation search looks for a sample
+	/// message in a temporary chat. It does not scan your conversation history.
 	Doctor,
 	/// Observe and consume reset cards through the common service authority.
 	#[command(subcommand)]

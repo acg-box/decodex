@@ -190,7 +190,7 @@ async fn first_match(
 	term: &str,
 	thread: &Candidate,
 ) -> Result<Option<Value>, AgentError> {
-	let page = task_history::native_page(client, term, None, Some(&thread.id), false, 1).await?;
+	let page = task_history::occurrences(client, term, None, &thread.id, 1).await?;
 
 	Ok(page["data"].get(0).map(
 		|row| serde_json::json!({"threadId":thread.id,"title":thread.title,"snippet":row["snippet"]}),

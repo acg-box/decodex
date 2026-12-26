@@ -31,7 +31,8 @@ use decodex_protocol::{
 };
 use model::{ARCHIVE, DELEGATE, REPLY};
 
-type Outcome = Result<(), CodexDiagnosticIssue>;
+type Outcome<T = ()> = Result<T, CodexDiagnosticIssue>;
+const SAMPLE: &str = "Decodex local sample";
 type Run = BoxFuture<'static, SelfTests>;
 
 /// Only readers own a run. The last reader to leave also drops the isolated child.
@@ -96,6 +97,8 @@ impl SelfTests {
 		let outcome = match check.component {
 			DoctorComponent::AppServerCapability(AppServerCapability::ThreadArchive) =>
 				results.archive,
+			DoctorComponent::AppServerCapability(AppServerCapability::ThreadSearch) =>
+				results.search,
 			DoctorComponent::AppServerCapability(AppServerCapability::NativeCollaboration) =>
 				results.collaboration,
 			_ => return check,
@@ -114,6 +117,7 @@ impl SelfTests {
 
 #[derive(Clone, Copy)]
 struct NativeTests {
+	search: Outcome,
 	archive: Outcome,
 	collaboration: Outcome,
 }
@@ -163,27 +167,32 @@ async fn storage_check(available: bool) -> Option<DoctorCheck> {
 async fn native_checks(profile: Arc<AttestedAppServerProfile>) -> Option<NativeTests> {
 	let schema = profile.diagnostic_schema();
 	let archive = schema.advertises_capability(Capability::ThreadArchive);
+	let search = schema.advertises_capability(Capability::ThreadSearch);
 	let collaboration = schema.advertises_capability(Capability::NativeCollaboration);
 
-	if !archive && !collaboration {
+	if !archive && !search && !collaboration {
 		return None;
 	}
 
-	let result = time::timeout(Duration::from_secs(9), isolated(profile, archive, collaboration))
-		.await
-		.unwrap_or(Err(CodexDiagnosticIssue::CheckTimedOut));
-
-	Some(
-		result
-			.unwrap_or_else(|issue| NativeTests { archive: Err(issue), collaboration: Err(issue) }),
-	)
+	let failed =
+		|issue| NativeTests { archive: Err(issue), search: Err(issue), collaboration: Err(issue) };
+	// A later check can use the rest of the shared budget. Keep each result
+	// as it arrives so the deadline cannot invalidate a completed check.
+	let mut tests = failed(CodexDiagnosticIssue::CheckTimedOut);
+	let run = isolated(profile, archive, search, collaboration, &mut tests);
+	match time::timeout(Duration::from_secs(9), run).await {
+		Ok(Err(issue)) => Some(failed(issue)),
+		_ => Some(tests),
+	}
 }
 
 async fn isolated(
 	profile: Arc<AttestedAppServerProfile>,
 	archive: bool,
+	search: bool,
 	collaboration: bool,
-) -> Result<NativeTests, CodexDiagnosticIssue> {
+	tests: &mut NativeTests,
+) -> Outcome {
 	let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
 		.await
 		.map_err(|_| CodexDiagnosticIssue::ConnectionUnavailable)?;
@@ -214,7 +223,7 @@ async fn isolated(
 	);
 	let result = tokio::select! {
 		_ = model::serve(listener, session) => Err(CodexDiagnosticIssue::ConnectionUnavailable),
-		result = exercise(&client, &mut events, &home, archive, collaboration) => result,
+		result = exercise(&client, &mut events, &home, archive, search, collaboration, tests) => result,
 	};
 	// Reap this specific child before disposing of its home. Cancellation also
 	// kills the child, even if the caller leaves Diagnostics mid-request.
@@ -230,8 +239,10 @@ async fn exercise(
 	events: &mut Receiver<ServerEvent>,
 	home: &Path,
 	archive: bool,
+	search: bool,
 	collaboration: bool,
-) -> Result<NativeTests, CodexDiagnosticIssue> {
+	tests: &mut NativeTests,
+) -> Outcome {
 	let response = client
 		.initialize(serde_json::json!({
 			"clientInfo":{"name":"decodex_diagnostics","version":env!("CARGO_PKG_VERSION")},
@@ -244,23 +255,38 @@ async fn exercise(
 		return Err(CodexDiagnosticIssue::ResponseInvalid);
 	}
 
-	let archive = if archive {
-		bounded(archive_round_trip(client, events, home)).await
-	} else {
-		Err(CodexDiagnosticIssue::MethodUnsupported)
-	};
-	let collaboration = if collaboration {
-		bounded(delegated_reply(client, events, home)).await
-	} else {
-		Err(CodexDiagnosticIssue::MethodUnsupported)
-	};
+	// The search and archive checks share a completed local turn. A search failure
+	// must not suppress the archive check, or require an active account.
+	if search || archive {
+		let sample = bounded(async {
+			let (id, turn) = start(client, home, ARCHIVE).await?;
+			wait_for_reply(events, &id, &turn, false).await?;
+			Ok(id)
+		})
+		.await;
+		if search {
+			tests.search = match &sample {
+				Ok(id) => bounded(search_sample(client, id)).await,
+				Err(issue) => Err(*issue),
+			};
+		}
+		if archive {
+			tests.archive = match &sample {
+				Ok(id) => bounded(archive_round_trip(client, id)).await,
+				Err(issue) => Err(*issue),
+			};
+		}
+	}
+	if collaboration {
+		tests.collaboration = bounded(delegated_reply(client, events, home)).await;
+	}
 
-	Ok(NativeTests { archive, collaboration })
+	Ok(())
 }
 
-async fn bounded(test: impl Future<Output = Result<(), ClientError>>) -> Outcome {
+async fn bounded<T>(test: impl Future<Output = Result<T, ClientError>>) -> Outcome<T> {
 	match time::timeout(Duration::from_secs(3), test).await {
-		Ok(Ok(())) => Ok(()),
+		Ok(Ok(value)) => Ok(value),
 		Ok(Err(ClientError::InvalidFrame)) => Err(CodexDiagnosticIssue::ResponseInvalid),
 		Ok(Err(_)) => Err(CodexDiagnosticIssue::CheckRejected),
 		Err(_) => Err(CodexDiagnosticIssue::CheckTimedOut),
@@ -283,37 +309,45 @@ async fn start(
 		.await?;
 	let id = sample_thread(&thread, home, provider).ok_or(ClientError::InvalidFrame)?;
 	let started = client
-		.turn_start(
-			serde_json::json!({"threadId":id,"input":[{"type":"text","text":"Decodex local sample"}]}),
-		)
+		.turn_start(serde_json::json!({"threadId":id,"input":[{"type":"text","text":SAMPLE}]}))
 		.await?;
 	let turn = started["turn"]["id"].as_str().ok_or(ClientError::InvalidFrame)?;
 
 	Ok((id.to_owned(), turn.to_owned()))
 }
 
-async fn archive_round_trip(
-	client: &AppServerClient,
-	events: &mut Receiver<ServerEvent>,
-	home: &Path,
-) -> Result<(), ClientError> {
-	let (id, turn) = start(client, home, ARCHIVE).await?;
+async fn search_sample(client: &AppServerClient, id: &str) -> Result<(), ClientError> {
+	let page = client
+		.search_threads(
+			serde_json::json!({
+				"searchTerm": SAMPLE, "limit": 1, "archived": false, "currentAccountOnly": true
+			}),
+			|_| async {},
+		)
+		.await?;
+	let Some([hit]) = page["data"].as_array().map(Vec::as_slice) else {
+		return Err(ClientError::InvalidFrame);
+	};
+	if hit["thread"]["id"] != id || !hit["snippet"].as_str().is_some_and(|s| s.contains(SAMPLE)) {
+		return Err(ClientError::InvalidFrame);
+	}
+	Ok(())
+}
 
-	wait_for_reply(events, &id, &turn, false).await?;
-
-	if client.thread_archive_state(&id).await? != ThreadArchiveState::Active {
+async fn archive_round_trip(client: &AppServerClient, id: &str) -> Result<(), ClientError> {
+	if client.thread_archive_state(id).await? != ThreadArchiveState::Active {
 		return Err(ClientError::InvalidFrame);
 	}
 
 	client.request("thread/archive", serde_json::json!({"threadId":id})).await?;
 
-	if client.thread_archive_state(&id).await? != ThreadArchiveState::Archived {
+	if client.thread_archive_state(id).await? != ThreadArchiveState::Archived {
 		return Err(ClientError::InvalidFrame);
 	}
 
-	client.thread_unarchive(&id).await?;
+	client.thread_unarchive(id).await?;
 
-	if client.thread_archive_state(&id).await? != ThreadArchiveState::Active {
+	if client.thread_archive_state(id).await? != ThreadArchiveState::Active {
 		return Err(ClientError::InvalidFrame);
 	}
 
@@ -416,6 +450,40 @@ mod tests {
 		Simulations, model,
 	};
 
+	#[tokio::test]
+	async fn search_needs_the_sample_in_the_final_page_of_the_exact_conversation() {
+		let (send, frames) = mpsc::channel(8);
+		let (out, mut requests) = mpsc::channel(8);
+		let (client, _events) = simulations::AppServerClient::from_framed(1, frames, out).unwrap();
+		let sample = simulations::SAMPLE;
+		let hit = serde_json::json!({"thread":{"id":"local"},"snippet":sample});
+		for (rows, expected) in [
+			(serde_json::json!([]), false),
+			(serde_json::json!([{"thread":{"id":"other"},"snippet":sample}]), false),
+			(serde_json::json!([{"thread":{"id":"local"},"snippet":"unrelated"}]), false),
+			(serde_json::json!([hit]), true),
+		] {
+			let server = async {
+				let frame = requests.recv().await.unwrap();
+				assert_eq!(frame["method"], "thread/search/stream");
+				assert_eq!(frame["params"]["searchTerm"], sample);
+				let id = &frame["id"];
+				send.send(Ok(
+					serde_json::json!({"method":"thread/search/partial","params":{"requestId":id,"data":[hit]}}),
+				))
+				.await
+				.unwrap();
+				send.send(Ok(
+					serde_json::json!({"id":id,"result":{"data":rows,"nextCursor":null}}),
+				))
+				.await
+				.unwrap();
+			};
+			let (result, ()) = tokio::join!(simulations::search_sample(&client, "local"), server);
+			assert_eq!(result.is_ok(), expected);
+		}
+	}
+
 	#[test]
 	fn only_a_thread_in_the_test_home_on_the_local_provider_can_receive_input() {
 		let home = Path::new("/fixture");
@@ -436,6 +504,7 @@ mod tests {
 		let tests = SelfTests {
 			storage: None,
 			native: Some(NativeTests {
+				search: Ok(()),
 				archive: Err(CodexDiagnosticIssue::CheckTimedOut),
 				collaboration: Ok(()),
 			}),
@@ -465,6 +534,11 @@ mod tests {
 
 		assert_eq!(tests.result(missing), missing);
 
+		let search = tests
+			.result(initial(AppServerCapability::ThreadSearch, CodexDiagnosticIssue::SchemaOnly));
+		assert_eq!(search.status, DoctorStatus::Ready);
+		assert_eq!(search.evidence, Some(DoctorEvidence::Simulation));
+
 		let live = initial(AppServerCapability::ThreadSearch, CodexDiagnosticIssue::NoHistory);
 
 		assert_eq!(tests.result(live), live);
@@ -480,6 +554,7 @@ mod tests {
 			SelfTests {
 				storage: None,
 				native: Some(NativeTests {
+					search: Ok(()),
 					archive: Ok(()),
 					collaboration: Err(CodexDiagnosticIssue::CheckTimedOut),
 				}),
@@ -505,7 +580,11 @@ mod tests {
 			.share(async {
 				SelfTests {
 					storage: None,
-					native: Some(NativeTests { archive: Ok(()), collaboration: Ok(()) }),
+					native: Some(NativeTests {
+						search: Ok(()),
+						archive: Ok(()),
+						collaboration: Ok(()),
+					}),
 				}
 			})
 			.await;
