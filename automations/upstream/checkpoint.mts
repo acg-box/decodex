@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,6 +52,27 @@ export function digest(value: string | Buffer): string {
 
 function encode(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
+}
+
+// Model discovery uses the build version independently of the source revision.
+export function catalogBaseline(version: string, tag: string | undefined) {
+  const build = version.split("+", 1)[0];
+  const stable = tag?.trim().match(/^rust-v(\d+\.\d+\.\d+)$/)?.[1] ?? null;
+  if (!stable) {
+    return { build, stable, status: "unverified", action: "Check the latest official Codex release before qualifying the model catalog." };
+  }
+  if (build.localeCompare(stable, "en", { numeric: true }) < 0) {
+    return { build, stable, status: "update_required", action: "Qualify a fresh build from reviewed source with the latest compatible release version. Compare native model/list on the same account and provider." };
+  }
+  return { build, stable, status: "current" };
+}
+
+function inspectCatalogBaseline() {
+  const pin = JSON.parse(readFileSync(new URL("../../codex-runtime.lock.json", import.meta.url), "utf8"));
+  const release = spawnSync("gh", ["api", "--hostname", "github.com", "repos/openai/codex/releases/latest", "--jq", ".tag_name"], {
+    encoding: "utf8", timeout: 8000,
+  });
+  return catalogBaseline(pin.version, release.status === 0 ? release.stdout : undefined);
 }
 
 export function summary(state: ObjectValue, bytes: string): ObjectValue {
@@ -212,7 +234,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (!directory) throw new Error("Usage: node --experimental-strip-types automations/upstream/checkpoint.mts --automation-dir DIR [--input FILE] [--dry-run]");
     const input = values.input;
     const bytes = readFileSync(join(directory, "state.json"), "utf8");
-    console.log(JSON.stringify(input ? saveCheckpoint(directory, resolve(input), values["dry-run"] ?? false) : summary(object(JSON.parse(bytes), "state"), bytes)));
+    // A failed release check must never prevent saving progress.
+    const result = input ? saveCheckpoint(directory, resolve(input), values["dry-run"] ?? false)
+      : { ...summary(object(JSON.parse(bytes), "state"), bytes), catalog_baseline: inspectCatalogBaseline() };
+    console.log(JSON.stringify(result));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

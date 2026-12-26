@@ -13,8 +13,9 @@ use tempfile::TempDir;
 use tokio::{process::Command, task::JoinHandle, time};
 
 use crate::{
-	account_launch::agent_process::native_tests::{
-		NativeSession, ServerEvent, Value, project_work,
+	account_launch::{
+		agent_process::native_tests::{NativeSession, ServerEvent, Value, project_work},
+		process::APP_SERVER_ARGS,
 	},
 	agent::{AgentConfig, AgentCoordinator},
 	agent_model_settings::tests::OwnedReviewer,
@@ -71,7 +72,12 @@ fn read_work(actor: &str) -> Value {
 fn reopen(home: &Path) -> NativeSession {
 	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit native test executable");
 
-	NativeSession::with_capabilities(&binary, home, InitializeCapabilities::for_agent())
+	NativeSession::with_arguments(
+		&binary,
+		home,
+		InitializeCapabilities::for_agent(),
+		&APP_SERVER_ARGS,
+	)
 }
 
 fn assert_work_commands(db: &Connection, registered: &str) {
@@ -758,6 +764,14 @@ async fn ordinary_chat_can_start_work_on_the_same_native_thread() {
 		let captured = requests.lock().expect("captured ordinary chat");
 		let [first] = captured.as_slice() else { panic!("Expected one ordinary model request") };
 		let payload = first.to_string();
+
+		// The Lite fixture accepts native content attribution. Codex strips that field
+		// for standard Responses. Do not suppress it for every model at launch.
+		assert!(first["input"].as_array().expect("model input").iter().any(|item| {
+			let metadata = &item["internal_chat_message_metadata_passthrough"];
+			metadata["content_item_kinds"].is_array()
+				&& metadata["content_item_metadata"].is_array()
+		}));
 
 		// The fixture model supports native tool search. Work remains discoverable
 		// without the full schema or the Assistant role in the first request.

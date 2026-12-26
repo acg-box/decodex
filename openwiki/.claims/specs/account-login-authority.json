@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:e0b4a5603eee3e60af9b3de024739d869967d00f19f9293794606d49434bbd7e",
+  "pageVersion": "sha256:14e26e13cdc97ec031c7efe454ef9aed7d9ac2380a16c251c7395d9deb82bff2",
   "claims": [
     {
       "id": "claim_a3c49fc4897341d8af55579dc54de44e",
@@ -8,7 +8,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-protocol/src/client.rs",
-          "version": "repo-file-v1:sha256:fd73119bf3c1cd6018f873baa7d879f07ee597abbfd82f64f39f5de2255f301e"
+          "version": "repo-file-v1:sha256:2d14bb80fa4eedd0b51e3c89d883dc4a4c6c63278863e48ecfd73dece21dd0ad"
         },
         {
           "resource": "repo://crates/decodex-protocol/src/lib.rs",
@@ -117,6 +117,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T14:46:36.434Z"
+    "at": "2026-12-26T20:09:52.047Z"
   }
 }

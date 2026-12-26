@@ -164,7 +164,7 @@ pub(super) fn configure(home: &Path) {
 		.expect("desktop controls configuration")
 		.replace("cold-native-model", MODEL)
 		.replace("provider-effort", "medium")
-		.replace("[features]", "[agents]\nmax_concurrent_threads_per_session=3\n[features]\ncode_mode=true\nmulti_agent=true\nmulti_agent_v2=true");
+		.replace("[features]", "[agents]\nmax_concurrent_threads_per_session=3\n[features]\ncode_mode=true\nconfig_tools=true\nmulti_agent=true\nmulti_agent_v2=true");
 
 	fs::write(config, text).expect("update isolated settings only");
 }

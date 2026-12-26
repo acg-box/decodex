@@ -10,8 +10,14 @@ use super::{
 };
 use crate::{
 	Client, Section,
+	overlay::Overlay,
 	workspace::{Dialog, SEARCH_HEIGHT},
 };
+
+// The bottom result and the glass share a corner center, even with a single match.
+const RESULT_INSET: f32 = 8.;
+const RESULT_RADIUS: f32 = Overlay::Dialog.radius() - RESULT_INSET;
+const _: () = assert!(RESULT_RADIUS > 0. && RESULT_RADIUS <= 18.);
 
 pub(crate) fn search(client: Client) -> impl IntoElement {
 	let catalog = client.browser.selection;
@@ -125,7 +131,7 @@ fn search_height(items: &[CommandItem]) -> f32 {
 		return SEARCH_HEIGHT;
 	}
 
-	(52. + 16. + 36. * items.len().max(1) as f32).min(SEARCH_HEIGHT)
+	(52. + 2. * RESULT_INSET + 36. * items.len().max(1) as f32).min(SEARCH_HEIGHT)
 }
 
 fn quick_search(close: impl Fn() + Copy + 'static) -> CommandElement {
@@ -146,7 +152,7 @@ fn quick_search(close: impl Fn() + Copy + 'static) -> CommandElement {
 			ink(),
 			muted()
 		))
-		.list_class("m-[8px] flex-1")
+		.list_class(format!("m-[{RESULT_INSET}px] flex-1"))
 		.separator(false)
 		.group_class("justify-center h-[26px] px-[10px]")
 		.render_group(|section: &nsh_base::CommandGroup| {
@@ -157,7 +163,7 @@ fn quick_search(close: impl Fn() + Copy + 'static) -> CommandElement {
 			)
 		})
 		.item_class(format!(
-			"cursor-pointer justify-center rounded-[10px] px-[10px] h-[36px] {}",
+			"cursor-pointer justify-center rounded-[{RESULT_RADIUS}px] px-[10px] h-[36px] {}",
 			crate::overlay::choice_class()
 		))
 		.render_item(|item: &CommandEntry| {

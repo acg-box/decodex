@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:596e29ca3bdcbb9c757490dff2b18f78f3b38191c06ccab669cf1bbdff20ee2f",
+  "pageVersion": "sha256:79072985e068a6e5ce1901b8d5e538f7985d2ef08dc4c8973bc2bb438491987b",
   "claims": [
     {
       "id": "claim_93b99ffbc7b84692b730b24680f83bd2",
@@ -449,7 +449,7 @@
       "statement": "The service checks managed policy before native thread creation. Live uses native resume settings without enabling the legacy realtime feature or reading voice and project preferences at startup.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-runtime/src/agent/tests.rs#L999-L1003",
+          "resource": "repo://crates/decodex-runtime/src/agent/tests.rs#L995-L999",
           "version": "repo-lines-v1:sha256:9c9d84f647b8b9dcd5c55294a3193a40c90b492e4a112e877ec74adc4085294e:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTIxYTZiNDE5MmM3YmQ2MGRjZWYzNTFjOTcxMTQ0NzRkNTIyZTRjMmZjOTZhZWY5NjE5MzFhOTQ0NzgzNGI1OSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjdjZGE4MmRhNjA2MjM4ZTA1ZTYyMzk5NTY5YzVlZTAzOTkzNDE5NjQ4YWU1ZDQzYTJiZjhjZDYzNDdmODI2MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOWIzYTZiMGY5ZjJjZmNkNGFhZThjOWNjMDNiZjJhZGQ0MDhlNzNlYzNhYjcyMzU3MTYzZWM2Y2MxNTE0ZTg1OSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYzFiNGM5OTg4MTkzNWE1ZjFmZTRjZjI4NDVjOGQ2NTU1ODc4NjZmZWY0MDg5YzRlMDRkNjY2OWU5ZDg0NzE5ZSJ9"
         },
         {
@@ -507,11 +507,11 @@
           "version": "repo-lines-v1:sha256:807c9026597d636b5ecf619b958bfc2df8dd98146626d55b18d8d4860203581e:eyJzZWxlY3RlZExpbmVDb3VudCI6NzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjViYmZiYTBhNmZmYjU5ODVjYjJkYWMzMTc5NzE4NjQ0ZGIyODlkMTBhMjc4ODgzYmZmMGY5MTdiOTdjNWFkZGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ0N2VmOGQ2ODZkZjZjMmM2NWQyMzY1OThjNDY2ODMzZmRkN2EwMDY0ZGQ1M2Y4NjIxOTIwY2MxZDVjNDBkZWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYwZGU4NWFjN2JlNDQzYTNjMjhmOGJjYmE1MzdhNjhkMWQyYmYwZTMyMTg5YTExOTg3NmFjMDM5NTIwMmM1ZmYifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/timeline/metrics.rs#L138-L188",
-          "version": "repo-lines-v1:sha256:9ec97fe81dd0f88a0e16a2938bba3e7bf894a34a8cf613dc8a2037ad169d4669:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIzZTRhYTZmZmJlMWFhNDg0NzZhZDk2MDdjMDZmMGRiYmExMWI4OTMyOWI1NGFjN2VjNzhmNzMyZGViNzVjNDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk4NjU3MzU2MmQxMTkwODQzN2ZiYjQ2YTJhODdmNDJmOGZjZGI0YzBjYjYxNzhkZGM3MmU1YWYyMWFhM2JmYWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNhZTcxN2NiZmJjNWNlY2RlMGQyM2M5MmY0YzU1NWE0MjZjYWJhMmQ1OTg1YWU4MTI4MjJlMjNiOTQyNzkyMjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlkYjFkNWYyZmZkODBjZjhiYTY2MDA5Y2VjZjNkMGU3MzUxNjdkYzA1Y2RlM2NhN2RiMTZhYWU0NDIyNzllZTAifQ"
+          "resource": "repo://apps/decodex-client/src/timeline/metrics.rs#L154-L205",
+          "version": "repo-lines-v1:sha256:24782e582d420a3d78e51e077ab94654d03d1e5a1758b09764af36b56ee2c1d0:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIzZTRhYTZmZmJlMWFhNDg0NzZhZDk2MDdjMDZmMGRiYmExMWI4OTMyOWI1NGFjN2VjNzhmNzMyZGViNzVjNDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk4NjU3MzU2MmQxMTkwODQzN2ZiYjQ2YTJhODdmNDJmOGZjZGI0YzBjYjYxNzhkZGM3MmU1YWYyMWFhM2JmYWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNhZTcxN2NiZmJjNWNlY2RlMGQyM2M5MmY0YzU1NWE0MjZjYWJhMmQ1OTg1YWU4MTI4MjJlMjNiOTQyNzkyMjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlkYjFkNWYyZmZkODBjZjhiYTY2MDA5Y2VjZjNkMGU3MzUxNjdkYzA1Y2RlM2NhN2RiMTZhYWU0NDIyNzllZTAifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/timeline/metrics.rs#L351-L423",
+          "resource": "repo://apps/decodex-client/src/timeline/metrics.rs#L377-L449",
           "version": "repo-lines-v1:sha256:2b82ae1ea9aefe45520804c7c33e291fc6998c14d6f80e92f8f68bbb66336dff:eyJzZWxlY3RlZExpbmVDb3VudCI6NzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJiNTdkMWQwNjRkNjgzNDZmZjcwZGRkODhlNDA0OTY4ZDc5ZDQ2N2ViYTc4NjQzMDU2ZTU0YjlhOGIxYzJhYzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkMTRlYTMxNTU5ZGI0YzZhNjU3MzY1ZDc0MDk2Y2MzNTk0MmJlZjQ5NWE0NmQ1NDk4MTczNDU4OTQ5M2I2NDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiYzk4ZDZiMGRjNDkyYzUwMTZkZjEwODA1YTNhNTRlYjljMTg0YTVhNjEzN2U3ZjRiZWNmYTBjMjIwNTUwZDAifQ"
         },
         {
@@ -619,6 +619,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T14:46:36.434Z"
+    "at": "2026-12-26T20:09:52.047Z"
   }
 }

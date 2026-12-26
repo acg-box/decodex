@@ -405,7 +405,7 @@ fn window_tint() -> View {
 			.items_center()
 			.gap(px(12.))
 			.child(
-				view().flex_1().min_w_0().px(px(8.)).child(
+				view().flex_1().min_w_0().child(
 					super::slider()
 						.accessibility_label("Window tint")
 						.value(move || SliderValue::Single(f64::from(tint.get().0)))

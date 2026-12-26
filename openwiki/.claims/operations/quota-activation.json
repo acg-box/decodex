@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:6b57ceb7bee857f0b840abeb21515d34a8187eb422e6d5f5b13512e5bbf8efbe",
+  "pageVersion": "sha256:cc17db8ca8d486761ba6769e37ffb166b05a387d0ccfaadd342a649381016887",
   "claims": [
     {
       "id": "claim_0cb251fa04a54e8d8923b6e334a500f9",
@@ -42,15 +42,19 @@
     },
     {
       "id": "claim_b9924b9130db4af29c050d89cd7719a4",
-      "statement": "The current SQLite schema defines quota activation state and startup verifies that exact schema without an upgrade ledger.",
+      "statement": "SQLite stores weekly quota activation in account_quota_activation. Startup checks the current schema and has no schema-upgrade ledger.",
       "evidence": [
         {
-          "resource": "repo://database/schema.sql#L113-L125",
-          "version": "repo-lines-v1:sha256:f1b5a47d45fcf3f99b53472964a8206b742c83c0f7ed72dd81ae38a4e22e7cf6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk3Y2ZhMDdhNmFhNWQ4YTFkOTA2NjRkNmZjZGZjZDY3NjNmMjQ0Y2ZiYWJiYWIwN2M5ZDAxMWYxMzk2NDg0YTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkM2FkNGY0OTk4ZDQ2OWQ1ZTVkZTliOGUzNjE1ZTdhYTI1ZjIzMmUzNTQ1OTlkOTI0M2Q3NDRiYTU2MzQzMjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUxYjE4YjhlNjEyMDNmOTFhYzZhODM5MzA5YTE3ZTA2YWU2MTUzMDg2MWY4NTlkYjhhZjU3YTU4ZGM4NWIyOTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMwODhiYzM4YTRjODI2YjQwZDkyNzYwYjExNTAyNTNiMzM5ZDJlMTQ3Y2ZlNTg3MWU2NzNmZWYxZTRhMThiZWIifQ"
+          "resource": "repo://database/schema.sql#L113-L120",
+          "version": "repo-lines-v1:sha256:c87e42338b144a28120a9f1ad236eba720e5049a20efc77b06ea8cdd7c3feba5:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTdjZmEwN2E2YWE1ZDhhMWQ5MDY2NGQ2ZmNkZmNkNjc2M2YyNDRjZmJhYmJhYjA3YzlkMDExZjEzOTY0ODRhNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTU1NWNjYjE1ZTBhMDkzMmVjZGI3MmQ5MzAxMzkxNWE5ZjNkMjIxNWM3OTg1YzliYjkwNzE5YTM0ZGFmNThiOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTFiMThiOGU2MTIwM2Y5MWFjNmE4MzkzMDlhMTdlMDZhZTYxNTMwODYxZjg1OWRiOGFmNTdhNThkYzg1YjI5OCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNjEzZDlkZTg2MjQwMTZkY2ZhN2Q4ZGYyNGUzY2ExZTI1NTFmMjhlNTAzYjYwZGMxOGEyZWNhMDEzMmJhZDA2NyJ9"
         },
         {
-          "resource": "repo://database/src/schema.rs#L7-L84",
-          "version": "repo-lines-v1:sha256:7918d33cdb8a9e92c72a5d052497c01d33e10625e01c5629fbbe50968f0ec5f2:eyJzZWxlY3RlZExpbmVDb3VudCI6NzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhNzNkZmJjYzUzZmJhM2RkYjJjMzM3OTBhZmNmOGRiZTFmZWI4MDAxMTczOWYzNTI2ZGFiN2FjN2JkZjNhOGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxYjVmYmNhZTE3MjYwM2E5YTk0ZWRmZDRmOTNhNDlmNzM4NWJlNjU5YjBiNmY1MDc5ZjIyYmE4Y2QxZTYyNDQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMwMWE4NGM5NzRiMTAzZWJlMTdkMzRlNmI4MzFmMThhOGNiNDIzODllZGYxMWE3MjQwNDMxZDViYTI2NDIwMjUifQ"
+          "resource": "repo://database/src/schema.rs#L55-L84",
+          "version": "repo-lines-v1:sha256:1711df4dbb3dda2735c5d4991fed97cf195cb971a210f773b2ef536eb297d9aa:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhNzNkZmJjYzUzZmJhM2RkYjJjMzM3OTBhZmNmOGRiZTFmZWI4MDAxMTczOWYzNTI2ZGFiN2FjN2JkZjNhOGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhlOTM5Y2IyYjE5NjIwZTVkODU5NDZkN2RmYjFlYzlmYzY1OGQ0Y2UyMTk0ZGVkMzExZWE0YTQwZTI5YmI0MzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMwMWE4NGM5NzRiMTAzZWJlMTdkMzRlNmI4MzFmMThhOGNiNDIzODllZGYxMWE3MjQwNDMxZDViYTI2NDIwMjUifQ"
+        },
+        {
+          "resource": "repo://database/src/schema.rs#L9-L31",
+          "version": "repo-lines-v1:sha256:d9bfcfc24bbde123a40d04efaab2f007dd1ab5c85f34a2622eb55d2d3b3d1acc:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEyYTQxNTJmNDlkZTk0MTA0YWNiNmZkZDkwYzI0MDRiYzExN2IwYWMxMzRhOWYzMzIyZDkxYTE2ZGZmOWRhZWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkMmY0NmQ4MGQxNmFlNDgyZmQ0MGFmNzdkNmJlMTY5OWNiNjVjMzUxOGI0ZTkwNGI0MDdlNTdhY2UzY2ZlMzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZjYjA4ODVkMTI0YmFjMzU0NGJkNmM1NTQ0NDU2OTA4MTI1MWNhM2ZlNGZlNzQzNTQ0ODZjYzU0Mzg4OGY0ZjEifQ"
         }
       ]
     },
@@ -67,6 +71,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T14:46:36.434Z"
+    "at": "2026-12-26T17:03:08.231Z"
   }
 }

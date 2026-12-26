@@ -5,7 +5,7 @@ description: "Service ownership, fixed Codex components, shared acquisition and 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T16:10:57.425Z
+    at: 2026-12-26T20:23:01.496Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -153,6 +153,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/global_guardian.rs
   - id: openwiki-source-a7886792ad3e47b8e1afb7fa
     resource: repo://crates/decodex-runtime/src/agent/guardian_details.rs
+  - id: openwiki-source-94cfe9c7e1f35b609966fca3
+    resource: repo://crates/decodex-runtime/src/agent/managed_tools.rs
   - id: openwiki-source-1bebc823fa8b6426acb4d5e2
     resource: repo://crates/decodex-runtime/src/agent/native_settings.rs
   - id: openwiki-source-52d3ef4824079f66e9063566
@@ -241,7 +243,7 @@ sources:
     resource: repo://scripts/macos/test_decodex_app_stage.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
+generated: { by: "codex", at: "2026-12-26T20:23:01.496Z" }
 ---
 
 # Runtime Architecture
@@ -317,7 +319,7 @@ An idle Assistant can exist before its first native context. Startup first selec
 
 The overview contains Work headers. `work_portfolio` serves selected evidence in digest-checked 8 KiB pages with a 32 MiB ceiling. SQL applies Agent and granted Material scope before the per-category record limit. Guardian observes optional native review records without overriding conversation permissions or business assessment. Private records exclude raw reasoning and preserve explicit missing action associations.
 
-The service initializes the current schema directly. New conversations advertise the canonical tool revision. Ordinary input resumes its retained context. The selected Assistant can renew through a fresh native thread at a safe input boundary using exact creation and binding receipts. Unknown external effects require authoritative readback. Previous history supplies evidence, not input authority. See [coordination](chief-coordination.md) and [local database](../operations/local-database.md).
+The service initializes the current schema directly. The Agent host supplies the Decodex MCP endpoint for manager threads. Codex controls tool discovery. Ordinary input resumes its retained context. The selected Assistant can renew through a fresh native thread at a safe input boundary using exact creation and binding receipts. Unknown external effects require authoritative readback. Previous history supplies evidence, not input authority. See [coordination](chief-coordination.md) and [local database](../operations/local-database.md).
 
 The current schema retains immutable native child-input receipts. Direct-call attribution remains available. For nested V2 dispatch permitted by native configuration, the receipt joins exact child input with one parent activity and permits recovery without replay. Missing or ambiguous native evidence stays Unknown. V1 nested execution retains its existing native attribution path.
 
@@ -363,7 +365,7 @@ The client shows turn usage in the conversation. Menu bar activity uses the avai
 
 ## Native launch policy
 
-Decodex starts the pinned Codex app-server over standard input and output. The qualified arguments enable native subagent context defaults, agent message wakeups and fork prefix preservation. The native message board uses persistent storage. The process-local MCP board is disabled. These settings leave the user’s multi-agent selection in place.
+Decodex starts the pinned Codex app-server over standard input and output. The [native launch defaults](../workflows/models-and-settings.md#native-launch-defaults) preserve the user’s multi-agent selection. Codex stores the shared message board on disk so a conversation can reopen it. The process-local MCP board stays off.
 
 The embedded runtime requirement selects the exact component. Development uses a reviewed upstream commit; production selects a qualified official Release. Check the actual component and its generated protocol schema before claiming that an API is available. See [upstream maintenance](../operations/codex-upstream-autopilot.md).
 
@@ -447,7 +449,7 @@ Production staging selects a separate official Release requirement. Release pinn
 
 ## Protocol and safety
 
-The development build requires SQLite schema 64, desktop draft format 12 and local protocol 4.38. Execution settings carry a single `service_tier`. A per-turn change requires explicit override intent. The application opens only the current schema. For an offline schema 62 or 63 store, the [database procedure](../operations/local-database.md) prepares and verifies a separate copy. The source and sign-in records stay intact.
+The development build requires SQLite schema 65, desktop draft format 12 and local protocol 4.38. Execution settings carry a single `service_tier`. A per-turn change requires explicit override intent. The application opens only the current schema. For an offline schema 64 store, the [database procedure](../operations/local-database.md) prepares and verifies a separate copy. The source and sign-in records stay intact.
 
 Clients use same-UID local transport and exact protocol and artifact compatibility. Version 4.38 carries pending question references, Work notices, plan summaries, method comparisons and Project, Agent, Work, Guardian, attached-branch and provider-recovery observations. A pending account profile can show saved activity while the daemon completes the first observation. Publication-instance receipts support reconnect and idempotent recovery. Normal product views exclude credentials. Revisions and stable command identities guard mutations. Read back an unknown outcome before deciding whether to retry.
 

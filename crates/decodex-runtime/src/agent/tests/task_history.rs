@@ -307,11 +307,9 @@ async fn native_steer_carries_typed_reference_and_only_acknowledgment_grants_rea
 }
 
 #[tokio::test]
-async fn stale_reference_and_old_running_tools_reject_before_native_steer() {
-	let (mut agent, mut sent, directory) = tests::fixture().await;
+async fn stale_reference_is_rejected_before_native_steer() {
+	let (mut agent, mut sent, _directory) = tests::fixture().await;
 	let work = agent.start_agent("agent", "Coordinate").await.unwrap();
-	let root = DecodexRoot::new(directory.path().canonicalize().unwrap().join("root")).unwrap();
-	let connection = Connection::open(root.paths().product_database_file()).unwrap();
 	let mut references = vec![decodex_protocol::AgentTaskReferenceDto {
 		work_id: decodex_protocol::EntityId::new("agent").unwrap(),
 		thread_id: decodex_protocol::WireText::new(work.codex_thread_id.unwrap()).unwrap(),
@@ -319,27 +317,6 @@ async fn stale_reference_and_old_running_tools_reject_before_native_steer() {
 	}];
 
 	while sent.try_recv().is_ok() {}
-
-	connection
-		.execute("UPDATE agent_tool_versions SET version=2 WHERE work_id='agent'", [])
-		.unwrap();
-
-	assert!(matches!(
-		agent
-			.steer_work_with_references(
-				"agent",
-				work.active_turn_id.as_deref().unwrap(),
-				"old-tools",
-				"Read it",
-				AgentInputExtras { attachments: &[], task_references: &references }
-			)
-			.await,
-		Err(AgentError::Rejected(_))
-	));
-
-	connection
-		.execute("UPDATE agent_tool_versions SET version=3 WHERE work_id='agent'", [])
-		.unwrap();
 
 	references[0].thread_id = WireText::new("stale-thread").unwrap();
 
@@ -468,42 +445,19 @@ async fn only_scoped_progress_and_still_authorized_final_results_reach_work() {
 }
 
 #[tokio::test]
-async fn resolving_a_native_tool_request_stops_search_without_a_late_tool_reply() {
-	use serde_json::json;
-	use tokio::sync::mpsc;
-
-	let (mut agent, _sent, directory) = tests::fixture().await;
+async fn dynamic_tool_requests_cannot_start_work_search_or_queue_input() {
+	let (mut agent, _sent, _dir) = tests::fixture().await;
 	let manager = agent.start_agent("lead", "Inspect the exhibit").await.unwrap();
-	let root = DecodexRoot::new(directory.path().canonicalize().unwrap().join("root")).unwrap();
-	let db = Connection::open(root.paths().product_database_file()).unwrap();
-	assert_eq!(
-		db.execute("UPDATE agent_tool_versions SET version=4 WHERE work_id='lead'", []).unwrap(),
-		1
-	);
-	let (wire, incoming) = mpsc::channel(8);
-	let (outgoing, mut sent) = mpsc::channel(8);
-	let (client, mut events) = AppServerClient::from_framed(1, incoming, outgoing).unwrap();
-	agent.client = client;
-	let thread = manager.codex_thread_id.unwrap();
-	wire.send(Ok(json!({"id":"read","method":"item/tool/call","params":{"threadId":thread,
-		"turnId":manager.active_turn_id,"tool":"agent_read_work","arguments":{"searchTerm":"exhibit","cursor":"native-page"}}}))).await.unwrap();
-	tokio::time::timeout(std::time::Duration::from_secs(3), async {
-		agent.handle_event(events.recv().await.unwrap()).await.unwrap();
-		let stream = sent.recv().await.unwrap();
-		assert_eq!(stream["method"], "thread/search/stream");
-		wire.send(Ok(
-			json!({"method":"serverRequest/resolved","params":{"threadId":thread,"requestId":"read"}}),
-		))
-		.await
-		.unwrap();
-		let cancel = sent.recv().await.unwrap();
-		assert_eq!(cancel["method"], "thread/search/stream/cancel");
-		assert_eq!(cancel["params"]["requestId"], stream["id"]);
-		wire.send(Ok(json!({"id":cancel["id"],"result":{}}))).await.unwrap();
-		wire.send(Ok(json!({"id":stream["id"],"result":{"data":[]}}))).await.unwrap();
-	})
-	.await
-	.unwrap();
+	let request = serde_json::json!({"id":71,"method":"item/tool/call","params":{
+		"threadId":manager.codex_thread_id,"turnId":manager.active_turn_id,
+		"tool":"agent_read_work","arguments":{"searchTerm":"exhibit"}
+	}});
+	let mut sent =
+		tests::attach_request_transport(&mut agent, serde_json::json!({}), request).await;
+	let refusal = sent.try_recv().unwrap();
+	assert_eq!(refusal["id"], 71);
+	assert_eq!(refusal["result"]["success"], false);
+	assert!(agent.pending_requests.is_empty());
 	assert!(sent.try_recv().is_err());
 }
 

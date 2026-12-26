@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T16:10:57.425Z
+    at: 2026-12-26T20:09:52.047Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -31,6 +31,8 @@ sources:
     resource: repo://apps/decodex-client/src/composer/welcome.rs
   - id: openwiki-source-089416ff3a3d14ee079fa032
     resource: repo://apps/decodex-client/src/drafts.rs
+  - id: openwiki-source-08472d7b1b695e83a9d628fc
+    resource: repo://apps/decodex-client/src/drafts/store.rs
   - id: openwiki-source-6cd357ac4689faa2d8166501
     resource: repo://apps/decodex-client/src/islands/status.rs
   - id: openwiki-source-11b45efed81072ca9b970974
@@ -83,10 +85,14 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/find.rs
   - id: openwiki-source-6a9ce9ff937109b829e63617
     resource: repo://apps/decodex-client/src/timeline/find/context.rs
+  - id: openwiki-source-b032e47ce96e8ebdaa9da888
+    resource: repo://apps/decodex-client/src/timeline/metrics.rs
   - id: openwiki-source-adbdf2b821428f511bc84beb
     resource: repo://apps/decodex-client/src/timeline/pages.rs
   - id: openwiki-source-784acef896096825c555f092
     resource: repo://apps/decodex-client/src/timeline/process.rs
+  - id: openwiki-source-6cff318b5b56d90e89d4c014
+    resource: repo://apps/decodex-client/src/timeline/rich_text.rs
   - id: openwiki-source-added8a8a6668440f9e62256
     resource: repo://apps/decodex-client/src/timeline/tests.rs
   - id: openwiki-source-471604eaa6ea219a765af16a
@@ -111,6 +117,8 @@ sources:
     resource: repo://codex-runtime.lock.json
   - id: openwiki-source-b1948e1beb6e361503aa2db1
     resource: repo://crates/decodex-codex/src/app_server_client.rs
+  - id: openwiki-source-d0b9aaf952250307abc4342e
+    resource: repo://crates/decodex-codex/src/app_server_client/archive.rs
   - id: openwiki-source-287986f96665747974c1de26
     resource: repo://crates/decodex-codex/src/app_server_client/history.rs
   - id: openwiki-source-5e5574d1e537eea39ad3b494
@@ -141,6 +149,8 @@ sources:
     resource: repo://crates/decodex-protocol/src/agent_questions.rs
   - id: openwiki-source-eccf08613126ff810078b520
     resource: repo://crates/decodex-protocol/src/agent.rs
+  - id: openwiki-source-6230c010baca677fa60c32c1
+    resource: repo://crates/decodex-protocol/src/client.rs
   - id: openwiki-source-caeefdea0805519b59a469aa
     resource: repo://crates/decodex-protocol/src/desktop_drafts.rs
   - id: openwiki-source-0e388e008b549ea179c5abe6
@@ -257,7 +267,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-26T16:10:57.425Z" }
+generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
 ---
 
 # Conversation input, history and recovery
@@ -276,7 +286,7 @@ The built-in [Assistant lifecycle](../decisions/assistant-lifecycle.md) keeps a 
 
 Each user-created Agent has one current native conversation. It can own several Works and act as Project Lead without creating a permanent component manager. Direct work with any Agent keeps that conversation's own input and context. Current Work requirements and authorized Materials are read before assignment, recovery and assessment; a compacted summary alone is not the authority. Different Work records do not create independent native directories or sandboxes within that conversation.
 
-The canonical tool revision uses Work business commands and native Subagents. Ordinary input retains its native conversation and recorded tool set. The selected Assistant can instead use the safe fresh-context lifecycle described above. A new local tool revision does not replace that conversation. The runtime checks the capabilities of the bound native context before it uses versioned tools. Old parent identifiers do not grant another persistent Agent input or private-history authority.
+Codex provides native Subagents. Agents use MCP for Work commands. Ordinary input resumes the retained native conversation. The selected Assistant can use the fresh-context lifecycle described above. An old parent identifier cannot grant authority to send input to another persistent Agent or read its private history.
 
 Work Results and command receipts are separate from the conversation's latest reply. Restored pending evidence remains awaiting the owner assessment. A requirement change rejects old completion; a pause stays effective after restart. Native continuation and exact terminal readback remain native-owned, with V1 native wait and qualified V2 idle wake limits in the [acceptance record](../testing/upstream-acceptance-boundaries.md).
 
@@ -294,7 +304,9 @@ The list shows up to 120 characters of task text. Decodex omits recognized crede
 
 A saved draft belongs to its profile, project and conversation. Its contents include the editable text, attachments, references and explicit setup choices. A confirmed continuation of the same Assistant can retain the editor on the next native thread. An unrelated thread cannot inherit the draft.
 
-While the client waits for acceptance, the message appears in the conversation. A second submission from the same editor is blocked. The accepted receipt clears only the matching input. If you have already moved to another chat, its draft stays intact. After acceptance, the message stays visible until the new history item arrives. If the service stops responding, the temporary preview expires after eight seconds. It does not send anything again.
+If the client cannot save the draft before sending, it reports **Message not sent** in that chat and keeps the draft. If another window changed the saved drafts, copy your draft before restarting Decodex. For a storage error, also check the available disk space.
+
+While the client waits for acceptance, the message appears in the conversation. A second submission from the same editor is blocked. The accepted receipt clears only the matching input. If you have already moved to another chat, its draft stays intact. After acceptance, the message stays visible through the transition from local history to the first native page. If the service stops responding, the temporary preview expires after eight seconds. It does not send anything again.
 
 If a first send needs attention after you leave, look for **New chat (draft)** in the original project or under **Chats**. For **Not sent**, check the message and choose **Resend** if available, or **Dismiss** to clear that failed message. For **Delivery unconfirmed**, use **Check status**. Sending the text again can create a duplicate.
 
@@ -333,6 +345,8 @@ After Codex restores the original thread, a positive active-list observation res
 ## Delete an archived conversation
 
 Delete removes the selected native conversation and every earlier context recorded for that same Assistant. The service confirms native absence before it purges local message copies, partial output and related conversation state. The desktop clears that conversation's saved drafts and cached history. A failed partial deletion remains visible in Archive for retry with the same native identities.
+
+Keep the native confirmation window long enough for Codex to check references across active and archived histories. A timeout leaves the result uncertain. Read the current state before offering another delete. Local cleanup follows confirmed native deletion.
 
 Deleting the Assistant chat keeps its stable identity, configuration and learned personal Memory. It returns to an empty idle conversation. Independently owned Work and Results remain available. Archive itself preserves history; restoring an archive does not resend the input that archive cancelled.
 
@@ -383,7 +397,7 @@ For a before-input branch or same-thread edit, projection refresh and durable dr
 
 ## Archive or restore a saved Side chat
 
-A saved attached Side chat keeps its original source, Project, role, provider and tool revision. It has its own transcript and starts without a copy of the source Goal. In the source conversation's header, select the **Conversation settings** gear and open **Side chats**. Choose **Open** to continue a verified active Side chat. The list shows up to 100 recent saved Side chats and tells you when there are more. Use **Refresh** to check their current status.
+A saved attached Side chat keeps its original source, Project, role and provider. It has its own transcript and starts without a copy of the source Goal. In the source conversation's header, select the **Conversation settings** gear and open **Side chats**. Choose **Open** to continue a verified active Side chat. The list shows up to 100 recent saved Side chats and tells you when there are more. Use **Refresh** to check their current status.
 
 Use **Side chats** or **Conversation settings** to archive an idle saved Side chat. Open **Archived** and select the matching conversation to restore it.
 
@@ -391,7 +405,7 @@ Archived Side chats can show **From** and the source name when available. Select
 
 ## Open Side chats in tabs
 
-The conversation header groups the source and its Side chats in one tab strip. A top-level source tab reads **Main**, or **Assistant** for the personal Assistant. A delegated task identifies the recipient by name and by the agent number when available. If the task has no tab strip, its name stays in the conversation header. Use **+** beside the tabs or press Option-Command-S to open a temporary Side chat from the source's current native context. Decodex opens it without a second confirmation or a message send.
+The conversation header groups the source and its Side chats in one tab strip. A top-level source tab reads **Main**, or **Assistant** for the personal Assistant. A delegated task identifies the recipient by name and by the agent number when available. If the task has no tab strip, its name stays in the conversation header. Use **+ Side chat** beside the tabs or press Option-Command-S to open a temporary Side chat from the source's current native context. Decodex opens it without a second confirmation or a message send.
 
 Side chats use their native conversation titles when available. Otherwise they use numbered names such as **Side chat 1** and **Side chat 2**. Active Side chats use the same name on the tab and in the source's **Conversation settings**. Archiving a Side chat preserves its name in **Archived**. For each source, saved chats count in creation order, including archived chats. Temporary Side chats get numbers after the saved ones. Discarding a temporary Side chat leaves saved numbers unchanged.
 
@@ -415,7 +429,7 @@ For older or mixed history, Decodex uses `thread/search/stream`. Codex searches 
 
 `thread/search/partial` reports possible matches. A tool that accepts progress can receive one update after a match in scope. No provisional text, identities or counts enter the tool result. The first update can take time on a large history. If the caller stops the search, the turn ends or the stream reaches its 60-second limit, Decodex sends `thread/search/stream/cancel` with the original request ID on the same connection. Other searches continue. A cancellation acknowledgement only confirms receipt. The original response determines the outcome.
 
-The [Codex protocol at `f8cc658d`](https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/app-server-protocol/src/protocol/common.rs#L922-L950) defines these experimental methods. The [pinned build](../../codex-runtime.lock.json) matched upstream `main` at verification. Check the schema from the installed binary for the stream, partial notification and cancellation method after an upgrade. [Diagnostics](../operations/commands-and-validation.md#diagnostics-and-macos-packaging) checks a temporary sample separately.
+The [Codex protocol at `2c3aa99b`](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/app-server-protocol/src/protocol/common.rs#L922-L950) defines these experimental methods. The [pinned build](../../codex-runtime.lock.json) was built from this source. Check the schema from the installed binary for the stream, partial notification and cancellation method after an upgrade. [Diagnostics](../operations/commands-and-validation.md#diagnostics-and-macos-packaging) checks a temporary sample separately.
 
 ## Finish or cancel an edit
 
@@ -531,15 +545,15 @@ The former manual **Ask separately** popover and composer entry are removed. Nat
 
 ## Next-message suggestions
 
-With **Next-message suggestions** enabled in Settings, an eligible completed answer in an idle root conversation can trigger native sampling. The client checks for an existing request before starting another. The setting is on by default. Opening a conversation without a current suggestion can use quota for a separate sample.
+**Settings > Agents > Next-message suggestions** is on by default. After a new answer in the selected, idle root conversation, Decodex can ask Codex for one suggestion. This uses quota. Opening a saved chat only checks for a matching native result. A restored draft hides the suggestion until the field is empty. Clearing a draft cannot start a new request. A restart can clear suggestions without changing the answer.
 
-An inline suggestion wraps in the empty message field. Press **Tab** or select **Use suggestion** to put it in the draft. **Refresh suggestion** asks for another. Acceptance does not send the text.
+Press **Tab** in the empty composer or select **Use suggestion** to insert a suggested follow-up into the draft. **Refresh suggestion** requests another. If the answer asks you to choose between two alternatives, the client can highlight a unique question and offer two editable replies instead. Select a reply to put it in the draft. You still choose when to send. A selection does not approve a command. The saved response and its copy text stay unchanged. If the usage footer moves under the pointer after a selection, details stay closed until the pointer moves. A deliberate click or keyboard focus still works.
 
 A failed turn, unanswered question or unconfirmed input cannot provide a fresh completed answer. A suggestion cannot replace an edited draft. Attachments, references and voice capture keep it hidden. A reply with a Work action already offers the next step. Decodex skips the extra sample on that reply because the model cannot tell whether the user has taken a local action.
 
-Suggestions use the exact retained native sampling request. Changing the source discards the local suggestion state and permits a new request for the selected source. It does not cancel the parent conversation or resend an uncertain command. A late result cannot supply a draft for a replaced source. An unavailable or failed sample supplies no suggestion. There is no automatic fallback to a tool-enabled prediction fork.
+Match the quoted question once in the visible text of the latest complete answer. Accept a paragraph, heading or list item. Exclude code blocks, block quotes, incomplete previews, empty buttons and duplicate replies. Changing the source discards the local suggestion. A late or ambiguous result must not alter the current draft. Do not replay an uncertain request or fall back to a tool-enabled prediction fork.
 
-The [retained contract and test identities](../../automations/upstream/retained-contracts.json) record the scoped interface and wire checks. Existing native sampling qualification is reused; these checks do not establish live-provider suggestion quality or installed-app acceptance.
+The [retained checks](../../automations/upstream/retained-contracts.json) cover the native request and the draft controls. The [signed desktop checks](../../automations/upstream/qualification.json#decodex_validation) include a museum sign in Chinese and a list with a bilingual choice. A model can omit a suggestion. See [external MCP sign-in](../integrations/tools-plugins-and-apps.md#external-mcp-sign-in-on-macos) for the limits of connection isolation.
 
 ## Explicit prediction capability
 

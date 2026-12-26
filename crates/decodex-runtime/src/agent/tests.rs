@@ -961,11 +961,7 @@ async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agen
 	assert!(personal["config"]["mcp_servers.decodex"]["url"].is_string());
 	assert!(personal["config"]["mcp_servers.decodex"].get("disabled_tools").is_none());
 	assert!(
-		super::tools(true)
-			.as_array()
-			.unwrap()
-			.iter()
-			.any(|tool| tool["name"] == "assistant_memory")
+		super::tools().as_array().unwrap().iter().any(|tool| tool["name"] == "assistant_memory")
 	);
 
 	let personal_instructions = personal["developerInstructions"].as_str().unwrap();
@@ -1783,21 +1779,13 @@ async fn wait_requires_future_due_and_due_checks_wake_once_per_timestamp() {
 		.unwrap();
 	let mut args = serde_json::json!({"id":"agent","eventIds":[event.id],"status":"wait","summary":"Check source again"});
 
-	assert!(
-		coordinator
-			.tool(&agent, &serde_json::json!({"tool":"agent_disposition","arguments":args}))
-			.await
-			.is_err()
-	);
+	assert!(coordinator.tool(&agent, "agent_disposition", &args).await.is_err());
 
 	let due = agent::now_micros().unwrap() + 60_000_000;
 
 	args["nextCheckAtMicros"] = serde_json::json!(due);
 
-	coordinator
-		.tool(&agent, &serde_json::json!({"tool":"agent_disposition","arguments":args}))
-		.await
-		.unwrap();
+	coordinator.tool(&agent, "agent_disposition", &args).await.unwrap();
 
 	complete(&mut coordinator, "agent").await;
 
@@ -2217,7 +2205,7 @@ async fn resolving_prerequisite_releases_authorized_unbound_worker_once() {
 
 	while sent.try_recv().is_ok() {}
 
-	let result=coordinator.tool(&agent,&serde_json::json!({"tool":"agent_disposition","arguments":{"id":"first","status":"resolved","summary":"Evidence accepted","eventIds":[event.id]}})).await.unwrap();
+	let result=coordinator.tool(&agent, "agent_disposition", &serde_json::json!({"id":"first","status":"resolved","summary":"Evidence accepted","eventIds":[event.id]})).await.unwrap();
 
 	assert_eq!(result["releasedWorkIds"], serde_json::json!(["second"]));
 
@@ -2269,7 +2257,7 @@ async fn explicit_user_reply_resolves_worker_decision_without_rewriting_old_evid
 		.find(|event| event.work_item_id == "worker")
 		.unwrap();
 
-	coordinator.tool(&agent,&serde_json::json!({"tool":"agent_disposition","arguments":{"id":"worker","status":"user_decision","summary":"Choose A or B","eventIds":[event.id]}})).await.unwrap();
+	coordinator.tool(&agent, "agent_disposition", &serde_json::json!({"id":"worker","status":"user_decision","summary":"Choose A or B","eventIds":[event.id]})).await.unwrap();
 
 	complete(&mut coordinator, "agent").await;
 
@@ -2288,11 +2276,11 @@ async fn explicit_user_reply_resolves_worker_decision_without_rewriting_old_evid
 		.into_iter()
 		.find(|event| event.event_kind == "user_message")
 		.unwrap();
-	let command = |user_id| serde_json::json!({"tool":"agent_resolve_decision","arguments":{"id":"worker","userEventId":user_id,"summary":"User selected A; result accepted"}});
+	let command = |user_id| serde_json::json!({"id":"worker","userEventId":user_id,"summary":"User selected A; result accepted"});
 
-	assert!(coordinator.tool(&agent, &command(event.id)).await.is_err());
+	assert!(coordinator.tool(&agent, "agent_resolve_decision", &command(event.id)).await.is_err());
 
-	coordinator.tool(&agent, &command(user.id)).await.unwrap();
+	coordinator.tool(&agent, "agent_resolve_decision", &command(user.id)).await.unwrap();
 
 	assert_eq!(
 		coordinator.store.get_agent_work_item("worker".into()).await.unwrap().status,
@@ -2307,7 +2295,7 @@ async fn explicit_user_reply_resolves_worker_decision_without_rewriting_old_evid
 
 	assert!(evidence.iter().any(|item| item.event_kind == "user_decision_resolved"
 		&& item.payload.contains(&format!("\"userEventId\":{}", user.id))));
-	assert!(coordinator.tool(&agent, &command(user.id)).await.is_err());
+	assert!(coordinator.tool(&agent, "agent_resolve_decision", &command(user.id)).await.is_err());
 	assert!(coordinator.store.get_agent_inbox_event(user.id).await.unwrap().disposition.is_none());
 }
 
@@ -2439,13 +2427,13 @@ async fn disposition_cannot_consume_undelivered_events_and_requests_stay_pending
 		})
 		.await
 		.unwrap();
-	let params = serde_json::json!({"tool":"agent_disposition","arguments":{"id":"first","status":"resolved","summary":"Reviewed result","eventIds":[newer.id]}});
+	let params = serde_json::json!({"id":"first","status":"resolved","summary":"Reviewed result","eventIds":[newer.id]});
 
-	assert!(coordinator.tool(&agent, &params).await.is_err());
+	assert!(coordinator.tool(&agent, "agent_disposition", &params).await.is_err());
 
-	let params = serde_json::json!({"tool":"agent_disposition","arguments":{"id":"first","status":"resolved","summary":"Reviewed result","eventIds":[delivered.id]}});
+	let params = serde_json::json!({"id":"first","status":"resolved","summary":"Reviewed result","eventIds":[delivered.id]});
 
-	coordinator.tool(&agent, &params).await.unwrap();
+	coordinator.tool(&agent, "agent_disposition", &params).await.unwrap();
 
 	assert!(
 		coordinator
@@ -2600,14 +2588,18 @@ async fn nested_managers_own_their_inbox_tools_and_workspace_directory() {
 	coordinator.create_worker("team", "worker", "Do work").await.unwrap();
 
 	let root = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
-	let denied = coordinator.tool(&root,&serde_json::json!({"tool":"agent_continue_worker","arguments":{"id":"worker","prompt":"Bypass its manager"}})).await;
+	let denied = coordinator
+		.tool(
+			&root,
+			"agent_continue_worker",
+			&serde_json::json!({"id":"worker","prompt":"Bypass its manager"}),
+		)
+		.await;
 
 	assert!(denied.is_err());
 
-	let visible = coordinator
-		.tool(&manager, &serde_json::json!({"tool":"agent_list_work","arguments":{}}))
-		.await
-		.unwrap();
+	let visible =
+		coordinator.tool(&manager, "agent_list_work", &serde_json::json!({})).await.unwrap();
 
 	assert!(
 		visible["work"]
@@ -2660,81 +2652,70 @@ async fn nested_managers_own_their_inbox_tools_and_workspace_directory() {
 }
 
 #[tokio::test]
-async fn legacy_conversation_continues_its_original_context_after_store_reopen() {
-	for version in [1, 3] {
-		let (mut agent, mut sent, directory) = fixture().await;
-		let original = agent.start_agent("agent", "Original request").await.unwrap();
+async fn agent_reopens_the_same_thread_with_only_mcp_tools() {
+	let (mut agent, mut sent, directory) = fixture().await;
+	let original = agent.start_agent("agent", "Original request").await.unwrap();
 
-		complete(&mut agent, "agent").await;
+	complete(&mut agent, "agent").await;
 
-		let root = DecodexRoot::new(directory.path().canonicalize().unwrap().join("root")).unwrap();
-		let db = Connection::open(root.paths().product_database_file()).unwrap();
+	let root = DecodexRoot::new(directory.path().canonicalize().unwrap().join("root")).unwrap();
+	let db = Connection::open(root.paths().product_database_file()).unwrap();
 
-		db.execute("UPDATE agent_tool_versions SET version=?1 WHERE work_id='agent'", [version])
-			.unwrap();
+	while sent.try_recv().is_ok() {}
 
-		while sent.try_recv().is_ok() {}
+	for (key, input) in [("restore", "Continue the existing plan"), ("followup", "Keep that plan")]
+	{
+		agent.store = SqliteStore::open(&root.paths()).unwrap();
 
-		for (key, input) in
-			[("restore", "Continue the existing plan"), ("followup", "Keep that plan")]
+		agent.loaded_threads.clear();
+		agent.enqueue_user_message("agent", key, input).await.unwrap();
+		agent.wake_pending().await.unwrap();
+		agent.wake_pending().await.unwrap();
+
+		let requests: Vec<_> = iter::from_fn(|| sent.try_recv().ok()).collect();
+
+		assert!(requests.iter().all(|r| !matches!(
+			r["method"].as_str(),
+			Some("thread/start" | "thread/fork" | "thread/archive" | "thread/inject_items")
+		)));
+
+		let resumes: Vec<_> = requests.iter().filter(|r| r["method"] == "thread/resume").collect();
+
+		assert_eq!(resumes.len(), 1);
+		let server = &resumes[0]["params"]["config"]["mcp_servers.decodex"];
+		assert!(server["url"].is_string());
+		assert!(
+			server["disabled_tools"]
+				.as_array()
+				.unwrap()
+				.iter()
+				.any(|tool| tool == "assistant_memory")
+		);
+
+		for parameter in
+			["permissions", "sandbox", "approvalPolicy", "model", "serviceTier", "dynamicTools"]
 		{
-			agent.store = SqliteStore::open(&root.paths()).unwrap();
-
-			agent.loaded_threads.clear();
-			agent.enqueue_user_message("agent", key, input).await.unwrap();
-			agent.wake_pending().await.unwrap();
-			agent.wake_pending().await.unwrap();
-
-			let requests: Vec<_> = iter::from_fn(|| sent.try_recv().ok()).collect();
-
-			assert!(requests.iter().all(|r| !matches!(
-				r["method"].as_str(),
-				Some("thread/start" | "thread/fork" | "thread/archive" | "thread/inject_items")
-			)));
-
-			let resumes: Vec<_> =
-				requests.iter().filter(|r| r["method"] == "thread/resume").collect();
-
-			assert_eq!(resumes.len(), 1);
-
-			for parameter in
-				["permissions", "sandbox", "approvalPolicy", "model", "serviceTier", "dynamicTools"]
-			{
-				assert!(resumes[0]["params"].get(parameter).is_none());
-			}
-
-			let turns: Vec<_> = requests.iter().filter(|r| r["method"] == "turn/start").collect();
-
-			assert_eq!(turns.len(), 1, "a queued input is dispatched once");
-			assert_eq!(
-				turns[0]["params"]["threadId"].as_str(),
-				original.codex_thread_id.as_deref()
-			);
-			assert!(turns[0]["params"]["input"].to_string().contains(input));
-
-			complete(&mut agent, "agent").await;
+			assert!(resumes[0]["params"].get(parameter).is_none());
 		}
 
-		assert_eq!(agent.store.agent_tool_version("agent".into()).await.unwrap(), version);
-		assert_eq!(
-			agent.store.get_agent_work_item("agent".into()).await.unwrap().codex_thread_id,
-			original.codex_thread_id
-		);
-		assert_eq!(
-			db.query_row("SELECT count(*) FROM agent_thread_revisions", [], |r| r.get::<_, i64>(0))
-				.unwrap(),
-			0
-		);
+		let turns: Vec<_> = requests.iter().filter(|r| r["method"] == "turn/start").collect();
 
-		let caller = agent.store.get_agent_work_item("agent".into()).await.unwrap();
+		assert_eq!(turns.len(), 1, "a queued input is dispatched once");
+		assert_eq!(turns[0]["params"]["threadId"].as_str(), original.codex_thread_id.as_deref());
+		assert!(turns[0]["params"]["input"].to_string().contains(input));
 
-		assert!(
-			agent
-				.tool(&caller, &serde_json::json!({"tool":"agent_create_work","arguments":{}}))
-				.await
-				.is_err()
-		);
+		complete(&mut agent, "agent").await;
 	}
+
+	assert_eq!(
+		agent.store.get_agent_work_item("agent".into()).await.unwrap().codex_thread_id,
+		original.codex_thread_id
+	);
+	assert_eq!(
+		db.query_row("SELECT count(*) FROM agent_thread_revisions", [], |r| r.get::<_, i64>(0))
+			.unwrap(),
+		0
+	);
 }
 
 #[tokio::test]
@@ -4219,19 +4200,12 @@ async fn other_client_prompt_sync_requires_exact_item_and_replay_preserves_newer
 }
 
 #[tokio::test]
-async fn async_answer_does_not_fork_an_old_manager_thread_for_tool_upgrade() {
-	let (mut agent, mut sent, directory) = fixture().await;
+async fn async_answer_stays_on_the_bound_thread() {
+	let (mut agent, mut sent, _directory) = fixture().await;
 
 	agent.start_agent("agent", "Coordinate").await.unwrap();
 	agent.observe_async_question_item("opaque thread/1","opaque turn/1",&serde_json::json!({"id":"question","type":"agentMessage","delivery":"async","questions":[{"title":"Which?"}]})).await.unwrap();
 	agent.store.complete_agent_turn("agent".into(), "opaque turn/1".into()).await.unwrap();
-
-	let root = DecodexRoot::new(directory.path().canonicalize().unwrap().join("root")).unwrap();
-	let db = Connection::open(root.paths().product_database_file()).unwrap();
-
-	db.execute("DELETE FROM agent_tool_versions WHERE work_id='agent'", []).unwrap();
-
-	drop(db);
 
 	while sent.try_recv().is_ok() {}
 
@@ -4240,7 +4214,7 @@ async fn async_answer_does_not_fork_an_old_manager_thread_for_tool_upgrade() {
 			"agent",
 			&decodex_protocol::agent_async_question_id("question", 0),
 			"A",
-			"answer-old-manager",
+			"answer-on-owner",
 		)
 		.await
 		.unwrap();
@@ -4258,7 +4232,6 @@ async fn async_answer_does_not_fork_an_old_manager_thread_for_tool_upgrade() {
 	}
 
 	assert!(started);
-	assert_eq!(agent.store.agent_tool_version("agent".into()).await.unwrap(), 1);
 }
 
 #[tokio::test]

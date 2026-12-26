@@ -7,17 +7,17 @@ use std::{
 };
 
 use decodex_protocol::{
-	AgentActionDto, AgentCapabilitiesResult, AgentClient, AgentExecutionOverrides, AgentModelDto,
-	AgentModelSettingsResult, AgentPermissionState, AgentSnapshotDto, AssistantCommand,
-	AssistantSpeedScope, ConversationModel, ConversationReasoningEffort,
-	ConversationWorkingDirectory, EntityId, InitialExecutionDefaults, InitialModelCatalogRequest,
-	InitialModelCatalogResult, ModelCatalogPurpose, PermissionMode, ServiceTier, WireText,
+	AgentActionDto, AgentCapabilitiesResult, AgentClient, AgentDispatchStateDto,
+	AgentExecutionOverrides, AgentModelDto, AgentModelSettingsResult, AgentPermissionState,
+	AgentSnapshotDto, AssistantCommand, AssistantSpeedScope, ConversationModel,
+	ConversationReasoningEffort, ConversationWorkingDirectory, EntityId, InitialExecutionDefaults,
+	InitialModelCatalogRequest, InitialModelCatalogResult, ModelCatalogPurpose, PermissionMode,
+	ServiceTier, WireText,
 };
-use nsh_base::SliderValue;
 use nsh_core::prelude::{
-	AccessibilityRole, Accessible, FluentBuilder, Interactive, IntoElement, IntoReactive, Memo,
-	ParentElement, SharedString, Signal, Styled, View, computed, dynamic, effect, font_scale,
-	measure_text, px, rgb, rgba, scroll, signal, spawn, stored, text, timer, view, window,
+	AccessibilityRole, Accessible, FluentBuilder, Interactive, IntoElement, Memo, ParentElement,
+	Signal, Stored, Styled, View, computed, dynamic, effect, font_scale, measure_text, px, rgb,
+	rgba, scroll, signal, spawn, stored, text, timer, view, when, window,
 };
 
 use super::{
@@ -33,6 +33,7 @@ pub(super) struct State {
 	permissions: Signal<Option<Rc<AgentPermissionState>>>,
 	review: Signal<u64>,
 	refresh: Signal<u64>,
+	settings_read: Stored<u64>,
 }
 
 impl State {
@@ -42,11 +43,19 @@ impl State {
 			permissions: signal(None),
 			review: signal(0),
 			refresh: signal(0),
+			settings_read: stored(0),
 		}
 	}
 
 	pub(super) fn refresh_settings(self) {
 		self.refresh.update(|revision| *revision += 1);
+	}
+
+	fn begin_settings_read(self) -> u64 {
+		self.settings_read.with(|read| {
+			*read += 1;
+			*read
+		})
 	}
 
 	pub(super) fn review(self) {
@@ -94,6 +103,41 @@ struct Catalog {
 }
 
 impl Catalog {
+	fn apply_settings(&mut self, source: &Source, observation: AgentModelSettingsResult) -> bool {
+		use AgentModelSettingsResult as Observation;
+		let (work, thread, account) = match &observation {
+			Observation::Available { work_id, thread_id, account_id, .. }
+			| Observation::ProviderMismatch { work_id, thread_id, account_id, .. }
+			| Observation::ProviderUnavailable { work_id, thread_id, account_id, .. } =>
+				(work_id, thread_id, account_id),
+			Observation::Unavailable | Observation::NotReported => return false,
+		};
+		if source.work.as_deref() != Some(work.as_str())
+			|| source.thread.as_deref() != Some(thread.as_str())
+			|| source.account.as_ref().is_some_and(|selected| selected != account)
+		{
+			return false;
+		}
+		if let Observation::Available { model, reasoning_effort, service_tier, .. } = observation {
+			let Some(model) = model.and_then(|value| ConversationModel::new(value.as_str()).ok())
+			else {
+				return false;
+			};
+			self.settings = InitialExecutionDefaults {
+				model: Some(model),
+				reasoning_effort: reasoning_effort
+					.and_then(|value| ConversationReasoningEffort::new(value.as_str()).ok()),
+				service_tier: service_tier
+					.and_then(|tier| ServiceTier::new(tier.as_str()).ok())
+					.or_else(|| Some(ServiceTier::standard())),
+			};
+			self.provider_refusal = None;
+		} else {
+			self.provider_refusal = Some(observation);
+		}
+		true
+	}
+
 	fn needs_initial_retry(&self) -> bool {
 		// During handoff the model list can arrive before the new thread's settings.
 		// A new draft with no configured default is a valid choice, however.
@@ -109,6 +153,24 @@ struct Source {
 	runtime: Option<EntityId>,
 	account: Option<EntityId>,
 	initial: Option<InitialModelCatalogRequest>,
+}
+
+#[derive(Clone, PartialEq)]
+enum Turn {
+	Running(String),
+	Idle(i64),
+}
+
+// A short turn can start and finish between snapshots. Ignore activity within the same turn.
+fn turn(client: Client) -> Option<Turn> {
+	let id = client.selected.get()?;
+	let snapshot = client.snapshot.get()?;
+	let work = snapshot.work_items.iter().find(|work| work.id == id)?;
+	match work.dispatch_state {
+		AgentDispatchStateDto::Running => work.active_turn_id.clone().map(Turn::Running),
+		AgentDispatchStateDto::Idle => Some(Turn::Idle(work.updated_at_micros)),
+		AgentDispatchStateDto::Dispatching | AgentDispatchStateDto::Unknown => None,
+	}
 }
 
 pub(super) fn initial_request(client: Client) -> Option<InitialModelCatalogRequest> {
@@ -196,6 +258,9 @@ pub(super) fn observe(client: Client) {
 		};
 		let (Some(profile), Some(selected)) = (client.profile.get(), selected) else { return };
 
+		if selected.thread.is_some() {
+			observe_turn_settings(client, selected.clone());
+		}
 		spawn(async move {
 			let mut retry_initial_read = true;
 			loop {
@@ -207,6 +272,7 @@ pub(super) fn observe(client: Client) {
 					InitialExecutionDefaults::default()
 				};
 				let refused = state.catalog.with(|v| v.provider_refusal.is_some());
+				let read = state.begin_settings_read();
 				let result = crate::background(async move {
 					read_catalog(service, source, remembered, refused).await
 				})
@@ -227,6 +293,12 @@ pub(super) fn observe(client: Client) {
 				}
 				let mut catalog =
 					result.unwrap_or_else(|| Catalog { observed: true, ..Default::default() });
+				if read != state.settings_read.get() {
+					// A newer turn owns the settings, even if the model list arrived later.
+					let current = state.catalog.get();
+					catalog.settings = current.settings.clone();
+					catalog.provider_refusal = current.provider_refusal.clone();
+				}
 				if retry_initial_read && catalog.needs_initial_retry() {
 					retry_initial_read = false;
 					timer(Duration::from_millis(300)).await;
@@ -250,6 +322,66 @@ pub(super) fn observe(client: Client) {
 	});
 
 	observe_permissions(client, context);
+}
+
+fn on_turn_change(client: Client, changed: impl Fn(Turn) + 'static) {
+	let revision = computed(move || turn(client));
+	// The full catalog read already covers this source's first snapshot.
+	let previous = stored(revision.get_untracked());
+	effect(move || {
+		let current = revision.get();
+		if previous.replace(current.clone()) != current
+			&& let Some(current) = current
+		{
+			changed(current);
+		}
+	});
+}
+
+fn observe_turn_settings(client: Client, selected: Source) {
+	let state = client.composer.options;
+	on_turn_change(client, move |current| {
+		let Some(profile) = client.profile.get() else { return };
+		let selected = selected.clone();
+		let Some(work) = selected.work.as_deref().and_then(|id| EntityId::new(id).ok()) else {
+			return;
+		};
+		let read = state.begin_settings_read();
+		spawn(async move {
+			let Ok(Ok(observation)) =
+				crate::background(
+					async move { AgentClient::new(profile).model_settings(work).await },
+				)
+				.await
+			else {
+				return;
+			};
+			apply_turn_settings(client, &selected, current, read, observation);
+		});
+	});
+}
+
+fn apply_turn_settings(
+	client: Client,
+	selected: &Source,
+	current: Turn,
+	read: u64,
+	observation: AgentModelSettingsResult,
+) {
+	let state = client.composer.options;
+	if read != state.settings_read.get()
+		|| turn(client) != Some(current)
+		|| source(client).as_ref() != Some(selected)
+	{
+		return;
+	}
+	let mut catalog = state.catalog.get();
+	if Rc::make_mut(&mut catalog).apply_settings(selected, observation) {
+		if catalog.provider_refusal.is_some() && client.composer.menu.get() == Some(Menu::Model) {
+			client.composer.menu.set(None);
+		}
+		state.catalog.set(catalog);
+	}
 }
 
 fn catalog_revision(client: Client) -> Option<u32> {
@@ -312,9 +444,9 @@ async fn read_catalog(
 	remembered: InitialExecutionDefaults,
 	refused: bool,
 ) -> Option<Catalog> {
-	let initial = source.initial.is_some();
-	let mut provider_refusal = None;
-	let (mut models, settings, memory_enabled) = if let Some(request) = source.initial {
+	let mut catalog =
+		Catalog { observed: true, initial: source.initial.is_some(), ..Default::default() };
+	if let Some(request) = source.initial {
 		let directory = request.working_directory.clone();
 		let InitialModelCatalogResult::Available {
 			defaults,
@@ -329,7 +461,7 @@ async fn read_catalog(
 		if working_directory != directory || account_revision <= 0 {
 			return None;
 		}
-		let settings = defaults.map_or_else(InitialExecutionDefaults::default, |defaults| {
+		catalog.settings = defaults.map_or_else(InitialExecutionDefaults::default, |defaults| {
 			creation_defaults::resolve(
 				&defaults,
 				&Default::default(),
@@ -338,46 +470,23 @@ async fn read_catalog(
 				&remembered,
 			)
 		});
-		(models, settings, None)
+		catalog.models = models;
 	} else {
-		let id = EntityId::new(source.work?).ok()?;
-		let mut settings = InitialExecutionDefaults::default();
-		match service.model_settings(id.clone()).await {
-			Ok(
-				observation @ (AgentModelSettingsResult::ProviderMismatch { .. }
-				| AgentModelSettingsResult::ProviderUnavailable { .. }),
-			) => provider_refusal = Some(observation),
-			Ok(AgentModelSettingsResult::Available {
-				work_id,
-				thread_id,
-				model,
-				reasoning_effort,
-				service_tier,
-				..
-			}) => {
-				if work_id != id || Some(thread_id.as_str()) != source.thread.as_deref() {
-					return None;
-				}
-				settings.model =
-					model.and_then(|value| ConversationModel::new(value.as_str()).ok());
-				settings.reasoning_effort = reasoning_effort
-					.and_then(|value| ConversationReasoningEffort::new(value.as_str()).ok());
-				settings.service_tier = service_tier
-					.and_then(|tier| ServiceTier::new(tier.as_str()).ok())
-					.or_else(|| Some(ServiceTier::standard()));
-			},
-			Ok(AgentModelSettingsResult::Unavailable) | Err(_) if refused => return None,
-			_ => {},
+		let id = EntityId::new(source.work.as_deref()?).ok()?;
+		let observation =
+			service.model_settings(id).await.unwrap_or(AgentModelSettingsResult::Unavailable);
+		if !catalog.apply_settings(&source, observation) && refused {
+			return None;
 		}
-		let (models, memory_enabled) = match service.capabilities().await {
-			Ok(AgentCapabilitiesResult::Available { models, memory_enabled }) =>
-				(models, memory_enabled),
-			_ => (vec![], None),
-		};
-		(models, settings, memory_enabled)
-	};
-	models.sort_by_key(|entry| Reverse(version(entry.model.as_str())));
-	Some(Catalog { observed: true, initial, provider_refusal, models, settings, memory_enabled })
+		if let Ok(AgentCapabilitiesResult::Available { models, memory_enabled }) =
+			service.capabilities().await
+		{
+			catalog.models = models;
+			catalog.memory_enabled = memory_enabled;
+		}
+	}
+	catalog.models.sort_by_key(|entry| Reverse(version(entry.model.as_str())));
+	Some(catalog)
 }
 
 pub(super) fn provider_refusal(client: Client) -> Option<AgentModelSettingsResult> {
@@ -419,17 +528,32 @@ fn selected_model(client: Client) -> Option<AgentModelDto> {
 }
 
 fn effort(client: Client) -> Option<ConversationReasoningEffort> {
-	let selected = client
-		.composer
-		.execution
-		.get()
-		.reasoning_effort
-		.or_else(|| client.composer.options.catalog.get().settings.reasoning_effort.clone());
-	let Some(model) = selected_model(client) else { return selected };
+	let requested = client.composer.execution.get().reasoning_effort;
+	let model = selected_model(client);
+	if let Some(level) = requested {
+		return match model {
+			Some(model) => crate::settings::reasoning::on_model_switch(Some(level), &model),
+			None => Some(level),
+		};
+	}
+	let selected = client.composer.options.catalog.get().settings.reasoning_effort.clone();
+	let Some(model) = model else { return selected };
 	selected.filter(|level| model.efforts.contains(level)).or(model.default_effort)
 }
 
-fn effort_label(level: &ConversationReasoningEffort) -> String {
+pub(crate) fn available_efforts(client: Client) -> Vec<ConversationReasoningEffort> {
+	client.composer.options.catalog.with(|catalog| {
+		let mut available = Vec::new();
+		for level in catalog.models.iter().flat_map(|model| &model.efforts) {
+			if !available.contains(level) {
+				available.push(level.clone());
+			}
+		}
+		available
+	})
+}
+
+pub(crate) fn effort_label(level: &ConversationReasoningEffort) -> String {
 	match level {
 		ConversationReasoningEffort::XHigh => "XHigh".into(),
 		ConversationReasoningEffort::Custom(_) => level.as_str().into(),
@@ -438,12 +562,13 @@ fn effort_label(level: &ConversationReasoningEffort) -> String {
 }
 
 fn choose_model(client: Client, model: &AgentModelDto) {
-	let level = effort(client)
-		.filter(|effort| model.efforts.contains(effort))
-		.or_else(|| model.default_effort.clone());
+	// Like speed, keep the requested stop while browsing. Only send a supported value.
+	let level = effort(client).or_else(|| model.default_effort.clone());
 	client.composer.execution.update(|choice| {
 		choice.model = Some(model.model.clone());
-		choice.reasoning_effort = level;
+		if choice.reasoning_effort.is_none() {
+			choice.reasoning_effort = level;
+		}
 	});
 }
 
@@ -461,6 +586,9 @@ fn manual_speed(client: Client) -> Option<View> {
 	}
 	let owner = snapshot.assistant.agent_id.clone()?;
 	let locked = snapshot.assistant.manual_speed_agents.contains(&id);
+	if !locked && !speed_delegated(&snapshot, &id) {
+		return None;
+	}
 	let preview = personal_speed(client, selected_model(client).as_ref());
 	let ready = client.connected.get() && !client.busy.get() && (locked || preview.is_some());
 	let label = "Choose speed myself";
@@ -531,44 +659,42 @@ fn personal_speed(client: Client, model: Option<&AgentModelDto>) -> Option<Servi
 	})
 }
 
+fn speed_delegated(snapshot: &AgentSnapshotDto, id: &str) -> bool {
+	let Some(policy) = &snapshot.assistant.speed_policy else { return false };
+	match &policy.grant.scope {
+		AssistantSpeedScope::All => true,
+		AssistantSpeedScope::Agent { agent_id } => agent_id == id,
+		AssistantSpeedScope::Project { project_id } => snapshot.projects.iter().any(|project| {
+			&project.id == project_id && project.agent_ids.iter().any(|agent| agent == id)
+		}),
+	}
+}
+
 fn assistant_speed(client: Client, model: &AgentModelDto) -> Option<ServiceTier> {
 	let snapshot = client.snapshot.get()?;
 	let id = client.selected.get()?;
-	if !speed_target(&snapshot, &id) {
+	if !speed_target(&snapshot, &id)
+		|| !speed_delegated(&snapshot, &id)
+		|| snapshot.assistant.manual_speed_agents.contains(&id)
+	{
 		return None;
 	}
-	let policy = snapshot.assistant.speed_policy.as_ref()?;
-	let applies = match &policy.grant.scope {
-		AssistantSpeedScope::All => true,
-		AssistantSpeedScope::Agent { agent_id } => agent_id == &id,
-		AssistantSpeedScope::Project { project_id } => snapshot
-			.projects
-			.iter()
-			.any(|project| &project.id == project_id && project.agent_ids.contains(&id)),
-	};
-	if !applies || snapshot.assistant.manual_speed_agents.contains(&id) {
-		return None;
-	}
-	let speed = ServiceTier::new(policy.tier?.service_tier()).ok()?;
+	let speed =
+		ServiceTier::new(snapshot.assistant.speed_policy.as_ref()?.tier?.service_tier()).ok()?;
 	(speed == ServiceTier::standard()
 		|| model.service_tiers.iter().any(|available| available.id == speed))
 	.then_some(speed)
 }
 
-fn speed(client: Client) -> (ServiceTier, &'static str) {
-	if let Some(speed) = client.composer.execution.get().service_tier {
-		return (speed, "This message");
-	}
-	if let Some(speed) = selected_model(client).and_then(|model| assistant_speed(client, &model)) {
-		return (speed, "Assistant");
-	}
-	let current = client.composer.options.catalog.get().settings.service_tier.clone();
-	let label = if client.selected.get().is_some() && current.is_some() {
-		"Conversation setting"
-	} else {
-		"Default"
-	};
-	(current.unwrap_or_else(ServiceTier::standard), label)
+fn speed(client: Client) -> ServiceTier {
+	client
+		.composer
+		.execution
+		.get()
+		.service_tier
+		.or_else(|| selected_model(client).and_then(|model| assistant_speed(client, &model)))
+		.or_else(|| client.composer.options.catalog.get().settings.service_tier.clone())
+		.unwrap_or_else(ServiceTier::standard)
 }
 
 pub(crate) fn speed_label(id: &str) -> &str {
@@ -596,13 +722,16 @@ pub(super) fn execution(client: Client) -> AgentExecutionOverrides {
 		choice.permission_mode = Some(creation_defaults::permissions());
 	}
 	if let Some(model) = selected_model(client) {
-		let requested = speed(client).0;
+		let requested = speed(client);
 		let effective = model.effective_service_tier(&requested);
-		if client.composer.options.catalog.get().initial {
+		let initial = client.composer.options.catalog.get().initial;
+		if initial || choice.reasoning_effort.is_some() {
+			choice.reasoning_effort = effort(client);
+		}
+		if initial {
 			// Carry this draft's resolved settings into native creation, never into a resumed
 			// thread.
 			choice.model = Some(model.model);
-			choice.reasoning_effort = effort(client);
 			choice.service_tier = Some(effective);
 		} else if effective != requested {
 			choice.service_tier = Some(effective);
@@ -628,15 +757,91 @@ fn model_label(client: Client) -> String {
 		})
 }
 
+fn displayed_effort(client: Client) -> Option<String> {
+	effort(client)
+		.filter(|_| !client.composer.options.catalog.get().models.is_empty())
+		.as_ref()
+		.map(effort_label)
+}
+
+fn model_button_label(client: Client) -> String {
+	let name = model_label(client);
+	match displayed_effort(client) {
+		Some(level) => format!("Model and reasoning: {name}, {level}"),
+		None => format!("Model and reasoning: {name}"),
+	}
+}
+
 pub(super) fn model_width(client: Client) -> f32 {
 	let font = format!("{}px {}", 12.5 * font_scale(), crate::settings::font_family());
 	let name = measure_text(&font, &model_label(client)).0.ceil().min(180.);
-	let effort = effort(client)
-		.filter(|_| !client.composer.options.catalog.get().models.is_empty())
-		.map_or(0., |level| 6. + measure_text(&font, &effort_label(&level)).0.ceil());
-	let symbol =
-		if matches!(speed(client).0.as_str(), "priority" | "ultrafast") { 18. } else { 0. };
-	(2. * GAP + symbol + name + effort).clamp(CONTROL, 220.)
+	let effort =
+		displayed_effort(client).map_or(0., |level| 6. + measure_text(&font, &level).0.ceil());
+	(2. * GAP + name + effort).clamp(CONTROL, 220.)
+}
+
+// Only cycle the familiar acceleration tiers. Other provider choices keep their names.
+fn next_speed(model: &AgentModelDto, current: &ServiceTier) -> Option<ServiceTier> {
+	let tier = |id: &str| model.service_tiers.iter().find(|tier| tier.id.as_str() == id);
+	let fast = tier("priority");
+	let ultra = tier("ultrafast");
+	if fast.is_none() && ultra.is_none() {
+		return None;
+	}
+	Some(
+		match current.as_str() {
+			"priority" => ultra,
+			"ultrafast" => None,
+			_ => fast.or(ultra),
+		}
+		.map_or_else(ServiceTier::standard, |tier| tier.id.clone()),
+	)
+}
+
+pub(super) fn speed_available(client: Client) -> bool {
+	selected_model(client)
+		.is_some_and(|model| next_speed(&model, &ServiceTier::standard()).is_some())
+}
+
+pub(super) fn speed_button(client: Client, available: Memo<bool>) -> impl IntoElement {
+	when(
+		move || available.get(),
+		move || {
+			let current = computed(move || {
+				let requested = speed(client);
+				selected_model(client)
+					.map_or(requested.clone(), |model| model.effective_service_tier(&requested))
+			});
+			let next = move || next_speed(&selected_model(client)?, &current.get());
+			let label = move || {
+				let now = current.get();
+				let mut label = format!("{} speed", speed_label(now.as_str()));
+				if let Some(next) = next() {
+					label.push_str(&format!(". Switch to {}", speed_label(next.as_str())));
+					if next != ServiceTier::standard() {
+						label.push_str(" (higher usage)");
+					}
+				}
+				label
+			};
+			button("Speed")
+				.test_id("composer-speed")
+				.size(px(CONTROL))
+				.flex_none()
+				.label(label)
+				.tooltip(super::hint(label))
+				.on_press(move || {
+					if let Some(tier) = next() {
+						client.composer.execution.update(|choice| choice.service_tier = Some(tier));
+					}
+				})
+				.child(dynamic(move || match current.get().as_str() {
+					"ultrafast" => icon("ultrafast", 16., accent),
+					"priority" => icon("fast", 16., accent),
+					_ => icon("fast", 16., muted),
+				}))
+		},
+	)
 }
 
 pub(super) fn model_button(
@@ -660,24 +865,17 @@ pub(super) fn model_button(
 		.gap(px(6.))
 		.disabled(move || !client.composer.options.catalog.get().observed)
 		.opacity(move || if available() { 1.0f32 } else { 0.72f32 })
-		.label(move || format!("Model and reasoning: {}", model_label(client)))
+		.label(move || model_button_label(client))
 		.child(dynamic(move || {
 			if compact.get() {
 				return icon("settings", 16., muted);
 			}
 			let name = model_label(client);
-			let (tier, _) = speed(client);
-			let symbol = match tier.as_str() {
-				"priority" => Some("fast"),
-				"ultrafast" => Some("ultrafast"),
-				_ => None,
-			};
 			view()
 				.flex_row()
 				.items_center()
 				.gap(px(2.))
 				.min_w(px(0.))
-				.children(symbol.map(|name| icon(name, 14., accent)))
 				.child(
 					text(name)
 						.text_size(px(12.5))
@@ -685,27 +883,12 @@ pub(super) fn model_button(
 						.max_w(px(180.))
 						.truncate(),
 				)
-				.children(effort(client).filter(|_| available()).map(|level| {
-					text(effort_label(&level))
-						.flex_none()
-						.ml(px(4.))
-						.text_size(px(12.5))
-						.text_color(|| rgb(ink()))
+				.children(displayed_effort(client).map(|level| {
+					text(level).flex_none().ml(px(4.)).text_size(px(12.5)).text_color(|| rgb(ink()))
 				}))
 				.into_element()
 		}));
 	popup(client, Menu::Model, trigger)
-}
-
-fn line(label: &'static str, value: impl IntoReactive<SharedString>) -> View {
-	view()
-		.flex_row()
-		.items_center()
-		.h(px(28.))
-		.justify_between()
-		.px(px(8.))
-		.child(text(label).text_size(px(12.)).text_color(|| rgb(muted())))
-		.child(text(value).text_size(px(12.)).text_color(|| rgb(ink())))
 }
 
 pub(super) fn model_menu(
@@ -734,125 +917,238 @@ pub(super) fn model_menu(
 
 fn model_choices(client: Client, initial: nsh_core::prelude::ElementRef) -> impl IntoElement {
 	let selected = computed(move || model(client));
-	scroll().max_h(move || px((window().height.0 - 90.).clamp(170., 480.))).child(
+	let levels =
+		computed(move || selected_model(client).map(|model| model.efforts).unwrap_or_default());
+	let models = computed(move || client.composer.options.catalog.get().models.clone());
+	let model_list = scroll()
+		// Keep the reasoning control within reach on short windows.
+		.max_h(move || px((window().height.0 - 204.).clamp(88., 208.)))
+		.child(dynamic(move || {
+			let models = models.get();
+			// Keep the focused row mounted when its checkmark moves.
+			let chosen = selected.get_untracked();
+			let keys = crate::option_keys::OptionKeys::new(initial);
+			let active =
+				models.iter().position(|entry| Some(&entry.model) == chosen.as_ref()).unwrap_or(0);
+			view().gap(px(2.)).children(models.into_iter().enumerate().map(|(index, entry)| {
+				let id = entry.model.clone();
+				let checked = move || selected.with(|model| model.as_ref() == Some(&id));
+				let name = match entry.specialty.as_deref() {
+					Some("cyber") => format!("{} (Cybersecurity)", entry.name),
+					Some(specialty) => format!("{} ({specialty})", entry.name),
+					None => entry.name.clone(),
+				};
+				keys.attach(super::choice(name, checked), index == active, move || {
+					keys.focus_at(index);
+					choose_model(client, &entry);
+				})
+			}))
+		}));
+	scroll().max_h(move || px((window().height.0 - 128.).max(140.))).child(
 		view()
 			.test_id("model-options")
 			.gap(px(2.))
-			.child(scroll().max_h(px(240.)).child(dynamic(move || {
-				let models = client.composer.options.catalog.get();
-				let chosen = selected.get();
-				let keys = crate::option_keys::OptionKeys::new(initial);
-				let active = models
-					.models
-					.iter()
-					.position(|entry| Some(&entry.model) == chosen.as_ref())
-					.unwrap_or(0);
-				view().gap(px(2.)).children(models.models.iter().enumerate().map(
-					|(index, entry)| {
-						let checked = Some(&entry.model) == chosen.as_ref();
-						let name = match entry.specialty.as_deref() {
-							Some("cyber") => format!("{} (Cybersecurity)", entry.name),
-							Some(specialty) => format!("{} ({specialty})", entry.name),
-							None => entry.name.clone(),
-						};
-						let model = entry.clone();
-						keys.attach(super::choice(name, checked), index == active, move || {
-							choose_model(client, &model);
-							nsh_core::element::after_render(move || {
-								if client.composer.menu.get() == Some(Menu::Model) {
-									initial.focus();
-								}
-							});
-						})
-					},
-				))
-			})))
-			.child(separator())
+			// The picker grows up from the composer. Keep the rows under the pointer
+			// when a model starts or stops advertising the requested effort or tier.
+			.child(dynamic(move || fallback_notice(client)))
+			.child(model_list)
 			.child(dynamic(move || {
-				let (requested, source) = speed(client);
-				let model = selected_model(client);
-				let effective = model.as_ref().map_or_else(
-					|| requested.clone(),
-					|model| model.effective_service_tier(&requested),
-				);
-				let mut tiers = vec![ServiceTier::standard()];
-				if let Some(model) = model {
-					for tier in model.service_tiers {
-						if !tiers.contains(&tier.id) {
-							tiers.push(tier.id);
-						}
-					}
+				let supported = levels.get();
+				if supported.len() < 2 {
+					return None;
 				}
-				view()
-					.child(line("Speed", speed_label(effective.as_str()).to_owned()))
-					.child(view().flex_row().flex_wrap().gap(px(2.)).px(px(6.)).children(
-						tiers.into_iter().map(|tier| {
-							let label = speed_label(tier.as_str()).to_owned();
-							button(label.clone())
-								.px(px(6.))
-								.h(px(26.))
-								.rounded(px(6.))
-								.when(tier == requested, |choice| choice.bg(rgba(0x8090ab33)))
-								.on_press(move || {
+				let visible = crate::settings::reasoning::visible(supported.clone());
+				if !visible.is_empty() {
+					return Some(reasoning(client, visible));
+				}
+				// The user's favorites may all belong to a different model. Expanding
+				// this menu must not change their preferences or select an effort.
+				let reveal = signal(false);
+				Some(view().child(dynamic(move || {
+					if reveal.get() {
+						reasoning(client, supported.clone())
+					} else {
+						view().child(separator()).child(row(
+							"Show available reasoning levels",
+							false,
+							move || reveal.set(true),
+						))
+					}
+				})))
+			}))
+			.child(dynamic(move || {
+				let model = selected_model(client)?;
+				let requested = speed(client);
+				let effective = model.effective_service_tier(&requested);
+				let manual = manual_speed(client);
+				let named =
+					model.service_tiers.iter().any(|entry| {
+						!matches!(entry.id.as_str(), "default" | "priority" | "ultrafast")
+					}) || !matches!(effective.as_str(), "default" | "priority" | "ultrafast");
+				if manual.is_none() && !named {
+					return None;
+				}
+				Some(
+					view()
+						.child(separator())
+						.when(named, |group| {
+							let option = |label: String, tier: ServiceTier| {
+								row(label, tier == effective, move || {
 									client
 										.composer
 										.execution
 										.update(|choice| choice.service_tier = Some(tier.clone()))
 								})
-								.child(text(label).text_size(px(12.)).text_color(|| rgb(ink())))
-						}),
-					))
-					.child(line("Source", source))
-					.children(manual_speed(client))
-					.when(requested != effective, |menu| {
-						menu.child(note(format!(
-							"{} unavailable. Using {}.",
-							speed_label(requested.as_str()),
-							speed_label(effective.as_str())
-						)))
-					})
-			}))
-			.child(dynamic(move || {
-				let model = selected.get()?;
-				let catalog = client.composer.options.catalog.get();
-				let levels =
-					catalog.models.iter().find(|entry| entry.model == model)?.efforts.clone();
-				Some(reasoning(client, levels))
+							};
+							group
+								.child(option("Standard".into(), ServiceTier::standard()))
+								.children(
+									model
+										.service_tiers
+										.into_iter()
+										.filter(|entry| entry.id != ServiceTier::standard())
+										.map(|entry| option(entry.name, entry.id)),
+								)
+						})
+						.children(manual),
+				)
 			})),
 	)
 }
 
+fn fallback_notice(client: Client) -> Option<View> {
+	let model = selected_model(client)?;
+	let level = client
+		.composer
+		.execution
+		.get()
+		.reasoning_effort
+		.filter(|requested| !model.efforts.contains(requested));
+	let tier = speed(client);
+	let effective = model.effective_service_tier(&tier);
+	if level.is_none() && tier == effective {
+		return None;
+	}
+	Some(
+		view()
+			.when_some(level, |menu, level| {
+				let name = effort_label(&level);
+				menu.child(note(match effort(client) {
+					Some(fallback) =>
+						format!("{name} unavailable. Using {}.", effort_label(&fallback)),
+					None => format!("{name} unavailable for this model."),
+				}))
+			})
+			.when(tier != effective, |menu| {
+				menu.child(note(format!(
+					"{} unavailable. Using {}.",
+					speed_label(tier.as_str()),
+					speed_label(effective.as_str())
+				)))
+			})
+			.child(separator()),
+	)
+}
+
 fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
-	let value = levels.clone();
+	use nsh_base::SliderValue;
+	use nsh_core::prelude::{ComponentBuilder, PointerEvents, component_ref};
+	let current = computed(move || effort(client));
 	let label =
-		move || effort(client).as_ref().map(effort_label).unwrap_or_else(|| "Not reported".into());
-	view().child(separator()).child(line("Reasoning", label)).when(!levels.is_empty(), |group| {
-		group.child(
-			view().px(px(14.)).py(px(2.)).child(
-				crate::settings::slider()
-					.accessibility_label(move || Some(format!("Reasoning: {}", label()).into()))
-					.min(0.)
-					.max((levels.len() - 1) as f64)
-					.step(1.)
-					.value(move || {
-						Some(SliderValue::Single(
-							value
-								.iter()
-								.position(|level| Some(level) == effort(client).as_ref())
-								.unwrap_or(0) as f64,
-						))
-					})
-					.on_change(move |next: &SliderValue| {
-						if let Some(level) = levels.get(next.start() as usize) {
-							client
-								.composer
-								.execution
-								.update(|choice| choice.reasoning_effort = Some(level.clone()));
-						}
-					}),
-			),
+		move || current.get().as_ref().map(effort_label).unwrap_or_else(|| "Default".into());
+	let choose = move |level: &ConversationReasoningEffort| {
+		client.composer.execution.update(|choice| choice.reasoning_effort = Some(level.clone()));
+	};
+	let group = view().child(separator()).child(
+		view()
+			.flex_row()
+			.items_center()
+			.justify_between()
+			.px(px(8.))
+			.h(px(22.))
+			.child(text("Reasoning").text_size(px(12.)).text_color(|| rgb(muted())).flex_none())
+			.child(text(label).text_size(px(12.)).text_color(|| rgb(ink())).truncate()),
+	);
+
+	// Never turn a display preference into an override for an existing conversation.
+	// When its current level is hidden there is no truthful position for the thumb.
+	let active = computed({
+		let levels = levels.clone();
+		move || current.with(|value| value.as_ref().is_some_and(|level| levels.contains(level)))
+	});
+	// Anchor above the heading as well as the track so the current level stays visible.
+	let group = group.when(levels.len() > 1, |group| {
+		group.tooltip(
+			nsh_base::tooltip()
+				.disabled(move || !active.get())
+				.child(super::hint(levels.iter().map(effort_label).collect::<Vec<_>>().join(", "))),
 		)
-	})
+	});
+	group.child(dynamic(move || {
+		if !active.get() || levels.len() == 1 {
+			return view().flex_row().flex_wrap().gap(px(4.)).px(px(4.)).when(
+				!active.get(),
+				|row| {
+					row.children(levels.iter().cloned().map(|level| {
+						let name = effort_label(&level);
+						button(format!("Use {name} reasoning"))
+							.px(px(6.))
+							.h(px(26.))
+							.child(text(name).text_size(px(12.)).text_color(|| rgb(accent())))
+							.on_press(move || choose(&level))
+					}))
+				},
+			);
+		}
+		let values = levels.clone();
+		let choices = levels.clone();
+		let count = levels.len();
+		let position = computed(move || {
+			current.with(|value| {
+				values.iter().position(|level| Some(level) == value.as_ref()).unwrap_or(0)
+			})
+		});
+		let slider = component_ref::<nsh_base::Slider>();
+		let marks = view()
+			.absolute()
+			.left(px(6.))
+			.right(px(6.))
+			.top(px(12.))
+			.flex_row()
+			.justify_between()
+			.pointer_events(PointerEvents::None)
+			.children((0..count).map(|index| {
+				view().size(px(4.)).rounded(px(2.)).bg(move || match index.cmp(&position.get()) {
+					std::cmp::Ordering::Equal => rgba(0),
+					std::cmp::Ordering::Less => rgba(0xffffff95),
+					std::cmp::Ordering::Greater => rgb(muted()).alpha(0.66),
+				})
+			}));
+		view().px(px(7.)).child(
+			view()
+				.relative()
+				.child(
+					crate::settings::slider()
+						.component_ref(&slider)
+						.accessibility_label(move || Some(format!("Reasoning: {}", label()).into()))
+						.min(0.)
+						.max((count - 1) as f64)
+						.step(1.)
+						.value(move || SliderValue::Single(position.get() as f64))
+						.on_change(move |next: &SliderValue| {
+							if let Some(level) = choices.get(next.start() as usize) {
+								choose(level);
+							}
+						})
+						.on_change_end(move |_: &SliderValue| {
+							if let Some(api) = slider.api::<nsh_base::SliderApi>() {
+								api.focus(None);
+							}
+						}),
+				)
+				.child(marks),
+		)
+	}))
 }
 
 fn note(message: impl Into<String>) -> impl IntoElement {
@@ -1141,6 +1437,206 @@ mod tests {
 	};
 
 	#[test]
+	fn the_slider_catalog_keeps_native_model_order_and_merges_shared_levels_once() {
+		use crate::composer::creation_defaults::tests::catalog_model;
+		use decodex_protocol::ConversationReasoningEffort as E;
+		crate::client::tests::run(|client| {
+			let mut first = catalog_model("first");
+			let mut second = catalog_model("second");
+			let custom = E::new("focused").unwrap();
+			first.efforts = vec![E::Medium, E::XHigh, E::Persistent];
+			second.efforts = vec![E::Low, E::Medium, custom.clone()];
+			let catalog = super::Catalog { models: vec![first, second], ..Default::default() };
+			client.composer.options.catalog.set(catalog.into());
+			assert_eq!(
+				super::available_efforts(client),
+				vec![E::Medium, E::XHigh, E::Persistent, E::Low, custom]
+			);
+		});
+	}
+
+	#[test]
+	fn speed_steps_follow_capabilities_even_when_the_catalog_is_reversed() {
+		use super::next_speed;
+		let mut model = crate::composer::creation_defaults::tests::catalog_model("example");
+		let standard = ServiceTier::standard();
+		let fast = ServiceTier::priority();
+		let ultra = ServiceTier::new("ultrafast").unwrap();
+		assert_eq!(next_speed(&model, &standard), Some(fast.clone()));
+		assert_eq!(next_speed(&model, &fast), Some(standard.clone()));
+		model.service_tiers.insert(
+			0,
+			decodex_protocol::AgentServiceTierDto {
+				id: ultra.clone(),
+				name: "Ultrafast".into(),
+				description: String::new(),
+			},
+		);
+		assert_eq!(next_speed(&model, &standard), Some(fast.clone()));
+		assert_eq!(next_speed(&model, &fast), Some(ultra.clone()));
+		assert_eq!(next_speed(&model, &ultra), Some(standard.clone()));
+		model.service_tiers.pop();
+		assert_eq!(next_speed(&model, &standard), Some(ultra));
+		model.service_tiers.clear();
+		assert_eq!(next_speed(&model, &standard), None);
+	}
+
+	#[test]
+	fn persistent_is_a_catalog_choice_and_cannot_carry_to_an_unsupported_model() {
+		use crate::composer::creation_defaults::tests::catalog_model;
+		use decodex_protocol::ConversationReasoningEffort as Effort;
+		crate::client::tests::run(|client| {
+			let mut supported = catalog_model("supports-persistent");
+			supported.efforts.push(Effort::Persistent);
+			let ordinary = catalog_model("ordinary");
+			let mut catalog = super::Catalog { initial: true, ..Default::default() };
+			catalog.settings.model = Some(supported.model.clone());
+			catalog.models = vec![supported.clone(), ordinary.clone()];
+			client.composer.options.catalog.set(catalog.into());
+			client
+				.composer
+				.execution
+				.update(|draft| draft.reasoning_effort = Some(Effort::Persistent));
+			assert_eq!(super::effort(client), Some(Effort::Persistent));
+			assert_eq!(
+				super::model_button_label(client),
+				"Model and reasoning: supports-persistent, Persistent"
+			);
+			assert_eq!(super::execution(client).reasoning_effort.unwrap().as_str(), "persistent");
+			super::choose_model(client, &ordinary);
+			assert_eq!(super::model_button_label(client), "Model and reasoning: ordinary, Medium");
+			assert_eq!(super::execution(client).reasoning_effort, ordinary.default_effort);
+			assert_eq!(super::effort(client), ordinary.default_effort);
+			super::choose_model(client, &supported);
+			assert_eq!(super::execution(client).reasoning_effort, Some(Effort::Persistent));
+			super::choose_model(client, &ordinary);
+			client.composer.execution.update(|draft| {
+				draft.reasoning_effort.clone_from(&ordinary.default_effort);
+			});
+			super::choose_model(client, &supported);
+			assert_eq!(super::execution(client).reasoning_effort, ordinary.default_effort);
+		});
+	}
+
+	#[test]
+	fn inspecting_the_picker_does_not_override_native_speed_or_reasoning() {
+		use crate::composer::creation_defaults::tests::catalog_model;
+		use decodex_protocol::ConversationReasoningEffort as Effort;
+		crate::client::tests::run(|client| {
+			let mut catalog = super::Catalog::default();
+			let first = catalog_model("first");
+			let mut second = catalog_model("second");
+			second.service_tiers.clear();
+			second.supports_fast = false;
+			second.efforts = vec![Effort::Low];
+			second.default_effort = Some(Effort::Low);
+			catalog.settings.model = Some(first.model.clone());
+			catalog.settings.service_tier = Some(ServiceTier::priority());
+			catalog.settings.reasoning_effort = Some(Effort::High);
+			catalog.models = vec![first, second.clone()];
+			client.composer.options.catalog.set(catalog.into());
+			assert!(super::speed_available(client));
+			assert_eq!(super::effort(client), Some(Effort::High));
+			assert_eq!(super::speed(client), ServiceTier::priority());
+			assert!(super::execution(client).service_tier.is_none());
+			assert!(super::execution(client).reasoning_effort.is_none());
+			super::choose_model(client, &second);
+			assert!(!super::speed_available(client));
+			assert_eq!(super::execution(client).reasoning_effort, Some(Effort::Low));
+			assert_eq!(super::execution(client).service_tier, Some(ServiceTier::standard()));
+		});
+	}
+
+	#[test]
+	fn configured_turns_refresh_native_settings_without_reloading_choices_or_changing_a_draft() {
+		use crate::composer::creation_defaults::tests::catalog_model;
+		use decodex_protocol::{
+			AgentDispatchStateDto as Dispatch, AgentModelSettingsResult,
+			ConversationReasoningEffort as Effort,
+		};
+		client::tests::run(|client| {
+			let mut snapshot = client::tests::snapshot(&["forecast", "other"]);
+			client.selected.set(Some("forecast".into()));
+			client.composer.select(client.selected.get(), None);
+			client.snapshot.set(Some(snapshot.clone().into()));
+			let state = client.composer.options;
+			let mut model = catalog_model("astra");
+			model.efforts.extend([Effort::Low, Effort::Persistent]);
+			let mut catalog =
+				super::Catalog { observed: true, memory_enabled: Some(true), ..Default::default() };
+			catalog.settings.model = Some(model.model.clone());
+			catalog.settings.reasoning_effort = Some(Effort::Low);
+			catalog.models.push(model);
+			state.catalog.set(catalog.into());
+			let selected = super::source(client).unwrap();
+			let reads = client.composer.owner.run(|| {
+				let reads = super::stored(Vec::new());
+				super::on_turn_change(client, move |current| {
+					reads.with(|reads| reads.push((current, state.begin_settings_read())));
+				});
+				reads
+			});
+			client
+				.composer
+				.execution
+				.update(|draft| draft.reasoning_effort = Some(Effort::Persistent));
+			client.composer.consume(client.selected.get(), None, &client.composer.current());
+			assert_eq!(state.refresh.get(), 0);
+			snapshot.work_items[1].updated_at_micros += 1;
+			client.snapshot.set(Some(snapshot.clone().into()));
+			snapshot.work_items[0].dispatch_state = Dispatch::Dispatching;
+			client.snapshot.set(Some(snapshot.clone().into()));
+			assert!(reads.get().is_empty());
+			snapshot.work_items[0].dispatch_state = Dispatch::Running;
+			snapshot.work_items[0].active_turn_id = Some("report".into());
+			client.snapshot.set(Some(snapshot.clone().into()));
+			snapshot.work_items[0].updated_at_micros += 1;
+			client.snapshot.set(Some(snapshot.clone().into()));
+			assert_eq!(reads.get().len(), 1);
+			let apply = |index: usize, level: &str| {
+				let (turn, read) = reads.get()[index].clone();
+				super::apply_turn_settings(
+					client,
+					&selected,
+					turn,
+					read,
+					AgentModelSettingsResult::Available {
+						work_id: EntityId::new("forecast").unwrap(),
+						thread_id: EntityId::new("thread-forecast").unwrap(),
+						account_id: EntityId::new("account").unwrap(),
+						model_provider: None,
+						model: WireText::new("astra").ok(),
+						reasoning_effort: WireText::new(level).ok(),
+						service_tier: WireText::new("priority").ok(),
+					},
+				);
+			};
+			apply(0, "persistent");
+			assert_eq!(super::effort(client), Some(Effort::Persistent));
+			assert_eq!(super::speed(client), ServiceTier::priority());
+			assert_eq!(super::memory_enabled(client), Some(true));
+			assert!(super::execution(client).is_empty());
+			client.composer.execution.update(|draft| draft.reasoning_effort = Some(Effort::High));
+			snapshot.work_items[0].dispatch_state = Dispatch::Idle;
+			snapshot.work_items[0].active_turn_id = None;
+			client.snapshot.set(Some(snapshot.clone().into()));
+			apply(1, "medium");
+			apply(0, "low");
+			assert_eq!(super::effort(client), Some(Effort::High));
+			assert_eq!(state.catalog.get().settings.reasoning_effort, Some(Effort::Medium));
+			// The entire next turn fits between two idle snapshots.
+			snapshot.work_items[0].updated_at_micros += 1;
+			client.snapshot.set(Some(snapshot.clone().into()));
+			assert_eq!(reads.get().len(), 3);
+			snapshot.work_items[0].codex_thread_id = Some("replacement".into());
+			client.snapshot.set(Some(snapshot.into()));
+			apply(2, "low");
+			assert_eq!(state.catalog.get().settings.reasoning_effort, Some(Effort::Medium));
+			assert_eq!(state.refresh.get(), 0);
+		});
+	}
+
+	#[test]
 	fn the_model_list_can_arrive_before_native_thread_settings() {
 		let model = crate::composer::creation_defaults::tests::catalog_model("example");
 		let mut catalog = super::Catalog { initial: true, ..Default::default() };
@@ -1161,6 +1657,10 @@ mod tests {
 			let mut catalog = super::Catalog { observed: true, ..Default::default() };
 			state.catalog.set(catalog.clone().into());
 			assert_eq!(super::model_label(client), "Models unavailable");
+			assert_eq!(
+				super::model_button_label(client),
+				"Model and reasoning: Models unavailable"
+			);
 			catalog
 				.models
 				.push(crate::composer::creation_defaults::tests::catalog_model("example"));
@@ -1209,14 +1709,14 @@ mod tests {
 			catalog.settings.model = Some(model.model.clone());
 			catalog.settings.service_tier = Some(ServiceTier::standard());
 			client.composer.options.catalog.set(catalog.into());
-			assert_eq!(super::speed(client), (ServiceTier::priority(), "Assistant"));
+			assert_eq!(super::speed(client), ServiceTier::priority());
 			assert_eq!(preview(), Some(ServiceTier::standard()));
 			client
 				.composer
 				.execution
-				.update(|option| option.service_tier = Some(ServiceTier::priority()));
-			assert_eq!(preview(), Some(ServiceTier::priority()));
-			assert_eq!(super::speed(client).1, "This message");
+				.update(|option| option.service_tier = Some(ServiceTier::standard()));
+			assert_eq!(preview(), Some(ServiceTier::standard()));
+			assert_eq!(super::speed(client), ServiceTier::standard());
 			client.composer.execution.update(|option| {
 				option.service_tier = Some(ServiceTier::new("ultrafast").unwrap())
 			});

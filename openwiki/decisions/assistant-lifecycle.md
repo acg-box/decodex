@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T16:10:57.425Z
+    at: 2026-12-26T20:09:52.047Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -141,7 +141,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-58e225584250806d8658ea09
     resource: repo://scripts/macos/prepare_codex.mts
-generated: { by: "codex", at: "2026-12-26T07:17:52.111Z" }
+generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -204,7 +204,7 @@ The Assistant reads the current grant through `assistant_read` and uses `assista
 
 The selected speed can apply to subsequent ordinary turns in existing and newly created eligible saved conversations. Project scope follows current Agent membership. Temporary Side chats are outside the grant. Decodex applies the managed tier to a turn as it starts. It uses Fast or Ultrafast only when the selected native model advertises that tier. An explicit speed selection for the message takes priority. The managed change does not write the conversation's saved native speed, change global defaults or change a turn that is already running.
 
-In a saved conversation, the model menu's **Speed** section shows the speed for the next message. **Source** identifies the selection as **Assistant**, **This message**, **Conversation setting** or **Default**. Turn on **Choose speed myself** to use your own speed choices in that conversation. Before you turn it on, **If on, next message** shows the speed that will apply.
+The lightning button shows the effective speed for the next message when the model offers an accelerated tier. An explicit choice for this message has priority. Otherwise, Decodex uses a supported delegated speed, the conversation setting or Standard, in that order. Turn on **Choose speed myself** to use your own choices in this conversation. The model menu shows **Choose speed myself** only when a grant covers the conversation or a manual override exists. Before you turn it on, **If on, next message** shows the speed that will apply.
 
 Under **Settings > Agents > Assistant**, **Undo speed change** restores the preceding managed selection, including an unset selection. **Revoke access** removes the grant. Later turns then use their normal speed selection. The controls do not replay input.
 

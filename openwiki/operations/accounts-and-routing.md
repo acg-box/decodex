@@ -5,7 +5,7 @@ description: "Service-owned account routing, usage credits, quota recovery, and 
 tags: [decodex, accounts, operations, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T16:10:57.425Z
+    at: 2026-12-26T20:09:52.047Z
 sources:
   - id: openwiki-source-96374b161003fb4874b09534
     resource: repo://apps/decodex-cli/src/account.rs
@@ -79,6 +79,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process.rs
   - id: openwiki-source-e349a925beef4eced1a93943
     resource: repo://crates/decodex-runtime/src/account_launch/macos_attested_spawn.rs
+  - id: openwiki-source-9e51b87e53582d31beca7cf1
+    resource: repo://crates/decodex-runtime/src/account_launch/process_refresh_tests.rs
   - id: openwiki-source-b2869e6da778a74cb6afc667
     resource: repo://crates/decodex-runtime/src/account_launch/process.rs
   - id: openwiki-source-5adf0ec82b5e2c2f06b583cb
@@ -107,7 +109,7 @@ sources:
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-c149198a5b43c9fffa1c7640
     resource: repo://database/tests/conversation_restart.rs
-generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
+generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
 ---
 
 # Account routing and recovery
@@ -119,6 +121,10 @@ All verified ChatGPT accounts use the same sign-in and account controls. Decodex
 A change of plan alone does not require another sign-in. Decodex retains a valid refreshed credential. Account identity, actual usage limits, enabled state and native permissions still determine which requests can run. An earlier rejected command can return its saved result when replayed. A new request uses current eligibility.
 
 `AccountService` owns account credentials, automatic selection, and refresh coordination. Decodex selects accounts automatically for new work. It uses available quota and the account order to choose among eligible accounts. At startup, the service clears a manual account selection saved by an earlier release and keeps the configured order.
+
+For an OAuth child process, Decodex passes the selected account to Codex once through `account/login/start`. The pinned [Codex protocol](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/app-server-protocol/src/protocol/v2/account.rs#L100-L111) marks `chatgptAuthTokens` as internal. The process adapter keeps that wire format private. A bound child rejects a different provider account at login or refresh. A PAT child cannot enter this OAuth flow. Check both login and refresh with the signed component after an upgrade.
+
+If you decline a **Codex MCP Credentials** prompt, check the [external MCP sign-in](../integrations/tools-plugins-and-apps.md#external-mcp-sign-in-on-macos) before changing accounts. An MCP connection and a Decodex account have separate authorization.
 
 The Codex account switch changes the shared Codex sign-in. It holds a switch lock and a target account lock. Before writing the sign-in, the service checks the saved credential and live native processes, and verifies that the source has not changed. The command records the result after an exact readback. Clients receive the new account identity without credential values. The switch leaves Decodex's automatic account order and selection policy in place.
 

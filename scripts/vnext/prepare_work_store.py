@@ -11,10 +11,14 @@ import tempfile
 
 
 SCHEMA = Path(__file__).resolve().parents[2] / "database" / "schema.sql"
-WORK_SECTION = "-- Current Work coordination records"
 APPLICATION_ID = 0x44435831
-SOURCE_SECTIONS = {62: WORK_SECTION, 63: "-- Work plans and method comparisons"}
-CURRENT_VERSION = 64
+SOURCE_VERSION = 64
+CURRENT_VERSION = 65
+# Only this offline utility needs the retired table to check the source inventory.
+RETIRED_TABLE = """CREATE TABLE "agent_tool_versions" (
+ work_id TEXT PRIMARY KEY REFERENCES "agent_work_items"(id),
+ version INTEGER NOT NULL CHECK(version > 0)
+) STRICT;"""
 
 
 def inventory(db: sqlite3.Connection) -> dict[tuple[str, str, str], str]:
@@ -57,21 +61,16 @@ def prepare(source: Path, destination: Path) -> None:
     with closing(read_only(source)) as original:
         # The inventory, backup and final row comparison use the same snapshot.
         original.execute("BEGIN")
-        source_version = original.execute("PRAGMA user_version").fetchone()[0]
-        if source_version not in SOURCE_SECTIONS:
-            raise ValueError("Use a stopped Decodex development store at schema 62 or 63.")
-        base, marker, changes = SCHEMA.read_text().partition(SOURCE_SECTIONS[source_version])
-        if not marker or not changes.strip():
-            raise ValueError("Missing Work schema.")
         with closing(sqlite3.connect(":memory:")) as reference:
-            reference.executescript(base)
-            prior = inventory(reference)
-            reference.executescript(changes)
+            reference.executescript(SCHEMA.read_text())
             expected = inventory(reference)
-        verify(original, source_version, prior)
+            reference.execute(RETIRED_TABLE)
+            prior = inventory(reference)
+        verify(original, SOURCE_VERSION, prior)
         if original.execute(
-            "SELECT 1 FROM agent_work_items WHERE active_turn_id IS NOT NULL LIMIT 1"
-        ).fetchone():
+            "SELECT EXISTS(SELECT 1 FROM agent_work_items WHERE dispatch_state != 'idle' "
+            "OR active_turn_id IS NOT NULL) OR EXISTS(SELECT 1 FROM turns WHERE status = 'active')"
+        ).fetchone()[0]:
             raise ValueError("Finish or reconcile active turns before preparing a copy.")
         with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".work-store-") as staging:
             output = Path(staging) / "decodex.sqlite3"
@@ -82,12 +81,12 @@ def prepare(source: Path, destination: Path) -> None:
                 if copy.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
                     raise ValueError("The staged store needs a separate journal.")
                 copy.execute("PRAGMA foreign_keys=ON")
-                copy.executescript(changes)
+                copy.execute("DROP TABLE agent_tool_versions")
                 copy.execute(f"PRAGMA user_version={CURRENT_VERSION}")
                 copy.commit()
             with closing(read_only(output)) as reopened:
                 verify(reopened, CURRENT_VERSION, expected)
-                same_rows(original, reopened, prior)
+                same_rows(original, reopened, expected)
             for suffix in ("", "-wal", "-shm", "-journal"):
                 if os.path.lexists(str(destination) + suffix):
                     raise FileExistsError("Use an unused output path without SQLite sidecars.")
@@ -97,7 +96,7 @@ def prepare(source: Path, destination: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path, help="schema 62 or 63 database with the service stopped")
+    parser.add_argument("source", type=Path, help="schema 64 database with the service stopped")
     parser.add_argument("destination", type=Path, help="unused private path for the new copy")
     args = parser.parse_args()
     try:

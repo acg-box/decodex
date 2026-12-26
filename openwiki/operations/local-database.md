@@ -5,7 +5,7 @@ description: "Current-only SQLite initialization, account routing and durable cr
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T15:32:45.115Z
+    at: 2026-12-26T20:09:52.047Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -87,7 +87,7 @@ sources:
     resource: repo://scripts/vnext/prepare_work_store.py
   - id: openwiki-source-28becc536beea9fc004582e0
     resource: repo://tests/scripts/test_prepare_work_store.py
-generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
+generated: { by: "codex", at: "2026-12-26T17:03:08.231Z" }
 ---
 
 # Local database operations
@@ -110,7 +110,7 @@ Native contribution intent and exact direct-call identities are attribution reco
 
 The runtime can save actual native input before parent activity arrives, then join the receipt with exact native history after restart or during `work_read`. It does not replay an instruction or spawn. Missing or ambiguous binding remains Unknown. Peer requests use the existing inbox and exact delivered-turn receipts; restart does not imply acceptance.
 
-Ordinary input resumes its original native context and recorded tool declarations. The runtime does not maintain a tool-context upgrade journal or replace a thread because the local tool revision changed. Unconfirmed external effects require authoritative readback.
+Ordinary input resumes the original native conversation. The store has no Agent tool version table. The [coordinator](../architecture/chief-coordination.md#owners-and-flow) supplies the current MCP tools at start and resume. An unconfirmed external effect requires authoritative readback.
 
 Global Guardian stores the Review Details opt-in and private review records. Conversation permission settings have a separate owner. Private records are deduplicated by reviewer thread, turn and item. Records are bounded to 64 KiB and the newest 128; small snapshot previews and exact selected reads stay separate. These records do not grant execution authority or complete Work.
 
@@ -132,7 +132,9 @@ Select the app-bundled CLI installation or the standalone local-service installa
 
 Use `decodex --help` and `decodex serve --help` from the installed artifact before operating a host. Use the repository stage/install scripts for that installation mode. Qualify retained data conversion as an explicit operator task before switching to a different schema. A documentation refresh does not authorize deletion of retained data.
 
-Startup does not convert older stores. For a schema 62 or 63 store, stop the service and reconcile active turns before using `python3 scripts/vnext/prepare_work_store.py SOURCE DESTINATION`. Choose a new private destination. The tool reads the original, creates a mode 0600 copy, applies the missing schema definitions and checks the reopened schema and all pre-existing rows. It refuses an existing destination. It neither selects the copy for the client nor resets account sign-ins. Keep the source intact until you have verified the copy.
+Startup accepts schema 65 only. For a schema 64 store, let active turns finish and reconcile any unconfirmed dispatch. Stop the service. Run `python3 scripts/vnext/prepare_work_store.py SOURCE DESTINATION` with a new private destination. The utility opens the source read-only. It takes a consistent snapshot, removes only `agent_tool_versions` and sets the new schema version. It reopens the mode 0600 copy, checks integrity and foreign keys, and compares every retained row, including credentials, account order and thread bindings. It refuses an existing destination or SQLite sidecar.
+
+The utility does not activate the copy. Validate it with the new CLI before switching the stopped service to it. Keep the original private until you verify account access, existing conversations and Work. Do not open the new database with an older service.
 
 ## Account routing and recovery
 
@@ -169,7 +171,7 @@ The embedded schema defines one current layout. Conversation requests store one 
 
 OAuth records use version 1. They retain the native login owner and OAuth provenance when present. Omitting absent fields preserves existing credential bytes and fingerprints. PAT records use version 2 and keep the verified user identity without an OAuth refresh token or expiry. The database accepts both kinds without a startup migration.
 
-Explicit conversation branches reuse durable inbox event records for their intent, native acknowledgement and expected visible history. Ordinary branches expose their reviewed source prefix. Attached children expose only their own turns, so creation is acknowledged against an empty child view while the saved source IDs retain the reviewed boundary. Native inference keeps the parent context. Each target has its own work and native thread identity. Side chats retain the exact source Agent as parent and keep its Project, role and tool revision. The read-only list selects the newest 100 saved attached receipts for that exact source; it adds no schema migration. Before-input branches reuse the existing canonical prompt-edit draft and upload records. Unknown creation does not authorize a second request. See [conversation recovery](../workflows/conversations-and-recovery.md).
+Explicit conversation branches reuse durable inbox event records for their intent, native acknowledgement and expected visible history. Ordinary branches expose their reviewed source prefix. Attached children expose only their own turns, so creation is acknowledged against an empty child view while the saved source IDs retain the reviewed boundary. Native inference keeps the parent context. Each target has its own work and native thread identity. Side chats retain the exact source Agent as parent and keep its Project and role. The read-only list selects the newest 100 saved attached receipts for that exact source. Before-input branches reuse the existing canonical prompt-edit draft and upload records. Unknown creation does not authorize a second request. See [conversation recovery](../workflows/conversations-and-recovery.md).
 
 Native conversation topics use resolved `conversation_title` observations in the existing indexed inbox journal. The observation keeps the native name, automatic-name provenance and the last successful review checkpoint. It does not wake work or consume transcript pages. Work snapshots join these topics to current native bindings in the same transaction. Agent identity and business Work titles remain separate; the database schema stays at version 62. See [automatic titles](../workflows/conversations-and-recovery.md#automatic-conversation-titles).
 

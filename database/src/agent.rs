@@ -66,7 +66,6 @@ use crate::{
 
 // Only a saved process owner or a real pending first execution can open the shared connection.
 // Independent native conversations and Live-only threads do not each own a process.
-const MCP_TOOL_VERSION: i64 = 5;
 fn connection_roots() -> String {
 	format!(
 		r#"
@@ -204,7 +203,6 @@ impl SqliteStore {
 
 			tx.execute("DELETE FROM agent_inbox_events WHERE work_item_id=?1", [&id]).map_err(error::sqlite_error)?;
 			tx.execute("DELETE FROM agent_root_settings WHERE root_id=?1", [&id]).map_err(error::sqlite_error)?;
-			tx.execute("DELETE FROM agent_tool_versions WHERE work_id=?1", [&id]).map_err(error::sqlite_error)?;
 			tx.execute("DELETE FROM agents WHERE id=?1", [&id]).map_err(error::sqlite_error)?;
 			tx.execute("DELETE FROM agent_managers WHERE work_id=?1", [&id]).map_err(error::sqlite_error)?;
 			tx.execute("DELETE FROM agent_work_items WHERE id=?1", [&id]).map_err(error::sqlite_error)?;
@@ -609,7 +607,7 @@ impl SqliteStore {
 				.map_err(error::sqlite_error)?;
 
 			if manager || item.parent_goal_id.is_none() {
-				insert_new_agent(&transaction, &item.id, manager, assistant)?;
+				insert_agent(&transaction, &item.id, manager, assistant)?;
 			}
 
 			if let CreationRole::VoiceDraft { cwd } = role {
@@ -634,11 +632,6 @@ impl SqliteStore {
 			Ok(item)
 		})
 		.await
-	}
-
-	/// Whether the bound Agent receives its tools through the current process's MCP catalog.
-	pub async fn uses_agent_mcp_tools(&self, id: String) -> Result<bool, StoreError> {
-		Ok(self.agent_tool_version(id).await? >= MCP_TOOL_VERSION)
 	}
 
 	pub async fn list_agent_work_items(&self) -> Result<Vec<AgentWorkItem>, StoreError> {
@@ -1509,7 +1502,7 @@ impl SqliteStore {
 	pub async fn hold_agent_unsent_input(&self, work: String) -> Result<(), StoreError> {
 		self.hold_agent_unsent_input_with_reason(
 			work,
-			"Not sent: conversation was in use elsewhere. Send again when ready.".into(),
+			"Not sent. Another app was using this chat.".into(),
 		)
 		.await
 	}
@@ -2180,23 +2173,6 @@ fn work_exists(connection: &Connection, id: &str) -> Result<bool, StoreError> {
 			row.get(0)
 		})
 		.map_err(|error| error::sqlite_error(error).into())
-}
-
-fn insert_new_agent(
-	tx: &Transaction<'_>,
-	id: &str,
-	manager: bool,
-	assistant: bool,
-) -> Result<(), StoreError> {
-	insert_agent(tx, id, manager, assistant)?;
-
-	tx.execute(
-		"INSERT INTO agent_tool_versions(work_id,version) VALUES(?1,?2)",
-		rusqlite::params![id, MCP_TOOL_VERSION],
-	)
-	.map_err(error::sqlite_error)?;
-
-	Ok(())
 }
 
 fn read_event(connection: &Connection, id: i64) -> Result<AgentInboxEvent, StoreError> {

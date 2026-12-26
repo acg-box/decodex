@@ -5,7 +5,7 @@ description: "The Mac client, the policy for pending actions and delivery, and h
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T16:10:57.425Z
+    at: 2026-12-26T17:03:08.231Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -121,7 +121,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-26T07:17:52.111Z" }
+generated: { by: "codex", at: "2026-12-26T17:03:08.231Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -154,7 +154,7 @@ The development cutover can discard old Decodex conversations, Work, drafts, exe
 
 The development reset checks for active turns in a transaction. It retains account records, command receipts, account policy, settings and project registrations. Installing or testing the desktop does not require this reset.
 
-For a development database at schema 62 or 63, [prepare a separate schema 64 copy](../operations/local-database.md). The tool opens the source read-only, rejects active turns and existing destinations, checks the schema and compares all original rows. Keep the original file until the user has verified the copy.
+For a schema 64 development database, follow the [offline database procedure](../operations/local-database.md#installation-and-upgrade) to prepare a verified schema 65 copy. Keep the original file until you verify the new installation.
 
 ### Release criteria for macOS
 

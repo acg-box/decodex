@@ -12,6 +12,10 @@ use crate::app_server_client::{AppServerClient, ClientError};
 // Codex thread/list applies includedThreadIds before pagination and accepts at most 100.
 const ID_LIMIT: usize = 100;
 
+/// Codex checks references in active and archived history before it deletes
+/// a thread. Leave time for those scans and the host's final verification.
+pub const THREAD_DELETE_TIMEOUT: Duration = Duration::from_secs(45);
+
 /// Observed native list membership, never inferred from a path or error message.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ThreadArchiveState {
@@ -343,7 +347,7 @@ impl AppServerClient {
 		valid_id(thread)?;
 
 		let response = time::timeout(
-			Duration::from_secs(8),
+			THREAD_DELETE_TIMEOUT,
 			self.request("thread/delete", serde_json::json!({"threadId":thread})),
 		)
 		.await
@@ -1065,7 +1069,7 @@ mod tests {
 		}
 	}
 
-	#[tokio::test]
+	#[tokio::test(start_paused = true)]
 	async fn deletion_uses_native_empty_response_and_rejects_malformed_success() {
 		for result in
 			[serde_json::json!({}), serde_json::json!({"threadId":"foreign"}), Value::Null]
@@ -1083,6 +1087,8 @@ mod tests {
 				assert_eq!(request["method"], "thread/delete");
 				assert_eq!(request["params"], serde_json::json!({"threadId":"target"}));
 
+				// A large history can take longer than the metadata read timeout.
+				time::sleep(std::time::Duration::from_secs(20)).await;
 				w.write_all(
 					format!("{}\n", serde_json::json!({"id":request["id"],"result":result}))
 						.as_bytes(),

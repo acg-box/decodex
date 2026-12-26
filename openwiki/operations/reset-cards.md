@@ -5,7 +5,7 @@ description: "Account details disclosure, explicit card confirmation, and durabl
 tags: [decodex, accounts, operations, reset-cards]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T15:32:45.115Z
+    at: 2026-12-26T20:09:52.047Z
 sources:
   - id: openwiki-source-1c26d6a6c6ca0bf8e6f81960
     resource: repo://apps/decodex-client/examples/workspace.rs
@@ -47,7 +47,7 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_observation.rs
   - id: openwiki-source-b931569075c8af059aefa4d2
     resource: repo://database/src/reset_cards.rs
-generated: { by: "codex", at: "2026-12-26T15:32:45.115Z" }
+generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
 ---
 
 > The service records each redemption separately from [weekly activation](quota-activation.md). The client displays the result and reads the current allowance.
@@ -116,7 +116,7 @@ Preserve the operation and its evidence for recovery. Never remove the journal o
 
 ## Provider contract and validation boundary
 
-The [selected Codex protocol](https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/app-server-protocol/src/protocol/common.rs#L1550)
+The [selected Codex protocol](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/app-server-protocol/src/protocol/common.rs#L1550)
 exposes `account/rateLimitResetCredit/consume` in the stable schema. See the
 [native service checks](../testing/upstream-acceptance-boundaries.md#current-fixed-development-qualification)
 for the source and installed binary comparison. Decodex

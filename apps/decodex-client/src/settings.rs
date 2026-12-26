@@ -10,6 +10,7 @@ mod diagnostics;
 mod general;
 mod memory;
 #[cfg(test)] mod overlay_tests;
+pub(crate) mod reasoning;
 mod recaps;
 mod research;
 mod shortcuts;
@@ -234,6 +235,7 @@ pub(crate) fn restore() {
 	}
 	global::<HiddenMenuBar>()
 		.set(HiddenMenuBar(preference("DecodexMenuBarVisible", None).as_deref() == Some("hidden")));
+	reasoning::restore();
 	appearance::restore();
 	general::apply_appearance();
 	updates::start();
@@ -527,8 +529,9 @@ pub(crate) fn tint() -> u32 {
 }
 
 pub(crate) fn slider() -> nsh_base::SliderElement {
+	// Keep both halves of the 14-point thumb inside NSH's track hit area at either end.
 	nsh_base::slider()
-		.track_class("h-[28px] justify-center cursor-pointer")
+		.track_class("h-[28px] px-[8px] justify-center cursor-pointer")
 		.indicator_class(format!("h-[4px] rounded-full bg-[#{:08x}]", tint()))
 		.range_class(format!("rounded-full bg-[#{:06x}]", accent()))
 		.thumb_class("size-[14px] rounded-full bg-white shadow-sm focus-visible:ring-2")

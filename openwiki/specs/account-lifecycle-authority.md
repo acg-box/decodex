@@ -5,7 +5,7 @@ description: "Service-owned account effects, synchronous routing and exact crede
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T14:46:36.434Z
+    at: 2026-12-26T17:03:08.231Z
 sources:
   - id: openwiki-source-230c7c1843682509316cd745
     resource: repo://apps/decodex-cli/tests/account_route_process.rs

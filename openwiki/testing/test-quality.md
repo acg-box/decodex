@@ -5,7 +5,7 @@ description: Behavior-first test ownership, useful architecture checks, and the 
 tags: [testing, maintenance]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T14:46:36.434Z
+    at: 2026-12-26T20:09:52.047Z
 sources:
   - id: openwiki-source-95772fa38252ded838ec3a2f
     resource: repo://.config/nextest.toml
@@ -61,7 +61,7 @@ sources:
     resource: repo://scripts/vnext/local_database_gate.py
   - id: openwiki-source-6f0b8e57f8e8c1fc0c86c9b5
     resource: repo://tests/scripts/test_account_login_architecture.py
-generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
+generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
 ---
 
 # Test quality and coverage
@@ -70,7 +70,7 @@ Keep a test when it can detect a meaningful change in supported behavior. Exact 
 
 Assistant renewal regressions check that a retained draft can still be edited and submitted after a verified successor or restart. Retaining its text alone does not prove that the input bar is usable. History tests round-trip nonempty native-source maps through the tagged wire response; a page-only fixture does not cover that decoder path.
 
-Test both orders of the send receipt and the first history update. An accepted message should stay visible. A real failure must release the preview so the user can recover. Reopen the same conversation and check the provider request count. A suggestion may add its own request after a reply.
+Test both orders of the send receipt and the first history update. An accepted message should stay visible. A real failure must release the preview so the user can recover. Check the provider request count after a new reply, after reopening the same conversation and after clearing a restored draft. Only the new reply can start automatic sampling.
 
 ## Choose the owner
 

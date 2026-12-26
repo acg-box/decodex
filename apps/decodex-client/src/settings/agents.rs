@@ -95,6 +95,7 @@ pub(super) fn panel(client: Client) -> View {
 				))
 				.child(speed()),
 		))
+		.child(group("Reasoning slider", super::reasoning::preferences(client)))
 		.child(group(
 			"Assistant",
 			dynamic(move || {

@@ -120,16 +120,26 @@ pub(crate) fn read_native_account(child: &mut AttestedProcessChild) -> Value {
 #[tokio::test]
 #[ignore = "requires DECODEX_TEST_CODEX_BINARY; isolated production argument qualification"]
 async fn installed_native_qualified_defaults_preserve_multi_agent_selection() {
-	for selection in ["true", "false", "{enabled=true}", "{enabled=false}"] {
-		qualify_defaults(selection).await;
+	for (selection, enabled, opt_in) in [
+		("true", true, None),
+		("false", false, None),
+		("{enabled=true,preserve_fork_prefix=false}", true, Some(false)),
+		("{enabled=false,preserve_fork_prefix=true}", false, Some(true)),
+	] {
+		qualify_defaults(selection, enabled, opt_in).await;
 	}
 }
-async fn qualify_defaults(selection: &str) {
+async fn qualify_defaults(selection: &str, enabled: bool, opt_in: Option<bool>) {
 	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("native binary");
 	let home = tempfile::tempdir().expect("isolated home");
 
-	fs::write(home.path().join("config.toml"), format!("[features]\nmulti_agent_v2={selection}\n"))
-		.expect("native selection fixture");
+	let mut settings = format!("[features]\nmulti_agent_v2={selection}\n");
+	if let Some(enabled) = opt_in {
+		settings.push_str(&format!(
+			"config_tools={enabled}\nsubagent_default_context_limits={enabled}\n"
+		));
+	}
+	fs::write(home.path().join("config.toml"), settings).expect("native selection fixture");
 
 	let profile = attested_profile(&binary, home.path());
 	let mut child = Command::new(&profile.command.program)
@@ -157,19 +167,21 @@ async fn qualify_defaults(selection: &str) {
 		.await
 		.expect("native config");
 
-	assert_eq!(config["config"]["features"]["subagent_default_context_limits"], true);
-	assert_eq!(config["config"]["features"]["config_tools"], true);
-	assert_eq!(config["config"]["features"]["step_model_switching"], true);
-	assert_eq!(config["config"]["features"]["mcp_direct_call_mixed_output"], true);
-	assert_eq!(config["config"]["features"]["wake_on_agent_messages"], true);
-	assert_eq!(config["config"]["features"]["multi_agent_v2"]["preserve_fork_prefix"], true);
-	assert!(
-		config["config"]["features"]["multi_agent_v2"]["expose_spawn_agent_service_tier"].is_null()
-	);
-	assert_eq!(
-		config["config"]["features"]["multi_agent_v2"]["enabled"],
-		selection.contains("true")
-	);
+	let features = &config["config"]["features"];
+	for name in ["subagent_default_context_limits", "config_tools"] {
+		assert_eq!(
+			features[name].as_bool(),
+			opt_in,
+			"{name} should follow the native configuration"
+		);
+	}
+	assert_eq!(features["agent_message_board"], true);
+	assert_eq!(features["step_model_switching"], true);
+	assert_eq!(features["mcp_direct_call_mixed_output"], true);
+	assert_eq!(features["wake_on_agent_messages"], true);
+	assert_eq!(features["multi_agent_v2"]["preserve_fork_prefix"].as_bool(), opt_in);
+	assert!(features["multi_agent_v2"]["expose_spawn_agent_service_tier"].is_null());
+	assert_eq!(features["multi_agent_v2"]["enabled"], enabled);
 
 	child.kill().await.expect("stop fixture");
 	child.wait().await.expect("reap fixture");

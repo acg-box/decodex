@@ -4641,38 +4641,37 @@
   "retained_prompt_suggestions": {
     "manual_review_item": 26,
     "behavior": [
-      "A newly observed completed answer in the selected independent root conversation generates one native sample when the composer is empty. Existing history refreshes observe completion; no new poller or timer is added. The menu retains explicit generation.",
-      "Display the result separately with a Tab hint. Tab in the same idle conversation's empty message field accepts a current suggestion as one undoable edit and never sends. Remove the click-acceptance button. Other fields, Shift-Tab, nonempty drafts and obsolete results keep normal focus navigation.",
-      "Reuse existing cancellation, timeout, source invalidation and lost-acknowledgement readback. Opening saved history, repeated refresh, failed turns and nonempty drafts do not trigger generation. Do not retry inference after uncertain delivery or execute inherited tools through a generic fork."
+      "After a new answer, reuse a matching native sample or request one for the idle root conversation. Opening saved history only reads an existing sample. Pending input, a draft, a Work action or a failed turn prevents automatic generation.",
+      "Tab or Use suggestion inserts a single proposal into the empty composer. A binary decision can instead show a highlight with two editable replies. Match exactly one visible passage in the final answer. Keep the saved answer, selection and copy text unchanged.",
+      "Never submit a proposal, answer a permission request or overwrite new input. Do not replay an uncertain sample or substitute a tool-enabled prediction fork."
     ],
     "regression_group": {
-      "historical_entrypoint": "https://github.com/acg-box/decodex/blob/491a1a73f9b6b57119cfb8f1db966bedd88c56f3/automations/upstream/retained-contracts.json#L5064",
-      "selector": "sample::tests::",
+      "historical_entrypoint": "https://github.com/acg-box/decodex/blob/9d7e72d3f33d1d54ca5fa6ef94cde5793f248618/automations/upstream/retained-contracts.json#L4641",
       "tests": [
-        "shell::agent_surface::sample::tests::a_lost_cancellation_acknowledgement_reads_back_the_exact_sample_without_replay",
-        "shell::agent_surface::sample::tests::a_lost_sample_acknowledgement_is_read_back_without_another_model_command",
-        "shell::agent_surface::sample::tests::automatic_suggestion_sends_once_after_a_new_answer_and_never_sends_the_draft",
-        "shell::agent_surface::sample::tests::automatic_suggestion_skips_old_history_drafts_failed_turns_and_replaced_sources",
-        "shell::agent_surface::sample::tests::cancellation_controls_wait_for_native_completion_and_preserve_the_draft",
-        "shell::agent_surface::sample::tests::enter_in_a_separate_question_does_not_reach_the_main_send_action",
-        "shell::agent_surface::sample::tests::prompt_suggestion_preserves_later_edits_and_rejects_stale_or_unrelated_results",
-        "shell::agent_surface::sample::tests::separate_answer_preserves_the_composer_and_hides_a_replaced_source",
-        "shell::agent_surface::sample::tests::tab_accepts_prompt_suggestion_as_an_undoable_unsent_draft",
-        "shell::agent_surface::sample::tests::tab_preserves_normal_focus_navigation_without_a_current_empty_draft_suggestion"
+        "composer::suggestions::tests::a_claimed_message_still_identifies_the_turn_until_its_answer_arrives",
+        "composer::suggestions::tests::a_late_or_unrelated_answer_never_enters_the_editor",
+        "composer::suggestions::tests::a_suggestion_is_one_draft_or_two_distinct_choices_never_raw_model_output",
+        "composer::suggestions::tests::a_system_notice_after_unsent_input_does_not_request_a_suggestion",
+        "composer::suggestions::tests::refresh_bounds_and_quotes_the_previous_suggestion",
+        "composer::suggestions::tests::restoring_and_clearing_a_draft_never_requests_another_sample",
+        "composer::suggestions::tests::revisiting_history_is_cache_only_and_quick_replies_never_replace_text_or_send",
+        "timeline::metrics::tests::a_footer_that_moves_under_a_reply_click_waits_for_pointer_motion",
+        "timeline::pages::tests::a_suggestion_belongs_only_to_the_latest_complete_answer_in_this_thread",
+        "timeline::rich_text::tests::a_question_is_marked_on_the_visible_utf16_text_only_when_unambiguous",
+        "app_server_client::sample::tests::sampling_requires_the_mcp_opt_out_and_rejects_other_options",
+        "app_server_client::sample::tests::sampling_sends_one_native_request_and_preserves_null_tool_results",
+        "account_launch::agent_process::native_tests::sample::installed_native_sampling_preserves_parent_and_blocks_tools_without_replay"
       ]
     },
     "native_contract": {
-      "selected_source": "33d306d457a4632b22bebf214e0c25d91f90f6e8",
+      "selected_source": "2c3aa99b28a441c46d5ccff3deb0e794d7cef93b",
       "method": "thread/sample",
       "implementation": "codex-rs/app-server/src/thread_sample.rs#SampleTask::run,SampleInterceptor::intercept",
-      "existing_qualification": "automations/upstream/retained-evidence.json#retained_native_consumers",
-      "dedicated_prediction_limit": "thread/prediction/request returns method-not-found in the selected source. Do not infer support from its schema."
+      "dedicated_prediction_limit": "The server returns method-not-found for thread/prediction/request. The experimental schema alone does not establish support."
     },
     "limits": [
-      "The UI uses the existing native thread/sample integration; no new native artifact was built or qualified. Reuse the selected-artifact sampling qualification within its recorded scope.",
-      "Sampling requires an idle persistent root with a latest finished turn. Native tool attempts return no text; no tool-enabled prediction fork is substituted.",
-      "Suggestions are model-generated proposals. This change does not measure their usefulness or latency, exercise a live provider, or establish installed-app acceptance.",
-      "No installation, application launch, release, schedule change, or source-review cursor advance. Automatic suggestions apply to newly observed completed answers in the selected independent root conversation; opening saved history does not trigger inference."
+      "Native disableMcp applies only to Responses Lite with incremental tools in the inherited history. An ordinary conversation retains the user's MCP authentication settings.",
+      "An optional sample consumes quota. The response can omit a decision. Invalid, ambiguous and stale choices have no controls. A live example does not measure suggestion quality across models."
     ]
   },
   "retained_settings_controls": {

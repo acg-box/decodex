@@ -50,11 +50,13 @@ impl OptionKeys {
 
 	fn step(self, key: &str) {
 		let Some(at) = self.focused.get_untracked() else { return };
-		let next = self.refs.with(|items| {
-			let index = destination(key, at, items.len())?;
-			Some((index, items[index].target))
-		});
-		if let Some((index, target)) = next {
+		if let Some(index) = self.refs.with(|items| destination(key, at, items.len())) {
+			self.focus_at(index);
+		}
+	}
+
+	pub(crate) fn focus_at(self, index: usize) {
+		if let Some(target) = self.refs.with(|items| items.get(index).map(|item| item.target)) {
 			self.focused.set(Some(index));
 			target.focus();
 			target.reveal(

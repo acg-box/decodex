@@ -108,6 +108,7 @@ max_concurrent_threads_per_session = 3
 multi_agent = true
 multi_agent_v2 = true
 code_mode = true
+config_tools = true
 enable_request_compression = false
 [model_providers.fixture]
 name = "Isolated session settings fixture"

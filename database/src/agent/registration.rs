@@ -253,7 +253,7 @@ fn register(
 			)
 			.map_err(crate::error::sqlite_error)?;
 		},
-		ThreadRegistration::Promote {} => super::insert_new_agent(tx, thread, true, false)?,
+		ThreadRegistration::Promote {} => super::insert_agent(tx, thread, true, false)?,
 	}
 
 	agent::read_work(tx, thread)

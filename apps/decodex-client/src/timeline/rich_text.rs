@@ -2,14 +2,14 @@
 use nsh_base::text_view::{
 	Block, CustomNode, Inline, MarkdownOptions, MarkdownPlugin, MarkdownPlugins, ParseContext,
 	TextViewClasses, TextViewCodeAction, TextViewLinkPressEvent, TextViewPart as Part,
-	TextViewParts, mdast, text_view,
+	TextViewParts, TextViewRange, mdast, text_view,
 };
 use nsh_core::{
 	element::desktop::MenuItem,
 	prelude::{
 		AccessibilityRole, Accessible, AdaptiveColor, AnyElement, Element, FontWeight, Interactive,
 		IntoElement, IntoReactive, ParentElement, SharedString, Styled, TextSelectionEvent, View,
-		computed, open_url, provide_context, px, rgb, rgba, signal, spawn, stored, text,
+		computed, dynamic, open_url, provide_context, px, rgb, rgba, signal, spawn, stored, text,
 		use_context, view, when,
 	},
 };
@@ -20,7 +20,7 @@ use decodex_protocol::local_markdown_path;
 use crate::settings::{accent, accent_fill, ink, muted};
 
 pub(crate) fn response(value: &str) -> AnyElement {
-	reply(value.to_owned(), || options(false)).into_element()
+	reply(value.to_owned(), || options(false), Vec::new).into_element()
 }
 
 pub(super) fn live_response(
@@ -29,8 +29,7 @@ pub(super) fn live_response(
 	client: Client,
 	item: nsh_core::prelude::Memo<std::rc::Rc<super::model::Item>>,
 ) -> AnyElement {
-	let body = reply(move || Some(SharedString::from(markdown())), move || options(streaming()));
-	let Some(source) = client.selected.get_untracked() else { return body.into_element() };
+	let streaming = computed(streaming);
 	let completed = computed(move || {
 		item.with(|current| {
 			let super::model::Key::Native(turn, id) = &current.key else {
@@ -46,10 +45,32 @@ pub(super) fn live_response(
 			Some((turn.clone(), id.clone()))
 		})
 	});
+	let choice = computed(move || {
+		let (turn, _) = completed.get()?;
+		client.composer.question_hint.with(|current| {
+			let hint = current.as_ref()?;
+			if !hint.matches(&turn.thread, &turn.turn) || streaming.get() {
+				return None;
+			}
+			item.with(|answer| {
+				if answer.truncated {
+					return None;
+				}
+				Some((question_range(&answer.text, &hint.question)?, hint.clone()))
+			})
+		})
+	});
+	let body = reply(
+		move || Some(SharedString::from(markdown())),
+		move || options(streaming.get()),
+		move || choice.with(|value| value.iter().map(|(range, _)| *range).collect()),
+	);
+	let Some(source) = client.selected.get_untracked() else { return body.into_element() };
 	let passage = stored(String::new());
 
 	// The outer selectable view owns the native menu. Let NSH retain its standard Copy action.
-	body.selectable(true)
+	let selectable = body
+		.selectable(true)
 		.on_text_selection_change(move |selection: &TextSelectionEvent| {
 			if !selection.dragging {
 				passage.with(|value| value.clone_from(&selection.text));
@@ -85,13 +106,50 @@ pub(super) fn live_response(
 				}));
 			}
 			menu
-		})
+		});
+	view()
+		.min_w_0()
+		.child(selectable)
+		.child(dynamic(move || choice.get().map(|(_, hint)| hint.buttons(client))))
 		.into_element()
+}
+
+// The sample can quote text but cannot provide offsets or edit the answer.
+// Match one visible passage with the same parser and UTF-16 coordinates as NSH.
+fn question_range(markdown: &str, question: &str) -> Option<TextViewRange> {
+	fn contains_question(blocks: &[Block], question: &str) -> bool {
+		blocks.iter().any(|block| match block {
+			Block::Paragraph { .. } | Block::Heading { .. } =>
+				block.plain_text().contains(question),
+			Block::List { items, .. } =>
+				items.iter().any(|item| contains_question(&item.children, question)),
+			_ => false,
+		})
+	}
+
+	let doc = nsh_base::text_view::Parser::new()
+		.options(options(false))
+		.plugin(super::math::ReplyMath)
+		.plugin(ReplyLinks)
+		.markdown(markdown);
+	let plain = doc.plain_text();
+	let question = question.trim();
+	let start = plain.find(question)?;
+	if question.is_empty()
+		|| plain.rfind(question)? != start
+		|| !contains_question(&doc.blocks, question)
+	{
+		return None;
+	}
+	let start = u32::try_from(plain[..start].encode_utf16().count()).ok()?;
+	let length = u32::try_from(question.encode_utf16().count()).ok()?;
+	Some(TextViewRange::new(start, start.checked_add(length)?))
 }
 
 fn reply(
 	markdown: impl IntoReactive<Option<SharedString>>,
 	mode: impl IntoReactive<MarkdownOptions>,
+	marks: impl Fn() -> Vec<TextViewRange> + 'static,
 ) -> View {
 	provide_context(typography());
 	provide_context(MarkdownPlugins::new().with(super::math::ReplyMath).with(ReplyLinks));
@@ -101,6 +159,7 @@ fn reply(
 	let document = text_view()
 		.markdown(markdown.into_reactive())
 		.options(mode.into_reactive())
+		.search_matches(marks)
 		.selectable(true)
 		.classes(move || TextViewClasses {
 			// NSH also binds a reactive system foreground on the text view. Resolve
@@ -231,6 +290,13 @@ fn typography() -> TextViewParts {
 		.part(Part::Heading2, |s| s.text_size(px(16.)).line_height(px(23.)))
 		.part(Part::Heading3, |s| s.text_size(px(14.)))
 		.part(Part::Strong, |s| s.font_weight(FontWeight::MEDIUM))
+		// NSH binds the default search tint. Bind our decision tint at the same
+		// layer so a theme change updates existing highlights too.
+		.part(Part::SearchMatch, |s| {
+			s.bg(|| {
+				rgb(crate::settings::palette().green).alpha(if crate::dark() { 0.25 } else { 0.29 })
+			})
+		})
 		.part(Part::Link, |s| s.no_underline().cursor_pointer())
 		.part(Part::List, |s| s.gap(px(3.)))
 		.part(Part::ListItem, |s| s.ps(px(14.)))
@@ -283,6 +349,32 @@ mod tests {
 	use nsh_base::text_view::{Block, Inline, MarkdownStream, Parser};
 
 	use super::{ReplyLinks, options};
+
+	#[test]
+	fn a_question_is_marked_on_the_visible_utf16_text_only_when_unambiguous() {
+		let before = "📍 **Q742**\n\n标牌";
+		let question = "用中文还是双语？";
+		let answer = format!("{before}用**中文**还是双语？");
+		let mark = super::question_range(&answer, question).unwrap();
+		let plain = parser(false).markdown(&answer).plain_text();
+		let units: Vec<_> = plain.encode_utf16().collect();
+		assert_eq!(
+			String::from_utf16(&units[mark.start as usize..mark.end as usize]).unwrap(),
+			question
+		);
+		assert!(super::question_range(&answer, "三种语言？").is_none());
+		assert!(super::question_range(&format!("{answer}\n\n{answer}"), question).is_none());
+		assert!(super::question_range(&format!("```\n{question}\n```"), question).is_none());
+		assert!(super::question_range(&format!("> {question}"), question).is_none());
+		assert!(super::question_range(&format!("- > {question}"), question).is_none());
+		let list = format!("1. 🧭 Route\n2. Sign\n   - {question}");
+		let mark = super::question_range(&list, question).unwrap();
+		let units: Vec<_> = parser(false).markdown(&list).plain_text().encode_utf16().collect();
+		assert_eq!(
+			String::from_utf16(&units[mark.start as usize..mark.end as usize]).unwrap(),
+			question
+		);
+	}
 
 	fn parser(streaming: bool) -> Parser {
 		Parser::new()

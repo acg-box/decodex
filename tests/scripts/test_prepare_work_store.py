@@ -19,8 +19,9 @@ spec.loader.exec_module(tool)
 
 
 def fixture(db: sqlite3.Connection) -> None:
-    db.executescript(tool.SCHEMA.read_text().split(tool.WORK_SECTION)[0])
-    db.execute("PRAGMA user_version=62")
+    db.executescript(tool.SCHEMA.read_text())
+    db.execute(tool.RETIRED_TABLE)
+    db.execute("PRAGMA user_version=64")
     db.execute("PRAGMA application_id=0x44435831")
     db.execute("PRAGMA foreign_keys=ON")
     for number in (1, 2):
@@ -47,6 +48,15 @@ def fixture(db: sqlite3.Connection) -> None:
         "UPDATE account_routing_control SET mode='fixed',fixed_account_id=?,revision=3",
         ("2" * 36,),
     )
+    for agent, version in [("chat", None), ("assistant", 4), ("project", 5)]:
+        db.execute(
+            "INSERT INTO agent_work_items(id,kind,title,instructions,codex_thread_id,status,"
+            "created_at_micros,updated_at_micros) VALUES(?,'goal','Gallery','Review',?,'open',1,1)",
+            (agent, f"thread-{agent}"),
+        )
+        db.execute("INSERT INTO agents VALUES(?,?)", (agent, agent == "assistant"))
+        if version:
+            db.execute("INSERT INTO agent_tool_versions VALUES(?,?)", (agent, version))
     db.commit()
 
 
@@ -60,32 +70,21 @@ class WorkStoreTests(unittest.TestCase):
         with closing(sqlite3.connect(self.before)) as db:
             fixture(db)
 
-    def test_copy_preserves_both_accounts_and_the_previous_work_schema(self):
-        with closing(sqlite3.connect(self.before)) as db:
-            section = tool.SCHEMA.read_text().split(tool.WORK_SECTION)[1]
-            db.executescript(section.split(tool.SOURCE_SECTIONS[63])[0])
-            db.execute("PRAGMA user_version=63")
-            db.commit()
-        original = self.before.read_bytes()
-        tool.prepare(self.before, self.after)
-        self.assertEqual(original, self.before.read_bytes())
-        with closing(tool.read_only(self.after)) as db, closing(tool.read_only(self.before)) as source:
-            tool.same_rows(source, db, tool.inventory(source))
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (64,))
-            self.assertEqual(db.execute("SELECT count(*) FROM accounts").fetchone(), (2,))
-            self.assertEqual(db.execute("SELECT count(*) FROM work_plan_items").fetchone(), (0,))
-
-    def test_reopen_preserves_every_original_row_and_does_not_change_source(self):
+    def test_only_the_retired_tool_versions_are_removed(self):
         original = self.before.read_bytes()
         tool.prepare(self.before, self.after)
         self.assertEqual(original, self.before.read_bytes())
         self.assertEqual(stat.S_IMODE(self.after.stat().st_mode), 0o600)
         with closing(tool.read_only(self.after)) as db, closing(tool.read_only(self.before)) as source:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (64,))
-            self.assertEqual(source.execute("PRAGMA user_version").fetchone(), (62,))
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (65,))
+            self.assertEqual(source.execute("PRAGMA user_version").fetchone(), (64,))
             self.assertEqual(db.execute("SELECT count(*) FROM work_decisions").fetchone(), (0,))
             self.assertEqual(db.execute("SELECT count(*) FROM work_overview_grants").fetchone(), (0,))
-            tool.same_rows(source, db, tool.inventory(source))
+            self.assertEqual(source.execute("SELECT COUNT(*) FROM agent_tool_versions").fetchone(), (2,))
+            self.assertIsNone(db.execute("SELECT name FROM sqlite_schema WHERE name='agent_tool_versions'").fetchone())
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM agents").fetchone(), (3,))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM accounts").fetchone(), (2,))
+            tool.same_rows(source, db, tool.inventory(db))
             rows = db.execute(
                 "SELECT c.credential_version,c.schema_version,p.position "
                 "FROM account_credentials c JOIN account_operations a ON c.writer_operation_id=a.operation_id "
@@ -93,6 +92,14 @@ class WorkStoreTests(unittest.TestCase):
             )
             self.assertEqual(rows.fetchall(), [(6, 2, 0), (5, 1, 1)])
         self.assertEqual(set(self.folder.iterdir()), {self.before, self.after})
+
+    def test_refuses_work_with_unconfirmed_delivery(self):
+        with closing(sqlite3.connect(self.before)) as source:
+            source.execute("UPDATE agent_work_items SET dispatch_state='unknown' WHERE id='chat'")
+            source.commit()
+        with self.assertRaisesRegex(ValueError, "reconcile active turns"):
+            tool.prepare(self.before, self.after)
+        self.assertFalse(self.after.exists())
 
     def test_backup_reads_the_latest_committed_wal(self):
         with closing(sqlite3.connect(self.before)) as source:

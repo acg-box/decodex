@@ -5,7 +5,7 @@ description: "Local work ownership, native conversation dispatch, explicit branc
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T16:10:57.425Z
+    at: 2026-12-26T20:23:01.496Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -69,6 +69,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs
   - id: openwiki-source-725813d500ec103482924456
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs
+  - id: openwiki-source-f6c343b03fd8c79caafffdd3
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_registration_tests.rs
   - id: openwiki-source-e0466f2ae5f26ee2e692aa61
     resource: repo://crates/decodex-runtime/src/agent_collaboration_detail.rs
   - id: openwiki-source-c75093d19a3bc72db5836102
@@ -91,6 +93,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/guardian_details.rs
   - id: openwiki-source-acd129fd3a88516b785fc929
     resource: repo://crates/decodex-runtime/src/agent/instructions.md
+  - id: openwiki-source-94cfe9c7e1f35b609966fca3
+    resource: repo://crates/decodex-runtime/src/agent/managed_tools.rs
   - id: openwiki-source-1bebc823fa8b6426acb4d5e2
     resource: repo://crates/decodex-runtime/src/agent/native_settings.rs
   - id: openwiki-source-52d3ef4824079f66e9063566
@@ -107,6 +111,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests/external_context.rs
   - id: openwiki-source-a7b97dd347fbe2f630692d12
     resource: repo://crates/decodex-runtime/src/agent/tests/native_agent_wake.rs
+  - id: openwiki-source-2e224a468b9f4baeca984e09
+    resource: repo://crates/decodex-runtime/src/agent/tests/task_history.rs
   - id: openwiki-source-4f59431f3f6264a65208bdcb
     resource: repo://crates/decodex-runtime/src/agent/work_delivery.rs
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
@@ -125,8 +131,6 @@ sources:
     resource: repo://database/src/agent_guardian.rs
   - id: openwiki-source-2fb091a8aa1be0f5c8b61e3f
     resource: repo://database/src/agent_misalignment.rs
-  - id: openwiki-source-e1fc2e0e81623c7dd7ff5417
-    resource: repo://database/src/agent_process.rs
   - id: openwiki-source-fc5ad70343bb20c4e9d12540
     resource: repo://database/src/agent_process/attachments.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
@@ -157,7 +161,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-26T15:32:45.115Z" }
+generated: { by: "codex", at: "2026-12-26T20:23:01.496Z" }
 ---
 
 # Project, Agent and Work coordination
@@ -170,7 +174,9 @@ The [accepted contract](../decisions/project-agent-work.md) defines the shared v
 
 The accepted [Assistant lifecycle design](../decisions/assistant-lifecycle.md) extends this model with delegated persistent-Agent management, optional RAGFlow Memory and fresh native contexts behind one Agent identity. The implementation reuses the existing Work, Collaboration and Inbox owners. Lightweight teams group existing Agents and responsibilities; membership grants no private-history access. Independent wakes retain their own due times. Assistant is built in and always available from the sidebar. Its first use creates an idle independent Agent and selects its role in one transaction. It does not submit a first message. Give it continuing instructions in chat. The optional RAGFlow component uses Install, Update and Uninstall. Installation prepares the service and account. The model form accepts one shared OpenAI-compatible Base URL and optional API key, plus separate extraction and embedding model IDs. Save verifies both APIs and initializes Memory automatically. There is no separate Connect action.
 
-Ordinary chat uses the native Codex instructions. New manager threads expose `work_read` and `work_manage` for explicit work. The service adds role instructions for the personal Assistant, an initial delegation or a parent assignment. Only the selected Assistant receives `assistant_read`, `assistant_manage`, `assistant_memory` and personal context. The service checks that role again at use. Existing threads keep their declarations. Saving a reply as Work alone leaves the next ordinary message unchanged.
+Ordinary chat uses native Codex instructions. When a manager thread starts or resumes, the service connects the `decodex` MCP server. Its `work_read` and `work_manage` tools let the user start Work in the same conversation. The service adds role instructions for the personal Assistant, an initial delegation or a parent assignment. Only the selected Assistant receives `assistant_read`, `assistant_manage`, `assistant_memory` and personal context. The service checks that role again at use. Saving a reply as Work alone leaves the next ordinary message unchanged.
+
+The coordinator matches each MCP call to the active thread, turn, tool, arguments and process owner. It accepts the call once. A resumed thread can still contain a tool declaration from its original client. Decodex rejects those client calls without creating a pending question. It does not edit the native history or fork the thread to change its tools.
 
 New Assistant Memory connections learn from completed public dialogue automatically. Bounded recall supplies relevant personal evidence to the Assistant through native untrusted `additionalContext`. Project Agents receive neither this memory context nor its connection. See the [Assistant lifecycle](../decisions/assistant-lifecycle.md#optional-ragflow-knowledge-and-memory) for extraction, scope and failure behavior.
 
@@ -236,7 +242,7 @@ Work, instructions, inbox delivery, requirements, Results, assessments and comma
 
 Changes preserve earlier instructions, Results and accepted assessments. A revised Work can use an earlier Result only after an explicit reuse decision. Required inputs must still match their checks when the owner completes the Work. A user pause blocks new contributions and completion. Clearing the pause preserves any independent blocker. Running native actions, Goals and children continue unless interrupted through Codex.
 
-Ordinary input resumes the retained native conversation. A newer local tool revision alone does not replace it. The selected Assistant can renew at a safe input boundary through a fresh native thread. Its stable Agent, Work and Inbox remain unchanged; exact previous native contexts remain readable.
+Ordinary input resumes the retained native conversation. The selected Assistant can renew at a safe input boundary through a fresh native thread. Its stable Agent, Work and Inbox remain unchanged. Exact previous native contexts remain readable.
 
 Known external ownership rejects input before enqueueing it. A race can leave accepted but unsent input; that input remains a user-decision record and needs a fresh explicit send when ownership returns. One Agent's external writer does not block unrelated Agents. Prior-boot process death still requires positive kernel evidence; optional metadata failures do not close the shared transport.
 
@@ -290,7 +296,7 @@ Decodex reserves a new local work item before the native request. It saves the a
 
 If Codex reports that the saved provider is missing, review the provider names before you choose **Create fork**. Decodex checks the native thread and configuration again. A change to the default alone does not start recovery. A policy conflict keeps the conversation read-only. You can start a new chat or contact your administrator. Failed input stays unsent until you choose what to do with it.
 
-An ordinary branch is an independent user-created conversation. An attached branch keeps its exact source Agent as its local parent. It is a persistent Agent conversation, not a native Subagent. Both forms keep the source role, Project association and recorded tool version. It does not copy pending inbox work or dependency edges. An acknowledged fork has an explicit ownership record that permits it to use the source process. Independent Agents do not gain that authority from an old parent identifier. A branch does not create another Assistant or silently upgrade native tools.
+An ordinary branch is an independent user-created conversation. An attached branch keeps its exact source Agent as its local parent. Both forms are persistent conversations that retain the source role and Project association. Neither copies pending inbox work or dependency edges. An acknowledged fork has an explicit ownership record that permits it to use the source process. An old parent identifier does not grant this authority. A branch does not create another Assistant.
 
 Before-input branches use the canonical input and draft handback. After-turn branches keep the source draft. When the new draft is empty and the user is still on the same source, the client copies ordinary text, attachments and references without sending anything.
 

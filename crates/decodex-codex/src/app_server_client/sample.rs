@@ -76,8 +76,13 @@ impl AppServerClient {
 		guard: HistoryGuard,
 		cancellation: Receiver<()>,
 	) -> Result<NativeThreadSampleOutcome, ClientError> {
-		let params =
-			serde_json::json!({"threadId":thread,"expectedTurnId":expected_turn,"prompt":prompt});
+		// Codex honors disableMcp only for Responses Lite with inherited incremental tools.
+		let params = serde_json::json!({
+			"threadId": thread,
+			"expectedTurnId": expected_turn,
+			"prompt": prompt,
+			"disableMcp": true,
+		});
 
 		if !is_thread_sample(&params) {
 			return Err(ClientError::InvalidFrame);
@@ -177,9 +182,10 @@ impl AppServerClient {
 	}
 }
 
-/// Admit only explicit inherited sampling, with no configuration overrides.
+/// Require the native MCP opt-out and reject all other sampling options.
 pub fn is_thread_sample(params: &Value) -> bool {
-	params.as_object().is_some_and(|p| p.len() == 3)
+	params.as_object().is_some_and(|p| p.len() == 4)
+		&& params["disableMcp"] == true
 		&& params["threadId"].as_str().is_some_and(identity)
 		&& params["expectedTurnId"].as_str().is_some_and(identity)
 		&& params["prompt"]
@@ -206,8 +212,31 @@ mod tests {
 	use tokio::io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
 	use crate::app_server_client::sample::{
-		AppServerClient, ClientError, Duration, NativeThreadSampleOutcome, Value, oneshot, time,
+		AppServerClient, ClientError, Duration, NativeThreadSampleOutcome, Value, is_thread_sample,
+		oneshot, time,
 	};
+
+	#[test]
+	fn sampling_requires_the_mcp_opt_out_and_rejects_other_options() {
+		let mut params =
+			serde_json::json!({"threadId":"parent","expectedTurnId":"done","prompt":"Ask"});
+
+		assert!(!is_thread_sample(&params));
+
+		for value in [Value::Bool(false), Value::Null, serde_json::json!("true")] {
+			params["disableMcp"] = value;
+
+			assert!(!is_thread_sample(&params));
+		}
+
+		params["disableMcp"] = Value::Bool(true);
+
+		assert!(is_thread_sample(&params));
+
+		params["allowInProgressTurn"] = Value::Bool(true);
+
+		assert!(!is_thread_sample(&params));
+	}
 
 	#[tokio::test]
 	async fn sampling_sends_one_native_request_and_preserves_null_tool_results() {
@@ -226,7 +255,12 @@ mod tests {
 				assert_eq!(request["method"], "thread/sample");
 				assert_eq!(
 					request["params"],
-					serde_json::json!({"threadId":"parent","expectedTurnId":"done","prompt":"Another approach?"})
+					serde_json::json!({
+						"threadId": "parent",
+						"expectedTurnId": "done",
+						"prompt": "Another approach?",
+						"disableMcp": true,
+					})
 				);
 
 				write.write_all(format!("{}\n",serde_json::json!({"id":request["id"],"result":{"sourceTurnId":"done","responseId":"response","text":text,"inputTokens":12,"cachedInputTokens":4,"outputTokens":3}})).as_bytes()).await.unwrap();
