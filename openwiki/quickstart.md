@@ -5,7 +5,7 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T06:17:47.811Z
+    at: 2026-12-26T07:02:35.558Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -51,14 +51,14 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/metrics.rs
   - id: openwiki-source-471604eaa6ea219a765af16a
     resource: repo://apps/decodex-client/src/work.rs
-  - id: openwiki-source-f0b374235867dce696e3a5f4
-    resource: repo://apps/decodex-client/src/work/feedback/editor.rs
   - id: openwiki-source-bda336dd60fd8a79b9eba391
     resource: repo://apps/decodex-client/src/work/feedback/methods.rs
   - id: openwiki-source-28aeae6362f62ed0a6720dbe
     resource: repo://apps/decodex-client/src/work/files.rs
   - id: openwiki-source-4901f461c0c4082c91c7cb5b
     resource: repo://apps/decodex-client/src/work/keep.rs
+  - id: openwiki-source-3e93919acac8abe29178fb48
+    resource: repo://apps/decodex-client/src/work/keep/request.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
     resource: repo://apps/decodex-client/src/work/overview.rs
   - id: openwiki-source-23291ec1d6fd44bed7d670fd
@@ -113,8 +113,6 @@ sources:
     resource: repo://database/src/works.rs
   - id: openwiki-source-a81d734fe9cb41496b391d70
     resource: repo://database/src/works/feedback.rs
-  - id: openwiki-source-993fc7fa9d6870e54b748c0b
-    resource: repo://database/src/works/overview.rs
   - id: openwiki-source-ef655db470795fec43774e80
     resource: repo://database/src/works/plans.rs
   - id: openwiki-source-9bcea18744139e8ccc07732f
@@ -125,7 +123,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-25T03:33:24.215Z" }
+generated: { by: "codex", at: "2026-12-26T07:02:35.558Z" }
 ---
 
 # OpenWiki quickstart
@@ -136,9 +134,9 @@ Start with the [product direction](decisions/product-direction.md) and [desktop 
 
 A Project groups related work. Each Work records an outcome, requirements and evidence. An Agent can own multiple outcomes. Codex runs the conversation. Use the personal Assistant to follow the status you have shared and the decisions that need your attention.
 
-Open **Work** in the sidebar and choose **New Work…** to record a goal and completion criteria. Saving it does not launch an Agent. In Work, check results, add a dependency or plan a later review. To compare a change with the previous method, use **Test a change…** in Review history. See [Review and reuse Work](workflows/work-review-and-reuse.md).
+Open **Work**, type the result you want and choose **Start**. For example, ask for a two-line museum label. To set criteria or save the request for later, select the owner below the request. **Save Work** keeps the goal without starting an assignment. To return to the delivery, choose **View result** below the reply or find it in **Work**. See [Review and reuse Work](workflows/work-review-and-reuse.md).
 
-For several connected goals, use **Plan with Assistant…**. Review the proposal in the right sidebar. Save it for later or start assignments. Open **Map** in Work to see required dependencies.
+For several connected goals, open **Work options** and choose **Plan a workflow…**. Review the proposal in the right sidebar. Save it for later or start assignments. Open **Map** in Work to see required dependencies.
 
 ## Memory, collaboration and usage views
 

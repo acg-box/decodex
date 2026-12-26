@@ -7,6 +7,126 @@ use serde_json::{Value, json};
 
 use super::{COMMAND, FILE, MCP, PERMISSIONS, QUESTION, answer, approvals, forms, matches_event};
 
+#[test]
+fn a_long_command_keeps_the_action_pair_and_summary_inside_the_composer() {
+	use decodex_core::{DecodexClientConfig, DecodexRoot};
+	use decodex_protocol::ClientProfile;
+	use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+	struct Command;
+	impl Component for Command {
+		type Event = NoEvent;
+		type Props = ();
+
+		fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+			let client = crate::Client::new();
+			let home = tempfile::TempDir::new_in("/private/tmp").unwrap();
+			let root = DecodexRoot::from_home(home.path()).unwrap();
+			DecodexClientConfig::load_or_initialize_local(&root.paths()).unwrap();
+			let profile = ClientProfile::load(root.as_path(), None).unwrap();
+			cleanup(move || drop(home));
+			let params = json!({"reason":"Create a separate label for the exhibit?",
+				"command": "echo 'a long line from a document'\n".repeat(70),
+				"availableDecisions":["accept","cancel",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["echo"]}}]});
+			client.request.set(Some((71, std::rc::Rc::new(details(COMMAND, &params)))));
+			let event = AgentPendingEventDto {
+				id: 71,
+				work_item_id: "selected".into(),
+				source_event_id: "native".into(),
+				event_kind: "permission_pending".into(),
+				created_at_micros: 1,
+				is_blocking: None,
+				delivery_claimed: false,
+			};
+			view().w_full().child(super::interaction(
+				client,
+				super::Pending { event, profile, source: None, thread: None, turn: None },
+			))
+		}
+	}
+	for width in [320., 390., 880.] {
+		let mut core = Core::new(ApproxTextEngine, size(px(width), px(360.)));
+		core.mount_root(&Root::new::<Command>(|| ()));
+		let batch = core.commit().unwrap();
+		let find = |name: &str| {
+			batch
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::ViewProps { id, props, .. }
+						if props.accessibility.label.as_deref() == Some(name) =>
+						Some(*id),
+					_ => None,
+				})
+				.unwrap_or_else(|| panic!("missing {name}"))
+		};
+		let toggle = find("Command");
+		let stop = find("Stop this turn");
+		let allow = find("Allow once");
+		for expanded in [false, true] {
+			if expanded {
+				assert!(core.component_event(toggle, EventKind::Press, &EventPayload::None));
+				core.commit().unwrap();
+			}
+			let a = core.measure(stop).unwrap();
+			let b = core.measure(allow).unwrap();
+			assert_eq!(a.page.y, b.page.y);
+			assert!(a.page.x >= px(0.) && a.page.x + a.frame.size.width + px(8.) <= b.page.x);
+			assert!(
+				b.page.x + b.frame.size.width <= px(width)
+					&& b.page.y + b.frame.size.height <= px(350.),
+				"{width} {b:?}"
+			);
+		}
+	}
+}
+
+#[test]
+fn long_requests_keep_decisions_in_the_visible_window() {
+	use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+	struct Panel;
+	impl Component for Panel {
+		type Event = NoEvent;
+		type Props = ();
+
+		fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+			view().w_full().child(super::request_surface(
+				view().h(px(1000.)),
+				super::row()
+					.justify_end()
+					.child(super::control("Stop this turn", || ()))
+					.child(super::styled_control("Allow once", true, || ())),
+			))
+		}
+	}
+	for width in [360., 920.] {
+		let mut core = Core::new(ApproxTextEngine, size(px(width), px(320.)));
+		core.mount_root(&Root::new::<Panel>(|| ()));
+		let batch = core.commit().unwrap();
+		for label in ["Allow once", "Stop this turn"] {
+			let id = batch
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::ViewProps { id, props, .. }
+						if props.accessibility.label.as_deref() == Some(label) =>
+						Some(*id),
+					_ => None,
+				})
+				.unwrap();
+			let button = core.measure(id).unwrap();
+			assert!(
+				button.page.y > px(0.) && button.page.y + button.frame.size.height <= px(280.),
+				"{button:?}"
+			);
+			assert!(
+				button.page.x >= px(0.) && button.page.x + button.frame.size.width <= px(width)
+			);
+		}
+	}
+}
+
 fn details(method: &str, params: &Value) -> AgentRequestResult {
 	AgentRequestResult::Available {
 		event_id: 71,

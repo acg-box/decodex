@@ -5,6 +5,7 @@
 //! Add --attention for two projects, a simulated permission prompt, an async
 //! question and a real temporary Work database. No command can execute.
 //! With --attention, add --plans for five proposals across both projects.
+//! With --attention, add --methods for a retained tide chart method and a change check.
 //! With --team, add --parent-managed to make the subagent read-only or
 //! --native-resume to require a connection before sending a direct follow-up.
 //! Add --accounts for two synthetic profiles and cancellable, in-memory switches.
@@ -163,7 +164,13 @@ async fn listen(
 		workspace.add_team();
 	}
 	if std::env::args().any(|a| a == "--attention") {
-		workspace.add_attention(home, std::env::args().any(|a| a == "--plans")).await?;
+		workspace
+			.add_attention(
+				home,
+				std::env::args().any(|a| a == "--plans"),
+				std::env::args().any(|a| a == "--methods"),
+			)
+			.await?;
 	}
 	if std::env::args().any(|s| s == "--catalog") {
 		workspace.add_catalog();
@@ -466,6 +473,7 @@ fn exchange(turn: &str, prompt: &str, reply: &str) -> Vec<AgentTimelineContent> 
 			completed_at_micros: None,
 			duration_ms: Some(3248),
 			usage_summary: None,
+			work_links: Vec::new(),
 			usage: None,
 			timing: None,
 			error: None,
@@ -641,6 +649,7 @@ impl Workspace {
 			assistant: false,
 			managed_conversation_ids: vec![],
 			scheduled_wakes: vec![decodex_protocol::AssistantWake {
+				watch_work_id: None,
 				id: "tide-summary".into(),
 				instruction: "Compare the latest tide observations and update the field notebook."
 					.into(),
@@ -960,6 +969,8 @@ impl Workspace {
 					.cloned()
 					.unwrap_or_else(|| AgentSampleStatus::idle(work_id)),
 			),
+			QueryPayload::ListWorkMethods { .. } =>
+				QueryResultPayload::WorkMethods(Some(Vec::new())),
 			QueryPayload::ListWork(_) => QueryResultPayload::WorkPage(Some(Default::default())),
 			QueryPayload::GetAgentArchiveCatalog | QueryPayload::GetAgentSnapshot => {
 				let mut snapshot = self.snapshot.clone();

@@ -1,0 +1,138 @@
+//! Reply shortcuts use resolved internal receipts. They never queue input or grant authority.
+use super::{SqliteStore, StoreError, encode, error, feedback, invalid, text};
+use decodex_core::{
+	BlobHash,
+	work::{FeedbackKind, WorkFeedback, WorkTurnLink},
+};
+use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior, params};
+
+impl SqliteStore {
+	/// Prepare an editable note in the owner's current reply. The user records feedback separately.
+	pub async fn propose_work_feedback(
+		&self,
+		actor: String,
+		thread: String,
+		turn: String,
+		command: String,
+		entry: WorkFeedback,
+	) -> Result<(), StoreError> {
+		text(&command, 512)?;
+		if !matches!(
+			entry.feedback,
+			FeedbackKind::Observation | FeedbackKind::Correction | FeedbackKind::Preference
+		) {
+			return Err(invalid("Only the user can compare outcomes or choose a method."));
+		}
+		text(&entry.finding, 3072)?;
+		if let Some(source) = &entry.source {
+			text(source, 1024)?;
+		}
+		self.run(move |c| {
+			let tx = c
+				.transaction_with_behavior(TransactionBehavior::Immediate)
+				.map_err(error::sqlite_error)?;
+			feedback::validate(&tx, &actor, &entry)?;
+			let work = entry.work_id.clone();
+			link(&tx, &actor, &work, &command, Some((&thread, &turn, entry)))?;
+			tx.commit().map_err(error::sqlite_error)?;
+			Ok(())
+		})
+		.await
+	}
+}
+
+pub(super) fn link(
+	c: &Connection,
+	actor: &str,
+	work: &str,
+	command: &str,
+	proposal: Option<(&str, &str, WorkFeedback)>,
+) -> Result<(), StoreError> {
+	let title = c
+		.query_row(
+			"SELECT title FROM works WHERE id=?1 AND owner_agent_id=?2",
+			params![work, actor],
+			|r| r.get(0),
+		)
+		.map_err(error::sqlite_error)?;
+	let expected = proposal.as_ref().map(|(thread, turn, _)| (*thread, *turn));
+	let draft = proposal.map(|(_, _, entry)| Box::new(entry));
+	attach(
+		c,
+		actor,
+		command,
+		WorkTurnLink::Delivery { work_id: work.into(), title, draft, feedback_saved: false },
+		expected,
+	)
+}
+
+pub(super) fn attach(
+	c: &Connection,
+	actor: &str,
+	command: &str,
+	link: WorkTurnLink,
+	expected: Option<(&str, &str)>,
+) -> Result<(), StoreError> {
+	let active: Option<(String, String)> = c
+		.query_row(
+			"SELECT codex_thread_id,active_turn_id FROM agent_work_items
+         WHERE id=?1 AND codex_thread_id IS NOT NULL AND dispatch_state='running'",
+			[actor],
+			|r| Ok((r.get(0)?, r.get(1)?)),
+		)
+		.optional()
+		.map_err(error::sqlite_error)?;
+	let stale = || invalid("The original reply is no longer active.");
+	let Some((thread, turn)) = active else {
+		// An acceptance can stand alone. Never attach a draft to an unrelated later reply.
+		return if expected.is_none() { Ok(()) } else { Err(stale()) };
+	};
+	if expected.is_some_and(|(t, r)| thread != t || turn != r) {
+		return Err(stale());
+	}
+	let key = BlobHash::digest(encode(&(actor, command, expected.is_some()))?.as_bytes()).to_hex();
+	let payload = encode(&link)?;
+	let now = crate::unix_micros()?;
+	// Limit the optional controls on one timeline boundary. Keep a confirmed
+	// delivery even without a shortcut. A draft needs the same receipt in
+	// both views, so tell the caller if it cannot be stored.
+	let (count, bytes): (u32, u32) = c
+		.query_row(
+			"SELECT count(*),coalesce(sum(length(CAST(payload AS BLOB))),0) FROM agent_inbox_events
+		 WHERE source_event_id BETWEEN json_array('work/turn',?1,?2)||'/'
+		 AND json_array('work/turn',?1,?2)||'/~'
+		 AND source_event_id<>json_array('work/turn',?1,?2)||'/'||?3",
+			params![thread, turn, key],
+			|r| Ok((r.get(0)?, r.get(1)?)),
+		)
+		.map_err(error::sqlite_error)?;
+	if count >= 8 || bytes as usize + payload.len() > 12 * 1024 {
+		return if expected.is_none() {
+			Ok(())
+		} else {
+			Err(invalid(
+				"This reply cannot hold another feedback draft. Use a shorter note or a new reply.",
+			))
+		};
+	}
+	// The suffix is hexadecimal. The timeline can use one indexed prefix range per turn.
+	let inserted = c.execute(
+        "INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros,
+            disposition,disposition_note,disposed_at_micros)
+         VALUES(json_array('work/turn',?1,?2)||'/'||?3,?4,'assistant_internal_work_link',?5,?6,
+            'resolved','Linked to the original reply.',?6)
+         ON CONFLICT(source_event_id) DO NOTHING",
+        params![thread,turn,key,actor,payload,now],
+    ).map_err(error::sqlite_error)?;
+	if inserted == 0 {
+		let same: bool = c.query_row(
+            "SELECT work_item_id=?4 AND payload=?5 AND event_kind='assistant_internal_work_link'
+            FROM agent_inbox_events WHERE source_event_id=json_array('work/turn',?1,?2)||'/'||?3",
+            params![thread,turn,key,actor,payload], |r| r.get(0),
+        ).map_err(error::sqlite_error)?;
+		if !same {
+			return Err(super::conflict());
+		}
+	}
+	Ok(())
+}

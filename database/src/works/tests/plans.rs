@@ -3,7 +3,7 @@ use decodex_core::work::{
 	InputState, PlanChoice, PlanStep, WorkMapQuery, WorkNoticeKind, WorkPlan, WorkScope,
 };
 
-fn example() -> WorkPlan {
+pub(super) fn example() -> WorkPlan {
 	let step = |key: &str, needs: &[&str]| PlanStep {
 		key: key.into(),
 		title: key.into(),
@@ -137,6 +137,26 @@ async fn unknown_repeated_or_circular_inputs_never_become_a_reviewable_plan() {
 		);
 	}
 	assert!(store.work_map(WorkMapQuery::default()).await.unwrap().proposals.is_empty());
+}
+
+#[tokio::test]
+async fn a_saved_plan_step_cannot_bypass_plan_review() {
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	apply(&store, "sage", "offer", proposal()).await;
+	apply(&store, "sage", "save", resolve(PlanChoice::Save)).await;
+	let page = store.work_page(Default::default()).await.unwrap();
+	for step in page.works {
+		let command =
+			WorkCommand::Start { work_id: step.id, expected_requirements: step.requirements_id };
+		assert!(
+			store
+				.apply_work_command("sage".into(), "skip-plan-review".into(), command, true)
+				.await
+				.is_err()
+		);
+	}
+	assert!(store.list_agent_wake_events("sage".into(), 10).await.unwrap().is_empty());
 }
 
 #[tokio::test]

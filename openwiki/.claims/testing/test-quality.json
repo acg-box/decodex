@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:501f9482e31c3ab5653cb1de2175e802d53b10593fd4c4dc296a2abf5f0dc262",
+  "pageVersion": "sha256:8d285d6792a24571b55972e37fcadbc4de7ee89f68f11e37bd4893232838ae22",
   "claims": [
     {
       "id": "claim_070657bf065541118dc7ae41cdeffc2c",
@@ -147,15 +147,15 @@
       "statement": "Assistant renewal checks require an editable draft, verified lineage, source-specific history and a round trip through the tagged timeline result.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L2074-L2159",
+          "resource": "repo://apps/decodex-client/src/client.rs#L2150-L2235",
           "version": "repo-lines-v1:sha256:08e7600046cf874ab7d29cb98bd41c72b5a5ba53f19f8c5a7d492d98381010af:eyJzZWxlY3RlZExpbmVDb3VudCI6ODYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRjYjNkM2JhNWExNmNkMDY2ZjY1MTk1MTRmZWQwMmE2YzhjYTE2ZWQzNjdiMWRlYTM0MjgwYmUyYTU3NGY3ZmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM4ZWMxZGU2OTg3MTAzYjZlNTkwYThlNjdiY2IyMmVhNTNiNmYwMzFiMDJkZWRhNDRhMjYwYzQzMGZiZDI0MjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNkOTRjOTM3N2U4ODFmZTk0M2QyYzhiY2U0MDU4MmRlMGUyZDEzMjI4MDkzYzhlODFkZjJhYWQxZTcxZWM2OGYifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/timeline/tests.rs#L114-L164",
-          "version": "repo-lines-v1:sha256:16521fe356e3b4f260e95705922e0e49ade17a6f666646c2c068c11d89b68b79:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkMjYxNzlhOWM2NTVjYTQ0ZTFkMzgxYzYyNmIyM2RhMjA4MjU2MTIyY2Y1MDE0YTdkYzcxZmFlODk1ZjMxOGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRlOGJkMjhlYjFjNDRhNjJlNDNiNDE0YjNmMmFkMGQ1MzFlNGI1YWFjNWQwNzFiYjEwYWZmOTJhNzU3MmVjYTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdmOWFkNDYzYmU3MWM1ZjQyMDk0NmFmYmYwN2QwZmU5ZjVmMTFkYTgyZjFlOTQ5MDNjYzMzOTVkOGMxYTBiMzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIwYTI4MWQ0YTYzY2VkMWQwM2E5Y2ViNjE5OWI4NDU5YjU4OTAxZDczY2MwMDU5MWUwMDBlZDI4MTA2MDU1N2EifQ"
+          "resource": "repo://apps/decodex-client/src/timeline/tests.rs#L115-L145",
+          "version": "repo-lines-v1:sha256:4f516c276d89be3da0a0f9c577caca799a00fcfe288ba81ed5a45a11bfa73a98:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkMjYxNzlhOWM2NTVjYTQ0ZTFkMzgxYzYyNmIyM2RhMjA4MjU2MTIyY2Y1MDE0YTdkYzcxZmFlODk1ZjMxOGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdmOWFkNDYzYmU3MWM1ZjQyMDk0NmFmYmYwN2QwZmU5ZjVmMTFkYTgyZjFlOTQ5MDNjYzMzOTVkOGMxYTBiMzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJiMzE5MDFlNTg1MTI5Nzk1YTQzZTRhNWIyZDExMGM5MTQ1MjVhZWFiZmNmZjYzZGUyMjk5YjY4YTAxNDY2ZWIifQ"
         },
         {
-          "resource": "repo://crates/decodex-protocol/src/agent_timeline.rs#L589-L625",
+          "resource": "repo://crates/decodex-protocol/src/agent_timeline.rs#L592-L628",
           "version": "repo-lines-v1:sha256:ac47fe53998160322192f958eefd561f40a60df6faefe8e869e930a31cf5238a:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdjNDA2YjhlNWQwNzRmODhkNTZmYzU1MWMyZWQ5MzY3MTkyYjgxNWUwMzcxZTEzNTVkMzc1YzI0ZmUzZDY3ODEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJhYjQ2YTg1ZDMyNzZhYTY2YzUzNzQyYmVjOTM2MzA3ZDRjMmQyZmE1NzRkNWY1NTkzYzJhMGY0OTg0ZmIxNjcifQ"
         }
       ]
@@ -201,11 +201,11 @@
       "statement": "The client tests check focus and position on the first frame after attachment removal, the scroll bar at six lines and control alignment at several widths. They also check the fitted graph and recovery after repeated zoom. The benchmark separates zoom from sustained motion.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L1366-L1397",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L1385-L1416",
           "version": "repo-lines-v1:sha256:2c60bf254f23d92d98bdaf0cf8114934a0cab3fec9b12b8bde8fbbdfd3560b93:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZmOWZiMWI3ZjdlNGEyNTliNDBkMmYyM2EyNDRhZGIzZjFjNGVlYjBjOTJlMzAyNDJiYThkZDMzNjQwMTUzMTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk0ZDdiZDE2YzhjNGRmNmJlOTNmNTE0NTc5NWRkNzM5Y2VjNTliYjQyMDMwOWZlNzQxMzhhMWM1OTExNmU0ODkifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L1424-L1525",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L1443-L1544",
           "version": "repo-lines-v1:sha256:178c0fdad4819594e0ca987954d4560c1cbf17c0e75f16835c460c40ae0e6c9f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyMTYxNjI1ZmRmMDUyZWNjN2ExZTdiN2M3OWY1YjA5YzIxOTFhY2RmNGFkY2YxNWQwOWEzMDY0NTJjZjgwMTk0IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI2NGVmYzQ5NDE4ZDI2ZGNmMTI5YjIyYTZhYTIxMTA4Y2VlYzM3Njc3YTMyZDA4ZTlkNWZlZTM1ZGRhNjZiYjlkIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJiMjhlNDliYjg4OGExNjI4ZDUxNDUzZjVhMTQwMmRmYjcwN2RhMzBkODZmMWJmYzZmNTg5M2VkZjhjY2MyMDY5IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI4MDgyYWZjM2UxZDJmNDg2NDAwODA2YWU1ZTA0OGRkNmE2OTQ0YjhkOTAxMTgyODZlMGE4NzM5ZTI2M2IyMzQ5In0"
         },
         {
@@ -257,6 +257,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T06:17:47.811Z"
+    "at": "2026-12-26T07:20:58.751Z"
   }
 }

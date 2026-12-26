@@ -362,6 +362,7 @@ fn turn_boundary(row: &Value) -> Option<AgentTimelineContent> {
 		usage: None,
 		timing: None,
 		usage_summary: None,
+		work_links: Vec::new(),
 		error,
 	})
 }

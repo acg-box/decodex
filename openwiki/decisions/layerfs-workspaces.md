@@ -5,7 +5,7 @@ description: "Required file versioning for managed Work, the boundary with nativ
 tags: [decodex, architecture, work, layerfs, codex, collaboration]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T18:20:27.396Z
+    at: 2026-12-26T07:20:58.751Z
 sources:
   - id: openwiki-source-787f8ad27b8519fbed2bd039
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
@@ -17,6 +17,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process.rs
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
     resource: repo://crates/decodex-runtime/src/agent/work.rs
+  - id: openwiki-source-b64b52a38baae4a78d1f841f
+    resource: repo://crates/decodex-runtime/src/agent/work/delivery.rs
   - id: openwiki-source-ec3b1ad48439ba67d77bf786
     resource: repo://database/src/agent/registration.rs
 generated: { by: "codex", at: "2026-12-23T18:20:27.396Z" }

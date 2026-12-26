@@ -11,8 +11,8 @@ use crate::{
 	DatabaseError, EnqueueAgentEvent, SqliteStore, StoreError, agent, agent_schedule, error,
 };
 use decodex_core::assistant::{
-	AgentTeam, AssistantCommand, AssistantSettings, AssistantState, AssistantWake,
-	MemoryImportStatus, RagflowConnection,
+	AgentTeam, AssistantCommand, AssistantSettings, AssistantState, MemoryImportStatus,
+	RagflowConnection,
 };
 use speed::{MANUAL_KIND, POLICY_ID, POLICY_KIND};
 
@@ -28,7 +28,7 @@ impl SqliteStore {
 			Ok(AssistantState {
 				settings: settings(c, &owner)?,
 				teams: records(c, &owner, "assistant_internal_team")?,
-				wakes: records(c, &owner, "assistant_internal_wake")?,
+				wakes: records(c, &owner, agent_schedule::ASSISTANT_KIND)?,
 				previous_thread_ids: previous,
 				context_pending: pending,
 				memory_status,
@@ -115,13 +115,12 @@ impl SqliteStore {
 				)?;
 			}
 
-			record(
-				&tx,
-				&owner,
-				&format!("{receipt}:state"),
-				kind,
-				serde_json::json!({"id":id,"value":value}),
-			)?;
+			let key = format!("{receipt}:state");
+			if kind == agent_schedule::ASSISTANT_KIND {
+				agent_schedule::save(&tx, &owner, &key, kind, &id, value)?;
+			} else {
+				record(&tx, &owner, &key, kind, serde_json::json!({"id":id,"value":value}))?;
+			}
 			record(&tx, &owner, &receipt, "assistant_internal_command", encoded)?;
 
 			tx.commit().map_err(error::sqlite_error)?;
@@ -133,28 +132,15 @@ impl SqliteStore {
 
 	/// Claim due occurrences and queue their stable Agent-owned evidence in one transaction.
 	pub async fn enqueue_scheduled_agent_wakes(&self, now: i64) -> Result<(), StoreError> {
-		self.run(move|c| {
-			let tx=c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(error::sqlite_error)?;
-
+		self.run(move |c| {
+			let tx = c
+				.transaction_with_behavior(TransactionBehavior::Immediate)
+				.map_err(error::sqlite_error)?;
 			agent_schedule::enqueue_due(&tx, now)?;
-
-			let owner=tx.query_row("SELECT id FROM agents WHERE assistant=1",[],|r|r.get::<_,String>(0)).optional().map_err(error::sqlite_error)?;
-
-			if let Some(owner)=owner {
-				for mut wake in records::<AssistantWake>(&tx,&owner,"assistant_internal_wake")? {
-					let Some(due)=wake.due_at_micros.filter(|due|*due<=now) else {continue;};
-					let key=serde_json::json!(["assistant_wake_due",owner,wake.id,due]).to_string();
-
-					agent::insert_event(&tx,EnqueueAgentEvent {source_event_id:key.clone(),work_item_id:owner.clone(),event_kind:"followup_due".into(),payload:serde_json::json!({"wakeId":wake.id,"instruction":wake.instruction,"authorityEventId":wake.authority_event_id,"dueAtMicros":due,"notificationPolicy":"Notify only on a meaningful change, result, failure or required user action."}).to_string()},false)?;
-
-					wake.due_at_micros=wake.interval_seconds.and_then(|s|now.checked_add(i64::from(s)*1_000_000));
-
-					record(&tx,&owner,&format!("{key}:advance"),"assistant_internal_wake",serde_json::json!({"id":wake.id,"value":wake}))?;
-				}
-			}
-
-			tx.commit().map_err(error::sqlite_error)?;Ok(())
-		}).await
+			tx.commit().map_err(error::sqlite_error)?;
+			Ok(())
+		})
+		.await
 	}
 
 	/// The durable creation receipt is retained before naming, settings or history reads.
@@ -461,16 +447,21 @@ pub(crate) fn records<T>(c: &Connection, owner: &str, kind: &str) -> Result<Vec<
 where
 	T: DeserializeOwned,
 {
-	let values = c.prepare("SELECT payload FROM (SELECT id,payload,row_number() OVER(PARTITION BY json_extract(payload,'$.id') ORDER BY id DESC) AS latest_rank FROM agent_inbox_events WHERE work_item_id=?1 AND event_kind=?2) WHERE latest_rank=1 AND json_type(payload,'$.value')<>'null' ORDER BY id").map_err(error::sqlite_error)?.query_map(rusqlite::params![owner,kind],|r|r.get::<_,String>(0)).map_err(error::sqlite_error)?.collect::<Result<Vec<_>,_>>().map_err(error::sqlite_error)?;
-
-	values
+	entries(c, owner, kind)?
 		.into_iter()
-		.map(|s| {
-			let v: Value = decode(s)?;
-
-			serde_json::from_value(v["value"].clone()).map_err(|_| invalid())
-		})
+		.map(|mut row| serde_json::from_value(row["value"].take()).map_err(|_| invalid()))
 		.collect()
+}
+
+pub(crate) fn entries(c: &Connection, owner: &str, kind: &str) -> Result<Vec<Value>, StoreError> {
+	c.prepare("SELECT payload FROM (
+		SELECT id,payload,row_number() OVER(PARTITION BY json_extract(payload,'$.id') ORDER BY id DESC) AS latest_rank
+		FROM agent_inbox_events WHERE work_item_id=?1 AND event_kind=?2
+	) WHERE latest_rank=1 AND json_type(payload,'$.value')<>'null' ORDER BY id")
+		.map_err(error::sqlite_error)?
+		.query_map(rusqlite::params![owner,kind], |r| r.get::<_,String>(0))
+		.map_err(error::sqlite_error)?
+		.map(|s| decode(s.map_err(error::sqlite_error)?)).collect()
 }
 
 pub(crate) fn record(
@@ -507,22 +498,7 @@ pub(crate) fn cancel_wakes_on_archive(
 	owner: &str,
 	thread: &str,
 ) -> Result<(), StoreError> {
-	agent_schedule::cancel_on_archive(tx, owner, thread)?;
-
-	for wake in records::<AssistantWake>(tx, owner, "assistant_internal_wake")? {
-		if let Some(due) = wake.due_at_micros {
-			record(
-				tx,
-				owner,
-				&serde_json::json!(["assistant_archive_wake", owner, thread, wake.id, due])
-					.to_string(),
-				"assistant_internal_wake",
-				serde_json::json!({"id":wake.id,"value":null}),
-			)?;
-		}
-	}
-
-	Ok(())
+	agent_schedule::cancel_matching(tx, owner, None, thread)
 }
 
 pub(crate) fn authority(c: &Connection, owner: &str, event: i64) -> Result<(), StoreError> {
@@ -615,22 +591,13 @@ fn assistant_change(
 		AssistantCommand::RemoveTeam { team_id } =>
 			("assistant_internal_team", team_id.clone(), Value::Null),
 		AssistantCommand::Schedule { wake } => {
-			bounded(&wake.id, 128)?;
-			bounded(&wake.instruction, 8_192)?;
-
 			if !user {
 				authority(tx, owner, wake.authority_event_id)?;
 			}
-			if !wake.due_at_micros.is_some_and(|due| due > crate::unix_micros().unwrap_or(i64::MAX))
-				|| wake.interval_seconds.is_some_and(|s| s < 60)
-			{
-				return Err(invalid());
-			}
-
-			("assistant_internal_wake", wake.id.clone(), serde_json::json!(wake))
+			(agent_schedule::ASSISTANT_KIND, wake.id.clone(), serde_json::json!(wake))
 		},
 		AssistantCommand::CancelWake { wake_id } =>
-			("assistant_internal_wake", wake_id.clone(), Value::Null),
+			(agent_schedule::ASSISTANT_KIND, wake_id.clone(), Value::Null),
 		AssistantCommand::RefreshContext =>
 			("assistant_internal_refresh", "refresh".into(), serde_json::json!(true)),
 		AssistantCommand::CreateAgent { .. } => return Err(invalid()),
@@ -780,13 +747,13 @@ mod tests {
 	use crate::{
 		AgentDispatchState, AgentWorkItem, AgentWorkKind, AgentWorkStatus,
 		assistant::{
-			AssistantCommand, AssistantSettings, AssistantWake, EnqueueAgentEvent,
-			MemoryImportStatus, SqliteStore, StoreError, error,
+			AssistantCommand, AssistantSettings, EnqueueAgentEvent, MemoryImportStatus,
+			SqliteStore, StoreError, error,
 		},
 	};
 	use decodex_core::assistant::{
-		AgentTeam, AssistantSpeedGrant, AssistantSpeedScope, AssistantSpeedTier, RagflowConnection,
-		TeamMember,
+		AgentTeam, AssistantSpeedGrant, AssistantSpeedScope, AssistantSpeedTier, AssistantWake,
+		RagflowConnection, TeamMember,
 	};
 
 	fn idle_agent(id: &str) -> AgentWorkItem {
@@ -1217,6 +1184,105 @@ mod tests {
 	}
 
 	#[tokio::test]
+	async fn assistant_checks_use_the_same_baseline_and_keep_their_own_authority() {
+		use decodex_core::work::{Work, WorkCommand, WorkRequirements, WorkState};
+		let (_dir, store, event) = setup().await;
+		let work = Work {
+			id: "forecast".into(),
+			project_id: None,
+			owner_agent_id: "assistant".into(),
+			title: "Forecast".into(),
+			requirements: WorkRequirements {
+				id: "v1".into(),
+				goal: "Compare attendance".into(),
+				criteria: "Cover the same period".into(),
+				source: "User".into(),
+			},
+			state: WorkState::Open,
+			reason: None,
+			resume_condition: None,
+			user_hold: false,
+			assessment: None,
+		};
+		let owner = || "assistant".to_string();
+		store
+			.apply_work_command(
+				owner(),
+				"create-forecast".into(),
+				WorkCommand::Create { work: work.clone() },
+				true,
+			)
+			.await
+			.unwrap();
+		let due = crate::unix_micros().unwrap() + 60_000_000;
+		let mut wake = AssistantWake {
+			id: "check".into(),
+			instruction: "Check attendance".into(),
+			authority_event_id: 0,
+			due_at_micros: Some(due),
+			interval_seconds: Some(60),
+			watch_work_id: Some(work.id.clone()),
+		};
+		assert!(
+			store
+				.apply_assistant_command(
+					owner(),
+					"no-decision".into(),
+					AssistantCommand::Schedule { wake: wake.clone() },
+					false
+				)
+				.await
+				.is_err()
+		);
+		wake.authority_event_id = event;
+		store
+			.apply_assistant_command(
+				owner(),
+				"check".into(),
+				AssistantCommand::Schedule { wake },
+				false,
+			)
+			.await
+			.unwrap();
+		store.enqueue_scheduled_agent_wakes(due).await.unwrap();
+		let pending = || store.list_agent_wake_events(owner(), 20);
+		assert!(pending().await.unwrap().iter().all(|e| e.event_kind != "followup_due"));
+		store
+			.apply_work_command(
+				owner(),
+				"revise".into(),
+				WorkCommand::Revise {
+					work_id: work.id,
+					expected_requirements: "v1".into(),
+					requirements: WorkRequirements {
+						id: "v2".into(),
+						goal: "Compare weekly attendance".into(),
+						..work.requirements
+					},
+				},
+				true,
+			)
+			.await
+			.unwrap();
+		store.enqueue_scheduled_agent_wakes(due + 60_000_000).await.unwrap();
+		let events = pending().await.unwrap();
+		let input = events.iter().find(|e| e.event_kind == "followup_due").unwrap();
+		let payload: serde_json::Value = serde_json::from_str(&input.payload).unwrap();
+		assert_eq!(payload["authorityEventId"], event);
+		assert_eq!(payload["watchWorkId"], "forecast");
+		store
+			.apply_assistant_command(
+				owner(),
+				"cancel-check".into(),
+				AssistantCommand::CancelWake { wake_id: "check".into() },
+				true,
+			)
+			.await
+			.unwrap();
+		assert!(pending().await.unwrap().iter().all(|e| e.event_kind != "followup_due"));
+	}
+
+	#[tokio::test]
 	async fn assistant_wakes_survive_restart_and_coalesce_without_overwriting_other_duties() {
 		let (dir, store, event) = setup().await;
 		let now = crate::unix_micros().unwrap();
@@ -1224,6 +1290,7 @@ mod tests {
 		for id in ["one", "two"] {
 			let command = AssistantCommand::Schedule {
 				wake: AssistantWake {
+					watch_work_id: None,
 					id: id.into(),
 					instruction: format!("Inspect {id}"),
 					authority_event_id: event,
@@ -1268,6 +1335,7 @@ mod tests {
 		let day = 86_400_000_000;
 		let due = crate::unix_micros().unwrap() + 1_000_000;
 		let wake = AssistantWake {
+			watch_work_id: None,
 			id: "upstream".into(),
 			instruction: "Review the fixed upstream target".into(),
 			authority_event_id: 0,
@@ -1372,6 +1440,7 @@ mod tests {
 
 		let due = crate::unix_micros().unwrap() + 60_000_000;
 		let wake = AssistantWake {
+			watch_work_id: None,
 			id: "daily".into(),
 			instruction: "Continue this duty".into(),
 			authority_event_id: event,

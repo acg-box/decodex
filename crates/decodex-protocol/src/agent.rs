@@ -1062,8 +1062,8 @@ pub enum AgentActionDto {
 	RetryInput {
 		/// Conversation that owns the saved input.
 		work_id: EntityId,
-		/// Native conversation displayed when the user chose Retry.
-		thread_id: WireText,
+		/// Exact native conversation at Retry, or none if creation never returned a thread.
+		thread_id: Option<WireText>,
 		/// Exact saved input; its full content and attachments remain service-owned.
 		event_id: i64,
 	},
@@ -1308,6 +1308,11 @@ impl AgentSnapshotDto {
 							&& text(&wake.instruction, 8_192)
 							&& wake.due_at_micros.is_none_or(|due| due >= 0)
 							&& wake.interval_seconds.is_none_or(|seconds| seconds >= 60)
+							&& wake.watch_work_id.as_deref().is_none_or(|id| {
+								wake.interval_seconds.is_some()
+									&& !id.trim().is_empty()
+									&& id.len() <= 512
+							})
 					})
 			})
 			&& self.archived_work_ids.iter().all(|id| ids.contains(id.as_str()))

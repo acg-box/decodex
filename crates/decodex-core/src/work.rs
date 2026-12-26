@@ -1,8 +1,8 @@
 //! Project Work and Collaboration contracts. Native execution has a separate lifecycle.
 mod feedback;
 pub use feedback::{
-	Comparison, FeedbackKind, MethodCheck, MethodDecision, MethodResult, ReviewPoint,
-	SavedReviewPoint, WorkFeedback,
+	Comparison, FeedbackKind, MethodCheck, MethodDecision, MethodResult, RetainedMethod,
+	ReviewPoint, SavedReviewPoint, WorkFeedback, WorkTurnLink,
 };
 mod inputs;
 mod map;
@@ -111,6 +111,13 @@ pub struct WorkRequirements {
 	pub criteria: String,
 	/// Exact decision or authorized input reference; never a synthesized user message.
 	pub source: String,
+}
+
+impl WorkRequirements {
+	/// A reference to a local comparison is never an authorization event.
+	pub fn method_decision(&self) -> Option<&str> {
+		self.source.strip_prefix("feedback:")
+	}
 }
 
 /// One durable outcome and its accountable Agent.
@@ -294,7 +301,12 @@ pub struct NativeContribution {
 impl NativeContribution {
 	/// A native-compatible name retained across retries of this assignment.
 	pub fn native_task_name(&self) -> String {
-		let digest: String = Sha256::digest(self.id.as_bytes())
+		Self::task_name_for(&self.id)
+	}
+
+	/// Match a recorded Work assignment to its native activity without exporting its prompt.
+	pub fn task_name_for(id: &str) -> String {
+		let digest: String = Sha256::digest(id.as_bytes())
 			.iter()
 			.take(16)
 			.map(|byte| format!("{byte:02x}"))
@@ -353,6 +365,12 @@ impl NativeAssignmentProof {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkPortfolio {
+	/// Methods available from this delivery. Only the user can start a draft.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub retained_methods: Vec<RetainedMethod>,
+	/// Origin of the method selected for this goal, visible to its owner and the user.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub method_origin: Option<RetainedMethod>,
 	/// Local user's link to the plan for a single outcome.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub plan: Option<PlanLabel>,
@@ -362,6 +380,9 @@ pub struct WorkPortfolio {
 	/// Later outcomes, factual corrections and preferences.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub feedback: Vec<WorkFeedback>,
+	/// Unsaved proposals from replies. Only the local user can review these on a delivery.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub feedback_drafts: Vec<WorkFeedback>,
 	/// Current action from the same authorized projection as the list. Only for exact reads.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub next: Option<WorkNext>,
@@ -553,6 +574,13 @@ pub enum WorkCommand {
 	Assign {
 		/// New open outcome and the action authorized by its requirements.
 		work: Work,
+	},
+	/// Assign a saved standalone goal after the user reviews the current requirements.
+	Start {
+		/// The saved outcome.
+		work_id: String,
+		/// The exact revision the user chose to send.
+		expected_requirements: String,
 	},
 	/// Change only this Work's requirements and retain all prior instructions and Results.
 	Revise {

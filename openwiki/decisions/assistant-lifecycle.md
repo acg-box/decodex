@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T06:17:47.811Z
+    at: 2026-12-26T07:17:52.111Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -31,8 +31,12 @@ sources:
     resource: repo://apps/decodex-client/src/sidebar.rs
   - id: openwiki-source-adbdf2b821428f511bc84beb
     resource: repo://apps/decodex-client/src/timeline/pages.rs
+  - id: openwiki-source-a0589b1498c70bafd35af885
+    resource: repo://apps/decodex-client/src/work/automations.rs
   - id: openwiki-source-4901f461c0c4082c91c7cb5b
     resource: repo://apps/decodex-client/src/work/keep.rs
+  - id: openwiki-source-3e93919acac8abe29178fb48
+    resource: repo://apps/decodex-client/src/work/keep/request.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
     resource: repo://apps/decodex-client/src/work/overview.rs
   - id: openwiki-source-86484951f673922b6bf72d8a
@@ -51,6 +55,8 @@ sources:
     resource: repo://crates/decodex-core/src/agent_schedule.rs
   - id: openwiki-source-62c1273bf1b2ac5041d1e920
     resource: repo://crates/decodex-core/src/assistant.rs
+  - id: openwiki-source-991553c8d747a54ecf5a9376
+    resource: repo://crates/decodex-core/src/work.rs
   - id: openwiki-source-8b27f0ff96b57583d8d59731
     resource: repo://crates/decodex-protocol/src/agent_timeline.rs
   - id: openwiki-source-cc0439b23243c3697ba49199
@@ -121,22 +127,28 @@ sources:
     resource: repo://database/src/development_reset.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
+  - id: openwiki-source-c0eb738b42368debe7ef7545
+    resource: repo://database/src/works/commands.rs
+  - id: openwiki-source-5a9cb4f1cf7cbdd2507bd71c
+    resource: repo://database/src/works/delivery.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
     resource: repo://database/src/works/overview.rs
   - id: openwiki-source-ef655db470795fec43774e80
     resource: repo://database/src/works/plans.rs
   - id: openwiki-source-49a8a05d0b5e9139b2c52469
     resource: repo://database/src/works/tests/plans.rs
+  - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
+    resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-58e225584250806d8658ea09
     resource: repo://scripts/macos/prepare_codex.mts
-generated: { by: "codex", at: "2026-12-24T18:41:53.659Z" }
+generated: { by: "codex", at: "2026-12-26T07:17:52.111Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
 
 ## Status and purpose
 
-The sidebar opens one personal Assistant and initializes it on first use. In an empty workspace, **Set up Assistant** in **New Work** creates the owner in place. The form keeps the goal and completion criteria. Saving the goal does not start a model turn. This Agent accepts continuing instructions, coordinates Work, manages teams and uses optional RAGFlow Memory. Native context renewal keeps the same user-visible conversation. Independent chats and project Agents have their own histories and Work.
+The sidebar opens one personal Assistant and initializes it on first use. In an empty workspace, focusing the Work request can create an idle Assistant. Task options also provide **Set up Assistant** if setup is still needed. The form keeps the request and completion criteria. **Save Work** stores them locally. **Start** and **Save and start** assign the goal. This Agent accepts continuing instructions, coordinates Work, manages teams and uses optional RAGFlow Memory. Native context renewal keeps the same user-visible conversation. Independent chats and project Agents have their own histories and Work.
 
 Codex executes native threads, turns, tools and approvals. Decodex stores Agent identity, relationships, Work and delivery records. First use atomically creates or returns the personal Assistant. Concurrent clients resolve the same Agent. The service and desktop use the shared local Decodex protocol and SQLite.
 
@@ -208,7 +220,7 @@ If an existing conversation's directory disappears, select a replacement folder.
 
 The overview in the desktop Assistant view shows all Work available to the local user. `assistant_read` returns the Assistant's authorized Work and the current headers the user has shared. A shared header is bound to the selected requirements revision. It grants no private history, evidence, assignment or assessment rights. The user can change sharing independently. See [Review and reuse Work](../workflows/work-review-and-reuse.md).
 
-Use **Plan with Assistant** in Work to request a proposal. The Assistant can propose outcomes, owners and dependencies. Press Command-B to review the proposal in the right sidebar. Look under **Up next** in Work or **Overview** in the associated chat. Only the user can save it or start assignments. A saved plan keeps its dependencies until the user returns to review it. Removing a Project requires a new scope decision.
+In Work, open **Work options** and choose **Plan a workflow…** to request a proposal. The Assistant can propose outcomes, owners and dependencies. Press Command-B to review the proposal in the right sidebar. Look under **Up next** in Work or **Overview** in the associated chat. Only the user can save it or start assignments. A saved plan keeps its dependencies until the user returns to review it. Removing a Project requires a new scope decision.
 
 ## Delegate Agents and teams
 
@@ -224,7 +236,11 @@ Assign outcome contributions through existing Work and Collaboration Requests. T
 
 `set_mandate` saves enduring instructions with an exact delivered user decision and requests a fresh context at the next safe input boundary, so later turns receive the current instructions. `schedule` registers a wake with an independent stable identity, instruction, decision reference and future Unix microsecond timestamp. A recurring interval is at least 60 seconds. `cancel_wake` cancels that duty alone. There is no default patrol.
 
-The existing 15-second service tick queues due entries in the durable Inbox and advances their own timestamps atomically. Missed recurring occurrences coalesce into one wake. They do not overwrite another duty's next check. An idle Assistant waits without repeated inference. User input and scoped Collaboration results use existing delivery and ownership rules.
+Every 15 seconds, the service checks due entries in the durable Inbox. It advances each duty independently in the same transaction. One wake covers missed intervals. The next recurring Assistant check falls one interval after the check just made. User input and scoped Collaboration results follow the usual delivery rules.
+
+For a recurring check of the owner's own Work, set `watch_work_id` only when the user wants updates on changes. Decodex records a local baseline when it saves the duty. It compares the requirements, state, decisions, materials, results, feedback and active inputs at the next check. An unchanged check advances the schedule without a model turn. The Inbox keeps one replaceable record for quiet checks and retains receipts for commands and actual deliveries across restarts.
+
+Several changes can share a pending input. A new change during a turn remains eligible for a later input. A hold blocks selection and dispatch. Cancelling the Work or replacing the check removes the old pending check. An admitted turn can still finish. Leave the field out for a promised reminder or an external search. In **Automations**, **Next check** and **Run when** distinguish a conditional check from a scheduled run. **Open Work** shows the record it checks.
 
 Shared instructions request notifications for material changes, outcomes, failures or required user decisions unless the user requested routine reports. This instruction guides the Agent's choice of what to report. The [desktop notification controls](../architecture/desktop-workspace.md#decisions-and-deliveries) separately determine when the user sees a reminder.
 
@@ -238,12 +254,12 @@ Assistant role. The direct user commands `decodex agent schedule` and
 Agent commands. Each duty has its own identity and instruction. The Agent
 snapshot exposes its saved `scheduled_wakes`.
 
-The existing service tick uses the durable Inbox journal. It queues an occurrence
-and advances that duty in one transaction. A recurring duty retains its selected
-UTC cadence: missed intervals produce one occurrence, then the next future time
-on that cadence. Repeating the same save receipt cannot restore an old due time.
-Cancellation leaves an already admitted turn intact. Agent archive cancels its
-future duties; a normal service restart retains them.
+The same local change check is available for an independent Agent. The service
+advances the duty and queues any eligible input in one transaction. A recurring
+Agent duty retains its UTC cadence. After a missed interval, the next check
+falls on the first future time on that cadence. Repeating a save receipt cannot
+restore an old due time. Agent archive cancels future duties. A service restart
+retains them.
 
 Delivery uses native automation input and separate application-tool context. It
 does not manufacture a user message or grant personal Memory access. The machine

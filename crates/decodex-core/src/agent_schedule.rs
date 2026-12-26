@@ -15,4 +15,7 @@ pub struct AgentWake {
 	pub due_at_micros: Option<i64>,
 	/// Optional interval in seconds. The service and machine must be available.
 	pub interval_seconds: Option<u32>,
+	/// For a recurring local check, wake only when this Agent's Work evidence changes.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub watch_work_id: Option<String>,
 }

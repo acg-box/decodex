@@ -5,8 +5,9 @@ use std::{
 };
 
 use decodex_protocol::{
-	AgentDispatchStateDto as Dispatch, AgentSnapshotDto, AgentWorkItemDto,
-	AgentWorkKindDto as Kind, AgentWorkStatusDto as Status, EntityId, NativeAgentDto,
+	AgentDispatchStateDto as Dispatch, AgentSnapshotDto, AgentTimelineContent as Entry,
+	AgentWorkItemDto, AgentWorkKindDto as Kind, AgentWorkStatusDto as Status, EntityId,
+	NativeAgentDto,
 };
 use nsh_base::{ButtonElement, button};
 use nsh_core::{
@@ -194,9 +195,26 @@ pub(super) fn observe(client: Client) -> Roster {
 	});
 	// Each surface that shows agents can request the same roster. An ordinary
 	// chat need not read descendants until a surface actually needs them.
+	let collaborating = computed(move || {
+		let Some(id) = selected.get() else { return false };
+		if client.section.get() != Section::Chat {
+			return false;
+		}
+		client.snapshot.with(|snapshot| {
+			let Some(item) = snapshot.as_ref().and_then(|s| s.work_items.iter().find(|w| w.id == id)) else { return false };
+			let (Some(thread), Some(active)) = (&item.codex_thread_id, &item.active_turn_id) else { return false };
+			client.timeline.with(|pages| {
+				crate::timeline::own_entries(pages, thread).rev()
+					.take_while(|e| !matches!(e, Entry::TurnBoundary { completed: true, .. }))
+					.any(|e| matches!(e, Entry::Item {turn_id, collaboration: Some(call), ..}
+						if turn_id == active && &call.sender_thread_id == thread && !call.receiver_thread_ids.is_empty()))
+			})
+		})
+	});
 	let inspecting = computed(move || {
 		crate::workspace::inspecting_agents(client)
 			|| nsh_core::prelude::global::<super::Expansion>().get().active(super::Kind::Work)
+			|| collaborating.get()
 	});
 	let requested = signal(None);
 	effect(move || {
@@ -278,6 +296,9 @@ fn progress_rows(client: Client) -> Memo<Vec<Row>> {
 		{
 			return Vec::new();
 		}
+		if crate::requests::selected_request(client).is_some() {
+			return Vec::new();
+		}
 		let Some(current) = client.selected.get() else { return Vec::new() };
 		let Some(snapshot) = client.snapshot.get() else { return Vec::new() };
 		children.with(|data| {
@@ -286,12 +307,27 @@ fn progress_rows(client: Client) -> Memo<Vec<Row>> {
 				.filter(|c| c.owner == current)
 				.map_or(&[][..], |c| c.agents.as_slice());
 			let mut visible = rows(&snapshot, &current, active);
-			if visible.iter().any(|r| r.native) {
+			if visible.iter().any(|r| r.native)
+				&& let Some(item) = snapshot.work_items.iter().find(|w| w.id == current)
+				&& let (Some(thread), Some(turn)) = (&item.codex_thread_id, &item.active_turn_id)
+			{
 				client.timeline.with(|pages| {
-					let in_discussion = crate::timeline::latest_discussion(pages)
-						.flat_map(|(_, _, call)| call.receiver_thread_ids.iter())
-						.collect::<HashSet<_>>();
-					visible.retain(|r| !r.native || !in_discussion.contains(&r.id));
+					for entry in crate::timeline::own_entries(pages, thread).rev() {
+						if matches!(entry, Entry::TurnBoundary { completed: true, .. }) {
+							break;
+						}
+						if let Entry::Item { turn_id, collaboration: Some(call), text, .. } = entry
+							&& turn_id == turn
+							&& !text.is_empty()
+							&& call.tool == "subAgentActivity/started"
+							&& call.sender_thread_id == *thread
+							&& let [child] = call.receiver_thread_ids.as_slice()
+							&& let Some(row) =
+								visible.iter_mut().find(|r| r.native && &r.id == child)
+						{
+							row.title = crate::timeline::assignment_label(text).to_owned();
+						}
+					}
 				});
 			}
 			visible
@@ -312,8 +348,8 @@ fn control() -> ButtonElement {
 		.items_center()
 		.gap(px(6.))
 		.hover(|s| s.bg(rgba(if crate::dark() { 0xffffff10 } else { 0x2619300d })))
-		.focus_visible(|s| s.bg(rgba(0xe49a7038)))
-		.active(|s| s.bg(rgba(0xe49a7048)))
+		.focus_visible(|s| s.bg(rgba(crate::settings::accent_fill(0x38))))
+		.active(|s| s.bg(rgba(crate::settings::accent_fill(0x48))))
 }
 
 fn detail(client: Client, row: ReadSignal<Row>) -> ButtonElement {
@@ -335,8 +371,8 @@ fn detail(client: Client, row: ReadSignal<Row>) -> ButtonElement {
 		})
 		.child(view().size(px(5.)).rounded_full().flex_none().bg(move || {
 			rgb(row.with(|r| match r.group {
-				Group::Attention => 0xdaa520,
-				Group::Active => 0x6495ed,
+				Group::Attention => crate::settings::palette().status_warning,
+				Group::Active => accent(),
 				Group::Waiting => muted(),
 			}))
 		}))
@@ -349,26 +385,60 @@ fn detail(client: Client, row: ReadSignal<Row>) -> ButtonElement {
 		)
 }
 
+fn show_tasks(rows: &[Row]) -> bool {
+	// A single running task already has a live step beside the reply.
+	!matches!(rows, [] | [Row { group: Group::Active, .. }])
+}
+
+fn summary(rows: &[Row], expanded: bool) -> (String, String) {
+	let title = "Agent tasks";
+	let Some(first) = rows.first() else { return (title.into(), String::new()) };
+	if !expanded && (first.group == Group::Attention || rows.len() == 1) {
+		let label = if first.title.trim().is_empty() { title } else { first.title.trim() };
+		return (label.into(), first.status.into());
+	}
+	let mut states = Vec::new();
+	for (group, name) in [
+		(Group::Attention, "need attention"),
+		(Group::Active, "active"),
+		(Group::Waiting, "waiting"),
+	] {
+		let count = rows.iter().filter(|r| r.group == group).count();
+		if group == Group::Attention && count == 1 {
+			states.push("1 needs attention".into());
+		} else if count > 0 {
+			states.push(format!("{count} {name}"));
+		}
+	}
+	(title.into(), states.join(", "))
+}
+
 pub(crate) fn progress(client: Client, expanded: Signal<bool>) -> impl IntoElement {
 	let rows = progress_rows(client);
 	let count = computed(move || rows.with(Vec::len));
+	let header = computed(move || rows.with(|r| summary(r, expanded.get())));
+	let attention =
+		computed(move || rows.with(|r| r.first().is_some_and(|r| r.group == Group::Attention)));
 	when(
-		move || count.get() > 0,
+		move || rows.with(|r| show_tasks(r)),
 		move || {
 			view()
 				.flex_none()
-				.mx(px(16.))
-				.mb(px(8.))
-				.rounded(px(8.))
+				.w_full()
+				.max_w(px(880.))
+				.mb(px(4.))
+				.rounded(px(10.))
 				.bg(|| rgb(crate::settings::canvas()).blend(rgb(ink()).alpha(0.02)).alpha(0.96))
-				.text_size(px(11.))
-				.line_height(px(16.))
+				.text_size(px(12.))
+				.line_height(px(17.))
 				.text_color(|| rgb(ink()))
 				.child(
 					control()
-						.px(px(8.))
+						.px(px(12.))
+						.gap(px(8.))
 						.accessibility_label(move || {
-							Some(format!("Agent tasks ({})", count.get()).into())
+							let (title, status) = header.get();
+							Some(format!("{title} ({status})").into())
 						})
 						.expanded(move || Some(expanded.get()))
 						.on_press(move || {
@@ -383,14 +453,21 @@ pub(crate) fn progress(client: Client, expanded: Signal<bool>) -> impl IntoEleme
 						})
 						.child(icon("activity-work", 14., accent))
 						.child(
-							text("Agent tasks")
+							text(move || header.get().0)
 								.font_weight(FontWeight::MEDIUM)
 								.flex_1()
+								.min_w_0()
 								.number_of_lines(1),
 						)
-						.child(
-							text(move || format!("({})", count.get())).text_color(|| rgb(muted())),
-						)
+						.child(text(move || header.get().1).number_of_lines(1).text_color(
+							move || {
+								rgb(if attention.get() {
+									crate::settings::palette().status_warning
+								} else {
+									muted()
+								})
+							},
+						))
 						.child(
 							view()
 								.size(px(12.))
@@ -496,6 +573,36 @@ mod tests {
 			[("venue", "Needs you"), ("music", "Running"), ("room", "Not running")]
 		);
 		assert!(rows(&data, "foreign", &[]).is_empty());
+	}
+
+	#[test]
+	fn a_lone_running_task_does_not_repeat_the_live_step() {
+		let data = snapshot(vec![item("event", None)]);
+		let visible = rows(&data, "event", &[child("bus", "active"), child("train", "active")]);
+		assert!(!super::show_tasks(&[]));
+		assert!(!super::show_tasks(&visible[..1]));
+		assert!(super::show_tasks(&visible));
+		let blocked = rows(&data, "event", &[child("bus", "waitingOnApproval")]);
+		assert!(super::show_tasks(&blocked));
+		let waiting = snapshot(vec![item("event", None), item("room", Some("event"))]);
+		assert!(super::show_tasks(&rows(&waiting, "event", &[])));
+	}
+
+	#[test]
+	fn collapsed_tasks_surface_the_blocker_or_the_active_split() {
+		let data = snapshot(vec![item("event", None), item("room", Some("event"))]);
+		let mut visible = rows(&data, "event", &[child("bus", "active")]);
+		assert_eq!(super::summary(&visible, false).1, "1 active, 1 waiting");
+		visible = rows(&data, "event", &[child("bus", "waitingOnApproval")]);
+		assert_eq!(
+			super::summary(&visible, false),
+			("Check transit".into(), "Approval needed".into())
+		);
+		assert_eq!(
+			super::summary(&visible, true),
+			("Agent tasks".into(), "1 needs attention, 1 waiting".into())
+		);
+		assert_eq!(super::summary(&visible[1..], false).1, "Not running");
 	}
 
 	#[test]

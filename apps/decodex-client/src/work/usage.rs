@@ -77,6 +77,12 @@ fn records(value: Option<&UsageEvidenceResult>) -> View {
 	else {
 		return view().child(note("Usage records are unavailable."));
 	};
+	if totals.turns == 0 {
+		return view().child(note(match scope {
+			UsageEvidenceScope::Work { .. } => "No turns are recorded for this Work.",
+			UsageEvidenceScope::Agent { .. } => "No turns are recorded for this Agent.",
+		}));
+	}
 	let coverage = match scope {
 		UsageEvidenceScope::Work { .. } => "Shared turns are excluded.".to_owned(),
 		UsageEvidenceScope::Agent { .. } => format!(

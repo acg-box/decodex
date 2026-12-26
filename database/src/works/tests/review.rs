@@ -364,8 +364,10 @@ async fn keep_the_original_acceptance_when_criteria_change_and_only_reuse_checke
 	assert_eq!(detail.reuses.len(), 1);
 	assert_eq!(detail.reuses[0].result_id, "plan");
 	assert_eq!(detail.reuses[0].requirements_id, "r2");
+	let command = accept("r2", &["plan"]);
+	let reviewed = store.work_delivery("sage".into(), command.clone()).await.unwrap();
 	store
-		.apply_work_command("sage".into(), "second".into(), accept("r2", &["plan"]), false)
+		.accept_work_delivery("sage".into(), "second".into(), command, reviewed.version)
 		.await
 		.unwrap();
 	let latest = store.work_portfolio(Some("venue".into())).await.unwrap();
@@ -426,4 +428,62 @@ async fn work_notices_follow_the_current_question_and_skip_paused_or_replaced_re
 	)
 	.await;
 	assert!(s.work_status().await.unwrap().first(WorkNoticeKind::Decision).is_none());
+}
+
+#[tokio::test]
+async fn delivery_rechecks_user_answers_inside_the_commit_and_replays_only_the_same_receipt() {
+	let (_dir, s) = persistent_store();
+	agents(&s).await;
+	let actor = || "sage".to_owned();
+	apply(&s, "sage", "start", WorkCommand::Create { work: work("event", "sage") }).await;
+	apply(
+		&s,
+		"sage",
+		"add",
+		WorkCommand::RecordResult { result: result("estimate", "event", "r1", "sage", None) },
+	)
+	.await;
+	let command = WorkCommand::Complete {
+		work_id: "event".into(),
+		expected_requirements: "r1".into(),
+		assessment: assessment("r1", &["estimate"]),
+	};
+	assert!(s.work_delivery("iris".into(), command.clone()).await.is_err());
+	assert!(s.apply_work_command(actor(), "bypass".into(), command.clone(), false).await.is_err());
+	let before = s.work_delivery(actor(), command.clone()).await.unwrap();
+	assert!(before.decisions.is_empty());
+	apply(
+		&s,
+		"sage",
+		"ask",
+		WorkCommand::AskDecision {
+			id: "period".into(),
+			work_id: "event".into(),
+			expected_requirements: "r1".into(),
+			question: "Which period?".into(),
+		},
+	)
+	.await;
+	assert!(s.work_delivery(actor(), command.clone()).await.is_err());
+	apply(
+		&s,
+		"sage",
+		"answer",
+		WorkCommand::AnswerDecision {
+			id: "period".into(),
+			work_id: "event".into(),
+			expected_requirements: "r1".into(),
+			answer: "May only".into(),
+		},
+	)
+	.await;
+	let accept = |version| s.accept_work_delivery(actor(), "done".into(), command.clone(), version);
+	assert!(accept(before.version).await.is_err());
+	let checked = s.work_delivery(actor(), command.clone()).await.unwrap();
+	assert_eq!(checked.decisions[0].answer.as_deref(), Some("May only"));
+	accept(checked.version.clone()).await.unwrap();
+	accept(checked.version).await.unwrap();
+	let saved = s.work_portfolio(Some("event".into())).await.unwrap();
+	assert_eq!(saved.acceptances.len(), 1);
+	assert!(!saved.acceptances[0].by_user);
 }

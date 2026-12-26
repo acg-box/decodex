@@ -1,15 +1,14 @@
 use super::{
 	super::{
 		drafts::{Draft, Form},
-		filter_menu, response, search,
+		response, search,
 	},
 	Client, Comparison, FeedbackKind, ReviewPoint, SavedReviewPoint, Target, WorkCommand,
 	WorkFeedback, action, actions, body, heading, note, verdict,
 };
-use nsh_base::MenuButtonItem;
 use nsh_core::prelude::{
-	Element, FluentBuilder, ParentElement, Signal, Styled, View, computed, dynamic, px, signal,
-	view, when,
+	AccessibilityState, Element, FluentBuilder, ParentElement, Signal, Styled, View, computed,
+	dynamic, px, rgba, signal, view, when,
 };
 use time::{Date, format_description::well_known::Iso8601};
 
@@ -36,8 +35,8 @@ pub(super) fn start(client: Client, results: Vec<(Target, String)>) -> View {
 		.gap(px(5.))
 		.child(
 			actions()
-				.child(action("Plan review…", move || plan.set(Some(true))))
-				.child(action("Add feedback…", move || plan.set(Some(false)))),
+				.child(action("Add feedback…", move || plan.set(Some(false))))
+				.child(action("Plan review…", move || plan.set(Some(true)))),
 		)
 		.child(dynamic(move || {
 			let schedule = plan.get()?;
@@ -73,7 +72,7 @@ pub(super) fn start(client: Client, results: Vec<(Target, String)>) -> View {
 
 fn form(client: Client, target: Target, schedule: bool, close: impl Fn() + Copy + 'static) -> View {
 	if !schedule {
-		return observation(client, target, None, close);
+		return observation(client, target, None, None, close);
 	}
 	let draft = Draft::new(&target.work_id, &target.revision, Form::Plan(target.result.clone()));
 	let expected = draft.field("expected", String::new());
@@ -137,11 +136,12 @@ pub(super) fn compare(
 			close,
 		);
 	}
-	observation(client, target, Some(saved.point.id), close)
+	observation(client, target, Some(saved.point.id), None, close)
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
+	Observation,
 	Correction,
 	Preference,
 	Outcome(Comparison),
@@ -150,6 +150,7 @@ enum Kind {
 impl Kind {
 	fn label(self) -> &'static str {
 		match self {
+			Self::Observation => "Observed outcome",
 			Self::Correction => "Factual correction",
 			Self::Preference => "Preference",
 			Self::Outcome(c) => verdict(c),
@@ -170,42 +171,82 @@ fn options(outcome: bool, choice: Signal<Option<Kind>>) -> View {
 			Kind::Outcome(Comparison::Incomparable),
 		]
 	} else {
-		&[Kind::Correction, Kind::Preference]
+		&[Kind::Observation, Kind::Correction, Kind::Preference]
 	};
-	let name = if outcome { "Comparison" } else { "Feedback" };
-	view().child(actions().child(dynamic(move || {
-		let current = choice.get();
-		let items = values
-			.iter()
-			.map(|kind| {
-				MenuButtonItem::new(kind.label(), kind.label()).checked(current == Some(*kind))
+	actions().children(values.iter().copied().map(move |kind| {
+		let selected = move || choice.get() == Some(kind);
+		action(kind.label(), move || choice.set(Some(kind)))
+			.accessibility_state(move || AccessibilityState {
+				pressed: Some(if selected() {
+					nsh_core::Checked::True
+				} else {
+					nsh_core::Checked::False
+				}),
+				..Default::default()
 			})
-			.collect();
-		let label = current.map(Kind::label).unwrap_or(if outcome {
-			"Choose an outcome"
-		} else {
-			"Choose feedback type"
-		});
-		filter_menu(name, label, items, move |id| {
-			choice.set(values.iter().find(|value| value.label() == id).copied())
-		})
-	})))
+			.bg(move || {
+				rgba(if selected() {
+					crate::settings::accent_fill(0x45)
+				} else {
+					super::super::tint()
+				})
+			})
+	}))
 }
 
-fn observation(
+fn preview(kind: Option<Kind>, date: String, finding: String, source: String) -> View {
+	let label = match kind {
+		Some(Kind::Preference) => "Review preference",
+		Some(Kind::Correction) => "Review correction",
+		_ => "Review observation",
+	};
+	view()
+		.gap(px(6.))
+		.child(actions().child(heading(label)).child(note(date)))
+		.child(body(finding).text_size(px(13.5)).line_height(px(20.)).selectable(true))
+		.when(!source.trim().is_empty(), |v| {
+			v.child(note(format!("Source: {source}")).selectable(true))
+		})
+}
+
+fn scope(kind: Option<&FeedbackKind>) -> &'static str {
+	if kind.is_some_and(FeedbackKind::requires_input_review) {
+		"Work that relies on this result will need a new input check. Completed Work stays complete. You and the owner can read the feedback."
+	} else if matches!(kind, Some(FeedbackKind::Preference)) {
+		"You and the owner can read this note. It won’t apply automatically."
+	} else {
+		"You and the owner can read this feedback. The original delivery stays unchanged."
+	}
+}
+
+pub(super) fn observation(
 	client: Client,
 	target: Target,
 	review: Option<String>,
+	proposal: Option<WorkFeedback>,
 	close: impl Fn() + Copy + 'static,
 ) -> View {
 	let day = today(client);
-	let draft = target.draft(review.clone());
-	let date = draft.field("date", day.clone());
-	let finding = draft.field("finding", String::new());
-	let source = draft.field("source", String::new());
-	let choice = signal(None::<Kind>);
+	let id = proposal.as_ref().map(|p| p.id.clone());
+	let draft = match &id {
+		Some(id) => Draft::new(&target.work_id, &target.revision, Form::Proposal(id.clone())),
+		None => target.draft(review.clone()),
+	};
+	let date = draft
+		.field("date", proposal.as_ref().map_or_else(|| day.clone(), |p| p.observed_on.clone()));
+	let finding =
+		draft.field("finding", proposal.as_ref().map(|p| p.finding.clone()).unwrap_or_default());
+	let source =
+		draft.field("source", proposal.as_ref().and_then(|p| p.source.clone()).unwrap_or_default());
 	let comparison = review.is_some();
+	let initial = (!comparison).then(|| match proposal.as_ref().map(|p| &p.feedback) {
+		Some(FeedbackKind::Correction) => Kind::Correction,
+		Some(FeedbackKind::Preference) => Kind::Preference,
+		_ => Kind::Observation,
+	});
+	let choice = signal(initial);
 	let selected = computed(move || match choice.get()? {
+		Kind::Observation => Some(FeedbackKind::Observation),
 		Kind::Correction => Some(FeedbackKind::Correction),
 		Kind::Preference => Some(FeedbackKind::Preference),
 		Kind::Outcome(comparison) =>
@@ -226,7 +267,10 @@ fn observation(
 	};
 	let disabled = blocked.clone();
 	let label = if comparison { "Save comparison" } else { "Save feedback" };
-	let save = action(label, move || {
+	let editing = signal(
+		proposal.is_none() || draft.has_text() || nsh_core::prelude::untracked(error.clone()),
+	);
+	let save = super::super::primary(label, move || {
 		if blocked() {
 			return;
 		}
@@ -237,7 +281,7 @@ fn observation(
 			&target.owner,
 			WorkCommand::RecordFeedback {
 				entry: WorkFeedback {
-					id: crate::request_id(),
+					id: id.clone().unwrap_or_else(crate::request_id),
 					work_id: target.work_id.clone(),
 					requirements_id: target.revision.clone(),
 					result_id: target.result.clone(),
@@ -250,36 +294,54 @@ fn observation(
 		);
 	})
 	.disabled(disabled);
-	view()
-		.gap(px(5.))
-		.child(options(comparison, choice))
-		.when(comparison, |v| {
-			v.child(note(
-				"Compare the same measure and period. If they differ, choose “Not comparable”.",
-			))
-		})
-		.child(heading("Observation date"))
-		.child(search("Observation date (YYYY-MM-DD)", date))
-		.child(when(error, || note("Enter a valid date on or before today (YYYY-MM-DD).")))
-		.child(response(
-			if comparison { "What did you find?" } else { "What should change?" },
-			finding,
-		))
-		.child(dynamic(move || {
-			note(if needs_source() { "Source (required)" } else { "Source (optional)" })
-		}))
-		.child(search("Source or reference", source))
-		.child(when(too_long, || note("Limit the finding to 16 KiB and the source to 4 KiB.")))
-		.child(dynamic(move || {
-			note(if selected.get().as_ref().is_some_and(FeedbackKind::requires_input_review) {
-                "Work that relies on this result will need a new input check. Completed Work stays complete. You and the Work owner can read the feedback."
-            } else if choice.get() == Some(Kind::Preference) {
-				"This saves a note for you and the Work owner. It does not change future instructions."
-			} else {
-				"This keeps the original delivery unchanged. You and the Work owner can read the feedback."
+	let form = move || {
+		let error = error.clone();
+		view()
+			.gap(px(5.))
+			.child(options(comparison, choice))
+			.when(comparison, |v| {
+				v.child(note(
+					"Compare the same measure and period. If they differ, choose “Not comparable”.",
+				))
 			})
-		}))
-		.child(actions().child(save).child(action("Cancel", move || { draft.discard(); close() })))
+			.child(heading("Observation date"))
+			.child(search("Observation date (YYYY-MM-DD)", date))
+			.child(when(error, || note("Enter a valid date on or before today (YYYY-MM-DD).")))
+			.child(response(
+				if comparison { "What did you find?" } else { "What happened or should change?" },
+				finding,
+			))
+			.child(dynamic(move || {
+				note(if needs_source() { "Source (required)" } else { "Source (optional)" })
+			}))
+			.child(search("Source or reference", source))
+			.child(when(too_long, || note("Limit the finding to 16 KiB and the source to 4 KiB.")))
+	};
+	view()
+		.gap(px(8.))
+		.child(
+			when(move || editing.get(), form)
+				.otherwise(move || preview(choice.get(), date.get(), finding.get(), source.get())),
+		)
+		.child(dynamic(move || note(scope(selected.get().as_ref()))))
+		.child(actions().child(save).child(dynamic(move || {
+			if !editing.get() {
+				return action("Edit…", move || editing.set(true));
+			}
+			let original = proposal.clone();
+			action("Cancel", move || {
+				draft.discard();
+				if let Some(value) = &original {
+					date.set(value.observed_on.clone());
+					source.set(value.source.clone().unwrap_or_default());
+					finding.set(value.finding.clone());
+					choice.set(initial);
+					editing.set(false);
+				} else {
+					close();
+				}
+			})
+		})))
 }
 
 #[cfg(test)]
@@ -297,6 +359,8 @@ mod tests {
 		assert!(!Kind::Preference.needs_source());
 		assert!(!Kind::Outcome(Comparison::Unknown).needs_source());
 		assert!(Kind::Correction.needs_source());
+		assert!(Kind::Observation.needs_source());
+		assert!(!FeedbackKind::Observation.requires_input_review());
 		for v in [Comparison::Met, Comparison::Missed, Comparison::Incomparable] {
 			assert!(Kind::Outcome(v).needs_source());
 		}

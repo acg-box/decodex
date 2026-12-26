@@ -5,7 +5,7 @@ description: "The Mac client, the policy for pending actions and delivery, and h
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T03:33:24.215Z
+    at: 2026-12-26T07:17:52.111Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -33,8 +33,16 @@ sources:
     resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
     resource: repo://apps/decodex-client/src/work/evidence.rs
+  - id: openwiki-source-e4a47fe3dc5e0a337002a867
+    resource: repo://apps/decodex-client/src/work/feedback.rs
   - id: openwiki-source-bda336dd60fd8a79b9eba391
     resource: repo://apps/decodex-client/src/work/feedback/methods.rs
+  - id: openwiki-source-4901f461c0c4082c91c7cb5b
+    resource: repo://apps/decodex-client/src/work/keep.rs
+  - id: openwiki-source-ae59ae7b7e537998187b15ec
+    resource: repo://apps/decodex-client/src/work/keep/methods.rs
+  - id: openwiki-source-3e93919acac8abe29178fb48
+    resource: repo://apps/decodex-client/src/work/keep/request.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
     resource: repo://apps/decodex-client/src/work/overview.rs
   - id: openwiki-source-23291ec1d6fd44bed7d670fd
@@ -51,6 +59,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/scene.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
+  - id: openwiki-source-ecdf4586908bb6226955607a
+    resource: repo://crates/decodex-codex/src/app_server_client/history_item.rs
   - id: openwiki-source-991553c8d747a54ecf5a9376
     resource: repo://crates/decodex-core/src/work.rs
   - id: openwiki-source-64d84463cde7a8aa5ba1bdfd
@@ -63,6 +73,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/assistant.rs
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
     resource: repo://crates/decodex-runtime/src/agent/work.rs
+  - id: openwiki-source-b64b52a38baae4a78d1f841f
+    resource: repo://crates/decodex-runtime/src/agent/work/delivery.rs
   - id: openwiki-source-1c07102453cc988039a8b045
     resource: repo://crates/decodex-runtime/src/application_workspace.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
@@ -87,6 +99,8 @@ sources:
     resource: repo://database/src/works/feedback.rs
   - id: openwiki-source-0e690ee673d43111221d6483
     resource: repo://database/src/works/inputs.rs
+  - id: openwiki-source-267fb03822694db484175ed8
+    resource: repo://database/src/works/methods.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
     resource: repo://database/src/works/overview.rs
   - id: openwiki-source-ef655db470795fec43774e80
@@ -101,9 +115,13 @@ sources:
     resource: repo://database/src/works/tests/method_checks.rs
   - id: openwiki-source-49a8a05d0b5e9139b2c52469
     resource: repo://database/src/works/tests/plans.rs
+  - id: openwiki-source-437220c9467face2bf9227d4
+    resource: repo://database/src/works/tests/reply.rs
+  - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
+    resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-25T03:33:24.215Z" }
+generated: { by: "codex", at: "2026-12-26T07:17:52.111Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -154,6 +172,10 @@ Compare frames during sidebar, panel, activity island, composer and step transit
 
 ## Where to find the next action
 
+**Start with one request.** A person can describe a result in their own words. Use that request as the test for completion unless they supply a separate check. Make the recipient and the action to start work clear. Leave project selection, methods and dependencies available without requiring a planning exercise. Reading Work or entering text must not start a model turn.
+
+**Return to a result.** Put the question that needs an answer or the delivered result first. Keep limitations with the result. Distinguish an unsaved suggestion from a recorded observation and keep both separate from the original assessment. Show the original request, source identifiers and administrative controls on demand. Repeated forms and activity records make it hard to see what changed. A person should be able to resume the same conversation from the result.
+
 Use the [Mac workspace](../architecture/desktop-workspace.md#information-hierarchy) to answer three different questions.
 
 - **What needs me?** Press Command-B. The right sidebar opens **Overview** in a chat or **Up next** in Work. Review a plan, answer a question, check a changed input or record an observation. Each request names the conversation or goal. Deliveries, activity and other waits follow the requests.
@@ -166,7 +188,7 @@ The right sidebar and the Work map read a scoped page on demand. The Dock uses t
 
 **Follow the work.** Show which outcome needs which Result or decision. Explain what is waiting and what can proceed in parallel. This view must work with one Agent. Keep the Agent tree for inspecting who did what. An existing Agent can serve as Project Lead when coordination helps. Avoid a permanent role for every step.
 
-**Review before assignment.** Use **Plan with Assistant** for a workflow. Check the scope, owners and dependencies. The proposal creates no assignments. **Save only** keeps it available for later review. **Start plan** sends eligible assignments and leaves blocked outcomes waiting. Assignment does not imply execution.
+**Review before assignment.** Use **Plan a workflow…** for a workflow. Check the scope, owners and dependencies. The proposal creates no assignments. **Save only** keeps it available for later review. **Start plan** sends eligible assignments and leaves blocked outcomes waiting. Assignment does not imply execution.
 
 **Keep execution native.** Use Codex for ordinary conversations, context, permissions, recovery, temporary Subagents and supported messaging or Board tools. Use Decodex for durable Work, access to shared evidence, dependencies and user decisions. Keep simple conversations lightweight. The user need not create a project, draw a graph or select a team to ask a question.
 
@@ -193,6 +215,20 @@ The [Mac sidebar and bell](../architecture/desktop-workspace.md#decisions-and-de
 
 The [MiniMax report, sections 4.1–4.4](https://arxiv.org/pdf/2612.13801#page=22) provides design evidence for separating coordination from execution. Its attention estimates use simulated activity. Validate the benefit with actual Decodex use.
 
+## Decide when to wake, accept and reuse
+
+**Decision.** Keep three decisions separate. A timer can make a check due. A verified source can support a delivery. A later observation can improve another task. None of these events grants authority for the next action. Keep the normal Codex chat path unchanged.
+
+1. **Before a background turn**, let a person request updates only when evidence for a specific Work changes. Compare local records before sending an input. Establish the baseline when the user schedules the check. Keep it across restarts and combine changes while a check waits. Respect a pause or cancellation. A reminder at a promised time and a check of an external source must still run. A quiet local database says nothing about a new filing on an external website.
+2. **Before delivery**, compare the actual evidence with the current goal, criteria and answers. Let the service check the exact native item or file, its version and any observable failures. Give the owner the evidence to assess coverage and limitations. An intact file can contain the wrong report. Return an incomplete result for repair in the existing assignment. Use native Codex collaboration for an independent review when the risk warrants it. Keep the user's direct acceptance path. Do not start a second review session for every result.
+3. **Before the next case**, offer relevant feedback at the point of use. Carry the source, applicable scope and criterion with a retained change. Apply a narrower decision to future suggestions and withdraw a retired method. Give the user a chance to edit or discard a proposed goal before saving it. Preserve the original result and review. A local finding does not change global memory, authorize dispatch or share a private history.
+
+Check this sequence with an attendance forecast. Unchanged evidence must cost no background turn. Several new counts can prompt one check. A report that omits the relevant period needs repair. If a later count shows a bias, let the user try the corrected method on a new event and compare both predictions against a fresh observation. Count unnecessary turns, incorrect acceptances and repeated errors, as well as missed updates.
+
+**Native boundary.** The [Bunny diagram](https://x.com/Shijie_MiniMax/status/2136271293553197533) separates event admission from reporting. In Decodex the existing Inbox, Work and local receipts own those decisions. The [pinned Codex protocol](https://github.com/openai/codex/blob/1c48bf80c58773e3fd012667fa450b66cd5092c0/codex-rs/app-server-protocol/src/protocol/common.rs) and the upstream revision checked for this decision (`f8cc658d4616a071489aa0d2d67a04b57cb20412`) both provide native turns, history and review. The installed development component exposes `thread/items/read` in its experimental schema. Use the existing qualified client. A native review is a turn. The application must still decide whether the selected Work can close.
+
+For the operating rules, see [recurring checks](assistant-lifecycle.md#continuing-duties-and-background-behavior), [delivery acceptance](project-agent-work.md#current-implementation-and-persistence) and [applying a method to another case](../workflows/work-review-and-reuse.md#test-a-change-on-a-new-case).
+
 ## Revisit a decision when evidence changes
 
 Use [Review and reuse Work](../workflows/work-review-and-reuse.md) for forecasts, recurring tasks and decisions that can change. The user can keep a completed native answer, plan a dated review and classify a later report as a preference, correction or observed outcome. The date makes a review due. It does not launch a model or perform an external action.
@@ -203,7 +239,7 @@ Use [Review and reuse Work](../workflows/work-review-and-reuse.md) for forecasts
 
 ## Check whether a better method transfers
 
-Use **Test a change** in Review history to compare two methods. Name a fresh case, specify what the test covers, and record both predictions or procedures against the same criterion. Keep the failure that prompted the change with the original delivery.
+Open the feedback on a delivery and use **Test a change…** to compare two methods. Name a fresh case, specify what the test covers, and record both predictions or procedures against the same criterion. Keep the failure that prompted the change with the original delivery.
 
 When the evidence is available, record the comparison. Leave the decision open if the evidence is missing or incomparable. Otherwise keep, limit or retire the change, or defer the decision. **Try another case** carries the criterion and applicable scope forward. Enter both predictions again. No decision edits Agent instructions or grants access to another project.
 

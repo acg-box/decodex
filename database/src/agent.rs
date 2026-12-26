@@ -14,9 +14,16 @@ const CURRENT_WORK_EVENT: &str = r#"
         THEN CASE WHEN json_valid(e.payload) THEN EXISTS (
             SELECT 1 FROM works w WHERE w.id=json_extract(e.payload,'$.workId')
             AND w.requirements_id=json_extract(e.payload,'$.requirementsId')
+            AND e.source_event_id IN (json_array('work_assigned',w.id),json_array('work_assigned',w.id,w.requirements_id))
             AND w.owner_agent_id=e.work_item_id AND w.state='open' AND w.user_hold=0
             AND NOT EXISTS(SELECT 1 FROM active_work_inputs i WHERE i.work_id=w.id AND i.status IN('review','waiting'))
         ) ELSE 0 END
+        WHEN e.event_kind='followup_due' AND (instr(e.source_event_id,'["agent_wake_due",')=1
+            OR instr(e.source_event_id,'["assistant_wake_due",')=1) THEN CASE
+            WHEN NOT json_valid(e.payload) THEN 0
+            WHEN json_type(e.payload,'$.watchWorkId') IS NULL THEN 1
+            ELSE EXISTS(SELECT 1 FROM works w WHERE w.id=json_extract(e.payload,'$.watchWorkId')
+                AND w.owner_agent_id=e.work_item_id AND w.state<>'cancelled' AND w.user_hold=0) END
         WHEN e.event_kind='collaboration_result' THEN CASE WHEN json_valid(e.payload) THEN EXISTS(
             SELECT 1 FROM collaboration_requests q JOIN works w ON w.id=q.work_id
             JOIN collaboration_instructions i ON i.id=q.instruction_id AND i.request_id=q.id
@@ -60,7 +67,9 @@ use crate::{
 // Only a saved process owner or a real pending first execution can open the shared connection.
 // Independent native conversations and Live-only threads do not each own a process.
 const MCP_TOOL_VERSION: i64 = 5;
-const CONNECTION_ROOTS: &str = "
+fn connection_roots() -> String {
+	format!(
+		r#"
 	FROM agent_work_items w LEFT JOIN agent_root_settings s ON s.root_id=w.id
 	WHERE w.parent_goal_id IS NULL
 	AND NOT EXISTS (SELECT 1 FROM runtime_command_receipts d WHERE d.operation='native_thread_deleted'
@@ -68,7 +77,11 @@ const CONNECTION_ROOTS: &str = "
 	AND (s.root_id IS NOT NULL OR (w.codex_thread_id IS NULL AND
 		(w.dispatch_state <> 'idle' OR EXISTS (SELECT 1 FROM agent_inbox_events e
 		 WHERE e.work_item_id=w.id AND e.disposition IS NULL AND e.delivered_turn_id IS NULL
-		 AND e.event_kind IN ('user_message','assistant_instruction')))))";
+		 AND (e.event_kind IN ('user_message','assistant_instruction')
+		   OR (e.event_kind='followup_due' AND instr(e.source_event_id,'["work_assigned",')=1
+		       AND {CURRENT_WORK_EVENT}))))))"#
+	)
+}
 
 /// Recovery checks have separate lifecycles; model refresh does not block chat input.
 #[derive(Clone, Copy)]
@@ -223,9 +236,36 @@ impl SqliteStore {
 			.map_err(|_| StoreError::InvalidInput("invalid turn identities"))?;
 
 		self.run(move |connection| {
-			connection.prepare("SELECT requested.value,json_extract(e.payload,'$.usage'),json_extract(e.payload,'$.threadReadback.tokenUsage'),json_extract(e.payload,'$.observedTiming') FROM json_each(?3) requested JOIN agent_inbox_events e ON e.source_event_id=json_array('turn/completed',?2,requested.value) WHERE e.work_item_id=?1 AND e.event_kind IN ('agent_turn_completed','worker_turn_completed') AND json_extract(e.payload,'$.terminal.threadId')=?2 AND json_extract(e.payload,'$.terminal.turn.id')=requested.value")
-				.map_err(error::sqlite_error)?.query_map(rusqlite::params![work,thread,turns],|row|Ok(AgentTurnMetrics {turn_id:row.get(0)?,usage_json:row.get(1)?,observation_json:row.get(2)?,timing_json:row.get(3)?}))
-				.map_err(error::sqlite_error)?.collect::<Result<Vec<_>,_>>().map_err(|error|error::sqlite_error(error).into())
+			connection.prepare(
+                "SELECT requested.value,json_extract(e.payload,'$.usage'),
+                    json_extract(e.payload,'$.threadReadback.tokenUsage'),json_extract(e.payload,'$.observedTiming'),
+                    (SELECT json_group_array(json(link)) FROM (
+                       SELECT CASE WHEN p.state IN ('saved','started') THEN json_set(l.payload,'$.saved',json('true'))
+                                   WHEN f.id IS NOT NULL THEN json_set(json_remove(l.payload,'$.draft'),'$.feedback_saved',json('true'))
+                                   ELSE l.payload END AS link
+                       FROM (SELECT id,work_item_id,event_kind,payload FROM agent_inbox_events
+                             WHERE source_event_id BETWEEN json_array('work/turn',?2,requested.value)||'/'
+                               AND json_array('work/turn',?2,requested.value)||'/~'
+                             LIMIT 8) l
+                       LEFT JOIN work_plans p ON p.command_id=json_extract(l.payload,'$.plan_id')
+                       LEFT JOIN work_feedback f ON f.id=json_extract(l.payload,'$.draft.id')
+                           AND f.work_id=json_extract(l.payload,'$.work_id')
+                           AND f.requirements_id=json_extract(l.payload,'$.draft.requirements_id')
+                           AND f.result_id=json_extract(l.payload,'$.draft.result_id')
+                       WHERE l.work_item_id=?1 AND l.event_kind='assistant_internal_work_link'
+                           AND (json_extract(l.payload,'$.plan_id') IS NULL OR p.command_id IS NOT NULL)
+                       ORDER BY l.id))
+                 FROM json_each(?3) requested CROSS JOIN agent_inbox_events e
+                   ON e.source_event_id=json_array('turn/completed',?2,requested.value)
+                 WHERE e.work_item_id=?1 AND e.event_kind IN ('agent_turn_completed','worker_turn_completed')
+                   AND json_extract(e.payload,'$.terminal.threadId')=?2
+                   AND json_extract(e.payload,'$.terminal.turn.id')=requested.value")
+                .map_err(error::sqlite_error)?
+                .query_map(rusqlite::params![work,thread,turns],|row|Ok(AgentTurnMetrics {
+                    turn_id:row.get(0)?, usage_json:row.get(1)?, observation_json:row.get(2)?,
+                    timing_json:row.get(3)?, work_links_json:row.get(4)?,
+                }))
+                .map_err(error::sqlite_error)?.collect::<Result<Vec<_>,_>>().map_err(|error|error::sqlite_error(error).into())
 		}).await
 	}
 
@@ -620,12 +660,19 @@ impl SqliteStore {
 	/// can exist before its first input and does not require a native connection.
 	pub async fn agent_connection_root(&self) -> Result<Option<AgentWorkItem>, StoreError> {
 		self.run(|connection| {
-			connection.query_row(
-				&format!("SELECT w.* {CONNECTION_ROOTS} ORDER BY (s.root_id IS NOT NULL) DESC, w.created_at_micros, w.id LIMIT 1"),
-				[],
-				work_row,
-			).optional().map_err(|error| error::sqlite_error(error).into())
-		}).await
+			connection
+				.query_row(
+					&format!(
+						"SELECT w.* {} ORDER BY (s.root_id IS NOT NULL) DESC, w.created_at_micros, w.id LIMIT 1",
+						connection_roots()
+					),
+					[],
+					work_row,
+				)
+				.optional()
+				.map_err(|error| error::sqlite_error(error).into())
+		})
+		.await
 	}
 
 	/// Older hosts reported missing settings on an Assistant that had never started.
@@ -641,7 +688,8 @@ impl SqliteStore {
 				          WHERE disposition IS NULL AND event_kind='configuration_needs_attention'
 				          AND source_event_id=json_array('agent_host',work_item_id,event_kind)
 				          AND work_item_id IN (SELECT id FROM agents WHERE assistant=1)
-				          AND work_item_id NOT IN (SELECT w.id {CONNECTION_ROOTS})"
+				          AND work_item_id NOT IN (SELECT w.id {})",
+						connection_roots()
 					),
 					[crate::unix_micros()?],
 				)
@@ -1499,7 +1547,7 @@ impl SqliteStore {
 	pub async fn retry_agent_input(
 		&self,
 		work: String,
-		thread: String,
+		thread: Option<String>,
 		event_id: i64,
 	) -> Result<(), StoreError> {
 		self.run(move |connection| {
@@ -1512,11 +1560,36 @@ impl SqliteStore {
 				[&work], |row| row.get(0),
 			).map_err(error::sqlite_error)?;
 
-			if (!manager && owner.parent_goal_id.is_some()) || owner.codex_thread_id.as_deref() != Some(thread.as_str())
+			if (!manager && owner.parent_goal_id.is_some()) || owner.codex_thread_id != thread
 				|| event.work_item_id != work || event.event_kind != "user_message"
-				|| event.disposition != Some(AgentDisposition::UserDecision)
 				|| event.delivered_turn_id.is_some()
 			{
+				return Err(DatabaseError::Conflict.into());
+			}
+
+			// thread/start has no input. Only turn/start can claim the message, and it
+			// requires a bound thread. Release this creation fence only on explicit retry.
+			if thread.is_none() && owner.dispatch_state == AgentDispatchState::Unknown {
+				if owner.kind != AgentWorkKind::Goal || owner.active_turn_id.is_some()
+					|| event.disposition.is_some() || owner.parent_goal_id.is_some()
+				{
+					return Err(DatabaseError::Conflict.into());
+				}
+				let changed = tx.execute(
+					"UPDATE agent_work_items SET dispatch_state='idle',status='open',
+					 next_check_at_micros=NULL,updated_at_micros=max(updated_at_micros,?2)
+					 WHERE id=?1 AND status IN ('wait','open')
+					 AND NOT EXISTS (SELECT 1 FROM agent_inbox_events
+					 WHERE work_item_id=?1 AND (delivered_turn_id IS NOT NULL OR delivery_work_item_id IS NOT NULL))",
+					rusqlite::params![work,crate::unix_micros()?],
+				).map_err(error::sqlite_error)?;
+				if changed != 1 {
+					return Err(DatabaseError::Conflict.into());
+				}
+				tx.commit().map_err(error::sqlite_error)?;
+				return Ok(());
+			}
+			if event.disposition != Some(AgentDisposition::UserDecision) {
 				return Err(DatabaseError::Conflict.into());
 			}
 
@@ -1908,6 +1981,8 @@ pub struct AgentTurnMetrics {
 	pub observation_json: Option<String>,
 	/// Locally observed activity durations, absent if this turn was not observed.
 	pub timing_json: Option<String>,
+	/// Work actions available on this reply. A saved draft becomes a plain link.
+	pub work_links_json: String,
 }
 
 pub(crate) fn read_work(connection: &Connection, id: &str) -> Result<AgentWorkItem, StoreError> {

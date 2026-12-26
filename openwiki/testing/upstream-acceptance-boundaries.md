@@ -5,7 +5,7 @@ description: "Source, native fixture, signed desktop, installation and physical 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T06:17:47.811Z
+    at: 2026-12-26T07:02:35.558Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -31,6 +31,12 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/find/context.rs
   - id: openwiki-source-6cff318b5b56d90e89d4c014
     resource: repo://apps/decodex-client/src/timeline/rich_text.rs
+  - id: openwiki-source-7c62754dd8954a85c75c4d47
+    resource: repo://apps/decodex-client/src/work/evidence.rs
+  - id: openwiki-source-4901f461c0c4082c91c7cb5b
+    resource: repo://apps/decodex-client/src/work/keep.rs
+  - id: openwiki-source-3e93919acac8abe29178fb48
+    resource: repo://apps/decodex-client/src/work/keep/request.rs
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
     resource: repo://automations/upstream/prompts/maintainer.md
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
@@ -269,6 +275,8 @@ sources:
     resource: repo://database/src/usage_evidence_tests.rs
   - id: openwiki-source-d09dfdea9b65815f3a76b46c
     resource: repo://database/src/works/tests.rs
+  - id: openwiki-source-437220c9467face2bf9227d4
+    resource: repo://database/src/works/tests/reply.rs
   - id: openwiki-source-c8b1a2a9f2113ec43d4066da
     resource: repo://Makefile.toml
   - id: openwiki-source-87eeaebc39a3d2229938f9d2
@@ -285,7 +293,7 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-26T06:17:47.811Z" }
+generated: { by: "codex", at: "2026-12-26T07:02:35.558Z" }
 ---
 
 # Upstream integration acceptance boundaries
@@ -784,6 +792,16 @@ Counts overlap. The native Project test reuses the catalog, attaches a retained 
 The nested V2 test uses native configuration that explicitly permits Code Mode collaboration. It saves real native child input before binding, reconstructs the durable point before parent attribution and reopens the store. `work_read` recovers from retained input and actual history without extra model or spawn requests. This is a store-reopen reconstruction, not a physical machine crash. V1 nested and existing direct paths are separate native cases.
 
 The first full follow-up run had three failures and a passed resume-test LEAK. The two UI source files matched main, and the same executable passed ten isolated runs. Existing Nextest resource reservation now covers those short-frame samples with their assertions and deadlines intact. The third failure was an old fixture missing native `projectId`, corrected to match the actual response. The first LEAK cause remains unknown. Its receipt stays distinct from the clean final run.
+
+### Check first use and feedback in the desktop app
+
+Use an isolated signed-in profile. Record the installed component revision and the actual model for each turn. In Work, type a museum label request before sending a chat message. Save it with **Save Work** in task options. Verify that it has no assignment. Use **Start task** to assign it once. Send a second request with **Start**. Check the owner, assignment and result of each request.
+
+Open an approval while a chat draft exists. Inspect the command and its scope. Verify that a decision closes only that request and restores the draft. After a restart, check the original reply, the file digest and the acceptance record. If one owner reply supplies the text, verify that the first view contains the actual answer. A missing or incomplete item must not appear as the complete reply.
+
+Supply a later measurement after delivery. Inspect the editable draft. The review history must stay unchanged until the user saves. Plan a comparison before obtaining the new observation. If a method passes, apply it to a fresh goal. Verify the example and scope that the owner used. Repeat with a preference and check that a new task starts only after the user submits it.
+
+See [local Work checks](../operations/commands-and-validation.md#check-a-watched-work-and-delivery-acceptance) for recovery, input changes and evidence checks. Record source builds, installed builds and long-running schedules separately.
 
 ### Source-built real-provider acceptance
 

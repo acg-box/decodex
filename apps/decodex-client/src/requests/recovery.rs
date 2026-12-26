@@ -122,7 +122,7 @@ fn retry(source: &Source, entry: &Entry) -> Option<(&'static str, Action)> {
 			}
 			Some((
 				"Resend",
-				Action::RetryInput { work_id, event_id, thread_id: source.thread.clone()? },
+				Action::RetryInput { work_id, event_id, thread_id: source.thread.clone() },
 			))
 		},
 		_ => None,
@@ -237,6 +237,10 @@ mod tests {
 			Some(("Resend", Action::RetryInput { event_id: 71, .. }))
 		));
 		assert!(retry(&Source { state: Dispatch::Running, ..a.clone() }, &message).is_none());
+		assert!(matches!(
+			retry(&Source { thread: None, ..a.clone() }, &message),
+			Some(("Resend", Action::RetryInput { event_id: 71, thread_id: None, .. }))
+		));
 		message.receipt.as_mut().unwrap().delivered_turn_id = Some("turn".into());
 		assert!(retry(&a, &message).is_none());
 		message.kind = "capacity_retry_pending".into();

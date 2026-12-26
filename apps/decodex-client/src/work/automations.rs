@@ -23,8 +23,15 @@ struct Task {
 	key: Schedule,
 	due: Option<i64>,
 	interval: Option<u32>,
+	watch_work_id: Option<String>,
 	instruction: Option<String>,
 	truncated: bool,
+}
+
+impl Task {
+	fn next_label(&self) -> &'static str {
+		if self.watch_work_id.is_some() { "Next check" } else { "Next run" }
+	}
 }
 
 fn upcoming(snapshot: &AgentSnapshotDto) -> Vec<Task> {
@@ -50,6 +57,7 @@ fn upcoming(snapshot: &AgentSnapshotDto) -> Vec<Task> {
 				due: Some(due),
 				truncated: false,
 				interval: None,
+				watch_work_id: None,
 				instruction: None,
 			});
 		}
@@ -68,6 +76,7 @@ fn append(items: &mut Vec<Task>, origin: Origin, wakes: &[AssistantWake]) {
 				due: Some(due),
 				truncated: false,
 				interval: wake.interval_seconds,
+				watch_work_id: wake.watch_work_id.clone(),
 				instruction: display(&wake.instruction),
 			});
 		}
@@ -81,7 +90,7 @@ fn frequency(interval: Option<u32>) -> String {
 		.find(|(unit, _)| seconds.is_multiple_of(*unit))
 		.unwrap_or((1, "second"));
 	match seconds / unit {
-		1 => format!("Every 1 {label}"),
+		1 => format!("Every {label}"),
 		count => format!("Every {count} {label}s"),
 	}
 }
@@ -119,6 +128,7 @@ fn catalog_entries(
 			key,
 			due: None,
 			interval: receipt.interval_seconds,
+			watch_work_id: None,
 			instruction: receipt.instruction.as_ref().and_then(|s| display(s.as_str())),
 			truncated: receipt.instruction_truncated,
 		});
@@ -350,6 +360,7 @@ fn browser(client: Client, profile: ClientProfile) -> View {
 								"Past schedules"
 							}));
 						}
+						let next_label = task.next_label();
 						let key = task.key;
 						let title = title(&snapshot, &key);
 						let owner = owner(&snapshot, &key.origin).to_string();
@@ -366,7 +377,7 @@ fn browser(client: Client, profile: ClientProfile) -> View {
 							})
 							.when_some(task.due, |row, next| {
 								row.accessibility_description(format!(
-									"Next run {}",
+									"{next_label} {}",
 									timestamp(next)
 								))
 							})
@@ -483,7 +494,10 @@ fn details(
 								owner(&snapshot, &task.key.origin).to_string(),
 							))
 							.child(field("Frequency", frequency(task.interval)))
-							.child(field("Next run", next));
+							.child(field(task.next_label(), next))
+							.when(task.watch_work_id.is_some(), |v| {
+								v.child(field("Run when", "Work changes".into()))
+							});
 						Some(view().gap(px(16.)).child(instruction(&task, expanded)).child(fields))
 					}))
 					.child(
@@ -528,7 +542,13 @@ fn details(
 										),
 								)
 						} else {
-							actions().child(action("Cancel schedule", move || confirm.set(true)))
+							actions()
+								.when_some(task.watch_work_id, |v, id| {
+									v.child(action("Open Work", move || {
+										super::open_work(client, id.clone())
+									}))
+								})
+								.child(action("Cancel schedule", move || confirm.set(true)))
 						})
 					})),
 			),
@@ -711,7 +731,8 @@ mod tests {
 	#[test]
 	fn frequencies_keep_exact_intervals() {
 		assert_eq!(frequency(None), "Once");
-		assert_eq!(frequency(Some(86_400)), "Every 1 day");
+		assert_eq!(frequency(Some(86_400)), "Every day");
+		assert_eq!(frequency(Some(3600)), "Every hour");
 		assert_eq!(frequency(Some(5_400)), "Every 90 minutes");
 		assert_eq!(frequency(Some(61)), "Every 61 seconds");
 	}

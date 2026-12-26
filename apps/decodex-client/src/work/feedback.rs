@@ -8,13 +8,58 @@ use decodex_protocol::{
 	AgentActionDto, EntityId,
 	work::{
 		Comparison, FeedbackKind, ReviewPoint, SavedReviewPoint, Work, WorkAcceptance, WorkCommand,
-		WorkFeedback, WorkPortfolio,
+		WorkFeedback, WorkPortfolio, WorkTurnLink,
 	},
 };
 use nsh_core::prelude::{
-	ClipboardWrite, Element, FluentBuilder, ParentElement, Signal, Styled, View, px,
-	set_clipboard_text, signal, spawn, view, when,
+	Element, FluentBuilder, ParentElement, Signal, Styled, View, px, signal, view, when,
 };
+
+pub(crate) fn turn_link(client: Client, link: WorkTurnLink) -> View {
+	let row = |title: String, button: nsh_core::prelude::View| {
+		view()
+			.flex_row()
+			.items_center()
+			.gap(px(8.))
+			.py(px(4.))
+			.child(button)
+			.child(note(title).number_of_lines(1).flex_1().min_w_0())
+	};
+	match link {
+		WorkTurnLink::Delivery { work_id, title, draft, feedback_saved } => {
+			let label = if feedback_saved {
+				"View saved feedback"
+			} else if draft.is_some() {
+				"Review feedback"
+			} else {
+				"View result"
+			};
+			row(
+				title,
+				view().child(action(label, move || {
+					client.feedback_draft.set(draft.as_deref().cloned());
+					super::open_work(client, work_id.clone());
+				})),
+			)
+		},
+		WorkTurnLink::Plan { plan_id, title, saved } =>
+			if saved {
+				row(
+					title,
+					view().child(action("View plan", move || {
+						super::overview::plans::visit(client, plan_id.clone())
+					})),
+				)
+			} else {
+				row(
+					title,
+					view().child(super::primary("Review plan", move || {
+						super::overview::plans::open_notification(client, plan_id.clone())
+					})),
+				)
+			},
+	}
+}
 
 #[derive(Clone)]
 struct Target {
@@ -47,30 +92,7 @@ fn verdict(value: Comparison) -> &'static str {
 }
 
 fn preference(client: Client, value: String) -> View {
-	let copied = signal(false);
-	actions()
-		.child(action(
-			move || if copied.get() { "Copied" } else { "Copy preference" },
-			move || {
-				let value = value.clone();
-				spawn(async move {
-					match set_clipboard_text(value).await {
-						ClipboardWrite::Written => {
-							copied.set(true);
-							nsh_core::prelude::set_timeout(
-								std::time::Duration::from_millis(1200),
-								move || copied.set(false),
-							);
-						},
-						ClipboardWrite::Failed => client.error(
-							"Could not copy the preference. Select its text to copy it.".into(),
-						),
-						ClipboardWrite::Requested => {},
-					}
-				});
-			},
-		))
-		.child(note("Saved for this result only. Paste it into a future request to reuse it."))
+	crate::timeline::copy_action(client, "Copy preference", move || value.clone())
 }
 
 pub(super) fn outcome(
@@ -82,45 +104,167 @@ pub(super) fn outcome(
 		FeedbackKind::Outcome { comparison, .. } => verdict(comparison),
 		FeedbackKind::Methods { result, .. } => methods::verdict(result),
 		FeedbackKind::Correction => "Factual correction",
-		FeedbackKind::Preference => "Preference",
+		FeedbackKind::Observation => "Observed outcome",
+		FeedbackKind::Preference => "Saved preference",
 	};
 	view()
-		.gap(px(3.))
-		.child(heading(format!("{label} ({})", entry.observed_on)))
+		.gap(px(6.))
+		.child(
+			actions()
+				.child(heading(label))
+				.child(note(&entry.observed_on))
+				.when(entry.feedback == FeedbackKind::Preference, |v| {
+					v.child(preference(client, entry.finding.clone()))
+				}),
+		)
+		.child(body(&entry.finding).text_size(px(13.5)).line_height(px(20.)).selectable(true))
+		.children(methods::conclusion(&entry.feedback))
 		.when_some(original, |v, p| {
-			if let Some(m) = p.methods.as_ref() {
-				return v.child(methods::summary(m, &p.expected));
+			if let Some(m) = p.methods.clone() {
+				let expected = p.expected.clone();
+				return v.child(note(format!("Tested on {}", m.case_name))).child(
+					super::disclosure("Comparison details", false, move || {
+						methods::summary(&m, &expected)
+					}),
+				);
 			}
 			v.child(note(format!("Review planned for {}", p.review_on)))
 				.child(note(format!("Expected: {}", p.expected)).selectable(true))
-		})
-		.child(body(&entry.finding).selectable(true))
-		.children(methods::conclusion(&entry.feedback))
-		.when(entry.feedback == FeedbackKind::Preference, |v| {
-			v.child(preference(client, entry.finding.clone()))
 		})
 		.when_some(entry.source.as_deref(), |v, s| {
 			v.child(note(format!("Source: {s}")).selectable(true))
 		})
 }
 
+fn saved(client: Client, owner: &EntityId, p: &WorkPortfolio, f: &WorkFeedback) -> View {
+	let original = p.review_points.iter().find(|r| r.feedback_id.as_ref() == Some(&f.id));
+	let mut panel = outcome(client, f, original.map(|r| &r.point));
+	if f.feedback == FeedbackKind::Preference
+		&& let Some(work) = p.works.iter().find(|w| w.id == f.work_id)
+	{
+		let owner = work.owner_agent_id.clone();
+		let project = work.project_id.clone();
+		let value = f.finding.clone();
+		panel = panel.child(
+			actions().pt(px(3.)).child(super::primary("Use in new Work…", move || {
+				super::keep::from_preference(client, &owner, project.as_deref(), &value)
+			})),
+		);
+	} else if let Some(m) = p.retained_methods.iter().find(|m| m.feedback_id == f.id).cloned() {
+		panel = panel.child(actions().child(super::primary("Use in new Work…", move || {
+			super::keep::from_method(client, m.clone())
+		})));
+	}
+	if !matches!(f.feedback, FeedbackKind::Methods { .. } | FeedbackKind::Preference) {
+		panel = panel.child(methods::offer(client, owner.clone(), f, p));
+	}
+	panel
+}
+
 pub(super) fn delivery(
 	client: Client,
 	w: &Work,
-	p: &WorkPortfolio,
+	p: &std::sync::Arc<WorkPortfolio>,
 	accepted: &WorkAcceptance,
 ) -> Option<View> {
 	let owner = EntityId::new(&w.owner_agent_id).ok()?;
 	let revision = &accepted.requirements.id;
-	let mut panel =
-		view().gap(px(6.)).when(p.feedback.iter().any(|f| &f.requirements_id == revision), |v| {
-			v.child(heading("Review history"))
-		});
-	for f in p.feedback.iter().filter(|f| &f.requirements_id == revision) {
-		let original = p.review_points.iter().find(|r| r.feedback_id.as_ref() == Some(&f.id));
-		panel = panel.child(outcome(client, f, original.map(|r| &r.point)));
-		if !matches!(f.feedback, FeedbackKind::Methods { .. }) {
-			panel = panel.child(methods::offer(client, owner.clone(), f, p));
+	let mut panel = view().gap(px(10.));
+	let results = accepted
+		.assessment
+		.result_ids
+		.iter()
+		.filter_map(|id| {
+			let result = p.results.iter().find(|r| r.id == *id && r.work_id == w.id)?;
+			let subject = match &result.source {
+				decodex_protocol::work::ResultSource::Artifact { path, .. } =>
+					std::path::Path::new(path)
+						.file_name()
+						.and_then(|name| name.to_str())
+						.unwrap_or(path)
+						.to_owned(),
+				_ => result.summary.clone(),
+			};
+			Some((
+				Target {
+					owner: owner.clone(),
+					work_id: w.id.clone(),
+					revision: revision.clone(),
+					result: id.clone(),
+				},
+				subject,
+			))
+		})
+		.collect::<Vec<_>>();
+
+	let drafts = p
+		.feedback_drafts
+		.iter()
+		.filter(|entry| {
+			entry.work_id == w.id
+				&& &entry.requirements_id == revision
+				&& results.iter().any(|(t, _)| t.result == entry.result_id)
+		})
+		.collect::<Vec<_>>();
+	let selected = client.feedback_draft.get().filter(|entry| {
+		entry.work_id == w.id
+			&& &entry.requirements_id == revision
+			&& !p.feedback.iter().any(|f| f.id == entry.id)
+	});
+	let active =
+		selected.as_ref().or(if let [only] = drafts.as_slice() { Some(*only) } else { None });
+	if let Some(entry) = active
+		&& let Some((target, summary)) = results.iter().find(|(t, _)| t.result == entry.result_id)
+	{
+		panel = panel.child(
+			group()
+				.when(
+					results.len() > 1 && summary.trim() != accepted.assessment.summary.trim(),
+					|v| v.child(note(summary).number_of_lines(2).selectable(true)),
+				)
+				.child(editor::observation(
+					client,
+					target.clone(),
+					None,
+					Some(entry.clone()),
+					move || client.feedback_draft.set(None),
+				)),
+		);
+	}
+	for entry in drafts.iter().filter(|f| active.is_none_or(|a| a.id != f.id)) {
+		let draft = (*entry).clone();
+		panel = panel.child(
+			actions()
+				.child(action("Review feedback", move || {
+					client.feedback_draft.set(Some(draft.clone()))
+				}))
+				.child(note(&entry.finding).number_of_lines(2).flex_1().min_w_0()),
+		);
+	}
+	let mut history =
+		p.feedback.iter().filter(|f| f.work_id == w.id && &f.requirements_id == revision);
+	let latest = history.next();
+	if let Some(latest) = latest {
+		panel = panel.child(group().child(saved(client, &owner, p, latest)));
+		let count = history.count();
+		if count > 0 {
+			let data = p.clone();
+			let work = w.id.clone();
+			let rev = revision.clone();
+			let who = owner.clone();
+			panel = panel.child(super::disclosure(
+				format!("Earlier feedback ({count})"),
+				false,
+				move || {
+					view().gap(px(10.)).children(
+						data.feedback
+							.iter()
+							.filter(|f| f.work_id == work && f.requirements_id == rev)
+							.skip(1)
+							.map(|f| saved(client, &who, &data, f)),
+					)
+				},
+			));
 		}
 	}
 	for item in p
@@ -133,27 +277,17 @@ pub(super) fn delivery(
 				.selectable(true),
 		);
 	}
-	let results = accepted
-		.assessment
-		.result_ids
-		.iter()
-		.filter_map(|id| {
-			let result = p.results.iter().find(|r| r.id == *id)?;
-			Some((
-				Target {
-					owner: owner.clone(),
-					work_id: w.id.clone(),
-					revision: revision.clone(),
-					result: id.clone(),
-				},
-				result.summary.clone(),
-			))
+
+	if !results.is_empty() {
+		panel = panel.child(if drafts.is_empty() && active.is_none() && latest.is_none() {
+			editor::start(client, results)
+		} else {
+			super::disclosure("Other feedback options", false, move || {
+				editor::start(client, results.clone())
+			})
 		})
-		.collect::<Vec<_>>();
-	if results.is_empty() {
-		return Some(panel);
 	}
-	Some(panel.child(editor::start(client, results)))
+	Some(panel)
 }
 
 // If a single review is due, the inspector's Compare action can open it

@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T14:37:43.541Z
+    at: 2026-12-26T07:17:52.111Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -27,6 +27,8 @@ sources:
     resource: repo://apps/decodex-client/src/composer/voice.rs
   - id: openwiki-source-37558e60946cba6ea26fab51
     resource: repo://apps/decodex-client/src/composer/voice/live.rs
+  - id: openwiki-source-7569f1e88ffea82b376e4fbf
+    resource: repo://apps/decodex-client/src/composer/welcome.rs
   - id: openwiki-source-089416ff3a3d14ee079fa032
     resource: repo://apps/decodex-client/src/drafts.rs
   - id: openwiki-source-6cd357ac4689faa2d8166501
@@ -81,6 +83,8 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/pages.rs
   - id: openwiki-source-784acef896096825c555f092
     resource: repo://apps/decodex-client/src/timeline/process.rs
+  - id: openwiki-source-added8a8a6668440f9e62256
+    resource: repo://apps/decodex-client/src/timeline/tests.rs
   - id: openwiki-source-471604eaa6ea219a765af16a
     resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-4901f461c0c4082c91c7cb5b
@@ -199,15 +203,19 @@ sources:
     resource: repo://database/src/agent_task_references.rs
   - id: openwiki-source-82bb214209944301d2efacfb
     resource: repo://database/src/agent_titles.rs
+  - id: openwiki-source-6197a876b2effbe992b1e2ec
+    resource: repo://database/src/agent.rs
   - id: openwiki-source-dd880acfb699314e78cc9985
     resource: repo://database/src/agent/archive.rs
   - id: openwiki-source-7c1fe4a0f054521cb1d94e08
     resource: repo://database/src/agent/collaboration.rs
   - id: openwiki-source-86596187dc9df4e756031ef3
     resource: repo://database/src/agent/deletion.rs
+  - id: openwiki-source-7cbe85f6b9884923ffd5cbfa
+    resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-24T18:41:53.659Z" }
+generated: { by: "codex", at: "2026-12-26T07:17:52.111Z" }
 ---
 
 # Conversation input, history and recovery
@@ -252,6 +260,8 @@ A disconnected client keeps its last confirmed snapshot and unsent draft. Wait f
 
 An unknown delivery can outlive a connection. The client checks the saved operation when possible. A missing receipt does not establish rejection.
 
+If creation stopped before a native thread was bound, **Try again** can release the original queued input. The service checks the same owner and message and rejects the action if any delivery was already claimed. A turn with an unknown outcome still needs a status check. Startup guidance can appear while the client waits for a macOS prompt.
+
 ## Native archive changes
 
 Codex owns archive state. A confirmed archive removes every bound archived conversation, including the Assistant, from the active list and graph. The service keeps stored history and original relationships. Active descendants remain visible as independent roots in the active projection. See [archive synchronization](../architecture/chief-coordination.md#archive-synchronization).
@@ -292,7 +302,7 @@ The [qualification record](../testing/upstream-acceptance-boundaries.md#provider
 
 ## Filter existing lists by status
 
-Use the Work list filters and search to narrow visible outcomes. A Work status describes the outcome. It does not describe whether a conversation is running.
+Choose **Search and filter Work** in the list to narrow visible outcomes. A Work status describes the outcome. It does not describe whether a conversation is running.
 
 Filtering leaves the underlying records and dispatch state unchanged.
 
@@ -457,7 +467,7 @@ With **Next-message suggestions** enabled in Settings, an eligible completed ans
 
 An inline suggestion wraps in the empty message field. Press **Tab** or select **Use suggestion** to put it in the draft. **Refresh suggestion** asks for another. Acceptance does not send the text.
 
-A failed turn, unanswered question or unconfirmed input cannot provide a fresh completed answer. A suggestion cannot replace an edited draft. Attachments, references and voice capture keep it hidden.
+A failed turn, unanswered question or unconfirmed input cannot provide a fresh completed answer. A suggestion cannot replace an edited draft. Attachments, references and voice capture keep it hidden. A reply with a Work action already offers the next step. Decodex skips the extra sample on that reply because the model cannot tell whether the user has taken a local action.
 
 Suggestions use the exact retained native sampling request. Changing the source discards the local suggestion state and permits a new request for the selected source. It does not cancel the parent conversation or resend an uncertain command. A late result cannot supply a draft for a replaced source. An unavailable or failed sample supplies no suggestion. There is no automatic fallback to a tool-enabled prediction fork.
 

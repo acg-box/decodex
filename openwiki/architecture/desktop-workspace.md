@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T06:17:47.811Z
+    at: 2026-12-26T07:02:35.558Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -117,6 +117,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/inputs/picker.rs
   - id: openwiki-source-4901f461c0c4082c91c7cb5b
     resource: repo://apps/decodex-client/src/work/keep.rs
+  - id: openwiki-source-3e93919acac8abe29178fb48
+    resource: repo://apps/decodex-client/src/work/keep/request.rs
   - id: openwiki-source-9ae6e89df547eb5a4aad9f27
     resource: repo://apps/decodex-client/src/work/list.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
@@ -183,13 +185,11 @@ sources:
     resource: repo://database/src/agent_process.rs
   - id: openwiki-source-59d8302bab88a9f804d7d4ce
     resource: repo://database/src/agent_process/tests/restoration.rs
-  - id: openwiki-source-993fc7fa9d6870e54b748c0b
-    resource: repo://database/src/works/overview.rs
   - id: openwiki-source-49a8a05d0b5e9139b2c52469
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-generated: { by: "codex", at: "2026-12-25T14:37:43.541Z" }
+generated: { by: "codex", at: "2026-12-26T07:02:35.558Z" }
 ---
 
 # Desktop workspace and native glass
@@ -236,6 +236,8 @@ Usage is hidden by default. Open **Graph options** to show one recorded metric. 
 
 The activity indicator uses the current Codex thread total. If the total is missing, it can use a recorded total from a turn in that thread. It excludes entries from a previous Assistant thread. When agents are active and no generation rate is available, the indicator shows the active count.
 
+Show **Agent tasks** above the composer when more than one child task is open or one child needs attention or must wait. A single running child already has a step in the conversation. With two running children, the count gives an overview. Expand it to see the assignments. A pending request in this conversation takes priority and uses the input area.
+
 Command-J reopens the split Dock. The Agents graph keeps your zoom and manual placements. The task disclosure above the composer returns to its previous state when the Dock closes. Its height changes with the Dock so the conversation can keep its position during the transition. When the expanded Dock covers the conversation, assistive technologies skip the covered controls and keep the composer accessible.
 
 ### Dock drawing and animation
@@ -266,7 +268,7 @@ At a width of 854 points, open the Dock and Overview in a chat. Keep the graph, 
 
 Center the reading column and composer on the window. Clamp them to the available pane with 16-point side insets. The maximum content width is 880 points. In a 1280-point window with 240-point navigation and no inspector, the column starts at 272. With a compact rail it starts at 200. The Dock must leave room for the measured input and pending requests.
 
-The Work page and command palette use the same service query. A search can locate an outcome beyond the current page. Select an outcome to load its evidence. Choose **New Work…** to record a goal, an owner and completion criteria. To reuse an answer, select its question in **Chat outline**. For a completed reply with an eligible owner, **Save as Work…** opens a draft for review. For a regular chat, **Quote reply** adds the reply to the current draft. Command-K offers the same action for the current question. From a goal, use **Add dependency…** for a prerequisite or a reference. See [Review and reuse Work](../workflows/work-review-and-reuse.md).
+The Work page and command palette use the same service query. A search can locate an outcome beyond the current page. Select an outcome to load its evidence. In the list, type a request and choose **Start**. Use the owner menu for task options or to save a draft. **New Work…** opens the same options from the command palette. To reuse an answer, select its question in **Chat outline**. For a completed reply with an eligible owner, **Save as Work…** opens a draft for review. For a regular chat, **Quote reply** adds the reply to the current draft. Command-K offers the same action for the current question. From a goal, use **Add dependency…** for a prerequisite or a reference. See [Review and reuse Work](../workflows/work-review-and-reuse.md).
 
 Use NSH file dialogs for a single file or folder and for transcript export. A message can include both files and folders in one selection. The composer presents an AppKit open panel on the NSH window for this case. Cancel preserves the draft. When the same draft is still active, the composer requests keyboard focus again after either selection or cancellation. Verify [attachment layout](design-language.md#composer-edges) before and after resizing.
 

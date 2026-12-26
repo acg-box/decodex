@@ -130,6 +130,7 @@ pub(crate) struct Client {
 	pub compact: Signal<bool>,
 	pub work_detail: Signal<Option<String>>,
 	pub work_draft: Signal<Option<crate::work::keep::Draft>>,
+	pub feedback_draft: Signal<Option<decodex_protocol::work::WorkFeedback>>,
 	pub draft: Signal<String>,
 	pub parked_new_chats: Signal<HashSet<Option<String>>>,
 	pub pending: Signal<Option<Rc<PendingInput>>>,
@@ -191,6 +192,7 @@ impl Client {
 			compact: signal(false),
 			work_detail: signal(None),
 			work_draft: signal(None),
+			feedback_draft: signal(None),
 			draft: signal(String::new()),
 			parked_new_chats: signal(HashSet::new()),
 			pending: signal(None),
@@ -387,6 +389,15 @@ impl Client {
 	pub fn open(self, id: String) {
 		let to = self.snapshot.with_untracked(|s| Location::chat(id, s.as_deref()));
 		self.navigate(to, true);
+	}
+
+	pub(crate) fn discuss_work(self, owner: &str, title: &str) {
+		self.open(owner.to_owned());
+		if self.draft.get_untracked().is_empty() && !self.composer.has_attachments_or_references() {
+			self.quote_reply(title);
+		} else {
+			self.composer.focus();
+		}
 	}
 
 	pub fn new_chat(self, project: Option<String>) {
@@ -665,6 +676,17 @@ impl Client {
 				&& w.dispatch_state == decodex_protocol::AgentDispatchStateDto::Unknown
 		}) {
 			self.posted.set(None);
+		}
+		// A request may end while the same turn is still running. Drop its details
+		// and ignore any late read so the transcript and graph follow the live inbox.
+		if let Some(event) = self.awaiting.get()
+			&& !snapshot
+				.pending_events
+				.iter()
+				.any(|e| e.id == event && Some(&e.work_item_id) == selected.as_ref())
+		{
+			self.awaiting.replace(None);
+			self.request.set(None);
 		}
 		self.detach_rebound_drafts(&snapshot, same_runtime);
 		self.snapshot.set(Some(snapshot.clone()));
@@ -1391,6 +1413,45 @@ pub(crate) mod tests {
 	}
 
 	#[test]
+	fn a_finished_approval_cannot_keep_the_same_turn_waiting_for_input() {
+		run(|client| {
+			let mut pending = snapshot(&["card"]);
+			pending.work_items[0].active_turn_id = Some("write".into());
+			pending.work_items[0].dispatch_state = decodex_protocol::AgentDispatchStateDto::Running;
+			pending.pending_events.push(decodex_protocol::AgentPendingEventDto {
+				id: 7,
+				source_event_id: "approval".into(),
+				work_item_id: "card".into(),
+				event_kind: "permission_pending".into(),
+				created_at_micros: 4,
+				is_blocking: Some(true),
+				delivery_claimed: false,
+			});
+			client.receive(Update::Snapshot(pending.clone()));
+			client.open("card".into());
+			client.draft.set("My next message".into());
+			client.request(7);
+			let read = || Update::Request {
+				event_id: 7,
+				result: Box::new(decodex_protocol::AgentRequestResult::Available {
+					event_id: 7,
+					work_id: "card".into(),
+					method: "item/commandExecution/requestApproval".into(),
+					request_json: decodex_protocol::AgentRequestText::new("{}").unwrap(),
+				}),
+			};
+			client.receive(read());
+			client.receive(Update::Snapshot(pending.clone()));
+			assert!(client.request.get().is_some());
+			pending.pending_events.clear();
+			client.receive(Update::Snapshot(pending));
+			client.receive(read());
+			assert!(client.request.get().is_none());
+			assert_eq!(client.draft.get(), "My next message");
+		});
+	}
+
+	#[test]
 	fn a_native_writer_lock_blocks_only_its_conversation_and_leaves_the_draft_intact() {
 		run(|client| {
 			let mut locked = snapshot(&["locked", "idle"]);
@@ -1415,6 +1476,21 @@ pub(crate) mod tests {
 			client.receive(Update::Snapshot(snapshot(&["locked", "idle"])));
 			assert!(!crate::composer::blocked(client));
 			assert_eq!(client.draft.get(), "Keep this draft");
+			assert!(client.pending.get().is_none());
+		});
+	}
+
+	#[test]
+	fn discussing_work_quotes_the_title_only_into_an_empty_owner_draft() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["one", "two"])));
+			client.open("one".into());
+			client.draft.set("Unsent caption".into());
+			client.discuss_work("two", "September exhibit");
+			assert_eq!(client.selected.get().as_deref(), Some("two"));
+			assert_eq!(client.draft.get(), "> September exhibit\n\n");
+			client.discuss_work("one", "New exhibition");
+			assert_eq!(client.draft.get(), "Unsent caption");
 			assert!(client.pending.get().is_none());
 		});
 	}

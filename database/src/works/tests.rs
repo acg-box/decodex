@@ -1,7 +1,9 @@
 mod feedback;
 mod inputs;
 mod plans;
+mod reply;
 mod review;
+mod wakes;
 
 use decodex_core::work::{WorkFilter, WorkNext, WorkQuery};
 use serde_json::Value;
@@ -146,6 +148,61 @@ async fn apply(store: &SqliteStore, actor: &str, id: &str, command: WorkCommand)
 }
 
 #[tokio::test]
+async fn a_saved_goal_queues_only_the_reviewed_ready_revision_once() {
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	apply(&store, "sage", "save", WorkCommand::Create { work: work("venue", "sage") }).await;
+	let pending = || store.list_agent_wake_events("sage".into(), 10);
+	let start = |id: &str, who: &str, rev: &str, user| {
+		store.apply_work_command(
+			who.into(),
+			id.into(),
+			WorkCommand::Start { work_id: "venue".into(), expected_requirements: rev.into() },
+			user,
+		)
+	};
+	assert!(pending().await.unwrap().is_empty());
+	assert!(start("agent", "sage", "r1", false).await.is_err());
+	assert!(start("other", "iris", "r1", true).await.is_err());
+	let hold = |held| WorkCommand::SetHold {
+		work_id: "venue".into(),
+		expected_requirements: "r1".into(),
+		held,
+	};
+	apply(&store, "sage", "pause", hold(true)).await;
+	assert!(start("held", "sage", "r1", true).await.is_err());
+	apply(&store, "sage", "resume", hold(false)).await;
+	start("send", "sage", "r1", true).await.unwrap();
+	start("send", "sage", "r1", true).await.unwrap();
+	assert!(start("double", "sage", "r1", true).await.is_err());
+	assert_eq!(pending().await.unwrap().len(), 1);
+	assert_eq!(
+		store.work_page(Default::default()).await.unwrap().works[0].next,
+		WorkNext::Assigned
+	);
+	let mut updated = requirements("r2");
+	updated.goal = "Check the south entrance".into();
+	apply(
+		&store,
+		"sage",
+		"revise",
+		WorkCommand::Revise {
+			work_id: "venue".into(),
+			expected_requirements: "r1".into(),
+			requirements: updated,
+		},
+	)
+	.await;
+	assert!(pending().await.unwrap().is_empty());
+	assert!(start("stale", "sage", "r1", true).await.is_err());
+	start("updated", "sage", "r2", true).await.unwrap();
+	let queued = pending().await.unwrap();
+	assert_eq!(queued.len(), 1);
+	assert!(queued[0].payload.contains("Check the south entrance"));
+	assert_eq!(store.work_portfolio(None).await.unwrap().works.len(), 1);
+}
+
+#[tokio::test]
 async fn assigning_the_same_work_after_restart_wakes_its_owner_only_once() {
 	let root = tempfile::tempdir().unwrap();
 	let path = root.path().join("assign.db");
@@ -180,6 +237,17 @@ async fn assigning_the_same_work_after_restart_wakes_its_owner_only_once() {
 			.count(),
 		1
 	);
+	let assigned = |thread: &str| {
+		store.assigned_work_goals("sage".into(), thread.into(), ["dispatch".into()].into())
+	};
+	assert!(assigned("sage").await.unwrap().is_empty());
+	store.begin_agent_dispatch_with_events("sage".into(), vec![events[0].id]).await.unwrap();
+	store.acknowledge_agent_dispatch("sage".into(), "dispatch".into()).await.unwrap();
+	assert_eq!(
+		assigned("sage").await.unwrap(),
+		[("dispatch".into(), "Prepare an accessible plan".into())]
+	);
+	assert!(assigned("iris").await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -669,6 +737,20 @@ async fn native_binding_and_completion_intents_stay_separate_after_restart() {
 	assert!(p.native_contributions[0].child_thread_id.is_none());
 	assert_eq!(p.works[0].state, WorkState::Open);
 	assert!(store.native_work_delivery("native-routes".into()).await.unwrap().is_none());
+	let previews = |owner: &str, thread: &str, turn: &str| {
+		store.native_assignment_previews(owner.into(), thread.into(), [turn.into()].into())
+	};
+	assert_eq!(
+		previews("sage", "sage", "parent-turn").await.unwrap(),
+		[(
+			"parent-turn".into(),
+			p.native_contributions[0].native_task_name(),
+			"Check the accessible route".into()
+		)]
+	);
+	assert!(previews("iris", "sage", "parent-turn").await.unwrap().is_empty());
+	assert!(previews("sage", "other", "parent-turn").await.unwrap().is_empty());
+	assert!(previews("sage", "sage", "other").await.unwrap().is_empty());
 
 	let delivery = NativeWorkDelivery {
 		parent_thread_id: "sage".into(),
@@ -887,6 +969,34 @@ async fn collaboration_history_keeps_repair_cycles_and_exact_native_delivery_sou
 		store.read_agent_collaboration(vec!["iris".into()], Some(current.event.id)).await.unwrap();
 
 	assert_eq!(older[0].event.id, earlier.event.id);
+}
+
+#[tokio::test]
+async fn local_search_finds_the_current_goal_and_file_without_exposing_private_paths() {
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	let mut goal = work("gallery", "sage");
+	goal.requirements.goal = format!("{} NOAA 9414290", "展签".repeat(81));
+	goal.requirements.criteria = "Explain local time".into();
+	apply(&store, "sage", "goal", WorkCommand::Create { work: goal }).await;
+	let mut record = result("bay", "gallery", "r1", "sage", None);
+	record.source = ResultSource::Artifact {
+		path: "/private-folder/Harbor-Label.md".into(),
+		sha256: "a".repeat(64),
+	};
+	apply(&store, "sage", "result", WorkCommand::RecordResult { result: record }).await;
+	let query = |s: &str| WorkQuery { search: s.into(), ..WorkQuery::default() };
+	for term in ["9414290", "harbor-label.md", "LOCAL TIME"] {
+		let page = store.work_page(query(term)).await.unwrap();
+		assert!(page.matches_query(&query(term)));
+		assert!(!page.matches_query(&query("absent")));
+		assert_eq!(page.works.len(), 1);
+		let hit = page.works[0].search_excerpt.as_deref().unwrap();
+		assert!(!hit.contains("private-folder"));
+		assert!(store.agent_work_page("sage".into(), query(term)).await.unwrap().works.is_empty());
+	}
+	assert!(store.work_page(query("private-folder")).await.unwrap().works.is_empty());
+	assert!(store.work_page(query("gallery")).await.unwrap().works[0].search_excerpt.is_none());
 }
 
 #[tokio::test]

@@ -115,6 +115,7 @@ mod tests {
 				status: Some("completed".into()),
 				duration_ms: None,
 				usage_summary: None,
+				work_links: Vec::new(),
 				usage: None,
 				timing: None,
 				error: None,

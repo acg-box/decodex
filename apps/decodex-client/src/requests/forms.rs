@@ -10,10 +10,11 @@ use url::Url;
 
 use super::{Request, approvals::detail, control, field, heading, note, row};
 
-pub(super) fn questions(request: Request) -> View {
+pub(super) fn questions(request: Request) -> (View, View) {
 	let mut form = view().gap(px(8.));
 	let mut answers = BTreeMap::new();
-	let invalid = || view().child(note("The question is incomplete. Ask the agent to try again."));
+	let invalid =
+		|| (view().child(note("The question is incomplete. Ask the agent to try again.")), view());
 	let Some(questions) = request.params["questions"].as_array().filter(|q| !q.is_empty()) else {
 		return invalid();
 	};
@@ -65,7 +66,7 @@ pub(super) fn questions(request: Request) -> View {
 	if optional {
 		actions = actions.child(request.choice("Skip", json!({"answers":{}})));
 	}
-	form.child(actions)
+	(form, actions)
 }
 
 pub(super) fn account_link(params: &Value) -> Option<&Value> {
@@ -78,7 +79,7 @@ pub(super) fn account_link(params: &Value) -> Option<&Value> {
 		.then_some(value)
 }
 
-pub(super) fn elicitation(request: Request) -> View {
+pub(super) fn elicitation(request: Request) -> (View, View) {
 	let params = &*request.params;
 	let meta = &params["_meta"];
 	let source = params["serverName"].as_str().unwrap_or("MCP server");
@@ -148,18 +149,21 @@ pub(super) fn elicitation(request: Request) -> View {
 						control("More options", move || expanded.set(!expanded.get_untracked()))
 							.expanded(move || Some(expanded.get())),
 					);
-					return form.child(actions).child(when(
-						move || expanded.get(),
-						move || {
-							row().children(
-								options
-									.iter()
-									.map(|(label, value)| request.choice(label, value.clone())),
-							)
-						},
-					));
+					return (
+						form,
+						view().gap(px(6.)).child(actions).child(when(
+							move || expanded.get(),
+							move || {
+								row().children(
+									options
+										.iter()
+										.map(|(label, value)| request.choice(label, value.clone())),
+								)
+							},
+						)),
+					);
 				}
-				return form.child(actions);
+				return (form, actions);
 			},
 			Ok(fields) => {
 				let mut inputs = Vec::new();
@@ -182,7 +186,7 @@ pub(super) fn elicitation(request: Request) -> View {
 			Err(message) => form = form.child(note(message)),
 		}
 	}
-	form.child(actions.child(decline).child(cancel))
+	(form, actions.child(decline).child(cancel))
 }
 
 fn verification(request: &Request) -> View {

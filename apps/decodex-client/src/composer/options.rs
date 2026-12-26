@@ -13,7 +13,7 @@ use decodex_protocol::{
 	ConversationWorkingDirectory, EntityId, InitialExecutionDefaults, InitialModelCatalogRequest,
 	InitialModelCatalogResult, ModelCatalogPurpose, PermissionMode, ServiceTier, WireText,
 };
-use nsh_base::{SliderValue, slider};
+use nsh_base::SliderValue;
 use nsh_core::prelude::{
 	AccessibilityRole, Accessible, FluentBuilder, Interactive, IntoElement, IntoReactive, Memo,
 	ParentElement, SharedString, Signal, Styled, View, computed, dynamic, effect, font_scale,
@@ -85,11 +85,21 @@ impl CatalogRefresh {
 
 #[derive(Clone, Default, PartialEq)]
 struct Catalog {
+	observed: bool,
 	initial: bool,
 	provider_refusal: Option<AgentModelSettingsResult>,
 	memory_enabled: Option<bool>,
 	models: Vec<AgentModelDto>,
 	settings: InitialExecutionDefaults,
+}
+
+impl Catalog {
+	fn needs_initial_retry(&self) -> bool {
+		// During handoff the model list can arrive before the new thread's settings.
+		// A new draft with no configured default is a valid choice, however.
+		self.provider_refusal.is_none()
+			&& (self.models.is_empty() || (!self.initial && self.settings.model.is_none()))
+	}
 }
 
 #[derive(Clone, PartialEq)]
@@ -187,6 +197,7 @@ pub(super) fn observe(client: Client) {
 		let (Some(profile), Some(selected)) = (client.profile.get(), selected) else { return };
 
 		spawn(async move {
+			let mut retry_initial_read = true;
 			loop {
 				let source = selected.clone();
 				let service = AgentClient::new(profile.clone());
@@ -214,13 +225,21 @@ pub(super) fn observe(client: Client) {
 					}
 					continue;
 				}
-				let mut catalog = result.unwrap_or_default();
+				let mut catalog =
+					result.unwrap_or_else(|| Catalog { observed: true, ..Default::default() });
+				if retry_initial_read && catalog.needs_initial_retry() {
+					retry_initial_read = false;
+					timer(Duration::from_millis(300)).await;
+					continue;
+				}
+				retry_initial_read = false;
 				if catalog.settings.model.is_none() {
 					catalog.settings = state.catalog.get().settings.clone();
 				}
-				let available = !catalog.models.is_empty() && catalog.provider_refusal.is_none();
+				let refused = catalog.provider_refusal.is_some();
+				let available = !catalog.models.is_empty() && !refused;
 				state.catalog.set(Rc::new(catalog));
-				if !available && client.composer.menu.get() == Some(Menu::Model) {
+				if !available && refused && client.composer.menu.get() == Some(Menu::Model) {
 					client.composer.menu.set(None);
 				}
 				if !wait_for_refresh(available).await {
@@ -358,7 +377,7 @@ async fn read_catalog(
 		(models, settings, memory_enabled)
 	};
 	models.sort_by_key(|entry| Reverse(version(entry.model.as_str())));
-	Some(Catalog { initial, provider_refusal, models, settings, memory_enabled })
+	Some(Catalog { observed: true, initial, provider_refusal, models, settings, memory_enabled })
 }
 
 pub(super) fn provider_refusal(client: Client) -> Option<AgentModelSettingsResult> {
@@ -596,7 +615,17 @@ fn model_label(client: Client) -> String {
 	selected_model(client)
 		.map(|model| model.name)
 		.or_else(|| model(client).map(|model| model.as_str().into()))
-		.unwrap_or_else(|| "-".into())
+		.unwrap_or_else(|| {
+			let catalog = client.composer.options.catalog.get();
+			if !catalog.observed {
+				"Loading models…"
+			} else if catalog.models.is_empty() {
+				"Models unavailable"
+			} else {
+				"Choose model"
+			}
+			.into()
+		})
 }
 
 pub(super) fn model_width(client: Client) -> f32 {
@@ -629,8 +658,8 @@ pub(super) fn model_button(
 		.overflow_hidden()
 		.px(px(GAP))
 		.gap(px(6.))
-		.disabled(move || !available())
-		.opacity(move || if available() { 1.0f32 } else { 0.35f32 })
+		.disabled(move || !client.composer.options.catalog.get().observed)
+		.opacity(move || if available() { 1.0f32 } else { 0.72f32 })
 		.label(move || format!("Model and reasoning: {}", model_label(client)))
 		.child(dynamic(move || {
 			if compact.get() {
@@ -684,6 +713,26 @@ pub(super) fn model_menu(
 	initial: nsh_core::prelude::ElementRef,
 ) -> impl IntoElement {
 	crate::settings::retain_controls();
+	let empty = computed(move || client.composer.options.catalog.get().models.is_empty());
+	dynamic(move || {
+		if empty.get() {
+			return view()
+				.child(note("Could not load models. Check the working folder and account."))
+				.child(crate::option_keys::OptionKeys::new(initial).attach(
+					super::choice("Retry", false),
+					true,
+					move || {
+						client.composer.menu.set(None);
+						client.composer.options.refresh_settings();
+					},
+				))
+				.into_element();
+		}
+		model_choices(client, initial).into_element()
+	})
+}
+
+fn model_choices(client: Client, initial: nsh_core::prelude::ElementRef) -> impl IntoElement {
 	let selected = computed(move || model(client));
 	scroll().max_h(move || px((window().height.0 - 90.).clamp(170., 480.))).child(
 		view()
@@ -780,7 +829,7 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 	view().child(separator()).child(line("Reasoning", label)).when(!levels.is_empty(), |group| {
 		group.child(
 			view().px(px(14.)).py(px(2.)).child(
-				slider()
+				crate::settings::slider()
 					.accessibility_label(move || Some(format!("Reasoning: {}", label()).into()))
 					.min(0.)
 					.max((levels.len() - 1) as f64)
@@ -1090,6 +1139,35 @@ mod tests {
 		AgentPermissionProfile, AgentPermissionState, EntityId, MAX_HISTORY_INLINE_BYTES,
 		ServiceTier, WireText,
 	};
+
+	#[test]
+	fn the_model_list_can_arrive_before_native_thread_settings() {
+		let model = crate::composer::creation_defaults::tests::catalog_model("example");
+		let mut catalog = super::Catalog { initial: true, ..Default::default() };
+		assert!(catalog.needs_initial_retry());
+		catalog.models.push(model.clone());
+		assert!(!catalog.needs_initial_retry());
+		catalog.initial = false;
+		assert!(catalog.needs_initial_retry());
+		catalog.settings.model = Some(model.model);
+		assert!(!catalog.needs_initial_retry());
+	}
+
+	#[test]
+	fn model_label_distinguishes_loading_failure_and_a_choice() {
+		crate::client::tests::run(|client| {
+			let state = client.composer.options;
+			assert_eq!(super::model_label(client), "Loading models…");
+			let mut catalog = super::Catalog { observed: true, ..Default::default() };
+			state.catalog.set(catalog.clone().into());
+			assert_eq!(super::model_label(client), "Models unavailable");
+			catalog
+				.models
+				.push(crate::composer::creation_defaults::tests::catalog_model("example"));
+			state.catalog.set(catalog.into());
+			assert_eq!(super::model_label(client), "Choose model");
+		});
+	}
 
 	#[test]
 	fn manual_speed_previews_the_users_supported_choice_without_the_delegated_tier() {

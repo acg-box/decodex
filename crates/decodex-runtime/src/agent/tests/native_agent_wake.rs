@@ -458,6 +458,23 @@ async fn qualify_work_result(agent: &mut AgentCoordinator) {
 		WorkState::Open,
 		"Native completion and returned Result do not complete Work"
 	);
+	let mut complete = serde_json::json!({"commandId":"accept-child","command":{
+		"operation":"complete","work_id":"held-work","expected_requirements":"r1",
+		"assessment":{"requirements_id":"r1","result_ids":["child-result"],
+		"summary":"The assigned child returned its isolated result.","limits":"Loopback only."}
+	}});
+	let check = agent.work_tool(&current, "work_manage", &complete).await.unwrap();
+	assert_eq!(check["recorded"], false);
+	assert_eq!(check["results"][0]["excerpt"], "CHILD_RESULT_READY");
+	complete["reviewId"] = check["reviewId"].clone();
+	assert_eq!(
+		agent.work_tool(&current, "work_manage", &complete).await.unwrap()["recorded"],
+		true
+	);
+	assert_eq!(
+		agent.store.work_portfolio(Some("held-work".into())).await.unwrap().works[0].state,
+		WorkState::Completed
+	);
 }
 
 async fn assert_no_duplicate_wake(

@@ -12,12 +12,18 @@ use decodex_database::{
 	AgentDispatchState, AgentWorkItem, AgentWorkKind, AgentWorkStatus, SqliteStore,
 };
 use decodex_protocol::{
-	AgentActionDto, AgentPendingEventDto, AgentRequestResult, AgentRequestText, WorkDetailResult,
+	AgentActionDto, AgentPendingEventDto, AgentRequestResult, AgentRequestText,
+	UsageEvidenceResult, UsageEvidenceScope, UsageEvidenceTotals, WorkDetailResult,
 };
 use sha2::{Digest as _, Sha256};
 
 impl Workspace {
-	pub(super) async fn add_attention(&mut self, home: &TempDir, plans: bool) -> Result<()> {
+	pub(super) async fn add_attention(
+		&mut self,
+		home: &TempDir,
+		plans: bool,
+		methods: bool,
+	) -> Result<()> {
 		let store = SqliteStore::open(&DecodexRoot::from_home(home.path())?.paths())?;
 		let folder = home.path().join("Travel");
 		std::fs::create_dir(&folder)?;
@@ -116,6 +122,10 @@ impl Workspace {
 			}
 		}
 		add_accepted_guide(&store).await?;
+		if methods {
+			add_method(&store).await?;
+			*self.snapshot.agents = store.agents().await?;
+		}
 		if plans {
 			add_plans(&store).await?;
 		}
@@ -144,6 +154,40 @@ impl Workspace {
 	pub(super) async fn route(&mut self, server: &ServerId, query: Query) -> Option<Reply> {
 		let Some(store) = &self.work else { return self.query(server, query) };
 		Some(match query {
+			Query::GetUsageEvidence { scope } => {
+				let saved = store
+					.read_usage_evidence(
+						matches!(scope, UsageEvidenceScope::Agent { .. }),
+						scope.id().as_str().into(),
+					)
+					.await
+					.ok()??;
+				Reply::UsageEvidence(UsageEvidenceResult::Available {
+					source: self.snapshot.runtime_source.clone()?,
+					scope,
+					totals: UsageEvidenceTotals {
+						turns: saved.turns,
+						token_turns: saved.token_turns,
+						duration_turns: saved.duration_turns,
+						shared_turns: saved.shared_turns,
+						unattributed_turns: saved.unattributed_turns,
+						input_tokens: saved.input_tokens,
+						output_tokens: saved.output_tokens,
+						duration_ms: saved.duration_ms,
+					},
+					sources: vec![],
+					sources_truncated: saved.turns != 0,
+				})
+			},
+			Query::ListWorkMethods { owner_id, project_id } => Reply::WorkMethods(
+				store
+					.retained_methods(
+						owner_id.as_str().into(),
+						project_id.map(|id| id.as_str().into()),
+					)
+					.await
+					.ok(),
+			),
 			Query::ListWork(q) => Reply::WorkPage(store.work_page(q).await.ok()),
 			Query::GetWorkMap(q) => Reply::WorkMap(store.work_map(q).await.ok()),
 			Query::GetWorkDetail { work_id, digest: None, offset: 0 } => {
@@ -221,6 +265,76 @@ async fn add_plans(store: &SqliteStore) -> Result<()> {
 	Ok(())
 }
 
+async fn add_method(store: &SqliteStore) -> Result<()> {
+	use decodex_core::work::{
+		FeedbackKind, MethodCheck, MethodDecision, MethodResult, ReviewPoint, WorkFeedback,
+	};
+	let today = store.work_status().await?.local_day;
+	let observation = |id: &str, finding: &str, feedback| WorkCommand::RecordFeedback {
+		entry: WorkFeedback {
+			id: id.into(),
+			work_id: "report".into(),
+			requirements_id: "r1".into(),
+			result_id: "chart".into(),
+			observed_on: today.clone(),
+			finding: finding.into(),
+			source: Some("Lisbon harbor station log".into()),
+			feedback,
+		},
+	};
+	let plan = ReviewPoint {
+		id: "same-zone".into(),
+		work_id: "report".into(),
+		requirements_id: "r1".into(),
+		result_id: "chart".into(),
+		review_on: today.clone(),
+		expected: "Compare predicted and observed high tide in the same time zone.".into(),
+		methods: Some(Box::new(MethodCheck {
+			feedback_id: "offset".into(),
+			case_name: "Lisbon afternoon tide".into(),
+			scope: "Tide charts".into(),
+			baseline: "Read the time as printed. High tide at 15:10.".into(),
+			proposed: "Convert station time to local time before comparison. High tide at 16:10."
+				.into(),
+		})),
+	};
+	for (id, command) in [
+		("offset", observation("offset", "The station chart used UTC.", FeedbackKind::Correction)),
+		("plan-check", WorkCommand::PlanReview { point: plan }),
+		(
+			"verified",
+			observation(
+				"verified",
+				"The gauge peaked at 16:12 local time.",
+				FeedbackKind::Methods {
+					review_id: "same-zone".into(),
+					result: MethodResult::Proposed,
+					decision: MethodDecision::Narrow {
+						scope: "Harbor stations with a published UTC offset".into(),
+					},
+				},
+			),
+		),
+	] {
+		store.apply_work_command("tides".into(), id.into(), command, true).await?;
+	}
+	store
+		.schedule_agent_wake(
+			"tides".into(),
+			"watch".into(),
+			decodex_protocol::AssistantWake {
+				id: "Tide chart review".into(),
+				instruction: "Recheck the guide when the station evidence changes.".into(),
+				authority_event_id: 0,
+				due_at_micros: Some(now() + 3_600_000_000),
+				interval_seconds: Some(3600),
+				watch_work_id: Some("report".into()),
+			},
+		)
+		.await?;
+	Ok(())
+}
+
 async fn add_accepted_guide(store: &SqliteStore) -> Result<()> {
 	let result = WorkResult {
 		id: "chart".into(),
@@ -280,7 +394,7 @@ async fn answering_from_one_project_leaves_the_other_decision_and_the_approval_i
 	std::fs::create_dir(&field)?;
 	let mut data = Workspace::new(field.display().to_string());
 	data.add_team();
-	data.add_attention(&home, true).await?;
+	data.add_attention(&home, true, false).await?;
 	let server = super::serve_workspace(profile.clone(), listener, data);
 	let desktop = async {
 		let client = AgentClient::new(profile);
@@ -375,6 +489,87 @@ async fn answering_from_one_project_leaves_the_other_decision_and_the_approval_i
 				.collect::<Vec<_>>()
 		);
 		assert_eq!(done.pending_events, before.pending_events);
+		Ok(())
+	};
+	tokio::select! {
+		error = server => error,
+		result = desktop => result,
+	}
+}
+
+#[tokio::test]
+async fn choosing_a_method_saves_only_the_new_goal_and_the_explicit_reference() -> Result<()> {
+	use decodex_protocol::{
+		AgentClient, AgentCommandResponse, AgentSnapshotResult, IdempotencyKey,
+	};
+	let (home, profile, listener) = super::workspace().await?;
+	let field = home.path().join("Field Notes");
+	std::fs::create_dir(&field)?;
+	let mut data = Workspace::new(field.display().to_string());
+	data.add_team();
+	data.add_attention(&home, false, true).await?;
+	let server = super::serve_workspace(profile.clone(), listener, data);
+	let desktop = async {
+		let client = AgentClient::new(profile);
+		let owner = EntityId::new("tides").expect("owner");
+		let project = EntityId::new("field-notes").expect("project");
+		let methods = client
+			.retained_methods(owner.clone(), Some(project.clone()))
+			.await?
+			.expect("available method choices");
+		assert_eq!(methods.len(), 1);
+		let method = &methods[0];
+		assert_eq!(method.work_id, "report");
+		assert!(method.scope.contains("UTC offset"));
+		assert!(
+			client.retained_methods(owner.clone(), None).await?.expect("no project").is_empty()
+		);
+		let AgentSnapshotResult::Available(before) = client.query().await? else {
+			panic!("snapshot")
+		};
+		let criteria = "Compare morning peaks in the station time zone.";
+		let title = "Next harbor survey";
+		let work = Work {
+			id: "survey".into(),
+			owner_agent_id: owner.as_str().into(),
+			project_id: Some(project.as_str().into()),
+			title: title.into(),
+			state: WorkState::Open,
+			requirements: WorkRequirements {
+				id: "survey-v1".into(),
+				goal: title.into(),
+				criteria: criteria.into(),
+				source: method.reference(),
+			},
+			assessment: None,
+			user_hold: false,
+			reason: None,
+			resume_condition: None,
+		};
+		let save =
+			AgentActionDto::ManageWork { agent_id: owner, command: WorkCommand::Create { work } };
+		assert!(matches!(
+			client.execute(save, IdempotencyKey::new("save-survey").expect("save")).await?,
+			AgentCommandResponse::Accepted { .. }
+		));
+		let work_id = EntityId::new("survey").expect("saved goal");
+		let detail = client.work_detail(work_id.clone()).await?;
+		let usage = client.usage_evidence(UsageEvidenceScope::Work { work_id }).await?;
+		assert!(
+			matches!(usage, UsageEvidenceResult::Available { totals, .. } if totals.turns == 0)
+		);
+		assert_eq!(detail.method_origin.as_ref(), Some(method));
+		assert_eq!(detail.works[0].requirements.criteria, criteria);
+		assert!(
+			detail.results.is_empty()
+				&& detail.feedback.is_empty()
+				&& detail.collaborations.is_empty()
+		);
+		let AgentSnapshotResult::Available(after) = client.query().await? else {
+			panic!("updated snapshot")
+		};
+		assert_eq!(after.pending_events, before.pending_events);
+		assert_eq!(after.work_status.revision, before.work_status.revision + 1);
 		Ok(())
 	};
 	tokio::select! {

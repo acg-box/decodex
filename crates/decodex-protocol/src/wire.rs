@@ -2505,6 +2505,13 @@ pub enum QueryPayload {
 	},
 	/// List Work for the connected local user. The request cannot select the viewer.
 	ListWork(crate::work::WorkQuery),
+	/// Methods retained by the local user for a new goal in this exact scope.
+	ListWorkMethods {
+		/// Selected owner.
+		owner_id: EntityId,
+		/// No project selects unprojected Work only.
+		project_id: Option<EntityId>,
+	},
 	/// Read the user's Work headers and links for one local view.
 	GetWorkMap(crate::work::WorkMapQuery),
 	/// Read one saved Work without invoking a model or replaying an action.
@@ -3343,6 +3350,8 @@ pub enum QueryResultPayload {
 	PrivateReviewDetails(PrivateReviewDetailsResult),
 	/// An authorized Work list, or no page if the query is unavailable.
 	WorkPage(Option<crate::work::WorkPage>),
+	/// Recent approved methods for the selected owner and project.
+	WorkMethods(Option<Vec<crate::work::RetainedMethod>>),
 	/// A local page of Work and its dependencies, or unavailable.
 	WorkMap(Option<crate::work::WorkMap>),
 	/// One exact selected Work view page.

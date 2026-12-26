@@ -99,7 +99,7 @@ impl Node {
 		}
 		match self.status.as_str() {
 			"Running" | "Starting" => p.blue,
-			"Needs you" | "Waiting" | "Paused" => p.status_warning,
+			"Needs you" | "Waiting" | "On hold" => p.status_warning,
 			"Failed" | "Stopped" => p.status_error,
 			"Marked complete" => p.status_success,
 			_ => p.text_muted,

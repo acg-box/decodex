@@ -23,7 +23,10 @@ use nsh_core::prelude::{
 };
 use serde_json::Value;
 
-use crate::Client;
+use crate::{
+	Client,
+	settings::{self, ink, tint},
+};
 
 const COMMAND: &str = "item/commandExecution/requestApproval";
 const FILE: &str = "item/fileChange/requestApproval";
@@ -34,7 +37,7 @@ const MCP: &str = "mcpServer/elicitation/request";
 pub(crate) use timeout::Timers;
 
 #[derive(Clone, PartialEq)]
-struct Pending {
+pub(crate) struct Pending {
 	event: AgentPendingEventDto,
 	profile: ClientProfile,
 	source: Option<EntityId>,
@@ -42,7 +45,7 @@ struct Pending {
 	turn: Option<String>,
 }
 
-fn selected_request(client: Client) -> Option<Pending> {
+pub(crate) fn selected_request(client: Client) -> Option<Pending> {
 	if !client.connected.get() {
 		return None;
 	}
@@ -98,62 +101,61 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 		}
 	});
 
-	view()
-		.child(when(
-			move || pending.get().is_none() && question.get().is_none(),
-			move || reviews::panel(client),
-		))
-		.child(dynamic(move || {
-			let Some(target) = pending.get() else {
-				return view().when(question.get().is_none(), |v| {
-					v.when_some(client.confirmed_request.get(), |v, (_, message)| {
+	when(
+		move || pending.get().is_none() && question.get().is_none(),
+		move || {
+			view()
+				.child(reviews::panel(client))
+				.child(dynamic(move || {
+					view().when_some(client.confirmed_request.get(), |v, (_, message)| {
 						v.child(note(message).mx(px(16.)).mb(px(6.)))
 					})
-					.child(recovery::paused(client))
-				});
-			};
-			let event = target.event.id;
-			let Some((_, details)) = client.request.get().filter(|(id, _)| *id == event) else {
-				return surface(note("Loading the request…"));
-			};
-			let retry = || {
-				surface(
-					row()
-						.child(note("Request details are unavailable."))
-						.child(control("Retry", move || refresh(client, event))),
-				)
-			};
-			if !matches_event(&target.event, &details) {
-				return retry();
-			}
-			let AgentRequestResult::Available { method, request_json, .. } = &*details else {
-				return retry();
-			};
-			let Ok(params @ Value::Object(_)) = serde_json::from_str(request_json.as_str()) else {
-				return retry();
-			};
-			let sent = signal(false);
-			let form = Request {
-				client,
-				target,
-				details: Rc::clone(&details),
-				params: Rc::new(params),
-				sent,
-			};
-			let body = match method.as_str() {
-				QUESTION => forms::questions(form),
-				MCP => forms::elicitation(form),
-				_ => approvals::panel(form, method),
-			};
-			surface(view().gap(px(8.)).child(body).child(when(
-				move || sent.get() && !client.busy.get(),
-				move || {
-					row()
-						.child(note("Check that this request is still open before replying again."))
-						.child(control("Check request", move || refresh(client, event)))
-				},
-			)))
-		}))
+				}))
+				.child(recovery::paused(client))
+		},
+	)
+}
+
+pub(crate) fn interaction(client: Client, target: Pending) -> View {
+	let event = target.event.id;
+	let Some((_, details)) = client.request.get().filter(|(id, _)| *id == event) else {
+		return view().child(note("Loading the request…"));
+	};
+	let retry = || {
+		row()
+			.child(note("Request details are unavailable."))
+			.child(control("Retry", move || refresh(client, event)))
+	};
+	if !matches_event(&target.event, &details) {
+		return retry();
+	}
+	let AgentRequestResult::Available { method, request_json, .. } = &*details else {
+		return retry();
+	};
+	let Ok(params @ Value::Object(_)) = serde_json::from_str(request_json.as_str()) else {
+		return retry();
+	};
+	let sent = signal(false);
+	let form =
+		Request { client, target, details: Rc::clone(&details), params: Rc::new(params), sent };
+	let panel = if method == COMMAND {
+		approvals::command(form)
+	} else {
+		let (body, actions) = match method.as_str() {
+			QUESTION => forms::questions(form),
+			MCP => forms::elicitation(form),
+			_ => approvals::panel(&form, method),
+		};
+		request_surface(body, actions)
+	};
+	panel.child(when(
+		move || sent.get() && !client.busy.get(),
+		move || {
+			row()
+				.child(note("Check that this request is still open before replying again."))
+				.child(control("Check request", move || refresh(client, event)))
+		},
+	))
 }
 
 fn refresh(client: Client, event: i64) {
@@ -187,10 +189,19 @@ impl Request {
 		label: &'static str,
 		response: impl Fn() -> Result<Value, String> + 'static,
 	) -> ButtonElement {
+		self.respond(label, false, response)
+	}
+
+	fn respond(
+		&self,
+		label: &'static str,
+		primary: bool,
+		response: impl Fn() -> Result<Value, String> + 'static,
+	) -> ButtonElement {
 		let request = self.clone();
 		let busy = self.client.busy;
 		let sent = self.sent;
-		control(label, move || {
+		styled_control(label, primary, move || {
 			if !request.current() {
 				return;
 			}
@@ -264,27 +275,20 @@ fn answer(
 	Ok(AgentActionDto::Respond { work_id, event_id, response_json })
 }
 
-fn ink() -> u32 {
-	if crate::dark() { 0xeeeaf0 } else { 0x26232c }
-}
-
-fn tint() -> u32 {
-	if crate::dark() { 0xffffff14 } else { 0x2619300e }
-}
-
 fn row() -> View {
 	view().flex_row().flex_wrap().items_center().gap(px(6.))
 }
 
 fn surface(content: impl IntoElement) -> View {
-	view()
-		.mx(px(14.))
-		.mb(px(6.))
-		.min_h(px(0.))
-		.rounded(px(12.))
-		.border_1()
-		.border_color(rgba(tint()))
-		.child(scroll().max_h(px(280.)).child(view().p(px(12.)).child(content)))
+	frame(scroll().max_h(px(280.)).child(view().p(px(12.)).child(content)))
+}
+
+fn request_surface(body: View, actions: View) -> View {
+	view().gap(px(8.)).child(scroll().max_h(px(212.)).child(body)).child(actions.flex_none())
+}
+
+fn frame(content: impl IntoElement) -> View {
+	view().mx(px(14.)).mb(px(6.)).min_h(px(0.)).rounded(px(14.)).bg(|| rgba(tint())).child(content)
 }
 
 fn copy(value: impl Into<String>) -> Text {
@@ -300,21 +304,46 @@ fn note(value: impl Into<String>) -> Text {
 }
 
 fn control(label: impl Into<String>, press: impl Fn() + 'static) -> ButtonElement {
+	styled_control(label, false, press)
+}
+
+fn styled_control(
+	label: impl Into<String>,
+	primary: bool,
+	press: impl Fn() + 'static,
+) -> ButtonElement {
 	let label = label.into();
 	button()
 		.accessibility_label(label.clone())
 		.cursor_pointer()
-		.rounded(px(7.))
-		.min_h(px(28.))
-		.px(px(10.))
+		.rounded(px(15.))
+		.min_h(px(30.))
+		.px(px(12.))
 		.py(px(4.))
 		.justify_center()
-		.bg(rgba(tint()))
-		.hover(|s| s.bg(rgba(0xe49a7030)))
-		.focus_visible(|s| s.bg(rgba(0xe49a704d)))
-		.active(|s| s.bg(rgba(0xe49a7059)))
+		.items_center()
+		.bg(move || if primary { rgb(ink()) } else { rgba(tint()) })
+		.hover(move |s| {
+			s.bg(move || {
+				if primary {
+					rgb(settings::palette().text_body)
+				} else {
+					rgba(settings::palette().pressed_fill())
+				}
+			})
+		})
+		.border_1()
+		.border_color(rgba(0))
+		.focus_visible(|s| s.border_color(|| rgb(settings::accent())))
+		.active(|s| s.opacity(0.75))
+		.disabled_style(|s| s.opacity(0.5))
 		.on_press(press)
-		.child(copy(label))
+		.child(
+			copy(label)
+				.text_size(px(12.5))
+				.font_weight(FontWeight::MEDIUM)
+				.text_color(move || rgb(if primary { settings::canvas() } else { ink() })),
+		)
 }
 
 fn field(title: &str, answer: Signal<String>, secret: bool) -> Input {

@@ -54,6 +54,7 @@ pub(super) struct Metrics {
 	pub duration_ms: Option<u64>,
 	pub usage: Option<AgentTurnUsageDto>,
 	pub timing: Option<AgentTurnTimingDto>,
+	pub work_links: Vec<decodex_protocol::work::WorkTurnLink>,
 	pub status: Option<String>,
 }
 
@@ -76,7 +77,7 @@ pub(super) struct Item {
 fn native_kind(kind: &str, phase: Option<&str>, has_activity: bool) -> Kind {
 	match kind {
 		"userMessage" => Kind::User,
-		"agentInput" => Kind::Task,
+		"agentInput" | "workAssignment" => Kind::Task,
 		"agentMessage" if phase == Some("commentary") => Kind::Comment,
 		"agentMessage" => Kind::Answer,
 		"plan" => Kind::Plan,
@@ -141,6 +142,8 @@ impl Item {
 		}
 		if role == Kind::Notice {
 			item.label.clone_from(kind);
+		} else if kind == "workAssignment" {
+			item.label = "Work".into();
 		} else if kind == "sleep" {
 			item.label = "Wait".into();
 		}
@@ -162,7 +165,7 @@ impl Item {
 		};
 		let kind = match entry.kind.as_str() {
 			"user" | "unsent_input" => Kind::User,
-			"instruction" => Kind::Task,
+			"instruction" | "work_assignment" => Kind::Task,
 			"assistant" | "partial_answer" => Kind::Answer,
 			"partial_plan" => Kind::Plan,
 			_ if entry.activity.is_some() => Kind::Tool,
@@ -178,6 +181,7 @@ impl Item {
 					..Metrics::default()
 				}));
 			},
+			"work_assignment" => item.label = "Work queued".into(),
 			"capacity_retry_pending" => item.label = "Automatic retry".into(),
 			"partial_answer" => item.label = "Unfinished response".into(),
 			"partial_plan" => item.label = "Unfinished plan".into(),
@@ -305,6 +309,7 @@ impl Native {
 					duration_ms,
 					usage,
 					timing,
+					work_links,
 					error,
 					..
 				} => {
@@ -326,6 +331,7 @@ impl Native {
 								duration_ms: *duration_ms,
 								usage: usage.clone(),
 								timing: timing.clone(),
+								work_links: work_links.clone(),
 								status: status.clone(),
 							},
 							error: error.as_ref().map(|e| e.message.clone()),
@@ -372,8 +378,8 @@ impl Native {
 	}
 
 	fn sections(&self) -> HashMap<Turn, Section> {
-		// An input-free worker wake belongs to the same response. A new prompt, a scheduled
-		// delivery or a voice handoff starts a new one. Late items retain their original owner.
+		// An input-free worker wake belongs to the same response. A user prompt, a scheduled
+		// delivery or a Work receipt has its own answer and actions. Late items retain their owner.
 		let mut current: Option<Turn> = None;
 		let mut owners = HashMap::<Turn, Turn>::new();
 		let mut sections = HashMap::<Turn, Section>::new();
@@ -392,8 +398,10 @@ impl Native {
 				if input
 					|| failed
 					|| self.scheduled.contains(turn)
-					|| current.as_ref().is_none_or(|t| t.thread != turn.thread)
-				{
+					|| !outcome.metrics.work_links.is_empty()
+					|| current.as_ref().is_none_or(|t| {
+						t.thread != turn.thread || !self.outcomes[t].metrics.work_links.is_empty()
+					}) {
 					current = Some(turn.clone());
 				}
 				current.get_or_insert_with(|| turn.clone()).clone()

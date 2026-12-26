@@ -1,0 +1,276 @@
+use super::*;
+use crate::EnqueueAgentEvent;
+use decodex_core::work::{FeedbackKind, WorkFeedback, WorkTurnLink};
+
+async fn begin(store: &SqliteStore, turn: &str) {
+	store.begin_agent_dispatch("sage".into()).await.unwrap();
+	store.acknowledge_agent_dispatch("sage".into(), turn.into()).await.unwrap();
+}
+
+async fn finish(store: &SqliteStore, turn: &str) {
+	store.complete_agent_turn_with_event("sage".into(),turn.into(),EnqueueAgentEvent {
+        source_event_id:serde_json::json!(["turn/completed","sage",turn]).to_string(),
+        work_item_id:"sage".into(),
+        event_kind:"agent_turn_completed".into(),
+        payload:serde_json::json!({"terminal":{"threadId":"sage","turn":{"id":turn,"status":"completed"}}}).to_string(),
+    }).await.unwrap();
+}
+
+async fn links(store: &SqliteStore, turn: &str) -> Vec<WorkTurnLink> {
+	let rows = store
+		.read_agent_turn_metrics("sage".into(), "sage".into(), vec![turn.into()])
+		.await
+		.unwrap();
+	assert_eq!(rows.len(), 1);
+	serde_json::from_str(&rows[0].work_links_json).unwrap()
+}
+
+#[tokio::test]
+async fn a_proposal_opens_the_saved_plan_and_a_dismissed_one_leaves_no_action() {
+	use decodex_core::work::PlanChoice;
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	let input = store
+		.enqueue_agent_event(EnqueueAgentEvent {
+			source_event_id: "plan-request".into(),
+			event_kind: "user_message".into(),
+			work_item_id: "sage".into(),
+			payload: serde_json::json!({"source":"user","text":"Plan the event."}).to_string(),
+		})
+		.await
+		.unwrap();
+	store.begin_agent_dispatch_with_events("sage".into(), vec![input.id]).await.unwrap();
+	store.acknowledge_agent_dispatch("sage".into(), "reply".into()).await.unwrap();
+	let mut plan = plans::example();
+	plan.source = format!("event:{}", input.id);
+	for proposal in ["one", "two"] {
+		store
+			.apply_work_command(
+				"sage".into(),
+				proposal.into(),
+				WorkCommand::ProposePlan { plan: plan.clone() },
+				false,
+			)
+			.await
+			.unwrap();
+	}
+	finish(&store, "reply").await;
+	let link = |name: &str, saved| WorkTurnLink::Plan {
+		plan_id: name.into(),
+		title: plan.title.clone(),
+		saved,
+	};
+	assert_eq!(links(&store, "reply").await, [link("one", false), link("two", false)]);
+	for (proposal, choice) in [("one", PlanChoice::Save), ("two", PlanChoice::Dismiss)] {
+		apply(
+			&store,
+			"sage",
+			&format!("decide-{proposal}"),
+			WorkCommand::ResolvePlan {
+				proposal_id: proposal.into(),
+				expected_project_id: None,
+				choice,
+			},
+		)
+		.await;
+	}
+	assert_eq!(links(&store, "reply").await, [link("one", true)]);
+}
+
+#[tokio::test]
+async fn reply_links_only_the_confirmed_delivery_and_preserves_unrelated_turns() {
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	begin(&store, "delivery").await;
+	for id in ["theatre", "hotel"] {
+		apply(&store, "sage", id, WorkCommand::Create { work: work(id, "sage") }).await;
+		let evidence = format!("{id}-result");
+		apply(
+			&store,
+			"sage",
+			&evidence,
+			WorkCommand::RecordResult { result: result(&evidence, id, "r1", "sage", None) },
+		)
+		.await;
+		let complete = WorkCommand::Complete {
+			work_id: id.into(),
+			expected_requirements: "r1".into(),
+			assessment: assessment("r1", &[&evidence]),
+		};
+		let review = store.work_delivery("sage".into(), complete.clone()).await.unwrap();
+		if id == "theatre" {
+			store
+				.accept_work_delivery(
+					"sage".into(),
+					format!("{id}-accepted"),
+					complete,
+					review.version,
+				)
+				.await
+				.unwrap();
+		}
+	}
+	finish(&store, "delivery").await;
+	begin(&store, "delivery2").await;
+	finish(&store, "delivery2").await;
+	assert_eq!(
+		links(&store, "delivery").await,
+		[WorkTurnLink::Delivery {
+			work_id: "theatre".into(),
+			title: "theatre".into(),
+			draft: None,
+			feedback_saved: false
+		}]
+	);
+	assert!(links(&store, "delivery2").await.is_empty());
+	assert!(
+		store
+			.read_agent_turn_metrics("iris".into(), "sage".into(), vec!["delivery".into()])
+			.await
+			.unwrap()
+			.is_empty()
+	);
+}
+
+#[tokio::test]
+async fn feedback_drafts_keep_their_original_order_and_do_not_silently_displace_each_other() {
+	let (_home, store) = feedback::delivered().await;
+	begin(&store, "reply").await;
+	let propose = |id: usize| {
+		let name = format!("observed-{id}");
+		store.propose_work_feedback(
+			"sage".into(),
+			"sage".into(),
+			"reply".into(),
+			name.clone(),
+			feedback::finding(&name, FeedbackKind::Observation),
+		)
+	};
+	for id in 0..8 {
+		propose(id).await.unwrap();
+	}
+	assert!(propose(8).await.is_err());
+	propose(1).await.unwrap();
+	finish(&store, "reply").await;
+	let cards = links(&store, "reply").await;
+	assert_eq!(cards.len(), 8);
+	let detail = store.work_portfolio(Some("venue".into())).await.unwrap();
+	assert_eq!(detail.feedback_drafts.len(), cards.len());
+	for (id, card) in cards.iter().enumerate() {
+		assert!(matches!(card, WorkTurnLink::Delivery { draft: Some(note), .. }
+				if note.id == format!("observed-{id}") && **note == detail.feedback_drafts[id]));
+	}
+}
+
+#[tokio::test]
+async fn a_reply_can_prepare_an_editable_note_but_only_the_user_can_save_feedback() {
+	let (_home, store) = feedback::delivered().await;
+	let note = feedback::finding("new-fact", FeedbackKind::Observation);
+	let propose = |entry: WorkFeedback| {
+		store.propose_work_feedback(
+			"sage".into(),
+			"sage".into(),
+			"reply".into(),
+			"propose".into(),
+			entry,
+		)
+	};
+	assert!(propose(note.clone()).await.is_err());
+	begin(&store, "reply").await;
+	for entry in [
+		WorkFeedback { result_id: "draft".into(), ..note.clone() },
+		WorkFeedback { requirements_id: "r2".into(), ..note.clone() },
+		WorkFeedback { source: None, ..note.clone() },
+		feedback::finding(
+			"review",
+			feedback::check("missing", decodex_core::work::Comparison::Met),
+		),
+	] {
+		assert!(propose(entry).await.is_err());
+	}
+	assert!(
+		store
+			.propose_work_feedback(
+				"sage".into(),
+				"sage".into(),
+				"other".into(),
+				"propose".into(),
+				note.clone()
+			)
+			.await
+			.is_err()
+	);
+	assert!(
+		store
+			.propose_work_feedback(
+				"iris".into(),
+				"sage".into(),
+				"reply".into(),
+				"propose".into(),
+				note.clone()
+			)
+			.await
+			.is_err()
+	);
+	let baseline = store.work_status().await.unwrap();
+	propose(note.clone()).await.unwrap();
+	let linked = store.work_status().await.unwrap();
+	assert!(linked.latest_reply_link > baseline.latest_reply_link);
+	assert_eq!(linked.revision, baseline.revision);
+	propose(note.clone()).await.unwrap();
+	assert_eq!(store.work_status().await.unwrap().latest_reply_link, linked.latest_reply_link);
+	let edit = WorkFeedback { finding: "First quarter growth was 12%.".into(), ..note.clone() };
+	assert!(propose(edit.clone()).await.is_err());
+	finish(&store, "reply").await;
+	assert_eq!(
+		links(&store, "reply").await,
+		[WorkTurnLink::Delivery {
+			work_id: "venue".into(),
+			title: "venue".into(),
+			feedback_saved: false,
+			draft: Some(Box::new(note.clone()))
+		}]
+	);
+	let (events, _) = store.read_agent_transcript("sage".into(), None, 30).await.unwrap();
+	assert!(events.iter().all(|e| e.event_kind != "assistant_internal_work_link"));
+	let save = WorkCommand::RecordFeedback { entry: edit.clone() };
+	assert!(
+		store
+			.apply_work_command("sage".into(), "model-save".into(), save.clone(), false)
+			.await
+			.is_err()
+	);
+	let read = || store.work_portfolio(Some("venue".into()));
+	let before = read().await.unwrap();
+	assert!(before.feedback.is_empty());
+	assert_eq!(before.feedback_drafts, [note]);
+	let list = store.work_page(Default::default()).await.unwrap();
+	let row = list.works.iter().find(|w| w.id == "venue").unwrap();
+	assert_eq!(row.draft_preview.as_deref(), Some(before.feedback_drafts[0].finding.as_str()));
+	assert_eq!(
+		row.delivery_preview.as_deref(),
+		Some(before.acceptances[0].assessment.summary.as_str())
+	);
+	let agent = store.agent_work_page("sage".into(), Default::default()).await.unwrap();
+	assert!(agent.works.iter().all(|w| w.draft_preview.is_none() && w.delivery_preview.is_none()));
+	assert!(store.work_portfolio(None).await.unwrap().feedback_drafts.is_empty());
+	let owner = store.agent_work_portfolio("sage".into(), Some("venue".into())).await.unwrap();
+	assert!(owner.feedback_drafts.is_empty());
+	apply(&store, "sage", "confirm", save).await;
+	assert_eq!(
+		links(&store, "reply").await,
+		[WorkTurnLink::Delivery {
+			work_id: "venue".into(),
+			title: "venue".into(),
+			draft: None,
+			feedback_saved: true
+		}]
+	);
+	let after = read().await.unwrap();
+	assert_eq!(after.works, before.works);
+	assert_eq!(after.feedback, [edit]);
+	assert!(after.feedback_drafts.is_empty());
+	let list = store.work_page(Default::default()).await.unwrap();
+	assert!(list.works.iter().all(|w| w.draft_preview.is_none()));
+	assert!(after.retained_methods.is_empty());
+}

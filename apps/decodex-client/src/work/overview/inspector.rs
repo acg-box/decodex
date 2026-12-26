@@ -61,7 +61,7 @@ fn section(card: &WorkCard) -> &'static str {
 		WorkNext::Assigned => "Assigned",
 		WorkNext::Saved => "Saved plans",
 		WorkNext::Blocked | WorkNext::Waiting => "Waiting",
-		WorkNext::Paused => "Paused",
+		WorkNext::Paused => "On hold",
 		WorkNext::Finished => "Finished",
 	}
 }
@@ -646,7 +646,7 @@ fn queue(
 			.children(other(client, &map, "Assigned", assigned))
 			.children(other(client, &map, "Waiting", waiting))
 			.children(other(client, &map, "Ready", ready))
-			.children(other(client, &map, "Paused", paused))
+			.children(other(client, &map, "On hold", paused))
 			.when(!saved.is_empty(), |v| {
 				v.child(
 					view()
@@ -815,6 +815,7 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 	};
 	let id = work.id.clone();
 	let owner = work.owner_agent_id.clone();
+	let title = work.title.clone();
 	let snapshot = client.snapshot.get_untracked();
 	let mut page = view()
 		.gap(px(8.))
@@ -864,7 +865,11 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 			.child(heading("What counts as done"))
 			.child(body(&work.requirements.criteria).selectable(true)),
 	)
-	.when(work.user_hold, |v| v.child(note("Paused. Running tasks can still return results.")))
+	.when(work.user_hold, |v| {
+		v.child(note(
+			"New assignments and completion are on hold. Running tasks can still return results.",
+		))
+	})
 	.children(inputs::add_input(client, work, data))
 	.child(
 		group().child(
@@ -882,18 +887,8 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 						open_work(client, id.clone());
 					},
 				))
-				.child(action("Discuss with owner", move || client.open(owner.clone())))
-				.when_some(
-					evidence::hold_action(work)
-						.filter(|_| work.user_hold || data.plan.as_ref().is_none_or(|p| p.started)),
-					|v, change| {
-						let label = if work.user_hold { "Resume Work" } else { "Pause Work" };
-						v.child(
-							action(label, move || client.action(change.clone()))
-								.disabled(move || client.busy.get()),
-						)
-					},
-				),
+				.child(action("Discuss with owner", move || client.discuss_work(&owner, &title)))
+				.when_some(evidence::hold_control(client, work, data), |v, button| v.child(button)),
 		),
 	)
 }

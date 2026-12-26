@@ -19,7 +19,14 @@ pub(super) enum Viewer<'a> {
 impl SqliteStore {
 	/// Read a local user's Work without opening any native conversations.
 	pub async fn work_page(&self, query: WorkQuery) -> Result<WorkPage, StoreError> {
-		self.run(move |c| page(c, &query, Viewer::User, None)).await
+		self.run(move |c| {
+			let tx = c.transaction().map_err(error::sqlite_error)?;
+			let mut list = page(&tx, &query, Viewer::User, None)?;
+			super::feedback::preview(&tx, &mut list.works)?;
+			tx.commit().map_err(error::sqlite_error)?;
+			Ok(list)
+		})
+		.await
 	}
 
 	/// Read headers and dependency states together, without loading any Work evidence.
@@ -109,9 +116,22 @@ impl SqliteStore {
 					|row| Ok((row.get(0)?, row.get(1)?)),
 				)
 				.map_err(error::sqlite_error)?;
+			// A proposed note is a reply link, not a Work command. Keep its watermark
+			// separate from the revision used to validate plan starts. Read one
+			// indexed tail per owner without scanning conversation payloads.
+			let latest_reply_link = tx
+				.query_row(
+					"SELECT coalesce(max((SELECT id FROM agent_inbox_events
+				  WHERE work_item_id=owners.owner_agent_id AND event_kind='assistant_internal_work_link'
+				  ORDER BY id DESC LIMIT 1)),0)
+				  FROM (SELECT DISTINCT owner_agent_id FROM works) owners",
+					[],
+					|row| row.get(0),
+				)
+				.map_err(error::sqlite_error)?;
 			let notices = if revision == 0 { Vec::new() } else { work_notices(&tx)? };
 			tx.commit().map_err(error::sqlite_error)?;
-			Ok(WorkStatus { revision, local_day, notices })
+			Ok(WorkStatus { revision, latest_reply_link, local_day, notices })
 		})
 		.await
 	}
@@ -289,7 +309,7 @@ pub(super) fn page(
     ) END,
     CASE WHEN ?2 IS NULL AND state='open' THEN EXISTS(
         SELECT 1 FROM agent_inbox_events e
-        WHERE e.source_event_id=json_array('work_assigned', evidence.id)
+        WHERE e.source_event_id IN (json_array('work_assigned', evidence.id),json_array('work_assigned', evidence.id,evidence.requirements_id))
         AND e.event_kind='followup_due' AND e.work_item_id=evidence.owner_agent_id
         AND json_extract(e.payload,'$.requirementsId')=evidence.requirements_id
         AND (e.disposition IS NULL OR length(e.delivered_turn_id)>0)
@@ -303,7 +323,7 @@ pub(super) fn page(
         ) THEN 2
         ELSE priority END,
         review_due_on,priority,
-        CASE WHEN ?7 AND priority=5 THEN (
+        CASE WHEN ?2 IS NULL AND priority=5 THEN (
             SELECT a.rowid FROM work_acceptances a
             WHERE a.work_id=evidence.id AND a.requirements_id=evidence.requirements_id
         ) END DESC,id"
@@ -321,19 +341,30 @@ pub(super) fn page(
 			plan
 		])
 		.map_err(error::sqlite_error)?;
-	collect_page(&mut rows, query)
+	collect_page(&mut rows, query, matches!(viewer, Viewer::User).then_some(c))
 }
 
-fn collect_page(rows: &mut rusqlite::Rows<'_>, query: &WorkQuery) -> Result<WorkPage, StoreError> {
+fn collect_page(
+	rows: &mut rusqlite::Rows<'_>,
+	query: &WorkQuery,
+	local: Option<&Connection>,
+) -> Result<WorkPage, StoreError> {
 	let mut page = WorkPage::default();
 	let mut started = query.after.is_none();
 	let search = query.search.trim().to_lowercase();
 	// Fold Unicode titles in Rust. SQLite's built-in lower() covers ASCII only.
 	// Stop after one extra authorized match, before loading any evidence bodies.
 	while let Some(row) = rows.next().map_err(error::sqlite_error)? {
-		let card = card(row)?;
-		if !query.filter.matches(&card) || !card.matches_search(&search) {
+		let mut card = card(row)?;
+		if !query.filter.matches(&card) {
 			continue;
+		}
+		if !card.matches_search(&search) {
+			let Some(c) = local else { continue };
+			card.search_excerpt = search_details(c, &card, &search)?;
+			if card.search_excerpt.is_none() {
+				continue;
+			}
 		}
 		if !started {
 			started = query.after.as_ref() == Some(&card.id);
@@ -349,6 +380,50 @@ fn collect_page(rows: &mut rusqlite::Rows<'_>, query: &WorkQuery) -> Result<Work
 		return Err(invalid("Work list changed. Start with the first page."));
 	}
 	Ok(page)
+}
+
+// Search only saved metadata for an explicit local query. No files or conversation
+// transcripts are opened, and an Agent cannot probe a shared goal through searches.
+fn search_details(
+	c: &Connection,
+	card: &WorkCard,
+	search: &str,
+) -> Result<Option<String>, StoreError> {
+	let mut stmt = c.prepare_cached(
+		"SELECT goal,criteria,NULL FROM work_requirements WHERE work_id=?1 AND id=?2
+		 UNION ALL SELECT NULL,NULL,json_extract(r.record_json,'$.source.path')
+		 FROM work_results r WHERE r.work_id=?1 AND (r.requirements_id=?2 OR EXISTS(
+			SELECT 1 FROM work_result_reuse u WHERE u.work_id=?1 AND u.requirements_id=?2 AND u.result_id=r.id
+		 ))"
+	).map_err(error::sqlite_error)?;
+	let mut rows =
+		stmt.query(params![card.id, card.requirements_id]).map_err(error::sqlite_error)?;
+	while let Some(row) = rows.next().map_err(error::sqlite_error)? {
+		for i in 0..3 {
+			let Some(raw) = row.get::<_, Option<String>>(i).map_err(error::sqlite_error)? else {
+				continue;
+			};
+			let text = if i == 2 {
+				std::path::Path::new(&raw).file_name().and_then(|s| s.to_str()).unwrap_or_default()
+			} else {
+				&raw
+			};
+			let lower = text.to_lowercase();
+			let Some(index) = lower.find(search) else { continue };
+			let start = lower.ceil_char_boundary(index.saturating_sub(54));
+			let end = lower.floor_char_boundary((index + search.len() + 78).min(lower.len()));
+			let hit = &lower[start..end];
+			// Unicode case folding can change byte offsets. Preserve the original where possible.
+			let shown = text.get(start..end).filter(|v| v.to_lowercase() == hit).unwrap_or(hit);
+			return Ok(Some(format!(
+				"{}{}{}",
+				if start == 0 { "" } else { "…" },
+				shown,
+				if end == lower.len() { "" } else { "…" }
+			)));
+		}
+	}
+	Ok(None)
 }
 
 fn excerpt(text: Option<String>) -> Option<String> {
@@ -369,6 +444,9 @@ fn card(row: &rusqlite::Row<'_>) -> Result<WorkCard, StoreError> {
 		.transpose()?;
 	let saved = plan.as_ref().is_some_and(|p| !p.started);
 	Ok(WorkCard {
+		delivery_preview: None,
+		draft_preview: None,
+		search_excerpt: None,
 		plan,
 		review_due_on: row.get(11).map_err(error::sqlite_error)?,
 		question: excerpt(row.get(10).map_err(error::sqlite_error)?),
@@ -486,7 +564,14 @@ pub(super) fn details(
 					|r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
 				)
 				.map_err(error::sqlite_error)?;
+			// The assignment grants the criteria, not the owner's earlier review.
+			if requirements.method_decision().is_some() {
+				requirements.source = "user".into();
+			}
 		}
+	}
+	if p.next.is_some() {
+		super::methods::read(c, p, actor)?;
 	}
 	requests(c, p, actor, None)?;
 	let bindings = params![selected, actor, None::<String>, PAGE_SIZE as i64 + 1];

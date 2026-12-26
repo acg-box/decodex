@@ -129,6 +129,8 @@ pub enum FeedbackKind {
 	},
 	/// A factual correction with a source.
 	Correction,
+	/// Later evidence without a prearranged comparison. It does not change the original verdict.
+	Observation,
 	/// A user preference, scoped to the selected Result.
 	Preference,
 }
@@ -160,4 +162,66 @@ pub struct WorkFeedback {
 	pub source: Option<String>,
 	/// How this evidence applies.
 	pub feedback: FeedbackKind,
+}
+
+/// A shortcut on the native reply that delivered Work or proposed a note about it.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum WorkTurnLink {
+	/// A result or a proposed note on that result.
+	Delivery {
+		/// Owned Work that the user can open.
+		work_id: String,
+		/// Title at the time of the reply.
+		title: String,
+		/// Only a user action can record an editable proposal as feedback.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		draft: Option<Box<WorkFeedback>>,
+		/// The user recorded this proposal, possibly with edits.
+		#[serde(default)]
+		feedback_saved: bool,
+	},
+	/// A proposed or saved plan, using its current review state.
+	Plan {
+		/// Stable proposal identifier.
+		plan_id: String,
+		/// Title at the time of the proposal.
+		title: String,
+		/// True after the user saves or starts the plan.
+		#[serde(default)]
+		saved: bool,
+	},
+}
+
+/// One explicit decision to try a method again. An example belongs to the old case.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetainedMethod {
+	/// Saved user decision for this exact comparison.
+	pub feedback_id: String,
+	/// Owner of both the old and proposed Work.
+	pub owner_agent_id: String,
+	/// None means unprojected Work only.
+	pub project_id: Option<String>,
+	/// Original delivery. The reference grants no access to its history.
+	pub work_id: String,
+	/// Name to show in the chooser.
+	pub title: String,
+	/// Date of the observation.
+	pub observed_on: String,
+	/// Effective scope after the user's decision.
+	pub scope: String,
+	/// The common measure for comparing both methods.
+	pub criterion: String,
+	/// Original proposal, including its old prediction. Do not use it as the new goal.
+	pub prior_example: String,
+	/// Source of the later observation.
+	pub source: String,
+}
+
+impl RetainedMethod {
+	/// Preserve the exact link in the existing requirements record.
+	pub fn reference(&self) -> String {
+		format!("feedback:{}", self.feedback_id)
+	}
 }

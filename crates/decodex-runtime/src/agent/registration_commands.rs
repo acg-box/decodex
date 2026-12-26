@@ -194,7 +194,14 @@ mod tests {
 
 		let complete = serde_json::json!({"commandId":"complete","command":{"operation":"complete","work_id":"fix","expected_requirements":"r1","assessment":{"requirements_id":"r1","result_ids":["verified"],"summary":"The test now passes.","limits":"Single test"}}});
 
-		coordinator.work_tool(&agent, "work_manage", &complete).await.unwrap();
+		let review = coordinator.work_tool(&agent, "work_manage", &complete).await.unwrap();
+		assert_eq!(review["recorded"], false);
+		assert_eq!(review["results"][0]["excerpt"], "The test passed.");
+		assert!(review["reviewId"].is_string());
+		let mut confirmed = complete;
+		confirmed["reviewId"] = review["reviewId"].clone();
+		let saved = coordinator.work_tool(&agent, "work_manage", &confirmed).await.unwrap();
+		assert_eq!(saved["recorded"], true);
 
 		assert_eq!(
 			store.work_portfolio(Some("fix".into())).await.unwrap().works[0].state,

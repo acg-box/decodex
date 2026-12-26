@@ -40,6 +40,88 @@ pub(crate) async fn enrich(
 	.await
 }
 
+async fn work_labels(
+	store: &SqliteStore,
+	work: &str,
+	thread: &str,
+	contents: &mut [&mut AgentTimelineContent],
+) -> Result<(), StoreError> {
+	// A native activity has a path but no task text. Match only our own recorded
+	// name on this owner's exact thread and turn. Keep the original path and
+	// collaboration receipt intact, including when no assignment matches.
+	let mut agents = contents
+		.iter_mut()
+		.filter_map(|entry| {
+			let AgentTimelineContent::Item {
+				turn_id,
+				activity: Some(a),
+				collaboration: Some(call),
+				text,
+				..
+			} = &mut **entry
+			else {
+				return None;
+			};
+			if a.kind != "subAgentActivity" || !text.is_empty() || call.sender_thread_id != thread {
+				return None;
+			}
+			let name = a.detail.rsplit('/').next()?.strip_prefix("work_")?;
+			(name.len() == 32).then_some((turn_id.clone(), a.detail.as_str(), text))
+		})
+		.collect::<Vec<_>>();
+	if !agents.is_empty() {
+		let hints = store
+			.native_assignment_previews(
+				work.into(),
+				thread.into(),
+				agents.iter().map(|v| v.0.clone()).collect(),
+			)
+			.await?;
+		for (turn, path, text) in agents.drain(..) {
+			if let Some((_, _, instruction)) = hints
+				.iter()
+				.find(|(t, n, _)| *t == turn && path.rsplit('/').next() == Some(n.as_str()))
+				&& !decodex_core::contains_credential_material(instruction)
+			{
+				*text = instruction.lines().next().unwrap_or_default().trim().to_owned();
+			}
+		}
+	}
+	// A Work assignment uses native tool output with the same name as other wakes.
+	// Preserve its authority and recover the visible goal only from a delivery receipt.
+	let mut assignments = contents
+		.iter_mut()
+		.filter_map(|item| match &mut **item {
+			AgentTimelineContent::Item { turn_id, kind, text, truncated, .. }
+				if kind == "functionCallOutput" && text.starts_with("decodex/work_wake\n") =>
+				Some((turn_id.clone(), kind, text, truncated)),
+			_ => None,
+		})
+		.collect::<Vec<_>>();
+	if !assignments.is_empty() {
+		let delivered = store
+			.assigned_work_goals(
+				work.into(),
+				thread.into(),
+				assignments.iter().map(|v| v.0.clone()).collect(),
+			)
+			.await?;
+		for (turn, kind, text, truncated) in assignments.drain(..) {
+			let goals = delivered
+				.iter()
+				.filter(|(id, _)| id == &turn)
+				.map(|(_, s)| s.as_str())
+				.collect::<Vec<_>>();
+			if !goals.is_empty() {
+				*kind = "workAssignment".into();
+				(*text, *truncated) = super::visible_text(&goals.join("\n"));
+			}
+		}
+	}
+
+	Ok(())
+}
+
 pub(crate) async fn enrich_contents<'a>(
 	store: &SqliteStore,
 	work: &str,
@@ -47,6 +129,7 @@ pub(crate) async fn enrich_contents<'a>(
 	contents: impl Iterator<Item = &'a mut AgentTimelineContent>,
 ) -> Result<(), StoreError> {
 	let mut contents = contents.collect::<Vec<_>>();
+	work_labels(store, work, thread, &mut contents).await?;
 	let items = contents
 		.iter()
 		.filter_map(|entry| match &**entry {
@@ -96,19 +179,20 @@ pub(crate) async fn enrich_contents<'a>(
 			turn_id,
 			completed: true,
 			usage_summary,
+			work_links,
 			usage,
 			timing,
 			..
 		} = &mut **entry
 		{
-			*timing = saved
-				.iter()
-				.find(|saved| &saved.turn_id == turn_id)
+			let receipt = saved.iter().find(|saved| &saved.turn_id == turn_id);
+			*work_links = receipt
+				.and_then(|r| serde_json::from_str(&r.work_links_json).ok())
+				.unwrap_or_default();
+			*timing = receipt
 				.and_then(|saved| saved.timing_json.as_deref())
 				.and_then(|value| serde_json::from_str::<AgentTurnTimingDto>(value).ok());
-			*usage = saved
-				.iter()
-				.find(|saved| &saved.turn_id == turn_id)
+			*usage = receipt
 				.and_then(|saved| saved.usage_json.as_deref())
 				.and_then(|value| serde_json::from_str::<AgentTurnUsageDto>(value).ok())
 				.filter(|u| {
@@ -118,10 +202,7 @@ pub(crate) async fn enrich_contents<'a>(
 			if let Some(usage) = usage {
 				enrich_usage_details(
 					usage.details.get_or_insert_default(),
-					saved
-						.iter()
-						.find(|saved| &saved.turn_id == turn_id)
-						.and_then(|saved| saved.observation_json.as_deref()),
+					receipt.and_then(|saved| saved.observation_json.as_deref()),
 					responses
 						.iter()
 						.find(|row| &row.turn_id == turn_id)
@@ -129,7 +210,7 @@ pub(crate) async fn enrich_contents<'a>(
 				);
 			}
 
-			let tokens = saved.iter().find(|saved| &saved.turn_id == turn_id).and_then(summary);
+			let tokens = receipt.and_then(summary);
 			let response = response_summary(&responses, turn_id);
 			let parts = [tokens, response].into_iter().flatten().collect::<Vec<_>>();
 
@@ -306,6 +387,7 @@ mod tests {
 		let mut saved = decodex_database::AgentTurnMetrics {
 			turn_id: "turn".into(),
 			timing_json: None,
+            work_links_json: "[]".into(),
 			usage_json: Some(serde_json::json!({"input_tokens":240,"output_tokens":60}).to_string()),
 			observation_json: Some(
 				serde_json::json!({"last":counts,"total":{"totalTokens":900,"inputTokens":700,"cachedInputTokens":200,"cacheWriteInputTokens":20,"outputTokens":200,"reasoningOutputTokens":100},"modelContextWindow":128_000}).to_string(),

@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T15:24:29.467Z
+    at: 2026-12-26T07:17:52.111Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -89,14 +89,16 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/tests.rs
   - id: openwiki-source-cfabe04ed4c32f00297645db
     resource: repo://apps/decodex-client/src/timeline/transition.rs
+  - id: openwiki-source-7c62754dd8954a85c75c4d47
+    resource: repo://apps/decodex-client/src/work/evidence.rs
+  - id: openwiki-source-e4a47fe3dc5e0a337002a867
+    resource: repo://apps/decodex-client/src/work/feedback.rs
   - id: openwiki-source-28aeae6362f62ed0a6720dbe
     resource: repo://apps/decodex-client/src/work/files.rs
   - id: openwiki-source-86484951f673922b6bf72d8a
     resource: repo://apps/decodex-client/src/work/overview/inspector.rs
   - id: openwiki-source-b59e4a51bfdde4d4c126a55a
     resource: repo://apps/decodex-client/src/work/viewer.rs
-  - id: openwiki-source-d569fad38b6d7da93f10dc87
-    resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-05eed4188305f36a07538b31
     resource: repo://crates/decodex-codex/src/app_server_client/provider_recovery.rs
   - id: openwiki-source-787f8ad27b8519fbed2bd039
@@ -127,11 +129,13 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/timeline/media.rs
   - id: openwiki-source-74145d84eb83d80ec3062595
     resource: repo://crates/decodex-runtime/src/agent/timeline/metrics.rs
+  - id: openwiki-source-a6440a3d3a3c3121fd4c553f
+    resource: repo://database/src/agent_output.rs
   - id: openwiki-source-82bb214209944301d2efacfb
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-25T15:24:29.467Z" }
+generated: { by: "codex", at: "2026-12-26T07:17:52.111Z" }
 ---
 
 # Conversation presentation and motion
@@ -142,9 +146,13 @@ Use the same conversation to check live output and saved history. The macOS clie
 
 A native item belongs to a thread and turn. The client uses its identity to reconcile partial and saved items. The runtime collects public reasoning summary parts per item. A completed summary replaces its partial parts. The answer stays in the same selectable view while Markdown arrives. The reveal follows frame time and adapts to irregular output. Corrections replace the affected text without replaying the full answer.
 
+A user assignment appears as **Work queued** while it waits for a conversation. A delivery receipt links the full request to the matching owner, conversation and turn. A short title can omit task requirements, so the conversation shows the assigned goal. An automatic check does not become a user message. Keep a reply with Work controls separate from a later wake so the reader can still open its plan, result or feedback. Read the current action from the receipt and keep the original answer unchanged.
+
 ## Progressive disclosure
 
 During a turn, read progress in order. A single tool action shows its operation. Adjacent operations can share a row. A command group can show command text from the activity record. Open it to inspect the individual actions, status, duration and retained output. A separate intervening item breaks the group. Only a matching adjacent wait belongs with a collaboration event.
+
+For a Work subagent, show the first sentence of the recorded assignment when the dispatch matches the owner, conversation, turn and native task name. To inspect the full assignment, open **Details** on the Work record. Hide the generated task identifier in the heading. A start or finish event records a notification. Its duration does not measure the subagent's work.
 
 Choose **Show in conversation** to read an item in the surrounding turn. **Jump to this item** opens the enclosing steps and moves to the item in the full conversation. The list leaves room for the button that jumps to the latest message. **Return to conversation** goes back to the previous reading position. For a completed subagent, **Latest reply** shows the latest available answer. A compact activity record can omit the sent message. A later reply cannot recover it.
 
@@ -210,7 +218,7 @@ The NSH text view renders raw HTML literally. It does not fetch remote images. A
 
 ## Open a local file
 
-Choose a local link in a reply or confirm a file reference in Work. The client reads UTF-8 Markdown and plain text in the workspace up to 2 MiB. A recorded digest must match. A missing file can be restored and retried. Use **Show in Finder** for an unsupported document. Press Escape or the backdrop to return to the conversation. Local media can open in an approved viewer after checks for file type, identity, alias and volume.
+Choose a local link in a reply or select **Read in Decodex** on a verified Work file. The workspace reader checks the recorded digest before it shows the text. It accepts UTF-8 Markdown and plain text up to 2 MiB. If a file is missing, restore it and try again. Close the document or press Escape to return. Unverified Work references and external viewers require a separate confirmation. Use **Show in Finder** to locate a file.
 
 ## Generated image attachments
 

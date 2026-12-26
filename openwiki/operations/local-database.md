@@ -5,7 +5,7 @@ description: "Current-only SQLite initialization, account routing and durable cr
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T06:17:47.811Z
+    at: 2026-12-26T07:20:58.751Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -79,13 +79,15 @@ sources:
     resource: repo://database/src/works/overview.rs
   - id: openwiki-source-ef655db470795fec43774e80
     resource: repo://database/src/works/plans.rs
+  - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
+    resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-960cb6b925f1fa45c737a735
     resource: repo://scripts/macos/verify_decodex_bundle_contracts.py
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
   - id: openwiki-source-28becc536beea9fc004582e0
     resource: repo://tests/scripts/test_prepare_work_store.py
-generated: { by: "codex", at: "2026-12-24T18:41:53.659Z" }
+generated: { by: "codex", at: "2026-12-26T07:20:58.751Z" }
 ---
 
 # Local database operations
@@ -191,11 +193,17 @@ belongs to one persistent Agent and appears on that Agent's `scheduled_wakes`.
 The serialized `AssistantWake` contract reuses the shared `AgentWake` type; existing
 personal duties retain their namespace and behavior.
 
-A due check queues the stable `followup_due` occurrence and advances its definition
-in one transaction. Recurrence advances from the selected due time to the next
+For an ordinary duty, the local service queues a stable `followup_due` occurrence
+and advances its definition
+in one transaction. An independent Agent advances from the selected due time to the next
 future interval, so a late service tick retains UTC cadence and coalesces missed
 intervals. An exact repeated save key keeps the existing receipt and cannot
 restore an earlier occurrence. Different content with that key conflicts.
+
+For a change check, compare the owner's current Work with its saved baseline.
+If it is unchanged, advance only the cursor. If it changes, update the baseline
+and queue a check unless one is already waiting for dispatch. Keep any check
+already in progress. A quiet check must not replace a delivery receipt.
 
 A service restart reads the same definitions and occurrence receipts. Cancellation
 removes one future duty without interrupting admitted execution. Native Agent

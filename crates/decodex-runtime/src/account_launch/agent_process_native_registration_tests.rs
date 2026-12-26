@@ -174,13 +174,55 @@ async fn native_turn(session: &NativeSession, thread: &str, turn: &str) -> Value
 		.clone()
 }
 
+// Read the actual MCP result sent to the provider. The confirmation must fit in the same
+// native turn and must never be constructed from service state or a predetermined token.
+fn review_output(v: &Value) -> Option<Value> {
+	match v {
+		Value::Object(obj) if obj.contains_key("reviewId") => Some(v.clone()),
+		Value::Object(obj) => obj.values().find_map(review_output),
+		Value::Array(items) => items.iter().find_map(review_output),
+		Value::String(s) if s.trim_start().starts_with(['{', '[']) =>
+			serde_json::from_str(s).ok().as_ref().and_then(review_output),
+		_ => None,
+	}
+}
+
+fn confirm_review(request: &Value, mut call: Value) -> Value {
+	let output = request["input"]
+		.as_array()
+		.expect("native model input")
+		.iter()
+		.rev()
+		.find(|i| i["type"] == "function_call_output" && i["call_id"] == "complete-review")
+		.expect("delivery preview");
+	let preview =
+		review_output(&output["output"]).expect("the model must receive the actual review");
+	assert_eq!(preview["recorded"], false);
+	assert_eq!(preview["criteria"], "Return one finding");
+	assert_eq!(
+		preview["results"][0]["excerpt"],
+		"The historical user turn is still readable from the registered conversation."
+	);
+	let arguments = call["arguments"].as_str().expect("native tool arguments");
+	let mut arguments: Value = serde_json::from_str(arguments).expect("valid tool arguments");
+	arguments["reviewId"] = preview["reviewId"].clone();
+	call["arguments"] = Value::String(arguments.to_string());
+	call
+}
+
 async fn setup() -> (TempDir, NativeSession, ModelOutput, ModelRequests, JoinHandle<()>) {
 	let next = ModelOutput::default();
 	let output = next.clone();
 	let requests = ModelRequests::default();
+	let observed = requests.clone();
 	let (home, original, _, _, backend) =
 		project_work::setup_with_requests(Some(requests.clone()), move |serial| {
-			output.lock().expect("scripted provider responses").pop_front().unwrap_or_else(|| {
+			let call = output.lock().expect("scripted provider responses").pop_front();
+			if let Some(next) = call.as_ref().filter(|c| c["call_id"] == "confirm-review") {
+				let captured = observed.lock().expect("captured provider requests");
+				return confirm_review(captured.last().expect("current request"), next.clone());
+			}
+			call.unwrap_or_else(|| {
 				serde_json::json!({"type":"message","role":"assistant",
 			"id":format!("answer-{serial}"),"content":[{"type":"output_text","text":"Fixture complete"}]})
 			})
@@ -512,15 +554,21 @@ async fn complete_registered_work(
 		),
 	] {
 		agent.enqueue_user_message(actor, id, message).await.expect("queue work command");
-		next.lock().expect("scripted provider responses").push_back(work_call(
-			id,
-			serde_json::to_value(command).expect("serialize work command"),
-			MCP,
-		));
+		let mut call =
+			work_call(id, serde_json::to_value(command).expect("serialize work command"), MCP);
+		next.lock().expect("scripted provider responses").push_back(call.clone());
+		if id == "complete-review" {
+			call["call_id"] = "confirm-review".into();
+			next.lock().expect("scripted provider responses").push_back(call);
+		}
 
 		let turn = deliver(agent, session, store, actor, thread).await;
 
-		assert_mcp_call(turn["items"].as_array().expect("work turn items"), id);
+		let items = turn["items"].as_array().expect("work turn items");
+		assert_mcp_call(items, id);
+		if id == "complete-review" {
+			assert_mcp_call(items, "confirm-review");
+		}
 	}
 
 	(result, assessment)
@@ -566,6 +614,106 @@ async fn deliver(
 	project_work::finish(session, agent, thread).await;
 
 	native_turn(session, thread, &turn).await
+}
+
+#[tokio::test]
+#[ignore = "requires DECODEX_TEST_CODEX_BINARY; native Assistant scheduling and loopback provider"]
+async fn installed_assistant_checks_for_local_changes_before_spending_a_turn() {
+	use decodex_core::work::Material;
+	use serde_json::json;
+	use std::time::{SystemTime, UNIX_EPOCH};
+
+	const MINUTE: i64 = 60_000_000;
+	let (home, mut session, next, requests, backend) = setup().await;
+	time::timeout(Duration::from_secs(60), async {
+		let root = DecodexRoot::new(home.path().canonicalize().expect("home").join("state"))
+			.expect("test root");
+		let store = SqliteStore::open(&root.paths()).expect("store");
+		let mut agent = coordinator(&store, &session, home.path());
+		let name = "research";
+		store
+			.create_assistant(AgentCoordinator::new_conversation_work(name).expect("Assistant"))
+			.await
+			.expect("create Assistant");
+		agent
+			.enqueue_user_message(
+				name,
+				"start",
+				"Track attendance. Every minute, check the saved Work and update only if it changed.",
+			)
+			.await
+			.expect("request change checks");
+		let decision = store
+			.list_undelivered_agent_events(10)
+			.await
+			.expect("events")
+			.into_iter()
+			.find(|e| e.event_kind == "user_message")
+			.expect("decision");
+		let due = i64::try_from(
+			SystemTime::now().duration_since(UNIX_EPOCH).expect("Unix time").as_micros(),
+		)
+		.expect("time fits")
+			+ MINUTE;
+		let command = json!({"commandId":"watch","command":{"operation":"schedule","wake":{
+			"id":"attendance","watch_work_id":"forecast","authority_event_id":decision.id,
+			"instruction":"Update the changed attendance forecast","due_at_micros":due,"interval_seconds":60
+		}}});
+		next.lock().expect("provider").extend([
+			create_call("forecast", name, decision.id, MCP),
+			json!({"type":"function_call","name":"assistant_manage","namespace":MCP,
+				"call_id":"watch","arguments":command.to_string()}),
+		]);
+		agent.wake_pending().await.expect("start");
+		let current = || store.get_agent_work_item(name.into());
+		let thread = current().await.expect("owner").codex_thread_id.expect("native thread");
+		project_work::finish(&mut session, &mut agent, &thread).await;
+		let state = store.assistant_state().await.expect("scheduled check");
+		assert_eq!(state.wakes.len(), 1);
+		assert_eq!(state.wakes[0].watch_work_id.as_deref(), Some("forecast"));
+		let count = || requests.lock().expect("provider requests").len();
+		let initial = count();
+		for minute in 0..3 {
+			agent.check_due_followups(due + minute * MINUTE).await.expect("check");
+			assert!(current().await.expect("owner").active_turn_id.is_none());
+		}
+		assert_eq!(count(), initial, "quiet checks must not make a provider request");
+		for id in ["morning", "evening"] {
+			let material = Material {
+				id: id.into(),
+				work_id: "forecast".into(),
+				title: "Gate count".into(),
+				reference: format!("https://example.org/count/{id}"),
+				sha256: None,
+			};
+			store
+				.apply_work_command(
+					name.into(),
+					id.into(),
+					WorkCommand::AddMaterial { material },
+					true,
+				)
+				.await
+				.expect("new counts");
+		}
+		agent.check_due_followups(due + 3 * MINUTE).await.expect("dispatch changed Work");
+		let active = current().await.expect("owner");
+		assert_eq!(active.codex_thread_id.as_ref(), Some(&thread));
+		assert!(active.active_turn_id.is_some());
+		project_work::finish(&mut session, &mut agent, &thread).await;
+		assert_eq!(count(), initial + 1, "both changes need one native turn");
+		let sent =
+			requests.lock().expect("requests").last().expect("wake request")["input"].to_string();
+		assert!(
+			sent.contains("Update the changed attendance forecast") && sent.contains("watchWorkId")
+		);
+		agent.check_due_followups(due + 4 * MINUTE).await.expect("no replay");
+		assert!(current().await.expect("owner").active_turn_id.is_none());
+		assert_eq!(count(), initial + 1);
+	})
+	.await
+	.expect("native schedule deadline");
+	backend.abort();
 }
 
 #[tokio::test]

@@ -75,8 +75,33 @@ pub(super) fn apply(
 			if !user {
 				return Err(works::invalid("assigning Work requires a user decision"));
 			}
+			works::plans::check_project(c, actor, work.project_id.as_deref())?;
 			create(c, actor, &work, true)?;
 			queue(c, &work)
+		},
+		WorkCommand::Start { work_id, expected_requirements } => {
+			if !user {
+				return Err(works::invalid("assigning Work requires a user decision"));
+			}
+			let w = works::owner(c, &work_id, actor, &expected_requirements)?;
+			works::active(&w)?;
+			works::plans::check_project(c, actor, w.project_id.as_deref())?;
+			if let Some(id) = w.requirements.method_decision() {
+				works::methods::check(c, actor, w.project_id.as_deref(), id)?;
+			}
+			// Reuse the exact readiness decision shown in Work, in the write transaction.
+			let page = works::overview::page(
+				c,
+				&Default::default(),
+				works::overview::Viewer::User,
+				Some(&work_id),
+			)?;
+			if !page.works.first().is_some_and(|card| {
+				card.plan.is_none() && card.next == decodex_core::work::WorkNext::Ready
+			}) {
+				return Err(works::conflict());
+			}
+			queue(c, &w)
 		},
 		WorkCommand::Revise { work_id, expected_requirements, requirements: r } =>
 			revise(c, actor, work_id, expected_requirements, r, user),
@@ -151,7 +176,8 @@ fn bind_subagent(
 
 pub(super) fn queue(c: &Transaction<'_>, work: &Work) -> Result<(), StoreError> {
 	let event = EnqueueAgentEvent {
-		source_event_id: serde_json::json!(["work_assigned", work.id]).to_string(),
+		source_event_id: serde_json::json!(["work_assigned", work.id, work.requirements.id])
+			.to_string(),
 		work_item_id: work.owner_agent_id.clone(),
 		event_kind: "followup_due".into(),
 		payload: serde_json::json!({
@@ -186,6 +212,9 @@ pub(super) fn create(
 	}
 
 	works::authority(c, actor, &work.requirements.source, user)?;
+	if let Some(id) = work.requirements.method_decision() {
+		works::methods::check(c, actor, work.project_id.as_deref(), id)?;
+	}
 
 	c.execute("INSERT INTO works(id,project_id,owner_agent_id,title,requirements_id,state) VALUES(?1,?2,?3,?4,?5,'open')",rusqlite::params![work.id,work.project_id,actor,work.title,work.requirements.id]).map_err(error::sqlite_error)?;
 
@@ -209,6 +238,9 @@ fn revise(
 	}
 
 	works::authority(c, actor, &r.source, user)?;
+	if let Some(id) = r.method_decision() {
+		works::methods::check(c, actor, w.project_id.as_deref(), id)?;
+	}
 	works::requirements(c, &work_id, &r)?;
 
 	c.execute("UPDATE agent_inbox_events SET disposition='resolved',disposition_note='Requirements changed before admission; owner must issue a current instruction',disposed_at_micros=max(created_at_micros,?2) WHERE disposition IS NULL AND delivered_turn_id IS NULL AND id IN(SELECT i.event_id FROM collaboration_instructions i JOIN collaboration_requests q ON q.id=i.request_id WHERE q.work_id=?1)",rusqlite::params![work_id,crate::unix_micros()?]).map_err(error::sqlite_error)?;
@@ -218,7 +250,7 @@ fn revise(
 }
 
 fn set_state(
-	c: &Connection,
+	c: &Transaction<'_>,
 	actor: &str,
 	command: WorkCommand,
 	user: bool,
@@ -251,6 +283,7 @@ fn set_state(
 	if state == WorkState::Cancelled {
 		works::text(reason.as_deref().unwrap_or_default(), 4_096)?;
 		collaboration::cancel_work(c, &work_id)?;
+		crate::agent_schedule::cancel_matching(c, actor, Some(&work_id), &work_id)?;
 	}
 
 	c.execute(
@@ -356,14 +389,14 @@ fn reuse_result(
 	Ok(())
 }
 
-fn complete(
+pub(super) fn check_delivery(
 	c: &Connection,
 	actor: &str,
-	work_id: String,
-	expected_requirements: String,
-	assessment: WorkAssessment,
-) -> Result<(), StoreError> {
-	let w = works::owner(c, &work_id, actor, &expected_requirements)?;
+	work_id: &str,
+	expected_requirements: &str,
+	assessment: &WorkAssessment,
+) -> Result<Work, StoreError> {
+	let w = works::owner(c, work_id, actor, expected_requirements)?;
 
 	works::active(&w)?;
 
@@ -399,6 +432,17 @@ fn complete(
 		return Err(works::invalid("assess or cancel required contributions before completion"));
 	}
 
+	Ok(w)
+}
+
+fn complete(
+	c: &Connection,
+	actor: &str,
+	work_id: String,
+	expected_requirements: String,
+	assessment: WorkAssessment,
+) -> Result<(), StoreError> {
+	check_delivery(c, actor, &work_id, &expected_requirements, &assessment)?;
 	c.execute("UPDATE works SET state='completed',reason=NULL,resume_condition=NULL,assessment_json=?2 WHERE id=?1",rusqlite::params![work_id,works::encode(&assessment)?]).map_err(error::sqlite_error)?;
 
 	Ok(())

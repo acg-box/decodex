@@ -1,8 +1,11 @@
 //! Durable Work ownership. Transactions fence requirements, requests and assessments.
+mod chat;
 mod collaboration;
 mod commands;
+pub(crate) mod delivery;
 mod feedback;
 mod inputs;
+mod methods;
 mod overview;
 mod plans;
 mod review;
@@ -75,6 +78,17 @@ impl SqliteStore {
 		command: WorkCommand,
 		user_authority: bool,
 	) -> Result<(), StoreError> {
+		self.commit_work_command(actor, command_id, command, user_authority, None).await
+	}
+
+	async fn commit_work_command(
+		&self,
+		actor: String,
+		command_id: String,
+		command: WorkCommand,
+		user_authority: bool,
+		reviewed: Option<String>,
+	) -> Result<(), StoreError> {
 		text(&command_id, 512)?;
 
 		let json = encode(&command)?;
@@ -91,31 +105,45 @@ impl SqliteStore {
 			}
 
 			let acceptance = match &command {
-                WorkCommand::Complete {work_id,expected_requirements,..}=>Some((work_id.clone(),expected_requirements.clone())),
-                _=>None,
-            };
-            let changed_work = match &command {
-				WorkCommand::SetState { work_id, .. } | WorkCommand::SetHold { work_id, .. }
-				| WorkCommand::Revise { work_id, .. }
-				| WorkCommand::Complete { work_id, .. } => Some(work_id.clone()),
+				WorkCommand::Complete { work_id, expected_requirements, .. } => {
+					if !user_authority {
+						let expected = reviewed.ok_or_else(|| {
+							invalid("Review the delivery before accepting it.")
+						})?;
+						if delivery::evidence(&tx, &actor, work_id)? != Some((expected, false)) {
+							return Err(invalid(
+								"Work changed during review. Check the current delivery again.",
+							));
+						}
+					}
+					Some((work_id.clone(), expected_requirements.clone()))
+				},
+				_ if reviewed.is_some() => return Err(conflict()),
+				_ => None,
+			};
+			let changed_work = match &command {
+				WorkCommand::SetState { work_id, expected_requirements, .. }
+				| WorkCommand::SetHold { work_id, expected_requirements, .. }
+				| WorkCommand::Revise { work_id, expected_requirements, .. }
+				| WorkCommand::Complete { work_id, expected_requirements, .. } => Some((work_id.clone(), expected_requirements.clone())),
 				_ => None,
 			};
 
 			commands::apply(&tx, &actor, &command_id, command, user_authority)?;
 
-			if let Some(work) = changed_work {
+			if let Some((work, revision)) = changed_work {
 				crate::agent::retire_stale_instructions(&tx, Some(&work), None)?;
                 tx.execute(
                     "UPDATE agent_inbox_events SET disposition='resolved',
                         disposition_note='This assignment ended or its requirements changed.',
                         disposed_at_micros=max(created_at_micros,?2)
-                     WHERE source_event_id=?1 AND event_kind='followup_due'
+                     WHERE source_event_id IN (json_array('work_assigned',?3),json_array('work_assigned',?3,?1)) AND event_kind='followup_due'
                      AND disposition IS NULL AND delivered_turn_id IS NULL
                      AND NOT EXISTS(SELECT 1 FROM works w WHERE w.id=?3
                         AND w.owner_agent_id=agent_inbox_events.work_item_id
                         AND w.state IN('open','blocked')
                         AND w.requirements_id=json_extract(agent_inbox_events.payload,'$.requirementsId'))",
-                    rusqlite::params![serde_json::json!(["work_assigned",work]).to_string(),crate::unix_micros()?,work],
+                    rusqlite::params![revision,crate::unix_micros()?,work],
                 ).map_err(error::sqlite_error)?;
 			}
 
@@ -128,6 +156,9 @@ impl SqliteStore {
                 tx.execute("INSERT INTO work_acceptances(work_id,requirements_id,command_id,by_user,accepted_at_micros)
                     VALUES(?1,?2,?3,?4,?5)",rusqlite::params![work,requirements,command_id,user_authority,crate::unix_micros()?])
                     .map_err(crate::error::sqlite_error)?;
+				if !user_authority {
+					chat::link(&tx, &actor, &work, &command_id, None)?;
+				}
             }
 			tx.commit().map_err(crate::error::sqlite_error)?;
 
