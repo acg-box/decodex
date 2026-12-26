@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T14:37:43.541Z
+    at: 2026-12-26T06:17:47.811Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs

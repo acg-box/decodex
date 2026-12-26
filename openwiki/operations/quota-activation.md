@@ -5,7 +5,7 @@ description: "Weekly quota activation"
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-23T04:09:26.741Z
+    at: 2026-12-26T06:17:47.811Z
 sources:
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs

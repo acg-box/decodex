@@ -5,12 +5,14 @@ description: "Source, native fixture, signed desktop, installation and physical 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T20:26:20.102Z
+    at: 2026-12-26T06:17:47.811Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-85bda217d74cf8d41aad24cc
+    resource: repo://apps/decodex-client/src/composer/options.rs
   - id: openwiki-source-2798b59b49af3994b760784c
     resource: repo://apps/decodex-client/src/composer/voice/native_audio_owner_tests.rs
   - id: openwiki-source-648e2b0fc142f6c5925300f0
@@ -283,7 +285,7 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-25T20:26:20.102Z" }
+generated: { by: "codex", at: "2026-12-26T06:17:47.811Z" }
 ---
 
 # Upstream integration acceptance boundaries
@@ -313,6 +315,15 @@ For native compatibility, record the upstream commit separately from the install
 
 Workflow-only maintenance uses the checkpoint and portfolio checks in `cargo +stable make test-automations`. This verifies maintenance bookkeeping and repository configuration; it does not require app, provider or upstream suites and does not qualify a different runtime. The current qualification records the executed repository checks and limits; Git retains earlier workflow receipts. Native definition readback is separate from repository validation, and neither resumes a paused schedule.
 
+## Usage and model refresh
+
+When an upstream change affects refresh behavior, use the `usage-and-model-refresh` entry in the [retained contracts](../../automations/upstream/retained-contracts.json) to find the upstream code and Decodex tests. Compare the named functions and their tests at the revision under review. Record the selected CLI separately in [qualification](../../automations/upstream/qualification.json).
+
+- For [usage](../operations/accounts-and-routing.md#usage-refresh), compare the Codex TUI thresholds and when it starts the next wait. Check both quota windows, expiry, a change of active account and a slow request. Keep the lower background rate for inactive accounts.
+- For the [model menu](../workflows/models-and-settings.md#model-catalog-and-startup), compare the native cache lifetime, notification triggers and list filters. Generate the schema from the selected CLI. Check the fallback for clients without the event. Verify that focus and timer expiry cause only one read.
+
+Run `native_catalog_change_invalidates_the_picker_without_a_turn` with `DECODEX_TEST_CODEX_BINARY` set to the selected CLI. The [fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_model_access_tests.rs) changes the reasoning options in a shared cache. A native read loads the change. The test waits for the notification and reads the new options without another HTTP catalog request or a model turn. This checks the native connection. Desktop tests cover the menu policy separately.
+
 ## Current fixed development qualification
 
 Use the [source review](../../automations/upstream/current-review.json) to find the last reviewed upstream commit. The [development lock](../../codex-runtime.lock.json) identifies the source of the selected component. Review can advance beyond that source when the changes require no repair to a retained consumer.
@@ -331,7 +342,7 @@ The [thread decoder](../../crates/decodex-codex/src/conversation.rs) accepts opt
 
 The [reviewer tests](../../crates/decodex-runtime/src/account_launch/agent_process_native_reviewer_tests.rs) switch between user approval and Guardian during a turn. The switch must leave a pending request open and preserve the default for the next turn. The tests use a local provider. They cannot verify a live enterprise account’s reviewer assignment or policy template.
 
-The [model catalog test](../../crates/decodex-runtime/src/account_launch/agent_process_native_model_access_tests.rs) restarts Codex after each catalog change. It waits for a new fetch and checks the [model list](../../crates/decodex-runtime/src/agent_capabilities.rs) and the native cache. Both must distinguish a list of known access programs, an empty list and missing metadata. An extra field beside the list does not change this check. A catalog entry does not grant access.
+The [cold restart test](../../crates/decodex-runtime/src/account_launch/agent_process_native_model_access_tests.rs) restarts Codex after each catalog change. It waits for a new fetch and checks the [model list](../../crates/decodex-runtime/src/agent_capabilities.rs) and the native cache. Both must distinguish a list of known access programs, an empty list and missing metadata. An extra field beside the list does not change this check. A catalog entry does not grant access.
 
 The Agent integrations view requests full MCP status for the loaded thread. It follows each page cursor and identifies each server by its name and environment. A connector filter would hide tools from this inventory. [MCP status reader](../../crates/decodex-codex/src/app_server_client/integrations.rs)
 
