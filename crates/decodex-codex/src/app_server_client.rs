@@ -59,7 +59,7 @@ pub use self::{
 	app_tool_exposure::{
 		AppToolExposureSettings, AppToolExposureWrite, is_app_tool_exposure_write,
 	},
-	archive::ThreadArchiveState,
+	archive::{THREAD_DELETE_TIMEOUT, ThreadArchiveState},
 	attachment_owners::{ThreadAttachmentOwner, ThreadAttachmentOwnerPage},
 	attachments::{ThreadAttachment, ThreadAttachmentAddOutcome, ThreadAttachmentAddResult},
 	context_preferences::{CONTEXT_FEATURES, NativeContextSettings, is_context_preference_write},

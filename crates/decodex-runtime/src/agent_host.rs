@@ -401,7 +401,12 @@ impl AgentHost {
 				return Err(unavailable);
 			}
 
-			client.request(method, target).await.map_err(|e| {
+			let result = if method == "thread/delete" {
+				client.thread_delete(thread).await
+			} else {
+				client.request(method, target).await.map(|_| ())
+			};
+			result.map_err(|e| {
 				if matches!(
 					agent::thread_mutation_error(e, thread),
 					AgentError::ThreadOwnedElsewhere { .. }

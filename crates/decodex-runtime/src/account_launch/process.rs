@@ -923,7 +923,7 @@ impl AttestedProcessChild {
 		(result, events)
 	}
 
-	/// Read native history metadata on an authenticated short-lived catalog connection.
+	/// Run a native catalog request on an authenticated short-lived connection.
 	pub(crate) fn catalog_request(
 		&mut self,
 		method: &'static str,
@@ -933,9 +933,14 @@ impl AttestedProcessChild {
 
 		let mut events = Vec::new();
 		let frame = self.process.prepare_conversation_request(method, &params).ok()?;
+		let timeout = if method == "thread/delete" {
+			decodex_codex::app_server_client::THREAD_DELETE_TIMEOUT
+		} else {
+			self.timeout.min(Duration::from_secs(8))
+		};
 		let result = self.process.conversation_request_buffered(
 			frame,
-			self.timeout.min(Duration::from_secs(8)),
+			timeout,
 			false,
 			&mut events,
 			|bytes| {

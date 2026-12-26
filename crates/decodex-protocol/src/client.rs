@@ -2851,15 +2851,15 @@ impl AgentClient {
 			| AgentActionDto::EditNativeGoal { .. }
 			| AgentActionDto::SetVoicePreference { .. }
 			| AgentActionDto::SetSearchPreference { .. }
-			| AgentActionDto::SetContextPreference { .. } => Some(Duration::from_secs(65)),
-			// The sidebar actions use the same native operations and also verify
-			// the local binding. A delete can include archiving the live chat.
-			AgentActionDto::ArchiveConversation { .. }
+			| AgentActionDto::SetContextPreference { .. }
+			// Deletion can include archiving, native reference checks and local cleanup.
+			// Allow the host's full command deadline before reporting an unknown result.
 			| AgentActionDto::DeleteConversation { .. }
-			| AgentActionDto::ArchiveNativeThread { .. }
 			| AgentActionDto::DeleteNativeThread { .. }
-			| AgentActionDto::RestoreArchivedThread { .. }
-			| AgentActionDto::DeleteArchivedThread { .. } => Some(RESET_CARD_CLIENT_TIMEOUT),
+			| AgentActionDto::DeleteArchivedThread { .. } => Some(Duration::from_secs(65)),
+			AgentActionDto::ArchiveConversation { .. }
+			| AgentActionDto::ArchiveNativeThread { .. }
+			| AgentActionDto::RestoreArchivedThread { .. } => Some(RESET_CARD_CLIENT_TIMEOUT),
 			_ => None,
 		};
 		let timeout = extended_timeout.unwrap_or(RESET_CARD_CLIENT_TIMEOUT);
