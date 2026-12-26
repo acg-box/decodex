@@ -78,7 +78,8 @@ async fn qualify(explicit: bool, enabled: bool) {
 	else {
 		panic!("native catalog result")
 	};
-	let found = models.iter().any(|model| model.model.as_str() == "catalog-model");
+	let model = models.iter().find(|model| model.model.as_str() == "catalog-model");
+	let found = model.is_some();
 	let explicit_used = !catalog_calls.lock().expect("catalog calls").is_empty();
 	let legacy_used = !inference_calls.lock().expect("inference calls").is_empty();
 
@@ -102,7 +103,8 @@ async fn qualify(explicit: bool, enabled: bool) {
 		}
 	);
 
-	if found {
+	if let Some(model) = model {
+		assert!(model.efforts.iter().any(|level| level.as_str() == "persistent"));
 		qualify_inference(&mut session, home.path(), &inference_calls, explicit_used).await;
 	}
 
@@ -218,13 +220,29 @@ async fn serve(listener: tokio::net::TcpListener, calls: Arc<Mutex<Vec<Value>>>,
 
 		let (content_type, response) = if method == "GET" {
 			assert!(target.starts_with(if explicit { "/provider-catalog?" } else { "/models?" }));
-			assert!(target.contains("client_version="));
+			let version = target
+				.split_once('?')
+				.and_then(|(_, query)| {
+					query.split('&').find_map(|part| part.strip_prefix("client_version="))
+				})
+				.expect("native model discovery reports its build version");
+			assert!(!version.is_empty());
+			// The catalog uses the numerical Cargo version, independent of the source SHA.
+			#[cfg(target_os = "macos")]
+			{
+				let pin = decodex_components::RuntimeLock::embedded().expect("reviewed runtime");
+				assert_eq!(version, pin.version.split(['+', '-']).next().unwrap());
+			}
 
 			if explicit {
 				assert!(target.contains("fixture=yes"));
 			}
 
 			let mut model = effort::fixture_model("catalog-model", "high");
+			model["supported_reasoning_levels"]
+				.as_array_mut()
+				.unwrap()
+				.push(serde_json::json!({"effort":"persistent","description":"Persistent mode"}));
 
 			model["model_messages"]["instructions_template"] =
 				serde_json::json!(instructions(explicit));
