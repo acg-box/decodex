@@ -5,7 +5,7 @@ description: "Accepted architecture, shared English vocabulary, minimum Work and
 tags: ["decodex", "architecture", "agents", "contracts", "guardian"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T17:03:08.231Z
+    at: 2026-12-26T20:09:52.047Z
 sources:
   - id: openwiki-source-9f74f8cc21d2fa33e52b5171
     resource: repo://apps/decodex-cli/src/agent/work.rs
@@ -73,6 +73,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/guardian_details.rs
   - id: openwiki-source-cd44bbfa50ac15a596e824a2
     resource: repo://crates/decodex-runtime/src/agent/guardian.rs
+  - id: openwiki-source-94cfe9c7e1f35b609966fca3
+    resource: repo://crates/decodex-runtime/src/agent/managed_tools.rs
   - id: openwiki-source-1bebc823fa8b6426acb4d5e2
     resource: repo://crates/decodex-runtime/src/agent/native_settings.rs
   - id: openwiki-source-2fd274a65db230908814f7da
@@ -129,7 +131,7 @@ sources:
     resource: repo://database/src/works/tests/reply.rs
   - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
     resource: repo://database/src/works/tests/wakes.rs
-generated: { by: "codex", at: "2026-12-26T17:03:08.231Z" }
+generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
 ---
 
 # Project, Agent and Work contract
@@ -357,7 +359,7 @@ Immutable native child-input receipts preserve exact delivery identity. Several 
 | Presentation | Existing desktop Work and Guardian entries, Project grouping, existing-Agent responsibility selectors, clickable Materials, Results and Collaboration evidence. |
 | Native recovery | Preserve current execution, archive, forks, input, automation and evidence owners. Helper creation uses native tools. |
 
-The default tool revision advertises `work_read` and `work_manage`. Managed temporary-worker creation/continuation, subordinate-manager creation and old goal/dependency tools are absent from both tool descriptors and dispatch. Such a call receives the ordinary unknown-tool refusal. Existing automation and native recovery remain; no duplicate Work controller, native mailbox or permanent review department is introduced.
+The Decodex MCP server advertises `work_read` and `work_manage` for Work. `work_read` lists Work owned by or shared with this Agent. It does not open other conversations. Codex handles temporary Subagents. The server rejects names from the former worker, manager, goal and dependency tools as unknown. Existing automation and native recovery remain available.
 
 Ordinary chat retains its native context. [Work tools](../architecture/chief-coordination.md#owners-and-flow) use MCP on the same thread after a restart. The selected Assistant can renew at a safe input boundary through a fresh native thread. Exact creation receipts and the existing thread-revision relationship preserve its identity and history. If a native effect is uncertain, read it back. Prior history alone grants no input authority.
 

@@ -5,7 +5,7 @@ description: "Source, native fixture, signed desktop, installation and physical 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T17:03:08.231Z
+    at: 2026-12-26T20:09:52.047Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -39,6 +39,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/keep/request.rs
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
     resource: repo://automations/upstream/prompts/maintainer.md
+  - id: openwiki-source-f580b10e16f1d25ebfea3bf8
+    resource: repo://automations/upstream/qualification.json
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
@@ -93,6 +95,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs
   - id: openwiki-source-9e21e877b2d7ad96b0a4d637
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_capacity_tests.rs
+  - id: openwiki-source-1b07e02301d1c78676b0a947
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_catalog_tests.rs
   - id: openwiki-source-e18c489d56f597683c242bb1
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_cold_settings_tests.rs
   - id: openwiki-source-aee901c2feaee74f17637372
@@ -315,7 +319,7 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-26T17:03:08.231Z" }
+generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
 ---
 
 # Upstream integration acceptance boundaries
@@ -362,7 +366,9 @@ Read the [component qualification](../../automations/upstream/qualification.json
 
 **Native service checks**
 
-The native service review compared [upstream main at 2c3aa99](https://github.com/openai/codex/tree/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b) with the installed CLI built from [f8cc658](https://github.com/openai/codex/tree/f8cc658d4616a071489aa0d2d67a04b57cb20412). Use the selected executable to generate both the stable and experimental schemas. A method on upstream main alone cannot establish installed support.
+The native service review compared [upstream main at 2c3aa99](https://github.com/openai/codex/tree/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b) with the previous CLI built from [f8cc658](https://github.com/openai/codex/tree/f8cc658d4616a071489aa0d2d67a04b57cb20412). The [current development lock](../../codex-runtime.lock.json) selects the reviewed source. A method on upstream main alone cannot establish installed support.
+
+Generate the stable and experimental schemas with the selected binary. Compare the development version in the native model request with the official stable CLI on the same account, provider and directory. Verify the ordered list of visible models, their supported reasoning levels and service tiers. A missing level can be a build-version issue even when upstream source already contains the feature. Check the [catalog evidence](../../automations/upstream/qualification.json#model_catalog) after each upgrade.
 
 The selected stable schema exposes `thread/list.includedThreadIds` and `turn/start.clientUserMessageId`. Its experimental schema includes the `readStates` result, deferred item images and `thread/images/read`. The main timeline request has no `deferImages` field. Check the [read receipts](../../crates/decodex-runtime/src/account_launch/agent_process_native_read_state_tests.rs) and the [selected image](../../crates/decodex-runtime/src/account_launch/agent_process_native_tests.rs) after a cold restart. Neither read should start a model turn.
 

@@ -5,7 +5,7 @@ description: "Codex-owned plugin setup, enabled skill selection, host skill root
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T17:03:08.231Z
+    at: 2026-12-26T20:09:52.047Z
 sources:
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs
@@ -21,8 +21,12 @@ sources:
     resource: repo://apps/decodex-client/src/startup.rs
   - id: openwiki-source-b612240c578d83d4a35efbc3
     resource: repo://apps/decodex-client/src/tabs/edits.rs
+  - id: openwiki-source-3127fd4c7b2aefcc9cea7961
+    resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-434b5ae919e8291800ff43f2
     resource: repo://crates/decodex-codex/src/app_server_client/hooks.rs
+  - id: openwiki-source-38991dd5f5687970bfc48ba1
+    resource: repo://crates/decodex-codex/src/app_server_client/sample.rs
   - id: openwiki-source-e379b8a714d71f87371ae328
     resource: repo://crates/decodex-components/src/plugins.rs
   - id: openwiki-source-69e9fd7efd8c3cd616184e27
@@ -67,13 +71,17 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent.rs
   - id: openwiki-source-13f64682e8d77fd2c031de39
     resource: repo://crates/decodex-runtime/src/agent/assistant.rs
+  - id: openwiki-source-94cfe9c7e1f35b609966fca3
+    resource: repo://crates/decodex-runtime/src/agent/managed_tools.rs
   - id: openwiki-source-1bebc823fa8b6426acb4d5e2
     resource: repo://crates/decodex-runtime/src/agent/native_settings.rs
   - id: openwiki-source-1a6e9328d4cd6c8e5904f167
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-3edc2f094826ee56ddec6b73
     resource: repo://crates/decodex-runtime/src/ragflow.rs
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+  - id: openwiki-source-87eeaebc39a3d2229938f9d2
+    resource: repo://scripts/macos/build_codex_source.mts
+generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
 ---
 
 # Native tools and connection ownership
@@ -85,6 +93,14 @@ The service reads MCP status, installed plugins and Apps independently. It binds
 MCP status uses the server name and its optional native environment ID as the registration identity. **Connections** lists authentication separately and includes the environment when available. The same server name can occur in more than one environment.
 
 Codex owns native tool discovery, filtering, plugin activation and execution. Decodex must not create a second MCP connection or a local tool-policy engine to imitate native behavior. Exact server and plugin names are identities, not display aliases.
+
+### External MCP sign-in on macOS
+
+Codex owns OAuth for external MCP servers. Starting a connection can request a saved sign-in before you use a tool. The [native default](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/config/src/types.rs#L175-L191) prefers the keychain. macOS checks the requesting helper against the [access rules for each item](https://developer.apple.com/library/archive/documentation/Security/Conceptual/CodeSigningGuide/AboutCS/AboutCS.html). A grant to another Codex installation may not cover the Decodex helper, even when both use the same account.
+
+If an unexpected **Codex MCP Credentials** request appears, [deny access](https://support.apple.com/en-gb/guide/mac-help/kychn002/26/mac/26) and check the active servers in **Connections**. A denial can prevent that connection from using its saved sign-in. It does not remove your Decodex accounts. Keep native OAuth available for everyday use. Use isolated credentials in tests. The local Work tools use a separate MCP connection.
+
+For [next-message suggestions](../workflows/conversations-and-recovery.md#next-message-suggestions), request `disableMcp` on the native sample. The [reviewed implementation](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/app-server/src/thread_sample.rs#L250-L258) honors it only for Responses Lite with inherited `AdditionalTools`. Discard suggestions with tool calls. This option does not guarantee that no server starts.
 
 ### Check a chart in a tool result
 

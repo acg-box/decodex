@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:7c1453320615f14b9fdb9a45aa17a9c04b9b8c2815d236a7d9fac00b8dbbf2de",
+  "pageVersion": "sha256:3f34589baef30d23478dbbf22d84d922bfa6565338ac0c65175721b7eddb1b96",
   "claims": [
     {
       "id": "claim_e8d1527490f540cdafcbe921403c8c3c",
@@ -216,7 +216,7 @@
         },
         {
           "resource": "repo://database/src/agent.rs",
-          "version": "repo-file-v1:sha256:ae8cfa5c32c1c5b68c655281865c12288f27317c2b07f314e35d54f94094e4ac"
+          "version": "repo-file-v1:sha256:9d05c92e50d58cfe4e3fd1a7600042f592a0142fe6979703d1f9c0ec7a28147f"
         },
         {
           "resource": "repo://database/src/agent_titles.rs",
@@ -260,7 +260,7 @@
         },
         {
           "resource": "repo://database/src/agent.rs",
-          "version": "repo-file-v1:sha256:ae8cfa5c32c1c5b68c655281865c12288f27317c2b07f314e35d54f94094e4ac"
+          "version": "repo-file-v1:sha256:9d05c92e50d58cfe4e3fd1a7600042f592a0142fe6979703d1f9c0ec7a28147f"
         },
         {
           "resource": "repo://database/src/assistant.rs",
@@ -295,7 +295,7 @@
       "statement": "Current conversation requests store one required service tier without a duplicate fast flag. The service owns quota activation preferences; the App owns menu-bar visibility and automatic recap preferences. Desktop draft format 12 requires explicit creation intent and one service tier.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/settings.rs#L238-L251",
+          "resource": "repo://apps/decodex-client/src/settings.rs#L240-L253",
           "version": "repo-lines-v1:sha256:96580312c854a02cb2a7ae3170daa6d9fedbdb953e941b21570e95979dc9332c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUyMWYxOGRkOWI3NmE4OThlMWJlZmMyZDAyYTc1MTNmMmVmNWFkZjZmZGIwMjQ2ZTVlNzU1Y2IwNmZjYzc0MjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYxZTUyYTgyYzFlYmE2NTA5MjJlNDFiZGI3OTFjZWI1NDZkNTYwZGQxYjM5MzM2MzA2Y2NkZDhhN2Y0NTgxYmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVjMjc1ZDhiZTRjMDI1YWYzNmFjMDEyYzE5MTA5YzZkY2FjNWNkZWE1NGNkMTU3NTkzNzQwMGY0ZjE1ZTEyYjcifQ"
         },
         {
@@ -455,6 +455,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T17:03:08.231Z"
+    "at": "2026-12-26T20:09:52.047Z"
   }
 }

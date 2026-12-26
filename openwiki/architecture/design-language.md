@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T14:46:36.434Z
+    at: 2026-12-26T20:09:52.047Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -91,7 +91,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-26T07:17:52.111Z" }
+generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
 ---
 
 # Interface geometry and motion
@@ -157,6 +157,8 @@ Use the size and shadow for the role of the surface. The difference helps people
 | Dialog | Search and commands, Settings, forms, document reader | 22 pt | `shadow_lg` |
 | Panel | Notifications, turn details, conversation settings, floating sidebars | 16 pt | `shadow_md` |
 | Menu or preview | Sort and model menus, lists of choices, graph and history previews, hints | 12 pt | `shadow_sm` |
+
+In **Search and commands**, use the same 8 pt inset on the sides and at the bottom. Subtract that inset from the dialog radius for a 14 pt selection radius. The bottom result and the glass dialog then share a corner center, even for a single match. Let NSH handle scrolling and keyboard focus.
 
 In **Settings** → **Appearance** → **Materials**, choose **Liquid Glass** under **Overlay material** to show **Overlay style**. **Regular** is the default. **Clear** uses the other native glass style. Both apply to dialogs, panels, menus and previews. Menu bar account cards use the panel geometry and the separate menu bar preferences. A docked sidebar and a collapsed activity indicator have no panel shadow.
 

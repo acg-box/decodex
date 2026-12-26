@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T14:46:36.434Z
+    at: 2026-12-26T20:09:52.047Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -139,7 +139,7 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
+generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
 ---
 
 # Conversation presentation and motion
@@ -212,7 +212,7 @@ To check the [input geometry](design-language.md), attach a folder, an image and
 
 ## Empty editors and saved conversations
 
-A new text conversation and its first message are saved together. The same transaction adds Project membership when applicable. A first Live call can reserve an unpublished draft. Recovery checks the native conversation before it discards a draft that appears empty. A delayed send acknowledgement belongs to the originating draft. It must leave later edits intact. The message stays in place between command acceptance and the first history update. The editor remains available. If the read stalls for eight seconds, the temporary preview expires. This does not retry the send.
+A new text conversation and its first message are saved together. The same transaction adds Project membership when applicable. A first Live call can reserve an unpublished draft. Recovery checks the native conversation before it discards a draft that appears empty. A delayed send acknowledgement belongs to the originating draft. It must leave later edits intact. The message stays in place until the native history page takes over, even when a local copy appears first. The editor remains available. If the read stalls for eight seconds, the temporary preview expires. This does not retry the send.
 
 ## Voice history and pagination
 

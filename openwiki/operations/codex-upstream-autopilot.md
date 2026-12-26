@@ -6,7 +6,7 @@ tags: ["codex", "maintenance", "automation"]
 openwiki_generated: true
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T14:46:36.434Z
+    at: 2026-12-26T20:09:52.047Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -76,7 +76,7 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-23T04:09:26.741Z" }
+generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
 ---
 
 # Codex upstream maintenance
@@ -221,7 +221,11 @@ Use this same entrypoint for pending work, runtime and delivery observations. It
 
 ## Qualify a source runtime
 
-The runtime lock can select an exact official source archive. Use the explicit development preparation command and shared component store described in [Runtime architecture](../architecture/runtime-architecture.md); retain the repository's stable Rust build channel.
+The runtime lock can select an exact official source archive. Use the explicit development preparation command and shared component store described in [Runtime architecture](../architecture/runtime-architecture.md). Retain the repository's stable Rust build channel.
+
+Check the [development lock](../../codex-runtime.lock.json) and the [latest stable Codex release](https://github.com/openai/codex/releases/latest) independently of the source cursor. The checkpoint summary reports `catalog_baseline`. `update_required` means that the numeric version sent during model discovery is behind. `unverified` means that the release check failed. Keep the comparison pending until the catalog is verified, even if the source review has no remaining commits.
+
+Use the reviewed source to build a new component. Never relabel a prepared package. Compare `model/list` with the official stable CLI on the same account, provider and directory. Compare all visible IDs, effort levels, order and service tiers. The daily check does not replace a local installation. A local development install uses the qualified lock in the installed revision.
 
 1. Verify the selected commit, official archive URL and SHA-256 digest. Use `<compatible version>+decodex.<full 40-character commit>` for a development build. The Code Mode helper embeds the Cargo package version. A compiler can remove build paths, so a path that includes the commit is insufficient evidence of identity. The builder recreates its extracted source with current file modification times. Source preparation sets the build version and changes the extracted workspace's Rust channel to `stable`, while preserving its component list. It regenerates the lock for local package versions and rejects external dependency-graph changes. The builder uses locked Cargo dependencies, stamps the selected commit and checks package identity. Refreshing the source timestamps prevents reuse of stale local Cargo artifacts.
 2. Qualify the packaged executable, Code Mode helper, `rg` and the required standalone executor. The builder requires `bin/codex-exec-server` and signs and verifies these components. The shared component store requires that same executor path and checks development executable/helper commits, CLI version, signatures and generated experimental app-server schemas against the local adapter and pinned fingerprint. It records archive and executable hashes with the fixed source requirement. The selection changes only after the prepared component verifies. App startup and packaging never compile Codex.

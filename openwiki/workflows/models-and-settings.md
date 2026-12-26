@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T17:03:08.231Z
+    at: 2026-12-26T20:09:52.047Z
 sources:
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs
@@ -37,6 +37,8 @@ sources:
     resource: repo://apps/decodex-client/src/settings/general.rs
   - id: openwiki-source-f1814041f71d2891eea4256e
     resource: repo://apps/decodex-client/src/settings/memory.rs
+  - id: openwiki-source-7c9a04d7fd7bd2ea43bed14c
+    resource: repo://apps/decodex-client/src/settings/reasoning.rs
   - id: openwiki-source-d37bbd710dfcf123ed91af8d
     resource: repo://apps/decodex-client/src/settings/recaps.rs
   - id: openwiki-source-2048a7c98ac2a88b4366b88b
@@ -161,7 +163,7 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-generated: { by: "codex", at: "2026-12-26T17:03:08.231Z" }
+generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
 ---
 
 # Model selection and settings ownership
@@ -182,7 +184,7 @@ Codex owns the effective model catalog, task configuration, provider admission a
 | Ordinary model fallback | A retained automatic policy for an idle task after current recovery evidence; it does not replay input |
 | Permissions | Composer shield: Ask for approval, Approve for me, Full access or Read-only for the selected conversation |
 | New-conversation defaults | Settings > Agents; apply only when a new conversation starts |
-| Speed | Native advertised speed choices in the model menu |
+| Speed | Lightning button for supported speeds. Other named tiers appear in the model menu. |
 | Review Details | Global optional bounded private reviewer output and lifecycle observations |
 
 ## Find the retained switches
@@ -237,9 +239,9 @@ Open **Tool catalog cache** to see individual servers. Expanding this section do
 
 Menu-bar visibility and automatic task recaps are App-local preferences. The service owns quota activation settings. No service snapshot imports a second copy of menu-bar or recap state.
 
-Automatic suggestions are enabled by default. Turning the switch off prevents future automatic requests. Turning it back on can restore a suggestion for the latest completed answer in the current empty composer. Tab acceptance still creates an undoable draft and never sends it. This setting does not turn on content export or the deferred messaging experiments.
+[Next-message suggestions](conversations-and-recovery.md#next-message-suggestions) are on by default. Turn off the switch to stop future automatic requests. A suggestion can fill the draft. You choose when to send it.
 
-After an application restart, reading history does not mean that the native source is loaded for sampling. The service checks that exact source before `thread/sample`. It can load a dormant source with `thread/resume`, without adding input or changing its settings, then binds the sample to the new native revision. It does not load an unloaded active native goal because resume could continue that goal. The native sampling interface requires a loaded persistent root. The repository records the reviewed development requirement in [the Codex runtime lock](../../codex-runtime.lock.json). The desktop still waits for a successful completed answer and an empty editor, and rejects stale results after a source change.
+Opening saved history only checks for a cached sample. When a request is necessary, the service verifies the exact source before `thread/sample`. It can load an eligible dormant source with `thread/resume` without adding input or changing settings. It skips an unloaded active native goal because resume can continue that goal. The native sampling interface requires a loaded persistent root. A result for a previous source cannot supply a draft for the new one.
 
 See [interface geometry and motion](../architecture/design-language.md) for shared suggestion wrapping, unknown-model display and activity-surface rules.
 
@@ -293,7 +295,17 @@ See the [composer](../../apps/decodex-client/src/composer/options.rs), [usage re
 
 An idle Assistant without a native thread uses the existing initial model-catalog query. Its local Agent record does not imply a running Codex connection. Without an explicit account, the initial query can use the retained Agent connection. Check its generation, account revision and working directory before accepting the result. The first assignment waits up to ten seconds for a concurrent catalog read to release the lock.
 
-The desktop remembers the most recently selected or submitted model, reasoning level and speed as one group in host-local session preferences. Reading metadata or opening an old conversation does not change this group. A new conversation uses its own draft choices first, then the remembered group, then native defaults. Without a remembered model, it uses the current native catalog default. The catalog default comes from native `isDefault` metadata; the desktop does not guess a release from model names. Native configuration supplies a fallback when the provider reports no catalog default. These preferences do not rewrite native global configuration or a supported retained conversation's saved settings. Existing windows and drafts keep their own choices.
+The desktop remembers the most recently selected or submitted model, reasoning level and speed as one group in host-local session preferences. Reading metadata or opening an old conversation does not change this group. A new conversation uses its own draft choices first, then the remembered group, then native defaults. Without a remembered model, it uses the current native catalog default. The catalog default comes from native `isDefault` metadata. The desktop does not guess a release from model names. Native configuration supplies a fallback when the provider reports no catalog default. These preferences do not rewrite native global configuration or a supported retained conversation's saved settings. Existing windows and drafts keep their own choices.
+
+### Choose reasoning levels
+
+Open the model button to see the full scrollable catalog. Use the arrow keys to move through the models. The reasoning slider follows the levels and order that the selected model returns. Hover over the slider for the ordered names. Persistent is a regular stop when the provider offers it. Do not infer it from a model name, account plan or app version.
+
+**Settings > Agents > Reasoning slider** shows all advertised levels by default. Select a subset for this Mac. **Show all** also includes future levels. The slider only shows levels that the current model supports. If none match, use **Show available reasoning levels** to inspect this model without changing the saved list.
+
+Opening a conversation preserves its actual level. If you hid that level, the picker names it and offers the visible alternatives. A model change keeps a supported level. If the requested stop is unavailable, the picker shows the fallback. Prefer the new model's default. If the user selected a visible stop and hid the new default, use the first visible stop the new model supports. If there is no match, keep the model default.
+
+Switching back before sending restores a requested level or speed when the model supports it again. Selecting another level or speed replaces that request. Only the effective choices go to Codex.
 
 A Live call can exist before the first text message. Do not assume that a voice record supplies the effective text model. Review the model and permissions before sending.
 
@@ -305,7 +317,7 @@ When a complete native catalog omits the selected model or gives it a retirement
 
 Recovery uses the existing source-bound settings journal and publication readback. It preserves compatible effort and service-tier choices, does not change provider or permission ownership, and does not replay input. Active turns keep their current execution. A native session that cannot be loaded remains outside this retirement check.
 
-An absent speed record selects Standard. A native null service tier also means Standard. The model menu always has a selected speed and shows the effective supported choice. This display default does not add an override to an old conversation or change its saved configuration.
+The lightning button cycles through Standard and the advertised Fast and Ultrafast choices. It appears only when there is an accelerated option. Its hint names the current speed, the next speed and any higher usage. Additional named tiers remain available in the model menu. Standard is the display fallback for a missing or null tier. Opening the picker does not write an override.
 
 An unsupported speed uses the selected model's advertised default service tier, or Standard when no usable tier default is reported. A supported saved speed stays selected. The next message writes the replacement as both the thread preference and the per-turn speed. The desktop keeps that replacement after acceptance so an older observation cannot restore the removed speed. A missing catalog does not justify replacement.
 
@@ -369,7 +381,7 @@ A source-bound background read refreshes the amount after an idle conversation u
 
 ## Native launch defaults
 
-Follow Codex defaults for experimental features unless an existing workflow needs a tested exception. The signed development runtime uses [Codex f8cc658d46](https://github.com/openai/codex/tree/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs). The [upstream main revision inspected separately](https://github.com/openai/codex/tree/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs) does not determine the features of the installed binary. Check each upgrade with its generated schema, default configuration and behavioral tests.
+Follow Codex defaults for experimental features unless an existing workflow needs a tested exception. The [development lock](../../codex-runtime.lock.json) selects the source and build version. Check native behavior against the [qualified binary](../../automations/upstream/qualification.json#agent_tool_integration), including its generated schema, default configuration and feature comparisons. A newer source commit alone does not establish support.
 
 Leave `config_tools`, `subagent_default_context_limits` and `multi_agent_v2.preserve_fork_prefix` to Codex. The first setting lets the model propose session changes. It does not control the desktop model picker. Codex also owns spawn parameters, helper version and transport selection.
 

@@ -5,7 +5,7 @@ description: "Current native integration, account and conversation scope, with e
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T17:03:08.231Z
+    at: 2026-12-26T20:09:52.047Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -163,7 +163,7 @@ sources:
     resource: repo://database/src/agent.rs
   - id: openwiki-source-7c1fe4a0f054521cb1d94e08
     resource: repo://database/src/agent/collaboration.rs
-generated: { by: "codex", at: "2026-12-26T17:03:08.231Z" }
+generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
 ---
 
 # Product scope and native ownership
@@ -210,13 +210,13 @@ Decodex omits recognized credentials from previews and excludes the new excerpts
 
 In the earlier six-item review, items 1–3 are delivered through the selected read-only views above. The user selected **item 4, persistent attached branches**. An explicit completed-turn branch uses native attachment, retains the exact source relationship and can be reopened from the Side chats menu. Creation sends no input and copies no native Goal. The child-visible history starts empty, while native inference retains the reviewed parent context. Source turn IDs preserve boundary provenance. Native attachment requires paginated source history; the public branch flow already checks this. It adds no automatic follow-up, scheduling, result merge or deletion policy. The retained `retained_attached_forks` evidence identifies its regressions and qualification limits.
 
-The source and open Side chats share a tab strip. **+** starts a temporary Side chat without sending a message. Switching tabs preserves drafts and reading positions. **Hide tab** preserves a saved branch for **Side chats > Reopen**. **Discard temporary Side chat** removes the temporary branch.
+The source and open Side chats share a tab strip. **+ Side chat** starts a temporary Side chat without sending a message. Switching tabs preserves drafts and reading positions. **Hide tab** preserves a saved branch for **Side chats > Reopen**. **Discard temporary Side chat** removes the temporary branch.
 
 Conversation topics are automatic. The service summarizes the first completed user exchange and checks for a sustained topic change after seven more exchanges. Side chat tabs use the topic. The personal Assistant tab reads **Assistant**. Other top-level source tabs read **Main**. A delegated task shows the recipient name and, when assigned, the agent number. A task without side chats uses the same space for its title. This policy reuses isolated native structured requests and native naming. It does not rename the Agent, add a title-generation turn to the source, or change the deferred general exploration of `thread/sample`. See [automatic titles](../workflows/conversations-and-recovery.md#automatic-conversation-titles).
 
 Use **Ask in side chat** on a completed response or a selection. It opens an attached Side chat and stages the passage in its draft. The source draft stays separate. When **Quote reply** is available in the conversation outline, it appends the reply to the current draft. Review either draft before you send it. The manual **Ask separately** sampler is retired. See [conversation presentation](../architecture/conversation-presentation.md).
 
-The native `thread/sample` API remains for next-message suggestions. It produces one response on a temporary inherited fork without executing tools or adding input to the source. Native Codex owns cleanup. Persistent Side chats use `thread/fork` with `attachToSource`; subsequent messages use normal turns. These are different API contracts. This product choice retains sampling and changes only the manual question presentation.
+The native `thread/sample` API remains for next-message suggestions. It produces one response on a temporary inherited fork without executing tools or adding input to the source. Native Codex owns cleanup. Persistent Side chats use `thread/fork` with `attachToSource`. Subsequent messages use normal turns.
 
 **Item 5, the native Guardian V3 experiment, waits for upstream maturity** ([issue #2563](https://github.com/acg-box/decodex/issues/2563)). Existing global Guardian controls retain their scope.
 
@@ -255,7 +255,7 @@ Diagnostic-log upload (**original item 24**) is excluded at the user's request t
 
 ## Next-message suggestions and current choices
 
-**Item 26** covers optional next-message suggestions. Set **Next-message suggestions** in **Settings → Agents**. Suggestions are on by default and can use quota. Opening a conversation without a current sample can start a separate request. The focused empty composer can display a follow-up for the latest eligible completed answer. The desktop checks the saved sample before requesting one. **Tab** inserts the current suggestion into the editor. You choose whether to send it. Existing drafts and pending input suppress automatic sampling.
+**Item 26** covers optional [next-message suggestions](../workflows/conversations-and-recovery.md#next-message-suggestions). Use a single native sample for a new answer. It can supply a follow-up draft or two replies to a highlighted question. Opening history can reuse a matching result without generating one. Leave the decision to send with the user. The setting is on by default. Sampling can use quota.
 
 **Original items 19 and 69**, authenticated remote execution, remain deferred in [issue 1693](https://github.com/acg-box/decodex/issues/1693). **Item 21** retains Decodex account management. A matching Codex connection can supply [usage and reset inventory](../operations/accounts-and-routing.md#usage-refresh). The Decodex account client still handles independent checks and credit redemption. Those direct requests keep their own network policy.
 
