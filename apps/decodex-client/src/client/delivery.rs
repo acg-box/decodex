@@ -294,8 +294,7 @@ impl Client {
 						return;
 					}
 					if let Err(error) = saved {
-						self.take_receipt(key.as_str());
-						self.error(error.into());
+						self.stage_failed(key.as_str(), error);
 						return;
 					}
 					if !self.receipts.with(|entries| {
@@ -472,6 +471,11 @@ impl Client {
 		self.select_location(target, true, true);
 	}
 
+	fn stage_failed(self, key: &str, error: &str) {
+		let receipt = self.take_receipt(key);
+		self.report_failure(receipt.as_ref(), format!("Message not sent. {error}"));
+	}
+
 	pub(super) fn lost_deliveries(self) {
 		self.book.messages.update(|messages| {
 			for input in messages.values_mut().filter(|m| m.state == State::Sending) {
@@ -589,6 +593,34 @@ mod tests {
 				assert!(client.input_preview().is_some());
 				page(client, "two", "steered");
 				assert!(client.input_preview().is_none());
+			});
+		}
+	}
+
+	#[test]
+	fn an_unsaved_message_keeps_the_draft_and_reports_to_its_own_chat() {
+		for leave in [false, true] {
+			run(|client| {
+				client.receive(Update::Snapshot(snapshot(&["tides", "chart"])));
+				client.open("tides".into());
+				client.draft.set("Compare tide tables".into());
+				stage_preview(client);
+				if leave {
+					client.open("chart".into());
+				}
+				client.stage_failed("submitted", "Could not save drafts.");
+				assert!(!client.busy.get());
+				assert!(client.input_preview().is_none());
+				assert_eq!(client.has_chat_error(), !leave);
+				if leave {
+					assert_eq!(
+						client.workspace_alert.get().unwrap().1,
+						"Message not sent. Could not save drafts."
+					);
+				} else {
+					assert!(client.workspace_alert.get().is_none());
+					assert_eq!(client.draft.get(), "Compare tide tables");
+				}
 			});
 		}
 	}

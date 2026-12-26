@@ -3,8 +3,8 @@
 use std::{path::PathBuf, sync::mpsc, thread, time::Duration};
 
 use decodex_protocol::{
-	ClientDraftStore, ClientProfile, DesktopDraftDocument as Document, DesktopMessage,
-	DesktopMessageState, DesktopProfileDraft as Profile, IdempotencyKey,
+	ClientDraftError, ClientDraftStore, ClientProfile, DesktopDraftDocument as Document,
+	DesktopMessage, DesktopMessageState, DesktopProfileDraft as Profile, IdempotencyKey,
 };
 use tokio::sync::oneshot;
 
@@ -196,9 +196,11 @@ fn start(store: ClientDraftStore, scope: String) -> Loaded {
 				}
 				let result = if dirty {
 					document.encode().and_then(|bytes| {
-						revision = store.save(revision, &bytes).map_err(
-							|_| "Could not save drafts. Check disk space or close any other Decodex instance.",
-						)?;
+						revision = store.save(revision, &bytes).map_err(|error| match error {
+							ClientDraftError::Conflict =>
+								"Drafts changed in another window. Copy your draft and restart Decodex.",
+							_ => "Could not save drafts. Check disk space and restart Decodex.",
+						})?;
 						dirty = false;
 						Ok(())
 					})
@@ -353,6 +355,23 @@ mod tests {
 		let stored = load().1;
 		assert!(stored.messages.is_empty());
 		assert_eq!(stored.new_chats[""].composer.text, "Newer text");
+	}
+
+	#[tokio::test]
+	async fn a_second_writer_reports_a_conflict_and_cannot_publish_its_message() {
+		let dir = tempfile::tempdir().unwrap();
+		let root = DecodexRoot::from_home(dir.path().canonicalize().unwrap()).unwrap();
+		let load = || {
+			start(ClientDraftStore::open_at(root.as_path()).unwrap(), "b".repeat(64)).ok().unwrap()
+		};
+		let (first, _) = load();
+		let (other, _) = load();
+		first.write(chat(None, "Museum route")).await.unwrap().unwrap();
+		let error = other.write(staged("late", None, &message())).await.unwrap().unwrap_err();
+		assert!(error.starts_with("Drafts changed"));
+		let saved = load().1;
+		assert!(saved.messages.is_empty());
+		assert_eq!(saved.new_chats[""].composer.text, "Museum route");
 	}
 
 	#[tokio::test]
