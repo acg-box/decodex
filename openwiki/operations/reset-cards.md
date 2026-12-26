@@ -5,7 +5,7 @@ description: "Account details disclosure, explicit card confirmation, and durabl
 tags: [decodex, accounts, operations, reset-cards]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T14:46:36.434Z
+    at: 2026-12-26T15:32:45.115Z
 sources:
   - id: openwiki-source-1c26d6a6c6ca0bf8e6f81960
     resource: repo://apps/decodex-client/examples/workspace.rs
@@ -47,7 +47,7 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_observation.rs
   - id: openwiki-source-b931569075c8af059aefa4d2
     resource: repo://database/src/reset_cards.rs
-generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
+generated: { by: "codex", at: "2026-12-26T15:32:45.115Z" }
 ---
 
 > The service records each redemption separately from [weekly activation](quota-activation.md). The client displays the result and reads the current allowance.
@@ -116,15 +116,20 @@ Preserve the operation and its evidence for recovery. Never remove the journal o
 
 ## Provider contract and validation boundary
 
-The implementation was compared with official `openai/codex` commit
-`a2de8fedcc3abe3cdde09b43515db820fb6b95b5`, including backend-client
-`rate_limit_resets.rs` and its tests. The historical `codex-cli 0.155.0-alpha.9.2`
-experimental app-server schema also exposes reset-credit consumption. Decodex
+The [selected Codex protocol](https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/app-server-protocol/src/protocol/common.rs#L1550)
+exposes `account/rateLimitResetCredit/consume` in the stable schema. See the
+[native service checks](../testing/upstream-acceptance-boundaries.md#current-fixed-development-qualification)
+for the source and installed binary comparison. Decodex
 uses the same backend contract through its existing account API owner so an
 explicit account-pool operation does not depend on starting a Codex process.
 
-Tests use fabricated credits, a provider with no HTTP client, and temporary SQLite
+Ledger tests use fabricated credits, a provider with no HTTP client and temporary SQLite
 roots. They exercise exact selection, duplicate requests, response loss, restart,
 receipt recovery, current schema validation, and UI refusal states. They must not redeem real
 credits or open the user's product database. Mock validation does not claim live
 redemption acceptance.
+
+The transport test runs the production account client against a local server. It
+checks that the client sends one POST with the selected test card and request key
+for each response (HTTP 200, 307, 308 and 503). Only HTTP 200 confirms a reset
+in this test.
