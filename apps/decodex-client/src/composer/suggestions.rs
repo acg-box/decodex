@@ -223,8 +223,9 @@ fn target(client: Client, waiting: Stored<Option<Target>>) -> Option<Target> {
 	})
 }
 
-fn just_finished(waiting: &mut Option<Target>, target: &Target) -> bool {
-	waiting.take().as_ref() == Some(target)
+fn can_generate(waiting: &mut Option<Target>, target: &Target, editor_empty: bool) -> bool {
+	// Clearing a draft later must not turn an earlier completion into a new request.
+	waiting.take().as_ref() == Some(target) && editor_empty
 }
 
 fn prompt(previous: Option<&str>) -> Option<WireText> {
@@ -379,10 +380,9 @@ impl Hint {
 				cached.set(None);
 				return;
 			};
-			let fresh = waiting.with(|last| just_finished(last, &owner));
-			if !eligible.get_untracked() {
-				return;
-			}
+			// A restored draft hides a cached suggestion. Read it now so clearing
+			// the draft can reveal it without another navigation or model call.
+			let fresh = waiting.with(|last| can_generate(last, &owner, eligible.get_untracked()));
 			let previous = message.get_untracked();
 			pending.set(true);
 			spawn(async move {
@@ -578,8 +578,8 @@ mod tests {
 			let answer =
 				Target { owner: settings::selected_source(client).unwrap(), turn: "live".into() };
 			waiting.with(|pending| {
-				assert!(just_finished(pending, &answer));
-				assert!(!just_finished(pending, &answer));
+				assert!(can_generate(pending, &answer, true));
+				assert!(!can_generate(pending, &answer, true));
 				*pending = Some(answer);
 			});
 			client.selected.set(None);
@@ -609,10 +609,10 @@ mod tests {
 			let owner = settings::selected_source(client).unwrap();
 			let target = Target { owner: owner.clone(), turn: "last".into() };
 			let mut waiting = Some(target.clone());
-			assert!(just_finished(&mut waiting, &target));
-			assert!(!just_finished(&mut waiting, &target));
+			assert!(can_generate(&mut waiting, &target, true));
+			assert!(!can_generate(&mut waiting, &target, true));
 			let earlier = Target { owner, turn: "previous".into() };
-			assert!(!just_finished(&mut Some(earlier), &target));
+			assert!(!can_generate(&mut Some(earlier), &target, true));
 			let hint = QuestionHint {
 				target,
 				question: "Which sign?".into(),
@@ -635,6 +635,21 @@ mod tests {
 			client.draft.set(String::new());
 			hint.insert(client, 0);
 			assert!(client.draft.get().is_empty());
+		});
+	}
+
+	#[test]
+	fn restoring_and_clearing_a_draft_never_requests_another_sample() {
+		with_chat(|client| {
+			let owner = settings::selected_source(client).unwrap();
+			let current = Target { owner, turn: "last".into() };
+			let mut waiting = Some(current.clone());
+			client.draft.set("Bilingual, Chinese first".into());
+			assert!(!can_generate(&mut waiting, &current, eligible(client)));
+			assert!(waiting.is_none());
+			client.draft.set(String::new());
+			assert!(eligible(client));
+			assert!(!can_generate(&mut waiting, &current, eligible(client)));
 		});
 	}
 
