@@ -5,7 +5,7 @@ description: "Accepted architecture, shared English vocabulary, minimum Work and
 tags: ["decodex", "architecture", "agents", "contracts", "guardian"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T17:37:19.562Z
+    at: 2026-12-26T05:23:32.217Z
 sources:
   - id: openwiki-source-9f74f8cc21d2fa33e52b5171
     resource: repo://apps/decodex-cli/src/agent/work.rs
@@ -55,6 +55,10 @@ sources:
     resource: repo://crates/decodex-protocol/src/lib.rs
   - id: openwiki-source-1b314e86ab2f1adbc0ede4c8
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs
+  - id: openwiki-source-c75093d19a3bc72db5836102
+    resource: repo://crates/decodex-runtime/src/agent_host.rs
+  - id: openwiki-source-1477615a268800361379ce21
+    resource: repo://crates/decodex-runtime/src/agent_initial_settings.rs
   - id: openwiki-source-5bc08ad67fcdb104dfcde7bf
     resource: repo://crates/decodex-runtime/src/agent_permissions.rs
   - id: openwiki-source-dbc533dc306a3f520c4241e0
@@ -99,6 +103,8 @@ sources:
     resource: repo://database/src/guardian_settings.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
+  - id: openwiki-source-a3de5873132a0cb3fa99778c
+    resource: repo://database/src/works/chat.rs
   - id: openwiki-source-4e05748daab41d1c9c2f54dd
     resource: repo://database/src/works/collaboration.rs
   - id: openwiki-source-c0eb738b42368debe7ef7545
@@ -115,11 +121,11 @@ sources:
     resource: repo://database/src/works/tests.rs
   - id: openwiki-source-e66b948862932de268e5c57b
     resource: repo://database/src/works/tests/inputs.rs
-  - id: openwiki-source-49a8a05d0b5e9139b2c52469
-    resource: repo://database/src/works/tests/plans.rs
+  - id: openwiki-source-437220c9467face2bf9227d4
+    resource: repo://database/src/works/tests/reply.rs
   - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
     resource: repo://database/src/works/tests/wakes.rs
-generated: { by: "codex", at: "2026-12-25T17:37:19.562Z" }
+generated: { by: "codex", at: "2026-12-26T05:23:32.217Z" }
 ---
 
 # Project, Agent and Work contract
@@ -353,7 +359,11 @@ Ordinary input retains its native context and tool set. A newer local tool revis
 
 A Project association is business scope. A native conversation still has one actual execution directory, Project and permission boundary. Work association does not switch them. **Put on hold** blocks new assignments, watched checks and completion. Running tasks can still return Results. Use native controls for actions, Goals and children already running. **Release hold** preserves any separate blocker.
 
-**Plan with Assistant** opens an editable request. The Assistant can propose a set of goals, owners and dependencies. The proposal grants no assignment authority. Review it in the right sidebar for the current project. Save it for later or start eligible assignments. Review the current scope again if the Project changes. Required evidence and pauses can still prevent an assignment.
+**New Work…** can prepare the local Assistant on first use. **Save Work** stores the goal. **Save and start** also queues it. An eligible assignment can establish the first native connection without a separate chat message. It keeps its original application authority. A scheduled check alone cannot take this path.
+
+**Plan a workflow…** opens an editable request. The proposal grants no assignment authority. Select **Review plan** below the reply or in Work. The user can dismiss the proposal, save it or start eligible assignments. Check the Project again before starting. Required inputs and holds still apply. A saved plan stays accessible from its original reply.
+
+The owner can prepare an editable observation, correction or preference on an accepted Result. Only a user can record the feedback. Bind the draft to the original Work, requirements and Result. A draft does not change an assessment, schedule a review or select a method. Keep these actions with the [original reply](../architecture/conversation-presentation.md#native-answer-display).
 
 ### Find Work from a fresh session
 
@@ -361,7 +371,7 @@ Press Command-B to act on a request under **Overview** in a conversation or **Up
 
 Use the **Agents** Dock (Command-J) to inspect the participants in a conversation or Project. It keeps the same purpose when Work exists.
 
-Open Work or use Command-K to search by Work or saved plan title. In the CLI, use `decodex agent work --search venue --filter blocked`. Use `--id` for evidence or `--after` with the continuation from the previous page. The overview shows the owner, state and next step. For the local user it can also show the reason, resume condition and current Result reference. The list is separate from the ordinary chat snapshot. The client reloads it when the service session, Work revision or query changes.
+Search Work or use Command-K to find a title, current goal, completion criterion or result filename. The extended search is local to the user. Agent searches still match titles only. The search does not open files or inspect conversation text. In the CLI, use `decodex agent work --search venue --filter blocked`. Use `--id` for evidence or `--after` with the continuation from the previous page. The overview shows the owner, state and next step. For the local user it can also show the reason, resume condition and current Result reference. The list is separate from the ordinary chat snapshot. The client reloads it when the service session, Work revision or query changes.
 
 The service selects Work visible to the caller, then applies project, title and status filters before the 100-row page limit. An Agent can inspect its own outcomes and current collaboration grants. A contributor cannot inspect an owner's private reason, unrelated Results or other instructions. The personal Assistant can also see the current headers the user explicitly shares. A new requirements revision ends the earlier share.
 

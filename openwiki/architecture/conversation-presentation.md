@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-25T15:24:29.467Z
+    at: 2026-12-26T05:23:32.217Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -89,14 +89,14 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/tests.rs
   - id: openwiki-source-cfabe04ed4c32f00297645db
     resource: repo://apps/decodex-client/src/timeline/transition.rs
+  - id: openwiki-source-e4a47fe3dc5e0a337002a867
+    resource: repo://apps/decodex-client/src/work/feedback.rs
   - id: openwiki-source-28aeae6362f62ed0a6720dbe
     resource: repo://apps/decodex-client/src/work/files.rs
   - id: openwiki-source-86484951f673922b6bf72d8a
     resource: repo://apps/decodex-client/src/work/overview/inspector.rs
   - id: openwiki-source-b59e4a51bfdde4d4c126a55a
     resource: repo://apps/decodex-client/src/work/viewer.rs
-  - id: openwiki-source-d569fad38b6d7da93f10dc87
-    resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-05eed4188305f36a07538b31
     resource: repo://crates/decodex-codex/src/app_server_client/provider_recovery.rs
   - id: openwiki-source-787f8ad27b8519fbed2bd039
@@ -131,7 +131,7 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-25T15:24:29.467Z" }
+generated: { by: "codex", at: "2026-12-26T05:23:32.217Z" }
 ---
 
 # Conversation presentation and motion
@@ -141,6 +141,8 @@ Use the same conversation to check live output and saved history. The macOS clie
 ## Native answer display
 
 A native item belongs to a thread and turn. The client uses its identity to reconcile partial and saved items. The runtime collects public reasoning summary parts per item. A completed summary replaces its partial parts. The answer stays in the same selectable view while Markdown arrives. The reveal follows frame time and adapts to irregular output. Corrections replace the affected text without replaying the full answer.
+
+A user assignment appears as **Work queued** while it waits for a conversation. A delivered assignment gets a Work label from its recorded delivery. An automatic check does not become a user message. Keep a reply with Work controls separate from a later wake so the reader can still open its plan, result or feedback. Read the current action from the receipt and keep the original answer unchanged.
 
 ## Progressive disclosure
 
@@ -210,7 +212,7 @@ The NSH text view renders raw HTML literally. It does not fetch remote images. A
 
 ## Open a local file
 
-Choose a local link in a reply or confirm a file reference in Work. The client reads UTF-8 Markdown and plain text in the workspace up to 2 MiB. A recorded digest must match. A missing file can be restored and retried. Use **Show in Finder** for an unsupported document. Press Escape or the backdrop to return to the conversation. Local media can open in an approved viewer after checks for file type, identity, alias and volume.
+Choose a local link in a reply or select **Read in Decodex** on a verified Work file. The workspace reader checks the recorded digest before it shows the text. It accepts UTF-8 Markdown and plain text up to 2 MiB. If a file is missing, restore it and try again. Close the document or press Escape to return. Unverified Work references and external viewers require a separate confirmation. Use **Show in Finder** to locate a file.
 
 ## Generated image attachments
 
