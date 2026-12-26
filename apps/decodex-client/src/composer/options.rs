@@ -757,12 +757,26 @@ fn model_label(client: Client) -> String {
 		})
 }
 
+fn displayed_effort(client: Client) -> Option<String> {
+	effort(client)
+		.filter(|_| !client.composer.options.catalog.get().models.is_empty())
+		.as_ref()
+		.map(effort_label)
+}
+
+fn model_button_label(client: Client) -> String {
+	let name = model_label(client);
+	match displayed_effort(client) {
+		Some(level) => format!("Model and reasoning: {name}, {level}"),
+		None => format!("Model and reasoning: {name}"),
+	}
+}
+
 pub(super) fn model_width(client: Client) -> f32 {
 	let font = format!("{}px {}", 12.5 * font_scale(), crate::settings::font_family());
 	let name = measure_text(&font, &model_label(client)).0.ceil().min(180.);
-	let effort = effort(client)
-		.filter(|_| !client.composer.options.catalog.get().models.is_empty())
-		.map_or(0., |level| 6. + measure_text(&font, &effort_label(&level)).0.ceil());
+	let effort =
+		displayed_effort(client).map_or(0., |level| 6. + measure_text(&font, &level).0.ceil());
 	(2. * GAP + name + effort).clamp(CONTROL, 220.)
 }
 
@@ -851,7 +865,7 @@ pub(super) fn model_button(
 		.gap(px(6.))
 		.disabled(move || !client.composer.options.catalog.get().observed)
 		.opacity(move || if available() { 1.0f32 } else { 0.72f32 })
-		.label(move || format!("Model and reasoning: {}", model_label(client)))
+		.label(move || model_button_label(client))
 		.child(dynamic(move || {
 			if compact.get() {
 				return icon("settings", 16., muted);
@@ -869,12 +883,8 @@ pub(super) fn model_button(
 						.max_w(px(180.))
 						.truncate(),
 				)
-				.children(effort(client).filter(|_| available()).map(|level| {
-					text(effort_label(&level))
-						.flex_none()
-						.ml(px(4.))
-						.text_size(px(12.5))
-						.text_color(|| rgb(ink()))
+				.children(displayed_effort(client).map(|level| {
+					text(level).flex_none().ml(px(4.)).text_size(px(12.5)).text_color(|| rgb(ink()))
 				}))
 				.into_element()
 		}));
@@ -1483,8 +1493,13 @@ mod tests {
 				.execution
 				.update(|draft| draft.reasoning_effort = Some(Effort::Persistent));
 			assert_eq!(super::effort(client), Some(Effort::Persistent));
+			assert_eq!(
+				super::model_button_label(client),
+				"Model and reasoning: supports-persistent, Persistent"
+			);
 			assert_eq!(super::execution(client).reasoning_effort.unwrap().as_str(), "persistent");
 			super::choose_model(client, &ordinary);
+			assert_eq!(super::model_button_label(client), "Model and reasoning: ordinary, Medium");
 			assert_eq!(super::execution(client).reasoning_effort, ordinary.default_effort);
 			assert_eq!(super::effort(client), ordinary.default_effort);
 			super::choose_model(client, &supported);
@@ -1637,6 +1652,10 @@ mod tests {
 			let mut catalog = super::Catalog { observed: true, ..Default::default() };
 			state.catalog.set(catalog.clone().into());
 			assert_eq!(super::model_label(client), "Models unavailable");
+			assert_eq!(
+				super::model_button_label(client),
+				"Model and reasoning: Models unavailable"
+			);
 			catalog
 				.models
 				.push(crate::composer::creation_defaults::tests::catalog_model("example"));
