@@ -139,15 +139,24 @@ impl Client {
 		Some(input)
 	}
 
+	fn observe_replacement(self) {
+		nsh_core::prelude::effect(move || {
+			// Local history hides the preview, but the first native binding clears
+			// that history. Retire it only when the native page can take over.
+			if self.posted.get().is_some()
+				&& self.timeline.with(|pages| !pages.is_empty())
+				&& self.input_preview().is_none()
+			{
+				self.posted.set(None);
+			}
+		});
+	}
+
 	// The reading surface owns the preview. Never hold the composer, change a receipt
 	// or retry a send while waiting for the service to publish the new history.
 	pub(crate) fn observe_preview(self) {
 		use nsh_core::prelude::{effect, set_timeout};
-		effect(move || {
-			if self.posted.get().is_some() && self.input_preview().is_none() {
-				self.posted.set(None);
-			}
-		});
+		self.observe_replacement();
 		effect(move || {
 			let Some(input) = self.posted.get() else { return };
 			// If reads stall, release the existing recovery UI even without another snapshot.
@@ -595,6 +604,55 @@ mod tests {
 				assert!(client.input_preview().is_none());
 			});
 		}
+	}
+
+	#[test]
+	fn the_first_message_stays_visible_as_local_history_hands_off_to_codex() {
+		use decodex_protocol::{AgentHistoryEntryDto, AgentHistoryResult};
+		run(|client| {
+			client.observe_replacement();
+			client.receive(Update::Snapshot(snapshot(&[])));
+			stage_preview(client);
+			client.receive(Update::Accepted { key: "submitted".into(), work: "tides".into() });
+			assert!(client.input_preview().is_some());
+			client.history.set(Some(Rc::new(AgentHistoryResult::Available {
+				entries: vec![AgentHistoryEntryDto {
+					id: 1,
+					kind: "user".into(),
+					text: "Again".into(),
+					created_at_micros: 1,
+					native_source: None,
+					turn_id: None,
+					weather: vec![],
+					receipt: None,
+					activity: None,
+					usage: None,
+					duration_ms: None,
+				}],
+				missing_folder: None,
+				questions: vec![],
+				expired_question_ids: vec![],
+				questions_truncated: false,
+				questions_recovering: false,
+				misalignment: None,
+				usage: None,
+				has_more: false,
+				next_before: None,
+				live: vec![],
+			})));
+			// The local transcript already shows this input.
+			assert!(client.input_preview().is_none());
+			let mut running = snapshot(&["tides"]);
+			running.work_items[0].active_turn_id = Some("first".into());
+			running.work_items[0].dispatch_state = decodex_protocol::AgentDispatchStateDto::Running;
+			client.receive(Update::Snapshot(running));
+			// The first native binding clears the local transcript before its page arrives.
+			assert!(client.history.get().is_none());
+			assert_eq!(client.input_preview().unwrap().text, "Again");
+			page(client, "first", "input");
+			assert!(client.input_preview().is_none());
+			assert!(client.posted.get().is_none());
+		});
 	}
 
 	#[test]
