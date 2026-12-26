@@ -282,12 +282,12 @@ fn typography() -> TextViewParts {
 		.part(Part::Heading2, |s| s.text_size(px(16.)).line_height(px(23.)))
 		.part(Part::Heading3, |s| s.text_size(px(14.)))
 		.part(Part::Strong, |s| s.font_weight(FontWeight::MEDIUM))
+		// NSH binds the default search tint. Bind our decision tint at the same
+		// layer so a theme change updates existing highlights too.
 		.part(Part::SearchMatch, |s| {
-			s.bg(rgb(crate::settings::palette().green).alpha(if crate::dark() {
-				0.25
-			} else {
-				0.29
-			}))
+			s.bg(|| {
+				rgb(crate::settings::palette().green).alpha(if crate::dark() { 0.25 } else { 0.29 })
+			})
 		})
 		.part(Part::Link, |s| s.no_underline().cursor_pointer())
 		.part(Part::List, |s| s.gap(px(3.)))
