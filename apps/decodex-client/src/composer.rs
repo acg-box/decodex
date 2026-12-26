@@ -968,6 +968,7 @@ fn chat_notice(client: Client) -> impl IntoElement {
 
 pub(crate) fn panel(client: Client) -> impl IntoElement {
 	options::observe(client);
+	let request = computed(move || crate::requests::selected_request(client));
 	let question =
 		computed(
 			move || {
@@ -998,38 +999,56 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 				.pb(px(PRIMARY_INSET))
 				.justify_end()
 				.on_file_drop(move |event: &FileDropEvent| {
-					if question.get().is_none() {
+					if request.get().is_none() && question.get().is_none() {
 						attachments::drop_files(client, event)
 					}
 				})
 				.on_key_down(move |event: &KeyEvent| {
-					if !event.repeat && event.key.as_str() == "Escape" {
+					if request.get().is_none() && !event.repeat && event.key.as_str() == "Escape" {
 						escape(client);
 					}
 				})
 				.child(
-					when(move || welcome::blocked(client), move || welcome::notice(client))
-						.otherwise(move || {
+					when(
+						move || request.get().is_some(),
+						move || {
 							dynamic(move || {
-								let target = question.get();
-								nsh_core::prelude::untracked(|| {
-									let answer = target.map(|q| Answer::new(client, q));
+								let target = request.get()?;
+								Some(
 									view()
-										.when_some(answer, |v, a| v.child(a.card()))
+										.child(crate::requests::interaction(client, target))
 										.child(when(
-											move || !voice::live(client),
-											move || draft_area(client, answer),
-										))
-										.child(
-											when(
-												move || voice::active(client),
-												move || voice::controls(client),
+											move || voice::active(client),
+											move || voice::controls(client),
+										)),
+								)
+							})
+						},
+					)
+					.otherwise(move || {
+						when(move || welcome::blocked(client), move || welcome::notice(client))
+							.otherwise(move || {
+								dynamic(move || {
+									let target = question.get();
+									nsh_core::prelude::untracked(|| {
+										let answer = target.map(|q| Answer::new(client, q));
+										view()
+											.when_some(answer, |v, a| v.child(a.card()))
+											.child(when(
+												move || !voice::live(client),
+												move || draft_area(client, answer),
+											))
+											.child(
+												when(
+													move || voice::active(client),
+													move || voice::controls(client),
+												)
+												.otherwise(move || toolbar(client, answer)),
 											)
-											.otherwise(move || toolbar(client, answer)),
-										)
+									})
 								})
 							})
-						}),
+					}),
 				),
 		)
 }

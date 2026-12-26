@@ -677,6 +677,17 @@ impl Client {
 		}) {
 			self.posted.set(None);
 		}
+		// A request may end while the same turn is still running. Drop its details
+		// and ignore any late read so the transcript and graph follow the live inbox.
+		if let Some(event) = self.awaiting.get()
+			&& !snapshot
+				.pending_events
+				.iter()
+				.any(|e| e.id == event && Some(&e.work_item_id) == selected.as_ref())
+		{
+			self.awaiting.replace(None);
+			self.request.set(None);
+		}
 		self.detach_rebound_drafts(&snapshot, same_runtime);
 		self.snapshot.set(Some(snapshot.clone()));
 		self.book.restore(self, &snapshot);
@@ -1398,6 +1409,45 @@ pub(crate) mod tests {
 		let pending =
 			Completion::SideChat(client.origin(), Box::new(source), quoted_passage("quoted"));
 		client.receipts.with(|entries| entries.insert("key".into(), pending));
+	}
+
+	#[test]
+	fn a_finished_approval_cannot_keep_the_same_turn_waiting_for_input() {
+		run(|client| {
+			let mut pending = snapshot(&["card"]);
+			pending.work_items[0].active_turn_id = Some("write".into());
+			pending.work_items[0].dispatch_state = decodex_protocol::AgentDispatchStateDto::Running;
+			pending.pending_events.push(decodex_protocol::AgentPendingEventDto {
+				id: 7,
+				source_event_id: "approval".into(),
+				work_item_id: "card".into(),
+				event_kind: "permission_pending".into(),
+				created_at_micros: 4,
+				is_blocking: Some(true),
+				delivery_claimed: false,
+			});
+			client.receive(Update::Snapshot(pending.clone()));
+			client.open("card".into());
+			client.draft.set("My next message".into());
+			client.request(7);
+			let read = || Update::Request {
+				event_id: 7,
+				result: Box::new(decodex_protocol::AgentRequestResult::Available {
+					event_id: 7,
+					work_id: "card".into(),
+					method: "item/commandExecution/requestApproval".into(),
+					request_json: decodex_protocol::AgentRequestText::new("{}").unwrap(),
+				}),
+			};
+			client.receive(read());
+			client.receive(Update::Snapshot(pending.clone()));
+			assert!(client.request.get().is_some());
+			pending.pending_events.clear();
+			client.receive(Update::Snapshot(pending));
+			client.receive(read());
+			assert!(client.request.get().is_none());
+			assert_eq!(client.draft.get(), "My next message");
+		});
 	}
 
 	#[test]
