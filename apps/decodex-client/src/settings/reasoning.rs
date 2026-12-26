@@ -98,7 +98,9 @@ pub(super) fn preferences(client: Client) -> impl IntoElement {
 					.flex_row()
 					.items_center()
 					.gap(px(8.))
-					.child(note("Only levels supported by the current model appear.").flex_1())
+					.child(
+						note("The slider shows the selected levels each model supports.").flex_1(),
+					)
 					.child(
 						action("Show all", || Levels::default().save())
 							.disabled(move || levels.get().0.is_empty()),

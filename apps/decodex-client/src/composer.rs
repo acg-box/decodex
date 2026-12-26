@@ -316,9 +316,7 @@ impl State {
 	pub(crate) fn consume(self, work: Option<String>, project: Option<String>, sent: &Draft) {
 		let work = (work, project);
 		if work == self.active.get() {
-			if !sent.execution.is_empty() {
-				self.options.refresh_settings();
-			}
+			// The local draft is saved before delivery. The native turn confirms its settings.
 			let mut current = self.current();
 			current.remove_sent(sent);
 			self.restore(current);

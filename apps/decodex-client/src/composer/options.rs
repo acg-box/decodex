@@ -7,16 +7,17 @@ use std::{
 };
 
 use decodex_protocol::{
-	AgentActionDto, AgentCapabilitiesResult, AgentClient, AgentExecutionOverrides, AgentModelDto,
-	AgentModelSettingsResult, AgentPermissionState, AgentSnapshotDto, AssistantCommand,
-	AssistantSpeedScope, ConversationModel, ConversationReasoningEffort,
-	ConversationWorkingDirectory, EntityId, InitialExecutionDefaults, InitialModelCatalogRequest,
-	InitialModelCatalogResult, ModelCatalogPurpose, PermissionMode, ServiceTier, WireText,
+	AgentActionDto, AgentCapabilitiesResult, AgentClient, AgentDispatchStateDto,
+	AgentExecutionOverrides, AgentModelDto, AgentModelSettingsResult, AgentPermissionState,
+	AgentSnapshotDto, AssistantCommand, AssistantSpeedScope, ConversationModel,
+	ConversationReasoningEffort, ConversationWorkingDirectory, EntityId, InitialExecutionDefaults,
+	InitialModelCatalogRequest, InitialModelCatalogResult, ModelCatalogPurpose, PermissionMode,
+	ServiceTier, WireText,
 };
 use nsh_core::prelude::{
 	AccessibilityRole, Accessible, FluentBuilder, Interactive, IntoElement, Memo, ParentElement,
-	Signal, Styled, View, computed, dynamic, effect, font_scale, measure_text, px, rgb, scroll,
-	signal, spawn, stored, text, timer, view, when, window,
+	Signal, Stored, Styled, View, computed, dynamic, effect, font_scale, measure_text, px, rgb,
+	rgba, scroll, signal, spawn, stored, text, timer, view, when, window,
 };
 
 use super::{
@@ -32,6 +33,7 @@ pub(super) struct State {
 	permissions: Signal<Option<Rc<AgentPermissionState>>>,
 	review: Signal<u64>,
 	refresh: Signal<u64>,
+	settings_read: Stored<u64>,
 }
 
 impl State {
@@ -41,11 +43,19 @@ impl State {
 			permissions: signal(None),
 			review: signal(0),
 			refresh: signal(0),
+			settings_read: stored(0),
 		}
 	}
 
 	pub(super) fn refresh_settings(self) {
 		self.refresh.update(|revision| *revision += 1);
+	}
+
+	fn begin_settings_read(self) -> u64 {
+		self.settings_read.with(|read| {
+			*read += 1;
+			*read
+		})
 	}
 
 	pub(super) fn review(self) {
@@ -93,6 +103,41 @@ struct Catalog {
 }
 
 impl Catalog {
+	fn apply_settings(&mut self, source: &Source, observation: AgentModelSettingsResult) -> bool {
+		use AgentModelSettingsResult as Observation;
+		let (work, thread, account) = match &observation {
+			Observation::Available { work_id, thread_id, account_id, .. }
+			| Observation::ProviderMismatch { work_id, thread_id, account_id, .. }
+			| Observation::ProviderUnavailable { work_id, thread_id, account_id, .. } =>
+				(work_id, thread_id, account_id),
+			Observation::Unavailable | Observation::NotReported => return false,
+		};
+		if source.work.as_deref() != Some(work.as_str())
+			|| source.thread.as_deref() != Some(thread.as_str())
+			|| source.account.as_ref().is_some_and(|selected| selected != account)
+		{
+			return false;
+		}
+		if let Observation::Available { model, reasoning_effort, service_tier, .. } = observation {
+			let Some(model) = model.and_then(|value| ConversationModel::new(value.as_str()).ok())
+			else {
+				return false;
+			};
+			self.settings = InitialExecutionDefaults {
+				model: Some(model),
+				reasoning_effort: reasoning_effort
+					.and_then(|value| ConversationReasoningEffort::new(value.as_str()).ok()),
+				service_tier: service_tier
+					.and_then(|tier| ServiceTier::new(tier.as_str()).ok())
+					.or_else(|| Some(ServiceTier::standard())),
+			};
+			self.provider_refusal = None;
+		} else {
+			self.provider_refusal = Some(observation);
+		}
+		true
+	}
+
 	fn needs_initial_retry(&self) -> bool {
 		// During handoff the model list can arrive before the new thread's settings.
 		// A new draft with no configured default is a valid choice, however.
@@ -108,6 +153,24 @@ struct Source {
 	runtime: Option<EntityId>,
 	account: Option<EntityId>,
 	initial: Option<InitialModelCatalogRequest>,
+}
+
+#[derive(Clone, PartialEq)]
+enum Turn {
+	Running(String),
+	Idle(i64),
+}
+
+// A short turn can start and finish between snapshots. Ignore activity within the same turn.
+fn turn(client: Client) -> Option<Turn> {
+	let id = client.selected.get()?;
+	let snapshot = client.snapshot.get()?;
+	let work = snapshot.work_items.iter().find(|work| work.id == id)?;
+	match work.dispatch_state {
+		AgentDispatchStateDto::Running => work.active_turn_id.clone().map(Turn::Running),
+		AgentDispatchStateDto::Idle => Some(Turn::Idle(work.updated_at_micros)),
+		AgentDispatchStateDto::Dispatching | AgentDispatchStateDto::Unknown => None,
+	}
 }
 
 pub(super) fn initial_request(client: Client) -> Option<InitialModelCatalogRequest> {
@@ -195,6 +258,9 @@ pub(super) fn observe(client: Client) {
 		};
 		let (Some(profile), Some(selected)) = (client.profile.get(), selected) else { return };
 
+		if selected.thread.is_some() {
+			observe_turn_settings(client, selected.clone());
+		}
 		spawn(async move {
 			let mut retry_initial_read = true;
 			loop {
@@ -206,6 +272,7 @@ pub(super) fn observe(client: Client) {
 					InitialExecutionDefaults::default()
 				};
 				let refused = state.catalog.with(|v| v.provider_refusal.is_some());
+				let read = state.begin_settings_read();
 				let result = crate::background(async move {
 					read_catalog(service, source, remembered, refused).await
 				})
@@ -226,6 +293,12 @@ pub(super) fn observe(client: Client) {
 				}
 				let mut catalog =
 					result.unwrap_or_else(|| Catalog { observed: true, ..Default::default() });
+				if read != state.settings_read.get() {
+					// A newer turn owns the settings, even if the model list arrived later.
+					let current = state.catalog.get();
+					catalog.settings = current.settings.clone();
+					catalog.provider_refusal = current.provider_refusal.clone();
+				}
 				if retry_initial_read && catalog.needs_initial_retry() {
 					retry_initial_read = false;
 					timer(Duration::from_millis(300)).await;
@@ -249,6 +322,66 @@ pub(super) fn observe(client: Client) {
 	});
 
 	observe_permissions(client, context);
+}
+
+fn on_turn_change(client: Client, changed: impl Fn(Turn) + 'static) {
+	let revision = computed(move || turn(client));
+	// The full catalog read already covers this source's first snapshot.
+	let previous = stored(revision.get_untracked());
+	effect(move || {
+		let current = revision.get();
+		if previous.replace(current.clone()) != current
+			&& let Some(current) = current
+		{
+			changed(current);
+		}
+	});
+}
+
+fn observe_turn_settings(client: Client, selected: Source) {
+	let state = client.composer.options;
+	on_turn_change(client, move |current| {
+		let Some(profile) = client.profile.get() else { return };
+		let selected = selected.clone();
+		let Some(work) = selected.work.as_deref().and_then(|id| EntityId::new(id).ok()) else {
+			return;
+		};
+		let read = state.begin_settings_read();
+		spawn(async move {
+			let Ok(Ok(observation)) =
+				crate::background(
+					async move { AgentClient::new(profile).model_settings(work).await },
+				)
+				.await
+			else {
+				return;
+			};
+			apply_turn_settings(client, &selected, current, read, observation);
+		});
+	});
+}
+
+fn apply_turn_settings(
+	client: Client,
+	selected: &Source,
+	current: Turn,
+	read: u64,
+	observation: AgentModelSettingsResult,
+) {
+	let state = client.composer.options;
+	if read != state.settings_read.get()
+		|| turn(client) != Some(current)
+		|| source(client).as_ref() != Some(selected)
+	{
+		return;
+	}
+	let mut catalog = state.catalog.get();
+	if Rc::make_mut(&mut catalog).apply_settings(selected, observation) {
+		if catalog.provider_refusal.is_some() && client.composer.menu.get() == Some(Menu::Model) {
+			client.composer.menu.set(None);
+		}
+		state.catalog.set(catalog);
+	}
 }
 
 fn catalog_revision(client: Client) -> Option<u32> {
@@ -311,9 +444,9 @@ async fn read_catalog(
 	remembered: InitialExecutionDefaults,
 	refused: bool,
 ) -> Option<Catalog> {
-	let initial = source.initial.is_some();
-	let mut provider_refusal = None;
-	let (mut models, settings, memory_enabled) = if let Some(request) = source.initial {
+	let mut catalog =
+		Catalog { observed: true, initial: source.initial.is_some(), ..Default::default() };
+	if let Some(request) = source.initial {
 		let directory = request.working_directory.clone();
 		let InitialModelCatalogResult::Available {
 			defaults,
@@ -328,7 +461,7 @@ async fn read_catalog(
 		if working_directory != directory || account_revision <= 0 {
 			return None;
 		}
-		let settings = defaults.map_or_else(InitialExecutionDefaults::default, |defaults| {
+		catalog.settings = defaults.map_or_else(InitialExecutionDefaults::default, |defaults| {
 			creation_defaults::resolve(
 				&defaults,
 				&Default::default(),
@@ -337,46 +470,23 @@ async fn read_catalog(
 				&remembered,
 			)
 		});
-		(models, settings, None)
+		catalog.models = models;
 	} else {
-		let id = EntityId::new(source.work?).ok()?;
-		let mut settings = InitialExecutionDefaults::default();
-		match service.model_settings(id.clone()).await {
-			Ok(
-				observation @ (AgentModelSettingsResult::ProviderMismatch { .. }
-				| AgentModelSettingsResult::ProviderUnavailable { .. }),
-			) => provider_refusal = Some(observation),
-			Ok(AgentModelSettingsResult::Available {
-				work_id,
-				thread_id,
-				model,
-				reasoning_effort,
-				service_tier,
-				..
-			}) => {
-				if work_id != id || Some(thread_id.as_str()) != source.thread.as_deref() {
-					return None;
-				}
-				settings.model =
-					model.and_then(|value| ConversationModel::new(value.as_str()).ok());
-				settings.reasoning_effort = reasoning_effort
-					.and_then(|value| ConversationReasoningEffort::new(value.as_str()).ok());
-				settings.service_tier = service_tier
-					.and_then(|tier| ServiceTier::new(tier.as_str()).ok())
-					.or_else(|| Some(ServiceTier::standard()));
-			},
-			Ok(AgentModelSettingsResult::Unavailable) | Err(_) if refused => return None,
-			_ => {},
+		let id = EntityId::new(source.work.as_deref()?).ok()?;
+		let observation =
+			service.model_settings(id).await.unwrap_or(AgentModelSettingsResult::Unavailable);
+		if !catalog.apply_settings(&source, observation) && refused {
+			return None;
 		}
-		let (models, memory_enabled) = match service.capabilities().await {
-			Ok(AgentCapabilitiesResult::Available { models, memory_enabled }) =>
-				(models, memory_enabled),
-			_ => (vec![], None),
-		};
-		(models, settings, memory_enabled)
-	};
-	models.sort_by_key(|entry| Reverse(version(entry.model.as_str())));
-	Some(Catalog { observed: true, initial, provider_refusal, models, settings, memory_enabled })
+		if let Ok(AgentCapabilitiesResult::Available { models, memory_enabled }) =
+			service.capabilities().await
+		{
+			catalog.models = models;
+			catalog.memory_enabled = memory_enabled;
+		}
+	}
+	catalog.models.sort_by_key(|entry| Reverse(version(entry.model.as_str())));
+	Some(catalog)
 }
 
 pub(super) fn provider_refusal(client: Client) -> Option<AgentModelSettingsResult> {
@@ -823,9 +933,28 @@ fn model_choices(client: Client, initial: nsh_core::prelude::ElementRef) -> impl
 			.gap(px(2.))
 			.child(model_list)
 			.child(dynamic(move || {
-				let levels = levels.get();
-				(levels.len() > 1)
-					.then(|| reasoning(client, crate::settings::reasoning::visible(levels)))
+				let supported = levels.get();
+				if supported.len() < 2 {
+					return None;
+				}
+				let visible = crate::settings::reasoning::visible(supported.clone());
+				if !visible.is_empty() {
+					return Some(reasoning(client, visible));
+				}
+				// The user's favorites may all belong to a different model. Expanding
+				// this menu must not change their preferences or select an effort.
+				let reveal = signal(false);
+				Some(view().child(dynamic(move || {
+					if reveal.get() {
+						reasoning(client, supported.clone())
+					} else {
+						view().child(separator()).child(row(
+							"Show available reasoning levels",
+							false,
+							move || reveal.set(true),
+						))
+					}
+				})))
 			}))
 			.child(dynamic(move || {
 				let model = selected_model(client)?;
@@ -894,9 +1023,6 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 			.child(text(label).text_size(px(12.)).text_color(|| rgb(ink())).truncate()),
 	);
 
-	if levels.is_empty() {
-		return group.child(note("This model has none of your selected levels."));
-	}
 	// Never turn a display preference into an override for an existing conversation.
 	// When its current level is hidden there is no truthful position for the thumb.
 	let active = computed({
@@ -922,37 +1048,43 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 		let values = levels.clone();
 		let choices = levels.clone();
 		let count = levels.len();
+		let position = computed(move || {
+			current.with(|value| {
+				values.iter().position(|level| Some(level) == value.as_ref()).unwrap_or(0)
+			})
+		});
 		let marks = view()
 			.absolute()
-			.left(px(-3.))
-			.right(px(-3.))
-			.top(px(11.))
+			.left(px(-2.))
+			.right(px(-2.))
+			.top(px(12.))
 			.flex_row()
 			.justify_between()
 			.pointer_events(PointerEvents::None)
-			.children(
-				(0..count)
-					.map(|_| view().size(px(6.)).rounded(px(3.)).bg(|| rgb(muted()).alpha(0.55))),
-			);
+			.children((0..count).map(|index| {
+				view().size(px(4.)).rounded(px(2.)).bg(move || match index.cmp(&position.get()) {
+					std::cmp::Ordering::Equal => rgba(0),
+					std::cmp::Ordering::Less => rgba(0xffffff95),
+					std::cmp::Ordering::Greater => rgb(muted()).alpha(0.66),
+				})
+			}));
 		view().px(px(15.)).child(
-			view().relative().child(marks).child(
-				crate::settings::slider()
-					.accessibility_label(move || Some(format!("Reasoning: {}", label()).into()))
-					.min(0.)
-					.max((count - 1) as f64)
-					.step(1.)
-					.value(move || {
-						let index = current.with(|value| {
-							values.iter().position(|level| Some(level) == value.as_ref())
-						});
-						SliderValue::Single(index.unwrap_or(0) as f64)
-					})
-					.on_change(move |next: &SliderValue| {
-						if let Some(level) = choices.get(next.start() as usize) {
-							choose(level);
-						}
-					}),
-			),
+			view()
+				.relative()
+				.child(
+					crate::settings::slider()
+						.accessibility_label(move || Some(format!("Reasoning: {}", label()).into()))
+						.min(0.)
+						.max((count - 1) as f64)
+						.step(1.)
+						.value(move || SliderValue::Single(position.get() as f64))
+						.on_change(move |next: &SliderValue| {
+							if let Some(level) = choices.get(next.start() as usize) {
+								choose(level);
+							}
+						}),
+				)
+				.child(marks),
 		)
 	}))
 }
@@ -1336,6 +1468,95 @@ mod tests {
 			assert!(!super::speed_available(client));
 			assert_eq!(super::execution(client).reasoning_effort, Some(Effort::Low));
 			assert_eq!(super::execution(client).service_tier, Some(ServiceTier::standard()));
+		});
+	}
+
+	#[test]
+	fn configured_turns_refresh_native_settings_without_reloading_choices_or_changing_a_draft() {
+		use crate::composer::creation_defaults::tests::catalog_model;
+		use decodex_protocol::{
+			AgentDispatchStateDto as Dispatch, AgentModelSettingsResult,
+			ConversationReasoningEffort as Effort,
+		};
+		client::tests::run(|client| {
+			let mut snapshot = client::tests::snapshot(&["forecast", "other"]);
+			client.selected.set(Some("forecast".into()));
+			client.composer.select(client.selected.get(), None);
+			client.snapshot.set(Some(snapshot.clone().into()));
+			let state = client.composer.options;
+			let mut model = catalog_model("astra");
+			model.efforts.extend([Effort::Low, Effort::Persistent]);
+			let mut catalog =
+				super::Catalog { observed: true, memory_enabled: Some(true), ..Default::default() };
+			catalog.settings.model = Some(model.model.clone());
+			catalog.settings.reasoning_effort = Some(Effort::Low);
+			catalog.models.push(model);
+			state.catalog.set(catalog.into());
+			let selected = super::source(client).unwrap();
+			let reads = client.composer.owner.run(|| {
+				let reads = super::stored(Vec::new());
+				super::on_turn_change(client, move |current| {
+					reads.with(|reads| reads.push((current, state.begin_settings_read())));
+				});
+				reads
+			});
+			client
+				.composer
+				.execution
+				.update(|draft| draft.reasoning_effort = Some(Effort::Persistent));
+			client.composer.consume(client.selected.get(), None, &client.composer.current());
+			assert_eq!(state.refresh.get(), 0);
+			snapshot.work_items[1].updated_at_micros += 1;
+			client.snapshot.set(Some(snapshot.clone().into()));
+			snapshot.work_items[0].dispatch_state = Dispatch::Dispatching;
+			client.snapshot.set(Some(snapshot.clone().into()));
+			assert!(reads.get().is_empty());
+			snapshot.work_items[0].dispatch_state = Dispatch::Running;
+			snapshot.work_items[0].active_turn_id = Some("report".into());
+			client.snapshot.set(Some(snapshot.clone().into()));
+			snapshot.work_items[0].updated_at_micros += 1;
+			client.snapshot.set(Some(snapshot.clone().into()));
+			assert_eq!(reads.get().len(), 1);
+			let apply = |index: usize, level: &str| {
+				let (turn, read) = reads.get()[index].clone();
+				super::apply_turn_settings(
+					client,
+					&selected,
+					turn,
+					read,
+					AgentModelSettingsResult::Available {
+						work_id: EntityId::new("forecast").unwrap(),
+						thread_id: EntityId::new("thread-forecast").unwrap(),
+						account_id: EntityId::new("account").unwrap(),
+						model_provider: None,
+						model: WireText::new("astra").ok(),
+						reasoning_effort: WireText::new(level).ok(),
+						service_tier: WireText::new("priority").ok(),
+					},
+				);
+			};
+			apply(0, "persistent");
+			assert_eq!(super::effort(client), Some(Effort::Persistent));
+			assert_eq!(super::speed(client), ServiceTier::priority());
+			assert_eq!(super::memory_enabled(client), Some(true));
+			assert!(super::execution(client).is_empty());
+			client.composer.execution.update(|draft| draft.reasoning_effort = Some(Effort::High));
+			snapshot.work_items[0].dispatch_state = Dispatch::Idle;
+			snapshot.work_items[0].active_turn_id = None;
+			client.snapshot.set(Some(snapshot.clone().into()));
+			apply(1, "medium");
+			apply(0, "low");
+			assert_eq!(super::effort(client), Some(Effort::High));
+			assert_eq!(state.catalog.get().settings.reasoning_effort, Some(Effort::Medium));
+			// The entire next turn fits between two idle snapshots.
+			snapshot.work_items[0].updated_at_micros += 1;
+			client.snapshot.set(Some(snapshot.clone().into()));
+			assert_eq!(reads.get().len(), 3);
+			snapshot.work_items[0].codex_thread_id = Some("replacement".into());
+			client.snapshot.set(Some(snapshot.into()));
+			apply(2, "low");
+			assert_eq!(state.catalog.get().settings.reasoning_effort, Some(Effort::Medium));
+			assert_eq!(state.refresh.get(), 0);
 		});
 	}
 
