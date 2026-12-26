@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:7beadfdc22497f41f74ee9863369c1335d3eccef746a4139e6eb646f926a1c74",
+  "pageVersion": "sha256:8a4986748c68cccb6b9b7beb2e858032ee8042a39d706021999a36a4735c6b49",
   "claims": [
     {
       "id": "claim_34c139b838fb4730bd685eee4a9fb345",
@@ -12,13 +12,13 @@
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_api/activation.rs",
-          "version": "repo-file-v1:sha256:6f2ff1bb3d2a0d8b72f41d7fc1bce75b3aa7e30819d2da3fe47d78f7fabaad57"
+          "version": "repo-file-v1:sha256:7dc1bc50e5767dc3c3611ef8ec5f0c8fbaac50fc9b753ce1b99ffb698f29dae0"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T06:17:47.811Z"
+    "at": "2026-12-26T14:46:36.434Z"
   }
 }

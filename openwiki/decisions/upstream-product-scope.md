@@ -5,7 +5,7 @@ description: "Current native integration, account and conversation scope, with e
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T09:02:37.271Z
+    at: 2026-12-26T14:46:36.434Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -95,6 +95,10 @@ sources:
     resource: repo://crates/decodex-protocol/src/wire.rs
   - id: openwiki-source-84719462dc44acb0bf71023b
     resource: repo://crates/decodex-runtime/src/account_api.rs
+  - id: openwiki-source-b52eea0658a5f27f944ae338
+    resource: repo://crates/decodex-runtime/src/account_api/activation.rs
+  - id: openwiki-source-1f5a631bc18a2ba4f49b83d1
+    resource: repo://crates/decodex-runtime/src/account_api/connected.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
   - id: openwiki-source-4a57fba4bea69171318c6323
@@ -159,7 +163,7 @@ sources:
     resource: repo://database/src/agent.rs
   - id: openwiki-source-7c1fe4a0f054521cb1d94e08
     resource: repo://database/src/agent/collaboration.rs
-generated: { by: "codex", at: "2026-12-24T18:41:53.659Z" }
+generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
 ---
 
 # Product scope and native ownership
@@ -253,7 +257,7 @@ Diagnostic-log upload (**original item 24**) is excluded at the user's request t
 
 **Item 26** covers optional next-message suggestions. Set **Next-message suggestions** in **Settings → Agents**. Suggestions are on by default and can use quota. Opening a conversation without a current sample can start a separate request. The focused empty composer can display a follow-up for the latest eligible completed answer. The desktop checks the saved sample before requesting one. **Tab** inserts the current suggestion into the editor. You choose whether to send it. Existing drafts and pending input suppress automatic sampling.
 
-**Original items 19 and 69**, authenticated remote execution, remain deferred in [issue 1693](https://github.com/acg-box/decodex/issues/1693). **Item 21** retains Decodex account management: independent account observations and reset-credit requests use the existing account API client. This decision does not make those operations inherit native `application.network` policy.
+**Original items 19 and 69**, authenticated remote execution, remain deferred in [issue 1693](https://github.com/acg-box/decodex/issues/1693). **Item 21** retains Decodex account management. A matching Codex connection can supply [usage and reset inventory](../operations/accounts-and-routing.md#usage-refresh). The Decodex account client still handles independent checks and credit redemption. Those direct requests keep their own network policy.
 
 **Item 27 is deferred until the final research review**, tracked in [issue #2562](https://github.com/acg-box/decodex/issues/2562). Do not implement or enable deferred mailbox preemption from this review. The user rejected the proposed schema-size risk indication for **item 30**; its diagnostic gap remains tracked in [issue 2546](https://github.com/acg-box/decodex/issues/2546). Do not add that indication or automatic budget tuning. **Item 29** is selected as a per-server switch in **Settings > Agents > Context defaults**. It edits only an existing user-configured server’s native `startup_readiness`: `catalog` when on, `connection` when off. A valid native cache can satisfy startup; tool execution still needs a live connection. The configuration roundtrip qualifies the setting boundary, not MCP cache performance or installed-app behavior. No global enablement is selected.
 

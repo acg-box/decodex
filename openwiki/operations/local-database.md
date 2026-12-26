@@ -5,7 +5,7 @@ description: "Current-only SQLite initialization, account routing and durable cr
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T07:20:58.751Z
+    at: 2026-12-26T14:46:36.434Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -87,7 +87,7 @@ sources:
     resource: repo://scripts/vnext/prepare_work_store.py
   - id: openwiki-source-28becc536beea9fc004582e0
     resource: repo://tests/scripts/test_prepare_work_store.py
-generated: { by: "codex", at: "2026-12-26T07:20:58.751Z" }
+generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
 ---
 
 # Local database operations
@@ -167,7 +167,7 @@ The embedded schema defines one current layout. Conversation requests store one 
 
 ## Credential and branch records
 
-OAuth credentials use their current version-1 payload and fingerprint representation. PAT credentials use version 2 and retain verified user identity without fabricated OAuth refresh or expiry values. These are distinct supported credential kinds. The current schema accepts both and enforces their dependent authority directly; no old credential migration runs at startup.
+OAuth records use version 1. They retain the native login owner and OAuth provenance when present. Omitting absent fields preserves existing credential bytes and fingerprints. PAT records use version 2 and keep the verified user identity without an OAuth refresh token or expiry. The database accepts both kinds without a startup migration.
 
 Explicit conversation branches reuse durable inbox event records for their intent, native acknowledgement and expected visible history. Ordinary branches expose their reviewed source prefix. Attached children expose only their own turns, so creation is acknowledged against an empty child view while the saved source IDs retain the reviewed boundary. Native inference keeps the parent context. Each target has its own work and native thread identity. Side chats retain the exact source Agent as parent and keep its Project, role and tool revision. The read-only list selects the newest 100 saved attached receipts for that exact source; it adds no schema migration. Before-input branches reuse the existing canonical prompt-edit draft and upload records. Unknown creation does not authorize a second request. See [conversation recovery](../workflows/conversations-and-recovery.md).
 

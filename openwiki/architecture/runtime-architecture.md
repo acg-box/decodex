@@ -5,7 +5,7 @@ description: "Service ownership, fixed Codex components, shared acquisition and 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T09:02:37.271Z
+    at: 2026-12-26T14:46:36.434Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -57,6 +57,10 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/context_preferences.rs
   - id: openwiki-source-94c4593cb5944bf1f2ecf050
     resource: repo://crates/decodex-codex/src/app_server_client/dispatch_refusal.rs
+  - id: openwiki-source-ecdf4586908bb6226955607a
+    resource: repo://crates/decodex-codex/src/app_server_client/history_item.rs
+  - id: openwiki-source-287986f96665747974c1de26
+    resource: repo://crates/decodex-codex/src/app_server_client/history.rs
   - id: openwiki-source-05eed4188305f36a07538b31
     resource: repo://crates/decodex-codex/src/app_server_client/provider_recovery.rs
   - id: openwiki-source-f13eb50e9ef32ef30a001558
@@ -83,6 +87,8 @@ sources:
     resource: repo://crates/decodex-core/src/work/overview.rs
   - id: openwiki-source-786dee0d10421aa2c8c5dc22
     resource: repo://crates/decodex-core/src/work/plan.rs
+  - id: openwiki-source-f98334aab9fb328f440a1018
+    resource: repo://crates/decodex-protocol/src/agent_media.rs
   - id: openwiki-source-7b1ea099e84e7191515be6f9
     resource: repo://crates/decodex-protocol/src/agent_model_settings.rs
   - id: openwiki-source-eccf08613126ff810078b520
@@ -129,6 +135,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_item_context.rs
   - id: openwiki-source-dc51b38db429ec5fe466c5f2
     resource: repo://crates/decodex-runtime/src/agent_memory.rs
+  - id: openwiki-source-c3df87a54ef9d43795de5124
+    resource: repo://crates/decodex-runtime/src/agent_message_history.rs
   - id: openwiki-source-0fd8aafba525326a72dee733
     resource: repo://crates/decodex-runtime/src/agent_recap/host.rs
   - id: openwiki-source-ac4b738d63d48fc19492febe
@@ -159,6 +167,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-30c7edf894a639091ecbafc6
     resource: repo://crates/decodex-runtime/src/agent/tests/external_context.rs
+  - id: openwiki-source-8d3e8e016f038e821f68dd0c
+    resource: repo://crates/decodex-runtime/src/agent/timeline/media.rs
   - id: openwiki-source-4f59431f3f6264a65208bdcb
     resource: repo://crates/decodex-runtime/src/agent/work_delivery.rs
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
@@ -173,6 +183,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/application_workspace.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
     resource: repo://crates/decodex-runtime/src/application.rs
+  - id: openwiki-source-c29d70b5569f29b7122f2f6b
+    resource: repo://crates/decodex-runtime/src/native_agents.rs
   - id: openwiki-source-3edc2f094826ee56ddec6b73
     resource: repo://crates/decodex-runtime/src/ragflow.rs
   - id: openwiki-source-6085af9603cb7ac0ff3ef1cf
@@ -229,7 +241,7 @@ sources:
     resource: repo://scripts/macos/test_decodex_app_stage.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-26T07:20:58.751Z" }
+generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
 ---
 
 # Runtime Architecture
@@ -291,7 +303,7 @@ This user query does not change the Assistant's grants or add the map to the ord
 
 The service projects small references into the existing Agent snapshot. A native input request carries the Codex `isBlocking` value when available. Only an explicit false value makes that request optional. The current conversation still owns its request and response. For asynchronous questions, the snapshot carries the first current question ID and its live-arrival flag per conversation. History, Agent messages and the sidebar exclude answered, skipped, expired and superseded questions. The open sidebar reads public question titles on demand.
 
-One Work status read gets the command revision, local date, latest reply link and up to 100 notice references in one transaction. A proposed note changes a reply link. It can refresh a delivery without changing the revision used to start a plan. A destination has one current action. A draft plan has a separate identity. Changed input versions can produce a new action for the same outcome. Current decisions, plans, checks and due reviews precede recent acceptances. If the snapshot is too large, the service removes optional previews and delivery references before dropping question summaries and remaining Work notices. It preserves native requests.
+One Work status read gets the command revision, local date, latest reply link and up to 100 notice references in one transaction. A proposed note changes a reply link. It can refresh a delivery without changing the revision used to start a plan. A destination has one current action. A draft plan has a separate identity. Changed input versions can produce a new action for the same outcome. Current decisions, plans, checks and due reviews precede recent acceptances. If the snapshot is too large, the service first removes unread markers, then optional previews, delivery references, question summaries and remaining Work notices. It preserves native requests.
 
 The client checks a target against current state before navigation. The bell keeps up to 256 dismissal fingerprints in local preferences. Each includes the profile and action identity. It stores no message text in this receipt. The initial observation establishes a baseline for questions and deliveries. A refresh uses the current records and does not initiate another model turn. See [Decisions and deliveries](desktop-workspace.md#decisions-and-deliveries).
 
@@ -310,6 +322,8 @@ The service initializes the current schema directly. New conversations advertise
 The current schema retains immutable native child-input receipts. Direct-call attribution remains available. For nested V2 dispatch permitted by native configuration, the receipt joins exact child input with one parent activity and permits recovery without replay. Missing or ambiguous native evidence stays Unknown. V1 nested execution retains its existing native attribution path.
 
 Multiple immutable Agent bindings can share one admitted native process while preserving account and generation fences. Assignment receipts distinguish plaintext proof from native task-name proof. Prepared task names let the runtime recover encrypted assignments through exact native parent metadata, root turns and unique activity. They do not prove the private prompt text or authorize another spawn.
+
+For direct input, Decodex reuses the thread metadata that verified the native parent chain. Only an active thread requires a second read for the newest turn header. If the turn is no longer in progress, the service stops. It cannot convert a reply to that turn into a new submission.
 
 Before sending input to a retained conversation, the runtime reconciles its registered native Project after exact hydration. It assigns only an unassigned conversation and checks the returned identities. Conflicts park the affected Agent while independent input can continue. This keeps the execution directory and permissions; it does not establish official desktop sidebar synchronization. See the [native acceptance boundary](../testing/upstream-acceptance-boundaries.md#project-agent-work-and-global-guardian).
 
@@ -337,7 +351,11 @@ SQLite keeps title provenance and the review checkpoint as resolved `conversatio
 
 ## Native history and resource lookup
 
-The read-only local `GetItemContext` query uses the existing native history source for an exact Work, thread, turn and item. It reads a bounded same-turn window and native directional continuations. The source is checked before and after the read; a changed source discards the result.
+The read-only local `GetItemContext` query uses the existing native history source for an exact Work, thread, turn and item. It reads a bounded same-turn window and native directional continuations. The source is checked before and after the read. A change invalidates the result.
+
+For recovery, Decodex matches native `thread/turns/list` headers to an ordered `thread/items/list` stream. A page can span several turns. Each page holds at most 16 items so that long command output can fit in a response. Headers preserve empty turns and failures. Question and delivery recovery reads forward. Title and Recap reads start with the newest turn and can stop when they have enough messages.
+
+Exact item reads and paged recovery ask Codex to defer image data. The main timeline and older full turns can still contain inline data. When the user selects a deferred image, the service calls `thread/images/read` for that image. It checks the source and connection before and after each read. A host can retain one decoded image of up to 6 MiB for 120 seconds to serve 32 KiB chunks. Each continuation must match the original source, item, position and fingerprint. After eviction the service reads the image again and verifies the fingerprint. It reads local files again on each request.
 
 `GetResourceOwners` checks that the selected exact resource belongs to the current conversation, then calls native `thread/attachmentOwner/list`. Native Codex owns the association store, archive filter and cursors. The current account processes use the same native home, so one admitted catalog read covers that store. Local retained bindings supply account labels. Only an exact current local thread can open directly; other owners remain references; lookup creates no new local conversation or file association.
 

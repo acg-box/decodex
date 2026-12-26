@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T07:17:52.111Z
+    at: 2026-12-26T14:46:36.434Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -99,6 +99,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/overview/inspector.rs
   - id: openwiki-source-b59e4a51bfdde4d4c126a55a
     resource: repo://apps/decodex-client/src/work/viewer.rs
+  - id: openwiki-source-ecdf4586908bb6226955607a
+    resource: repo://crates/decodex-codex/src/app_server_client/history_item.rs
   - id: openwiki-source-05eed4188305f36a07538b31
     resource: repo://crates/decodex-codex/src/app_server_client/provider_recovery.rs
   - id: openwiki-source-787f8ad27b8519fbed2bd039
@@ -117,6 +119,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_voice_presentation.rs
   - id: openwiki-source-dbc533dc306a3f520c4241e0
     resource: repo://crates/decodex-runtime/src/agent.rs
+  - id: openwiki-source-4a97944ff4c701a054e27291
+    resource: repo://crates/decodex-runtime/src/agent/activity.rs
   - id: openwiki-source-a11095ee2d127564345b4574
     resource: repo://crates/decodex-runtime/src/agent/conversation_drafts.rs
   - id: openwiki-source-deaf00afb3b01f66706578c1
@@ -135,7 +139,7 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-26T07:17:52.111Z" }
+generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
 ---
 
 # Conversation presentation and motion
@@ -146,11 +150,13 @@ Use the same conversation to check live output and saved history. The macOS clie
 
 A native item belongs to a thread and turn. The client uses its identity to reconcile partial and saved items. The runtime collects public reasoning summary parts per item. A completed summary replaces its partial parts. The answer stays in the same selectable view while Markdown arrives. The reveal follows frame time and adapts to irregular output. Corrections replace the affected text without replaying the full answer.
 
+A change to the selected conversation or its live output requests a fresh read. Use the service's active and idle checks to recover from missed events. Loading an earlier page still uses the native cursor.
+
 A user assignment appears as **Work queued** while it waits for a conversation. A delivery receipt links the full request to the matching owner, conversation and turn. A short title can omit task requirements, so the conversation shows the assigned goal. An automatic check does not become a user message. Keep a reply with Work controls separate from a later wake so the reader can still open its plan, result or feedback. Read the current action from the receipt and keep the original answer unchanged.
 
 ## Progressive disclosure
 
-During a turn, read progress in order. A single tool action shows its operation. Adjacent operations can share a row. A command group can show command text from the activity record. Open it to inspect the individual actions, status, duration and retained output. A separate intervening item breaks the group. Only a matching adjacent wait belongs with a collaboration event.
+During a turn, read progress in order. A single tool action shows its operation. Adjacent operations can share a row. A command group can show command text from the activity record. Open it to inspect the individual actions, status, duration and retained output. A separate intervening item breaks the group. Only a matching adjacent wait belongs with a collaboration event. Choose the operation and icon from the typed action that Codex reported. Keep display text separate, so a translated caption or a file name cannot turn a search into another operation.
 
 For a Work subagent, show the first sentence of the recorded assignment when the dispatch matches the owner, conversation, turn and native task name. To inspect the full assignment, open **Details** on the Work record. Hide the generated task identifier in the heading. A start or finish event records a notification. Its duration does not measure the subagent's work.
 

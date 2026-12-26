@@ -5,7 +5,7 @@ description: Behavior-first test ownership, useful architecture checks, and the 
 tags: [testing, maintenance]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T07:20:58.751Z
+    at: 2026-12-26T14:46:36.434Z
 sources:
   - id: openwiki-source-95772fa38252ded838ec3a2f
     resource: repo://.config/nextest.toml
@@ -51,13 +51,17 @@ sources:
     resource: repo://crates/decodex-account-login/src/lib.rs
   - id: openwiki-source-8b27f0ff96b57583d8d59731
     resource: repo://crates/decodex-protocol/src/agent_timeline.rs
+  - id: openwiki-source-f60d5027a41206063e757b44
+    resource: repo://crates/decodex-runtime/src/account_login_native_tests.rs
   - id: openwiki-source-f4724776aade804ebf838e2e
     resource: repo://crates/decodex-runtime/src/account_service.rs
   - id: openwiki-source-c8b1a2a9f2113ec43d4066da
     resource: repo://Makefile.toml
   - id: openwiki-source-5b64299c5e2f5b3bebd5f240
     resource: repo://scripts/vnext/local_database_gate.py
-generated: { by: "codex", at: "2026-12-24T03:37:01.750Z" }
+  - id: openwiki-source-6f0b8e57f8e8c1fc0c86c9b5
+    resource: repo://tests/scripts/test_account_login_architecture.py
+generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
 ---
 
 # Test quality and coverage
@@ -72,7 +76,7 @@ Test both orders of the send receipt and the first history update. An accepted m
 
 | Contract | Retained evidence |
 | --- | --- |
-| Account-login callbacks and private state | Rust mock-issuer exchanges, callback bounds, private login-home cleanup and identity-drift tests |
+| Native account login | Browser and device prompts, matching completion, cancellation races, private home checks, cleanup after identity changes and an optional handshake with the installed Codex binary |
 | Client/service separation | Parsed Cargo dependencies and dedicated protocol surface checks |
 | Provider refresh endpoint | Rust tests call the endpoint selector and loopback validator under the relevant build configuration |
 | Recovery and persistence | SQLite restart, stale-owner, lost-reply and exact receipt scenarios |

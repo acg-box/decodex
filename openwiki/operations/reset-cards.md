@@ -5,7 +5,7 @@ description: "Account details disclosure, explicit card confirmation, and durabl
 tags: [decodex, accounts, operations, reset-cards]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T07:20:58.751Z
+    at: 2026-12-26T14:46:36.434Z
 sources:
   - id: openwiki-source-1c26d6a6c6ca0bf8e6f81960
     resource: repo://apps/decodex-client/examples/workspace.rs
@@ -33,13 +33,21 @@ sources:
     resource: repo://apps/decodex-client/src/settings.rs
   - id: openwiki-source-6230c010baca677fa60c32c1
     resource: repo://crates/decodex-protocol/src/client.rs
+  - id: openwiki-source-84719462dc44acb0bf71023b
+    resource: repo://crates/decodex-runtime/src/account_api.rs
+  - id: openwiki-source-b52eea0658a5f27f944ae338
+    resource: repo://crates/decodex-runtime/src/account_api/activation.rs
+  - id: openwiki-source-1f5a631bc18a2ba4f49b83d1
+    resource: repo://crates/decodex-runtime/src/account_api/connected.rs
+  - id: openwiki-source-3a78881838b105b08d85c40f
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_quota_tests.rs
   - id: openwiki-source-d99870a603f95fac1e865fb2
     resource: repo://crates/decodex-runtime/src/account_launch/api_reset_card.rs
   - id: openwiki-source-5adf0ec82b5e2c2f06b583cb
     resource: repo://crates/decodex-runtime/src/account_observation.rs
   - id: openwiki-source-b931569075c8af059aefa4d2
     resource: repo://database/src/reset_cards.rs
-generated: { by: "codex", at: "2026-12-23T07:00:26.063Z" }
+generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
 ---
 
 > The service records each redemption separately from [weekly activation](quota-activation.md). The client displays the result and reads the current allowance.
@@ -75,9 +83,13 @@ rejects incomplete inventory, duplicate descriptors, expired cards, and a change
 account or private credit ID. Account health does not depend on an optional Codex
 process. No credential refresh or account switch occurs inside a redemption.
 
+For an eligible connection, the service uses the native usage summary to read the available count. It requests details only for a positive count. An incomplete list cannot override that count or authorize a redemption.
+
 The service commits a `sending` barrier before one HTTP POST. Redirects and HTTP
 retries are disabled. It passes both the durable request key and the exact private
 credit ID to the provider. It never chooses another card when the first fails.
+
+The pinned Codex client can follow HTTP 307 and 308 redirects and send the POST body a second time. Decodex uses its direct account client for the single redemption attempt, even when the inventory came from Codex.
 
 A response with `reset`, `already_redeemed`, `nothing_to_reset`, or `no_credit` is
 stored as a receipt. Local completion can resume after a crash without another

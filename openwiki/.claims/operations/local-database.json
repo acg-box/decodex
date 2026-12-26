@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:74665a43a82074e21fe21cf1d9663a6e81232844d929623d748564b3b89cc033",
+  "pageVersion": "sha256:195f0bf181d13e7d3004095d6b1cdbfddd9b36ad478152278e9dd9ab29e5c455",
   "claims": [
     {
       "id": "claim_e8d1527490f540cdafcbe921403c8c3c",
@@ -17,11 +17,11 @@
       "statement": "An immediate Codex account switch serializes switches, locks the target, checks the shared sign-in and verifies the projected account before completion.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-runtime/src/account_service.rs#L587-L652",
+          "resource": "repo://crates/decodex-runtime/src/account_service.rs#L637-L702",
           "version": "repo-lines-v1:sha256:7ca8f109031929bd0e42155fcd0b5a2ade8453b844e132da46d7cd3f212b0fb5:eyJzZWxlY3RlZExpbmVDb3VudCI6NjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5NGZkMGQ4Y2QwMDk1MGY2ZDNhODg2MGVjMGI0NzRjNTJmNGVhMmIyZjIzZTUxZjVhNDYzOGQxODVlOTg3ZWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ5OWRiOTgzYzM1MWY4OTViZDIxOWY5OTBmMmZjNGEyMzRhYzI0Y2Y3ODgzYTQ5MTAyNmI3YmJjNzYxY2MzMDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYxMDllMGIxYTYxY2NmYTM4MzdkZGZiYjI5YTYzZTY2NTU3N2E3NmNiMDkxM2NjYjRhMWUxNzU2OGRjOWUxMzEifQ"
         },
         {
-          "resource": "repo://crates/decodex-runtime/src/account_service.rs#L923-L1128",
+          "resource": "repo://crates/decodex-runtime/src/account_service.rs#L973-L1178",
           "version": "repo-lines-v1:sha256:e0dd54980c8cc9b5f8400ed9be26c2b07483143a5bdaf291009d2937cd9d68a9:eyJzZWxlY3RlZExpbmVDb3VudCI6MjA2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI4MjE3MDlmN2E4YWM0MDBhZDZkNTQwYTM3MDVhNjdiMjhmZGVmNTAyZGMwMTUxODMzM2JlMjUzNzM0MzkyODdmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI3ZGQzOTdkNWNkYjRjNDBjYmNhYmY5ODhkODUzNDg3NjYzNWQwZTVhNTAzNGVjNjcwZGZmMWQyZWRlNmI5Nzc2IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJmYWFkMDgwM2MwZTBmZGNmMTZmN2RiZjI1ODQ3NTQ4ZjYwOGNkZTQxMmE0YmRjNjhlNzg4OTU2ZDgzMzllNGIwIn0"
         }
       ]
@@ -32,11 +32,11 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/account_service.rs",
-          "version": "repo-file-v1:sha256:883b2f803ae7bd1ddbf8d83373507d09adabffe7239315185df718f728d1426c"
+          "version": "repo-file-v1:sha256:e92dd14229b585b01a5f6591d586f57fd785a86bda9defe3be1f9e1ac0619f8b"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/shared_auth_coordinator.rs",
-          "version": "repo-file-v1:sha256:f6a61a64a311c56e7b3a6faf1072cc3806f159c927d48766945b2055dd5375d3"
+          "version": "repo-file-v1:sha256:b3e14c94de0daf05048de7e3c86d3f768592ebf6bd41dbf1a01df9b864ca0d7c"
         }
       ]
     },
@@ -46,7 +46,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-protocol/src/lib.rs",
-          "version": "repo-file-v1:sha256:35102dc0192bdf602ef9b6c947f3978df55891a9c20612fad4ac982ae09e0e28"
+          "version": "repo-file-v1:sha256:c23b6c2e82e2d7c0ff272d62df13d316ca32238f0685c5409faa5aab31e3d148"
         },
         {
           "resource": "repo://scripts/macos/verify_decodex_bundle_contracts.py",
@@ -56,11 +56,19 @@
     },
     {
       "id": "claim_1de4b56059ee4b52a1c0151c06d2ce06",
-      "statement": "Current OAuth credential serialization uses version 1 and PAT records use version 2; the current schema directly accepts both distinct credential kinds and enforces their authority relationships.",
+      "statement": "OAuth records use version 1. They retain the native login owner and OAuth provenance when present. Omitting absent fields preserves existing credential bytes and fingerprints. PAT records use version 2 and keep the verified user identity without an OAuth refresh token or expiry. The database accepts both kinds without a startup migration.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-runtime/src/host_credentials.rs#L266-L380",
-          "version": "repo-lines-v1:sha256:8aef15ca7e535676516fd152656e8b5fca30a9904167d3676ef82348265e3365:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI0MmVlZTY4NjU2ODM1OWM2MWMxMDkyMjUzOTY3ZTlkNmM3Yzg0OTY1ZDNjZTVlOWYwMDc4ZjE5NTU4YmU1MjRkIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmMjk2NDA3OWMzYzVjODE1MjBlZjMzYTJiOWQyZTE1YTFiODRkNzI4MGRiODU5MGRjZDY1NzQ3ZTNlMDEyYTQwIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJmMzA4OWJjMDJmZDZlZmE5NGVlMzNmMDhlYTUyZDdiMDc2MDQ2MjY2NTkxZmY5Yjg2NzUxNjUyZjA3OTg2ZDRlIn0"
+          "resource": "repo://crates/decodex-runtime/src/host_credentials.rs#L303-L354",
+          "version": "repo-lines-v1:sha256:293e933583d7469bee9c34abc0282ef17941d02663aec42f3109fc41b45c66f7:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyZWVlNjg2NTY4MzU5YzYxYzEwOTIyNTM5NjdlOWQ2YzdjODQ5NjVkM2NlNWU5ZjAwNzhmMTk1NThiZTUyNGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyOTY0MDc5YzNjNWM4MTUyMGVmMzNhMmI5ZDJlMTVhMWI4NGQ3MjgwZGI4NTkwZGNkNjU3NDdlM2UwMTJhNDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImViOWU4NWNkZGUwN2Q0MWZlYWVkNTRlMDgxZWJhZTgxMGE5OTdjMDk0MTIzZmI1MDRlYWNkODhmYzEyOWY0NDYifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/host_credentials.rs#L383-L421",
+          "version": "repo-lines-v1:sha256:6490218cdfd5d55a3eaca38902745014747d97ae07d7d436f5f72ad4e177b486:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQxMGUxZWJmZDE1MGU2YjdiMmYyYjZiOGRhNzFkZjk4NWY4NDQzYmI3N2ZlNmVlNzQ5OTI4MWZjMDBhYTZhY2MiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1ZTVjZWJhY2NhNGEzODc1YjM2MWM0YTliYWNjMzAzYzMzZDY3NTA0ZTFkYTc0Y2E0NTMxMGQ3NTVkMWI1MzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNkMjY0NzQ0OWMwOTUzODdkM2U4ZDNmNWY4NjZjYWY3NzYwMTI2MmQxZDhhMzc3ZDBlZDNlMzZhY2I1ZTI1NTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBkNjZmNGY1MDY0MjA4OGI4MzQyMDhmZjYxNjkwZDliOTYwMTM4NDc4NDZiNmE2MzQ5MDBhNmMyMWQ5NWI1MjMifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/host_credentials.rs#L602-L641",
+          "version": "repo-lines-v1:sha256:84d86aadce960cd1602b3617f586b5e0e9882cbd1628e2ec5be9acb668f6dd51:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUzODdiNzM1NjQwMTE2ODk2MDc5N2ZiMjE3YmUwOTljNDAzZjdkNDA0OTQ1NmIwMjQ5ZjZiMjJjOGY3MDQ2MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQyYjAyNmM4NTFkY2NhN2YyODE0NDRmMzljN2ViYTNiNjdmODI1YzM0YmU1MTQ3Mjc2YWM3M2FjMTIwYzQ0MzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUxN2JmNmM5OGUwZjBiOGRkODI4ZTJiZGUzYjM5ZjQ2ZWNkYTkxYzhhOWI0YTFhODU2M2ZhOGUzNzg2MjdiMDAifQ"
         },
         {
           "resource": "repo://database/schema.sql#L3-L18",
@@ -115,7 +123,7 @@
       "statement": "Ordinary input resumes its original native context and tool declarations without a context-upgrade journal; uncertain external effects require authoritative readback.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-runtime/src/agent.rs#L1055-L1073",
+          "resource": "repo://crates/decodex-runtime/src/agent.rs#L1068-L1086",
           "version": "repo-lines-v1:sha256:2f3446ffd6501edcc2ddd786abc789e3ab4f68314ac93501313de704299869ab:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVmZGQ4NDYxYzA1MDc3YmU4OTcxYWJlMTFjOTgyYTI1NGFhZTExMmUzNzcyMGQ3YWZlYjYwZTFlNGQ1MzQ0ZmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE0ZDI1ZjA2NWRjNzMzMDk4ZTcyMTc1MmUzMzI0MTA5ZDhjZDFhMDdhOGM5MWEwZDAxZTUyMTJlYzU4YTIzZmQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMzYTNhODRlNDU3NjIzMTA1NDM4ZWE4NjBjNzA5OTYwNmExMGM1ZDkzNmEzNmQ0NDI5NWQzMmZhNzdkN2Y3ZjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdmMjUyNjA2NDIxNzBiYzcxMDUwZjY2YmMyMmE2MWE1ZDc5M2NiZmM2NGJmZTllMmE2N2FmMGI1ZGU0ZTQ1NjYifQ"
         }
       ]
@@ -323,7 +331,7 @@
       "statement": "After confirmed deletion of all owned native contexts, the database purges conversation-local content with SQLite secure_delete and a WAL checkpoint; the desktop removes saved drafts and history caches, while content-free deletion receipts preserve idempotence.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L1999-L2125",
+          "resource": "repo://apps/decodex-client/src/client.rs#L2000-L2126",
           "version": "repo-lines-v1:sha256:5d68169611a004822e58502c0aa81444a7f937f4d579389edd3a644a899e65ec:eyJzZWxlY3RlZExpbmVDb3VudCI6MTI3LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJiNjlmM2ZhYzUzZWQ5NzU0YmQ5ZDc2NjllMzE0YWYwYjMzMmEwMjk5ZjM0NGVmMDJjMjZiZGNiYWIwMWNmZDlhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJmMzViNGZkNmIxNzA0YTM3YWM0YmI0MTRjYTNmZjdmNTExMDZhYmE1ZTAxODU3ZTkzNmRiNDM5ZmUwODc2NDM1IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI4MDgyYWZjM2UxZDJmNDg2NDAwODA2YWU1ZTA0OGRkNmE2OTQ0YjhkOTAxMTgyODZlMGE4NzM5ZTI2M2IyMzQ5IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIxYWQ2NDEyYjU5ZTllYjM3MjcyMjEyNGQ2NTkxYThlZTRmM2Y1OWI5MzQyNTMyNmI3NTVkMzVhMWQ4Y2RkZGZhIn0"
         },
         {
@@ -439,6 +447,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T07:20:58.751Z"
+    "at": "2026-12-26T14:46:36.434Z"
   }
 }

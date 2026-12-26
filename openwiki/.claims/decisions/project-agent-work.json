@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:786c870382f2b6e8613289bae322fbab9269620d62004b29cd06ae94f892604a",
+  "pageVersion": "sha256:43c922e5b8271c73ac1d5c47daa8a7c4469e8fd2f2cc7abc67ba75e0b91c8717",
   "claims": [
     {
       "id": "claim_820ae47a5a5d49aab10b5f306ac24685",
@@ -8,7 +8,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:9337e61ff435192aab8023ddc578b60d8698e55fce5a6f169e0fb99b35305925"
+          "version": "repo-file-v1:sha256:b5f40ea71b61bad4083d921260cb9ac7535df4dbdc99671d70ff3fac970d19cc"
         },
         {
           "resource": "repo://database/schema.sql",
@@ -22,7 +22,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:9337e61ff435192aab8023ddc578b60d8698e55fce5a6f169e0fb99b35305925"
+          "version": "repo-file-v1:sha256:b5f40ea71b61bad4083d921260cb9ac7535df4dbdc99671d70ff3fac970d19cc"
         },
         {
           "resource": "repo://database/src/works.rs",
@@ -96,7 +96,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:9337e61ff435192aab8023ddc578b60d8698e55fce5a6f169e0fb99b35305925"
+          "version": "repo-file-v1:sha256:b5f40ea71b61bad4083d921260cb9ac7535df4dbdc99671d70ff3fac970d19cc"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/assistant.rs",
@@ -193,11 +193,11 @@
       "statement": "The retained control follow-up records the outside-Project Workspace/Full Access permission sequence; the current native restoration fixture validates selected native permissions independently of optional review-record observation.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L3696-L3744",
+          "resource": "repo://automations/upstream/retained-contracts.json#L3703-L3751",
           "version": "repo-lines-v1:sha256:caa4256957d514012db790b2197914b05d6431fd421d6ab3175d836e73414cfa:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwNWQzODQyYWU2NjQ0NDE3YTk5ODk2OTgyNmFhZDE1OWM0ZGU1MGI1ZjhhY2JhM2EyMjdkMDI1Zjk1MzhmN2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5NWViOGZhZDVlODM1YjY5Y2I2MTBiMzY0NGVjNzZmNDJlZTg4ZmU0YzY2NmE3OTM3ZDYzNmVkNTBhZWU1MTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjljODlkNjljM2YyNmM5MmFkZjU1NjIzZjZiMjk3MjY2Yzc2Y2FjYTI0YzJkMGQxZjUxMDU4ZGI4YzQ3NDU1M2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVmNDc0ZjI5M2M5ZmZmNWI4Mjc3NGRiMGQzMTA1ZDlmMmY2NjQzYzk4MzhiOGIzOTE0YmZiMGIwYTdjNzFhMTcifQ"
         },
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L3857-L3872",
+          "resource": "repo://automations/upstream/retained-contracts.json#L3864-L3879",
           "version": "repo-lines-v1:sha256:21dee388fbe73a5de025f2a24c7b0734106c2564a20c77d9ef260b39afa14c0c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4N2Q3NzRlODJhOGEwOGExNGM5NzdiMGRkNThmN2UwY2MwNWIyM2EzNzljODAzMDQ2YjA0NDUzMDI5Nzc1OGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFjMTQyMDFlMTQ1ZjIxOWI4ZTEzM2U2NzA3ZTI1NWJlNTBjODc1NWVjZmFiMTgzZTRmN2IwYTRiNTUxN2E1MjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJlYWU0ZmYzNTkyMzg2N2Y1MjJjOTg4YjM3YjBjMmFiOGEzMTgxYjJlN2QyMjJkNTBhYmRmNDAxMTJmM2ZhNTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ4NDVhODM5MGRiZDJjN2YzOGM5MWU1Mzc5NTIyOTI0NDAyYzBmZDI0MzhkYTM1ZmMyZTE2MjVjMzZhMzdiMjYifQ"
         }
       ]
@@ -288,7 +288,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:9337e61ff435192aab8023ddc578b60d8698e55fce5a6f169e0fb99b35305925"
+          "version": "repo-file-v1:sha256:b5f40ea71b61bad4083d921260cb9ac7535df4dbdc99671d70ff3fac970d19cc"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/work.rs",
@@ -557,7 +557,7 @@
       "statement": "A first eligible Work assignment can activate an idle Agent with native defaults. Saving alone or holding the assignment does not authorize that activation.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-runtime/src/agent_host.rs#L1719-L1740",
+          "resource": "repo://crates/decodex-runtime/src/agent_host.rs#L1727-L1748",
           "version": "repo-lines-v1:sha256:ded4545e196444bec3ca3410465fda87fb40e95687f1720f32973bad582a4b51:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlmMjQ1MTMyOTAyNjg3NjUyMDk4MzYxOTc2MjJmOWM3OWNiNjJhZTYzMzc2NzEwMTljYzRjY2NjNmVmNDNlNDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1YjFjZjRmODUyODhkYmUyMDU2MTllZTY1Njg1MDdhZDNkZDUyOTYzN2QxM2Q0OWVkNDFjZmQwYmZjMDNlZTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkMDk2MWUwY2RmNzFkYTg0MTQzMzMyNjRlM2IxNWRhNGNlYTVjYjE0NGNhMDk1MzAxMzczMjQ1MzAyZjgwNzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRhNTBmM2YxNGZjNTdlZjE3NTgzODJkMTllZjQ4MzU0YzVhNTYwMzY2N2YyZmRmMzIwZmJkYzBhNDIzMzBlYWQifQ"
         },
         {
@@ -625,6 +625,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T09:02:37.271Z"
+    "at": "2026-12-26T14:46:36.434Z"
   }
 }

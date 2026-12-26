@@ -5,7 +5,7 @@ description: "Transient login sessions, exact protocol compatibility and service
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T07:20:58.751Z
+    at: 2026-12-26T14:46:36.434Z
 sources:
   - id: openwiki-source-82b21b1ee61c8eb3377d290e
     resource: repo://apps/decodex-client/src/accounts/login.rs
@@ -15,28 +15,44 @@ sources:
     resource: repo://crates/decodex-protocol/src/client.rs
   - id: openwiki-source-cc0439b23243c3697ba49199
     resource: repo://crates/decodex-protocol/src/lib.rs
+  - id: openwiki-source-7415e92f61bcf0ca4195142c
+    resource: repo://crates/decodex-runtime/src/account_import.rs
+  - id: openwiki-source-d0958dd7b83e967738f196af
+    resource: repo://crates/decodex-runtime/src/account_launch/process_login.rs
+  - id: openwiki-source-f60d5027a41206063e757b44
+    resource: repo://crates/decodex-runtime/src/account_login_native_tests.rs
+  - id: openwiki-source-4b444116ec5607a4669746f5
+    resource: repo://crates/decodex-runtime/src/account_login_native.rs
   - id: openwiki-source-f803d54b7400ecfa8c7f5247
     resource: repo://crates/decodex-runtime/src/account_login.rs
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+  - id: openwiki-source-8f2097b5cf560d992ed89670
+    resource: repo://crates/decodex-runtime/src/account_service/tests/credential_identity.rs
+generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
 ---
 
 # Service-owned account login
 
 ## Responsibility
 
-The singleton `AccountLoginManager` in the service coordinates provider authorization and installation through AccountService. The private provider engine is `decodex-account-login`; the UI does not implement OAuth, read auth files, or install credentials.
+`AccountLoginManager` owns one local sign-in session and installs the result through `AccountService`. The verified Codex app-server handles browser callbacks, device-code polling and token exchange. The `decodex-account-login` crate provides the private home and transport for later account refreshes. The desktop receives a sign-in prompt and status.
 
 ## Transient protocol
 
-The dedicated same-UID exchange accepts Start, Status and Cancel using an ephemeral canonical session identity. A repeated matching request is idempotent; a different active request is busy. Status carries bounded prompts and completion/failure state in memory, not durable product snapshots or history.
+The same-user client protocol accepts Start, Status and Cancel with a temporary session ID. A repeated matching request returns the same session. A different request receives a busy result. Prompts and sign-in status stay in memory.
 
-Current clients negotiate the exact `CURRENT_VERSION` protocol. Native bundle compatibility is checked separately; do not invent a compatibility fallback.
+Each sign-in starts a dedicated Codex process with a new home. The service verifies the executable and protocol, checks the reported home and confirms file storage with `config/read`. It rejects a shared home or a keyring override before requesting authorization. For browser sign-in, it checks loopback port 1455 first. If that port is in use, the service stops before Codex can cancel another login. When adding an account, the user can choose a device code.
+
+The service sends `account/login/start` for the chosen method. It passes a validated HTTPS link and, for device sign-in, a bounded code to the client. Only `account/login/completed` with the same native login ID can establish authorization. Cancellation and expiry use `account/login/cancel` when the ID is available. A late success cannot override cancellation before installation.
+
+Clients negotiate the exact `CURRENT_VERSION` protocol. The service checks native bundle compatibility separately.
 
 ## Installation and cancellation
 
-Provider authorization alone is not successful enrollment. AccountService installs the validated result under exact operation, account and revision fences. Enrollment can restore an existing tombstoned identity; reauthentication targets the exact existing account. Unknown installation outcome stays unknown until authoritative recovery.
+The service stops the native process before it opens the private `auth.json`. It verifies the home and accepts only a regular file with one link, owned by the service user and inaccessible to the group and others. It preserves supported OAuth provenance and the login owner when present. The account service checks the exact user during reauthentication, including for imported PAT accounts.
 
-Provider work runs outside the async request task. Cancel, replacement and shutdown join the worker and preserve cleanup ordering. The temporary login home verifies its filesystem identity before removal. A cleanup failure must remain visible; it is not permission to abandon credentials or begin an overlapping flow.
+`AccountService` installs the validated result for the specified operation, account and revision. Enrollment can restore a removed identity. If the installation outcome is uncertain, check the service receipt before retrying.
+
+Authorization runs on a dedicated worker. Cancellation, replacement and shutdown wait for that worker. Cleanup verifies the temporary directory identity before removing it. A cleanup failure stays visible and prevents an overlapping login.
 
 ## Client and tests
 
@@ -49,4 +65,4 @@ cargo +stable test -p decodex-runtime account_login
 cargo +stable test -p decodex-client --bin decodex-client accounts::login
 ```
 
-Keep authorization URLs, device codes, tokens and raw auth documents out of durable examples. Use [Account lifecycle](account-lifecycle-authority.md) for refresh and Route, and [Runtime architecture](../architecture/runtime-architecture.md) for process ownership.
+Keep authorization URLs, device codes, tokens and raw auth documents out of durable examples. Use [Account lifecycle](account-lifecycle-authority.md) for refresh and account switching, and [Runtime architecture](../architecture/runtime-architecture.md) for process ownership.
