@@ -1,6 +1,7 @@
 //! A saved tab can be hidden locally. Only a confirmed temporary attachment can be discarded.
 pub(crate) mod find;
 mod options;
+pub(crate) use options::{ConversationSettings, can_export, open_transcript};
 use std::{cell::Cell, collections::HashSet};
 
 use decodex_protocol::{
