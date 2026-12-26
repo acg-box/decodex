@@ -377,6 +377,9 @@ fn open(anchor: Option<Bounds<Points>>) {
 	let mut attributes = WindowAttributes::default();
 
 	attributes.transparent = Some(true);
+	// The cards already cast their own shadows. A window shadow would also
+	// trace the translucent gaps between them.
+	attributes.shadow = Some(false);
 	attributes.movable = Some(false);
 	attributes.size_to_content = Some(SizeToContent::Height);
 	let popup = desktop::open_window(
@@ -663,6 +666,7 @@ mod tests {
 					DesktopCommand::OpenWindow(open) if open.options.kind == WindowKind::Popup => {
 						assert_eq!(open.options.attributes.close_on_blur, Some(true));
 						assert_eq!(open.options.attributes.close_on_escape, Some(true));
+						assert_eq!(open.options.attributes.shadow, Some(false));
 						window = Some(*id);
 					},
 					DesktopCommand::Request(WindowRequest::SetContentSize {

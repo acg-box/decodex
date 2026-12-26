@@ -141,11 +141,20 @@ fn resets_at(window: AccountQuotaWindowDto) -> Option<i64> {
 
 impl QuotaDates {
 	fn new(times: &BTreeSet<i64>, compact: bool) -> Self {
+		let labels = times.iter().filter_map(|&t| Some((t, local_date_time(t)?))).collect();
+
+		Self::from_labels(labels, compact)
+	}
+
+	fn from_labels(labels: BTreeMap<i64, String>, compact: bool) -> Self {
 		use nsh_core::prelude::{font_scale, measure_text};
-		let font =
-			format!("{}px {}", Self::size(compact) * font_scale(), crate::settings::font_family());
-		let labels: BTreeMap<_, _> =
-			times.iter().filter_map(|&t| Some((t, local_date_time(t)?))).collect();
+
+		// Match the meter's tabular digits. Proportional ones underestimate times like 11:15.
+		let font = format!(
+			"tabular-nums {}px {}",
+			Self::size(compact) * font_scale(),
+			crate::settings::font_family()
+		);
 		let width =
 			labels.values().map(|s| measure_text(&font, s).0.ceil() + 4.).fold(14., f32::max);
 		Self { labels, width, compact }
@@ -283,6 +292,7 @@ fn meter(
 				.text_size(px(size))
 				.font_family(crate::settings::font_family)
 				.tabular_nums()
+				.flex_none()
 				.w(px(dates.width))
 				.max_w(relative(1.))
 				.text_right(),
@@ -344,27 +354,6 @@ fn format_local_date_time(
 	formatter.setLocalizedDateFormatFromTemplate(&NSString::from_str("MMMdjmm"));
 
 	let date = NSDate::dateWithTimeIntervalSince1970(seconds as f64);
-	let format = formatter.dateFormat().to_string();
-
-	formatter.setDateFormat(Some(&NSString::from_str("d")));
-
-	let day = if formatter.stringFromDate(&date).to_string().chars().count() == 1 {
-		"\u{2007}d"
-	} else {
-		"d"
-	};
-	// Figure spaces match tabular digits. Preserve quoted locale text in the pattern.
-	let format = format
-		.split('\'')
-		.enumerate()
-		.map(|(index, part)| {
-			if index % 2 == 0 { part.replace("dd", "d").replace('d', day) } else { part.to_owned() }
-		})
-		.collect::<Vec<_>>()
-		.join("'");
-
-	formatter.setDateFormat(Some(&NSString::from_str(&format)));
-
 	let result = formatter.stringFromDate(&date).to_string();
 
 	(!result.is_empty()).then_some(result)
@@ -548,12 +537,15 @@ impl Controller {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use nsh_core::prelude::{IntoElement, size};
+	use nsh_core::{
+		ApproxTextEngine, Bounds, Core, MountBatch, MountItem, Points, TextAlign, TextEngine,
+		element::Root,
+		prelude::{IntoElement, size},
+	};
+	use nsh_platform_macos::CoreTextEngine;
 
 	#[test]
 	fn compact_quota_shows_remaining_percent_and_names_unavailable_windows() {
-		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root};
-
 		#[nsh_core::prelude::component]
 		fn Meters() -> impl IntoElement {
 			let current = AccountQuotaWindowDto {
@@ -588,8 +580,87 @@ mod tests {
 	}
 
 	#[test]
+	fn localized_reset_dates_do_not_pad_single_digit_days() {
+		let utc = NSTimeZone::timeZoneForSecondsFromGMT(0);
+
+		for (locale, day) in [("en_US", "Jan 1"), ("zh_CN", "1月1日")] {
+			let locale = NSLocale::localeWithLocaleIdentifier(&NSString::from_str(locale));
+			let date = format_local_date_time(1_798_815_000, &locale, Some(&utc)).unwrap();
+
+			assert!(date.contains(day), "{date:?}");
+			assert!(!date.contains('\u{2007}'), "{date:?}");
+		}
+	}
+
+	fn date_frame(batch: &MountBatch, date: &str) -> Bounds<Points> {
+		let (id, lines) = batch
+			.items
+			.iter()
+			.find_map(|item| match item {
+				MountItem::Text { id, text, layout, .. } if text.text == date => {
+					assert_eq!(text.align, TextAlign::Right);
+					assert_eq!(text.max_lines, 0);
+
+					Some((*id, CoreTextEngine::default().lines(layout)))
+				},
+				_ => None,
+			})
+			.unwrap();
+		let frame = batch
+			.items
+			.iter()
+			.find_map(|item| match item {
+				MountItem::Frame { id: key, frame } if *key == id => Some(*frame),
+				_ => None,
+			})
+			.unwrap();
+
+		assert_eq!(lines.len(), 1, "{date} {frame:?}");
+		assert!(lines[0].width <= frame.size.width, "{date} {frame:?}");
+
+		frame
+	}
+
+	#[test]
+	fn compact_quota_aligns_complete_reset_times_with_tabular_digits() {
+		const DATES: [&str; 2] = ["Dec 26 at 11:15", "Jan 1 at 14:50"];
+
+		#[nsh_core::prelude::component]
+		fn Meters() -> impl IntoElement {
+			let dates = QuotaDates::from_labels(
+				BTreeMap::from([(1, DATES[0].into()), (2, DATES[1].into())]),
+				true,
+			);
+			let current = |duration_minutes, resets_at_unix_micros| AccountQuotaWindowDto {
+				duration_minutes,
+				observed_at_unix_micros: Some(1),
+				result: AccountQuotaStateDto::Current { used_percent: 0, resets_at_unix_micros },
+			};
+
+			view()
+				.gap(px(2.))
+				.child(meter("5h", current(300, 1_000_000), &dates, None))
+				.child(meter("7d", current(10_080, 2_000_000), &dates, None))
+		}
+
+		let width = px(256.);
+		let mut core = Core::new(CoreTextEngine::default(), size(width, px(72.)));
+
+		core.mount_root(&Root::of::<Meters>());
+
+		let batch = core.commit().unwrap();
+		let [december, january] = DATES.map(|date| date_frame(&batch, date));
+
+		assert_eq!(december.left(), january.left());
+
+		for frame in [december, january] {
+			assert_eq!(frame.right(), width);
+			assert!(frame.top() < px(12.), "{frame:?}");
+		}
+	}
+
+	#[test]
 	fn a_narrow_quota_keeps_the_track_and_moves_the_whole_date_below_it() {
-		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root};
 		const DATE: &str = "Dec 23 at 12:45 PM";
 		#[nsh_core::prelude::component]
 		fn TestQuota() -> impl IntoElement {
@@ -610,25 +681,10 @@ mod tests {
 		}
 
 		for (width, narrow) in [(172., true), (246., false), (590., false)] {
-			let mut core = Core::new(ApproxTextEngine, size(px(width), px(86.)));
+			let mut core = Core::new(CoreTextEngine::default(), size(px(width), px(86.)));
 			core.mount_root(&Root::of::<TestQuota>());
 			let batch = core.commit().unwrap();
-			let date = batch
-				.items
-				.iter()
-				.find_map(|i| match i {
-					MountItem::Text { id, text, .. } if text.text == DATE => Some(*id),
-					_ => None,
-				})
-				.unwrap();
-			let frame = batch
-				.items
-				.iter()
-				.find_map(|i| match i {
-					MountItem::Frame { id, frame } if *id == date => Some(*frame),
-					_ => None,
-				})
-				.unwrap();
+			let frame = date_frame(&batch, DATE);
 			assert!(
 				frame.origin.x.0 >= 0.
 					&& frame.origin.x.0 + frame.size.width.0 <= width + 1.
