@@ -938,6 +938,9 @@ fn model_choices(client: Client, initial: nsh_core::prelude::ElementRef) -> impl
 		view()
 			.test_id("model-options")
 			.gap(px(2.))
+			// The picker grows up from the composer. Keep the rows under the pointer
+			// when a model starts or stops advertising the requested effort or tier.
+			.child(dynamic(move || fallback_notice(client)))
 			.child(model_list)
 			.child(dynamic(move || {
 				let supported = levels.get();
@@ -968,32 +971,16 @@ fn model_choices(client: Client, initial: nsh_core::prelude::ElementRef) -> impl
 				let requested = speed(client);
 				let effective = model.effective_service_tier(&requested);
 				let manual = manual_speed(client);
-				let unavailable = client
-					.composer
-					.execution
-					.get()
-					.reasoning_effort
-					.filter(|requested| !model.efforts.contains(requested));
 				let named =
 					model.service_tiers.iter().any(|entry| {
 						!matches!(entry.id.as_str(), "default" | "priority" | "ultrafast")
 					}) || !matches!(effective.as_str(), "default" | "priority" | "ultrafast");
-				if requested == effective && manual.is_none() && !named && unavailable.is_none() {
+				if manual.is_none() && !named {
 					return None;
 				}
 				Some(
 					view()
 						.child(separator())
-						.when_some(unavailable, |menu, level| {
-							let name = effort_label(&level);
-							menu.child(note(match effort(client) {
-								Some(fallback) => format!(
-									"{name} unavailable. Using {}.",
-									effort_label(&fallback)
-								),
-								None => format!("{name} unavailable for this model."),
-							}))
-						})
 						.when(named, |group| {
 							let option = |label: String, tier: ServiceTier| {
 								row(label, tier == effective, move || {
@@ -1013,16 +1000,43 @@ fn model_choices(client: Client, initial: nsh_core::prelude::ElementRef) -> impl
 										.map(|entry| option(entry.name, entry.id)),
 								)
 						})
-						.children(manual)
-						.when(requested != effective, |menu| {
-							menu.child(note(format!(
-								"{} unavailable. Using {}.",
-								speed_label(requested.as_str()),
-								speed_label(effective.as_str())
-							)))
-						}),
+						.children(manual),
 				)
 			})),
+	)
+}
+
+fn fallback_notice(client: Client) -> Option<View> {
+	let model = selected_model(client)?;
+	let level = client
+		.composer
+		.execution
+		.get()
+		.reasoning_effort
+		.filter(|requested| !model.efforts.contains(requested));
+	let tier = speed(client);
+	let effective = model.effective_service_tier(&tier);
+	if level.is_none() && tier == effective {
+		return None;
+	}
+	Some(
+		view()
+			.when_some(level, |menu, level| {
+				let name = effort_label(&level);
+				menu.child(note(match effort(client) {
+					Some(fallback) =>
+						format!("{name} unavailable. Using {}.", effort_label(&fallback)),
+					None => format!("{name} unavailable for this model."),
+				}))
+			})
+			.when(tier != effective, |menu| {
+				menu.child(note(format!(
+					"{} unavailable. Using {}.",
+					speed_label(tier.as_str()),
+					speed_label(effective.as_str())
+				)))
+			})
+			.child(separator()),
 	)
 }
 
@@ -1095,6 +1109,9 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 		view().px(px(7.)).child(
 			view()
 				.relative()
+				.tooltip(super::hint(
+					levels.iter().map(effort_label).collect::<Vec<_>>().join(", "),
+				))
 				.child(
 					crate::settings::slider()
 						.component_ref(&slider)
