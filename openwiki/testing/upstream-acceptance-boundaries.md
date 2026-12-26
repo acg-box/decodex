@@ -5,7 +5,7 @@ description: "Source, native fixture, signed desktop, installation and physical 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T14:46:36.434Z
+    at: 2026-12-26T16:10:57.425Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -71,6 +71,8 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/temporary_structured_tests.rs
   - id: openwiki-source-787f8ad27b8519fbed2bd039
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
+  - id: openwiki-source-c74a36002c9586e6dbafa9b9
+    resource: repo://crates/decodex-codex/src/app_server_client/transcript.rs
   - id: openwiki-source-7a438b090d3a7042aebaf269
     resource: repo://crates/decodex-codex/src/conversation.rs
   - id: openwiki-source-11d9718a60bfd0f74ea7de22
@@ -167,6 +169,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_login_native_tests.rs
   - id: openwiki-source-ba9677fef0b3a23f71d07771
     resource: repo://crates/decodex-runtime/src/agent_capabilities.rs
+  - id: openwiki-source-e0466f2ae5f26ee2e692aa61
+    resource: repo://crates/decodex-runtime/src/agent_collaboration_detail.rs
   - id: openwiki-source-4e8482c0f2dbe370858a1b11
     resource: repo://crates/decodex-runtime/src/agent_context_settings_native_tests.rs
   - id: openwiki-source-e9d609e612bb7e44111ec4b1
@@ -189,6 +193,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/observations.rs
   - id: openwiki-source-283a40a004fda23504fad7e1
     resource: repo://crates/decodex-runtime/src/agent/result_messages.rs
+  - id: openwiki-source-631e27120327368f732ba4b7
+    resource: repo://crates/decodex-runtime/src/agent/task_history.rs
   - id: openwiki-source-1a6e9328d4cd6c8e5904f167
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-5af40fd50adccf5d93ff82a0
@@ -221,6 +227,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/work_delivery.rs
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
     resource: repo://crates/decodex-runtime/src/agent/work.rs
+  - id: openwiki-source-b64b52a38baae4a78d1f841f
+    resource: repo://crates/decodex-runtime/src/agent/work/delivery.rs
   - id: openwiki-source-eefcc1937d138170352d73d0
     resource: repo://crates/decodex-runtime/src/agent/workspace.rs
   - id: openwiki-source-ec5c9f32d2135154f4297a49
@@ -303,7 +311,7 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
+generated: { by: "codex", at: "2026-12-26T16:10:57.425Z" }
 ---
 
 # Upstream integration acceptance boundaries
@@ -431,6 +439,8 @@ The default execution scope is affected Decodex consumers against the prepared a
 ## Native answer display
 
 The original-symptom regressions are `native_answer_display_applies_to_history_and_recap` and `native_answer_display_clears_streamed_and_completed_results`. They check restricted and unsupported decisions, readable legacy and `show` output, history and Recap input, completion evidence and replacement of previously streamed text with empty text. The regressions failed before the shared projection repair. The `retained_answer_display` entry in the [contract catalog](../../automations/upstream/retained-contracts.json) preserves that original qualification.
+
+Use the [native service comparison](#current-fixed-development-qualification) for the source revisions. The local regressions also cover withheld replies in Markdown, Work history and delivery, child replies, task recovery, structured output, asynchronous questions and optional memory imports. The installed-runtime history fixture checks Markdown order and image placeholders before and after restart. The model request count must stay the same during these reads.
 
 The reusable `answer_display.py` fixture uses the selected CLI and packaged helpers with a loopback provider and a disposable home. It checks native completion and cold item-history flags for `show`, `hide`, `block` and an unsupported version. The fixture compares the `moderated` flag and the complete `display` value in both reads. Other metadata can change independently. The local projection tests check how Decodex applies the decision to text. Read the [current qualification](../../automations/upstream/qualification.json) for later executions and exact artifact identities. These checks do not establish replacement-card interaction, a trusted-contact workflow, live-provider behavior or installed-desktop acceptance.
 

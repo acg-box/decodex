@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:df11586ed5f51167617ee85e1671ad0993631e5ded1d3a639b05fc222f70bafc",
+  "pageVersion": "sha256:1f4d15740707f260764abc35d54ebd159be7f99668c5058d5884d8c160c85e0c",
   "claims": [
     {
       "id": "claim_180212e57d1d44369eb0d24fc94defa4",
@@ -92,7 +92,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent/guardian_details.rs",
-          "version": "repo-file-v1:sha256:e388d9f8681c47d17a2aa9946f5281d9dd5341ab1cea3d1d0e2d7f980ed8e251"
+          "version": "repo-file-v1:sha256:0b894deb252493d59d69315d8578764fdd24e30e19d64ebfb5a426eed25b8a20"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/native_settings.rs",
@@ -149,15 +149,15 @@
       "statement": "The selected conversation uses its composer for a pending request and keeps the message draft. A late read cannot restore a resolved approval.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L1415-L1455",
+          "resource": "repo://apps/decodex-client/src/client.rs#L1459-L1499",
           "version": "repo-lines-v1:sha256:cc4b1b06915f05ead54d48294e7bc9a55aa6270b4550a59e53e0e9de48a45b1b:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzNWI0ZmQ2YjE3MDRhMzdhYzRiYjQxNGNhM2ZmN2Y1MTEwNmFiYTVlMDE4NTdlOTM2ZGI0MzlmZTA4NzY0MzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiYjZlMDJiMWJiOWFmYzI4OGQyZjRjMTkwNTFiM2QxMDdlMWZkNmY4OTNiYTQwYmRjZGY2YzdiZDlhYzMzYzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRiYTQ4NDkwZTczZjFkZWVlZTg5MjkzMmQ2MmI3YTM0YzhjMTgwOGNjMWNhOWFjOGIyMTRiMGNiMjk5N2EwNWEifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L680-L696",
+          "resource": "repo://apps/decodex-client/src/client.rs#L683-L699",
           "version": "repo-lines-v1:sha256:376fca959a20d9a24fdbdc8bbd730f7b866724c4f774f84dbf41ee5442dc02d0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk5NjQ1NGRjMDY3MTU2YTA1YTM3ODg3OTNhZmJjMzY0MWEyYzg5OTQ4NDgwOTE3Yzk5NzI1NWI4ZTU0MDQwM2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjExMjMxNDE4MjYwOWY2Mjg3MDUzYTQ3ZjI2ZTJjY2IzOGNkODY2MzEwYTJlMzY5YWE3NjQ2OTc3NWY4OGQ3NzEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgyYzI4ZWU1ZjIyZThmNWY2ZmZmY2MxMWQ2NmYzMTdjNDAyZWQ0MDIyNjQxM2RmYzU0NzA4Nzk5Zjg1YjdjZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM2ZDlkMDZhYzQ2NTJhYmRkYmMyZjRiM2RlMDYzOTNmN2I4YTRjYzc2ZjlmMmZjMjViMGJjYmQ4YmY4N2JiOTkifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L963-L1038",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L973-L1048",
           "version": "repo-lines-v1:sha256:8db031b7116bc11c5b7172dad581e930c3ae413520029b926db40300070a7a51:eyJzZWxlY3RlZExpbmVDb3VudCI6NzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ4NTU3NThjZjk0YzcyNmJmNWRhZWZlYWY0MjY4OTJkNTRjOGFmNjc2M2FmYzVmMmQ5ZTZjYmYxYTJiZDc2YmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI4ZjA4YTllZGJiMTEzODc0MjA3MWFlN2NjNDNjYjM4ZjBhODFiY2E3NTdmZTA4MDE4OWViMDhjMjU5NGVjMWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkzNzRkZjllY2FjM2Q0ZWFjMTRmZDEwMTc5YjAwYmU2YjIxODNjZmIxMDA2MTYxODM2MjEzZGVmOWNjMTg2ZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjViYjk1NjZlMTc2N2UyOTg3NzEwOWJjYTQ0NDIwMjAwYmY3NDRjZmVjNzg2ZWU2Y2MxZDVkOTU1NzZkZWVhYmQifQ"
         },
         {
@@ -191,6 +191,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T14:46:36.434Z"
+    "at": "2026-12-26T16:10:57.425Z"
   }
 }
