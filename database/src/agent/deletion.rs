@@ -247,7 +247,6 @@ fn purge_owner(
 		("agent_root_settings", "root_id"),
 		("agent_slots", "work_id"),
 		("agent_thread_revisions", "work_id"),
-		("agent_tool_versions", "work_id"),
 		("agent_usage", "work_id"),
 		("agent_voice_calls", "work_id"),
 		("guardian_sources", "agent_id"),

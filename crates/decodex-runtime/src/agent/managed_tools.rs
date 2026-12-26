@@ -23,10 +23,18 @@ use tokio::{
 };
 
 use crate::agent::{
-	AgentCoordinator, AgentError, ServerEvent, ToolOutput, assistant, task_history::WorkSearch,
+	AgentCoordinator, AgentError, ServerEvent, assistant,
+	task_history::{self, WorkSearch},
 };
 
 type CallKey = (String, String);
+
+// Long read-only searches return to their caller without blocking turn interrupts
+// or taking ownership of the coordinator. Mutations still finish on the actor.
+enum ToolOutput {
+	Complete(Value),
+	Search(WorkSearch),
+}
 
 type ToolResponse = oneshot::Receiver<Result<ToolOutput, String>>;
 
@@ -184,7 +192,7 @@ impl ServerHandler for Catalog {
 		_: Option<PaginatedRequestParams>,
 		_: RequestContext<RoleServer>,
 	) -> Result<ListToolsResult, ErrorData> {
-		let tools: Vec<Tool> = serde_json::from_value(super::tools(true))
+		let tools: Vec<Tool> = serde_json::from_value(super::tools())
 			.map_err(|_| ErrorData::internal_error("Invalid Decodex tool catalog", None))?;
 
 		Ok(ListToolsResult::with_all_items(tools))
@@ -340,27 +348,42 @@ impl AgentCoordinator {
 			return;
 		}
 
-		let result = async {
-			if !live {
-				return Err(AgentError::Rejected("Native call has ended".into()));
-			}
-
-			let (thread, _) = &call.key;
-			let item =
-				self.store.agent_work_item_for_thread(thread.clone()).await?.ok_or_else(|| {
-					AgentError::Rejected("This conversation has no Agent tools.".into())
-				})?;
-			let params = serde_json::json!({
-				"threadId": thread,
-				"turnId": call.native.turn,
-				"tool": call.native.tool,
-				"arguments": call.native.arguments,
-			});
-
-			self.authorized_tool(&item, &params, true).await
-		}
-		.await;
+		let result = if live {
+			self.authorized_tool(call.key.0, call.native).await
+		} else {
+			Err(AgentError::Rejected("Native call has ended".into()))
+		};
 		let _ = reply.send(result.map_err(|e| e.to_string()));
+	}
+
+	async fn authorized_tool(
+		&mut self,
+		thread: String,
+		call: NativeCall,
+	) -> Result<ToolOutput, AgentError> {
+		let item =
+			self.store.agent_work_item_for_thread(thread.clone()).await?.ok_or_else(|| {
+				AgentError::Rejected("This conversation has no Agent tools.".into())
+			})?;
+		if item.codex_thread_id.as_ref() != Some(&thread)
+			|| item.active_turn_id.as_ref() != Some(&call.turn)
+			|| !self.is_manager(&item.id).await?
+		{
+			return Err(AgentError::Rejected(
+				"This tool does not belong to the current Agent turn.".into(),
+			));
+		}
+
+		let generation = self.native_generation.as_ref().map(|g| g.as_str().to_owned());
+		if !self.store.agent_thread_is_owned(item.id.clone(), thread, generation).await? {
+			return Err(AgentError::Rejected("The Agent process has changed.".into()));
+		}
+
+		if call.tool == "agent_read_work" && task_history::is_work_search(&call.arguments) {
+			return Ok(ToolOutput::Search(WorkSearch::new(self, &item, &call.arguments)));
+		}
+
+		self.tool(&item, &call.tool, &call.arguments).await.map(ToolOutput::Complete)
 	}
 }
 

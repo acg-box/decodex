@@ -266,8 +266,6 @@ impl SqliteStore {
 			let now=crate::unix_micros()?;
 
 			tx.execute("INSERT INTO agent_work_items(id,parent_goal_id,kind,title,instructions,status,dispatch_state,created_at_micros,updated_at_micros) VALUES(?1,?2,?3,?4,?5,'open','dispatching',?6,?6)", rusqlite::params![attempt.target_work,parent,source.kind.as_str(),title,source.instructions,now]).map_err(error::sqlite_error)?;
-			// Preserve the source tool version; a fork is not a tool-upgrade mechanism.
-			tx.execute("INSERT INTO agent_tool_versions(work_id,version) SELECT ?1,version FROM agent_tool_versions WHERE work_id=?2", rusqlite::params![attempt.target_work,a.work]).map_err(error::sqlite_error)?;
 
 			if source_is_agent {
 				agent::insert_agent(&tx, &attempt.target_work, true, false)?;

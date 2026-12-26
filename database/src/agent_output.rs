@@ -441,21 +441,6 @@ impl SqliteStore {
 			Ok(threads)
 		}).await
 	}
-
-	pub async fn agent_tool_version(&self, id: String) -> Result<i64, StoreError> {
-		self.run(move |connection| {
-			Ok(connection
-				.query_row(
-					"SELECT version FROM agent_tool_versions WHERE work_id=?1",
-					[id],
-					|row| row.get(0),
-				)
-				.optional()
-				.map_err(error::sqlite_error)?
-				.unwrap_or(1))
-		})
-		.await
-	}
 }
 
 impl SqliteStore {

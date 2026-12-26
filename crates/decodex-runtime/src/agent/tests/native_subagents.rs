@@ -196,7 +196,7 @@ async fn native_children_do_not_inherit_agent_management_tools() {
 			assert_eq!(request["result"]["success"], false);
 			assert_eq!(
 				request["result"]["contentItems"][0]["text"],
-				"Agent management tools are available only to the owning manager thread."
+				"This client tool is unavailable. Use the available Decodex MCP tools."
 			);
 
 			refused = true;

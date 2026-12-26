@@ -1,7 +1,7 @@
 //! Read the locked Codex local Board. Only Codex publishes posts, recovers trees and deletes data.
 //! Code Mode can complete a native post without emitting a public timeline item.
-//! The read contract is the v1 posts table in Codex 475e13ab1a, message-board/src/local/pool.rs.
-use std::path::Path;
+//! The read contract is the v1 posts table in Codex f8cc658d46, message-board/src/local/pool.rs.
+use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags, Result};
 use serde_json::Value;
@@ -27,27 +27,7 @@ pub(crate) async fn read(
 		.request("config/read", serde_json::json!({"cwd":cwd,"includeLayers":false}))
 		.await
 		.ok()?;
-	let config = response.get("config")?;
-
-	if config
-		.pointer("/features/multi_agent_v2/message_board_remote")
-		.is_some_and(|remote| !remote.is_null())
-	{
-		return None;
-	}
-
-	// The supervised process has a clean environment. Codex uses its own home unless
-	// sqlite_home is configured. Never create, migrate or search for a native database.
-	let directory = match config.get("sqlite_home") {
-		None | Some(Value::Null) => home,
-		Some(value) => Path::new(value.as_str()?),
-	};
-
-	if !directory.is_absolute() {
-		return None;
-	}
-
-	let database = directory.join("agent_message_board_1.sqlite");
+	let database = local_board(home, response.get("config")?)?;
 	let root = root.to_owned();
 
 	task::spawn_blocking(move || {
@@ -58,6 +38,30 @@ pub(crate) async fn read(
 	.await
 	.ok()
 	.flatten()
+}
+
+// Codex selects the backend in agent-message-board-host. Only read the local
+// backend selected by our launch. A stale file must not stand in for another board.
+fn local_board(home: &Path, config: &Value) -> Option<PathBuf> {
+	let features = config.get("features")?;
+	let v2 = features.get("multi_agent_v2")?;
+	if !features.get("agent_message_board")?.as_bool()?
+		|| features.get("agent_message_board_mcp")?.as_bool()?
+		|| v2.get("message_board_in_memory")?.as_bool()?
+		|| v2.get("enabled").is_some_and(|value| value != true)
+		|| v2.get("message_board_remote").is_some_and(|remote| !remote.is_null())
+	{
+		return None;
+	}
+
+	// The supervised process has a clean environment. Never create, migrate
+	// or search for a Codex database.
+	let directory = match config.get("sqlite_home") {
+		None | Some(Value::Null) => home,
+		Some(value) => Path::new(value.as_str()?),
+	};
+
+	directory.is_absolute().then(|| directory.join("agent_message_board_1.sqlite"))
 }
 
 fn page(db: &Connection, root: &str, after: i64) -> Result<NativeBoardPage> {
@@ -103,6 +107,43 @@ fn page(db: &Connection, root: &str, after: i64) -> Result<NativeBoardPage> {
 #[cfg(test)]
 mod tests {
 	use crate::native_board::{self, Connection, OpenFlags};
+
+	#[test]
+	fn a_stale_local_board_cannot_stand_in_for_another_backend() {
+		let home = std::path::Path::new("/home/fixture");
+		let config = serde_json::json!({"features":{
+			"agent_message_board":true, "agent_message_board_mcp":false,
+			"multi_agent_v2":{"message_board_in_memory":false}
+		}});
+		let file = "agent_message_board_1.sqlite";
+		assert_eq!(native_board::local_board(home, &config), Some(home.join(file)));
+		let mut custom = config.clone();
+		custom["sqlite_home"] = "/state".into();
+		assert_eq!(
+			native_board::local_board(home, &custom),
+			Some(std::path::Path::new("/state").join(file))
+		);
+		custom["sqlite_home"] = "relative".into();
+		assert!(native_board::local_board(home, &custom).is_none());
+
+		for (path, value) in [
+			("/features/agent_message_board", false.into()),
+			("/features/agent_message_board_mcp", true.into()),
+			("/features/multi_agent_v2/message_board_in_memory", true.into()),
+			("/features/multi_agent_v2", serde_json::Value::Null),
+		] {
+			let mut other = config.clone();
+			*other.pointer_mut(path).unwrap() = value;
+			assert!(native_board::local_board(home, &other).is_none());
+		}
+		for (key, value) in
+			[("enabled", false.into()), ("message_board_remote", serde_json::json!({}))]
+		{
+			let mut other = config.clone();
+			other["features"]["multi_agent_v2"][key] = value;
+			assert!(native_board::local_board(home, &other).is_none());
+		}
+	}
 
 	#[test]
 	fn board_cursor_survives_a_reopen_and_excludes_other_trees() {

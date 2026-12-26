@@ -131,14 +131,11 @@ async fn later_wake_carries_unhandled_evidence_without_replaying_worker() {
 		.unwrap();
 
 	let agent = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
-	let inbox = coordinator
-		.tool(&agent, &serde_json::json!({"tool":"agent_list_work","arguments":{}}))
-		.await
-		.unwrap();
+	let inbox = coordinator.tool(&agent, "agent_list_work", &serde_json::json!({})).await.unwrap();
 
 	assert!(inbox["inbox"].as_array().unwrap().iter().any(|entry| entry["id"] == event.id));
 
-	coordinator.tool(&agent, &serde_json::json!({"tool":"agent_disposition","arguments":{"id":"worker","status":"resolved","eventIds":[event.id],"summary":"Accepted saved evidence"}})).await.unwrap();
+	coordinator.tool(&agent, "agent_disposition", &serde_json::json!({"id":"worker","status":"resolved","eventIds":[event.id],"summary":"Accepted saved evidence"})).await.unwrap();
 
 	let saved = coordinator.store.get_agent_inbox_event(event.id).await.unwrap();
 
@@ -189,14 +186,11 @@ async fn user_turn_preserves_plain_text_and_can_inspect_earlier_unhandled_result
 	coordinator.wake_pending().await.unwrap();
 
 	let agent = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
-	let inbox = coordinator
-		.tool(&agent, &serde_json::json!({"tool":"agent_list_work","arguments":{}}))
-		.await
-		.unwrap();
+	let inbox = coordinator.tool(&agent, "agent_list_work", &serde_json::json!({})).await.unwrap();
 
 	assert!(inbox["inbox"].as_array().unwrap().iter().any(|entry| entry["id"] == event.id));
 
-	coordinator.tool(&agent, &serde_json::json!({"tool":"agent_disposition","arguments":{"id":"worker","status":"resolved","eventIds":[event.id],"summary":"Accepted existing evidence"}})).await.unwrap();
+	coordinator.tool(&agent, "agent_disposition", &serde_json::json!({"id":"worker","status":"resolved","eventIds":[event.id],"summary":"Accepted existing evidence"})).await.unwrap();
 
 	let mut starts = Vec::new();
 

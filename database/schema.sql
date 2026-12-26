@@ -389,11 +389,6 @@ CREATE TABLE "agent_thread_revisions" (
  PRIMARY KEY(work_id,old_thread_id)
 ) STRICT;
 
-CREATE TABLE "agent_tool_versions" (
- work_id TEXT PRIMARY KEY REFERENCES "agent_work_items"(id),
- version INTEGER NOT NULL CHECK(version > 0)
-) STRICT;
-
 CREATE TABLE "agent_usage" (
     thread_id TEXT PRIMARY KEY,
     work_id TEXT NOT NULL REFERENCES "agent_work_items"(id),

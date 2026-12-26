@@ -13,8 +13,9 @@ use tempfile::TempDir;
 use tokio::{process::Command, task::JoinHandle, time};
 
 use crate::{
-	account_launch::agent_process::native_tests::{
-		NativeSession, ServerEvent, Value, project_work,
+	account_launch::{
+		agent_process::native_tests::{NativeSession, ServerEvent, Value, project_work},
+		process::APP_SERVER_ARGS,
 	},
 	agent::{AgentConfig, AgentCoordinator},
 	agent_model_settings::tests::OwnedReviewer,
@@ -71,7 +72,12 @@ fn read_work(actor: &str) -> Value {
 fn reopen(home: &Path) -> NativeSession {
 	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit native test executable");
 
-	NativeSession::with_capabilities(&binary, home, InitializeCapabilities::for_agent())
+	NativeSession::with_arguments(
+		&binary,
+		home,
+		InitializeCapabilities::for_agent(),
+		&APP_SERVER_ARGS,
+	)
 }
 
 fn assert_work_commands(db: &Connection, registered: &str) {

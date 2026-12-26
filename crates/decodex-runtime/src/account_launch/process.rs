@@ -135,26 +135,22 @@ pub const MAX_PROCESS_QUARANTINE: usize = 64;
 
 // Native defaults qualified against the locked runtime. Keep transport selection
 // native-owned; shared gRPC Code Mode hosting has no measured local benefit yet.
-// Leave spawn_agent parameters to native configuration.
-pub(crate) const APP_SERVER_ARGS: [&str; 22] = [
+// Codex owns context limits, fork prefixes, spawn parameters and settings tools.
+pub(crate) const APP_SERVER_ARGS: [&str; 16] = [
 	"app-server",
 	"--stdio",
 	// The live Responses endpoint rejects this pin's content_item_metadata field.
 	"--disable",
 	"content_item_kinds",
-	"--enable",
-	"subagent_default_context_limits",
-	"--enable",
-	"config_tools",
+	// Live model changes must reach the next step without starting another turn.
 	"--enable",
 	"step_model_switching",
 	// Keep images and distinct text when a direct MCP tool also returns JSON.
 	"--enable",
 	"mcp_direct_call_mixed_output",
+	// A child can finish after its parent has gone idle.
 	"-c",
 	"features.wake_on_agent_messages=true",
-	"-c",
-	"features.multi_agent_v2.preserve_fork_prefix=true",
 	// Native V2 reopens the disk-backed board by tree ID after a cold resume.
 	// The bundled MCP board uses process-local memory even for persistent threads.
 	"--enable",
@@ -369,6 +365,14 @@ impl AccountBinding {
 	/// Exact non-secret account selected before process creation.
 	pub fn account_id(&self) -> &AccountId {
 		&self.account_id
+	}
+
+	fn accepts_chatgpt_provider(&self, account: &str) -> bool {
+		self.personal_access_token.is_none()
+			&& self
+				.process_binding
+				.as_ref()
+				.is_none_or(|selected| selected.credential.provider.account_id() == account)
 	}
 
 	fn process_binding(&self) -> Result<&ProcessGenerationAccountBinding, SupervisionError> {
@@ -1445,17 +1449,17 @@ impl CredentialProjection<'_> {
 		if self.used {
 			return Err(CredentialVaultError::ProjectionAlreadyUsed);
 		}
-		if self.process.binding.personal_access_token.is_some() {
+		self.used = true;
+
+		if !self.process.binding.accepts_chatgpt_provider(provider_account_id) {
 			return Err(CredentialVaultError::ProjectionRejected);
 		}
-
-		self.used = true;
 
 		self.process
 			.request::<_, CredentialProjectionResponse>(
 				ReadOnlyMethod::AccountLoginStart,
 				&ChatgptAuthParams {
-					kind: "chatgptAuthTokens",
+					kind: CredentialProjectionKind::ChatgptAuthTokens,
 					access_token,
 					chatgpt_account_id: provider_account_id,
 					chatgpt_plan_type: plan_type,
@@ -3146,11 +3150,19 @@ where
 	params: &'a P,
 }
 
+// The pinned app-server marks external ChatGPT login as internal. Keep its
+// wire format private to the one-shot projection into the selected child.
+#[derive(Serialize, Deserialize)]
+enum CredentialProjectionKind {
+	#[serde(rename = "chatgptAuthTokens")]
+	ChatgptAuthTokens,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ChatgptAuthParams<'a> {
+struct ChatgptAuthParams<'a> {
 	#[serde(rename = "type")]
-	kind: &'static str,
+	kind: CredentialProjectionKind,
 	access_token: &'a str,
 	chatgpt_account_id: &'a str,
 	chatgpt_plan_type: Option<&'a str>,
@@ -3158,9 +3170,9 @@ pub(super) struct ChatgptAuthParams<'a> {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct CredentialProjectionResponse {
+struct CredentialProjectionResponse {
 	#[serde(rename = "type")]
-	_kind: CredentialProjectionResponseKind,
+	_kind: CredentialProjectionKind,
 }
 
 #[derive(Deserialize)]
@@ -4449,12 +4461,6 @@ impl ExactProcessGenerationLifetimeCapability {
 				Err(SupervisionError::LaunchCapabilityUnavailable),
 		}
 	}
-}
-
-#[derive(Deserialize)]
-enum CredentialProjectionResponseKind {
-	#[serde(rename = "chatgptAuthTokens")]
-	ChatgptAuthTokens,
 }
 
 enum ManagedChild {
@@ -6705,17 +6711,11 @@ pub(crate) mod tests {
 				"--disable",
 				"content_item_kinds",
 				"--enable",
-				"subagent_default_context_limits",
-				"--enable",
-				"config_tools",
-				"--enable",
 				"step_model_switching",
 				"--enable",
 				"mcp_direct_call_mixed_output",
 				"-c",
 				"features.wake_on_agent_messages=true",
-				"-c",
-				"features.multi_agent_v2.preserve_fork_prefix=true",
 				"--enable",
 				"agent_message_board",
 				"--disable",

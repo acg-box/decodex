@@ -5,7 +5,6 @@ use std::{
 	time::Duration,
 };
 
-use rusqlite::Connection;
 use tempfile::TempDir;
 use tokio::{net::TcpListener, task::JoinHandle, time};
 
@@ -27,13 +26,6 @@ pub(super) async fn setup(
 	response: impl Fn(usize) -> Value + Send + Sync + 'static,
 ) -> (TempDir, NativeSession, SqliteStore, AgentCoordinator, JoinHandle<()>) {
 	setup_with_requests(None, response).await
-}
-
-pub(super) async fn setup_with_requests(
-	requests: Option<Arc<Mutex<Vec<Value>>>>,
-	response: impl Fn(usize) -> Value + Send + Sync + 'static,
-) -> (TempDir, NativeSession, SqliteStore, AgentCoordinator, JoinHandle<()>) {
-	setup_with_arguments(requests, response, &["app-server"]).await
 }
 
 pub(super) async fn finish(session: &mut NativeSession, agent: &mut AgentCoordinator, root: &str) {
@@ -62,10 +54,9 @@ fn output(serial: usize) -> Value {
 	}
 }
 
-async fn setup_with_arguments(
+pub(super) async fn setup_with_requests(
 	requests: Option<Arc<Mutex<Vec<Value>>>>,
 	response: impl Fn(usize) -> Value + Send + Sync + 'static,
-	arguments: &[&str],
 ) -> (TempDir, NativeSession, SqliteStore, AgentCoordinator, JoinHandle<()>) {
 	let binary =
 		env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit qualified native binary");
@@ -88,7 +79,7 @@ async fn setup_with_arguments(
 		&binary,
 		home.path(),
 		InitializeCapabilities::for_agent(),
-		arguments,
+		&APP_SERVER_ARGS,
 	);
 	let root = DecodexRoot::new(
 		home.path().canonicalize().expect("Project and Work qualification fixture").join("data"),
@@ -128,8 +119,7 @@ async fn installed_board_reply_uses_original_topic_after_restart() {
 
 		serde_json::json!({"type":"function_call","namespace":"collaboration","name":name,"call_id":format!("board-{serial}"),"arguments":args.to_string()})
 	};
-	let (home, mut session, store, mut agent, backend) =
-		setup_with_arguments(None, response, &APP_SERVER_ARGS).await;
+	let (home, mut session, store, mut agent, backend) = setup(response).await;
 
 	agent.start_agent("author", "Open a Board topic").await.unwrap();
 
@@ -213,10 +203,11 @@ async fn native_guardian_details_survive_cold_resume_without_raw_subscription() 
 		drop(session);
 
 		let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").unwrap();
-		let mut session = NativeSession::with_capabilities(
+		let mut session = NativeSession::with_arguments(
 			&binary,
 			home.path(),
 			InitializeCapabilities::for_agent(),
+			&APP_SERVER_ARGS,
 		);
 		let mut config = AgentConfig::new(
 			"gpt-5.6-sol".into(),
@@ -289,7 +280,7 @@ async fn native_project_global_review_and_private_records_cross_retained_bridge(
 
 #[tokio::test]
 #[ignore = "requires DECODEX_TEST_CODEX_BINARY; retained continuation after native restart"]
-async fn native_legacy_continuation_preserves_history_and_permissions_after_restart() {
+async fn native_mcp_continuation_preserves_history_and_permissions_after_restart() {
 	let (home, mut session, store, mut agent, backend) = setup(|serial| {
 		serde_json::json!({"type":"message","role":"assistant","id":format!("answer-{serial}"),"content":[{"type":"output_text","text":"Retained answer"}]})
 	})
@@ -300,9 +291,7 @@ async fn native_legacy_continuation_preserves_history_and_permissions_after_rest
 			.thread_start(serde_json::json!({
 				"cwd":home.path(),"historyMode":"paginated","approvalPolicy":"on-request",
 				"approvalsReviewer":"user","sandbox":"read-only","model":"gpt-5.6-sol",
-				"config":{"model_reasoning_effort":"medium"},
-				"dynamicTools":[{"name":"agent_create_work","description":"Legacy execution",
-					"inputSchema":{"type":"object","properties":{}}}]
+				"config":{"model_reasoning_effort":"medium"}
 			}))
 			.await
 			.unwrap();
@@ -316,11 +305,6 @@ async fn native_legacy_continuation_preserves_history_and_permissions_after_rest
 		store.bind_agent_thread("sage".into(), thread.into()).await.unwrap();
 
 		let root = DecodexRoot::new(home.path().canonicalize().unwrap().join("data")).unwrap();
-
-		Connection::open(root.paths().product_database_file())
-			.unwrap()
-			.execute("UPDATE agent_tool_versions SET version=3 WHERE work_id='sage'", [])
-			.unwrap();
 
 		let first = session
 			.client
@@ -343,10 +327,11 @@ async fn native_legacy_continuation_preserves_history_and_permissions_after_rest
 
 		let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").unwrap();
 		let reopened = SqliteStore::open(&root.paths()).unwrap();
-		let mut session = NativeSession::with_capabilities(
+		let mut session = NativeSession::with_arguments(
 			&binary,
 			home.path(),
 			InitializeCapabilities::for_agent(),
+			&APP_SERVER_ARGS,
 		);
 		let mut config = AgentConfig::new(
 			"gpt-5.6-sol".into(),
@@ -366,7 +351,6 @@ async fn native_legacy_continuation_preserves_history_and_permissions_after_rest
 		let current = reopened.get_agent_work_item("sage".into()).await.unwrap();
 
 		assert_eq!(current.codex_thread_id.as_deref(), Some(thread));
-		assert_eq!(reopened.agent_tool_version("sage".into()).await.unwrap(), 3);
 		assert!(reopened.agent_previous_threads("sage".into()).await.unwrap().is_empty());
 		assert_eq!(
 			session.client.thread_archive_state(thread).await.unwrap(),

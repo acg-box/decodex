@@ -10,10 +10,7 @@ async fn work_tools_distinguish_agent_conversations_from_child_goals() {
 	coordinator.create_manager("agent", "manager", "Separate outcome").await.unwrap();
 
 	let agent = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
-	let view = coordinator
-		.tool(&agent, &serde_json::json!({"tool":"agent_list_work","arguments":{}}))
-		.await
-		.unwrap();
+	let view = coordinator.tool(&agent, "agent_list_work", &serde_json::json!({})).await.unwrap();
 	let work = view["work"].as_array().unwrap();
 	let kind = |id| work.iter().find(|item| item["id"] == id).unwrap()["kind"].clone();
 
@@ -46,9 +43,9 @@ async fn completion_errors_preserve_evidence_and_allow_the_correct_closure() {
 		.into_iter()
 		.find(|event| event.work_item_id == "worker")
 		.unwrap();
-	let disposition = |id, ids| serde_json::json!({"tool":"agent_disposition","arguments":{"id":id,"status":"resolved","eventIds":ids,"summary":"Result accepted"}});
+	let disposition = |id, ids| serde_json::json!({"id":id,"status":"resolved","eventIds":ids,"summary":"Result accepted"});
 	let wrong = coordinator
-		.tool(&agent, &disposition("agent", vec![event.id]))
+		.tool(&agent, "agent_disposition", &disposition("agent", vec![event.id]))
 		.await
 		.unwrap_err()
 		.to_string();
@@ -56,7 +53,7 @@ async fn completion_errors_preserve_evidence_and_allow_the_correct_closure() {
 	assert!(wrong.contains("worker") && wrong.contains("belongs"), "{wrong}");
 
 	let empty = coordinator
-		.tool(&agent, &disposition("worker", Vec::<i64>::new()))
+		.tool(&agent, "agent_disposition", &disposition("worker", Vec::<i64>::new()))
 		.await
 		.unwrap_err()
 		.to_string();
@@ -64,10 +61,13 @@ async fn completion_errors_preserve_evidence_and_allow_the_correct_closure() {
 	assert!(empty.contains("agent_list_work") && empty.contains(&event.id.to_string()), "{empty}");
 	assert!(coordinator.store.get_agent_inbox_event(event.id).await.unwrap().disposition.is_none());
 
-	coordinator.tool(&agent, &disposition("worker", vec![event.id])).await.unwrap();
+	coordinator
+		.tool(&agent, "agent_disposition", &disposition("worker", vec![event.id]))
+		.await
+		.unwrap();
 
 	let replay = coordinator
-		.tool(&agent, &disposition("worker", vec![event.id]))
+		.tool(&agent, "agent_disposition", &disposition("worker", vec![event.id]))
 		.await
 		.unwrap_err()
 		.to_string();
@@ -107,7 +107,7 @@ async fn user_input_finishes_without_resolving_the_agent_conversation() {
 		.into_iter()
 		.find(|event| event.event_kind == "user_message")
 		.unwrap();
-	let result = coordinator.tool(&agent, &serde_json::json!({"tool":"agent_disposition","arguments":{"id":"agent","eventIds":[input.id],"status":"resolved","summary":"User reply handled"}})).await.unwrap_err().to_string();
+	let result = coordinator.tool(&agent, "agent_disposition", &serde_json::json!({"id":"agent","eventIds":[input.id],"status":"resolved","summary":"User reply handled"})).await.unwrap_err().to_string();
 
 	assert!(result.contains("automatically") && result.contains("finish"), "{result}");
 	assert!(coordinator.store.get_agent_inbox_event(input.id).await.unwrap().disposition.is_none());

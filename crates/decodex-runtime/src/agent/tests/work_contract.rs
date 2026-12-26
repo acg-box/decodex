@@ -20,7 +20,13 @@ async fn manage(
 		.await
 		.expect("Project and Work qualification fixture");
 
-	agent.tool(&caller,&serde_json::json!({"tool":"work_manage","arguments":{"commandId":command_id,"command":command}})).await
+	agent
+		.tool(
+			&caller,
+			"work_manage",
+			&serde_json::json!({"commandId":command_id,"command":command}),
+		)
+		.await
 }
 
 #[tokio::test]
@@ -49,8 +55,7 @@ async fn first_user_message_can_start_work_and_closed_work_does_not_reactivate_i
 	assert_eq!(first["params"]["additionalContext"], serde_json::json!({}));
 
 	let caller = agent.store.get_agent_work_item("sage".into()).await.unwrap();
-	let context =
-		agent.tool(&caller, &serde_json::json!({"tool":"work_read","arguments":{}})).await.unwrap();
+	let context = agent.tool(&caller, "work_read", &serde_json::json!({})).await.unwrap();
 	let event = context["decisionEvents"][0]["eventId"].as_i64().unwrap();
 	let work = Work {
 		id: "review".into(),
@@ -207,13 +212,11 @@ async fn four_works_in_two_projects_share_an_agent_without_sharing_results() {
 		.expect("Project and Work qualification fixture");
 
 	for retired in ["agent_create_work", "agent_create_manager", "agent_create_goal"] {
-		assert!(
-			agent.tool(&caller, &serde_json::json!({"tool":retired,"arguments":{}})).await.is_err()
-		);
+		assert!(agent.tool(&caller, retired, &serde_json::json!({})).await.is_err());
 	}
 
 	assert!(
-		super::super::tools(false)
+		super::super::tools()
 			.as_array()
 			.expect("Project and Work qualification fixture")
 			.iter()
