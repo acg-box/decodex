@@ -611,6 +611,36 @@ fn local_history_uses_exclusive_event_ids_and_preserves_the_current_head() {
 }
 
 #[test]
+fn an_unsent_follow_up_and_its_reason_remain_visible_beside_native_history() {
+	let mut history = local(&[1, 2], None);
+	let decodex_protocol::AgentHistoryResult::Available { entries, .. } = &mut history else {
+		unreachable!()
+	};
+	let queued = &mut entries[1];
+	queued.kind = "unsent_input".into();
+	queued.turn_id = None;
+	queued.text = "Check the museum hours.".into();
+	queued.receipt = Some(decodex_protocol::AgentHistoryReceiptDto {
+		voice: None,
+		voice_session_id: None,
+		event_kind: "user_message".into(),
+		unsent_reason: Some("Not sent. Codex paused this conversation.".into()),
+		delivered_turn_id: None,
+		disposed: true,
+	});
+	let page = local_page(
+		"chat".into(),
+		vec![message("visit", "reply", "agentMessage", "At 9:15."), done("visit")],
+	);
+	let saved = Saved::read(&[page], Some(&history), None);
+	assert_eq!(saved.rows.len(), 3);
+	assert_eq!(shown(&saved.rows[0]).text, "At 9:15.");
+	assert_eq!(shown(&saved.rows[1]).text, "Check the museum hours.");
+	assert_eq!(saved.rows[2].key, Key::Unsent(2));
+	assert_eq!(shown(&saved.rows[2]).text, "Not sent. Codex paused this conversation.");
+}
+
+#[test]
 fn a_saved_local_reply_replaces_only_its_exact_turn() {
 	let history = local(&[1], None);
 	let saved = Saved::read(&[], Some(&history), None);

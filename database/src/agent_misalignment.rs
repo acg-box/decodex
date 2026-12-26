@@ -3,7 +3,7 @@ use rusqlite::{OptionalExtension as _, TransactionBehavior};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
-use crate::{DatabaseError, SqliteStore, StoreError, error};
+use crate::{DatabaseError, SqliteStore, StoreError, agent, error};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AgentMisalignment {
@@ -187,7 +187,9 @@ impl SqliteStore {
 
             if let Some(work)=work {
                 tx.execute("INSERT INTO agent_misalignment(work_id,thread_id,turn_id,details_json,created_at_micros,retired_voice) VALUES(?1,?2,?3,?4,?5,EXISTS(SELECT 1 FROM agent_voice_calls WHERE work_id=?1 AND thread_id=?2 AND closed_at_micros IS NULL)) ON CONFLICT(work_id) DO UPDATE SET thread_id=excluded.thread_id,turn_id=excluded.turn_id,details_json=CASE WHEN agent_misalignment.thread_id=excluded.thread_id AND agent_misalignment.turn_id=excluded.turn_id THEN coalesce(excluded.details_json,agent_misalignment.details_json) ELSE excluded.details_json END,retired_voice=CASE WHEN agent_misalignment.thread_id=excluded.thread_id THEN max(agent_misalignment.retired_voice,excluded.retired_voice) ELSE excluded.retired_voice END,created_at_micros=excluded.created_at_micros",rusqlite::params![work,thread,turn,details,crate::unix_micros()?]).map_err(error::sqlite_error)?;
-                tx.execute("UPDATE agent_inbox_events SET disposition='resolved',disposition_note='Input retired without delivery because the provider paused this conversation.',disposed_at_micros=max(created_at_micros,?2) WHERE work_item_id=?1 AND event_kind IN ('user_message','async_question_answer') AND disposition IS NULL AND delivered_turn_id IS NULL",rusqlite::params![work,crate::unix_micros()?]).map_err(error::sqlite_error)?;
+                agent::hold_unsent_messages(&tx, &work, "Not sent. Codex paused this conversation.")?;
+                // A reply to a specific question cannot be resent as a new prompt.
+                tx.execute("UPDATE agent_inbox_events SET disposition='resolved',disposition_note='Input retired without delivery because the provider paused this conversation.',disposed_at_micros=max(created_at_micros,?2) WHERE work_item_id=?1 AND event_kind='async_question_answer' AND disposition IS NULL AND delivered_turn_id IS NULL",rusqlite::params![work,crate::unix_micros()?]).map_err(error::sqlite_error)?;
                 tx.execute("UPDATE agent_capacity_retries SET state='cancelled' WHERE work_item_id=?1 AND state='pending'",[&work]).map_err(error::sqlite_error)?;
 
             }

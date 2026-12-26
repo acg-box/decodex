@@ -5,7 +5,7 @@ description: "Local work ownership, native conversation dispatch, explicit branc
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T14:46:36.434Z
+    at: 2026-12-26T15:32:45.115Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -121,10 +121,14 @@ sources:
     resource: repo://crates/decodex-runtime/src/application_workspace.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
     resource: repo://crates/decodex-runtime/src/application.rs
+  - id: openwiki-source-003f00974f49a9f106bbcbea
+    resource: repo://database/schema.sql
   - id: openwiki-source-58c0167d31c3e40dc89591ab
     resource: repo://database/src/agent_fork.rs
   - id: openwiki-source-51332b5dcd4b194b62fec905
     resource: repo://database/src/agent_guardian.rs
+  - id: openwiki-source-2fb091a8aa1be0f5c8b61e3f
+    resource: repo://database/src/agent_misalignment.rs
   - id: openwiki-source-e1fc2e0e81623c7dd7ff5417
     resource: repo://database/src/agent_process.rs
   - id: openwiki-source-fc5ad70343bb20c4e9d12540
@@ -157,7 +161,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
+generated: { by: "codex", at: "2026-12-26T15:32:45.115Z" }
 ---
 
 # Project, Agent and Work coordination
@@ -245,6 +249,8 @@ Known external ownership rejects input before enqueueing it. A race can leave ac
 The existing inbox owns Decodex user input, async answers and peer application evidence. These retain different provenance and recovery rules. Decodex validates dispatch state, dependencies and native ownership, records intent, then submits the exact native turn. It does not write the same input to a second native queue.
 
 Keep one pending copy until the service can admit it. A native queue can start the next input after a turn stops for confirmation. This could bypass a pending decision. Decodex submits admitted input through `turn/start` or `turn/steer`. Use `clientUserMessageId` to match a receipt, never as proof that a retry is safe. A later wake cannot reuse a delivered message's text, attachments or one-time settings.
+
+If Codex pauses for confirmation, the service records the finding and holds each unclaimed user message in one transaction. It retires replies tied to a specific question separately. A claimed send has an unknown outcome until Codex acknowledges it. See [Recover a queued follow-up](../workflows/conversations-and-recovery.md#recover-a-queued-follow-up).
 
 **Retain marked tool outputs** in Context defaults edits the native `features.retain_client_tool_outputs` preference. A recorded `work_instruction` can request bounded retention. Wake events and capacity retries stay transient. The SQLite record remains authoritative even if Codex drops an output during compaction.
 

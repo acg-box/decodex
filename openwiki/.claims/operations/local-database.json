@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:195f0bf181d13e7d3004095d6b1cdbfddd9b36ad478152278e9dd9ab29e5c455",
+  "pageVersion": "sha256:16b064792342d54916cbc1868abe3680a15eac98a09be8422fda66ea7e4bf56c",
   "claims": [
     {
       "id": "claim_e8d1527490f540cdafcbe921403c8c3c",
@@ -208,7 +208,7 @@
         },
         {
           "resource": "repo://database/src/agent.rs",
-          "version": "repo-file-v1:sha256:15aaee94170e11d360abd136407088b4c1594a6043cce3335b59c2d7ff3d83f0"
+          "version": "repo-file-v1:sha256:0637d7a0dd071120c43fc82f50b1d55fb9370b2bcd75c4a6b1b857e58f779bc5"
         },
         {
           "resource": "repo://database/src/agent_titles.rs",
@@ -252,7 +252,7 @@
         },
         {
           "resource": "repo://database/src/agent.rs",
-          "version": "repo-file-v1:sha256:15aaee94170e11d360abd136407088b4c1594a6043cce3335b59c2d7ff3d83f0"
+          "version": "repo-file-v1:sha256:0637d7a0dd071120c43fc82f50b1d55fb9370b2bcd75c4a6b1b857e58f779bc5"
         },
         {
           "resource": "repo://database/src/assistant.rs",
@@ -447,6 +447,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T14:46:36.434Z"
+    "at": "2026-12-26T15:32:45.115Z"
   }
 }

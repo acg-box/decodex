@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:78eedc7a11d9b0ce4f714112468d5901ccca2ba112fa70e2b1b4a3d174273433",
+  "pageVersion": "sha256:d40afbe1c299dc1b5e4d0a5090a106ae493d71fca7626cc53489dd87a3eb6565",
   "claims": [
     {
       "id": "claim_43786e7afb4249548ed4fab09e0e4afa",
@@ -16,7 +16,7 @@
         },
         {
           "resource": "repo://database/src/agent.rs",
-          "version": "repo-file-v1:sha256:15aaee94170e11d360abd136407088b4c1594a6043cce3335b59c2d7ff3d83f0"
+          "version": "repo-file-v1:sha256:0637d7a0dd071120c43fc82f50b1d55fb9370b2bcd75c4a6b1b857e58f779bc5"
         }
       ]
     },
@@ -863,10 +863,32 @@
           "version": "repo-lines-v1:sha256:a17d3f4adb846a99791047644af866db1deadbfcfd7e9715eb2f81a6e5b44c13:eyJzZWxlY3RlZExpbmVDb3VudCI6NDcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4M2E1MTZiZmEyYjAwOGYxNjRhZGIzMTRlMWVhMWMxMTVmNGI5YTkwMjI4YmQ0NWQwMTVlNjk0MzA1MmRjZWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc3NzJlOTI3NWNiNmEyNGZmYTg5NTJjY2E3N2U2YTRhNWEyYWRlNjNjZWQ0MzUxYzZiYzU4NjBhYWZlNTIyZDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY0ZTY4ODM2YTFmZmI2MDdjZmI4YjllYjdjNTc0ZWFmYWI4ZGVmMWYxZTgxYzUwNzM4OGMyYmU0YWVmZGFlOTcifQ"
         }
       ]
+    },
+    {
+      "id": "claim_482fc7473eca4b3494b491bb0ab2526f",
+      "statement": "When Codex pauses for a finding, the service marks queued user messages that have no delivery claim as unsent in the same transaction. It retires replies to specific questions separately.",
+      "evidence": [
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent/tests.rs#L4240-L4318",
+          "version": "repo-lines-v1:sha256:dee6bff1f4777491045ca667b3852f80ba79638048257ff882d7ebd2272b4a6b:eyJzZWxlY3RlZExpbmVDb3VudCI6NzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4M2E1MTZiZmEyYjAwOGYxNjRhZGIzMTRlMWVhMWMxMTVmNGI5YTkwMjI4YmQ0NWQwMTVlNjk0MzA1MmRjZWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc3NzJlOTI3NWNiNmEyNGZmYTg5NTJjY2E3N2U2YTRhNWEyYWRlNjNjZWQ0MzUxYzZiYzU4NjBhYWZlNTIyZDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM3NTRjY2M5NjkzY2Y1Y2I3MGNmY2E1OTIyNzg0MDEwMmRlMWU0Y2NkZGQ0NjgyYTFkNDE5Y2FhYzkzYTQyNWIifQ"
+        },
+        {
+          "resource": "repo://database/schema.sql#L291-L299",
+          "version": "repo-lines-v1:sha256:203e8ec4d856f1a01a1c706fba09f00324eb6bc9f01ac5d5955dba1311dce849:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTI4NjQxMTRiZjMyMmQ2OTA0N2U4M2MyMmI2OWRhZmQ4MzI4MDJlYzA0MGQzYjdjMGRiNzc4ZWU0MWQ4MWNiOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODMyN2UzY2VlOWYyMDJiOWM2OTZlYjQ1OTMyY2MxNmEzOWM3YzQyYmYxMjY3YzllODJlNWQ4ZjgxZTEwYTJiMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZThlN2EwNDhhZTY4NDg1YWQyZDZjOWM0NjVjZDQ3NmYyMWFlZDYzNTVlODM0YzJiOGUwODY4MDJiNmVhNTMxOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOWE5YzI1YzQxYWFjYTQyNDhiNjI1YmFhZjgzZWI2NGMzNTViNTFiOTBmMjMxMjkwOGE5NjYwZDI1OGJlODA3OCJ9"
+        },
+        {
+          "resource": "repo://database/src/agent.rs#L2015-L2032",
+          "version": "repo-lines-v1:sha256:f9589009f02ccbee320f52eac9fecfe7e8c9dfdeb967df7b30d66ddf89f6fe65:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBiZDlhNzJiMmVlMTQzYTAzYTMzZmZjNzQxZDUxZGIzMDE3NzNjZmQ5MGVkZTQxMDIwNTcxMTI5YzdkNDczM2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkxYmUzNWQzZWU5ZGFiM2Y3ZGFhOTkxY2RkN2ViYzNjYmJjYjQzYzIxYTFiNTE0ZmM3MDQ5NDNiZTFjOTY3ZWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA3MmZiZDUyOGVjNjNmN2Q2MDk2NDJhNDdiZmRjYjNlNjNjNzI4MGVkODczZTMwM2U3YTA0ZDQzZTU5MzlhNmUifQ"
+        },
+        {
+          "resource": "repo://database/src/agent_misalignment.rs#L184-L198",
+          "version": "repo-lines-v1:sha256:d5a2f1831eb989b954f1ffd41acc687f968dbf4114a3a896bb0fc04c1783f076:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFiYTM1ODI3NDFjZmM5OWQyMTI3ZWRiM2NmMjdlMDY2NWM5OWQ0ZGZmYzI2NTFmOGY1OGZiNDA1NzdhN2I4NWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRhNjdjNThmNTk2NDhhNTJjNTk0NmI4ODMzODFkYmZmN2VlYjYzYzI0Zjg3NDcxN2Y4OTdlNDRmMjc4ZmY4MjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMxYmZlYWViM2ZiZmZkMzhhZjhmYWU0NmEwNGRkNmZiZDZmMjhmYzhlMTAyZjA1NzljMGEzYzY4NTdjMGI1YmIifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T14:46:36.434Z"
+    "at": "2026-12-26T15:32:45.115Z"
   }
 }

@@ -640,13 +640,75 @@ where
 
 #[cfg(test)]
 mod tests {
-	use tokio::{sync::oneshot, time};
+	use std::time::Duration;
+
+	use axum::{
+		Router,
+		body::Bytes,
+		http::{Method, StatusCode, Uri},
+	};
+	use tokio::{
+		net::TcpListener,
+		sync::{mpsc, oneshot},
+		time,
+	};
 
 	use crate::{
-		account_api::{self, AccountApiRuntimeError, PendingAccountApiObservation},
-		account_service::{AccountLifecycleError, CredentialRefreshError},
+		account_api::{
+			self, AccountApiRuntime, AccountApiRuntimeError, PendingAccountApiObservation,
+		},
+		account_service::{self, AccountLifecycleError, CredentialRefreshError},
 	};
-	use decodex_codex::{self, AccountApiResetCredits};
+	use decodex_codex::{
+		self, AccountApiResetCredits, ExactResetCreditId, ResetCardIdempotencyKey,
+	};
+	use decodex_core::ResetCardConsumeOutcome;
+
+	#[tokio::test]
+	async fn consume_sends_the_exact_card_once_even_on_redirect_or_failure() {
+		let (_dir, store, accounts, id, _) = account_service::connected_quota_fixture().await;
+		let credential =
+			accounts.api_credential_for_observation(&id, Duration::ZERO).await.unwrap();
+		let mut api = AccountApiRuntime::new(accounts, store, None).unwrap();
+		let credit = ExactResetCreditId::new("fixture-card").unwrap();
+
+		for status in [
+			StatusCode::OK,
+			StatusCode::TEMPORARY_REDIRECT,
+			StatusCode::PERMANENT_REDIRECT,
+			StatusCode::SERVICE_UNAVAILABLE,
+		] {
+			let key = ResetCardIdempotencyKey::new(format!("fixture-{status}")).unwrap();
+			let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+			let (tx, mut requests) = mpsc::unbounded_channel();
+			let router = Router::new().fallback(move |method: Method, uri: Uri, body: Bytes| {
+				tx.send((method, uri, body)).unwrap();
+				async move { (status, [("location", "/repeat")], r#"{"code":"reset"}"#) }
+			});
+
+			api.loopback_port = Some(listener.local_addr().unwrap().port());
+
+			let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+			let outcome = api.consume_exact_reset_credit(&credential, &key, &credit).await;
+
+			server.abort();
+
+			let (method, uri, body) = requests.try_recv().expect("one reset request");
+
+			assert_eq!(method, Method::POST);
+			assert_eq!(uri.path(), "/backend-api/wham/rate-limit-reset-credits/consume");
+			assert_eq!(
+				serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+				serde_json::json!({"redeem_request_id": key.as_str(), "credit_id": credit.as_str()})
+			);
+			assert!(requests.try_recv().is_err(), "repeated request after {status}");
+			if status.is_success() {
+				assert_eq!(outcome, Ok(ResetCardConsumeOutcome::Reset));
+			} else {
+				assert_eq!(outcome, Err(AccountApiRuntimeError::ProviderUnavailable));
+			}
+		}
+	}
 
 	#[test]
 	fn incomplete_or_mismatched_reset_credit_details_get_one_bounded_retry() {

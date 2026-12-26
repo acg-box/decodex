@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:a8c96e314f507ee3797fdc87994f336e54e584203bcdc7c1e4f5998689c4f8c0",
+  "pageVersion": "sha256:09429bf3c26a009df92f336a8094528fd18192a7e157e1fc52129c346d64732b",
   "claims": [
     {
       "id": "claim_f04618e1bd8949938c67c23ed12ff25c",
@@ -407,10 +407,20 @@
           "version": "repo-lines-v1:sha256:80c054b3e5d64971b0b74c56ff3166c6f5d5c115328586634011a00cb402e6d7:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM0Yjk0ZmRhZTdmOGYyOGUyOGFlMDI2MmVkZDFhOGUxMDUzYTliODcxNDNjY2NhNmIzYTg0ZDk0NjYyNmFjYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFjNDBmYWFjYmU2NGIzM2IwMzNhNjQxMjY4OTU2MjE1NDI3MWQ4N2YwYWMzMTM4MjQ2MDM1ZjFhNTk5OWVhNzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIyNTZmNGFiNDk1NGQzNDFkOTI0YWI2NmVkZDQwMGRiYjNiYTM1ZGJhMzBhN2EwNTMxOWFhYzM5ODFkMWRlMmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYifQ"
         }
       ]
+    },
+    {
+      "id": "claim_dade09ddb6fb4ccca53ff1889bb98b92",
+      "statement": "The production transport test verifies one POST with the exact card and request key for each of HTTP 200, 307, 308 and 503. Only the HTTP 200 fixture confirms a reset.",
+      "evidence": [
+        {
+          "resource": "repo://crates/decodex-runtime/src/account_api.rs#L667-L711",
+          "version": "repo-lines-v1:sha256:58104f43464ee924185b8a5aa583bb11659acd19fdeca3f04e34381cd5189eab:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZmOWZiMWI3ZjdlNGEyNTliNDBkMmYyM2EyNDRhZGIzZjFjNGVlYjBjOTJlMzAyNDJiYThkZDMzNjQwMTUzMTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFmN2MzY2ZhNjRjY2MwNGFmN2EwZTQ5YTgwYjg3MzA0MWJmYTQyYTA1OWY4OTBiM2YwN2NiMTMyYzNiMzYzM2QiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU2ZDI2MjZmMmNjMzYxNWE4NjBmNmU2MGE2ZThiYzZhMDJkZjY1MzdlZWNlMDNjZjg5YTA3ZGQ5ZWMyZTg2MzUifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T14:46:36.434Z"
+    "at": "2026-12-26T15:32:45.115Z"
   }
 }

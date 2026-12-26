@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T14:46:36.434Z
+    at: 2026-12-26T15:32:45.115Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -45,6 +45,8 @@ sources:
     resource: repo://apps/decodex-client/src/prompt/view.rs
   - id: openwiki-source-a8d72a32f3efb9415d90b4ad
     resource: repo://apps/decodex-client/src/requests/history.rs
+  - id: openwiki-source-c39bbbd2617b04dd08293242
+    resource: repo://apps/decodex-client/src/requests/recovery.rs
   - id: openwiki-source-9ef8fe10e4ffb3541f221d3c
     resource: repo://apps/decodex-client/src/service/mutation.rs
   - id: openwiki-source-d37bbd710dfcf123ed91af8d
@@ -147,6 +149,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_capacity_tests.rs
   - id: openwiki-source-4a57fba4bea69171318c6323
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
+  - id: openwiki-source-91efd9e9ab4e2fe0d122e2e3
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_misalignment_tests.rs
   - id: openwiki-source-21c0991a686dae637a3616cd
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_read_state_tests.rs
   - id: openwiki-source-ddbcad5474bc4311e2556223
@@ -193,6 +197,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/task_history.rs
   - id: openwiki-source-e464ca0bbad9eaab6ec7a754
     resource: repo://crates/decodex-runtime/src/agent/task_history/scoped.rs
+  - id: openwiki-source-1a6e9328d4cd6c8e5904f167
+    resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-5af40fd50adccf5d93ff82a0
     resource: repo://crates/decodex-runtime/src/agent/tests/capacity.rs
   - id: openwiki-source-daa6d2b734110b9df8313b66
@@ -217,6 +223,8 @@ sources:
     resource: repo://crates/decodex-runtime/tests/native_qualification/model_errors.py
   - id: openwiki-source-c6bea677adcde563202b65b9
     resource: repo://crates/decodex-runtime/tests/native_qualification/response_identity.py
+  - id: openwiki-source-2fb091a8aa1be0f5c8b61e3f
+    resource: repo://database/src/agent_misalignment.rs
   - id: openwiki-source-19db8626100a957faa6818d2
     resource: repo://database/src/agent_questions.rs
   - id: openwiki-source-8df40b7eae979cd40a1dfa84
@@ -235,7 +243,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
+generated: { by: "codex", at: "2026-12-26T15:32:45.115Z" }
 ---
 
 # Conversation input, history and recovery
@@ -275,6 +283,12 @@ A saved draft belongs to its profile, project and conversation. Its contents inc
 While the client waits for acceptance, the message appears in the conversation. A second submission from the same editor is blocked. The accepted receipt clears only the matching input. If you have already moved to another chat, its draft stays intact. After acceptance, the message stays visible until the new history item arrives. If the service stops responding, the temporary preview expires after eight seconds. It does not send anything again.
 
 If a first send needs attention after you leave, look for **New chat (draft)** in the original project or under **Chats**. For **Not sent**, check the message and choose **Resend** if available, or **Dismiss** to clear that failed message. For **Delivery unconfirmed**, use **Check status**. Sending the text again can create a duplicate.
+
+### Recover a queued follow-up
+
+If Codex pauses for review before it receives your follow-up, the timeline shows **Not sent** and the reason. The message stays visible when you reopen the conversation.
+
+Choose **Review findings**. If you agree, choose **Acknowledge findings and continue**. This resumes only the paused task. When the conversation is idle, choose **Resend** under the follow-up if you still want to send it.
 
 ### Reconnect a saved send
 
