@@ -1,4 +1,4 @@
-//! This Mac can show fewer stops without changing a model, a thread or Codex settings.
+//! This Mac can show fewer stops without changing existing conversations or Codex settings.
 use decodex_protocol::ConversationReasoningEffort as Level;
 use nsh_core::prelude::{
 	ComponentBuilder, IntoElement, ParentElement, Styled, computed, dynamic, global, px, rgba, view,
@@ -24,6 +24,23 @@ impl Levels {
 	fn filtered(&self, mut levels: Vec<Level>) -> Vec<Level> {
 		levels.retain(|level| self.includes(level));
 		levels
+	}
+
+	fn on_switch(
+		&self,
+		previous: Option<Level>,
+		supported: &[Level],
+		default: Option<Level>,
+	) -> Option<Level> {
+		let Some(previous) = previous else { return default };
+		if supported.contains(&previous) {
+			return Some(previous);
+		}
+		// A selected stop has disappeared. Use the new model's default when visible.
+		if self.includes(&previous) && default.as_ref().is_some_and(|level| !self.includes(level)) {
+			return supported.iter().find(|level| self.includes(level)).cloned().or(default);
+		}
+		default
 	}
 
 	fn with_level(&self, level: &Level, show: bool, available: &[Level]) -> Self {
@@ -56,6 +73,14 @@ pub(super) fn restore() {
 
 pub(crate) fn visible(supported: Vec<Level>) -> Vec<Level> {
 	global::<Levels>().with(|levels| levels.filtered(supported))
+}
+
+pub(crate) fn on_model_switch(
+	previous: Option<Level>,
+	model: &decodex_protocol::AgentModelDto,
+) -> Option<Level> {
+	global::<Levels>()
+		.with(|levels| levels.on_switch(previous, &model.efforts, model.default_effort.clone()))
 }
 
 pub(super) fn preferences(client: Client) -> impl IntoElement {
@@ -131,6 +156,20 @@ mod tests {
 		assert_eq!(prefs.filtered(vec![Low, Medium, High, XHigh]), vec![Medium, XHigh]);
 		assert!(prefs.filtered(vec![Low, Max]).is_empty());
 		assert_eq!(prefs.filtered(vec![Persistent]), vec![Persistent]);
+	}
+
+	#[test]
+	fn switching_models_only_replaces_an_unavailable_stop() {
+		let prefs = Levels(vec![Persistent, XHigh, Medium]);
+		let supported = [Low, Medium, High, XHigh];
+		let fallback = |old| prefs.on_switch(old, &supported, Some(Low));
+		assert_eq!(fallback(Some(Persistent)), Some(Medium));
+		assert_eq!(fallback(Some(XHigh)), Some(XHigh));
+		assert_eq!(fallback(Some(High)), Some(High));
+		assert_eq!(fallback(Option::None), Some(Low));
+		assert_eq!(prefs.on_switch(Some(Persistent), &supported, Some(XHigh)), Some(XHigh));
+		assert_eq!(prefs.on_switch(Some(Persistent), &[Low], Some(Low)), Some(Low));
+		assert_eq!(Levels::default().on_switch(Some(Persistent), &supported, Some(Low)), Some(Low));
 	}
 
 	#[test]

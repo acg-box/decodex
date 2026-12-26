@@ -529,8 +529,9 @@ pub(crate) fn tint() -> u32 {
 }
 
 pub(crate) fn slider() -> nsh_base::SliderElement {
+	// Keep both halves of the 14-point thumb inside NSH's track hit area at either end.
 	nsh_base::slider()
-		.track_class("h-[28px] justify-center cursor-pointer")
+		.track_class("h-[28px] px-[8px] justify-center cursor-pointer")
 		.indicator_class(format!("h-[4px] rounded-full bg-[#{:08x}]", tint()))
 		.range_class(format!("rounded-full bg-[#{:06x}]", accent()))
 		.thumb_class("size-[14px] rounded-full bg-white shadow-sm focus-visible:ring-2")

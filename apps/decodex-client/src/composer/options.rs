@@ -559,9 +559,7 @@ pub(crate) fn effort_label(level: &ConversationReasoningEffort) -> String {
 }
 
 fn choose_model(client: Client, model: &AgentModelDto) {
-	let level = effort(client)
-		.filter(|effort| model.efforts.contains(effort))
-		.or_else(|| model.default_effort.clone());
+	let level = crate::settings::reasoning::on_model_switch(effort(client), model);
 	client.composer.execution.update(|choice| {
 		choice.model = Some(model.model.clone());
 		choice.reasoning_effort = level;
@@ -1005,7 +1003,7 @@ fn model_choices(client: Client, initial: nsh_core::prelude::ElementRef) -> impl
 
 fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 	use nsh_base::SliderValue;
-	use nsh_core::prelude::PointerEvents;
+	use nsh_core::prelude::{ComponentBuilder, PointerEvents, component_ref};
 	let current = computed(move || effort(client));
 	let label =
 		move || current.get().as_ref().map(effort_label).unwrap_or_else(|| "Default".into());
@@ -1053,10 +1051,11 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 				values.iter().position(|level| Some(level) == value.as_ref()).unwrap_or(0)
 			})
 		});
+		let slider = component_ref::<nsh_base::Slider>();
 		let marks = view()
 			.absolute()
-			.left(px(-2.))
-			.right(px(-2.))
+			.left(px(6.))
+			.right(px(6.))
 			.top(px(12.))
 			.flex_row()
 			.justify_between()
@@ -1068,11 +1067,12 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 					std::cmp::Ordering::Greater => rgb(muted()).alpha(0.66),
 				})
 			}));
-		view().px(px(15.)).child(
+		view().px(px(7.)).child(
 			view()
 				.relative()
 				.child(
 					crate::settings::slider()
+						.component_ref(&slider)
 						.accessibility_label(move || Some(format!("Reasoning: {}", label()).into()))
 						.min(0.)
 						.max((count - 1) as f64)
@@ -1081,6 +1081,11 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 						.on_change(move |next: &SliderValue| {
 							if let Some(level) = choices.get(next.start() as usize) {
 								choose(level);
+							}
+						})
+						.on_change_end(move |_: &SliderValue| {
+							if let Some(api) = slider.api::<nsh_base::SliderApi>() {
+								api.focus(None);
 							}
 						}),
 				)
