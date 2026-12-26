@@ -79,6 +79,11 @@ async fn interrupted_creation_only_releases_the_exact_unclaimed_queue_on_request
 #[tokio::test]
 async fn explicit_input_retry_preserves_one_complete_record_across_restart() {
 	let (directory, store, event, payload) = fixture().await;
+	let unsent = store.get_agent_inbox_event(event).await.unwrap();
+	assert_eq!(
+		unsent.disposition_note.as_deref(),
+		Some("Not sent. Another app was using this chat.")
+	);
 
 	for (work, thread) in [("source", "source-thread"), ("agent", "other-thread")] {
 		assert!(store.retry_agent_input(work.into(), Some(thread.into()), event).await.is_err());

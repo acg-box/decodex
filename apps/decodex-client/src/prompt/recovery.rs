@@ -65,7 +65,7 @@ fn source(client: Client, provider: Option<&ProviderChange>) -> Option<Source> {
 pub(crate) fn fork_notice(client: Client, change: Option<ProviderChange>) -> View {
 	let title = if change.is_some() { "Different provider" } else { "In use by another app" };
 	let detail = change.as_ref().map_or_else(
-		|| "Sending is disabled here.".to_owned(),
+		|| "Wait for the other app to finish or continue in a fork.".to_owned(),
 		|change| {
 			format!(
 				"Fork to “{}”. This chat stays on “{}”. Nothing is sent.",

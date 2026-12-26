@@ -1502,7 +1502,7 @@ impl SqliteStore {
 	pub async fn hold_agent_unsent_input(&self, work: String) -> Result<(), StoreError> {
 		self.hold_agent_unsent_input_with_reason(
 			work,
-			"Not sent: conversation was in use elsewhere. Send again when ready.".into(),
+			"Not sent. Another app was using this chat.".into(),
 		)
 		.await
 	}
