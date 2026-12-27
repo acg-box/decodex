@@ -6,7 +6,7 @@ tags: ["codex", "maintenance", "automation"]
 openwiki_generated: true
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T13:05:02.640Z
+    at: 2026-12-27T15:31:08.311Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -68,7 +68,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-27T12:54:31.874Z" }
+generated: { by: "codex", at: "2026-12-27T15:31:08.311Z" }
 ---
 
 # Codex upstream maintenance
@@ -148,9 +148,8 @@ For a new or changed capability, trace the action a user can take today. Check
 the entry point, defaults and eligibility. For example, a native archive method
 can exist even if a person can only close a tab. Record the gap or the reason
 for exclusion with the consumer evidence. Repair a regression in retained
-behavior. If the improvement needs a new product decision, check the proposal
-list and linked issues before closing the batch. Update the existing proposal
-when the evidence changes its value, cost or recommendation.
+behavior. For a new product decision or deferred research, follow the
+[issue procedure](#publish-a-checkpoint) before closing the batch.
 
 The earlier six-item selection delivered three read-only views and persistent attached branches. Guardian V3 still waits for upstream maturity in [issue #2563](https://github.com/acg-box/decodex/issues/2563). The user excluded the [custom managed configuration server](https://github.com/acg-box/decodex/issues/2564). The retained `retained_attached_forks` record binds item 4 to the existing runtime artifact, completed-turn attachment contract, exact regression identities and reproducible temporary-fixture runner. This feature delivery does not advance source review, select another runtime, certify the installed app or change the native schedule. No new decision remains in that earlier list. The later desktop selection and its held item 13 are recorded separately in [product scope](../decisions/upstream-product-scope.md#approved-desktop-refinements); they do not advance the review cursor or change the schedule.
 
@@ -177,10 +176,14 @@ prefix and saved work against current main and GitHub. Verify the outcome of
 an interrupted push or merge before retrying. Resume at the first unverified
 step and reuse only evidence that still matches the inputs.
 
-After manual product work or catch-up, reconcile later merged deliveries with current main and their native receipts. Replace a stale continuation with one accurate next action. Keep deferred product decisions in their issues and pending indexes, separate from required daily repairs. Save the fixed target, certified prefix, remaining inventory, pending delivery and verification limits together. Completion of a fixed target does not certify later upstream commits.
+After manual product work or catch-up, reconcile later merged deliveries with current main and their native receipts. Replace a stale continuation with one accurate next action. Save the fixed target, certified prefix, remaining inventory, pending delivery and verification limits together. Completion of a fixed target does not certify later upstream commits.
+
+[GitHub Issues](https://github.com/acg-box/decodex/issues) is the only backlog for product choices and deferred research. This keeps a closed decision from reappearing in another queue. Search open and closed issues and their comments by upstream link, capability and user outcome. Reuse the same issue across commits. Respect closed decisions. Add evidence only when it changes the decision. If no match exists, create one issue in English without labels. Give a public example, link the upstream change, describe the trade-offs and explain when to revisit it. An issue grants no implementation approval.
+
+Read back the issue. For an uncertain write, search again before retrying. If the result is unclear or disclosure would expose private information, save the operational blocker and keep the cursor before that commit. Do not copy an issue list or live status into local state.
 
 The shared maintenance state directory contains the sole current `state.json`
-cursor and pending-work index. Keep its accepted location under the Decodex
+cursor and operational delivery records. Keep its accepted location under the Decodex
 application data root across fresh chats and scheduler changes. The earlier
 internal handoff records historical provenance, not current scheduler authority.
 Preserve previous evidence directories. Establish one owner before a write. Use
@@ -206,6 +209,8 @@ The first form is read-only. Its `state_sha256` binds a save to the state inspec
 | `archive_fields` | Optional explicit list of reconciled historical root fields. The full original state is saved before those fields are removed. Current counters, certificates, pending fields and active owners cannot be archived through this option. |
 
 The inventory is the complete consecutive delta after `review.start_exclusive`, through the frozen target. Each entry has a full `commit` SHA and `time`. The review contains a completed prefix in `records`. Every record has its one-based `index`, full `commit`, `source_review_complete: true`, `behavior`, `decodex_consumer`, a `classification` (`already_covered`, `native_owned`, `not_applicable`, `necessary_repair`, `optional_decision` or `deferred`), nonempty `implementation_symbols`, `tests_read`, `tests_executed` and `validation_limits`. Each read-test entry names `source`, `symbol`, `revision` and `body_read: true`. An empty executed list means no test was executed; it is not a pass. The owner must establish source order, completeness and the truth of the evidence.
+
+For each new `optional_decision` or `deferred` record, set `issue` to `https://github.com/acg-box/decodex/issues/<number>`. The publisher checks the link format. The maintainer verifies the actual issue on GitHub. Several records can cite the same issue. Existing certificates remain valid. To retire a previous local list, verify each issue first and use `archive_fields` to preserve the original state.
 
 The publisher validates the prefix and saves an immutable content-addressed review receipt before atomically replacing `state.json`. It derives the cursor, new certificate, remaining count, next commit and oldest unreviewed time together. Repeated complete prefixes do not add review counts or certificates. Exact input replay is read-only. Old certified ranges and limits remain intact. Caller-supplied cursor or counter updates are rejected.
 
@@ -285,7 +290,7 @@ that recommendation. Omit unchanged, declined and delivered choices.
 
 Read bounded fields, complete relevant symbols and one page job at a time. Keep full raw output native. If output truncates, narrow the next read. Report useful Decodex merges and actionable blockers concisely; remain quiet when nothing changes. Unconsumed upstream failures and unchanged inherited warnings need notification only when they change a Decodex decision or require action. Optional proposals require a user decision before implementation. When enabled by the current operator decision, run once daily without a task-defined duration limit. Continue across small review and delivery batches until the fixed upstream target and its required repair, artifact qualification, PR, CI and merge work are complete. End early only when a concrete blocker requires user input or an external change. Save the exact continuation and pending CI head, preserve active processes and changes, and prevent overlapping runs.
 
-The automation directory's `state.json` owns the current reviewed cursor, next unreviewed commit, pending adaptations, PRs and separate baseline-audit queue. Apply the latest explicit operator decision; neither old pause notes nor old resumption notes determine current host state. Complete or repair existing PRs first; avoid overlapping runs and duplicate implementation.
+The automation directory's `state.json` owns the current reviewed cursor, next unreviewed commit, pending adaptations and PRs. Follow the latest explicit operator decision about activation. Complete or repair existing PRs first; avoid overlapping runs and duplicate implementation.
 
 ## Project and Work delivery evidence
 

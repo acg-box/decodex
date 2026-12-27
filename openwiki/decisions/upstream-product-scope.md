@@ -5,7 +5,7 @@ description: "Current native integration, account and conversation scope, with e
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T13:05:02.640Z
+    at: 2026-12-27T15:31:08.311Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -165,7 +165,7 @@ sources:
     resource: repo://database/src/agent.rs
   - id: openwiki-source-7c1fe4a0f054521cb1d94e08
     resource: repo://database/src/agent/collaboration.rs
-generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
+generated: { by: "codex", at: "2026-12-27T15:31:08.311Z" }
 ---
 
 # Product scope and native ownership
@@ -290,7 +290,7 @@ Item 67 uses the current shared native store. Exact current local conversations 
 
 **Items 32, 33, 37, 40, 52, 54, 56 and 81 are excluded.** Codex owns its app-server self-diagnostics. Decodex diagnoses its own product and integration failures. The standalone Codex startup-configuration UI, query and dedicated qualification helper are retired. Diagnostic export and upload capabilities are not selected. Ordinary conversation Markdown export and normal error or warning presentation remain retained.
 
-The manual proposal records have current dispositions. Deferred research does not authorize implementation, experimental activation, a new setting or daily maintenance debt. Microphone selection does not select independent output-device or input-channel controls. The [current contracts](../../automations/upstream/retained-contracts.json) retain approvals, deferrals, exclusions and duplicates. The [qualification index](../../automations/upstream/retained-evidence.json) separates executed Decodex tests, source inspection, unchanged runtime identities and installed-app limits. Pause the maintenance owner during manual catch-up. Resume the internal Decodex duty only under explicit user authorization. Keep the former desktop definition paused while the internal duty owns the workload.
+[GitHub Issues](https://github.com/acg-box/decodex/issues) tracks product choices and deferred research. Follow the [upstream maintenance procedure](../operations/codex-upstream-autopilot.md#publish-a-checkpoint) when new evidence changes a choice. Deferred research grants no permission to implement a feature, enable an experiment or add a setting. Microphone selection does not select independent output-device or input-channel controls. The [retained contracts](../../automations/upstream/retained-contracts.json) preserve the scope and limits of earlier decisions. The [qualification index](../../automations/upstream/retained-evidence.json) separates executed Decodex tests, source inspection, unchanged runtime identities and installed-app limits.
 
 ## Conversation list and remaining manual scope
 
@@ -348,7 +348,7 @@ Items 45 and 48 also retain native ownership. These decisions select no replacem
 
 ## Current integration boundary
 
-Decodex omits `disableImplicitProjectTrust` on `thread/start`. The Codex app-server applies its default without a separate Decodex prompt. Project trust can change which configuration Codex loads. [Confirm each proposed change with the user](../../automations/upstream/retained-contracts.json) after you explain which projects it affects and what Codex would trust. This includes changes to the server default.
+Decodex omits `disableImplicitProjectTrust` on `thread/start`. The Codex app-server applies its default without a separate Decodex prompt. Project trust can change which configuration Codex loads. [Confirm each proposed change with the user](https://github.com/acg-box/decodex/issues/2800) after you explain which projects it affects and what Codex would trust. This includes changes to the server default.
 
 Codex can continue a saved conversation on its configured provider when the default changes. If the live connection reports a structured `modelProviderMismatch` or `modelProviderNotConfigured`, Decodex checks the original and current providers and the exact thread. Choose **Fork** to review the destination. **Cancel** leaves the original draft in place. **Create fork** creates a separate branch without sending input. A later explicit send uses the new provider. Ordinary branches and Side chats retain the source provider. See [provider recovery](../workflows/conversations-and-recovery.md).
 
