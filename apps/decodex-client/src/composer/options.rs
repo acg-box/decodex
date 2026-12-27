@@ -2440,4 +2440,35 @@ mod tests {
 		assert!(version("gpt-5.10") > version("gpt-5.9"));
 		assert_eq!(version("gpt-5.9-codex"), version("gpt-5.9"));
 	}
+
+	#[tokio::test]
+	async fn pressing_a_speed_moves_the_single_radio_tab_stop() {
+		use nsh_core::{MountItem, prelude::*};
+		let mut core = picker();
+		let mut rows = std::collections::HashMap::new();
+		for choice in ["Standard", "Fast", "Standard"] {
+			if !rows.is_empty() {
+				let (id, _, _) = rows[choice];
+				assert!(core.component_event(id, EventKind::Press, &EventPayload::None));
+			}
+			core.run_component_tasks();
+			let items = core.commit().unwrap().items;
+			for item in items {
+				if let MountItem::ViewProps { id, props } = item
+					&& let Some(label) = props.accessibility.label.as_deref()
+					&& let Some(name) =
+						["Standard", "Fast"].into_iter().find(|name| label.starts_with(name))
+				{
+					rows.insert(
+						name,
+						(id, props.accessibility.state.selected, props.focus_stop(true)),
+					);
+				}
+			}
+			for name in ["Standard", "Fast"] {
+				assert_eq!(rows[name].1, name == choice, "selected {name} after {choice}");
+				assert_eq!(rows[name].2, name == choice, "focus stop {name} after {choice}");
+			}
+		}
+	}
 }
