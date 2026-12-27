@@ -791,25 +791,27 @@ fn model_button_label(client: Client) -> String {
 	label
 }
 
-fn acceleration(client: Client) -> Option<(&'static str, Option<&'static str>)> {
-	let tier = effective_speed(client)?;
-	let symbol = match tier.as_str() {
-		"priority" => "fast",
-		"ultrafast" => "ultrafast",
-		_ => return None,
-	};
-	Some((symbol, speed::multiplier(client, &tier).filter(|rate| *rate != "1×")))
+fn acceleration(client: Client) -> Option<&'static str> {
+	match effective_speed(client)?.as_str() {
+		"priority" => Some("fast"),
+		"ultrafast" => Some("ultrafast"),
+		_ => None,
+	}
 }
+
+const OPTION_GAP: f32 = 6.;
+const BOLT: f32 = 18.;
+const MODEL_MAX: f32 = 180.;
+const EFFORT_MAX: f32 = 124.;
 
 pub(super) fn model_width(client: Client) -> f32 {
 	let font = format!("{}px {}", 12.5 * font_scale(), crate::settings::font_family());
-	let name = measure_text(&font, &model_label(client)).0.ceil().min(180.);
+	let width = |value: &str| measure_text(&font, value).0.ceil();
+	let name = width(&model_label(client)).min(MODEL_MAX);
 	let effort =
-		displayed_effort(client).map_or(0., |level| 6. + measure_text(&font, &level).0.ceil());
-	let speed = acceleration(client).map_or(0., |(_, rate)| {
-		6. + 14. + rate.map_or(0., |text| 2. + measure_text(&font, text).0.ceil())
-	});
-	(2. * GAP + name + effort).clamp(CONTROL, 220.) + speed
+		displayed_effort(client).map_or(0., |level| OPTION_GAP + width(&level).min(EFFORT_MAX));
+	let speed = acceleration(client).map_or(0., |_| OPTION_GAP + BOLT);
+	(2. * GAP + name + effort + speed).max(CONTROL)
 }
 
 // Use the same order for keyboard cycling and the segmented control.
@@ -907,60 +909,60 @@ pub(super) fn model_button(
 	model_shortcuts(client, None);
 	let width = crate::motion::extent(
 		move || if compact.get() { CONTROL } else { label_width.get() },
-		super::TRANSITION,
+		140.,
 	);
 	let available = move || !client.composer.options.catalog.get().models.is_empty();
+	let speed = computed(move || acceleration(client));
 	let trigger = button("Model, reasoning and speed for the next turn")
 		.test_id("composer-model")
 		.h(move || px(diameter.get()))
 		.min_w(px(CONTROL))
 		.w(move || px(width.get()))
+		.flex_none()
+		.justify_start()
 		.overflow_hidden()
 		.px(px(GAP))
-		.gap(px(6.))
 		.disabled(move || !client.composer.options.catalog.get().observed)
 		.opacity(move || if available() { 1.0f32 } else { 0.72f32 })
 		.label(move || model_button_label(client))
 		.child(dynamic(move || {
-			let speed = acceleration(client);
 			if compact.get() {
-				return speed.map_or_else(
+				return speed.get().map_or_else(
 					|| icon("settings", 16., muted),
-					|(symbol, _)| icon(symbol, 16., accent),
+					|symbol| icon(symbol, 16., accent),
 				);
 			}
-			let name = model_label(client);
+			// Only the trailing edge moves. Preserve the text nodes at their natural widths
+			// while the button clips or reveals the end of the row.
 			view()
 				.flex_row()
 				.items_center()
-				.gap(px(2.))
-				.min_w(px(0.))
+				.gap(px(OPTION_GAP))
+				.flex_none()
 				.child(
-					text(name)
+					text(move || model_label(client))
 						.text_size(px(12.5))
 						.text_color(|| rgb(ink()))
-						.max_w(px(180.))
+						.max_w(px(MODEL_MAX))
 						.truncate(),
 				)
-				.children(displayed_effort(client).map(|level| {
-					text(level)
-						.flex_none()
-						.ml(px(4.))
+				.child(
+					text(move || displayed_effort(client).unwrap_or_default())
 						.text_size(px(12.5))
 						.text_color(|| rgb(muted()))
-				}))
-				.children(speed.map(|(symbol, rate)| {
+						.max_w(px(EFFORT_MAX))
+						.truncate(),
+				)
+				.child(
 					view()
-						.flex_row()
-						.items_center()
+						.size(px(BOLT))
 						.flex_none()
-						.gap(px(2.))
-						.ml(px(4.))
-						.child(icon(symbol, 14., accent))
-						.children(rate.map(|value| {
-							text(value).text_size(px(12.5)).text_color(|| rgb(accent()))
-						}))
-				}))
+						.transition_opacity()
+						.duration(super::motion_ms)
+						.ease_out()
+						.opacity(move || if speed.get().is_some() { 1.0f32 } else { 0. })
+						.child(dynamic(move || icon(speed.get().unwrap_or("fast"), BOLT, accent))),
+				)
 				.into_element()
 		}));
 	popup(client, Menu::Model, trigger)
@@ -1915,6 +1917,79 @@ mod tests {
 		assert_eq!(next_speed(&model, &standard), None);
 	}
 
+	#[tokio::test]
+	async fn cycling_resizes_only_the_trailing_edge_of_the_model_button() {
+		use crate::composer::creation_defaults::tests::catalog_model;
+		use decodex_protocol::ConversationReasoningEffort as E;
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+		struct Composer;
+		impl Component for Composer {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let client = crate::Client::new();
+				let mut model = catalog_model("Astra");
+				model.efforts = vec![E::Low, E::Medium, E::XHigh, E::Persistent];
+				let mut catalog =
+					super::Catalog { models: vec![model], observed: true, ..Default::default() };
+				catalog.settings.model = Some(catalog.models[0].model.clone());
+				client.composer.options.catalog.set(catalog.into());
+				let width = computed(move || super::model_width(client));
+				view()
+					.flex_row()
+					.child(super::model_button(client, computed(|| false), width, signal(28.)))
+					.child(view().size(px(24.)).label("Next").on_press(move || {
+						super::cycle_reasoning(client);
+						super::cycle_speed(client);
+					}))
+					.child(text(move || format!("width {}", width.get())))
+			}
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(500.), px(56.)));
+		core.mount_root(&Root::new::<Composer>(|| ()));
+		let items = core.commit().unwrap().items;
+		let button = items
+			.iter()
+			.find_map(|item| match item {
+				MountItem::ViewProps { id, props }
+					if props.accessibility.label.as_deref() == Some("Next") =>
+					Some(*id),
+				_ => None,
+			})
+			.unwrap();
+		let label = |name| {
+			items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::Text { id, text, .. } if text.text.as_str() == name => Some(*id),
+					_ => None,
+				})
+				.unwrap()
+		};
+		let name = label("Astra");
+		let level = label("Medium");
+		for next in ["Extra High", "Persistent", "Low", "Medium"] {
+			assert!(core.component_event(button, EventKind::Press, &EventPayload::None));
+			let changes = core.commit().unwrap().items;
+			assert!(changes.iter().any(|item| match item {
+				MountItem::Text { id, text, .. } => *id == level && text.text == next,
+				_ => false,
+			}));
+			assert!(changes.iter().any(
+				|item| matches!(item, MountItem::Text {text,..} if text.text.starts_with("width "))
+			));
+			for item in changes {
+				match item {
+					MountItem::Frame { id, .. } | MountItem::Text { id, .. } =>
+						assert_ne!(id, name),
+					_ => {},
+				}
+			}
+		}
+	}
+
 	#[test]
 	fn cycling_updates_only_the_draft_and_wraps_within_the_selected_model() {
 		use crate::composer::creation_defaults::tests::catalog_model;
@@ -1929,7 +2004,7 @@ mod tests {
 			assert_eq!(super::acceleration(client), None);
 			super::cycle_speed(client);
 			assert_eq!(super::speed(client), ServiceTier::priority());
-			assert_eq!(super::acceleration(client).unwrap().0, "fast");
+			assert_eq!(super::acceleration(client), Some("fast"));
 			for expected in [E::XHigh, E::Persistent, E::Medium] {
 				super::cycle_reasoning(client);
 				assert_eq!(super::effort(client), Some(expected));
