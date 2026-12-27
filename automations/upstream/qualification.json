@@ -171,9 +171,11 @@
   ],
   "model_catalog": {
     "stable_release": "https://github.com/openai/codex/releases/tag/rust-v0.180.0",
-    "scope": "Compare Alpha 30 and Alpha 31 on the same account, OpenAI provider and directory. Use separate temporary homes and read-only access to the native sign-in. Request account/read with refreshToken false and page through model/list with includeHidden false. No inference or sign-in change.",
+    "scope": "Compare Alpha 31 with Alpha 30 and Stable 0.180.0 on the same account, OpenAI provider and directory. Use separate temporary homes and read-only access to the native sign-in. Request account/read with refreshToken false and page through model/list with includeHidden false. No inference or sign-in change.",
     "visible_models": 9,
-    "comparison": "Both catalogs agree on visible IDs, model identifiers, default models, default and supported reasoning efforts and default and available service tiers. Both fresh homes populated the catalog cache. Stable was checked by release version only."
+    "comparison": "All three catalogs agree on visible IDs, model identifiers, default models, default and supported reasoning efforts and default and available service tiers. Each fresh home populated the catalog cache.",
+    "stable_archive_sha256": "681287b485d2729f420ab243b8bab8b99354db8b4c960c469d356ecffb71e49b",
+    "stable_cli_sha256": "8eda7efb534eed4ddb94f425354d1343f5d15afb42a54b08d1af474cd2d2c19e"
   },
   "agent_tool_integration": {
     "transport": "Codex MCP",
