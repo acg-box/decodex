@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:a58eaa4d0f508aba962c5d00cf9b9e746b22c42640e6956fe8e62df65157f26c",
+  "pageVersion": "sha256:556eb3494b0b5fc6677835b9d92975c7018bc0847beff0dc0ced09fcae2411c0",
   "claims": [
     {
       "id": "claim_ebacb67e562646d8af9fccd8e644cb32",
@@ -22,7 +22,7 @@
         },
         {
           "resource": "repo://automations/upstream/prompts/maintainer.md#L23-L27",
-          "version": "repo-lines-v1:sha256:b88aae060f2d8df7b60d6aeebcf132c1d650bd5fd82436f2b91ca5fedcead069:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjIzZmI2MTk4ZjA0MmY1YzY0MmZkMWZmOWRiNTg1ZTU3M2Y3Y2UzYzgyNGQ4YjU2ZDNmMDAyNjRkZGQ2OTRhZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTNiYTNkNmY2ZjljMWI3YjMwYTVjYzU5NTUwNDI1MTIzODI3OTRhNzMzMjQzYjM4NzM0YWJkOGM2YzkwNmJhYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYWNkMTIzY2U5MjJjNzAzMDE3N2Q1MTdmZTk3MjViMmEzZTQ5OGFlNGZmNjNlOGExY2M4NjQ5MzZlNGMwN2Y4MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZGE2YTlhYjlkOGExMmM3Mzg5ODdmZjI1ZTEwMDc2ZjJiODgzYzZmODNlMjg4MWE3NTE1N2JkMDI3ODMzMzc3NCJ9"
+          "version": "repo-lines-v1:sha256:0e3d119e75bf6323b7763d96c0b59a257b93720fa765835beaf975973952bff3:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjIzZmI2MTk4ZjA0MmY1YzY0MmZkMWZmOWRiNTg1ZTU3M2Y3Y2UzYzgyNGQ4YjU2ZDNmMDAyNjRkZGQ2OTRhZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTQwNTIzZWYxZWY0ZjYwYTVmODE4ZGVkN2Y2ZmRkMDVkMGMyYjRjZjQ2YjMwNmEyN2E3ODhkMTg3MWM4ZTA4MCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYWNkMTIzY2U5MjJjNzAzMDE3N2Q1MTdmZTk3MjViMmEzZTQ5OGFlNGZmNjNlOGExY2M4NjQ5MzZlNGMwN2Y4MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZGE2YTlhYjlkOGExMmM3Mzg5ODdmZjI1ZTEwMDc2ZjJiODgzYzZmODNlMjg4MWE3NTE1N2JkMDI3ODMzMzc3NCJ9"
         }
       ]
     },
@@ -199,6 +199,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-27T12:54:31.874Z"
+    "at": "2026-12-27T15:31:08.311Z"
   }
 }

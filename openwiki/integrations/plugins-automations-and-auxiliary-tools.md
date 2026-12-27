@@ -5,7 +5,7 @@ description: "Native integrations, automations and auxiliary tools"
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T12:54:31.874Z
+    at: 2026-12-27T15:31:08.311Z
 sources:
   - id: openwiki-source-084dda009fcdfaf0e961968c
     resource: repo://apps/decodex-client/src/catalog.rs

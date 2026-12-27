@@ -29,7 +29,7 @@ outside maintenance scope.
 ## Current state and checkpoint
 
 The existing maintenance directory under the local Decodex application data
-root retains the shared `state.json` cursor and pending index across fresh chats.
+root retains the shared `state.json` cursor and operational work across fresh chats.
 Its historical internal handoff records that location and previous evidence
 directories, not current scheduler ownership. Keep these accepted state and
 evidence locations; do not start a second cursor in the app automation directory.
@@ -56,8 +56,9 @@ See the [checkpoint input contract](../../openwiki/operations/codex-upstream-aut
 for input fields, explicit historical-field archival and recovery limits.
 
 After manual delivery, reconcile later merges and their native receipts with main.
-Replace the current continuation with one accurate next action. Keep deferred
-issues separate from approved implementation and daily source-review backlog.
+Replace the current continuation with one accurate next action. Use
+[GitHub Issues](https://github.com/acg-box/decodex/issues) for product choices
+and deferred research. Follow the [issue and checkpoint rules](../../openwiki/operations/codex-upstream-autopilot.md#publish-a-checkpoint).
 Save the fixed target, certified prefix, remaining work and verification limits
 together. The user selected standalone Codex app runs; keep the former internal
 wake cancelled. Resume a manually paused app automation only under explicit user

@@ -38,6 +38,7 @@
       "id": "explicit-project-trust-on-start",
       "upstream_commits": ["aa70f0b65f2cffbd9cce9196f133bfcc6055eccd"],
       "status": "case_by_case_confirmation",
+      "tracking_issue": "https://github.com/acg-box/decodex/issues/2800",
       "implementation_enabled": false,
       "decision_status": "Ask the user to confirm each specific project trust choice. The current omission of disableImplicitProjectTrust gives no standing approval to follow future server defaults or to override them."
     },
@@ -4874,7 +4875,7 @@
     }
   },
   "manual_review_scope": {
-    "scope": "Current decisions from the original 84-proposal review. Approval, source review, delivery and runtime qualification are separate. Native automation state owns current pending work and ownership.",
+    "scope": "Current decisions from the original 84-proposal review. Approval, source review, delivery and runtime qualification are separate. GitHub Issues owns the product backlog. Native automation state tracks review and delivery.",
     "approved_implementation": [
       {
         "manual_item": 59,
