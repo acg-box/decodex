@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:fd1f9e33a54c1ed48ed369ffe95b0faa9d55b2588afa2b793840c4285820f21d",
+  "pageVersion": "sha256:896770c540aaf159463b14a594edf03c1d0f55b16daa0cfb138753ec09253f29",
   "claims": [
     {
       "id": "claim_738021d152cc4128af3d3b4b217fe92c",
@@ -181,11 +181,11 @@
       "statement": "Menu Bar and Settings share Foundation formatting for quota resets and card expiry. They use the system locale, time zone and hour cycle without padding single-digit days.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/accounts/activity.rs#L337-L360",
+          "resource": "repo://apps/decodex-client/src/accounts/activity.rs#L340-L363",
           "version": "repo-lines-v1:sha256:a23641044a7cfeeae042b2af964787367e2afb52e959ebec73d4762325200faf:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg3NjcxYzg4ZjE3YWM5MDBhOTFlOWQyYzYxNDQzNjRlZjIyNWUyYjUxYTliOWZhNGQzMGE0MmE2NjdkNWJmMGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc2MGVmYjRlOWVhNDcwMDllNGQzYTdjMjRmMTEwOTk5MGNhODQyZGExODRkNjAxZGYxMDYxN2UwNTU5ODA0YmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ1ZjhlYzQ0ZTNhMzZlMDEyZmY0ZDRhY2Y5NzAxZTdkMDkyZjQ5NzljZjhmMDFlZTMzYWIwODNmMmU1NDMzMDMifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/accounts/activity.rs#L583-L595",
+          "resource": "repo://apps/decodex-client/src/accounts/activity.rs#L586-L598",
           "version": "repo-lines-v1:sha256:df390ca17b9fcb876b815dc446b6bf6e221de8f1030483494d1b4d7a49ce6f0f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUwNjFiMDQxYzc3N2U3M2ZhMzUxY2RlYmJjODVlODE2MzY0YjgwMjFkMmVmY2Y0MTc4MmQ2MjFmOTkzNzZmOGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM4NTUwODFkZjAzMGJmNzZkNDhkN2I5NDI0OGRkYmRmYjI4NmUzNjkzZmZiZTcyN2EyNTBhODMwN2QyM2Q2MGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRkZGU2ZTQwNGNjMTNlMzUwZmJkNTliNTc0MTMxZmU0OGUxYzBlNWQxM2Y2MzIxNzcyMDI3ZDU1ZjFjZTViYzgifQ"
         },
         {
@@ -221,7 +221,7 @@
       "statement": "Account details show available token, peak, streak and task figures with a daily usage chart.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/accounts/activity.rs#L362-L377",
+          "resource": "repo://apps/decodex-client/src/accounts/activity.rs#L365-L380",
           "version": "repo-lines-v1:sha256:41d83129cf39e92d21f7ed6a8e1d0798204efbfe2c26754752d16f82880def12:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUzMjkzNjQ3YjJjMDRlYzU4MjMxMDdjZDIwZTkwMjQ1Nzc2NTNlNzQ4OTliODdjMmQ3ZTQxNGQ4ZGNjMTM5NGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdlNTEwOTgxZjJmZmMyYTg5NmQzNmY3YzA5N2Y2MTI5NTIzNGY4ODFkZjIwOTM5N2JjZDNjNWM4Mjc0MTY0NDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk0YmIxYzI3YWNiMTgyZTJiYzA1YmU3MTE3YmFhMWY1OGMxZDcxMTJlZGRmNTA5OWI5MjM4NThmY2ZjNGM1OTcifQ"
         },
         {
@@ -442,19 +442,19 @@
     },
     {
       "id": "claim_1a5650b437184d17af4f972f70e44acc",
-      "statement": "Settings and Menu Bar show one Credits row separately from usage windows and Reset Cards only when the provider supplies a positive numeric balance. Zero, negative, missing and status-only balances leave the row absent. The row shows the nearest whole credit or < 1 when the count would round to zero. The approximate US dollar usage value appears in parentheses and uses the full balance at $0.04 per credit.",
+      "statement": "Settings and Menu Bar show one Credits row separately from usage windows and Reset Cards only when the provider supplies a positive numeric balance. Zero, negative, missing and status-only balances leave the row absent. Positive balances below one credit appear as <1. At one credit or more the count rounds to the nearest whole credit. The approximate US dollar usage value appears in parentheses and uses the full balance at $0.04 per credit.",
       "evidence": [
         {
           "resource": "repo://apps/decodex-client/src/accounts/activity.rs#L181-L194",
           "version": "repo-lines-v1:sha256:21431f5cd1900059c03372d72da9638b35df1bd317b76c57d144e979e263b267:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI3MGE1YzIyOWIzMjY2MzA0YzZmM2I1ODAyZmY3ZGRmYzZiYTc4NGYyZWRhZjU3MGQ3ZDVlMzYxMTZmMDU0NWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdkOWNhZWRjZjMwNmU4MDA5OWZkOGI5OWE0ZDA4YTRiM2MyMDkzYmIwNTNhYjdiMDkxNDNmZmYzOTE0OTA0OTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY0ODJkNTg2N2MxMjJmZWExOTdlNTg3YTFjMmI4ZmE4MTUyODYyOWMzODRmNTI5NjVlOTE2ZThhM2E4NWRhMmMifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/accounts/activity.rs#L302-L321",
-          "version": "repo-lines-v1:sha256:3458ebaf61ab3bc9af269f037743f6a4e31b8ca149e12ddbe5ce43a82414367a:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUwMTljODEzM2FkN2JkNjk4NDc4MjAzNGQzNzkxOTk0YjJkYTMxZTA1YTM2ODYyNzljMTJkOTk1N2QwMTU2NGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM3YWVhZTM2ZjcxNWM3ZGM1ZGE3YjdhMjhhZTM2MmFkMjBkYWM4NzVjODYwMTNmZmU1NGM3MGExZjFlMzQ2NGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNhM2MzYjcwNzBkZDhlM2E1MTMwMGY2ODJkOTI0NzUyNDQ1MmUzZmQ1MmZjZGIxYWU1MjQ2YTliYzRlODJlYTkifQ"
+          "resource": "repo://apps/decodex-client/src/accounts/activity.rs#L302-L324",
+          "version": "repo-lines-v1:sha256:8ee643d480d2eb17e2eea061006b299809e9c1ae53be18ca6a4a3aee56cfeb2a:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUwMTljODEzM2FkN2JkNjk4NDc4MjAzNGQzNzkxOTk0YjJkYTMxZTA1YTM2ODYyNzljMTJkOTk1N2QwMTU2NGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM3YWVhZTM2ZjcxNWM3ZGM1ZGE3YjdhMjhhZTM2MmFkMjBkYWM4NzVjODYwMTNmZmU1NGM3MGExZjFlMzQ2NGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNhM2MzYjcwNzBkZDhlM2E1MTMwMGY2ODJkOTI0NzUyNDQ1MmUzZmQ1MmZjZGIxYWU1MjQ2YTliYzRlODJlYTkifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/accounts/activity.rs#L700-L714",
-          "version": "repo-lines-v1:sha256:42ed23da332e84b5e699c419bf4ecc48d76e2ba455e5dcaf2fc3da9732ce558a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM4OGM0MDdmNjFhMjEyMzBlNTU2ODlkMTc3MDdlYTQ0NjFjNjgwMTBmOTI4NTMxMjZiZjQ0NWExMTE5OGQxNTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNiMzFjOTY3ZjA0Y2ExNTNhZjVhZGRkYjdiZWExZmU3MDU4MWZkMDgyZTBjNjhhMzZlYzE2MmYwY2FmNDJjY2QifQ"
+          "resource": "repo://apps/decodex-client/src/accounts/activity.rs#L702-L754",
+          "version": "repo-lines-v1:sha256:1d3bf35c3eaa5fa59f9d83ea242ec2829f945cc2ae8b7f9ccdf362b993327d33:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzNWI0ZmQ2YjE3MDRhMzdhYzRiYjQxNGNhM2ZmN2Y1MTEwNmFiYTVlMDE4NTdlOTM2ZGI0MzlmZTA4NzY0MzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNiMzFjOTY3ZjA0Y2ExNTNhZjVhZGRkYjdiZWExZmU3MDU4MWZkMDgyZTBjNjhhMzZlYzE2MmYwY2FmNDJjY2QifQ"
         }
       ]
     },
@@ -583,7 +583,7 @@
           "version": "repo-lines-v1:sha256:90543c0cd823b0a1c39caa1a6640d15e85f4c8d3e8d76f73446a621b24a00462:eyJzZWxlY3RlZExpbmVDb3VudCI6NjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY0OTgyYmQ3M2FhNGI1Yzk3MzVkMDUzM2JmNTJlZGFlOWQ2NTkxM2Q5OGUyNzA0NWY0OWExNmE3ZTkxZmQxYWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFjN2UxMThkNzUwODg3MWQ0OWNkNzdiNjk3YjU0ZjY0NWVlOTg1YjcyMjg0MjVlYzIyZDNmMzU5OTEwOTk5OTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYwNTcxOGU2ZTk4ZTU1MGYyYmZlNmIzMzcwOTY0YWI2NzYyMTE4YWU1ZTlhNDRjZmU5NGI4OWM1NzcwN2ExMTAifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/accounts/activity.rs#L362-L377",
+          "resource": "repo://apps/decodex-client/src/accounts/activity.rs#L365-L380",
           "version": "repo-lines-v1:sha256:41d83129cf39e92d21f7ed6a8e1d0798204efbfe2c26754752d16f82880def12:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUzMjkzNjQ3YjJjMDRlYzU4MjMxMDdjZDIwZTkwMjQ1Nzc2NTNlNzQ4OTliODdjMmQ3ZTQxNGQ4ZGNjMTM5NGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdlNTEwOTgxZjJmZmMyYTg5NmQzNmY3YzA5N2Y2MTI5NTIzNGY4ODFkZjIwOTM5N2JjZDNjNWM4Mjc0MTY0NDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk0YmIxYzI3YWNiMTgyZTJiYzA1YmU3MTE3YmFhMWY1OGMxZDcxMTJlZGRmNTA5OWI5MjM4NThmY2ZjNGM1OTcifQ"
         },
         {
@@ -741,7 +741,7 @@
       "statement": "A collapsed account keeps a pending or unconfirmed reset visible in its status when the service or the saved attempt identifies it.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/accounts/activity.rs#L440-L477",
+          "resource": "repo://apps/decodex-client/src/accounts/activity.rs#L443-L480",
           "version": "repo-lines-v1:sha256:0d6874785649cd07a37b3324c5bc1ce8b008fc51b36eeb1cf9e39b2866e456a8:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5NGZlMGFiMjk5NTUwN2U5NjZiMTczYjlkMGYwMGQ2YjE1NzZhODNjYzY0Yzc2ZjdkOWZlMDE5ZjMzMjJiMDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUyZTMzNDUyY2JiOWZmZDAzNDBhOWE3ZTE5NWZlOTQyZTEzOGY1ZTNjY2ViMmFjNGM2MTg3NzNjN2U3ZjgxMTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU3NzJhODVmMzQxYmI4ZmNiOTUxYTY3MjgwMGQ4YTFiODVkZGJiNzFlYTYwYTMzZmZmNTVmNmZhMWVmNWE4MTUifQ"
         },
         {
@@ -767,7 +767,7 @@
           "version": "repo-lines-v1:sha256:58d389b0b08a4a1a023b5514e3a10c3199fb40f5dabcad6f8d645d3068ba48fc:eyJzZWxlY3RlZExpbmVDb3VudCI6NjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBiYzU0YjA2MjQxYThlOGU3OGUyYjFiMDhlNDE5NjU5OTUwZDRjNTY2YTU3NjljNjU1YmFlOTY4YzUxNTUwNTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc0MTIyNDE1YjA0MzZiOTk2YzEwNDFmZWMxMzJmZTIzZmE2N2Q0MTc3NGNkMmNkMGZjMzMwNGRiOTgyYjcyNjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcxZWJjNDZmODZlZDcyNDNkM2RkOTI1NDM3YzExZDllMDAxZjk4YzkzZGI4YmU4YTFkMGY5ZDk5ZDBiNDc3MGUifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/accounts/activity.rs#L625-L699",
+          "resource": "repo://apps/decodex-client/src/accounts/activity.rs#L628-L702",
           "version": "repo-lines-v1:sha256:87204504403dd8b56edcb797f7ebb99bb411e5691157de727b171d9330d1fda0:eyJzZWxlY3RlZExpbmVDb3VudCI6NzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE2OTIyN2Q5MjZmMTAxYzEyZWMxODcxMjE4NjczODljY2FlM2RkNmEwZTcwMjczNjJhYWQzMGRmMWVhOWIzZjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzNWI0ZmQ2YjE3MDRhMzdhYzRiYjQxNGNhM2ZmN2Y1MTEwNmFiYTVlMDE4NTdlOTM2ZGI0MzlmZTA4NzY0MzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ2YmZmYmQyYjViNTc1NTc3OTc4MWVlZmNhZTdiNjYzMDg3MDQ0MDhhMTkzYjJkOTEyZGZiYWZlYjFmYzBmZDEifQ"
         }
       ]
@@ -859,7 +859,7 @@
           "version": "repo-lines-v1:sha256:0d7be3f05def5f6a3b88e954ef5119f2363438d76eb517f5ff1449d6a042b2d5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc0NTljZGNhYTViZmQwMTU3NzY5MWIwYzlkYmIxNjA0MWMwOGY3YzcxYWZmODFjYjkxMWEzYTQzNzI2YzM2N2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlNmY2MWQ2NDE2N2FhNzBmZTA3NjZhZTE2ZTNkM2M2NjMxYjMyODU3YmNjMDYyMTkxMzlkNzBlNGYwNTZhZWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQxZWUzN2VkOGVmMmM1Njc3ZDQ4MWE5NGQxZjFjODZkNDhlNDc1YzI4ODA0ZmI2OTU2OWRkYmRiZjIzZjEwOGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBjMzIxMzhlOTlkZDhiZGFkYmQxMjlkZjk3YjAxYWRlMDRhMWQ1MDViNjQ1MTA5Yjc1YTNjYTg2NDUxZTA1ZTkifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L930-L959",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L936-L965",
           "version": "repo-lines-v1:sha256:68505a91ba3e07bb13fbbd02009a62f9361ffa307f92976bc79d330dd63f7d0d:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFhOGVlOGEyZjdiMjRhYmU5ODQ0ZjM1YzNiMjk1Nzc5YTEwNzg0NDU5ZDBlN2VkNThhY2RhMzRkZTY2ZDUwYTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI5Y2EzMGY0NDg1ZTNkMTAyNzc3MGJlOGY1OWY4MzNlNGE2ZjE1MzlmZDA2MzNhOTJiY2EyODdkMTRjNzczNWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdhNWZiMTkxOWRiODI4MTI3OTViNGZkMTM3NDU0ODBmMTk3MzQ1OTYzMmViY2IzOTQwMGJlYmFkMmFmM2YyZTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEzZGMwZWYxNDJmZDY2YWM0NDA2YjZmM2I3NjM2ZDg2NGJlNDAxMTc1Yzc2NzQ0YTY1YmU2ZGQ1NzhmNjQ1MzMifQ"
         },
         {
@@ -1005,6 +1005,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T20:09:52.047Z"
+    "at": "2026-12-27T15:15:42.866Z"
   }
 }

@@ -307,8 +307,11 @@ fn credit_label(credits: Option<&AccountCreditsDto>) -> Option<String> {
 	{
 		return None;
 	}
-	let count = (magnitude + 500_000) / 1_000_000;
-	let amount = if count == 0 { "< 1".into() } else { grouped_count(count) };
+	let amount = if magnitude < 1_000_000 {
+		"<1".into()
+	} else {
+		grouped_count((magnitude + 500_000) / 1_000_000)
+	};
 	// The published Codex Standard rate equates one credit to $0.04 of usage.
 	let micros = (magnitude + u64::from(decimal.is_some())).div_ceil(25);
 	let cents = (micros + 5_000) / 10_000;
@@ -697,20 +700,57 @@ mod tests {
 	}
 
 	#[test]
-	fn credits_retain_small_balances_and_use_the_unrounded_dollar_estimate() {
+	fn credits_below_one_stay_fractional_and_dollars_use_the_unrounded_balance() {
 		let mut credits = AccountCreditsDto {
 			has_credits: true,
 			unlimited: false,
-			balance_micros: Some(123_250_000),
+			balance_micros: None,
 			balance_decimal: None,
 		};
-		assert_eq!(credit_label(Some(&credits)).as_deref(), Some("123 (≈ $4.93)"));
-		credits.balance_micros = Some(1);
-		assert_eq!(credit_label(Some(&credits)).as_deref(), Some("< 1 (< $0.01)"));
+		assert!(credit_label(Some(&credits)).is_none());
+		for (micros, expected) in [
+			(-1, None),
+			(0, None),
+			(1, Some("<1 (< $0.01)")),
+			(500_000, Some("<1 (≈ $0.02)")),
+			(750_000, Some("<1 (≈ $0.03)")),
+			(999_999, Some("<1 (≈ $0.04)")),
+			(1_000_000, Some("1 (≈ $0.04)")),
+			(1_500_000, Some("2 (≈ $0.06)")),
+			(123_250_000, Some("123 (≈ $4.93)")),
+		] {
+			credits.balance_micros = Some(micros);
+			assert_eq!(credit_label(Some(&credits)).as_deref(), expected, "{micros} micros");
+		}
 		credits.balance_micros = Some(0);
+		credits.balance_decimal = Some("0.0000001".into());
+		assert_eq!(credit_label(Some(&credits)).as_deref(), Some("<1 (< $0.01)"));
+		credits.balance_decimal = Some("-0.0000001".into());
 		assert!(credit_label(Some(&credits)).is_none());
-		credits.balance_micros = None;
-		assert!(credit_label(Some(&credits)).is_none());
+	}
+
+	#[test]
+	fn settings_and_menu_show_the_same_fractional_credit_row() {
+		#[nsh_core::prelude::component]
+		fn Rows() -> impl IntoElement {
+			let (mut row, _) = crate::accounts::cards::checks::inventory(0);
+			row.credits = Some(AccountCreditsDto {
+				has_credits: true,
+				unlimited: false,
+				balance_micros: Some(750_000),
+				balance_decimal: None,
+			});
+			let render = |compact| quota(&row, None, &QuotaDates::new(&BTreeSet::new(), compact));
+			view().child(render(false)).child(render(true))
+		}
+
+		let mut core = Core::new(ApproxTextEngine, size(px(258.), px(180.)));
+		core.mount_root(&Root::of::<Rows>());
+		let batch = core.commit().expect("account rows");
+		let labels = batch.items.iter().filter(
+			|item| matches!(item, MountItem::Text { text, .. } if text.text == "<1 (≈ $0.03)"),
+		);
+		assert_eq!(labels.count(), 2);
 	}
 
 	#[test]

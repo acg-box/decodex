@@ -5,7 +5,7 @@ description: "Service-owned account routing, usage credits, quota recovery, and 
 tags: [decodex, accounts, operations, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T20:09:52.047Z
+    at: 2026-12-27T15:15:42.866Z
 sources:
   - id: openwiki-source-96374b161003fb4874b09534
     resource: repo://apps/decodex-cli/src/account.rs
@@ -109,7 +109,7 @@ sources:
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-c149198a5b43c9fffa1c7640
     resource: repo://database/tests/conversation_restart.rs
-generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
+generated: { by: "codex", at: "2026-12-27T15:15:42.866Z" }
 ---
 
 # Account routing and recovery
@@ -189,7 +189,7 @@ See the [daemon schedule](../../crates/decodex-runtime/src/account_observation.r
 
 An account can use existing credits after the provider confirms that the included allowance is exhausted. The service uses the credit availability flags from the same identity-checked observation. Workspace credit depletion, workspace usage limits and spending controls still block new requests. Decodex displays usage credits separately from the five-hour and weekly allowances and from Reset Cards.
 
-Settings and Menu Bar show one **Credits** row only when the provider reports a positive numeric balance. Decodex rounds the displayed count to the nearest whole credit. A positive balance that rounds to zero appears as `< 1`. The row is absent when the balance is zero, negative, or unavailable.
+Settings and Menu Bar show one **Credits** row only when the provider reports a positive numeric balance. Both show `<1` for a balance below one credit so that a fraction never appears as a full credit. At one credit or more, Decodex rounds the displayed count to the nearest whole credit. The row is absent when the balance is zero, negative, or unavailable.
 
 While Accounts is open in Settings or Menu Bar, the desktop waits for the service’s account observations. It refreshes visible balances without requiring you to expand an account. Ready account controls stay available during this refresh. Starting an account command discards any pending background list read and ignores later results from that read.
 
