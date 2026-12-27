@@ -1,23 +1,24 @@
 {
   "start_exclusive": "f8cc658d4616a071489aa0d2d67a04b57cb20412",
-  "end_inclusive": "2c3aa99b28a441c46d5ccff3deb0e794d7cef93b",
-  "fixed_target": "2c3aa99b28a441c46d5ccff3deb0e794d7cef93b",
-  "fixed_target_observed_at": "2026-12-26T17:32:50Z",
-  "screened_count": 2,
-  "reviewed_count": 2,
-  "count": 2,
+  "end_inclusive": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+  "fixed_target": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+  "fixed_target_observed_at": "2026-12-27T14:19:48Z",
+  "screened_count": 96,
+  "reviewed_count": 96,
+  "count": 96,
   "fixed_target_remaining": 0,
-  "decodex_consumer_baseline": "9d7e72d3f33d1d54ca5fa6ef94cde5793f248618",
+  "decodex_consumer_baseline": "45f6749d97c5d612d6700e783f1f7bab32d9bf15",
   "source_review_complete": true,
   "records": [
     {
       "index": 1,
       "commit": "70d1be9b4471371b6db69585e3c2afef6d375e43",
-      "behavior": "Wait for terminal initialization before the Sixel fixture sends cell geometry and draft input. This change only affects an upstream test.",
+      "upstream_pr": "https://github.com/openai/codex/pull/70849",
       "classification": "not_applicable",
-      "decodex_consumer": "The NSH conversation uses App Server. It does not host the upstream TUI terminal or its Sixel fixture.",
+      "behavior": "Match title and user requests to separate mock responses so automatic naming cannot take the image preview response.",
+      "decodex_consumer": "The NSH client draws its own attachments. It never drives the Codex Sixel PTY. This corrects the earlier initialization explanation.",
       "implementation_symbols": [
-        "codex-rs/tui/tests/suite/sixel_geometry_tests.rs#os_cell_size_repaints_sixel_and_preserves_the_draft"
+        "codex-rs/tui/tests/suite/sixel_geometry_tests.rs#open_preview_without_dimensions"
       ],
       "tests_read": [
         {
@@ -29,10 +30,9 @@
       ],
       "tests_executed": [],
       "validation_limits": [
-        "No upstream terminal test was run."
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
       ],
       "source_review_complete": true,
-      "upstream_pr": "https://github.com/openai/codex/pull/70849",
       "upstream_ci": {
         "head": "70d1be9b4471371b6db69585e3c2afef6d375e43",
         "observed_checks": [
@@ -45,33 +45,22 @@
             "name": "CI required",
             "result": "failure",
             "url": "https://github.com/openai/codex/actions/runs/51933285798/job/160580572727"
-          },
-          {
-            "name": "rust-ci / CI results (required)",
-            "result": "success",
-            "url": "https://github.com/openai/codex/actions/runs/51933277443/job/160577681069"
-          },
-          {
-            "name": "rust-ci / CI results (required)",
-            "result": "success",
-            "url": "https://github.com/openai/codex/actions/runs/51933285798/job/160577675456"
           }
-        ],
-        "scope": "Only the observed check runs are listed. An empty list does not establish success."
+        ]
       },
-      "selected_runtime_source": "2c3aa99b28a441c46d5ccff3deb0e794d7cef93b",
-      "selected_source_contains_commit": true,
-      "execution_result": "No application runtime changed in this commit."
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
     },
     {
       "index": 2,
       "commit": "2c3aa99b28a441c46d5ccff3deb0e794d7cef93b",
-      "behavior": "The web search tool obtains ExtensionMetrics from the step store for the payload size histogram. It keeps the same tool and command action data.",
+      "upstream_pr": "https://github.com/openai/codex/pull/70850",
       "classification": "native_owned",
-      "decodex_consumer": "The Decodex timeline counts search and navigation operations in apps/decodex-client/src/timeline/step_labels.rs. It does not collect the upstream histogram.",
+      "behavior": "Record serialized search payload size with optional step ExtensionMetrics instead of a global recorder. Search and navigation actions are unchanged.",
+      "decodex_consumer": "apps/decodex-client/src/timeline/step_labels.rs counts web actions. The client consumes no histogram. Both the previous Alpha 23 and Alpha 30 contain this revision.",
       "implementation_symbols": [
-        "codex-rs/ext/web-search/src/extension.rs#WebSearchExtension::tools_for_step",
-        "codex-rs/ext/web-search/src/tool.rs#WebSearchTool::handle_call"
+        "codex-rs/ext/web-search/src/extension.rs#tools_for_step",
+        "codex-rs/ext/web-search/src/tool.rs#handle_call"
       ],
       "tests_read": [
         {
@@ -87,42 +76,3941 @@
           "body_read": true
         }
       ],
-      "tests_executed": [
-        {
-          "selector": "timeline::step_labels::tests::web_actions_and_file_edits_count_operations",
-          "artifact": "https://github.com/acg-box/decodex/commit/8d1f5867bdd95fe8400c0a0680924bb5b78cbe50",
-          "result": "passed"
-        }
-      ],
+      "tests_executed": [],
       "validation_limits": [
-        "The local check covers operation counts. It does not exercise telemetry delivery."
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
       ],
       "source_review_complete": true,
-      "upstream_pr": "https://github.com/openai/codex/pull/70850",
       "upstream_ci": {
         "head": "2c3aa99b28a441c46d5ccff3deb0e794d7cef93b",
-        "observed_checks": [],
-        "scope": "Only the observed check runs are listed. An empty list does not establish success."
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/51933407993/job/160579300630"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/51933413509/job/160578453078"
+          }
+        ]
       },
-      "selected_runtime_source": "2c3aa99b28a441c46d5ccff3deb0e794d7cef93b",
-      "selected_source_contains_commit": true,
-      "execution_result": "The local timeline test passed. The two upstream test bodies were reviewed only."
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 3,
+      "commit": "18ef51af2661c13add448cd01b2a5d502ec5b7bc",
+      "upstream_pr": "https://github.com/openai/codex/pull/70974",
+      "classification": "not_applicable",
+      "behavior": "Retain rendered Markdown on line jumps without a column or range and locate wrapped rows after reflow or refresh.",
+      "decodex_consumer": "The desktop file reader in apps/decodex-client/src/work/files.rs does not embed the terminal sidebar or use its line map.",
+      "implementation_symbols": [
+        "codex-rs/tui/src/app/sidebar_document.rs#render_markdown",
+        "codex-rs/tui/src/app/sidebar_document.rs#document_target"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/tui/src/app/sidebar_document_tests.rs",
+          "symbol": "markdown_line_jumps_follow_wrapped_content_and_survive_refresh",
+          "revision": "18ef51af2661c13add448cd01b2a5d502ec5b7bc",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "18ef51af2661c13add448cd01b2a5d502ec5b7bc",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52024522709/job/160874459935"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52024516008/job/160867489972"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 4,
+      "commit": "58e58ce4abf832895373f2f5a5c1fd90f2a4b078",
+      "upstream_pr": "https://github.com/openai/codex/pull/70977",
+      "classification": "not_applicable",
+      "behavior": "Prefer a nonblank final answer over fallback messages, isolate streamed objects with structuredClone and avoid replaying a completed answer.",
+      "decodex_consumer": "The timeline reads native items and phases. It does not use Thread.run finalResponse or mutable JS event objects. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/thread.ts#Thread.run (L95)",
+        "sdk/typescript/src/appServerEvents.ts#inProgressEvent"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServerEvents.test.ts",
+          "symbol": "does not replay an earlier answer from the turn summary after commentary",
+          "revision": "58e58ce4abf832895373f2f5a5c1fd90f2a4b078",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "58e58ce4abf832895373f2f5a5c1fd90f2a4b078",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52026785557/job/160882475257"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52026778380/job/160881757911"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 5,
+      "commit": "aee23615b2f34195963ea818dcc1661c00c9ea11",
+      "upstream_pr": "https://github.com/openai/codex/pull/70978",
+      "classification": "not_applicable",
+      "behavior": "Queue typed notifications for the matching thread and turn, wait in order and stop waiting on cancellation.",
+      "decodex_consumer": "The Rust notification loop receives server events without an onNotification callback. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServer.ts#waitForNotification",
+        "sdk/typescript/src/appServer.ts#handle (L389)"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServer.test.ts",
+          "symbol": "stops waiting for a notification handler when the caller aborts",
+          "revision": "aee23615b2f34195963ea818dcc1661c00c9ea11",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "aee23615b2f34195963ea818dcc1661c00c9ea11",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52026941246/job/160883398962"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52026948107/job/160879240504"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 6,
+      "commit": "62791aabd7cf3d5f3188ec326f020b8ff5f0dcf1",
+      "upstream_pr": "https://github.com/openai/codex/pull/70979",
+      "classification": "not_applicable",
+      "behavior": "Compare project layers across real paths and preserve explicit permission overrides on resume without replacing a higher-priority profile.",
+      "decodex_consumer": "Native launch supplies its own cwd and permission settings. No JS project-layer normalization runs on resume. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServer.ts#sameProjectConfig",
+        "sdk/typescript/src/appServerOptions.ts#resumeOverrides"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServerOptions.test.ts",
+          "symbol": "resolves parent components before following working directory symlinks",
+          "revision": "62791aabd7cf3d5f3188ec326f020b8ff5f0dcf1",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "62791aabd7cf3d5f3188ec326f020b8ff5f0dcf1",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52027002836/job/160882517722"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52027010021/job/160879681714"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 7,
+      "commit": "351b26b31c5e46c1a2641ed579b0e93f2286beef",
+      "upstream_pr": "https://github.com/openai/codex/pull/70980",
+      "classification": "not_applicable",
+      "behavior": "Check account status without requesting or refreshing tokens before replacing a login. Reject an ambiguous workspace identity.",
+      "decodex_consumer": "Account launch owns verified credentials. It does not use the SDK environment login fallback. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServerAuth.ts#needsEnvironmentLogin"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServerAuth.test.ts",
+          "symbol": "does not request tokens or replace an unknown identity with an environment key",
+          "revision": "351b26b31c5e46c1a2641ed579b0e93f2286beef",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "351b26b31c5e46c1a2641ed579b0e93f2286beef",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52027068724/job/160878961153"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52027075802/job/160876259536"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 8,
+      "commit": "b71c389ba2279a5676457525b7d7fa0052e90d56",
+      "upstream_pr": "https://github.com/openai/codex/pull/70984",
+      "classification": "not_applicable",
+      "behavior": "Retain idle command connections by thread, transfer ownership on reuse and release only owned connections on close.",
+      "decodex_consumer": "Decodex owns the native process and session lifetime in account_launch/agent_process.rs. There is no JS handle handoff. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServerConnection.ts#AppServerSession"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServer.test.ts",
+          "symbol": "releases idle commands on close without affecting another thread",
+          "revision": "b71c389ba2279a5676457525b7d7fa0052e90d56",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "b71c389ba2279a5676457525b7d7fa0052e90d56",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52028346663/job/160887446925"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52028353831/job/160886488614"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 9,
+      "commit": "7060ab271a63ae67bcaa8d49ebc69aed973f5ad2",
+      "upstream_pr": "https://github.com/openai/codex/pull/70985",
+      "classification": "not_applicable",
+      "behavior": "Resolve launch paths against the calling directory, capture inputs before async resolution and keep the selected project separate.",
+      "decodex_consumer": "The native process launch path supplies an explicit work directory. No SDK trust override is applied to thread/start. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServerOptions.ts#preserveTrust",
+        "sdk/typescript/src/appServerOptions.ts#appServerOptions (L119)"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServerOptions.test.ts",
+          "symbol": "keeps the caller's launcher and input while checking the project",
+          "revision": "7060ab271a63ae67bcaa8d49ebc69aed973f5ad2",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "7060ab271a63ae67bcaa8d49ebc69aed973f5ad2",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52028514825/job/160883896732"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52028524973/job/160883770102"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 10,
+      "commit": "739b3a285333646110e86d9c68d371cf7fca9460",
+      "upstream_pr": "https://github.com/openai/codex/pull/70986",
+      "classification": "not_applicable",
+      "behavior": "Allow matching inherited credentials for configured helpers and MCP grants without converting a login-only key into an environment variable.",
+      "decodex_consumer": "Provider and MCP credentials stay with native Codex and the account launcher. No JS helper environment is built. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServerAuth.ts#providerNeedsEnvironmentKey"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServerAuth.test.ts",
+          "symbol": "does not export a key after a project revokes the MCP header helper grant",
+          "revision": "739b3a285333646110e86d9c68d371cf7fca9460",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "739b3a285333646110e86d9c68d371cf7fca9460",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52028597221/job/160888440789"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52028603346/job/160880949174"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 11,
+      "commit": "6fbe3c6bbe3a83d69f65a4f026701c356d375f2b",
+      "upstream_pr": "https://github.com/openai/codex/pull/70987",
+      "classification": "not_applicable",
+      "behavior": "Track yielded cell IDs and current tool bindings across turns, retire cells on terminal waits and embed the SDK version during npm staging.",
+      "decodex_consumer": "Packaged Code Mode and the native Work bridge own tool execution. The macOS provisioned package does not load the npm SDK. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServerCells.ts#AppServerCells",
+        "codex-cli/scripts/build_npm_package.py#stage_codex_sdk_sources"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServerTools.test.ts",
+          "symbol": "returns a host function's result directly and keeps Code Mode state across turns",
+          "revision": "6fbe3c6bbe3a83d69f65a4f026701c356d375f2b",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "6fbe3c6bbe3a83d69f65a4f026701c356d375f2b",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52028674141/job/160887785571"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52028666015/job/160885406645"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 12,
+      "commit": "ce6d53810252085065599315c288f7f66274ee52",
+      "upstream_pr": "https://github.com/openai/codex/pull/70989",
+      "classification": "already_covered",
+      "behavior": "Allow the terminal folder shortcut when list navigation does not own it. Recheck folder identity before revealing the selection.",
+      "decodex_consumer": "Show in Finder already exists in apps/decodex-client/src/work/files.rs. The desktop has no matching TUI folder keymap or terminal selection.",
+      "implementation_symbols": [
+        "codex-rs/tui/src/app/sidebar_document/path_actions.rs#can_reveal_folder",
+        "codex-rs/config/src/tui_keymap.rs#reveal_in_file_manager"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/tui/src/sidebar_file/macos_tests.rs",
+          "symbol": "finder_reveals_the_listed_folder_even_after_a_child_changes",
+          "revision": "ce6d53810252085065599315c288f7f66274ee52",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "ce6d53810252085065599315c288f7f66274ee52",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52029973300/job/160890267205"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52029964247/job/160887415838"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 13,
+      "commit": "19f38c931b1c88afc2663f3b091aec2877ae2853",
+      "upstream_pr": "https://github.com/openai/codex/pull/70998",
+      "classification": "not_applicable",
+      "behavior": "Wait for turn/started before steering or interrupting in both examples. Verify interrupted status before the next completed turn.",
+      "decodex_consumer": "The native agent.rs turn loop correlates the active turn and sends turn/steer itself. No example code participates. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/examples/14_turn_controls/async.py#main",
+        "sdk/python/examples/14_turn_controls/sync.py#module turn control loop (L20)"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_real_app_server_integration.py",
+          "symbol": "test_real_turn_interrupt_smoke",
+          "revision": "19f38c931b1c88afc2663f3b091aec2877ae2853",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "19f38c931b1c88afc2663f3b091aec2877ae2853",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52033531102/job/160899906432"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52033524597/job/160897005131"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 14,
+      "commit": "42a3343b359ec440e9d1bbb1e907d208ace331c0",
+      "upstream_pr": "https://github.com/openai/codex/pull/71000",
+      "classification": "not_applicable",
+      "behavior": "For completed turns with a blank response, recover unseen final messages from the summary without duplicating streamed items.",
+      "decodex_consumer": "The transcript reads native history by item identity without the late Python handle join. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/_run.py#_final_assistant_response"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_turn_subscriptions.py",
+          "symbol": "test_late_join_recovers_only_a_missed_answer",
+          "revision": "42a3343b359ec440e9d1bbb1e907d208ace331c0",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "42a3343b359ec440e9d1bbb1e907d208ace331c0",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52035541608/job/160910389514"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52035536226/job/160908985377"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 15,
+      "commit": "59e376032dff9df5c912229456bb4afc95d5fd18",
+      "upstream_pr": "https://github.com/openai/codex/pull/71001",
+      "classification": "not_applicable",
+      "behavior": "Cap the initial delay and upper jitter endpoint at max_delay_s when retrying overload errors.",
+      "decodex_consumer": "The runtime does not call this retry helper or delegate replay to Python. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/retry.py#retry_on_overload"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_public_api_runtime_behavior.py",
+          "symbol": "test_retry_jitter_respects_max_delay",
+          "revision": "59e376032dff9df5c912229456bb4afc95d5fd18",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "59e376032dff9df5c912229456bb4afc95d5fd18",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52035601961/job/160910231757"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52035609342/job/160909835602"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 16,
+      "commit": "73912beb0102bce91c0d0f019185f9a615477394",
+      "upstream_pr": "https://github.com/openai/codex/pull/71002",
+      "classification": "not_applicable",
+      "behavior": "Discard platform and client suffixes before extracting a version from slash or whitespace user-agent forms.",
+      "decodex_consumer": "The component store verifies the CLI version directly. It does not parse InitializeResponse through Python. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/_initialize_metadata.py#_split_user_agent"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_public_api_signatures.py",
+          "symbol": "test_initialize_metadata_parses_user_agent_shape",
+          "revision": "73912beb0102bce91c0d0f019185f9a615477394",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "73912beb0102bce91c0d0f019185f9a615477394",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52035670106/job/160909108591"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52035677052/job/160903157308"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 17,
+      "commit": "1b51f4c03bb2e82f76b79de2bccc83687df9355c",
+      "upstream_pr": "https://github.com/openai/codex/pull/71003",
+      "classification": "not_applicable",
+      "behavior": "Escape DEL in generated TOML strings and quoted keys while retaining caller-provided raw overrides.",
+      "decodex_consumer": "The Rust launcher never flattens JS config values through CodexCli. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/cli.ts#quoteTomlString"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/cli.test.ts",
+          "symbol": "escaped DEL characters in TOML strings and inline table keys (L37)",
+          "revision": "1b51f4c03bb2e82f76b79de2bccc83687df9355c",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "1b51f4c03bb2e82f76b79de2bccc83687df9355c",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52035732632/job/160906341170"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52035739286/job/160904405164"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 18,
+      "commit": "6847066b4f0be421dad4ebb66c729f5ffb1fc4a6",
+      "upstream_pr": "https://github.com/openai/codex/pull/71004",
+      "classification": "not_applicable",
+      "behavior": "Exercise partial title matching and separate archived and active thread lists in a Python integration fixture.",
+      "decodex_consumer": "The external conversation browser uses native thread/list. This test changes no matching logic on the server. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/tests/test_app_server_lifecycle.py#test_thread_list_filters_by_title_and_archive_state"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_app_server_lifecycle.py",
+          "symbol": "test_thread_list_filters_by_title_and_archive_state",
+          "revision": "6847066b4f0be421dad4ebb66c729f5ffb1fc4a6",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "6847066b4f0be421dad4ebb66c729f5ffb1fc4a6",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52037041753/job/160914525987"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52037034920/job/160909890952"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 19,
+      "commit": "cc0c91dddb3385d6cf7c2c26fe0ab48e3932cbf4",
+      "upstream_pr": "https://github.com/openai/codex/pull/71006",
+      "classification": "optional_decision",
+      "behavior": "Show every positive balance below one credit as less than one in terminal status. Retain rounded larger amounts and hidden-balance fallback.",
+      "decodex_consumer": "Settings and Menu Bar share credit_label in apps/decodex-client/src/accounts/activity.rs. The documented nearest-whole rule shows 0.75 as 1 while preserving the full dollar estimate. Changing the threshold requires a product decision.",
+      "implementation_symbols": [
+        "codex-rs/tui/src/status/rate_limits.rs#format_credit_balance"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/tui/src/status/tests.rs",
+          "symbol": "status_renders_unlimited_rounded_or_available_credits",
+          "revision": "cc0c91dddb3385d6cf7c2c26fe0ab48e3932cbf4",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "cc0c91dddb3385d6cf7c2c26fe0ab48e3932cbf4",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52037152749/job/160913894312"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52037156079/job/160910714210"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 20,
+      "commit": "dd7039b77e914ddf2b8bf1aae97c862ab06477f0",
+      "upstream_pr": "https://github.com/openai/codex/pull/71010",
+      "classification": "not_applicable",
+      "behavior": "Exercise cold resume with two tenant homes, an initially wrong working directory and a replacement worker. Check scoped history, headers, permissions and writes.",
+      "decodex_consumer": "Decodex launches its own account process. No server login or workspace behavior changed in this fixture. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/tests/test_app_server_login.py#test_cold_resume_keeps_tenant_credentials_history_and_workspace_separate"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_app_server_login.py",
+          "symbol": "test_cold_resume_keeps_tenant_credentials_history_and_workspace_separate",
+          "revision": "dd7039b77e914ddf2b8bf1aae97c862ab06477f0",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "dd7039b77e914ddf2b8bf1aae97c862ab06477f0",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52038618228/job/160915640255"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52038627138/job/160914828128"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 21,
+      "commit": "bd371c5d1db498e652bcb334fc8a51c73560816d",
+      "upstream_pr": "https://github.com/openai/codex/pull/71011",
+      "classification": "not_applicable",
+      "behavior": "Reject malformed, duplicate or out-of-range wait arguments before consuming pending cell callbacks. A later valid wait can still receive them.",
+      "decodex_consumer": "Native Code Mode owns wait validation. The Work bridge does not parse JS wait arguments. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServerCells.ts#parseWait"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServer.test.ts",
+          "symbol": "it.each(waitCases), early callback and invalid waits (L1882)",
+          "revision": "bd371c5d1db498e652bcb334fc8a51c73560816d",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "bd371c5d1db498e652bcb334fc8a51c73560816d",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52038758185/job/160920088998"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52038763972/job/160917162098"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 22,
+      "commit": "e31ce599c23412ceedb33021bb6ec82a068f074e",
+      "upstream_pr": "https://github.com/openai/codex/pull/71012",
+      "classification": "not_applicable",
+      "behavior": "Copy structured error classifications into failure events and retain the last nonretryable error if the terminal turn omits it.",
+      "decodex_consumer": "Provider recovery already reads native structured errors. It never receives ThreadError. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServerEvents.ts#threadError"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServer.test.ts",
+          "symbol": "keeps the last error private when a failed turn omits its error",
+          "revision": "e31ce599c23412ceedb33021bb6ec82a068f074e",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "e31ce599c23412ceedb33021bb6ec82a068f074e",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52038825493/job/160913864452"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52038819008/job/160913043731"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 23,
+      "commit": "fbf7d781f43bb9753df3ea7713efb1c5b10f6741",
+      "upstream_pr": "https://github.com/openai/codex/pull/71013",
+      "classification": "not_applicable",
+      "behavior": "Request dynamic tool grants on resume and withhold the prompt when the returned grants exclude a requested tool.",
+      "decodex_consumer": "The retained integration uses native MCP for Agent tools. The JS resume callback registry is absent. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServer.ts#resumeThreadParams"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServer.test.ts",
+          "symbol": "withholds the prompt when the requested tool is $reason (L2203)",
+          "revision": "fbf7d781f43bb9753df3ea7713efb1c5b10f6741",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "fbf7d781f43bb9753df3ea7713efb1c5b10f6741",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52038882627/job/160919823590"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52038887404/job/160913378009"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 24,
+      "commit": "614eca43a640106fbab796002c9a8bcad12078b6",
+      "upstream_pr": "https://github.com/openai/codex/pull/71014",
+      "classification": "not_applicable",
+      "behavior": "Raise a RuntimeError-compatible turn exception with a deep copy of server details per subscriber.",
+      "decodex_consumer": "Failure handling consumes native server observations without Python exceptions. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/errors.py#TurnFailedError"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_turn_subscriptions.py",
+          "symbol": "test_failed_turn_error_is_private_to_each_handle",
+          "revision": "614eca43a640106fbab796002c9a8bcad12078b6",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "614eca43a640106fbab796002c9a8bcad12078b6",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52040126388/job/160924710584"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52040122346/job/160923936772"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 25,
+      "commit": "a75f23f4b4f7a6b7e55d50451572af5383b1bdc2",
+      "upstream_pr": "https://github.com/openai/codex/pull/71015",
+      "classification": "not_applicable",
+      "behavior": "Claim queued text once as ordinary user input at first execution or stream read. Keep it off JSON serialization.",
+      "decodex_consumer": "The desktop composer owns drafts. No JS prompt queue is exposed and Work instructions retain their application origin. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/thread.ts#queueContext"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/queueContext.test.ts",
+          "symbol": "keeps queued text out of JSON and supports proxied threads",
+          "revision": "a75f23f4b4f7a6b7e55d50451572af5383b1bdc2",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "a75f23f4b4f7a6b7e55d50451572af5383b1bdc2",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52040185280/job/160924010229"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52040179175/job/160920893941"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 26,
+      "commit": "b747665d9a77c79b9e88e102d8cb4a092615c2d8",
+      "upstream_pr": "https://github.com/openai/codex/pull/71023",
+      "classification": "not_applicable",
+      "behavior": "Normalize linked model catalog and agent config paths, treating dotted role names as one map key.",
+      "decodex_consumer": "Project launch and native settings never call the SDK config comparator. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServer.ts#sameProjectConfig"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServerOptions.test.ts",
+          "symbol": "checks a linked project's config before starting even without SDK overrides (L294)",
+          "revision": "b747665d9a77c79b9e88e102d8cb4a092615c2d8",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "b747665d9a77c79b9e88e102d8cb4a092615c2d8",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52045757143/job/160938725046"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52045762637/job/160938648687"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 27,
+      "commit": "b3169189cb81232c1ef3e1d33b32bffa6c653ffc",
+      "upstream_pr": "https://github.com/openai/codex/pull/71024",
+      "classification": "not_applicable",
+      "behavior": "Track tool activity buffered during cancellation only for the matching thread and turn before retaining a connection.",
+      "decodex_consumer": "The Rust agent owns interrupt correlation. It does not hand off idle SDK connections. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServerConnection.ts#AppServerConnection.waitForInterrupt (L173)"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServer.test.ts",
+          "symbol": "keeps buffered tool state only for the interrupted turn (%s) (L189)",
+          "revision": "b3169189cb81232c1ef3e1d33b32bffa6c653ffc",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "b3169189cb81232c1ef3e1d33b32bffa6c653ffc",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52045903084/job/160938846271"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52045909531/job/160936040332"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 28,
+      "commit": "93034e0e469de41d28b83aba464bb215492740d6",
+      "upstream_pr": "https://github.com/openai/codex/pull/71025",
+      "classification": "not_applicable",
+      "behavior": "Use configured, remote or bundled model tool modes to preserve Code Mode state and correlate early callbacks with their originating turn.",
+      "decodex_consumer": "The native process owns model selection and cells. The desktop does not read the JS model cache. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServer.ts#codeMode",
+        "sdk/typescript/src/appServerCells.ts#AppServerCells.observe (L83)"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServerTools.test.ts",
+          "symbol": "keeps a value stored after a text-only turn with Code Mode selected by %s (L68)",
+          "revision": "93034e0e469de41d28b83aba464bb215492740d6",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "93034e0e469de41d28b83aba464bb215492740d6",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52045960602/job/160943167342"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52045967841/job/160943024845"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 29,
+      "commit": "57b4f222c3bfeef192c998d28e20a769d102f86e",
+      "upstream_pr": "https://github.com/openai/codex/pull/71026",
+      "classification": "not_applicable",
+      "behavior": "Check effective local plugin and AWS helper requirements before retaining an inherited key. Ambiguous plugin versions do not establish a grant.",
+      "decodex_consumer": "Native plugin configuration and provider authentication bypass the JS cache scanner. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServerAuth.ts#pluginNeedsEnvironmentKey",
+        "sdk/typescript/src/appServerAuth.ts#mergeAwsProfiles"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServerAuth.test.ts",
+          "symbol": "withholds the key when version numbers and names have no unambiguous winner",
+          "revision": "57b4f222c3bfeef192c998d28e20a769d102f86e",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "57b4f222c3bfeef192c998d28e20a769d102f86e",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52046018351/job/160955617664"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52046025325/job/160942931870"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 30,
+      "commit": "79245d024b5cf7dd96559dd0be902d69e35195b7",
+      "upstream_pr": "https://github.com/openai/codex/pull/71036",
+      "classification": "not_applicable",
+      "behavior": "Compare stream, completion and exception classifications for provider errors and assert no repeated provider request.",
+      "decodex_consumer": "This SDK test leaves native recovery and dispatch classification unchanged. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/tests/test_app_server_run.py#test_provider_error_matches_stream_and_run"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_app_server_run.py",
+          "symbol": "test_provider_error_matches_stream_and_run",
+          "revision": "79245d024b5cf7dd96559dd0be902d69e35195b7",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "79245d024b5cf7dd96559dd0be902d69e35195b7",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52050201205/job/160956257931"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52050195238/job/160951814296"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 31,
+      "commit": "769bfab8bb1ea419cb7e80d91fe0214018509580",
+      "upstream_pr": "https://github.com/openai/codex/pull/71037",
+      "classification": "not_applicable",
+      "behavior": "Explain that queued text has user authority, stays in memory before submission and can enter saved history.",
+      "decodex_consumer": "No execution changed. The queueContext regression reviewed at index 25 covers the existing JS queue. Desktop tool data remains separate from drafts. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/thread.ts#queueContext"
+      ],
+      "tests_read": [],
+      "tests_executed": [],
+      "validation_limits": [
+        "Documentation and JSDoc only. No dedicated change to the queueContext test at index 25."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "769bfab8bb1ea419cb7e80d91fe0214018509580",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52051589654/job/160956312339"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52051582238/job/160955194579"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 32,
+      "commit": "4d32230489316df6b9faeff3d30bcadbabecdc75",
+      "upstream_pr": "https://github.com/openai/codex/pull/71038",
+      "classification": "not_applicable",
+      "behavior": "Require text, explicit instructions and standalone tools for isolated ephemeral jobs. Reject resume, extra roots and incompatible network settings before launch.",
+      "decodex_consumer": "The product uses native conversation and Work execution. It has no JS isolated job entry point. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServerOptions.ts#appServerOptions (L118)"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServerTools.test.ts",
+          "symbol": "rejects missing instructions, resume and conflicting inputs before launching the CLI",
+          "revision": "4d32230489316df6b9faeff3d30bcadbabecdc75",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "4d32230489316df6b9faeff3d30bcadbabecdc75",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52051644161/job/160960389805"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52051650570/job/160954022339"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 33,
+      "commit": "d8eca5a4ad3db01e1f0b67927b36b431c52c3396",
+      "upstream_pr": "https://github.com/openai/codex/pull/71043",
+      "classification": "not_applicable",
+      "behavior": "Verify offline Ruff execution against a relocated mirror, unchanged lock and mismatched wheel hash.",
+      "decodex_consumer": "The Cargo maintenance gate never resolves the Python SDK formatter. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/tests/test_locked_python_tool.py#test_formatter_uses_the_locked_wheel_from_the_configured_index"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_locked_python_tool.py",
+          "symbol": "test_formatter_uses_the_locked_wheel_from_the_configured_index",
+          "revision": "d8eca5a4ad3db01e1f0b67927b36b431c52c3396",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "d8eca5a4ad3db01e1f0b67927b36b431c52c3396",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52052898837/job/160964083866"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52052905105/job/160958929386"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 34,
+      "commit": "a00a7f56d4cdeec6ae64a8fd71636019b5cfcd18",
+      "upstream_pr": "https://github.com/openai/codex/pull/71044",
+      "classification": "not_applicable",
+      "behavior": "Check the Python release runtime wheel matrix and pinned version against the release verifier and tag mapping.",
+      "decodex_consumer": "Decodex selects the provisioned macOS archive, not a PyPI runtime wheel. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/tests/test_artifact_workflow_and_binaries.py#test_pinned_runtime_has_wheels_for_all_release_platforms"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_artifact_workflow_and_binaries.py",
+          "symbol": "test_pinned_runtime_has_wheels_for_all_release_platforms",
+          "revision": "a00a7f56d4cdeec6ae64a8fd71636019b5cfcd18",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "a00a7f56d4cdeec6ae64a8fd71636019b5cfcd18",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52053061651/job/160964842406"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52053066715/job/160962073954"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 35,
+      "commit": "8d0a7eb1f0a8ba687a76315b88b44748ad3c73dd",
+      "upstream_pr": "https://github.com/openai/codex/pull/71045",
+      "classification": "not_applicable",
+      "behavior": "Resolve a chain of root schema references, reject cycles and retain nested references in strict output schemas.",
+      "decodex_consumer": "Decodex passes native output schemas and never instantiates a Pydantic root model. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/_output.py#output_schema_for_run (L88)"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_structured_output.py",
+          "symbol": "test_nested_root_models_produce_a_strict_object",
+          "revision": "8d0a7eb1f0a8ba687a76315b88b44748ad3c73dd",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "8d0a7eb1f0a8ba687a76315b88b44748ad3c73dd",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52053125565/job/160965915547"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52053119533/job/160964625291"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 36,
+      "commit": "8988ceb862ebc00965dadb2fda119d478f9fdfcb",
+      "upstream_pr": "https://github.com/openai/codex/pull/71046",
+      "classification": "not_applicable",
+      "behavior": "Verify interleaved sync and async subscriptions terminate with their own turn and retain independent observations.",
+      "decodex_consumer": "Rust event routing does not consume the SDK message router. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/tests/test_turn_subscriptions.py#test_interleaved_streams_stop_at_their_own_completion"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_turn_subscriptions.py",
+          "symbol": "test_interleaved_streams_stop_at_their_own_completion",
+          "revision": "8988ceb862ebc00965dadb2fda119d478f9fdfcb",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "8988ceb862ebc00965dadb2fda119d478f9fdfcb",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52053177448/job/160965689087"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52053183457/job/160964884223"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 37,
+      "commit": "243df989eefd900b5eed345f0aa07add7c7fe095",
+      "upstream_pr": "https://github.com/openai/codex/pull/71047",
+      "classification": "not_applicable",
+      "behavior": "Update examples to handle typed turn failures and choose among recognized efforts with a model default fallback. Exercise examples with a mock server.",
+      "decodex_consumer": "The picker consumes native effort choices without the example ranking. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/examples/10_error_handling_and_retry/async.py#main (L74)",
+        "sdk/python/examples/13_model_select_and_turn_params/async.py#_pick_highest_turn_effort (L52)"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_examples.py",
+          "symbol": "test_quickstart",
+          "revision": "243df989eefd900b5eed345f0aa07add7c7fe095",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "243df989eefd900b5eed345f0aa07add7c7fe095",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52054074637/job/160967276785"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52054083057/job/160961943367"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 38,
+      "commit": "1dc8be81f7c49c2c4b2194182633018587350db9",
+      "upstream_pr": "https://github.com/openai/codex/pull/71048",
+      "classification": "not_applicable",
+      "behavior": "Make the explicit CLI path absolute before changing to the configured workspace.",
+      "decodex_consumer": "The component store supplies the verified executable directly. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/client.py#resolve_codex_bin"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_artifact_workflow_and_binaries.py",
+          "symbol": "test_explicit_codex_bin_override_takes_priority",
+          "revision": "1dc8be81f7c49c2c4b2194182633018587350db9",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "1dc8be81f7c49c2c4b2194182633018587350db9",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52054182260/job/160969312816"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52054188439/job/160962668596"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 39,
+      "commit": "a480b409a3ae9e60d90ad1b2533f843d6e568c09",
+      "upstream_pr": "https://github.com/openai/codex/pull/71049",
+      "classification": "not_applicable",
+      "behavior": "Reject namespaced or deferred functions in isolated jobs and consume claimed prompt context even when tool discovery fails.",
+      "decodex_consumer": "The native MCP bridge has no isolated JS job or retry queue. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/thread.ts#Thread (L128)"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/queueContext.test.ts",
+          "symbol": "does not send queued text on a later turn if reading the tool catalog fails",
+          "revision": "a480b409a3ae9e60d90ad1b2533f843d6e568c09",
+          "body_read": true
+        },
+        {
+          "source": "sdk/typescript/tests/appServerTools.test.ts",
+          "symbol": "rejects missing instructions, resume and conflicting inputs before launching the CLI (L126)",
+          "revision": "a480b409a3ae9e60d90ad1b2533f843d6e568c09",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "a480b409a3ae9e60d90ad1b2533f843d6e568c09",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52055271672/job/160970727471"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52055264093/job/160969031367"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 40,
+      "commit": "dcb07e42e2f933b4c479f4d015369e86b6236605",
+      "upstream_pr": "https://github.com/openai/codex/pull/71050",
+      "classification": "not_applicable",
+      "behavior": "Respect sorted plugin precedence, disabled declarations and effective server lookup when deciding key use. Recognize Bedrock variants.",
+      "decodex_consumer": "The native provider and installed plugins do not use JS plugin precedence or environment selection. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServerAuth.ts#pluginNeedsEnvironmentKey"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServerAuth.test.ts",
+          "symbol": "requires an effective server lookup before exporting a required plugin key",
+          "revision": "dcb07e42e2f933b4c479f4d015369e86b6236605",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "dcb07e42e2f933b4c479f4d015369e86b6236605",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52056424847/job/160976040397"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52056417303/job/160972301868"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 41,
+      "commit": "97c1631b736ec2217904052ca44fa07c210fe91f",
+      "upstream_pr": "https://github.com/openai/codex/pull/71051",
+      "classification": "not_applicable",
+      "behavior": "Compare linked parent prefixes and pin eligible local stdio server directories to the physical checkout on a fresh start.",
+      "decodex_consumer": "The process launcher and native MCP pool do not build thread settings with appServer.ts. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServer.ts#sameProjectConfig",
+        "sdk/typescript/src/appServer.ts#start (L614)"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServerOptions.test.ts",
+          "symbol": "starts a linked project's stdio MCP server only once from the physical checkout",
+          "revision": "97c1631b736ec2217904052ca44fa07c210fe91f",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "97c1631b736ec2217904052ca44fa07c210fe91f",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52056550119/job/160972231639"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52056554964/job/160971675408"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 42,
+      "commit": "cf1baa8a2b9b29da8c617527c1040c61a1a9d005",
+      "upstream_pr": "https://github.com/openai/codex/pull/71052",
+      "classification": "not_applicable",
+      "behavior": "Pin resumed catalog selection to the saved provider. Treat uncertain remote tool mode conservatively and check cache age, identity and version.",
+      "decodex_consumer": "Native model/list owns discovery. No Rust refresh trigger, interval or inactive-account policy changed. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServer.ts#fileCatalog"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServer.test.ts",
+          "symbol": "applies a catalog override only to its provider when resuming OpenAI (%s) (L126)",
+          "revision": "cf1baa8a2b9b29da8c617527c1040c61a1a9d005",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "cf1baa8a2b9b29da8c617527c1040c61a1a9d005",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52056605985/job/160974787922"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52056611772/job/160974019569"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 43,
+      "commit": "6b7744b0a22b8f3f660b3eb1cb11c2dd4395442f",
+      "upstream_pr": "https://github.com/openai/codex/pull/71054",
+      "classification": "not_applicable",
+      "behavior": "Expose the last matching turn diff as a keyword-only result, distinguishing absent and empty patches.",
+      "decodex_consumer": "Desktop file details use native item identities and do not rely on TurnResult.diff. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/_run.py#_collect_turn_result (L98)"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_turn_diff.py",
+          "symbol": "test_turn_diff_is_the_last_snapshot_for_each_turn",
+          "revision": "6b7744b0a22b8f3f660b3eb1cb11c2dd4395442f",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "6b7744b0a22b8f3f660b3eb1cb11c2dd4395442f",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52057796629/job/160977336613"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52057788636/job/160973764367"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 44,
+      "commit": "4a2641cb7a1a42dadcddac2aee7302df5d2f9d69",
+      "upstream_pr": "https://github.com/openai/codex/pull/71056",
+      "classification": "not_applicable",
+      "behavior": "Restore camelCase wire aliases on timeline and realtime union variants during Python generation.",
+      "decodex_consumer": "Rust reads the original server wire names. The native schema was not modified. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/scripts/update_sdk_artifacts.py#_normalized_schema_bundle_text (L539)"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_contract_generation.py",
+          "symbol": "test_timeline_turn_boundaries_round_trip_wire_names",
+          "revision": "4a2641cb7a1a42dadcddac2aee7302df5d2f9d69",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "4a2641cb7a1a42dadcddac2aee7302df5d2f9d69",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52058781547/job/160982680954"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52058788085/job/160980097449"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 45,
+      "commit": "d71604df451de92caf69d6f0eaace6f122e8871d",
+      "upstream_pr": "https://github.com/openai/codex/pull/71057",
+      "classification": "not_applicable",
+      "behavior": "Add Linux-compatible Bazel protocol, client and Ruff targets and test packaged runtime resolution.",
+      "decodex_consumer": "The macOS component loader never executes the SDK Bazel targets. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/BUILD.bazel#protocol_contract",
+        "sdk/python/BUILD.bazel#ruff_test"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_client_runtime.py",
+          "symbol": "test_default_runtime_is_resolved_from_installed_runtime_package",
+          "revision": "d71604df451de92caf69d6f0eaace6f122e8871d",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "d71604df451de92caf69d6f0eaace6f122e8871d",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52060614565/job/160990391403"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52060608377/job/160985925136"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 46,
+      "commit": "f664482efbd9ab7d7591215ab11ea1d30a52d666",
+      "upstream_pr": "https://github.com/openai/codex/pull/71058",
+      "classification": "not_applicable",
+      "behavior": "Allow consecutive readers together, preserve writer order and wait for running callbacks after cancellation under the opt-in queue.",
+      "decodex_consumer": "Native execution owns tool concurrency. No JS function callback queue is enabled. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/functionTools.ts#ToolCallQueue"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServer.test.ts",
+          "symbol": "admits consecutive readers together but never skips a queued writer",
+          "revision": "f664482efbd9ab7d7591215ab11ea1d30a52d666",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "f664482efbd9ab7d7591215ab11ea1d30a52d666",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52060670472/job/160989822108"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52060675864/job/160982878013"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 47,
+      "commit": "a9283be1c3f223d54247ea1573fa6bd698802872",
+      "upstream_pr": "https://github.com/openai/codex/pull/71059",
+      "classification": "not_applicable",
+      "behavior": "Offer experimental scoped confirmation via hooks subject to feature and identity checks. A neutral result leaves native policy in force and isolated jobs reject it.",
+      "decodex_consumer": "Decodex already uses native approval identity and Guardian. No JS hook confirmation host participates. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/toolConfirmation.ts#ToolConfirmation"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServer.test.ts",
+          "symbol": "rejects confirmation on an isolated job before launch and consumes its one attempt",
+          "revision": "a9283be1c3f223d54247ea1573fa6bd698802872",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "a9283be1c3f223d54247ea1573fa6bd698802872",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52060735721/job/160985214638"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52060729729/job/160983370160"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 48,
+      "commit": "247d9372d26b2b0cd596f32a68515392e3e232a5",
+      "upstream_pr": "https://github.com/openai/codex/pull/71060",
+      "classification": "not_applicable",
+      "behavior": "Replace undecodable stderr bytes so diagnostic draining continues while the protocol remains UTF-8.",
+      "decodex_consumer": "The native subprocess reader does not use Python text wrappers. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/client.py#_start_stderr_drain_thread (L850)"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_client_rpc_methods.py",
+          "symbol": "test_client_reads_utf8_responses_after_invalid_stderr",
+          "revision": "247d9372d26b2b0cd596f32a68515392e3e232a5",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "247d9372d26b2b0cd596f32a68515392e3e232a5",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52060794311/job/160989638944"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52060788325/job/160989363827"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 49,
+      "commit": "85ccb0169a4280f80d8ffa0b4db837a9f26c37cf",
+      "upstream_pr": "https://github.com/openai/codex/pull/71064",
+      "classification": "not_applicable",
+      "behavior": "Check generated field coverage against v2 object definitions and check notification dispatch types.",
+      "decodex_consumer": "Component schema validation is independent of the Python-generated types. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/tests/test_contract_generation.py#test_generated_models_cover_v2_wire_fields"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_contract_generation.py",
+          "symbol": "test_generated_models_cover_v2_wire_fields",
+          "revision": "85ccb0169a4280f80d8ffa0b4db837a9f26c37cf",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "85ccb0169a4280f80d8ffa0b4db837a9f26c37cf",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52062330147/job/160990875996"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52062336538/job/160988033881"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 50,
+      "commit": "2783eac088e1fd6f41eeebd7d624ece443da87fc",
+      "upstream_pr": "https://github.com/openai/codex/pull/71065",
+      "classification": "not_applicable",
+      "behavior": "Omit unavailable exit code, result and error fields in JS item objects, superseding the earlier nullable SDK representation.",
+      "decodex_consumer": "The desktop parses native wire items directly. This JS property change leaves tool detail rendering untouched. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServerEvents.ts#mapItem (L361)"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServerEvents.test.ts",
+          "symbol": "omits the unavailable result on a failed MCP call",
+          "revision": "2783eac088e1fd6f41eeebd7d624ece443da87fc",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "2783eac088e1fd6f41eeebd7d624ece443da87fc",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52062476517/job/160992527280"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52062472527/job/160991055663"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 51,
+      "commit": "7b95cda06c9c1cb7d5af3cc12c9281298833c2ae",
+      "upstream_pr": "https://github.com/openai/codex/pull/71067",
+      "classification": "not_applicable",
+      "behavior": "Include examples in ty checks and export typed delta and completion notifications for example narrowing.",
+      "decodex_consumer": "Example annotations and type exports do not affect the Rust event model. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/pyproject.toml#tool.ty.src (L48)",
+        "sdk/python/src/openai_codex/types.py#AgentMessageDeltaNotification (L8)"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_public_api_signatures.py",
+          "symbol": "_assert_no_any_annotations",
+          "revision": "7b95cda06c9c1cb7d5af3cc12c9281298833c2ae",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "7b95cda06c9c1cb7d5af3cc12c9281298833c2ae",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52062528908/job/160992531855"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52062534169/job/160992147325"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 52,
+      "commit": "d63d8f77cc13d543002a2c31845e459780be6b73",
+      "upstream_pr": "https://github.com/openai/codex/pull/71068",
+      "classification": "not_applicable",
+      "behavior": "Bind I/O and request waiters to one router generation. A failed transport rejects pending and future work without crossing a restart.",
+      "decodex_consumer": "Rust process supervision owns reconnects and never shares a Python router. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/_message_router.py#ensure_open",
+        "sdk/python/src/openai_codex/client.py#_reader_loop"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_client_transport.py",
+          "symbol": "test_transport_failure_reaches_pending_and_future_requests",
+          "revision": "d63d8f77cc13d543002a2c31845e459780be6b73",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "d63d8f77cc13d543002a2c31845e459780be6b73",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52062596244/job/160996103618"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52062591550/job/160994321822"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 53,
+      "commit": "bb31330e6a7b43e2327c5448d156e5a61171f9d1",
+      "upstream_pr": "https://github.com/openai/codex/pull/71071",
+      "classification": "not_applicable",
+      "behavior": "Classify the exact queue-full error without data as busy and bound retries while leaving unrelated RPC errors alone.",
+      "decodex_consumer": "Decodex classifies dispatch refusals directly. This SDK retry helper changes no native replay decision. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/errors.py#map_jsonrpc_error (L115)",
+        "sdk/python/src/openai_codex/retry.py#_retry_on_overload"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_client_retries.py",
+          "symbol": "test_retry_stops_at_the_attempt_limit_for_a_full_app_server_queue",
+          "revision": "bb31330e6a7b43e2327c5448d156e5a61171f9d1",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "bb31330e6a7b43e2327c5448d156e5a61171f9d1",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52064010128/job/160997991984"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52064003032/job/160995661584"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 54,
+      "commit": "47bf479976a66598333fe52a21a407f1c6ce94de",
+      "upstream_pr": "https://github.com/openai/codex/pull/71072",
+      "classification": "not_applicable",
+      "behavior": "Use per-reader cursors and shield shared wakeups. Cancelled high-level waits release implicit registrations.",
+      "decodex_consumer": "Rust subscriptions do not consume asyncio futures. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/_message_router.py#next_async"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_async_client_behavior.py",
+          "symbol": "test_cancelled_wait_releases_its_implicit_registration",
+          "revision": "47bf479976a66598333fe52a21a407f1c6ce94de",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "47bf479976a66598333fe52a21a407f1c6ce94de",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52064138940/job/161000448540"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52064143701/job/160993765865"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 55,
+      "commit": "2a755237a77d340c532f0c107531beb5405f61b5",
+      "upstream_pr": "https://github.com/openai/codex/pull/71073",
+      "classification": "not_applicable",
+      "behavior": "Finish startup and close the interrupted client before reusing it, even when a shared executor is busy.",
+      "decodex_consumer": "The retained process supervisor uses Rust child ownership and does not start a Python client. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/async_client.py#_start_and_initialize"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_client_startup.py",
+          "symbol": "test_async_codex_cancelled_initialize_closes_child",
+          "revision": "2a755237a77d340c532f0c107531beb5405f61b5",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "2a755237a77d340c532f0c107531beb5405f61b5",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52064195878/job/161000406926"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52064201568/job/160996949018"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 56,
+      "commit": "d3d434939ca99fedc8c95b6bedf15d71ca2f4531",
+      "upstream_pr": "https://github.com/openai/codex/pull/71078",
+      "classification": "not_applicable",
+      "behavior": "Preserve explicit null for supported tier and section fields while still omitting absent options.",
+      "decodex_consumer": "The native picker sends typed Rust settings. No Python serialization step changes service tiers. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/client.py#_params_dict"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_client_rpc_methods.py",
+          "symbol": "test_typed_requests_preserve_omitted_null_and_explicit_values",
+          "revision": "d3d434939ca99fedc8c95b6bedf15d71ca2f4531",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "d3d434939ca99fedc8c95b6bedf15d71ca2f4531",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52068476567/job/161010520074"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52068483536/job/161009708287"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 57,
+      "commit": "61034bab1b4b53641422eec6befdb01e7e3a3372",
+      "upstream_pr": "https://github.com/openai/codex/pull/71079",
+      "classification": "not_applicable",
+      "behavior": "Enable questions through an opt-in handler and require a complete, valid set of answers.",
+      "decodex_consumer": "Decodex already guards native item/tool/requestUserInput identities in crates/decodex-codex/src/app_server_client.rs. There is no Python callback. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/_user_input.py#enable_user_input",
+        "sdk/python/src/openai_codex/_user_input.py#_answers"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_app_server_user_input.py",
+          "symbol": "test_select_agent_question_option",
+          "revision": "61034bab1b4b53641422eec6befdb01e7e3a3372",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "61034bab1b4b53641422eec6befdb01e7e3a3372",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52068585072/job/161014013819"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52068591336/job/161012199602"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 58,
+      "commit": "04fd34b7678f7c9811ca9fff4fe8d5c56c341ebe",
+      "upstream_pr": "https://github.com/openai/codex/pull/71083",
+      "classification": "not_applicable",
+      "behavior": "Separate launcher project settings from working-directory layers and preserve caller-relative launch paths across drives.",
+      "decodex_consumer": "The macOS launcher supplies native cwd and settings directly. It does not apply JS project inheritance. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServerOptions.ts#sharedProjects"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/cli.test.ts",
+          "symbol": "keeps rooted Windows paths on the caller's drive when the project is on another",
+          "revision": "04fd34b7678f7c9811ca9fff4fe8d5c56c341ebe",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "04fd34b7678f7c9811ca9fff4fe8d5c56c341ebe",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52070326069/job/161020311727"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52070315526/job/161016111163"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 59,
+      "commit": "0dd75ecb04d9c64ebfda076be06e50180d306b9c",
+      "upstream_pr": "https://github.com/openai/codex/pull/71084",
+      "classification": "not_applicable",
+      "behavior": "Check both the original schema and its root JSON serialization before dispatching a streamed request.",
+      "decodex_consumer": "The Rust sampling path uses JSON values without JS toJSON hooks. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServerOptions.ts#checkOutputSchema"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/runStreamed.test.ts",
+          "symbol": "serializes a custom output schema at the JSON root when streaming",
+          "revision": "0dd75ecb04d9c64ebfda076be06e50180d306b9c",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "0dd75ecb04d9c64ebfda076be06e50180d306b9c",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52070458295/job/161022064995"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52070464861/job/161017686425"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 60,
+      "commit": "4ce47797d46cffc4735401506adca0fe8ff1a7c1",
+      "upstream_pr": "https://github.com/openai/codex/pull/71085",
+      "classification": "not_applicable",
+      "behavior": "Serialize output parse errors with the original result and a portable validation diagnostic.",
+      "decodex_consumer": "No pickled validation error is part of the native transcript or IPC. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/_output.py#__reduce__"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_structured_output.py",
+          "symbol": "test_output_parse_error_survives_pickling_with_custom_validation_error",
+          "revision": "4ce47797d46cffc4735401506adca0fe8ff1a7c1",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "4ce47797d46cffc4735401506adca0fe8ff1a7c1",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52070515202/job/161017545203"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52070523454/job/161017297246"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 61,
+      "commit": "bf0707860eceaf75a07ff13f3dd3ce1afb3a85e9",
+      "upstream_pr": "https://github.com/openai/codex/pull/71086",
+      "classification": "not_applicable",
+      "behavior": "Match Rust Unicode whitespace checks after removing one leading byte-order mark.",
+      "decodex_consumer": "The desktop composer never invokes the Node prompt converter. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServerOptions.ts#appServerOptions (L202)"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServerOptions.test.ts",
+          "symbol": "treats NEXT LINE as whitespace and keeps a second leading BOM",
+          "revision": "bf0707860eceaf75a07ff13f3dd3ce1afb3a85e9",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "bf0707860eceaf75a07ff13f3dd3ce1afb3a85e9",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52070571324/job/161015463687"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52070579128/job/161014464328"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 62,
+      "commit": "6ff7d3efde79749d601c6ecc166c84c3f2d2cb56",
+      "upstream_pr": "https://github.com/openai/codex/pull/71087",
+      "classification": "not_applicable",
+      "behavior": "Share a login completion across waiters and shield it from observer cancellation. Preserve failure for later waits.",
+      "decodex_consumer": "The account component handles login through native callbacks without Python login futures. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/_login.py#_AsyncLoginHandle"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_app_server_login.py",
+          "symbol": "test_async_login_waiters_share_one_completion",
+          "revision": "6ff7d3efde79749d601c6ecc166c84c3f2d2cb56",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "6ff7d3efde79749d601c6ecc166c84c3f2d2cb56",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52071857797/job/161023175988"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52071851166/job/161022620450"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 63,
+      "commit": "c6f60e5c7afd3ea6846a395224c9b06326177ab1",
+      "upstream_pr": "https://github.com/openai/codex/pull/71088",
+      "classification": "not_applicable",
+      "behavior": "Expose typed web search actions, page URLs and results on JS streamed items.",
+      "decodex_consumer": "The timeline already reads native action types in step_labels.rs. This changes no native search output. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServerEvents.ts#mapItem (L428)"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServer.test.ts",
+          "symbol": "exposes the page URL and results on streamed web searches",
+          "revision": "c6f60e5c7afd3ea6846a395224c9b06326177ab1",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "c6f60e5c7afd3ea6846a395224c9b06326177ab1",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52072002217/job/161023584902"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52071996556/job/161022344226"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 64,
+      "commit": "8b2dd9f1c99d7fe4e12d8c5b2642b78afe935b5b",
+      "upstream_pr": "https://github.com/openai/codex/pull/71089",
+      "classification": "not_applicable",
+      "behavior": "Track child activity by item and receiver while distinguishing tool completion from agent status.",
+      "decodex_consumer": "Native child activities and assignments are projected separately from the parent answer. No JS tracker is used. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/subagentTracker.ts#update"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/subagentTracker.test.ts",
+          "symbol": "keeps tool completion separate from agent status and parent text",
+          "revision": "8b2dd9f1c99d7fe4e12d8c5b2642b78afe935b5b",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "8b2dd9f1c99d7fe4e12d8c5b2642b78afe935b5b",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52072055089/job/161027737265"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52072050623/job/161026015415"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 65,
+      "commit": "6257c610e0d91323802ac0845457480769932fd5",
+      "upstream_pr": "https://github.com/openai/codex/pull/71090",
+      "classification": "not_applicable",
+      "behavior": "Recheck login for the saved provider before accepting an inherited environment key on resume.",
+      "decodex_consumer": "Native provider mismatch recovery preserves the source and asks for a fork. No SDK login restart is invoked. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServer.ts#start (L826)"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/run.test.ts",
+          "symbol": "checks the linked worktree store after switching to a provider with no login",
+          "revision": "6257c610e0d91323802ac0845457480769932fd5",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "6257c610e0d91323802ac0845457480769932fd5",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52072107269/job/161026530272"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52072103811/job/161024325254"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 66,
+      "commit": "f17d7446c4b821ac149463cef4e1b4029bb2705a",
+      "upstream_pr": "https://github.com/openai/codex/pull/71093",
+      "classification": "not_applicable",
+      "behavior": "Rebuild the original JSON-RPC exception type, fields and display text when unpickling.",
+      "decodex_consumer": "Rust reads wire errors directly without Python process serialization. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/errors.py#__reduce__"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_rpc_errors.py",
+          "symbol": "test_rpc_error_survives_pickling",
+          "revision": "f17d7446c4b821ac149463cef4e1b4029bb2705a",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "f17d7446c4b821ac149463cef4e1b4029bb2705a",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52073027420/job/161026189335"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52073021430/job/161025670041"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 67,
+      "commit": "159d34985d6d90d0e1dced9df0b4a56013af387c",
+      "upstream_pr": "https://github.com/openai/codex/pull/71094",
+      "classification": "not_applicable",
+      "behavior": "Project detached message metadata into display text and watch a file by parent directory across atomic replacement.",
+      "decodex_consumer": "NSH renders structured items and opens files through its own reader. The Node file watcher is unavailable in this client. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/display.ts#getDisplayText",
+        "sdk/typescript/src/watchLocalFile.ts#watchLocalFile"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/display.test.ts",
+          "symbol": "passes detached metadata and preserves structured output",
+          "revision": "159d34985d6d90d0e1dced9df0b4a56013af387c",
+          "body_read": true
+        },
+        {
+          "source": "sdk/typescript/tests/watchLocalFile.test.ts",
+          "symbol": "follows an atomic save by name and reports the absolute path",
+          "revision": "159d34985d6d90d0e1dced9df0b4a56013af387c",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "159d34985d6d90d0e1dced9df0b4a56013af387c",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52074449951/job/161034531921"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52074441980/job/161027927685"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 68,
+      "commit": "b4e9f295c7b1c1c7c0ee9099799b9a0348b90458",
+      "upstream_pr": "https://github.com/openai/codex/pull/71095",
+      "classification": "not_applicable",
+      "behavior": "Validate agent questions and enable per-run answers only when the handler was selected before starting.",
+      "decodex_consumer": "The desktop already presents native questions tied to the current request. No onUserInput callback is installed. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/userInput.ts#answerUserInput"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServer.test.ts",
+          "symbol": "leaves questions unsupported unless this run opted in",
+          "revision": "b4e9f295c7b1c1c7c0ee9099799b9a0348b90458",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "b4e9f295c7b1c1c7c0ee9099799b9a0348b90458",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52074621041/job/161033484415"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52074612593/job/161030508167"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 69,
+      "commit": "0b24cbb599bfce78ebcde2736dac3182bdb2e810",
+      "upstream_pr": "https://github.com/openai/codex/pull/71099",
+      "classification": "not_applicable",
+      "behavior": "Price token deltas once, separate cache reads and writes and warn about overlapping thread estimates.",
+      "decodex_consumer": "The desktop estimates cost for one conversation from native counters. SDK estimates with caller-provided rates do not supply official billing or change issue 2578. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/cost.ts#tokens",
+        "sdk/typescript/src/cost.ts#estimateCost"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/cost.test.ts",
+          "symbol": "subtracts prior usage and charges each token once",
+          "revision": "0b24cbb599bfce78ebcde2736dac3182bdb2e810",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "0b24cbb599bfce78ebcde2736dac3182bdb2e810",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52076258980/job/161040275582"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52076254173/job/161037108117"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 70,
+      "commit": "b504d17ea67a487e76dc808ecdf4f75cf602e02c",
+      "upstream_pr": "https://github.com/openai/codex/pull/71103",
+      "classification": "not_applicable",
+      "behavior": "Accept a custom launcher with a fresh piped Node child and reject competing executable selection.",
+      "decodex_consumer": "The component store selects only verified native executables. There is no custom JS launcher. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/cli.ts#launchChild",
+        "sdk/typescript/src/cli.ts#assertPipedChild"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/launcher.test.ts",
+          "symbol": "rejects ambiguous executable selection",
+          "revision": "b504d17ea67a487e76dc808ecdf4f75cf602e02c",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "b504d17ea67a487e76dc808ecdf4f75cf602e02c",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52077604888/job/161044493468"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52077610582/job/161042856562"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 71,
+      "commit": "31c40e6fb15a22ec15d5b701adc36d2e45d16a48",
+      "upstream_pr": "https://github.com/openai/codex/pull/71104",
+      "classification": "not_applicable",
+      "behavior": "Run a PreToolUse policy with continue, veto or rewritten input, denying failed or cancelled callbacks.",
+      "decodex_consumer": "Native approval enforcement and Guardian remain authoritative. The desktop launches no Node hook runner. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/preToolUse.ts#runPreToolUseHook"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/preToolUse.test.ts",
+          "symbol": "aborts while the input pipe is still open",
+          "revision": "31c40e6fb15a22ec15d5b701adc36d2e45d16a48",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "31c40e6fb15a22ec15d5b701adc36d2e45d16a48",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52077759927/job/161044813908"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52077743828/job/161044398101"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 72,
+      "commit": "56706f727ecafdd39961fd98bf3c2bc76be74763",
+      "upstream_pr": "https://github.com/openai/codex/pull/71105",
+      "classification": "not_applicable",
+      "behavior": "Support caller-provided framed JSON-RPC streams with interleaved requests and explicit close ownership.",
+      "decodex_consumer": "The native process has its own transport. Remote execution stays deferred in issue 1693. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/_transport.py#AppServerTransport"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_custom_transport.py",
+          "symbol": "test_custom_transport_routes_interleaved_requests_and_early_turn_events",
+          "revision": "56706f727ecafdd39961fd98bf3c2bc76be74763",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "56706f727ecafdd39961fd98bf3c2bc76be74763",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52077822219/job/161045261549"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52077815251/job/161040644870"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 73,
+      "commit": "75ea1fe0c2acdf400576109b76716d3d19226ed5",
+      "upstream_pr": "https://github.com/openai/codex/pull/71106",
+      "classification": "not_applicable",
+      "behavior": "Wake readers before dequeuing so cancellation cannot consume the next global notification.",
+      "decodex_consumer": "The Rust event channel uses no Python global notification drain. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/_message_router.py#next_global_notification_async"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_async_client_behavior.py",
+          "symbol": "test_cancelled_global_read_preserves_notifications",
+          "revision": "75ea1fe0c2acdf400576109b76716d3d19226ed5",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "75ea1fe0c2acdf400576109b76716d3d19226ed5",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52080077372/job/161053127024"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52080068854/job/161050083791"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 74,
+      "commit": "50cb72db591a4b4428de26fb9896e3aaf91d0f1b",
+      "upstream_pr": "https://github.com/openai/codex/pull/71107",
+      "classification": "not_applicable",
+      "behavior": "Host an authenticated loopback ASGI MCP endpoint with per-instance lifetime and strip the local authorization header before dispatch.",
+      "decodex_consumer": "The installed Agent bridge uses its own native integration. This SDK host does not establish cross-process sharing for issue 2524. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/mcp_host.py#_authenticated",
+        "sdk/python/src/openai_codex/mcp_host.py#McpHost"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_mcp_host.py",
+          "symbol": "test_authentication_and_lifetime",
+          "revision": "50cb72db591a4b4428de26fb9896e3aaf91d0f1b",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "50cb72db591a4b4428de26fb9896e3aaf91d0f1b",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52080193945/job/161050415976"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52080187771/job/161049565049"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 75,
+      "commit": "09fa27adfa618999a6ef099af28066e8451008ad",
+      "upstream_pr": "https://github.com/openai/codex/pull/71110",
+      "classification": "not_applicable",
+      "behavior": "Group functions by namespace, support deferred loading and validate grants by namespace and member on resume.",
+      "decodex_consumer": "Native MCP owns discovery and execution. The application supplies no JS function catalog or namespace handlers. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/functionTools.ts#toolKey",
+        "sdk/typescript/src/functionTools.ts#TurnTools"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServer.test.ts",
+          "symbol": "checks grants per namespace member before reusing a resumed command",
+          "revision": "09fa27adfa618999a6ef099af28066e8451008ad",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "09fa27adfa618999a6ef099af28066e8451008ad",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52081618962/job/161057961440"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52081623342/job/161053590900"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 76,
+      "commit": "115bd73ebb2976c6556cf62f851ce6d6895328ea",
+      "upstream_pr": "https://github.com/openai/codex/pull/71111",
+      "classification": "not_applicable",
+      "behavior": "Build client-scoped TOML role files for validated names while respecting disabled native subagents.",
+      "decodex_consumer": "Persistent Decodex Agents have distinct Work ownership. These Python role files do not change native spawn eligibility. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/_agents.py#write_agent_configs"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_app_server_agents.py",
+          "symbol": "test_defining_agents_respects_disabled_subagents",
+          "revision": "115bd73ebb2976c6556cf62f851ce6d6895328ea",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "115bd73ebb2976c6556cf62f851ce6d6895328ea",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52081791628/job/161058201178"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52081797800/job/161055933065"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 77,
+      "commit": "cfa79f288f9914fbe2e914fa8e8e41cc41b5d106",
+      "upstream_pr": "https://github.com/openai/codex/pull/71112",
+      "classification": "not_applicable",
+      "behavior": "Deduplicate parent subagent observations and only fetch completion messages for identified spawned children.",
+      "decodex_consumer": "The timeline already reads native child activity. Python event iterators supply no additional native identity. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/_subagents.py#observe",
+        "sdk/python/src/openai_codex/_subagents.py#child_to_read"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_app_server_subagent_events.py",
+          "symbol": "test_parent_observes_spawn_without_experimental_api",
+          "revision": "cfa79f288f9914fbe2e914fa8e8e41cc41b5d106",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "cfa79f288f9914fbe2e914fa8e8e41cc41b5d106",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52081858146/job/161055358812"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52081864470/job/161051996946"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 78,
+      "commit": "3c0d6db71470c3f57b07a7c5159d21764e505289",
+      "upstream_pr": "https://github.com/openai/codex/pull/71113",
+      "classification": "not_applicable",
+      "behavior": "Keep page-filtered tags in client memory and clear local tags only after a confirmed permanent deletion succeeds.",
+      "decodex_consumer": "Desktop archive and conversation identity remain native. There is no durable tag service here and the SDK delete helper is never called. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/_local_thread_tags.py#ThreadTags",
+        "sdk/python/src/openai_codex/api.py#thread_delete"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_thread_tags.py",
+          "symbol": "test_delete_requires_confirmation_and_clears_only_acknowledged_tags",
+          "revision": "3c0d6db71470c3f57b07a7c5159d21764e505289",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "3c0d6db71470c3f57b07a7c5159d21764e505289",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52081921985/job/161058387507"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52081930014/job/161052113325"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 79,
+      "commit": "6c71cc93ad51056ecef27fb73830c42e3c1f3a37",
+      "upstream_pr": "https://github.com/openai/codex/pull/71114",
+      "classification": "not_applicable",
+      "behavior": "Preview selected file changes, recheck identity and bytes before restoring and leave conflicting edits alone.",
+      "decodex_consumer": "The desktop uses its existing workspace and file-change records. This wrapper requires JS-owned snapshots around a run and supplies no native undo contract. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/fileCheckpoint.ts#runWithFileCheckpoint"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/fileCheckpoint.test.ts",
+          "symbol": "rechecks after preview, keeping user edits and restoring independent files once",
+          "revision": "6c71cc93ad51056ecef27fb73830c42e3c1f3a37",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "6c71cc93ad51056ecef27fb73830c42e3c1f3a37",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52083270940/job/161062694071"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52083277501/job/161058671357"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 80,
+      "commit": "0236e34abfe07107e3b4eca86d969f33c2d92988",
+      "upstream_pr": "https://github.com/openai/codex/pull/71115",
+      "classification": "not_applicable",
+      "behavior": "Manage one caller-owned MCP client, drain in-flight calls before disconnect and reject overlapping changes.",
+      "decodex_consumer": "Settings manages configured native servers. No independent JS connection can be toggled in the native pool. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/managedMcpServer.ts#ManagedMcpServer"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/managedMcpServer.test.ts",
+          "symbol": "toggles only the selected connection and forwards calls unchanged",
+          "revision": "0236e34abfe07107e3b4eca86d969f33c2d92988",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "0236e34abfe07107e3b4eca86d969f33c2d92988",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52083447752/job/161064222900"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52083440144/job/161059913551"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 81,
+      "commit": "56f2d1769103778f55a1b796959c6aca2052f731",
+      "upstream_pr": "https://github.com/openai/codex/pull/71116",
+      "classification": "not_applicable",
+      "behavior": "Estimate one observed turn and descendants by model with explicit incomplete or unpriced usage.",
+      "decodex_consumer": "The existing cost view is scoped to one conversation. This SDK estimator supplies no official account rates or new native usage counters. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/costs.py#estimate"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_costs.py",
+          "symbol": "test_restart_keeps_late_messages_out_of_the_new_estimate",
+          "revision": "56f2d1769103778f55a1b796959c6aca2052f731",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "56f2d1769103778f55a1b796959c6aca2052f731",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52083505302/job/161061161552"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52083499020/job/161059421266"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 82,
+      "commit": "9e3eebc427355eade47c0e085b0c0362dde83010",
+      "upstream_pr": "https://github.com/openai/codex/pull/71117",
+      "classification": "not_applicable",
+      "behavior": "Permit one local repair with the original output model, keeping the original turn and consuming the attempt before invoking the callback.",
+      "decodex_consumer": "Decodex does not run Pydantic output callbacks or replay a failed sample through the SDK. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/_output.py#repair"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_structured_output.py",
+          "symbol": "test_repair_uses_original_model_once",
+          "revision": "9e3eebc427355eade47c0e085b0c0362dde83010",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "9e3eebc427355eade47c0e085b0c0362dde83010",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52083557726/job/161064304588"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52083566005/job/161057814000"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 83,
+      "commit": "3ced933537fbc85f0e238b77af12d84e99d126b2",
+      "upstream_pr": "https://github.com/openai/codex/pull/71122",
+      "classification": "not_applicable",
+      "behavior": "Optionally keep interleaved text and image input order, preserving default grouping and rejecting blank text-only prompts.",
+      "decodex_consumer": "The desktop builds native input arrays directly without the JS grouping option. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServerOptions.ts#appServerInput"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/run.test.ts",
+          "symbol": "rejects empty and blank ordered prompts before starting App Server",
+          "revision": "3ced933537fbc85f0e238b77af12d84e99d126b2",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "3ced933537fbc85f0e238b77af12d84e99d126b2",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52085005143/job/161069642222"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52084999239/job/161065855866"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 84,
+      "commit": "1615ee78a49612ec85ddc510eab56e1b49ef7ba4",
+      "upstream_pr": "https://github.com/openai/codex/pull/71123",
+      "classification": "not_applicable",
+      "behavior": "Validate saved IDs, coordinate archive with open handles and verify identity after restoration.",
+      "decodex_consumer": "The conversation list uses native archive operations without JS handle lifecycle. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/codex.ts#archiveThread",
+        "sdk/typescript/src/codex.ts#unarchiveThread"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/archive.test.ts",
+          "symbol": "rejects archiving a resumed Code Mode thread until its handle is closed",
+          "revision": "1615ee78a49612ec85ddc510eab56e1b49ef7ba4",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "1615ee78a49612ec85ddc510eab56e1b49ef7ba4",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52085071537/job/161069328637"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52085078746/job/161065582230"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 85,
+      "commit": "6bbeeb05832a809271804c9403738e9913913785",
+      "upstream_pr": "https://github.com/openai/codex/pull/71124",
+      "classification": "not_applicable",
+      "behavior": "Recognize Agent Plugin MCP manifests and eligible AWS refresh commands without exporting a login key for unrelated providers.",
+      "decodex_consumer": "Native configuration owns credential use. No JS Bedrock or GCP helper is run by Decodex. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/appServerAuth.ts#pluginNeedsEnvironmentKey",
+        "sdk/typescript/src/appServerAuth.ts#awsUsesCredentialCommand"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServerAuth.test.ts",
+          "symbol": "keeps the login key private for GCP unless the caller configures a helper",
+          "revision": "6bbeeb05832a809271804c9403738e9913913785",
+          "body_read": true
+        },
+        {
+          "source": "sdk/typescript/tests/appServerAuth.test.ts",
+          "symbol": "keeps a matching key for Bedrock refresh only when AWS can run it",
+          "revision": "6bbeeb05832a809271804c9403738e9913913785",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "6bbeeb05832a809271804c9403738e9913913785",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52085162162/job/161068200401"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52085169610/job/161065761116"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 86,
+      "commit": "514843143e3dfc031bb0ab17840b95099060083b",
+      "upstream_pr": "https://github.com/openai/codex/pull/71125",
+      "classification": "not_applicable",
+      "behavior": "Provide a stdio relay for legacy SSE servers with validated endpoints and a named environment source for optional authorization.",
+      "decodex_consumer": "The native MCP pool has no bundled Node relay. The retained legacy stdio protocol tests cover a different transport. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/legacyMcpSse.ts#legacyMcpSse",
+        "sdk/typescript/src/legacyMcpSseRelay.ts#relay"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/legacyMcpSse.test.ts",
+          "symbol": "calls a tool via the CLI after a transient disconnect",
+          "revision": "514843143e3dfc031bb0ab17840b95099060083b",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "514843143e3dfc031bb0ab17840b95099060083b",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52085239336/job/161065920851"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52085232316/job/161062884381"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 87,
+      "commit": "f4cdf3492036193a59baa0f91a5fd5903ead706b",
+      "upstream_pr": "https://github.com/openai/codex/pull/71130",
+      "classification": "not_applicable",
+      "behavior": "Append ordered tool-level context to an idle thread through thread/inject_items without starting a turn or assigning user authority.",
+      "decodex_consumer": "Native injection is guarded in account_launch/agent_process.rs. The desktop offers drafts and scoped Work delivery, not the SDK context writer. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/client.py#thread_add_context"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_add_context.py",
+          "symbol": "test_context_is_ordered_tool_output_and_survives_resume",
+          "revision": "f4cdf3492036193a59baa0f91a5fd5903ead706b",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "f4cdf3492036193a59baa0f91a5fd5903ead706b",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52086344728/job/161073270801"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52086338932/job/161069734885"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 88,
+      "commit": "7cff95a6cc35b42dfdb1a3a5a4b7d73ac8a6aee4",
+      "upstream_pr": "https://github.com/openai/codex/pull/71131",
+      "classification": "not_applicable",
+      "behavior": "Parse typed JSON and optionally repair once locally while preserving original response and tool scope.",
+      "decodex_consumer": "Native samples and structured requests do not run a JS parse or repair callback. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/thread.ts#parseStructuredOutput"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/appServerTools.test.ts",
+          "symbol": "repairs locally without replaying or expanding an isolated tool call",
+          "revision": "7cff95a6cc35b42dfdb1a3a5a4b7d73ac8a6aee4",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "7cff95a6cc35b42dfdb1a3a5a4b7d73ac8a6aee4",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52086512470/job/161074132573"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52086506339/job/161066458708"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 89,
+      "commit": "53d1d4c861866c19919afda06dc675c970695e90",
+      "upstream_pr": "https://github.com/openai/codex/pull/71133",
+      "classification": "not_applicable",
+      "behavior": "Validate declared fields for form answers, keep URL accepts empty and cancel invalid MCP callback responses.",
+      "decodex_consumer": "AppServerClient guards native mcpServer/elicitation/request identity. No SDK handler changes the existing request UI. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/mcpElicitation.ts#answerElicitation"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/mcpElicitation.test.ts",
+          "symbol": "sends only declared form fields and no content for an accepted URL",
+          "revision": "53d1d4c861866c19919afda06dc675c970695e90",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "53d1d4c861866c19919afda06dc675c970695e90",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52086581530/job/161070817465"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52086574823/job/161070363500"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 90,
+      "commit": "9867be857f304159ecbc8360084f518e31e87372",
+      "upstream_pr": "https://github.com/openai/codex/pull/71134",
+      "classification": "not_applicable",
+      "behavior": "Bound reads by file size before decoding, require a rooted relative path and inspect file identity.",
+      "decodex_consumer": "The desktop reader already limits local documents and offers Show in Finder in apps/decodex-client/src/work/files.rs. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/readLocalFile.ts#readLocalFile"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/readLocalFile.test.ts",
+          "symbol": "counts bytes before decoding UTF-8 and rejects oversize files without opening",
+          "revision": "9867be857f304159ecbc8360084f518e31e87372",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "9867be857f304159ecbc8360084f518e31e87372",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52086648873/job/161070705189"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52086638127/job/161070158261"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 91,
+      "commit": "ae4859285d57dde0ee3cfaa99cf183c2f6ebc132",
+      "upstream_pr": "https://github.com/openai/codex/pull/71138",
+      "classification": "not_applicable",
+      "behavior": "Recreate startup, shutdown and turn worker pools in the child after a process fork.",
+      "decodex_consumer": "The native process launcher does not fork a running Python executor pool. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/async_client.py#_reset_executors"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_turn_subscriptions.py",
+          "symbol": "test_async_text_stream_starts_after_fork",
+          "revision": "ae4859285d57dde0ee3cfaa99cf183c2f6ebc132",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "ae4859285d57dde0ee3cfaa99cf183c2f6ebc132",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52088061128/job/161077974886"
+          },
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52088053450/job/161074672245"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 92,
+      "commit": "4c05f9af551902e9fd586e94262d0008e38b6e20",
+      "upstream_pr": "https://github.com/openai/codex/pull/71139",
+      "classification": "not_applicable",
+      "behavior": "Register typed Python functions on a thread and route requests by thread and pending call identity without changing plain request signatures.",
+      "decodex_consumer": "The retained Agent tools run over native MCP. No Python function dispatch is installed. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/_tools.py#dispatch"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_python_tools.py",
+          "symbol": "test_python_tool_round_trip",
+          "revision": "4c05f9af551902e9fd586e94262d0008e38b6e20",
+          "body_read": true
+        },
+        {
+          "source": "sdk/python/tests/test_client_rpc_methods.py",
+          "symbol": "test_plain_thread_and_turn_requests_keep_the_original_override_signature",
+          "revision": "4c05f9af551902e9fd586e94262d0008e38b6e20",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "4c05f9af551902e9fd586e94262d0008e38b6e20",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52088119919/job/161076217567"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52088125407/job/161075692363"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 93,
+      "commit": "6da8517d46e7b2c73e585710650c0a9a772c3404",
+      "upstream_pr": "https://github.com/openai/codex/pull/71140",
+      "classification": "not_applicable",
+      "behavior": "Expose paginated MCP status with scoped tool names, capabilities and discovery failure without raw transport metadata.",
+      "decodex_consumer": "Native inventory already covers per-environment tools and unavailable discovery. The SDK adds no new server capability. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/src/openai_codex/_mcp_status.py#_from_wire"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/python/tests/test_app_server_mcp_status.py",
+          "symbol": "test_thread_inventory_uses_stable_api",
+          "revision": "6da8517d46e7b2c73e585710650c0a9a772c3404",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "6da8517d46e7b2c73e585710650c0a9a772c3404",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52088197794/job/161079824121"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52088205961/job/161079012025"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 94,
+      "commit": "b2dd19ddda3920ea212b578c8f6fbffcc5d86fa6",
+      "upstream_pr": "https://github.com/openai/codex/pull/71141",
+      "classification": "not_applicable",
+      "behavior": "Reorganize installation, task guides, examples and the notebook around common SDK jobs and distinguish published versions from checkout APIs.",
+      "decodex_consumer": "Documentation only. The native package and desktop help do not use this notebook or its setup steps. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the Python SDK.",
+      "implementation_symbols": [
+        "sdk/python/docs/README.md#Choose a guide (L12)"
+      ],
+      "tests_read": [],
+      "tests_executed": [],
+      "validation_limits": [
+        "Guide and notebook changes only. The examples and installation steps were not executed."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "b2dd19ddda3920ea212b578c8f6fbffcc5d86fa6",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "success",
+            "url": "https://github.com/openai/codex/actions/runs/52088258499/job/161073677073"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52088266357/job/161072174099"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 95,
+      "commit": "1febf8ac6c58811497013493c99c1983bc0ab2e7",
+      "upstream_pr": "https://github.com/openai/codex/pull/71143",
+      "classification": "not_applicable",
+      "behavior": "List and read saved threads with cursors and identity checks, and reject empty names before renaming.",
+      "decodex_consumer": "The desktop already uses native history and thread/name/set through account_launch/agent_process.rs. SDK launch options do not govern it. Decodex uses Rust AppServerClient directly (crates/decodex-runtime/src/agent.rs), without the TypeScript SDK.",
+      "implementation_symbols": [
+        "sdk/typescript/src/threadHistory.ts#listThreads",
+        "sdk/typescript/src/threadHistory.ts#renameThread"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/threadHistory.test.ts",
+          "symbol": "keeps sensitive configuration out of history launch errors",
+          "revision": "1febf8ac6c58811497013493c99c1983bc0ab2e7",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "1febf8ac6c58811497013493c99c1983bc0ab2e7",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52089418283/job/161079622031"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52089422997/job/161076357323"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 96,
+      "commit": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "upstream_pr": "https://github.com/openai/codex/pull/71157",
+      "classification": "already_covered",
+      "behavior": "Describe an uncertain reset as unconfirmed while preserving the original idempotency key on retry.",
+      "decodex_consumer": "apps/decodex-client/src/accounts/cards.rs and notice.rs already distinguish an unknown result and advise checking the account. No retry policy change.",
+      "implementation_symbols": [
+        "codex-rs/tui/src/chatwidget/usage.rs#finish_rate_limit_reset_consume",
+        "codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__rate_limit_reset_popup_states.snap#L47"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/tui/src/chatwidget/tests/usage.rs",
+          "symbol": "rate_limit_reset_popup_states_snapshot",
+          "revision": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source inspection only. CI observations are scoped to the named checks. No cause inferred for other upstream results."
+      ],
+      "source_review_complete": true,
+      "upstream_ci": {
+        "head": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+        "observed_checks": [
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52101556719/job/161122363300"
+          },
+          {
+            "name": "CI required",
+            "result": "failure",
+            "url": "https://github.com/openai/codex/actions/runs/52101549631/job/161115113706"
+          }
+        ]
+      },
+      "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
+      "selected_source_contains_commit": true
     }
   ],
   "classification_counts": {
-    "not_applicable": 1,
-    "native_owned": 1
+    "not_applicable": 92,
+    "native_owned": 1,
+    "already_covered": 2,
+    "optional_decision": 1
   },
   "upstream_tests_executed": [],
-  "scope": "Fixed upstream range and qualification of the signed official Alpha that contains this range.",
-  "selected_runtime_source": "2c3aa99b28a441c46d5ccff3deb0e794d7cef93b",
-  "package_checks": [
-    "schema::tests::official_schema_supports_current_consumers",
-    "official_download_explicit_retry_offline_reuse_and_reinstall",
-    "failed_pin_preserves_the_existing_lock",
-    "only_the_exact_daily_package_or_a_qualified_stable_can_ship"
-  ],
-  "previous_source_review": "https://github.com/acg-box/decodex/blob/9d7e72d3f33d1d54ca5fa6ef94cde5793f248618/automations/upstream/current-review.json",
+  "scope": "Inspect the changed implementation and relevant tests at each commit against the Rust App Server client and native desktop. Official CI observations cover only the listed checks. No SDK, TUI or upstream suite was executed locally.",
+  "previous_source_review": "https://github.com/acg-box/decodex/blob/45f6749d97c5d612d6700e783f1f7bab32d9bf15/automations/upstream/current-review.json",
+  "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
   "selected_runtime_qualification": "automations/upstream/qualification.json",
-  "qualification_decision": "Keep the reviewed source cursor. Use the official signed Alpha whose only change from that cursor is the published version. Check the native model catalog separately."
+  "package_checks": {
+    "stable": "0.180.0",
+    "previous": "0.181.0-alpha.23",
+    "candidate": "0.181.0-alpha.30",
+    "release_commit": "ee870da581849471f939ae2f7ee3a6681c66bc34",
+    "main_changes_since_previous": 94,
+    "release_only": "The release changes only the workspace version."
+  },
+  "qualification_decision": "See qualification.json for signed package checks, selected consumer results and limits. The source certificate covers this fixed target only."
 }
