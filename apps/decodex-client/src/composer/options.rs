@@ -1076,10 +1076,17 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 	});
 	let preview = computed(move || if ready.get() { hovered.get() } else { None });
 	let names = levels.iter().map(effort_label).collect::<Vec<_>>();
+	let stops = named_stops(&names).then(|| names.clone());
+	let named = stops.is_some();
+	let active = computed({
+		let levels = levels.clone();
+		move || current.with(|value| value.as_ref().is_some_and(|level| levels.contains(level)))
+	});
 	let caption = move || {
 		let selected = label();
 		match preview.get().and_then(|index| names.get(index)) {
 			Some(next) if next != &selected => format!("{selected} → {next}"),
+			_ if named && active.get() => String::new(),
 			_ => selected,
 		}
 	};
@@ -1099,10 +1106,6 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 
 	// Never turn a display preference into an override for an existing conversation.
 	// When its current level is hidden there is no truthful position for the thumb.
-	let active = computed({
-		let levels = levels.clone();
-		move || current.with(|value| value.as_ref().is_some_and(|level| levels.contains(level)))
-	});
 	group.child(dynamic(move || {
 		if !active.get() || levels.len() == 1 {
 			return view().flex_row().flex_wrap().gap(px(4.)).px(px(4.)).when(
@@ -1128,8 +1131,9 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 			})
 		});
 		let slider = component_ref::<nsh_base::Slider>();
+		let height = if named { 40 } else { 32 };
 		let control = nsh_base::slider()
-			.track_class(format!("h-[32px] px-[{SLIDER_INSET}px] pt-[10px] cursor-pointer"))
+			.track_class(format!("h-[{height}px] px-[{SLIDER_INSET}px] pt-[10px] cursor-pointer"))
 			.indicator_class("h-[6px] rounded-full")
 			.indicator_style(|s| s.bg(|| rgb(ink()).alpha(0.18)))
 			.range_class("rounded-full")
@@ -1157,11 +1161,28 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 					api.focus(None);
 				}
 			});
-		view()
-			.px(px(5.))
-			.pb(px(4.))
-			.child(reasoning_track(control, count, position, hovered, preview))
+		view().px(px(5.)).pb(px(4.)).child(reasoning_track(
+			control,
+			count,
+			stops.clone(),
+			position,
+			hovered,
+			preview,
+		))
 	}))
+}
+
+// Keep each name inside its own hit area. Long or unfamiliar names still get a full preview.
+fn named_stops(names: &[String]) -> bool {
+	if !(2..=3).contains(&names.len()) {
+		return false;
+	}
+	// The track has 6 pt of menu padding and 5 pt of its own on each side.
+	let width = Menu::Model.width() - 2. * (6. + 5.);
+	let step = (width - 2. * SLIDER_INSET) / (names.len() - 1) as f32;
+	let limit = SLIDER_INSET + step / 2. - 3.;
+	let font = format!("{}px {}", 11. * font_scale(), crate::settings::font_family());
+	names.iter().all(|name| measure_text(&font, name).0 <= limit)
 }
 
 // The thumb clears the menu edges and the tick row stays below its shadow.
@@ -1181,6 +1202,7 @@ fn reasoning_stop(x: f32, width: f32, count: usize, rtl: bool) -> Option<usize> 
 fn reasoning_track(
 	control: nsh_base::SliderElement,
 	count: usize,
+	stops: Option<Vec<String>>,
 	position: Memo<usize>,
 	hovered: Signal<Option<usize>>,
 	preview: Memo<Option<usize>>,
@@ -1197,23 +1219,49 @@ fn reasoning_track(
 			reasoning_stop(event.position.x.0, width.get(), count, rtl)
 		});
 	};
-	let marks = view()
-		.absolute()
-		.left(px(SLIDER_INSET - 1.))
-		.right(px(SLIDER_INSET - 1.))
-		.top(px(25.))
-		.flex_row()
-		.justify_between()
-		.pointer_events(PointerEvents::None)
-		.children((0..count).map(|index| {
-			view().w(px(2.)).h(px(4.)).rounded(px(1.)).bg(move || {
-				if index == position.get() || preview.get() == Some(index) {
-					rgb(accent())
-				} else {
-					rgb(ink()).alpha(0.32)
-				}
-			})
-		}));
+	let marks = view().absolute().flex_row().pointer_events(PointerEvents::None);
+	// Labels share the native slider's hit target, including drag and keyboard behavior.
+	let marks = if let Some(stops) = stops {
+		marks.left(px(3.)).right(px(3.)).top(px(24.)).children(stops.into_iter().enumerate().map(
+			|(index, name)| {
+				view()
+					.flex_row()
+					.flex_1()
+					.when(index == count - 1, |v| v.justify_end())
+					.when(index > 0 && index < count - 1, |v| v.justify_center())
+					.child(
+						text(name)
+							.number_of_lines(1)
+							.text_size(px(11.))
+							.line_height(px(14.))
+							.text_color(move || {
+								if index == position.get() {
+									rgb(accent())
+								} else if preview.get() == Some(index) {
+									rgb(ink())
+								} else {
+									rgb(muted())
+								}
+							}),
+					)
+			},
+		))
+	} else {
+		marks
+			.left(px(SLIDER_INSET - 1.))
+			.right(px(SLIDER_INSET - 1.))
+			.top(px(25.))
+			.justify_between()
+			.children((0..count).map(|index| {
+				view().w(px(2.)).h(px(4.)).rounded(px(1.)).bg(move || {
+					if index == position.get() || preview.get() == Some(index) {
+						rgb(accent())
+					} else {
+						rgb(ink()).alpha(0.32)
+					}
+				})
+			}))
+	};
 	view()
 		.element_ref(&track)
 		.relative()
@@ -1566,15 +1614,42 @@ mod tests {
 	}
 
 	#[tokio::test]
+	async fn short_reasoning_scales_name_each_stop_without_repeating_the_selection() {
+		use nsh_core::MountItem;
+		let mut core = picker();
+		let mut names = core
+			.commit()
+			.unwrap()
+			.items
+			.into_iter()
+			.filter_map(|item| match item {
+				MountItem::Text { text, .. }
+					if matches!(text.text.as_ref(), "Medium" | "Extra High" | "Persistent") =>
+					Some(text.text.to_string()),
+				_ => None,
+			})
+			.collect::<Vec<_>>();
+		// Mount updates are not emitted in visual order.
+		names.sort();
+		assert_eq!(names, ["Extra High", "Medium", "Persistent"]);
+	}
+
+	#[tokio::test]
 	async fn reasoning_hover_cancels_on_leave_and_moves_without_selecting_a_level() {
 		use nsh_core::{MountItem, prelude::*, time::Clock};
 		let clock = Clock::manual(std::time::SystemTime::UNIX_EPOCH);
 		let _scope = clock.enter();
 		let mut core = picker();
-		let (track, frame) = core
-			.commit()
-			.unwrap()
-			.items
+		let items = core.commit().unwrap().items;
+		// A color change on a stop also emits a text patch. Only collect content changes.
+		let mut content = items
+			.iter()
+			.filter_map(|item| match item {
+				MountItem::Text { id, text, .. } => Some((*id, text.text.clone())),
+				_ => None,
+			})
+			.collect::<std::collections::HashMap<_, _>>();
+		let (track, frame) = items
 			.into_iter()
 			.find_map(|item| match item {
 				MountItem::Frame { id, frame } if core.listens(id, EventKind::MouseMove) =>
@@ -1596,7 +1671,9 @@ mod tests {
 				.into_iter()
 				.flat_map(|batch| batch.items)
 				.filter_map(|item| match item {
-					MountItem::Text { text, .. } => Some(text.text.to_string()),
+					MountItem::Text { id, text, .. }
+						if content.insert(id, text.text.clone()).as_ref() != Some(&text.text) =>
+						Some(text.text.to_string()),
 					_ => None,
 				})
 				.collect::<Vec<_>>()
@@ -1605,7 +1682,7 @@ mod tests {
 		assert!(preview(EventKind::MouseLeave, 0.5, true).is_empty());
 		assert_eq!(preview(EventKind::MouseEnter, 0.5, true), ["Medium → Extra High"]);
 		assert_eq!(preview(EventKind::MouseMove, 1., false), ["Medium → Persistent"]);
-		assert_eq!(preview(EventKind::MouseLeave, 1., true), ["Medium"]);
+		assert_eq!(preview(EventKind::MouseLeave, 1., true), [""]);
 	}
 
 	#[tokio::test]
