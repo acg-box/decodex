@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T12:54:31.874Z
+    at: 2026-12-27T14:32:40.869Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -45,8 +45,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/overview/plans.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
-  - id: openwiki-source-f580b10e16f1d25ebfea3bf8
-    resource: repo://automations/upstream/qualification.json
+  - id: openwiki-source-0d4c68456f2e50c6fc7ad5eb
+    resource: repo://crates/decodex-components/src/install.rs
   - id: openwiki-source-69e9fd7efd8c3cd616184e27
     resource: repo://crates/decodex-components/src/ragflow_service.rs
   - id: openwiki-source-9ecfe8c96199e765ca2b4e1b
@@ -141,7 +141,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-27T12:54:31.874Z" }
+generated: { by: "codex", at: "2026-12-27T14:32:40.869Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -358,7 +358,7 @@ Database tests cover team reuse, independent wakes, delegated creation, pending 
 
 Reset fixtures check the target identity, namespace, credential and model retention, failed replacement and missing-resource handling. Database fixtures reject stale import results. To test the desktop, cancel a reset, inspect the chosen target and retry after changing the selection. Use an isolated service for any confirmed reset.
 
-The isolated native test `installed_assistant_renews_fresh_contexts_with_original_dialogue_and_isolated_memory` uses the explicit `DECODEX_TEST_CODEX_BINARY`. The [current qualification](../../automations/upstream/qualification.json) identifies the official package, exact signed executable and test results. The isolated test checks three successive fresh contexts, original dialogue across their boundaries, no fork ancestry, one model request per user turn, Assistant-specific context and absent native-memory injection. It also checks that unavailable automatic recall reaches the model as bounded untrusted context. Independent chat and project controls have no personal tools. An unrelated control context retains native memory settings. The selected binary supplies the schemas. Check installed capabilities separately from upstream main.
+The isolated native test `installed_assistant_renews_fresh_contexts_with_original_dialogue_and_isolated_memory` uses the explicit `DECODEX_TEST_CODEX_BINARY`. Check the [current qualification](../../automations/upstream/qualification.json) for the exact signed executable and the tests that ran. Only a result for this selector verifies renewal on that package. The isolated test checks three successive fresh contexts, original dialogue across their boundaries, no fork ancestry, one model request per user turn, Assistant-specific context and absent native-memory injection. It also checks that unavailable automatic recall reaches the model as bounded untrusted context. Independent chat and project controls have no personal tools. An unrelated control context retains native memory settings. The selected binary supplies the schemas. Check installed capabilities separately from upstream main.
 
 SQLite tests verify concurrent personal initialization and immutable identity. Desktop fixtures cover direct navigation, scoped drafts and independent conversation creation. Runtime fixtures verify native directory use and folder recovery.
 

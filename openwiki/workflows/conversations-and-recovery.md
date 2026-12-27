@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T12:54:31.874Z
+    at: 2026-12-27T14:32:40.869Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -113,8 +113,6 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/paint.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
-  - id: openwiki-source-f02ae41e2bd15dda85dc86b9
-    resource: repo://codex-runtime.lock.json
   - id: openwiki-source-b1948e1beb6e361503aa2db1
     resource: repo://crates/decodex-codex/src/app_server_client.rs
   - id: openwiki-source-d0b9aaf952250307abc4342e
@@ -267,7 +265,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-27T12:54:31.874Z" }
+generated: { by: "codex", at: "2026-12-27T14:32:40.869Z" }
 ---
 
 # Conversation input, history and recovery
@@ -429,7 +427,7 @@ For older or mixed history, Decodex uses `thread/search/stream`. Codex searches 
 
 `thread/search/partial` reports possible matches. A tool that accepts progress can receive one update after a match in scope. No provisional text, identities or counts enter the tool result. The first update can take time on a large history. If the caller stops the search, the turn ends or the stream reaches its 60-second limit, Decodex sends `thread/search/stream/cancel` with the original request ID on the same connection. Other searches continue. A cancellation acknowledgement only confirms receipt. The original response determines the outcome.
 
-The [Codex protocol at `2c3aa99b`](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/app-server-protocol/src/protocol/common.rs#L922-L950) defines these experimental methods. The [pinned official package](../../codex-runtime.lock.json) records this revision as its main branch base. The tag has its own commit. Check the schema from the installed binary for the stream, partial notification and cancellation method after an upgrade. [Diagnostics](../operations/commands-and-validation.md#diagnostics-and-macos-packaging) checks a temporary sample separately.
+The [Codex protocol](https://github.com/openai/codex/blob/b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e/codex-rs/app-server-protocol/src/protocol/common.rs#L922-L950) defines these experimental methods. For the selected release and its main branch base, see the [package lock](../../codex-runtime.lock.json). Check the schema from the installed binary for the stream, partial notification and cancellation method after an upgrade. [Diagnostics](../operations/commands-and-validation.md#diagnostics-and-macos-packaging) checks a temporary sample separately.
 
 ## Finish or cancel an edit
 

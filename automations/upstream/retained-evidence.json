@@ -20,14 +20,14 @@
     "answer_display": "automations/upstream/retained-contracts.json#retained_answer_display",
     "local_files": "automations/upstream/retained-contracts.json#retained_presentation.local_file_viewers"
   },
-  "source_baseline": "2c3aa99b28a441c46d5ccff3deb0e794d7cef93b",
+  "source_baseline": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
   "source_review_evidence": "automations/upstream/current-review.json",
   "source_review_summary": {
     "previous_cursor": "f8cc658d4616a071489aa0d2d67a04b57cb20412",
-    "reviewed_commits": 2,
-    "reviewed_through": "2c3aa99b28a441c46d5ccff3deb0e794d7cef93b",
+    "reviewed_commits": 96,
+    "reviewed_through": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
     "fixed_target_remaining": 0,
-    "selected_runtime_source": "2c3aa99b28a441c46d5ccff3deb0e794d7cef93b"
+    "selected_runtime_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e"
   },
   "qualification": "automations/upstream/qualification.json",
   "artifact": "automations/upstream/qualification.json#artifact",
@@ -35,11 +35,12 @@
   "component_cache_repair": "automations/upstream/qualification.json#component_cache_repair",
   "validation": "automations/upstream/qualification.json#decodex_validation",
   "current_delivery": {
-    "status": "The native delivery record identifies the merged change and local installation.",
-    "baseline": "https://github.com/acg-box/decodex/commit/a623cb0abfdad0df2157d37588f098d3194535eb"
+    "status": "The runtime commit identifies the tested lock. The maintenance state tracks delivery separately from installed acceptance.",
+    "baseline": "https://github.com/acg-box/decodex/commit/45f6749d97c5d612d6700e783f1f7bab32d9bf15",
+    "runtime": "https://github.com/acg-box/decodex/commit/a3e0c267e21f156c9bd8e233b2c1c6ec8bb454fa"
   },
   "historical_evidence": {
-    "reference": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/retained-evidence.json",
+    "reference": "https://github.com/acg-box/decodex/blob/45f6749d97c5d612d6700e783f1f7bab32d9bf15/automations/upstream/retained-evidence.json",
     "limits": "Past evidence applies to its recorded source and artifact only."
   },
   "prompt_revert": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#prompt_revert",

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:9bebfe78cb232017863cd887414807c7d8701a2c476fa1a15da5dd0cb2e38c2b",
+  "pageVersion": "sha256:bd40524f4d456849dcb340f118cb253d0871235fd0da210f9da668961d792ce2",
   "claims": [
     {
       "id": "claim_2f9fecf97f644372afb5684929656aac",
@@ -605,12 +605,8 @@
       "statement": "Assistant qualification uses the explicit signed binary from the selected package and checks its generated schemas separately from upstream main.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/qualification.json#L63-L74",
-          "version": "repo-lines-v1:sha256:cc24a50ce5fc89bde4a81d6e824c882f041bd1b241ed79c8d1a8e2c8c47dfa31:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4MjgxZTNkOWRhNGI1NWYxYjRhOTgxM2ExYWY4MDRkNzY1N2I5YzVlOGM4YjM0YWE0YmQxZjc0MzhlYTk4ODkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRkNWNkMmZiNGYzZGY4ODQ1MTUyNTViMzk1MjNmMmY4YjU0NzJiZWVhOWY1NjZmZmNhMjA0ZGI4MDI1NjEwNDEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU4NjA2ODdiYzdlZGNhYzc5YTVjM2U2MzMwYzQ3ZDhkMWEwZGNmZDI3MGE4YTRhOGM5YmU2NjgzODU5ZjY4YWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVmNDhlY2UwNjdkYmQxZjRkMDA2MjcwZWVmMTZiYTBkNjIyMzM0YTkyMTUxZWM3Yzc3MDJjNmY3Njk4NjFhMmQifQ"
-        },
-        {
-          "resource": "repo://automations/upstream/qualification.json#L89-L112",
-          "version": "repo-lines-v1:sha256:2eb1c6051aebeb9afe5df2473c9435f6b800ca16fbfeaa431d605dfc3381f4bb:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU1NWY3ODliZjYwOTRjMDQwYjljMGNkMzZlMWZhZmQ1NWYyYTZlMTJlZGIzMTM1YjgwZjcyM2M5OTg3NWE3MDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM0N2I4ODI1ZmMyNTI0NDYwYWM4MjA1ODdkNDdmZWVlNTA5MTljYzMzNTM4MDY1NmJlNjYyZWE3MDJlMzgyZjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFiZDRmNTMyZjI1ZmY0MmVmNmJlOWQwNDIyMjg2NmY4ZDFhZDlhNzYwNTJiZmNlMDU1MjU5NWMwMGEzOWU2MDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcyYzI4ZGVlM2UyMWMwODE5NDdkNzk0OTBlNWMxYmM0MDdlYzU4OTMzMDkwZmZiZWI4NWY0NTVlOGU3ODY5OTMifQ"
+          "resource": "repo://crates/decodex-components/src/install.rs#L288-L300",
+          "version": "repo-lines-v1:sha256:8b03c78c4f9a580868a6865476b02f3a3ac090dd4973568685085e6b092dc5eb:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiODQxMjJlM2NhNDI4YzRmMDhkMzlkZjdjYWI1YjljMDY3OWMxMmQzNWMwNzUxN2Y4M2E2ZDRhMGZkODA3ZjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1NWMxMDViNGNhNDJjNDE4MGM1MjUyOWRhN2IzMGY5MjhhMWM2ZmJlNTkzZWY2MWFmOTdiZmQ1MGU0NDU2OTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcxYjgwZjVlYWU2ZDdiM2IwNTQ4ZjczZjMxZTM0NGFlNzczYjYyNmVlNDlkZDA2ZWEyNGM2OTY4NzljYWEyNDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE1NTA1M2Y5YmRhZThmMDMzMjA2YTJiYjNjOThiOTcyZjhmZWVjYmRmN2E3OTE0NzYwZTUxOTM4ZjdhMjc2OTAifQ"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs#L438-L447",
@@ -935,6 +931,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-27T12:54:31.874Z"
+    "at": "2026-12-27T14:32:40.869Z"
   }
 }

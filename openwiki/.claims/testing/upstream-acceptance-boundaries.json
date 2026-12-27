@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:1982af3adf8a6ebf7aeda55f14f19eb8b4d96b7d788bf4f505958686e53e6367",
+  "pageVersion": "sha256:20ec9fdacf15ca2b226e61384ecd6af5144e2d3f8f0c7b3ae62a8f6578138f41",
   "claims": [
     {
       "id": "claim_2dd4ad01dd984b80a22d9cb9c9bfd397",
@@ -2145,7 +2145,7 @@
       "statement": "The native Project reconciliation fixture names a persistent conversation before the first turn and checks its identity, Project, working directory and permissions after restart. File creation modes require a separate observation in the disposable home.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-evidence.json#L58-L63",
+          "resource": "repo://automations/upstream/retained-evidence.json#L59-L64",
           "version": "repo-lines-v1:sha256:397a6c36321ce25a066311cf9ba1c85d67d36a01869715be746fae697a7cbeda:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGVkYTBmY2RmMDAyYWMwZDFiODY0YWMwY2Q1NzRhNGY2MDJiNTQ3MGYwYmIwYTYwZTg1NWE0YTU3MWJlMWI5MyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiN2ZiMDAyN2ViMjkxMTBjMzNmYjExNmQ0YjE0OTk3YWU0ODA5ZWE5MTc2ZGQ2NjgwN2M3NDkxNmQ2NzgzYmI1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTE5ZWE2YjdmMDZiMTE0NjJlMjFmZDBkMWQ3ZTJmMTY1YzIzNmVlMTg1MDZlMzU5ZmMzNjYyYmY3OGY5MGU4NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjIsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDcyNDFhNGQyNjk5ZGI3NjYyMTQxNDgzZmI2MzFlYTM1MzFlNTMzY2EwNTU4YmYwYWU4OTg3NDM0NjM1MDk4NCJ9"
         },
         {
@@ -2212,15 +2212,11 @@
     },
     {
       "id": "claim_7170204af0ac4b19a3cea5af11a636e6",
-      "statement": "The signed binary fixtures check native read state, an exact image after cold history recovery, quota summary and detail reads, and isolated login storage. They do not qualify live account effects.",
+      "statement": "The signed binary fixtures check native read state, an exact image after cold history recovery, quota summary and detail reads, and isolated login storage. Only the quota fixture disables the startup evaluation request for its GET-only check. These checks do not qualify live account effects.",
       "evidence": [
         {
-          "resource": "repo://codex-runtime.lock.json#L1-L14",
-          "version": "repo-lines-v1:sha256:b542335f0f94fdf6b60d07cdae9ba91f272d31888e9582a89e0492efc9f9347f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE2ZmIwOGZkYTFhY2I5NTdiNjExNmJkMzc4MTFhMWZlNDFhMDE2MTFjMDYzMWVkYmY3ODZkNjg4OWEyN2E1NWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
-        },
-        {
-          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_quota_tests.rs#L19-L94",
-          "version": "repo-lines-v1:sha256:381bd3d50fabd106be1c1eeaa3d61016628c8a673ec7e2a2bdd530b214d0196b:eyJzZWxlY3RlZExpbmVDb3VudCI6NzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5M2I5ZjI4NDdmMjM3NDY5MjZiMjk3NzY3ZjUxY2VlNmFkNDVkNjg5MTBkMWUxMDNjYzMwNGNmZWQ1MmJhOTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY1ZGVkZjM0YjM4YjVmMzkwN2QyZWE3MjViMDllNDhiNWQ3MDE4ZDVkOGY5NWQxMzc2ZTZhNWZlZTM0YWQyNjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkNTE3ZGI1MWQwYjBlMmM0MDdhNDAxZGJiMWZlNzZjOTMwYzFhNWI4NzE4MWM1ZjY0YjY2ZmEyNzcyNTQ5MGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVjNWU2MGI1ZmNiNzc1YjVmYzlmYmVkMmM3MWE0NGE0YWQxN2YwM2E0NWJmZTJmNTJjNWI5MDllMjU1MWFjYjQifQ"
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_quota_tests.rs#L19-L113",
+          "version": "repo-lines-v1:sha256:6921b050236238101c075cd1f5d2bd0f0d0dc6faf8dc8240eb25eb2cdd5eea6f:eyJzZWxlY3RlZExpbmVDb3VudCI6OTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5M2I5ZjI4NDdmMjM3NDY5MjZiMjk3NzY3ZjUxY2VlNmFkNDVkNjg5MTBkMWUxMDNjYzMwNGNmZWQ1MmJhOTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEwOGZmM2UyNTdlZDRlMGFmYTk1YWQxMTY3YTY0NDk3ZmM2ZTYwZGVmNmZlZmMzYmM5ODU2MDk2M2M1ZGFhNDEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkNTE3ZGI1MWQwYjBlMmM0MDdhNDAxZGJiMWZlNzZjOTMwYzFhNWI4NzE4MWM1ZjY0YjY2ZmEyNzcyNTQ5MGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY4YWMzYTI5Mjg4YjY3M2YzYWI4ZWE5N2NmNzE3MGI2YTg5MDBmOTlmMTY5MWY3YmQ3YTQyN2NkOTcyZjM1YmMifQ"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_read_state_tests.rs#L23-L91",
@@ -2237,6 +2233,10 @@
         {
           "resource": "repo://crates/decodex-runtime/src/account_login_native_tests.rs#L157-L213",
           "version": "repo-lines-v1:sha256:2b254fc98aca909352782d181ed37b7a0107ab8621292eac3bc379b4bdd0e4fe:eyJzZWxlY3RlZExpbmVDb3VudCI6NTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNmMDU5YWQ1NDZhN2VjZmQ2ODM1YzM2MDY1YzI3ZmVmNjY3NTNmZWE5OTgwZmE5ZDYzNzhlNTFkZTI4NjY0MDgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdhYTRiNzBhYzU3NmE2ZjczZTRkZGNmODIzZmJkOGQwNDZiNjMzZGRmNTFjODBiNmJjMDgzZDdiODA1ZmViY2YiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc3MGIxMGIzNjczODg3YmM1Nzg1YjkzMWJiMjVlZGMxNjQ3OWE3MWE4N2YwYTFlNTc2MmVhOWMzMGVkODk3ZWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ3NmI1YTdjZWE0YWZhNjYyZDdmNzFmY2RlNTY1ZmNkYzMyMWNhNWU5MmY1NjVmZGY0YmZlMDQxYjk3YjdmZDEifQ"
+        },
+        {
+          "resource": "repo://scripts/vnext/run_native_regression.py#L64-L83",
+          "version": "repo-lines-v1:sha256:53988338c68fcb5d987defc22b33419bf9c98c0ad40a7cc386d3e1b874cf3287:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJlMzcwNWYxMTM3NDMyN2U5MDZkMTg5MWI0NDYzMDc5MGJhYjMwY2MzZDZhMTk1ZTMzN2NlODI1N2NmNjhkNWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlYjA2ZDg2ODU5ZDdmODI4NmE4YzM2MmI3ZTk2NDA1N2UwOTYyZGNkZWU3ZjUwNDdiNmIyYmIyMGI1ZDVkNzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ1MDlhNjUxNmRiZDZjMWJhZjdiNDY3MWY3YTJiMzQwZDgxMWM3NjhjZTJmYTZjNTY4MGZkMTk1ZGY2N2EzYmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM5Y2U5ODdhYjFjYmQyMzRmYmUxMTljZDkyNzFmYWEwNzc0NmM4NmQzYzA3ODI0NGUzNzhhNTczMWI2YTFjYmQifQ"
         }
       ]
     },
@@ -2312,11 +2312,11 @@
     },
     {
       "id": "claim_7808235be0b74b8a82a5bcd603107906",
-      "statement": "The signed Alpha and Stable returned matching visible models, reasoning efforts and service tiers on the checked account. The loopback fixture also verifies the numeric catalog request version.",
+      "statement": "Package qualification compares visible models, reasoning efforts, defaults and service tiers for the same account and provider. The loopback fixture checks the numeric catalog request version.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/qualification.json#L303-L310",
-          "version": "repo-lines-v1:sha256:74a77a359298354f690012451fbb98f439377b71d9496f21aa4a9478db914d47:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNGI4YjA3OTVjNDVjNzVkODU2ZWI4OTY0YTY1MjU4NTY1N2EzNGVlY2NlM2RmMGUwYjViZGNiNDgzYmNiZjAyZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGQ1Y2QyZmI0ZjNkZjg4NDUxNTI1NWIzOTUyM2YyZjhiNTQ3MmJlZWE5ZjU2NmZmY2EyMDRkYjgwMjU2MTA0MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTE3ZDdjYzRjYjMyMDY4MmFjYTBmYjJkZTRjMGYzY2JiYTE4NjcyODJlMDcwYjViZTNiYzY3N2I4ZjMyOTMwZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzIxNmU5ZjI5NWZhMDNmOGY3N2IxMDJiYzY1YjJmNmE5N2E3NzVlNTAzZDY1MmYzMTA5MjZmNzIzOThjMjdlNiJ9"
+          "resource": "repo://automations/upstream/prompts/maintainer.md#L57-L59",
+          "version": "repo-lines-v1:sha256:98f1ef932bb4fb7828fd6df2fbcac6358b9bf65c9c32deddaf9402577bda964c:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjE2ZDFjNDFmMWI4NmU4M2I4MmJmODkzNzRmZGNlMjVlNjM2NzhiYzIyN2Y3NjgxMzQ3YWVlMmZlYmIwMmJkOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTQ5MGM1YjYwZDU5ZjM0YjMyNjVhNmQ4NjQ4MzBkNzk1OWU0MmI4NGJmNTBkZTUzNmU2NmYyYjNjZDAyOTc0ZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZWZiOThhMDNjY2ZhYTJkYjU4MWFhMzRlNmVjNTI5MTMzZGQxNTNmMTlkODFiN2FjOGJjNDZhMDAzODJiZjUyZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNGUzMzZkMjM0YzEzZWNkNzFjNzNhZGE4NGQ5NzE4NGEzZDU3ZmU2MGRhMjNmN2NhMDRkZTRiMjg1NmYxZmNlNiJ9"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_catalog_tests.rs#L222-L254",
@@ -2371,6 +2371,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-27T13:05:02.640Z"
+    "at": "2026-12-27T14:45:23.486Z"
   }
 }

@@ -5,7 +5,7 @@ description: "Codex-owned plugin setup, enabled skill selection, host skill root
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T13:18:32.810Z
+    at: 2026-12-27T14:32:40.869Z
 sources:
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs
@@ -21,8 +21,6 @@ sources:
     resource: repo://apps/decodex-client/src/startup.rs
   - id: openwiki-source-b612240c578d83d4a35efbc3
     resource: repo://apps/decodex-client/src/tabs/edits.rs
-  - id: openwiki-source-f580b10e16f1d25ebfea3bf8
-    resource: repo://automations/upstream/qualification.json
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-434b5ae919e8291800ff43f2
@@ -85,7 +83,7 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-3edc2f094826ee56ddec6b73
     resource: repo://crates/decodex-runtime/src/ragflow.rs
-generated: { by: "codex", at: "2026-12-27T13:18:32.810Z" }
+generated: { by: "codex", at: "2026-12-27T14:32:40.869Z" }
 ---
 
 # Native tools and connection ownership
@@ -108,7 +106,7 @@ If you did not expect the request, choose **Deny** and check the connection. If 
 
 A denial can prevent that server from using its saved sign-in. It leaves your Decodex accounts in place. Work tools use a separate local MCP connection. Keep the native OAuth defaults and use isolated test homes.
 
-**Conversation connections** requests status for the selected thread. The [qualification record](../../automations/upstream/qualification.json) distinguishes that request from a standalone status probe without a thread. The latter triggered a macOS authorization window. It does not establish that app startup or every conversation will request access.
+**Conversation connections** requests status for the selected thread. An [earlier probe without a thread](https://github.com/acg-box/decodex/blob/4fb0b819ac91be0bbffe4df6d157c481af3b05b4/automations/upstream/qualification.json#L349) triggered a macOS authorization window. That result applies only to the profile and request tested.
 
 For [next-message suggestions](../workflows/conversations-and-recovery.md#next-message-suggestions), request `disableMcp` on the native sample. The [reviewed implementation](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/app-server/src/thread_sample.rs#L250-L258) honors it only for Responses Lite with inherited `AdditionalTools`. Discard suggestions with tool calls. This option does not guarantee that no server starts.
 

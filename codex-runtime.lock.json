@@ -1,13 +1,13 @@
 {
-  "version": "0.181.0-alpha.23",
-  "tag": "rust-v0.181.0-alpha.23",
-  "upstreamCommit": "73adfb04db67c661281955624a338d24e60dd09a",
-  "sourceCommit": "2c3aa99b28a441c46d5ccff3deb0e794d7cef93b",
+  "version": "0.181.0-alpha.30",
+  "tag": "rust-v0.181.0-alpha.30",
+  "upstreamCommit": "ee870da581849471f939ae2f7ee3a6681c66bc34",
+  "sourceCommit": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
   "targets": {
     "aarch64-apple-darwin": {
-      "url": "https://github.com/openai/codex/releases/download/rust-v0.181.0-alpha.23/codex-provisioned-package-aarch64-apple-darwin.tar.gz",
-      "sha256": "05a203a730346a25578643bd3b5dba700d282dc690dfbe9c93d9eccbea4f2713",
-      "executableSha256": "2ab228c724c0f7479871af7313ad7f582f7e43526979938f2696d220be484e4b",
+      "url": "https://github.com/openai/codex/releases/download/rust-v0.181.0-alpha.30/codex-provisioned-package-aarch64-apple-darwin.tar.gz",
+      "sha256": "e74c0e8ed31862e6db8234ae4524c49aea2e29677937b416617c5ada7e5de370",
+      "executableSha256": "6c40747adbb4ececf77e79e20fa01c5d18989fa0622357f4595676883220223a",
       "schemaSha256": "55800a6e7ea9084140ba43531bdd78d9af02e16208b7a562e30444b141c268e5"
     }
   }

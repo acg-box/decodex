@@ -5,7 +5,7 @@ description: "Source, native fixture, signed desktop, installation and physical 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T13:05:02.640Z
+    at: 2026-12-27T14:45:23.486Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -39,8 +39,6 @@ sources:
     resource: repo://apps/decodex-client/src/work/keep/request.rs
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
     resource: repo://automations/upstream/prompts/maintainer.md
-  - id: openwiki-source-f580b10e16f1d25ebfea3bf8
-    resource: repo://automations/upstream/qualification.json
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
@@ -49,8 +47,6 @@ sources:
     resource: repo://automations/upstream/retained-evidence.json
   - id: openwiki-source-16e6e7418602542c69565bde
     resource: repo://Cargo.lock
-  - id: openwiki-source-f02ae41e2bd15dda85dc86b9
-    resource: repo://codex-runtime.lock.json
   - id: openwiki-source-091210eb4586f0ba4c9d751d
     resource: repo://crates/decodex-account-login/src/system_proxy.rs
   - id: openwiki-source-b1948e1beb6e361503aa2db1
@@ -313,7 +309,7 @@ sources:
     resource: repo://scripts/macos/test_decodex_app_stage.sh
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-27T12:54:31.874Z" }
+generated: { by: "codex", at: "2026-12-27T14:45:23.486Z" }
 ---
 
 # Upstream integration acceptance boundaries
@@ -362,11 +358,11 @@ Read the [component qualification](../../automations/upstream/qualification.json
 
 Check the release-only changes between the included main revision and the tag. The [package evidence](../../automations/upstream/qualification.json#retained_source_inclusion) records that comparison. An upstream method still needs verification on the installed CLI.
 
-Generate the schemas needed by the consumer with the selected executable. Compare native `model/list` with the official Stable CLI using the same account, provider and directory. Check visible models, reasoning levels, defaults and service tiers. The client sends the numeric version without the Alpha suffix. A version gap can change the available levels. See the [catalog evidence](../../automations/upstream/qualification.json#model_catalog).
+Generate the schemas needed by the consumer with the selected executable. Compare native `model/list` with the previous package and the official Stable CLI. Use the same account, provider and directory. Check visible models, reasoning levels, defaults and service tiers. The client sends the numeric version without the Alpha suffix. A version gap can change the available levels. See the [catalog evidence](../../automations/upstream/qualification.json#model_catalog).
 
 The selected stable schema exposes `thread/list.includedThreadIds` and `turn/start.clientUserMessageId`. Its experimental schema includes the `readStates` result, deferred item images and `thread/images/read`. The main timeline request has no `deferImages` field. Check the [read receipts](../../crates/decodex-runtime/src/account_launch/agent_process_native_read_state_tests.rs) and the [selected image](../../crates/decodex-runtime/src/account_launch/agent_process_native_tests.rs) after a cold restart. Neither read should start a model turn.
 
-Test [native quota reads](../../crates/decodex-runtime/src/account_launch/agent_process_native_quota_tests.rs) with a loopback provider and distinct counts in the summary and detail responses. Verify the [private sign-in home](../../crates/decodex-runtime/src/account_login_native_tests.rs) with an isolated temporary directory. These checks do not spend a credit or establish a live provider sign-in.
+Test [native quota reads](../../crates/decodex-runtime/src/account_launch/agent_process_native_quota_tests.rs) with a loopback provider and distinct counts in the summary and detail responses. The quota fixture disables `statsig_gates` to isolate the startup evaluation request. It rejects every method except GET. Verify the [private sign-in home](../../crates/decodex-runtime/src/account_login_native_tests.rs) with an isolated temporary directory. These checks do not spend a credit or establish a live provider sign-in. Check the named selectors in the qualification record to see which fixtures ran for a package.
 
 Before adopting a native write, check the effect of retries and redirects. The pinned queue can submit the next message after a turn stops for confirmation. The reset client can repeat a POST on HTTP 307 or 308. Keep [pending input](../architecture/chief-coordination.md#inbox-and-native-queues) and [redemption](../operations/reset-cards.md#ownership-and-safety) under their existing owners until these behaviors change.
 

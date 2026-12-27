@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:a228f4c40ef4e9a4ba3c9bc1c02e83b25f6354d526b31a46ae5824fadb2d48b4",
+  "pageVersion": "sha256:833837ca80f783148029a4e28844083bd684b669ca9a56a531dee872a28593ce",
   "claims": [
     {
       "id": "claim_f0c37462522f4442acd94d53819ef75c",
@@ -1193,24 +1193,24 @@
         {
           "resource": "repo://apps/decodex-client/src/settings/components.rs#L66-L75",
           "version": "repo-lines-v1:sha256:56cc60d3fc83c85b1743b09449ab297437b18e3a008c00b66baad0e753e7fdfc:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM1ZjdjNmRiYTFhMTE1ODE4YmYwNTQzNjM1ZTZjYTEwZjBiNjZmNDg3Zjc2MWMzOTY4Y2RiZDIzNjYxNjAwYTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFiZTNmNWZiZjdhNzdhNmRjZDkxZmIxNDE2OTA3YTcyNzU0NDQyYWMwNmY2Y2ZhOTQxYTdkNzE0NjA0YzAwZjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJiYjY2ZDQxMmMxZjZhYzBjMWU1ZmY5M2ExZTQ5NDVmNTZmZGFhOTgxZTYzOTg0OWQ1MDhjY2Q3ODU5MDg3NDMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU3MTFhNmY2MWMxNzUwOWQyOTZiYWIyM2RjY2E2NDYwZjFmNzk3MDJmOTYxNzkyM2E4ZTA1MmFmMjQ2ZDg1MjYifQ"
-        },
-        {
-          "resource": "repo://codex-runtime.lock.json#L1-L14",
-          "version": "repo-lines-v1:sha256:b542335f0f94fdf6b60d07cdae9ba91f272d31888e9582a89e0492efc9f9347f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE2ZmIwOGZkYTFhY2I5NTdiNjExNmJkMzc4MTFhMWZlNDFhMDE2MTFjMDYzMWVkYmY3ODZkNjg4OWEyN2E1NWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         }
       ]
     },
     {
       "id": "claim_fd72f9d6ac9f4fdfaf0cc78fff4e39cc",
-      "statement": "Compare the daily and Stable model catalogs on the same account and provider. Reasoning efforts can differ between models.",
+      "statement": "When the catalog or version changes, compare the daily model catalog, efforts and tiers with the previous package and Stable on the same account and provider.",
       "evidence": [
         {
           "resource": "repo://AGENTS.md#L116-L120",
           "version": "repo-lines-v1:sha256:a3d37c7004036b94d1831203e06db24eff43ed4da77756ec213d9f54a1fd90cf:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTk2NzY0NDdjNmY0NTM2NTFhYmYwZTI0OTIwNjY5ZWM5ZTc1MjA4OGNiZWNhZDNhZDMyMzQ1M2M4N2I5OTc4NyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTIwZWNkY2ZkNmVmNDk2ODFjYzk5NzRmNGYyYzAwNjU4Mjg3NjUyMGRiNWUyNzlmMDhmNDYyNzdkYzg2NWIzNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzYzZjUxYjhjMmYxYTRhOTBiNTUyZTMxMDY1NDUyZjVmNjIyNjdjYWFlZDU0YjQwY2NlMDAyZjRiMjcxYTMxYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmY3OWQwY2NkY2ExYjQxYTliM2FiODNhY2I3MTQ3YzRhOTI2OGFiZTJhMzAxNjc5ZjNhN2Q0ZDc0NmZmYmQwNSJ9"
         },
         {
-          "resource": "repo://automations/upstream/qualification.json#L303-L310",
-          "version": "repo-lines-v1:sha256:74a77a359298354f690012451fbb98f439377b71d9496f21aa4a9478db914d47:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNGI4YjA3OTVjNDVjNzVkODU2ZWI4OTY0YTY1MjU4NTY1N2EzNGVlY2NlM2RmMGUwYjViZGNiNDgzYmNiZjAyZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGQ1Y2QyZmI0ZjNkZjg4NDUxNTI1NWIzOTUyM2YyZjhiNTQ3MmJlZWE5ZjU2NmZmY2EyMDRkYjgwMjU2MTA0MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTE3ZDdjYzRjYjMyMDY4MmFjYTBmYjJkZTRjMGYzY2JiYTE4NjcyODJlMDcwYjViZTNiYzY3N2I4ZjMyOTMwZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzIxNmU5ZjI5NWZhMDNmOGY3N2IxMDJiYzY1YjJmNmE5N2E3NzVlNTAzZDY1MmYzMTA5MjZmNzIzOThjMjdlNiJ9"
+          "resource": "repo://automations/upstream/prompts/maintainer.md#L57-L59",
+          "version": "repo-lines-v1:sha256:98f1ef932bb4fb7828fd6df2fbcac6358b9bf65c9c32deddaf9402577bda964c:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjE2ZDFjNDFmMWI4NmU4M2I4MmJmODkzNzRmZGNlMjVlNjM2NzhiYzIyN2Y3NjgxMzQ3YWVlMmZlYmIwMmJkOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTQ5MGM1YjYwZDU5ZjM0YjMyNjVhNmQ4NjQ4MzBkNzk1OWU0MmI4NGJmNTBkZTUzNmU2NmYyYjNjZDAyOTc0ZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZWZiOThhMDNjY2ZhYTJkYjU4MWFhMzRlNmVjNTI5MTMzZGQxNTNmMTlkODFiN2FjOGJjNDZhMDAzODJiZjUyZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNGUzMzZkMjM0YzEzZWNkNzFjNzNhZGE4NGQ5NzE4NGEzZDU3ZmU2MGRhMjNmN2NhMDRkZTRiMjg1NmYxZmNlNiJ9"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent_capabilities.rs#L153-L170",
+          "version": "repo-lines-v1:sha256:e982f0234744b26c5ffe672f115c648d2ca09732f600cc1f55801900c4e4e016:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM4N2IzNzkyOWM5YzAwMjE4Mjg1MjBjZGQzYWFjYmQ1NWIyYTBkYzFlZWFiODRmOWNmNmI0MDkxNjk0YmFhYmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVlYjY5NDJiZWNlYzAxZGY4NThiNzJkNjhmZGNlMmI1NzVhNGRhNDc2NmM4MTdkZDc5MWUzZWQzOTY3ZjM2NWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM5N2NmNWVkYzhlMzhkMTFhYzZjZjlmZDM3ZGE3MDE2NzU2NDgzMTIxNDBlZGVlMDAyYjliMDViMDA4YjA2Y2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI0MDkzY2FkMTI5OTRmYTZkZjU5NzI2N2JmMGU5MzBjNGViODI1YmQ5OTkyOWE4NWJmNWQ0ZmU0ZmE1ZWMyMzEifQ"
         }
       ]
     },
@@ -1235,6 +1235,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-27T13:18:32.810Z"
+    "at": "2026-12-27T14:32:40.869Z"
   }
 }
