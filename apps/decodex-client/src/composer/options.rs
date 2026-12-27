@@ -17,7 +17,7 @@ use decodex_protocol::{
 use nsh_core::prelude::{
 	AccessibilityRole, Accessible, FluentBuilder, Interactive, IntoElement, Memo, ParentElement,
 	Signal, Stored, Styled, View, computed, dynamic, effect, font_scale, measure_text, px, rgb,
-	rgba, scroll, signal, spawn, stored, text, timer, view, when, window,
+	rgba, scroll, signal, spawn, stored, text, timer, view, window,
 };
 
 use super::{
@@ -775,12 +775,30 @@ fn displayed_effort(client: Client) -> Option<String> {
 		.map(effort_label)
 }
 
+fn effective_speed(client: Client) -> Option<ServiceTier> {
+	let model = selected_model(client)?;
+	Some(model.effective_service_tier(&speed(client)))
+}
+
 fn model_button_label(client: Client) -> String {
-	let name = model_label(client);
-	match displayed_effort(client) {
-		Some(level) => format!("Model and reasoning: {name}, {level}"),
-		None => format!("Model and reasoning: {name}"),
+	let mut label = format!("Model and reasoning: {}", model_label(client));
+	if let Some(level) = displayed_effort(client) {
+		label.push_str(&format!(", {level}"));
 	}
+	if let Some(tier) = effective_speed(client).filter(|_| speed_available(client)) {
+		label.push_str(&format!(", {} speed", speed_label(tier.as_str())));
+	}
+	label
+}
+
+fn acceleration(client: Client) -> Option<(&'static str, Option<&'static str>)> {
+	let tier = effective_speed(client)?;
+	let symbol = match tier.as_str() {
+		"priority" => "fast",
+		"ultrafast" => "ultrafast",
+		_ => return None,
+	};
+	Some((symbol, speed::multiplier(client, &tier).filter(|rate| *rate != "1×")))
 }
 
 pub(super) fn model_width(client: Client) -> f32 {
@@ -788,73 +806,96 @@ pub(super) fn model_width(client: Client) -> f32 {
 	let name = measure_text(&font, &model_label(client)).0.ceil().min(180.);
 	let effort =
 		displayed_effort(client).map_or(0., |level| 6. + measure_text(&font, &level).0.ceil());
-	(2. * GAP + name + effort).clamp(CONTROL, 220.)
+	let speed = acceleration(client).map_or(0., |(_, rate)| {
+		6. + 14. + rate.map_or(0., |text| 2. + measure_text(&font, text).0.ceil())
+	});
+	(2. * GAP + name + effort).clamp(CONTROL, 220.) + speed
 }
 
-// Only cycle the familiar acceleration tiers. Other provider choices keep their names.
-fn next_speed(model: &AgentModelDto, current: &ServiceTier) -> Option<ServiceTier> {
-	let tier = |id: &str| model.service_tiers.iter().find(|tier| tier.id.as_str() == id);
-	let fast = tier("priority");
-	let ultra = tier("ultrafast");
-	if fast.is_none() && ultra.is_none() {
-		return None;
-	}
-	Some(
-		match current.as_str() {
-			"priority" => ultra,
-			"ultrafast" => None,
-			_ => fast.or(ultra),
+// Use the same order for keyboard cycling and the segmented control.
+fn speed_choices(model: &AgentModelDto) -> Vec<ServiceTier> {
+	let mut tiers = vec![ServiceTier::standard()];
+	for tier in &model.service_tiers {
+		if !tiers.contains(&tier.id) {
+			tiers.push(tier.id.clone());
 		}
-		.map_or_else(ServiceTier::standard, |tier| tier.id.clone()),
-	)
+	}
+	if tiers.iter().all(|id| matches!(id.as_str(), "default" | "priority" | "ultrafast")) {
+		tiers[1..].sort_by_key(|id| id.as_str() == "ultrafast");
+	}
+	tiers
 }
 
-pub(super) fn speed_available(client: Client) -> bool {
-	selected_model(client)
-		.is_some_and(|model| next_speed(&model, &ServiceTier::standard()).is_some())
+fn visible_efforts(
+	supported: Vec<ConversationReasoningEffort>,
+) -> Vec<ConversationReasoningEffort> {
+	let visible = crate::settings::reasoning::visible(supported.clone());
+	// A disjoint preference must not hide every native choice or rewrite the saved list.
+	if visible.is_empty() { supported } else { visible }
 }
 
-pub(super) fn speed_button(client: Client, available: Memo<bool>) -> impl IntoElement {
-	when(
-		move || available.get(),
-		move || {
-			let current = computed(move || {
-				let requested = speed(client);
-				selected_model(client)
-					.map_or(requested.clone(), |model| model.effective_service_tier(&requested))
-			});
-			let next = move || next_speed(&selected_model(client)?, &current.get());
-			let label = move || {
-				let now = current.get();
-				let mut label = format!("{} speed", speed_label(now.as_str()));
-				if let Some(next) = next() {
-					label.push_str(&format!(". Switch to {}", speed_label(next.as_str())));
-					if next != ServiceTier::standard()
-						&& let Some(rate) = speed::usage_hint(client, &next)
-					{
-						label.push_str(&format!(" ({rate})"));
-					}
-				}
-				label
-			};
-			button("Speed")
-				.test_id("composer-speed")
-				.size(px(CONTROL))
-				.flex_none()
-				.label(label)
-				.tooltip(super::hint(label))
-				.on_press(move || {
-					if let Some(tier) = next() {
-						client.composer.execution.update(|choice| choice.service_tier = Some(tier));
-					}
-				})
-				.child(dynamic(move || match current.get().as_str() {
-					"ultrafast" => icon("ultrafast", 16., accent),
-					"priority" => icon("fast", 16., accent),
-					_ => icon("fast", 16., muted),
-				}))
-		},
-	)
+fn next_choice<T: PartialEq + Clone>(choices: &[T], current: Option<&T>) -> Option<T> {
+	let index = choices
+		.iter()
+		.position(|item| Some(item) == current)
+		.map_or(0, |i| (i + 1) % choices.len());
+	choices.get(index).filter(|item| Some(*item) != current).cloned()
+}
+
+fn next_speed(model: &AgentModelDto, current: &ServiceTier) -> Option<ServiceTier> {
+	next_choice(&speed_choices(model), Some(&model.effective_service_tier(current)))
+}
+
+fn speed_available(client: Client) -> bool {
+	selected_model(client).is_some_and(|model| {
+		model.service_tiers.iter().any(|tier| tier.id != ServiceTier::standard())
+	})
+}
+
+fn choose_effort(client: Client, level: ConversationReasoningEffort) {
+	client.composer.execution.update(|draft| draft.reasoning_effort = Some(level));
+}
+
+fn cycle_reasoning(client: Client) {
+	let Some(model) = selected_model(client) else { return };
+	if model.efforts.len() > 1
+		&& let Some(level) = next_choice(&visible_efforts(model.efforts), effort(client).as_ref())
+	{
+		choose_effort(client, level);
+	}
+}
+
+fn cycle_speed(client: Client) {
+	if let Some(model) = selected_model(client)
+		&& let Some(tier) = next_speed(&model, &speed(client))
+	{
+		client.composer.execution.update(|draft| draft.service_tier = Some(tier));
+	}
+}
+
+fn model_shortcuts(client: Client, menu: Option<Menu>) {
+	use crate::settings::{CYCLE_REASONING, CYCLE_SPEED, shortcut};
+	use nsh_core::{
+		keymap::When,
+		prelude::{KeyOptions, on_key_with},
+	};
+	let state = client.composer;
+	effect(move || {
+		if client.section.get() != crate::Section::Chat
+			|| client.search.get()
+			|| client.browser.is_browsing()
+			|| client.browser.reading()
+			|| state.composing.get()
+			|| state.menu.get() != menu
+		{
+			return;
+		}
+		// Option also produces text on macOS. Only override text input in the composer.
+		let when = if state.focused.get() { When::Always } else { When::NotEditing };
+		let options = KeyOptions { when, ..Default::default() };
+		on_key_with(&shortcut(CYCLE_REASONING), options, move |_| cycle_reasoning(client));
+		on_key_with(&shortcut(CYCLE_SPEED), options, move |_| cycle_speed(client));
+	});
 }
 
 pub(super) fn model_button(
@@ -863,12 +904,13 @@ pub(super) fn model_button(
 	label_width: Memo<f32>,
 	diameter: Signal<f32>,
 ) -> impl IntoElement {
+	model_shortcuts(client, None);
 	let width = crate::motion::extent(
 		move || if compact.get() { CONTROL } else { label_width.get() },
 		super::TRANSITION,
 	);
 	let available = move || !client.composer.options.catalog.get().models.is_empty();
-	let trigger = button("Model and reasoning for the next turn")
+	let trigger = button("Model, reasoning and speed for the next turn")
 		.test_id("composer-model")
 		.h(move || px(diameter.get()))
 		.min_w(px(CONTROL))
@@ -880,8 +922,12 @@ pub(super) fn model_button(
 		.opacity(move || if available() { 1.0f32 } else { 0.72f32 })
 		.label(move || model_button_label(client))
 		.child(dynamic(move || {
+			let speed = acceleration(client);
 			if compact.get() {
-				return icon("settings", 16., muted);
+				return speed.map_or_else(
+					|| icon("settings", 16., muted),
+					|(symbol, _)| icon(symbol, 16., accent),
+				);
 			}
 			let name = model_label(client);
 			view()
@@ -902,6 +948,18 @@ pub(super) fn model_button(
 						.ml(px(4.))
 						.text_size(px(12.5))
 						.text_color(|| rgb(muted()))
+				}))
+				.children(speed.map(|(symbol, rate)| {
+					view()
+						.flex_row()
+						.items_center()
+						.flex_none()
+						.gap(px(2.))
+						.ml(px(4.))
+						.child(icon(symbol, 14., accent))
+						.children(rate.map(|value| {
+							text(value).text_size(px(12.5)).text_color(|| rgb(accent()))
+						}))
 				}))
 				.into_element()
 		}));
@@ -933,6 +991,8 @@ pub(super) fn model_menu(
 }
 
 fn model_choices(client: Client, initial: nsh_core::prelude::ElementRef) -> impl IntoElement {
+	// NSH can host the menu in a separate key window.
+	model_shortcuts(client, Some(Menu::Model));
 	let levels =
 		computed(move || selected_model(client).map(|model| model.efforts).unwrap_or_default());
 	let models = computed(move || client.composer.options.catalog.get().models.clone());
@@ -940,9 +1000,24 @@ fn model_choices(client: Client, initial: nsh_core::prelude::ElementRef) -> impl
 		let current = model(client)?;
 		models.with(|items| items.iter().position(|item| item.model == current))
 	});
+	let speed_model = computed(move || selected_model(client));
+	let named = computed(move || {
+		speed_model.with(|model| {
+			model.as_ref().is_some_and(|model| {
+				let other = |tier: &ServiceTier| {
+					!matches!(tier.as_str(), "default" | "priority" | "ultrafast")
+				};
+				model.service_tiers.iter().any(|entry| other(&entry.id))
+					|| other(&model.effective_service_tier(&speed(client)))
+			})
+		})
+	});
 	let model_list = scroll()
 		// Keep the reasoning control within reach on short windows.
-		.max_h(move || px((window().height.0 - 218.).clamp(88., 296.)))
+		.max_h(move || {
+			px((window().height.0 - if speed_available(client) { 277. } else { 218. })
+				.clamp(88., 296.))
+		})
 		.child(dynamic(move || {
 			let models = models.get();
 			// Keep the focused row mounted when its checkmark moves.
@@ -977,20 +1052,18 @@ fn model_choices(client: Client, initial: nsh_core::prelude::ElementRef) -> impl
 				if supported.len() < 2 {
 					return None;
 				}
-				let visible = crate::settings::reasoning::visible(supported.clone());
-				// A disjoint preference must not hide every native choice or rewrite the saved
-				// list.
-				Some(reasoning(client, if visible.is_empty() { supported } else { visible }))
+				Some(reasoning(client, visible_efforts(supported)))
 			}))
 			.child(dynamic(move || {
-				let model = selected_model(client)?;
-				let requested = speed(client);
-				let effective = model.effective_service_tier(&requested);
+				if named.get() {
+					return None;
+				}
+				speed::choices(client, &speed_model.get()?)
+			}))
+			.child(dynamic(move || {
+				let model = speed_model.get()?;
 				let manual = manual_speed(client);
-				let named =
-					model.service_tiers.iter().any(|entry| {
-						!matches!(entry.id.as_str(), "default" | "priority" | "ultrafast")
-					}) || !matches!(effective.as_str(), "default" | "priority" | "ultrafast");
+				let named = named.get();
 				if manual.is_none() && !named {
 					return None;
 				}
@@ -998,6 +1071,7 @@ fn model_choices(client: Client, initial: nsh_core::prelude::ElementRef) -> impl
 					view()
 						.child(separator())
 						.when(named, |group| {
+							let effective = model.effective_service_tier(&speed(client));
 							let option = |label: String, tier: ServiceTier| {
 								row(label, tier == effective, move || {
 									client
@@ -1056,91 +1130,121 @@ fn fallback_notice(client: Client) -> Option<View> {
 	)
 }
 
-fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
-	use nsh_base::SliderValue;
-	use nsh_core::prelude::{ComponentBuilder, component_ref, set_timeout};
-	let current = computed(move || effort(client));
-	let label =
-		move || current.get().as_ref().map(effort_label).unwrap_or_else(|| "Default".into());
-	// Wait once on entry. Keep the preview inside the heading so it cannot cover a model
-	// or the composer. The slider's accessible value always describes the actual selection.
-	let hovered = signal(None::<usize>);
-	let inside = computed(move || hovered.get().is_some());
-	let ready = signal(false);
-	effect(move || {
-		if inside.get() {
-			set_timeout(crate::motion::HOVER_DELAY, move || ready.set(true));
-		} else {
-			ready.set(false);
-		}
-	});
-	let preview = computed(move || if ready.get() { hovered.get() } else { None });
-	let names = levels.iter().map(effort_label).collect::<Vec<_>>();
-	let stops = named_stops(&names).then(|| names.clone());
-	let named = stops.is_some();
-	let active = computed({
-		let levels = levels.clone();
-		move || current.with(|value| value.as_ref().is_some_and(|level| levels.contains(level)))
-	});
-	let caption = move || {
-		let selected = label();
-		match preview.get().and_then(|index| names.get(index)) {
-			Some(next) if next != &selected => format!("{selected} → {next}"),
-			_ if named && active.get() => String::new(),
-			_ => selected,
-		}
-	};
-	let choose = move |level: &ConversationReasoningEffort| {
-		client.composer.execution.update(|choice| choice.reasoning_effort = Some(level.clone()));
-	};
-	let group = view().child(separator()).child(
+fn option_group(title: &'static str, value: impl Fn() -> String + 'static) -> View {
+	view().child(separator()).child(
 		view()
 			.flex_row()
 			.items_center()
 			.justify_between()
 			.px(px(8.))
 			.h(px(22.))
-			.child(text("Reasoning").text_size(px(12.)).text_color(|| rgb(muted())).flex_none())
-			.child(text(caption).text_size(px(12.)).text_color(|| rgb(ink())).truncate()),
-	);
+			.child(text(title).text_size(px(12.)).text_color(|| rgb(muted())).flex_none())
+			.child(text(value).text_size(px(12.)).text_color(|| rgb(ink())).truncate()),
+	)
+}
+
+fn stop_preview(hovered: Signal<Option<usize>>) -> Memo<Option<usize>> {
+	// Wait once on entry. Keep the preview inside the heading so it cannot cover a model
+	// or the composer. The slider's accessible value always describes the actual selection.
+	let inside = computed(move || hovered.get().is_some());
+	let ready = signal(false);
+	effect(move || {
+		if inside.get() {
+			nsh_core::prelude::set_timeout(crate::motion::HOVER_DELAY, move || ready.set(true));
+		} else {
+			ready.set(false);
+		}
+	});
+	computed(move || if ready.get() { hovered.get() } else { None })
+}
+
+fn reasoning_choices(client: Client, levels: &[ConversationReasoningEffort]) -> View {
+	view().flex_row().flex_wrap().gap(px(4.)).px(px(4.)).children(levels.iter().cloned().map(
+		|level| {
+			let name = effort_label(&level);
+			button(format!("Use {name} reasoning"))
+				.px(px(6.))
+				.h(px(26.))
+				.child(text(name).text_size(px(12.)).text_color(|| rgb(accent())))
+				.on_press(move || choose_effort(client, level.clone()))
+		},
+	))
+}
+
+fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
+	use nsh_base::SliderValue;
+	use nsh_core::{
+		TouchEvent, TouchPhase,
+		element::{LayoutCurve, LayoutTransition},
+		prelude::{ComponentBuilder, component_ref, element_ref},
+	};
+	let current = computed(move || effort(client));
+	let label =
+		move || current.get().as_ref().map(effort_label).unwrap_or_else(|| "Default".into());
+	let hovered = signal(None::<usize>);
+	let preview = stop_preview(hovered);
+	let names = levels.iter().map(effort_label).collect::<Vec<_>>();
+	let drag_stop = signal(None::<usize>);
+	let active = computed({
+		let levels = levels.clone();
+		move || current.with(|value| value.as_ref().is_some_and(|level| levels.contains(level)))
+	});
+	let caption = move || {
+		if let Some(name) = drag_stop.get().and_then(|i| names.get(i)) {
+			return name.clone();
+		}
+		let selected = label();
+		match preview.get().and_then(|index| names.get(index)) {
+			Some(next) if next != &selected => format!("{selected} → {next}"),
+			_ => selected,
+		}
+	};
+	let group = option_group("Reasoning", caption);
 
 	// Never turn a display preference into an override for an existing conversation.
 	// When its current level is hidden there is no truthful position for the thumb.
 	group.child(dynamic(move || {
 		if !active.get() || levels.len() == 1 {
-			return view().flex_row().flex_wrap().gap(px(4.)).px(px(4.)).when(
-				!active.get(),
-				|row| {
-					row.children(levels.iter().cloned().map(|level| {
-						let name = effort_label(&level);
-						button(format!("Use {name} reasoning"))
-							.px(px(6.))
-							.h(px(26.))
-							.child(text(name).text_size(px(12.)).text_color(|| rgb(accent())))
-							.on_press(move || choose(&level))
-					}))
-				},
-			);
+			return if active.get() { view() } else { reasoning_choices(client, &levels) };
 		}
-		let values = levels.clone();
-		let choices = levels.clone();
+		let choices = stored(levels.clone());
 		let count = levels.len();
 		let position = computed(move || {
 			current.with(|value| {
-				values.iter().position(|level| Some(level) == value.as_ref()).unwrap_or(0)
+				choices.with(|levels| levels.iter().position(|level| Some(level) == value.as_ref()).unwrap_or(0))
 			})
 		});
 		let slider = component_ref::<nsh_base::Slider>();
-		let height = if named { 40 } else { 32 };
+		let track = element_ref();
+		let phase = signal(TouchPhase::End);
+		let glide = move |ms| {
+			if !crate::settings::reduced_motion() {
+				track.animate_layout(LayoutTransition::new(LayoutCurve::EaseOut, ms));
+			}
+		};
+		// A shortcut can move the controlled value without sending a slider event.
+		let previous = stored(position.get_untracked());
+		effect(move || {
+			let index = position.get();
+			if previous.replace(index) != index && drag_stop.get_untracked().is_none() {
+				hovered.set(None);
+				glide(160.);
+			}
+		});
+		let select = move |index: usize| {
+			if index != position.get_untracked() {
+				choices.with(|levels| choose_effort(client, levels[index].clone()));
+			}
+		};
 		let control = nsh_base::slider()
-			.track_class(format!("h-[{height}px] px-[{SLIDER_INSET}px] pt-[10px] cursor-pointer"))
+			.track_class(format!("h-[34px] px-[{SLIDER_INSET}px] pt-[10px] cursor-pointer"))
 			.indicator_class("h-[6px] rounded-full")
 			.indicator_style(|s| s.bg(|| rgb(ink()).alpha(0.18)))
 			.range_class("rounded-full")
 			.range_style(|s| s.bg(|| rgb(accent())))
-			.thumb_class("size-[18px] rounded-full bg-white shadow-sm focus-visible:ring-2")
+			.thumb_class("size-[18px] rounded-full bg-white shadow-sm focus-visible:ring-2 hover:scale-105 data-dragging:scale-110")
 			.thumb_style(|s| {
-				s.ring_color(|| rgb(accent()))
+				s.transition_transform().duration(super::motion_ms).ease_out().ring_color(|| rgb(accent()))
 					.inset_ring(px(0.5))
 					.inset_ring_color(rgba(0x00000022))
 			})
@@ -1148,41 +1252,46 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 			.accessibility_label(move || Some(format!("Reasoning: {}", label()).into()))
 			.min(0.)
 			.max((count - 1) as f64)
-			.step(1.)
+			// NSH moves the thumb and fill together at pointer resolution during a drag.
+			// A track press, an arrow key and an accessibility step still move by whole levels.
+			.step(move || if matches!(phase.get(), TouchPhase::Start | TouchPhase::Move) { 0. } else { 1. })
 			.value(move || SliderValue::Single(position.get() as f64))
 			.on_change(move |next: &SliderValue| {
 				hovered.set(None);
-				if let Some(level) = choices.get(next.start() as usize) {
-					choose(level);
+				let stop = next.start().round() as usize;
+				match phase.get_untracked() {
+					TouchPhase::Start => {
+						glide(160.);
+						drag_stop.set(Some(stop));
+					}
+					TouchPhase::Move => drag_stop.set(Some(stop)),
+					_ => select(stop),
 				}
 			})
-			.on_change_end(move |_: &SliderValue| {
+			.on_change_end(move |next: &SliderValue| {
+				if drag_stop.get_untracked().is_some() {
+					// NSH releases its pending thumb after processing the controlled value.
+					// Animate the same commit rather than an earlier, stationary frame.
+					if next.start().fract() != 0. {
+						nsh_core::element::after_answer(move || glide(120.));
+					}
+					let stop = next.start().round() as usize;
+					previous.replace(stop);
+					select(stop);
+					drag_stop.set(None);
+				}
 				if let Some(api) = slider.api::<nsh_base::SliderApi>() {
 					api.focus(None);
 				}
 			});
-		view().px(px(5.)).pb(px(4.)).child(reasoning_track(
-			control,
-			count,
-			stops.clone(),
-			position,
-			hovered,
-			preview,
-		))
+		let marked = computed(move || drag_stop.get().or(preview.get()).unwrap_or_else(|| position.get()));
+		view().px(px(5.)).pb(px(4.)).child(
+			reasoning_track(control, track, count, marked, hovered)
+				.on_touch(move |event: &TouchEvent| {
+					phase.set(event.phase);
+				})
+		)
 	}))
-}
-
-// Keep each name inside its own hit area. Long or unfamiliar names still get a full preview.
-fn named_stops(names: &[String]) -> bool {
-	if !(2..=3).contains(&names.len()) {
-		return false;
-	}
-	// The track has 6 pt of menu padding and 5 pt of its own on each side.
-	let width = Menu::Model.width() - 2. * (6. + 5.);
-	let step = (width - 2. * SLIDER_INSET) / (names.len() - 1) as f32;
-	let limit = SLIDER_INSET + step / 2. - 3.;
-	let font = format!("{}px {}", 11. * font_scale(), crate::settings::font_family());
-	names.iter().all(|name| measure_text(&font, name).0 <= limit)
 }
 
 // The thumb clears the menu edges and the tick row stays below its shadow.
@@ -1201,14 +1310,12 @@ fn reasoning_stop(x: f32, width: f32, count: usize, rtl: bool) -> Option<usize> 
 
 fn reasoning_track(
 	control: nsh_base::SliderElement,
+	track: nsh_core::prelude::ElementRef,
 	count: usize,
-	stops: Option<Vec<String>>,
-	position: Memo<usize>,
+	marked: Memo<usize>,
 	hovered: Signal<Option<usize>>,
-	preview: Memo<Option<usize>>,
 ) -> View {
-	use nsh_core::prelude::{Bounds, Element, MouseEvent, PointerEvents, Points, element_ref};
-	let track = element_ref();
+	use nsh_core::prelude::{Bounds, Element, MouseEvent, PointerEvents, Points};
 	let rtl = track.layout_rtl();
 	let width = stored(0.);
 	let pointer = move |event: &MouseEvent| {
@@ -1219,49 +1326,26 @@ fn reasoning_track(
 			reasoning_stop(event.position.x.0, width.get(), count, rtl)
 		});
 	};
-	let marks = view().absolute().flex_row().pointer_events(PointerEvents::None);
-	// Labels share the native slider's hit target, including drag and keyboard behavior.
-	let marks = if let Some(stops) = stops {
-		marks.left(px(3.)).right(px(3.)).top(px(24.)).children(stops.into_iter().enumerate().map(
-			|(index, name)| {
-				view()
-					.flex_row()
-					.flex_1()
-					.when(index == count - 1, |v| v.justify_end())
-					.when(index > 0 && index < count - 1, |v| v.justify_center())
-					.child(
-						text(name)
-							.number_of_lines(1)
-							.text_size(px(11.))
-							.line_height(px(14.))
-							.text_color(move || {
-								if index == position.get() {
-									rgb(accent())
-								} else if preview.get() == Some(index) {
-									rgb(ink())
-								} else {
-									rgb(muted())
-								}
-							}),
-					)
-			},
-		))
-	} else {
-		marks
-			.left(px(SLIDER_INSET - 1.))
-			.right(px(SLIDER_INSET - 1.))
-			.top(px(25.))
-			.justify_between()
-			.children((0..count).map(|index| {
-				view().w(px(2.)).h(px(4.)).rounded(px(1.)).bg(move || {
-					if index == position.get() || preview.get() == Some(index) {
-						rgb(accent())
-					} else {
-						rgb(ink()).alpha(0.32)
-					}
-				})
-			}))
-	};
+	let marks = view()
+		.absolute()
+		.flex_row()
+		.pointer_events(PointerEvents::None)
+		.left(px(SLIDER_INSET - 1.))
+		.right(px(SLIDER_INSET - 1.))
+		.top(px(26.))
+		.justify_between()
+		.children((0..count).map(|index| {
+			let active = move || index == marked.get();
+			view()
+				.w(px(2.))
+				.h(px(4.))
+				.rounded(px(1.))
+				.transition_all()
+				.duration(super::motion_ms)
+				.ease_out()
+				.scale_y(move || if active() { 1.4f32 } else { 1. })
+				.bg(move || if active() { rgb(accent()) } else { rgb(ink()).alpha(0.32) })
+		}));
 	view()
 		.element_ref(&track)
 		.relative()
@@ -1614,24 +1698,99 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn short_reasoning_scales_name_each_stop_without_repeating_the_selection() {
-		use nsh_core::MountItem;
+	async fn drag_follows_the_pointer_between_levels_and_only_snaps_on_release() {
+		use nsh_core::{
+			MountItem, PointerType, ROOT_ID, TouchEvent, TouchPhase, TouchPoint, prelude::*,
+		};
 		let mut core = picker();
-		let mut names = core
-			.commit()
-			.unwrap()
-			.items
-			.into_iter()
-			.filter_map(|item| match item {
-				MountItem::Text { text, .. }
-					if matches!(text.text.as_ref(), "Medium" | "Extra High" | "Persistent") =>
-					Some(text.text.to_string()),
+		let items = core.commit().unwrap().items;
+		let parent = |node| {
+			items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::Insert { parent, child, .. } if *child == node => Some(*parent),
+					_ => None,
+				})
+				.unwrap()
+		};
+		let thumb = items
+			.iter()
+			.find_map(|item| match item {
+				MountItem::ViewProps { id, props }
+					if props.accessibility.label.as_deref() == Some("Reasoning: Medium") =>
+					Some(*id),
 				_ => None,
 			})
-			.collect::<Vec<_>>();
-		// Mount updates are not emitted in visual order.
-		names.sort();
-		assert_eq!(names, ["Extra High", "Medium", "Persistent"]);
+			.expect("native slider thumb");
+		let rail = parent(thumb);
+		let track = parent(rail);
+		let outer = items
+			.iter()
+			.find_map(|item| match item {
+				MountItem::Frame { id, .. } if core.listens(*id, EventKind::MouseMove) => Some(*id),
+				_ => None,
+			})
+			.expect("slider wrapper");
+		let mut span = 0.;
+		for item in items {
+			if let MountItem::Frame { id, frame } = item {
+				if id == rail {
+					span = frame.size.width.0;
+				}
+				core.component_event(id, EventKind::Layout, &EventPayload::Layout(frame));
+			}
+		}
+		assert!(span > 0.);
+		let mut pointer = |phase, fraction, timestamp| {
+			let location = point(px(super::SLIDER_INSET + span * fraction), px(13.));
+			let event = TouchEvent {
+				phase,
+				timestamp,
+				activated: None,
+				modifiers: Default::default(),
+				points: vec![TouchPoint {
+					id: 1,
+					target: track,
+					path: if phase == TouchPhase::Start { vec![track, outer] } else { vec![] },
+					page: location,
+					location,
+					changed: true,
+					pointer_type: PointerType::Touch,
+					pressure: 0.5,
+					tilt_x: 0.,
+					tilt_y: 0.,
+					coalesced: vec![],
+					eraser: false,
+					barrel: false,
+				}],
+			};
+			core.component_event(ROOT_ID, EventKind::Touch, &EventPayload::Touch(Box::new(event)));
+			let mut frames = Vec::new();
+			let mut animated = false;
+			for _ in 0..3 {
+				core.run_component_tasks();
+				core.take_events(&mut Vec::new());
+				let Some(batch) = core.commit() else { break };
+				for item in batch.items {
+					match item {
+						MountItem::Frame { id, frame } if id == thumb =>
+							frames.push(frame.origin.x.0 / span),
+						MountItem::LayoutAnimation(_) => animated = true,
+						_ => {},
+					}
+				}
+			}
+			(frames, animated)
+		};
+		pointer(TouchPhase::Start, 0., 0.);
+		let (motion, _) = pointer(TouchPhase::Move, 0.33, 16.);
+		assert!(motion.iter().any(|x| (x - 0.33).abs() < 0.01), "motion: {motion:?}");
+		let (snap, animated) = pointer(TouchPhase::End, 0.33, 32.);
+		assert!(snap.iter().any(|x| (x - 0.5).abs() < 0.01), "snap: {snap:?}");
+		assert!(animated, "snap should animate");
+		let (tap, animated) = pointer(TouchPhase::Start, 1., 64.);
+		assert!(tap.iter().any(|x| (x - 1.).abs() < 0.01) && animated, "tap: {tap:?}");
+		pointer(TouchPhase::End, 1., 80.);
 	}
 
 	#[tokio::test]
@@ -1641,14 +1800,6 @@ mod tests {
 		let _scope = clock.enter();
 		let mut core = picker();
 		let items = core.commit().unwrap().items;
-		// A color change on a stop also emits a text patch. Only collect content changes.
-		let mut content = items
-			.iter()
-			.filter_map(|item| match item {
-				MountItem::Text { id, text, .. } => Some((*id, text.text.clone())),
-				_ => None,
-			})
-			.collect::<std::collections::HashMap<_, _>>();
 		let (track, frame) = items
 			.into_iter()
 			.find_map(|item| match item {
@@ -1671,9 +1822,7 @@ mod tests {
 				.into_iter()
 				.flat_map(|batch| batch.items)
 				.filter_map(|item| match item {
-					MountItem::Text { id, text, .. }
-						if content.insert(id, text.text.clone()).as_ref() != Some(&text.text) =>
-						Some(text.text.to_string()),
+					MountItem::Text { text, .. } => Some(text.text.to_string()),
 					_ => None,
 				})
 				.collect::<Vec<_>>()
@@ -1682,7 +1831,7 @@ mod tests {
 		assert!(preview(EventKind::MouseLeave, 0.5, true).is_empty());
 		assert_eq!(preview(EventKind::MouseEnter, 0.5, true), ["Medium → Extra High"]);
 		assert_eq!(preview(EventKind::MouseMove, 1., false), ["Medium → Persistent"]);
-		assert_eq!(preview(EventKind::MouseLeave, 1., true), [""]);
+		assert_eq!(preview(EventKind::MouseLeave, 1., true), ["Medium"]);
 	}
 
 	#[tokio::test]
@@ -1767,6 +1916,38 @@ mod tests {
 	}
 
 	#[test]
+	fn cycling_updates_only_the_draft_and_wraps_within_the_selected_model() {
+		use crate::composer::creation_defaults::tests::catalog_model;
+		use decodex_protocol::ConversationReasoningEffort as E;
+		crate::client::tests::run(|client| {
+			let mut model = catalog_model("gpt-6.3-astra");
+			model.efforts = vec![E::Medium, E::XHigh, E::Persistent];
+			let mut catalog = super::Catalog { initial: true, ..Default::default() };
+			catalog.settings.model = Some(model.model.clone());
+			catalog.models = vec![model.clone()];
+			client.composer.options.catalog.set(catalog.into());
+			assert_eq!(super::acceleration(client), None);
+			super::cycle_speed(client);
+			assert_eq!(super::speed(client), ServiceTier::priority());
+			assert_eq!(super::acceleration(client).unwrap().0, "fast");
+			for expected in [E::XHigh, E::Persistent, E::Medium] {
+				super::cycle_reasoning(client);
+				assert_eq!(super::effort(client), Some(expected));
+				assert_eq!(super::speed(client), ServiceTier::priority());
+			}
+			super::cycle_speed(client);
+			assert_eq!(super::speed(client), ServiceTier::standard());
+			assert_eq!(super::acceleration(client), None);
+			let catalog = client.composer.options.catalog.get();
+			assert_eq!(catalog.settings.reasoning_effort, None);
+			assert_eq!(catalog.settings.service_tier, None);
+			assert_eq!(super::next_choice(&model.efforts, Some(&E::High)), Some(E::Medium));
+			assert_eq!(super::next_choice(&[E::Medium], Some(&E::Medium)), None);
+			assert_eq!(super::next_choice(&[], Some(&E::Medium)), None);
+		});
+	}
+
+	#[test]
 	fn persistent_is_a_catalog_choice_and_cannot_carry_to_an_unsupported_model() {
 		use crate::composer::creation_defaults::tests::catalog_model;
 		use decodex_protocol::ConversationReasoningEffort as Effort;
@@ -1785,11 +1966,14 @@ mod tests {
 			assert_eq!(super::effort(client), Some(Effort::Persistent));
 			assert_eq!(
 				super::model_button_label(client),
-				"Model and reasoning: supports-persistent, Persistent"
+				"Model and reasoning: supports-persistent, Persistent, Standard speed"
 			);
 			assert_eq!(super::execution(client).reasoning_effort.unwrap().as_str(), "persistent");
 			super::choose_model(client, &ordinary);
-			assert_eq!(super::model_button_label(client), "Model and reasoning: ordinary, Medium");
+			assert_eq!(
+				super::model_button_label(client),
+				"Model and reasoning: ordinary, Medium, Standard speed"
+			);
 			assert_eq!(super::execution(client).reasoning_effort, ordinary.default_effort);
 			assert_eq!(super::effort(client), ordinary.default_effort);
 			super::choose_model(client, &supported);

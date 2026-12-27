@@ -1079,8 +1079,7 @@ struct ToolbarFit {
 	usage_space: f32,
 }
 
-fn toolbar_fit(width: f32, label_width: f32, speed: bool) -> ToolbarFit {
-	let width = width - if speed { CONTROL + GAP } else { 0. };
+fn toolbar_fit(width: f32, label_width: f32) -> ToolbarFit {
 	let spacing = 5. * GAP;
 	let available = width - (3. * CONTROL + PRIMARY + spacing);
 	ToolbarFit {
@@ -1094,8 +1093,7 @@ fn toolbar_fit(width: f32, label_width: f32, speed: bool) -> ToolbarFit {
 fn toolbar(client: Client, answer: Option<Answer>) -> impl IntoElement {
 	let width = signal(880.);
 	let label_width = computed(move || options::model_width(client));
-	let speed = computed(move || options::speed_available(client));
-	let fit = computed(move || toolbar_fit(width.get(), label_width.get(), speed.get()));
+	let fit = computed(move || toolbar_fit(width.get(), label_width.get()));
 	let compact = computed(move || fit.get().compact);
 	let wrapped = computed(move || fit.get().wrapped);
 	let room = computed(move || fit.get().usage_space);
@@ -1148,7 +1146,6 @@ fn toolbar(client: Client, answer: Option<Answer>) -> impl IntoElement {
 							row()
 								.justify_center()
 								.child(model())
-								.child(options::speed_button(client, speed))
 								.child(options::permission_button(client))
 								.when(answer.is_none(), |v| v.child(dictate())),
 						)
@@ -1174,7 +1171,6 @@ fn toolbar(client: Client, answer: Option<Answer>) -> impl IntoElement {
 							.gap(px(GAP))
 							.when(answer.is_none(), |v| v.child(attach()))
 							.child(model())
-							.child(options::speed_button(client, speed))
 							.child(options::permission_button(client)),
 					)
 					.child(
@@ -1364,13 +1360,12 @@ mod tests {
 			(139., true, true),
 			(95., true, true),
 		] {
-			let fit = super::toolbar_fit(width, 106., false);
+			let fit = super::toolbar_fit(width, 106.);
 			assert_eq!((fit.compact, fit.wrapped), (compact, wrapped));
 			assert_eq!(fit.usage_space >= 140., width == 500.);
-			let fit_with_speed =
-				super::toolbar_fit(width + super::CONTROL + super::GAP, 106., true);
-			assert_eq!((fit_with_speed.compact, fit_with_speed.wrapped), (compact, wrapped));
-			assert_eq!(fit.usage_space, fit_with_speed.usage_space);
+			let accelerated = super::toolbar_fit(width, 144.);
+			assert_eq!(accelerated.wrapped, fit.wrapped);
+			assert_eq!(accelerated.usage_space, fit.usage_space - 38.);
 		}
 	}
 

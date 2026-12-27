@@ -16,7 +16,11 @@ use nsh_core::{
 
 const STORAGE: &str = "DecodexKeyboardShortcuts";
 // System menu commands remain visible in the read-only macOS section.
-const COMMANDS: [(&str, &str, &str); 17] = [
+pub(crate) const CYCLE_REASONING: &str = "alt+r";
+pub(crate) const CYCLE_SPEED: &str = "alt+f";
+const COMMANDS: [(&str, &str, &str); 19] = [
+	(CYCLE_REASONING, "CycleReasoningLevel", "Cycle reasoning level"),
+	(CYCLE_SPEED, "CycleSpeed", "Cycle speed"),
 	("ctrl+alt+shift+=", "GrowPanels", "Enlarge all visible panels"),
 	("ctrl+alt+=", "GrowPanel", "Enlarge focused panel"),
 	("alt+down", "MoveAccountDown", "Move account down"),
@@ -88,11 +92,14 @@ fn validate(text: &str) -> Result<Shortcut, &'static str> {
 	{
 		return Err("This shortcut belongs to macOS or text editing.");
 	}
-	if !matches!(text, "shift+escape" | "alt+up" | "alt+down")
+	let option_letter =
+		key.alt && matches!(key.key, nsh_core::desktop::Key::Char(c) if c.is_ascii_alphabetic());
+	if !option_letter
+		&& !matches!(text, "shift+escape" | "alt+up" | "alt+down")
 		&& (!(key.meta || key.ctrl)
 			|| !matches!(key.key, nsh_core::desktop::Key::Char(_) | nsh_core::desktop::Key::F(_)))
 	{
-		return Err("Hold Command or Control with a letter, number or punctuation key.");
+		return Err("Use Option with a letter, or Command or Control with a key.");
 	}
 	Ok(key)
 }
@@ -478,6 +485,19 @@ mod tests {
 			assert!(state.assign("mod+e", rejected.to_owned()).is_err());
 		}
 		assert_eq!(state.keys["mod+e"], "mod+e");
+	}
+
+	#[test]
+	fn composer_shortcuts_support_option_letters_and_remain_distinct() {
+		let mut state = Bindings::restore(Overrides::default());
+		assert_eq!(super::label(state.keys["alt+r"].as_str()), "⌥R");
+		assert_eq!(super::label(state.keys["alt+f"].as_str()), "⌥F");
+		assert!(state.assign("alt+r", "alt+f".into()).is_err());
+		state.assign("alt+r", "alt+t".into()).unwrap();
+		state.assign("alt+f", "mod+shift+f".into()).unwrap();
+		let restored = Bindings::restore(state.saved);
+		assert_eq!(restored.keys["alt+r"], "alt+t");
+		assert_eq!(restored.keys["alt+f"], "mod+shift+f");
 	}
 
 	#[test]

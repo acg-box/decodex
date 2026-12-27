@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T16:37:33.739Z
+    at: 2026-12-27T17:19:08.550Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -171,7 +171,7 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-generated: { by: "codex", at: "2026-12-27T16:37:33.739Z" }
+generated: { by: "codex", at: "2026-12-27T17:19:08.550Z" }
 ---
 
 # Model selection and settings ownership
@@ -192,7 +192,7 @@ Codex owns the effective model catalog, task configuration, provider admission a
 | Ordinary model fallback | A retained automatic policy for an idle task after current recovery evidence; it does not replay input |
 | Permissions | Composer shield: Ask for approval, Approve for me, Full access or Read-only for the selected conversation |
 | New-conversation defaults | Settings > Agents; apply only when a new conversation starts |
-| Speed | Lightning button for supported speeds. Other named tiers appear in the model menu. |
+| Speed | Model menu for all available speeds. |
 | Review Details | Global optional bounded private reviewer output and lifecycle observations |
 
 ## Find the retained switches
@@ -311,7 +311,7 @@ The desktop remembers the most recently selected or submitted model, reasoning l
 
 Open the model button to see the full scrollable catalog. Use Up Arrow and Down Arrow to browse without changing the model. Press Return to select the focused model. The list has one Tab stop. When the reasoning slider is available, press Tab to reach it and use Left Arrow or Right Arrow to change the level.
 
-When two or three names fit their targets, the slider shows them below the track. Otherwise, it shows tick marks and puts the current name in the heading. This keeps long names and larger sets from overlapping.
+Each slider uses the same tick marks and shows the level in the heading. This keeps long names readable even when a model offers seven levels. Drag the thumb to preview a level. The thumb and fill follow the pointer continuously. Release to select the nearest level. A click or an arrow key moves to a whole level.
 
 Hover over a stop to preview it in the **Reasoning** row. For example, **Medium → Persistent** means Medium is still active. The highlighted stop shows what a click will select. This keeps the list and the input bar visible. Moving between stops updates the preview immediately after the first short delay. Leaving the track or changing the level clears it.
 
@@ -333,9 +333,11 @@ When a complete native catalog omits the selected model or gives it a retirement
 
 Recovery uses the existing source-bound settings journal and publication readback. It preserves compatible effort and service-tier choices, does not change provider or permission ownership, and does not replay input. Active turns keep their current execution. A native session that cannot be loaded remains outside this retirement check.
 
-The lightning button cycles through Standard and the Fast and Ultrafast choices that Codex advertises. Each click changes speed immediately. The button appears only when an accelerated option exists. The hint identifies the current and next speeds. Additional named tiers remain available in the model menu. Standard is the display fallback for a missing or null tier. Opening the picker does not write an override.
+Open the model menu to choose a speed for the next message. The menu shows Standard and the alternatives that Codex offers for this model. If there is no alternative, the speed control stays hidden. The model button shows a lightning symbol for Fast or Ultrafast and the known usage multiplier when it differs from 1× and space permits. Standard adds no symbol or rate to the button. Opening the menu leaves the draft unchanged.
 
-When available, the hint shows the next accelerated tier's usage relative to Standard on the same model. The default speed setting uses the same rates and names the model and speed. Follow the [published speed multipliers](https://learn.chatgpt.com/docs/pricing). Distinguish included usage from eligible paid credits when their rates differ. Check the catalog account's plan for time-limited Business rates. Omit unknown rates. A generation speed in the catalog does not establish the usage rate.
+In the composer, press **Option-R** to cycle through the visible reasoning levels or **Option-F** to cycle through available speeds. Each shortcut returns to the first choice after the last one. Reassign **Cycle reasoning level** or **Cycle speed** in **Settings > Shortcuts**. These shortcuts let you make a change without opening the menu.
+
+The Speed row shows the selected tier's known usage relative to Standard on the same model. The default speed setting uses the same rates and names the model and speed. Follow the [published speed multipliers](https://learn.chatgpt.com/docs/pricing). Distinguish included usage from eligible paid credits when their rates differ. Check the catalog account's plan for time-limited Business rates. Omit unknown rates. A generation speed in the catalog does not establish the usage rate.
 
 An unsupported speed uses the selected model's advertised default service tier, or Standard when no usable tier default is reported. A supported saved speed stays selected. The next message writes the replacement as both the thread preference and the per-turn speed. The desktop keeps that replacement after acceptance so an older observation cannot restore the removed speed. A missing catalog does not justify replacement.
 
