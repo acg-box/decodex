@@ -1,11 +1,11 @@
 //! This Mac can show fewer stops without changing existing conversations or Codex settings.
 use decodex_protocol::ConversationReasoningEffort as Level;
 use nsh_core::prelude::{
-	ComponentBuilder, IntoElement, ParentElement, Styled, computed, dynamic, global, px, rgb, rgba,
-	view,
+	ComponentBuilder, IntoElement, ParentElement, Styled, computed, dynamic, font_scale, global,
+	px, rgba, scroll, signal, view, when,
 };
 
-use super::{actions, body, ink, note, palette, preference, tint};
+use super::{accent, accent_fill, appearance, body, muted, note, preference, row, tint};
 use crate::{
 	Client,
 	composer::{available_efforts, effort_label},
@@ -91,51 +91,59 @@ pub(crate) fn on_model_switch(
 pub(super) fn preferences(client: Client) -> impl IntoElement {
 	let available = computed(move || available_efforts(client));
 	let levels = global::<Levels>();
-	let visible = computed(move || levels.with(|prefs| prefs.filtered(available.get())));
-	dynamic(move || {
+	let count = computed(move || levels.with(|prefs| prefs.filtered(available.get()).len()));
+	let open = signal(false);
+	let control = dynamic(move || {
 		let choices = available.get();
 		if choices.is_empty() {
-			return view().py(px(10.)).child(note("Connect to load reasoning levels."));
+			return note("Connect to load reasoning levels.").into_element();
 		}
-		let toggles = actions().children(choices.into_iter().map(|level| {
+		let value = move || format!("{} selected", count.get());
+		let trigger = appearance::trigger(move || format!("Reasoning slider: {}", value()), open)
+			.w(|| px(174. * font_scale().max(1.)))
+			.child(view().flex_1().child(dynamic(move || body(value()).number_of_lines(1))))
+			.child(crate::icon("chevron-down", 10., muted));
+		let items = choices.into_iter().map(|level| {
 			let label = effort_label(&level);
 			let checked = computed({
 				let level = level.clone();
 				move || levels.with(|prefs| prefs.includes(&level))
 			});
-			nsh_base::toggle()
-				.accessibility_label(label.clone())
-				.pressed(move || checked.get())
-				.disabled(move || checked.get() && visible.with(|list| list.len() == 1))
-				.on_change(move |show: &bool| {
-					levels.get().with_level(&level, *show, &available.get()).save();
+			nsh_base::menu_item()
+				.accessibility_label(Some(label.clone().into()))
+				.checked(move || Some(checked.get()))
+				.disabled(move || checked.get() && count.get() == 1)
+				.close_on_select(false)
+				.on_select(move || {
+					levels.get().with_level(&level, !checked.get(), &available.get()).save();
 				})
 				.cursor_pointer()
-				.min_h(px(26.))
+				.flex_row()
+				.items_center()
 				.px(px(8.))
-				.rounded(px(7.))
-				.justify_center()
-				.bg(move || if checked.get() { rgb(palette().primary_fill) } else { rgba(tint()) })
-				.hover(move |s| {
-					s.bg(move || {
-						if checked.get() {
-							rgb(palette().primary_hover())
-						} else {
-							rgba(palette().hover_fill())
-						}
-					})
-				})
+				.gap(px(6.))
+				.h(px(26.))
+				.rounded(px(5.))
+				.hover(|s| s.bg(|| rgba(accent_fill(0x30))))
 				.focus_visible(crate::overlay::focus_choice)
-				.child(body(label).number_of_lines(1).text_color(move || {
-					rgb(if checked.get() { palette().on_primary } else { ink() })
-				}))
-		}));
-		view()
-			.py(px(10.))
-			.gap(px(8.))
-			.child(note("The slider shows the selected levels each model supports."))
-			.child(nsh_base::toggle_group().child(toggles))
-	})
+				.child(body(label).flex_1().number_of_lines(1))
+				.child(when(move || checked.get(), || crate::icon("confirm", 12., accent)))
+		});
+		crate::overlay::menu(open)
+			.trigger(trigger)
+			.child(
+				scroll()
+					.w(|| px(162. * font_scale().max(1.)))
+					.max_h(px(280.))
+					.child(view().children(items)),
+			)
+			.into_element()
+	});
+	view().border_t(px(0.5)).border_color(|| rgba(tint())).child(row(
+		"Reasoning slider",
+		"Show selected levels when the model supports them.",
+		control,
+	))
 }
 
 #[cfg(test)]

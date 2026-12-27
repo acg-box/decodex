@@ -105,7 +105,7 @@ const WINDOW_TINT: &str = "DecodexWindowTintPercent";
 struct WindowTint(u8);
 impl Default for WindowTint {
 	fn default() -> Self {
-		Self(35)
+		Self(70)
 	}
 }
 impl WindowTint {
@@ -1044,6 +1044,7 @@ mod tests {
 
 	#[test]
 	fn window_tint_preserves_valid_percentages_and_ignores_invalid_preferences() {
+		assert_eq!(WindowTint::default().0, 70);
 		for invalid in ["", "invalid", "-1", "101", "256"] {
 			preference(WINDOW_TINT, Some(invalid));
 

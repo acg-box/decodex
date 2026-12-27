@@ -62,7 +62,8 @@ pub(super) fn usage_hint(client: Client, tier: &ServiceTier) -> Option<String> {
 pub(crate) fn default_speed_hint(client: Client, tier: &ServiceTier) -> Option<String> {
 	let model = selected_model(client)?;
 	let hint = usage_hint(client, tier)?;
-	Some(format!("Shared with Codex. {} uses {hint}.", model.name))
+	let speed = super::speed_label(tier.as_str());
+	Some(format!("Shared with Codex. {speed} on {} uses {hint}.", model.name))
 }
 
 #[cfg(test)]

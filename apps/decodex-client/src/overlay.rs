@@ -127,23 +127,47 @@ pub(crate) fn select(width: f32) -> SelectElement {
 		.offset(px(4.))
 		.margin(px(8.))
 		.popup_style(move |s| Overlay::Menu.frame(s).min_w(px(width)).p(px(6.)).gap(px(6.)))
-		.popup_macos(|| {
-			let mut backdrop = MacOsBackdrop::default();
-			match settings::overlay_material() {
-				Material::LiquidGlass => return MacOsViewProps::default(),
-				Material::Thin => backdrop.material = MacOsBackdropMaterial::Sidebar,
-				Material::ClassicGlass => backdrop = crate::workspace::classic_backdrop(2),
+		.popup_macos(menu_backdrop)
+		.popup_class(menu_class)
+		.popup_starting_class(fade)
+		.popup_ending_class(fade)
+}
+
+fn menu_backdrop() -> MacOsViewProps {
+	let mut backdrop = MacOsBackdrop::default();
+	match settings::overlay_material() {
+		Material::LiquidGlass => return MacOsViewProps::default(),
+		Material::Thin => backdrop.material = MacOsBackdropMaterial::Sidebar,
+		Material::ClassicGlass => backdrop = crate::workspace::classic_backdrop(2),
+	}
+	MacOsViewProps::default().backdrop(backdrop)
+}
+
+fn menu_class() -> Option<SharedString> {
+	let motion = transition();
+	if settings::overlay_material() != Material::LiquidGlass {
+		return motion;
+	}
+	let glass = if settings::overlay_clear_glass() { "glass-clear" } else { "glass" };
+	Some(format!("{glass} backdrop-blur-[20px] {}", motion.as_deref().unwrap_or("")).into())
+}
+
+pub(crate) fn menu(open: Signal<bool>) -> nsh_base::MenuElement {
+	dismiss_on_dialog(open);
+	nsh_base::menu()
+		.open(move || Some(open.get()))
+		.on_open_change(move |event: &nsh_base::MenuEvent| {
+			if let nsh_base::MenuEvent::OpenChange(value, _) = event {
+				open.set(*value);
 			}
-			MacOsViewProps::default().backdrop(backdrop)
 		})
-		.popup_class(|| {
-			let motion = transition();
-			if settings::overlay_material() != Material::LiquidGlass {
-				return motion;
-			}
-			let glass = if settings::overlay_clear_glass() { "glass-clear" } else { "glass" };
-			Some(format!("{glass} backdrop-blur-[20px] {}", motion.as_deref().unwrap_or("")).into())
-		})
+		.placement(Placement::Bottom)
+		.align(Align::End)
+		.offset(px(4.))
+		.margin(px(8.))
+		.popup_style(|s| Overlay::Menu.frame(s).p(px(6.)))
+		.popup_macos(menu_backdrop)
+		.popup_class(menu_class)
 		.popup_starting_class(fade)
 		.popup_ending_class(fade)
 }

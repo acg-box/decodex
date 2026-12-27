@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T16:13:34.742Z
+    at: 2026-12-27T16:37:33.739Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -95,7 +95,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-27T16:13:34.742Z" }
+generated: { by: "codex", at: "2026-12-27T16:37:33.739Z" }
 ---
 
 # Interface geometry and motion
@@ -172,7 +172,7 @@ Use the shared dwell for the history rail, graph node names, reply details, titl
 
 Keep a control in place when its label changes. The [Reset Card](../operations/reset-cards.md) keeps the date in the layout as the countdown, spinner and checkmark replace it. The hint and accessible name identify the expiry throughout. In Settings, Escape cancels the selection before it closes the panel.
 
-Choose the material separately for the window, input bar, overlays and menu bar. For Liquid Glass, keep the main window transparent. **Clear** lets the native glass sample the desktop directly. An extra backdrop can make Clear opaque in dark mode. **Regular** adds a native sidebar backdrop to diffuse content behind the window. **Window tint** applies the theme canvas color to the material only. The default is 35%. Keep saved percentages, including 0% for native glass alone. At 100% the theme color covers the glass. Keep text and controls opaque. The input bar uses Regular. Classic Glass retains its own backdrop.
+Choose the material separately for the window, input bar, overlays and menu bar. For Liquid Glass, keep the main window transparent. **Clear** lets the native glass sample the desktop directly. An extra backdrop can make Clear opaque in dark mode. **Regular** adds a native sidebar backdrop to diffuse content behind the window. **Window tint** applies the theme canvas color to the material only. The default is 70% to keep text legible over light backgrounds. Keep saved percentages, including 0% for native glass alone. At 100% the theme color covers the glass. Keep text and controls opaque. The input bar uses Regular. Classic Glass retains its own backdrop.
 
 ## Recovery feedback
 
@@ -184,7 +184,7 @@ Use the current palette for the two groups of title-bar buttons. Leave the space
 
 Use the same 24-point square targets in the notification header. Keep 4 points between them. This keeps the focus and hover backgrounds square when the symbols have different widths. Give each icon an accessible name and a hover hint. Show the state of **Quiet mode** with a filled symbol and the theme accent.
 
-Show a switch with a neutral track when off and an accent track when on. Move the thumb as well so that color alone does not convey state. Use the theme's primary fill and matching text for selected settings segments and reasoning levels.
+Show a switch with a neutral track when off and an accent track when on. Move the thumb as well so that color alone does not convey state. Use the theme's primary fill and matching text for selected settings segments. In a menu with multiple selections, mark the selected items with checkmarks so that the user can scan the list.
 
 Use the current palette and the selected text and code fonts. Verify long labels and user font changes at the actual panel width. A wheel can use smooth interpolation. Trackpad input retains native momentum. A motion preference must not disable the associated action.
 
