@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T17:19:08.550Z
+    at: 2026-12-27T17:43:55.022Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -171,7 +171,7 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-generated: { by: "codex", at: "2026-12-27T17:19:08.550Z" }
+generated: { by: "codex", at: "2026-12-27T17:43:55.022Z" }
 ---
 
 # Model selection and settings ownership
@@ -333,11 +333,15 @@ When a complete native catalog omits the selected model or gives it a retirement
 
 Recovery uses the existing source-bound settings journal and publication readback. It preserves compatible effort and service-tier choices, does not change provider or permission ownership, and does not replay input. Active turns keep their current execution. A native session that cannot be loaded remains outside this retirement check.
 
-Open the model menu to choose a speed for the next message. The menu shows Standard and the alternatives that Codex offers for this model. If there is no alternative, the speed control stays hidden. The model button shows a lightning symbol for Fast or Ultrafast and the known usage multiplier when it differs from 1× and space permits. Standard adds no symbol or rate to the button. Opening the menu leaves the draft unchanged.
+Open the model menu to choose a speed for the next message. The menu lists Standard and the alternatives that Codex offers for this model. It hides the control when there is no alternative. Opening the menu leaves the draft unchanged.
+
+The composer shows a lightning symbol for Fast or Ultrafast. Keep the model name and the start of the reasoning label in place when a shortcut changes either setting. Only the trailing edge of the button moves to fit the content. This keeps the permissions button close to short labels.
 
 In the composer, press **Option-R** to cycle through the visible reasoning levels or **Option-F** to cycle through available speeds. Each shortcut returns to the first choice after the last one. Reassign **Cycle reasoning level** or **Cycle speed** in **Settings > Shortcuts**. These shortcuts let you make a change without opening the menu.
 
-The Speed row shows the selected tier's known usage relative to Standard on the same model. The default speed setting uses the same rates and names the model and speed. Follow the [published speed multipliers](https://learn.chatgpt.com/docs/pricing). Distinguish included usage from eligible paid credits when their rates differ. Check the catalog account's plan for time-limited Business rates. Omit unknown rates. A generation speed in the catalog does not establish the usage rate.
+Read **Speed** and **Usage** together above the speed choices. Both compare the selected tier with Standard on the same model. Speed refers to token generation. Usage refers to the plan allowance. Keep multipliers off the choices and composer button to prevent confusion. When the credit rate differs, hover over Usage to check it. The default speed setting uses the same data.
+
+Use an explicit speed ratio from the selected tier description in `model/list`. The [Codex protocol](https://github.com/openai/codex/blob/ee870da581849471f939ae2f7ee3a6681c66bc34/codex-rs/app-server-protocol/src/protocol/v2/model.rs#L110-L114) supplies a description but no numeric speed field. For a documented [Ultrafast limit](https://learn.chatgpt.com/docs/agent-configuration/speed), keep the words **up to**. Read the [usage multipliers](https://learn.chatgpt.com/docs/pricing#speed-multipliers) separately. Check the catalog account's plan and the end dates of temporary offers. Omit a value if the available data cannot establish it.
 
 An unsupported speed uses the selected model's advertised default service tier, or Standard when no usable tier default is reported. A supported saved speed stays selected. The next message writes the replacement as both the thread preference and the per-turn speed. The desktop keeps that replacement after acceptance so an older observation cannot restore the removed speed. A missing catalog does not justify replacement.
 

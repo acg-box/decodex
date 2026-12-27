@@ -39,8 +39,11 @@ fn usage(model: &str, tier: &str, plan: Option<&str>, now: u64) -> Option<Rate> 
 					Rate { included: "2.5×", credits: Some("2× credits") },
 				_ => return None,
 			};
-			if now < BUSINESS_END && matches!(plan, Some("business" | "team")) {
-				return Some(Rate::new("1×"));
+			if now < BUSINESS_END {
+				// With no account plan we cannot tell whether the Business offer applies.
+				if matches!(plan?, "business" | "team") {
+					return Some(Rate::new("1×"));
+				}
 			}
 			Some(rate)
 		},
@@ -64,37 +67,110 @@ fn plan_type(client: Client) -> Option<String> {
 	client.composer.options.catalog.get().account.as_ref().and_then(crate::accounts::plan_type)
 }
 
-pub(super) fn multiplier(client: Client, tier: &ServiceTier) -> Option<&'static str> {
-	let model = selected_model(client)?;
-	let now = now_seconds();
-	let plan = plan_type(client);
-	// During a promotion, an unknown plan does not determine a unique multiplier.
-	if plan.is_none() && now < BUSINESS_END && tier.as_str() == "priority" {
+// model/list exposes this as prose. Only use a complete, unqualified speed statement.
+// Never take a multiplier from a usage clause or a claim such as "up to 2x".
+fn advertised_speed(description: &str) -> Option<String> {
+	let clause = description.split(',').next()?.trim();
+	let number = clause.strip_suffix("x speed").or_else(|| clause.strip_suffix("× speed"))?;
+	let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+	if !number.split_once('.').map_or_else(|| digits(number), |(a, b)| digits(a) && digits(b))
+		|| number.len() > 6
+		|| number.parse::<f32>().ok()? <= 0.
+	{
 		return None;
 	}
-	usage(model.model.as_str(), tier.as_str(), plan.as_deref(), now).map(|rate| rate.included)
+	Some(format!("{number}×"))
 }
 
-pub(super) fn usage_hint(client: Client, tier: &ServiceTier) -> Option<String> {
-	let model = selected_model(client)?;
+// https://learn.chatgpt.com/docs/agent-configuration/speed
+// Some native Ultrafast descriptions are qualitative. Preserve the published upper bound.
+fn generation(model: &str, tier: &str, description: &str) -> Option<String> {
+	if tier == "default" {
+		return Some("1×".into());
+	}
+	advertised_speed(description).or_else(|| match (model, tier) {
+		("gpt-6.2-astra" | "gpt-6.2-sol", "ultrafast") => Some("up to 4.5×".into()),
+		("gpt-6-astra", "ultrafast") => Some("up to 8×".into()),
+		_ => None,
+	})
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct Details {
+	speed: Option<String>,
+	rate: Option<Rate>,
+}
+
+impl Details {
+	fn description(&self) -> String {
+		let mut values = Vec::new();
+		if let Some(speed) = &self.speed {
+			values.push(format!("{speed} speed"));
+		}
+		if let Some(rate) = self.rate {
+			values.push(rate.description());
+		}
+		values.join(", ")
+	}
+}
+
+fn details(client: Client, tier: &ServiceTier) -> Details {
+	let Some(model) = selected_model(client) else { return Details::default() };
 	if model.effective_service_tier(tier) != *tier {
-		return None;
+		return Details::default();
 	}
-	let now = now_seconds();
+	let desc = model
+		.service_tiers
+		.iter()
+		.find(|entry| entry.id == *tier)
+		.map_or("", |entry| entry.description.as_str());
 	let plan = plan_type(client);
-	let rate = usage(model.model.as_str(), tier.as_str(), plan.as_deref(), now)?;
-	let mut hint = rate.description();
-	if plan.is_none() && now < BUSINESS_END && tier.as_str() == "priority" {
-		hint.push_str(", 1× on Business");
+	Details {
+		speed: generation(model.model.as_str(), tier.as_str(), desc),
+		rate: usage(model.model.as_str(), tier.as_str(), plan.as_deref(), now_seconds()),
 	}
-	Some(hint)
 }
 
 pub(crate) fn default_speed_hint(client: Client, tier: &ServiceTier) -> Option<String> {
 	let model = selected_model(client)?;
-	let hint = usage_hint(client, tier)?;
+	let hint = details(client, tier).description();
+	if hint.is_empty() {
+		return None;
+	}
 	let speed = super::speed_label(tier.as_str());
-	Some(format!("Shared with Codex. {speed} on {} uses {hint}.", model.name))
+	Some(format!("Shared with Codex. {speed} on {} ({hint}).", model.name))
+}
+
+fn metrics(info: nsh_core::prelude::Memo<Details>) -> nsh_core::prelude::View {
+	use super::{ink, muted};
+	use nsh_core::prelude::{Interactive, ParentElement, Styled, dynamic, px, rgb, text, view};
+	let metric = |name: &'static str, value: Option<String>| {
+		view()
+			.flex_row()
+			.items_center()
+			.gap(px(6.))
+			.child(text(name).text_size(px(12.)).text_color(|| rgb(muted())))
+			.children(value.map(|value| text(value).text_size(px(12.)).text_color(|| rgb(ink()))))
+	};
+	view()
+		.flex_row()
+		.flex_wrap()
+		.justify_between()
+		.items_center()
+		.px(px(8.))
+		.min_h(px(22.))
+		.child(dynamic(move || metric("Speed", info.get().speed)))
+		.child(dynamic(move || {
+			let rate = info.get().rate?;
+			let label = metric("Usage", Some(rate.included.into()));
+			Some(if let Some(credits) = rate.credits {
+				label.tooltip(crate::overlay::hint(format!(
+					"Included usage is shown. {credits} compared with Standard."
+				)))
+			} else {
+				label
+			})
+		}))
 }
 
 pub(super) fn choices(
@@ -104,9 +180,7 @@ pub(super) fn choices(
 	use super::{accent, ink, muted, speed_label};
 	use nsh_core::{
 		geometry::Axis,
-		prelude::{
-			ComponentBuilder, ParentElement, Styled, computed, dynamic, px, rgb, stored, text,
-		},
+		prelude::{ComponentBuilder, ParentElement, Styled, computed, px, rgb, stored, text},
 	};
 
 	let tiers = super::speed_choices(model);
@@ -115,7 +189,7 @@ pub(super) fn choices(
 	}
 	let current =
 		computed(move || super::effective_speed(client).unwrap_or_else(ServiceTier::standard));
-	let info = move || usage_hint(client, &current.get()).unwrap_or_default();
+	let info = computed(move || details(client, &current.get()));
 	let choices = nsh_base::radio_group()
 		.axis(Some(Axis::Horizontal))
 		.accessibility_label(Some("Speed".into()))
@@ -131,10 +205,8 @@ pub(super) fn choices(
 			let hint = move || {
 				let value = id.get();
 				let speed = speed_label(value.as_str());
-				match usage_hint(client, &value) {
-					Some(hint) => format!("{speed} ({hint})"),
-					None => format!("{speed} speed"),
-				}
+				let info = details(client, &value).description();
+				if info.is_empty() { format!("{speed} speed") } else { format!("{speed} ({info})") }
 			};
 			nsh_base::radio()
 				.accessibility_label(move || Some(hint().into()))
@@ -154,7 +226,6 @@ pub(super) fn choices(
 				.flex_1()
 				.min_w_0()
 				.h(px(26.))
-				.gap(px(4.))
 				.rounded(px(7.))
 				.bg(move || rgb(accent()).alpha(if checked.get() { 0.22 } else { 0. }))
 				.transition_colors()
@@ -168,16 +239,8 @@ pub(super) fn choices(
 						.number_of_lines(1)
 						.text_color(move || rgb(if checked.get() { ink() } else { muted() })),
 				)
-				.child(dynamic(move || {
-					multiplier(client, &id.get()).filter(|rate| *rate != "1×").map(|rate| {
-						text(rate)
-							.number_of_lines(1)
-							.text_size(px(12.))
-							.text_color(move || rgb(if checked.get() { accent() } else { muted() }))
-					})
-				}))
 		}));
-	Some(super::option_group("Speed", info).child(choices))
+	Some(nsh_core::prelude::view().child(super::separator()).child(metrics(info)).child(choices))
 }
 
 #[cfg(test)]
@@ -185,8 +248,41 @@ mod tests {
 	use super::*;
 
 	#[test]
+	fn the_catalog_describes_speed_independently_of_usage() {
+		assert_eq!(advertised_speed("2x speed, increased usage").as_deref(), Some("2×"));
+		assert_eq!(advertised_speed("1.5x speed").as_deref(), Some("1.5×"));
+		assert_eq!(advertised_speed("2× speed").as_deref(), Some("2×"));
+		for claim in [
+			"Fast",
+			"",
+			"up to 2x speed",
+			"2x usage",
+			"Fast, 2x speed",
+			"2x speed limit",
+			"-2x speed",
+			"0x speed",
+		] {
+			assert_eq!(advertised_speed(claim), None);
+		}
+		assert_eq!(
+			generation("gpt-6.3-astra", "priority", "2x speed, increased usage").as_deref(),
+			Some("2×")
+		);
+		assert_eq!(
+			generation("gpt-6.2-astra", "ultrafast", "Fastest").as_deref(),
+			Some("up to 4.5×")
+		);
+		assert_eq!(generation("gpt-6-astra", "ultrafast", "").as_deref(), Some("up to 8×"));
+		assert_eq!(generation("gpt-6.1-sol", "ultrafast", ""), None);
+		assert_eq!(generation("gpt-future", "priority", ""), None);
+		assert_eq!(generation("gpt-future", "default", "").as_deref(), Some("1×"));
+	}
+
+	#[test]
 	fn rates_distinguish_generation_speed_from_usage_and_expire_promotions() {
 		let fast = |m, p, now| usage(m, "priority", p, now);
+		assert_eq!(fast("gpt-6.3-astra", None, BUSINESS_END - 1), None);
+		assert_eq!(fast("gpt-6.3-astra", None, BUSINESS_END), Some(Rate::new("2×")));
 		assert_eq!(fast("gpt-6.3-astra", Some("team"), BUSINESS_END - 1), Some(Rate::new("1×")));
 		assert_eq!(fast("gpt-6.3-astra", Some("business"), BUSINESS_END), Some(Rate::new("2×")));
 		assert_eq!(
