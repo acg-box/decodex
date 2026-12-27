@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:1914a6b3c6905889a2fe13dfb9530bd928551e9d33f50c4bd18861f0137f2fb4",
+  "pageVersion": "sha256:d050d99612423b03d044627e98ffd4dece7e95191c4bdc0533964cf10a4665f2",
   "claims": [
     {
       "id": "claim_b34298a8647a4e0b8653926b7568c5d4",
@@ -185,12 +185,12 @@
       "statement": "The bundled client probes the service before checking Codex for local startup. Settings exposes managed component controls.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/settings/components.rs#L188-L199",
-          "version": "repo-lines-v1:sha256:c6d68a1770ba968aea91fa0750b20749ae90438ef7f2263136438f5587c6d408:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjY2Q3M2I3Mjk4MWRlMzFmNDAxMjI1YmIxZTMzNDU4ZWViOTJiMzFlOTk0MTIxZTJkMzY0OGM5OGZjNjgyYWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlNTg5NWQ5NDc1NzRkMDk3ZjU0ZDJmNjNjZDQ3ODM5MDc2YzQ0NzQ2MzRhZWJlYmEwY2Y1NGQ5ZDcwODYyZjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM5ZDJlMzhlZWU2NzExMGEyNDg1YTZkNzY4MjllYzU0ZTg2MDU5MjhmMzA5YWM4YmM5OTU1NTNmZmFhNWE0NzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc5NjZlNDQ2YTVmOGNlMmJkOWUxY2EzZTZjOTE1MjdjMTM5NTRhNGExMWJlMjRhNDkwNzc1ZjE4NDI1MDYwZjcifQ"
+          "resource": "repo://apps/decodex-client/src/settings/components.rs#L195-L212",
+          "version": "repo-lines-v1:sha256:138b66cc415fda27c64589decf46aa01a1d4a0f68956177ef23084730c82a1c3:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjY2Q3M2I3Mjk4MWRlMzFmNDAxMjI1YmIxZTMzNDU4ZWViOTJiMzFlOTk0MTIxZTJkMzY0OGM5OGZjNjgyYWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUzMjVmOTMwNGU3NmJhNWJhZDc0ODBlODE5YjRkNDljZGU3YTQ3N2EwZTI0N2I0ZmVhNDcwNjRiYWNmZmJkOTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM5ZDJlMzhlZWU2NzExMGEyNDg1YTZkNzY4MjllYzU0ZTg2MDU5MjhmMzA5YWM4YmM5OTU1NTNmZmFhNWE0NzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg4ZjVjOTEyMWNhYTgzOTY0M2Y2MTE5MTJkZDRhNmMyNDU4NGI4ZTcwNDJkMGU3MTA2NDEyNGU1MDA1MGM2NTUifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/settings/components.rs#L62-L97",
-          "version": "repo-lines-v1:sha256:45a4fb0ca209b25260a521ebe2547e668277939dc171106930a5c05bd39b4344:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkNDJlZjRjMzI5OGRjNDJlOTNjOTk5ODk1YjYxYzViZGViYmM4ZWI1YmM1Mzg4ZjVjODIyYzRlMjY4ZDkzYzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1MmU4OTQ3ODg1ZWNhZTA2YzMzNGIzZjcxZDRjZTExYWU2NDNhMTllYmI2NmIyZDM0NmIzODFlZmE2OTZmZTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRjNzJhMjMyNzNlYmIyN2RlYjg1ZjkyNzg5YjRlMGVkZWQwODRmNjQyMzkzOTQzY2UzNTZkN2I2M2Y4YjJjYjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIzYmM3NzZhZmJkYmM1NDJhNmRmOWFmZjViM2M2YTMwN2ZlNzRlOWIwOTM1YjU2Y2YyODA2NWIyZTQzZmQwM2IifQ"
+          "resource": "repo://apps/decodex-client/src/settings/components.rs#L65-L96",
+          "version": "repo-lines-v1:sha256:a870572b3877e5d43ec2dcf5d61a5b8df456be483674b91ff5cdb21aa3a32fa8:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkNDJlZjRjMzI5OGRjNDJlOTNjOTk5ODk1YjYxYzViZGViYmM4ZWI1YmM1Mzg4ZjVjODIyYzRlMjY4ZDkzYzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRjNzJhMjMyNzNlYmIyN2RlYjg1ZjkyNzg5YjRlMGVkZWQwODRmNjQyMzkzOTQzY2UzNTZkN2I2M2Y4YjJjYjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY0OWU2ZDcyNjRiNDBjNTg5ZmUyYTlkYzE4ZmVjYmViNjQ1ZGI3ZmQxMGQ4ZmNmNGUxMTQ5ZjNlOWI5ODdmZGIifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/settings/general.rs#L61-L79",
@@ -501,6 +501,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-27T12:54:31.874Z"
+    "at": "2026-12-27T13:18:32.810Z"
   }
 }

@@ -5,9 +5,12 @@ use decodex_components::{
 	ComponentStore, NativePlugins, PluginAction, RuntimeLock, archify_installation, egm_component,
 	install_archify,
 };
-use nsh_core::prelude::{
-	AnyElement, ComponentBuilder, Element, FluentBuilder, IntoElement, ParentElement, Signal,
-	Styled, View, dynamic, open_url, px, rgba, signal, view,
+use nsh_core::{
+	AccessibilityValue,
+	prelude::{
+		AnyElement, ComponentBuilder, Element, FluentBuilder, IntoElement, ParentElement, Signal,
+		Styled, View, dynamic, open_url, px, rgba, signal, view,
+	},
 };
 
 use super::{
@@ -126,6 +129,10 @@ pub(super) fn header(
 		.child(
 			nsh_base::button()
 				.accessibility_label(title)
+				.accessibility_value(Some(AccessibilityValue {
+					text: Some(detail.clone().into()),
+					..Default::default()
+				}))
 				.expanded(move || expanded.get())
 				.cursor_pointer()
 				.flex_1()
@@ -190,7 +197,6 @@ fn required(package: Package) -> AnyElement {
 		let data = request.data.get();
 		let installed = data.as_ref().is_some_and(Option::is_some);
 		let status = match data {
-			Some(Some(version)) if matches!(package, Package::Codex) => version,
 			Some(Some(version)) => format!("Version {version}"),
 			Some(None) => "Not installed".into(),
 			None => String::new(),
@@ -272,4 +278,43 @@ fn apply(package: Package, operation: Operation) -> Result<Option<String>, Strin
 			}
 		},
 	}
+}
+
+#[test]
+fn collapsed_component_exposes_its_visible_version_to_macos() {
+	use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+	struct Installed;
+	impl Component for Installed {
+		type Event = NoEvent;
+		type Props = ();
+
+		fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+			let version = RuntimeLock::embedded().expect("pinned Codex").version;
+			header(
+				Package::Codex.title(),
+				format!("Version {version}"),
+				true,
+				signal(false),
+				view(),
+			)
+		}
+	}
+
+	let mut core = Core::new(ApproxTextEngine, size(px(400.), px(100.)));
+	core.mount_root(&Root::new::<Installed>(|| ()));
+	let batch = core.commit().expect("component header");
+	let value = batch.items.iter().find_map(|item| match item {
+		MountItem::ViewProps { props, .. }
+			if props.accessibility.label.as_deref() == Some(Package::Codex.title()) =>
+			props.accessibility.value.as_ref()?.text.as_deref(),
+		_ => None,
+	});
+	let value = value.expect("the component button must expose its version");
+	assert!(
+		batch
+			.items
+			.iter()
+			.any(|item| { matches!(item, MountItem::Text { text, .. } if text.text == value) })
+	);
 }

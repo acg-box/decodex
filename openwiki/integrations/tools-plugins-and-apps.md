@@ -5,7 +5,7 @@ description: "Codex-owned plugin setup, enabled skill selection, host skill root
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T12:54:31.874Z
+    at: 2026-12-27T13:18:32.810Z
 sources:
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs
@@ -85,7 +85,7 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-3edc2f094826ee56ddec6b73
     resource: repo://crates/decodex-runtime/src/ragflow.rs
-generated: { by: "codex", at: "2026-12-27T12:54:31.874Z" }
+generated: { by: "codex", at: "2026-12-27T13:18:32.810Z" }
 ---
 
 # Native tools and connection ownership
@@ -102,7 +102,11 @@ Codex owns native tool discovery, filtering, plugin activation and execution. De
 
 Codex owns OAuth for external MCP servers. Starting a connection can request a saved sign-in before you use a tool. The [native default](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/config/src/types.rs#L175-L191) prefers the keychain. Decodex runs the original OpenAI-signed CLI. macOS checks [access to each keychain item](https://developer.apple.com/documentation/security/access-control-lists) separately. An existing item can still require your permission.
 
-If an unexpected **Codex MCP Credentials** request appears, [deny access](https://support.apple.com/en-gb/guide/mac-help/kychn002/26/mac/26) and check which connection you intended to use. A denial can prevent that server from using its saved sign-in. It leaves your Decodex accounts in place. Work tools use a separate local MCP connection. Keep the native OAuth defaults and use isolated test homes.
+An item saved with the earlier signing identity can allow only that team. macOS can accept the new CLI signature and still ask about the [change of signing team](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/securityd/src/acls.cpp#L169-L185). Codex [chooses the item by server name and URL](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/rmcp-client/src/oauth.rs#L462-L472). Different connections can show the same **Codex MCP Credentials** label.
+
+If you did not expect the request, choose **Deny** and check the connection. If you started the connection and trust the requesting app, **Allow** grants access once. **Always Allow** lets the app read that item on later requests. See [Apple’s access choices](https://support.apple.com/guide/mac-help/kychn002/mac) and the [system update to the item](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/securityd/src/acls.cpp#L223-L239).
+
+A denial can prevent that server from using its saved sign-in. It leaves your Decodex accounts in place. Work tools use a separate local MCP connection. Keep the native OAuth defaults and use isolated test homes.
 
 **Conversation connections** requests status for the selected thread. The [qualification record](../../automations/upstream/qualification.json) distinguishes that request from a standalone status probe without a thread. The latter triggered a macOS authorization window. It does not establish that app startup or every conversation will request access.
 

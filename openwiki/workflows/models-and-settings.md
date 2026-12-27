@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T13:05:02.640Z
+    at: 2026-12-27T13:18:32.810Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -169,7 +169,7 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-generated: { by: "codex", at: "2026-12-27T12:54:31.874Z" }
+generated: { by: "codex", at: "2026-12-27T13:18:32.810Z" }
 ---
 
 # Model selection and settings ownership
@@ -201,7 +201,7 @@ Open **Shortcuts** to change application bindings or look up macOS editing comma
 
 When the service is online and checks are healthy, the Diagnostics status panel shows a single **Service connection** row with **Online**. In other states, it also shows the check status and any recovery information. When a report is available, **Codex capabilities**, **Local services**, **Optional features** and **Agent process** show their results directly, in that order. **Versions and identity** follows these sections and shows app information before the first report. Each section heading sits above its panel and aligns with the panel’s left edge. When a process sample is available, **Agent process** lists **Process ID**, **Resident memory** and **Physical footprint** in separate rows with right-aligned values. If an older service returns only placeholders for Codex checks, those rows show **Unavailable** with one shared explanation. Restart Decodex with the updated service, then select **Run checks** again.
 
-Startup checks Codex App Server. If the runtime is missing, use the setup action to install it. **Settings > Components** shows the installed Codex release number, including the Alpha suffix when present. An isolated client shows the required version instead. **Reinstall** restores the same package. Update Decodex to change the Codex version.
+Startup checks Codex App Server. If the runtime is missing, use the setup action to install it. **Settings > Components** shows the installed Codex release number, including the Alpha suffix when present. Each component header exposes its visible version or status to macOS accessibility tools even when collapsed. An isolated client shows the required version instead. **Reinstall** restores the same package. Update Decodex to change the Codex version.
 
 Install EGM, Archify or RAGFlow in **Components** when needed. These optional components do not block ordinary chat.
 
