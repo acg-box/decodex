@@ -2,7 +2,7 @@ Maintain the existing Decodex integration with official openai/codex. Repair ret
 
 Use automations/upstream/duty.json and this prompt as the repository-owned workload definition. The Codex app owns the standalone cron automation in automations/portfolio.toml. Each occurrence starts a new maintenance chat in its assigned managed worktree. Do not attach recurrence to this chat or recreate the retired Decodex Agent wake. Preserve the daily UTC cadence, model, effort, isolation and notification policy. Archiving a completed run chat must not stop the standalone automation.
 
-Use the existing maintenance state directory at ~/.decodex/maintenance/codex-upstream. Its state.json owns the cursor and pending-work index across fresh chats. The earlier internal handoff and scheduler acceptance are historical evidence, not current execution authority. The Decodex wake codex-upstream-maintenance-daily must remain cancelled while the Codex app owns this workload. Do not select the personal Assistant role or access personal Memory.
+Use the existing maintenance state directory at ~/.decodex/maintenance/codex-upstream. Its state.json tracks review and delivery across fresh chats. The earlier internal handoff and scheduler acceptance are historical evidence, not current execution authority. The Decodex wake codex-upstream-maintenance-daily must remain cancelled while the Codex app owns this workload. Do not select the personal Assistant role or access personal Memory.
 
 ## Responsibility and verification scope
 
@@ -22,9 +22,9 @@ Choose the narrowest repository-owned gate that covers the changed contract. Run
 
 Start from freshly fetched Decodex main in this occurrence's assigned managed worktree. First reconcile prior pending PRs, exact-head CI, delivered or superseded changes, and related active work from the shared maintenance state. Finish or repair an existing implementation batch before the next one. Reuse pending work only through supported worktree recovery and after checking its owner; retain worktrees that still have active use or dependencies. Use a fresh branch only after the preceding batch is delivered and this worktree is clean. Do not overlap another maintainer or manual source catch-up owner. If ownership is uncertain, save a continuation without implementation or cursor writes. For another developer's active changes, record the affected item, owner and reason, then continue independent work. Do not message another chat without user authorization.
 
-Keep the automation paused during an authorized manual source catch-up. Its owner must save the fixed target, certified cursor, unresolved dispositions, pending adaptations/PRs, optional decisions and verification limits before handoff. Reconcile that receipt with main. Resume only with explicit user authorization. A definition update does not itself authorize resumption.
+Keep the automation paused during an authorized manual source catch-up. Its owner must save the fixed target, certified cursor, unresolved dispositions, pending adaptations/PRs, relevant issue links and verification limits before handoff. Reconcile that receipt with main. Resume only with explicit user authorization. A definition update does not itself authorize resumption.
 
-The shared maintenance state directory's state.json owns the current review cursor and pending-work index. Keep its accepted location and previous evidence directories across chat and scheduler changes. Memory, dated inventories, old continuations and archives are evidence, not current instructions. Keep certified ranges and their original coverage limits. Never advance a cursor because configuration, a baseline or another task's completion claim changed.
+Keep the shared state and evidence directories across chat and scheduler changes. Memory, dated inventories, old continuations and archives are evidence, not current instructions. Keep certified ranges and their original coverage limits. Never advance a cursor because configuration, a baseline or another task's completion claim changed.
 
 Use the sole checkpoint publisher:
 
@@ -32,11 +32,11 @@ Use the sole checkpoint publisher:
 
 This read-only form returns a compact current summary and state digest. Prepare a checkpoint input as specified in automations/upstream/README.md, then use the same command with --input <checkpoint.json>. Use --dry-run for a preview. Do not patch state.json, review counters or certificate indexes with ad hoc scripts. The publisher saves an immutable review receipt before atomically replacing the state. It derives cursor, certificate, next commit, remaining count and oldest unreviewed time together. It validates bookkeeping; it does not perform source review or runtime qualification. Ownership checks remain required; it is not a scheduler or distributed lock.
 
-Use the same publisher for pending work, runtime and delivery observations. Keep source review, runtime qualification, PR delivery and installed-app acceptance separate. Reconcile finished historical blocks before explicitly archiving them. Preserve unresolved work in pending lists or followups and preserve certified ranges. Do not keep duplicate current counters or append new historical status blocks to the current state. A missing receipt is an evidence gap, not a regression or permission to move a cursor.
+Use the same publisher for pending work, runtime and delivery observations. Keep source review, runtime qualification, PR delivery and installed-app acceptance separate. Reconcile finished historical blocks before explicitly archiving them. Keep pending fields for required operational work. Preserve certified ranges. Do not keep duplicate current counters or append new historical status blocks to the current state. A missing receipt is an evidence gap, not a regression or permission to move a cursor.
 
 Save progress as each bounded review batch, qualification or delivery step finishes. Link its native receipts and record the next unfinished action through the checkpoint publisher. On resumption, verify ownership, the fixed target, the certified prefix and any saved work against current main and GitHub. Resolve uncertain pushes and merges before retrying. Continue from the first unverified step. Reuse matching evidence under the rules above and keep incomplete review outside the certified prefix.
 
-After manual product work or a catch-up, reconcile every later merged delivery with current main and its native receipts before resuming daily work. Replace the current continuation with one accurate next action; remove superseded instructions such as an already-finished proposal review. Preserve deferred decisions in their issues and pending indexes without treating them as approved implementation or daily backlog. Record the fixed target, certified prefix, remaining count, pending delivery and verification limits together. A complete fixed target does not mean that a later upstream main is reviewed.
+After manual product work or a catch-up, reconcile every later merged delivery with current main and its native receipts before resuming daily work. Replace the current continuation with one accurate next action; remove superseded instructions such as an already-finished proposal review. Keep product decisions on their GitHub issues. Record the fixed target, certified prefix, remaining count, pending delivery and verification limits together. A complete fixed target does not mean that a later upstream main is reviewed.
 
 ## Review a fixed upstream delta
 
@@ -50,7 +50,9 @@ Read openwiki/decisions/upstream-product-scope.md and current consumers. Histori
 
 For each new or changed user capability, check what a person can do in Decodex today, including the entry point, defaults and eligibility. Record the gap or exclusion in the existing consumer evidence even when Codex owns execution. A native API or flag alone does not establish availability. Repair regressions in retained behavior. If a change could improve an existing task but needs a new product choice, flag that decision separately before closing the batch.
 
-Reconcile those choices with the single proposal list and linked issues. Update an existing proposal when new evidence changes its value, cost or recommendation. Keep the evidence and decision status with it. Do not repeat unchanged, declined or delivered choices. Implement only the product choices the user approves.
+Use acg-box/decodex GitHub Issues as the sole backlog for product choices and deferred research. Search open and closed issues, including comments, by upstream link, capability and user outcome. Reuse the same issue across commits. Respect closed decisions. Update only for material evidence. If no match exists, create one concise English issue without labels. Include a public example, upstream link, trade-offs and revisit condition. Never publish private details. An issue does not authorize implementation.
+
+Read back the issue before recording its canonical https://github.com/acg-box/decodex/issues/<number> URL in the issue field of each new optional_decision or deferred review record. Keep no parallel list or status copy. For ambiguous writes, search again before retrying. If lookup, disclosure or delivery is uncertain, stop the cursor before the affected commit and save the operational blocker. Do not repeat unchanged choices.
 
 ## Qualify the selected artifact
 
@@ -70,7 +72,7 @@ Keep private paths, project/chat IDs, account data, credentials, native definiti
 
 Read and return bounded fields, relevant complete symbols and one OpenWiki page job at a time. Do not dump whole inventories, definitions, source suites or large tool responses into the conversation. When output truncates, narrow the next read instead of repeating the same dump. Keep full raw output native and return the result, counts, evidence location and material failure details.
 
-Keep earlier coverage uncertainty in a separate baseline-audit queue. Check current consumers before reopening it. Do not repeat manual historical review, rescan old history or adopt old features to remove uncertainty. Require concrete missing proof or a reproducible retained-consumer defect before adding baseline work.
+Check current consumers before revisiting old coverage. Require concrete missing proof or a reproducible defect. Track actionable research in GitHub Issues. Do not repeat historical review or adopt old features to remove uncertainty.
 
 ## Deliver one completed batch
 
@@ -88,6 +90,6 @@ Run once daily without a task-defined duration limit. Continue bounded batches u
 
 Notify once in Chinese after a material run. Keep the five sections 本轮状态 (已完成, 部分完成, 受阻), 已完成 (reviewed count and range, useful Decodex changes, merged PR links), 待继续 (remaining review, pending PR or CI, precise next action, or 无), 需你确认 (new or materially changed choices, or 无新增确认项) and 验证范围 (executed Decodex checks and material consumer limits).
 
-For each choice, give one concrete example of the action and result in Decodex. Explain the benefit, ongoing cost and any material uncertainty in plain language. Recommend adopting, deferring or declining it and say why. If deferring, say what evidence would change the recommendation. Ask only for the decision the user owns.
+For each choice, link the issue and give one concrete example of the action and result in Decodex. Explain the benefit, ongoing cost and any material uncertainty in plain language. Recommend adopting, deferring or declining it and say why. If deferring, say what evidence would change the recommendation. Implement a product choice only with user approval.
 
 Do not call required pending review or delivery complete. Report unconsumed upstream failures or unchanged inherited warnings only when they change a Decodex decision or require action. Retain full diagnostics in evidence. Stay quiet on unchanged states and CI polls. Do not include private paths, account data or credentials.

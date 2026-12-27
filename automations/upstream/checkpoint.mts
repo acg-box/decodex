@@ -9,8 +9,7 @@ type ObjectValue = Record<string, unknown>;
 
 const listFields = new Set([
   "pending_prs", "pending_ci", "pending_adaptations", "pending_native_qualification",
-  "pending_cleanup", "pending_security_followups", "optional_proposals",
-  "baseline_audit_queue", "deferred_work",
+  "pending_cleanup", "pending_security_followups",
 ]);
 const objectFields = new Set([
   "active_run", "runtime_qualification", "continuation", "definition_update", "followups",
@@ -159,6 +158,9 @@ export function saveCheckpoint(directory: string, inputPath: string, dryRun = fa
     }
     const records = array(review.records, "review records");
     if (records.length > inventory.length) throw new Error("Review exceeds the fixed inventory");
+    const cursor = commit(state.last_reviewed_commit, "current cursor");
+    const previousIndex = [start, ...inventory.map(entry => entry.commit)].indexOf(cursor);
+    if (previousIndex < 0 || previousIndex > records.length) throw new Error("Review cannot skip or move behind the current cursor");
     records.forEach((value, index) => {
       const record = object(value, "review record");
       if (record.index !== index + 1 || record.commit !== inventory[index]?.commit || record.source_review_complete !== true) {
@@ -166,7 +168,13 @@ export function saveCheckpoint(directory: string, inputPath: string, dryRun = fa
       }
       text(record.behavior, "changed behavior");
       text(record.decodex_consumer, "Decodex consumer or exclusion evidence");
-      if (!["already_covered", "native_owned", "not_applicable", "necessary_repair", "optional_decision", "deferred"].includes(String(record.classification))) throw new Error("Missing review classification");
+      if (typeof record.classification !== "string" || !["already_covered", "native_owned", "not_applicable", "necessary_repair", "optional_decision", "deferred"].includes(record.classification)) throw new Error("Missing review classification");
+      // Existing certified records can predate issue tracking. Require a link only on new work.
+      if (index >= previousIndex && (record.classification === "optional_decision" || record.classification === "deferred")) {
+        if (typeof record.issue !== "string" || !/^https:\/\/github\.com\/acg-box\/decodex\/issues\/[1-9]\d*$/.test(record.issue)) {
+          throw new Error(`Review record ${index + 1} needs a Decodex issue URL`);
+        }
+      }
       if (!array(record.implementation_symbols, "implementation symbols").length) throw new Error("Missing implementation evidence");
       array(record.tests_executed, "tests executed");
       array(record.validation_limits, "validation limits");
@@ -176,9 +184,6 @@ export function saveCheckpoint(directory: string, inputPath: string, dryRun = fa
         if (test.body_read !== true) throw new Error("A relevant test body remains unread");
       }
     });
-    const cursor = commit(state.last_reviewed_commit, "current cursor");
-    const previousIndex = [start, ...inventory.map(entry => entry.commit)].indexOf(cursor);
-    if (previousIndex < 0 || previousIndex > records.length) throw new Error("Review cannot skip or move behind the current cursor");
     const total = state.reviewed_range_count;
     if (!Number.isSafeInteger(total) || Number(total) < 0) throw new Error("Invalid certified review total");
     const snapshot = join(directory, "checkpoints", `review-${digest(reviewFile.bytes)}.json`);

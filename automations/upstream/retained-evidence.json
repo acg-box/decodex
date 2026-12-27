@@ -3,7 +3,7 @@
   "scope": "Current upstream review, signed official package and retained consumer contracts. Historical links retain their original qualification limits.",
   "retained_contracts": {
     "path": "automations/upstream/retained-contracts.json",
-    "sha256": "beec9d88f0c3b5af074e944f75a5e59524980e6333675762bd59f08fdf5e20eb"
+    "sha256": "19b46baa57a523ed5deb9fd1c2cfbd72361ed16d1e410b2b89ace212b661d51f"
   },
   "retained_contract_routes": {
     "reply_link_host_preview": "automations/upstream/retained-contracts.json#retained_presentation.reply_link_host_preview",

@@ -147,6 +147,64 @@ test("archive only explicit finished fields, with the complete original recovera
   assert.throws(() => saveCheckpoint(directory, join(directory, "input.json")), /current field/);
 }));
 
+test("retire local proposal lists without losing delivery state or recreating a backlog", () => fixture((directory, input) => {
+  const path = join(directory, "state.json");
+  const retired = ["optional_proposals", "deferred_work", "baseline_audit_queue"];
+  const state = JSON.parse(readFileSync(path, "utf8"));
+  for (const key of retired) state[key] = [{ id: "verified-on-github" }];
+  state.pending_ci = [{ pr: 9 }];
+  writeFileSync(path, json(state));
+  const file = join(directory, "input.json");
+  input({ review: undefined, inventory: undefined, archive_fields: retired, updates: {} });
+  const result = saveCheckpoint(directory, file);
+  const saved = JSON.parse(readFileSync(path, "utf8"));
+  assert.deepEqual(JSON.parse(readFileSync(saved.archived_state.path, "utf8")), state);
+  assert.deepEqual(saved.pending_ci, state.pending_ci);
+  assert.equal(result.cursor, state.last_reviewed_commit);
+  for (const key of retired) {
+    assert.equal(key in saved, false);
+    assert.equal(key in (result.pending as object), false);
+    input({ updates: { [key]: [] } });
+    assert.throws(() => saveCheckpoint(directory, file), /Unsupported update field/);
+  }
+}));
+
+test("new product choices require a Decodex issue and can share it across commits", () => fixture((directory, input) => {
+  const path = join(directory, "review.json");
+  const review = JSON.parse(readFileSync(path, "utf8"));
+  const file = join(directory, "input.json");
+  const original = readFileSync(join(directory, "state.json"), "utf8");
+  input();
+  for (const classification of ["optional_decision", "deferred"]) {
+    for (const issue of [undefined, "https://github.com/openai/codex/issues/7", "https://github.com/acg-box/decodex/pull/7"]) {
+      Object.assign(review.records[0], { classification, issue });
+      writeFileSync(path, json(review));
+      assert.throws(() => saveCheckpoint(directory, file), /Decodex issue/);
+      assert.equal(readFileSync(join(directory, "state.json"), "utf8"), original);
+    }
+  }
+  review.records[0].issue = "https://github.com/acg-box/decodex/issues/7";
+  review.records.push({ ...review.records[0], index: 2, commit: sha("c"), classification: "optional_decision" });
+  writeFileSync(path, json(review));
+  assert.equal(saveCheckpoint(directory, file).cursor, sha("c"));
+}));
+
+test("a certified prefix predating issue links does not block the next record", () => fixture((directory, input) => {
+  const path = join(directory, "state.json");
+  const state = JSON.parse(readFileSync(path, "utf8"));
+  state.last_reviewed_commit = sha("b");
+  writeFileSync(path, json(state));
+  const reviewPath = join(directory, "review.json");
+  const review = JSON.parse(readFileSync(reviewPath, "utf8"));
+  review.records.push({ ...review.records[0], index: 2, commit: sha("c") });
+  review.records[0].classification = "deferred";
+  writeFileSync(reviewPath, json(review));
+  input();
+  const result = saveCheckpoint(directory, join(directory, "input.json"));
+  assert.equal(result.cursor, sha("c"));
+  assert.equal(result.reviewed_total, state.reviewed_range_count + 1);
+}));
+
 test("a pending-only save cannot write a caller-supplied cursor or counter", () => fixture((directory, input) => {
   input({ review: undefined, inventory: undefined, updates: { last_reviewed_commit: sha("d") } });
   assert.throws(() => saveCheckpoint(directory, join(directory, "input.json")), /derived/);
