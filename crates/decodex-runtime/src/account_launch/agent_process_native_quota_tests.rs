@@ -40,6 +40,8 @@ cli_auth_credentials_store = "file"
 [features]
 apps = false
 remote_plugins = false
+# Keep the startup evaluation POST out of this GET-only quota fixture.
+statsig_gates = false
 [analytics]
 enabled = false
 "#
