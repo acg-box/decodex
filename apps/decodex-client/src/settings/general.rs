@@ -417,7 +417,7 @@ fn window_tint() -> View {
 				view()
 					.w(px(super::control_size(36.)))
 					.items_end()
-					.tooltip(crate::overlay::hint("Window tint defaults to 0%."))
+					.tooltip(crate::overlay::hint("At 0%, only the glass is visible."))
 					.child(
 						nsh_core::prelude::text(move || format!("{}%", tint.get().0))
 							.font_family(super::font_family)

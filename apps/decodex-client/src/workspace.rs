@@ -6,7 +6,7 @@ use panes::{Pane, Panels, divider, extent};
 
 use nsh_core::{
 	GlassEffect,
-	desktop::{CloseReason, TitleBarOptions, TitleBarStyle, WindowAttributes},
+	desktop::{Backdrop, CloseReason, TitleBarOptions, TitleBarStyle, WindowAttributes},
 	element::desktop,
 	prelude::{
 		AccessibilityRole, AccessibilityState, Accessible, Bounds, Interactive, IntoElement,
@@ -79,7 +79,7 @@ fn motion() -> f32 {
 	if reduced() { 0. } else { MOTION as f32 }
 }
 
-fn window_attributes(kind: Material) -> WindowAttributes {
+fn window_attributes(kind: Material, clear: bool) -> WindowAttributes {
 	let mut title = TitleBarOptions::default();
 	title.style = TitleBarStyle::Hidden;
 	title.height = Some(px(40.));
@@ -87,9 +87,14 @@ fn window_attributes(kind: Material) -> WindowAttributes {
 	let mut attributes = WindowAttributes::default();
 	attributes.title_bar = Some(title);
 	attributes.min_size = Some(Some(size(px(480.), px(360.))));
-	// Liquid Glass samples the AppKit window background. A transparent
-	// NSWindow lets text from another app show through the conversation.
-	attributes.transparent = Some(kind != Material::LiquidGlass);
+	// Clear must sample the desktop directly. A second material can turn it opaque.
+	// Regular diffuses content behind the window to keep background text unreadable.
+	attributes.transparent = Some(true);
+	attributes.backdrop = Some(if kind == Material::LiquidGlass && !clear {
+		Backdrop::Sidebar
+	} else {
+		Backdrop::None
+	});
 	attributes.close_on_press = Some(false);
 
 	attributes
@@ -101,7 +106,7 @@ pub(crate) fn window(client: Client) -> impl IntoElement {
 		.title("Decodex".to_owned())
 		.default_size(size(px(1280.), px(850.)))
 		.restore_bounds(std::env::var_os("DECODEX_CLIENT_PROFILE").is_none())
-		.attributes(|| window_attributes(settings::window_material()))
+		.attributes(|| window_attributes(settings::window_material(), settings::clear_glass()))
 		.open(client.visible)
 		.on_close_press(move |reason| {
 			if reason == CloseReason::Shortcut && is_settings(client.section.get_untracked()) {
@@ -574,14 +579,16 @@ fn inspector(
 		))
 }
 
-fn backdrop() -> View {
+pub(crate) fn backdrop() -> View {
 	view().absolute().inset_0().child(dynamic(|| {
 		let base = view().absolute().inset_0();
 		let kind = settings::window_material();
 
 		if kind == Material::LiquidGlass {
+			// Keep the tint on the material plane. AppKit interprets a glass tint
+			// semantically, so its alpha is not the opacity of the selected theme.
 			return material(base, kind, settings::clear_glass())
-				.glass_tint_color(settings::window_tint);
+				.child(view().absolute().inset_0().bg(settings::window_tint));
 		}
 
 		let colors = settings::palette();
@@ -1034,11 +1041,22 @@ mod tests {
 	}
 
 	#[test]
-	fn glass_keeps_the_workspace_opaque_with_either_style() {
-		assert_eq!(workspace::window_attributes(Material::LiquidGlass).transparent, Some(false));
-
-		for kind in [Material::ClassicGlass, Material::Thin] {
-			assert_eq!(workspace::window_attributes(kind).transparent, Some(true));
+	fn only_regular_glass_adds_a_diffusing_backdrop() {
+		use nsh_core::desktop::Backdrop;
+		for kind in [Material::LiquidGlass, Material::ClassicGlass, Material::Thin] {
+			let attributes = workspace::window_attributes(kind, false);
+			assert_eq!(attributes.transparent, Some(true));
+			assert_eq!(
+				attributes.backdrop,
+				Some(if kind == Material::LiquidGlass {
+					Backdrop::Sidebar
+				} else {
+					Backdrop::None
+				})
+			);
+			let clear = workspace::window_attributes(kind, true);
+			assert_eq!(clear.transparent, Some(true));
+			assert_eq!(clear.backdrop, Some(Backdrop::None));
 		}
 	}
 }

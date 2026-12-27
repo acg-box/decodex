@@ -1,10 +1,11 @@
 //! This Mac can show fewer stops without changing existing conversations or Codex settings.
 use decodex_protocol::ConversationReasoningEffort as Level;
 use nsh_core::prelude::{
-	ComponentBuilder, IntoElement, ParentElement, Styled, computed, dynamic, global, px, rgba, view,
+	ComponentBuilder, IntoElement, ParentElement, Styled, computed, dynamic, global, px, rgb, rgba,
+	view,
 };
 
-use super::{accent_fill, action, actions, body, note, preference, tint};
+use super::{actions, body, ink, note, palette, preference, tint};
 use crate::{
 	Client,
 	composer::{available_efforts, effort_label},
@@ -50,6 +51,10 @@ impl Levels {
 		let mut selected = if self.0.is_empty() { available.to_vec() } else { self.0.clone() };
 		if show {
 			selected.push(level.clone());
+			// Re-enabling every stop restores automatic discovery of future levels.
+			if available.iter().all(|level| selected.contains(level)) {
+				return Self::default();
+			}
 		} else {
 			selected.retain(|item| item != level);
 			if !selected.iter().any(|item| available.contains(item)) {
@@ -110,27 +115,25 @@ pub(super) fn preferences(client: Client) -> impl IntoElement {
 				.px(px(8.))
 				.rounded(px(7.))
 				.justify_center()
-				.bg(move || rgba(if checked.get() { accent_fill(0x40) } else { tint() }))
-				.hover(|s| s.bg(rgba(accent_fill(0x30))))
+				.bg(move || if checked.get() { rgb(palette().primary_fill) } else { rgba(tint()) })
+				.hover(move |s| {
+					s.bg(move || {
+						if checked.get() {
+							rgb(palette().primary_hover())
+						} else {
+							rgba(palette().hover_fill())
+						}
+					})
+				})
 				.focus_visible(crate::overlay::focus_choice)
-				.child(body(label).number_of_lines(1))
+				.child(body(label).number_of_lines(1).text_color(move || {
+					rgb(if checked.get() { palette().on_primary } else { ink() })
+				}))
 		}));
 		view()
 			.py(px(10.))
 			.gap(px(8.))
-			.child(
-				view()
-					.flex_row()
-					.items_center()
-					.gap(px(8.))
-					.child(
-						note("The slider shows the selected levels each model supports.").flex_1(),
-					)
-					.child(
-						action("Show all", || Levels::default().save())
-							.disabled(move || levels.get().0.is_empty()),
-					),
-			)
+			.child(note("The slider shows the selected levels each model supports."))
 			.child(nsh_base::toggle_group().child(toggles))
 	})
 }
@@ -144,6 +147,14 @@ mod tests {
 		let advertised = vec![Max, Low, super::Level::new("focused").unwrap(), Persistent];
 		assert_eq!(Levels::default().filtered(advertised.clone()), advertised);
 		assert!(Levels::default().filtered(vec![]).is_empty());
+	}
+
+	#[test]
+	fn reselecting_the_last_hidden_level_restores_discovery() {
+		let available = [Medium, XHigh, Persistent];
+		let prefs = Levels::default().with_level(&Medium, false, &available);
+		assert!(!prefs.includes(&High));
+		assert!(prefs.with_level(&Medium, true, &available).includes(&High));
 	}
 
 	#[test]

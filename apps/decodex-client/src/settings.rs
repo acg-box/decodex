@@ -101,15 +101,20 @@ const GLASS: [(&str, &str); 3] = [
 ];
 const WINDOW_TINT: &str = "DecodexWindowTintPercent";
 
-#[derive(Clone, Copy, Default, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 struct WindowTint(u8);
+impl Default for WindowTint {
+	fn default() -> Self {
+		Self(35)
+	}
+}
 impl WindowTint {
 	fn read() -> Self {
 		Self(
 			preference(WINDOW_TINT, None)
 				.and_then(|s| s.parse::<u8>().ok())
 				.filter(|v| *v <= 100)
-				.unwrap_or(0),
+				.unwrap_or(Self::default().0),
 		)
 	}
 
@@ -118,10 +123,10 @@ impl WindowTint {
 	}
 }
 
-pub(crate) fn window_tint() -> Option<AdaptiveColor> {
+pub(crate) fn window_tint() -> AdaptiveColor {
 	let amount = global::<WindowTint>().get().0;
 
-	(amount > 0).then(|| rgb(palette().shell_material >> 8).alpha(f32::from(amount) / 100.).into())
+	rgb(canvas()).alpha(f32::from(amount) / 100.).into()
 }
 
 #[derive(Clone, Copy, Default)]
@@ -529,7 +534,7 @@ pub(crate) fn tint() -> u32 {
 }
 
 // Keep both halves of the 14-point thumb inside NSH's track hit area at either end.
-pub(crate) const SLIDER_INSET: f32 = 8.;
+const SLIDER_INSET: f32 = 8.;
 
 pub(crate) fn slider() -> nsh_base::SliderElement {
 	nsh_base::slider()
@@ -808,7 +813,7 @@ where
 				.w(px(width))
 				.h(px(height))
 				.rounded(px(8.))
-				.bg(|| rgba(if crate::dark() { 0xf2f1f418 } else { 0xffffffed }))
+				.bg(|| rgb(palette().primary_fill))
 				.pointer_events(PointerEvents::None),
 		)
 		.children(options.iter().enumerate().map(|(index, &(option, name))| {
@@ -870,10 +875,9 @@ where
 					},
 					_ => {},
 				})
-				.child(
-					body(name)
-						.text_color(move || rgb(if current == option { ink() } else { muted() })),
-				)
+				.child(body(name).text_color(move || {
+					rgb(if current == option { palette().on_primary } else { ink() })
+				}))
 		}))
 }
 
@@ -921,7 +925,7 @@ pub(crate) fn switch(
 				.w(px(30.))
 				.h(px(18.))
 				.rounded(px(9.))
-				.bg(|| rgb(if crate::dark() { 0x47556c } else { 0xb7c2d2 }))
+				.bg(|| rgb(palette().switch_track(false)))
 				.child(
 					view()
 						.absolute()
@@ -930,7 +934,7 @@ pub(crate) fn switch(
 						.w_full()
 						.h_full()
 						.rounded(px(9.))
-						.bg(|| rgb(if crate::dark() { 0x54698e } else { 0x4766b8 }))
+						.bg(|| rgb(palette().switch_track(true)))
 						.opacity(move || slide.get()),
 				)
 				.child(
@@ -940,12 +944,12 @@ pub(crate) fn switch(
 						.left(move || px(2. + slide.get() * 12.))
 						.size(px(14.))
 						.rounded(px(7.))
-						.bg(|| rgb(if crate::dark() { ink() } else { 0xffffff }))
+						.bg(rgb(0xffffff))
 						.child(
 							view()
 								.size_full()
 								.rounded(px(7.))
-								.bg(rgb(0xffffff))
+								.bg(|| rgb(if crate::dark() { canvas() } else { 0xffffff }))
 								.opacity(move || slide.get()),
 						),
 				),
@@ -1043,7 +1047,7 @@ mod tests {
 		for invalid in ["", "invalid", "-1", "101", "256"] {
 			preference(WINDOW_TINT, Some(invalid));
 
-			assert_eq!(WindowTint::read().0, 0);
+			assert_eq!(WindowTint::read().0, WindowTint::default().0);
 		}
 		for percent in [1, 35, 100, 0] {
 			WindowTint(percent).save();
