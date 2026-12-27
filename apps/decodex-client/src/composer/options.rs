@@ -25,6 +25,9 @@ use super::{
 	separator,
 };
 
+mod speed;
+pub(crate) use speed::default_speed_hint;
+
 const CATALOG_FRESHNESS: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Clone, Copy)]
@@ -94,6 +97,7 @@ impl CatalogRefresh {
 
 #[derive(Clone, Default, PartialEq)]
 struct Catalog {
+	account: Option<EntityId>,
 	observed: bool,
 	initial: bool,
 	provider_refusal: Option<AgentModelSettingsResult>,
@@ -118,11 +122,15 @@ impl Catalog {
 		{
 			return false;
 		}
-		if let Observation::Available { model, reasoning_effort, service_tier, .. } = observation {
+		if let Observation::Available {
+			account_id, model, reasoning_effort, service_tier, ..
+		} = observation
+		{
 			let Some(model) = model.and_then(|value| ConversationModel::new(value.as_str()).ok())
 			else {
 				return false;
 			};
+			self.account = Some(account_id);
 			self.settings = InitialExecutionDefaults {
 				model: Some(model),
 				reasoning_effort: reasoning_effort
@@ -296,6 +304,7 @@ pub(super) fn observe(client: Client) {
 				if read != state.settings_read.get() {
 					// A newer turn owns the settings, even if the model list arrived later.
 					let current = state.catalog.get();
+					catalog.account = current.account.clone();
 					catalog.settings = current.settings.clone();
 					catalog.provider_refusal = current.provider_refusal.clone();
 				}
@@ -449,6 +458,7 @@ async fn read_catalog(
 	if let Some(request) = source.initial {
 		let directory = request.working_directory.clone();
 		let InitialModelCatalogResult::Available {
+			account_id,
 			defaults,
 			models,
 			account_revision,
@@ -461,6 +471,7 @@ async fn read_catalog(
 		if working_directory != directory || account_revision <= 0 {
 			return None;
 		}
+		catalog.account = Some(account_id);
 		catalog.settings = defaults.map_or_else(InitialExecutionDefaults::default, |defaults| {
 			creation_defaults::resolve(
 				&defaults,
@@ -555,7 +566,7 @@ pub(crate) fn available_efforts(client: Client) -> Vec<ConversationReasoningEffo
 
 pub(crate) fn effort_label(level: &ConversationReasoningEffort) -> String {
 	match level {
-		ConversationReasoningEffort::XHigh => "XHigh".into(),
+		ConversationReasoningEffort::XHigh => "Extra High".into(),
 		ConversationReasoningEffort::Custom(_) => level.as_str().into(),
 		_ => format!("{level:?}"),
 	}
@@ -818,8 +829,10 @@ pub(super) fn speed_button(client: Client, available: Memo<bool>) -> impl IntoEl
 				let mut label = format!("{} speed", speed_label(now.as_str()));
 				if let Some(next) = next() {
 					label.push_str(&format!(". Switch to {}", speed_label(next.as_str())));
-					if next != ServiceTier::standard() {
-						label.push_str(" (higher usage)");
+					if next != ServiceTier::standard()
+						&& let Some(rate) = speed::usage_hint(client, &next)
+					{
+						label.push_str(&format!(" ({rate})"));
 					}
 				}
 				label
@@ -884,7 +897,11 @@ pub(super) fn model_button(
 						.truncate(),
 				)
 				.children(displayed_effort(client).map(|level| {
-					text(level).flex_none().ml(px(4.)).text_size(px(12.5)).text_color(|| rgb(ink()))
+					text(level)
+						.flex_none()
+						.ml(px(4.))
+						.text_size(px(12.5))
+						.text_color(|| rgb(muted()))
 				}))
 				.into_element()
 		}));
@@ -925,7 +942,7 @@ fn model_choices(client: Client, initial: nsh_core::prelude::ElementRef) -> impl
 	});
 	let model_list = scroll()
 		// Keep the reasoning control within reach on short windows.
-		.max_h(move || px((window().height.0 - 204.).clamp(88., 208.)))
+		.max_h(move || px((window().height.0 - 218.).clamp(88., 296.)))
 		.child(dynamic(move || {
 			let models = models.get();
 			// Keep the focused row mounted when its checkmark moves.
@@ -961,23 +978,9 @@ fn model_choices(client: Client, initial: nsh_core::prelude::ElementRef) -> impl
 					return None;
 				}
 				let visible = crate::settings::reasoning::visible(supported.clone());
-				if !visible.is_empty() {
-					return Some(reasoning(client, visible));
-				}
-				// The user's favorites may all belong to a different model. Expanding
-				// this menu must not change their preferences or select an effort.
-				let reveal = signal(false);
-				Some(view().child(dynamic(move || {
-					if reveal.get() {
-						reasoning(client, supported.clone())
-					} else {
-						view().child(separator()).child(row(
-							"Show available reasoning levels",
-							false,
-							move || reveal.set(true),
-						))
-					}
-				})))
+				// A disjoint preference must not hide every native choice or rewrite the saved
+				// list.
+				Some(reasoning(client, if visible.is_empty() { supported } else { visible }))
 			}))
 			.child(dynamic(move || {
 				let model = selected_model(client)?;
@@ -1125,7 +1128,18 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 			})
 		});
 		let slider = component_ref::<nsh_base::Slider>();
-		let control = crate::settings::slider()
+		let control = nsh_base::slider()
+			.track_class(format!("h-[32px] px-[{SLIDER_INSET}px] pt-[10px] cursor-pointer"))
+			.indicator_class("h-[6px] rounded-full")
+			.indicator_style(|s| s.bg(|| rgb(ink()).alpha(0.18)))
+			.range_class("rounded-full")
+			.range_style(|s| s.bg(|| rgb(accent())))
+			.thumb_class("size-[18px] rounded-full bg-white shadow-sm focus-visible:ring-2")
+			.thumb_style(|s| {
+				s.ring_color(|| rgb(accent()))
+					.inset_ring(px(0.5))
+					.inset_ring_color(rgba(0x00000022))
+			})
 			.component_ref(&slider)
 			.accessibility_label(move || Some(format!("Reasoning: {}", label()).into()))
 			.min(0.)
@@ -1143,13 +1157,18 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 					api.focus(None);
 				}
 			});
-		view().px(px(7.)).child(reasoning_track(control, count, position, hovered, preview))
+		view()
+			.px(px(5.))
+			.pb(px(4.))
+			.child(reasoning_track(control, count, position, hovered, preview))
 	}))
 }
 
+// The thumb clears the menu edges and the tick row stays below its shadow.
+const SLIDER_INSET: f32 = 10.;
+
 // Match the native slider's linear, unit-step track, including its padded ends.
 fn reasoning_stop(x: f32, width: f32, count: usize, rtl: bool) -> Option<usize> {
-	use crate::settings::SLIDER_INSET;
 	let span = width - 2. * SLIDER_INSET;
 	if span <= 0. || count < 2 {
 		return None;
@@ -1166,7 +1185,6 @@ fn reasoning_track(
 	hovered: Signal<Option<usize>>,
 	preview: Memo<Option<usize>>,
 ) -> View {
-	use crate::settings::SLIDER_INSET;
 	use nsh_core::prelude::{Bounds, Element, MouseEvent, PointerEvents, Points, element_ref};
 	let track = element_ref();
 	let rtl = track.layout_rtl();
@@ -1181,25 +1199,20 @@ fn reasoning_track(
 	};
 	let marks = view()
 		.absolute()
-		.left(px(SLIDER_INSET - 2.))
-		.right(px(SLIDER_INSET - 2.))
-		.top(px(12.))
+		.left(px(SLIDER_INSET - 1.))
+		.right(px(SLIDER_INSET - 1.))
+		.top(px(25.))
 		.flex_row()
 		.justify_between()
 		.pointer_events(PointerEvents::None)
 		.children((0..count).map(|index| {
-			view()
-				.size(px(4.))
-				.rounded(px(2.))
-				.bg(move || match index.cmp(&position.get()) {
-					std::cmp::Ordering::Equal => rgba(0),
-					std::cmp::Ordering::Less => rgba(0xffffff95),
-					std::cmp::Ordering::Greater => rgb(muted()).alpha(0.66),
-				})
-				.style_when(
-					move || preview.get() == Some(index) && position.get() != index,
-					|s| s.bg(rgb(0xffffff)).ring(px(2.)).ring_color(|| rgb(accent())),
-				)
+			view().w(px(2.)).h(px(4.)).rounded(px(1.)).bg(move || {
+				if index == position.get() || preview.get() == Some(index) {
+					rgb(accent())
+				} else {
+					rgb(ink()).alpha(0.32)
+				}
+			})
 		}));
 	view()
 		.element_ref(&track)
@@ -1503,11 +1516,11 @@ mod tests {
 	fn reasoning_previews_match_slider_stops_and_snap_midpoints_toward_the_higher_value() {
 		use super::reasoning_stop;
 		// 240 points between the end stops, plus the native track padding.
-		let width = 240. + 2. * crate::settings::SLIDER_INSET;
+		let width = 240. + 2. * super::SLIDER_INSET;
 		for count in [2, 3, 6, 7] {
 			let step = 240. / (count - 1) as f32;
 			for index in 0..count {
-				let x = crate::settings::SLIDER_INSET + step * index as f32;
+				let x = super::SLIDER_INSET + step * index as f32;
 				assert_eq!(reasoning_stop(x, width, count, false), Some(index));
 				assert_eq!(reasoning_stop(width - x, width, count, true), Some(index));
 				if index > 0 {
@@ -1590,7 +1603,7 @@ mod tests {
 		};
 		assert!(preview(EventKind::MouseEnter, 0.5, false).is_empty());
 		assert!(preview(EventKind::MouseLeave, 0.5, true).is_empty());
-		assert_eq!(preview(EventKind::MouseEnter, 0.5, true), ["Medium → XHigh"]);
+		assert_eq!(preview(EventKind::MouseEnter, 0.5, true), ["Medium → Extra High"]);
 		assert_eq!(preview(EventKind::MouseMove, 1., false), ["Medium → Persistent"]);
 		assert_eq!(preview(EventKind::MouseLeave, 1., true), ["Medium"]);
 	}

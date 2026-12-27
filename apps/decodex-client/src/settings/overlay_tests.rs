@@ -92,3 +92,63 @@ fn open_overlays_follow_the_same_style_without_losing_their_elevation() {
 		4
 	);
 }
+
+#[test]
+fn window_glass_reacts_to_theme_and_tint_without_tinting_the_content() {
+	struct Window;
+	impl Component for Window {
+		type Event = NoEvent;
+		type Props = ();
+
+		fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+			view().child(crate::workspace::backdrop()).child(view().label("Change theme").on_press(
+				|| {
+					if super::clear_glass() {
+						global::<super::WindowTint>().set(super::WindowTint(0));
+					} else {
+						super::preference("DecodexColorTheme", Some("solarized-dark"));
+						super::appearance::restore();
+						global::<ClearGlass>().update(|v| v.0[0] = true);
+					}
+				},
+			))
+		}
+	}
+	let mut core = Core::new(ApproxTextEngine, size(px(620.), px(480.)));
+	core.mount_root(&Root::new::<Window>(|| ()));
+	let initial = core.commit().unwrap();
+	let change = initial
+		.items
+		.iter()
+		.find_map(|item| match item {
+			MountItem::ViewProps { id, props }
+				if props.accessibility.label.as_deref() == Some("Change theme") =>
+				Some(*id),
+			_ => None,
+		})
+		.unwrap();
+	let tint = |batch: &MountBatch, glass| {
+		assert!(batch.items.iter().any(
+			|item| matches!(item, MountItem::ViewStyle {style, ..} if style.glass_effect == glass)
+		));
+		let fills = batch
+			.items
+			.iter()
+			.filter_map(|item| match item {
+				MountItem::ViewStyle { id, style } if style.background_color.0 & 0xff != 0 =>
+					Some((*id, style.background_color.0)),
+				_ => None,
+			})
+			.collect::<Vec<_>>();
+		assert_eq!(fills.len(), 1);
+		fills[0]
+	};
+	let (_, a) = tint(&initial, GlassEffect::Regular);
+	assert!(a & 0xff < 255);
+	assert!(core.component_event(change, EventKind::Press, &EventPayload::None));
+	let (plane, b) = tint(&core.commit().unwrap(), GlassEffect::Clear);
+	assert_ne!(a >> 8, b >> 8);
+	assert_eq!(a & 0xff, b & 0xff);
+	assert!(core.component_event(change, EventKind::Press, &EventPayload::None));
+	assert!(core.commit().unwrap().items.iter().any(|item| matches!(item, MountItem::ViewStyle {id, style} if *id == plane && style.background_color.0 & 0xff == 0)));
+}

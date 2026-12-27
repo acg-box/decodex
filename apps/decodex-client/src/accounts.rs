@@ -17,7 +17,7 @@ use decodex_protocol::{
 	AccountDto, AccountLoginMethod, AccountProfileEmailDto, AccountProfileResult, CommandPayload,
 	DeferredCodexAccountSwitchState, EntityId, EntityRevision,
 };
-use nsh_base::{ButtonElement, button, switch};
+use nsh_base::{ButtonElement, button};
 use nsh_core::prelude::{
 	AccessibilityRole, Accessible, CanDrop, ComponentBuilder, DragEvent, DragValue, Element,
 	FluentBuilder, FontWeight, Interactive, IntoElement, KeyEvent, MouseEvent, ParentElement,
@@ -513,23 +513,17 @@ fn weekly_quota(c: Controller, s: &State) -> View {
         .child(view().flex_1().gap(px(2.)).child(label("Auto-activate weekly quota"))
             .child(note("Send a small request at the start of each weekly quota window. It uses quota. No chat is saved.")));
 	if let Some(weekly) = s.weekly {
-		row = row.child(
-			switch()
-				.accessibility_label("Auto-activate weekly quota")
-				.checked(weekly.auto_activate_quota)
-				.disabled(s.busy)
-				.cursor_pointer()
-				.track_class("w-8 h-[19px] p-[2px] rounded-full bg-zinc-400 checked:bg-blue-500")
-				.thumb_class(
-					"w-[15px] h-[15px] rounded-full bg-white checked:translate-x-[13px] transition-transform",
-				)
-				.on_change(move |value: &bool| {
-					c.execute(
-						CommandPayload::SetDesktopSettings { auto_activate_quota: *value },
-						Some(weekly.revision),
-					);
-				}),
-		);
+		row = row.child(crate::settings::switch(
+			"Auto-activate weekly quota",
+			weekly.auto_activate_quota,
+			!s.busy,
+			move |value| {
+				c.execute(
+					CommandPayload::SetDesktopSettings { auto_activate_quota: value },
+					Some(weekly.revision),
+				);
+			},
+		));
 	} else {
 		row = row.child(action("Retry", false, move || c.reload()));
 	}
@@ -652,17 +646,29 @@ fn account_row(
 		.when(!compact, |v| v.child(dynamic(move || status.get().map(notice::inline))))
 }
 
-fn identity(c: Controller, s: &State, row: &AccountDto, expanded: bool, compact: bool) -> View {
-	let id = row.account_id.clone();
-	let details = s.details.get(&id).and_then(|d| d.profile.as_ref());
-	let (email, plan) = match details {
+fn profile_labels<'a>(
+	state: &'a State,
+	id: &EntityId,
+) -> (Option<&'a AccountProfileEmailDto>, Option<&'a decodex_protocol::WireText>) {
+	match state.details.get(id).and_then(|d| d.profile.as_ref()) {
 		Some(
 			AccountProfileResult::Current(p) | AccountProfileResult::Cached { profile: p, .. },
 		) => (Some(&p.email), p.plan_type.as_ref()),
 		Some(AccountProfileResult::Unavailable { email, plan_type, .. }) =>
 			(Some(email), plan_type.as_ref()),
 		None => (None, None),
-	};
+	}
+}
+
+pub(crate) fn plan_type(account: &EntityId) -> Option<String> {
+	crate::menu::active_accounts()?
+		.state
+		.with(|s| profile_labels(s, account).1.map(|plan| plan.as_str().to_owned()))
+}
+
+fn identity(c: Controller, s: &State, row: &AccountDto, expanded: bool, compact: bool) -> View {
+	let id = row.account_id.clone();
+	let (email, plan) = profile_labels(s, &id);
 	let surface = if compact { Surface::Menu } else { Surface::Settings };
 	let display = match email {
 		Some(AccountProfileEmailDto::Visible(e)) if s.emails == Some(surface) => e.as_str(),

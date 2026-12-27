@@ -93,7 +93,7 @@ pub(super) fn panel(client: Client) -> View {
 					"Choose what Codex can do without asking you.",
 					permission_picker(),
 				))
-				.child(speed()),
+				.child(speed(client)),
 		))
 		.child(group("Reasoning slider", super::reasoning::preferences(client)))
 		.child(group(
@@ -147,7 +147,7 @@ pub(super) fn panel(client: Client) -> View {
 		))
 }
 
-fn speed() -> AnyElement {
+fn speed(client: Client) -> AnyElement {
 	let request = Request::new();
 	let local = isolated();
 	if local {
@@ -166,9 +166,11 @@ fn speed() -> AnyElement {
 		let tier = request.data.get();
 		let saved = tier.as_ref().map(ServiceTier::as_str);
 		let help = match saved {
-			Some("priority") => "Shared with Codex (included usage 2.5×, credits 2×).".to_owned(),
-			Some("ultrafast") => "Shared with Codex (included usage 8×, credits 6×).".to_owned(),
-			Some("default") => "Shared with Codex (included usage 1×, credits 1×).".to_owned(),
+			Some("priority" | "ultrafast") => tier
+				.as_ref()
+				.and_then(|tier| crate::composer::default_speed_hint(client, tier))
+				.unwrap_or_else(|| "Shared with Codex. Usage depends on the model.".to_owned()),
+			Some("default") => "Shared with Codex. Standard usage is 1×.".to_owned(),
 			None => "Shared with Codex.".to_owned(),
 			Some(other) => format!("Codex currently uses {other}."),
 		};

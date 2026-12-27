@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:cc17db8ca8d486761ba6769e37ffb166b05a387d0ccfaadd342a649381016887",
+  "pageVersion": "sha256:d731b5d06de66ce8bff4c26556dded339f33bfd66f766379f916e4a348ec7adb",
   "claims": [
     {
       "id": "claim_0cb251fa04a54e8d8923b6e334a500f9",
@@ -63,14 +63,14 @@
       "statement": "Settings > Accounts exposes the Auto-activate weekly quota control.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/accounts.rs#L511-L540",
-          "version": "repo-lines-v1:sha256:fae14674ef733d909364169ebe5f58814fcaee2734e754d5b4e86ef72413e886:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQwMjVmYjQ0N2I5NjAwNmZlMmQ5ZTcxNTg0NTFjODhhNjE4NDI5MDU2NThkYzQ3YjYxZmJjNDJiNmI2YmVmN2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE1OGIwZDc4NjQyMTIwOWNjYzA5YmQwMjU1YjM1MDZiNWU4MjNkZDIzN2MyYWZlN2M2MTdhNjMxODFhZDAwOWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIwMmU5Mzg3NTlkY2E5NDAwODA0Mjg1NTdiNWQyOWViNDZiOWViZGI1MTc1NjI3NzRjMjNhYTUyMjlkMzczYzcifQ"
+          "resource": "repo://apps/decodex-client/src/accounts.rs#L511-L534",
+          "version": "repo-lines-v1:sha256:b05397e81f775444329888eaa4fc8f0d2705b2f744f31f842a8b386f8a38b2de:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQwMjVmYjQ0N2I5NjAwNmZlMmQ5ZTcxNTg0NTFjODhhNjE4NDI5MDU2NThkYzQ3YjYxZmJjNDJiNmI2YmVmN2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE1OGIwZDc4NjQyMTIwOWNjYzA5YmQwMjU1YjM1MDZiNWU4MjNkZDIzN2MyYWZlN2M2MTdhNjMxODFhZDAwOWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRmNGFhZjViZmUwODZjZmY0MGY4MWZhZGUzNGQ2Yzg1OWJiMTY0ZTE5Mjk1ZDUzMjA2ZjljYWZlYmZiNTI0ZDkifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T17:03:08.231Z"
+    "at": "2026-12-27T16:13:34.742Z"
   }
 }

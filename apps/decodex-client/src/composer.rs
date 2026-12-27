@@ -34,7 +34,9 @@ use nsh_core::{
 
 use crate::{Client, icon, motion::extent, requests::Answer, service::Message};
 use options::initial_request;
-pub(crate) use options::{available_efforts, effort_label, memory_enabled, speed_label};
+pub(crate) use options::{
+	available_efforts, default_speed_hint, effort_label, memory_enabled, speed_label,
+};
 pub(crate) use welcome::{blocked, empty, welcome};
 
 #[derive(Clone, Copy, PartialEq)]

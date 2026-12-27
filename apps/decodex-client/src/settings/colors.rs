@@ -352,6 +352,10 @@ pub(crate) struct Palette {
 	pub(crate) mascot_bases: [u32; 12],
 }
 impl Palette {
+	pub(crate) fn switch_track(&self, on: bool) -> u32 {
+		if on { self.accent } else { mix(self.canvas, self.text, 23) }
+	}
+
 	pub(crate) fn navigation_icon(&self, slot: usize) -> u32 {
 		mix(self.navigation_bases[slot], self.text, 18)
 	}
@@ -494,6 +498,18 @@ mod tests {
 	fn contrast(ink: u32, fill: u32) -> f32 {
 		let (a, b) = (luminance(ink), luminance(fill));
 		(a.max(b) + 0.05) / (a.min(b) + 0.05)
+	}
+
+	#[test]
+	fn switch_states_are_distinct_in_every_theme() {
+		for (name, _, dark, light) in PRESETS {
+			for c in [dark, light] {
+				let on = c.switch_track(true);
+				let off = c.switch_track(false);
+				assert!(contrast(on, off) >= 2., "{name} track {on:x} {off:x}");
+				assert!(contrast(on, c.canvas) >= 3., "{name} on");
+			}
+		}
 	}
 
 	#[test]
