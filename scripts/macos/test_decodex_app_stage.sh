@@ -44,7 +44,10 @@ from pathlib import Path
 
 contents = Path(sys.argv[1])
 lock = json.loads(Path("codex-runtime.lock.json").read_text())
-assert lock["source"]["url"].endswith(lock["upstreamCommit"])
+assert "source" not in lock and lock["tag"] == "rust-v" + lock["version"]
+assert "+" not in lock["version"] and len(lock["sourceCommit"]) == 40
+for platform, target in lock["targets"].items():
+    assert target["url"] == f"https://github.com/openai/codex/releases/download/{lock['tag']}/codex-provisioned-package-{platform}.tar.gz"
 assert json.loads((contents / "Resources/codex-runtime.lock.json").read_text()) == lock
 PY
 if DECODEX_BUILD_CHANNEL=release DECODEX_RUNTIME_LOCK_PATH="$stage_root/missing-release.json" \

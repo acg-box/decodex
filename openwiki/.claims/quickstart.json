@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:fda68085233509273a8ab353f00ecce4a9c5ed0fdbf4b055563b1e62d219f0bc",
+  "pageVersion": "sha256:1914a6b3c6905889a2fe13dfb9530bd928551e9d33f50c4bd18861f0137f2fb4",
   "claims": [
     {
       "id": "claim_b34298a8647a4e0b8653926b7568c5d4",
@@ -122,19 +122,19 @@
     },
     {
       "id": "claim_ff1c469c90a84778af3fc5cc4d53d84b",
-      "statement": "Codex upstream maintenance declares standalone Codex app cron, with a fresh chat and assigned managed worktree per daily occurrence; completed run chats are independent of the schedule. The former Decodex wake stays cancelled. Manual catch-up and resumption require explicit ownership and user authorization; declarations do not prove execution, and the two content schedules remain retired.",
+      "statement": "The Codex app schedule specifies a new chat and a managed worktree each day. The repository declaration does not prove execution. Keep the former internal wake cancelled.",
       "evidence": [
         {
-          "resource": "repo://automations/portfolio.toml",
-          "version": "repo-file-v1:sha256:7d27e795b74bbc3bcc77de0efd8d1e273d1fa902bf2cb931eec26fe357b1fb95"
+          "resource": "repo://automations/portfolio.toml#L1-L14",
+          "version": "repo-lines-v1:sha256:f6f897a3739d75d39265177173e7c98000b3a1e6372497acc20dd1bb2dc404ea:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlhZjAwODhhYTY4Njk3MmE3Mjc4MzA0MWNiMTVlNmQxMDRlYzQ2OGUwMzI2NDA4NTAyZWViMDU3NmYwMTQ5ZWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxNTdmMWU4YjgwYjdkZDQzYzk1NjY5N2M5NmJiOWQ2MWE0NGY3YzhjY2Q4NzYyMGViODgzYzJhMjY4YjkzYjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         },
         {
-          "resource": "repo://automations/upstream/README.md#L1-L16",
-          "version": "repo-lines-v1:sha256:6306027fdd10b11b2fbf628ea0c42a8a238456b2a22f89a89ecb55d7a4977f28:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkyOGJmMDcwMTMxMzE1ZDIwYzc4ZmI5NjRjNDJlZWJjNDIwNWExOGNmMzFiYmJlODE4OWU1NzQ1OTFlZTYxODUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVlMmUxMjY3NTVjY2EwZWUxYzlhMjNhNDJhNDg1ZDQwZGQyNTI1MWQ2MDEzYzBlNmIzMmNmN2IzZThlYTk5NGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNiZGMwOWUxMTc4ZDcxMzdiOWNjMmNhNzJkZjJjMDU1NWQ4NjAyODQxNWJhOWI2NjQzM2E5YWY5ODc1ODQyYmIifQ"
+          "resource": "repo://automations/upstream/README.md#L3-L14",
+          "version": "repo-lines-v1:sha256:7f7f3fb4efa9fd0ec0358c5eb91648741ff6f1af99d6aa16161f749e7a67df0e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjNjViNjRmNzFhMDk0OGFlOGJjNzFlMDA1ZmExYjU1NDAxZWZiMmFjMGVhYjJkMTJiM2MyZmMyZGE3MzU3ZTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFiNTRiNWI3NmY2NGY1OTM4YWY1Mjk2NGU2ZmRlOWUzZTM1NzZlMWI4YmUzZTJmYzU4NWY3OWRmZTQxOWFhYzIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjoyLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjllZGZiNmFlNTRhMmE0ZjgxNmZiMDQyY2E2YjVlODA1MjA3ZGZhMGJkYmQ3YjQyMzNhYzI4OTRmNDM4MmE3OWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlhODJlNzhiOTI5ZDcwMGY5MTVjODk2ODM3MzQzNDBkM2ViODY0MDRkMzQ5YmI4MTU4YTgxNWE2OTk1ZDA5MzAifQ"
         },
         {
-          "resource": "repo://automations/upstream/duty.json",
-          "version": "repo-file-v1:sha256:76219b322c69a9eb50c8eb80e4a3a44e291c93d26198821044ae4c182cf59563"
+          "resource": "repo://automations/upstream/duty.json#L1-L14",
+          "version": "repo-lines-v1:sha256:2166f2cededd3dd6c2e645d02d3e069e0ea580ccb984cf9d34b81135a32be09e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE2ZmIwOGZkYTFhY2I5NTdiNjExNmJkMzc4MTFhMWZlNDFhMDE2MTFjMDYzMWVkYmY3ODZkNjg4OWEyN2E1NWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         }
       ]
     },
@@ -143,7 +143,7 @@
       "statement": "Verified OAuth and imported PAT accounts use the same controls across plans. Native entitlement and quota still apply. Decodex excludes administration workflows.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L2607-L2624",
+          "resource": "repo://automations/upstream/retained-contracts.json#L2593-L2610",
           "version": "repo-lines-v1:sha256:26a8027b0b52ca441d7797b0f8d163602c8010d896be18f4dc6d3240a393fd7c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImViMDE5YjZhNjk2MDFiMTU2MmI1OWY0YTI2NWMxYTBhN2I1ZmM1MTJjODlhZjg0YWRjYzI0MTEyZmU5YWZlOTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1ZWYyZmMwZGE5N2Y1MWM1MDQ5YzFjMTNjNjE2YzM4ODY5NDExOTQ4NmIzNGQ4ZWE0NTNjMTRlZDBmMDY0MmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNkZDBhMTNhYzlkY2EwZDE5MzUwMmFkYzY3ZGU2MmJiOTc2Y2FlMmI2YzQ0Mzg2YmJlNThhNDBjZDcyMDlmZTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYzNDJhMGIzZWQ4ZDQ0YmQ4YzA1MmI0YjU4MzZkZDNmOTkyMDcwMGFjMzczMzhiNzI5Zjg4YjAyYjMzZDFlNjEifQ"
         },
         {
@@ -185,8 +185,12 @@
       "statement": "The bundled client probes the service before checking Codex for local startup. Settings exposes managed component controls.",
       "evidence": [
         {
+          "resource": "repo://apps/decodex-client/src/settings/components.rs#L188-L199",
+          "version": "repo-lines-v1:sha256:c6d68a1770ba968aea91fa0750b20749ae90438ef7f2263136438f5587c6d408:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjY2Q3M2I3Mjk4MWRlMzFmNDAxMjI1YmIxZTMzNDU4ZWViOTJiMzFlOTk0MTIxZTJkMzY0OGM5OGZjNjgyYWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlNTg5NWQ5NDc1NzRkMDk3ZjU0ZDJmNjNjZDQ3ODM5MDc2YzQ0NzQ2MzRhZWJlYmEwY2Y1NGQ5ZDcwODYyZjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM5ZDJlMzhlZWU2NzExMGEyNDg1YTZkNzY4MjllYzU0ZTg2MDU5MjhmMzA5YWM4YmM5OTU1NTNmZmFhNWE0NzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc5NjZlNDQ2YTVmOGNlMmJkOWUxY2EzZTZjOTE1MjdjMTM5NTRhNGExMWJlMjRhNDkwNzc1ZjE4NDI1MDYwZjcifQ"
+        },
+        {
           "resource": "repo://apps/decodex-client/src/settings/components.rs#L62-L97",
-          "version": "repo-lines-v1:sha256:691527c895e0ead14e138aa600c24bdae8cb7bb8574ba17b46a743b97769e561:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkNDJlZjRjMzI5OGRjNDJlOTNjOTk5ODk1YjYxYzViZGViYmM4ZWI1YmM1Mzg4ZjVjODIyYzRlMjY4ZDkzYzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAyMWUxMzA3NTEzMzQ2YjYyMzE3N2UxOWRjMzM4ZTYyMDBjOWQ5ODY3YWRmNjI5OTdmM2U2MzJmZjc1MDhlYmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRjNzJhMjMyNzNlYmIyN2RlYjg1ZjkyNzg5YjRlMGVkZWQwODRmNjQyMzkzOTQzY2UzNTZkN2I2M2Y4YjJjYjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc2NzZmM2ZmYzZhYTYwMjFjOTU5NWMzYmIwYWNmOGZjOWUyYTc3YTA3MGExODU3NTQ4OWUxYjY1YjJiMzQyOTQifQ"
+          "version": "repo-lines-v1:sha256:45a4fb0ca209b25260a521ebe2547e668277939dc171106930a5c05bd39b4344:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkNDJlZjRjMzI5OGRjNDJlOTNjOTk5ODk1YjYxYzViZGViYmM4ZWI1YmM1Mzg4ZjVjODIyYzRlMjY4ZDkzYzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1MmU4OTQ3ODg1ZWNhZTA2YzMzNGIzZjcxZDRjZTExYWU2NDNhMTllYmI2NmIyZDM0NmIzODFlZmE2OTZmZTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRjNzJhMjMyNzNlYmIyN2RlYjg1ZjkyNzg5YjRlMGVkZWQwODRmNjQyMzkzOTQzY2UzNTZkN2I2M2Y4YjJjYjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIzYmM3NzZhZmJkYmM1NDJhNmRmOWFmZjViM2M2YTMwN2ZlNzRlOWIwOTM1YjU2Y2YyODA2NWIyZTQzZmQwM2IifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/settings/general.rs#L61-L79",
@@ -497,6 +501,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T20:09:52.047Z"
+    "at": "2026-12-27T12:54:31.874Z"
   }
 }

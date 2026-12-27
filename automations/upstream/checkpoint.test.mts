@@ -9,12 +9,18 @@ import { catalogBaseline, digest, saveCheckpoint } from "./checkpoint.mts";
 const sha = (digit: string) => digit.repeat(40);
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
-test("a reviewed source commit can still miss model capabilities due to its build version", () => {
+test("catalog comparison uses the numeric version of an official alpha or stable", () => {
   const current = "rust-v0.180.0\n";
-  assert.equal(catalogBaseline(`0.171.0+decodex.${sha("b")}`, current).status, "update_required");
+  assert.deepEqual(catalogBaseline("0.181.0-alpha.23", current), {
+    build: "0.181.0", stable: "0.180.0", status: "current",
+  });
+  assert.equal(catalogBaseline("0.180.0-alpha.1", current).status, "current");
+  assert.equal(catalogBaseline("0.180.0", current).status, "current");
+  assert.equal(catalogBaseline("0.171.0-alpha.9", current).status, "update_required");
   assert.equal(catalogBaseline("0.9.0", "rust-v0.10.0").status, "update_required");
-  assert.equal(catalogBaseline(`0.180.0+decodex.${sha("c")}`, current).status, "current");
-  assert.equal(catalogBaseline("0.181.0", current).status, "current");
+  for (const version of ["0.180.0+local", "0.181.0-beta.1", "0.181.0-alpha", ""]) {
+    assert.equal(catalogBaseline(version, current).status, "unverified");
+  }
   for (const tag of [undefined, "", "rust-v0.181.0-alpha.1", "unrelated"]) {
     assert.equal(catalogBaseline("0.180.0", tag).status, "unverified");
   }

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:7c8d8128c4fa4f7826f8ef0dca71f24de11231084165e7d43c2bcac3ad5ca42a",
+  "pageVersion": "sha256:730970419181288913e9f8183ff87dc3ab1e7d91fb8a66f52d82c4f336d9c2ba",
   "claims": [
     {
       "id": "claim_3881a280a4044cdca9e8599100f0a4f0",
@@ -53,7 +53,7 @@
           "version": "repo-lines-v1:sha256:c2d85bc98fcc90899af8861ffb8e8ea0c5d8ce44b99fad2cc70d21438959a110:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjY2RiZjlkNTYzZGJjY2I4MTJjN2JjNGQwZmU3NmM5MWUwM2UwMDZjYjVjZDI3ZTdmNDIxYWI3OTc4ZmIzZGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM3Mjc1NTcxNWUxNzlhZThlNjBjNWEwMGRkZjk3ZDIxNTljMWQ2Yjg1Mzc2M2EyZGM0MjliZTc0YWNjOTI4MzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYxYWFjZTJjMTI3ZDBlYjUwMmRkMDJlZWUwMWQyMzUyMjZhZTU5MTM4YWM3MGZiYzk3NjMyNGU5YTk2OGNkNWQifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L930-L936",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L936-L942",
           "version": "repo-lines-v1:sha256:1d8d19d402b8fc87de692003b07bef824a90a67aecee193f6b6391b3156056d1:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMWE4ZWU4YTJmN2IyNGFiZTk4NDRmMzVjM2IyOTU3NzlhMTA3ODQ0NTlkMGU3ZWQ1OGFjZGEzNGRlNjZkNTBhMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDM2ZGQyN2U2MWNlNzc5OWNmYjc4NmVmNjI2MDcwYzNjNDQzNjY5MzRjNjI3M2FhMWFjMWJkZmZlMzEyNGEzZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiN2E1ZmIxOTE5ZGI4MjgxMjc5NWI0ZmQxMzc0NTQ4MGYxOTczNDU5NjMyZWJjYjM5NDAwYmViYWQyYWYzZjJlNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjZjNGRiMjdiMzc3NmZmYzFlNmEyMWMyMzlhNDFiZDU3M2VlODZjNjFkMTg1NTlhYzhiOGViNjhmNzU4MDEzYyJ9"
         },
         {
@@ -863,11 +863,11 @@
       "statement": "Reference Conversation in the composer + menu opens the scoped picker. Selecting a conversation adds its reference to the current unsent draft, where it can be removed before sending.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L485-L499",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L491-L505",
           "version": "repo-lines-v1:sha256:f9d80eeb27e8d3899c7b5695f74aeb268b4ec34a9c090ce7c02d9135961e3512:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFiMTlkNzZmOTg3NzE5MzhhYWU3ZGM5OWI4YWY1MDgyMzkwMTFjYmM2NjFjNjJiNDY4ZGM1OTZhZmEzYmUxYzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiM2ExOGJmMTNiNzBlYzgyNGRmNmE3YzBmMmFiNDdkMzRhOWNjYjlhZTYwMmMxM2I2MTFjYWI5NmFmN2I3ZDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIzYTQ1OTQ1MGQzZjRhM2ViOGViZjU3NmUzOGFjYTRhM2MxNmNmOWRmOGJjZDI4NzllNTIwOTk3ZjFmMzk0NjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNjZWUxMzllNWZlMmEzODlhZDBhNTBiZDZhOTcxYTRhOGUxZWE2NTJjZTRmNjNmNDJiYTA1ODQ0NDc3MmNiNWEifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L505-L523",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L511-L529",
           "version": "repo-lines-v1:sha256:8223618ef01f2dfc3ac5b84544f6ab72a4ef7e57cce25a514881d46b95bae0d2:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjliZGZlYWI4Nzc4ZDUwYzU2MmJmOTEyYWNjZTk4MDg2NTE0YTk3OWQ0NmE1MzBkN2RjZTJmMmM5ZjYyM2U0OGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU4MjYwNDI3ZTBmYTVjYTUxMWQyYWMxMzBhZWFjMTc4NTZlYmM4NzAyYTlmNWU3NGU3ZmY0YWFkYjZlZWRjNzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA5YjdkMTc3ZDcyNmQ3NjAzMTViMGU5NWYyOWYxZWJjNzQ0MDM3MjdhMDA0ZDNkNDY2YzQ4NTJhYzY5OTVjMDcifQ"
         },
         {
@@ -903,7 +903,7 @@
       "statement": "Each title and recap uses explicit instructions and an empty tool catalog. The isolated request excludes project, home and configured instructions while leaving managed hook policy to Codex.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L1047-L1065",
+          "resource": "repo://automations/upstream/retained-contracts.json#L1046-L1064",
           "version": "repo-lines-v1:sha256:949783c46b91fb67b9abbb0fc2d87a7d0b665bfd578e5661cec0cbc5a148f482:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAzMzZmM2FjZTkyYTNiZGM1MWFjZjJlMzNhODFjZjRhZjdiMThjMGUyMGVjZGYzOTkxNDE1OWMwZDJmOTMwMGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI0ZmFlYjEzMTgxNWM4YTEzYWFiNjZjYWQ1Zjc3NGEzOWNkNzY0ZGI3YTFjMWE2MjE0MDMwYzBhZjkwZDkzN2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkYzBmOGQ2ZjMxMjYxYWIzOTFhMDliN2Q5MTY4OWJmNzMzMGY4MGZjYTY1ODRlMGMwY2QzODkwZTY4OGU0YzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ4NzAwMGZkZGY2NWU5NjdhMDcxYTVmNjc5YWIzZTczODc2MmFiY2I3MTQyZjg3OGEyYTU1YTJmYjY1YmUxZWUifQ"
         },
         {
@@ -1347,8 +1347,8 @@
       "statement": "Native search requires the stream, partial and cancel methods. A dropped or timed-out search cancels its original request on the same connection. MCP read cancellation does not cancel an admitted mutation.",
       "evidence": [
         {
-          "resource": "repo://codex-runtime.lock.json#L1-L8",
-          "version": "repo-lines-v1:sha256:496e9db8d979941a6f7c06854b492189cd75d7745c68f51b5e7a9e71f139b9b5:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTZmYjA4ZmRhMWFjYjk1N2I2MTE2YmQzNzgxMWExZmU0MWEwMTYxMWMwNjMxZWRiZjc4NmQ2ODg5YTI3YTU1YyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTg2YzBjODNjMzFjODJlMzhhNDJkMTNiNDhiZTRmYTNhMjhiYjU4OTE1OWRiMGI1NzZlNmZiZDY2ZGQ0ODAxYSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2ZmYTJkNWY4MjI2MTAzZWI1ZjE5MmZmZmYyY2I2NzE3ZTk4MTE4YjJhOWQzMGQxNTg1ZmE2ZjM5YWFhNzNlMyJ9"
+          "resource": "repo://codex-runtime.lock.json#L1-L14",
+          "version": "repo-lines-v1:sha256:b542335f0f94fdf6b60d07cdae9ba91f272d31888e9582a89e0492efc9f9347f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE2ZmIwOGZkYTFhY2I5NTdiNjExNmJkMzc4MTFhMWZlNDFhMDE2MTFjMDYzMWVkYmY3ODZkNjg4OWEyN2E1NWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         },
         {
           "resource": "repo://crates/decodex-codex/src/app_server_client/search.rs#L12-L88",
@@ -1465,7 +1465,7 @@
       "statement": "File, Conversation actions and Conversation settings open the same transcript panel.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L526-L536",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L532-L542",
           "version": "repo-lines-v1:sha256:103b58522f671728b088aff1d6b29a8796d06f31929fef9e638f3de515b10d6f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAzYjkyMDVhZWZiNjU0MmI3MmQ2NWU5ZWVhMTIyMWZmNDAzYTU3ZDU3NTBiMTkyNDcwNzU5OThkMWM1ZjAzZWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdkNjQ0MDgwOWU3Y2M2ZDllZmNjODc5MmZmMmU1YWZhZTdjOWVlZGM1ZDg1MDhkNmJkMzRjYzUzMjZmNzRiZTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM3YTdjMWZiNzAzMjYxYWRkNjgwYmJmYzMwNTQ5ZTMzYWFkMzgwZGM2NGJiMWQyOGUxN2NiYjIyZmMxNmU0OTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIyNjA0ZTA5MDJjMTFlMmM1ZmI5NmU4MDU3OTdmYjVhNzFhYzM3YzkxMWQ5ZTNmYzRiMWFlNmIxZjBmNTgzMGYifQ"
         },
         {
@@ -1629,6 +1629,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T20:09:52.047Z"
+    "at": "2026-12-27T12:54:31.874Z"
   }
 }

@@ -114,13 +114,15 @@
     "native_owned": 1
   },
   "upstream_tests_executed": [],
-  "scope": "Fixed upstream range and native model catalog compatibility for the development build.",
+  "scope": "Fixed upstream range and qualification of the signed official Alpha that contains this range.",
   "selected_runtime_source": "2c3aa99b28a441c46d5ccff3deb0e794d7cef93b",
   "package_checks": [
     "schema::tests::official_schema_supports_current_consumers",
-    "fixed_commit_import_explicit_reinstall_and_wrong_commit_rejection"
+    "official_download_explicit_retry_offline_reuse_and_reinstall",
+    "failed_pin_preserves_the_existing_lock",
+    "only_the_exact_daily_package_or_a_qualified_stable_can_ship"
   ],
   "previous_source_review": "https://github.com/acg-box/decodex/blob/9d7e72d3f33d1d54ca5fa6ef94cde5793f248618/automations/upstream/current-review.json",
   "selected_runtime_qualification": "automations/upstream/qualification.json",
-  "qualification_decision": "Use the signed build from reviewed main with the current stable version baseline. Verify model discovery separately from source ancestry and schema compatibility."
+  "qualification_decision": "Keep the reviewed source cursor. Use the official signed Alpha whose only change from that cursor is the published version. Check the native model catalog separately."
 }

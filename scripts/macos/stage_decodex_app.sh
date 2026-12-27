@@ -35,15 +35,15 @@ verify_signing_team() {
 }
 
 # Packaging selects a requirement; it never builds or embeds Codex.
-case "${DECODEX_BUILD_CHANNEL:-development}" in
-    development) RUNTIME_LOCK=${DECODEX_RUNTIME_LOCK_PATH:-"$ROOT/codex-runtime.lock.json"} ;;
+case "${DECODEX_BUILD_CHANNEL:-daily}" in
+    daily) RUNTIME_LOCK=${DECODEX_RUNTIME_LOCK_PATH:-"$ROOT/codex-runtime.lock.json"} ;;
     release)
         RUNTIME_LOCK=${DECODEX_RUNTIME_LOCK_PATH:-"$ROOT/codex-runtime.release.lock.json"}
-        # Validate against this checkout's reviewed baseline before changing the stage.
+        # Validate against the approved daily lock before changing the stage.
         env -u DECODEX_RUNTIME_LOCK_PATH cargo +stable run --locked --quiet -p decodex-components -- \
             check-release "$RUNTIME_LOCK" "$ROOT/codex-runtime.lock.json"
         ;;
-    *) echo "DECODEX_BUILD_CHANNEL must be development or release." >&2; exit 2 ;;
+    *) echo "DECODEX_BUILD_CHANNEL must be daily or release." >&2; exit 2 ;;
 esac
 DECODEX_RUNTIME_LOCK_PATH=$RUNTIME_LOCK
 export DECODEX_RUNTIME_LOCK_PATH

@@ -5,7 +5,7 @@
   "kind": "cron",
   "name": "Codex Upstream Maintainer",
   "model": "gpt-6.3-astra",
-  "reasoning_effort": "ultra",
+  "reasoning_effort": "xhigh",
   "prompt_file": "automations/upstream/prompts/maintainer.md",
   "workspace": "managed_worktree_per_run",
   "conversation": "new_per_run",

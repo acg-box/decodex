@@ -1,21 +1,18 @@
-"""Qualify native sampling through the public service with an explicit runtime package."""
+"""Qualify sampling through the public service with the pinned official Codex CLI."""
 
-import argparse
+import os
 from pathlib import Path
+import subprocess
 import sys
-
-sys.dont_write_bytecode = True
-from managed_runtime import qualify
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--runtime", type=Path, required=True)
-    args = parser.parse_args()
-    qualify(args.runtime,
-        "test(installed_recap_public_socket_preserves_parent_and_exact_request_identity)",
-        ".decodex-recap-fixture", "isolated-recap\n", {"DECODEX_TEST_NATIVE_SAMPLE": "1"})
 
 
 if __name__ == "__main__":
-    main()
+    root = Path(__file__).resolve().parents[4]
+    env = {k: v for k, v in os.environ.items() if not k.startswith("DECODEX_TEST_")}
+    env["DECODEX_TEST_NATIVE_SAMPLE"] = "1"
+    sys.exit(subprocess.call(
+        [sys.executable, "-B", str(root / "scripts/vnext/run_native_regression.py"),
+         "--filter", "test(installed_recap_public_socket_preserves_parent_and_exact_request_identity)",
+         *sys.argv[1:]],
+        cwd=root, env=env,
+    ))

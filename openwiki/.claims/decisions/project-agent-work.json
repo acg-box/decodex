@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:0f0b7f59d204f01ca825050ab8e430405b8930e728f7ed5b64103efb09832a2d",
+  "pageVersion": "sha256:5b1ea74e04b48f93a24315032f5d9a0cf59b20f117cb9c19471b0f29139f885a",
   "claims": [
     {
       "id": "claim_820ae47a5a5d49aab10b5f306ac24685",
@@ -201,11 +201,11 @@
       "statement": "The retained control follow-up records the outside-Project Workspace/Full Access permission sequence; the current native restoration fixture validates selected native permissions independently of optional review-record observation.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L3703-L3751",
+          "resource": "repo://automations/upstream/retained-contracts.json#L3689-L3737",
           "version": "repo-lines-v1:sha256:caa4256957d514012db790b2197914b05d6431fd421d6ab3175d836e73414cfa:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwNWQzODQyYWU2NjQ0NDE3YTk5ODk2OTgyNmFhZDE1OWM0ZGU1MGI1ZjhhY2JhM2EyMjdkMDI1Zjk1MzhmN2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5NWViOGZhZDVlODM1YjY5Y2I2MTBiMzY0NGVjNzZmNDJlZTg4ZmU0YzY2NmE3OTM3ZDYzNmVkNTBhZWU1MTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjljODlkNjljM2YyNmM5MmFkZjU1NjIzZjZiMjk3MjY2Yzc2Y2FjYTI0YzJkMGQxZjUxMDU4ZGI4YzQ3NDU1M2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVmNDc0ZjI5M2M5ZmZmNWI4Mjc3NGRiMGQzMTA1ZDlmMmY2NjQzYzk4MzhiOGIzOTE0YmZiMGIwYTdjNzFhMTcifQ"
         },
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L3864-L3879",
+          "resource": "repo://automations/upstream/retained-contracts.json#L3850-L3865",
           "version": "repo-lines-v1:sha256:21dee388fbe73a5de025f2a24c7b0734106c2564a20c77d9ef260b39afa14c0c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4N2Q3NzRlODJhOGEwOGExNGM5NzdiMGRkNThmN2UwY2MwNWIyM2EzNzljODAzMDQ2YjA0NDUzMDI5Nzc1OGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFjMTQyMDFlMTQ1ZjIxOWI4ZTEzM2U2NzA3ZTI1NWJlNTBjODc1NWVjZmFiMTgzZTRmN2IwYTRiNTUxN2E1MjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJlYWU0ZmYzNTkyMzg2N2Y1MjJjOTg4YjM3YjBjMmFiOGEzMTgxYjJlN2QyMjJkNTBhYmRmNDAxMTJmM2ZhNTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ4NDVhODM5MGRiZDJjN2YzOGM5MWU1Mzc5NTIyOTI0NDAyYzBmZDI0MzhkYTM1ZmMyZTE2MjVjMzZhMzdiMjYifQ"
         }
       ]
@@ -223,7 +223,7 @@
           "version": "repo-lines-v1:sha256:600f23ff17ea1f63c4b7ae6ef5d0bfc9d258478da3517bfbc1a87d4f01b774db:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYxY2JiMTE1ODYwNjU0MmU5MzFkMWI0MjBmMWZmNTM4OGFlYmE3NzZlMTE2ZTc3YmM4M2JlNTgzYWY2MjZjMjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzNjc0MGVmMzQ5MGJmZjNmNTFjYjg4Zjk0MzNmYTY2ZTIyOGYwYTk1NTljYTQ0NTQzMTdlNTIwYWY2NjlhNmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYwYjA4ODQ2MjgyNzMxZThlZDdkZjk2ODMwZWE0N2EzMjJkMGY2N2U3MGVkM2FhOTdkYzc5ODdhYWUyZDZkZTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQyZTQ3MmNjNjZlMTdiNTMzNTA4ODY1Y2JhMjQwNDA1YzdlZjQxOGJiMjk4MDEyNDVkYTNjNjk3MTcxZTZlOWYifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L612-L648",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L618-L654",
           "version": "repo-lines-v1:sha256:80e9e6274c2ecc0c0bd32e7f9bfcaf7246117a0634abb515dac953964b1d6f66:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI4NDEzOWU1Y2E0ZWVlYjk1MjQ1YmIyY2IyMTViMjllMDRiNjVmOGY5Y2NkYWJjNjRjMmU4MDZhM2RmMmI1MzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZhMzM4NzBmY2YxNzFjODFjNWE0YTVlYjJlMjNkZjYwZjUyYzgxOWNmYzc5ZmM3NTAwODdlOThlZTI4ZWExMDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRiZGEyMWUxYTFlMGU1OTU0ZDQxODg3ODhhM2Y2YmUwODliYTEwN2MwMTllOGM3YzM1YTc2ZTE4ODgwNWU0ZTYifQ"
         },
         {
@@ -655,6 +655,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T20:09:52.047Z"
+    "at": "2026-12-27T12:54:31.874Z"
   }
 }

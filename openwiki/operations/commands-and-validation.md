@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T20:09:52.047Z
+    at: 2026-12-27T13:05:02.640Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -67,10 +67,12 @@ sources:
     resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-651d1fb6c9e49916a916ab51
     resource: repo://Cargo.toml
-  - id: openwiki-source-2d990e4e2bc233a95b4894b9
-    resource: repo://crates/decodex-components/src/pin.rs
-  - id: openwiki-source-8bbd4ba0cf275fa1b4da9acf
-    resource: repo://crates/decodex-components/tests/development.rs
+  - id: openwiki-source-0d4c68456f2e50c6fc7ad5eb
+    resource: repo://crates/decodex-components/src/install.rs
+  - id: openwiki-source-0f809c9d567103c8c1cda6b4
+    resource: repo://crates/decodex-components/src/main.rs
+  - id: openwiki-source-08dbb31668b58707418687d2
+    resource: repo://crates/decodex-components/tests/official_release.rs
   - id: openwiki-source-b07ecdcdf742d9917cba472c
     resource: repo://crates/decodex-core/src/agent_schedule.rs
   - id: openwiki-source-62c1273bf1b2ac5041d1e920
@@ -89,8 +91,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_desktop_acceptance.rs
   - id: openwiki-source-9145039d5c88ff2144ae6a60
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_discovery_tests.rs
-  - id: openwiki-source-4a57fba4bea69171318c6323
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
   - id: openwiki-source-053611cb863c8c6865cef2ca
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_hook_settings_tests.rs
   - id: openwiki-source-8deed3df92ee012fa13bfea8
@@ -185,16 +185,12 @@ sources:
     resource: repo://scripts/macos/benchmark_motion.swift
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-  - id: openwiki-source-e8c30c6f5849a5077d7b4aa5
-    resource: repo://scripts/macos/build_codex_source.test.mts
   - id: openwiki-source-8341ffcf9eaf781ab2d51b69
     resource: repo://scripts/macos/compile_decodex_app_icon.sh
   - id: openwiki-source-73a7a799f8d3a33a42328576
     resource: repo://scripts/macos/install_decodex_app_cli.py
   - id: openwiki-source-e923f53df83917c7b5f1f895
     resource: repo://scripts/macos/install_decodex_app.py
-  - id: openwiki-source-58e225584250806d8658ea09
-    resource: repo://scripts/macos/prepare_codex.mts
   - id: openwiki-source-90e2e66c4c17531650b4f54e
     resource: repo://scripts/macos/prepare_voice_acceptance.py
   - id: openwiki-source-2fc96071d03c8f12c8c6fb3a
@@ -205,15 +201,13 @@ sources:
     resource: repo://scripts/macos/test_decodex_app_stage.sh
   - id: openwiki-source-e0e48fb115095577a43dbc91
     resource: repo://scripts/macos/test_native_app.sh
-  - id: openwiki-source-1295465b51f4c563c25d3f43
-    resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
   - id: openwiki-source-25d5b9141da2516636b7e18a
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-26T15:05:44.721Z" }
+generated: { by: "codex", at: "2026-12-27T12:54:31.874Z" }
 ---
 
 # Commands and validation
@@ -440,7 +434,7 @@ The client regression checks that archive and disappearance prune navigation his
 
 Use [the stable contract catalog](../../automations/upstream/retained-contracts.json) for retained requirements, exact test names and original limits. The [current evidence router](../../automations/upstream/retained-evidence.json) links the selected runtime qualification. Choose only probes affected by the changed consumer; the command list below is not a daily test cohort. Use its command and environment with the candidate CLI and its packaged helpers. Register the selected tests first and include ignored native fixtures explicitly. Require every listed test to execute. Keep source tests, local projection tests and actual CLI tests in separate receipts. Set `DECODEX_TEST_CODEX_BINARY` and `DECODEX_NATIVE_BINARY` to the same verified CLI. A named-permission fixture must declare an explicit `default_permissions` before selecting its profile; the retained fixtures use `:read-only` as that default. Keep profile, directory and restart assertions unchanged. The current router excludes the retired Codex startup-configuration diagnostic; an old selector does not authorize restoring it.
 
-The reusable artifact probes are in `crates/decodex-runtime/tests/native_qualification/`. Set `QUALIFIED_CODEX_BINARY` to the absolute candidate CLI path and `QUALIFIED_CODEX_SOURCE_COMMIT` to its exact upstream commit. Set `DECODEX_QUALIFICATION_OUTPUT` to an existing output directory under the native automation run, outside tracked files. Keep the packaged Code Mode helper beside the selected package.
+The artifact probes are in `crates/decodex-runtime/tests/native_qualification/`. Set `QUALIFIED_CODEX_BINARY` to the absolute path to the verified CLI and `QUALIFIED_CODEX_SOURCE_COMMIT` to the exact release commit (`upstreamCommit`). Use a private output directory for `DECODEX_QUALIFICATION_OUTPUT`. Keep the original package layout so Codex can find its helpers.
 
 ```sh
 python3 crates/decodex-runtime/tests/native_qualification/usage.py
@@ -472,11 +466,11 @@ Read the [original source-cohort record](https://github.com/acg-box/decodex/blob
 
 ## Memory, collaboration history and actual usage
 
-`selected_read_views` in the [stable contract catalog](../../automations/upstream/retained-contracts.json) records the exact regression identities, source entrypoints, selected CLI and helper digests, generated schema digest and scope limits for these three views. Run preparation explicitly. Set `DECODEX_TEST_CODEX_BINARY` to the prepared CLI; keep its packaged helpers available.
+See `selected_read_views` in the [stable contract catalog](../../automations/upstream/retained-contracts.json) for the original tests and limits. The runner prepares the pinned official CLI and the matching executor in a temporary home.
 
 ```sh
-DECODEX_CODEX_DEVELOPMENT_RUNTIME=<qualified-runtime-directory> cargo make prepare-codex
-DECODEX_TEST_CODEX_BINARY=<prepared-cli> cargo +stable nextest run --locked   -p decodex-runtime --lib --all-features --run-ignored only   -E 'test(installed_native_memory_view_selects_versions_without_model_calls_or_fallback) | test(installed_native_usage_restores_agent_baseline_after_cold_resume)'   --test-threads 1 --no-fail-fast
+python3 -B scripts/vnext/run_native_regression.py --filter 'test(installed_native_memory_view_selects_versions_without_model_calls_or_fallback)'
+python3 -B scripts/vnext/run_native_regression.py --filter 'test(installed_native_usage_restores_agent_baseline_after_cold_resume)'
 cargo +stable nextest run --locked -p decodex-client --bin decodex-client --all-features -E 'test(tabs::memory) or test(work::usage) or test(work::relations) or test(work::exchanges)' --test-threads 1
 cargo +stable nextest run --locked --workspace --all-targets --all-features   --test-threads 4 --no-fail-fast
 python3 -m unittest tests/scripts/test_vnext_architecture.py tests/scripts/test_account_login_architecture.py tests/scripts/test_gate_contract.py tests/scripts/test_vstyle_audit.py
@@ -492,7 +486,7 @@ These results establish source and fixture behavior. They do not establish insta
 
 ## Project, Work and global Guardian validation
 
-The exact commands and selected identities are in `retained_project_agent_work` in the [stable contract catalog](../../automations/upstream/retained-contracts.json). Prepare the selected package with `DECODEX_CODEX_DEVELOPMENT_RUNTIME` and `cargo +stable make prepare-codex` before native qualification. Set both `DECODEX_TEST_CODEX_BINARY` and `DECODEX_NATIVE_BINARY` to its CLI for the native Nextest matrix. The Python Project/Guardian probe uses `QUALIFIED_CODEX_BINARY`, not either Nextest variable. Keep packaged helpers intact and use an existing temporary output directory.
+See `retained_project_agent_work` in the [stable contract catalog](../../automations/upstream/retained-contracts.json) for the original qualification. Prepare the signed package with `cargo +stable make prepare-codex`. For direct native tests, point `DECODEX_TEST_CODEX_BINARY` and `DECODEX_NATIVE_BINARY` at its CLI. The Python Project and Guardian probe reads `QUALIFIED_CODEX_BINARY`. Keep the package intact and use a temporary output directory.
 
 ```sh
 cargo +stable make check-rust
@@ -613,11 +607,10 @@ The final recorded cohort passed two tests, skipped 1023 and had no unmatched se
 
 ## Attached-branch native regression fixtures
 
-Use `scripts/vnext/run_native_regression.py` with an explicit qualified runtime directory and one exact fixture selector per invocation. By default it creates a short canonical system-temporary HOME, preserves host Cargo and Rustup locations, runs the explicit component preparation command, and removes the fixture afterward. It sets both binary variables and the execution server path from the selected artifact. Preparation uses a separate native home so that it cannot populate the account fixture. Native execution checks the working directory against the OS account. Use `--owned-home` when a new Assistant starts in the disposable profile itself. This puts the temporary directory under the OS home. Other tests can use the owned checkout as the working directory.
+Pass one exact fixture selector per invocation to `scripts/vnext/run_native_regression.py`. The runner reads the checked-in lock by default. It prepares the selected CLI and execution server in a disposable home, with a separate native home for preparation. It preserves the host Cargo and Rustup locations. Use `--owned-home` when an Assistant starts in the profile itself. Other fixtures use a short temporary path and the owned checkout as the working directory.
 
 ```sh
 DECODEX_TEST_NATIVE_FORK=1 python3 scripts/vnext/run_native_regression.py \
-  --runtime "$QUALIFIED_RUNTIME" \
   --filter 'test(installed_recap_public_socket_preserves_parent_and_exact_request_identity)'
 ```
 
@@ -627,40 +620,41 @@ The native provider is synthetic. The original checks did not install or launch 
 
 ## Rehearse provider recovery
 
-Build the desktop executable, then reuse the native public-socket fixture with an explicitly prepared candidate runtime and its matching lock:
+Use the same absolute lock path for the test client and the native public-socket fixture.
 
 ```sh
-cargo +stable build --locked -p decodex-client --bin decodex-client
+DECODEX_RUNTIME_LOCK_PATH="$CANDIDATE_LOCK" cargo +stable build --locked -p decodex-client --bin decodex-client
 python3 scripts/vnext/run_native_regression.py \
-  --runtime "$CANDIDATE_RUNTIME" --lock "$CANDIDATE_LOCK" \
+  --lock "$CANDIDATE_LOCK" \
   --desktop "$BUILT_DECODEX_CLIENT" --provider-recovery
 ```
 
-Use absolute paths for the three inputs. This historical refusal rehearsal requires a CLI that emits a structured `modelProviderMismatch` after the configured default changes. The current native saved-provider behavior continues the existing conversation on its saved route, so a changed default does not produce that refusal. The runner verifies components in temporary storage and uses existing executable attestation before starting the isolated Decodex window and service with synthetic account data. The two provider names share a loopback backend. The current saved-provider and fork regressions use the exact CLI and separate loopback servers; read [current qualification](../../automations/upstream/qualification.json#retained_consumers) for their executed identities and limits.
+Pass absolute paths to the lock and the desktop binary. The isolated fixture uses two provider names on a loopback server. It changes the default and verifies that Codex still resumes the saved provider. It then removes that provider and checks for a structured refusal before launching the desktop. Quit the rehearsal window to finish the test and remove its temporary profile.
 
 When Codex reports a structured provider refusal, check the named destination, choose **Fork** and review the prepared source. **Cancel** leaves the source intact. **Create fork** opens a separate conversation without sending input. Inspect the draft before sending. A successful native resume does not require a fork.
 
 ## Prepare Codex components
 
-Development uses the fixed reviewed commit in `codex-runtime.lock.json`. Prepare it explicitly once:
+Daily builds read `codex-runtime.lock.json`. Run this command to verify the installed package or fetch a missing package.
 
 ```sh
-cargo make prepare-codex
+cargo +stable make prepare-codex
 ```
 
-The command reuses or repairs a verified component. If no usable artifact exists, it builds the exact source archive with stable Rust and locked upstream dependencies, then imports the signed package. Source preparation sets the build version and changes the extracted workspace's Rust channel to `stable`. It preserves the requested components and rejects external dependency-graph changes. The focused preparation checks are in `scripts/macos/build_codex_source.test.mts`. To reuse an already qualified package instead of rebuilding it, set `DECODEX_CODEX_DEVELOPMENT_RUNTIME` to that package directory for the command. The archive, executable, helper commit and generated schema are checked. Native behavior qualification remains required when changing the reviewed pin.
+The command prints the path to the signed executable. If the package is damaged, select **Settings > Components > Codex App Server > Reinstall**. Decodex checks a new copy before replacing the damaged one. It preserves the installed app, other versions and account data.
 
-For a formal release, set `DECODEX_CODEX_RELEASE` to an exact official version and run `cargo make pin-codex`. This writes `codex-runtime.release.lock.json` only after official package verification and confirmation that its commit contains the current development baseline. An older Release is rejected. Run the relevant native regressions against that package before approving the pin.
+Use `cargo +stable make pin-codex-daily` for `target/codex-runtime.daily.lock.json` or `cargo +stable make pin-codex` for `codex-runtime.release.lock.json`. Set `DECODEX_CODEX_RELEASE` only to request a specific newer version in that channel. Follow the [package policy](codex-upstream-autopilot.md#qualify-the-daily-alpha) before promoting a candidate. Verify the package in an isolated store and run the affected tests with `--lock`.
 
 ```sh
 cargo +stable test --locked -p decodex-components
+cargo +stable test --locked -p decodex-components --test official_release -- --ignored
 ```
 
-The ignored tests in `tests/official_release.rs` download real official packages into a temporary store. The ignored development test requires `DECODEX_TEST_DEVELOPMENT_RUNTIME` to identify the qualified package. These tests cover failed downloads, wrong commits and hashes, offline reuse, failed import preservation and explicit cache recovery without installing the app. The development fixture checks that ordinary `ensure` rejects damaged CLI, schema and helper files. It then calls `reinstall` to restore the verified package from the local archive and checks that other versions remain available.
+The second command downloads the official package twice on macOS. It tests a failed first download, offline reuse, a different signer, a misplaced OpenAI helper, schema damage and explicit reinstallation. It preserves other versions and leaves the installed app untouched.
 
 ## Install the macOS app locally
 
-From the repository root at the revision you want to use, run `cargo make install` as your normal macOS user. The command prepares the pinned Codex component, builds and signs the development app, installs it at `/Applications/Decodex.app` and starts the app and its local service. It checks that the service is ready and links `~/.local/bin/decodex` to the bundled CLI. To build a package only, use `scripts/macos/stage_decodex_app.sh`.
+From the repository root at the desired revision, run `cargo make install` as your normal macOS user. This prepares the pinned Codex package, builds and signs the daily app, installs it at `/Applications/Decodex.app`, and starts it and its local service. The installer checks service readiness and links `~/.local/bin/decodex` to the bundled CLI. To stage an app without installing it, run `scripts/macos/stage_decodex_app.sh`.
 
 Use the signing identity and team configured for staging. You can set `DECODEX_APP_SIGN_IDENTITY` and `DECODEX_APP_SIGN_TEAM_IDENTIFIER` for your Mac. Resolve any conflict with a standalone CLI or LaunchAgent before installation.
 
@@ -698,7 +692,7 @@ To check this behavior, run `installed_diagnostics_with_saved_history_checks_rea
 
 In the JSON report, `evidence.source` identifies the plugin inventory as `codex_plugins` and the four temporary checks as `simulation`. Check `status` for the outcome. A simulation failure alone gives no evidence of damage to user data.
 
-Use the selected Xcode toolchain to build the macOS client, Swift libraries and application icon. The scripts use the selected developer directory unless `DEVELOPER_DIR` is set. No Beta-specific path is required. The canonical stage script requires valid configured signing authority and rejects ad-hoc signing. It packages the `decodex-client` executable, the Decodex and Pro bridge helpers, the Swift native library and Sparkle. It embeds a runtime requirement, not the Codex binary or schemas. Neither staging nor application startup compiles Codex. Development staging uses `codex-runtime.lock.json`; set `DECODEX_BUILD_CHANNEL=release` for official Release staging, which requires `codex-runtime.release.lock.json` to cover the current baseline. Staging does not install the app. `DECODEX_SPARKLE_PUBLIC_KEY` supplies the public update key when configuring a distributable app; the private signing key is not an app input.
+The macOS stage script uses the selected Xcode toolchain unless `DEVELOPER_DIR` is set. It rejects ad hoc signing. The bundle contains the client, service, Pro bridge, Swift native library, Sparkle and the selected runtime lock. The official CLI and schemas stay in the component store. Daily staging uses `codex-runtime.lock.json`. Use `DECODEX_BUILD_CHANNEL=release` for formal staging with `codex-runtime.release.lock.json`. `DECODEX_RUNTIME_LOCK_PATH` selects an explicit lock. Formal staging always checks it against the daily baseline. `DECODEX_SPARKLE_PUBLIC_KEY` supplies the public update key. Keep the private signing key outside the app.
 
 The staging test verifies payload counts, Info.plist, signatures, team identity, native ABI and a deliberately mismatched ABI fixture. Python reads piped entitlement bytes explicitly for compatibility. A passing package test is not live UI, speech, release notarization or installation acceptance.
 

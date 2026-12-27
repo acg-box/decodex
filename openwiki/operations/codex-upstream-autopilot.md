@@ -6,7 +6,7 @@ tags: ["codex", "maintenance", "automation"]
 openwiki_generated: true
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T20:09:52.047Z
+    at: 2026-12-27T13:05:02.640Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -34,10 +34,10 @@ sources:
     resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-2b08587e9b26e203156110c8
     resource: repo://crates/decodex-codex/src/app_server_client/context_preferences.rs
-  - id: openwiki-source-75f737a722500e44692521ca
-    resource: repo://crates/decodex-components/src/development.rs
   - id: openwiki-source-0d4c68456f2e50c6fc7ad5eb
     resource: repo://crates/decodex-components/src/install.rs
+  - id: openwiki-source-fac913afc0144f630680095f
+    resource: repo://crates/decodex-components/src/lib.rs
   - id: openwiki-source-2d990e4e2bc233a95b4894b9
     resource: repo://crates/decodex-components/src/pin.rs
   - id: openwiki-source-68238f7343c9fc1bd11783f3
@@ -64,19 +64,11 @@ sources:
     resource: repo://database/src/agent/archive.rs
   - id: openwiki-source-c8b1a2a9f2113ec43d4066da
     resource: repo://Makefile.toml
-  - id: openwiki-source-87eeaebc39a3d2229938f9d2
-    resource: repo://scripts/macos/build_codex_source.mts
-  - id: openwiki-source-e8c30c6f5849a5077d7b4aa5
-    resource: repo://scripts/macos/build_codex_source.test.mts
-  - id: openwiki-source-58e225584250806d8658ea09
-    resource: repo://scripts/macos/prepare_codex.mts
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
-  - id: openwiki-source-1295465b51f4c563c25d3f43
-    resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
+generated: { by: "codex", at: "2026-12-27T12:54:31.874Z" }
 ---
 
 # Codex upstream maintenance
@@ -85,7 +77,7 @@ generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
 
 The Codex app's standalone cron automation owns upstream maintenance. The
 `automations/upstream/duty.json` declaration selects `gpt-6.3-astra`, reasoning
-effort `ultra`, a new chat and assigned managed worktree for each occurrence,
+effort `xhigh`, a new chat and assigned managed worktree for each occurrence,
 and the daily UTC 20:05 cadence. The workload prompt is
 `automations/upstream/prompts/maintainer.md`; `automations/portfolio.toml`
 declares the app automation. A completed run chat can be archived independently
@@ -137,7 +129,7 @@ wake without a new user-selected ownership change.
 
 Use the upstream capability when it meets the product need. Keep one owner for each decision and trace the core path from the caller to that owner. Fix the cause where it belongs. Rewrite or remove existing code when that makes the path simpler, more reliable or more efficient. Check the relevant failure cases before delivery.
 
-Start from current Decodex main and inspect merged changes, open PRs and related active work. Record the official upstream revision, the installed Codex binary and its actual supported schema separately. Development can follow a fixed, reviewed official upstream commit before a Release exists. Formal Decodex releases use official Codex Releases that preserve the current merged baseline. Freeze the exact main commit for each review and qualification batch, and qualify the matching runtime artifact, helpers, provenance and schema before updating the lock. A prerelease label alone is not a reason to wait or ask again. Read consecutive incremental batches from a verified cursor. An upstream commit is discovery evidence, not automatic permission to add a product feature.
+Start from current Decodex main. Check open PRs, recent merges and active owners. Freeze the upstream main revision for source review. Track the reviewed prefix, selected package and installed application separately. Review consecutive batches even if OpenAI has not published a package yet. A reviewed change can still need a package, a consumer repair or a product decision.
 
 Read the changed source and tests, then trace each change to current consumers. A title, path classification or schema alone does not establish compatibility. Record tests read separately from tests executed. Leave unresolved source, tests or impact unreviewed; do not advance the contiguous cursor past those items. Keep pending implementation separate from completed review.
 
@@ -172,9 +164,9 @@ Register exact selectors and check the executed count and unmatched selectors. N
 
 Use the binary variable declared by each fixture. Some native tests require `DECODEX_NATIVE_BINARY`; other compiled tests use `DECODEX_TEST_CODEX_BINARY`. The completion-mail fixture uses `QUALIFIED_CODEX_BINARY` and the packaged helpers. It checks unsampled native `FINAL_ANSWER` messages through repeated manual compaction and cold continuation in both history modes and compaction routes. Its loopback-provider proof does not establish live-provider behavior or mid-turn preemption.
 
-For a source build, set `DECODEX_APP_SIGN_IDENTITY` to an existing valid local signing identity before `cargo +stable make prepare-codex`. Keep certificate identities out of repository evidence. Import an existing signed artifact with `DECODEX_CODEX_DEVELOPMENT_RUNTIME="<qualified-runtime>" cargo +stable make prepare-codex`. Native account and cache fixtures normally use a system-temporary HOME. Working-directory authority still follows the OS account, so reuse the owned-checkout fixture for execution.
+Use the official package for tests. Decodex verifies the original CLI and helpers without a local signing identity. Keep test homes separate from personal accounts and MCP credentials. The operating system still checks the working directory against the user account.
 
-To run a selected native test in isolation, use `scripts/vnext/run_native_regression.py` with the runtime, lock and exact filter. The runner points both Codex binary variables and `DECODEX_TEST_CODEX_EXEC_SERVER` at the same runtime. It runs the selected ignored tests one at a time. For a test that starts an Assistant without a working folder, use `--owned-home`. The runner creates a disposable directory under the OS home so that the native working-directory check applies. It removes the test directory on exit.
+Use `scripts/vnext/run_native_regression.py` with an exact `--filter`. The default is the checked-in lock. Pass `--lock <candidate>` to test a different package. The runner prepares that package in a disposable home, binds both binary variables and `DECODEX_TEST_CODEX_EXEC_SERVER` to it and runs selected tests serially. Use `--owned-home` for an Assistant without a working folder. The runner removes the test home on exit.
 
 ## Publish a checkpoint
 
@@ -219,23 +211,23 @@ The publisher validates the prefix and saves an immutable content-addressed revi
 
 Use this same entrypoint for pending work, runtime and delivery observations. It validates bookkeeping, not source semantics or actual artifact qualification. It is not a scheduler or distributed lock. Reconcile another active owner before writing. If publication fails, the old state remains current; an unreferenced prepared receipt is not a published checkpoint. Re-read the summary and reconcile before retrying. Do not restore an archive over newer pending work. Memory, old status blocks and dated receipts remain evidence rather than duplicate current instructions.
 
-## Qualify a source runtime
+## Qualify the daily Alpha
 
-The runtime lock can select an exact official source archive. Use the explicit development preparation command and shared component store described in [Runtime architecture](../architecture/runtime-architecture.md). Retain the repository's stable Rust build channel.
+Use the official OpenAI-signed Alpha for daily builds. This keeps the upstream signing identity, entitlements and version intact. The [component store](../architecture/runtime-architecture.md) verifies the pinned package. Decodex does not compile, re-sign or relabel Codex.
 
-Check the [development lock](../../codex-runtime.lock.json) and the [latest stable Codex release](https://github.com/openai/codex/releases/latest) independently of the source cursor. The checkpoint summary reports `catalog_baseline`. `update_required` means that the numeric version sent during model discovery is behind. `unverified` means that the release check failed. Keep the comparison pending until the catalog is verified, even if the source review has no remaining commits.
+On every run, check the [daily lock](../../codex-runtime.lock.json) against the [latest Stable](https://github.com/openai/codex/releases/latest), even if the source cursor is current. The checkpoint reports `catalog_baseline`. Native catalog requests use the numeric version without the Alpha suffix. `update_required` indicates a numeric gap. `unverified` means that the package version or Stable lookup could not be verified. A current number alone cannot prove the model choices match.
 
-Use the reviewed source to build a new component. Never relabel a prepared package. Compare `model/list` with the official stable CLI on the same account, provider and directory. Compare all visible IDs, effort levels, order and service tiers. The daily check does not replace a local installation. A local development install uses the qualified lock in the installed revision.
+Run `cargo +stable make pin-codex-daily` after updating the certified review record. This command writes a candidate to `target/codex-runtime.daily.lock.json`. It checks published packages independently of the source delta. A package can arrive after the source review. If the candidate is unchanged, retain the lock and keep missing changes pending. If selection fails, ignore any previous candidate file.
 
-1. Verify the selected commit, official archive URL and SHA-256 digest. Use `<compatible version>+decodex.<full 40-character commit>` for a development build. The Code Mode helper embeds the Cargo package version. A compiler can remove build paths, so a path that includes the commit is insufficient evidence of identity. The builder recreates its extracted source with current file modification times. Source preparation sets the build version and changes the extracted workspace's Rust channel to `stable`, while preserving its component list. It regenerates the lock for local package versions and rejects external dependency-graph changes. The builder uses locked Cargo dependencies, stamps the selected commit and checks package identity. Refreshing the source timestamps prevents reuse of stale local Cargo artifacts.
-2. Qualify the packaged executable, Code Mode helper, `rg` and the required standalone executor. The builder requires `bin/codex-exec-server` and signs and verifies these components. The shared component store requires that same executor path and checks development executable/helper commits, CLI version, signatures and generated experimental app-server schemas against the local adapter and pinned fingerprint. It records archive and executable hashes with the fixed source requirement. The selection changes only after the prepared component verifies. App startup and packaging never compile Codex.
-3. Exercise the affected native behavior and current local consumer before delivering a lock update. A matching schema establishes protocol structure. It does not establish saved-permission behavior, compaction, transport lifecycle or desktop acceptance. Keep source review, artifact qualification, merge, installed identity and live acceptance as separate evidence. If a retained contract fails on the candidate and passes on the selected artifact, keep the runtime lock unchanged. Save the exact failure, original-artifact comparison and supported next action; deliver independent component or fixture repairs separately. A completed source-review prefix does not deliver native fixes in an unselected artifact.
+1. Check the tag commit and the last main commit it contains. Successive tags can have independent version commits. The included main revision must cover the current package and lie within the reviewed prefix. Inspect the tag-only changes and any backports. Review outstanding changes since the last selected package.
+2. Prepare the candidate in an isolated store and check its signed executables, hashes, generated schema and affected native consumers. Compare `model/list` on the same account, provider and directory for changes to the version or catalog. Check visible models, effort choices, defaults and service tiers.
+3. Promote the tested lock to `codex-runtime.lock.json` only after the affected checks pass. If the candidate fails a retained contract, keep the approved lock and compare the failing case against its package. Record the limit and next action. Keep source review, package qualification, delivery and installed acceptance separate.
 
-Read the development lock and linked current qualification for the selected source, component identities, executed identities and limits. Do not copy each daily target or cohort count into this procedure. A source test can select its own helpers; that result does not establish execution of the signed production artifact.
+Use the [current qualification](../../automations/upstream/qualification.json) for the selected source, release, helpers, tests and limits. A schema proves structure. Use the signed executable to establish behavior.
 
 For retained answer display, check the native completion and cold-history flags together with the local text projection. Keep those two proof boundaries separate in the [acceptance record](../testing/upstream-acceptance-boundaries.md#native-answer-display).
 
-The provider-recovery follow-up distinguishes native admission from an obsolete fixture expectation. A saved-provider conversation resumes after its provider is restored. The approved alternative creates a new native fork on the current provider through the existing review and receipt flow. Keep source-provider and history assertions, test both routes against the exact artifact, and record the revised contract separately from the earlier failure. The qualified development lock preserves that recovery route. Each later runtime update must pass the affected native consumer and component checks against the new artifact. Historical cohort passes remain bound to the original artifact and source scope. The user excluded the [managed HumanCommand checkpoint](https://github.com/acg-box/decodex/issues/2585). Keep that capability unadvertised. Verify the retained approval paths for each migration. Runtime qualification does not activate the schedule; explicit user authorization and app automation readback govern resumption.
+The provider-recovery follow-up distinguishes native admission from an obsolete fixture expectation. A saved-provider conversation resumes after its provider is restored. The approved alternative creates a new native fork on the current provider through the existing review and receipt flow. Keep source-provider and history assertions, test both routes against the exact artifact, and record the revised contract separately from the earlier failure. Verify that recovery route when the selected package changes. Each later runtime update must pass the affected native consumer and component checks against the new artifact. Historical cohort passes remain bound to the original artifact and source scope. The user excluded the [managed HumanCommand checkpoint](https://github.com/acg-box/decodex/issues/2585). Keep that capability unadvertised. Verify the retained approval paths for each migration. Runtime qualification does not activate the schedule; explicit user authorization and app automation readback govern resumption.
 
 ## Retain evidence after artifact cleanup
 
@@ -243,15 +235,15 @@ The [portable evidence router](../../automations/upstream/retained-evidence.json
 
 Keep the router compact and use Git history for replaced entries. Wiki records stable responsibilities, behavior and procedures. Prefer narrow source/test or stable-contract Claim evidence; link current qualification instead of copying per-run counters and hashes into several pages. Use one page job at a time and retain unrelated stale work with its owner rather than expanding this batch. Keep binaries, build trees, real account data, personal paths, native scheduler definitions and raw logs outside the repository. Preserve a required custom regression fixture with its repository test owner so that removal of a local run directory does not remove the only implementation.
 
-Missing local products or logs do not block independent source review. Reconcile the index with current source, tests and public delivery evidence. Reconstruct only the affected proof and prepare an exact artifact again when required. Qualify the rebuilt artifact separately; do not identify it as the deleted original. Record unrecovered historical claims as unknown, scope a proof gap to the action that needs it, and retain the existing cursor and runtime baseline until their own requirements are met.
+If a local package or receipt is missing, continue independent source review. Fetch the same pinned package when available and reconstruct only the affected evidence. A different package needs its own qualification. Mark unrecovered historical results as unknown and preserve the certified cursor.
 
-## Select an official Release
+## Select a package for formal release
 
-Use `DECODEX_CODEX_RELEASE=<exact-version> cargo make pin-codex` to prepare `codex-runtime.release.lock.json`. The command resolves the official tag and asset digest, verifies the downloaded package and schema, and rejects a Release that does not contain the current development baseline. Do not lower the baseline or label old code as a newer artifact to make this check pass.
+Run `cargo +stable make pin-codex`. It writes `codex-runtime.release.lock.json`. Prefer a newer compatible Stable that covers the approved daily baseline. When no Stable qualifies, keep the exact approved daily package. A lookup failure stops selection. An explicit `DECODEX_CODEX_RELEASE` must identify a newer eligible version in the selected channel.
 
-The ancestry check preserves source inclusion; it does not prove behavior. Verify affected native regressions and retained fixes against the actual package and helpers before approving a Release requirement. Source review, the local development artifact, the selected Release and the installed application remain separate identities.
+Run the affected native regressions with the selected Stable before approving it. Ancestry and the recorded baseline identify the comparison. They cannot show that a behavior still works.
 
-`DECODEX_BUILD_CHANNEL=release scripts/macos/stage_decodex_app.sh` requires the official Release requirement to cover the current baseline. Ordinary staging uses the development requirement. Both embed a requirement and use the same runtime cache logic; they do not embed Codex. See [Commands and validation](commands-and-validation.md).
+`DECODEX_BUILD_CHANNEL=release scripts/macos/stage_decodex_app.sh` checks the separate requirement against the current daily lock. Ordinary staging uses the daily lock. Both paths embed the requirement and use the same component store. Neither ships a second copy of Codex. See [Commands and validation](commands-and-validation.md).
 
 ## Preserve tool authority during continuation
 

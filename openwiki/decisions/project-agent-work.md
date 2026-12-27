@@ -5,7 +5,7 @@ description: "Accepted architecture, shared English vocabulary, minimum Work and
 tags: ["decodex", "architecture", "agents", "contracts", "guardian"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T20:09:52.047Z
+    at: 2026-12-27T12:54:31.874Z
 sources:
   - id: openwiki-source-9f74f8cc21d2fa33e52b5171
     resource: repo://apps/decodex-cli/src/agent/work.rs
@@ -131,7 +131,7 @@ sources:
     resource: repo://database/src/works/tests/reply.rs
   - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
     resource: repo://database/src/works/tests/wakes.rs
-generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
+generated: { by: "codex", at: "2026-12-27T12:54:31.874Z" }
 ---
 
 # Project, Agent and Work contract
@@ -237,7 +237,7 @@ Use two execution paths with this shared attribution contract:
 - Native Subagent contributions use native spawn, message, follow-up, wait, interruption and recovery behavior. Do not add a second mailbox for those native messages.
 - Independent Agent contributions use the existing Decodex inbox and root-conversation admission path, extended with request identities and explicit acceptance. Preserve tool authority for application-origin input.
 
-The selected native interface must actually support each operation. A helper follow-up API must not be assumed to be a generic bus for unrelated root conversations. The [inspected native implementation](https://github.com/openai/codex/blob/970111f6cb62cc02fe36a82ea7d71b37a2889c97/codex-rs/core/src/agent/control/api.rs#L126-L147) rejects a follow-up that targets a root. The original architecture qualification used this source. The current fixed development artifact has a separate [qualification record](../../automations/upstream/qualification.json); source inclusion alone does not establish behavior.
+The selected native interface must actually support each operation. A helper follow-up API must not be assumed to be a generic bus for unrelated root conversations. The [inspected native implementation](https://github.com/openai/codex/blob/970111f6cb62cc02fe36a82ea7d71b37a2889c97/codex-rs/core/src/agent/control/api.rs#L126-L147) rejects a follow-up that targets a root. The original architecture qualification used this source. The [qualification record](../../automations/upstream/qualification.json) lists the tests run on the current signed package. Verify behavior on the selected binary.
 
 When an independent Agent is busy, a durable request can wait without being reported as accepted. The recipient can decline or identify a conflict. The requester then chooses another path or records a blocker. Do not add an automatic global priority optimizer or require the Assistant to arbitrate every request. Preserve user-input priority, explicit pauses and current native ownership gates.
 
@@ -390,4 +390,4 @@ Use `work_read` to inspect a page or select one `workId` for evidence. Local set
 Test each boundary separately. Use the command-line and desktop paths to select two independent Agents in different Projects. Send input and address an approval in the second conversation. Verify that the selected Agent receives both. Check a required dependency after a correction, a paused delivery and a restart. Keep the original assessment and command receipts.
 For supported native nesting, visible plaintext can prove the saved prompt, child ancestry and receiving turn. A prepared native task name can instead prove the assignment route when input is encrypted. Recovery verifies native parent metadata, root turn and one unique parent activity; it never claims to decrypt the prompt. An exact `work_read` request can reconcile recent history without another spawn. Original unnamed encrypted or ambiguous assignments stay Unknown. Store-reopen qualification and service restart are not physical machine crash tests.
 The original [control record](../../automations/upstream/retained-contracts.json) checks a write outside a Project before and after selecting Full Access and after restoring workspace permissions. This tests a different capability from observing Review Details. Verify the selected permission and the native thread again after restart.
-Read the [development lock](../../codex-runtime.lock.json) and [qualification record](../../automations/upstream/qualification.json) together. Earlier runs apply to the artifacts they identified. See [Acceptance boundaries](../testing/upstream-acceptance-boundaries.md) before interpreting a test as evidence for the installed app, physical voice or a live provider.
+Read the [official package lock](../../codex-runtime.lock.json) and [qualification record](../../automations/upstream/qualification.json) together. Earlier runs apply to the artifacts they identified. See [Acceptance boundaries](../testing/upstream-acceptance-boundaries.md) before interpreting a test as evidence for the installed app, physical voice or a live provider.

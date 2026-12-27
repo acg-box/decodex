@@ -10,13 +10,12 @@ use std::{
 	time::Duration,
 };
 
-use memchr::memmem::Finder;
 use reqwest::blocking::Response;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use tempfile::Builder;
 
-use crate::{RuntimeLock, development::PREPARE_REQUIRED};
+use crate::RuntimeLock;
 use decodex_codex::schema::GeneratedSchemaEvidence;
 
 /// Current acquisition phase, shared by developer tools and the desktop.
@@ -35,11 +34,6 @@ pub enum InstallProgress {
 	Verifying,
 	/// The required release is available.
 	Ready,
-}
-
-pub(crate) enum Archive {
-	Remote(String),
-	Local(PathBuf),
 }
 
 /// Paths for an immutable, verified Codex installation.
@@ -86,27 +80,6 @@ impl ComponentStore {
 
 	/// Locate this build's runtime without downloading or selecting another version.
 	pub fn paths(&self, lock: &RuntimeLock) -> crate::Result<InstalledRuntime> {
-		let lock = self.resolve(lock)?.ok_or(PREPARE_REQUIRED)?;
-
-		self.resolved_paths(&lock)
-	}
-
-	/// Published entries that change when the installed package is replaced or a
-	/// new development build is selected. A change requires fresh verification.
-	pub fn publication_paths(&self, lock: &RuntimeLock) -> Vec<PathBuf> {
-		let mut paths: Vec<_> =
-			self.paths(lock).ok().map(|installed| installed.root).into_iter().collect();
-
-		if lock.source.is_some()
-			&& let Ok(directory) = self.development_directory(lock)
-		{
-			paths.push(directory.join("artifact.json"));
-		}
-
-		paths
-	}
-
-	fn resolved_paths(&self, lock: &RuntimeLock) -> crate::Result<InstalledRuntime> {
 		let root = lock.directory(&self.root)?;
 
 		Ok(InstalledRuntime {
@@ -114,6 +87,11 @@ impl ComponentStore {
 			schemas: root.join("decodex-schemas"),
 			root,
 		})
+	}
+
+	/// Reverify the runtime if the installed directory changes.
+	pub fn publication_paths(&self, lock: &RuntimeLock) -> Vec<PathBuf> {
+		lock.directory(&self.root).into_iter().collect()
 	}
 
 	/// Check this platform's receipt, signed executables, and protocol against the pin.
@@ -126,27 +104,21 @@ impl ComponentStore {
 		&self,
 		lock: &RuntimeLock,
 	) -> crate::Result<Option<(InstalledRuntime, GeneratedSchemaEvidence)>> {
-		let Some(lock) = self.resolve(lock)? else {
-			return Ok(None);
-		};
-
-		self.installed_resolved(&lock, None)
+		self.verify_installed(lock, None)
 	}
 
 	/// Verify the package and its generated schema for the exact immutable image held by the
 	/// daemon.
 	pub fn installed_snapshot_schema(
 		&self,
-		requirement: &RuntimeLock,
+		lock: &RuntimeLock,
 		snapshot_sha256: &str,
 	) -> crate::Result<GeneratedSchemaEvidence> {
-		let lock = self.resolve(requirement)?.ok_or(PREPARE_REQUIRED)?;
-
 		if lock.target()?.1.executable_sha256 != snapshot_sha256 {
 			return Err("The Codex executable changed during verification.".into());
 		}
 
-		let paths = self.resolved_paths(&lock)?;
+		let paths = self.paths(lock)?;
 		let parent = paths.root.parent().ok_or("Invalid component directory.")?;
 		let lease = OpenOptions::new()
 			.read(true)
@@ -158,17 +130,17 @@ impl ComponentStore {
 
 		lease.lock_shared().map_err(|e| e.to_string())?;
 
-		self.installed_resolved(&lock, Some(&lease))?
+		self.verify_installed(lock, Some(&lease))?
 			.map(|(_, schema)| schema)
 			.ok_or_else(|| "The installed Codex component is unavailable.".into())
 	}
 
-	fn installed_resolved(
+	fn verify_installed(
 		&self,
 		lock: &RuntimeLock,
 		lease: Option<&File>,
 	) -> crate::Result<Option<(InstalledRuntime, GeneratedSchemaEvidence)>> {
-		let paths = self.resolved_paths(lock)?;
+		let paths = self.paths(lock)?;
 
 		match fs::symlink_metadata(&paths.root) {
 			Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
@@ -181,7 +153,7 @@ impl ComponentStore {
 
 		if receipt.version != lock.version
 			|| receipt.upstream_commit != lock.upstream_commit
-			|| receipt.source != lock.source
+			|| receipt.source_commit != lock.source_commit
 			|| receipt.target()?.1 != target
 		{
 			return Err("The installed Codex component needs repair.".into());
@@ -197,7 +169,7 @@ impl ComponentStore {
 		let (schemas, native) = if lease.is_some() {
 			// The install lease keeps this published directory stable for both readers.
 			thread::scope(|scope| {
-				let members = scope.spawn(|| verify_package_members(lock, &paths.root));
+				let members = scope.spawn(|| verify_package_members(&paths.root));
 				let schemas = pinned_evidence();
 				let checked = members.join();
 				let schemas = schemas?;
@@ -207,7 +179,7 @@ impl ComponentStore {
 				Ok::<_, String>((schemas, native))
 			})?
 		} else {
-			(pinned_evidence()?, verify_package_members(lock, &paths.root)?)
+			(pinned_evidence()?, verify_package_members(&paths.root)?)
 		};
 
 		verify_version(lock, &native)?;
@@ -238,7 +210,7 @@ impl ComponentStore {
 		&self,
 		lock: &RuntimeLock,
 		replace: bool,
-		progress: impl FnMut(InstallProgress),
+		mut progress: impl FnMut(InstallProgress),
 	) -> crate::Result<InstalledRuntime> {
 		lock.validate()?;
 
@@ -246,18 +218,7 @@ impl ComponentStore {
 			return Err("This Codex package is available only for macOS.".into());
 		}
 
-		let lock = self.resolve(lock)?.ok_or(PREPARE_REQUIRED)?;
-
-		self.install_resolved(&lock, replace, progress)
-	}
-
-	pub(crate) fn install_resolved(
-		&self,
-		lock: &RuntimeLock,
-		replace: bool,
-		mut progress: impl FnMut(InstallProgress),
-	) -> crate::Result<InstalledRuntime> {
-		let paths = self.resolved_paths(lock)?;
+		let paths = self.paths(lock)?;
 		let parent = paths.root.parent().ok_or("Invalid component directory.")?;
 
 		fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -274,7 +235,7 @@ impl ComponentStore {
 
 		lease.lock().map_err(|e| e.to_string())?;
 
-		if !replace && let Some((installed, _)) = self.installed_resolved(lock, Some(&lease))? {
+		if !replace && let Some((installed, _)) = self.verify_installed(lock, Some(&lease))? {
 			progress(InstallProgress::Ready);
 
 			return Ok(installed);
@@ -283,15 +244,7 @@ impl ComponentStore {
 		let stage =
 			Builder::new().prefix(".download-").tempdir_in(parent).map_err(|e| e.to_string())?;
 		let package = stage.path().join("package");
-		let target = lock.target()?.1;
-		let input = if lock.source.is_some() {
-			Archive::Local(
-				self.development_directory(lock)?.join(format!("{}.tar.gz", target.sha256)),
-			)
-		} else {
-			Archive::Remote(target.url.clone())
-		};
-		let evidence = prepare_package(lock, &input, &target.sha256, stage.path(), &mut progress)?;
+		let evidence = prepare_package(lock, stage.path(), &mut progress)?;
 
 		check_evidence(lock, &evidence.0, &evidence.1)?;
 
@@ -310,23 +263,13 @@ impl ComponentStore {
 
 pub(crate) fn prepare_package(
 	lock: &RuntimeLock,
-	input: &Archive,
-	sha256: &str,
 	stage: &Path,
 	progress: &mut impl FnMut(InstallProgress),
 ) -> crate::Result<(String, String)> {
 	let archive = stage.join("package.tar.gz");
 
-	match input {
-		Archive::Remote(url) => download(url, sha256, &archive, progress)?,
-		Archive::Local(path) => {
-			fs::copy(path, &archive).map_err(|e| format!("Cannot read the prepared development archive: {e}. Run cargo make prepare-codex to rebuild it."))?;
-
-			if digest(&archive)? != sha256 {
-				return Err("The development archive needs repair. Run cargo make prepare-codex to rebuild it.".into());
-			}
-		},
-	}
+	let target = lock.target()?.1;
+	download(&target.url, &target.sha256, &archive, progress)?;
 
 	progress(InstallProgress::Verifying);
 
@@ -376,7 +319,7 @@ pub(crate) fn download(
 	download_once(&client, url, sha256, output, progress)
 }
 
-pub(crate) fn digest(path: &Path) -> crate::Result<String> {
+fn digest(path: &Path) -> crate::Result<String> {
 	let mut file = File::open(path).map_err(|e| e.to_string())?;
 	let mut hash = Sha256::new();
 	let mut buffer = [0_u8; 128 * 1_024];
@@ -394,11 +337,11 @@ pub(crate) fn digest(path: &Path) -> crate::Result<String> {
 	Ok(hash_text(hash.finalize().as_slice()))
 }
 
-pub(crate) fn hash_text(bytes: &[u8]) -> String {
+fn hash_text(bytes: &[u8]) -> String {
 	bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-pub(crate) fn run(command: &mut Command) -> crate::Result<String> {
+fn run(command: &mut Command) -> crate::Result<String> {
 	let output = command.output().map_err(|e| e.to_string())?;
 
 	if !output.status.success() {
@@ -520,14 +463,14 @@ fn packaged_executor(root: &Path) -> crate::Result<PathBuf> {
 }
 
 fn verify_signed_package(lock: &RuntimeLock, root: &Path) -> crate::Result<()> {
-	let native = verify_package_members(lock, root)?;
+	let native = verify_package_members(root)?;
 
 	verify_version(lock, &native)
 }
 
-fn verify_package_members(lock: &RuntimeLock, root: &Path) -> crate::Result<PathBuf> {
+fn verify_package_members(root: &Path) -> crate::Result<PathBuf> {
 	let native = root.join("CodexCLI.app/Contents/MacOS/codex");
-	let executor = packaged_executor(root)?;
+	packaged_executor(root)?;
 
 	if !native
 		.canonicalize()
@@ -537,11 +480,24 @@ fn verify_package_members(lock: &RuntimeLock, root: &Path) -> crate::Result<Path
 		return Err("The native Codex executable does not match its pin.".into());
 	}
 
-	let mut signed_paths =
-		vec!["CodexCLI.app", "bin/codex-code-mode-host", "bin/codex-exec-server", "codex-path/rg"];
+	// Require the OpenAI Developer ID and the provisioned CLI identity before executing it.
+	const OPENAI: &str = r#"=anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"#;
+	const CLI: &str = r#" and identifier codex and entitlement["com.apple.application-identifier"] = "2DC432GLL2.com.openai.codex.cli" and entitlement["keychain-access-groups"] = "2DC432GLL2.com.openai.codex.cli""#;
+	let mut signed_paths = vec![
+		("CodexCLI.app", CLI),
+		("bin/codex-code-mode-host", r#" and identifier "codex-code-mode-host""#),
+		("bin/codex-exec-server", r#" and identifier "codex-exec-server""#),
+		("codex-path/rg", r#" and identifier "com.openai.codex.rg""#),
+	];
 
+	if root.join("codex-resources/voice").exists() {
+		signed_paths.push((
+			"codex-resources/voice/bin/codex-voice-host",
+			r#" and identifier "com.openai.codex.voice-host""#,
+		));
+	}
 	if root.join("codex-resources/zsh/bin/zsh").exists() {
-		signed_paths.push("codex-resources/zsh/bin/zsh");
+		signed_paths.push(("codex-resources/zsh/bin/zsh", ""));
 	}
 
 	// These exact package members are independent. Retain every check under this
@@ -549,10 +505,11 @@ fn verify_package_members(lock: &RuntimeLock, root: &Path) -> crate::Result<Path
 	thread::scope(|scope| {
 		let checks: Vec<_> = signed_paths
 			.into_iter()
-			.map(|relative| {
+			.map(|(relative, identity)| {
 				scope.spawn(move || {
 					run(Command::new("/usr/bin/codesign")
-						.args(["--verify", "--strict", "--deep"])
+						.args(["--verify", "--strict", "--deep", "-R"])
+						.arg(format!("{OPENAI}{identity}"))
 						.arg(root.join(relative)))
 				})
 			})
@@ -567,21 +524,6 @@ fn verify_package_members(lock: &RuntimeLock, root: &Path) -> crate::Result<Path
 		Ok::<_, String>(())
 	})?;
 
-	if lock.source.is_some() {
-		let commit = Finder::new(lock.upstream_commit.as_bytes());
-		let code_mode_host = root.join("bin/codex-code-mode-host");
-
-		for binary in [&native, &code_mode_host, &executor] {
-			let file = File::open(binary).map_err(|e| e.to_string())?;
-
-			if !contains_commit(file, &commit).map_err(|e| e.to_string())? {
-				return Err(
-					"The development executable was not built from the pinned commit.".into()
-				);
-			}
-		}
-	}
-
 	Ok(native)
 }
 
@@ -593,31 +535,6 @@ fn verify_version(lock: &RuntimeLock, native: &Path) -> crate::Result<()> {
 	}
 
 	Ok(())
-}
-
-fn contains_commit(mut reader: impl Read, commit: &Finder<'_>) -> std::io::Result<bool> {
-	// Keep the suffix that can start a match in the next read.
-	let overlap = commit.needle().len() - 1;
-	let mut buffer = vec![0; 128 * 1_024 + overlap];
-	let mut retained = 0;
-
-	loop {
-		let read = reader.read(&mut buffer[retained..])?;
-
-		if read == 0 {
-			return Ok(false);
-		}
-
-		let end = retained + read;
-
-		if commit.find(&buffer[..end]).is_some() {
-			return Ok(true);
-		}
-
-		retained = overlap.min(end);
-
-		buffer.copy_within(end - retained..end, 0);
-	}
 }
 
 fn check_evidence(lock: &RuntimeLock, executable: &str, schema: &str) -> crate::Result<()> {
@@ -640,20 +557,6 @@ mod tests {
 		install::{self, ComponentStore, Duration, Read as _, Sha256, Write as _, fs},
 		tests,
 	};
-
-	#[test]
-	fn commit_search_handles_a_split_marker_and_a_partial_suffix() {
-		let commit = super::Finder::new(b"0123456789abcdef");
-		let mut bytes = vec![0; 128 * 1_024];
-
-		bytes.extend_from_slice(commit.needle());
-
-		assert!(super::contains_commit(bytes.as_slice(), &commit).unwrap());
-
-		bytes.pop();
-
-		assert!(!super::contains_commit(bytes.as_slice(), &commit).unwrap());
-	}
 
 	#[test]
 	fn snapshot_evidence_requires_the_exact_image_and_an_installed_package() {

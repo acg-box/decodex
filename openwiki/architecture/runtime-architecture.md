@@ -5,7 +5,7 @@ description: "Service ownership, fixed Codex components, shared acquisition and 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T20:23:01.496Z
+    at: 2026-12-27T13:05:02.640Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -75,8 +75,8 @@ sources:
     resource: repo://crates/decodex-components/resources/ragflow-infinity.Dockerfile
   - id: openwiki-source-0d4c68456f2e50c6fc7ad5eb
     resource: repo://crates/decodex-components/src/install.rs
-  - id: openwiki-source-2d990e4e2bc233a95b4894b9
-    resource: repo://crates/decodex-components/src/pin.rs
+  - id: openwiki-source-fac913afc0144f630680095f
+    resource: repo://crates/decodex-components/src/lib.rs
   - id: openwiki-source-69e9fd7efd8c3cd616184e27
     resource: repo://crates/decodex-components/src/ragflow_service.rs
   - id: openwiki-source-24182b11ff4140201a4ec1d9
@@ -231,19 +231,15 @@ sources:
     resource: repo://database/src/works/plans.rs
   - id: openwiki-source-437220c9467face2bf9227d4
     resource: repo://database/src/works/tests/reply.rs
-  - id: openwiki-source-87eeaebc39a3d2229938f9d2
-    resource: repo://scripts/macos/build_codex_source.mts
-  - id: openwiki-source-e8c30c6f5849a5077d7b4aa5
-    resource: repo://scripts/macos/build_codex_source.test.mts
-  - id: openwiki-source-58e225584250806d8658ea09
-    resource: repo://scripts/macos/prepare_codex.mts
+  - id: openwiki-source-c8b1a2a9f2113ec43d4066da
+    resource: repo://Makefile.toml
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-76081c1a47ca8cf32593de34
     resource: repo://scripts/macos/test_decodex_app_stage.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-26T20:23:01.496Z" }
+generated: { by: "codex", at: "2026-12-27T13:05:02.640Z" }
 ---
 
 # Runtime Architecture
@@ -367,7 +363,7 @@ The client shows turn usage in the conversation. Menu bar activity uses the avai
 
 Decodex starts the pinned Codex app-server over standard input and output. The [native launch defaults](../workflows/models-and-settings.md#native-launch-defaults) preserve the user’s multi-agent selection. Codex stores the shared message board on disk so a conversation can reopen it. The process-local MCP board stays off.
 
-The embedded runtime requirement selects the exact component. Development uses a reviewed upstream commit; production selects a qualified official Release. Check the actual component and its generated protocol schema before claiming that an API is available. See [upstream maintenance](../operations/codex-upstream-autopilot.md).
+The app and service use the same embedded package requirement. Check the installed executable and its generated schema before relying on an API. See [upstream maintenance](../operations/codex-upstream-autopilot.md) for the channel policy.
 
 ## Startup preflight cleanup
 
@@ -427,25 +423,25 @@ Before a normal Assistant turn, the runtime searches only its configured Memory,
 
 Only the selected Assistant receives Assistant tool declarations and instructions in new native contexts. Existing ordinary contexts retain their original native declarations, while the back end still refuses their Assistant-tool calls. Project Agents do not receive the personal-memory connection or recalled content.
 
-Official Release inputs require an exact tag, canonical OpenAI asset URL, archive SHA-256, executable SHA-256 and generated schema fingerprint. The installer checks the archive before extraction, then verifies signatures, version and protocol evidence. A failed download removes its partial archive and returns after one request. The user can start another attempt. Explicit reinstallation verifies the replacement before publishing it atomically; a failed replacement preserves the previous directory, and other versions remain available.
+The [package lock](../../codex-runtime.lock.json) binds the official release tag, release commit, included main revision, archive URL, archive and executable SHA-256 values, and schema fingerprint. The store verifies the archive before extraction. A failed download removes the partial archive and returns after one request. The user can try again. Reinstallation verifies the replacement before publication. A failed replacement preserves the previous directory and leaves other versions available.
 
-Development keeps [the reviewed source requirement](../../codex-runtime.lock.json). `cargo +stable make prepare-codex` explicitly builds or imports its qualified artifact. The source builder uses the common checked download path, stable Rust and the unchanged upstream dependency graph. Its extractor refreshes source modification times while retaining the dependency build cache, so historical archive timestamps cannot select stale local objects. The app does not compile Codex.
+`cargo +stable make prepare-codex` fetches or verifies the pinned package. Decodex runs the executable inside `CodexCLI.app` with its original OpenAI signature, application identifier and keychain group. Decodex never builds or re-signs Codex. Signing the Decodex application is a separate step.
 
-Development artifacts use the same package verification and installation path. A local receipt binds archive and executable hashes to the fixed source commit and expected schema. CLI, Code Mode helper and the required standalone executor must contain the fixed development commit. The source builder requires `execServer` to name `bin/codex-exec-server` and signs that executor with its upstream entitlements. The common component verifier requires `execServer` to name `bin/codex-exec-server`, verifies that helper’s signature and rejects packages without it. A new artifact becomes selectable only after its installation verifies. Hashes and schema are integrity evidence; affected native regression tests still establish behavior.
+The verifier checks the OpenAI signing identity and the expected identifier for the CLI, Code Mode host, executor, `rg` and the voice host when its resources are present. The package must declare `bin/codex-exec-server` and include that file. Before publication, the store checks the reported version, generates the experimental protocol schema and compares the executable and schema hashes with the lock. The installed receipt binds subsequent checks to the same package.
 
 The [portable qualification record](../../automations/upstream/qualification.json) binds the current artifact, helper hashes, source checks and native consumer results to their limits. The [retained contract catalog](../../automations/upstream/retained-contracts.json) supplies stable consumer requirements and original qualification limits. The [current router](../../automations/upstream/retained-evidence.json) links the selected runtime evidence. The native automation directory owns detailed receipts and the live review cursor. A source-test launcher that enables private fixture hooks is separate from the production CLI; neither source-test success nor this record establishes installed-app acceptance.
 
-Read the development lock and current qualification for the selected source, artifact and synthetic consumer limits. Keep the selected runtime, source-review cursor and installed binary as separate identities. A workflow or evidence update does not change those identities.
+Keep the source review cursor, selected release and installed component separate. A review can finish before a matching package exists. The installed version changes when a build that selects another verified package starts.
 
 A changed default provider can leave a saved thread usable with its original provider. Ordinary forks preserve the source provider and selected prefix. Decodex acts on a structured native refusal for the exact thread and connection. For a missing provider it compares the original identity and current native configuration again. The user can choose a verified alternative in a separate fork. Policy conflicts require a new chat or administrator action. No recovery action automatically sends the unsent input. Current qualification lists the affected native consumers and component cache checks for that artifact. Earlier executions retain their original source and artifact limits. A reusable exact-CLI fixture checks retained reasoning after incomplete or usage-less responses before automatic compaction. Its historical proof and the current executed checks keep separate limits. HumanCommand remains user-deferred in [issue 2585](https://github.com/acg-box/decodex/issues/2585), unsupported and unadvertised. Runtime selection does not install the app or resume the automation.
 
-The separate `retained_project_agent_work.installed_acceptance` entry records the local installed development app, its executable identities and observed behavior. It includes the independent-Agent composer and input-routing repairs. It retains its own limits and does not extend the earlier synthetic native qualification. See [acceptance boundaries](../testing/upstream-acceptance-boundaries.md#project-agent-work-and-global-guardian).
+The separate `retained_project_agent_work.installed_acceptance` entry records an earlier installed development app, its executable identities and observed behavior. It includes the independent-Agent composer and input-routing repairs. It retains its own limits and does not extend the earlier synthetic native qualification. See [acceptance boundaries](../testing/upstream-acceptance-boundaries.md#project-agent-work-and-global-guardian).
 
 Reusable fixtures in `crates/decodex-runtime/tests/native_qualification/` check terminal `modelNotFound` classification through live, stored and cold history, and explicit model catalogs larger than 1 MiB. Read the current qualification for the fixtures executed against its exact CLI. Historical probe results keep their original artifact limits. These synthetic provider cases do not add an account type or a provider setup control.
 
 Native `policyCapacityUnavailable` remains a distinct persisted error. It does not select Decodex overload retries. The local HTTP fixture permits native request retries; those are separate from a Decodex continuation. Native permission checkpoints retain acknowledged approval and reviewer settings through fork and cold resume despite stale turn context. Startup also skips a directory at `.env`. The reusable fixtures and source-inclusion records retain these bounded behavior requirements. Historical probe execution applies to its recorded artifact; current migration checks and historical results are listed separately in qualification.json.
 
-Production staging selects a separate official Release requirement. Release pinning requires the Release to contain the current development baseline, and behavioral qualification must cover retained fixes. An older official Release is not a fallback. Packaging includes the requirement and Sparkle, but no Codex binary or schemas. See [Commands and validation](../operations/commands-and-validation.md).
+Formal staging requires an explicit release lock. It accepts the exact approved daily package or a Stable package that retains the daily baseline. The app bundle includes its requirement and Sparkle. The verified CLI and schemas stay in the user component store. See [Commands and validation](../operations/commands-and-validation.md).
 
 ## Protocol and safety
 
