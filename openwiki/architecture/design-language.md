@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T20:09:52.047Z
+    at: 2026-12-27T07:55:31.097Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -91,7 +91,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
+generated: { by: "codex", at: "2026-12-27T07:55:31.097Z" }
 ---
 
 # Interface geometry and motion
@@ -162,7 +162,7 @@ In **Search and commands**, use the same 8 pt inset on the sides and at the bott
 
 In **Settings** → **Appearance** → **Materials**, choose **Liquid Glass** under **Overlay material** to show **Overlay style**. **Regular** is the default. **Clear** uses the other native glass style. Both apply to dialogs, panels, menus and previews. Menu bar account cards use the panel geometry and the separate menu bar preferences. A docked sidebar and a collapsed activity indicator have no panel shadow.
 
-When a keyboard shortcut opens a dialog, close the previous popover and pinned details. Otherwise they can cover the new controls. Hide a trigger's hint while its menu is open. A thin inner outline identifies the focused choice when a selected row shows through the glass. The checkmark still identifies the saved choice.
+When a keyboard shortcut opens a dialog, close the previous popover and pinned details. Otherwise they can cover the new controls. Hide a trigger's hint while its menu is open. A thin inner outline identifies the focused choice when a selected row shows through the glass. The checkmark identifies the selected choice. In the [model picker](../workflows/models-and-settings.md#choose-reasoning-levels), the checkmark and the macOS selected state follow the same value even when keyboard focus moves.
 
 Use the shared dwell for the history rail, graph node names, reply details, title activities and the temporary sidebar. An NSH hint can follow the pointer or keyboard focus. A click must remain usable without waiting for a preview. Pressing Escape dismisses the active dialog before the underlying workspace handles the key. The permission button keeps its shield and position. Its hint and accessible name identify a saved draft choice.
 

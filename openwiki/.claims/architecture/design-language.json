@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:36f23211ea1ae42e1b9288dc7e67a6971ac98986f339c9e3bf552fcb7fd3958f",
+  "pageVersion": "sha256:e43c2e8dda0a421e101709868ece80f678d95310c95daa7524a33d9de1c08e4f",
   "claims": [
     {
       "id": "claim_b70a9c3fa68642d29871a42ed05c1114",
@@ -395,11 +395,11 @@
       "statement": "The composer distinguishes explicit draft permissions in its hint and accessible name without moving the shield button.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer/options.rs#L1721-L1737",
+          "resource": "repo://apps/decodex-client/src/composer/options.rs#L1943-L1959",
           "version": "repo-lines-v1:sha256:8fa2cc4cc883d4cb3b36628d7ee40539623e094567e312f5be909a3843e9558d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc1ZjY4NWI2ZTg1OThiYzE3NTVkYTNlZjFkMWY0YmJkYmQ4MDYyZDA2NDk0OWUxMzAyYjRiYjYxZmY4NjRkZjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjN2Q1ODhlZjZhNWM1YmIyM2IzMWQ3OTQwMDUyMmI1YjkxZjU2Yjg1ZGU4M2NlZDc4NjE2ZDNkYzM1M2JiN2YiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU5NzljNWIwZTQ4OTMyNTJlNWY5OWQxNDM5ZWE0ZmFiYTM0OWU5ZmU4YWE0ZDI3MzJkNDBjMjZjMzkxMDAwMTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY2MzQ0NWNhNGUxODQzMmEyNTJmZDUwMmEzM2UwNGI4YWZmNGZiMDdjOGU4NTdhMDE1ZmY1OGVhZTY2NzM5YmYifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer/options.rs#L1179-L1209",
+          "resource": "repo://apps/decodex-client/src/composer/options.rs#L1260-L1290",
           "version": "repo-lines-v1:sha256:e2771b363b4f7238a9e1af921aff0b1d351206c35fda38270dca54fce9970a81:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1ZGIyNzI2NmMyZGY1MGIxMWVmZTU0NWY0OGU5NGIwMGU3YTMwYzA0ZDNjNjFlMjc5YjEzYzg3MmM4M2U2Y2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkzYzhjODdlNTc4NGY3YmM2ZDRhNTJkNTQ5YTdkZjQ3MGY5MmExNGNiYTdkNzkxNWI5ZWFjZWM5M2Y2NjUxNzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA5MjVhNTE1ZmFmODg3NGM4M2EyZDA1MjY4M2FkOGU4NGRiOTZhZGZhNGZiNjMzMmE2ZmQ4YmIwNWIxMzA5ZmYifQ"
         }
       ]
@@ -481,11 +481,11 @@
       "statement": "The composer reserves 64 points for a default single line and full toolbar. The controls use 19-point center offsets and the draft and divider have 13-point side insets.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L1034-L1058",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L1040-L1064",
           "version": "repo-lines-v1:sha256:5f0e10245cdef59f061763ac8d1b14c850e5be9165f271344699c8b4ddaf9880:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1MmE2MWM4OGI4MDcxZWE4OWNiYmViZjllMDVjNTc5NGM3ODAyNTg1Njg1NTg5YjVlYWQ3NzJhNzI3ODExZTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY0ZWM0MGU5NzE3MDIxYWYwYzMwN2QwODcxOWEwOGE2OTEzMDBiMWY2Yjg3NDIzZWFmZDRhYzVhYjBjZDM2MDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdiYjgyNTM1MDdjNTMzOTczMzVjY2Y0NmE3ZDE1N2Y1Y2FmOTJkMmY5YjMzZmJmMmQzNjMyMmVmZGE0YmI3OWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNlZTIzOTM3YzdlZDU3MzdiYzFmZTE5MjA3ODZkNjlhMDllYjYyZTNjZDk5ZTBjOTIxYjA0MzgxZDMzMzNlNDcifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L1513-L1540",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L1519-L1546",
           "version": "repo-lines-v1:sha256:8bb2f40f380a06ea929446180afcdc859fb1f157efd9059d97a1d42b7e750f2b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk4NGRiNjYzOWViZDRhZDE5NWMyYzRkMWM5ZjJlMzdlZGIwNjJiZWYyMDNlN2M5OTkxNmUyM2YzN2I5ODhkZDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVlMGE0ZDlhOThiYjYyYmUwMDQ3ZWFlOTIyNDFmMzk2YWQ0NDNkNGFlYmFhOGIxYjZkOGJmYTY2ZjE2NTJlYjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMzN2JmMzY2OTZmNGNlMzllMTkzNTIxMDU3OTY2MGU5MGZlNGVkNjY0ODZkZGJiZTAwNmNjZDgzOWQ2MjY4NDMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlmZjkzYjk4MDBlNDk0MDBmOTUyZTU5ZjZjZDQ0YzFkNjkyODEzODZkZTlhOTM2YzMxZTdmNzdhODhiOTc3YzQifQ"
         },
         {
@@ -493,7 +493,7 @@
           "version": "repo-lines-v1:sha256:64c1aa7278eb1ad3fa75499dd76b287e7bfe5624c5c1f95cb4e5835dc46880fa:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0NDgyMjRlYzlhODVkMmMxNDAwYzk1YzE2MWJhYWQ2OGI0NzAzZmM1MTYwNmQzNjkxOWUwYjU5NDdmMjRkMjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk3ZWE0YmNjMzdhZTY3NWQwYzhiYjkwMzBkMTcwNmFhOThiMTgwMTgyNGNlY2UxNjE5MjhmMTA0ZmYxZDBiYTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJlM2ZiYWUxNDJlZWVhMGI1Mzg0YTA0NWI3MmYyYWIwMGI0MGUwM2QwOTNmMmNiYjg5MGYyOTE0MTJhOTU3MWUifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L856-L875",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L862-L881",
           "version": "repo-lines-v1:sha256:3c4f5ccf693fb537c4793743db73309540106c66f2c1e2aaa06a219b646c73a7:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU4ZjQ4NzFkZmZlNTM2Nzc1MGRjMjU0ZTRlNmNmYTFhN2RhNGQ1NTYxMTJkY2Y0MjBjMjhlMmQ4Zjc2NTg1NGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNiYTQ2MjcxOWE3OTExNmNiMzM2NTllYmFjYzliNTIxYjM5MTFmODdmYTkwODkyN2U3NTc0OTE5ZDA2OTY2ZTkifQ"
         },
         {
@@ -507,11 +507,11 @@
       "statement": "Files, folders, skills and references stay above the draft. Items have four-point gaps. A one-pixel divider separates the header from the text. The attachment button indicates an import.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L1094-L1112",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L1100-L1118",
           "version": "repo-lines-v1:sha256:4878368d4b2d6e180c816c9de03b951f027d56ff351779a805f1e74e66c98357:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJhNDk1MDdkNDZiZWZkZTA1ZTRmN2Y2YjVkYjk2MDk2MTgxOTA0ZmFjM2UwNTZhOWE1YzIxZThiNzQyNjBiZjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMxNTg1ODI1MDYzOTQyNDBmNjhhYjE2NTBjYWZjNGQ2YWI3NzM4ZjQ1YzczYzVhNmFhNWUwZTI5ZWI1MDlkYzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiNjE4MGM1YWI5YTIzOGJhZWQyNTYzZWNiY2JlNGYwNTI5ZmRkMmYxZTlmNDMzZmQ4Y2RmMzE2M2M1Mjc0MDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYyOGNiMWEyZjg4Njg0ZDBkNWM0NWUzYjhjZDE1MGFhMTc2OWVjNjQ3MzkwOTY5NDVmZTVhYThhNDkzNTYyMDQifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L858-L875",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L864-L881",
           "version": "repo-lines-v1:sha256:efe68fb6417c6727f715467dfb0d15a66199eeec232bce60a331e9be898ae803:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRlNzQwZGQ2NmQ0OGNiNzQxODgyNDc0NmNkMDM3NGMxMjk1ZWE0YzI5OTdhNGUxZGI0MjA1YWZiMjMyOTNmNjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNiYTQ2MjcxOWE3OTExNmNiMzM2NTllYmFjYzliNTIxYjM5MTFmODdmYTkwODkyN2U3NTc0OTE5ZDA2OTY2ZTkifQ"
         },
         {
@@ -730,11 +730,19 @@
     },
     {
       "id": "claim_a81f75854156466a9504632466489039",
-      "statement": "Keyboard focus uses an inner outline on menu choices and search results. A trigger suppresses its hint while its popup is open.",
+      "statement": "Menu choices and search results use an inner outline for keyboard focus. An open popup suppresses its trigger hint. The model picker reports the checked model to macOS independently of focus.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/option_keys.rs#L63-L86",
-          "version": "repo-lines-v1:sha256:715ca7530bc8ef10c89e20a6698e1fbc8b478c96de56e61fd3c72d729ec4ea32:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM4ZmU0MjFhYzNlNmJjOTlkY2IzMGFjNGNlYmY2ODVhMTdiYTk0MDUxODU5ZWI1ZTBkMTgzMWI1YTcyMmEwZWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAzOTZiY2YwMDk2YzhlMmQyNzcwNzJkZTkzMWY3ZDU4ZGU0MjllNDQwMzFlNDZiMWNlMGE5MTlhYzMyOGVlM2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdlNjhjYmE0N2I5YjRiMDNiMThkOGQxYjUxYjMzOWNjNmJkZTI2MDgyODAwM2QwOTQ3OGQ1MmE0NjAyOThhYTMifQ"
+          "resource": "repo://apps/decodex-client/src/composer.rs#L387-L410",
+          "version": "repo-lines-v1:sha256:d17540c49be091a373f0fadf58f35d10de3e0cd4c262e677e508d5cfc7a4792e:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIzMWM2MTBmYjc0YTY0ZDk4YmMxMjc5NjczZmVkMmI1YmZlOWNiZjc2MWQ4MzMxMDI0MjM1M2U2NGNkNTk0ODgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRjZjg3YWFhNTZkMjIxYTNlYTY1NDEwZWI1OTk3OGE5MDNkZTc5NTQ5ZGQ4NzhmN2MzYWQ5OTQ2YjM3OWUzZDYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg5MzRhMjgzNTU0ZjczYjJmNzVmMDJlYTFhYWNjZjc3ZmEzNmJlYjQ3MDVkNjYwYmYwYjFiNTZjZWJkMmUyODAifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-client/src/composer/options.rs#L918-L949",
+          "version": "repo-lines-v1:sha256:957dbb3bfbb0be5907fecee1a409d3f869dbf2bfbf060c136cd5fd3a0c295f27:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMzNjg2OGE4YjM4YWExZDNlYzgxNDg1OWJhMTI2M2MyNmY4NjkyZTg3Y2IwMzdlYzA0OGQzYzYxZmM0ZTQ2MTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUyOWRmMWQ3NmRhNGMzY2IzZTUxZjFkMWE1ODU4OWEzODQ0YjFmYzNjMDI0YmZlOGRhNzE2NzBmYzU2YWI0NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkzYzhjODdlNTc4NGY3YmM2ZDRhNTJkNTQ5YTdkZjQ3MGY5MmExNGNiYTdkNzkxNWI5ZWFjZWM5M2Y2NjUxNzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM3MmYwZjkwY2Y2NWUyYTlhYTg0ZTNhNzAzOTgxMTU0ODI0YjRkOThkZGQ4ZTZiNDNhNDFiZDk2NzIzNWM5MzAifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-client/src/option_keys.rs#L58-L89",
+          "version": "repo-lines-v1:sha256:a042c317d021856f5eb9a31758974d6d03e264da3aee89cfd5eb449d4147ea0b:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxYWZkYzVhYWNiZjljM2NkMGEyN2UzZTMzZDM3YjE5NTZmN2ZjZDExYjVhMmNlZmQ1YTZhYmVhNjA4MjdhMjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQzOGQ1YWFmODAzNTI1M2UwNzU5MDM3NmU5ZDFjMDU4MGQ3ZjRkNzlhNmM5OTU2ZThiNWNlOTM5MGQzMmEzODQifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/overlay.rs#L151-L183",
@@ -759,7 +767,7 @@
       "statement": "Command requests use the input surface, with a separate reason, scrollable details and a visible decision row.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L981-L1043",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L987-L1049",
           "version": "repo-lines-v1:sha256:294725ad078a3de6958eb9fbe00efdc34164c1ac85cd705a671eb1a54496ca47:eyJzZWxlY3RlZExpbmVDb3VudCI6NjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE5NzdhYzNiNjdjN2Y4YjY0ZjRkYzU5NTIzYjAyYmJiMGIyNGI5MjFmOTk2OTM2MGQxNjAxZjhmMzY1ZjAwNzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYxYjczZGUxYThkNzU2ODlkOTJiOTY3NzE2ZDY3MmM2MGZlMzYxM2M0Zjg1Zjk5ZGUwNThmZDAwZDkyODZhNjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk1ZmI4Mzk5MDAyZjQxY2FhMTZkMWYzMGRhNmY4MWQ2YWU2MzkzMGIyNGM0ODBlZGFkMjliYjk1NzVjYjJlN2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNhODdiYjlkZGNjNTNiMTA3MTUzZGMwMmZkNGUwNzQyMzhiZDNiOGQ1MzEzNGQ0M2M0M2I4MTNhZjRiMWZhYzQifQ"
         },
         {
@@ -793,6 +801,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T20:09:52.047Z"
+    "at": "2026-12-27T07:55:31.097Z"
   }
 }
