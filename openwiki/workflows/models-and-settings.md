@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T13:18:32.810Z
+    at: 2026-12-27T14:32:40.869Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -63,14 +63,12 @@ sources:
     resource: repo://apps/decodex-client/src/work/usage.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
-  - id: openwiki-source-f580b10e16f1d25ebfea3bf8
-    resource: repo://automations/upstream/qualification.json
+  - id: openwiki-source-7dcbb082d2502f1ec4386c39
+    resource: repo://automations/upstream/prompts/maintainer.md
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
-  - id: openwiki-source-f02ae41e2bd15dda85dc86b9
-    resource: repo://codex-runtime.lock.json
   - id: openwiki-source-2b08587e9b26e203156110c8
     resource: repo://crates/decodex-codex/src/app_server_client/context_preferences.rs
   - id: openwiki-source-f2483b817a8847254a871b51
@@ -169,7 +167,7 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-generated: { by: "codex", at: "2026-12-27T13:18:32.810Z" }
+generated: { by: "codex", at: "2026-12-27T14:32:40.869Z" }
 ---
 
 # Model selection and settings ownership
@@ -393,7 +391,7 @@ A source-bound background read refreshes the amount after an idle conversation u
 
 ## Native launch defaults
 
-Follow Codex defaults for experimental features unless an existing workflow needs a tested exception. The [daily lock](../../codex-runtime.lock.json) identifies the official package. Check the generated schema, native defaults and [qualification results](../../automations/upstream/qualification.json#agent_tool_integration) from that package. For changes to the catalog, compare `model/list` against Stable with the same account, provider and directory. Use the efforts and service tiers that each model reports. A newer source commit alone does not establish support.
+Follow Codex defaults for experimental features unless an existing workflow needs a tested exception. The [daily lock](../../codex-runtime.lock.json) identifies the official package. Check the generated schema, native defaults and [qualification results](../../automations/upstream/qualification.json) for that package. When the package version or catalog changes, compare `model/list` with the previous package and Stable on the same account, provider and directory. Use the efforts and service tiers that each model reports. A newer source commit alone does not establish support.
 
 Leave `config_tools`, `subagent_default_context_limits` and `multi_agent_v2.preserve_fork_prefix` to Codex. The first setting lets the model propose session changes. It does not control the desktop model picker. Codex also owns spawn parameters, helper version and transport selection.
 
