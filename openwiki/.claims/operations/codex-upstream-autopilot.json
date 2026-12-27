@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:32a99d6ff975e652948632c06778a742dcf583f8e32afcf96678d50f2d198a44",
+  "pageVersion": "sha256:c991f8010ddd721dd5f67907da2317f4bb107cd84b1db2e99828784b781abf71",
   "claims": [
     {
       "id": "claim_b6c6b65984924f69970e7f0410d50903",
@@ -341,12 +341,12 @@
       "statement": "Before Wiki page jobs, the automation gate verifies the evidence router’s SHA-256 digest against the declared retained contract catalog. Maintenance freezes source and portable evidence during generation. It keeps delivery observations in native receipts and reconciles source drift through the Wiki lifecycle.",
       "evidence": [
         {
-          "resource": "repo://Makefile.toml#L197-L205",
-          "version": "repo-lines-v1:sha256:18572e039b1544a380c11ec7b990d756fd3c00436bb29af9ea712bf3336e3443:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNGEwYzI1OGQzYjY1MjdlZTBiZGFjMDE4ZjgzZjk5OTU2NmE3NjNjYTE4YTgwM2YzNzcyM2YwNzQ3ZjcxYzA4MiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYmI1MTgyNTdiYTU0YjJkZDUwYzAxNjM1NTM0MDM4NDFiMGMxYjI2ZTkwNzI3NTdjOGQzYWE5ZTY4MThjYWFmOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTVhMDEzZjM2NmU5ZGU0MmVkZGE5MTBhMzU2MzI4NGQ1MmY1M2NkOTE2NDUyZjRjM2JlYTBkNjk4NmY3MmQwNiJ9"
+          "resource": "repo://Makefile.toml#L197-L209",
+          "version": "repo-lines-v1:sha256:e548c91e8412b9e8d8568e7f2c4a5822dedabd31e919a81fb648b7e1ab34a8b5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRhMGMyNThkM2I2NTI3ZWUwYmRhYzAxOGY4M2Y5OTk1NjZhNzYzY2ExOGE4MDNmMzc3MjNmMDc0N2Y3MWMwODIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmN2UzM2NhNmVhYjE5ZTBmYzA2ZGQxZDBkZTU0OGI1ZjJiYzJmNGQxMTQzMzQxNTVhNGI5ZjNjODA2MDAyM2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJiNTE4MjU3YmE1NGIyZGQ1MGMwMTYzNTUzNDAzODQxYjBjMWIyNmU5MDcyNzU3YzhkM2FhOWU2ODE4Y2FhZjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ5ODNkMmMwNWMwZTYzZDYxNzhlNmNlN2I2NjFhMDRiODM0MGRmODUxYzgxNDgwOWZlMjcwNTE3Yjc1ZjNhMGUifQ"
         },
         {
           "resource": "repo://automations/upstream/checkpoint.test.mts#L29-L34",
-          "version": "repo-lines-v1:sha256:c581196acab9abd305db5d94399bf749be7f8cdfd1dae1f010b7ed8f95a37c2e:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjkzMWEyMzczMjJmZGU3NjgxMjRiODNmYjczYWM1MTVmZTBmMTM4NzhiMDY3YTlhMDViYjhlNjJhZmU0ZGJiYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjZmNWI0MGIxNTg0NTdkMTc4NjRmMjE3OTA3ODZkZDVhMmVjZGI2NGI2NmE2NTFmNzg4ZDRlMjVjZDMzMDNkMiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTlmOWExMmQ2MGNhYjMzODc0M2VjYzkxZmZlMGI4ODRhN2I5ZGUxODc1YmQ5MTU0OGY2NDdjNjUwMGVhYjE3MiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTEyMDExZGU5N2VmMTVhYWY0ODA1MDdmMzgwMGI0YzczMjMyM2FkMmE5ZTc5MTQ2MjZjMDljZjNmZTkwNWIzNCJ9"
+          "version": "repo-lines-v1:sha256:c581196acab9abd305db5d94399bf749be7f8cdfd1dae1f010b7ed8f95a37c2e:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjkzMWEyMzczMjJmZGU3NjgxMjRiODNmYjczYWM1MTVmZTBmMTM4NzhiMDY3YTlhMDViYjhlNjJhZmU0ZGJiYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjZmNWI0MGIxNTg0NTdkMTc4NjRmMjE3OTA3ODZkZDVhMmVjZGI2NGI2NmE2NTFmNzg4ZDRlMjVjZDMzMDNkMiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZWIxZWExNWEwZjdiMWQ3NzQxYzA5MmRlODAyZDM5ZmRhNDQzNGVjZjA1Zjk0MzU4YzZmMzY5Y2E5MTE2ZTIyZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTEyMDExZGU5N2VmMTVhYWY0ODA1MDdmMzgwMGI0YzczMjMyM2FkMmE5ZTc5MTQ2MjZjMDljZjNmZTkwNWIzNCJ9"
         },
         {
           "resource": "repo://automations/upstream/prompts/maintainer.md#L81-L85",
@@ -513,8 +513,8 @@
       "statement": "The portfolio test compares the registered name, model, effort and prompt path with the upstream duty. The runtime evaluator separately compares the local task with the rendered portfolio.",
       "evidence": [
         {
-          "resource": "repo://Makefile.toml#L197-L204",
-          "version": "repo-lines-v1:sha256:ac3c92fe4a29e7788be81ac8c81b676f3f8fc22b3b725a67dd00bc428e492ce4:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNGEwYzI1OGQzYjY1MjdlZTBiZGFjMDE4ZjgzZjk5OTU2NmE3NjNjYTE4YTgwM2YzNzcyM2YwNzQ3ZjcxYzA4MiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOGY3ZTMzY2E2ZWFiMTllMGZjMDZkZDFkMGRlNTQ4YjVmMmJjMmY0ZDExNDMzNDE1NWE0YjlmM2M4MDYwMDIzYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYmI1MTgyNTdiYTU0YjJkZDUwYzAxNjM1NTM0MDM4NDFiMGMxYjI2ZTkwNzI3NTdjOGQzYWE5ZTY4MThjYWFmOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDk4M2QyYzA1YzBlNjNkNjE3OGU2Y2U3YjY2MWEwNGI4MzQwZGY4NTFjODE0ODA5ZmUyNzA1MTdiNzVmM2EwZSJ9"
+          "resource": "repo://Makefile.toml#L197-L209",
+          "version": "repo-lines-v1:sha256:e548c91e8412b9e8d8568e7f2c4a5822dedabd31e919a81fb648b7e1ab34a8b5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRhMGMyNThkM2I2NTI3ZWUwYmRhYzAxOGY4M2Y5OTk1NjZhNzYzY2ExOGE4MDNmMzc3MjNmMDc0N2Y3MWMwODIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmN2UzM2NhNmVhYjE5ZTBmYzA2ZGQxZDBkZTU0OGI1ZjJiYzJmNGQxMTQzMzQxNTVhNGI5ZjNjODA2MDAyM2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJiNTE4MjU3YmE1NGIyZGQ1MGMwMTYzNTUzNDAzODQxYjBjMWIyNmU5MDcyNzU3YzhkM2FhOWU2ODE4Y2FhZjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ5ODNkMmMwNWMwZTYzZDYxNzhlNmNlN2I2NjFhMDRiODM0MGRmODUxYzgxNDgwOWZlMjcwNTE3Yjc1ZjNhMGUifQ"
         },
         {
           "resource": "repo://automations/decodex/scripts/config/evaluate_automations.py#L14-L27",
@@ -679,6 +679,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-27T18:03:52.938Z"
+    "at": "2026-12-27T18:05:04.257Z"
   }
 }

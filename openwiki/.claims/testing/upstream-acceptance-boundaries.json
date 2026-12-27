@@ -1,22 +1,22 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:8e74e73e49ad3dc4fd9a8d181c8e5780057970cc4e597ba745b1603e43318904",
+  "pageVersion": "sha256:666744e2949175ff59fee2670b0b44106614d18fe41d97758e8c052cfce44996",
   "claims": [
     {
       "id": "claim_2dd4ad01dd984b80a22d9cb9c9bfd397",
       "statement": "Repository Rust validation is defined by Makefile.toml; signed application staging has a separate executable bundle contract check.",
       "evidence": [
         {
-          "resource": "repo://Makefile.toml#L185-L207",
-          "version": "repo-lines-v1:sha256:8213875f10e9b3d8d5b337d2079bd499200a60a423b7c076a825c6e6d8922237:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiOTgwNDQ2NDE3ZmIwZmY2ZDk2YWYxZDYwYzI3YTQ1OTI1YjBhYTcwM2RiMDUzNTQ1NzVhMDFjYThjYmViMjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJhY2ExN2RiMWRiOTY1MzhmYzQ2NDYzODkxOGRhMzQ5NzYzODdhYmU4Zjc5YWM0MWE3NTZkNDgxZjNiYTNhMmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgxYjI2NWQ5YjNjZjFhZTM2YzU0OGU1OGUwYTAyODdmODBjMGMwODQzOGFkMDIyYzA5ZGQzN2I3NTk5ODg0YzcifQ"
+          "resource": "repo://Makefile.toml#L185-L212",
+          "version": "repo-lines-v1:sha256:86c4d39f601ee2d628ae1def0804ef2cc2309c2705496377ff4d16ec5cfd74a8:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiOTgwNDQ2NDE3ZmIwZmY2ZDk2YWYxZDYwYzI3YTQ1OTI1YjBhYTcwM2RiMDUzNTQ1NzVhMDFjYThjYmViMjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJhY2ExN2RiMWRiOTY1MzhmYzQ2NDYzODkxOGRhMzQ5NzYzODdhYmU4Zjc5YWM0MWE3NTZkNDgxZjNiYTNhMmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgxYjI2NWQ5YjNjZjFhZTM2YzU0OGU1OGUwYTAyODdmODBjMGMwODQzOGFkMDIyYzA5ZGQzN2I3NTk5ODg0YzcifQ"
         },
         {
-          "resource": "repo://Makefile.toml#L252-L282",
+          "resource": "repo://Makefile.toml#L257-L287",
           "version": "repo-lines-v1:sha256:ebb7768a1b4201c74346bc16722aeaf7e06177c40a3a9c34baad2da37210b278:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlkMWRmNWFmYjM4MmRkY2MwNzI3N2VlNDE0ZjM4NDMxZjFkYjcxN2ZiYmQyZGE2ZGMyNjJjMDY2NzYwNTI1MjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhjYWQ3Y2M4ODAzODI5Y2M2NDdlZjU5NjczOGIwNmFhMzhmOGUwYzI0M2FlNDVmODlkZmE3YjI0OWQ4NDUwZTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkwMDEzMmJiZDU1MzNkM2RhNGQ5YzE4MGQ4MzIzYzAyZGE4OTY1OGI2ZmQ2MjBkZGU4YWNmZTQ2ZjlmYzIzZTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc3M2ZkZjk4MTBiZDBmYWNhODRhM2M2ZTkxNTI3NGQ0ZDhlZDdkNWQ3Y2QyZTQ2YzUyYjE4ZmEwZTdhNzRmNDYifQ"
         },
         {
           "resource": "repo://scripts/macos/test_decodex_app_stage.sh#L53-L127",
-          "version": "repo-lines-v1:sha256:e124da8d35a1e08b1224a3592e684d5f06247597dbd0cd980ddee9dc472968cf:eyJzZWxlY3RlZExpbmVDb3VudCI6NzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJjYjlhZDNkZWI4Mzg2NDNlM2I0MjJjNjkyNzRhYTI3OWM2NDFlMWY3ZjQ0MzhjYWEwNmE3MDdlMmQ2NjA2YjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM3NjlkMjM3Y2Q0MjBiOWQzOGI5ODFhMGE0ZjY3NzAxOTBhNGE4M2RjYTFmZTU2YzRmNWJhMWUyY2JjMGVmNzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA4MDc5MDU3ZjhlMjg3NWMxODRiZGIzMjFjODFlODY0OTE1NGJlNGUyNGU1YjNkZWZiODNjNWYyNTA1MWQ1OGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc1YjE4NjVjYTZjNjQwMWVkM2E3ZWIwODdiNGQzZTA4Yzk2YzM5ZjZhZDM0YWE2ZTM4YzYwOTAwMzhlYjY4ZjYifQ"
+          "version": "repo-lines-v1:sha256:e124da8d35a1e08b1224a3592e684d5f06247597dbd0cd980ddee9dc472968cf:eyJzZWxlY3RlZExpbmVDb3VudCI6NzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJjYjlhZDNkZWI4Mzg2NDNlM2I0MjJjNjkyNzRhYTI3OWM2NDFlMWY3ZjQ0MzhjYWEwNmE3MDdlMmQ2NjA2YjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM3NjlkMjM3Y2Q0MjBiOWQzOGI5ODFhMGE0ZjY3NzAxOTBhNGE4M2RjYTFmZTU2YzRmNWJhMWUyY2JjMGVmNzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAwYzE0MmYzZGU0NDEyOWFiOThlMTM4ZjFjYmQ0NDAyYjhlNGFiMzk5YTUzMjI2ZTg4OTMxZjBjMWY0ZjIzNTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc1YjE4NjVjYTZjNjQwMWVkM2E3ZWIwODdiNGQzZTA4Yzk2YzM5ZjZhZDM0YWE2ZTM4YzYwOTAwMzhlYjY4ZjYifQ"
         }
       ]
     },
@@ -1032,11 +1032,11 @@
     },
     {
       "id": "claim_3a48546d333646a0a5e0f1b96a5c774d",
-      "statement": "Workflow maintenance runs the portfolio and checkpoint tests through cargo +stable make test-automations. Runtime qualification uses separate signed-component checks. The repository gate does not change scheduler state.",
+      "statement": "Workflow maintenance runs the checkpoint, portfolio and offline rate tests through cargo +stable make test-automations. Runtime qualification uses separate signed-component checks. The repository gate does not change scheduler state.",
       "evidence": [
         {
-          "resource": "repo://Makefile.toml#L197-L204",
-          "version": "repo-lines-v1:sha256:ac3c92fe4a29e7788be81ac8c81b676f3f8fc22b3b725a67dd00bc428e492ce4:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNGEwYzI1OGQzYjY1MjdlZTBiZGFjMDE4ZjgzZjk5OTU2NmE3NjNjYTE4YTgwM2YzNzcyM2YwNzQ3ZjcxYzA4MiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOGY3ZTMzY2E2ZWFiMTllMGZjMDZkZDFkMGRlNTQ4YjVmMmJjMmY0ZDExNDMzNDE1NWE0YjlmM2M4MDYwMDIzYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYmI1MTgyNTdiYTU0YjJkZDUwYzAxNjM1NTM0MDM4NDFiMGMxYjI2ZTkwNzI3NTdjOGQzYWE5ZTY4MThjYWFmOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDk4M2QyYzA1YzBlNjNkNjE3OGU2Y2U3YjY2MWEwNGI4MzQwZGY4NTFjODE0ODA5ZmUyNzA1MTdiNzVmM2EwZSJ9"
+          "resource": "repo://Makefile.toml#L197-L209",
+          "version": "repo-lines-v1:sha256:e548c91e8412b9e8d8568e7f2c4a5822dedabd31e919a81fb648b7e1ab34a8b5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRhMGMyNThkM2I2NTI3ZWUwYmRhYzAxOGY4M2Y5OTk1NjZhNzYzY2ExOGE4MDNmMzc3MjNmMDc0N2Y3MWMwODIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmN2UzM2NhNmVhYjE5ZTBmYzA2ZGQxZDBkZTU0OGI1ZjJiYzJmNGQxMTQzMzQxNTVhNGI5ZjNjODA2MDAyM2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJiNTE4MjU3YmE1NGIyZGQ1MGMwMTYzNTUzNDAzODQxYjBjMWIyNmU5MDcyNzU3YzhkM2FhOWU2ODE4Y2FhZjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ5ODNkMmMwNWMwZTYzZDYxNzhlNmNlN2I2NjFhMDRiODM0MGRmODUxYzgxNDgwOWZlMjcwNTE3Yjc1ZjNhMGUifQ"
         },
         {
           "resource": "repo://automations/upstream/README.md#L93-L102",
@@ -2371,6 +2371,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-27T18:03:52.938Z"
+    "at": "2026-12-27T18:05:04.257Z"
   }
 }
