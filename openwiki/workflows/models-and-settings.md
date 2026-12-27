@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T16:13:34.742Z
+    at: 2026-12-27T16:37:33.739Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -27,6 +27,8 @@ sources:
     resource: repo://apps/decodex-client/src/composer/voice/preferences.rs
   - id: openwiki-source-6cd357ac4689faa2d8166501
     resource: repo://apps/decodex-client/src/islands/status.rs
+  - id: openwiki-source-51a14bd446758b265b124f59
+    resource: repo://apps/decodex-client/src/overlay.rs
   - id: openwiki-source-a36a5dec1722b98088801a8a
     resource: repo://apps/decodex-client/src/requests/forms.rs
   - id: openwiki-source-0065b7ba52ef388a466ae5a2
@@ -169,7 +171,7 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-generated: { by: "codex", at: "2026-12-27T16:13:34.742Z" }
+generated: { by: "codex", at: "2026-12-27T16:37:33.739Z" }
 ---
 
 # Model selection and settings ownership
@@ -205,7 +207,7 @@ Startup checks Codex App Server. If the runtime is missing, use the setup action
 
 Install EGM, Archify or RAGFlow in **Components** when needed. These optional components do not block ordinary chat.
 
-In **Settings > Agents > New conversations**, choose **Permissions** for a new draft. An explicit shield choice for a draft takes priority over later changes to the default. The **Speed** setting provides Standard, Fast and Ultrafast choices. The active model determines which choices are available for a turn.
+In **Settings > Agents > Conversations**, choose **Default permissions** for a new draft. An explicit shield choice for a draft takes priority over later changes to the default. The **Default speed** setting provides Standard, Fast and Ultrafast choices. The active model determines which choices are available for a turn.
 
 Appearance uses one page scroll area for all theme previews. Preview cards wrap to fit the available width and can truncate long names. Each theme has a light and dark palette. Selecting a theme keeps the selected **Color scheme**. **System** follows your Mac’s appearance.
 
@@ -213,7 +215,7 @@ In **Appearance > Materials**, choose **Thin**, **Classic Glass** or **Liquid Gl
 
 Choose the **style** below each material when variants are available. In narrow windows, use the menu in place of the segmented control. Thin uses a solid theme background on the main window. With Classic Glass, choose **Frosted** for full blur or **Soft** to let more of the background through. The text and controls keep their opacity. Liquid Glass offers **Regular** and **Clear** on the window, overlays and menu bar. The input bar uses regular Liquid Glass.
 
-With **Window material** set to **Liquid Glass**, use **Window tint** to adjust the strength of the current theme color. The default is **35%**. Choose **0%** for native glass alone. Changes appear as you drag. The app saves the percentage when you release the slider. See [window glass and tint](../architecture/design-language.md#hover-content-and-surfaces) for the difference between Regular and Clear.
+With **Window material** set to **Liquid Glass**, use **Window tint** to adjust the strength of the current theme color. Choose **0%** for native glass alone. Changes appear as you drag. The app saves the percentage when you release the slider. See [window glass and tint](../architecture/design-language.md#hover-content-and-surfaces) for the difference between Regular and Clear.
 
 Use Escape, Command-W or a click outside the Settings overlay to close it and return to the workspace. Escape dismisses the active control first. If a Reset Card shows a confirmation countdown, Escape cancels the selection and leaves Settings open. It cannot cancel an operation already sent to the service.
 
@@ -309,11 +311,13 @@ The desktop remembers the most recently selected or submitted model, reasoning l
 
 Open the model button to see the full scrollable catalog. Use Up Arrow and Down Arrow to browse without changing the model. Press Return to select the focused model. The list has one Tab stop. When the reasoning slider is available, press Tab to reach it and use Left Arrow or Right Arrow to change the level.
 
+When two or three names fit their targets, the slider shows them below the track. Otherwise, it shows tick marks and puts the current name in the heading. This keeps long names and larger sets from overlapping.
+
 Hover over a stop to preview it in the **Reasoning** row. For example, **Medium → Persistent** means Medium is still active. The highlighted stop shows what a click will select. This keeps the list and the input bar visible. Moving between stops updates the preview immediately after the first short delay. Leaving the track or changing the level clears it.
 
 The slider follows the levels and order that the selected model returns. The model button's accessible name includes the effective reasoning level when shown. Persistent is a regular stop when the provider offers it. Do not infer it from a model name, account plan or app version.
 
-**Settings > Agents > Reasoning slider** shows all advertised levels by default. Select a subset for this Mac. Select the last hidden level again to include all current and future levels. The slider follows the order and availability reported by the current model. If none of your preferred levels match, the slider shows the model's supported levels without changing your preferences.
+Open **Settings > Agents > Conversations > Reasoning slider**. The button shows the number of selected levels. The menu lists all advertised levels and selects all of them by default. Check or clear several levels without reopening the menu. This preference applies to this Mac. Select the last hidden level again to include all current and future levels. The slider follows the order and availability reported by the current model. If none of your preferred levels match, the slider shows the model's supported levels without changing your preferences.
 
 Opening a conversation preserves its actual level. If you hid that level, the picker names it and offers the visible alternatives. A model change keeps a supported level. If the requested stop is unavailable, the picker shows the fallback. Prefer the new model's default. If the user selected a visible stop and hid the new default, use the first visible stop the new model supports. If there is no match, keep the model default.
 
@@ -331,7 +335,7 @@ Recovery uses the existing source-bound settings journal and publication readbac
 
 The lightning button cycles through Standard and the Fast and Ultrafast choices that Codex advertises. Each click changes speed immediately. The button appears only when an accelerated option exists. The hint identifies the current and next speeds. Additional named tiers remain available in the model menu. Standard is the display fallback for a missing or null tier. Opening the picker does not write an override.
 
-When available, the hint shows the next accelerated tier's usage relative to Standard on the same model. The default speed setting uses the same rates and names the model. Follow the [published speed multipliers](https://learn.chatgpt.com/docs/pricing). Distinguish included usage from eligible paid credits when their rates differ. Check the catalog account's plan for time-limited Business rates. Omit unknown rates. A generation speed in the catalog does not establish the usage rate.
+When available, the hint shows the next accelerated tier's usage relative to Standard on the same model. The default speed setting uses the same rates and names the model and speed. Follow the [published speed multipliers](https://learn.chatgpt.com/docs/pricing). Distinguish included usage from eligible paid credits when their rates differ. Check the catalog account's plan for time-limited Business rates. Omit unknown rates. A generation speed in the catalog does not establish the usage rate.
 
 An unsupported speed uses the selected model's advertised default service tier, or Standard when no usable tier default is reported. A supported saved speed stays selected. The next message writes the replacement as both the thread preference and the per-turn speed. The desktop keeps that replacement after acceptance so an older observation cannot restore the removed speed. A missing catalog does not justify replacement.
 

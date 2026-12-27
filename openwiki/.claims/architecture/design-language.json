@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b1feea68af936f25531339104227fa878665a1aec1cba9801f57506f013f53f0",
+  "pageVersion": "sha256:f84063b6e3e1b1a22f765535b1a3ab5af66304d847df424a5c35c9c6358ee564",
   "claims": [
     {
       "id": "claim_b70a9c3fa68642d29871a42ed05c1114",
@@ -270,7 +270,7 @@
     },
     {
       "id": "claim_e7df8aa523864726bdc4a6a8c228ac9a",
-      "statement": "Each surface has its own material. Clear window glass samples the desktop directly and Regular adds a sidebar backdrop. The window uses the theme canvas for tint, defaults to 35% and honors an explicit zero.",
+      "statement": "Each surface has its own material. Clear window glass samples the desktop directly and Regular adds a sidebar backdrop. The window uses the theme canvas for tint, defaults to 70% and honors an explicit zero.",
       "evidence": [
         {
           "resource": "repo://apps/decodex-client/src/settings.rs#L203-L241",
@@ -278,7 +278,7 @@
         },
         {
           "resource": "repo://apps/decodex-client/src/settings.rs#L96-L143",
-          "version": "repo-lines-v1:sha256:5ea5b1b226dc91ba82de0f1afb77cb6431b941a44eb1423de66e07b9d27d3175:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYzNjE3NTdiYzIwYTVkZjRlODljM2U2YjJjOGYyNDMyOGYyMGM3OGRiZTM4ZGZhYzk2ZjJmYjI0MTAxMTc0ZmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiYWE4MWY2OGM0MjZkOGI1MzVhMWM4MDEzZTIxMzk4MmJkNzkyNjNiZjBkMDQzZTliY2RhN2IzN2Y5NTFmNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA0NTZiYTZmNTZjOTJmZGZlMjRkMjFkZDFmZDE4MmYxMTAxYTFkMjNjNjU0NDZmODJjMjMyZTkzMTliMjMzMjMifQ"
+          "version": "repo-lines-v1:sha256:9cdf2045c0e10e090a194a8e4281916fc9d841b0ebb180077a544a8d56119ff0:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYzNjE3NTdiYzIwYTVkZjRlODljM2U2YjJjOGYyNDMyOGYyMGM3OGRiZTM4ZGZhYzk2ZjJmYjI0MTAxMTc0ZmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiYWE4MWY2OGM0MjZkOGI1MzVhMWM4MDEzZTIxMzk4MmJkNzkyNjNiZjBkMDQzZTliY2RhN2IzN2Y5NTFmNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA0NTZiYTZmNTZjOTJmZGZlMjRkMjFkZDFmZDE4MmYxMTAxYTFkMjNjNjU0NDZmODJjMjMyZTkzMTliMjMzMjMifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/settings/general.rs#L353-L478",
@@ -399,11 +399,11 @@
       "statement": "The composer distinguishes explicit draft permissions in its hint and accessible name without moving the shield button.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer/options.rs#L1953-L1969",
+          "resource": "repo://apps/decodex-client/src/composer/options.rs#L2030-L2046",
           "version": "repo-lines-v1:sha256:8fa2cc4cc883d4cb3b36628d7ee40539623e094567e312f5be909a3843e9558d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc1ZjY4NWI2ZTg1OThiYzE3NTVkYTNlZjFkMWY0YmJkYmQ4MDYyZDA2NDk0OWUxMzAyYjRiYjYxZmY4NjRkZjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjN2Q1ODhlZjZhNWM1YmIyM2IzMWQ3OTQwMDUyMmI1YjkxZjU2Yjg1ZGU4M2NlZDc4NjE2ZDNkYzM1M2JiN2YiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU5NzljNWIwZTQ4OTMyNTJlNWY5OWQxNDM5ZWE0ZmFiYTM0OWU5ZmU4YWE0ZDI3MzJkNDBjMjZjMzkxMDAwMTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY2MzQ0NWNhNGUxODQzMmEyNTJmZDUwMmEzM2UwNGI4YWZmNGZiMDdjOGU4NTdhMDE1ZmY1OGVhZTY2NzM5YmYifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer/options.rs#L1270-L1300",
+          "resource": "repo://apps/decodex-client/src/composer/options.rs#L1318-L1348",
           "version": "repo-lines-v1:sha256:e2771b363b4f7238a9e1af921aff0b1d351206c35fda38270dca54fce9970a81:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1ZGIyNzI2NmMyZGY1MGIxMWVmZTU0NWY0OGU5NGIwMGU3YTMwYzA0ZDNjNjFlMjc5YjEzYzg3MmM4M2U2Y2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkzYzhjODdlNTc4NGY3YmM2ZDRhNTJkNTQ5YTdkZjQ3MGY5MmExNGNiYTdkNzkxNWI5ZWFjZWM5M2Y2NjUxNzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA5MjVhNTE1ZmFmODg3NGM4M2EyZDA1MjY4M2FkOGU4NGRiOTZhZGZhNGZiNjMzMmE2ZmQ4YmIwNWIxMzA5ZmYifQ"
         }
       ]
@@ -674,15 +674,15 @@
     },
     {
       "id": "claim_ce57c482bdce4970a75a113078403dc9",
-      "statement": "Regular is the default overlay glass style. Changing to Clear updates the overlay backdrop and NSH Select popup. Menu bar account cards use the panel geometry with their own material and style.",
+      "statement": "Regular is the default overlay glass style. Changing to Clear updates the overlay backdrop and NSH Select and Menu popups. Menu bar account cards use the panel geometry with their own material and style.",
       "evidence": [
         {
           "resource": "repo://apps/decodex-client/src/accounts.rs#L162-L191",
           "version": "repo-lines-v1:sha256:02098ac7517eb17c3568d78eb69db061bd4496824878384bba3fce8c557963a3:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ2MGRmYTlkMDA1MjcxMjA5NWYwOTBmZTBjNzdhNzZjNDUxMGEyMTc0ZjczYzY3Y2NlODI0ZjFkMDUzODc3YWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRmODcyOWRkNWI2MjVkMGRmZTcwZTlmMzQ5M2FkMmZkYjViYThkNTkyZmMyNDFiYTQyMDRlM2M0NmQ3Y2ExZTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY1ZWZmY2RhN2Y4NjZmMTQ2MDMyYTdiNDQ5OTFhM2RjNDNjYTc2ZTkwNjVlZWI1MzE5NTAxMjg1NjEwMmZhZDYifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/overlay.rs#L120-L149",
-          "version": "repo-lines-v1:sha256:d3e5efa67d779b64cb5d0b17f7f08b14ee9bd42a97b32508c03760085160473a:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdhMjc5NDI2MDA2NTdmMzNjYWQwYzM4MTVhZWIwOTdhMTYzYTdiZDYwY2RmM2ZjOTk1YTYyYmMxYzU1YjM1ODUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyMmZmNTFjOGMwNzM5YzY1NTExMDNmZmNiOTAxN2E5ZDNkOTNjMzM0NDgyM2RlMjFiYzcwNGQ5YjQ4N2ExMjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZiNmJjNzU2OTA0Y2FkMTRkMmY1OWEyMGFmYmEzMTEyZmIwM2Y1YjgyNGNhYmYzNTBkOWM4MjMxZTg5ZDkzNDkifQ"
+          "resource": "repo://apps/decodex-client/src/overlay.rs#L120-L171",
+          "version": "repo-lines-v1:sha256:f7cd9329a9095bc391345f2e959ad85d87e65dfbbbe4f3595f8164ac4271b409:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdhMjc5NDI2MDA2NTdmMzNjYWQwYzM4MTVhZWIwOTdhMTYzYTdiZDYwY2RmM2ZjOTk1YTYyYmMxYzU1YjM1ODUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI4YTI3YmQxMzkwZTQ4NDA5ODM4MWQ0MmMwM2Q4ZDUxMWI2MzlhOTgzNWEzNGQ5NjcxNGRlZTg4YTBlYTc2OWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyMmZmNTFjOGMwNzM5YzY1NTExMDNmZmNiOTAxN2E5ZDNkOTNjMzM0NDgyM2RlMjFiYzcwNGQ5YjQ4N2ExMjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkyMmZmNTFjOGMwNzM5YzY1NTExMDNmZmNiOTAxN2E5ZDNkOTNjMzM0NDgyM2RlMjFiYzcwNGQ5YjQ4N2ExMjgifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/overlay.rs#L47-L57",
@@ -694,7 +694,7 @@
         },
         {
           "resource": "repo://apps/decodex-client/src/settings.rs#L96-L145",
-          "version": "repo-lines-v1:sha256:d2e6b1c89ec8c5c9293ca763c9f2267c96d322835cf76bb677504a5345dba61a:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiYWE4MWY2OGM0MjZkOGI1MzVhMWM4MDEzZTIxMzk4MmJkNzkyNjNiZjBkMDQzZTliY2RhN2IzN2Y5NTFmNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU5ZGVjNWI3N2JhNWUxOTc5Zjc0ODlhYTI5NjAyNjVlYjRmNjE5N2U0Y2JmMTA2NTU3NzdmMGVhZGI2MDcxMTAifQ"
+          "version": "repo-lines-v1:sha256:b9f0ed1482bd1b56f86264fc878a30886138aedbfc608a014e25899667d0c72a:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiYWE4MWY2OGM0MjZkOGI1MzVhMWM4MDEzZTIxMzk4MmJkNzkyNjNiZjBkMDQzZTliY2RhN2IzN2Y5NTFmNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU5ZGVjNWI3N2JhNWUxOTc5Zjc0ODlhYTI5NjAyNjVlYjRmNjE5N2U0Y2JmMTA2NTU3NzdmMGVhZGI2MDcxMTAifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/settings/general.rs#L353-L390",
@@ -706,7 +706,7 @@
         },
         {
           "resource": "repo://apps/decodex-client/src/settings/overlay_tests.rs#L37-L94",
-          "version": "repo-lines-v1:sha256:91186afd7f524639f2dd4aa6fbd003833404a9c36ed7e405427bb3efe971c5d0:eyJzZWxlY3RlZExpbmVDb3VudCI6NTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNkYTk3Zjk3YTM0ZTllYzU1YmM2NGUxZGFhOTNmOTVkY2U3NDc2ODFjMTllOGU1MmYxZWJkOTIyNDUwNjkxMTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdmOWFkNDYzYmU3MWM1ZjQyMDk0NmFmYmYwN2QwZmU5ZjVmMTFkYTgyZjFlOTQ5MDNjYzMzOTVkOGMxYTBiMzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "version": "repo-lines-v1:sha256:91186afd7f524639f2dd4aa6fbd003833404a9c36ed7e405427bb3efe971c5d0:eyJzZWxlY3RlZExpbmVDb3VudCI6NTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNkYTk3Zjk3YTM0ZTllYzU1YmM2NGUxZGFhOTNmOTVkY2U3NDc2ODFjMTllOGU1MmYxZWJkOTIyNDUwNjkxMTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdmOWFkNDYzYmU3MWM1ZjQyMDk0NmFmYmYwN2QwZmU5ZjVmMTFkYTgyZjFlOTQ5MDNjYzMzOTVkOGMxYTBiMzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYwNWE1ZTJmMWI5NmNmMGVjN2M2OTNkZDU1MDkxYzNhZmIxMTdmNzlhNDczMjg0MTc2YTk5MDBiMTAxZjEyMGUifQ"
         }
       ]
     },
@@ -749,7 +749,7 @@
           "version": "repo-lines-v1:sha256:a042c317d021856f5eb9a31758974d6d03e264da3aee89cfd5eb449d4147ea0b:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxYWZkYzVhYWNiZjljM2NkMGEyN2UzZTMzZDM3YjE5NTZmN2ZjZDExYjVhMmNlZmQ1YTZhYmVhNjA4MjdhMjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQzOGQ1YWFmODAzNTI1M2UwNzU5MDM3NmU5ZDFjMDU4MGQ3ZjRkNzlhNmM5OTU2ZThiNWNlOTM5MGQzMmEzODQifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/overlay.rs#L151-L183",
+          "resource": "repo://apps/decodex-client/src/overlay.rs#L175-L207",
           "version": "repo-lines-v1:sha256:3e82c655e53c1cc9023c8e648f26459e9920b1d5b59011e0cff1b958e54eba19:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRmYTNkYTNjMmVmYTlhYTRiNjFiMDZlNzVmZDczNDkzYWM0MmMyZDQxMTg5ODMzNmFkOGU4MmEzOTZlODQ4ZDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyMmZmNTFjOGMwNzM5YzY1NTExMDNmZmNiOTAxN2E5ZDNkOTNjMzM0NDgyM2RlMjFiYzcwNGQ5YjQ4N2ExMjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         },
         {
@@ -804,7 +804,7 @@
     },
     {
       "id": "claim_37ecc1ac3d3b417dbcb510a5675eb219",
-      "statement": "Settings switches use a neutral off track, an accent on track and different thumb positions. Selected segments and reasoning levels use the theme primary fill.",
+      "statement": "Settings switches change thumb position and track color. Selected segments use the theme primary fill. The reasoning menu marks selected levels with checkmarks.",
       "evidence": [
         {
           "resource": "repo://apps/decodex-client/src/settings.rs#L808-L826",
@@ -823,14 +823,14 @@
           "version": "repo-lines-v1:sha256:974f0ed404d57c0f22a476026fb13cbff1117702000af660b1960eb1820ead48:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3ZDA3YTk5ZDNmMjUwZTNkNWNiNGNlYjI4YTBlZjZkNmZiNzMyYWFjYzExYWJkODg1MjQzM2FiMjYyNWU2M2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcwMWQ3NThhN2ZjMTk2MGUzNDg3ZWMxOTA3Nzk0MTAwOWNjOTFhN2ZiZGEwNTY4MDc2NWFhYzEzNWQwM2M4NjcifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/settings/reasoning.rs#L99-L136",
-          "version": "repo-lines-v1:sha256:fd3fa187dc64e8d9db814b6635135c631fec3222e5addaf96d6bc0d596523b60:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyNmQ1MTUzYTg5YjYyZjU4ZDcwYjBkY2NlZGQ0NDUyMDljMGNhOTdmZWQ4YTJlNzdiNDU3NDYwNmU5ZDQ1OWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE1MGJkNjAyNzYxYzA5Yzg2NGQ1MTg1MGNmZjdkMDM2NGRjODdlNzY1NThiYTAwYzk5NjQ2YWFhYmRkZWE3NTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZmOTk4MzM3MDMwYjVmNTRjMDM1NDcxOGY2YmU4MDEyNTE1ZTAxYmYyNWQ1MmFiMjQ0M2E0MGNmZTQ4NmQ3YWYifQ"
+          "resource": "repo://apps/decodex-client/src/settings/reasoning.rs#L91-L145",
+          "version": "repo-lines-v1:sha256:f0c21d40a9327ca1277875e85c455348cb3b6d0b4e4f739765b84322fcba3a91:eyJzZWxlY3RlZExpbmVDb3VudCI6NTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5YmE5NzYwZTgwOTQ1NjQxZGE3NGFjMmU1MThmZDMyMDMwMjg4OTE0OTg3MGU2MTZkZmRlMTkzOTE3ZmEwNjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5YTc4MmU4MGUwN2ViYWEwMjBhZjdjYWMyNjZhMmQ3Y2M3ZDY0YTE2MjEyNjA4YWIwNzFmNjIxNjljZGIzYzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJkZGM1NWQ2YTUzNDk5YWMxYjU2ZTc1NDQzZThlN2ZhYzhkOTk5ZmRmZTU4MTUwYzgzOTJmOTZiYmRjM2I1YzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjViZTAwNzBlMzc1NTU0ZjVjODkxYzY3MzcyNjU5OGIzZmFmYjI0ZDY0N2UxMzc3ZWVjZjUyYzI0ZWYzMTQzZTUifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-27T16:13:34.742Z"
+    "at": "2026-12-27T16:37:33.739Z"
   }
 }

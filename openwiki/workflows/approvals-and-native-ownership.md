@@ -5,7 +5,7 @@ title: "Approvals and native request ownership"
 description: "Complete request evidence, native child ownership, Guardian observations and explicit decisions."
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T16:13:34.742Z
+    at: 2026-12-27T16:37:33.739Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -47,7 +47,7 @@ sources:
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-d1279ad243eb550afec4d0e6
     resource: repo://database/src/guardian_settings.rs
-generated: { by: "codex", at: "2026-12-26T07:02:35.558Z" }
+generated: { by: "codex", at: "2026-12-27T16:37:33.739Z" }
 ---
 
 # Approvals and native request ownership
@@ -76,7 +76,7 @@ Guardian evidence is durable and can contain conflicts. It does not wake work or
 
 ## Conversation permissions
 
-**Settings > Agents > Default permissions** applies to new conversations and the first turn of an unbound Assistant. The composer shield follows that default until you make a choice for the draft. An explicit draft choice survives reopening and takes priority over later changes to the default. The shield offers Ask for approval, Approve for me, Full access and Read-only. Speed is a separate model option.
+**Settings > Agents > Conversations > Default permissions** applies to new conversations and the first turn of an unbound Assistant. The composer shield follows that default until you make a choice for the draft. An explicit draft choice survives reopening and takes priority over later changes to the default. The shield offers Ask for approval, Approve for me, Full access and Read-only. Speed is a separate model option.
 
 Ask for approval sends eligible native requests to the human. An Agent cannot impersonate the answer. Approve for me routes eligible requests to the native reviewer, which can allow or deny the action. Full access selects the native unrestricted profile; Read-only selects the inspection profile. Native filesystem, network, tool and managed policy remain authoritative.
 
