@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:316e35d730769a323ce92207ed995938a31819cd92f6fa0c9b5efa3b7232d54a",
+  "pageVersion": "sha256:bf91526166ec8534e116d9a341dd7bf6783a967980226128b92b91b70950cbbb",
   "claims": [
     {
       "id": "claim_2f9fecf97f644372afb5684929656aac",
@@ -331,11 +331,11 @@
           "version": "repo-lines-v1:sha256:0ddf1cae1dd5c1dfdffe6a54e91576c7a927e61b1bc9f396d606b0441d9c9536:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI4NDEzOWU1Y2E0ZWVlYjk1MjQ1YmIyY2IyMTViMjllMDRiNjVmOGY5Y2NkYWJjNjRjMmU4MDZhM2RmMmI1MzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZhMzM4NzBmY2YxNzFjODFjNWE0YTVlYjJlMjNkZjYwZjUyYzgxOWNmYzc5ZmM3NTAwODdlOThlZTI4ZWExMDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyZjk0ODU4OTQyMzFkY2ZhNzAwZjJhM2IwODgxZTM3MmYxYWUyZmU2ZDJmZjdlNjRlMzI0MzEyMGUzMjRhODQifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer/options.rs#L1242-L1294",
+          "resource": "repo://apps/decodex-client/src/composer/options.rs#L1374-L1426",
           "version": "repo-lines-v1:sha256:8a11f6b225bc12d0af09659088b009bd1eef7f023ae7b769def4717f027c11f5:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI0OTcyYWQ1MjAyNmE0MzVkYTVlZTM2ZTJlMmU2MWExMjcyYThhNDc0NWRhYThhODE5NWY2NGI3ZjQ5MTU5OTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY0NTNmNDhlYmRkYWZkZmE3ODliNDE2NTcwNDdmZDM1ZjliMjdlNzM1NmZlYjVhMjkwNzg0YjU0ZDRlNGU0MjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdjZmEyMzg0YzlkMDllYzc0ODBjNjkwMzFhMzJkMzU1MjBkNzgzYjA0MTY1YmZkY2RlODRiYTE1ODQ1NWU5MzcifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer/options.rs#L1934-L1982",
+          "resource": "repo://apps/decodex-client/src/composer/options.rs#L2195-L2243",
           "version": "repo-lines-v1:sha256:bfa23fc20a45624dd38836e9d1a8dd36f09d40398cf5cdb069ed6880528f5a66:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ2MWM4MDFhZmZlOTg1MmMyMWZhMTJiZTBhNzQ3ZDY4OTZjYTFmYzEyNjQ0ZWU3YWMwYjRiZTg4NGEyOTUzYzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZhZDk4YWMxZDMwZjBkZjdhZDI4YTkyMGM1MGMwNWZmZWIyMmU5ZTE5MWRkYWNmNmE0ZmRkZDY3YWRmMTIzOWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFjYjVmODUwYmU4YTU3Y2I0ZWFhNjJhZjNhYWJiZjJlOTBmN2I5NjYzMDcxM2Y2ZTQxMDEzYjkwYzMxOGNkMWIifQ"
         },
         {
@@ -757,7 +757,7 @@
       "statement": "Choose speed myself in a saved conversation's model menu limits that conversation to the user's own speed choices. Before enabling it, If on, next message shows the resolved manual tier. Undo speed change and Revoke access stay in Settings > Agents > Assistant and do not replay input.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer/options.rs#L1410-L1467",
+          "resource": "repo://apps/decodex-client/src/composer/options.rs#L1542-L1599",
           "version": "repo-lines-v1:sha256:7482acb997aa0cb6c3983c56684877d9de4eb7f7541bf93ad420c181700b4775:eyJzZWxlY3RlZExpbmVDb3VudCI6NTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI2NDQzODI3MDc5OWNlYzI3ZjAwN2QxZGJhY2ZjMjA1YjdhMmVjMjJjMjU0ZDEyNDc2ZDM5YTM4NTliNWY2ZDgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIyMmU4ZDNkNzYxZjMxZWQ3YWI2YTI0YjRlMGMzODJmZGFmNzYwYzRhMDgyYjJiMjU3YTE4MDFhZjIzNzlhMjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODNhOWNjNDg1ZWFlZDc2YzUzMjliYmUzZTNiMWQ3Y2Q5NmY3Yjc1MDg2MzE5NzAwNGRhYzVkNWJjNjUyZDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ1OWIwN2VkMDZmMDYwMDdiZTJmNGMyMmYwODU3Njc0YTBjNDE4OTMwOTE0Y2U3YjFmNmI4MzgzMWE2YTU2NGEifQ"
         },
         {
@@ -790,7 +790,7 @@
     },
     {
       "id": "claim_c6523916b67a4da6b3e721351f0ec1a4",
-      "statement": "When an accelerated tier is available, the lightning button shows the effective speed. The order is the explicit message choice, supported delegated speed, conversation setting and Standard.",
+      "statement": "The model menu shows the effective speed. An explicit message choice takes priority over a supported delegated speed, then the conversation setting and Standard.",
       "evidence": [
         {
           "resource": "repo://apps/decodex-client/src/composer/options.rs#L592-L651",
@@ -801,8 +801,12 @@
           "version": "repo-lines-v1:sha256:ae754cdab2e5288798579055316407859d126971a759965fefa798b324fbb5d6:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjYzRlODZkNTFlOGEwODhhMjI0Y2ZlZWQzM2VlNTRiYTE2OWNjYzlmOWQ2ZWY5YzYyZjVjNmViMTM0YTEwOWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkzYzhjODdlNTc4NGY3YmM2ZDRhNTJkNTQ5YTdkZjQ3MGY5MmExNGNiYTdkNzkxNWI5ZWFjZWM5M2Y2NjUxNzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIyNjAyNTkzY2VmMTVkNjU0ZDVkYjZiNjNmNTcyMDBmN2I0OWM5Yzk0ZTMwZWQyYTExMDc5ZjA4MmZiYzQwMGYifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer/options.rs#L812-L846",
-          "version": "repo-lines-v1:sha256:cdf34c102f2911a6540eb29329a971bbcf7524c2c8bb127dd9daf782a66559bb:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE0Mjc2MDU4MTgxYTAxNTk4NTkyNWI0MmZiZjZhYzQ4ZjgxYTdkMzNlMGRkZGIwYzJhYzhjODI0ZTFiYTUwZjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVhMmE2MzczNDU0YjIyZmU4NTRmMGRmMzY5ZjE4MWJlODU0NGUzMzM3NDJkNGM4MDZmY2NmMjNiZThiYjRlMDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNhZTcxN2NiZmJjNWNlY2RlMGQyM2M5MmY0YzU1NWE0MjZjYWJhMmQ1OTg1YWU4MTI4MjJlMjNiOTQyNzkyMjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY5NWRiMzc1NWM3M2U0NmU5Y2M3ZjYwNDk2OTI1M2RiNTNkODBmNGZmY2I1MDQ2YWJiNmMyYTUxYjNjNDBkMzQifQ"
+          "resource": "repo://apps/decodex-client/src/composer/options.rs#L778-L793",
+          "version": "repo-lines-v1:sha256:f07f43b047e7b02786e5a54256c25b94174914c80bef839dcddab1611d315c82:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc2NTBhYWM0NTk0ZjBmODBjMjY0NWE3MWYyNWFmNWU4NmIwMzIzNGIwOTllOGE2NGE0MGE0MzM1MmM2ZTY5ZmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFjMWVkNWM0NTY0MzAyMThhZGE3OWUzN2U2ZWU5ZDQyNDNhZGIwOTAyMGI1ZTY0NTM4NTBhNmVmZmUwY2YzYzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg5MDJhNWI2NTNkODZkYmUyYmUxMjNlMTc3NWJkMmE2NzE4YmYwNTAxZGI5ZmNlOTU3YzUzYzQ4YjYxMjM3MjkifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-client/src/composer/options/speed.rs#L100-L155",
+          "version": "repo-lines-v1:sha256:e009e2e41ce70059b0a7ce676c6550a9e1124123464f3cda4f38272b2a183746:eyJzZWxlY3RlZExpbmVDb3VudCI6NTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ1OGE3ZDI4YzAyZGNkMzE1NTgzNGEyNmRmOGUzMDgyY2FmZjM3ZWYwNWRlNmY3NGJlNGE0ZWM2YWI3NjcyNGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzZGU4ZjE0NDhiOWRhNjA3MGRiYTExMjQxMTRkZTc5MTExYjFjMjVmOWFlZTNjMjczNDNmOTAwMzY5MDI0OWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhmOTVlNmYwZTYwMjA1MDhmMjE1NmI0MDcwZmZhZTM2ZTJlYTBkNWQ2OTZlYTk1MDEwYWY4NjU1MjM2Nzg3Y2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ5NTkyNTI3NTI5ZjNjZTAwNTRmOTIyODE5MzI4M2RhNjk2M2U0ZmQxZmFjMzRkYTczMzVhNGQ2MDgwOWY1YTkifQ"
         }
       ]
     },
@@ -931,6 +935,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-27T16:13:34.742Z"
+    "at": "2026-12-27T17:19:08.550Z"
   }
 }

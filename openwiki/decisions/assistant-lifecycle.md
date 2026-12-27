@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T16:13:34.742Z
+    at: 2026-12-27T17:19:08.550Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -15,6 +15,8 @@ sources:
     resource: repo://apps/decodex-client/src/composer.rs
   - id: openwiki-source-85bda217d74cf8d41aad24cc
     resource: repo://apps/decodex-client/src/composer/options.rs
+  - id: openwiki-source-11409cae9c696b7231e2d37e
+    resource: repo://apps/decodex-client/src/composer/options/speed.rs
   - id: openwiki-source-37558e60946cba6ea26fab51
     resource: repo://apps/decodex-client/src/composer/voice/live.rs
   - id: openwiki-source-089416ff3a3d14ee079fa032
@@ -141,7 +143,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-27T14:32:40.869Z" }
+generated: { by: "codex", at: "2026-12-27T17:19:08.550Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -204,7 +206,7 @@ The Assistant reads the current grant through `assistant_read` and uses `assista
 
 The selected speed can apply to subsequent ordinary turns in existing and newly created eligible saved conversations. Project scope follows current Agent membership. Temporary Side chats are outside the grant. Decodex applies the managed tier to a turn as it starts. It uses Fast or Ultrafast only when the selected native model advertises that tier. An explicit speed selection for the message takes priority. The managed change does not write the conversation's saved native speed, change global defaults or change a turn that is already running.
 
-The lightning button shows the effective speed for the next message when the model offers an accelerated tier. An explicit choice for this message has priority. Otherwise, Decodex uses a supported delegated speed, the conversation setting or Standard, in that order. Turn on **Choose speed myself** to use your own choices in this conversation. The model menu shows **Choose speed myself** only when a grant covers the conversation or a manual override exists. Before you turn it on, **If on, next message** shows the speed that will apply.
+Open the [model menu](../workflows/models-and-settings.md#unavailable-models-and-speed) to check the effective speed for the next message. An explicit choice for this message has priority. Otherwise, Decodex uses a supported delegated speed, the conversation setting or Standard, in that order. Turn on **Choose speed myself** to use your own choices in this conversation. The model menu shows **Choose speed myself** only when a grant covers the conversation or a manual override exists. Before you turn it on, **If on, next message** shows the speed that will apply.
 
 Under **Settings > Agents > Assistant**, **Undo speed change** restores the preceding managed selection, including an unset selection. **Revoke access** removes the grant. Later turns then use their normal speed selection. The controls do not replay input.
 
