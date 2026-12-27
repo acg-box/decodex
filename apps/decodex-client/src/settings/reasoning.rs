@@ -88,32 +88,20 @@ pub(crate) fn on_model_switch(
 		.with(|levels| levels.on_switch(previous, &model.efforts, model.default_effort.clone()))
 }
 
-fn summary(names: &[Level], total: usize) -> String {
-	match names.len() {
-		0 => "Model defaults".into(),
-		n if n == total => "All levels".into(),
-		1..=3 => names.iter().map(effort_label).collect::<Vec<_>>().join(", "),
-		n => format!("{n} levels"),
-	}
-}
-
 pub(super) fn preferences(client: Client) -> impl IntoElement {
 	let available = computed(move || available_efforts(client));
 	let levels = global::<Levels>();
-	let visible = computed(move || levels.with(|prefs| prefs.filtered(available.get())));
+	let count = computed(move || levels.with(|prefs| prefs.filtered(available.get()).len()));
 	let open = signal(false);
 	let control = dynamic(move || {
 		let choices = available.get();
 		if choices.is_empty() {
 			return note("Connect to load reasoning levels.").into_element();
 		}
-		let value = move || summary(&visible.get(), available.with(Vec::len));
+		let value = move || format!("{} selected", count.get());
 		let trigger = appearance::trigger(move || format!("Reasoning slider: {}", value()), open)
-			.min_w(|| px(174. * font_scale().max(1.)))
-			.max_w_full()
-			.child(
-				view().flex_grow(1.0f32).child(dynamic(move || body(value()).number_of_lines(1))),
-			)
+			.w(|| px(174. * font_scale().max(1.)))
+			.child(view().flex_1().child(dynamic(move || body(value()).number_of_lines(1))))
 			.child(crate::icon("chevron-down", 10., muted));
 		let items = choices.into_iter().map(|level| {
 			let label = effort_label(&level);
@@ -124,7 +112,7 @@ pub(super) fn preferences(client: Client) -> impl IntoElement {
 			nsh_base::menu_item()
 				.accessibility_label(Some(label.clone().into()))
 				.checked(move || Some(checked.get()))
-				.disabled(move || checked.get() && visible.with(|list| list.len() == 1))
+				.disabled(move || checked.get() && count.get() == 1)
 				.close_on_select(false)
 				.on_select(move || {
 					levels.get().with_level(&level, !checked.get(), &available.get()).save();
@@ -161,16 +149,6 @@ pub(super) fn preferences(client: Client) -> impl IntoElement {
 #[cfg(test)]
 mod tests {
 	use super::{Level::*, Levels};
-
-	#[test]
-	fn the_menu_names_a_short_selection_in_catalog_order() {
-		let all = [Low, Medium, High, XHigh, Max, Ultra, Persistent];
-		let selection = Levels(vec![Persistent, Medium, XHigh]).filtered(all.to_vec());
-		assert_eq!(super::summary(&selection, all.len()), "Medium, Extra High, Persistent");
-		assert_eq!(super::summary(&all, all.len()), "All levels");
-		assert_eq!(super::summary(&all[..4], all.len()), "4 levels");
-		assert_eq!(super::summary(&[], all.len()), "Model defaults");
-	}
 
 	#[test]
 	fn no_filter_tracks_the_current_model_including_future_levels() {
