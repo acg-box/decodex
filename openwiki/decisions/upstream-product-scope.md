@@ -5,7 +5,7 @@ description: "Current native integration, account and conversation scope, with e
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T20:09:52.047Z
+    at: 2026-12-27T13:05:02.640Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -67,6 +67,8 @@ sources:
     resource: repo://automations/portfolio.toml
   - id: openwiki-source-ac3a52e89a6632ea457c56b7
     resource: repo://automations/upstream/duty.json
+  - id: openwiki-source-7dcbb082d2502f1ec4386c39
+    resource: repo://automations/upstream/prompts/maintainer.md
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961

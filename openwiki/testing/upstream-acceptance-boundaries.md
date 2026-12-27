@@ -5,7 +5,7 @@ description: "Source, native fixture, signed desktop, installation and physical 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T20:23:01.496Z
+    at: 2026-12-27T13:05:02.640Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -83,8 +83,8 @@ sources:
     resource: repo://crates/decodex-codex/src/schema.rs
   - id: openwiki-source-0d4c68456f2e50c6fc7ad5eb
     resource: repo://crates/decodex-components/src/install.rs
-  - id: openwiki-source-8bbd4ba0cf275fa1b4da9acf
-    resource: repo://crates/decodex-components/tests/development.rs
+  - id: openwiki-source-2d990e4e2bc233a95b4894b9
+    resource: repo://crates/decodex-components/src/pin.rs
   - id: openwiki-source-08dbb31668b58707418687d2
     resource: repo://crates/decodex-components/tests/official_release.rs
   - id: openwiki-source-2c430be4c0b9757cb1299437
@@ -305,21 +305,15 @@ sources:
     resource: repo://database/src/works/tests/reply.rs
   - id: openwiki-source-c8b1a2a9f2113ec43d4066da
     resource: repo://Makefile.toml
-  - id: openwiki-source-87eeaebc39a3d2229938f9d2
-    resource: repo://scripts/macos/build_codex_source.mts
-  - id: openwiki-source-e8c30c6f5849a5077d7b4aa5
-    resource: repo://scripts/macos/build_codex_source.test.mts
   - id: openwiki-source-90e2e66c4c17531650b4f54e
     resource: repo://scripts/macos/prepare_voice_acceptance.py
   - id: openwiki-source-2fc96071d03c8f12c8c6fb3a
     resource: repo://scripts/macos/run_native_voice_tests.py
   - id: openwiki-source-76081c1a47ca8cf32593de34
     resource: repo://scripts/macos/test_decodex_app_stage.sh
-  - id: openwiki-source-1295465b51f4c563c25d3f43
-    resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
+generated: { by: "codex", at: "2026-12-27T12:54:31.874Z" }
 ---
 
 # Upstream integration acceptance boundaries
@@ -336,7 +330,7 @@ The [archived desktop evidence](https://github.com/acg-box/decodex/blob/491a1a73
 | --- | --- | --- |
 | Source/consumer reconciliation | A capability has a current owner or an explicit retirement | Successful execution |
 | Focused unit or socket fixture | The checked local contract and failure case | An external provider or real desktop interaction |
-| Component integrity and repair | Exact archive, signed executable, helper revision, generated schema and cache recovery | All native behavior or a working public app-update feed |
+| Component integrity and repair | Exact archive, OpenAI signing identities, executable, generated schema and cache recovery | All native behavior or a working public update feed |
 | Installed-native isolated fixture | The named binary's behavior with the supplied synthetic environment | Every account, feature flag or platform |
 | Signed desktop acceptance | The recorded artifact and exact interactions | Installation, notarization, public release or all UI surfaces |
 | PR merge and remote readback | Code is in the specified main history | The user's installed app contains it |
@@ -360,15 +354,15 @@ Run `native_catalog_change_invalidates_the_picker_without_a_turn` with `DECODEX_
 
 ## Current fixed development qualification
 
-Use the [source review](../../automations/upstream/current-review.json) to find the last reviewed upstream commit. The [development lock](../../codex-runtime.lock.json) identifies the source of the selected component. Review can advance beyond that source when the changes require no repair to a retained consumer.
+Use the [source review](../../automations/upstream/current-review.json) to find the last certified upstream commit. The [daily lock](../../codex-runtime.lock.json) identifies both the release commit and the included main revision. Review can advance before OpenAI publishes a suitable package.
 
 Read the [component qualification](../../automations/upstream/qualification.json) for the Decodex revision, signed CLI and helper hashes, generated schema, executed checks and limits. Compare its upstream source with the end of the [source review](../../automations/upstream/current-review.json). If the review has advanced, use Git history to open both records at the revision that selected the runtime. Check delivery and installed acceptance separately.
 
 **Native service checks**
 
-The native service review compared [upstream main at 2c3aa99](https://github.com/openai/codex/tree/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b) with the previous CLI built from [f8cc658](https://github.com/openai/codex/tree/f8cc658d4616a071489aa0d2d67a04b57cb20412). The [current development lock](../../codex-runtime.lock.json) selects the reviewed source. A method on upstream main alone cannot establish installed support.
+Check the release-only changes between the included main revision and the tag. The [package evidence](../../automations/upstream/qualification.json#retained_source_inclusion) records that comparison. An upstream method still needs verification on the installed CLI.
 
-Generate the stable and experimental schemas with the selected binary. Compare the development version in the native model request with the official stable CLI on the same account, provider and directory. Verify the ordered list of visible models, their supported reasoning levels and service tiers. A missing level can be a build-version issue even when upstream source already contains the feature. Check the [catalog evidence](../../automations/upstream/qualification.json#model_catalog) after each upgrade.
+Generate the schemas needed by the consumer with the selected executable. Compare native `model/list` with the official Stable CLI using the same account, provider and directory. Check visible models, reasoning levels, defaults and service tiers. The client sends the numeric version without the Alpha suffix. A version gap can change the available levels. See the [catalog evidence](../../automations/upstream/qualification.json#model_catalog).
 
 The selected stable schema exposes `thread/list.includedThreadIds` and `turn/start.clientUserMessageId`. Its experimental schema includes the `readStates` result, deferred item images and `thread/images/read`. The main timeline request has no `deferImages` field. Check the [read receipts](../../crates/decodex-runtime/src/account_launch/agent_process_native_read_state_tests.rs) and the [selected image](../../crates/decodex-runtime/src/account_launch/agent_process_native_tests.rs) after a cold restart. Neither read should start a model turn.
 
@@ -376,9 +370,9 @@ Test [native quota reads](../../crates/decodex-runtime/src/account_launch/agent_
 
 Before adopting a native write, check the effect of retries and redirects. The pinned queue can submit the next message after a turn stops for confirmation. The reset client can repeat a POST on HTTP 307 or 308. Keep [pending input](../architecture/chief-coordination.md#inbox-and-native-queues) and [redemption](../operations/reset-cards.md#ownership-and-safety) under their existing owners until these behaviors change.
 
-The [Project restart fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs) names a persistent conversation before its first turn. After a restart, it checks the thread, Project, working directory and permission settings. To check file access on Unix, inspect the new session log, its directories and the title index in the disposable home while the fixture runs. Record the process creation mask and [observed file modes](../../automations/upstream/qualification.json#session_file_modes) separately. This check cannot establish the permissions of older files.
+The [Project restart fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs) names a persistent conversation before its first turn. After a restart, it checks the thread, Project, working directory and permission settings. To check file access on Unix, inspect the new session log, its directories and the title index in the disposable home while the fixture runs. Record the process creation mask and [observed file modes](https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#session_file_modes) separately. This check cannot establish the permissions of older files.
 
-The [macOS source builder](../../scripts/macos/build_codex_source.mts) uses the sandboxed V8 archive and Rust binding for the version that Codex locks. It checks both files against the upstream checksums before it builds the Code Mode host. The [builder test](../../scripts/macos/build_codex_source.test.mts) covers cache repair, a missing checksum and a download with an incorrect checksum.
+The [official package test](../../crates/decodex-components/tests/official_release.rs) verifies the Code Mode host with the rest of the package. A different executable from the same publisher must fail that check. Exercise the selected host in native tests after a package change.
 
 When a loaded conversation reports local workspace roots, the [fork client](../../crates/decodex-codex/src/app_server_client/thread_fork.rs) sends the exact list, including an empty list. It does not use remote roots or start an inactive parent to discover roots. The [native fork test](../../crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs) checks two local roots and the sandbox on ordinary forks and attached branches. It checks the roots again when it resumes the child after a restart. This test cannot establish which roots an unloaded parent would report.
 
@@ -436,9 +430,9 @@ The public reasoning fixture projects a summary from a loopback provider through
 
 Use the [Seatbelt launch fixture](../../crates/decodex-runtime/tests/native_qualification/seatbelt_launch.py) to check local command permissions in a disposable macOS home. It checks denial under read-only permissions and a successful write to the subtree granted by a named command-directory profile. The native command hook fixture checks the working directory and one execution of the approved command.
 
-The `installed_hook_settings_read_inherited_hooks_in_linked_worktree` fixture uses the retained Hook settings client with an exact signed CLI and a temporary Codex home. It creates a linked Git worktree and a regular `.codex` file at the primary checkout root. The native readback must include the inherited nested declaration with its exact source path and untrusted status. See [current qualification](../../automations/upstream/qualification.json#linked_worktree_hook_inventory).
+The `installed_hook_settings_read_inherited_hooks_in_linked_worktree` fixture uses the retained Hook settings client with an exact signed CLI and a temporary Codex home. It creates a linked Git worktree and a regular `.codex` file at the primary checkout root. The native readback must include the inherited nested declaration with its exact source path and untrusted status. See [historical qualification](https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#linked_worktree_hook_inventory).
 
-The prompt-edit socket test selects an approvals reviewer, reverts the last turn of a paginated conversation, and checks the reviewer and restored draft. It resolves relative media paths from the conversation’s working directory. The signed CLI runs with a fixed policy. The [historical source test](https://github.com/acg-box/decodex/blob/7203631df0565accfadb7df01a333245dc920888/automations/upstream/qualification.json#prompt_revert) changed the reviewer allowlist during runtime replacement. See the [prompt-revert qualification](../../automations/upstream/qualification.json#prompt_revert).
+The prompt-edit socket test selects an approvals reviewer, reverts the last turn of a paginated conversation, and checks the reviewer and restored draft. It resolves relative media paths from the conversation’s working directory. The signed CLI runs with a fixed policy. The [historical source test](https://github.com/acg-box/decodex/blob/7203631df0565accfadb7df01a333245dc920888/automations/upstream/qualification.json#prompt_revert) changed the reviewer allowlist during runtime replacement. See the [prompt-revert qualification](https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#prompt_revert).
 
 The supported native fork resolved [the provider recovery issue](https://github.com/acg-box/decodex/issues/2575). Keep the previous runtime when a required consumer or component check fails. Source review can continue independently. Earlier worker-permission tests apply only to their original source and helpers. Check the current qualification for tests that ran with the signed production artifact. The user [deferred HumanCommand support](https://github.com/acg-box/decodex/issues/2585). Decodex excludes this managed checkpoint from its advertised capabilities.
 
@@ -636,21 +630,21 @@ The embedded MCP HTML viewer and local plugin management are retired. Their old 
 
 Choose the smallest test that can fail for the changed behavior. Preserve complete failure output and the actual artifact identity. Do not rerun long desktop or physical-provider flows to remove every historical open statement. Use isolated, task-owned fixtures that satisfy the runtime path rules, and remove owned test processes and data when done. Documentation consolidation alone does not justify a fresh model call, application launch or complete Rust rebuild.
 
-## Source extraction and build caches
+## Official package selection
 
-`node --test scripts/macos/build_codex_source.test.mts` checks official source selection and extracts an archive with old timestamps into an existing source cache. The extraction test verifies that obsolete files are removed, archive content is restored, and file timestamps become newer than a simulated cached-build time. This checks the extractor contract. Qualify the resulting package, generated schema and affected native behavior separately.
+The [selector tests](../../crates/decodex-components/src/pin.rs) separate Alpha and Stable, reject malformed or older candidates and check incomplete assets. Release tags can have different version commits. Check their common main history against the installed source and review cursor. Check any tag-only changes separately.
 
-The preparation fixture also checks the extracted workspace's `stable` Rust channel, preserved component list and unchanged external dependency graph after the build version changes. It does not install or reconfigure host toolchains.
+Verify both outcomes on a real package. A new eligible package must produce a complete lock. With no eligible upgrade, the output must equal the approved daily lock. An invalid explicit request must fail and preserve the previous output. Never promote a stale candidate after a failed command.
 
 ## Component migration
 
-`decodex-components` tests cover exact official source selection, release baseline coverage, download interruption and retry, hash refusal, atomic replacement, failed publication preservation and damaged cache handling. The ignored official package test uses an isolated store to exercise failed network access, a new explicit attempt, offline reuse, damaged-schema refusal and explicit reinstallation with a real signed Release. Its execution is separate from development-package qualification. That fixture is not the production pin.
+The [component tests](../../crates/decodex-components/src/install.rs) cover interrupted downloads, invalid hashes, publication, replacement and cache damage. The ignored [official package test](../../crates/decodex-components/tests/official_release.rs) fetches a real signed package in an isolated store. It checks failed first access, retry, offline reuse, signature rejection, damaged schemas and explicit reinstallation. It leaves the installed application and other versions alone.
 
-The ignored development test takes a qualified package through `DECODEX_TEST_DEVELOPMENT_RUNTIME`. It verifies exact executable bytes after import, checks that ordinary `ensure` rejects damaged executable, schema and helper files, and restores them from the verified local archive through explicit `reinstall`. It rejects a different commit and keeps the previous selection after an import failure. Run the affected native consumer fixtures against the component-store executable as a separate check. Matching hashes can carry forward evidence for the same artifact; matching a version string or schema alone cannot.
+Run the affected consumer fixtures against the verified executable and matching helpers. Record the source, release, component and schema identities. The same version string or schema cannot establish behavior on a different artifact.
 
 During a component migration, record whether a failed fixture reached its behavior assertions. Preserve full failure output and each exact executable identity. Compare the previous and proposed components under the same fixture limits. Resolve startup failures before reporting the affected behavior as qualified; a shared initialization timeout does not establish its cause.
 
-Formal release selection must retain the currently reviewed fixes. The pin tool rejects an official Release that does not contain the development baseline; reviewers must also establish affected behavior and schema compatibility. No test fixture or successful package download authorizes a lower baseline.
+For formal releases, check the exact approved daily lock or a qualified Stable that covers it. Test the newer Stable against retained behavior before distribution. See [package selection](../operations/codex-upstream-autopilot.md#select-a-package-for-formal-release).
 
 The signed stage test checks that the app contains the runtime requirement and Sparkle, excludes bundled Codex executables and schemas, and rejects a missing production pin before changing an existing stage. It does not install the app, prove a public update feed, or establish live provider and physical audio acceptance.
 
@@ -702,7 +696,7 @@ The fixture is ignored by default. It checks the named CLI with synthetic input 
 
 After successful automatic compaction, restart the selected app-server and resume the paginated thread with `excludeTurns`. Before sending new input, the compaction fixture checks that the returned turn list is empty and that `thread/tokenUsage/updated` identifies the compacted turn and reports its last token count. The fixture then sends the next turn and checks that the model receives the saved checkpoint. See the [current qualification](../../automations/upstream/qualification.json#retained_consumers).
 
-To check a long message near the compaction threshold, run [`installed_native_compacts_before_sending_pending_work_input`](../../crates/decodex-runtime/src/account_launch/agent_process_native_compaction_tests.rs). The loopback provider reports usage below the limit. The next user message is large enough to cross it. Check that Codex summarizes the earlier history first. The summary request must exclude the pending message, Work identity and application instruction. The next model request must contain each of them once. This test uses synthetic token counts. See the [comparison with the previous CLI](../../automations/upstream/qualification.json#baseline_comparison).
+To check a long message near the compaction threshold, run [`installed_native_compacts_before_sending_pending_work_input`](../../crates/decodex-runtime/src/account_launch/agent_process_native_compaction_tests.rs). The loopback provider reports usage below the limit. The next user message is large enough to cross it. Check that Codex summarizes the earlier history first. The summary request must exclude the pending message, Work identity and application instruction. The next model request must contain each of them once. This test uses synthetic token counts. See the [comparison with the previous CLI](https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#baseline_comparison).
 
 The background compaction fixture also checks the order of an automated Work wake. After a user receives an answer, the fixture sends the Work identity and application instructions with the next wake. It captures the model input before and after foreground compaction. Both context entries must follow the answered user input and retain their order. The transient wake output has its normal native retention policy. See the [fixture](../../crates/decodex-runtime/tests/native_qualification/async_compaction.py) and the [protocol checks](../../automations/upstream/qualification.json#direct_protocol_regressions).
 
@@ -773,7 +767,7 @@ The ignored prediction fixture checks parent context and tool-catalog inheritanc
 
 Run the prediction compaction fixture against the selected CLI when the native compaction policy changes. Its local provider reports token use above the background threshold for a sample, a prediction fork and the ordinary source thread. The prediction continues after a tool call and starts another turn with its inherited context. In legacy and paginated history, only the source must send a background compaction request. Provider context-limit errors and explicit model-requested resets need separate checks. See the [fixture](../../crates/decodex-runtime/tests/native_qualification/prediction_compaction.py) and the [current qualification](../../automations/upstream/qualification.json#direct_protocol_regressions).
 
-The native launch fixture checks boolean and table forms of the user’s multi-agent selection. It tests explicit opt-in, opt-out and unset values for context limits, settings tools and fork prefixes. It also checks the [launch exceptions](../workflows/models-and-settings.md#native-launch-defaults). Test the effects separately. Check that a model change reaches the next step of the same turn, a mixed MCP result retains its image and caption, an idle parent wakes once and a Board reply keeps its original topic after restart. Semantic prefix preservation does not prove provider cache savings. Synthetic context-limit and compaction probes do not prove real-provider latency or cost improvements. The pinned CLI uses gRPC over standard input and output for the packaged Code Mode host. Check the [native Code Mode qualification](../../automations/upstream/qualification.json#code_mode_host) for the exact helper and exercised paths.
+The native launch fixture checks boolean and table forms of the user’s multi-agent selection. It tests explicit opt-in, opt-out and unset values for context limits, settings tools and fork prefixes. It also checks the [launch exceptions](../workflows/models-and-settings.md#native-launch-defaults). Test the effects separately. Check that a model change reaches the next step of the same turn, a mixed MCP result retains its image and caption, an idle parent wakes once and a Board reply keeps its original topic after restart. Semantic prefix preservation does not prove provider cache savings. Synthetic context-limit and compaction probes do not prove real-provider latency or cost improvements. The pinned CLI uses gRPC over standard input and output for the packaged Code Mode host. Check the [native Code Mode qualification](https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#code_mode_host) for the exact helper and exercised paths.
 
 ## Question routing, completion and cancellation
 

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:480dc27baf93e3e6eeaf4fb1886378c0cc5dd6b45aa1a1988e03b8cac0501673",
+  "pageVersion": "sha256:dac4046b425714677b752d4f7c6d339ffb22b4ad2ce186d0bbb64b5d955c6b8c",
   "claims": [
     {
       "id": "claim_86c25cbab2c043ba9c7f55a2af5d3ca5",
@@ -48,13 +48,13 @@
         },
         {
           "resource": "repo://automations/portfolio.toml",
-          "version": "repo-file-v1:sha256:7d27e795b74bbc3bcc77de0efd8d1e273d1fa902bf2cb931eec26fe357b1fb95"
+          "version": "repo-file-v1:sha256:f6f897a3739d75d39265177173e7c98000b3a1e6372497acc20dd1bb2dc404ea"
         }
       ]
     }
   ],
   "verification": {
-    "by": "openwiki/0.10.1",
-    "at": "2026-12-20T03:00:36.006Z"
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-27T12:54:31.874Z"
   }
 }

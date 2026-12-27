@@ -5,8 +5,10 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T08:01:50.015Z
+    at: 2026-12-27T13:05:02.640Z
 sources:
+  - id: openwiki-source-8037e2358a2c4f9b2c722a11
+    resource: repo://AGENTS.md
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
@@ -61,10 +63,14 @@ sources:
     resource: repo://apps/decodex-client/src/work/usage.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
+  - id: openwiki-source-f580b10e16f1d25ebfea3bf8
+    resource: repo://automations/upstream/qualification.json
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
+  - id: openwiki-source-f02ae41e2bd15dda85dc86b9
+    resource: repo://codex-runtime.lock.json
   - id: openwiki-source-2b08587e9b26e203156110c8
     resource: repo://crates/decodex-codex/src/app_server_client/context_preferences.rs
   - id: openwiki-source-f2483b817a8847254a871b51
@@ -163,7 +169,7 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-generated: { by: "codex", at: "2026-12-27T08:01:50.015Z" }
+generated: { by: "codex", at: "2026-12-27T12:54:31.874Z" }
 ---
 
 # Model selection and settings ownership
@@ -195,7 +201,9 @@ Open **Shortcuts** to change application bindings or look up macOS editing comma
 
 When the service is online and checks are healthy, the Diagnostics status panel shows a single **Service connection** row with **Online**. In other states, it also shows the check status and any recovery information. When a report is available, **Codex capabilities**, **Local services**, **Optional features** and **Agent process** show their results directly, in that order. **Versions and identity** follows these sections and shows app information before the first report. Each section heading sits above its panel and aligns with the panel’s left edge. When a process sample is available, **Agent process** lists **Process ID**, **Resident memory** and **Physical footprint** in separate rows with right-aligned values. If an older service returns only placeholders for Codex checks, those rows show **Unavailable** with one shared explanation. Restart Decodex with the updated service, then select **Run checks** again.
 
-Startup checks Codex App Server. If the runtime is missing, use the setup action to install it. In **Settings > Components**, install EGM, Archify or RAGFlow when needed. These optional components do not block ordinary chat.
+Startup checks Codex App Server. If the runtime is missing, use the setup action to install it. **Settings > Components** shows the installed Codex release number, including the Alpha suffix when present. An isolated client shows the required version instead. **Reinstall** restores the same package. Update Decodex to change the Codex version.
+
+Install EGM, Archify or RAGFlow in **Components** when needed. These optional components do not block ordinary chat.
 
 In **Settings > Agents > New conversations**, choose **Permissions** for a new draft. An explicit shield choice for a draft takes priority over later changes to the default. The **Speed** setting provides Standard, Fast and Ultrafast choices. The active model determines which choices are available for a turn.
 
@@ -257,7 +265,7 @@ Codex controls the original file. Its default location is under Codex home. Deco
 
 When `config_tools` is enabled in Codex, the model can ask to change reasoning effort or the limit for concurrent Subagents in this conversation. Review the request before accepting it. The service limits a recognized form to the current session. Decline or cancel a request with no supported fields.
 
-The signed-runtime fixture for the Codex revision in the [runtime lock](../../codex-runtime.lock.json) proposes High reasoning effort and four concurrent Subagents. It changes the form to Low and five, verifies both effective values in the same session, and checks that the configuration file is unchanged.
+The [earlier signed runtime test](https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#agent_tool_integration) proposes High reasoning effort and four concurrent Subagents. It changes the form to Low and five, verifies both effective values in the same session, and checks that the configuration file is unchanged.
 
 ## Writes and recovery
 
@@ -347,7 +355,7 @@ The Goal panel reads and edits the Goal attached to the exact owned native threa
 
 The reviewed source, thread and Goal identity must still match before a write. Long objectives use a native objective attachment instead of silently truncating the submitted objective. Display truncation is marked separately. An uncertain save requires a fresh native read; it is not permission to repeat the mutation.
 
-**Side chat** keeps the source provider even when the configured default changes. It starts without a copied native Goal and leaves the source Goal unchanged. Creating or opening the branch sends no input. Continue it with a separate explicit message, or use its normal Goal controls after selecting that branch. The original branch qualification checks ordinary forks in both history modes, attached creation in paginated history and explicit native rejection of legacy attachment. It checks restart separately and does not certify the installed desktop. The retained saved-provider and both-history-mode fork regressions keep their original artifact limits. Native cold resume and input keep the saved configured provider after the default changes. New conversations use the new default. The separate explicit current-provider recovery action still requires an actual structured native refusal. The current development lock selects the reviewed target after its affected native consumer and component checks. HumanCommand support is user-deferred in [issue 2585](https://github.com/acg-box/decodex/issues/2585), remains unsupported, and is not daily implementation debt. See [conversation branches](conversations-and-recovery.md#edit-or-branch-at-an-earlier-input).
+**Side chat** keeps the source provider even when the configured default changes. It starts without a copied native Goal and leaves the source Goal unchanged. Creating or opening the branch sends no input. Continue it with a separate explicit message, or use its normal Goal controls after selecting that branch. The original branch qualification checks ordinary forks in both history modes, attached creation in paginated history and explicit native rejection of legacy attachment. It checks restart separately and does not certify the installed desktop. The retained saved-provider and both-history-mode fork regressions keep their original artifact limits. Native cold resume and input keep the saved configured provider after the default changes. New conversations use the new default. The separate explicit current-provider recovery action still requires an actual structured native refusal. HumanCommand support is user-deferred in [issue 2585](https://github.com/acg-box/decodex/issues/2585), remains unsupported, and is not daily implementation debt. See [conversation branches](conversations-and-recovery.md#edit-or-branch-at-an-earlier-input).
 
 ## Search defaults and memory observation
 
@@ -385,11 +393,11 @@ A source-bound background read refreshes the amount after an idle conversation u
 
 ## Native launch defaults
 
-Follow Codex defaults for experimental features unless an existing workflow needs a tested exception. The [development lock](../../codex-runtime.lock.json) selects the source and build version. Check native behavior against the [qualified binary](../../automations/upstream/qualification.json#agent_tool_integration), including its generated schema, default configuration and feature comparisons. A newer source commit alone does not establish support.
+Follow Codex defaults for experimental features unless an existing workflow needs a tested exception. The [daily lock](../../codex-runtime.lock.json) identifies the official package. Check the generated schema, native defaults and [qualification results](../../automations/upstream/qualification.json#agent_tool_integration) from that package. For changes to the catalog, compare `model/list` against Stable with the same account, provider and directory. Use the efforts and service tiers that each model reports. A newer source commit alone does not establish support.
 
 Leave `config_tools`, `subagent_default_context_limits` and `multi_agent_v2.preserve_fork_prefix` to Codex. The first setting lets the model propose session changes. It does not control the desktop model picker. Codex also owns spawn parameters, helper version and transport selection.
 
-The development launcher enables four native features for specific behavior.
+The Decodex launcher enables four native features for specific behavior.
 
 | Feature | Behavior to verify |
 | --- | --- |

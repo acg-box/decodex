@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T20:09:52.047Z
+    at: 2026-12-27T12:54:31.874Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -267,7 +267,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
+generated: { by: "codex", at: "2026-12-27T12:54:31.874Z" }
 ---
 
 # Conversation input, history and recovery
@@ -429,7 +429,7 @@ For older or mixed history, Decodex uses `thread/search/stream`. Codex searches 
 
 `thread/search/partial` reports possible matches. A tool that accepts progress can receive one update after a match in scope. No provisional text, identities or counts enter the tool result. The first update can take time on a large history. If the caller stops the search, the turn ends or the stream reaches its 60-second limit, Decodex sends `thread/search/stream/cancel` with the original request ID on the same connection. Other searches continue. A cancellation acknowledgement only confirms receipt. The original response determines the outcome.
 
-The [Codex protocol at `2c3aa99b`](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/app-server-protocol/src/protocol/common.rs#L922-L950) defines these experimental methods. The [pinned build](../../codex-runtime.lock.json) was built from this source. Check the schema from the installed binary for the stream, partial notification and cancellation method after an upgrade. [Diagnostics](../operations/commands-and-validation.md#diagnostics-and-macos-packaging) checks a temporary sample separately.
+The [Codex protocol at `2c3aa99b`](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/app-server-protocol/src/protocol/common.rs#L922-L950) defines these experimental methods. The [pinned official package](../../codex-runtime.lock.json) records this revision as its main branch base. The tag has its own commit. Check the schema from the installed binary for the stream, partial notification and cancellation method after an upgrade. [Diagnostics](../operations/commands-and-validation.md#diagnostics-and-macos-packaging) checks a temporary sample separately.
 
 ## Finish or cancel an edit
 
@@ -553,7 +553,7 @@ A failed turn, unanswered question or unconfirmed input cannot provide a fresh c
 
 Match the quoted question once in the visible text of the latest complete answer. Accept a paragraph, heading or list item. Exclude code blocks, block quotes, incomplete previews, empty buttons and duplicate replies. Changing the source discards the local suggestion. A late or ambiguous result must not alter the current draft. Do not replay an uncertain request or fall back to a tool-enabled prediction fork.
 
-The [retained checks](../../automations/upstream/retained-contracts.json) cover the native request and the draft controls. The [signed desktop checks](../../automations/upstream/qualification.json#decodex_validation) include a museum sign in Chinese and a list with a bilingual choice. A model can omit a suggestion. See [external MCP sign-in](../integrations/tools-plugins-and-apps.md#external-mcp-sign-in-on-macos) for the limits of connection isolation.
+The [retained checks](../../automations/upstream/retained-contracts.json) cover the native request and the draft controls. The [earlier desktop checks](https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#decodex_validation) include a museum sign in Chinese and a list with a bilingual choice. A model can omit a suggestion. See [external MCP sign-in](../integrations/tools-plugins-and-apps.md#external-mcp-sign-in-on-macos) for the limits of connection isolation.
 
 ## Explicit prediction capability
 

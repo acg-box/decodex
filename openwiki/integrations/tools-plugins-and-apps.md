@@ -5,7 +5,7 @@ description: "Codex-owned plugin setup, enabled skill selection, host skill root
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T20:09:52.047Z
+    at: 2026-12-27T12:54:31.874Z
 sources:
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs
@@ -21,12 +21,18 @@ sources:
     resource: repo://apps/decodex-client/src/startup.rs
   - id: openwiki-source-b612240c578d83d4a35efbc3
     resource: repo://apps/decodex-client/src/tabs/edits.rs
+  - id: openwiki-source-f580b10e16f1d25ebfea3bf8
+    resource: repo://automations/upstream/qualification.json
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-434b5ae919e8291800ff43f2
     resource: repo://crates/decodex-codex/src/app_server_client/hooks.rs
+  - id: openwiki-source-464d033c9eccea7feb8e422f
+    resource: repo://crates/decodex-codex/src/app_server_client/integrations.rs
   - id: openwiki-source-38991dd5f5687970bfc48ba1
     resource: repo://crates/decodex-codex/src/app_server_client/sample.rs
+  - id: openwiki-source-0d4c68456f2e50c6fc7ad5eb
+    resource: repo://crates/decodex-components/src/install.rs
   - id: openwiki-source-e379b8a714d71f87371ae328
     resource: repo://crates/decodex-components/src/plugins.rs
   - id: openwiki-source-69e9fd7efd8c3cd616184e27
@@ -79,9 +85,7 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-3edc2f094826ee56ddec6b73
     resource: repo://crates/decodex-runtime/src/ragflow.rs
-  - id: openwiki-source-87eeaebc39a3d2229938f9d2
-    resource: repo://scripts/macos/build_codex_source.mts
-generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
+generated: { by: "codex", at: "2026-12-27T12:54:31.874Z" }
 ---
 
 # Native tools and connection ownership
@@ -96,9 +100,11 @@ Codex owns native tool discovery, filtering, plugin activation and execution. De
 
 ### External MCP sign-in on macOS
 
-Codex owns OAuth for external MCP servers. Starting a connection can request a saved sign-in before you use a tool. The [native default](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/config/src/types.rs#L175-L191) prefers the keychain. macOS checks the requesting helper against the [access rules for each item](https://developer.apple.com/library/archive/documentation/Security/Conceptual/CodeSigningGuide/AboutCS/AboutCS.html). A grant to another Codex installation may not cover the Decodex helper, even when both use the same account.
+Codex owns OAuth for external MCP servers. Starting a connection can request a saved sign-in before you use a tool. The [native default](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/config/src/types.rs#L175-L191) prefers the keychain. Decodex runs the original OpenAI-signed CLI. macOS checks [access to each keychain item](https://developer.apple.com/documentation/security/access-control-lists) separately. An existing item can still require your permission.
 
-If an unexpected **Codex MCP Credentials** request appears, [deny access](https://support.apple.com/en-gb/guide/mac-help/kychn002/26/mac/26) and check the active servers in **Connections**. A denial can prevent that connection from using its saved sign-in. It does not remove your Decodex accounts. Keep native OAuth available for everyday use. Use isolated credentials in tests. The local Work tools use a separate MCP connection.
+If an unexpected **Codex MCP Credentials** request appears, [deny access](https://support.apple.com/en-gb/guide/mac-help/kychn002/26/mac/26) and check which connection you intended to use. A denial can prevent that server from using its saved sign-in. It leaves your Decodex accounts in place. Work tools use a separate local MCP connection. Keep the native OAuth defaults and use isolated test homes.
+
+**Conversation connections** requests status for the selected thread. The [qualification record](../../automations/upstream/qualification.json) distinguishes that request from a standalone status probe without a thread. The latter triggered a macOS authorization window. It does not establish that app startup or every conversation will request access.
 
 For [next-message suggestions](../workflows/conversations-and-recovery.md#next-message-suggestions), request `disableMcp` on the native sample. The [reviewed implementation](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/app-server/src/thread_sample.rs#L250-L258) honors it only for Responses Lite with inherited `AdditionalTools`. Discard suggestions with tool calls. This option does not guarantee that no server starts.
 

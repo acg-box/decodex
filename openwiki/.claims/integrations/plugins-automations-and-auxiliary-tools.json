@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:dd64538c57f8d129a1004554019ae1da6209848479e3d8f8678911e6028c0ded",
+  "pageVersion": "sha256:a58eaa4d0f508aba962c5d00cf9b9e746b22c42640e6956fe8e62df65157f26c",
   "claims": [
     {
       "id": "claim_ebacb67e562646d8af9fccd8e644cb32",
@@ -18,7 +18,7 @@
       "evidence": [
         {
           "resource": "repo://automations/portfolio.toml#L1-L14",
-          "version": "repo-lines-v1:sha256:7d27e795b74bbc3bcc77de0efd8d1e273d1fa902bf2cb931eec26fe357b1fb95:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlhZjAwODhhYTY4Njk3MmE3Mjc4MzA0MWNiMTVlNmQxMDRlYzQ2OGUwMzI2NDA4NTAyZWViMDU3NmYwMTQ5ZWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxNTdmMWU4YjgwYjdkZDQzYzk1NjY5N2M5NmJiOWQ2MWE0NGY3YzhjY2Q4NzYyMGViODgzYzJhMjY4YjkzYjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "version": "repo-lines-v1:sha256:f6f897a3739d75d39265177173e7c98000b3a1e6372497acc20dd1bb2dc404ea:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlhZjAwODhhYTY4Njk3MmE3Mjc4MzA0MWNiMTVlNmQxMDRlYzQ2OGUwMzI2NDA4NTAyZWViMDU3NmYwMTQ5ZWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxNTdmMWU4YjgwYjdkZDQzYzk1NjY5N2M5NmJiOWQ2MWE0NGY3YzhjY2Q4NzYyMGViODgzYzJhMjY4YjkzYjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         },
         {
           "resource": "repo://automations/upstream/prompts/maintainer.md#L23-L27",
@@ -49,7 +49,7 @@
           "version": "repo-lines-v1:sha256:64d10e6ff940a965471c89e518b4e311a099f1d3e563afc7b07db7298eeb5c07:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1NjIxY2Y1YTc3ZDM0YWVlMjZkZWQ2OWYwNjA5ZmJiYjgwMTk3MzNmYmVmYWE2NzQ0YTg2MzMxMWE3MzExYjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYzMWMzMjc1M2E2NTJmYWZjYTA2MWIwNmNkYTA4Njg2YWVmYTdiYjkwYTdmY2MwMjRiOGYyYzY2ZWRmZTA1MzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc0MjI4ZTZkZTJiYmI1ODAwNmZhN2QxM2I3MDk1ODJjN2E0MjVhYzA4Y2RkYjNmMmVmOTIwZGI0ZWYxOGU4ZDYifQ"
         },
         {
-          "resource": "repo://crates/decodex-runtime/src/agent.rs#L2598-L2624",
+          "resource": "repo://crates/decodex-runtime/src/agent.rs#L2545-L2571",
           "version": "repo-lines-v1:sha256:476bbe5417495064f68cde1d385ea296113596d4bb3d977f5748222a0019c09e:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyNDBiMGY5YWU0ZDJmNzZhOGQxMWUyYjNhMWJmMzU5YmVmYmQ4YTIyMDI5ZjYwNDUyMGVjYjdhMGRmNTk0NGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxOGZhMWE3MTQzMzEwZGQ0NWNlMWIzMDA3ZmU0ZjJkYWI2ZWIyNzYwZTdhYWI2ZDVhNGNiNzgzMTY2OWUwYjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVmZGE0OWM2Zjg3ZmE0M2IyYjRkYWJhNjA3YWYzYmFhMTM3YTY2MzU4NmJkMTM1ZjUxMjUyYmM3N2I4ZjU4NDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFhOTQ4ZTkyYjRjY2ExY2UzMWIwM2MxMzgyNjgwMzI3YjIyNjhmYjVhNjMyODQyNGI2MzM3NTUxYzg3MTAyMzYifQ"
         },
         {
@@ -67,7 +67,7 @@
       "statement": "Automations is directly below Assistant in the left sidebar and opens a workspace page with Back and Forward navigation. Scheduled lists active Assistant duties, Agent duties and Work checks. Past schedules lists schedules with retained runs and no upcoming occurrence. Find older schedules discovers more historical schedule entries.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/menu.rs#L325-L342",
+          "resource": "repo://apps/decodex-client/src/menu.rs#L340-L357",
           "version": "repo-lines-v1:sha256:9904a4ef59522af2a7c31ff66e566e83ef51ff90b9d1de4c10c752362bb7fa3a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0ZTM3YjgwYTA2MjFjNGRkMzJhYmJlOTk0OWQzZTU4MjI4ZjFkZDhhODc1OGI2MmI5MTBmODA1NWM2MzBhYmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI5MzY2Nzk3MmU1ZDliYjkwN2YyNDU0OTI0ZTkyMDM0YjM5Y2Y5ZTQyMDFkYTg3MDMyMjZhYTIwOWM5MmYxNjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNlMTA3MTg2ZjJkZTI1MmY3YzFiNjU3MmFhNGI5YzI1NmM0ZDkzOGUwNmZmOTY3MTI4NjlhZDY3OTlhZjkxMjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI1Y2U3NDBkNTBjNWFmYWVmMmU4YTBlMTNhNWJlOTI2ODIwMTg0NmFjNzgwZTAyMjE3MDI5ZWU5MmM0OTRkMWUifQ"
         },
         {
@@ -93,7 +93,7 @@
       "statement": "The Scheduled follow-up marker opens the exact recorded run on the Automations workspace page after checking its original thread and turn. Back returns to the owning chat and preserves its draft. The exact run retains its original scheduled time and instruction when recorded, and View schedule opens the corresponding schedule when available. If there is no matching receipt, the chat stays open and the marker can show its plain label.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/menu.rs#L317-L334",
+          "resource": "repo://apps/decodex-client/src/menu.rs#L332-L349",
           "version": "repo-lines-v1:sha256:1bab5b47330a8c69bbdff937aeafc0f067e040c96967fb6fb690201c9c6ce4dd:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYzMzdiMGFmMDAwOGZjYjA0N2ZiYWY1Mzg2Yjc4MGFhODAzODlmYjMxZDU3MTlmZTBlNDZkMjczZWEwZjUwYzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJhYWE0YzExZTA5OWEzODczMTY5NGRiY2U2ZWM4MzlkOTE2Y2VkY2QyMTJiNTNkNjg4NTdiMDY1ZDlmYWUzZjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhlYzRlZGUyMTJlYmJjMzNlNzI3YTg3YjJhZDIzYjEwYzkxYjZhOGEwZTc5ZjNkYzQzMDdkODdiZmRkZThjOWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVkM2M5NTkzOTk0YzY2OGQ1ZTllZTY3NmE4MTg2MTAwMWJlNmI5ZmNlNzk5NmVmNTdmYjY0ODhmYzk3MDhkODAifQ"
         },
         {
@@ -131,7 +131,7 @@
           "version": "repo-lines-v1:sha256:7bc672f55b42fe073d81746635cfdd051aa1c76bb7bc596eff000a54d08ca36b:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0NjY4ZTU4NzBmYTY1MjgxYTRjZjlhNzc4NTBhYjgzNThhZGQyMWViYjgzOWY0OWZkZDFiMTEzZTIxOTEwZjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjllNDZiNzQ3NmZjZWQwYmY3NDFmODc3NWM3ODU5ZjJjYTYyYTA3NGFlNzQzNmZiMWQyOTZlNzM3OTA1YjAzYzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVlYzQ3MWVmZWYwMmIwYmI4NjcyNzcwNTg2ODdhMWJjZGZiNjczNTEzYTBhNDcxNmYxMTdmNGU1YjM3NDY1NDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRiODcxYjMxNTExOWJjMDI5MDA2YTMyMjdlNjQ4NmNiM2M3MGIwNzQyM2IwNjZhOTViNjc0OWI1NjkwOWZlMDMifQ"
         },
         {
-          "resource": "repo://database/src/agent_output.rs#L763-L882",
+          "resource": "repo://database/src/agent_output.rs#L748-L867",
           "version": "repo-lines-v1:sha256:db3d5c3de40796afb9280bb7a9efed1acd432e45faa8d20c8b7b9b5ca3ba4bdd:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI0ODdmYWI5ZDUwY2MxZGExNTdkYmM5M2FlYmMxZDMyNDRkZGY4NWI4YmYzZmViY2Q3NmFlM2QxZDE3ZmU0NDVhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJiZGUxNWYxMjlhZDJjYjQ4YzcxOTUyNjE4MjBkOWJlNjcwYTZkMGUzYjViMGNhMjg3OWNmN2U2ZTM3ZmE5MzNhIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI0ZDNlMTU1NjZkNTA5MzIwOGM1ODJiOWUxYzQwNGE2MzczNDIzOGM3MGY4ZGY4NWU0ZThkYzQ5NDk5NzVlZTk1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI5NWJlZjQxZmFkODdmNTYyZDQyYjUwMDgxZmU5OTMwODcwNjM0Njc4OWZhY2IyNmJmNzI4NDBkNDc3ZWFkYTlmIn0"
         }
       ]
@@ -199,6 +199,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T07:20:58.751Z"
+    "at": "2026-12-27T12:54:31.874Z"
   }
 }
