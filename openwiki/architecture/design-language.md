@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T07:55:31.097Z
+    at: 2026-12-27T16:13:34.742Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -51,10 +51,14 @@ sources:
     resource: repo://apps/decodex-client/src/settings.rs
   - id: openwiki-source-a1a8ee0986fb229c02750b56
     resource: repo://apps/decodex-client/src/settings/appearance.rs
+  - id: openwiki-source-d81805de468792c1733d318c
+    resource: repo://apps/decodex-client/src/settings/colors.rs
   - id: openwiki-source-1331fe651a07e4582a41e69c
     resource: repo://apps/decodex-client/src/settings/general.rs
   - id: openwiki-source-d2fed90caed277a60a560b62
     resource: repo://apps/decodex-client/src/settings/overlay_tests.rs
+  - id: openwiki-source-7c9a04d7fd7bd2ea43bed14c
+    resource: repo://apps/decodex-client/src/settings/reasoning.rs
   - id: openwiki-source-ca3614b6b603cc3c5850241e
     resource: repo://apps/decodex-client/src/sidebar.rs
   - id: openwiki-source-abcfa996db5a60002b69a90e
@@ -91,7 +95,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-27T07:55:31.097Z" }
+generated: { by: "codex", at: "2026-12-27T16:13:34.742Z" }
 ---
 
 # Interface geometry and motion
@@ -168,7 +172,7 @@ Use the shared dwell for the history rail, graph node names, reply details, titl
 
 Keep a control in place when its label changes. The [Reset Card](../operations/reset-cards.md) keeps the date in the layout as the countdown, spinner and checkmark replace it. The hint and accessible name identify the expiry throughout. In Settings, Escape cancels the selection before it closes the panel.
 
-Choose the material separately for the window, input bar, overlays and menu bar. Use the native NSH glass effect for Liquid Glass. Keep the main window opaque so text in other applications cannot show through. **Window tint** sets the strength of the theme color in the glass. At 0%, the window uses the native material without an added color. The input bar keeps the regular glass style. Classic Glass uses a backdrop beneath the content. Keep the backdrop and native glass paths separate. Text and selection must stay opaque.
+Choose the material separately for the window, input bar, overlays and menu bar. For Liquid Glass, keep the main window transparent. **Clear** lets the native glass sample the desktop directly. An extra backdrop can make Clear opaque in dark mode. **Regular** adds a native sidebar backdrop to diffuse content behind the window. **Window tint** applies the theme canvas color to the material only. The default is 35%. Keep saved percentages, including 0% for native glass alone. At 100% the theme color covers the glass. Keep text and controls opaque. The input bar uses Regular. Classic Glass retains its own backdrop.
 
 ## Recovery feedback
 
@@ -179,6 +183,8 @@ Preserve input and provide the next available action. In the isolated stream rec
 Use the current palette for the two groups of title-bar buttons. Leave the space behind each group clear. The window already supplies the background. Tint the selected button and show individual hover, press and keyboard focus feedback. Keep the native window controls and the space reserved for them.
 
 Use the same 24-point square targets in the notification header. Keep 4 points between them. This keeps the focus and hover backgrounds square when the symbols have different widths. Give each icon an accessible name and a hover hint. Show the state of **Quiet mode** with a filled symbol and the theme accent.
+
+Show a switch with a neutral track when off and an accent track when on. Move the thumb as well so that color alone does not convey state. Use the theme's primary fill and matching text for selected settings segments and reasoning levels.
 
 Use the current palette and the selected text and code fonts. Verify long labels and user font changes at the actual panel width. A wheel can use smooth interpolation. Trackpad input retains native momentum. A motion preference must not disable the associated action.
 
