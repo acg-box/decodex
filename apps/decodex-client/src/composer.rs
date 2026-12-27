@@ -386,7 +386,13 @@ fn row(label: impl Into<String>, checked: bool, action: impl Fn() + 'static) -> 
 
 fn choice(label: impl Into<String>, checked: impl nsh_core::element::IntoReactive<bool>) -> View {
 	let label = label.into();
+	let checked = checked.into_reactive();
 	button(label.clone())
+		.accessibility_state(
+			checked
+				.clone()
+				.map(|selected| nsh_core::AccessibilityState { selected, ..Default::default() }),
+		)
 		.w_full()
 		.min_h(px(28.))
 		.px(px(8.))
