@@ -528,13 +528,18 @@ pub(crate) fn tint() -> u32 {
 	if crate::dark() { 0xffffff10 } else { 0x2619300e }
 }
 
+// Keep both halves of the 14-point thumb inside NSH's track hit area at either end.
+pub(crate) const SLIDER_INSET: f32 = 8.;
+
 pub(crate) fn slider() -> nsh_base::SliderElement {
-	// Keep both halves of the 14-point thumb inside NSH's track hit area at either end.
 	nsh_base::slider()
-		.track_class("h-[28px] px-[8px] justify-center cursor-pointer")
+		.track_class(format!("h-[28px] px-[{SLIDER_INSET}px] justify-center cursor-pointer"))
 		.indicator_class(format!("h-[4px] rounded-full bg-[#{:08x}]", tint()))
 		.range_class(format!("rounded-full bg-[#{:06x}]", accent()))
-		.thumb_class("size-[14px] rounded-full bg-white shadow-sm focus-visible:ring-2")
+		.thumb_class(format!(
+			"size-[14px] rounded-full bg-white shadow-sm focus-visible:ring-2 focus-visible:ring-[#{:06x}]",
+			accent()
+		))
 }
 
 fn column() -> View {

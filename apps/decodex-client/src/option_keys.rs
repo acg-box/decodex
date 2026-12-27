@@ -65,6 +65,10 @@ impl OptionKeys {
 		}
 	}
 
+	pub(crate) fn focused(self) -> Option<usize> {
+		self.focused.get()
+	}
+
 	pub(crate) fn attach(self, button: View, initial: bool, action: impl Fn() + 'static) -> View {
 		let activate = Rc::new(action);
 		let target = if initial { self.start } else { element_ref() };

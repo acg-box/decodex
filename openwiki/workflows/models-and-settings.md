@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T20:23:01.496Z
+    at: 2026-12-27T08:01:50.015Z
 sources:
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs
@@ -163,7 +163,7 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-generated: { by: "codex", at: "2026-12-26T20:23:01.496Z" }
+generated: { by: "codex", at: "2026-12-27T08:01:50.015Z" }
 ---
 
 # Model selection and settings ownership
@@ -299,7 +299,11 @@ The desktop remembers the most recently selected or submitted model, reasoning l
 
 ### Choose reasoning levels
 
-Open the model button to see the full scrollable catalog. Use the arrow keys to move through the models. The reasoning slider follows the levels and order that the selected model returns. Hover over the reasoning control to see the levels in order. The hint leaves the current value visible. The model button's accessible name includes the effective reasoning level when shown. Persistent is a regular stop when the provider offers it. Do not infer it from a model name, account plan or app version.
+Open the model button to see the full scrollable catalog. Use Up Arrow and Down Arrow to browse without changing the model. Press Return to select the focused model. The list has one Tab stop. When the reasoning slider is available, press Tab to reach it and use Left Arrow or Right Arrow to change the level.
+
+Hover over a stop to preview it in the **Reasoning** row. For example, **Medium → Persistent** means Medium is still active. The highlighted stop shows what a click will select. This keeps the list and the input bar visible. Moving between stops updates the preview immediately after the first short delay. Leaving the track or changing the level clears it.
+
+The slider follows the levels and order that the selected model returns. The model button's accessible name includes the effective reasoning level when shown. Persistent is a regular stop when the provider offers it. Do not infer it from a model name, account plan or app version.
 
 **Settings > Agents > Reasoning slider** shows all advertised levels by default. Select a subset for this Mac. **Show all** also includes future levels. The slider only shows levels that the current model supports. If none match, use **Show available reasoning levels** to inspect this model without changing the saved list.
 

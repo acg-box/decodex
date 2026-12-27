@@ -916,29 +916,32 @@ pub(super) fn model_menu(
 }
 
 fn model_choices(client: Client, initial: nsh_core::prelude::ElementRef) -> impl IntoElement {
-	let selected = computed(move || model(client));
 	let levels =
 		computed(move || selected_model(client).map(|model| model.efforts).unwrap_or_default());
 	let models = computed(move || client.composer.options.catalog.get().models.clone());
+	let selected = computed(move || {
+		let current = model(client)?;
+		models.with(|items| items.iter().position(|item| item.model == current))
+	});
 	let model_list = scroll()
 		// Keep the reasoning control within reach on short windows.
 		.max_h(move || px((window().height.0 - 204.).clamp(88., 208.)))
 		.child(dynamic(move || {
 			let models = models.get();
 			// Keep the focused row mounted when its checkmark moves.
-			let chosen = selected.get_untracked();
 			let keys = crate::option_keys::OptionKeys::new(initial);
-			let active =
-				models.iter().position(|entry| Some(&entry.model) == chosen.as_ref()).unwrap_or(0);
+			// One Tab stop for the model list. Arrow keys can still inspect a different row.
+			let stop = computed(move || keys.focused().or_else(|| selected.get()).unwrap_or(0));
+			let active = stop.get_untracked();
 			view().gap(px(2.)).children(models.into_iter().enumerate().map(|(index, entry)| {
-				let id = entry.model.clone();
-				let checked = move || selected.with(|model| model.as_ref() == Some(&id));
 				let name = match entry.specialty.as_deref() {
 					Some("cyber") => format!("{} (Cybersecurity)", entry.name),
 					Some(specialty) => format!("{} ({specialty})", entry.name),
 					None => entry.name.clone(),
 				};
-				keys.attach(super::choice(name, checked), index == active, move || {
+				let row = super::choice(name, move || selected.get() == Some(index))
+					.focusable(move || stop.get() == index);
+				keys.attach(row, index == active, move || {
 					keys.focus_at(index);
 					choose_model(client, &entry);
 				})
@@ -1052,10 +1055,31 @@ fn fallback_notice(client: Client) -> Option<View> {
 
 fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 	use nsh_base::SliderValue;
-	use nsh_core::prelude::{ComponentBuilder, PointerEvents, component_ref};
+	use nsh_core::prelude::{ComponentBuilder, component_ref, set_timeout};
 	let current = computed(move || effort(client));
 	let label =
 		move || current.get().as_ref().map(effort_label).unwrap_or_else(|| "Default".into());
+	// Wait once on entry. Keep the preview inside the heading so it cannot cover a model
+	// or the composer. The slider's accessible value always describes the actual selection.
+	let hovered = signal(None::<usize>);
+	let inside = computed(move || hovered.get().is_some());
+	let ready = signal(false);
+	effect(move || {
+		if inside.get() {
+			set_timeout(crate::motion::HOVER_DELAY, move || ready.set(true));
+		} else {
+			ready.set(false);
+		}
+	});
+	let preview = computed(move || if ready.get() { hovered.get() } else { None });
+	let names = levels.iter().map(effort_label).collect::<Vec<_>>();
+	let caption = move || {
+		let selected = label();
+		match preview.get().and_then(|index| names.get(index)) {
+			Some(next) if next != &selected => format!("{selected} → {next}"),
+			_ => selected,
+		}
+	};
 	let choose = move |level: &ConversationReasoningEffort| {
 		client.composer.execution.update(|choice| choice.reasoning_effort = Some(level.clone()));
 	};
@@ -1067,7 +1091,7 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 			.px(px(8.))
 			.h(px(22.))
 			.child(text("Reasoning").text_size(px(12.)).text_color(|| rgb(muted())).flex_none())
-			.child(text(label).text_size(px(12.)).text_color(|| rgb(ink())).truncate()),
+			.child(text(caption).text_size(px(12.)).text_color(|| rgb(ink())).truncate()),
 	);
 
 	// Never turn a display preference into an override for an existing conversation.
@@ -1075,14 +1099,6 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 	let active = computed({
 		let levels = levels.clone();
 		move || current.with(|value| value.as_ref().is_some_and(|level| levels.contains(level)))
-	});
-	// Anchor above the heading as well as the track so the current level stays visible.
-	let group = group.when(levels.len() > 1, |group| {
-		group.tooltip(
-			nsh_base::tooltip()
-				.disabled(move || !active.get())
-				.child(super::hint(levels.iter().map(effort_label).collect::<Vec<_>>().join(", "))),
-		)
 	});
 	group.child(dynamic(move || {
 		if !active.get() || levels.len() == 1 {
@@ -1109,46 +1125,93 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 			})
 		});
 		let slider = component_ref::<nsh_base::Slider>();
-		let marks = view()
-			.absolute()
-			.left(px(6.))
-			.right(px(6.))
-			.top(px(12.))
-			.flex_row()
-			.justify_between()
-			.pointer_events(PointerEvents::None)
-			.children((0..count).map(|index| {
-				view().size(px(4.)).rounded(px(2.)).bg(move || match index.cmp(&position.get()) {
+		let control = crate::settings::slider()
+			.component_ref(&slider)
+			.accessibility_label(move || Some(format!("Reasoning: {}", label()).into()))
+			.min(0.)
+			.max((count - 1) as f64)
+			.step(1.)
+			.value(move || SliderValue::Single(position.get() as f64))
+			.on_change(move |next: &SliderValue| {
+				hovered.set(None);
+				if let Some(level) = choices.get(next.start() as usize) {
+					choose(level);
+				}
+			})
+			.on_change_end(move |_: &SliderValue| {
+				if let Some(api) = slider.api::<nsh_base::SliderApi>() {
+					api.focus(None);
+				}
+			});
+		view().px(px(7.)).child(reasoning_track(control, count, position, hovered, preview))
+	}))
+}
+
+// Match the native slider's linear, unit-step track, including its padded ends.
+fn reasoning_stop(x: f32, width: f32, count: usize, rtl: bool) -> Option<usize> {
+	use crate::settings::SLIDER_INSET;
+	let span = width - 2. * SLIDER_INSET;
+	if span <= 0. || count < 2 {
+		return None;
+	}
+	let x = if rtl { width - x } else { x };
+	let fraction = f64::from(x - SLIDER_INSET) / f64::from(span);
+	Some((fraction.clamp(0., 1.) * (count - 1) as f64).round() as usize)
+}
+
+fn reasoning_track(
+	control: nsh_base::SliderElement,
+	count: usize,
+	position: Memo<usize>,
+	hovered: Signal<Option<usize>>,
+	preview: Memo<Option<usize>>,
+) -> View {
+	use crate::settings::SLIDER_INSET;
+	use nsh_core::prelude::{Bounds, Element, MouseEvent, PointerEvents, Points, element_ref};
+	let track = element_ref();
+	let rtl = track.layout_rtl();
+	let width = stored(0.);
+	let pointer = move |event: &MouseEvent| {
+		let rtl = rtl.get_untracked().unwrap_or_else(nsh_core::element::layout_rtl);
+		hovered.set(if event.pressed_button.is_some() {
+			None
+		} else {
+			reasoning_stop(event.position.x.0, width.get(), count, rtl)
+		});
+	};
+	let marks = view()
+		.absolute()
+		.left(px(SLIDER_INSET - 2.))
+		.right(px(SLIDER_INSET - 2.))
+		.top(px(12.))
+		.flex_row()
+		.justify_between()
+		.pointer_events(PointerEvents::None)
+		.children((0..count).map(|index| {
+			view()
+				.size(px(4.))
+				.rounded(px(2.))
+				.bg(move || match index.cmp(&position.get()) {
 					std::cmp::Ordering::Equal => rgba(0),
 					std::cmp::Ordering::Less => rgba(0xffffff95),
 					std::cmp::Ordering::Greater => rgb(muted()).alpha(0.66),
 				})
-			}));
-		view().px(px(7.)).child(
-			view()
-				.relative()
-				.child(
-					crate::settings::slider()
-						.component_ref(&slider)
-						.accessibility_label(move || Some(format!("Reasoning: {}", label()).into()))
-						.min(0.)
-						.max((count - 1) as f64)
-						.step(1.)
-						.value(move || SliderValue::Single(position.get() as f64))
-						.on_change(move |next: &SliderValue| {
-							if let Some(level) = choices.get(next.start() as usize) {
-								choose(level);
-							}
-						})
-						.on_change_end(move |_: &SliderValue| {
-							if let Some(api) = slider.api::<nsh_base::SliderApi>() {
-								api.focus(None);
-							}
-						}),
+				.style_when(
+					move || preview.get() == Some(index) && position.get() != index,
+					|s| s.bg(rgb(0xffffff)).ring(px(2.)).ring_color(|| rgb(accent())),
 				)
-				.child(marks),
-		)
-	}))
+		}));
+	view()
+		.element_ref(&track)
+		.relative()
+		.on_layout(move |frame: &Bounds<Points>| {
+			width.replace(frame.size.width.0);
+		})
+		.on_mouse_enter(pointer)
+		.on_mouse_move(pointer)
+		.on_mouse_leave(move |_: &MouseEvent| hovered.set(None))
+		.child(control)
+		.child(marks)
 }
 
 fn note(message: impl Into<String>) -> impl IntoElement {
@@ -1435,6 +1498,138 @@ mod tests {
 		AgentPermissionProfile, AgentPermissionState, EntityId, MAX_HISTORY_INLINE_BYTES,
 		ServiceTier, WireText,
 	};
+
+	#[test]
+	fn reasoning_previews_match_slider_stops_and_snap_midpoints_toward_the_higher_value() {
+		use super::reasoning_stop;
+		// 240 points between the end stops, plus the native track padding.
+		let width = 240. + 2. * crate::settings::SLIDER_INSET;
+		for count in [2, 3, 6, 7] {
+			let step = 240. / (count - 1) as f32;
+			for index in 0..count {
+				let x = crate::settings::SLIDER_INSET + step * index as f32;
+				assert_eq!(reasoning_stop(x, width, count, false), Some(index));
+				assert_eq!(reasoning_stop(width - x, width, count, true), Some(index));
+				if index > 0 {
+					let midpoint = x - step / 2.;
+					assert_eq!(reasoning_stop(midpoint, width, count, false), Some(index));
+					assert_eq!(
+						reasoning_stop(midpoint - 0.1, width, count, false),
+						Some(index - 1)
+					);
+				}
+			}
+			assert_eq!(reasoning_stop(0., width, count, false), Some(0));
+			assert_eq!(reasoning_stop(width, width, count, false), Some(count - 1));
+		}
+		assert_eq!(reasoning_stop(0., 0., 3, false), None);
+		assert_eq!(reasoning_stop(0., width, 1, false), None);
+	}
+
+	fn picker() -> nsh_core::Core<nsh_core::ApproxTextEngine> {
+		use crate::composer::creation_defaults::tests::catalog_model;
+		use decodex_protocol::ConversationReasoningEffort as E;
+		use nsh_core::{ApproxTextEngine, Core, element::Root, prelude::*};
+
+		struct Picker;
+		impl Component for Picker {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let client = crate::Client::new();
+				let mut models = vec![catalog_model("first"), catalog_model("second")];
+				models[0].efforts = vec![E::Medium, E::XHigh, E::Persistent];
+				let mut catalog = super::Catalog { models, ..Default::default() };
+				catalog.settings.model = Some(catalog.models[0].model.clone());
+				client.composer.options.catalog.set(catalog.into());
+				super::model_choices(client, element_ref())
+			}
+		}
+
+		let mut core = Core::new(ApproxTextEngine, size(px(280.), px(400.)));
+		core.mount_root(&Root::new::<Picker>(|| ()));
+		core
+	}
+
+	#[tokio::test]
+	async fn reasoning_hover_cancels_on_leave_and_moves_without_selecting_a_level() {
+		use nsh_core::{MountItem, prelude::*, time::Clock};
+		let clock = Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+		let _scope = clock.enter();
+		let mut core = picker();
+		let (track, frame) = core
+			.commit()
+			.unwrap()
+			.items
+			.into_iter()
+			.find_map(|item| match item {
+				MountItem::Frame { id, frame } if core.listens(id, EventKind::MouseMove) =>
+					Some((id, frame)),
+				_ => None,
+			})
+			.expect("reasoning track");
+		assert!(core.component_event(track, EventKind::Layout, &EventPayload::Layout(frame)));
+		let mut preview = |kind, fraction: f32, wait| {
+			let mut mouse = MouseEvent::default();
+			mouse.position = point(frame.size.width * fraction, frame.size.height / 2.);
+			assert!(core.component_event(track, kind, &EventPayload::Mouse(mouse)));
+			core.run_component_tasks();
+			if wait {
+				clock.advance_to(clock.now() + crate::motion::HOVER_DELAY);
+				core.run_component_tasks();
+			}
+			core.commit()
+				.into_iter()
+				.flat_map(|batch| batch.items)
+				.filter_map(|item| match item {
+					MountItem::Text { text, .. } => Some(text.text.to_string()),
+					_ => None,
+				})
+				.collect::<Vec<_>>()
+		};
+		assert!(preview(EventKind::MouseEnter, 0.5, false).is_empty());
+		assert!(preview(EventKind::MouseLeave, 0.5, true).is_empty());
+		assert_eq!(preview(EventKind::MouseEnter, 0.5, true), ["Medium → XHigh"]);
+		assert_eq!(preview(EventKind::MouseMove, 1., false), ["Medium → Persistent"]);
+		assert_eq!(preview(EventKind::MouseLeave, 1., true), ["Medium"]);
+	}
+
+	#[tokio::test]
+	async fn the_selected_model_follows_the_checkmark_independently_of_keyboard_focus() {
+		use nsh_core::{MountItem, prelude::*};
+		let mut core = picker();
+		let mut rows = std::collections::HashMap::new();
+		for (event, selected, stop) in [
+			(None, "first", "first"),
+			(Some(EventKind::Focus), "first", "second"),
+			(Some(EventKind::Blur), "first", "first"),
+			(Some(EventKind::Press), "second", "second"),
+			(Some(EventKind::Blur), "second", "second"),
+		] {
+			if let Some(event) = event {
+				let (id, _, _) = rows["second"];
+				assert!(core.component_event(id, event, &EventPayload::None));
+			}
+			if let Some(batch) = core.commit() {
+				for item in batch.items {
+					if let MountItem::ViewProps { id, props } = item
+						&& let Some(label @ ("first" | "second")) =
+							props.accessibility.label.as_deref()
+					{
+						rows.insert(
+							label.to_string(),
+							(id, props.accessibility.state.selected, props.focus_stop(true)),
+						);
+					}
+				}
+			}
+			for label in ["first", "second"] {
+				assert_eq!(rows[label].1, selected == label);
+				assert_eq!(rows[label].2, stop == label);
+			}
+		}
+	}
 
 	#[test]
 	fn the_slider_catalog_keeps_native_model_order_and_merges_shared_levels_once() {
