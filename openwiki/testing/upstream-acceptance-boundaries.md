@@ -5,7 +5,7 @@ description: "Source, native fixture, signed desktop, installation and physical 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T14:32:40.869Z
+    at: 2026-12-27T14:45:23.486Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -309,7 +309,7 @@ sources:
     resource: repo://scripts/macos/test_decodex_app_stage.sh
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-27T14:32:40.869Z" }
+generated: { by: "codex", at: "2026-12-27T14:45:23.486Z" }
 ---
 
 # Upstream integration acceptance boundaries
@@ -362,7 +362,7 @@ Generate the schemas needed by the consumer with the selected executable. Compar
 
 The selected stable schema exposes `thread/list.includedThreadIds` and `turn/start.clientUserMessageId`. Its experimental schema includes the `readStates` result, deferred item images and `thread/images/read`. The main timeline request has no `deferImages` field. Check the [read receipts](../../crates/decodex-runtime/src/account_launch/agent_process_native_read_state_tests.rs) and the [selected image](../../crates/decodex-runtime/src/account_launch/agent_process_native_tests.rs) after a cold restart. Neither read should start a model turn.
 
-Test [native quota reads](../../crates/decodex-runtime/src/account_launch/agent_process_native_quota_tests.rs) with a loopback provider and distinct counts in the summary and detail responses. Verify the [private sign-in home](../../crates/decodex-runtime/src/account_login_native_tests.rs) with an isolated temporary directory. These checks do not spend a credit or establish a live provider sign-in. Check the named selectors in the qualification record to see which fixtures ran for a package.
+Test [native quota reads](../../crates/decodex-runtime/src/account_launch/agent_process_native_quota_tests.rs) with a loopback provider and distinct counts in the summary and detail responses. The quota fixture disables `statsig_gates` to isolate the startup evaluation request. It rejects every method except GET. Verify the [private sign-in home](../../crates/decodex-runtime/src/account_login_native_tests.rs) with an isolated temporary directory. These checks do not spend a credit or establish a live provider sign-in. Check the named selectors in the qualification record to see which fixtures ran for a package.
 
 Before adopting a native write, check the effect of retries and redirects. The pinned queue can submit the next message after a turn stops for confirmation. The reset client can repeat a POST on HTTP 307 or 308. Keep [pending input](../architecture/chief-coordination.md#inbox-and-native-queues) and [redemption](../operations/reset-cards.md#ownership-and-safety) under their existing owners until these behaviors change.
 

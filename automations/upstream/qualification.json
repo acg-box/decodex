@@ -127,22 +127,29 @@
     "crates/decodex-components/src/install.rs": "3e6367fb7548fcd645b000e4c2b97f5d289a1092eb295043a50abae2a9d3a1c3",
     "crates/decodex-components/src/pin.rs": "25578838e1f5d96d1185200c4e63d775a93ea75c954338adffbe276ca9b256f6",
     "crates/decodex-components/tests/official_release.rs": "a9f16543d88a898575683fb72b5e31d4556506afff0c2cd84c8cce94d805c0ee",
+    "crates/decodex-runtime/src/account_launch/activation_policy_native_tests.rs": "be0172cca422b06c7925913190d0e2dadc20a4aefcdf76d5f6485ab69f32f028",
     "crates/decodex-runtime/src/account_launch/agent_process.rs": "0f25f85327bb8311ac5a0151c208102de93cab11c2067a81bd9fbb03edd6a46a",
+    "crates/decodex-runtime/src/account_launch/agent_process_native_catalog_auth_tests.rs": "26017773705271a61ac38993dc747943b33277eaca4da3bb16caa627631977c5",
     "crates/decodex-runtime/src/account_launch/agent_process_native_catalog_tests.rs": "d07d88148c8d648c6975a4c5e7b0534a1fe1bee8044eb972989e52d8ad98e320",
     "crates/decodex-runtime/src/account_launch/agent_process_native_code_mode_tests.rs": "9ee4e9dd6b4867a2c57c4f775549f397352303f478a118d98d55841ba8afd539",
+    "crates/decodex-runtime/src/account_launch/agent_process_native_cold_settings_tests.rs": "fdd10f0c540f23c6d7ea3c1fd1383c3ae8c3ceeafa967d56f3bdab8b48a89de5",
     "crates/decodex-runtime/src/account_launch/agent_process_native_discovery_tests.rs": "4a6af200db895f9b616dab864c2fd32b4b6b29ae68500853310b0cab5e86ef23",
     "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_output_tests.rs": "5e5a30f1481253752b2d482a26232e4ac8024bcefe5c3d7ba6d2964eead25656",
     "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_socket_tests.rs": "a60e68435e39a3ec06e0b6cff959d183de627989afc8e23c1e4a71995a2ad3c8",
     "crates/decodex-runtime/src/account_launch/agent_process_native_model_access_tests.rs": "57ab5dffc38419532cad946d6d8c238f588f8f85f5a208293d0aacf3393b3412",
     "crates/decodex-runtime/src/account_launch/agent_process_native_model_tests.rs": "2ff55ec73f029f6516db1149e125e56e77eceea3e8b44b8ca1cd8c9c3bf38372",
     "crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs": "abea784b392ec0e90897a2d51d9b6b702ff94d5a9529a574841d917619542fa2",
+    "crates/decodex-runtime/src/account_launch/agent_process_native_quota_tests.rs": "f16b40bbbf4dcaccd3e66d221d57fa0f4496a0b80b54bdd0380a7c07d3b065eb",
     "crates/decodex-runtime/src/account_launch/agent_process_native_registration_tests.rs": "9c3dc9c962f3cd4c34e735b7e69ae49909ea063d9fd667c010e73f7a365ab6fb",
     "crates/decodex-runtime/src/account_launch/agent_process_native_tests.rs": "f39de1b2fb948ee60bf5df42b2dd2b32c0ad7253fa5cdf6846efeb2706ba473f",
+    "crates/decodex-runtime/src/account_launch/executable_discovery.rs": "1fd8370f3f1181358fa7f1912f0c65625905cad14ea4dbcc204006aed3695b32",
     "crates/decodex-runtime/src/account_launch/native_mcp_delayed.py": "3850fc1c0046a8a79bbea29fd6cbe4158533c063fda5199dea1f8ee0fb489d89",
     "crates/decodex-runtime/src/account_launch/native_mcp_output.py": "be82176afd57f31308b24cab93a43b6a6f3ace4c19dffa8fc49bf8ff00d13f93",
     "crates/decodex-runtime/src/account_launch/native_mcp_sharing.py": "c58796ab40f1a51aa28e9ea548523c87639362514c55d8d85c85b6d85e8427dc",
     "crates/decodex-runtime/src/account_launch/native_scoped_mcp.py": "7b8ce2175a5043ad8f3987ff65bf5dd78d69721ce0b33a0a1346fdee64e210a6",
     "crates/decodex-runtime/src/account_launch/process.rs": "f18ffff441712fd9ca3437ba00d2abc2ef212c2a65a343765ba613128b192581",
+    "crates/decodex-runtime/src/account_launch/process_refresh_native_tests.rs": "2b0fc57a44b61c6938659999e5eb6cf3660254288c5d99fbb033054d9cc5dc27",
+    "crates/decodex-runtime/src/account_login_native_tests.rs": "42dd917140033fb648d3e48c00a800985376883783f08745e176bc9a6c7e2831",
     "crates/decodex-runtime/src/agent.rs": "dbda3ef0ffe0747c1ea017c347ea9e88fde6a515c04be726fbc80288d2ee5064",
     "crates/decodex-runtime/src/agent_capabilities.rs": "0458dfc5d83d2e2c286e64ff7398611d3556d65d90a6f3f27cac28bc8adb4624",
     "scripts/vnext/run_native_regression.py": "60fc8330b9c41cb04698dfc7848a3357bb4747eef8178ad956804b56066eacf7"
@@ -161,9 +168,11 @@
   ],
   "model_catalog": {
     "stable_release": "https://github.com/openai/codex/releases/tag/rust-v0.180.0",
-    "scope": "Compare Alpha 23 and Alpha 30 with the same signed-in account, OpenAI provider and directory. Use separate temporary homes and file authentication. Read account/read with refreshToken false and page through model/list with includeHidden false. No turn or MCP inventory request.",
+    "scope": "Compare Stable 0.180.0, Alpha 23 and Alpha 30 with the same signed-in account, OpenAI provider and directory. Use separate temporary homes and file authentication. Read account/read with refreshToken false and page through model/list with includeHidden false. No turn or MCP inventory request.",
     "visible_models": 9,
-    "comparison": "Both returned identical model IDs, defaults, supported reasoning efforts and service tiers, including default tiers. Both fresh profiles populated their model caches."
+    "comparison": "All three returned identical visible model IDs, defaults, supported reasoning efforts and service tiers, including default tiers. Each fresh profile populated its model cache.",
+    "stable_archive_sha256": "681287b485d2729f420ab243b8bab8b99354db8b4c960c469d356ecffb71e49b",
+    "stable_cli_sha256": "8eda7efb534eed4ddb94f425354d1343f5d15afb42a54b08d1af474cd2d2c19e"
   },
   "agent_tool_integration": {
     "transport": "Codex MCP",
@@ -200,7 +209,95 @@
     ],
     "component_passed": 13,
     "component_command": "cargo +stable nextest run --locked -p decodex-components -E <component_filter>",
-    "component_filter": "test(=install::tests::a_complete_response_with_the_wrong_hash_is_rejected) | test(=install::tests::an_invalid_requirement_never_creates_an_installation) | test(=install::tests::corrupt_cached_executable_is_rejected_without_touching_previous_versions) | test(=install::tests::executor_metadata_requires_the_current_helper) | test(=install::tests::failed_download_returns_after_one_request_and_leaves_no_partial_archive) | test(=install::tests::failed_publish_restores_the_previous_installation) | test(=install::tests::interrupted_download_is_discarded_until_the_next_explicit_attempt) | test(=install::tests::snapshot_evidence_requires_the_exact_image_and_an_installed_package) | test(=install::tests::verified_replacement_repairs_a_directory_or_file_without_touching_other_versions) | test(=pin::tests::channels_ignore_older_unpublished_or_unrelated_releases) | test(=pin::tests::missing_assets_and_wrong_urls_are_not_candidates) | test(=pin::tests::successive_release_tags_can_diverge_but_their_main_sources_must_advance_within_review) | test(=failed_pin_preserves_the_existing_lock)"
+    "component_filter": "test(=install::tests::a_complete_response_with_the_wrong_hash_is_rejected) | test(=install::tests::an_invalid_requirement_never_creates_an_installation) | test(=install::tests::corrupt_cached_executable_is_rejected_without_touching_previous_versions) | test(=install::tests::executor_metadata_requires_the_current_helper) | test(=install::tests::failed_download_returns_after_one_request_and_leaves_no_partial_archive) | test(=install::tests::failed_publish_restores_the_previous_installation) | test(=install::tests::interrupted_download_is_discarded_until_the_next_explicit_attempt) | test(=install::tests::snapshot_evidence_requires_the_exact_image_and_an_installed_package) | test(=install::tests::verified_replacement_repairs_a_directory_or_file_without_touching_other_versions) | test(=pin::tests::channels_ignore_older_unpublished_or_unrelated_releases) | test(=pin::tests::missing_assets_and_wrong_urls_are_not_candidates) | test(=pin::tests::successive_release_tags_can_diverge_but_their_main_sources_must_advance_within_review) | test(=failed_pin_preserves_the_existing_lock)",
+    "account_regressions": {
+      "registration": "cargo +stable nextest list --locked -p decodex-runtime --lib --all-features --run-ignored only -E <filter> --message-format json",
+      "entrypoint": "python3 -B scripts/vnext/run_native_regression.py --lock target/codex-runtime.daily.lock.json --filter <filter>",
+      "environment": "Use the same isolated runner and signed CLI as retained_consumers. The initial quota and private login run also set TMPDIR to a disposable directory.",
+      "image_verification": "Sampled the native CLI in each run. Its hash matched the prepared package. All checks use local fixtures without a live login or token refresh.",
+      "runs": [
+        {
+          "filter": "test(=account_launch::agent_process::native_tests::catalog_auth::installed_login_policy_reports_and_enforces_running_restrictions) | test(=account_launch::process::refresh_tests::native::installed_native_401_refresh_refusal_fails_without_replaying_inference) | test(=account_launch::process::refresh_tests::native::installed_native_401_uses_production_refresh_reply_and_reauthenticates_after_restart) | test(=account_launch::process::refresh_tests::native::installed_native_refresh_withholds_the_successor_from_a_stopping_generation)",
+          "registered": 4,
+          "executed": 4,
+          "passed": 4,
+          "unmatched_selectors": [],
+          "passed_selectors": [
+            "account_launch::agent_process::native_tests::catalog_auth::installed_login_policy_reports_and_enforces_running_restrictions",
+            "account_launch::process::refresh_tests::native::installed_native_401_refresh_refusal_fails_without_replaying_inference",
+            "account_launch::process::refresh_tests::native::installed_native_401_uses_production_refresh_reply_and_reauthenticates_after_restart",
+            "account_launch::process::refresh_tests::native::installed_native_refresh_withholds_the_successor_from_a_stopping_generation"
+          ],
+          "failed_selectors": [],
+          "test_executable_sha256": "4c01df2847f3d0938953753c2fea41ee6a4ee110048d6710f2171c083ad850d4",
+          "source": "before the quota fixture repair"
+        },
+        {
+          "filter": "test(=account_launch::agent_process::native_tests::usage::quota::installed_native_quota_checks_identity_and_reset_summary) | test(=account_login::native::tests::installed_login_profile_uses_a_private_file_store_without_signing_in)",
+          "registered": 2,
+          "executed": 2,
+          "passed": 1,
+          "unmatched_selectors": [],
+          "passed_selectors": [
+            "account_login::native::tests::installed_login_profile_uses_a_private_file_store_without_signing_in"
+          ],
+          "failed_selectors": [
+            "account_launch::agent_process::native_tests::usage::quota::installed_native_quota_checks_identity_and_reset_summary"
+          ],
+          "test_executable_sha256": "4c01df2847f3d0938953753c2fea41ee6a4ee110048d6710f2171c083ad850d4",
+          "source": "before the quota fixture repair"
+        },
+        {
+          "filter": "test(=account_launch::agent_process::native_tests::usage::quota::installed_native_quota_checks_identity_and_reset_summary)",
+          "registered": 1,
+          "executed": 1,
+          "passed": 1,
+          "unmatched_selectors": [],
+          "passed_selectors": [
+            "account_launch::agent_process::native_tests::usage::quota::installed_native_quota_checks_identity_and_reset_summary"
+          ],
+          "failed_selectors": [],
+          "test_executable_sha256": "3b4093e6f7b3e284409eb1a968f156baad393fa3c45f795445aebcfb44e550d4",
+          "source": "after the quota fixture repair"
+        },
+        {
+          "filter": "test(=account_launch::agent_process::native_tests::cold_settings::installed_cold_runtime_settings_read_and_submit_without_replaying)",
+          "registered": 1,
+          "executed": 1,
+          "passed": 1,
+          "unmatched_selectors": [],
+          "passed_selectors": [
+            "account_launch::agent_process::native_tests::cold_settings::installed_cold_runtime_settings_read_and_submit_without_replaying"
+          ],
+          "failed_selectors": [],
+          "test_executable_sha256": "3b4093e6f7b3e284409eb1a968f156baad393fa3c45f795445aebcfb44e550d4",
+          "source": "after the quota fixture repair"
+        }
+      ]
+    },
+    "quota_fixture": {
+      "repair": "https://github.com/acg-box/decodex/commit/a04da92beef5ebf173ba6edbc1a359c769675c2c",
+      "previous_fixture_sha256": "d3080ece3c5da0016cf7d479ef3c86fb0da1df65acd24739f1d7bc4a7532b850",
+      "diagnosis": "Both Alpha 23 and Alpha 30 sent POST /backend-api/wham/statsig/bootstrap at startup with analytics disabled. A loopback trace showed GET /backend-api/wham/usage for the quota read. The original fixture rejected the startup POST before checking usage.",
+      "result": "Disable statsig_gates only in the isolated quota fixture. Both releases passed the unchanged GET-only guard, summary, detail and identity checks. No production setting changed.",
+      "upstream_read": [
+        "https://github.com/openai/codex/blob/b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e/codex-rs/features/src/lib.rs#L1314-L1324",
+        "https://github.com/openai/codex/blob/b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e/codex-rs/core/src/statsig.rs#L43-L62",
+        "https://github.com/openai/codex/blob/b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e/codex-rs/backend-client/src/client/statsig.rs#L36-L51",
+        "https://github.com/openai/codex/blob/b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e/codex-rs/backend-client/src/client/rate_limit_resets.rs#L69-L92",
+        "https://github.com/openai/codex/blob/b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e/codex-rs/backend-client/src/client_request_tests.rs#L64-L111",
+        "https://github.com/openai/codex/blob/b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e/codex-rs/cli/tests/statsig_startup.rs#L24-L161"
+      ],
+      "direct_checks": {
+        "command": "<registered decodex-runtime lib test executable> --ignored --exact <selector>",
+        "environment": "Use an isolated HOME and TMPDIR. Set DECODEX_TEST_CODEX_BINARY and DECODEX_NATIVE_BINARY to the prepared CLI, DECODEX_TEST_CODEX_EXEC_SERVER to its signed helper and DECODEX_RUNTIME_LOCK_PATH to the matching lock.",
+        "previous_package_quota_selector": "account_launch::agent_process::native_tests::usage::quota::installed_native_quota_checks_identity_and_reset_summary",
+        "previous_package_result": "failed before repair and passed after repair",
+        "candidate_policy_selector": "account_launch::process::activation_policy_native_tests::installed_native_activation_policy_uses_selected_workspace_and_fails_closed",
+        "candidate_policy_result": "passed before repair",
+        "cold_settings": "The direct cold settings diagnostic lacked the managed component store. The repository runner prepared that store and exercised the full check."
+      }
+    }
   },
   "limits": [
     "Apple Silicon macOS only. Loopback fixtures cover the listed consumers. No Decodex installation or launch, physical audio, other providers, broad upstream test execution or release qualification.",
