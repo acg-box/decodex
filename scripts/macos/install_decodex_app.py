@@ -1,4 +1,4 @@
-"""Install the signed development build for the current macOS user."""
+"""Install the daily app with its pinned official Codex package for the current macOS user."""
 
 from __future__ import annotations
 
@@ -172,7 +172,7 @@ def install() -> None:
     if service_pid():
         require_idle()
 
-    print("Preparing the project's Codex runtime…", flush=True)
+    print("Verifying the official Codex package…", flush=True)
     subprocess.run(["cargo", "+stable", "make", "prepare-codex"], cwd=ROOT, check=True)
     folder = Path(tempfile.mkdtemp(prefix=".decodex-", dir=APP.parent))
     staged = folder / APP.name
@@ -184,7 +184,7 @@ def install() -> None:
     try:
         print("Building and signing Decodex…", flush=True)
         env = dict(
-            os.environ, DECODEX_APP_STAGE_DIR=str(folder), DECODEX_BUILD_CHANNEL="development",
+            os.environ, DECODEX_APP_STAGE_DIR=str(folder), DECODEX_BUILD_CHANNEL="daily",
             DECODEX_RUNTIME_LOCK_PATH=str(ROOT / "codex-runtime.lock.json"),
         )
         subprocess.run(["scripts/macos/stage_decodex_app.sh"], env=env, cwd=ROOT, check=True)

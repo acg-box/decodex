@@ -237,7 +237,7 @@
             "display_math_keeps_geometry_on_resize_and_copies_tex",
             "formulas_render_without_changing_protected_markdown_or_copy_source"
           ],
-          "current_qualification": "automations/upstream/qualification.json#math_presentation",
+          "qualification": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#math_presentation",
           "limits": "Retains 4096-byte input, 16-row, 256-column and depth limits. Spatial output must fit; nested or unsupported layout retains literal source."
         },
         {
@@ -459,7 +459,8 @@
       "initial_unmatched_selectors": [
         "test(agent_sample_tests::) matched zero tests and failed; corrected to the three exact identities above."
       ],
-      "qualification_repairs": "The reusable fixture imports the verified package through cargo +stable make prepare-codex. It keeps the Unix socket short and native preparation home separate. Initial temporary execution cwd was refused by existing OS-user-home policy; the fixture now uses the owned checkout. No production directory gate, assertion or native runtime discovery was weakened.",
+      "historical_preparation_digests": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/retained-contracts.json#L470-L471",
+      "qualification_repairs": "The fixture uses the native regression runner to verify and prepare the pinned OpenAI package. It keeps the Unix socket short and native preparation home separate. Initial temporary execution cwd was refused by existing OS-user-home policy; the fixture now uses the owned checkout. No production directory gate, assertion or native runtime discovery was weakened.",
       "source_sha256": {
         "crates/decodex-codex/src/app_server_client/sample.rs": "5128b33b79e0d0bd85e75213964957f14dd480eac33f0d92c5359d92fe2ab49d",
         "crates/decodex-runtime/src/agent_sample.rs": "1afa44f18b36095f9c709b52df0e533f167edee272a833c647082fc2ac1e41e9",
@@ -467,8 +468,6 @@
         "crates/decodex-runtime/src/agent_sample_tests.rs": "3cdd1de81720ec21e5664db9e632ca53b2020aa317e480b4be17cae7f504a047",
         "crates/decodex-runtime/src/account_launch/agent_process_native_sample_tests.rs": "7143e9a2fe4776565317a4c2c25c94f1f4db9eae1d72e81ff3b7f6c7a6585e29",
         "crates/decodex-runtime/src/account_launch/agent_process_native_sampling_socket_tests.rs": "d9720a63b968dd2ea01d172d36a287f43790966132e94c1b9d28956f52228464",
-        "crates/decodex-runtime/tests/native_qualification/sample_service.py": "54940adfdcb5ea73da614248e4eed2e3ed24a2a47a7cbd4ccc08d3935e50311d",
-        "crates/decodex-runtime/tests/native_qualification/managed_runtime.py": "e95b1bdb43545fe744e1f4f71226178bcd7c16a4bb0b3ed936a8907848a9753d",
         "crates/decodex-codex/src/app_server_client.rs": "90ff04c4634a64e024a570bc9ea0be11f49c04ca8e7e47c82010d969afed119c",
         "crates/decodex-protocol/src/agent.rs": "035580d34dcdc46d8e8f1a2fb83dbe04c3af120bfc541d33251614c46c07f099",
         "crates/decodex-protocol/src/agent_sample.rs": "b24e0fa89342656f24e13c865b4030082836baccb75e7b849a1f6cc774d7f00a",
@@ -1315,20 +1314,7 @@
         "schema_sha256": "50c4da5e674696a1504e97729bf69b42f867ebe88ab11428ed1de296df79e7dc",
         "code_mode_helper_sha256": "7063d8f84762326c469b0bda178d21fda241edabaa3ca06fe8e5628b6b05f382",
         "rg_helper_sha256": "84144fdd85749ff728c655ed438ce2a5f11c4720a7a4a2d95ef6dc1356c5800d",
-        "preparation": [
-          "cargo",
-          "run",
-          "--locked",
-          "--quiet",
-          "-p",
-          "decodex-components",
-          "--",
-          "import-dev",
-          "codex-runtime.lock.json",
-          "<verified-development-artifact>",
-          "--store",
-          "<temporary-component-store>"
-        ],
+        "historical_preparation": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/retained-contracts.json#L1318-L1331",
         "limits": "The CLI digest was rechecked for this run. Schema and helper digests retain the earlier named qualification; this timing probe did not separately exercise the helpers or regenerate the schema."
       },
       "delivery_reference": "https://github.com/acg-box/decodex/pull/2518",
@@ -1900,7 +1886,7 @@
         "The input test uses synthetic concurrent calls and verifies their thread and answer ownership; it does not establish cross-account isolation or all permission and cancellation behavior.",
         "The explicit 2025 marker passes on the selected CLI only when the separate modern protocol feature is disabled. The marker can reach the legacy subprocess; no user server or configuration was tested or modified.",
         "No managed daemon is installed or started. Multi-account isolation, current Decodex process supervision, live providers and installed-app acceptance are not established.",
-        "The patched research CLIs are not official or qualified artifacts. Decodex must not add a default sharing launch flag until the selected development runtime built from official source passes retained qualification; the native user setting was not inspected."
+        "The patched research CLIs are not official or qualified artifacts. Decodex must not add a default sharing launch flag until the selected official package passes retained qualification; the native user setting was not inspected."
       ],
       "validation": {
         "headless": {
@@ -2859,8 +2845,8 @@
       "rg_sha256": "cdbd12cd8f86a0e2c0812500f10a90295a7e43923d823d87c98cddb15513742d",
       "schema_sha256": "9a924f38f788323f6ac1070f8adc6a6813a247f2cc881bc244e4211da676c338",
       "preparation": "cargo +stable make prepare-codex",
-      "actual_preparation": "Verified development package import through DECODEX_CODEX_DEVELOPMENT_RUNTIME; component and schema checks reached Ready.",
-      "reconstruction": "Use the explicit preparation command to rebuild or import the locked artifact, then rerun affected exact-artifact regressions. A rebuild is fresh evidence, not the deleted original."
+      "actual_preparation": "The original run imported a locally compiled package. Component and schema checks reached Ready.",
+      "reconstruction": "The original result applies to its recorded artifact. Use the pinned official package for a new run and record its own hashes and results."
     },
     "commands": [
       "cargo +stable make check-rust",
@@ -3415,8 +3401,8 @@
         "rg_sha256": "cdbd12cd8f86a0e2c0812500f10a90295a7e43923d823d87c98cddb15513742d",
         "schema_sha256": "9a924f38f788323f6ac1070f8adc6a6813a247f2cc881bc244e4211da676c338",
         "preparation": "cargo +stable make prepare-codex",
-        "actual_preparation": "Verified development package import through DECODEX_CODEX_DEVELOPMENT_RUNTIME; component and schema checks reached Ready.",
-        "reconstruction": "Use the explicit preparation command to rebuild or import the locked artifact, then rerun affected exact-artifact regressions. A rebuild is fresh evidence, not the deleted original."
+        "actual_preparation": "The original run imported a locally compiled package. Component and schema checks reached Ready.",
+        "reconstruction": "The original result applies to its recorded artifact. Use the pinned official package for a new run and record its own hashes and results."
       },
       "upstream_source_sections_read": [
         "codex-rs/app-server-protocol/src/protocol/v2/thread.rs#ThreadStartParams,ThreadResumeParams,ThreadListParams",
@@ -3840,7 +3826,7 @@
       "release": false
     },
     "installed_acceptance": {
-      "scope": "Current local installed development qualification. Earlier source and native receipts retain their stated limits.",
+      "scope": "Historical installation check. The commands and development channel describe the recorded build only. See the release workflow for the current commands.",
       "delivery_reference": "https://github.com/acg-box/decodex/pull/2500",
       "delivery_state_source": "Read this PR for its current exact-head CI and merge state. The installed artifact has the code revision below; later evidence-only commits do not change its identity.",
       "application": {
@@ -4132,8 +4118,8 @@
         "v2/ThreadReadResponse.json": "7295305720a6d19e2aea99afb876e686bbffe96f7ae352656c625ded65adcffc",
         "v2/ThreadTokenUsageUpdatedNotification.json": "aba4f6c7e4a19b2b842c08ee793b57000c07dafd57b922ad0d8e7c76609108c2"
       },
-      "preparation_executed": "DECODEX_CODEX_DEVELOPMENT_RUNTIME=<qualified-runtime-directory> cargo make prepare-codex",
-      "preparation_rebuild": "cargo make prepare-codex",
+      "historical_preparation": "The original run imported an existing package.",
+      "preparation": "cargo +stable make prepare-codex",
       "native_test_command": "DECODEX_TEST_CODEX_BINARY=<prepared-cli> cargo +stable nextest run --locked -p decodex-runtime --lib --all-features --run-ignored only -E 'test(installed_native_memory_view_selects_versions_without_model_calls_or_fallback) | test(installed_native_usage_restores_agent_baseline_after_cold_resume)' --test-threads 1 --no-fail-fast",
       "workspace_test_command": "cargo +stable nextest run --locked --workspace --all-targets --all-features --test-threads 4 --no-fail-fast",
       "executed": {
@@ -4239,7 +4225,7 @@
         "Native fixtures use temporary homes and a local Responses server. Memory inspection made zero model requests; the usage test used two controlled model responses across native process restart.",
         "Shared Work references and missing native-child receipts remain visible without invented allocation. Results link turns; they do not prove that all activity in those turns belongs to one Work.",
         "Recorded input includes cached input; output includes reasoning. Summed native duration can overlap. No billing, complete historical cost, installed-app interaction or real-provider acceptance is claimed.",
-        "The exact existing qualified development artifact and helpers were reused. A rebuild needs fresh artifact/schema digests and affected regressions; it is not the deleted original.",
+        "The original run reused its qualified artifact and helpers. A different package needs fresh artifact and schema evidence and the affected regressions.",
         "That qualification did not change the source cursor, runtime, installation, release or schedule. The later product decisions are recorded separately."
       ]
     },
@@ -4399,9 +4385,9 @@
         "v2/ThreadListParams.json": "1781b1778cb08619f0bf12528b128e55648b86569114196b1b5ec565b9b7935d"
       },
       "schema_digest_method": "SHA-256 of compact sorted JSON mapping every generated schema relative path to its SHA-256. Generate with app-server generate-json-schema --experimental.",
-      "preparation_command": "DECODEX_CODEX_DEVELOPMENT_RUNTIME=<qualified-runtime-directory> cargo make prepare-codex",
-      "rebuild_command": "cargo make prepare-codex",
-      "native_command": "DECODEX_TEST_NATIVE_FORK=1 python3 scripts/vnext/run_native_regression.py --runtime <qualified-runtime-directory> --filter 'test(installed_fork_preserves_source_provider_after_default_changes) | test(installed_recap_public_socket_preserves_parent_and_exact_request_identity) | test(installed_native_archive_roundtrip) | test(installed_native_parallel_dynamic_tools_preserve_ids_and_result_order)'",
+      "historical_preparation": "The original run imported an existing package.",
+      "preparation_command": "cargo +stable make prepare-codex",
+      "native_command": "DECODEX_TEST_NATIVE_FORK=1 python3 scripts/vnext/run_native_regression.py --filter 'test(installed_fork_preserves_source_provider_after_default_changes) | test(installed_recap_public_socket_preserves_parent_and_exact_request_identity) | test(installed_native_archive_roundtrip) | test(installed_native_parallel_dynamic_tools_preserve_ids_and_result_order)'",
       "native_tests_executed": [
         {
           "target": "decodex-runtime",
@@ -4511,7 +4497,7 @@
         "No external native branch adoption, automatic scheduling, result merge or deletion workflow. Archived branch restoration remains with the existing native owner.",
         "No new upstream range certification, runtime migration, installed desktop interaction, real-account/provider acceptance, installation, release or schedule activation."
       ],
-      "historical_startup_control_command": "python3 scripts/vnext/run_native_regression.py --runtime <qualified-runtime-directory> --filter 'test(installed_native_startup_configuration_preserves_auth_config_and_locked_history)'",
+      "startup_control_command": "python3 scripts/vnext/run_native_regression.py --filter 'test(installed_native_startup_configuration_preserves_auth_config_and_locked_history)'",
       "current_retirement_limit": "The startup-configuration control is retired. This qualification describes its original implementation revision; current fork validation does not require that removed capability."
     },
     "source_sha256": {
@@ -5084,7 +5070,7 @@
         "crates/decodex-runtime/src/lib.rs",
         "database/src/lib.rs"
       ],
-      "evidence": "automations/upstream/qualification.json#saved_provider_admission"
+      "evidence": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#saved_provider_admission"
     },
     "delivery": [
       "https://github.com/acg-box/decodex/commit/20be50137551a46a4ffde709ccfafbfe56ccc6b9"
@@ -5104,7 +5090,7 @@
         "app_server_client::thread_fork::tests::provider_fork_rechecks_current_config_and_never_sends_input"
       ],
       "historical_explicit_recovery_selector": "account_launch::agent_process::native_tests::cold_settings::recap_socket::fork::installed_provider_recovery_fork_preserves_context_and_restarts_on_current_provider",
-      "evidence": "automations/upstream/current-review.json#records; automations/upstream/qualification.json#saved_provider_admission"
+      "evidence": "automations/upstream/current-review.json#records; https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#saved_provider_admission"
     }
   },
   "retained_answer_display": {

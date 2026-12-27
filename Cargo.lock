@@ -869,7 +869,6 @@ name = "decodex-components"
 version = "0.2.0"
 dependencies = [
  "decodex-codex",
- "memchr",
  "reqwest 0.13.5",
  "rustix",
  "semver",

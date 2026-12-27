@@ -123,13 +123,16 @@ args        = ["-B", "-m", "scripts.macos.install_decodex_app"]
 command     = "python3"
 description = "Build, install and restart Decodex on this Mac when the service is idle."
 
-# Prepare the fixed development commit once, or import an explicitly supplied qualified runtime.
 [tasks.prepare-codex]
-args    = ["--experimental-strip-types", "scripts/macos/prepare_codex.mts"]
-command = "node"
+args    = ["run", "--locked", "--quiet", "--package", "decodex-components", "--", "prepare", "codex-runtime.lock.json"]
+command = "cargo"
+
+[tasks.pin-codex-daily]
+args    = ["run", "--locked", "--package", "decodex-components", "--", "pin", "daily", "target/codex-runtime.daily.lock.json", "codex-runtime.lock.json", "automations/upstream/current-review.json"]
+command = "cargo"
 
 [tasks.pin-codex]
-args    = ["run", "--locked", "--package", "decodex-components", "--", "pin", "codex-runtime.release.lock.json", "codex-runtime.lock.json"]
+args    = ["run", "--locked", "--package", "decodex-components", "--", "pin", "release", "codex-runtime.release.lock.json", "codex-runtime.lock.json", "automations/upstream/current-review.json"]
 command = "cargo"
 
 # Format

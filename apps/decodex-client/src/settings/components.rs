@@ -33,7 +33,7 @@ impl Package {
 	fn details(self) -> (&'static str, &'static str, &'static str) {
 		match self {
 			Self::Codex => (
-				"Decodex verifies the runtime and protocol for this build.",
+				"Decodex verifies the OpenAI signature and updates Codex with the app.",
 				"OpenAI",
 				"https://github.com/openai/codex",
 			),
@@ -64,9 +64,7 @@ pub(super) fn panel(client: Client) -> View {
 	for package in [Package::Codex, Package::Egm, Package::Archify] {
 		if isolated() {
 			let version = if matches!(package, Package::Codex) {
-				RuntimeLock::embedded()
-					.ok()
-					.map(|lock| format!("Required version {}", lock.version))
+				RuntimeLock::embedded().ok().map(|lock| format!("Requires {}", lock.version))
 			} else {
 				None
 			};
@@ -192,6 +190,7 @@ fn required(package: Package) -> AnyElement {
 		let data = request.data.get();
 		let installed = data.as_ref().is_some_and(Option::is_some);
 		let status = match data {
+			Some(Some(version)) if matches!(package, Package::Codex) => version,
 			Some(Some(version)) => format!("Version {version}"),
 			Some(None) => "Not installed".into(),
 			None => String::new(),

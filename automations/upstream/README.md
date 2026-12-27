@@ -20,11 +20,11 @@ repository gate. Run upstream tests only for a concrete compatibility diagnosis
 or specific missing proof. Do not inherit old source-suite selections. Keep an
 unconsumed upstream failure as a diagnostic limit, not a Decodex repair item.
 
-Development can use a fixed reviewed official main commit before a Release.
-Qualify the actual artifact, helpers, provenance, schema and retained fixes with
-explicit `prepare-codex`. Formal releases require a qualified official Release
-that retains the development baseline. App startup and packaging never compile
-Codex. Installation, startup, tags and publication are outside maintenance scope.
+Follow the [signed package policy](../../openwiki/operations/codex-upstream-autopilot.md).
+Review main and check for a daily Alpha independently on each run. Qualify the
+exact OpenAI package before promoting its lock. The formal release selector
+prefers a compatible Stable. Installation, startup, tags and publication stay
+outside maintenance scope.
 
 ## Current state and checkpoint
 
@@ -76,8 +76,8 @@ Wiki owns stable behavior, responsibility and procedures. Prefer narrow source,
 test or stable-contract Claim evidence. Link current qualification instead of
 copying each run's counters/hashes into several pages. Use its supported lifecycle.
 Keep raw logs, private paths, account data, native definitions and builds native.
-Missing local artifacts require only affected proof to be rebuilt and qualified;
-a rebuilt artifact is not the deleted original.
+If a package is missing, fetch the official archive for the same lock and
+repeat the affected checks.
 
 Complete portable evidence edits and verify the contract-catalog digest before
 starting Wiki generation. Freeze those inputs for the page jobs. PR, CI and merge
@@ -97,5 +97,5 @@ cargo +stable make test-automations
 ```
 
 The automation gate includes the checkpoint regressions. Workflow-only changes
-do not require building Codex, app/provider tests or broad upstream suites.
+do not require package downloads, app or provider tests, or broad upstream suites.
 The runtime evaluator reports drift; it does not change native definitions.

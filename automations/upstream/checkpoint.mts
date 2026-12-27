@@ -54,15 +54,15 @@ function encode(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-// Model discovery uses the build version independently of the source revision.
+// Native model discovery sends the numeric CLI version, including for alphas.
 export function catalogBaseline(version: string, tag: string | undefined) {
-  const build = version.split("+", 1)[0];
+  const build = version.match(/^(\d+\.\d+\.\d+)(?:-alpha(?:\.\d+)+)?$/)?.[1] ?? null;
   const stable = tag?.trim().match(/^rust-v(\d+\.\d+\.\d+)$/)?.[1] ?? null;
-  if (!stable) {
-    return { build, stable, status: "unverified", action: "Check the latest official Codex release before qualifying the model catalog." };
+  if (!build || !stable) {
+    return { build, stable, status: "unverified", action: "Check the pinned official package and the latest stable Codex release before qualifying the model catalog." };
   }
   if (build.localeCompare(stable, "en", { numeric: true }) < 0) {
-    return { build, stable, status: "update_required", action: "Qualify a fresh build from reviewed source with the latest compatible release version. Compare native model/list on the same account and provider." };
+    return { build, stable, status: "update_required", action: "Check for a newer reviewed official Alpha. Compare native model/list on the same account and provider." };
   }
   return { build, stable, status: "current" };
 }

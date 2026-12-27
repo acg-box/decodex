@@ -1,6 +1,6 @@
 [package]
 authors.workspace    = true
-description          = "Verified Codex components for development and official releases."
+description          = "Install and verify official Codex packages."
 edition.workspace    = true
 homepage.workspace   = true
 license.workspace    = true
@@ -13,7 +13,6 @@ workspace = true
 
 [dependencies]
 decodex-codex = { workspace = true }
-memchr        = { workspace = true }
 reqwest       = { workspace = true }
 rustix        = { workspace = true }
 semver        = { workspace = true }

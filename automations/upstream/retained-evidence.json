@@ -1,9 +1,9 @@
 {
   "version": 3,
-  "scope": "Current Decodex upstream review, selected development artifact and stable consumer contracts.",
+  "scope": "Current upstream review, signed official package and retained consumer contracts. Historical links retain their original qualification limits.",
   "retained_contracts": {
     "path": "automations/upstream/retained-contracts.json",
-    "sha256": "550c82a8216175c24fdb086263e99de9fb3b3a2555a9cd20743d58c8f51196d7"
+    "sha256": "beec9d88f0c3b5af074e944f75a5e59524980e6333675762bd59f08fdf5e20eb"
   },
   "retained_contract_routes": {
     "reply_link_host_preview": "automations/upstream/retained-contracts.json#retained_presentation.reply_link_host_preview",
@@ -30,85 +30,36 @@
     "selected_runtime_source": "2c3aa99b28a441c46d5ccff3deb0e794d7cef93b"
   },
   "qualification": "automations/upstream/qualification.json",
-  "artifact": {
-    "source_commit": "2c3aa99b28a441c46d5ccff3deb0e794d7cef93b",
-    "source_archive_sha256": "a9e11da9f58e7aac5c15ff5b62d64ed1f85d3b845587198f1a0e65152c84a435",
-    "schema_sha256": "55800a6e7ea9084140ba43531bdd78d9af02e16208b7a562e30444b141c268e5",
-    "components": [
-      {
-        "path": "CodexCLI.app/Contents/MacOS/codex",
-        "sha256": "80c1a7855be841a54d98d48f2b7a50a0530d0133401dfe41820ce4a519d09340",
-        "bytes": 304904048,
-        "strict_signature_verified": true,
-        "pinned_commit_embedded": true,
-        "signature_identifier": "box.acg.decodex.codex-runtime",
-        "cdhash": "13bac3becb01db7b8ebf33f477dd4165275cb4f8",
-        "matches_prior_signing_team": true
-      },
-      {
-        "path": "bin/codex-code-mode-host",
-        "sha256": "47924641354d27ac5ca86cbb779133a02c6fbf447a87cdb5007705d4c6af3871",
-        "bytes": 59322304,
-        "strict_signature_verified": true,
-        "pinned_commit_embedded": true,
-        "signature_identifier": "box.acg.decodex.codex-code-mode-host",
-        "cdhash": "d722dbc91aa6fd738ca6f169473afab5511ba61b",
-        "matches_prior_signing_team": true
-      },
-      {
-        "path": "bin/codex-exec-server",
-        "sha256": "0b2be7c98a248a1eb063223722b8098f30374b880e504a37da3fc0336305da3e",
-        "bytes": 78813568,
-        "strict_signature_verified": true,
-        "pinned_commit_embedded": true,
-        "signature_identifier": "box.acg.decodex.codex-exec-server",
-        "cdhash": "8dd0a9c46540680a0a8a4960dfc9133cc11e3652",
-        "matches_prior_signing_team": true
-      },
-      {
-        "path": "codex-path/rg",
-        "sha256": "d35feb2b02b8b24dae70c27d5b46223e9d91b4444c10d241f3e3673fa6bf0f5b",
-        "bytes": 3829552,
-        "strict_signature_verified": true,
-        "pinned_commit_embedded": false,
-        "signature_identifier": "box.acg.decodex.rg",
-        "cdhash": "6f2f7b138982a23c7bed96f5ad4a3ff95bbc7271",
-        "matches_prior_signing_team": true
-      }
-    ],
-    "launcher_sha256": "50ab38ba21d0d9f8346f32f41848382f15b556190f3c7a07e885a4fb73e379c8"
-  },
+  "artifact": "automations/upstream/qualification.json#artifact",
   "retained_native_consumers": "automations/upstream/qualification.json#retained_consumers",
   "component_cache_repair": "automations/upstream/qualification.json#component_cache_repair",
   "validation": "automations/upstream/qualification.json#decodex_validation",
   "current_delivery": {
-    "source_commit_references": [
-      "https://github.com/acg-box/decodex/commit/8d1f5867bdd95fe8400c0a0680924bb5b78cbe50"
-    ],
-    "status": "Use the native delivery record for the merge and install results."
+    "status": "The native delivery record identifies the merged change and local installation.",
+    "baseline": "https://github.com/acg-box/decodex/commit/a623cb0abfdad0df2157d37588f098d3194535eb"
   },
   "historical_evidence": {
-    "reference": "https://github.com/acg-box/decodex/blob/9d7e72d3f33d1d54ca5fa6ef94cde5793f248618/automations/upstream/retained-evidence.json",
+    "reference": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/retained-evidence.json",
     "limits": "Past evidence applies to its recorded source and artifact only."
   },
-  "prompt_revert": "automations/upstream/qualification.json#prompt_revert",
+  "prompt_revert": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#prompt_revert",
   "mcp_sharing": "automations/upstream/qualification.json#local_mcp_sharing",
-  "math_presentation": "automations/upstream/qualification.json#math_presentation",
-  "linked_worktree_hook_inventory": "automations/upstream/qualification.json#linked_worktree_hook_inventory",
+  "math_presentation": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#math_presentation",
+  "linked_worktree_hook_inventory": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#linked_worktree_hook_inventory",
   "direct_protocol_regressions": "automations/upstream/qualification.json#direct_protocol_regressions",
-  "code_mode_host": "automations/upstream/qualification.json#code_mode_host",
-  "goal_hooks": "automations/upstream/qualification.json#goal_hooks",
-  "prompt_routing": "automations/upstream/qualification.json#prompt_routing",
-  "adapter_regressions": "automations/upstream/qualification.json#adapter_regressions",
-  "protocol_tests": "automations/upstream/qualification.json#protocol_tests",
-  "source_builder_tests": "automations/upstream/qualification.json#source_builder_tests",
-  "delegated_task_previews": "automations/upstream/qualification.json#delegated_task_previews",
-  "manager_history_search": "automations/upstream/qualification.json#manager_history_search",
-  "diagnostic_self_tests": "automations/upstream/qualification.json#diagnostic_self_tests",
-  "progress_and_image_storage": "automations/upstream/qualification.json#progress_and_image_storage",
-  "consumer_audit": "automations/upstream/qualification.json#consumer_audit",
-  "answer_display": "automations/upstream/qualification.json#answer_display",
-  "session_file_modes": "automations/upstream/qualification.json#session_file_modes",
+  "code_mode_host": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#code_mode_host",
+  "goal_hooks": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#goal_hooks",
+  "prompt_routing": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#prompt_routing",
+  "adapter_regressions": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#adapter_regressions",
+  "protocol_tests": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#protocol_tests",
+  "delegated_task_previews": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#delegated_task_previews",
+  "manager_history_search": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#manager_history_search",
+  "diagnostic_self_tests": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#diagnostic_self_tests",
+  "progress_and_image_storage": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#progress_and_image_storage",
+  "consumer_audit": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#consumer_audit",
+  "answer_display": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#answer_display",
+  "session_file_modes": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#session_file_modes",
   "model_catalog": "automations/upstream/qualification.json#model_catalog",
-  "agent_tool_integration": "automations/upstream/qualification.json#agent_tool_integration"
+  "agent_tool_integration": "automations/upstream/qualification.json#agent_tool_integration",
+  "package_selection": "automations/upstream/qualification.json#selection"
 }
