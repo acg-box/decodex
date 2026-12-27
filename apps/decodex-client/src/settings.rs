@@ -24,7 +24,7 @@ pub(crate) use appearance::{
 pub(crate) use connections::{Source as ConversationSource, selected as selected_source};
 pub(crate) use cursor::composer_input;
 pub(crate) use recaps::{observe_recaps, record_recap};
-pub(crate) use shortcuts::{account_step, shortcut, shortcut_label};
+pub(crate) use shortcuts::{CYCLE_REASONING, CYCLE_SPEED, account_step, shortcut, shortcut_label};
 
 use std::future::Future;
 
