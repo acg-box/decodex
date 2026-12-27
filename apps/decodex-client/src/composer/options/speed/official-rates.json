@@ -1,0 +1,15 @@
+{
+  "pricing": "https://learn.chatgpt.com/docs/pricing.md",
+  "speed": "https://learn.chatgpt.com/docs/agent-configuration/speed.md",
+  "business_fast_until": "2027-01-01T00:00:00-08:00",
+  "eligible_credits_until": "2027-03-01T00:00:00-08:00",
+  "priority": [
+    { "models": ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol"], "included": 2, "credits": 2 },
+    { "models": ["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"], "included": 2.5, "credits": 2 }
+  ],
+  "ultrafast": [
+    { "models": ["gpt-6.2-astra", "gpt-6.2-sol"], "included": 6, "credits": 6, "eligible_credits": 3, "max_speed": 4.5 },
+    { "models": ["gpt-6-astra"], "included": 8, "credits": 6, "max_speed": 8 },
+    { "models": ["gpt-6.1-sol"], "included": 8, "credits": 6 }
+  ]
+}

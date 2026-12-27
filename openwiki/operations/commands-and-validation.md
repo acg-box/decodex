@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T13:05:02.640Z
+    at: 2026-12-27T18:05:04.257Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -207,7 +207,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-27T12:54:31.874Z" }
+generated: { by: "codex", at: "2026-12-27T18:05:04.257Z" }
 ---
 
 # Commands and validation
@@ -762,7 +762,7 @@ cargo +stable test -p decodex-publisher
 
 Run `cargo make lint` to apply Clippy fixes package by package and run strict `vstyle tune`. Run `cargo make fmt` to format files. Run `cargo make test` for repository tests. `cargo make check` also runs the Node audit, build, site type check and Rust compilation check before these three tasks. Review the diff before you commit. Use `cargo make check-deps` for a separate dependency review. Use the repository lockfiles and managed tools. A missing prerequisite does not authorize a toolchain change.
 
-The automation test task uses the managed Node version from `site/.nvmrc` and runs checkpoint behavior regressions before the existing portfolio tests. It checks contiguous publication, stale input, exact replay, explicit archival and read-only inspection. Use the [checkpoint publisher](codex-upstream-autopilot.md#publish-a-checkpoint) for native state changes. Automation-control changes need these affected checks, not a Codex build or app/provider suite.
+The automation test task uses the managed Node version from `site/.nvmrc` and runs checkpoint regressions before the portfolio and offline speed tests. It checks contiguous publication, stale input, exact replay, explicit archival and read-only inspection. Use the [checkpoint publisher](codex-upstream-autopilot.md#publish-a-checkpoint) for native state changes. Automation-control changes need these affected checks, not a Codex build or app/provider suite.
 
 ## Evidence boundaries
 
