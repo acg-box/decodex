@@ -6,10 +6,12 @@ tags: ["codex", "maintenance", "automation"]
 openwiki_generated: true
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T15:31:08.311Z
+    at: 2026-12-27T18:03:52.938Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
+  - id: openwiki-source-34dff7679c12da4095fcd773
+    resource: repo://apps/decodex-client/src/composer/options/speed/rates.rs
   - id: openwiki-source-db677a1a49d79aa582cd4f1f
     resource: repo://apps/decodex-client/src/settings/agents.rs
   - id: openwiki-source-0f5f4ec32e280e80bc22af49
@@ -20,6 +22,8 @@ sources:
     resource: repo://automations/decodex/scripts/config/tests/test_portfolio.py
   - id: openwiki-source-14193a66abfb7d3230f476bf
     resource: repo://automations/portfolio.toml
+  - id: openwiki-source-0a9590e6acc212b83e8607a0
+    resource: repo://automations/upstream/check_speed_rates.py
   - id: openwiki-source-99e1051d423378c9417d6a88
     resource: repo://automations/upstream/checkpoint.mts
   - id: openwiki-source-f7ecbc6c02d8c1b7873858d6
@@ -32,6 +36,8 @@ sources:
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
+  - id: openwiki-source-e2c01e3c61a4ce536ad5eee3
+    resource: repo://automations/upstream/test_check_speed_rates.py
   - id: openwiki-source-2b08587e9b26e203156110c8
     resource: repo://crates/decodex-codex/src/app_server_client/context_preferences.rs
   - id: openwiki-source-0d4c68456f2e50c6fc7ad5eb
@@ -68,7 +74,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-27T15:31:08.311Z" }
+generated: { by: "codex", at: "2026-12-27T18:03:52.938Z" }
 ---
 
 # Codex upstream maintenance
@@ -221,6 +227,8 @@ Use this same entrypoint for pending work, runtime and delivery observations. It
 Use the official OpenAI-signed Alpha for daily builds. This keeps the upstream signing identity, entitlements and version intact. The [component store](../architecture/runtime-architecture.md) verifies the pinned package. Decodex does not compile, re-sign or relabel Codex.
 
 On every run, check the [daily lock](../../codex-runtime.lock.json) against the [latest Stable](https://github.com/openai/codex/releases/latest), even if the source cursor is current. The checkpoint reports `catalog_baseline`. Native catalog requests use the numeric version without the Alpha suffix. `update_required` indicates a numeric gap. `unverified` means that the package version or Stable lookup could not be verified. A current number alone cannot prove the model choices match.
+
+Published rates can change without a CLI release. The same daily maintainer runs `python3 -B automations/upstream/check_speed_rates.py` even when the Alpha is unchanged. Review both sources in the [fallback table](../../apps/decodex-client/src/composer/options/speed/official-rates.json) for model and plan eligibility, credit terms and deadlines. Prefer verified native fields. Correct the affected entries, rerun the comparison and check `composer::options::speed`. Keep failed reads pending and record the result with the package evidence. A changed table reaches the client with the next build. See [model selection](../workflows/models-and-settings.md#unavailable-models-and-speed).
 
 Run `cargo +stable make pin-codex-daily` after updating the certified review record. This command writes a candidate to `target/codex-runtime.daily.lock.json`. It checks published packages independently of the source delta. A package can arrive after the source review. If the candidate is unchanged, retain the lock and keep missing changes pending. If selection fails, ignore any previous candidate file.
 

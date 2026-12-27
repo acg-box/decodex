@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T17:43:55.022Z
+    at: 2026-12-27T18:03:52.938Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -19,6 +19,10 @@ sources:
     resource: repo://apps/decodex-client/src/composer/options.rs
   - id: openwiki-source-11409cae9c696b7231e2d37e
     resource: repo://apps/decodex-client/src/composer/options/speed.rs
+  - id: openwiki-source-1dc8d05057ed8b09a0fc4666
+    resource: repo://apps/decodex-client/src/composer/options/speed/official-rates.json
+  - id: openwiki-source-34dff7679c12da4095fcd773
+    resource: repo://apps/decodex-client/src/composer/options/speed/rates.rs
   - id: openwiki-source-712aec84cbf36be653d4f0ee
     resource: repo://apps/decodex-client/src/composer/suggestions.rs
   - id: openwiki-source-b1483c83d4b69a58308453be
@@ -171,7 +175,7 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-generated: { by: "codex", at: "2026-12-27T17:43:55.022Z" }
+generated: { by: "codex", at: "2026-12-27T18:03:52.938Z" }
 ---
 
 # Model selection and settings ownership
@@ -341,7 +345,7 @@ In the composer, press **Option-R** to cycle through the visible reasoning level
 
 Read **Speed** and **Usage** together above the speed choices. Both compare the selected tier with Standard on the same model. Speed refers to token generation. Usage refers to the plan allowance. Keep multipliers off the choices and composer button to prevent confusion. When the credit rate differs, hover over Usage to check it. The default speed setting uses the same data.
 
-Use an explicit speed ratio from the selected tier description in `model/list`. The [Codex protocol](https://github.com/openai/codex/blob/ee870da581849471f939ae2f7ee3a6681c66bc34/codex-rs/app-server-protocol/src/protocol/v2/model.rs#L110-L114) supplies a description but no numeric speed field. For a documented [Ultrafast limit](https://learn.chatgpt.com/docs/agent-configuration/speed), keep the words **up to**. Read the [usage multipliers](https://learn.chatgpt.com/docs/pricing#speed-multipliers) separately. Check the catalog account's plan and the end dates of temporary offers. Omit a value if the available data cannot establish it.
+Use an explicit speed ratio from the selected tier description in `model/list`. The [Codex protocol](https://github.com/openai/codex/blob/ee870da581849471f939ae2f7ee3a6681c66bc34/codex-rs/app-server-protocol/src/protocol/v2/model.rs#L110-L114) supplies a description but no numeric speed field. For a documented [Ultrafast limit](https://learn.chatgpt.com/docs/agent-configuration/speed), keep the words **up to**. Read the [usage multipliers](https://learn.chatgpt.com/docs/pricing#speed-multipliers) separately. Check the catalog account's plan and the end dates of temporary offers. Keep the native qualifier when a description gives a limit. Use the [bundled table](../../apps/decodex-client/src/composer/options/speed/official-rates.json) only for missing values. An unrecognized numeric description suppresses the fallback speed because it might contradict the published limit. Omit a value if the available data cannot establish it. The [upstream maintainer](../operations/codex-upstream-autopilot.md#qualify-the-daily-alpha) checks these entries outside the client.
 
 An unsupported speed uses the selected model's advertised default service tier, or Standard when no usable tier default is reported. A supported saved speed stays selected. The next message writes the replacement as both the thread preference and the per-turn speed. The desktop keeps that replacement after acceptance so an older observation cannot restore the removed speed. A missing catalog does not justify replacement.
 
