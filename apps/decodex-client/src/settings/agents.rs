@@ -86,16 +86,16 @@ pub(super) fn panel(client: Client) -> View {
 	let source = super::connections::source(client);
 	column()
 		.child(group(
-			"New conversations",
+			"Conversations",
 			view()
 				.child(row(
-					"Permissions",
-					"Choose what Codex can do without asking you.",
+					"Default permissions",
+					"Choose what Codex can do without asking in new chats.",
 					permission_picker(),
 				))
-				.child(speed(client)),
+				.child(speed(client))
+				.child(super::reasoning::preferences(client)),
 		))
-		.child(group("Reasoning slider", super::reasoning::preferences(client)))
 		.child(group(
 			"Assistant",
 			dynamic(move || {
