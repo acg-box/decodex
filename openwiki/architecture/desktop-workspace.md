@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T18:38:06.250Z
+    at: 2026-12-28T18:44:37.965Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -199,7 +199,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-generated: { by: "codex", at: "2026-12-28T18:38:06.250Z" }
+generated: { by: "codex", at: "2026-12-28T18:44:37.965Z" }
 ---
 
 # Desktop workspace and native glass
@@ -220,7 +220,7 @@ Press Command-B to open the right sidebar. In a chat, **Overview** shows work th
 
 Open the **Overview** title menu for **All tasks**, **Task map** or **Project tasks** when you have a project. You can also use **View → All tasks** or Command-K. Select a task in the list to inspect it in the open sidebar. If the sidebar is closed, the same action opens the full record. A preview lets you check a result without leaving chat. Open the record for its full evidence or history. If only one comparison is due, its form opens directly. Select **Show original evidence** to check the earlier finding.
 
-In Assistant and a new chat outside a project, **Chat activity** includes up to three recent unread chats after the active items. Open a chat directly from the row. The client uses the existing Codex read state and keeps questions in **Needs you**. Use the chat title for a provisional agent so the notification and the chat list identify the same conversation. Keep a collaborator’s chosen name. **Replied** requires a completed turn with a reply in the recent delivery records. The same records identify a failure or interruption. If no result is available, **Unread** describes only the Codex read state. In the expanded chat list, **Reply** or **Review** replaces the time when input is pending.
+In Assistant and a new chat outside a project, **Chat activity** includes up to three recent unread chats after the active items. Open a chat directly from the row. The client uses the existing Codex read state and keeps questions in **Needs you**. Omit a chat from **Active chats** while its question is visible, even when the agent can continue working. Use the chat title for a provisional agent so the notification and the chat list identify the same conversation. Keep a collaborator’s chosen name. **Replied** requires a completed turn with a reply in the recent delivery records. The same records identify a failure or interruption. If no result is available, **Unread** describes only the Codex read state. In the expanded chat list, **Reply** or **Review** replaces the time when input is pending.
 
 In Assistant, the overview covers the local user’s tasks. In a project, it follows the project. A child conversation uses its manager or parent to find the scope. Other chats use their owner. Changing the project filter in the task list resets the selection and page. The user’s global view grants no extra access to the Assistant.
 

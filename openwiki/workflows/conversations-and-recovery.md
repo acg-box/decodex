@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T18:36:08.997Z
+    at: 2026-12-28T18:44:37.965Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -261,6 +261,8 @@ sources:
     resource: repo://database/src/agent_task_references.rs
   - id: openwiki-source-82bb214209944301d2efacfb
     resource: repo://database/src/agent_titles.rs
+  - id: openwiki-source-3180274108b0da8720118132
+    resource: repo://database/src/agent_titles/tests.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
   - id: openwiki-source-dd880acfb699314e78cc9985
@@ -275,7 +277,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-28T18:36:08.997Z" }
+generated: { by: "codex", at: "2026-12-28T18:44:37.965Z" }
 ---
 
 # Conversation input, history and recovery
@@ -515,7 +517,9 @@ For a file move, approval and activity details show **Move destination** once. I
 
 Titles are automatic and require no extra action. After the first eligible completed user exchange, the service summarizes the goal in a short title in the user's language. A generated title has at most 36 characters. The title request asks for the subject and omits temporary states such as pending review. This keeps the name useful when the user confirms a version. The sidebar, conversation browser and Side chat tabs read the same native topic. Agent identity and Work titles do not change.
 
-After seven more completed user exchanges, the service reviews the recent focus against the current title. Details, progress updates and brief tangents keep that title. A sustained change of focus can replace it. Opening saved history and snapshot refresh do not start inference. Existing conversations wait for an eligible completion; this is not a bulk history rename.
+When you replace a message and send it, the next successful reply triggers a fresh automatic title from the remaining conversation. This prevents a removed date or name from guiding the new title. A manual title stays in place.
+
+For ordinary follow-ups, the service reviews the recent focus against the current title after seven more completed user exchanges. Details, progress updates and brief tangents keep that title. A sustained change of focus can replace it. Opening saved history and snapshot refresh do not start inference. Existing conversations wait for an eligible completion; this is not a bulk history rename.
 
 The service uses the current account and provider. It selects GPT-5.6-Luna at low effort only if that choice appears in the live OpenAI catalog; otherwise it uses the source model. The bounded prompt contains recent public user and final assistant messages, excluding native tool and reasoning frames. It runs through the isolated ephemeral structured adapter shared with Recap. Native connection-owned routes keep temporary events private, then interrupt or detach the exact temporary turn as required. Private inference does not invalidate foreground questions or reviews. Source history, draft and normal input remain separate.
 

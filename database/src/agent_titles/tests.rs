@@ -121,3 +121,45 @@ async fn titles_survive_restart_without_renaming_agents_waking_work_or_consuming
 			.unwrap()
 	);
 }
+
+#[tokio::test]
+async fn a_delivered_replacement_invalidates_only_the_previous_title_review() {
+	let dir = tempfile::tempdir().unwrap();
+	let store = tests::bound_agent_store(&dir.path().join("dates.sqlite3")).await;
+	let review = |turn| store.agent_title_review("work".into(), "thread".into(), turn);
+	let first = review(completed(&store, 1).await).await.unwrap().unwrap();
+	assert!(!first.history_replaced);
+	let mut state = AgentConversationTitle {
+		name: Some("Thursday".into()),
+		automatic: true,
+		generated: true,
+		reviewed_through: first.completed_event,
+	};
+	assert!(
+		store
+			.observe_agent_title("work".into(), "thread".into(), None, state.clone(), false)
+			.await
+			.unwrap()
+	);
+	let edit = completed(&store, 2).await;
+	store.run(|c| {
+		c.execute("UPDATE agent_inbox_events SET payload=json_object('options',json_object('canonicalInput',json_object('threadId','thread'))) WHERE source_event_id='user-2'",[]).unwrap();
+		Ok(())
+	}).await.unwrap();
+	let changed = review(edit).await.unwrap().unwrap();
+	assert!(changed.history_replaced);
+	assert_eq!(changed.new_exchanges, 1);
+	let next = completed(&store, 3).await;
+	assert!(review(next.clone()).await.unwrap().unwrap().history_replaced);
+	state.reviewed_through = changed.completed_event;
+	state.name = Some("Friday".into());
+	assert!(
+		store
+			.observe_agent_title("work".into(), "thread".into(), None, state, false)
+			.await
+			.unwrap()
+	);
+	let after = review(next).await.unwrap().unwrap();
+	assert!(!after.history_replaced);
+	assert_eq!(after.new_exchanges, 1);
+}

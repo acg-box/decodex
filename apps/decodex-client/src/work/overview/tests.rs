@@ -67,6 +67,18 @@ fn work_activity_uses_current_dispatch_and_scope_instead_of_the_last_assignment(
 	assert!(rows.iter().any(|r| r.title == "guide" && r.status == "Running"));
 	assert!(rows.iter().any(|r| r.title == "room" && r.status == "Starting"));
 	assert_eq!(tasks::active_chats(&data, &WorkScope::All, &[]).len(), 3);
+	let question = crate::attention::Prompt {
+		chat: "guide".into(),
+		scope: scope.clone(),
+		project: Some("Trip".into()),
+		title: "Guide".into(),
+		kind: crate::attention::Request::Question,
+		key: "Choose a date".into(),
+		live: true,
+	};
+	let rows = tasks::active_chats(&data, &scope, &[question]);
+	assert_eq!(rows.len(), 1);
+	assert_eq!(rows[0].id, "room");
 	data.connection_initializing = true;
 	assert!(tasks::active_chats(&data, &scope, &[]).is_empty());
 }

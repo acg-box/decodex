@@ -19,6 +19,8 @@ pub struct AgentTitleReview {
 	pub state: Option<AgentConversationTitle>,
 	pub completed_event: i64,
 	pub new_exchanges: i64,
+	/// A delivered edit replaced history used by the last automatic title.
+	pub history_replaced: bool,
 }
 
 impl SqliteStore {
@@ -42,9 +44,21 @@ impl SqliteStore {
 			let Some(completed_event)=terminal else { return Ok(None); };
 			let state=latest(connection,&work,&thread)?.map(|(_,state)|state);
 			let through=state.as_ref().map_or(0,|s|s.reviewed_through);
-			let new_exchanges=connection.query_row("SELECT count(*) FROM agent_inbox_events e WHERE e.work_item_id=?1 AND e.event_kind='agent_turn_completed' AND e.id>?3 AND e.id<=?4 AND json_extract(e.payload,'$.terminal.threadId')=?2 AND json_extract(e.payload,'$.terminal.turn.status')='completed' AND EXISTS(SELECT 1 FROM agent_inbox_events u WHERE u.work_item_id=?1 AND u.event_kind IN ('user_message','async_question_answer') AND u.delivery_work_item_id=?1 AND u.delivered_turn_id=json_extract(e.payload,'$.terminal.turn.id'))",rusqlite::params![work,thread,through,completed_event],|r|r.get(0)).map_err(error::sqlite_error)?;
+			let (new_exchanges, history_replaced) = connection.query_row(
+				"SELECT count(*), coalesce(max(edited), 0) FROM (
+					SELECT e.id, max(coalesce(json_extract(u.payload,'$.options.canonicalInput.threadId')=?2,0)) AS edited
+					FROM agent_inbox_events e JOIN agent_inbox_events u
+					  ON u.work_item_id=e.work_item_id AND u.delivery_work_item_id=e.work_item_id
+					  AND u.delivered_turn_id=json_extract(e.payload,'$.terminal.turn.id')
+					  AND u.event_kind IN ('user_message','async_question_answer')
+					WHERE e.work_item_id=?1 AND e.event_kind='agent_turn_completed'
+					  AND e.id>?3 AND e.id<=?4 AND json_extract(e.payload,'$.terminal.threadId')=?2
+					  AND json_extract(e.payload,'$.terminal.turn.status')='completed'
+					GROUP BY e.id
+				)", rusqlite::params![work,thread,through,completed_event], |r| Ok((r.get(0)?,r.get(1)?))
+			).map_err(error::sqlite_error)?;
 
-			Ok(Some(AgentTitleReview {state,completed_event,new_exchanges}))
+			Ok(Some(AgentTitleReview {state,completed_event,new_exchanges,history_replaced}))
 		}).await
 	}
 

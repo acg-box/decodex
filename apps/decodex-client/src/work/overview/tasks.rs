@@ -329,9 +329,7 @@ pub(in crate::work) fn active_chats(
 	// roster unconditionally, as the conversation inspector does.
 	let mut rows = tasks(snapshot, "", scope, &[]);
 	rows.retain_mut(|row| {
-		if row.group != Group::Active
-			|| prompts.iter().any(|p| p.chat == row.id && !p.kind.optional())
-		{
+		if row.group != Group::Active || prompts.iter().any(|p| p.chat == row.id) {
 			return false;
 		}
 		let Some(chat) = snapshot.work_items.iter().find(|w| w.id == row.id) else {
