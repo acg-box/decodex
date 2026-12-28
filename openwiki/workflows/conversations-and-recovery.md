@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T07:29:16.868Z
+    at: 2026-12-28T08:40:18.401Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -69,6 +69,8 @@ sources:
     resource: repo://apps/decodex-client/src/sidebar/receipts.rs
   - id: openwiki-source-388832889562de53e30a3c5e
     resource: repo://apps/decodex-client/src/sidebar/search.rs
+  - id: openwiki-source-a4b7524ecc57db986532a03a
+    resource: repo://apps/decodex-client/src/sidebar/search/messages.rs
   - id: openwiki-source-35e85a1805673e76fe8570af
     resource: repo://apps/decodex-client/src/tabs.rs
   - id: openwiki-source-13f56920aebe772809cff1b1
@@ -267,7 +269,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
+generated: { by: "codex", at: "2026-12-28T08:40:18.401Z" }
 ---
 
 # Conversation input, history and recovery
@@ -294,7 +296,7 @@ Work Results and command receipts are separate from the conversation's latest re
 
 In the expanded sidebar, look below the conversation title for the current assignment. In Command-K, search by title, assignment or project. Matches of different types appear in separate groups. A link to an archived conversation previews only the matching ID. **Open read-only** keeps the chat archived. **Unarchive and open** restores it before opening it. If the linked chat is unavailable, other chats stay closed. Combine a status with a topic to narrow the list. A match that depends on status includes it in the preview. Open the **Agents** Dock (Command-J) to inspect a participant. Press Command-B to open **Overview**. Select a waiting task to check its prerequisites and latest available reply.
 
-To continue a discussion in the same chat, open **Chat outline** and select a question. Check the highlighted question. When **Quote reply** is available, use it to add the answer to the composer. You can edit the draft before you send it. To start a separate conversation, use [Ask in side chat](#ask-about-a-passage-in-a-side-chat).
+To ask about part of a reply, select the words and choose **Quote**. The selected passage goes into the current draft and you can type the follow-up below it. No message is sent yet. For a complete answer, select its question in **Chat outline** and use **Quote reply** when available. To start a separate conversation, use [Ask in side chat](#ask-about-a-passage-in-a-side-chat).
 
 For local assignments, Decodex uses the latest confirmed delivery to the current conversation. It skips unconfirmed sends. A later ordinary user prompt clears the earlier assignment from the preview. Peer requests require a matching delivery and current instruction. Native Subagents can show their first native input. A Codex thread preview can therefore differ from the most recent local task.
 
@@ -405,7 +407,7 @@ Archived Side chats can show **From** and the source name when available. Select
 
 ## Open Side chats in tabs
 
-The conversation header groups the source and its Side chats in one tab strip. A top-level source tab reads **Main**, or **Assistant** for the personal Assistant. A delegated task identifies the recipient by name and by the agent number when available. If the task has no tab strip, its name stays in the conversation header. Use **+ Side chat** beside the tabs or press Option-Command-S to open a temporary Side chat from the source's current native context. Decodex opens it without a second confirmation or a message send.
+When the source is the only visible chat, the header shows its title. Open a Side chat to see tabs for both conversations. A top-level source tab reads **Main**, or **Assistant** for the personal Assistant. A delegated task identifies the recipient by name and by the agent number when available. If the task has no tab strip, its name stays in the conversation header. Use **New temporary side chat** in the header or press Option-Command-S to open a temporary Side chat from the current native context. Decodex opens it without a second confirmation or a message send.
 
 Side chats use their native conversation titles when available. Otherwise they use numbered names such as **Side chat 1** and **Side chat 2**. Active Side chats use the same name on the tab and in the source's **Conversation settings**. Archiving a Side chat preserves its name in **Archived**. For each source, saved chats count in creation order, including archived chats. Temporary Side chats get numbers after the saved ones. Discarding a temporary Side chat leaves saved numbers unchanged.
 
@@ -415,7 +417,7 @@ Use the header's **Side chats** menu to **Open** an active tab or **Reopen** a h
 
 ## Reference another conversation
 
-In the composer, open **+** and choose **Reference Conversation…**. Search for the conversation and select it to add a reference to the current draft. The draft stays in the current conversation. You can remove the reference before you send the message.
+In a new or existing chat, open **+** and choose **Reference chat…**. Search for a title. Check the project or chat type and age when two titles match. Select the chat to add it to the draft. Keep typing, add a file or remove the reference before you send. The option appears only when an eligible source and recipient are available.
 
 A manager can read the selected conversation after Codex confirms delivery of your message. A draft or a pending delivery gives no access. The reference covers that conversation only. It does not give the manager access to other tasks in the same team or to a replacement conversation.
 
@@ -460,6 +462,8 @@ If the complete read fails, the panel can offer a **loaded excerpt**. This inclu
 Codex determines which replies can appear. The same decision applies to exported replies, child replies, Work previews and evidence, question recovery and optional memory imports. A withheld reply cannot supply the text of a result. A reasoning item can contribute its public summary. See [Native answer display](../testing/upstream-acceptance-boundaries.md#native-answer-display).
 
 ### Find conversation text
+
+To find a chat by its contents, press Command-K, type a phrase and select **Search chat messages**. Select a match to open the conversation at that message. Search covers visible saved chats, including chats in projects. For an archived chat, use **Archived**. See the [desktop search limits](../architecture/desktop-workspace.md).
 
 Press Command-F in the conversation or open Find in its header. Enter text and use **Previous match** and **Next match**. The options include **Match case** and **Whole words**. Escape closes Find. Its input stays separate from the draft.
 

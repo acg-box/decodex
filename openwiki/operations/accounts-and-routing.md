@@ -5,7 +5,7 @@ description: "Service-owned account routing, usage credits, quota recovery, and 
 tags: [decodex, accounts, operations, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T07:29:16.868Z
+    at: 2026-12-28T08:40:18.401Z
 sources:
   - id: openwiki-source-96374b161003fb4874b09534
     resource: repo://apps/decodex-cli/src/account.rs

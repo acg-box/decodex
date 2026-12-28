@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:8f5a3334b2f096ad206fb4f69df9936c0cd7614cbe13afce1aec52c55e390e04",
+  "pageVersion": "sha256:4391496bb0d97019d11979c4080b436b42d21afa1197e10cb486bc56ecbef067",
   "claims": [
     {
       "id": "claim_f0c37462522f4442acd94d53819ef75c",
@@ -516,7 +516,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:dbda3ef0ffe0747c1ea017c347ea9e88fde6a515c04be726fbc80288d2ee5064"
+          "version": "repo-file-v1:sha256:3d6f2f58006b677a4cfd6a27b03c673fef6460b627c948d80f308b4d4c45c377"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/assistant.rs",
@@ -591,7 +591,7 @@
       "statement": "The composer measures the current labels and optional lightning symbol. The trailing edge adjusts to the content while the model and effort retain their starting positions.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L1197-L1311",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L1224-L1338",
           "version": "repo-lines-v1:sha256:fa21552c9370e9f58fd945347cdb201be64f46d2ff01604ebe4d2c73a1a68aae:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI2MmExMjJjYzMzMGVkMWM2OTdkN2E0OTdjNTZiMmY5OWNkZWY2MDM4Njk2OTIxNWU3MTMzZDJlOGIzODE2NmNlIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJiNjQ0MzgyNzA3OTljZWMyN2YwMDdkMWRiYWNmYzIwNWI3YTJlYzIyYzI1NGQxMjQ3NmQzOWEzODU5YjVmNmQ4IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIzN2FlYWUzNmY3MTVjN2RjNWRhN2I3YTI4YWUzNjJhZDIwZGFjODc1Yzg2MDEzZmZlNTRjNzBhMWYxZTM0NjRhIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIzMDNkODk4NDJhZjIwNjc4MTE5MDViZDEzZTI5OWU3YjEyMWJiNTJjNDNjMTBhMDg2MjVkOTRiNjY2ZTc5YTdhIn0"
         },
         {
@@ -905,12 +905,12 @@
       "statement": "The composer and Agent messages add an editable, conditional speed request to the draft. If the native spawn tool cannot select the tier, the instruction leaves it out so the Subagent can inherit the current speed.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L483-L500",
-          "version": "repo-lines-v1:sha256:423c4f9f47f1931396bb15183136728db12cf0458cbf1ecd7eeee50412e6450c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJkZDk2NTdiOWM5MWJmY2M4ZWQxYWNkZWI2ZDg5NzgyMjY0ZmMwMWY4YWI4ZWZhZmMxODhiMGZmODk1N2ViNTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhNzM0OTJkODk0NmIxZDBmOWQ5YzA0YjcwNGE5MjBmMjRmODllZjdjN2Y3MzExYTg1OTlkMTBjN2Y2MzU4ZDAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyOTY0MDc5YzNjNWM4MTUyMGVmMzNhMmI5ZDJlMTVhMWI4NGQ3MjgwZGI4NTkwZGNkNjU3NDdlM2UwMTJhNDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkxN2Y4ZTNkNDk1OTBjMWQzMTAwNzAxMTQzYzExYTkyYmFlOTE1OTg1ZGRiM2JjOTFmZmNjZWE3YTY2NzE5NmMifQ"
+          "resource": "repo://apps/decodex-client/src/composer.rs#L489-L519",
+          "version": "repo-lines-v1:sha256:e6a9c582e0a6608981a5d114ac9d0db4b190e1e7a7ee75154e90f1c2539855b8:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJkZDk2NTdiOWM5MWJmY2M4ZWQxYWNkZWI2ZDg5NzgyMjY0ZmMwMWY4YWI4ZWZhZmMxODhiMGZmODk1N2ViNTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhNzM0OTJkODk0NmIxZDBmOWQ5YzA0YjcwNGE5MjBmMjRmODllZjdjN2Y3MzExYTg1OTlkMTBjN2Y2MzU4ZDAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyOTY0MDc5YzNjNWM4MTUyMGVmMzNhMmI5ZDJlMTVhMWI4NGQ3MjgwZGI4NTkwZGNkNjU3NDdlM2UwMTJhNDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAzN2YzYjZjMjlmMDljZjdjZDcwMDk2Y2Q0MWY3YmFlMjc2OWMwNDIzMjgxNDA4NDY3OTY4ZDJjYzdkODQ4YmYifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L552-L561",
-          "version": "repo-lines-v1:sha256:71ea8bc153b8ff6451e5efa4896222399fe364c4eae99d0a56df7a56ef3b3c50:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhMWYxMGJhNDI5MmYyM2YwZWEzMTk5MTdkOGNkODJmYmUwZjc2YWI5YWVmNmQ3YTY0ZDc1YzJlMjRiOTU0MzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIyMmU4ZDNkNzYxZjMxZWQ3YWI2YTI0YjRlMGMzODJmZGFmNzYwYzRhMDgyYjJiMjU3YTE4MDFhZjIzNzlhMjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI5YzE2YzljZDliOGQ4NGYxNDZlMmRjMDUzZmE3YTQxMTJmYjgxY2FmODUxNzI5MzQwYzQyNGU3MzMwOGU5OGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg4MTFmZTgyZjFlYmQ0YWYwMDBmODQ3NDRmY2NkYTc2OGUzNmM5MzIxMWE1NWRhODM0NjdmYWNmM2VlMzg2MTAifQ"
+          "resource": "repo://apps/decodex-client/src/composer.rs#L584-L593",
+          "version": "repo-lines-v1:sha256:71ea8bc153b8ff6451e5efa4896222399fe364c4eae99d0a56df7a56ef3b3c50:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhMWYxMGJhNDI5MmYyM2YwZWEzMTk5MTdkOGNkODJmYmUwZjc2YWI5YWVmNmQ3YTY0ZDc1YzJlMjRiOTU0MzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIyMmU4ZDNkNzYxZjMxZWQ3YWI2YTI0YjRlMGMzODJmZGFmNzYwYzRhMDgyYjJiMjU3YTE4MDFhZjIzNzlhMjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImExOTdmZTg5MzljOTM4Nzk3MzJhYzM2NWIwN2MyZWEzOGQwZTdjMzQ5MDViODE3ZDY1ODU3ZDRmODIyMzhkODAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM3MjIyYTUxNmI1OWE4ZDZlOWIyMjJjYjk5MjA4YjU5MzIxY2IyMmFjNTllNWI4NTBkMjhlNjk3NWZlNDRjNmUifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/composer/options.rs#L1659-L1707",
@@ -967,7 +967,7 @@
       "statement": "Decodex skill guidance for a managed task prioritizes a named image destination and requires verification before reporting a saved path.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-runtime/src/agent.rs#L2808-L2824",
+          "resource": "repo://crates/decodex-runtime/src/agent.rs#L2809-L2825",
           "version": "repo-lines-v1:sha256:145331bbdd5a0b8de61d7f44a59a8c77de3560617129e7a8971442cefbcea0fc:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI1M2FjNDNkNDUxZjYyZWQzMTVhN2UyY2NlOTJhYWEwNWVkM2Q4MzZlMDM3NWRiNjA3ZTUwMGMzNWYzYjM1NGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUwZTZhNWUwZWNlNjg2YmIzOTRlOTFlNDM0YzNhZDE1NDRkMTgwMTBlYTIzYjE5ZTY2OTUzYmYwOWRmZWZmNzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdhYzJiMjc0NGE1OGVlZDkxMGI1NDJhNzQyNjEyMjhlMzFmNWUwODBkNTcyYmJhMjQxZGIwNDNlNDNkNTllYTMifQ"
         },
         {
@@ -981,12 +981,12 @@
       "statement": "The Shortcuts page distinguishes editable application bindings from the read-only macOS list. It lists send, newline, tab and selection commands for the composer.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L728-L772",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L755-L799",
           "version": "repo-lines-v1:sha256:6e324fe487782ab71e28309f670ce60f75fb7de021bd3895ffc8c0c5121ac2d6:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEzMmY5ZTMwNjZlMGQyZTBhODlhZDNkYzM5ZmZkMjU0ZDRjNjNkMTFiOWNlYjMwMGU1NGNhNjQ2ZGQ2YTY4NWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdjYmRhZDNmMDg0Nzk3NTllYWQ4ODI0MzhiOWU2NjVkMjU1OTZlNDBiNGNmNTFlYmJiMGRhNGZmNWM1YzBlYTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMyNWY2NWNlZTFmYjg0MjZlYTg3MjkxYzIxNmQwYjg2MDRiOWY2Mjc3OTdiZjQzMjE5YTJjZDUxNDY5YmQ2ZDMifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L831-L889",
-          "version": "repo-lines-v1:sha256:cb75d15ea88253e0c310f72876a5f99d748b079ed2348d0d9c06b508f32089ad:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc2YTljZjczMGI4NDIyNTEwZDJjNDYxMjI1OGI4MTFjM2FlY2Q1ZDc5ZWYwNTlhYzYxNWE5N2JhYWVhNGIwMDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMzMmFjZjFlNjkwODhjZjc1MTA4Zjc1MmMwNmZkMDM4MGM4MWNhN2MxMzc4Y2QxZDUxYzdiZjA2MWNiZDhlNGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYxMzI4ODYxYTcwZWYxMTZmNDRkNmU0NTViZGM0YmYxZjhjYTgxNmIyZGZkYTUxOWU0ZDRkMTU4MzZhMjIzY2EifQ"
+          "resource": "repo://apps/decodex-client/src/composer.rs#L858-L916",
+          "version": "repo-lines-v1:sha256:2a16d9735a7b6cdea0222da4747fe0f398594bc7e32e389efd8ab56e918c0446:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc2YTljZjczMGI4NDIyNTEwZDJjNDYxMjI1OGI4MTFjM2FlY2Q1ZDc5ZWYwNTlhYzYxNWE5N2JhYWVhNGIwMDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMzMmFjZjFlNjkwODhjZjc1MTA4Zjc1MmMwNmZkMDM4MGM4MWNhN2MxMzc4Y2QxZDUxYzdiZjA2MWNiZDhlNGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYxMzI4ODYxYTcwZWYxMTZmNDRkNmU0NTViZGM0YmYxZjhjYTgxNmIyZGZkYTUxOWU0ZDRkMTU4MzZhMjIzY2EifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/settings/shortcuts.rs#L237-L277",
@@ -1155,7 +1155,7 @@
       "statement": "The model menu shows available speeds and hides the speed control when no alternative exists. The composer uses one bolt for Fast and two overlapping bolts for Ultrafast in the theme accent color. Both icons have the same leading inset to keep the gap after the reasoning label constant. Only the menu header shows visible multipliers.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L337-L342",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L332-L337",
           "version": "repo-lines-v1:sha256:2867b0551d14b317a8e22cd321ca9ab06b902828e63251dc7c7f1ef63cead823:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDAyZWY0MTFjOTZlODlkMDVmMzE1ZDNhN2Y0NmJmZTFlOGQ1NTM2YzFkNTc3YjdiNmYxNjZkNGExMGMzMGJjYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYWVmNzZmOTJlOTZjMDUxZjhiMDdjYjI3NWI5ZWE2MzMwZTAxYzJjNDJjODE1YjhkMjNhODNhZDQ2MTE4YzE1OSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjI5NjQwNzljM2M1YzgxNTIwZWYzM2EyYjlkMmUxNWExYjg0ZDcyODBkYjg1OTBkY2Q2NTc0N2UzZTAxMmE0MCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMmYzZjBjYWEwN2Y0ZTQ2NGMwMWExZDNmZmE5YjVjZTMzMjI0MzExYjM5NmU1YzIxNGUwOTc0NDE5ZmFiODFhMSJ9"
         },
         {
@@ -1441,6 +1441,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-28T07:29:16.868Z"
+    "at": "2026-12-28T08:40:18.401Z"
   }
 }

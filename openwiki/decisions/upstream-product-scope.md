@@ -5,7 +5,7 @@ description: "Current native integration, account and conversation scope, with e
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T07:29:16.868Z
+    at: 2026-12-28T08:40:18.401Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -165,7 +165,7 @@ sources:
     resource: repo://database/src/agent.rs
   - id: openwiki-source-7c1fe4a0f054521cb1d94e08
     resource: repo://database/src/agent/collaboration.rs
-generated: { by: "codex", at: "2026-12-27T15:31:08.311Z" }
+generated: { by: "codex", at: "2026-12-28T08:40:18.401Z" }
 ---
 
 # Product scope and native ownership
@@ -212,7 +212,7 @@ Decodex omits recognized credentials from previews and excludes the new excerpts
 
 In the earlier six-item review, items 1–3 are delivered through the selected read-only views above. The user selected **item 4, persistent attached branches**. An explicit completed-turn branch uses native attachment, retains the exact source relationship and can be reopened from the Side chats menu. Creation sends no input and copies no native Goal. The child-visible history starts empty, while native inference retains the reviewed parent context. Source turn IDs preserve boundary provenance. Native attachment requires paginated source history; the public branch flow already checks this. It adds no automatic follow-up, scheduling, result merge or deletion policy. The retained `retained_attached_forks` evidence identifies its regressions and qualification limits.
 
-The source and open Side chats share a tab strip. **+ Side chat** starts a temporary Side chat without sending a message. Switching tabs preserves drafts and reading positions. **Hide tab** preserves a saved branch for **Side chats > Reopen**. **Discard temporary Side chat** removes the temporary branch.
+A single conversation shows its title. **New temporary side chat** opens a separate draft without sending a message. The source and open Side chats then share a tab strip. Switching tabs preserves drafts and reading positions. **Hide tab** preserves a saved branch for **Side chats > Reopen**. **Discard temporary Side chat** removes the temporary branch.
 
 Conversation topics are automatic. The service summarizes the first completed user exchange and checks for a sustained topic change after seven more exchanges. Side chat tabs use the topic. The personal Assistant tab reads **Assistant**. Other top-level source tabs read **Main**. A delegated task shows the recipient name and, when assigned, the agent number. A task without side chats uses the same space for its title. This policy reuses isolated native structured requests and native naming. It does not rename the Agent, add a title-generation turn to the source, or change the deferred general exploration of `thread/sample`. See [automatic titles](../workflows/conversations-and-recovery.md#automatic-conversation-titles).
 

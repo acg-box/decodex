@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T07:29:16.868Z
+    at: 2026-12-28T08:40:18.401Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -75,6 +75,8 @@ sources:
     resource: repo://apps/decodex-client/src/sidebar/rail.rs
   - id: openwiki-source-388832889562de53e30a3c5e
     resource: repo://apps/decodex-client/src/sidebar/search.rs
+  - id: openwiki-source-a4b7524ecc57db986532a03a
+    resource: repo://apps/decodex-client/src/sidebar/search/messages.rs
   - id: openwiki-source-802da11858733f8575cc8ecf
     resource: repo://apps/decodex-client/src/startup.rs
   - id: openwiki-source-35e85a1805673e76fe8570af
@@ -191,7 +193,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
+generated: { by: "codex", at: "2026-12-28T08:40:18.401Z" }
 ---
 
 # Desktop workspace and native glass
@@ -200,7 +202,9 @@ The macOS client uses the Rust NSH API and its AppKit backend. One application o
 
 ## Information hierarchy
 
-Start a request in a chat or in **Assistant**. Search, Assistant and Automations stay above the scrolling directory. Pinned, Projects and Chats share that directory. Codex conversations and Archived stay below it. Conversation tabs belong to the selected chat.
+Start a request in a chat or in **Assistant**. New chat, Search and commands, Assistant and Automations stay above the scrolling directory. Pinned, Projects and Chats share that directory. Codex conversations and Archived stay below it. A single conversation shows its title. Side chats add tabs when you open them.
+
+Use Command-K to search titles and commands. Select **Search chat messages** to look for words in the saved messages of available chats. This extra step keeps typing local and limits each search to the selected workspace. The client checks up to 24 conversations at a time with at most four native reads in flight. It shows one match per chat. Open the match to read it in context. Search older chats or retry incomplete reads as needed.
 
 Press Command-B to open the right sidebar. In a chat, **Overview** shows work that needs your attention, agent activity, cited files and a **Chat outline** when available. Select a file to inspect its actions. The reader opens the file only when you request it. Select an outline entry to jump to that exchange. The highlighted question determines which reply you can quote or save. The arrows change the outline page without moving the conversation.
 
