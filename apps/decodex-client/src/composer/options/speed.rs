@@ -5,10 +5,6 @@ use super::{Client, selected_model};
 use decodex_protocol::ServiceTier;
 use rates::{Rate, usage};
 
-fn plan_type(client: Client) -> Option<String> {
-	client.composer.options.catalog.get().account.as_ref().and_then(crate::accounts::plan_type)
-}
-
 // Parse only an explicit speed clause. A usage ratio is never a speed estimate.
 fn advertised_speed(description: &str) -> Option<String> {
 	let clause = description.split(',').next()?.trim();
@@ -67,19 +63,13 @@ fn details(client: Client, tier: &ServiceTier) -> Details {
 	let entry = model.service_tiers.iter().find(|entry| entry.id == *tier);
 	let description = entry.map_or("", |entry| entry.description.as_str());
 	let published = entry.and_then(|entry| entry.published.as_ref());
-	let plan = plan_type(client);
 	Details {
 		speed: generation(
 			tier.as_str(),
 			description,
 			published.and_then(|p| p.max_speed.as_deref()),
 		),
-		rate: usage(
-			tier.as_str(),
-			published,
-			plan.as_deref(),
-			time::OffsetDateTime::now_utc().unix_timestamp(),
-		),
+		rate: usage(tier.as_str(), published),
 	}
 }
 
@@ -114,14 +104,12 @@ fn metrics(info: nsh_core::prelude::Memo<Details>) -> nsh_core::prelude::View {
 		.child(dynamic(move || metric("Speed", info.get().speed)))
 		.child(dynamic(move || {
 			let rate = info.get().rate?;
-			let label = metric("Usage", Some(rate.included));
-			Some(if let Some(credits) = rate.credits {
-				label.tooltip(crate::overlay::hint(format!(
-					"Included usage is shown. {credits} compared with Standard."
-				)))
-			} else {
-				label
-			})
+			let hint = match rate.credits {
+				Some(credits) =>
+					format!("Included usage at base rates. {credits} compared with Standard."),
+				None => "Base usage compared with Standard.".into(),
+			};
+			Some(metric("Usage", Some(rate.included)).tooltip(crate::overlay::hint(hint)))
 		}))
 }
 

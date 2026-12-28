@@ -660,12 +660,6 @@ fn profile_labels<'a>(
 	}
 }
 
-pub(crate) fn plan_type(account: &EntityId) -> Option<String> {
-	crate::menu::active_accounts()?
-		.state
-		.with(|s| profile_labels(s, account).1.map(|plan| plan.as_str().to_owned()))
-}
-
 fn identity(c: Controller, s: &State, row: &AccountDto, expanded: bool, compact: bool) -> View {
 	let id = row.account_id.clone();
 	let (email, plan) = profile_labels(s, &id);

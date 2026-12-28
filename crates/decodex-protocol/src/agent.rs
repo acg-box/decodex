@@ -1526,10 +1526,6 @@ pub struct PublishedTierRates {
 	pub included: String,
 	/// Purchased credit multiplier before offers.
 	pub credits: String,
-	/// Reduced credit rate and its exclusive Unix deadline, when applicable.
-	pub eligible_credits: Option<(String, i64)>,
-	/// Exclusive Unix deadline for Business Fast at the Standard rate.
-	pub business_fast_until: Option<i64>,
 	/// Published generation ceiling, not a guaranteed speed.
 	pub max_speed: Option<String>,
 }

@@ -1,7 +1,5 @@
 {
-  "scope": "9b0a334366aee94bfb4c5c2010c8f52e7ba50dda0714208cca5f2811bd3c8b5e",
-  "business_fast_until": 1798790400,
-  "eligible_credits_until": 1803888000,
+  "scope": "c9c780d5da30eade753286e3cbd9661a91ae977dc24eeac2c6ce94a6f0d5f1c5",
   "priority": [
     {
       "models": [
@@ -44,7 +42,6 @@
       ],
       "included": "6",
       "credits": "6",
-      "eligible_credits": "3",
       "max_speed": "4.5"
     },
     {

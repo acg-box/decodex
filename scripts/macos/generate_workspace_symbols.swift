@@ -97,7 +97,7 @@ for (name, symbolName) in symbols {
             symbol.draw(in: NSRect(x: x, y: 1, width: 9, height: 14))
         }
     } else if isSpeed {
-        symbol.draw(in: NSRect(x: 1, y: 1, width: 14, height: 14))
+        symbol.draw(in: NSRect(x: 2, y: 1, width: 12, height: 14))
     } else {
         let scale = min(14 / symbol.size.width, 14 / symbol.size.height)
         let size = NSSize(width: symbol.size.width * scale, height: symbol.size.height * scale)
