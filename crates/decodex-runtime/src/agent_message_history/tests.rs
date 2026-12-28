@@ -5,7 +5,7 @@ use tokio::{sync::mpsc, task::JoinHandle};
 use crate::{
 	agent::timeline,
 	agent_message_history::{
-		self, AppServerClient, Exchange, MAX_FRAME_BYTES, Recent, Value, excerpts,
+		self, AppServerClient, Exchange, MAX_FRAME_BYTES, Purpose, Recent, Value, excerpts,
 	},
 };
 
@@ -25,7 +25,11 @@ fn native_answer_display_applies_to_history_and_recap() {
 		let item = serde_json::json!({"type":"agentMessage","id":"answer","text":"RESTRICTED_ANSWER",
 			"moderation":{"moderated":true,"display":display}});
 
-		assert!(agent_message_history::visible(slice::from_ref(&item)).unwrap().is_empty());
+		assert!(
+			agent_message_history::visible(slice::from_ref(&item), Purpose::History)
+				.unwrap()
+				.is_empty()
+		);
 
 		let projected =
 			timeline::ordinary(&serde_json::json!({"turnId":"turn","item":item})).unwrap();
@@ -39,7 +43,10 @@ fn native_answer_display_applies_to_history_and_recap() {
 	] {
 		let item = serde_json::json!({"type":"agentMessage","text":"Allowed answer","moderation":moderation});
 
-		assert_eq!(agent_message_history::visible(&[item]).unwrap()[0].text, "Allowed answer");
+		assert_eq!(
+			agent_message_history::visible(&[item], Purpose::History).unwrap()[0].text,
+			"Allowed answer"
+		);
 	}
 }
 
@@ -63,7 +70,8 @@ fn latest_eight_answered_exchanges_and_pending_correction_exclude_tool_and_reaso
 		serde_json::json!({"type":"userMessage","content":[{"type":"text","text":"steer detail"}]}),
 	);
 
-	let mut messages = agent_message_history::visible(&items).expect("visible fixture");
+	let mut messages =
+		agent_message_history::visible(&items, Purpose::History).expect("visible fixture");
 
 	messages.reverse();
 
@@ -85,13 +93,38 @@ fn latest_eight_answered_exchanges_and_pending_correction_exclude_tool_and_reaso
 #[test]
 fn media_is_described_without_payloads_and_internal_voice_handoff_is_not_summarized() {
 	let image = serde_json::json!({"type":"userMessage","content":[{"type":"image","url":"data:PRIVATE_IMAGE"}]});
-	let projected = agent_message_history::visible(&[image]).expect("visible media placeholder");
+	let projected = agent_message_history::visible(&[image], Purpose::History)
+		.expect("visible media placeholder");
 
 	assert_eq!(projected[0].text, "[Image attachment]");
 
 	let handoff = serde_json::json!({"type":"userMessage","content":[{"type":"text","text":"<realtime_delegation><input>PRIVATE_INTERNAL_HANDOFF</input></realtime_delegation>","textElements":[]}]});
 
-	assert!(agent_message_history::visible(&[handoff]).is_err());
+	assert!(agent_message_history::visible(&[handoff], Purpose::History).is_err());
+}
+
+#[test]
+fn titles_exclude_only_verified_context_and_keep_the_original_question() {
+	let mut question = serde_json::json!({"input":[{"type":"text","text":"Compare the hotels."}]});
+	let payload = serde_json::json!({"options":{"attachments":[],"taskReferences":[
+		{"workId":"parent","threadId":"thread","title":"A different trip"}
+	]}});
+	crate::agent::apply_message_options(&mut question, &payload.to_string())
+		.expect("valid reference");
+	let mut question = serde_json::json!({"type":"userMessage","content":question["input"]});
+	let context = question["content"][1]["text"].as_str().expect("reference text").to_owned();
+	let read = |q: &Value, purpose| {
+		agent_message_history::visible([q], purpose).expect("valid user message").remove(0).text
+	};
+	assert_eq!(read(&question, Purpose::Title), "Compare the hotels.\n[Attachment]");
+	for purpose in [Purpose::History, Purpose::Voice, Purpose::Assistant] {
+		assert_eq!(read(&question, purpose), format!("Compare the hotels.\n{context}"));
+	}
+	question["content"][1]["text"] =
+		serde_json::json!("User-selected task references: my own note");
+	assert!(read(&question, Purpose::Title).ends_with("my own note"));
+	question["content"] = serde_json::json!([{"type":"text","text":context}]);
+	assert_eq!(read(&question, Purpose::Title), context);
 }
 
 #[test]
@@ -100,7 +133,7 @@ fn voice_history_skips_internal_handoff_but_keeps_native_task_output_and_anchor(
 	 {"type":"userMessage","content":[{"type":"text","text":"<realtime_delegation><input>PRIVATE_INTERNAL_HANDOFF</input></realtime_delegation>"}]},
 	 {"type":"agentMessage","text":"The task was tested, not installed."}
 	]);
-	let mut recent = Recent { voice: true, ..Default::default() };
+	let mut recent = Recent { purpose: Purpose::Voice, ..Default::default() };
 
 	recent.push(&serde_json::json!({"id":"native-output","status":"completed"}), &items).unwrap();
 

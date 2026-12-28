@@ -79,10 +79,10 @@ pub(super) fn toolbar(s: Stage) -> View {
 						super::Inspection::Actor { work, native: None, .. }
 							if client.snapshot.with(|data| {
 								data.as_ref().is_some_and(|snapshot| {
-									snapshot.agents.iter().any(|a| a.id == work)
+									crate::sidebar::can_adopt(snapshot, &work)
 								})
 							}) =>
-							tile("link", "Adopt a conversation for this Agent", move || {
+							tile("link", "Assign a Codex chat to this agent…", move || {
 								crate::sidebar::adopt(client, work.clone())
 							}),
 						super::Inspection::SubagentSpeed(_)

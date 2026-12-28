@@ -5111,7 +5111,6 @@ fn append_task_reference_labels(text: &mut String, value: &serde_json::Value) {
 	if !text.is_empty() {
 		text.push_str("\n\n");
 	}
-	text.push_str("Referenced tasks: ");
 
 	for (index, reference) in references.iter().take(16).enumerate() {
 		if index > 0 {
@@ -6313,7 +6312,7 @@ mod task_reference_display_tests {
 		}});
 		assert_eq!(
 			super::agent_user_message_text(&payload),
-			"Attached: roadmap.png\n\nReferenced tasks: @Summer travel"
+			"Attached: roadmap.png\n\n@Summer travel"
 		);
 	}
 
@@ -6328,7 +6327,7 @@ mod task_reference_display_tests {
 			]}}),
 		);
 
-		assert!(text.starts_with("Prompt\n\nReferenced tasks: @"));
+		assert!(text.starts_with("Prompt\n\n@"));
 		assert!(text.contains("\\[Title\\]"));
 		assert!(!text.contains(")\nnext"));
 

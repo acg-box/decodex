@@ -31,7 +31,7 @@ mod reasoning;
 mod registration_commands;
 mod result_messages;
 mod resume_recovery;
-mod selected_input;
+pub(crate) mod selected_input;
 mod turn_execution;
 mod voice;
 mod work;

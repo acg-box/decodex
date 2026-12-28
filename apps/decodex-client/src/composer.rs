@@ -1017,15 +1017,29 @@ pub(crate) fn task_reply(
 }
 
 pub(crate) fn input_surface() -> View {
-	// Window and overlay finishes have independent settings. The composer keeps
-	// regular adaptive glass and its editor stays mounted when the finish changes.
-	view().relative().rounded(px(14.)).overflow_hidden().child(dynamic(|| {
-		let kind = crate::settings::input_material();
-		if kind == crate::settings::Material::ClassicGlass {
-			return crate::workspace::classic(1).rounded(px(14.));
-		}
-		crate::material(view().absolute().inset_0().rounded(px(14.)), kind, false)
-	}))
+	const RADIUS: f32 = 14.;
+	// The native highlight disappears against a pale desktop when a menu takes focus.
+	// Keep the edge independent of material opacity and out of the editor's layout.
+	view()
+		.relative()
+		.rounded(px(RADIUS))
+		.overflow_hidden()
+		.child(dynamic(|| {
+			let kind = crate::settings::input_material();
+			if kind == crate::settings::Material::ClassicGlass {
+				return crate::workspace::classic(1).rounded(px(RADIUS));
+			}
+			crate::material(view().absolute().inset_0().rounded(px(RADIUS)), kind, false)
+		}))
+		.child(
+			view()
+				.absolute()
+				.inset_0()
+				.rounded(px(RADIUS))
+				.pointer_events(nsh_core::PointerEvents::None)
+				.border(px(1.))
+				.border_color(|| rgba(if crate::dark() { 0 } else { (ink() << 8) | 0x38 })),
+		)
 }
 
 fn chat_notice(client: Client) -> impl IntoElement {

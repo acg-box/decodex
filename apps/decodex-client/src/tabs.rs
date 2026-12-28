@@ -413,17 +413,9 @@ fn single_title(snapshot: &AgentSnapshotDto, tabs: &[Tab]) -> Option<String> {
 	if item.parent_goal_id.is_some() || snapshot.assistant.agent_id.as_ref() == Some(&item.id) {
 		return Some(tab.label.clone());
 	}
-	let title = snapshot
-		.conversation_titles
-		.get(tab.target.thread.as_str())
-		.filter(|s| !s.trim().is_empty())
-		.unwrap_or(&item.title)
-		.trim();
-	Some(if title.is_empty() || title == item.id || title == tab.target.thread.as_str() {
-		"Chat".into()
-	} else {
-		title.lines().next().unwrap_or_default().to_owned()
-	})
+	let title = crate::sidebar::chat_title(snapshot, item);
+	let slot = crate::sidebar::duplicate_slots(snapshot).get(tab.target.thread.as_str()).copied();
+	Some(crate::sidebar::distinguish(title.lines().next().unwrap_or_default(), slot))
 }
 
 fn header(strip: Strip) -> impl IntoElement {
@@ -442,11 +434,6 @@ fn header(strip: Strip) -> impl IntoElement {
 		let snapshot = client.snapshot.get()?;
 		let item = visible(&snapshot, &client.selected.get()?)?;
 		Some(recipient(&snapshot, item))
-	});
-	let adopt = computed(move || {
-		let work = client.selected.get()?;
-		let snapshot = client.snapshot.get()?;
-		can_adopt(&snapshot, &work).then_some(work)
 	});
 	view()
 		.w_full()
@@ -486,7 +473,6 @@ fn header(strip: Strip) -> impl IntoElement {
 								})
 							})),
 					)
-					.child(dynamic(move || adopt.get().map(|id| adoption(client, id))))
 					.child(when(
 						move || strip.family.get().is_some(),
 						move || options::button(strip),
@@ -562,25 +548,6 @@ fn panel_controls(client: Client) -> View {
 						),
 				)
 		}))
-}
-
-fn can_adopt(snapshot: &AgentSnapshotDto, work: &str) -> bool {
-	snapshot.assistant.agent_id.as_deref() != Some(work)
-		&& !snapshot.archived_work_ids.contains(work)
-		&& snapshot.agents.iter().any(|agent| agent.id == work)
-}
-
-fn adoption(client: Client, id: String) -> View {
-	control("Choose a conversation for this agent to manage")
-		.test_id("conversation-thread-relationship")
-		.h(|| px(crate::settings::control_size(24.)))
-		.px(px(8.))
-		.rounded(px(5.))
-		.bg(rgba((ink() << 8) | 0x06))
-		.border(px(0.5))
-		.border_color(divider)
-		.on_press(move || crate::sidebar::adopt(client, id.clone()))
-		.child(caption("Adopt", 11.5, ink()))
 }
 
 impl Strip {
