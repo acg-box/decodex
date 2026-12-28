@@ -1178,7 +1178,7 @@ mod tests {
 			let client = crate::Client::new();
 			client.snapshot.set(Some(crate::client::tests::snapshot(&["organizer"]).into()));
 			crate::work::overview::install(client, computed(|| false));
-			crate::work::files::Reader::install();
+
 			let w = venue();
 			let files = ["east.md", "notes.md", "west.md"].map(String::from).to_vec();
 			let results = files

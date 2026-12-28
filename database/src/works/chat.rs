@@ -48,6 +48,18 @@ pub(super) fn link(
 	command: &str,
 	proposal: Option<(&str, &str, WorkFeedback)>,
 ) -> Result<(), StoreError> {
+	// Keep the files at their original answer. A later confirmation needs no
+	// second link to a task panel. Feedback proposals still need their own UI.
+	if proposal.is_none() && c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM works w JOIN agent_inbox_events e ON e.work_item_id=w.owner_agent_id
+         WHERE w.id=?1 AND w.owner_agent_id=?2 AND e.event_kind='assistant_internal_work_link'
+         AND json_extract(e.payload,'$.work_id')=w.id
+         AND json_extract(e.payload,'$.requirements_id')=w.requirements_id
+         AND json_extract(e.payload,'$.result_id') IN (SELECT value FROM json_each(w.assessment_json,'$.result_ids')))",
+        params![work,actor],|row|row.get::<_,bool>(0)
+    ).map_err(error::sqlite_error)? {
+        return Ok(());
+    }
 	let title = c
 		.query_row(
 			"SELECT title FROM works WHERE id=?1 AND owner_agent_id=?2",

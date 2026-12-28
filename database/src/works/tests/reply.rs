@@ -331,14 +331,21 @@ async fn pending_results_follow_their_delivery_turn_even_after_a_late_writer_or_
 		result_id: id.into(),
 		file_version: id == "east",
 	};
-	assert_eq!(links(&store, "guide").await, [expected("caption"), expected("east")]);
+	assert_eq!(links(&store, "guide").await, [expected("east")]);
 	let command = WorkCommand::Complete {
 		work_id: "exhibit".into(),
 		expected_requirements: "r1".into(),
 		assessment: assessment("r1", &["east", "west"]),
 	};
-	apply(&store, "sage", "approve", command).await;
-	assert_eq!(links(&store, "guide").await, [expected("caption"), expected("east")]);
+	begin(&store, "confirmation").await;
+	let review = store.work_delivery("sage".into(), command.clone()).await.unwrap();
+	store
+		.accept_work_delivery("sage".into(), "approve".into(), command, review.version)
+		.await
+		.unwrap();
+	finish(&store, "confirmation").await;
+	assert!(links(&store, "confirmation").await.is_empty());
+	assert_eq!(links(&store, "guide").await, [expected("east")]);
 	assert_eq!(
 		store.work_portfolio(Some("exhibit".into())).await.unwrap().acceptances[0]
 			.assessment

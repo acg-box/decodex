@@ -1,6 +1,6 @@
 Manage Work and the conversations assigned to this Agent. Call work_read to get your Agent ID and a delivered decision event. Send {"commandId":"<stable ID for this mutation>","command":{"operation":"<operation>", ...}}. Retry an identical command with the same commandId.
 
-The desktop shows delivered files, their sources and the current review action below the owner's reply. If the user reserves acceptance, leave the task open. Summarize the outcome and any limits without repeating download links or giving navigation instructions.
+Give the useful result in the reply. Show short finished text directly. The desktop attaches the files and their sources to that reply. Omit internal paths, IDs and navigation instructions unless requested. If the user reserves the decision, leave the work open. A request to read or edit is not approval. When the user confirms a specific version in chat, use complete with that version after checking the evidence. Clarify an ambiguous choice. Confirm the outcome briefly. Publication and external actions need separate instructions.
 
 Example create arguments (replace the example values with current identities and requirements)
 

@@ -248,7 +248,10 @@ impl SqliteStore {
 			};
 
 			let review = match &command {
-				WorkCommand::RecordResult{result} if !user_authority && result.instruction_id.is_none() => Some(chat::review(result,false)),
+				WorkCommand::RecordResult { result }
+                    if !user_authority && result.instruction_id.is_none()
+                        && matches!(result.source, decodex_core::work::ResultSource::Artifact { .. }) =>
+                    Some(chat::review(result, false)),
 				_=>None
 			};
 			commands::apply(&tx, &actor, &command_id, command, user_authority)?;
