@@ -7,6 +7,46 @@ use decodex_protocol::{
 };
 
 #[test]
+fn a_missing_owner_does_not_replace_readable_context_with_a_service_key() {
+	let mut data = snapshot(&["guide"]);
+	let mut work = card("Compare rail passes", WorkNext::Blocked);
+	work.owner_agent_id = "owner-9876".into();
+	assert_eq!(crate::work::list::context(&data, &work), None);
+	work.owner_agent_id = "guide".into();
+	data.conversation_titles.insert("thread-guide".into(), "Travel".into());
+	assert_eq!(crate::work::list::context(&data, &work).as_deref(), Some("Travel"));
+	data.assistant.agent_id = Some("guide".into());
+	assert_eq!(crate::work::list::context(&data, &work), None);
+}
+
+#[test]
+fn work_activity_uses_current_dispatch_and_scope_instead_of_the_last_assignment() {
+	let mut data = snapshot(&["guide", "room", "fees", "flight", "past"]);
+	data.projects.push(ProjectDto {
+		id: "trip".into(),
+		name: "Trip".into(),
+		directory: "/trip".into(),
+		native_project_id: None,
+		lead_agent_id: Some("guide".into()),
+		agent_ids: vec!["room".into(), "fees".into(), "past".into()],
+	});
+	data.assignment_previews.insert("thread-guide".into(), "Old request".into());
+	data.work_items[0].dispatch_state = Dispatch::Running;
+	data.work_items[1].dispatch_state = Dispatch::Dispatching;
+	data.work_items[3].dispatch_state = Dispatch::Running;
+	data.work_items[4].dispatch_state = Dispatch::Running;
+	data.archived_work_ids.insert("past".into());
+	let scope = WorkScope::Project("trip".into());
+	let rows = tasks::active_chats(&data, &scope, &[]);
+	assert_eq!(rows.len(), 2);
+	assert!(rows.iter().any(|r| r.title == "guide" && r.status == "Running"));
+	assert!(rows.iter().any(|r| r.title == "room" && r.status == "Starting"));
+	assert_eq!(tasks::active_chats(&data, &WorkScope::All, &[]).len(), 3);
+	data.connection_initializing = true;
+	assert!(tasks::active_chats(&data, &scope, &[]).is_empty());
+}
+
+#[test]
 fn assistant_project_lead_and_managed_conversation_have_distinct_scopes() {
 	let mut data = snapshot(&["me", "lead", "note", "other", "research"]);
 	data.assistant.agent_id = Some("me".into());
@@ -161,8 +201,9 @@ fn the_team_view_names_the_unfinished_input_and_omits_an_unrelated_chat() {
 	assert!(tasks::tasks(&data, "", &WorkScope::All, &[]).iter().any(|t| t.id == "Travel"));
 }
 
-fn card(id: &str, next: WorkNext) -> WorkCard {
+pub(super) fn card(id: &str, next: WorkNext) -> WorkCard {
 	WorkCard {
+		accepted_at_micros: None,
 		delivery_preview: None,
 		draft_preview: None,
 		search_excerpt: None,

@@ -98,7 +98,10 @@ impl Prompt {
 	}
 
 	pub(crate) fn caption(&self, global: bool) -> String {
-		if global && let Some(project) = &self.project {
+		if global
+			&& let Some(project) = &self.project
+			&& project != &self.title
+		{
 			return format!("{project} / {}", self.title);
 		}
 		self.title.clone()

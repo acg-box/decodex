@@ -368,6 +368,7 @@ async fn accepted_results_are_newest_first_even_when_the_map_spans_several_pages
 	for (row, notice) in first.page.works.iter().zip(status.notices) {
 		assert_eq!(notice.kind, WorkNoticeKind::Delivery);
 		assert_eq!(notice.target, row.id);
+		assert!(row.accepted_at_micros.is_some());
 	}
 	let rest = s
 		.work_map(WorkMapQuery { after: first.page.next_after, ..Default::default() })
@@ -375,6 +376,7 @@ async fn accepted_results_are_newest_first_even_when_the_map_spans_several_pages
 		.unwrap();
 	assert_eq!(rest.page.works.len(), 1);
 	assert_eq!(rest.page.works[0].id, "study-000");
+	assert!(rest.page.works[0].accepted_at_micros.is_some());
 }
 
 #[tokio::test]

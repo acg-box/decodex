@@ -100,9 +100,7 @@ fn read(client: Client, selected: Signal<Option<String>>, compact: bool) -> impl
 										.when(start.is_none(), |v| {
 											v.children(hold_control(client, work, &data))
 										})
-										.child(action("Continue in chat", move || {
-											client.discuss_work(&owner, &title)
-										}))
+										.child(super::owner_action(client, owner, Some(title)))
 										.children(start),
 								)
 							}))
@@ -166,12 +164,7 @@ fn contents(
 	if let Some(delivery) = delivered {
 		page = page.child(delivery_summary(client, work, portfolio, delivery));
 	} else {
-		page = page
-			.child(requirements(work))
-			.when_some(work.reason.as_ref(), |v, reason| v.child(body(reason).selectable(true)))
-			.when_some(work.resume_condition.as_ref(), |v, condition| {
-				v.child(note(format!("Resume: {condition}")).selectable(true))
-			});
+		page = page.children(reason(work)).child(requirements(work));
 	}
 	if work.user_hold {
 		page = page.child(note(
@@ -382,6 +375,25 @@ fn extra_details(
 		}
 		extra.child(details(client, work, &data))
 	}))
+}
+
+pub(super) fn reason(work: &Work) -> Option<View> {
+	let resume = work.resume_condition.as_deref().filter(|s| !s.trim().is_empty());
+	let reason = work.reason.as_deref().filter(|s| !s.trim().is_empty() && Some(*s) != resume);
+	(resume.is_some() || reason.is_some()).then(|| {
+		view()
+			.gap(px(4.))
+			.when_some(resume, |v, condition| {
+				v.child(heading("To resume")).child(body(condition).selectable(true))
+			})
+			.when_some(reason, |v, why| {
+				if resume.is_some() {
+					v.child(note(why).selectable(true))
+				} else {
+					v.child(body(why).selectable(true))
+				}
+			})
+	})
 }
 
 fn requirements(work: &Work) -> View {

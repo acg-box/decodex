@@ -155,12 +155,12 @@ pub(in crate::work) fn relationships(client: Client, s: &AgentSnapshotDto, item:
 // Apply membership before counting or creating controls. A stale selected chat
 // must not make its way into a different project's Work list.
 #[derive(Clone, Default, PartialEq)]
-pub(super) struct Pending {
+pub(in crate::work) struct Pending {
 	pub prompts: Vec<Prompt>,
 	pub total: usize,
 }
 
-pub(super) fn pending(client: Client, scope: &WorkScope) -> Pending {
+pub(in crate::work) fn pending(client: Client, scope: &WorkScope) -> Pending {
 	let Some(snapshot) =
 		client.snapshot.get().filter(|s| !s.connection_initializing && client.connected.get())
 	else {
@@ -175,7 +175,7 @@ pub(super) fn pending(client: Client, scope: &WorkScope) -> Pending {
 	Pending { prompts, total }
 }
 
-// Fetch the existing public excerpts only when the open inspector has native
+// Fetch the existing public excerpts only when a visible surface has native
 // questions. Never use a reply, an expired prompt or a similarly named chat.
 pub(super) fn question_titles(
 	client: Client,
@@ -270,6 +270,34 @@ pub(super) fn activity(client: Client, scope: &WorkScope, prompts: &[Prompt]) ->
 		}
 	}
 	Some(section)
+}
+
+/// Live conversations and durable assignments have different identities. A
+/// chat can work on another outcome while an earlier assignment is still open.
+pub(in crate::work) fn active_chats(
+	snapshot: &AgentSnapshotDto,
+	scope: &WorkScope,
+	prompts: &[Prompt],
+) -> Vec<progress::Row> {
+	if snapshot.connection_initializing {
+		return Vec::new();
+	}
+	// The selected chat can belong to another project. Do not include it or its
+	// roster unconditionally, as the conversation inspector does.
+	let mut rows = tasks(snapshot, "", scope, &[]);
+	rows.retain_mut(|row| {
+		if row.group != Group::Active
+			|| prompts.iter().any(|p| p.chat == row.id && !p.kind.optional())
+		{
+			return false;
+		}
+		let Some(chat) = snapshot.work_items.iter().find(|w| w.id == row.id) else {
+			return false;
+		};
+		row.title = label(snapshot, chat);
+		true
+	});
+	rows
 }
 
 pub(super) fn tasks(

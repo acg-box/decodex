@@ -21,7 +21,7 @@ use nsh_core::prelude::{
 use std::rc::Rc;
 
 pub(super) use inspector::{overview, preview, selected};
-pub(super) use tasks::relationships;
+pub(super) use tasks::{active_chats, relationships};
 
 #[derive(Clone, PartialEq)]
 enum Page {
@@ -32,11 +32,15 @@ enum Page {
 
 #[derive(Clone, Copy)]
 struct Context {
+	visible: Memo<bool>,
+	pending: Memo<tasks::Pending>,
+	titles: Memo<std::collections::HashMap<String, String>>,
 	project: Signal<Option<String>>,
 	scope: Memo<WorkScope>,
 	page: Memo<Page>,
 	cursors: Signal<Vec<String>>,
 	retry: Signal<u32>,
+	blocked: Signal<bool>,
 	waiting: Signal<bool>,
 	ready: Signal<bool>,
 	assigned: Signal<bool>,
@@ -173,12 +177,27 @@ pub(crate) fn install(client: Client, visible: Memo<bool>) {
 				.map_or(Page::Loading, |(_, data)| Page::Ready(data.clone()))
 		})
 	});
+	let pending = computed(move || {
+		if client.visible.get()
+			&& (visible.get()
+				|| in_work.get() && client.work_detail.get().is_none() && !reviewing())
+		{
+			tasks::pending(client, &scope.get())
+		} else {
+			tasks::Pending::default()
+		}
+	});
+	let titles = tasks::question_titles(client, pending);
 	provide_context(Context {
+		pending,
+		titles,
+		visible,
 		project,
 		scope,
 		page,
 		cursors,
 		retry,
+		blocked: signal(true),
 		waiting: signal(true),
 		ready: signal(true),
 		assigned: signal(true),
@@ -355,6 +374,18 @@ pub(super) fn created(client: Client, id: String) {
 	}
 }
 
+pub(super) fn current_prompts() -> Vec<crate::attention::Prompt> {
+	use_context::<Context>().map(|ctx| ctx.pending.get().prompts).unwrap_or_default()
+}
+
+pub(super) fn question(key: &str) -> Option<String> {
+	use_context::<Context>()?.titles.with(|titles| titles.get(key).cloned())
+}
+
+pub(super) fn inspector_visible() -> bool {
+	use_context::<Context>().is_some_and(|context| context.visible.get())
+}
+
 // The same row always opens in the inspector. Only an explicit request for the
 // full record changes the page under it.
 pub(crate) fn inspect(client: Client, id: &str) {
@@ -446,12 +477,16 @@ pub(super) fn list_view() {
 	global::<WorkView>().set(WorkView::List);
 }
 
+pub(super) fn map_view() {
+	global::<WorkView>().set(WorkView::Map);
+}
+
 pub(crate) fn show_map(client: Client) {
 	let project = current_scope().project_id().map(str::to_owned);
 	batch(|| {
 		project_filter().set(project);
 		client.work_detail.set(None);
-		global::<WorkView>().set(WorkView::Map);
+		map_view();
 		client.search.set(false);
 		client.section.set(Section::Work);
 		crate::workspace::reveal_work();
@@ -465,9 +500,7 @@ pub(super) fn selector() -> impl IntoElement {
 			&[(false, "List"), (true, "Map")],
 			mapping(),
 			Some(54.),
-			move |mode, _| {
-				global::<WorkView>().set(if mode { WorkView::Map } else { WorkView::List })
-			},
+			move |mode, _| if mode { map_view() } else { list_view() },
 		)
 	})
 }
@@ -478,11 +511,10 @@ pub(super) fn map_panel(client: Client) -> View {
 }
 
 fn status(card: &WorkCard) -> &'static str {
-	match card.next {
-		WorkNext::Review => "Awaiting assessment",
-		WorkNext::Decision => "Needs your decision",
-		_ if card.review_due_on.is_some() => "Review due",
-		_ => super::list::status(card.next, card.state),
+	if card.review_due_on.is_some() && !matches!(card.next, WorkNext::Decision | WorkNext::Inputs) {
+		"Review due"
+	} else {
+		super::list::status(card.next, card.state)
 	}
 }
 

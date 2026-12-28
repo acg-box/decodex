@@ -92,6 +92,42 @@ pub(crate) fn create(client: Client) {
 	}
 }
 
+pub(crate) fn plan(client: Client) {
+	let scope = if client.section.get_untracked() == Section::Work {
+		super::overview::current_scope()
+	} else {
+		WorkScope::All
+	};
+	let goal = request::draft(&scope).value("goal").unwrap_or_default();
+	plan_request(client, &scope, &goal);
+}
+
+fn plan_request(client: Client, scope: &WorkScope, goal: &str) {
+	if goal.trim().len() > 16_384 {
+		client.error("Shorten the request to 16 KiB or less.".into());
+		return;
+	}
+	let Some(snapshot) =
+		client.snapshot.get_untracked().filter(|_| client.connected.get_untracked())
+	else {
+		client.error("Connect before planning Work.".into());
+		return;
+	};
+	let project = scope.project_id();
+	if project.is_some_and(|id| !snapshot.projects.iter().any(|p| p.id == id)) {
+		client.error("Choose an available project in Work.".into());
+		return;
+	}
+	// An archived Assistant still has an identity but no active conversation.
+	// A new project chat can propose a plan without changing that identity.
+	let owner = snapshot.assistant.agent_id.as_ref().filter(|id| {
+		scope == &WorkScope::All
+			&& !snapshot.archived_work_ids.contains(*id)
+			&& snapshot.agents.iter().any(|agent| &agent.id == *id)
+	});
+	client.draft_work_plan(owner.cloned(), project.map(str::to_owned), goal);
+}
+
 fn new_goal(client: Client, request: Option<Signal<String>>) -> Option<Draft> {
 	let Some(snapshot) =
 		client.snapshot.get_untracked().filter(|_| client.connected.get_untracked())
@@ -101,9 +137,6 @@ fn new_goal(client: Client, request: Option<Signal<String>>) -> Option<Draft> {
 	};
 	let scope = super::overview::current_scope();
 	let choices = eligible(&snapshot, &scope);
-	if scope == WorkScope::All && choices.is_empty() && snapshot.assistant.agent_id.is_none() {
-		prepare_assistant(client);
-	}
 	Some(Draft {
 		id: crate::request_id(),
 		request,
@@ -115,15 +148,6 @@ fn new_goal(client: Client, request: Option<Signal<String>>) -> Option<Draft> {
 		method: None,
 		preference: None,
 	})
-}
-
-// This creates only an idle local identity. The user submits a separate assignment.
-fn prepare_assistant(client: Client) {
-	if !client.busy.get_untracked()
-		&& let Ok(agent_id) = EntityId::new(crate::request_id())
-	{
-		client.track(AgentActionDto::CreateAssistant { agent_id }, move |_| client.refresh());
-	}
 }
 
 /// Reuse opens a local draft. Only the explicit start action assigns the new goal.
@@ -383,9 +407,14 @@ fn owner_menu(choices: &[(String, String)], choice: Signal<Option<String>>) -> i
 		let label = choices
 			.iter()
 			.find(|(id, _)| Some(id) == current.as_ref())
-			.map_or("Choose an Agent", |(_, name)| name.as_str());
-		if choices.len() == 1 {
-			return note(format!("Owner: {label}")).into_element();
+			.map(|(_, name)| name.as_str());
+		if choices.len() == 1
+			&& let Some(label) = label
+		{
+			return note(format!("Owner: {label}"))
+				.number_of_lines(1)
+				.max_w(px(210.))
+				.into_element();
 		}
 		let items = choices
 			.iter()
@@ -394,7 +423,9 @@ fn owner_menu(choices: &[(String, String)], choice: Signal<Option<String>>) -> i
 					.checked(Some(id) == current.as_ref())
 			})
 			.collect();
-		super::filter_menu("Owner", label, items, move |id| choice.set(Some(id.into())))
+		super::filter_menu("Owner", label.unwrap_or("Choose owner"), items, move |id| {
+			choice.set(Some(id.into()))
+		})
 	})
 }
 
@@ -421,7 +452,7 @@ fn assignment(
 	actions().child(super::project_menu(client, project, "No project")).child(dynamic(move || {
 		let (choices, _) = options.get();
 		if choices.is_empty() {
-			note("No Agent is available in this project.").into_element()
+			note("Choose a project with an owner or select No project.").into_element()
 		} else {
 			owner_menu(&choices, owner).into_element()
 		}
@@ -438,11 +469,7 @@ fn set_up_owner(
 		client.snapshot.with(|snapshot| {
 			let snapshot = snapshot.as_ref()?;
 			let id = snapshot.assistant.agent_id.as_ref()?;
-			snapshot
-				.agents
-				.iter()
-				.find(|a| a.id == *id)
-				.map(|a| (a.id.clone(), super::owner_label(snapshot, &a.id)))
+			eligible(snapshot, &WorkScope::All).into_iter().find(|(owner, _)| owner == id)
 		})
 	});
 	nsh_core::prelude::effect(move || {
@@ -500,12 +527,16 @@ pub(crate) fn dialog(client: Client) -> impl IntoElement {
 				.gap(px(10.))
 				.child(heading(name))
 				.child(note(subtitle))
-				.child(body("This view has no available Agent. Choose a project with an Agent or create a goal from All Work."))
-				.child(actions().child(action("Cancel", close)).child(action("All Work", move || {
-					close();
-					super::overview::project_filter().set(None);
-					super::open_list(client);
-				})));
+				.child(body(
+					"This owner is no longer available. Check Archived to restore the chat.",
+				))
+				.child(actions().child(action("Cancel", close)).child(action(
+					"Open Archived",
+					move || {
+						close();
+						crate::sidebar::archive(client);
+					},
+				)));
 			return Some(workspace::dialog(name, Dialog::Notice, close, content));
 		}
 		let owner = signal(source.owner.clone());
@@ -796,6 +827,80 @@ impl Draft {
 mod tests {
 	use super::{AgentTimelinePage, WorkScope, answer, eligible, preferred, title};
 	use serde_json::{Value, json};
+
+	#[test]
+	fn planning_without_an_active_assistant_uses_a_draft_without_creating_an_owner() {
+		for state in ["new", "missing", "archived", "active"] {
+			crate::client::tests::run(|client| {
+				let mut snapshot = crate::client::tests::snapshot(&[]);
+				if state != "new" {
+					snapshot.assistant.agent_id = Some("home".into());
+				}
+				if matches!(state, "archived" | "active") {
+					snapshot.agents.push(decodex_protocol::work::Agent {
+						id: "home".into(),
+						name: "Assistant".into(),
+						native_thread_id: None,
+						assistant: true,
+						managed_conversation_ids: vec![],
+						scheduled_wakes: vec![],
+					});
+				}
+				if state == "archived" {
+					snapshot.archived_work_ids.insert("home".into());
+				}
+				client.connected.set(true);
+				client.snapshot.set(Some(snapshot.into()));
+				client.section.set(crate::Section::Work);
+				super::plan_request(
+					client,
+					&WorkScope::All,
+					"  Compare trains and hotels in Japan  ",
+				);
+				assert_eq!(client.section.get(), crate::Section::Chat);
+				assert_eq!(client.selected.get().as_deref(), (state == "active").then_some("home"));
+				assert!(client.draft.get().ends_with("Compare trains and hotels in Japan"));
+				assert!(client.draft.get().contains("Wait for approval"));
+				assert!(!client.busy.get());
+				assert!(client.pending.get().is_none());
+				assert!(client.work_draft.get().is_none());
+				assert!(client.workspace_alert.get().is_none());
+			});
+		}
+	}
+
+	#[test]
+	fn a_project_without_owners_keeps_its_scope_and_existing_chat_draft() {
+		crate::client::tests::run(|client| {
+			let mut snapshot = crate::client::tests::snapshot(&[]);
+			snapshot.projects.push(decodex_protocol::ProjectDto {
+				id: "travel".into(),
+				name: "Travel".into(),
+				directory: "/travel".into(),
+				native_project_id: None,
+				lead_agent_id: None,
+				agent_ids: vec![],
+			});
+			client.connected.set(true);
+			client.snapshot.set(Some(snapshot.into()));
+			client.draft.set("Unrelated notes".into());
+			client.section.set(crate::Section::Work);
+			super::plan_request(client, &WorkScope::Project("removed".into()), "Budget");
+			assert_eq!(client.section.get(), crate::Section::Work);
+			assert_eq!(client.draft.get(), "Unrelated notes");
+			let project = WorkScope::Project("travel".into());
+			super::plan_request(client, &project, "Budget");
+			assert_eq!(client.project.get().as_deref(), Some("travel"));
+			assert!(client.draft.get().ends_with("Budget"));
+			client.draft.set("Unsent travel dates".into());
+			client.new_chat(None);
+			assert_eq!(client.draft.get(), "Unrelated notes");
+			super::plan_request(client, &project, "Hotels");
+			assert_eq!(client.draft.get(), "Unsent travel dates");
+			assert!(client.chat_alert.get().is_some());
+			assert!(client.pending.get().is_none());
+		});
+	}
 
 	#[test]
 	fn new_goals_use_only_available_owners_in_the_original_scope() {
