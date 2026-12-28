@@ -81,11 +81,18 @@ impl Draft {
 			.with(|s| s.generation == self.generation && s.entries.contains_key(&self.key.get()))
 	}
 
+	pub(super) fn value(self, name: &'static str) -> Option<String> {
+		self.store.with(|s| {
+			if s.generation != self.generation {
+				return None;
+			}
+			s.entries.get(&self.key.get())?.get(name).cloned()
+		})
+	}
+
 	pub(super) fn field(self, name: &'static str, initial: String) -> Signal<String> {
 		let key = self.key.get();
-		let value = signal(self.store.with(|s| {
-			s.entries.get(&key).and_then(|fields| fields.get(name)).unwrap_or(&initial).clone()
-		}));
+		let value = signal(self.value(name).unwrap_or_else(|| initial.clone()));
 		effect(move || {
 			let text = value.get();
 			self.store.with(|s| {

@@ -379,7 +379,7 @@ fn saved(client: Client, context: Context) -> View {
 			line = line.child(note(progress(&map)));
 			if label.started {
 				let owner = first.owner_agent_id.clone();
-				line = line.child(action("Open owner chat", move || client.open(owner.clone())));
+				line = line.child(crate::work::owner_action(client, owner, None));
 			}
 		}
 		pane.child(line).child(super::flow::panel(client, context))

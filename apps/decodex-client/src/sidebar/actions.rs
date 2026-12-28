@@ -253,7 +253,7 @@ impl Sidebar {
 
 		let indicator = chat.indicator();
 		let id = chat.id.clone();
-		let preview = chat.external.then(|| chat.clone());
+		let preview = chat.external;
 		let description = format!(
 			"{} ({location})\n{}{}{}",
 			chat.title,
@@ -268,11 +268,11 @@ impl Sidebar {
 		};
 		let root = self
 			.entry(selected, description.clone(), move || {
-				if let Some(preview) = &preview {
+				if preview {
 					self.client
 						.browser
 						.selection
-						.set(Some(Browser::Preview(Origin::Native, preview.clone())));
+						.set(Some(Browser::Preview(Origin::Native, id.clone())));
 				} else {
 					self.owner.run(|| {
 						self.client.open(id.clone());

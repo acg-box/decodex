@@ -1,6 +1,7 @@
 //! Account reads and effects stay on the local service. The view owns only transient UI state.
 use std::{
 	collections::{HashMap, HashSet},
+	sync::Arc,
 	time::{Duration, Instant},
 };
 
@@ -18,6 +19,7 @@ use decodex_protocol::{
 };
 use futures_util::{StreamExt as _, stream};
 use nsh_core::prelude::{Owner, Signal, Stored, signal, spawn, stored, timer};
+use tokio::sync::Notify;
 
 type AccountSnapshot = (
 	Result<AccountsResult, ClientFailure>,
@@ -35,6 +37,7 @@ pub(crate) enum Review {
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Details {
 	pub profile: Option<AccountProfileResult>,
+	pub activity_read_failed: bool,
 	pub cards: Option<ResetCardInventoryResult>,
 	pub receipt: super::activity::Receipt,
 	pub waiting_since: Option<Instant>,
@@ -184,7 +187,26 @@ pub(crate) struct Controller {
 	pub profile: Stored<ClientProfile>,
 	pub state: Signal<State>,
 	pub(super) armed: Signal<Option<super::cards::Confirmation>>,
+	pub(super) refreshing_activity: Signal<bool>,
+	refresh_activity: Stored<Arc<Notify>>,
 	generation: Stored<u64>,
+}
+
+// A manual retry wakes an idle observation or joins a scheduled refresh. Only
+// an explicit request owns the busy state on the two account surfaces.
+async fn observe_activity<T>(
+	requested: &Notify,
+	automatic: bool,
+	wait: impl Future<Output = T>,
+	refresh: impl Future<Output = T>,
+) -> (bool, T) {
+	tokio::pin!(refresh);
+	tokio::select! {
+		biased;
+		() = requested.notified() => (true, refresh.await),
+		result = &mut refresh, if automatic => (false, result),
+		result = wait, if !automatic => (false, result),
+	}
 }
 
 impl Controller {
@@ -194,6 +216,8 @@ impl Controller {
 			profile: stored(profile),
 			state: signal(State::default()),
 			armed: signal(None),
+			refreshing_activity: signal(false),
+			refresh_activity: stored(Arc::new(Notify::new())),
 			generation: stored(0),
 		};
 		this.observe_cards();
@@ -210,6 +234,7 @@ impl Controller {
 				let client = AccountClient::new(this.profile.get());
 				// Reuse the same long poll. The daemon normally updates every 15 seconds.
 				let refresh = last_change.elapsed() >= Duration::from_secs(30)
+					&& !this.refreshing_activity.get_untracked()
 					&& this.state.with_untracked(|state| {
 						!state.accounts.is_empty()
 							&& !state.busy
@@ -219,16 +244,23 @@ impl Controller {
 				if refresh {
 					last_change = Instant::now();
 				}
+				let requested = this.refresh_activity.get();
 				let observed = background(async move {
-					if refresh {
-						client.request_observation_refresh(latest).await
-					} else {
-						client.wait_for_observation(latest).await
-					}
+					observe_activity(
+						&requested,
+						refresh,
+						client.wait_for_observation(latest),
+						client.request_observation_refresh(latest),
+					)
+					.await
 				})
 				.await;
+				if !matches!(observed, Ok((false, _))) {
+					this.refreshing_activity.set(false);
+					last_change = Instant::now();
+				}
 				match observed {
-					Ok(Ok(notification)) => {
+					Ok((_, Ok(notification))) => {
 						if notification.generation != latest {
 							last_change = Instant::now();
 						}
@@ -243,6 +275,16 @@ impl Controller {
 			}
 		});
 		this
+	}
+
+	pub(super) fn retry_activity(self) {
+		if self.refreshing_activity.get_untracked()
+			|| !self.state.with_untracked(|s| !s.busy && super::notice::activity_retry_available(s))
+		{
+			return;
+		}
+		self.refreshing_activity.set(true);
+		self.refresh_activity.with(|requested| requested.notify_one());
 	}
 
 	pub fn run(self, task: impl Future<Output = ()> + 'static) {
@@ -449,30 +491,27 @@ impl Controller {
 			let saved = super::activity::saved_resets();
 			let accounts = snapshot.accounts.into_iter().map(|a| {
 				let journal = saved.as_ref();
+				let previous = snapshot.details.get(&a.account_id);
 				let expanded = snapshot.expanded.contains(&a.account_id)
-					|| snapshot.details.get(&a.account_id).is_some_and(Details::checking_reset);
+					|| previous.is_some_and(Details::checking_reset);
 
 				let check_latest = expanded
-					|| snapshot.details.get(&a.account_id).is_some_and(|d| {
+					|| previous.is_some_and(|d| {
 						matches!(d.receipt.state(), Some(ResetCardOperationResult::Prepared))
 					});
 				let profile = profile.clone();
 				async move {
-					let id = a.account_id;
+					let id = &a.account_id;
 					let client = AccountClient::new(profile.clone());
 					let cards = ResetCardClient::new(profile.clone());
 					let (activity, inventory, (receipt, key)) = tokio::join!(
 						client.profile(id.clone(), snapshot.emails.is_some()),
 						async { if expanded { cards.list(id.clone()).await.ok() } else { None } },
-						super::activity::previous_reset(&profile, &id, journal, check_latest)
+						super::activity::previous_reset(&profile, id, journal, check_latest)
 					);
-					let profile = activity.ok().filter(|p| match p {
-						AccountProfileResult::Current(p)
-						| AccountProfileResult::Cached { profile: p, .. } =>
-							p.account_id == id && p.account_revision == a.account_revision,
-						AccountProfileResult::Unavailable { .. } => true,
-					});
-					(id, Details { profile, cards: inventory, receipt, ..Default::default() }, key)
+					let mut next = Details { cards: inventory, receipt, ..Default::default() };
+					next.read_activity(&a, activity, previous);
+					(a.account_id, next, key)
 				}
 			});
 			stream::iter(accounts).buffer_unordered(4).collect::<Vec<_>>().await
@@ -664,6 +703,29 @@ mod tests {
 	use crate::accounts::{self, cards::checks};
 	use decodex_core::{DecodexClientConfig, DecodexRoot};
 	use decodex_protocol::DesktopSettingsResult;
+
+	#[tokio::test]
+	async fn a_retry_wakes_the_wait_and_shares_a_refresh_already_in_progress() {
+		use std::{cell::Cell, future::pending};
+		let request = Notify::new();
+		for automatic in [false, true] {
+			let started = Cell::new(0);
+			let (send, receive) = tokio::sync::oneshot::channel();
+			let refresh = async {
+				started.set(started.get() + 1);
+				receive.await.unwrap()
+			};
+			let observation = observe_activity(&request, automatic, pending(), refresh);
+			tokio::pin!(observation);
+			assert!(futures_util::poll!(&mut observation).is_pending());
+			assert_eq!(started.get(), i32::from(automatic));
+			request.notify_one();
+			send.send(12).unwrap();
+			assert_eq!(observation.await, (true, 12));
+			assert_eq!(started.get(), 1);
+		}
+		assert_eq!(observe_activity(&request, false, async { 13 }, pending()).await, (false, 13));
+	}
 
 	#[test]
 	fn account_read_errors_distinguish_reconnecting_from_retrying_the_list() {

@@ -369,7 +369,8 @@ impl Palette {
 	}
 
 	pub(crate) fn primary_hover(&self) -> u32 {
-		mix(self.primary_fill, 0xffffff, 8)
+		// Move away from the label color even when the theme uses white lettering.
+		mix(self.primary_fill, if self.on_primary == 0xffffff { 0 } else { 0xffffff }, 8)
 	}
 
 	// A light editor accent may be suitable on white but unreadable on panels.
@@ -542,10 +543,10 @@ mod tests {
 						);
 					}
 				}
-				assert!(contrast(colors.on_primary, colors.primary_fill) >= 3., "{theme} send");
+				assert!(contrast(colors.on_primary, colors.primary_fill) >= 4.5, "{theme} primary");
 				assert!(
-					contrast(colors.on_primary, colors.primary_hover()) >= 3.,
-					"{theme} send hover"
+					contrast(colors.on_primary, colors.primary_hover()) >= 4.5,
+					"{theme} primary hover"
 				);
 			}
 		}

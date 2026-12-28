@@ -5,9 +5,8 @@ use decodex_protocol::{
 	NativeProcessDiagnostics, ProtocolVersion,
 };
 use nsh_core::prelude::{
-	AnyElement, ClipboardWrite, ComponentBuilder, Element, FluentBuilder, FontWeight, IntoElement,
-	ParentElement, Styled, View, dynamic, px, relative, rgb, rgba, set_clipboard_text, signal,
-	spawn, untracked, view,
+	AnyElement, Element, FontWeight, Interactive, IntoElement, ParentElement, Styled, View,
+	computed, dynamic, px, relative, rgb, untracked, view,
 };
 
 use super::{Client, Request, actions, body, card, choice_button, column, divided, note, row};
@@ -59,12 +58,10 @@ pub(super) fn panel(client: Client) -> View {
 
 fn session(client: Client, connected: bool) -> View {
 	let request = Request::<DoctorReport>::new();
-	let copied = signal(false);
 	let refresh = move || {
 		if !connected {
 			return;
 		}
-		copied.set(false);
 		request.run("Running checks…", async move {
 			let profile = client.profile.get().ok_or("Cannot connect to local services.")?;
 			crate::background(async move { DoctorClient::new(profile).query().await })
@@ -75,82 +72,49 @@ fn session(client: Client, connected: bool) -> View {
 		});
 	};
 	refresh();
-	let copy = move || {
-		let state = report_state(client, request);
-		let value = request.data.with_untracked(|r| report_text(state, r.as_ref()));
-		spawn(async move {
-			match set_clipboard_text(value).await {
-				ClipboardWrite::Written => copied.set(true),
-				ClipboardWrite::Failed =>
-					client.error("Could not copy the report. Try again.".into()),
-				ClipboardWrite::Requested => {},
-			}
-		});
-	};
-	let controls = actions()
-		.gap(px(8.))
-		.child(dynamic(move || {
-			choice_button(
-				if copied.get() { "Copied" } else { "Copy report" },
-				"Copy report",
-				false,
-				copy,
-			)
-			.min_w(px(84.))
-		}))
-		.child(dynamic(move || {
-			if !connected {
-				let error = client.connection_error.get().unwrap_or_default();
-				let recovery = crate::startup::recovery(&error);
-				return choice_button(recovery.label, recovery.label, false, move || {
-					client.connect(recovery.install)
-				})
-				.disabled(client.connecting.get());
-			}
-			let enabled = !request.active();
-			if !enabled {
-				return choice_button("Run checks", "Run diagnostic checks", false, refresh)
-					.disabled(true);
-			}
-			nsh_base::button()
-				.accessibility_label("Run diagnostic checks")
-				.cursor_pointer()
-				.min_h(px(24.))
-				.px(px(8.))
-				.py(px(3.))
-				.rounded(px(5.))
-				.border(px(0.5))
-				.border_color(rgba(0))
-				.transition_colors()
-				.duration(super::hover_duration)
-				.ease_out()
-				.justify_center()
-				.bg(|| rgb(if crate::dark() { 0x54698e } else { 0x526ca6 }))
-				.hover(|s| s.opacity(0.9))
-				.active(|s| s.opacity(0.8))
-				.focus_visible(|s| s.border_color(rgb(super::accent())))
-				.child(body("Run checks").line_height(px(16.)).text_color(rgb(0xffffff)))
-				.on_press(refresh)
-		}));
+	let pending = computed(move || request.active());
+	let state = computed(move || report_state(client, request));
+	let copy = crate::timeline::copy_button("Copy report", move || {
+		let value = request.data.with_untracked(|r| report_text(state.get_untracked(), r.as_ref()));
+		(value, move |error| client.error(error))
+	})
+	.disabled(move || pending.get())
+	.focusable(move || !pending.get())
+	.opacity(move || if pending.get() { 0.45f32 } else { 1. });
+	let controls = actions().child(copy).child(if connected {
+		super::page_refresh("Run diagnostic checks", pending, refresh).into_element()
+	} else {
+		dynamic(move || {
+			let error = client.connection_error.get().unwrap_or_default();
+			let recovery = crate::startup::recovery(&error);
+			choice_button(recovery.label, recovery.label, false, move || {
+				client.connect(recovery.install)
+			})
+			.disabled(client.connecting.get())
+		})
+		.into_element()
+	});
 	let header = view().w_full().flex_none().px(px(24.)).pt(px(16.)).items_center().child(
 		actions()
 			.w_full()
 			.max_w(px(620.))
 			.justify_between()
-			.child(
-				body("Diagnostics")
-					.text_size(px(16.))
-					.line_height(px(22.))
-					.font_weight(FontWeight::SEMIBOLD),
-			)
+			.child(super::page_title(super::Tab::Diagnostics))
 			.child(controls),
 	);
+	let reveal =
+		crate::motion::extent(move || if state.get() == State::Loading { 0. } else { 1. }, 160.);
 	let content = scroll().flex_1().min_h(px(0.)).child(
 		view().w_full().px(px(24.)).pt(px(16.)).pb(px(24.)).items_center().child(dynamic(
 			move || {
-				let state = report_state(client, request);
+				let state = state.get();
 				request.data.with(|r| {
-					report_content(state, r.as_ref(), client.connection_error.get().as_deref())
+					report_content(
+						state,
+						r.as_ref(),
+						client.connection_error.get().as_deref(),
+						reveal,
+					)
 				})
 			},
 		)),
@@ -175,7 +139,7 @@ fn report_state(client: Client, request: Request<DoctorReport>) -> State {
 		State::Reconnecting
 	} else if !client.connected.get() {
 		State::Offline
-	} else if request.active() {
+	} else if request.active() && request.data.with(Option::is_none) {
 		State::Loading
 	} else if request.error.get().is_some() {
 		State::Refused
@@ -207,15 +171,23 @@ fn codex_checks() -> Vec<DoctorComponent> {
 		.collect()
 }
 
-fn report_content(state: State, report: Option<&DoctorReport>, error: Option<&str>) -> View {
-	let mut sections = column().max_w(px(620.)).child(connection(state, report, error));
+fn report_content(
+	state: State,
+	report: Option<&DoctorReport>,
+	error: Option<&str>,
+	reveal: nsh_core::prelude::Signal<f32>,
+) -> View {
+	let page = column().max_w(px(620.)).child(connection(state, report, error));
+	if state == State::Loading {
+		return page;
+	}
+	let mut sections = column().opacity(move || reveal.get());
 	let mut versions = vec![
 		value_row("App version", env!("CARGO_PKG_VERSION").into()),
 		value_row("App protocol", protocol_version(CURRENT_VERSION)),
 	];
 	if let Some(report) = report {
 		sections = sections
-			.when(state != State::Ready, |v| v.child(note("Showing the previous report.")))
 			.child(checks("Codex capabilities", &codex_checks(), report))
 			.child(checks("Simulations", &SIMULATIONS, report))
 			.child(checks("Local services", &HEALTH_CORE_COMPONENTS, report))
@@ -225,7 +197,7 @@ fn report_content(state: State, report: Option<&DoctorReport>, error: Option<&st
 			value_row("Server identity", report.server_id().as_str().into()),
 		]);
 	}
-	sections.child(section("Versions and identity", divided(versions)))
+	page.child(sections.child(section("Versions and identity", divided(versions))))
 }
 
 fn connection(state: State, report: Option<&DoctorReport>, error: Option<&str>) -> View {
@@ -241,9 +213,10 @@ fn connection(state: State, report: Option<&DoctorReport>, error: Option<&str>) 
 		State::Reconnecting =>
 			Some(error.unwrap_or("Work may still be running. Decodex will retry the connection.")),
 		State::Offline => Some(error.unwrap_or("Decodex could not reach the local service.")),
-		State::Loading => Some("Running checks…"),
-		State::Refused => Some("Could not update the report. Run checks again."),
-		State::Ready => None,
+		State::Refused if report.is_some() =>
+			Some("Could not refresh. Showing the previous report. Run checks again."),
+		State::Refused => Some("Could not load the report. Run checks again."),
+		State::Ready | State::Loading => None,
 	};
 	if let Some(message) = status {
 		rows.push(body(message).selectable(true).py(px(7.)).into_element());
@@ -682,6 +655,33 @@ fn issue_description(issue: DoctorIssue) -> (&'static str, &'static str) {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn a_refresh_keeps_the_previous_results_in_place_until_the_response() {
+		crate::client::tests::run(|client| {
+			let request = Request::new();
+			client.connected.set(true);
+			request.busy.set(Some("Running checks…"));
+			assert_eq!(report_state(client, request), State::Loading);
+			let report = DoctorReport::new(
+				decodex_protocol::ServerId::new("service").unwrap(),
+				CURRENT_VERSION,
+				vec![DoctorCheck::new(DoctorComponent::Configuration, DoctorStatus::Ready)],
+			)
+			.unwrap();
+			request.data.set(Some(report));
+			request.busy.set(None);
+			assert_eq!(report_state(client, request), State::Ready);
+			request.busy.set(Some("Running checks…"));
+			assert!(request.active());
+			assert_eq!(report_state(client, request), State::Ready);
+			request.error.set(Some("Offline".into()));
+			request.busy.set(None);
+			assert_eq!(report_state(client, request), State::Refused);
+			assert!(request.data.with(Option::is_some));
+		});
+	}
+
 	#[test]
 	fn display_order_accounts_for_each_protocol_component_once() {
 		let all = codex_checks()

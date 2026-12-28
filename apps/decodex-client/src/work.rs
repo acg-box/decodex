@@ -37,7 +37,7 @@ use nsh_base::{ButtonElement, MenuButtonItem, button, input, menu_button};
 use nsh_core::prelude::{
 	Accessible, AnyElement, ComponentBuilder, Element, FluentBuilder, FontWeight, Input,
 	IntoElement, IntoReactive, Memo, ParentElement, Scroll, SharedString, Signal, Styled, Text,
-	View, batch, computed, dynamic, px, rgb, rgba, signal, text, view, when,
+	View, batch, computed, dynamic, effect, px, rgb, rgba, signal, text, view, when,
 };
 
 use crate::{Client, Section, icon};
@@ -241,8 +241,15 @@ fn disclosure(
 	initial: bool,
 	content: impl Fn() -> View + 'static,
 ) -> View {
+	disclosure_with(label, signal(initial), content)
+}
+
+fn disclosure_with(
+	label: impl Into<String>,
+	expanded: Signal<bool>,
+	content: impl Fn() -> View + 'static,
+) -> View {
 	let label = label.into();
-	let expanded = signal(initial);
 	let open = computed(move || expanded.get());
 	view()
 		.min_w_0()
@@ -255,7 +262,7 @@ fn disclosure(
 					.gap(px(6.))
 					.px(px(2.))
 					.child(crate::timeline::arrow(open))
-					.child(note(label).text_size(px(12.5))),
+					.child(heading(label)),
 			),
 		)
 		.child(crate::motion::disclosure(open, None, content))
@@ -303,16 +310,15 @@ fn action(
 }
 
 fn primary(label: &'static str, press: impl Fn() + 'static) -> ButtonElement {
-	control(label, press)
+	crate::settings::primary_button(label, press)
+		.rounded(px(6.))
 		.min_h(px(29.))
 		.px(px(11.))
-		.items_center()
-		.bg(|| rgb(crate::settings::palette().primary_fill))
-		.hover(|s| s.bg(|| rgb(crate::settings::palette().primary_hover())))
-		.focus_visible(|s| s.bg(|| rgb(crate::settings::palette().primary_hover())))
-		.active(|s| s.opacity(0.8))
+		.py(px(4.))
 		.child(
-			body(label)
+			text(label)
+				.text_size(px(12.5))
+				.line_height(px(19.))
 				.font_weight(FontWeight::MEDIUM)
 				.text_color(|| rgb(crate::settings::palette().on_primary)),
 		)
@@ -367,6 +373,25 @@ pub(crate) fn actor_title<'a>(
 
 fn agent_name<'a>(snapshot: &'a AgentSnapshotDto, id: &'a str) -> &'a str {
 	snapshot.agents.iter().find(|agent| agent.id == id).map_or(id, |agent| &agent.name)
+}
+
+fn owner_action(client: Client, owner: String, title: Option<String>) -> impl IntoElement {
+	let id = owner.clone();
+	let available = computed(move || {
+		client.snapshot.with(|s| s.as_ref().is_some_and(|s| Client::chat_available(s, &id)))
+	});
+	dynamic(move || {
+		let id = owner.clone();
+		if !available.get() {
+			action("Find owner in Archived", move || {
+				crate::sidebar::preview_archived(client, id.clone())
+			})
+		} else if let Some(title) = title.clone() {
+			action("Continue in chat", move || client.discuss_work(&id, &title))
+		} else {
+			action("Open owner chat", move || client.open(id.clone()))
+		}
+	})
 }
 
 fn owner_label(snapshot: &AgentSnapshotDto, id: &str) -> String {
@@ -450,7 +475,17 @@ fn portfolio(client: Client) -> View {
 		filter: status_filter(status.get()),
 		after: None,
 	});
-	let searching = signal(status.get_untracked() != "All statuses");
+	// Both views share one toolbar and one request. Searching uses the list's
+	// authorized query, never a partial filter of the visible dependency graph.
+	let searching = signal(None::<SearchOrigin>);
+	let creating = signal(false);
+	let show_request = computed(move || creating.get());
+	effect(move || {
+		if overview::mapping() {
+			query.set(String::new());
+			searching.set(None);
+		}
+	});
 	let home = move || selected.get().is_none() && !reviews.get() && !overview::reviewing();
 	let board = when(home, move || {
 		let header = actions()
@@ -469,32 +504,19 @@ fn portfolio(client: Client) -> View {
 				view()
 					.flex_row()
 					.items_center()
-					.child(when(
-						move || !overview::mapping(),
-						move || {
-							use nsh_core::prelude::Interactive;
-							crate::workspace::toolbar_button("Search and filter Work", move || {
-								searching.get()
-							})
-							.w(px(20.))
-							.on_press(move || {
-								searching.update(|open| *open = !*open);
-								query.set(String::new());
-							})
-							.child(icon(
-								"activity-search",
-								15.,
-								muted,
-							))
-						},
-					))
+					.child(search_toggle(searching, query, creating))
+					.child(new_work_toggle(creating, searching, query))
 					.child(more(client, reviews)),
 			);
 		view()
-			.gap(px(16.))
+			.gap(px(12.))
 			.flex_1()
 			.min_h_0()
-			.child(header)
+			.child(view().child(header).child(crate::motion::disclosure(
+				show_request,
+				None,
+				move || view().pt(px(12.)).child(keep::entry(client, project_filter)),
+			)))
 			.child(overview::plans::entry(client))
 			.child(when(overview::mapping, move || overview::map_panel(client)).otherwise(
 				move || {
@@ -502,24 +524,16 @@ fn portfolio(client: Client) -> View {
 						.flex_1()
 						.min_h_0()
 						.gap(px(16.))
-						.child(
-							when(
-								move || searching.get(),
-								move || {
-									actions()
-										.child(
-											search("Search Work", query)
-												.auto_focus(true)
-												.flex_1()
-												.min_w(px(128.)),
-										)
-										.child(status_menu(status))
-								},
-							)
-							.otherwise(move || keep::entry(client, project_filter)),
-						)
 						.child(when(
-							move || !searching.get() && status.get() != "All statuses",
+							move || searching.get().is_some(),
+							move || {
+								actions()
+									.child(work_search(searching, query))
+									.child(status_menu(status))
+							},
+						))
+						.child(when(
+							move || searching.get().is_none() && status.get() != "All statuses",
 							move || actions().child(status_menu(status)),
 						))
 						.child(list::panel(client, filter, selected))
@@ -532,13 +546,7 @@ fn portfolio(client: Client) -> View {
 			.min_h_0()
 			.min_w_0()
 			.w_full()
-			.max_w(move || {
-				px(if overview::mapping() && home() {
-					nsh_core::element::window().width.0
-				} else {
-					780.
-				})
-			})
+			.max_w(move || px(if home() { 1024. } else { 780. }))
 			.child(board)
 			.child(when(
 				move || selected.get().is_none() && !overview::reviewing() && reviews.get(),
@@ -550,6 +558,99 @@ fn portfolio(client: Client) -> View {
 			))
 			.child(detail),
 	)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum SearchOrigin {
+	List,
+	Map,
+}
+
+fn close_search(searching: Signal<Option<SearchOrigin>>, query: Signal<String>) {
+	batch(|| {
+		query.set(String::new());
+		if matches!(searching.get_untracked(), Some(SearchOrigin::Map)) {
+			overview::map_view();
+		}
+		searching.set(None);
+	});
+}
+
+fn new_work_toggle(
+	creating: Signal<bool>,
+	searching: Signal<Option<SearchOrigin>>,
+	query: Signal<String>,
+) -> impl IntoElement {
+	use nsh_core::prelude::Interactive;
+	dynamic(move || {
+		let (name, glyph) =
+			if creating.get() { ("Close new work", "close") } else { ("New work", "plus") };
+		crate::workspace::toolbar_button(name, move || creating.get())
+			.w(px(20.))
+			.on_press(move || {
+				batch(|| {
+					close_search(searching, query);
+					creating.update(|open| *open = !*open);
+				})
+			})
+			.child(icon(glyph, 15., muted))
+	})
+}
+
+fn search_toggle(
+	searching: Signal<Option<SearchOrigin>>,
+	query: Signal<String>,
+	creating: Signal<bool>,
+) -> impl IntoElement {
+	use nsh_core::prelude::Interactive;
+	dynamic(move || {
+		let open = searching.get().is_some();
+		let (name, glyph) = if open {
+			("Close Work search (Esc)", "close")
+		} else {
+			("Search and filter Work", "activity-search")
+		};
+		crate::workspace::toolbar_button(name, || false)
+			.w(px(20.))
+			.on_press(move || {
+				if open {
+					close_search(searching, query)
+				} else {
+					batch(|| {
+						creating.set(false);
+						searching.set(Some(if overview::mapping() {
+							SearchOrigin::Map
+						} else {
+							SearchOrigin::List
+						}));
+						overview::list_view();
+					});
+				}
+			})
+			.child(icon(glyph, 15., muted))
+	})
+}
+
+fn work_search(searching: Signal<Option<SearchOrigin>>, query: Signal<String>) -> Input {
+	use nsh_core::{
+		keymap::When,
+		prelude::{Composition, Interactive, KeyOptions, effect, on_key_with},
+	};
+	let focused = signal(false);
+	let composing = signal(false);
+	effect(move || {
+		if focused.get() && !composing.get() {
+			let options = KeyOptions { when: When::Always, for_focus: true, ..Default::default() };
+			on_key_with("escape", options, move |_| close_search(searching, query));
+		}
+	});
+	search("Search Work", query)
+		.on_focus(move || focused.set(true))
+		.on_blur(move || focused.set(false))
+		.on_composition_change(move |event: &Composition| composing.set(event.composing))
+		.auto_focus(true)
+		.flex_1()
+		.min_w(px(128.))
 }
 
 fn more(client: Client, reviews: Signal<bool>) -> impl IntoElement {
@@ -568,13 +669,13 @@ fn more(client: Client, reviews: Signal<bool>) -> impl IntoElement {
 			if keep::can_create(client) {
 				items.push(MenuButtonItem::new("new", "New Work…"));
 			}
-			items.push(MenuButtonItem::new("plan", "Plan a workflow…"));
+			items.push(MenuButtonItem::new("plan", "Draft plan in chat…"));
 			items.push(MenuButtonItem::new("guardian", "Guardian history"));
 			items
 		})
 		.on_select(move |id: &SharedString| match id.as_ref() {
 			"new" => keep::create(client),
-			"plan" => client.plan_with_assistant(),
+			"plan" => keep::plan(client),
 			"guardian" => reviews.set(true),
 			_ => (),
 		})
@@ -718,6 +819,80 @@ fn held_work_uses_the_same_label_in_the_list_and_status_filter() {
 	let label = list::status(WorkNext::Paused, WorkState::Open);
 	assert!(STATUSES.contains(&label));
 	assert_eq!(status_filter(label), WorkFilter::Paused);
+}
+
+#[cfg(test)]
+#[test]
+fn switching_between_list_and_map_keeps_the_work_toolbar_in_place() {
+	use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+	struct Board;
+	impl Component for Board {
+		type Event = NoEvent;
+		type Props = ();
+
+		fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+			let client = Client::new();
+			client.surface.set(Section::Work);
+			overview::install(client, computed(|| false));
+			portfolio(client)
+		}
+	}
+	for width in [420., 760., 1340.] {
+		let mut core = Core::new(ApproxTextEngine, size(px(width), px(650.)));
+		core.mount_root(&Root::new::<Board>(|| ()));
+		let mounted = core.commit().unwrap();
+		let find = |label: &str| {
+			mounted
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::ViewProps { id, props }
+						if props.accessibility.label.as_deref() == Some(label) =>
+						Some(*id),
+					_ => None,
+				})
+				.unwrap_or_else(|| panic!("missing {label}"))
+		};
+		let map = find("Work view (Map)");
+		let title = mounted
+			.items
+			.iter()
+			.find_map(|item| match item {
+				MountItem::Text { id, text, .. } if text.text == "Work" => Some(*id),
+				_ => None,
+			})
+			.unwrap();
+		let tools = [title, find("Search and filter Work"), find("New work")];
+		let bounds = |core: &Core<ApproxTextEngine>| {
+			tools.map(|id| {
+				let item = core.measure(id).unwrap();
+				(item.page.x.0, item.page.y.0, item.frame.size.width.0)
+			})
+		};
+		let before = bounds(&core);
+		assert!(before.iter().all(|(x, _, w)| *x > 0. && x + w <= width));
+		assert!(core.component_event(map, EventKind::Press, &EventPayload::None));
+		core.commit().unwrap();
+		assert_eq!(before, bounds(&core));
+	}
+}
+
+#[cfg(test)]
+#[test]
+fn closing_search_restores_the_view_that_opened_it() {
+	crate::client::tests::run(|_| {
+		let query = signal("Japan".to_owned());
+		let search = signal(Some(SearchOrigin::Map));
+		overview::list_view();
+		close_search(search, query);
+		assert!(query.get().is_empty());
+		assert!(search.get().is_none());
+		assert!(overview::mapping());
+		overview::list_view();
+		search.set(Some(SearchOrigin::List));
+		close_search(search, query);
+		assert!(!overview::mapping());
+	});
 }
 
 #[cfg(test)]

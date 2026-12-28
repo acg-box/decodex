@@ -3,8 +3,9 @@ use crate::feedback::{Feedback, Tone};
 use decodex_protocol::{
 	AccountCreditsDto, AccountDto, AccountObservedStateDto, AccountProfileErrorDto,
 	AccountProfileResult, AccountQuotaStateDto, AccountQuotaWindowDto,
-	AccountResetCardOperationResult, ClientProfile, EntityId, IdempotencyKey, ResetCardClient,
-	ResetCardConsumeResponse, ResetCardDescriptorDto, ResetCardOperationResult, ResetCardOutcome,
+	AccountResetCardOperationResult, ClientFailure, ClientProfile, EntityId, IdempotencyKey,
+	ResetCardClient, ResetCardConsumeResponse, ResetCardDescriptorDto, ResetCardOperationResult,
+	ResetCardOutcome,
 };
 use nsh_core::prelude::{
 	Accessible, Interactive, ParentElement, Styled, View, px, relative, rgb, rgba, view,
@@ -22,6 +23,31 @@ use super::{
 };
 
 impl Details {
+	// A transient socket error cannot invalidate a saved observation for this exact
+	// account revision. A response from the daemon, including Unavailable, supersedes it.
+	pub(super) fn read_activity(
+		&mut self,
+		row: &AccountDto,
+		result: Result<AccountProfileResult, ClientFailure>,
+		previous: Option<&Self>,
+	) {
+		use AccountProfileResult::*;
+		use ClientFailure::{ProtocolBackpressure, ProtocolDisconnected, ProtocolTimeout};
+
+		self.activity_read_failed =
+			matches!(result, Err(ProtocolBackpressure | ProtocolDisconnected | ProtocolTimeout));
+		self.profile = match result {
+			Ok(profile) => Some(profile),
+			Err(_) if self.activity_read_failed => previous.and_then(|d| d.profile.clone()),
+			Err(_) => None,
+		}
+		.filter(|profile| match profile {
+			Current(p) | Cached { profile: p, .. } =>
+				p.account_id == row.account_id && p.account_revision == row.account_revision,
+			Unavailable { .. } => !self.activity_read_failed,
+		});
+	}
+
 	fn activity_error(&self) -> Option<AccountProfileErrorDto> {
 		match self.profile.as_ref()? {
 			AccountProfileResult::Current(_) => None,
@@ -50,6 +76,32 @@ impl Details {
 			)
 		)
 	}
+
+	pub(super) fn can_retry_activity(&self, row: &AccountDto) -> bool {
+		use AccountProfileErrorDto::*;
+
+		if let Some(
+			AccountProfileResult::Cached { profile, .. } | AccountProfileResult::Current(profile),
+		) = &self.profile
+			&& (profile.account_id != row.account_id
+				|| profile.account_revision != row.account_revision)
+		{
+			return false;
+		}
+		if self.activity_error().is_none() {
+			return self.activity_read_failed;
+		}
+		matches!(
+			self.activity_error(),
+			Some(
+				ProductStateUnavailable
+					| CredentialUnavailable
+					| CredentialBusy
+					| ProviderUnavailable
+					| ProtocolUnavailable
+			)
+		)
+	}
 }
 
 pub(super) fn warning_for(row: &AccountDto, details: Option<&Details>) -> Option<Feedback> {
@@ -59,8 +111,11 @@ pub(super) fn warning_for(row: &AccountDto, details: Option<&Details>) -> Option
 		if d.activity_needs_login() {
 			return error("Sign in again to update activity.");
 		}
-		if d.activity_error().is_some() && !d.observing_activity() {
-			return if matches!(d.profile, Some(AccountProfileResult::Cached { .. })) {
+		if d.activity_read_failed || (d.activity_error().is_some() && !d.observing_activity()) {
+			return if matches!(
+				d.profile,
+				Some(AccountProfileResult::Cached { .. } | AccountProfileResult::Current(_))
+			) {
 				warning("Could not refresh. Showing saved activity.")
 			} else {
 				warning("Could not update activity.")

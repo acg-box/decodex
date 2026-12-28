@@ -5,7 +5,7 @@ description: "Accepted architecture, shared English vocabulary, minimum Work and
 tags: ["decodex", "architecture", "agents", "contracts", "guardian"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T12:54:31.874Z
+    at: 2026-12-28T06:01:28.766Z
 sources:
   - id: openwiki-source-9f74f8cc21d2fa33e52b5171
     resource: repo://apps/decodex-cli/src/agent/work.rs
@@ -29,10 +29,16 @@ sources:
     resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
     resource: repo://apps/decodex-client/src/work/evidence.rs
+  - id: openwiki-source-4901f461c0c4082c91c7cb5b
+    resource: repo://apps/decodex-client/src/work/keep.rs
+  - id: openwiki-source-3e93919acac8abe29178fb48
+    resource: repo://apps/decodex-client/src/work/keep/request.rs
   - id: openwiki-source-9ae6e89df547eb5a4aad9f27
     resource: repo://apps/decodex-client/src/work/list.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
     resource: repo://apps/decodex-client/src/work/overview.rs
+  - id: openwiki-source-7846d0d33dc64e48f7eae691
+    resource: repo://apps/decodex-client/src/work/overview/flow.rs
   - id: openwiki-source-23291ec1d6fd44bed7d670fd
     resource: repo://apps/decodex-client/src/work/overview/flow/layout.rs
   - id: openwiki-source-86484951f673922b6bf72d8a
@@ -51,6 +57,8 @@ sources:
     resource: repo://crates/decodex-core/src/permissions.rs
   - id: openwiki-source-991553c8d747a54ecf5a9376
     resource: repo://crates/decodex-core/src/work.rs
+  - id: openwiki-source-f7f97e67288b00b697ac053c
+    resource: repo://crates/decodex-core/src/work/overview.rs
   - id: openwiki-source-cc0439b23243c3697ba49199
     resource: repo://crates/decodex-protocol/src/lib.rs
   - id: openwiki-source-1b314e86ab2f1adbc0ede4c8
@@ -129,9 +137,11 @@ sources:
     resource: repo://database/src/works/tests/inputs.rs
   - id: openwiki-source-437220c9467face2bf9227d4
     resource: repo://database/src/works/tests/reply.rs
+  - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
+    resource: repo://database/src/works/tests/review.rs
   - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
     resource: repo://database/src/works/tests/wakes.rs
-generated: { by: "codex", at: "2026-12-27T12:54:31.874Z" }
+generated: { by: "codex", at: "2026-12-28T06:01:28.766Z" }
 ---
 
 # Project, Agent and Work contract
@@ -365,17 +375,17 @@ Ordinary chat retains its native context. [Work tools](../architecture/chief-coo
 
 A Project association is business scope. A native conversation still has one actual execution directory, Project and permission boundary. Work association does not switch them. **Put on hold** blocks new assignments, watched checks and completion. Running tasks can still return Results. Use native controls for actions, Goals and children already running. **Release hold** preserves any separate blocker.
 
-A Work request can prepare the local Assistant on first use. **Start** and **Save and start** queue a new assignment. **Save Work** stores the goal without assigning it. An eligible assignment can establish the first native connection without a separate chat message. It keeps its original application authority. A scheduled check alone cannot take this path.
+Use explicit setup in the full Work form to prepare an idle Assistant. Opening a request does not create an owner. **Start** and **Save and start** queue a new assignment. **Save Work** stores the goal without assigning it. An eligible assignment can establish the first native connection without a separate chat message. It keeps its original application authority. A scheduled check alone cannot take this path.
 
 For a saved standalone goal, **Start task** assigns the existing requirements once. Only the user can authorize it. Check the owner, project, required inputs, hold state, current revision and any selected method in the write transaction. A plan keeps its own start decision. This prevents a second click or a stale page from sending an obsolete request.
 
-**Plan a workflow…** opens an editable request. The proposal grants no assignment authority. Select **Review plan** below the reply or in Work. The user can dismiss the proposal, save it or start eligible assignments. Check the Project again before starting. Required inputs and holds still apply. A saved plan stays accessible from its original reply.
+**Draft plan in chat…** opens an editable request. The proposal grants no assignment authority. Select **Review plan** below the reply or in Work. The user can dismiss the proposal, save it or start eligible assignments. Check the Project again before starting. Required inputs and holds still apply. A saved plan stays accessible from its original reply.
 
 The owner can prepare an editable observation, correction or preference on an accepted Result. Only a user can record the feedback. Bind the draft to the original Work, requirements and Result. A draft does not change an assessment, schedule a review or select a method. Keep these actions with the [original reply](../architecture/conversation-presentation.md#native-answer-display).
 
 ### Find Work from a fresh session
 
-Press Command-B to act on a request under **Overview** in a conversation or **Up next** in Work. Open **Map** in **Work** to follow a required input to its consumer. References stay in the details. Only links with both endpoints on the page appear on the map. Inspect the selected goal if the map omits links. The Assistant still needs its own access to each header or item of evidence.
+Use the Assistant for a conversation. Open Work to find outstanding decisions across chats, see what can unblock a task and check the evidence for a delivery. The local list and map use the acceptance time for the completed revision when available. They never substitute the chat time. In a conversation, press Command-B to act on a request under **Overview**. Open **Map** in **Work** to follow a required input to its consumer. References stay in the details. Only links with both endpoints on the page appear on the map. Inspect the selected goal if the map omits links. The Assistant still needs its own access to each header or item of evidence.
 
 Use the **Agents** Dock (Command-J) to inspect the participants in a conversation or Project. It keeps the same purpose when Work exists.
 

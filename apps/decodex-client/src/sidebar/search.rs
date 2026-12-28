@@ -2,7 +2,7 @@
 use nsh_base::{CommandElement, CommandEntry, CommandItem, command};
 use nsh_core::prelude::{
 	AnyElement, ComponentBuilder, FluentBuilder, FontWeight, IntoElement, Owner, ParentElement,
-	SharedString, Signal, Styled, computed, dynamic, px, view,
+	SharedString, Signal, Styled, computed, dynamic, px, relative, signal, view,
 };
 
 use super::{
@@ -17,6 +17,8 @@ use crate::{
 // The bottom result and the glass share a corner center, even with a single match.
 const RESULT_INSET: f32 = 8.;
 const RESULT_RADIUS: f32 = Overlay::Dialog.radius() - RESULT_INSET;
+const RESULT_HEIGHT: f32 = 36.;
+const HEADING_HEIGHT: f32 = 26.;
 const _: () = assert!(RESULT_RADIUS > 0. && RESULT_RADIUS <= 18.);
 
 pub(crate) fn search(client: Client) -> impl IntoElement {
@@ -68,21 +70,28 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 		})
 	});
 	let height = computed(move || choices.with(|items| search_height(items)));
+	let highlighted = signal(None::<SharedString>);
 	let commands = quick_search(close)
 		.component_ref(&palette)
 		.items(move || choices.get())
 		.filterable(false)
+		// Command keeps keyboard focus in the field and reports its active descendant.
+		// Name the list separately for readers that flatten adjacent text options.
+		.accessibility_label(move || {
+			Some(choices.with(|items| results_label(items, highlighted.get().as_deref())))
+		})
+		.on_highlight_change(move |id: &Option<SharedString>| highlighted.set(id.clone()))
 		.query(move || Some(SharedString::from(query.get())))
 		.on_query_change(move |q: &SharedString| query.set(q.to_string()))
 		.on_select(move |id: &SharedString| {
 			let term = query.get_untracked().trim().to_owned();
-			let preview = id.strip_prefix("archived:").and_then(|id| {
-				archived.with_untracked(|rows| rows.iter().find(|chat| chat.id == id).cloned())
+			let preview = id.strip_prefix("archived:").filter(|id| {
+				archived.with_untracked(|rows| rows.iter().any(|chat| chat.id == *id))
 			});
 			owner.run(|| {
 				close();
-				if let Some(chat) = preview {
-					catalog.set(Some(Browser::Preview(Origin::Archive, chat)));
+				if let Some(id) = preview {
+					super::preview_archived(client, id.to_owned());
 					return;
 				}
 				match id.as_ref() {
@@ -126,12 +135,32 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 }
 
 fn search_height(items: &[CommandItem]) -> f32 {
-	// The unfiltered list has section headings. Search results are flat.
-	if items.first().is_some_and(|item| item.group.is_some()) {
+	// Command inserts one heading per contiguous named section and no separators.
+	let rows = 52. + 2. * RESULT_INSET + RESULT_HEIGHT * items.len().max(1) as f32;
+	if rows >= SEARCH_HEIGHT {
 		return SEARCH_HEIGHT;
 	}
+	let headings = items
+		.chunk_by(|a, b| a.group == b.group)
+		.filter(|section| section[0].group.is_some())
+		.count();
+	(rows + HEADING_HEIGHT * headings as f32).min(SEARCH_HEIGHT)
+}
 
-	(52. + 2. * RESULT_INSET + 36. * items.len().max(1) as f32).min(SEARCH_HEIGHT)
+fn results_label(items: &[CommandItem], highlighted: Option<&str>) -> SharedString {
+	let Some((index, item)) =
+		items.iter().enumerate().find(|(_, item)| Some(item.id.as_ref()) == highlighted)
+	else {
+		return "Search results".into();
+	};
+	let kind = match item.id.split_once(':').map(|(kind, _)| kind) {
+		Some("chat") => "chat",
+		Some("archived") => "archived chat",
+		Some("project") => "project",
+		Some("work") => "work item",
+		_ => "command",
+	};
+	format!("Search results. {}, {kind} ({} of {})", item.label, index + 1, items.len()).into()
 }
 
 fn quick_search(close: impl Fn() + Copy + 'static) -> CommandElement {
@@ -140,7 +169,7 @@ fn quick_search(close: impl Fn() + Copy + 'static) -> CommandElement {
 		.min_h(px(0.))
 		.auto_focus(false)
 		.placeholder("Search chats and commands…")
-		.accessibility_label("Search and commands")
+		.search_accessibility_label("Search chats and commands")
 		.search_bar_class(format!(
 			"flex-row items-center pl-[18px] pr-[12px] gap-[12px] h-[52px] border-b border-[#{:08x}]",
 			settings::tint()
@@ -154,7 +183,7 @@ fn quick_search(close: impl Fn() + Copy + 'static) -> CommandElement {
 		))
 		.list_class(format!("m-[{RESULT_INSET}px] flex-1"))
 		.separator(false)
-		.group_class("justify-center h-[26px] px-[10px]")
+		.group_class(format!("justify-center h-[{HEADING_HEIGHT}px] px-[10px]"))
 		.render_group(|section: &nsh_base::CommandGroup| {
 			view().h_full().justify_center().child(
 				caption(section.heading.to_string())
@@ -163,7 +192,7 @@ fn quick_search(close: impl Fn() + Copy + 'static) -> CommandElement {
 			)
 		})
 		.item_class(format!(
-			"cursor-pointer justify-center rounded-[{RESULT_RADIUS}px] px-[10px] h-[36px] {}",
+			"cursor-pointer justify-center rounded-[{RESULT_RADIUS}px] px-[10px] h-[{RESULT_HEIGHT}px] {}",
 			crate::overlay::choice_class()
 		))
 		.render_item(|item: &CommandEntry| {
@@ -198,11 +227,19 @@ fn quick_search(close: impl Fn() + Copy + 'static) -> CommandElement {
 				.when_some(item.shortcut_label.as_ref(), |row, key| {
 					row.child(caption(key.to_string()).text_size(px(12.)))
 				})
-				.when(id.contains(':'), |row| {
-					row.when_some(item.keywords.first(), |v, location| {
-						v.child(caption(location.to_string()).text_size(px(11.5)).max_w(px(190.)))
-					})
-				})
+				.when_some(
+					item.keywords
+						.first()
+						.filter(|detail| id.contains(':') && item.group.as_ref() != Some(*detail)),
+					|row, detail| {
+						row.child(
+							caption(detail.to_string())
+								.text_size(px(11.5))
+								.max_w(relative(0.36))
+								.text_overflow(nsh_core::EllipsizeMode::Middle),
+						)
+					},
+				)
 		})
 		.empty(view().p(px(12.)).child(label("No matches.", muted())))
 		.on_cancel(close)
@@ -228,7 +265,8 @@ fn commands(
 				.assignment
 				.map_or_else(|| location.to_string(), |v| format!("{v} ({location})"));
 			let detail = chat_detail(query, &chat.title, detail, chat.status);
-			choices.push(entry(format!("chat:{}", chat.id), chat.title, detail).group("Recent"));
+			let heading = if query.is_empty() { "Recent" } else { "Chats" };
+			choices.push(entry(format!("chat:{}", chat.id), chat.title, detail).group(heading));
 		}
 	}
 	for (id, title, detail) in [
@@ -274,39 +312,25 @@ fn commands(
 	}
 	if !query.is_empty() {
 		archived.with(|rows| {
-			choices.extend(
-				rows.iter().map(|chat| {
-					entry(format!("archived:{}", chat.id), chat.title.clone(), "Archived")
-				}),
-			)
+			choices.extend(rows.iter().map(|chat| {
+				entry(format!("archived:{}", chat.id), chat.title.clone(), "Archived")
+					.group("Archived")
+			}))
 		});
 		if let Some(s) = snapshot.as_ref() {
 			for work in work.into_iter().flat_map(|page| &page.works) {
-				choices.push(entry(format!("work:{}", work.id), work.title.clone(), "Work"));
+				choices.push(
+					entry(format!("work:{}", work.id), work.title.clone(), "Work").group("Work"),
+				);
 			}
 			for p in &s.projects {
-				choices.push(entry(
-					format!("project:{}", p.id),
-					p.name.clone(),
-					p.directory.clone(),
-				));
+				choices.push(
+					entry(format!("project:{}", p.id), p.name.clone(), p.directory.clone())
+						.group("Projects"),
+				);
 			}
 		}
-		let mut matches: Vec<_> = choices
-			.into_iter()
-			.filter_map(|item| {
-				let rank = match_score(query, &item.label, &item.keywords[0])?;
-				Some((rank, item))
-			})
-			.collect();
-		matches.sort_by_key(|(rank, _)| *rank);
-		choices = matches
-			.into_iter()
-			.map(|(_, mut entry)| {
-				entry.group = None;
-				entry
-			})
-			.collect();
+		choices = filtered(query, choices);
 		// The palette searches this workspace. Only send a title query to the native
 		// catalog after its own explicit user action.
 		if choices.is_empty() && client.connected.get() {
@@ -314,6 +338,33 @@ fn commands(
 		}
 	}
 	choices
+}
+
+// The best match still gets Return. Keep each section together in order of
+// its first match, and omit the heading when all results are the same kind.
+fn filtered(query: &str, choices: Vec<CommandItem>) -> Vec<CommandItem> {
+	let mut matches: Vec<_> = choices
+		.into_iter()
+		.filter_map(|item| {
+			let rank = match_score(query, &item.label, &item.keywords[0])?;
+			Some((rank, item))
+		})
+		.collect();
+	matches.sort_by_key(|(rank, _)| *rank);
+	let mut sections: Vec<Vec<CommandItem>> = Vec::new();
+	for (_, item) in matches {
+		if let Some(section) = sections.iter_mut().find(|s| s[0].group == item.group) {
+			section.push(item);
+		} else {
+			sections.push(vec![item]);
+		}
+	}
+	if let [only] = sections.as_mut_slice() {
+		for item in only {
+			item.group = None;
+		}
+	}
+	sections.into_iter().flatten().collect()
 }
 
 // A status search should tell the reader why a chat matched. Preserve the
@@ -420,10 +471,47 @@ mod tests {
 		assert_eq!(super::search_height(&[flat()]), 104.);
 		assert_eq!(super::search_height(&[flat(), flat()]), 140.);
 
-		let grouped = super::search_height(&[flat().group("Commands")]);
+		let mixed = [flat().group("Commands"), flat().group("Commands"), flat().group("Chats")];
+		assert_eq!(super::search_height(&mixed), 228.);
+		assert_eq!(
+			super::search_height(&(0..40).map(|_| flat()).collect::<Vec<_>>()),
+			super::SEARCH_HEIGHT
+		);
+	}
 
-		assert_eq!(grouped, super::SEARCH_HEIGHT);
-		assert_eq!(super::search_height(&(0..40).map(|_| flat()).collect::<Vec<_>>()), grouped);
+	#[test]
+	fn mixed_results_start_with_the_best_match_and_show_each_heading_once() {
+		use super::{entry, filtered};
+		let choices = vec![
+			entry("chat:1", "Workshop agenda", "Chats").group("Chats"),
+			entry("work-map", "Work map", "Dependencies").group("Commands"),
+			entry("work", "Work", "Outcomes").group("Commands"),
+			entry("project:1", "Fieldwork", "/Notes/Fieldwork").group("Projects"),
+		];
+		let single = filtered("agenda", choices.clone());
+		assert_eq!(single.len(), 1);
+		assert!(single[0].group.is_none());
+		assert_eq!(super::search_height(&single), 104.);
+		let mixed = filtered("work", choices);
+		assert_eq!(
+			mixed.iter().map(|item| (item.id.as_str(), item.group.as_deref())).collect::<Vec<_>>(),
+			[
+				("work", Some("Commands")),
+				("work-map", Some("Commands")),
+				("chat:1", Some("Chats")),
+				("project:1", Some("Projects")),
+			]
+		);
+	}
+
+	#[test]
+	fn the_active_result_is_identified_by_its_id_even_when_titles_match() {
+		use super::{entry, results_label};
+		let items = [entry("work", "Work", "Outcomes"), entry("chat:1", "Work", "Chats")];
+		assert_eq!(results_label(&items, Some("work")), "Search results. Work, command (1 of 2)");
+		assert_eq!(results_label(&items, Some("chat:1")), "Search results. Work, chat (2 of 2)");
+		assert_eq!(results_label(&items[..1], Some("chat:1")), "Search results");
+		assert_eq!(results_label(&[], None), "Search results");
 	}
 
 	#[test]

@@ -17,12 +17,12 @@ use decodex_protocol::{
 	AccountDto, AccountLoginMethod, AccountProfileEmailDto, AccountProfileResult, CommandPayload,
 	DeferredCodexAccountSwitchState, EntityId, EntityRevision,
 };
-use nsh_base::{ButtonElement, button};
+use nsh_base::ButtonElement;
 use nsh_core::prelude::{
-	AccessibilityRole, Accessible, CanDrop, ComponentBuilder, DragEvent, DragValue, Element,
-	FluentBuilder, FontWeight, Interactive, IntoElement, KeyEvent, MouseEvent, ParentElement,
-	Points, ReadSignal, Styled, Text, View, cleanup, computed, dynamic, each, open_url, px, rgb,
-	rgba, set_clipboard_text, text, view,
+	AccessibilityRole, Accessible, CanDrop, DragEvent, DragValue, Element, FluentBuilder,
+	FontWeight, Interactive, IntoElement, KeyEvent, MouseEvent, ParentElement, Points, ReadSignal,
+	Styled, Text, View, cleanup, computed, dynamic, each, open_url, px, rgb, rgba,
+	set_clipboard_text, text, view,
 };
 
 use self::{
@@ -106,24 +106,11 @@ fn group() -> View {
 
 fn action(title: impl Into<String>, primary: bool, press: impl Fn() + 'static) -> ButtonElement {
 	let title = title.into();
-	button()
-		.accessibility_label(title.clone())
-		.cursor_pointer()
-		.min_h(px(25.))
-		.px(px(8.))
-		.rounded(px(5.))
-		.justify_center()
-		.bg(if primary { rgb(accent()) } else { rgba(tint()) })
-		.focus_visible(|s| s.bg(rgba(0x719ada60)))
-		.hover(|s| s.opacity(0.82))
-		.active(|s| s.opacity(0.65))
-		.disabled_style(|s| s.opacity(0.5))
-		.child(
-			label(title).when(primary, |t| {
-				t.text_color(rgb(if crate::dark() { 0x1b1b24 } else { 0xffffff }))
-			}),
-		)
-		.on_press(press)
+	if primary {
+		crate::settings::primary_action(title.clone(), title, press)
+	} else {
+		crate::settings::choice_button(title.clone(), title, false, press)
+	}
 }
 
 fn icon_button(
@@ -234,6 +221,7 @@ fn menu_toolbar(c: Option<Controller>) -> View {
 		.min_h(px(24.))
 		.child(crate::menu::heading())
 		.child(dynamic(move || notice.get().map(notice::menu_notice)))
+		.child(c.map(|c| activity_retry(c, true)))
 		.child(dynamic(move || {
 			let (available, visible, has_accounts) = actions.get();
 			let title = if visible { "Hide email addresses" } else { "Show email addresses" };
@@ -273,6 +261,44 @@ fn menu_toolbar(c: Option<Controller>) -> View {
 			}
 		})
 	}))
+}
+
+// The daemon refreshes all account observations together. A per-row button would
+// imply a narrower request than the service can make.
+fn activity_retry(c: Controller, compact: bool) -> impl IntoElement {
+	let visible = computed(move || c.state.with(notice::activity_retry_available));
+	let busy = computed(move || c.state.with(|s| s.busy));
+	dynamic(move || {
+		if !visible.get() {
+			return None;
+		}
+		let refreshing = c.refreshing_activity.get();
+		let enabled = !busy.get() && !refreshing;
+		let name = if refreshing {
+			"Refreshing activity for all accounts"
+		} else {
+			"Refresh activity for all accounts"
+		};
+		let press = move || c.retry_activity();
+		Some(if compact {
+			let color = crate::menu::menu_accent();
+			if refreshing {
+				view()
+					.w(px(20.))
+					.h(px(24.))
+					.items_center()
+					.justify_center()
+					.child(crate::motion::loading(name, color))
+			} else {
+				icon_button("reset-cards", name, enabled, color, press)
+			}
+			.into_element()
+		} else {
+			crate::settings::refresh_button(name.into(), move || refreshing, press)
+				.disabled(!enabled)
+				.into_element()
+		})
+	})
 }
 
 fn feedback(mut root: View, s: &State) -> View {
@@ -398,15 +424,19 @@ fn toolbar(c: Controller, s: &State) -> View {
 		.justify_between()
 		.gap(px(12.))
 		.child(
-			action(if visible { "Hide emails" } else { "Show emails" }, false, move || {
-				c.toggle_emails(Surface::Settings)
-			})
-			.accessibility_label(if visible {
-				"Hide email addresses"
-			} else {
-				"Show email addresses"
-			})
-			.disabled(s.busy && !visible),
+			actions()
+				.child(
+					action(if visible { "Hide emails" } else { "Show emails" }, false, move || {
+						c.toggle_emails(Surface::Settings)
+					})
+					.accessibility_label(if visible {
+						"Hide email addresses"
+					} else {
+						"Show email addresses"
+					})
+					.disabled(s.busy && !visible),
+				)
+				.child(activity_retry(c, false)),
 		)
 		.child(login_controls(c, s));
 	feedback(view().flex_none().gap(px(16.)).child(bar), s)

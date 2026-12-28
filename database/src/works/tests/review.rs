@@ -278,6 +278,60 @@ async fn keeping_a_response_is_user_only_atomic_and_never_dispatches() {
 }
 
 #[tokio::test]
+async fn only_local_completed_cards_include_the_current_acceptance_time() {
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	assistant(&store).await;
+	apply(&store, "sage", "create", WorkCommand::Create { work: work("venue", "sage") }).await;
+	apply(&store, "sage", "share", share("assistant", true)).await;
+	apply(
+		&store,
+		"sage",
+		"evidence",
+		WorkCommand::RecordResult { result: result("plan", "venue", "r1", "sage", None) },
+	)
+	.await;
+	apply(
+		&store,
+		"sage",
+		"accept",
+		WorkCommand::Complete {
+			work_id: "venue".into(),
+			expected_requirements: "r1".into(),
+			assessment: assessment("r1", &["plan"]),
+		},
+	)
+	.await;
+	let detail = store.work_portfolio(Some("venue".into())).await.unwrap();
+	let accepted = detail.acceptances[0].accepted_at_micros;
+	let mut list = store.work_page(Default::default()).await.unwrap();
+	let map = store.work_map(Default::default()).await.unwrap();
+	assert_eq!(list.works[0].accepted_at_micros, Some(accepted));
+	assert_eq!(map.page.works[0].accepted_at_micros, Some(accepted));
+	assert!(map.matches_query(&Default::default()));
+	for page in [
+		store.agent_work_page("sage".into(), Default::default()).await.unwrap(),
+		store.assistant_work_page("assistant".into(), Default::default()).await.unwrap(),
+	] {
+		assert_eq!(page.works[0].id, "venue");
+		let wire = serde_json::to_value(&page.works[0]).unwrap();
+		assert!(wire.get("accepted_at_micros").is_none());
+		assert_eq!(
+			serde_json::from_value::<decodex_core::work::WorkCard>(wire).unwrap(),
+			page.works[0]
+		);
+	}
+	assert!(store.agent_turn_work("sage".into(), &[]).await.unwrap().is_none());
+	list.works[0].accepted_at_micros = None;
+	assert!(list.matches_query(&Default::default()));
+	list.works[0].accepted_at_micros = Some(0);
+	assert!(!list.matches_query(&Default::default()));
+	list.works[0].accepted_at_micros = Some(accepted);
+	list.works[0].state = WorkState::Open;
+	assert!(!list.matches_query(&Default::default()));
+}
+
+#[tokio::test]
 async fn keep_the_original_acceptance_when_criteria_change_and_only_reuse_checked_results() {
 	let (home, store) = persistent_store();
 	agents(&store).await;
@@ -324,6 +378,9 @@ async fn keep_the_original_acceptance_when_criteria_change_and_only_reuse_checke
 	)
 	.await;
 	assert!(store.work_status().await.unwrap().first(WorkNoticeKind::Delivery).is_none());
+	assert!(
+		store.work_page(Default::default()).await.unwrap().works[0].accepted_at_micros.is_none()
+	);
 	let mut request = transport_request();
 	if let WorkCommand::Request { request } = &mut request {
 		request.instruction.requirements_id = "r2".into();
@@ -377,6 +434,12 @@ async fn keep_the_original_acceptance_when_criteria_change_and_only_reuse_checke
 	assert!(!latest.acceptances[0].by_user);
 	assert_eq!(latest.acceptances[0].requirements, revised);
 	assert_eq!(latest.acceptances[1], w.acceptances[0]);
+	let map = store.work_map(Default::default()).await.unwrap();
+	assert_eq!(map.page.works.len(), 1);
+	assert_eq!(
+		map.page.works[0].accepted_at_micros,
+		Some(latest.acceptances[0].accepted_at_micros)
+	);
 }
 
 #[tokio::test]

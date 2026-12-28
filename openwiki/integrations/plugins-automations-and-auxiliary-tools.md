@@ -5,7 +5,7 @@ description: "Native integrations, automations and auxiliary tools"
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T04:08:30.468Z
+    at: 2026-12-28T06:01:28.766Z
 sources:
   - id: openwiki-source-084dda009fcdfaf0e961968c
     resource: repo://apps/decodex-client/src/catalog.rs
@@ -15,6 +15,8 @@ sources:
     resource: repo://apps/decodex-client/src/settings/memory.rs
   - id: openwiki-source-ca3614b6b603cc3c5850241e
     resource: repo://apps/decodex-client/src/sidebar.rs
+  - id: openwiki-source-4e0b0cb63b5a53af88a53255
+    resource: repo://apps/decodex-client/src/sidebar/catalog/page.rs
   - id: openwiki-source-a0589b1498c70bafd35af885
     resource: repo://apps/decodex-client/src/work/automations.rs
   - id: openwiki-source-fa918b86cc8264a5f61da068
@@ -37,7 +39,7 @@ sources:
     resource: repo://database/src/agent_output.rs
   - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
     resource: repo://database/src/assistant.rs
-generated: { by: "codex", at: "2026-12-26T07:20:58.751Z" }
+generated: { by: "codex", at: "2026-12-28T06:01:28.766Z" }
 ---
 
 # Native integrations, automations and auxiliary tools
@@ -64,9 +66,9 @@ Do not assume an OpenWiki scheduled workflow exists from an old setup comment. S
 
 Select **Automations** directly below **Assistant** in the left sidebar to open its workspace page. Use **Back** and **Forward** to move through workspace history. **Scheduled** lists Assistant duties, Agent duties, and Work checks with an upcoming run. **Past schedules** lists tasks with recorded runs and no upcoming run, including completed and canceled schedules. Choose **Find older schedules** to look for more entries.
 
-Select a schedule to see **Instructions** above its owner, **Frequency**, **Next run** and **Runs**. For a change check, **Next check** shows when Decodex will inspect the Work. **Run when** shows **Work changes**. Use **Open Work** to inspect that goal. A past schedule shows **Last recorded instructions** when available. Select **Show full instructions** to expand a long preview, then **Show less** to collapse it.
+Select a schedule to see its timing and **Latest run**. Past schedules show the most recent recorded result and its scheduled time in the list. This time does not indicate when the run finished. For a change check, **Next check** shows when Decodex will inspect the Work. **Run when** shows **Work changes**. Use **Open Work** to inspect that goal. Expand **Instructions** or **Last recorded instructions** when needed.
 
-The selected schedule's **Runs** section lists its recorded runs newest first. Select a run to expand its details in place. **Delivered** means the journal confirms delivery and has no terminal result yet. **Show older runs** loads more runs for the selected schedule. Resize the window or switch to another schedule and back. The reader keeps the loaded runs, expanded run and scroll position for each schedule in this session. A pending cancellation confirmation closes when you change schedules. The reader shows a message if that schedule has no recorded runs. In a narrow window, select **Back to schedules** to return to the schedule list. Cancellation stops future runs and keeps earlier records, including runs in archived chats. The history omits records for confirmed deleted threads.
+Check **Latest run** first. A failure can include the recorded error from the exact thread and turn. If no error is available, check the receiving chat for partial results before retrying. **Find chat in Archived** looks up the original chat without restoring it. **Earlier runs** lists the other records newest first. Select a run to expand it in place. **Delivered** means the journal confirms delivery and has no terminal result yet. **Show older runs** loads more runs for the selected schedule. Resize the window or switch to another schedule and back. The reader keeps the loaded runs, expanded run and scroll position for each schedule in this session. A pending cancellation confirmation closes when you change schedules. The reader shows a message if that schedule has no recorded runs. In a narrow window, select **Back to schedules** to return to the schedule list. Cancellation stops future runs and keeps earlier records, including runs in archived chats. The history omits records for confirmed deleted threads.
 
 In a chat, select **Scheduled follow-up** above **Steps**. Decodex checks the original thread and turn before it opens the exact run on the **Automations** page. The details pane shows the original scheduled time and the saved instruction when available. Choose **View schedule** to open the schedule and its other runs. Use **Back** to return to the chat with its unsent draft intact. If the lookup returns no receipt, the chat stays open and **Scheduled follow-up** becomes a plain label for that conversation view.
 

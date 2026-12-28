@@ -792,6 +792,21 @@ impl Stage {
 	}
 }
 
+// A retained Assistant ID may refer to an archived chat. Use the normal, editable
+// draft in the current project instead of opening an invisible conversation.
+fn new_chat(client: Client) {
+	let project = if client.surface.get_untracked() == crate::Section::Work {
+		crate::work::overview::current_scope().project_id().map(str::to_owned)
+	} else {
+		client.project.get_untracked()
+	};
+	client.new_chat(project);
+	if crate::workspace::dock_expanded() {
+		crate::workspace::expand_dock();
+	}
+	client.composer.focus();
+}
+
 pub(super) fn panel(client: Client) -> View {
 	crate::settings::retain_controls();
 	let stage = Stage::new(client, data::observe(client));
@@ -850,21 +865,17 @@ pub(super) fn panel(client: Client) -> View {
 			&& client.snapshot.with(|s| s.is_some())
 	});
 	let setup = move || {
-		let available = client.snapshot.with(|s| s.as_ref()?.assistant.agent_id.clone());
-		let label = if available.is_some() { "Open Assistant" } else { "Set up Assistant" };
+		let avatar = client.snapshot.with(|s| s.as_ref()?.assistant.agent_id.clone());
 		view()
-			.flex_1()
-			.min_h_0()
-			.min_w_0()
+			.absolute()
+			.inset_0()
+			.px(px(12.))
 			.items_center()
 			.justify_center()
 			.gap(px(7.))
-			.child(crate::cloudlet::portrait(available.unwrap_or_else(|| "assistant".into()), 48.))
-			.child(super::super::body("Your Agents will appear here."))
-			.child(
-				super::super::action(label, move || client.assistant())
-					.disabled(move || client.busy.get()),
-			)
+			.child(crate::cloudlet::portrait(avatar.unwrap_or_else(|| "assistant".into()), 48.))
+			.child(super::super::body("Send a message to see your chat and its Agents here."))
+			.child(super::super::action("New chat", move || new_chat(client)))
 	};
 
 	view()
@@ -875,7 +886,8 @@ pub(super) fn panel(client: Client) -> View {
 		.overflow_hidden()
 		.on_layout(move |bounds: &Bounds<Points>| panel_height.set(bounds.size.height.0))
 		.child(when(move || !empty.get(), move || controls::toolbar(stage)))
-		.child(canvas.child(when(empty, setup)))
+		.child(canvas)
+		.child(when(empty, setup))
 		.child(paint::selection(stage))
 		.child(controls::legend(stage, panel_height))
 		.child(when(
@@ -886,6 +898,24 @@ pub(super) fn panel(client: Client) -> View {
 			},
 			move || super::usage::distribution(stage),
 		))
+}
+
+#[test]
+fn the_empty_dock_keeps_the_current_draft_when_the_assistant_is_archived() {
+	crate::client::tests::run(|client| {
+		let mut data = crate::client::tests::snapshot(&[]);
+		data.assistant.agent_id = Some("archived".into());
+		client.snapshot.set(Some(data.into()));
+		client.project.set(Some("Travel".into()));
+		client.draft.set("Plan a rail trip through Japan.".into());
+		crate::workspace::expand_dock();
+		new_chat(client);
+		assert!(!crate::workspace::dock_expanded());
+		assert!(client.selected.get().is_none());
+		assert_eq!(client.project.get().as_deref(), Some("Travel"));
+		assert_eq!(client.draft.get(), "Plan a rail trip through Japan.");
+		assert!(!client.busy.get());
+	});
 }
 
 #[cfg(test)] mod tests;

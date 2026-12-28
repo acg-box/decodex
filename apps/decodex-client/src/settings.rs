@@ -35,7 +35,7 @@ use nsh_core::{
 	prelude::{
 		AccessibilityRole, AccessibilityState, Accessible, AdaptiveColor, AnyElement, Bounds,
 		ComponentBuilder, Element, ElementRef, FluentBuilder, FontWeight, Interactive, IntoElement,
-		KeyOptions, Owner, ParentElement, PointerEvents, Points, PressEvent, ResponderEvent,
+		KeyOptions, Memo, Owner, ParentElement, PointerEvents, Points, PressEvent, ResponderEvent,
 		SharedString, Signal, SignalEquals, Stored, Styled, Text, TouchClaim, View, batch,
 		computed, dynamic, effect, element_ref, font_scale, global, measure_text, next_frame,
 		on_key_with, provide_context, px, rgb, rgba, signal, signal_with, spawn, stored, text,
@@ -548,6 +548,71 @@ pub(crate) fn slider() -> nsh_base::SliderElement {
 		))
 }
 
+// Passive checks can finish within a frame. A user-initiated refresh acknowledges the press
+// immediately. The effect owns the timer, so a completed check cannot start a late animation.
+fn delayed_progress(pending: Memo<bool>) -> Signal<bool> {
+	let visible = signal(false);
+	effect(move || {
+		if pending.get() {
+			nsh_core::prelude::set_timeout(std::time::Duration::from_millis(350), move || {
+				visible.set(true)
+			});
+		} else {
+			visible.set(false);
+		}
+	});
+	visible
+}
+
+fn page_refresh(
+	title: &'static str,
+	pending: Memo<bool>,
+	press: impl Fn() + 'static,
+) -> ButtonElement {
+	let visible = delayed_progress(pending);
+	refresh_button(
+		title.into(),
+		move || visible.get(),
+		move || {
+			if !pending.get_untracked() {
+				press();
+				visible.set(pending.get_untracked());
+			}
+		},
+	)
+	.disabled(move || pending.get())
+}
+
+pub(crate) fn refresh_button(
+	title: String,
+	spin: impl Fn() -> bool + Copy + 'static,
+	press: impl Fn() + 'static,
+) -> ButtonElement {
+	button()
+		.accessibility_label(title.clone())
+		.accessibility_value(move || {
+			spin().then(|| nsh_core::AccessibilityValue {
+				text: Some("Refreshing".into()),
+				..Default::default()
+			})
+		})
+		.tooltip(crate::overlay::hint(title))
+		.cursor_pointer()
+		.size(px(24.))
+		.items_center()
+		.justify_center()
+		.rounded(px(5.))
+		.hover(|s| s.bg(|| rgba(tint())))
+		.focus_visible(crate::overlay::focus_choice)
+		.on_press(press)
+		.child(dynamic(move || {
+			let active = spin();
+			let color = if active { accent } else { muted };
+			let icon = view().size(px(14.)).child(crate::icon("reset-cards", 14., color));
+			if active && !reduced_motion() { icon.animate_spin() } else { icon }
+		}))
+}
+
 fn column() -> View {
 	view().w_full().min_w(px(0.)).gap(px(16.))
 }
@@ -627,7 +692,40 @@ pub(crate) fn row(
 		.child(control)
 }
 
-fn choice_button(
+pub(crate) fn primary_button(name: impl Into<String>, press: impl Fn() + 'static) -> ButtonElement {
+	button()
+		.accessibility_label(name.into())
+		.cursor_pointer()
+		.items_center()
+		.justify_center()
+		.bg(|| rgb(palette().primary_fill))
+		.transition_colors()
+		.duration(hover_duration)
+		.ease_out()
+		.hover(|s| s.bg(|| rgb(palette().primary_hover())))
+		.focus_visible(|s| s.inset_ring(px(1.)).inset_ring_color(|| rgb(palette().on_primary)))
+		.active(|s| s.opacity(0.88))
+		.disabled_style(|s| s.opacity(0.48))
+		.on_press(press)
+}
+
+pub(crate) fn primary_action(
+	label: impl Into<String>,
+	name: impl Into<String>,
+	press: impl Fn() + 'static,
+) -> ButtonElement {
+	primary_button(name, press).min_h(px(24.)).px(px(8.)).py(px(3.)).rounded(px(5.)).child(
+		text(label.into())
+			.font_family(font_family)
+			.text_size(px(11.5))
+			.line_height(px(16.))
+			.number_of_lines(1)
+			.font_weight(FontWeight::MEDIUM)
+			.text_color(|| rgb(palette().on_primary)),
+	)
+}
+
+pub(crate) fn choice_button(
 	label: impl Into<String>,
 	name: impl Into<String>,
 	selected: bool,

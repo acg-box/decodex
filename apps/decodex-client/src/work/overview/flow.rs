@@ -5,21 +5,33 @@ use super::{Client, Context, Inspection, Page, WorkCard, WorkMap, color, inspect
 use crate::{
 	motion::scroll,
 	settings,
-	work::{body, control, heading, muted, note, tint},
+	work::{
+		body, control, disclosure_with, heading,
+		list::{Group, group},
+		muted, note, tint,
+	},
 };
 use decodex_protocol::work::InputState;
 use nsh_core::{
 	RevealOptions, ScrollAlignment,
 	prelude::{
-		Bounds, Element, FluentBuilder, FontWeight, Interactive, Memo, Painter, ParentElement,
-		PointerEvents, Points, Styled, View, canvas, computed, dynamic, effect, element_ref,
-		global, point, px, rgb, rgba, signal, view,
+		Bounds, ComponentBuilder, Element, FluentBuilder, FontWeight, Interactive, Memo, Painter,
+		ParentElement, PointerEvents, Points, Styled, View, canvas, computed, dynamic, effect,
+		element_ref, global, point, px, rgb, rgba, signal, view,
 	},
 };
 
 pub(super) fn panel(client: Client, context: Context) -> View {
 	let width = signal(0_f32);
 	let height = signal(0_f32);
+	let completed = signal(false);
+	let cancelled = signal(false);
+	effect(move || {
+		context.scope.get();
+		context.cursors.get();
+		completed.set(false);
+		cancelled.set(false);
+	});
 	let selection = computed(move || {
 		global::<Inspection>().with(|picked| match picked {
 			Inspection::Outcome { id, .. } => Some(id.clone()),
@@ -43,7 +55,7 @@ pub(super) fn panel(client: Client, context: Context) -> View {
 					.justify_center()
 					.gap(px(6.))
 					.pb(px(6.));
-				let inset = || view().px(px(16.)).gap(px(5.));
+				let inset = || view().px(px(6.)).gap(px(5.));
 				let data = match context.page.get() {
 					Page::Error(message) =>
 						return page.child(inset().child(context.error(message))),
@@ -55,47 +67,68 @@ pub(super) fn panel(client: Client, context: Context) -> View {
 					return page;
 				}
 				if data.page.works.is_empty() {
-					return page.child(inset().child(heading("No saved work here")).when(
-						crate::work::keep::can_create(client),
-						|v| {
-							v.child(
-								super::actions().child(super::action("New Work…", move || {
-									crate::work::keep::create(client)
-								})),
-							)
-						},
-					));
+					let action = if crate::work::keep::can_create(client) {
+						super::action("New Work…", move || crate::work::keep::create(client))
+					} else {
+						super::action("Work list", super::list_view)
+					};
+					return page.child(
+						inset()
+							.child(heading("No saved work here"))
+							.child(super::actions().child(action)),
+					);
 				}
 				let plan = layout::plan(&data);
-				let rows = &data.page.works;
-				let mut page = page.when(data.more_links, |v| {
+				let mut page = page.justify_start().when(data.more_links, |v| {
 					v.child(inset().child(note(
-						"Some links are outside this view. Select a Work to see all its inputs.",
+						"Some links are outside this view. Select an item to see all its inputs.",
 					)))
 				});
 				for levels in &plan.chains {
 					page =
 						page.child(chain(client, &data, levels, &plan.edges, available, selection));
 				}
-				if !plan.singles.is_empty() {
-					let fit = (available - 32.).max(100.);
-					let count =
-						((fit + 10.) / (settings::control_size(154.) + 10.)).floor().clamp(1., 6.);
-					let w = ((fit + 10.) / count - 10.).floor().min(settings::control_size(260.));
+				let (current, past) =
+					standalone(&data.page.works, plan.singles, !plan.chains.is_empty());
+				let grid = move |map: &WorkMap, ids: &[usize]| {
+					let fit = (available - 12.).max(1.);
+					let columns = ((fit + 10.) / (settings::control_size(192.) + 10.))
+						.floor()
+						.clamp(1., ids.len().min(4) as f32);
+					let w = ((fit + 10.) / columns - 10.).floor().min(settings::control_size(320.));
+					view().flex_row().flex_wrap().items_stretch().gap(px(10.)).children(
+						ids.iter().map(|&i| card(client, &map.page.works[i], w, None, selection)),
+					)
+				};
+				if !current.is_empty() {
 					page = page.child(
 						inset()
 							.when(!plan.chains.is_empty(), |v| v.child(note("Other work")))
-							.child(view().flex_row().flex_wrap().gap(px(10.)).children(
-								plan.singles.iter().map(|&i| {
-									card(
-										client,
-										&rows[i],
-										w,
-										settings::control_size(68.),
-										selection,
-									)
-								}),
-							)),
+							.child(grid(&data, &current)),
+					);
+				}
+				let (done, cancelled_items) = past
+					.split_at(past.partition_point(|&i| group(&data.page.works[i]) == Group::Done));
+				for (kind, ids, open) in
+					[(Group::Done, done, completed), (Group::Cancelled, cancelled_items, cancelled)]
+				{
+					if ids.is_empty() {
+						continue;
+					}
+					let label = format!("{} ({})", kind.heading(), ids.len());
+					// The inspector can navigate to a folded card. Keep the selection visible
+					// when it does, without rebuilding the grid for every click.
+					let hidden: Vec<_> =
+						ids.iter().map(|&i| data.page.works[i].id.clone()).collect();
+					effect(move || {
+						if selection.with(|id| id.as_ref().is_some_and(|id| hidden.contains(id))) {
+							open.set(true);
+						}
+					});
+					let ids = ids.to_vec();
+					let map = data.clone();
+					page = page.child(
+						inset().child(disclosure_with(label, open, move || grid(&map, &ids))),
 					);
 				}
 				page
@@ -103,7 +136,39 @@ pub(super) fn panel(client: Client, context: Context) -> View {
 	)
 }
 
-fn card(client: Client, work: &WorkCard, w: f32, h: f32, selected: Memo<Option<String>>) -> View {
+// Never fold an endpoint of a dependency, a due review or an entire page of history.
+fn standalone(
+	rows: &[WorkCard],
+	mut singles: Vec<usize>,
+	linked: bool,
+) -> (Vec<usize>, Vec<usize>) {
+	singles.sort_by_key(|&i| group(&rows[i]));
+	let split =
+		singles.partition_point(|&i| !matches!(group(&rows[i]), Group::Done | Group::Cancelled));
+	let past = if linked || split > 0 { singles.split_off(split) } else { vec![] };
+	(singles, past)
+}
+
+fn standalone_detail(work: &WorkCard) -> Option<&str> {
+	[work.question.as_deref(), work.resume_condition.as_deref(), work.reason.as_deref()]
+		.into_iter()
+		.flatten()
+		.map(str::trim)
+		.find(|text| {
+			let value = text.trim_end_matches(['.', '。']);
+			!value.is_empty()
+				&& !value.eq_ignore_ascii_case(work.title.trim().trim_end_matches(['.', '。']))
+				&& !value.eq_ignore_ascii_case(status(work))
+		})
+}
+
+fn card(
+	client: Client,
+	work: &WorkCard,
+	w: f32,
+	linked_height: Option<f32>,
+	selected: Memo<Option<String>>,
+) -> View {
 	let id = work.id.clone();
 	let key = id.clone();
 	let active = computed(move || selected.with(|s| s.as_ref() == Some(&key)));
@@ -115,13 +180,25 @@ fn card(client: Client, work: &WorkCard, w: f32, h: f32, selected: Memo<Option<S
 			target.reveal(RevealOptions::default().horizontal(ScrollAlignment::Nearest));
 		}
 	});
-	view().flex_none().w(px(w)).h(px(h)).element_ref(&target).child(
-		control(format!("{} ({label})", work.title), move || inspect(client, &id))
-			.flex_1()
+	let frame = view().flex_none().w(px(w)).element_ref(&target);
+	let button = control(format!("{} ({label})", work.title), move || inspect(client, &id));
+	// Linked cards have fixed connector positions. In a standalone row, let NSH
+	// size all cards to the tallest title and excerpt without measuring text twice.
+	let (frame, button, detail) = if let Some(h) = linked_height {
+		(frame.h(px(h)), button.flex_1().py(px(4.)), None)
+	} else {
+		(
+			frame.min_h(px(settings::control_size(68.))),
+			button.flex_auto().py(px(8.)).justify_between(),
+			standalone_detail(work),
+		)
+	};
+	frame.child(
+		button
+			.when_some(detail, |b, text| b.accessibility_description(text.to_owned()))
 			.min_w_0()
 			.gap(px(3.))
 			.px(px(9.))
-			.py(px(4.))
 			.transition_colors()
 			.duration(|| if settings::reduced_motion() { 0. } else { 125_f32 })
 			.ease_out()
@@ -141,6 +218,9 @@ fn card(client: Client, work: &WorkCard, w: f32, h: f32, selected: Memo<Option<S
 					.font_weight(FontWeight::MEDIUM)
 					.number_of_lines(2),
 			)
+			.when_some(detail, |b, text| {
+				b.child(note(text.replace(['\n', '\r'], " ")).number_of_lines(2))
+			})
 			.child(
 				view()
 					.flex_row()
@@ -156,6 +236,10 @@ fn card(client: Client, work: &WorkCard, w: f32, h: f32, selected: Memo<Option<S
 						.flex_1()
 						.min_w_0()
 						.truncate(),
+					)
+					.when_some(
+						work.accepted_at_micros.filter(|_| w >= settings::control_size(192.)),
+						|v, at| v.child(note(crate::catalog::day(at)).number_of_lines(1)),
 					),
 			),
 	)
@@ -258,11 +342,93 @@ fn chain(
 	scroll().horizontal().w_full().min_w_0().flex_none().h(px(height)).child(
 		view().relative().flex_none().w(px(width)).h(px(height)).child(paths).children(
 			points.into_iter().map(|spot| {
-				card(client, &map.page.works[spot.i], w, h, selected)
+				card(client, &map.page.works[spot.i], w, Some(h), selected)
 					.absolute()
 					.left(px(spot.x))
 					.top(px(spot.y))
 			}),
 		),
 	)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{
+		super::{WorkNext, tests::card},
+		WorkMap, layout, standalone, standalone_detail,
+	};
+	use decodex_protocol::work::{InputState, WorkDependency, WorkState};
+
+	#[test]
+	fn standalone_cards_prefer_the_resume_condition_without_repeating_the_title_or_status() {
+		let mut item = card("Confirm lodging", WorkNext::Blocked);
+		item.reason = Some("The hotel is fully booked.".into());
+		item.resume_condition = Some(" Choose a different date. ".into());
+		assert_eq!(standalone_detail(&item), Some("Choose a different date."));
+		for duplicate in ["  ", "Confirm lodging", "blocked.", "Blocked"] {
+			item.resume_condition = Some(duplicate.into());
+			assert_eq!(standalone_detail(&item), Some("The hotel is fully booked."));
+		}
+		item.reason = None;
+		assert_eq!(standalone_detail(&item), None);
+		item.next = WorkNext::Decision;
+		item.question = Some("Which date works for you?".into());
+		assert_eq!(standalone_detail(&item), Some("Which date works for you?"));
+	}
+
+	#[test]
+	fn the_map_only_folds_past_work_outside_the_chain() {
+		let mut map = WorkMap::default();
+		let completed = |title: &str| {
+			let mut work = card(title, WorkNext::Finished);
+			work.state = WorkState::Completed;
+			work
+		};
+		map.page.works = vec![
+			completed("Last trip"),
+			completed("Tickets"),
+			card("Itinerary", WorkNext::Ready),
+			card("Accommodation", WorkNext::Blocked),
+			completed("Check transport prices"),
+			card("Flights", WorkNext::Decision),
+		];
+		map.page.works[4].review_due_on = Some("2026-10-01".into());
+		map.links.push(WorkDependency {
+			input_work_id: "Tickets".into(),
+			work_id: "Itinerary".into(),
+			state: InputState::Checked,
+			changed: false,
+		});
+		let plan = layout::plan(&map);
+		assert_eq!(plan.chains, [vec![vec![1], vec![2]]]);
+		assert_eq!(standalone(&map.page.works, plan.singles, true), (vec![4, 5, 3], vec![0]));
+	}
+
+	#[test]
+	fn a_page_without_links_shows_blockers_before_the_finished_items() {
+		let rows = (0..25)
+			.map(|i| {
+				let mut item = card(&format!("Travel option {i}"), WorkNext::Finished);
+				item.state = WorkState::Completed;
+				if matches!(i, 2 | 8 | 23) {
+					item.state = WorkState::Blocked;
+					item.next = WorkNext::Blocked;
+				}
+				item
+			})
+			.collect::<Vec<_>>();
+		let (current, past) = standalone(&rows, (0..rows.len()).collect(), false);
+		assert_eq!(current, [2, 8, 23]);
+		assert_eq!(past.len(), 22);
+		assert!(past.iter().all(|&i| rows[i].state == WorkState::Completed));
+	}
+
+	#[test]
+	fn a_history_only_page_has_visible_cards_even_without_dependencies() {
+		let mut done = card("Bookings", WorkNext::Finished);
+		done.state = WorkState::Completed;
+		let mut cancelled = card("Tour", WorkNext::Finished);
+		cancelled.state = WorkState::Cancelled;
+		assert_eq!(standalone(&[cancelled, done], vec![0, 1], false), (vec![1, 0], vec![]));
+	}
 }

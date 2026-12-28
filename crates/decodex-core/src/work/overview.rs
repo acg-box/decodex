@@ -163,6 +163,9 @@ pub enum WorkNext {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkCard {
+	/// Local acceptance time for the completed revision, in Unix microseconds.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub accepted_at_micros: Option<i64>,
 	/// Short assessment in the local user's list. This never enters Agent context.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub delivery_preview: Option<String>,
@@ -268,6 +271,9 @@ impl WorkPage {
 						.as_ref()
 						.is_none_or(|id| row.project_id.as_ref() == Some(id))
 					&& query.filter.matches(row)
+					&& row
+						.accepted_at_micros
+						.is_none_or(|time| row.state == WorkState::Completed && time > 0)
 					&& row.delivery_preview.as_ref().is_none_or(|s| s.len() <= 1024)
 					&& row.draft_preview.as_ref().is_none_or(|s| s.len() <= 1024)
 					&& row

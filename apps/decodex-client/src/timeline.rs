@@ -661,12 +661,19 @@ pub(crate) fn copy_action(
 	label: &'static str,
 	content: impl Fn() -> String + 'static,
 ) -> View {
+	copy_button(label, move || (content(), client.chat_reporter()))
+}
+
+/// Capture both the text and the error destination at the time of the press.
+pub(crate) fn copy_button<Report: Fn(String) + 'static>(
+	label: &'static str,
+	copy: impl Fn() -> (String, Report) + 'static,
+) -> View {
 	let copied = signal(false);
 	action(label)
 		.label(move || if copied.get() { "Copied" } else { label })
 		.on_press(move || {
-			let value = content();
-			let report = client.chat_reporter();
+			let (value, report) = copy();
 			spawn(async move {
 				match set_clipboard_text(value).await {
 					ClipboardWrite::Written => {

@@ -5,8 +5,9 @@ use decodex_protocol::{
 	AgentActionDto, AgentAutomationHistoryResult, AgentAutomationRun, AgentAutomationRunStatus,
 	AgentAutomationSchedule as Schedule, AgentClient,
 	AgentScheduledFollowupOccurrence as Occurrence, AgentScheduledFollowupOrigin as Origin,
-	AgentSnapshotDto, AgentWorkStatusDto, AssistantCommand, AssistantWake, ClientProfile, EntityId,
-	WireText, contains_credential_material,
+	AgentSnapshotDto, AgentTimelineContent, AgentTimelinePage, AgentWorkStatusDto,
+	AssistantCommand, AssistantWake, ClientProfile, EntityId, WireText,
+	contains_credential_material,
 };
 use nsh_core::prelude::{
 	AccessibilityState, Accessible, Element, FluentBuilder, FontWeight, Interactive, Memo, Owner,
@@ -29,8 +30,41 @@ struct Task {
 }
 
 impl Task {
+	fn recorded(key: Schedule, receipt: &Occurrence) -> Self {
+		Self {
+			key,
+			due: None,
+			interval: receipt.interval_seconds,
+			watch_work_id: None,
+			instruction: receipt.instruction.as_ref().and_then(|s| display(s.as_str())),
+			truncated: receipt.instruction_truncated,
+		}
+	}
+
 	fn next_label(&self) -> &'static str {
-		if self.watch_work_id.is_some() { "Next check" } else { "Next run" }
+		if self.watch_work_id.is_some() || matches!(self.key.origin, Origin::WorkCheck { .. }) {
+			"Next check"
+		} else {
+			"Next run"
+		}
+	}
+
+	fn schedule(&self) -> (&'static str, String) {
+		match self.due {
+			Some(due) => (self.next_label(), timestamp(due)),
+			None => ("Schedule", "No upcoming run".into()),
+		}
+	}
+
+	fn for_details(self, latest: Option<&AgentAutomationRun>) -> Self {
+		// A link can point to an older turn. Only a live schedule supersedes its latest receipt.
+		if self.due.is_none()
+			&& let Some(run) = latest
+		{
+			Self::recorded(self.key, &run.occurrence)
+		} else {
+			self
+		}
 	}
 }
 
@@ -124,14 +158,7 @@ fn catalog_entries(
 		if !key.is_valid() || tasks.iter().any(|t| t.key == key) {
 			continue;
 		}
-		tasks.push(Task {
-			key,
-			due: None,
-			interval: receipt.interval_seconds,
-			watch_work_id: None,
-			instruction: receipt.instruction.as_ref().and_then(|s| display(s.as_str())),
-			truncated: receipt.instruction_truncated,
-		});
+		tasks.push(Task::recorded(key, receipt));
 	}
 	tasks
 }
@@ -151,6 +178,27 @@ struct History {
 	loading: bool,
 }
 
+impl History {
+	// The native history cursor orders receipts newest first. A turn can contain
+	// multiple deliveries and different owners can schedule the same task name.
+	fn latest_by_schedule(
+		&self,
+	) -> std::collections::HashMap<Schedule, (AgentAutomationRunStatus, i64)> {
+		let mut latest = std::collections::HashMap::new();
+		for run in &self.runs {
+			let receipt = &run.occurrence;
+			let key = Schedule { origin: receipt.origin.clone(), task_id: receipt.task_id.clone() };
+			latest.entry(key).or_insert((run.status, receipt.due_at_micros));
+		}
+		latest
+	}
+
+	fn earlier(&self) -> Option<&[AgentAutomationRun]> {
+		let (_, rows) = self.runs.split_first()?;
+		(!rows.is_empty() || self.next.is_some() || self.loading || self.failed).then_some(rows)
+	}
+}
+
 /// Each schedule keeps its own cursor and reading position for this service session.
 /// Switching schedules does not discard an in-flight page.
 #[derive(Clone, Copy, PartialEq)]
@@ -158,6 +206,7 @@ struct RunDetails {
 	reader: Reader,
 	open: Signal<Option<i64>>,
 	expanded: Signal<bool>,
+	saved_expanded: Signal<bool>,
 	confirm: Signal<bool>,
 	position: Signal<Points>,
 }
@@ -291,6 +340,7 @@ fn schedule_pages(
 						reader: load(key),
 						open: signal(None),
 						expanded: signal(false),
+						saved_expanded: signal(false),
 						confirm: signal(false),
 						position: signal(px(0.)),
 					})
@@ -301,11 +351,68 @@ fn schedule_pages(
 	pane
 }
 
+fn schedule_row(
+	snapshot: &AgentSnapshotDto,
+	task: Task,
+	current: bool,
+	past: Option<(AgentAutomationRunStatus, i64)>,
+	open: impl Fn(Schedule) + 'static,
+) -> View {
+	let next_label = task.next_label();
+	let key = task.key;
+	let title = title(snapshot, &key);
+	let owner = owner(snapshot, &key.origin).to_string();
+	let label = if owner == title { title.clone() } else { format!("{title}, {owner}") };
+
+	let scheduled = task.due.or_else(|| past.map(|(_, time)| time));
+	let description = scheduled.map(|time| {
+		let moment = timestamp(time);
+		match past {
+			Some((status, _)) => format!("{} (scheduled for {moment})", run_status(&status)),
+			None => format!("{next_label} {moment}"),
+		}
+	});
+	catalog::row(label, current, move || open(key.clone()))
+		.when_some(description, |row, detail| {
+			row.accessibility_description(detail.clone()).tooltip(crate::overlay::hint(detail))
+		})
+		.min_h(px(38.))
+		.py(px(6.))
+		.gap(px(2.))
+		.child(
+			view()
+				.flex_row()
+				.items_center()
+				.gap(px(8.))
+				.child(body(title.clone()).flex_1().min_w_0().number_of_lines(2))
+				.when_some(past, |v, (status, _)| {
+					v.child(outcome(status).text_size(px(11.)).line_height(px(16.)))
+				}),
+		)
+		.when(title != owner || scheduled.is_some(), |v| {
+			v.child(
+				view()
+					.flex_row()
+					.items_center()
+					.justify_between()
+					.gap(px(6.))
+					.when(title != owner, |v| {
+						v.child(note(owner).flex_1().min_w_0().number_of_lines(1))
+					})
+					.when_some(
+						scheduled.and_then(|time| catalog::reply_end(time, false)),
+						|v, date| v.child(note(date).number_of_lines(1)),
+					),
+			)
+		})
+}
+
 fn browser(client: Client, profile: ClientProfile) -> View {
 	let wide = signal(false);
 	let linked = link::Linked::new(client, profile.clone());
 	let picked = signal(linked.key());
 	let list = Reader::new(profile.clone(), None);
+	let latest = computed(move || list.history.with(History::latest_by_schedule));
 	let tasks = computed(move || {
 		let Some(snapshot) = client.snapshot.get() else { return Vec::new() };
 		linked.with_items(|items| list.history.with(|h| catalog_entries(&snapshot, &h.runs, items)))
@@ -360,33 +467,14 @@ fn browser(client: Client, profile: ClientProfile) -> View {
 								"Past schedules"
 							}));
 						}
-						let next_label = task.next_label();
-						let key = task.key;
-						let title = title(&snapshot, &key);
-						let owner = owner(&snapshot, &key.origin).to_string();
-						let label = if owner == title {
-							title.clone()
-						} else {
-							format!("{title}, {owner}")
-						};
-						let current = selected.as_ref() == Some(&key);
-						rows = rows.child(
-							catalog::row(label, current, move || {
+						let current = selected.as_ref() == Some(&task.key);
+						let past =
+							latest.with(|runs| runs.get(&task.key).copied()).filter(|_| !upcoming);
+						rows =
+							rows.child(schedule_row(&snapshot, task, current, past, move |key| {
 								linked.visible.set(false);
-								picked.set(Some(key.clone()))
-							})
-							.when_some(task.due, |row, next| {
-								row.accessibility_description(format!(
-									"{next_label} {}",
-									timestamp(next)
-								))
-							})
-							.min_h(px(38.))
-							.py(px(4.))
-							.gap(px(0.))
-							.child(body(title.clone()).number_of_lines(1))
-							.when(title != owner, |v| v.child(caption(owner).number_of_lines(1))),
-						);
+								picked.set(Some(key))
+							}));
 					}
 					rows.child(list.footer(true, group.is_none()).px(px(8.)).mt(px(4.)))
 				}),
@@ -414,45 +502,82 @@ fn field(label: &'static str, value: String) -> View {
 	view().min_w_0().gap(px(4.)).child(caption(label)).child(body(value).selectable(true))
 }
 
-fn excerpt(value: &str) -> Option<usize> {
-	value
-		.char_indices()
-		.nth(320)
-		.map(|(i, _)| i)
-		.into_iter()
-		.chain(value.match_indices('\n').nth(3).map(|(i, _)| i))
-		.min()
+fn instruction(title: &'static str, text: String, truncated: bool, expanded: Signal<bool>) -> View {
+	super::disclosure_with(title, expanded, move || {
+		view()
+			.min_w_0()
+			.gap(px(4.))
+			.pt(px(4.))
+			.child(body(text.clone()).selectable(true))
+			.when(truncated, |v| {
+				v.child(caption("The saved run includes only part of these instructions."))
+			})
+	})
 }
 
-fn instruction(task: &Task, expanded: Signal<bool>) -> View {
-	let title = if task.due.is_none() && task.instruction.is_some() {
-		"Last recorded instructions"
+fn schedule_fields(task: &Task, snapshot: &AgentSnapshotDto) -> View {
+	let (label, next) = task.schedule();
+	let owner = owner(snapshot, &task.key.origin);
+	actions()
+		.items_start()
+		.gap_x(px(20.))
+		.gap_y(px(8.))
+		.child(field(label, next))
+		.child(field(
+			if task.due.is_some() { "Frequency" } else { "Previous frequency" },
+			frequency(task.interval),
+		))
+		.when(task.watch_work_id.is_some(), |v| v.child(field("Run when", "Work changes".into())))
+		.when(owner != title(snapshot, &task.key), |v| v.child(field("Owner", owner.to_owned())))
+}
+
+fn receiver(client: Client, id: String, active: bool) -> super::ButtonElement {
+	if active {
+		action("Open receiving chat", move || client.open(id.clone()))
 	} else {
-		"Instructions"
-	};
-	let text = task.instruction.as_deref().unwrap_or(
-		if matches!(task.key.origin, Origin::WorkCheck { .. }) {
-			"Check in on this work at the scheduled time."
-		} else {
-			"No instructions available."
-		},
+		action("Find chat in Archived", move || {
+			crate::sidebar::preview_archived(client, id.clone())
+		})
+	}
+}
+
+fn latest_run(
+	client: Client,
+	snapshot: &AgentSnapshotDto,
+	task: &Task,
+	run: &AgentAutomationRun,
+	saved_expanded: Signal<bool>,
+) -> View {
+	let receipt = &run.occurrence;
+	let chat = run.work_id.as_str().to_string();
+	let can_open = Client::chat_available(snapshot, &chat);
+	let result = actions()
+		.gap(px(8.))
+		.child(heading("Latest run").font_weight(FontWeight::SEMIBOLD))
+		.child(outcome(run.status));
+	let summary = view().min_w_0().gap(px(2.)).child(result).child(
+		note(format!("Scheduled for {}", timestamp(receipt.due_at_micros))).selectable(true),
 	);
-	let end = excerpt(text);
-	let short = !expanded.get() && end.is_some();
-	let shown = match end {
-		Some(index) if short => format!("{}…", text[..index].trim_end()),
-		_ => text.to_string(),
-	};
-	field(title, shown)
-		.when(end.is_some(), |v| {
-			v.child(actions().child(action(
-				if short { "Show full instructions" } else { "Show less" },
-				move || expanded.set(short),
-			)))
-		})
-		.when(!short && task.truncated, |v| {
-			v.child(caption("The saved run includes only part of these instructions."))
-		})
+	let header = actions().justify_between().child(summary).child(receiver(client, chat, can_open));
+	let mut section = super::group().child(header).child(run_message(client, run));
+	// A changed live schedule must not replace the settings saved with this delivery.
+	if task.due.is_some() {
+		let saved = Task::recorded(task.key.clone(), receipt);
+		if saved.interval != task.interval {
+			section = section.child(field("Previous frequency", frequency(saved.interval)));
+		}
+		if (saved.instruction != task.instruction || saved.truncated != task.truncated)
+			&& let Some(text) = saved.instruction
+		{
+			section = section.child(instruction(
+				"Instructions for this run",
+				text,
+				saved.truncated,
+				saved_expanded,
+			));
+		}
+	}
+	section
 }
 
 fn details(
@@ -462,8 +587,12 @@ fn details(
 	key: Schedule,
 	wide: bool,
 ) -> View {
-	let RunDetails { reader, open, expanded, confirm, position } = pane;
-	let task = computed(move || tasks.with(|items| items.iter().find(|t| t.key == key).cloned()));
+	let RunDetails { reader, open, expanded, saved_expanded, confirm, position } = pane;
+	let latest = computed(move || reader.history.with(|h| h.runs.first().cloned()));
+	let task = computed(move || {
+		let task = tasks.with(|items| items.iter().find(|t| t.key == key).cloned())?;
+		Some(latest.with(|run| task.for_details(run.as_ref())))
+	});
 	view()
 		.flex_1()
 		.min_h_0()
@@ -475,52 +604,59 @@ fn details(
 		.child(
 			reading_scroll(position).flex_1().min_h_0().child(
 				view()
-					.gap(px(16.))
+					.gap(px(12.))
 					.pb(px(12.))
 					.when(wide, |v| v.pl(px(8.)).pr(px(28.)))
 					.child(dynamic(move || {
 						let task = task.get()?;
 						let snapshot = client.snapshot.get()?;
-						let next = task.due.map_or_else(|| "No upcoming run".into(), timestamp);
-						let fields = actions()
-							.gap_x(px(16.))
-							.gap_y(px(8.))
-							.child(field(
-								if matches!(task.key.origin, Origin::WorkCheck { .. }) {
-									"Work"
-								} else {
-									"Owner"
-								},
-								owner(&snapshot, &task.key.origin).to_string(),
-							))
-							.child(field("Frequency", frequency(task.interval)))
-							.child(field(task.next_label(), next))
-							.when(task.watch_work_id.is_some(), |v| {
-								v.child(field("Run when", "Work changes".into()))
-							});
-						Some(view().gap(px(16.)).child(instruction(&task, expanded)).child(fields))
+						Some(schedule_fields(&task, &snapshot))
 					}))
-					.child(
-						view()
-							.border_t_1()
-							.border_color(rgba(tint()))
-							.pt(px(12.))
-							.gap(px(4.))
-							.child(heading("Runs").font_weight(FontWeight::SEMIBOLD))
-							.child(dynamic(move || {
-								let Some(snapshot) = client.snapshot.get() else { return view() };
-								reader.history.with(|h| {
-									view()
-										.gap(px(4.))
-										.children(
-											h.runs
-												.iter()
-												.map(|r| run_row(client, &snapshot, r, open)),
-										)
-										.child(reader.footer(false, h.runs.is_empty()))
-								})
-							})),
-					)
+					.child(dynamic(move || {
+						let task = task.get()?;
+						let snapshot = client.snapshot.get()?;
+						Some(match latest.get() {
+							Some(run) => latest_run(client, &snapshot, &task, &run, saved_expanded),
+							None => super::group()
+								.min_h(px(56.))
+								.justify_center()
+								.child(reader.footer(false, true)),
+						})
+					}))
+					.child(dynamic(move || {
+						let task = task.get()?;
+						let Some(text) = task.instruction else {
+							return Some(view().child(note(
+								if matches!(task.key.origin, Origin::WorkCheck { .. }) {
+									"Check in on this work at the scheduled time."
+								} else {
+									"No instructions available."
+								},
+							)));
+						};
+						let label = if task.due.is_some() {
+							"Instructions"
+						} else {
+							"Last recorded instructions"
+						};
+						Some(instruction(label, text, task.truncated, expanded))
+					}))
+					.child(dynamic(move || {
+						let snapshot = client.snapshot.get()?;
+						reader.history.with(|h| {
+							let older = h.earlier()?;
+							Some(
+								super::group()
+									.child(
+										heading("Earlier runs").font_weight(FontWeight::SEMIBOLD),
+									)
+									.children(
+										older.iter().map(|r| run_row(client, &snapshot, r, open)),
+									)
+									.child(reader.footer(false, false)),
+							)
+						})
+					}))
 					.child(dynamic(move || {
 						let task = task.get()?;
 						let cancel = task.due.and_then(|_| cancel_action(&task.key))?;
@@ -577,22 +713,96 @@ fn run_status(status: &AgentAutomationRunStatus) -> &'static str {
 		AgentAutomationRunStatus::Interrupted => "Interrupted",
 	}
 }
+
+fn outcome(status: AgentAutomationRunStatus) -> Text {
+	heading(run_status(&status)).text_color(move || {
+		let colors = crate::settings::palette();
+		rgb(match status {
+			AgentAutomationRunStatus::Completed => colors.status_success,
+			AgentAutomationRunStatus::Delivered => colors.status_info,
+			AgentAutomationRunStatus::Interrupted => colors.status_warning,
+			AgentAutomationRunStatus::Failed => colors.status_error,
+		})
+	})
+}
+
 fn recovery(status: Option<AgentAutomationRunStatus>) -> Option<&'static str> {
 	match status? {
-		AgentAutomationRunStatus::Failed => Some(
-			"The run record does not include an error message. Check the receiving chat for partial results before you try again.",
-		),
+		AgentAutomationRunStatus::Failed =>
+			Some("Check the receiving chat for partial results before retrying."),
 		AgentAutomationRunStatus::Interrupted =>
 			Some("Check the receiving chat for partial results before you resume this task."),
 		AgentAutomationRunStatus::Delivered | AgentAutomationRunStatus::Completed => None,
 	}
 }
 
-fn receipt_details(
-	owner: String,
-	receipt: &Occurrence,
-	status: Option<AgentAutomationRunStatus>,
-) -> View {
+// The delivery receipt has no error field. Only reuse a public failure from the
+// matching native turn already loaded for this Work, including a retained thread.
+fn recorded_error(pages: &[AgentTimelinePage], thread: &str, turn: &str) -> Option<String> {
+	pages.iter().rev().find_map(|page| {
+		if page.turn_source(turn) != Some(thread) {
+			return None;
+		}
+		let error = page
+			.terminal_turns
+			.get(turn)
+			.filter(|result| result.status == "failed")
+			.and_then(|result| result.error.as_ref())
+			.or_else(|| {
+				page.entries.iter().rev().find_map(|entry| match &entry.content {
+					AgentTimelineContent::TurnBoundary {
+						turn_id,
+						completed: true,
+						status,
+						error,
+						..
+					} if turn_id == turn && status.as_deref() == Some("failed") => error.as_ref(),
+					_ => None,
+				})
+			})?;
+		display(&error.message)
+	})
+}
+
+fn error_details(message: String) -> View {
+	if message.chars().nth(200).is_none() && message.lines().nth(3).is_none() {
+		return view().child(body(message).selectable(true));
+	}
+	let expanded = signal(false);
+	let preview = message.clone();
+	view()
+		.child(super::disclosure_with("Error details", expanded, move || {
+			view().child(body(message.clone()).selectable(true))
+		}))
+		.child(nsh_core::prelude::when(
+			move || !expanded.get(),
+			move || body(preview.clone()).number_of_lines(3).selectable(true),
+		))
+}
+
+fn run_message(client: Client, run: &AgentAutomationRun) -> Option<View> {
+	let advice = recovery(Some(run.status))?;
+	let mut result = view().gap(px(4.));
+	if run.status == AgentAutomationRunStatus::Failed {
+		let message = client.selected.with(|id| {
+			if id.as_deref() != Some(run.work_id.as_str()) {
+				return None;
+			}
+			client
+				.timeline
+				.with(|pages| recorded_error(pages, run.thread_id.as_str(), run.turn_id.as_str()))
+		});
+		let Some(message) = message else {
+			return Some(result.child(
+				note(format!("The run record has no error details. {advice}")).selectable(true),
+			));
+		};
+		result = result.child(error_details(message));
+	}
+	Some(result.child(note(advice).selectable(true)))
+}
+
+fn receipt_details(owner: String, receipt: &Occurrence, message: Option<View>) -> View {
 	let scheduled = timestamp(receipt.due_at_micros);
 	let instruction = receipt.instruction.as_ref().and_then(|s| display(s.as_str()));
 	let truncated = receipt.instruction_truncated;
@@ -602,7 +812,7 @@ fn receipt_details(
 		.gap(px(12.))
 		.child(field("Owner", owner))
 		.child(field("Scheduled for", scheduled))
-		.when_some(recovery(status), |v, message| v.child(note(message)))
+		.child(message)
 		.when_some(cadence, |v, interval| {
 			v.child(field("Repeat interval", frequency(Some(interval))))
 		})
@@ -617,58 +827,152 @@ fn run_row(
 	run: &AgentAutomationRun,
 	expanded: Signal<Option<i64>>,
 ) -> View {
-	let outcome = run.status;
-	let status = run_status(&outcome);
+	let status = run_status(&run.status);
 	let receipt = &run.occurrence;
 	let scheduled = timestamp(receipt.due_at_micros);
 	let owner = owner(snapshot, &receipt.origin).to_owned();
-	let receipt = receipt.clone();
 	let id = receipt.occurrence_id;
+	let open = computed(move || expanded.get() == Some(id));
 	let chat = run.work_id.as_str().to_owned();
-	let can_open = snapshot.work_items.iter().any(|w| w.id == chat);
+	let can_open = Client::chat_available(snapshot, &chat);
 	let header =
 		catalog::row(format!("Run scheduled for {scheduled}, {status}"), false, move || {
 			expanded.update(|value| *value = (*value != Some(id)).then_some(id));
 		})
 		.accessibility_state(move || AccessibilityState {
-			expanded: Some(expanded.get() == Some(id)),
+			expanded: Some(open.get()),
 			..Default::default()
 		})
 		.flex_row()
 		.items_center()
 		.min_h(|| px(crate::settings::control_size(28.)))
-		.child(body(scheduled.clone()).flex_1().min_w_0().number_of_lines(1))
-		.child(caption(status))
-		.child(
-			view()
-				.transition_transform()
-				.duration(|| if crate::settings::reduced_motion() { 0. } else { 180_f32 })
-				.rotate(move || {
-					nsh_core::prelude::deg(if expanded.get() == Some(id) { 180. } else { 0. })
-				})
-				.child(crate::icon("chevron-down", 10., muted)),
-		);
+		.child(body(scheduled).flex_1().min_w_0().number_of_lines(1))
+		.child(outcome(run.status))
+		.child(crate::timeline::arrow(open));
+	let run = run.clone();
 	view().key(format!("delivery-{id}")).child(header).child(crate::motion::disclosure(
-		computed(move || expanded.get() == Some(id)),
+		open,
 		None,
 		move || {
 			let chat = chat.clone();
-			receipt_details(owner.clone(), &receipt, Some(outcome)).px(px(16.)).py(px(8.)).when(
-				can_open,
-				|v| {
-					v.child(
-						actions().child(action("Open receiving chat", move || {
-							client.open(chat.clone())
-						})),
-					)
-				},
-			)
+			receipt_details(owner.clone(), &run.occurrence, run_message(client, &run))
+				.px(px(16.))
+				.py(px(8.))
+				.child(actions().child(receiver(client, chat, can_open)))
 		},
 	))
 }
 #[cfg(test)]
 mod tests {
-	use super::{AgentAutomationRunStatus as Status, frequency, recovery};
+	use super::{
+		AgentAutomationRun, AgentAutomationRunStatus as Status, AgentTimelinePage, EntityId,
+		History, Occurrence, Origin, Schedule, Task, WireText, frequency, recorded_error, recovery,
+	};
+
+	fn delivery(id: i64, instructions: &str) -> AgentAutomationRun {
+		AgentAutomationRun {
+			work_id: EntityId::new("museum").unwrap(),
+			thread_id: EntityId::new("chat").unwrap(),
+			turn_id: EntityId::new("forecast").unwrap(),
+			occurrence: Occurrence {
+				occurrence_id: id,
+				origin: Origin::Agent { owner_id: EntityId::new("coast").unwrap() },
+				task_id: Some(WireText::new("tides").unwrap()),
+				due_at_micros: 100,
+				interval_seconds: Some(86_400),
+				instruction: Some(WireText::new(instructions).unwrap()),
+				instruction_truncated: false,
+			},
+			status: Status::Failed,
+		}
+	}
+
+	#[test]
+	fn history_rows_use_the_latest_receipt_per_owner_and_task() {
+		let mut newest = delivery(35, "New");
+		newest.status = Status::Failed;
+		newest.occurrence.due_at_micros = 930;
+		let mut separate = delivery(34, "Other");
+		separate.occurrence.origin =
+			Origin::Assistant { owner_id: EntityId::new("other").unwrap() };
+		let key = Schedule {
+			origin: newest.occurrence.origin.clone(),
+			task_id: newest.occurrence.task_id.clone(),
+		};
+		let page =
+			History { runs: vec![newest, separate, delivery(33, "Older")], ..Default::default() };
+		let rows = page.latest_by_schedule();
+		assert_eq!(rows.len(), 2);
+		assert_eq!(rows.get(&key), Some(&(Status::Failed, 930)));
+	}
+
+	#[test]
+	fn an_old_link_shows_the_latest_receipt_without_reviving_the_schedule() {
+		let prior = delivery(1, "Check the morning tides.");
+		let mut latest = delivery(2, "Check the evening tides.");
+		latest.occurrence.instruction_truncated = true;
+		let key = Schedule {
+			origin: prior.occurrence.origin.clone(),
+			task_id: prior.occurrence.task_id.clone(),
+		};
+		let mut task = Task::recorded(key, &prior.occurrence);
+		let past = task.clone().for_details(Some(&latest));
+		assert_eq!(past.schedule(), ("Schedule", "No upcoming run".into()));
+		assert_eq!(past.instruction.as_deref(), Some("Check the evening tides."));
+		assert!(past.truncated);
+
+		task.due = Some(200);
+		task.instruction = Some("Check both tides.".into());
+		let live = task.clone().for_details(Some(&latest));
+		assert_eq!(live.schedule(), ("Next run", super::timestamp(200)));
+		assert_eq!(live.instruction, task.instruction);
+		assert!(!live.truncated);
+		task.watch_work_id = Some("museum".into());
+		assert_eq!(task.schedule().0, "Next check");
+	}
+
+	#[test]
+	fn the_latest_run_appears_once_and_pagination_stays_reachable() {
+		let mut history = History::default();
+		assert!(history.earlier().is_none());
+		history.runs.push(delivery(2, "New instructions"));
+		assert!(history.earlier().is_none());
+		history.next = Some(2);
+		assert_eq!(history.earlier().unwrap().len(), 0);
+		history.next = None;
+		history.runs.push(delivery(1, "Old instructions"));
+		assert_eq!(history.earlier().unwrap(), &history.runs[1..]);
+		assert_eq!(history.runs.first().unwrap().occurrence.occurrence_id, 2);
+	}
+
+	#[test]
+	fn a_failure_needs_the_exact_thread_and_turn_including_a_split_page() {
+		use serde_json::json;
+		let mut pages: Vec<AgentTimelinePage> = serde_json::from_value(json!([{
+			"thread_id": "chat", "weather": {}, "entries": [
+				{"position": 1, "content": {
+					"type":"turn_boundary", "turn_id":"forecast", "completed":true, "status":"failed",
+					"error":{"message":"The station did not respond.", "truncated":false}
+				}}
+			]
+		}]))
+		.unwrap();
+		assert_eq!(
+			recorded_error(&pages, "chat", "forecast").as_deref(),
+			Some("The station did not respond.")
+		);
+		assert!(recorded_error(&pages, "chat", "other").is_none());
+		pages[0].source_threads.insert(1, "retired".into());
+		assert!(recorded_error(&pages, "chat", "forecast").is_none());
+		assert!(recorded_error(&pages, "retired", "forecast").is_some());
+		pages[0] = serde_json::from_value(json!({
+			"thread_id":"chat", "weather":{}, "entries":[],
+			"terminal_turns": {"forecast": {"status":"failed","error":{"message":"No data.", "truncated":false}}}
+		})).unwrap();
+		assert_eq!(recorded_error(&pages, "chat", "forecast").as_deref(), Some("No data."));
+		pages[0].terminal_turns.get_mut("forecast").unwrap().status = "completed".into();
+		assert!(recorded_error(&pages, "chat", "forecast").is_none());
+	}
 
 	#[test]
 	fn only_confirmed_failures_and_interruptions_offer_recovery() {
@@ -706,10 +1010,12 @@ mod tests {
 		current.position.set(px(83.));
 		current.open.set(Some(23));
 		current.expanded.set(true);
+		current.saved_expanded.set(true);
 		current.confirm.set(true);
 		picked.set(schedule("weather"));
 		let other = page.get().unwrap();
 		assert!(other.open.get().is_none());
+		assert!(!other.saved_expanded.get());
 		assert_eq!(other.position.get(), px(0.));
 		assert!(other.reader.history.get().next.is_none());
 		// A page that finishes in the background belongs to the original schedule.
@@ -719,7 +1025,9 @@ mod tests {
 		assert_eq!(restored.open.get(), Some(23));
 		assert_eq!(restored.position.get(), px(83.));
 		assert_eq!(restored.reader.history.get().next, Some(5));
-		assert!(restored.expanded.get() && !restored.confirm.get());
+		assert!(
+			restored.expanded.get() && restored.saved_expanded.get() && !restored.confirm.get()
+		);
 		restored.confirm.set(true);
 		exact.set(true);
 		assert!(page.get().is_none());

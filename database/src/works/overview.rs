@@ -235,9 +235,26 @@ pub(super) fn page(
 	if !query.is_valid() {
 		return Err(invalid("invalid Work list query"));
 	}
+	let mut statement = c.prepare(&PAGE_SQL).map_err(error::sqlite_error)?;
+	let mut rows = statement
+		.query(params![
+			exact,
+			actor,
+			events,
+			query.project_id,
+			overview,
+			owner,
+			matches!(viewer, Viewer::Map(_)),
+			plan
+		])
+		.map_err(error::sqlite_error)?;
+	collect_page(&mut rows, query, matches!(viewer, Viewer::User).then_some(c))
+}
+
+static PAGE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
 	// Keep private reasons and evidence out of a contributor's projection. The
 	// same ordered stream supplies the Work list, detail IDs and turn context.
-	let sql = format!(
+	format!(
 		"{GRANTS},
 	visible AS (
 		SELECT w.*, m.plan_id, (?2 IS NULL OR w.owner_agent_id=?2) AS owned, g.assistant_id IS NOT NULL AS shared
@@ -290,7 +307,7 @@ pub(super) fn page(
 			WHERE q.work_id=w.id AND q.required=1 AND q.state<>'closed') AS waiting
 		FROM visible w
 	)
-	SELECT id,project_id,owner_agent_id,title,requirements_id,state,reason,resume_condition,CASE WHEN owned THEN result_id END,
+	SELECT id,project_id,owner_agent_id,title,evidence.requirements_id,state,reason,resume_condition,CASE WHEN owned THEN result_id END,
 	  CASE WHEN state='cancelled' THEN 5
            WHEN state='completed' AND needs_input=1 THEN -2
            WHEN state='completed' AND needs_input=2 THEN 4
@@ -313,8 +330,14 @@ pub(super) fn page(
         AND e.event_kind='followup_due' AND e.work_item_id=evidence.owner_agent_id
         AND json_extract(e.payload,'$.requirementsId')=evidence.requirements_id
         AND (e.disposition IS NULL OR length(e.delivered_turn_id)>0)
-    ) ELSE 0 END
-    FROM evidence ORDER BY CASE
+    ) ELSE 0 END, a.accepted_at_micros
+    FROM evidence
+    -- Use one indexed receipt for the local date and the existing page order.
+    -- A null key skips the lookup for other viewers and unfinished work.
+    LEFT JOIN work_acceptances a ON a.work_id=CASE
+        WHEN ?2 IS NULL AND evidence.state='completed' THEN evidence.id END
+        AND a.requirements_id=evidence.requirements_id
+    ORDER BY CASE
         WHEN review_due_on IS NOT NULL AND priority>0 THEN 0
         -- On the local map, keep active required inputs and their consumers
         -- ahead of unrelated ready items. Preserve each item's real status.
@@ -323,26 +346,9 @@ pub(super) fn page(
         ) THEN 2
         ELSE priority END,
         review_due_on,priority,
-        CASE WHEN ?2 IS NULL AND priority=5 THEN (
-            SELECT a.rowid FROM work_acceptances a
-            WHERE a.work_id=evidence.id AND a.requirements_id=evidence.requirements_id
-        ) END DESC,id"
-	);
-	let mut statement = c.prepare(&sql).map_err(error::sqlite_error)?;
-	let mut rows = statement
-		.query(params![
-			exact,
-			actor,
-			events,
-			query.project_id,
-			overview,
-			owner,
-			matches!(viewer, Viewer::Map(_)),
-			plan
-		])
-		.map_err(error::sqlite_error)?;
-	collect_page(&mut rows, query, matches!(viewer, Viewer::User).then_some(c))
-}
+        CASE WHEN ?2 IS NULL AND priority=5 THEN a.rowid END DESC,id"
+	)
+});
 
 fn collect_page(
 	rows: &mut rusqlite::Rows<'_>,
@@ -444,6 +450,7 @@ fn card(row: &rusqlite::Row<'_>) -> Result<WorkCard, StoreError> {
 		.transpose()?;
 	let saved = plan.as_ref().is_some_and(|p| !p.started);
 	Ok(WorkCard {
+		accepted_at_micros: row.get(14).map_err(error::sqlite_error)?,
 		delivery_preview: None,
 		draft_preview: None,
 		search_excerpt: None,
