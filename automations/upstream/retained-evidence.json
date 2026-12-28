@@ -3,7 +3,7 @@
   "scope": "Current upstream review, signed official package and retained consumer contracts. Historical links retain their original qualification limits.",
   "retained_contracts": {
     "path": "automations/upstream/retained-contracts.json",
-    "sha256": "19b46baa57a523ed5deb9fd1c2cfbd72361ed16d1e410b2b89ace212b661d51f"
+    "sha256": "399d9a924abe7887b502189b4078c524cb9c67c94a3371f2dff15a6670ad76c2"
   },
   "retained_contract_routes": {
     "reply_link_host_preview": "automations/upstream/retained-contracts.json#retained_presentation.reply_link_host_preview",
@@ -20,15 +20,15 @@
     "answer_display": "automations/upstream/retained-contracts.json#retained_answer_display",
     "local_files": "automations/upstream/retained-contracts.json#retained_presentation.local_file_viewers"
   },
-  "source_baseline": "fc4fe73b75206866f788a4f3456f8be7786c133a",
+  "source_baseline": "cfbdbdcc4a6308425c91e70d30fca332f1bdd530",
   "source_review_evidence": "automations/upstream/current-review.json",
   "source_review_summary": {
-    "previous_cursor": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
-    "reviewed_commits": 15,
-    "reviewed_through": "966b4b198f0ab6743ef3b98460abec5cd198d910",
+    "previous_cursor": "966b4b198f0ab6743ef3b98460abec5cd198d910",
+    "reviewed_commits": 2,
+    "reviewed_through": "cfbdbdcc4a6308425c91e70d30fca332f1bdd530",
     "fixed_target_remaining": 0,
-    "selected_runtime_source": "fc4fe73b75206866f788a4f3456f8be7786c133a",
-    "reviewed_after_selected_source": 14
+    "selected_runtime_source": "cfbdbdcc4a6308425c91e70d30fca332f1bdd530",
+    "reviewed_after_selected_source": 0
   },
   "qualification": "automations/upstream/qualification.json",
   "artifact": "automations/upstream/qualification.json#artifact",
@@ -37,11 +37,11 @@
   "validation": "automations/upstream/qualification.json#decodex_validation",
   "current_delivery": {
     "status": "The runtime commit identifies the tested lock. The maintenance state tracks delivery separately from installed acceptance.",
-    "baseline": "https://github.com/acg-box/decodex/commit/aca5825fd3ee54b503dbd0cf52aba13140ab18a5",
-    "runtime": "https://github.com/acg-box/decodex/commit/7e7dba0be8dac749b4527a6248b6fa4cc1eacba3"
+    "baseline": "https://github.com/acg-box/decodex/commit/bda223e08324260c574b613ac48e2c8eff2a8921",
+    "runtime": "https://github.com/acg-box/decodex/commit/bed457cac09f9a37817530578c58660baf9c72c2"
   },
   "historical_evidence": {
-    "reference": "https://github.com/acg-box/decodex/blob/aca5825fd3ee54b503dbd0cf52aba13140ab18a5/automations/upstream/retained-evidence.json",
+    "reference": "https://github.com/acg-box/decodex/blob/bda223e08324260c574b613ac48e2c8eff2a8921/automations/upstream/retained-evidence.json",
     "limits": "Past evidence applies to its recorded source and artifact only."
   },
   "prompt_revert": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#prompt_revert",
