@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T14:45:13.990Z
+    at: 2026-12-28T14:52:26.945Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -153,7 +153,7 @@ sources:
     resource: repo://database/src/works/chat.rs
   - id: openwiki-source-437220c9467face2bf9227d4
     resource: repo://database/src/works/tests/reply.rs
-generated: { by: "codex", at: "2026-12-28T14:45:13.990Z" }
+generated: { by: "codex", at: "2026-12-28T14:52:26.945Z" }
 ---
 
 # Conversation presentation and motion
@@ -172,11 +172,11 @@ A user assignment appears as **Task queued** while it waits for a conversation. 
 
 Read a short visitor guide directly in the conversation. Expand [Files](../../apps/decodex-client/src/work/delivery.rs) under the answer to check the saved text. One file uses its name. A file with the same relative path and digest as a contribution shows the original author. Changed inputs remain under **Originals**. This lets an editor compare several contributions without opening a window for each one.
 
-The service [links each file version](../../database/src/works/chat.rs) to the original thread and turn. A late writer cannot move it to a later answer. Reading has no effect on acceptance. Ask for a change or confirm a specific version in the conversation. The [review rules](../decisions/project-agent-work.md) still apply.
+The service [links each file version](../../database/src/works/chat.rs) to the original thread and turn. A late writer cannot move it to a later answer. Reading has no effect on acceptance. The conversation keeps the files open when a confirmation arrives. A check mark identifies the confirmed version for the current requirements. Ask for a change or confirm a specific version in the conversation. The [review rules](../decisions/project-agent-work.md) still apply.
 
 ## Progressive disclosure
 
-During a turn, read progress in order. A single tool action shows its operation. Adjacent operations can share a row. A command group can show command text from the activity record. Open it to inspect the individual actions, status, duration and retained output. A separate intervening item breaks the group. Only a matching adjacent wait belongs with a collaboration event. Choose the operation and icon from the typed action that Codex reported. Keep display text separate, so a translated caption or a file name cannot turn a search into another operation.
+During a turn, read progress in order. A single tool action shows its operation. Adjacent operations can share a row. A command group can show command text from the activity record. Open it to inspect the individual actions, status, duration and retained output. **Command failed** reports one command in the normal detail color. The turn has its own status because execution can continue after a command fails. A separate intervening item breaks the group. Only a matching adjacent wait belongs with a collaboration event. Choose the operation and icon from the typed action that Codex reported. Keep display text separate, so a translated caption or a file name cannot turn a search into another operation.
 
 For a Work subagent, show the first sentence of the recorded assignment when the dispatch matches the owner, conversation, turn and native task name. To inspect the full assignment, open **Details** on the Work record. Hide the generated task identifier in the heading. A start or finish event records a notification. Its duration does not measure the subagent's work.
 

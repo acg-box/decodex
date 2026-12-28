@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T11:44:16.030Z
+    at: 2026-12-28T14:52:26.945Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -189,6 +189,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_titles.rs
   - id: openwiki-source-7111b71a47931c3e55d3ff6f
     resource: repo://crates/decodex-runtime/src/agent_titles/host.rs
+  - id: openwiki-source-d4177685e5464828d053fb42
+    resource: repo://crates/decodex-runtime/src/agent_titles/tests.rs
   - id: openwiki-source-5a9a9e8bb72a23939f23f6f6
     resource: repo://crates/decodex-runtime/src/agent_transcript.rs
   - id: openwiki-source-f4bc7020783c49a911b7fb29
@@ -267,7 +269,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
+generated: { by: "codex", at: "2026-12-28T14:52:26.945Z" }
 ---
 
 # Conversation input, history and recovery
@@ -505,7 +507,7 @@ For a file move, approval and activity details show **Move destination** once. I
 
 ## Automatic conversation titles
 
-Titles are automatic and require no extra action. After the first eligible completed user exchange, the service summarizes the goal in a short title in the user's language. A generated title has at most 36 characters. It describes the topic instead of copying the opening words. The sidebar, conversation browser and Side chat tabs read the same native topic. Agent identity and Work titles do not change.
+Titles are automatic and require no extra action. After the first eligible completed user exchange, the service summarizes the goal in a short title in the user's language. A generated title has at most 36 characters. The title request asks for the subject and omits temporary states such as pending review. This keeps the name useful when the user confirms a version. The sidebar, conversation browser and Side chat tabs read the same native topic. Agent identity and Work titles do not change.
 
 After seven more completed user exchanges, the service reviews the recent focus against the current title. Details, progress updates and brief tangents keep that title. A sustained change of focus can replace it. Opening saved history and snapshot refresh do not start inference. Existing conversations wait for an eligible completion; this is not a bulk history rename.
 
