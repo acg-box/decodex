@@ -3465,7 +3465,7 @@ impl AccountService {
 		let lock = self.lock_for(account_id)?;
 		let _guard = lock.lock().await;
 
-		Ok(self
+		let response = self
 			.store
 			.set_account_enabled_command(
 				lease,
@@ -3474,7 +3474,10 @@ impl AccountService {
 				enabled,
 				build_response,
 			)
-			.await?)
+			.await?;
+		// Re-evaluate admission after the commit, even when no quota fact changed.
+		self.quota_changes.send_replace(());
+		Ok(response)
 	}
 
 	/// Apply one balanced-selection command and its durable result in one SQLite transaction.
@@ -8323,6 +8326,7 @@ mod tests {
 			panic!("disable owner")
 		};
 
+		let changes = service.quota_changes();
 		service
 			.set_account_enabled_command(lease, &account_id, revision, false, |_, _| {
 				Ok(serde_json::json!({"disabled":true}))
@@ -8330,6 +8334,7 @@ mod tests {
 			.await
 			.unwrap();
 
+		assert!(changes.has_changed().unwrap());
 		let failure =
 			service.select_agent_route(Some(&account_id), OBSERVED_AT_MICROS).await.unwrap_err();
 

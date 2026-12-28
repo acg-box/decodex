@@ -234,6 +234,11 @@ pub(crate) struct ConversationProjection {
 	pub recovery: Option<ConversationManualRecovery>,
 }
 
+pub(crate) enum AgentRouteBlock {
+	Disabled,
+	Quota,
+}
+
 /// Ordinary use-case composition. It owns no durable Conversation state.
 #[derive(Clone)]
 pub(crate) struct ConversationRuntime {
@@ -488,19 +493,16 @@ impl ConversationRuntime {
 		self.inner.accounts.quota_changes()
 	}
 
-	pub(crate) async fn agent_account_exhausted(&self, root: &str) -> bool {
-		let Ok(Some(binding)) = self.inner.store.read_agent_process_binding(root).await else {
-			return false;
-		};
-		let Ok(inspection) = self.inner.accounts.inspect(&binding.account_id).await else {
-			return false;
-		};
-		let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
-			return false;
-		};
-		let Ok(now) = i64::try_from(now.as_micros()) else { return false };
+	pub(crate) async fn agent_route_block(&self, root: &str) -> Option<AgentRouteBlock> {
+		let binding = self.inner.store.read_agent_process_binding(root).await.ok()??;
+		let account = self.inner.accounts.inspect(&binding.account_id).await.ok()?.account;
+		if !account.enabled {
+			return Some(AgentRouteBlock::Disabled);
+		}
+		let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+		let now = i64::try_from(now.as_micros()).ok()?;
 
-		account_service::account_quota_exhausted(&inspection.account, now)
+		account_service::account_quota_exhausted(&account, now).then_some(AgentRouteBlock::Quota)
 	}
 
 	pub(crate) async fn agent_quota_observed_after(&self, root: &str, after: i64) -> bool {

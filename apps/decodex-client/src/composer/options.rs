@@ -95,8 +95,18 @@ impl CatalogRefresh {
 	}
 }
 
+// Preserve the button geometry while a new account supplies its own choices.
+// These are display strings only. No settings or permissions survive the handoff.
+#[derive(Clone, PartialEq)]
+struct DraftCaption {
+	name: String,
+	level: Option<String>,
+	bolt: Option<&'static str>,
+}
+
 #[derive(Clone, Default, PartialEq)]
 struct Catalog {
+	handoff: Option<DraftCaption>,
 	account: Option<EntityId>,
 	observed: bool,
 	initial: bool,
@@ -213,6 +223,24 @@ fn source(client: Client) -> Option<Source> {
 	Some(Source { work, thread, runtime: snapshot.runtime_source.clone(), account, initial })
 }
 
+fn pending_catalog(client: Client, previous: Option<&Source>, next: Option<&Source>) -> Catalog {
+	let same_draft = previous
+		.zip(next)
+		.is_some_and(|(a, b)| a.initial.is_some() && a.initial == b.initial && a.work == b.work);
+	let mut pending = Catalog::default();
+	if same_draft {
+		let old = client.composer.options.catalog.get();
+		pending.handoff = old.handoff.clone().or_else(|| {
+			selected_model(client).map(|model| DraftCaption {
+				name: model.name,
+				level: displayed_effort(client),
+				bolt: acceleration(client),
+			})
+		});
+	}
+	pending
+}
+
 pub(super) fn observe(client: Client) {
 	let state = client.composer.options;
 	let context = computed(move || source(client));
@@ -240,10 +268,14 @@ pub(super) fn observe(client: Client) {
 	});
 	// A new source cancels its predecessor's task. Unrelated snapshot refreshes retain the
 	// existing editor, catalog and native observations.
+	let previous = stored(None::<Source>);
 	effect(move || {
-		context.get();
+		let next = context.get();
+		let old = previous.replace(next.clone());
 		schedule.replace(CatalogRefresh::default());
-		state.catalog.set(Rc::new(Catalog::default()));
+		let pending =
+			nsh_core::prelude::untracked(|| pending_catalog(client, old.as_ref(), next.as_ref()));
+		state.catalog.set(Rc::new(pending));
 	});
 
 	effect(move || {
@@ -752,6 +784,9 @@ pub(super) fn execution(client: Client) -> AgentExecutionOverrides {
 }
 
 fn model_label(client: Client) -> String {
+	if let Some(last) = &client.composer.options.catalog.get().handoff {
+		return last.name.clone();
+	}
 	selected_model(client)
 		.map(|model| model.name)
 		.or_else(|| model(client).map(|model| model.as_str().into()))
@@ -769,6 +804,9 @@ fn model_label(client: Client) -> String {
 }
 
 fn displayed_effort(client: Client) -> Option<String> {
+	if let Some(last) = &client.composer.options.catalog.get().handoff {
+		return last.level.clone();
+	}
 	effort(client)
 		.filter(|_| !client.composer.options.catalog.get().models.is_empty())
 		.as_ref()
@@ -792,6 +830,9 @@ fn model_button_label(client: Client) -> String {
 }
 
 fn acceleration(client: Client) -> Option<&'static str> {
+	if let Some(last) = &client.composer.options.catalog.get().handoff {
+		return last.bolt;
+	}
 	match effective_speed(client)?.as_str() {
 		"priority" => Some("fast"),
 		"ultrafast" => Some("ultrafast"),
@@ -977,16 +1018,26 @@ pub(super) fn model_menu(
 	initial: nsh_core::prelude::ElementRef,
 ) -> impl IntoElement {
 	crate::settings::retain_controls();
-	let empty = computed(move || client.composer.options.catalog.get().models.is_empty());
+	let status = computed(move || {
+		client.composer.options.catalog.with(|c| (c.observed, c.models.is_empty()))
+	});
 	dynamic(move || {
-		if empty.get() {
+		let (loaded, empty) = status.get();
+		if !loaded {
+			return view().child(note("Loading models…")).into_element();
+		}
+		if empty {
 			return view()
 				.child(note("Could not load models. Check the working folder and account."))
 				.child(crate::option_keys::OptionKeys::new(initial).attach(
 					super::choice("Retry", false),
 					true,
 					move || {
-						client.composer.menu.set(None);
+						client
+							.composer
+							.options
+							.catalog
+							.update(|c| Rc::make_mut(c).observed = false);
 						client.composer.options.refresh_settings();
 					},
 				))
@@ -2198,6 +2249,36 @@ mod tests {
 		assert!(catalog.needs_initial_retry());
 		catalog.settings.model = Some(model.model);
 		assert!(!catalog.needs_initial_retry());
+	}
+
+	#[test]
+	fn draft_handoff_keeps_only_the_caption_until_the_new_catalog_arrives() {
+		crate::client::tests::run(|client| {
+			client.snapshot.set(Some(client::tests::snapshot(&[]).into()));
+			let mut source = super::source(client).unwrap();
+			assert!(source.initial.is_some());
+			let model = crate::composer::creation_defaults::tests::catalog_model("Astra");
+			let mut catalog =
+				super::Catalog { observed: true, initial: true, ..Default::default() };
+			catalog.settings.model = Some(model.model.clone());
+			catalog.settings.reasoning_effort = model.default_effort.clone();
+			catalog.settings.service_tier = Some(ServiceTier::priority());
+			catalog.models.push(model);
+			let state = client.composer.options;
+			state.catalog.set(catalog.into());
+			let old = source.clone();
+			source.runtime = EntityId::new("replacement").ok();
+			let pending = super::pending_catalog(client, Some(&old), Some(&source));
+			assert!(!pending.observed && pending.models.is_empty() && pending.account.is_none());
+			state.catalog.set(pending.into());
+			assert_eq!(super::model_label(client), "Astra");
+			assert_eq!(super::displayed_effort(client).as_deref(), Some("Medium"));
+			assert_eq!(super::acceleration(client), Some("fast"));
+			assert!(super::selected_model(client).is_none());
+			assert!(super::effective_speed(client).is_none());
+			source.work = Some("another".into());
+			assert!(super::pending_catalog(client, Some(&old), Some(&source)).handoff.is_none());
+		});
 	}
 
 	#[test]
