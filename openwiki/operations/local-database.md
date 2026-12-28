@@ -5,7 +5,7 @@ description: "Current-only SQLite initialization, account routing and durable cr
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T02:31:22.827Z
+    at: 2026-12-28T03:04:11.925Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs

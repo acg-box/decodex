@@ -5,7 +5,7 @@ description: "Service-owned account routing, usage credits, quota recovery, and 
 tags: [decodex, accounts, operations, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T16:13:34.742Z
+    at: 2026-12-28T03:04:11.925Z
 sources:
   - id: openwiki-source-96374b161003fb4874b09534
     resource: repo://apps/decodex-cli/src/account.rs
@@ -73,6 +73,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_api/connected.rs
   - id: openwiki-source-7415e92f61bcf0ca4195142c
     resource: repo://crates/decodex-runtime/src/account_import.rs
+  - id: openwiki-source-7e81d788c8bc770a777687da
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_account_rotation_tests.rs
   - id: openwiki-source-68238f7343c9fc1bd11783f3
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
   - id: openwiki-source-a0063c7b07a1bc990ee9af6c
@@ -95,12 +97,16 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_service/personal_access_token.rs
   - id: openwiki-source-ff8abff5a675874c627f1969
     resource: repo://crates/decodex-runtime/src/account_service/tests/plan_scope.rs
+  - id: openwiki-source-c75093d19a3bc72db5836102
+    resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-e32adebfd6d3bf27dc186bad
     resource: repo://crates/decodex-runtime/src/agent/tests/auth_recovery.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
     resource: repo://crates/decodex-runtime/src/application.rs
   - id: openwiki-source-bcf46230aacf1bf02db52366
     resource: repo://crates/decodex-runtime/src/bootstrap.rs
+  - id: openwiki-source-ec5c9f32d2135154f4297a49
+    resource: repo://crates/decodex-runtime/src/conversation.rs
   - id: openwiki-source-a67672a943dfe221574b2501
     resource: repo://crates/decodex-runtime/src/shared_auth_coordinator.rs
   - id: openwiki-source-63bea5f3704fcd7e4b161192
@@ -109,7 +115,7 @@ sources:
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-c149198a5b43c9fffa1c7640
     resource: repo://database/tests/conversation_restart.rs
-generated: { by: "codex", at: "2026-12-27T15:15:42.866Z" }
+generated: { by: "codex", at: "2026-12-28T03:04:11.925Z" }
 ---
 
 # Account routing and recovery
@@ -157,6 +163,8 @@ For a retained account process, the exact selected credential is supplied throug
 Switching Codex to a PAT account uses the same checks for live native processes, source identity, and readback. It can recognize a previously imported PAT from the local exact credential binding without a network lookup on every observation. Import an unknown PAT in the shared native sign-in before using it to switch accounts. If a token is replaced outside Decodex, import the replacement rather than assuming that an old stored account binding has changed.
 
 ## Existing policies
+
+Disabling the account that owns the shared Agent connection pauses new dispatches. The service waits for active work, voice and dictation to finish before it uses the existing handoff to select an enabled account. This keeps the draft model list usable without interrupting a turn or changing the shared Codex sign-in. If no eligible account remains, enable one in **Accounts**. The same notification wakes recovery.
 
 Ordinary model requests and quota activation respect the reviewed native account and workspace/provider policy. Automatic quota activation remains supported. It reserves the observed expired weekly window before its minimal non-persistent request; an ambiguous or completed attempt is not blindly repeated against the same reset window. Reset Card redemption is a separate explicit action with its own durable result.
 

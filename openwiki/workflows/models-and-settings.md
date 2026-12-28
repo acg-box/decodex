@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T02:42:04.984Z
+    at: 2026-12-28T03:04:11.925Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -181,7 +181,7 @@ sources:
     resource: repo://database/src/agent_cost_observations.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-28T02:42:04.984Z" }
+generated: { by: "codex", at: "2026-12-28T03:04:11.925Z" }
 ---
 
 # Model selection and settings ownership
@@ -309,7 +309,7 @@ On a connection that supports `model/list/changed`, Codex can signal a change be
 
 If the catalog expires while the menu is open and the window has focus, the client reads it again. Otherwise, the next menu opening or return to the window checks for expiry. A fresh catalog needs no extra read. This also works with Codex versions that lack the notification. If the list is unavailable, the focused window retries after 5, 15, 30 and 60 seconds, then every five minutes. A successful read resets the retry interval.
 
-The composer keeps the known model during a refresh. Before the first observation it shows **Loading models…**. If the first list is empty or the new thread's settings have not arrived, it retries once after 300 milliseconds. A provider refusal takes precedence. **Models unavailable** opens a menu with **Retry** and a reminder to check the working folder and account. **Choose model** opens available choices when there is no selection.
+The composer keeps the known model during a refresh. When the same draft changes accounts, the disabled button keeps its caption while Codex loads the new choices. This prevents a layout shift without reusing the previous account's capabilities. **Retry** refreshes the open menu in place. Before the first observation it shows **Loading models…**. If the first list is empty or the new thread's settings have not arrived, it retries once after 300 milliseconds. A provider refusal takes precedence. **Models unavailable** opens a menu with **Retry** and a reminder to check the working folder and account. **Choose model** opens available choices when there is no selection.
 
 See the [composer](../../apps/decodex-client/src/composer/options.rs), [usage refresh](../operations/accounts-and-routing.md#usage-refresh) and [upgrade checks](../testing/upstream-acceptance-boundaries.md#usage-and-model-refresh).
 
@@ -349,13 +349,13 @@ The composer shows one lightning bolt for Fast and two for Ultrafast. Use the th
 
 In the composer, press **Option-R** to cycle through the visible reasoning levels or **Option-F** to cycle through available speeds. Each shortcut returns to the first choice after the last one. Reassign **Cycle reasoning level** or **Cycle speed** in **Settings > Shortcuts**. These shortcuts let you make a change without opening the menu.
 
-Read **Speed** and **Usage** together above the speed choices. Both compare the selected tier with Standard on the same model. Speed refers to token generation. Usage refers to the plan allowance. Keep multipliers off the choices and composer button to prevent confusion. When the credit rate differs, hover over Usage to check it. The default speed setting uses the same data.
+Read **Speed** and **Usage** together above the speed choices. Both compare the selected tier with Standard on the same model. Speed refers to token generation. Usage compares the normal included allowance rates. Temporary offers and plan discounts do not change this comparison because the account can change before dispatch. Keep multipliers off the choices and composer button to prevent confusion. When the credit rate differs, hover over Usage to check it. The default speed setting uses the same data.
 
-Use an explicit speed ratio from the selected tier description in `model/list`. The [Codex protocol](https://github.com/openai/codex/blob/966b4b198f0ab6743ef3b98460abec5cd198d910/codex-rs/app-server-protocol/src/protocol/v2/model.rs#L110-L114) supplies a description but no numeric speed field. For a documented [Ultrafast limit](https://learn.chatgpt.com/docs/agent-configuration/speed), keep the words **up to**. Read the [usage multipliers](https://learn.chatgpt.com/docs/pricing#speed-multipliers) separately. Check the catalog account's plan and the end dates of temporary offers. Keep the native qualifier when a description gives a limit. An unrecognized numeric description suppresses the fallback speed because it might contradict the published limit. Omit a value if the available data cannot establish it.
+Use an explicit speed ratio from the selected tier description in `model/list`. The [Codex protocol](https://github.com/openai/codex/blob/966b4b198f0ab6743ef3b98460abec5cd198d910/codex-rs/app-server-protocol/src/protocol/v2/model.rs#L110-L114) supplies a description but no numeric speed field. For a documented [Ultrafast limit](https://learn.chatgpt.com/docs/agent-configuration/speed), keep the words **up to**. Read the [usage multipliers](https://learn.chatgpt.com/docs/pricing#speed-multipliers) separately. Keep the native qualifier when a description gives a limit. An unrecognized numeric description suppresses the fallback speed because it might contradict the published limit. Omit a value if the available data cannot establish it.
 
 On a successful model catalog read, the service adds display values only to tiers that Codex returned. It uses the last valid cache or the [bundled table](../../crates/decodex-runtime/src/agent_api_pricing/official-rates.json). When the data is six hours old, the shared price cache requests both official pages in the background. The next catalog read can use the result. This keeps display rates current without a client release or a CI relay. API token prices keep their separate daily interval.
 
-Accept numeric changes only in the reviewed rows and conditions. If either page fails or the terms change, retain the last valid values and retry on demand after one hour. The [upstream maintainer](../operations/codex-upstream-autopilot.md#qualify-the-daily-alpha) checks the same parser and reviews changes to models, eligibility and deadlines.
+Accept numeric changes only in the reviewed rows and conditions. If either page fails or the terms change, retain the last valid values and retry on demand after one hour. The [upstream maintainer](../operations/codex-upstream-autopilot.md#qualify-the-daily-alpha) checks the same parser and reviews changes to models, base credit rates and speed limits.
 
 An unsupported speed uses the selected model's advertised default service tier, or Standard when no usable tier default is reported. A supported saved speed stays selected. The next message writes the replacement as both the thread preference and the per-turn speed. The desktop keeps that replacement after acceptance so an older observation cannot restore the removed speed. A missing catalog does not justify replacement.
 

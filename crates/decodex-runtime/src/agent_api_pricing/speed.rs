@@ -20,8 +20,6 @@ pub(crate) struct Catalog {
 	#[serde(default)]
 	checked_at_micros: i64,
 	scope: String,
-	business_fast_until: Option<i64>,
-	eligible_credits_until: Option<i64>,
 	priority: Vec<Row>,
 	ultrafast: Vec<Row>,
 }
@@ -32,8 +30,6 @@ struct Row {
 	models: Vec<String>,
 	included: String,
 	credits: String,
-	#[serde(skip_serializing_if = "Option::is_none")]
-	eligible_credits: Option<String>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	max_speed: Option<String>,
 }
@@ -50,17 +46,13 @@ impl PriceSource for Catalog {
 			rows.len() == base.len()
 				&& rows.iter().zip(base).all(|(row, old)| {
 					row.models == old.models
-						&& row.eligible_credits.is_some() == old.eligible_credits.is_some()
 						&& row.max_speed.is_some() == old.max_speed.is_some()
 						&& number(&row.included).is_some()
 						&& number(&row.credits).is_some()
-						&& row.eligible_credits.as_deref().is_none_or(|n| number(n).is_some())
 						&& row.max_speed.as_deref().is_none_or(|n| number(n).is_some())
 				})
 		};
 		(self.scope == BASE.scope
-			&& self.business_fast_until == BASE.business_fast_until
-			&& self.eligible_credits_until == BASE.eligible_credits_until
 			&& valid(&self.priority, &BASE.priority)
 			&& valid(&self.ultrafast, &BASE.ultrafast))
 		.then_some(self.checked_at_micros)
@@ -89,12 +81,6 @@ impl Catalog {
 				tier.published = Some(PublishedTierRates {
 					included: row.included.clone(),
 					credits: row.credits.clone(),
-					eligible_credits: row.eligible_credits.clone().zip(self.eligible_credits_until),
-					business_fast_until: if tier.id.as_str() == "priority" {
-						self.business_fast_until
-					} else {
-						None
-					},
 					max_speed: row.max_speed.clone(),
 				});
 			}
@@ -110,7 +96,7 @@ impl Catalog {
 		read_rows(fast, &mut result.priority, &mut scope)?;
 		read_rows(ultra, &mut result.ultrafast, &mut scope)?;
 		read_limits(speed, &mut result.ultrafast, &mut scope)?;
-		// Keep model names, column order, offer terms and plan conditions in the
+		// Keep model names, column order and generation conditions in the
 		// fingerprint. A changed interpretation requires review, even for a valid number.
 		let normalized = scope.split_whitespace().collect::<Vec<_>>().join(" ");
 		let digest = Sha256::digest(normalized.as_bytes())
@@ -143,7 +129,7 @@ fn multiplier(s: &str) -> Option<String> {
 
 fn read_rows(text: &str, rows: &mut [Row], scope: &mut String) -> Option<()> {
 	let mut pending = rows.iter_mut();
-	for line in text.lines().map(str::trim) {
+	for line in text.lines().map(str::trim).filter(|line| line.starts_with('|')) {
 		scope.push('\n');
 		if !line.starts_with("| GPT-") {
 			if line.starts_with("| ---") && line.bytes().all(|b| matches!(b, b'-' | b'|' | b' ')) {
@@ -165,17 +151,15 @@ fn read_rows(text: &str, rows: &mut [Row], scope: &mut String) -> Option<()> {
 		row.included = multiplier(cells.next()?)?;
 		let credits = cells.next()?;
 		scope.push_str(models);
-		row.credits = match (row.eligible_credits.is_some(), credits.split_once(r"\* / ")) {
-			(true, Some((eligible, normal))) => {
-				// These values also occur in the eligibility footnote. Review both together.
-				scope.push_str(credits);
-				scope.push_str(&row.included);
-				row.eligible_credits = Some(multiplier(eligible)?);
-				multiplier(normal)?
+		// A starred rate before the slash is temporary. Compare the regular column value.
+		let regular = match credits.split_once(r"\* / ") {
+			Some((offer, regular)) => {
+				multiplier(offer)?;
+				regular
 			},
-			(false, None) => multiplier(credits)?,
-			_ => return None,
+			None => credits,
 		};
+		row.credits = multiplier(regular)?;
 		if cells.next().is_some() {
 			return None;
 		}
@@ -215,7 +199,7 @@ mod tests {
 		let speed = "\n## Fast mode\nGPT-7 B generates tokens at up to 4 times Standard.\n## Codex CLI controls\n";
 		let base: Catalog = serde_json::from_str(
 			r#"{
-            "scope":"8a29ccb06dfc60e01abf095f896592f5a8007c97003f4462ceef7afb21104911",
+            "scope":"f11be421be9ef961b7b1ee72722331a36e45c795ca07d5902946c94e88348162",
             "priority":[{"models":["gpt-7-a"], "included":"2", "credits":"1"}],
             "ultrafast":[{"models":["gpt-7-b"],"included":"6","credits":"3","max_speed":"4"}]
         }"#,
@@ -227,6 +211,12 @@ mod tests {
 			&base,
 		)
 		.unwrap();
+		let promotion = pricing.replace("6x | 3x", r"6x | 1x\* / 3x").replace("April", "May");
+		let promo_rates = Catalog::parse(&promotion, speed, &base).unwrap();
+		assert_eq!(promo_rates.ultrafast[0].credits, "3");
+		assert!(
+			Catalog::parse(&pricing.replace("6x | 3x", "6x | 1x / 3x"), speed, &base).is_none()
+		);
 		assert_eq!(revised.priority[0].included, "2.5");
 		assert_eq!(revised.priority[0].credits, "2");
 		assert_eq!(revised.ultrafast[0].max_speed.as_deref(), Some("5"));
@@ -235,8 +225,6 @@ mod tests {
 			("1x", "-1x"),
 			("2x", "unknown"),
 			("GPT-7 B", "GPT-7 C"),
-			("April", "May"),
-			("Team", "Business"),
 			("Included | Credits", "Credits | Included"),
 			("## Token rates", ""),
 		] {
@@ -303,7 +291,7 @@ mod tests {
 		let mut live = prices.snapshot().await;
 		assert!(
 			live.checked_at_micros > 0,
-			"Review both official pages, network access and offer conditions."
+			"Review both official pages, network access and base rates."
 		);
 		assert!(path.is_file());
 		let reopened = Prices::<Catalog>::new(path);

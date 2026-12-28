@@ -47,6 +47,7 @@ impl Scenario<'_> {
 
 		let (reconnect_ms, reconnected_followup_ms) = self.reconnect(&thread, &second, count).await;
 		let refill_ms = self.refill(&thread, &second, count).await;
+		self.disable_idle_account(&thread, &second).await;
 		let requests = self.requests;
 		let report = serde_json::json!({
 			"qualification_format":5,
@@ -465,6 +466,61 @@ impl Scenario<'_> {
 		let reconnected_followup_ms = started.elapsed().as_millis();
 
 		(reconnect_ms, reconnected_followup_ms)
+	}
+
+	async fn disable_idle_account(&self, thread: &str, second: &AccountId) {
+		use decodex_database::{AccountCommandKind, AccountCommandReceiptClaim, CommandIdentity};
+		use decodex_protocol::{
+			ConversationWorkingDirectory, InitialModelCatalogRequest, InitialModelCatalogResult,
+			ModelCatalogPurpose,
+		};
+		let Self { client, runtime, store, accounts, first, requests, .. } = *self;
+		let count = requests.load(Ordering::Acquire);
+		let (generation, owner, revision, _) = runtime.agent_usage_source().await.unwrap();
+		assert_eq!(&owner, first);
+		observe(accounts, second, 0).await;
+		let command =
+			CommandIdentity::new("disable-active-route", b"disable fixture account").unwrap();
+		let AccountCommandReceiptClaim::Owned(lease) = store
+			.reserve_account_command(
+				&command,
+				AccountCommandKind::SetEnabled,
+				first.as_str(),
+				Some(revision),
+			)
+			.await
+			.unwrap()
+		else {
+			panic!("reserve account change")
+		};
+		accounts
+			.set_account_enabled_command(lease, first, revision, false, |_, _| {
+				Ok(serde_json::json!({"disabled":true}))
+			})
+			.await
+			.unwrap();
+		time::timeout(Duration::from_secs(5), await_account(runtime, second, &generation))
+			.await
+			.expect("disabling the owner must wake the actor before its next periodic check");
+		assert_eq!(settled(client).await, thread);
+		let request = InitialModelCatalogRequest {
+			working_directory: ConversationWorkingDirectory::new(
+				recap_socket::fixture_working_directory().to_string_lossy().into_owned(),
+			)
+			.unwrap(),
+			purpose: ModelCatalogPurpose::Agent,
+			account_id: None,
+		};
+		let InitialModelCatalogResult::Available { account_id, models, .. } =
+			client.initial_model_catalog(request).await.unwrap()
+		else {
+			panic!("new draft catalog")
+		};
+		assert_eq!(account_id.as_str(), second.as_str());
+		assert!(
+			models.iter().any(|m| m.service_tiers.iter().any(|t| t.id.as_str() == "ultrafast"))
+		);
+		assert_eq!(requests.load(Ordering::Acquire), count);
 	}
 
 	async fn refill(&self, thread: &str, second: &AccountId, count: usize) -> u128 {

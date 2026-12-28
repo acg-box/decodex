@@ -52,7 +52,7 @@ use crate::{
 	agent_transcript::Transcripts,
 	agent_usage_estimate::{self, SourceKey},
 	agent_visibility, agent_voice, agent_voice_settings,
-	conversation::{AgentLaunchError, ConversationRuntime, StartAgentProcess},
+	conversation::{AgentLaunchError, AgentRouteBlock, ConversationRuntime, StartAgentProcess},
 	dictation::DictationGateway,
 	mcp_login::{self, McpLoginGateway},
 	native_agents, native_board, native_config_warning,
@@ -1719,7 +1719,7 @@ impl AgentHost {
 
 							recovery.restore_if_due(&mut active, tokio::time::Instant::now(), self.restore()).await;
 						} else {
-							self.rotate_exhausted(&mut active).await;
+							self.rotate_blocked_account(&mut active).await;
 						}
 					},
 					id = research_events.next() => {
@@ -1732,7 +1732,7 @@ impl AgentHost {
 						let Some(request) = request else {break;};
 						let defer_dispatch = matches!(&request.action,AgentActionDto::ManageWork{command:WorkCommand::KeepResponse{..}|WorkCommand::Complete{..}|WorkCommand::CheckInput{..},..}|AgentActionDto::RestoreChatFolder{..}|AgentActionDto::RegisterNativeThread{..}|AgentActionDto::SetThreadPinned{..}|AgentActionDto::ArchiveNativeThread{..}|AgentActionDto::DeleteNativeThread{..}|AgentActionDto::PreparePromptEdit{..}|AgentActionDto::ConfirmPromptEdit{..}|AgentActionDto::CloseSideChat{..}|AgentActionDto::OpenSideChat{..}|AgentActionDto::ForkPromptEdit{..}|AgentActionDto::RecoverPromptFork{..}|AgentActionDto::RecoverPromptEdit{..}|AgentActionDto::AcknowledgePromptEditDraft{..}|AgentActionDto::UploadPromptInput{..}|AgentActionDto::CompletePromptInputUpload{..}|AgentActionDto::DeleteProject{..}|AgentActionDto::GenerateSample{..}|AgentActionDto::CancelSample{..});
 
-						if !defer_dispatch && !matches!(&request.action, AgentActionDto::SendPromptInput { .. }) { self.rotate_exhausted(&mut active).await; }
+						if !defer_dispatch && !matches!(&request.action, AgentActionDto::SendPromptInput { .. }) { self.rotate_blocked_account(&mut active).await; }
 
 						let suppress_wake = defer_dispatch || matches!(&request.action,AgentActionDto::GenerateRecap{..}|AgentActionDto::CancelRecap{..});
 
@@ -1766,7 +1766,7 @@ impl AgentHost {
 
 						self.handle_native_event(Some(event), &mut active, &mut recovery).await;
 
-						if terminal { self.rotate_exhausted(&mut active).await; }
+						if terminal { self.rotate_blocked_account(&mut active).await; }
 
 						recovery.restore_if_due(&mut active, tokio::time::Instant::now(), self.restore()).await;
 					},
@@ -1780,7 +1780,7 @@ impl AgentHost {
 							let _ = self.store.record_agent_event_failure(root.clone(), diagnostic(&error)).await;
 						}
 
-						self.rotate_exhausted(&mut active).await;
+						self.rotate_blocked_account(&mut active).await;
 						recovery.restore_if_due(
 							&mut active, tokio::time::Instant::now(), self.restore()
 						).await;
@@ -1851,7 +1851,7 @@ impl AgentHost {
 		recovery: &mut RecoverySchedule,
 	) {
 		if let Some((root, agent, _)) = active.as_mut() {
-			agent.pause_dispatch(self.runtime.agent_account_exhausted(root).await);
+			agent.pause_dispatch(self.runtime.agent_route_block(root).await.is_some());
 
 			let quota_refresh = agent.quota_refresh_after();
 			let closed = event.is_none() || matches!(&event, Some(ServerEvent::Closed(_)));
@@ -2027,7 +2027,7 @@ impl AgentHost {
 		}
 	}
 
-	async fn rotate_exhausted(
+	async fn rotate_blocked_account(
 		&self,
 		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
 	) {
@@ -2035,14 +2035,7 @@ impl AgentHost {
 			return;
 		};
 
-		if self.dictation.active().await {
-			return;
-		}
-		if self.store.open_agent_voice_calls().await.map_or(true, |calls| !calls.is_empty()) {
-			return;
-		}
-
-		let exhausted = self.runtime.agent_account_exhausted(root).await;
+		let blocked = self.runtime.agent_route_block(root).await;
 		let mut refreshed = false;
 
 		if let Some(after) = agent.quota_refresh_after()
@@ -2053,16 +2046,21 @@ impl AgentHost {
 			refreshed = true;
 		}
 
-		agent.pause_dispatch(exhausted);
-
-		if !exhausted {
+		agent.pause_dispatch(blocked.is_some());
+		if blocked.is_none() {
 			if refreshed {
 				self.record_delivery(root, agent.wake_pending().await).await;
 			}
 
 			return;
 		}
-		if agent.quota_refresh_after().is_some() {
+		// A disabled account cannot supply the pending quota update. Do not interrupt
+		// its active work, but do not wait for another observation before switching.
+		if (matches!(blocked, Some(AgentRouteBlock::Quota))
+			&& agent.quota_refresh_after().is_some())
+			|| self.dictation.active().await
+			|| self.store.open_agent_voice_calls().await.map_or(true, |calls| !calls.is_empty())
+		{
 			return;
 		}
 
