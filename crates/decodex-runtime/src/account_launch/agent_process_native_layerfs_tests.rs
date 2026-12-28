@@ -801,6 +801,12 @@ async fn layerfs_merges_independent_directories_before_acceptance() {
 	assert_eq!(current.results.len(), 6);
 	crate::agent::AgentCoordinator::load_file_drafts(&store, &mut current).await.unwrap();
 	assert_eq!(current.file_drafts.len(), 3);
+	assert!(current.previous_file_drafts.is_empty());
+	let mut revised = store.work_portfolio(Some("walk".into())).await.unwrap();
+	revised.works[0].requirements.id = "r2".into();
+	crate::agent::AgentCoordinator::load_file_drafts(&store, &mut revised).await.unwrap();
+	assert!(revised.file_drafts.is_empty());
+	assert_eq!(revised.previous_file_drafts, current.file_drafts);
 	for (n, expected) in ["Shore", "Flowers", "Garden"].iter().enumerate() {
 		let r = current.results.iter().find(|r| ids[n] == r.id).unwrap();
 		let ResultSource::Artifact { path, .. } = &r.source else { panic!() };

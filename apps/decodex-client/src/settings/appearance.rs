@@ -683,9 +683,16 @@ mod tests {
 	fn user_messages_keep_readable_ink_in_every_theme() {
 		for &(id, _, dark, light) in &PRESETS {
 			for p in [dark, light] {
-				let background = rgba(p.message_material).to_hsla();
-				let contrast = rgb(p.text).to_hsla().contrast_ratio(background);
-				assert!(contrast >= 4.5, "{id} message contrast was {contrast}");
+				let fill = rgba(p.message_material);
+				assert!((1..255).contains(&(p.message_material & 0xff)));
+				let canvas = rgb(p.canvas);
+				for desktop in [rgb(0), rgb(0xffffff), canvas] {
+					let tint = f32::from(crate::settings::WindowTint::default().0) / 100.;
+					let window = desktop.blend(canvas.alpha(tint));
+					let background = window.blend(fill);
+					let contrast = rgb(p.text).to_hsla().contrast_ratio(background.to_hsla());
+					assert!(contrast >= 4.5, "{id} message contrast was {contrast}");
+				}
 			}
 		}
 	}

@@ -395,7 +395,6 @@ pub(crate) fn dock_visible(client: Client) -> bool {
 }
 
 fn shell(client: Client) -> View {
-	let reports = crate::work::files::Reader::install();
 	islands::install(client);
 	panes::bind(client);
 	crate::menu::search_keys(client);
@@ -512,7 +511,6 @@ fn shell(client: Client) -> View {
 		.child(settings_dialog(client))
 		.child(sidebar::search(client))
 		.child(crate::work::keep::dialog(client))
-		.child(reports.dialog(client))
 }
 
 fn destination(client: Client, left_space: Memo<f32>, right_space: Memo<f32>) -> View {

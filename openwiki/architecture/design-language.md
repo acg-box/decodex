@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T10:03:42.430Z
+    at: 2026-12-28T15:14:59.115Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -75,6 +75,10 @@ sources:
     resource: repo://apps/decodex-client/src/sidebar/search.rs
   - id: openwiki-source-8e87f3d266951e874ea0e094
     resource: repo://apps/decodex-client/src/timeline.rs
+  - id: openwiki-source-3bb4965dc3909b76a20a0abe
+    resource: repo://apps/decodex-client/src/timeline/call.rs
+  - id: openwiki-source-50df2bd2763e6d30f1a5eb4b
+    resource: repo://apps/decodex-client/src/timeline/delivery.rs
   - id: openwiki-source-b032e47ce96e8ebdaa9da888
     resource: repo://apps/decodex-client/src/timeline/metrics.rs
   - id: openwiki-source-94549f01718b469c9a72b323
@@ -101,7 +105,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-28T09:16:17.888Z" }
+generated: { by: "codex", at: "2026-12-28T15:14:59.115Z" }
 ---
 
 # Interface geometry and motion
@@ -137,6 +141,8 @@ Keep the outline visible when focus moves to a menu or another window. A light d
 Use the glass outline as the reference. The center of the first attachment preview, the plus and the send button are each 19 points from their adjacent edges. This leaves 7 points outside a 24-point target and 5 points outside the 28-point send button. A single line and the full toolbar use 64 points at the default text size.
 
 Align the draft, the suggestion and the ends of the divider with the visible plus, about 13 points from the sides. Check visible text against the top and bottom edges. TextKit adds space within each line. The bearings of Chinese characters and Latin letters can differ.
+
+Keep Tab and Refresh suggestion together on the last line of the suggestion. Align the 16-point background with the text top. Center two 24-point targets on the background. The controls must keep the 19-point line height when the suggestion wraps.
 
 Keep files, folders, skills and references above the draft at every width. The header can wrap without moving items into the toolbar when usage changes. Separate the header from the draft with a one-pixel rule. Leave 4 points between items on both axes. Use a 52-point thumbnail for a photo. Open a larger preview on click. Keep Remove separate from the preview. Shorten a file name before hiding either control. Show import progress in the attachment button so it takes no extra row.
 
@@ -181,6 +187,8 @@ Use the shared dwell for the history rail, graph node names, reply details, titl
 Keep a control in place when its label changes. The [Reset Card](../operations/reset-cards.md) keeps the date in the layout as the countdown, spinner and checkmark replace it. The hint and accessible name identify the expiry throughout. In Settings, Escape cancels the selection before it closes the panel.
 
 Choose the material separately for the window, input bar, overlays and menu bar. For Liquid Glass, keep the main window transparent. **Clear** lets the native glass sample the desktop directly. An extra backdrop can make Clear opaque in dark mode. **Regular** adds a native sidebar backdrop to diffuse content behind the window. **Window tint** applies the theme canvas color to the material only. The default is 70% to keep text legible over light backgrounds. Keep saved percentages, including 0% for native glass alone. At 100% the theme color covers the glass. Keep text and controls opaque. The input bar uses Regular. Classic Glass retains its own backdrop.
+
+Use the same translucent theme fill for user messages during send, in history and in voice transcripts. Let the [window material](../../apps/decodex-client/src/workspace.rs) show through the [message](../../apps/decodex-client/src/timeline/delivery.rs). A second glass layer on each row would obscure the window tint. Keep the text opaque. Use a stronger fill in presets with lower text contrast. At the default window tint, check for at least 4.5 to 1 contrast over light and dark backgrounds.
 
 ## Recovery feedback
 

@@ -1,5 +1,7 @@
 Manage Work and the conversations assigned to this Agent. Call work_read to get your Agent ID and a delivered decision event. Send {"commandId":"<stable ID for this mutation>","command":{"operation":"<operation>", ...}}. Retry an identical command with the same commandId.
 
+Give the useful result in the reply. Show short finished text directly. The desktop attaches the files and their sources to that reply. Omit internal paths, IDs and navigation instructions unless requested. If the user reserves the decision, leave the work open. A request to read or edit is not approval. When the user confirms a specific version in chat, use complete with that version after checking the evidence. Clarify an ambiguous choice. Confirm the outcome briefly. Publication and external actions need separate instructions.
+
 Example create arguments (replace the example values with current identities and requirements)
 
 {"commandId":"create-review","command":{"operation":"create","work":{"id":"review","project_id":null,"owner_agent_id":"<nativeIdentity.agentId>","title":"Review evidence","requirements":{"id":"review-r1","goal":"Review the supplied evidence","criteria":"Report a verified finding","source":"event:<delivered event id>"},"state":"open","reason":null,"resume_condition":null,"user_hold":false,"assessment":null}}}

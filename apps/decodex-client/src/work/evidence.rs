@@ -47,6 +47,44 @@ fn read(client: Client, selected: Signal<Option<String>>, compact: bool) -> impl
 	let disclosure = super::inputs::Disclosure::new(move || {
 		selection.get();
 	});
+	when(
+		move || selected.get().is_some(),
+		move || {
+			view()
+				.flex_1()
+				.gap(px(8.))
+				.child(when(
+					move || !compact,
+					move || {
+						actions().child(
+							super::control("Back to tasks", move || selected.set(None))
+								.flex_row()
+								.items_center()
+								.gap(px(5.))
+								.px(px(2.))
+								.child(crate::icon("chevron-left", 12., super::muted))
+								.child(body("Tasks")),
+						)
+					},
+				))
+				.child(rows(observe(client, selected, move |data| {
+					if compact {
+						super::overview::preview(client, data)
+					} else {
+						contents(client, data, disclosure)
+					}
+				})))
+		},
+	)
+}
+
+pub(super) fn observe(
+	client: Client,
+	selected: Signal<Option<String>>,
+	show: impl Fn(&Arc<WorkPortfolio>) -> View + 'static,
+) -> impl IntoElement {
+	let session = source(client);
+	let selection = computed(move || Some((session.get()?, selected.get()?)));
 	let detail = resource(
 		move || {
 			let drafts =
@@ -73,38 +111,12 @@ fn read(client: Client, selected: Signal<Option<String>>, compact: bool) -> impl
 				.ok_or("Loading task…")
 		})
 	});
-	when(
-		move || selected.get().is_some(),
-		move || {
-			view()
-				.flex_1()
-				.gap(px(8.))
-				.child(when(
-					move || !compact,
-					move || {
-						actions().child(
-							super::control("Back to tasks", move || selected.set(None))
-								.flex_row()
-								.items_center()
-								.gap(px(5.))
-								.px(px(2.))
-								.child(crate::icon("chevron-left", 12., super::muted))
-								.child(body("Tasks")),
-						)
-					},
-				))
-				.child(rows(dynamic(move || match visible.get() {
-					Ok(portfolio) if compact => super::overview::preview(client, &portfolio),
-					Ok(portfolio) => contents(client, &portfolio, disclosure),
-					Err(message) =>
-						view().child(note(message)).when(message != "Loading task…", |v| {
-							v.child(
-								actions().child(action("Refresh task", move || detail.refetch())),
-							)
-						}),
-				})))
-		},
-	)
+	dynamic(move || match visible.get() {
+		Ok(portfolio) => show(&portfolio),
+		Err("Loading task…") => view(),
+		Err(message) =>
+			actions().child(note(message)).child(action("Refresh task", move || detail.refetch())),
+	})
 }
 
 fn contents(
@@ -931,7 +943,7 @@ fn result_request(client: Client, result: &WorkResult) -> Option<ItemContextRequ
 	item_request(&work, thread_id, turn_id, item_id)
 }
 
-fn read_source(client: Client, result: &WorkResult) -> View {
+pub(super) fn read_source(client: Client, result: &WorkResult) -> View {
 	let Some(request) = result_request(client, result) else {
 		return view().child(note("The original message is unavailable."));
 	};
@@ -1166,7 +1178,7 @@ mod tests {
 			let client = crate::Client::new();
 			client.snapshot.set(Some(crate::client::tests::snapshot(&["organizer"]).into()));
 			crate::work::overview::install(client, computed(|| false));
-			crate::work::files::Reader::install();
+
 			let w = venue();
 			let files = ["east.md", "notes.md", "west.md"].map(String::from).to_vec();
 			let results = files

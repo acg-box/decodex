@@ -444,55 +444,52 @@ impl Hint {
 				.focusable(move || !self.pending.get())
 				.opacity(move || if self.pending.get() { 0.55_f32 } else { 1. })
 		};
-		view()
-			.relative()
-			.flex_row()
-			.items_center()
-			.flex_none()
-			.h(px(20.))
-			.w(px(49.))
-			.child(
-				view()
-					.absolute()
-					.left(px(0.))
-					.right(px(0.))
-					.top(px(2.))
-					.h(px(16.))
-					.rounded(px(5.))
-					.bg(rgba(0x8994a931)),
-			)
-			.child(
-				button("Use suggestion (Tab)").on_press(move || self.accept()).child(
-					text("Tab")
-						.text_size(px(10.5))
-						.font_weight(FontWeight::MEDIUM)
-						.text_color(|| rgb(muted())),
+		// CoreText places this single inline attachment on the current
+		// line. The 24 pt hit areas extend symmetrically past the 16 pt fill.
+		view().align_text_top().w(px(55.)).h(px(16.)).pl(px(6.)).child(
+			view()
+				.flex_row()
+				.items_center()
+				.flex_none()
+				.h(px(16.))
+				.w(px(49.))
+				.rounded(px(5.))
+				.bg(rgba(0x8994a931))
+				.child(
+					button("Use suggestion (Tab)").on_press(move || self.accept()).child(
+						text("Tab")
+							.line_height(px(16.))
+							.text_size(px(10.5))
+							.font_weight(FontWeight::MEDIUM)
+							.text_color(|| rgb(muted())),
+					),
+				)
+				.child(view().h(px(10.)).w(px(0.5)).bg(rgba(0x8994a96a)))
+				.child(
+					button("Refresh suggestion")
+						.on_press(move || {
+							if !self.pending.get_untracked()
+								&& self.message.get_untracked().is_some()
+							{
+								self.refresh.update(|n| *n += 1);
+							}
+						})
+						.child(dynamic(move || {
+							let glyph = view().size(px(12.)).child(icon("reset-cards", 12., muted));
+							if self.pending.get() && !settings::reduced_motion() {
+								glyph.animate_spin()
+							} else {
+								glyph
+							}
+						})),
 				),
-			)
-			.child(view().h(px(10.)).w(px(0.5)).bg(rgba(0x8994a96a)))
-			.child(
-				button("Refresh suggestion")
-					.on_press(move || {
-						if !self.pending.get_untracked() && self.message.get_untracked().is_some() {
-							self.refresh.update(|n| *n += 1);
-						}
-					})
-					.child(dynamic(move || {
-						let glyph = view().size(px(12.)).child(icon("reset-cards", 12., muted));
-						if self.pending.get() && !settings::reduced_motion() {
-							glyph.animate_spin()
-						} else {
-							glyph
-						}
-					})),
-			)
+		)
 	}
 
 	pub fn overlay(self, input: View) -> View {
 		view().relative().w_full().child(input).child(when(
 			move || self.visible(),
 			move || {
-				let origin = signal(None::<(f32, f32)>);
 				view()
 					.absolute()
 					.left(px(super::TEXT_INSET))
@@ -506,19 +503,6 @@ impl Hint {
 							.line_height(px(super::LINE_HEIGHT))
 							.text_color(|| rgb(muted()))
 							.number_of_lines(6)
-							// Let the native text engine wrap the action group as one unit.
-							.child(view().w(px(55.)).h(px(16.)).on_layout(
-								move |b: &Bounds<Points>| {
-									origin.set(Some((b.origin.x.0 + 6., b.origin.y.0 + 0.5)))
-								},
-							)),
-					)
-					.child(
-						view()
-							.absolute()
-							.left(move || px(origin.get().unwrap_or_default().0))
-							.top(move || px(origin.get().unwrap_or_default().1))
-							.opacity(move || if origin.get().is_some() { 1_f32 } else { 0. })
 							.child(self.actions()),
 					)
 			},
@@ -530,6 +514,67 @@ impl Hint {
 mod tests {
 	use super::*;
 	use decodex_protocol::{AgentSampleAnswer, EntityId};
+
+	#[test]
+	fn suggestion_actions_share_the_last_text_line() {
+		use nsh_core::{
+			Core, MountItem, TextEngine,
+			element::Root,
+			prelude::{IntoElement, element_ref, size},
+		};
+		use nsh_platform_macos::CoreTextEngine;
+		#[nsh_core::prelude::component]
+		fn Sample() -> impl IntoElement {
+			let hint = Hint {
+				editor: element_ref(),
+				message: computed(|| Some("收尾".into())),
+				height: signal(0.),
+				refresh: signal(0),
+				pending: signal(false),
+			};
+			hint.overlay(view().h(px(66.)))
+		}
+		for width in [340., 84.] {
+			let mut core = Core::new(CoreTextEngine::default(), size(px(width), px(90.)));
+			core.mount_root(&Root::of::<Sample>());
+			let batch = core.commit().unwrap();
+			let lines = batch
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::Text { text, layout, .. } if text.text.starts_with("收尾") =>
+						Some(CoreTextEngine::default().lines(layout)),
+					_ => None,
+				})
+				.unwrap();
+			let slot = batch
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::Frame { frame, .. } if frame.size == size(px(55.), px(16.)) =>
+						Some(frame),
+					_ => None,
+				})
+				.unwrap();
+			let last = lines.last().unwrap();
+			assert_eq!(lines.len(), if width > 100. { 1 } else { 2 });
+			assert!((last.height.0 - super::super::LINE_HEIGHT).abs() < 0.51);
+			assert!(
+				(slot.origin.y.0 + 8. - (last.y.0 + last.height.0 / 2.)).abs() < 0.75,
+				"{slot:?} {last:?}"
+			);
+			assert_eq!(
+				batch
+					.items
+					.iter()
+					.filter(
+						|item| matches!(item, MountItem::Frame{frame,..} if frame.size==size(px(24.),px(24.)))
+					)
+					.count(),
+				2
+			);
+		}
+	}
 
 	#[test]
 	fn a_suggestion_is_one_draft_or_two_distinct_choices_never_raw_model_output() {

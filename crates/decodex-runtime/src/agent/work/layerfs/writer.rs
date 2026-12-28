@@ -672,11 +672,21 @@ impl AgentCoordinator {
 		let Some(work) = p.works.first() else { return Ok(()) };
 		let files = Files::new(store)?;
 		for d in files.drafts(&work.id)? {
-			if d.requirements != work.requirements.id {
+			let current = d.requirements == work.requirements.id;
+			// Old replies can read complete versions in this exact detail page.
+			// Do not probe a past writer or offer its files for a new decision.
+			let drafts = if current {
+				&mut p.file_drafts
+			} else if !d.results.is_empty()
+				&& d.results.iter().all(|result| p.results.contains(result))
+			{
+				&mut p.previous_file_drafts
+			} else {
 				continue;
-			}
+			};
 			let mut writing = false;
-			if !d.closed
+			if current
+				&& !d.closed
 				&& d.turn.is_some()
 				&& !d.completed
 				&& store.draft_process(d.generation.clone()).await?.is_some_and(|g| {
@@ -684,7 +694,7 @@ impl AgentCoordinator {
 				}) {
 				writing = d.verify(&files).await.is_ok();
 			}
-			p.file_drafts.push(decodex_core::work::FileDraft {
+			drafts.push(decodex_core::work::FileDraft {
 				title: d.spec.title,
 				agent_id: d.actor,
 				writing,
@@ -710,6 +720,7 @@ impl AgentCoordinator {
 		let Ok(dirs) = fs::read_dir(files.root.join("drafts/local")) else {
 			return;
 		};
+		let mut links = Vec::new();
 		for dir in dirs.flatten() {
 			if !dir.file_type().is_ok_and(|t| t.is_dir()) {
 				continue;
@@ -729,8 +740,22 @@ impl AgentCoordinator {
 				let Ok(mut d) = serde_json::from_slice::<Draft>(&bytes) else {
 					continue;
 				};
-				if !d.results.is_empty()
-					|| (d.closed && !d.completed)
+				if !d.results.is_empty() {
+					if d.closed
+						&& d.completed
+						&& d.instruction.is_none()
+						&& files.receipts(&d.work).join(format!("{}.json", d.branch))
+							== entry.path()
+						&& let Some(result) = d.results.into_iter().next()
+						&& result.work_id == d.work
+						&& result.agent_id == d.actor
+						&& result.requirements_id == d.requirements
+					{
+						links.push((d.caller, d.caller_turn, result));
+					}
+					continue;
+				}
+				if (d.closed && !d.completed)
 					|| d.mount.is_none()
 					|| files.receipts(&d.work).join(format!("{}.json", d.branch)) != entry.path()
 					|| files.draft(&d.work, &d.branch).is_err()
@@ -745,6 +770,7 @@ impl AgentCoordinator {
 				}
 			}
 		}
+		let _ = self.store.restore_draft_links(links).await;
 	}
 }
 

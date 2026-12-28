@@ -5,7 +5,7 @@ description: "Current-only SQLite initialization, account routing and durable cr
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T11:44:16.030Z
+    at: 2026-12-28T14:33:41.867Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -87,7 +87,7 @@ sources:
     resource: repo://scripts/vnext/prepare_work_store.py
   - id: openwiki-source-28becc536beea9fc004582e0
     resource: repo://tests/scripts/test_prepare_work_store.py
-generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
+generated: { by: "codex", at: "2026-12-28T14:33:41.867Z" }
 ---
 
 # Local database operations
@@ -118,7 +118,7 @@ The Work map reads existing Work records and active inputs in one read transacti
 
 `work_plans` records the proposal state. `work_plan_items` links saved outcomes to one plan and preserves their order. The original proposal remains in the command journal. `work_method_checks` stores both methods for one review and connects them to the earlier feedback. The observation does not replace the original delivery or change assignment permissions.
 
-Local clients and service must agree on exact protocol 4.38. Publication-instance and command receipts preserve reconnect and idempotent recovery. Exact native bundle ABI checks remain a separate verification boundary. See [commands](commands-and-validation.md) and [the canonical contract](../decisions/project-agent-work.md).
+Local clients and the service must use the same [protocol revision](../architecture/runtime-architecture.md). Publication-instance and command receipts preserve reconnect and idempotent recovery. Exact native bundle ABI checks remain a separate verification boundary. See [commands](commands-and-validation.md) and [the canonical contract](../decisions/project-agent-work.md).
 
 ## Authority and paths
 

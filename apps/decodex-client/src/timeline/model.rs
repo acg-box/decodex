@@ -23,6 +23,7 @@ pub(super) struct Turn {
 pub(super) enum Key {
 	Native(Turn, String),
 	Technical(Turn, String),
+	Files(String),
 	Voice(String, String),
 	Local(i64),
 	Unsent(i64),
@@ -450,8 +451,11 @@ impl Native {
 		for (owner, mut section) in self.sections() {
 			if let Some(answer) = section.answer {
 				let item = Rc::make_mut(&mut self.items[answer]);
-				if let Key::Native(turn, _) = &item.key {
-					item.metrics = Some(Box::new(self.outcomes[turn].metrics.clone()));
+				if let Key::Native(turn, _) = &item.key
+					&& let Some(outcome) = self.outcomes.get_mut(turn)
+				{
+					item.metrics = Some(Box::new(outcome.metrics.clone()));
+					outcome.metrics.work_links.clear();
 				}
 			}
 			if section.steps.is_empty() || (section.answer.is_none() && !section.failed) {
@@ -482,6 +486,23 @@ impl Native {
 				Row { key: Key::Process(owner), body: Body::Steps(steps), compact: false },
 			);
 			folded.extend(section.steps);
+		}
+
+		// A tool can save a version before the answer is interrupted. Keep that
+		// version on the original turn, without replaying any proposed actions.
+		for (turn, outcome) in &mut self.outcomes {
+			if !outcome.metrics.work_links.is_empty()
+				&& let Some(&i) = self.indices.get(&Key::Outcome(turn.clone()))
+			{
+				let mut work_links = std::mem::take(&mut outcome.metrics.work_links);
+				work_links.retain(|link| {
+					matches!(link, decodex_protocol::work::WorkTurnLink::Review { .. })
+				});
+				if !work_links.is_empty() {
+					Rc::make_mut(&mut self.items[i]).metrics =
+						Some(Box::new(Metrics { work_links, ..Metrics::default() }));
+				}
+			}
 		}
 
 		let mut rows = Vec::new();

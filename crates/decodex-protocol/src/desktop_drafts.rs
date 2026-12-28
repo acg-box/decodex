@@ -240,7 +240,7 @@ impl DesktopProfileDraft {
 			|| self.ordinary.values().any(|draft| !draft.unconfirmed.is_empty())
 	}
 
-	fn validate(&self) -> Result<(), &'static str> {
+	fn validate_saved_replies(&self) -> Result<(), &'static str> {
 		for reply in &self.saved_replies {
 			let item = &reply.source;
 			if item.cursor.is_some()
@@ -261,6 +261,11 @@ impl DesktopProfileDraft {
 				return Err("Invalid saved reply source");
 			}
 		}
+		Ok(())
+	}
+
+	fn validate(&self) -> Result<(), &'static str> {
+		self.validate_saved_replies()?;
 		if self.messages.len() > 64 {
 			return Err("Too many unresolved messages");
 		}

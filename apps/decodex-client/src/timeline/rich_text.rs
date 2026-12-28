@@ -10,7 +10,7 @@ use nsh_core::{
 		AccessibilityRole, Accessible, AdaptiveColor, AnyElement, Bounds, Element, FontWeight,
 		Interactive, IntoElement, IntoReactive, ParentElement, PointerEvents, Points, SharedString,
 		Styled, TextSelectionEvent, View, computed, dynamic, open_url, provide_context, px, rgb,
-		rgba, signal, spawn, stored, text, use_context, view, when,
+		rgba, signal, spawn, stored, text, view, when,
 	},
 };
 
@@ -268,7 +268,7 @@ fn reply(
 	provide_context(MarkdownPlugins::new().with(super::math::ReplyMath).with(ReplyLinks));
 
 	let notice = signal("");
-	let reader = use_context::<crate::work::files::Reader>();
+	let reader = crate::work::files::Reader::new();
 	let document = text_view()
 		.markdown(markdown.into_reactive())
 		.options(mode.into_reactive())
@@ -295,7 +295,7 @@ fn reply(
 						notice.set("The link could not open. Right-click to copy its address.");
 					}
 				} else if let Some(path) = local_markdown_path(&url) {
-					if !crate::work::files::open_file(reader, path).await {
+					if !reader.show(&path) && !crate::work::files::open_file(path).await {
 						notice.set("This file could not open. Check the path and permissions.");
 					}
 				} else {
@@ -304,7 +304,7 @@ fn reply(
 			});
 		});
 
-	view().w_full().min_w_0().child(document).child(when(
+	view().w_full().min_w_0().child(document).child(reader.inline()).child(when(
 		move || !notice.get().is_empty(),
 		move || {
 			text(move || notice.get())

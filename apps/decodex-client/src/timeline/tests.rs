@@ -257,16 +257,37 @@ fn live_tool_bursts_collapse_without_hiding_a_running_action() {
 #[test]
 fn missing_answer_never_hides_a_failed_turn_or_its_visible_steps() {
 	let mut failure = done("visit");
-	let Content::TurnBoundary { status, .. } = &mut failure else { unreachable!() };
+	let Content::TurnBoundary { status, work_links, .. } = &mut failure else { unreachable!() };
 	*status = Some("interrupted".into());
+	let review = decodex_protocol::work::WorkTurnLink::Review {
+		work_id: "guide".into(),
+		requirements_id: "draft".into(),
+		result_id: "north".into(),
+		file_version: true,
+	};
+	work_links.push(review.clone());
+	work_links.push(decodex_protocol::work::WorkTurnLink::Delivery {
+		work_id: "guide".into(),
+		title: "Guide".into(),
+		draft: None,
+		feedback_saved: false,
+	});
 	let page = local_page(
 		"thread".into(),
-		vec![message("visit", "plan", "plan", "Compare routes"), failure],
+		vec![message("visit", "plan", "plan", "Compare routes"), failure.clone()],
 	);
 	let saved = Saved::read(&[page], None, None);
 	assert!(matches!(&saved.rows[0].body, Body::Steps(steps) if steps.len() == 1));
 	assert_eq!(shown(&saved.rows[1]).kind, Kind::Error);
 	assert_eq!(shown(&saved.rows[1]).text, "The response was interrupted.");
+	assert_eq!(shown(&saved.rows[1]).metrics.as_ref().unwrap().work_links, [review]);
+	let page = local_page(
+		"thread".into(),
+		vec![message("visit", "answer", "agentMessage", "Here is the guide."), failure],
+	);
+	let saved = Saved::read(&[page], None, None);
+	assert_eq!(shown(&saved.rows[0]).metrics.as_ref().unwrap().work_links.len(), 2);
+	assert!(shown(&saved.rows[1]).metrics.is_none());
 }
 
 #[test]

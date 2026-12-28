@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T10:03:42.430Z
+    at: 2026-12-28T15:17:58.637Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -93,8 +93,8 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/tests.rs
   - id: openwiki-source-cfabe04ed4c32f00297645db
     resource: repo://apps/decodex-client/src/timeline/transition.rs
-  - id: openwiki-source-7c62754dd8954a85c75c4d47
-    resource: repo://apps/decodex-client/src/work/evidence.rs
+  - id: openwiki-source-3e596717fd0d64836e12965d
+    resource: repo://apps/decodex-client/src/work/delivery.rs
   - id: openwiki-source-e4a47fe3dc5e0a337002a867
     resource: repo://apps/decodex-client/src/work/feedback.rs
   - id: openwiki-source-28aeae6362f62ed0a6720dbe
@@ -109,8 +109,12 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/provider_recovery.rs
   - id: openwiki-source-787f8ad27b8519fbed2bd039
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
+  - id: openwiki-source-991553c8d747a54ecf5a9376
+    resource: repo://crates/decodex-core/src/work.rs
   - id: openwiki-source-8b27f0ff96b57583d8d59731
     resource: repo://crates/decodex-protocol/src/agent_timeline.rs
+  - id: openwiki-source-f73a01ae43d41991f32d2165
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs
   - id: openwiki-source-720a745d503e0e60ebcad0c5
     resource: repo://crates/decodex-runtime/src/agent_detail.rs
   - id: openwiki-source-c3df87a54ef9d43795de5124
@@ -127,8 +131,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_voice_presentation.rs
   - id: openwiki-source-dbc533dc306a3f520c4241e0
     resource: repo://crates/decodex-runtime/src/agent.rs
-  - id: openwiki-source-4a97944ff4c701a054e27291
-    resource: repo://crates/decodex-runtime/src/agent/activity.rs
   - id: openwiki-source-a11095ee2d127564345b4574
     resource: repo://crates/decodex-runtime/src/agent/conversation_drafts.rs
   - id: openwiki-source-deaf00afb3b01f66706578c1
@@ -143,13 +145,21 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/timeline/media.rs
   - id: openwiki-source-74145d84eb83d80ec3062595
     resource: repo://crates/decodex-runtime/src/agent/timeline/metrics.rs
+  - id: openwiki-source-d579f242643c5637afa274fa
+    resource: repo://crates/decodex-runtime/src/agent/work_manage.md
+  - id: openwiki-source-b9f76645f95a6118b377881e
+    resource: repo://crates/decodex-runtime/src/agent/work/layerfs/writer.rs
   - id: openwiki-source-a6440a3d3a3c3121fd4c553f
     resource: repo://database/src/agent_output.rs
   - id: openwiki-source-82bb214209944301d2efacfb
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-28T09:16:17.888Z" }
+  - id: openwiki-source-a3de5873132a0cb3fa99778c
+    resource: repo://database/src/works/chat.rs
+  - id: openwiki-source-437220c9467face2bf9227d4
+    resource: repo://database/src/works/tests/reply.rs
+generated: { by: "codex", at: "2026-12-28T15:17:58.637Z" }
 ---
 
 # Conversation presentation and motion
@@ -164,9 +174,15 @@ A change to the selected conversation or its live output requests a fresh read. 
 
 A user assignment appears as **Task queued** while it waits for a conversation. A delivery receipt links the full request to the matching owner, conversation and turn. A short title can omit task requirements, so the conversation shows the assigned goal. An automatic check does not become a user message. Keep a reply with Work controls separate from a later wake so the reader can still open its plan, result or feedback. Read the current action from the receipt and keep the original answer unchanged.
 
+### Review a delivery in chat
+
+Read a short visitor guide directly in the conversation. Expand [Files](../../apps/decodex-client/src/work/delivery.rs) under the answer to check the saved text. One file uses its name. A file with the same relative path and digest as a contribution shows the original author. Changed inputs remain under **Originals**. This lets an editor compare several contributions without opening a window for each one.
+
+The service [links each file version](../../database/src/works/chat.rs) to the original thread and turn. A late writer cannot move it to a later answer. If the reply stops after files are ready, the interrupted turn still shows those files. Opening a file does not confirm it. The conversation keeps the files open when a confirmation arrives. After a revision, an earlier reply can still show a complete file group if all its results match the saved records. Use **Earlier files** for a previous group and add **(earlier version)** to a single filename or named alternative. This distinguishes the old version before the reader opens it. A check mark identifies the confirmed version for the current requirements. Ask for a change or confirm a specific version in the conversation. The [review rules](../decisions/project-agent-work.md) still apply.
+
 ## Progressive disclosure
 
-During a turn, read progress in order. A single tool action shows its operation. Adjacent operations can share a row. A command group can show command text from the activity record. Open it to inspect the individual actions, status, duration and retained output. A separate intervening item breaks the group. Only a matching adjacent wait belongs with a collaboration event. Choose the operation and icon from the typed action that Codex reported. Keep display text separate, so a translated caption or a file name cannot turn a search into another operation.
+During a turn, read progress in order. A single tool action shows its operation. Adjacent operations can share a row. A command group can show command text from the activity record. Open it to inspect the individual actions, status, duration and retained output. **Command failed** reports one command in the normal detail color. The turn has its own status because execution can continue after a command fails. A separate intervening item breaks the group. Only a matching adjacent wait belongs with a collaboration event. Choose the operation and icon from the typed action that Codex reported. Keep display text separate, so a translated caption or a file name cannot turn a search into another operation.
 
 For a Work subagent, show the first sentence of the recorded assignment when the dispatch matches the owner, conversation, turn and native task name. To inspect the full assignment, open **Details** on the Work record. Hide the generated task identifier in the heading. A start or finish event records a notification. Its duration does not measure the subagent's work.
 
@@ -240,7 +256,7 @@ The NSH text view renders raw HTML literally. It does not fetch remote images. A
 
 ## Open a local file
 
-Choose a local link in a reply or select **Read in Decodex** on a verified Work file. The workspace reader checks the recorded digest before it shows the text. It accepts UTF-8 Markdown and plain text up to 2 MiB. If a file is missing, restore it and try again. Close the document or press Escape to return. Unverified Work references and external viewers require a separate confirmation. Use **Show in Finder** to locate a file.
+Open a local Markdown or text link in an answer to read it in place. The reader accepts UTF-8 text up to 2 MiB and checks any recorded digest. If the file is missing, restore it and try again. Collapse the files or close the inline preview to hide the text. Hover over the preview or use keyboard focus to find **Show in Finder**. Opening a Work file in an external viewer requires confirmation.
 
 ## Generated image attachments
 
