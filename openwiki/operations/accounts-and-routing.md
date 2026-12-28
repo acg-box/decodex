@@ -5,7 +5,7 @@ description: "Service-owned account routing, usage credits, quota recovery, and 
 tags: [decodex, accounts, operations, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T03:04:11.925Z
+    at: 2026-12-28T06:01:28.766Z
 sources:
   - id: openwiki-source-96374b161003fb4874b09534
     resource: repo://apps/decodex-cli/src/account.rs
@@ -115,7 +115,7 @@ sources:
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-c149198a5b43c9fffa1c7640
     resource: repo://database/tests/conversation_restart.rs
-generated: { by: "codex", at: "2026-12-28T03:04:11.925Z" }
+generated: { by: "codex", at: "2026-12-28T06:01:28.766Z" }
 ---
 
 # Account routing and recovery
@@ -245,7 +245,7 @@ Run `cargo +stable test --locked -p decodex-client --bin decodex-client menu::`.
 
 ## Saved activity status
 
-The daemon schedules the first observation. While the desktop waits, it uses readable saved activity. If an expanded account has no saved activity, it can show a loading indicator. A pending observation or a changed account is eligible for another cache read after two seconds.
+The daemon schedules the first observation. While the desktop waits, it uses readable saved activity. If an expanded account has no saved activity, it can show a loading indicator. A pending observation or a changed account is eligible for another cache read after two seconds. After a temporary failure, retain saved activity only for the same account and revision. Use **Refresh activity for all accounts** to retry through the same observation loop. The retry does not sign in or enable a disabled account.
 
 If a refresh fails, you can still read saved activity. In Settings, select and copy the message beside the account. In Menu Bar, hover over or select **Account status**. The explanation closes when the message changes or clears. An operation without a matching account uses the toolbar. While Settings shows Accounts, the notification list omits the same account notices.
 

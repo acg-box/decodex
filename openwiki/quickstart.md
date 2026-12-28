@@ -5,7 +5,7 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T04:08:30.468Z
+    at: 2026-12-28T06:01:28.766Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -59,6 +59,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/keep.rs
   - id: openwiki-source-3e93919acac8abe29178fb48
     resource: repo://apps/decodex-client/src/work/keep/request.rs
+  - id: openwiki-source-9ae6e89df547eb5a4aad9f27
+    resource: repo://apps/decodex-client/src/work/list.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
     resource: repo://apps/decodex-client/src/work/overview.rs
   - id: openwiki-source-23291ec1d6fd44bed7d670fd
@@ -123,7 +125,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-27T12:54:31.874Z" }
+generated: { by: "codex", at: "2026-12-28T06:01:28.766Z" }
 ---
 
 # OpenWiki quickstart
@@ -134,15 +136,15 @@ Start with the [product direction](decisions/product-direction.md) and [desktop 
 
 A Project groups related work. Each Work records an outcome, requirements and evidence. An Agent can own multiple outcomes. Codex runs the conversation. Use the personal Assistant to follow the status you have shared and the decisions that need your attention.
 
-Open **Work**, type the result you want and choose **Start**. For example, ask for a two-line museum label. To set criteria or save the request for later, select the owner below the request. **Save Work** keeps the goal without starting an assignment. To return to the delivery, choose **View result** below the reply or find it in **Work**. See [Review and reuse Work](workflows/work-review-and-reuse.md).
+In **Work**, select **New work** and type the result you want. Check the owner and choose **Start**. If no owner is available, choose **Draft plan in chat…** and review the request before sending it. For example, ask for a two-line museum label. To set criteria or save the request for later, select **Task options…**. **Save Work** keeps the goal without starting an assignment. To return to the delivery, choose **View result** below the reply or find it in **Work**. See [Review and reuse Work](workflows/work-review-and-reuse.md).
 
-For several connected goals, open **Work options** and choose **Plan a workflow…**. Review the proposal in the right sidebar. Save it for later or start assignments. Open **Map** in Work to see required dependencies.
+For several connected goals, open **Work options** and choose **Draft plan in chat…**. Review the proposal in Work. Save it for later or start assignments. Open **Map** in Work to see required dependencies.
 
 ## Memory, collaboration and usage views
 
 Use **Settings > Components** to check the [installed Codex version](workflows/models-and-settings.md) and manage optional components. The bundled app probes the local service first and checks Codex before launching a missing service. Use **Settings > Agents** for native context preferences and **Settings > General** for the app version and update action.
 
-Press Command-B for decisions and reviews. Find **Needs you** in **Overview** for a chat or **Up next** for Work. Use the bell to [see all pending items or turn on Quiet mode](architecture/desktop-workspace.md#decisions-and-deliveries). Clearing a reminder leaves the decision open. Inspect a waiting task to see its prerequisite. Choose **Agent messages** for requests and exchanges. Open the owning conversation to reply.
+Find **Needs you** in the Work list. In a chat, press Command-B to open **Overview**. Use the bell to [see all pending items or turn on Quiet mode](architecture/desktop-workspace.md#decisions-and-deliveries). Clearing a reminder leaves the decision open. Inspect a waiting task to see its prerequisite. Choose **Agent messages** for requests and exchanges. Open the owning conversation to reply.
 
 Use **Chat outline** to return to a question. The highlighted question identifies the reply you can reuse. **Quote reply** adds the answer to your message draft. When an eligible Agent owns the thread, choose **Save as Work…** to review the answer and goal before saving. Command-K offers the same action for the selected reply.
 

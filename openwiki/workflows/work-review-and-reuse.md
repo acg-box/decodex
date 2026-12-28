@@ -5,7 +5,7 @@ description: "Keep an answer, check what other decisions depend on it and compar
 tags: [decodex, work, feedback]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T07:02:35.558Z
+    at: 2026-12-28T06:01:28.766Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -87,7 +87,7 @@ sources:
     resource: repo://database/src/works/tests/reply.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-26T07:02:35.558Z" }
+generated: { by: "codex", at: "2026-12-28T06:01:28.766Z" }
 ---
 
 # Review and reuse Work
@@ -96,22 +96,22 @@ Use Work when an answer needs a decision, evidence or a later check. For example
 
 ## Start with a goal
 
-1. Open **Work** in the sidebar. In **List**, type what you want done. Check the owner below the request. If the request is ready, choose **Start**. This sends the assignment and can use account quota.
-2. For more options, select the owner before you send the request. You can also choose **New Work…** from Command-K. Check the project and owner. For a new personal Assistant, setup can finish before you send a message.
+1. Open **Work** in the sidebar. Select **New work** and type your request. If no owner is available, select **Draft plan in chat…** to edit the plan request before sending it. Otherwise, check the owner and choose **Start** when ready. This sends the assignment and can use account quota.
+2. To specify the completion criteria, select **Task options…**. You can also choose **New Work…** from Command-K. Check the project and owner. For a new personal Assistant, setup can finish before you send a message.
 3. Leave the criteria blank to check the result against your request. The list uses a short title. The owner receives the full request.
 4. In task options, **Save and start** sends the assignment. **Save Work** stores the goal without starting it. To start a saved goal later, open it and choose **Start task**. **Work queued** means that the assignment is waiting. Sending a second message can duplicate the request.
 
 To capture a choice, open the goal and select **Add decision**. Enter the question and choose **Save question**.
 
-Press Command-B. Find **Needs you** in **Overview** for a chat or **Up next** for Work. Select the Work question, enter the decision and choose **Record answer**. To switch tasks before finishing, return to the same goal in this session. **Hide question** keeps unfinished text available through **Resume question**. Quitting the app or switching service sessions ends this recovery.
+Find **Needs you** in the Work list or press Command-B in a chat to open **Overview**. Select the Work question, enter the decision and choose **Save answer**. To switch tasks before finishing, return to the same goal in this session. **Hide question** keeps unfinished text available through **Resume question**. Quitting the app or switching service sessions ends this recovery.
 
-Use [View all pending items](../architecture/desktop-workspace.md#decisions-and-deliveries) in the bell to find decisions in other projects. For an accepted result, open **Delivered** in the sidebar and select the outcome to check its evidence.
+Use [View all pending items](../architecture/desktop-workspace.md#decisions-and-deliveries) in the bell to find decisions in other projects. For an accepted result, expand **Completed** in the list and select the outcome to check its evidence.
 
 To defer a goal, open it and select **Put on hold**. In the Work list, choose **On hold** in the status filter to find it again. Open the goal and select **Release hold**. Clear the filter to see the goal's current status. An unanswered decision still needs your answer. A task already running can still return a result during the hold.
 
 ## Review a plan before assigning work
 
-1. In **Work**, open **Work options** and choose **Plan a workflow…**. Complete the request in the Assistant chat and send it when ready. For example, ask which of nine articles use independent sources.
+1. In **Work**, open **Work options** and choose **Draft plan in chat…**. Complete the request in the chat and send it when ready. For example, ask which of nine articles use independent sources.
 2. Choose **Review plan** below the reply or in the right sidebar. Check the project, owners, intended results and dependencies. A proposal starts no assignments. Choose **Dismiss…** to discard it.
 3. Choose **Save only** to wait. Select **View plan** below the original reply or find the plan by title in Work or Command-K. Choose **Review and start…** when ready. To begin directly from a proposal, choose **Start plan**.
 4. Check which outcomes were assigned. An assignment can wait for delivery. Paused goals and unchecked dependencies can prevent work from starting. Inspect the original scope again if the Project was removed.

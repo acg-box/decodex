@@ -5,7 +5,7 @@ description: "The Mac client, the policy for pending actions and delivery, and h
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T17:03:08.231Z
+    at: 2026-12-28T06:01:28.766Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -43,6 +43,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/keep/methods.rs
   - id: openwiki-source-3e93919acac8abe29178fb48
     resource: repo://apps/decodex-client/src/work/keep/request.rs
+  - id: openwiki-source-9ae6e89df547eb5a4aad9f27
+    resource: repo://apps/decodex-client/src/work/list.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
     resource: repo://apps/decodex-client/src/work/overview.rs
   - id: openwiki-source-23291ec1d6fd44bed7d670fd
@@ -121,7 +123,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-26T17:03:08.231Z" }
+generated: { by: "codex", at: "2026-12-28T06:01:28.766Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -178,7 +180,7 @@ Compare frames during sidebar, panel, activity island, composer and step transit
 
 Use the [Mac workspace](../architecture/desktop-workspace.md#information-hierarchy) to answer three different questions.
 
-- **What needs me?** Press Command-B. The right sidebar opens **Overview** in a chat or **Up next** in Work. Review a plan, answer a question, check a changed input or record an observation. Each request names the conversation or goal. Deliveries, activity and other waits follow the requests.
+- **What needs me?** Open **Work** to see requests across chats. In a conversation, press Command-B for **Overview**. Review a plan, answer a question, check a changed input or record an observation. Keep each request next to the action that resolves it. In Work, use the sidebar to inspect a selection without repeating the queue.
 - **Who is involved?** Open the **Agents** Dock (Command-J) to see the animated Agents and their relationships. Inspect an Agent or return to its conversation. Saving Work does not change this shortcut.
 - **What depends on this?** Open **Map** in **Work**. The map shows required dependencies even if one Agent owns the entire chain. References stay in the details.
 
@@ -200,7 +202,7 @@ The [Mac sidebar and bell](../architecture/desktop-workspace.md#decisions-and-de
 
 | What happened | Where it belongs | What the user can do |
 | --- | --- | --- |
-| A permission request or a blocking question stops work | Put the action first in the relevant right sidebar. Keep essential approvals reachable even in quiet mode. | Open the originating conversation and use its existing request control. |
+| A permission request or a blocking question stops work | Put the action first in Work and in the relevant conversation overview. Keep essential approvals reachable even in quiet mode. | Open the originating conversation and use its existing request control. |
 | An Agent asks a nonblocking question, a plan awaits review, an input changes or a review becomes due | Show the decision and the affected conversation or goal. Group repeated reports for the same action. | Inspect the original evidence and answer, review or defer in the owning view. |
 | A Work has an accepted outcome | Make the delivery available for inspection without requiring acknowledgement to continue. | Open the result and check its evidence and limits. |
 | An Agent starts, waits, retries or reports routine progress | Keep the detail in activity, the conversation or the Dock. | Inspect it on demand. No decision is implied. |

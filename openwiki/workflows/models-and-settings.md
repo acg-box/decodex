@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T04:08:30.468Z
+    at: 2026-12-28T06:01:28.766Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -41,6 +41,8 @@ sources:
     resource: repo://apps/decodex-client/src/settings/appearance.rs
   - id: openwiki-source-85be06543fe6608d138fce3b
     resource: repo://apps/decodex-client/src/settings/components.rs
+  - id: openwiki-source-5943824c572191e1173db2d0
+    resource: repo://apps/decodex-client/src/settings/diagnostics.rs
   - id: openwiki-source-1331fe651a07e4582a41e69c
     resource: repo://apps/decodex-client/src/settings/general.rs
   - id: openwiki-source-f1814041f71d2891eea4256e
@@ -183,7 +185,7 @@ sources:
     resource: repo://database/src/agent_cost_observations.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-28T04:08:30.468Z" }
+generated: { by: "codex", at: "2026-12-28T06:01:28.766Z" }
 ---
 
 # Model selection and settings ownership
@@ -213,11 +215,11 @@ From top to bottom, the Settings sidebar lists **General**, **Accounts**, **Agen
 
 Open **Shortcuts** to change application bindings or look up macOS editing commands. The macOS list is read-only. In the composer, Return or Command-Return sends the message. Shift-Return, Option-Return and Control-Return insert a line break. Option-Tab inserts a tab. Tab accepts an available suggestion. Finish an active input method composition before sending.
 
-When the service is online and checks are healthy, the Diagnostics status panel shows a single **Service connection** row with **Online**. In other states, it also shows the check status and any recovery information. When a report is available, **Codex capabilities**, **Local services**, **Optional features** and **Agent process** show their results directly, in that order. **Versions and identity** follows these sections and shows app information before the first report. Each section heading sits above its panel and aligns with the panel’s left edge. When a process sample is available, **Agent process** lists **Process ID**, **Resident memory** and **Physical footprint** in separate rows with right-aligned values. If an older service returns only placeholders for Codex checks, those rows show **Unavailable** with one shared explanation. Restart Decodex with the updated service, then select **Run checks** again.
+During a recheck, Diagnostics keeps the previous report visible and disables copying until the check finishes. When the service is online and checks are healthy, the Diagnostics status panel shows a single **Service connection** row with **Online**. In other states, it also shows the check status and any recovery information. When a report is available, **Codex capabilities**, **Local services**, **Optional features** and **Agent process** show their results directly, in that order. **Versions and identity** follows these sections and shows app information before the first report. Each section heading sits above its panel and aligns with the panel’s left edge. When a process sample is available, **Agent process** lists **Process ID**, **Resident memory** and **Physical footprint** in separate rows with right-aligned values. If an older service returns only placeholders for Codex checks, those rows show **Unavailable** with one shared explanation. Restart Decodex with the updated service, then select **Run checks** again.
 
 Startup checks Codex App Server. If the runtime is missing, use the setup action to install it. **Settings > Components** shows the installed Codex release number, including the Alpha suffix when present. An isolated client shows the required version instead. **Reinstall** restores the same package. Update Decodex to change the Codex version.
 
-In the default profile, opening **Components** checks local components in the background. Each result appears beside the component name. A slow initial check animates the refresh icon in the page header. The list keeps the last result during a refresh so that you can read or expand a row while the check runs. The collapsed header also reports the version and check progress to macOS accessibility tools.
+In the default profile, opening **Components** checks local components in the background. Each result appears beside the component name. A version confirms an installation. A running RAGFlow process does not confirm that an import is searchable. Pro Research reports a missing setup step or an unconfirmed connection when applicable. A slow initial check animates the refresh icon in the page header. The list keeps the last result during a refresh so that you can read or expand a row while the check runs. The collapsed header also reports the version and check progress to macOS accessibility tools.
 
 Use the page refresh icon to check available components together. Expand a row to refresh only that component. Refresh skips active operations and preserves edits and pending confirmations in RAGFlow. Errors appear below the affected header.
 
@@ -335,7 +337,7 @@ The slider follows the levels and order that the selected model returns. The mod
 
 Open **Settings > Agents > Conversations > Reasoning slider**. The button shows the number of selected levels. The menu lists all advertised levels and selects all of them by default. Check or clear several levels without reopening the menu. This preference applies to this Mac. Select the last hidden level again to include all current and future levels. The slider follows the order and availability reported by the current model. If none of your preferred levels match, the slider shows the model's supported levels without changing your preferences.
 
-Opening a conversation preserves its actual level. If you hid that level, the picker names it and offers the visible alternatives. A model change keeps a supported level. If the requested stop is unavailable, the picker shows the fallback. Prefer the new model's default. If the user selected a visible stop and hid the new default, use the first visible stop the new model supports. If there is no match, keep the model default.
+Opening a conversation preserves its actual level. If you hid that level, the slider temporarily includes it in its native position. Choosing a visible alternative removes that extra stop. This does not change the saved filter or the levels used by Option-R. A model change keeps a supported level. If the requested stop is unavailable, the picker shows the fallback. Prefer the new model's default. If the user selected a visible stop and hid the new default, use the first visible stop the new model supports. If there is no match, keep the model default.
 
 Switching back before sending restores a requested level or speed when the model supports it again. Selecting another level or speed replaces that request. Only the effective choices go to Codex.
 
