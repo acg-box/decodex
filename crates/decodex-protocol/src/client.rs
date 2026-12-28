@@ -5352,7 +5352,22 @@ max_entry_bytes = 0
 		if matches!(mode, "archive" | "delete" | "queued" | "new-chat") {
 			client.transport.timeout = Duration::ZERO;
 		}
-		let action = if matches!(mode, "archive" | "delete") {
+		let action = agent_fixture_action(mode, work_id);
+		let result = client
+			.execute(
+				action,
+				IdempotencyKey::new("agent-once").expect("Agent protocol fixture succeeds"),
+			)
+			.await
+			.expect("Agent protocol fixture succeeds");
+
+		task.await.expect("Agent protocol fixture succeeds");
+
+		result
+	}
+
+	fn agent_fixture_action(mode: &str, work_id: EntityId) -> AgentActionDto {
+		if matches!(mode, "archive" | "delete") {
 			let thread_id = WireText::new("conversation").expect("Agent protocol fixture succeeds");
 			if mode == "archive" {
 				AgentActionDto::ArchiveConversation { work_id, thread_id }
@@ -5375,18 +5390,7 @@ max_entry_bytes = 0
 				root_id: work_id,
 				text: HistoryText::new("Hello").expect("Agent protocol fixture succeeds"),
 			}
-		};
-		let result = client
-			.execute(
-				action,
-				IdempotencyKey::new("agent-once").expect("Agent protocol fixture succeeds"),
-			)
-			.await
-			.expect("Agent protocol fixture succeeds");
-
-		task.await.expect("Agent protocol fixture succeeds");
-
-		result
+		}
 	}
 
 	#[tokio::test]
