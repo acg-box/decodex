@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T09:16:17.888Z
+    at: 2026-12-28T10:03:42.430Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs

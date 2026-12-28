@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:044632dccfd1a5819e23131aa11d11d8319f43355caa537a466c5039d952f99e",
+  "pageVersion": "sha256:32b979edea006d741e5350dc1e83fa01a45df1c9026de7d700f3c15bd9490e7c",
   "claims": [
     {
       "id": "claim_b70a9c3fa68642d29871a42ed05c1114",
@@ -509,11 +509,11 @@
       "statement": "The composer reserves 64 points for a default single line and full toolbar. The controls use 19-point center offsets and the draft and divider have 13-point side insets.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L1136-L1229",
-          "version": "repo-lines-v1:sha256:3b3bce4822d42abdc0246c1d90ee47eff2f1c91c0a0853f6a5e6f93b98a74339:eyJzZWxlY3RlZExpbmVDb3VudCI6OTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1ZGEzOTEzZmY5M2JmZmI3NmRmYzE4NDgyNTExMjMzOTAwYzA5YmMyZjg3ZDc5NDdiMGNkZjRkNDMwZGEwNDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY0ZWM0MGU5NzE3MDIxYWYwYzMwN2QwODcxOWEwOGE2OTEzMDBiMWY2Yjg3NDIzZWFmZDRhYzVhYjBjZDM2MDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkzYzhjODdlNTc4NGY3YmM2ZDRhNTJkNTQ5YTdkZjQ3MGY5MmExNGNiYTdkNzkxNWI5ZWFjZWM5M2Y2NjUxNzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNlZTIzOTM3YzdlZDU3MzdiYzFmZTE5MjA3ODZkNjlhMDllYjYyZTNjZDk5ZTBjOTIxYjA0MzgxZDMzMzNlNDcifQ"
+          "resource": "repo://apps/decodex-client/src/composer.rs#L1139-L1235",
+          "version": "repo-lines-v1:sha256:f43a4e7bf2f2452c9ef0203b008c47d52d2aca971be146329b59489d97eb185b:eyJzZWxlY3RlZExpbmVDb3VudCI6OTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1ZGEzOTEzZmY5M2JmZmI3NmRmYzE4NDgyNTExMjMzOTAwYzA5YmMyZjg3ZDc5NDdiMGNkZjRkNDMwZGEwNDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY0ZWM0MGU5NzE3MDIxYWYwYzMwN2QwODcxOWEwOGE2OTEzMDBiMWY2Yjg3NDIzZWFmZDRhYzVhYjBjZDM2MDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkzYzhjODdlNTc4NGY3YmM2ZDRhNTJkNTQ5YTdkZjQ3MGY5MmExNGNiYTdkNzkxNWI5ZWFjZWM5M2Y2NjUxNzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNlZTIzOTM3YzdlZDU3MzdiYzFmZTE5MjA3ODZkNjlhMDllYjYyZTNjZDk5ZTBjOTIxYjA0MzgxZDMzMzNlNDcifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L1690-L1728",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L1696-L1734",
           "version": "repo-lines-v1:sha256:f0b58885a20e5e3a770fa3adb8290c0ae5c834b4c7a3e563af7cdbe393b7ba6e:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk4NGRiNjYzOWViZDRhZDE5NWMyYzRkMWM5ZjJlMzdlZGIwNjJiZWYyMDNlN2M5OTkxNmUyM2YzN2I5ODhkZDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVlMGE0ZDlhOThiYjYyYmUwMDQ3ZWFlOTIyNDFmMzk2YWQ0NDNkNGFlYmFhOGIxYjZkOGJmYTY2ZjE2NTJlYjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNlNmQzYjUyZjA1Njk0OTYyZTc4MGI2Nzg2ZGM4MGRhMjMxYWJlNjgxYTFmNjUxOWQ1OTQ1NTMwMzI4ODA5NzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlmZjkzYjk4MDBlNDk0MDBmOTUyZTU5ZjZjZDQ0YzFkNjkyODEzODZkZTlhOTM2YzMxZTdmNzdhODhiOTc3YzQifQ"
         },
         {
@@ -535,7 +535,7 @@
       "statement": "The attachment header wraps with four-point gaps above a one-pixel rule. Photos have a 52-point preview and separate removal action. The attachment button shows import progress.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L1263-L1281",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L1269-L1287",
           "version": "repo-lines-v1:sha256:4878368d4b2d6e180c816c9de03b951f027d56ff351779a805f1e74e66c98357:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJhNDk1MDdkNDZiZWZkZTA1ZTRmN2Y2YjVkYjk2MDk2MTgxOTA0ZmFjM2UwNTZhOWE1YzIxZThiNzQyNjBiZjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMxNTg1ODI1MDYzOTQyNDBmNjhhYjE2NTBjYWZjNGQ2YWI3NzM4ZjQ1YzczYzVhNmFhNWUwZTI5ZWI1MDlkYzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiNjE4MGM1YWI5YTIzOGJhZWQyNTYzZWNiY2JlNGYwNTI5ZmRkMmYxZTlmNDMzZmQ4Y2RmMzE2M2M1Mjc0MDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYyOGNiMWEyZjg4Njg0ZDBkNWM0NWUzYjhjZDE1MGFhMTc2OWVjNjQ3MzkwOTY5NDVmZTVhYThhNDkzNTYyMDQifQ"
         },
         {
@@ -657,7 +657,7 @@
       "statement": "The notification header uses 24-point square toolbar buttons with 4-point gaps. Quiet mode exposes its checked state and changes the bell symbol and tint.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/islands/status.rs#L1205-L1240",
+          "resource": "repo://apps/decodex-client/src/islands/status.rs#L1223-L1258",
           "version": "repo-lines-v1:sha256:2d28b81703b1d337dd0bddb282d0f7f3453b52e3347886433a40146bc055593e:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMzYWM2MmMzOWE5M2EwNmQ4MDVmOGQ0M2M3ZDkzZDYyZjJiYmU0YzVlZDAzZTBhNTNlYmE5NThmNDE2Y2YxMjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ4YTkyYTYyNGEwZmQ1ZGFhN2IwN2ExNzM4ZTBjYjhmMzk5ODA0MjMxOTA4ZTFmYjllZDI3MjBlNGUxYzlhZDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE2ZDk2OTM3MzU3YTk4YWI3ODlmMTBiMDk4OGZmNmQ5MjkwNDBmNGRhNDIxZTEyZmU0OTBjNzEwYjdmN2MzNWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI5NGU4MTIzMDY5NGEwYWEyZDMwYTVmMjQwOTc1ODA2ZThiZGRhMDQ1MzkzMDI5MzI1ZWRkZjA3MjNlZjFjNTkifQ"
         },
         {
@@ -665,8 +665,8 @@
           "version": "repo-lines-v1:sha256:4e728663878984c07672bac6b0fb057213f63b5369368f90333c98542eec26ee:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdmZDk1MmNmNjU1NDNmNTg4M2Q5ZWE5MDc4MzNhNDdkMDBjMmZiMjVkNTMxYTRkZmJhY2EzYzdmZDg5ODRlNGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNhZTcxN2NiZmJjNWNlY2RlMGQyM2M5MmY0YzU1NWE0MjZjYWJhMmQ1OTg1YWU4MTI4MjJlMjNiOTQyNzkyMjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA2MDZiZTE2NDNkYjAyYzQzZmMxODg1OWY4ODRjMzFiMjJlYmI2MzVlZDE4NTZhOTQ4NTYzYmU5Yjk2ZjJkMmYifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/islands/status.rs#L517-L579",
-          "version": "repo-lines-v1:sha256:f17b8e990ba126709f38df1bc4b9ce7231584d0ed554e8a0ace7d3501e395ecf:eyJzZWxlY3RlZExpbmVDb3VudCI6NjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2NmRjYTVkMjg5OTQxMjE4MjFmNjYyYTMyOTIxYjJlZDc3ZWRkOGIxNjk0Mjc0ODkwYmI1Zjc3NjhiMzdkNTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYxZjM4ZjVkYjJmNjUxZTY1YzlkYzgxZjlmZjY5YTUzYjZlMjYyMDQyZTFjNjRlMDdjYjAzMjBmOTNhZTRlOTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJhZGNkZTNhMGUxMGEwNjhhMDNkMzY3NTFmNGRhMGU0MzRiMjcxZThhYzBjYmQ5NjUyMTIxMjU2NTJiMWY5ZmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU1NWEzN2MzZWU1NjM2MWMyN2JjMTU2N2I4NjdlNWUwZDVjNTZjMjlkNTFlOWM4Nzk2NTJmMWY1MTNiNmJiMTAifQ"
+          "resource": "repo://apps/decodex-client/src/islands/status.rs#L517-L591",
+          "version": "repo-lines-v1:sha256:bbb9ee40818ca582290c000313339511bb503cc9a70974335a266071bffb21fe:eyJzZWxlY3RlZExpbmVDb3VudCI6NzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2NmRjYTVkMjg5OTQxMjE4MjFmNjYyYTMyOTIxYjJlZDc3ZWRkOGIxNjk0Mjc0ODkwYmI1Zjc3NjhiMzdkNTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYxZjM4ZjVkYjJmNjUxZTY1YzlkYzgxZjlmZjY5YTUzYjZlMjYyMDQyZTFjNjRlMDdjYjAzMjBmOTNhZTRlOTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJhZGNkZTNhMGUxMGEwNjhhMDNkMzY3NTFmNGRhMGU0MzRiMjcxZThhYzBjYmQ5NjUyMTIxMjU2NTJiMWY5ZmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU1NWEzN2MzZWU1NjM2MWMyN2JjMTU2N2I4NjdlNWUwZDVjNTZjMjlkNTFlOWM4Nzk2NTJmMWY1MTNiNmJiMTAifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/workspace.rs#L795-L849",
@@ -679,8 +679,8 @@
       "statement": "NSH uses 22-point corners and a large shadow for dialogs, 16-point corners and a medium shadow for panels, and 12-point corners and a small shadow for menus and previews.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/islands/status.rs#L521-L546",
-          "version": "repo-lines-v1:sha256:9ed20a1235eeb9951bd0a560276919ddf21bc7467cbab520fb898dc2ef944b4e:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM1M2I4YjUwZTU0NDQ4ZjA5Zjk3MjczYzc3ZTg0ZTFhZmM4ZDA5NTcyNjkzMzk5ZTFjZTNmNzQ4NTE1MjAyZDIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmYWQxMjFmZGRlZGRmNGU0NzJmYzUyZDgxNDU3Y2VmMThjYmU2ZDg0MzNiMjQ0Y2NmMmYxMjYyNmRmNjc5YzciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ2NTA1NTNmNzM5YzNkMjFlYmFhYWQyYjVhNzQxYjhhMzBlZGRiOGUxMzk0ZGI3NDJhNzIxYzE5NGFjNmQ0M2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUyZTNjYjc1MTlkZjJjMTRjYTAzZmQyNDQzOGVkOTQ2ODMxYWJlOTllMGNkMmMxYWNiNWY4MTdmZTQ3Y2E0OWQifQ"
+          "resource": "repo://apps/decodex-client/src/islands/status.rs#L521-L558",
+          "version": "repo-lines-v1:sha256:a0190400aef4c46b7c31c7ad71867883c859931473fcff6a2f22a57b5b5013f0:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM1M2I4YjUwZTU0NDQ4ZjA5Zjk3MjczYzc3ZTg0ZTFhZmM4ZDA5NTcyNjkzMzk5ZTFjZTNmNzQ4NTE1MjAyZDIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmYWQxMjFmZGRlZGRmNGU0NzJmYzUyZDgxNDU3Y2VmMThjYmU2ZDg0MzNiMjQ0Y2NmMmYxMjYyNmRmNjc5YzciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ2NTA1NTNmNzM5YzNkMjFlYmFhYWQyYjVhNzQxYjhhMzBlZGRiOGUxMzk0ZGI3NDJhNzIxYzE5NGFjNmQ0M2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUyZTNjYjc1MTlkZjJjMTRjYTAzZmQyNDQzOGVkOTQ2ODMxYWJlOTllMGNkMmMxYWNiNWY4MTdmZTQ3Y2E0OWQifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/overlay.rs#L17-L65",
@@ -799,7 +799,7 @@
       "statement": "Command requests use the input surface, with a separate reason, scrollable details and a visible decision row.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L1137-L1206",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L1140-L1209",
           "version": "repo-lines-v1:sha256:c302b64945691c8b62988645f8f3693f88f58a7f1a65a498cfc1f23c5e0f9c8e:eyJzZWxlY3RlZExpbmVDb3VudCI6NzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE5NzdhYzNiNjdjN2Y4YjY0ZjRkYzU5NTIzYjAyYmJiMGIyNGI5MjFmOTk2OTM2MGQxNjAxZjhmMzY1ZjAwNzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYxYjczZGUxYThkNzU2ODlkOTJiOTY3NzE2ZDY3MmM2MGZlMzYxM2M0Zjg1Zjk5ZGUwNThmZDAwZDkyODZhNjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk1ZmI4Mzk5MDAyZjQxY2FhMTZkMWYzMGRhNmY4MWQ2YWU2MzkzMGIyNGM0ODBlZGFkMjliYjk1NzVjYjJlN2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI1MmRhZjFmNGUyOWVjYjJkNTFkMGNiZjAwNjYyODIzYzAyYThkZTViNWY0YWViZjBkOTcxNzRjMWU3ZDM1NmYifQ"
         },
         {
@@ -881,11 +881,11 @@
       "statement": "The shared input surface draws a one-point theme-colored edge in light mode. The edge remains visible without editor focus and does not change input geometry or pointer handling.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L1019-L1043",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L1022-L1046",
           "version": "repo-lines-v1:sha256:24c917a1597ee0d1af907b71c810b334b63470285fb3de64fdd63ccf6d37c02d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRlMzUwMGUyZGY5MWU1MmJmODVjYmViNjBkMWZlNjBkODgzMzZiN2ZlMWE0MWViMTg2ZTY0MThiOWM0NWRlNDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM3YWVhZTM2ZjcxNWM3ZGM1ZGE3YjdhMjhhZTM2MmFkMjBkYWM4NzVjODYwMTNmZmU1NGM3MGExZjFlMzQ2NGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMxMjgzZjYyYzVkYzRlYWM1ZmI4NDJlM2Y5YzM0NTM4Y2I0ZjJlNjc3YjE2NWQwOTlkZTIzNjk3NmJhOGFiYzUifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L1158-L1176",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L1161-L1179",
           "version": "repo-lines-v1:sha256:ec7a806099c9c67d0697f63aefd987110dc750321c81494264cc1e2cb96b74a1:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJkMjcxMTJiNDhmNzM4NGUyZTBhNmE1YzYxYzRmOGI4Y2M3ZDI1YTNmY2E1YzFkZDk1ODY0NzI5NTg1MTg1YzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEwZjliOWFkYzg3OWRkMTdlMGZhMzkwZDkwMDM5ZDIxYWFmYjlhNzk0ZjQyYjZmMTJiYjc2ZTk0M2Y0NTFiYTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRhNjVkZTFhYTg1Mzc5MmU0ODgzZTM1MTY2NzkzN2FkYjkwNGY0MTYzNmJmZDMzZTk1ODNjOGMxZWM0NWRiOTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM3YjM3NGQxNDFhMDMxNDdiZDhjY2U3ZjczMDdhYjUwNzIxNzRkNmNlMTQ5MjQ1MGU2M2UwZGE1ZWQ2MTY2ZGEifQ"
         },
         {
@@ -897,6 +897,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-28T09:16:17.888Z"
+    "at": "2026-12-28T10:03:42.430Z"
   }
 }

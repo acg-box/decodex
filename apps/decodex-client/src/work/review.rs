@@ -1,4 +1,4 @@
-//! Decisions are local user records. Recording an answer never launches the owner.
+//! The inspector and composer share the same save and continuation actions.
 use super::{action, actions, body, group, heading, note, response};
 use crate::Client;
 use decodex_protocol::{
@@ -14,6 +14,7 @@ fn form(
 	client: Client,
 	work: &Work,
 	answer_to: Option<String>,
+	continue_after: Option<&str>,
 	dismiss: Option<super::ButtonElement>,
 ) -> View {
 	let (label, save) = if answer_to.is_some() {
@@ -21,7 +22,8 @@ fn form(
 	} else {
 		("Question to decide", "Save question")
 	};
-	let Some(field) = super::reply::Field::new(client, work, answer_to, None) else {
+	let Some(field) = super::reply::Field::new(client, work, answer_to, None, continue_after)
+	else {
 		return view();
 	};
 	view()
@@ -31,14 +33,14 @@ fn form(
 			move || field.over_limit(),
 			|| note("Shorten this entry to 4,096 bytes or fewer."),
 		))
-		.child(
+		.child(field.continuation().unwrap_or_else(|| {
 			actions()
 				.child(
 					crate::work::primary(save, move || field.submit())
 						.disabled(move || field.blocked()),
 				)
-				.children(dismiss),
-		)
+				.children(dismiss)
+		}))
 }
 
 pub(super) fn pending<'a>(
@@ -68,10 +70,11 @@ pub(super) fn questions(client: Client, work: &Work, portfolio: &WorkPortfolio) 
 					client,
 					work,
 					Some(item.id.clone()),
+					portfolio.continue_after.as_deref(),
 					None,
 				))
 			}))
-			.child(note("Saving an answer does not authorize any action.")),
+			.child(note("An answer does not grant permission to run commands.")),
 	)
 }
 
@@ -102,6 +105,7 @@ pub(super) fn ask(client: Client, work: &Work, close: impl Fn() + 'static) -> Vi
 	view().gap(px(6.)).child(heading("New question")).child(form(
 		client,
 		work,
+		None,
 		None,
 		Some(action("Close", close)),
 	))

@@ -62,6 +62,15 @@ impl SqliteStore {
 			p.summary_only = false;
 			if !p.works.is_empty() {
 				overview::details(&tx, &mut p, actor)?;
+				if actor.is_none()
+					&& p.next == Some(decodex_core::work::WorkNext::Decision)
+					&& let Some(d) = p.decisions.iter().find(|d| {
+						d.answer.is_none() && d.requirements_id == p.works[0].requirements.id
+					})
+					&& commands::startable(&tx, &d.work_id, Some(&d.id))?.is_some()
+				{
+					p.continue_after = Some(d.id.clone());
+				}
 			}
 			tx.commit().map_err(error::sqlite_error)?;
 			Ok(p)
@@ -137,7 +146,10 @@ impl SqliteStore {
                     "UPDATE agent_inbox_events SET disposition='resolved',
                         disposition_note='This assignment ended or its requirements changed.',
                         disposed_at_micros=max(created_at_micros,?2)
-                     WHERE source_event_id IN (json_array('work_assigned',?3),json_array('work_assigned',?3,?1)) AND event_kind='followup_due'
+                     WHERE (source_event_id IN (json_array('work_assigned',?3),json_array('work_assigned',?3,?1))
+                        OR source_event_id IN (SELECT json_array('work_assigned',?3,?1,d.id)
+                           FROM work_decisions d WHERE d.work_id=?3 AND d.requirements_id=?1 AND d.answer IS NOT NULL))
+                     AND event_kind='followup_due'
                      AND disposition IS NULL AND delivered_turn_id IS NULL
                      AND NOT EXISTS(SELECT 1 FROM works w WHERE w.id=?3
                         AND w.owner_agent_id=agent_inbox_events.work_item_id

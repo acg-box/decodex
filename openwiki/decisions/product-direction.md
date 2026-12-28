@@ -5,7 +5,7 @@ description: "The Mac client, the policy for pending actions and delivery, and h
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T07:37:15.222Z
+    at: 2026-12-28T10:03:42.430Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -127,11 +127,13 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-437220c9467face2bf9227d4
     resource: repo://database/src/works/tests/reply.rs
+  - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
+    resource: repo://database/src/works/tests/review.rs
   - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-28T07:37:15.222Z" }
+generated: { by: "codex", at: "2026-12-28T10:03:42.430Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -182,7 +184,7 @@ Compare frames during sidebar, panel, activity island, composer and step transit
 
 ## Where to find the next action
 
-**Start in chat.** Describe the result in an ordinary chat or to the Assistant. The user should not have to select a work mode, choose an owner or enter the same request twice. Use a task when an outcome needs a handoff, a dependency, later follow-up or acceptance. Keep explicit task setup available on demand. Before a separate execution, show who will receive the request and what will start. Reading a task or saving an answer must not start a model turn.
+**Start in chat.** Describe the result in an ordinary chat or to the Assistant. The user should not have to select a work mode, choose an owner or enter the same request twice. Use a task when an outcome needs a handoff, a dependency, later follow-up or acceptance. Keep explicit task setup available on demand. Before a separate execution, show who will receive the request and what will start. Reading a task or saving an answer alone must not start a model turn.
 
 **Return to a result.** Put the question that needs an answer or the delivered result first. Keep limitations with the result. Distinguish an unsaved suggestion from a recorded observation and keep both separate from the original assessment. Show the original request, source identifiers and administrative controls on demand. Repeated forms and activity records make it hard to see what changed. A person should be able to resume the same conversation from the result.
 
@@ -204,7 +206,7 @@ The right sidebar and the task map read a scoped page on demand. The Dock uses t
 
 ## Protect the user's attention
 
-**Decision.** A person can leave several jobs running and return to one short list of actions. Optimize for correct decisions and accepted results per interruption. A direct chat still goes straight to Codex. Keep the personal Assistant available across subjects and authorized projects. Do not require a single permanent thread, a coordinator turn for every request or an Agent for each step.
+**Decision.** A person can leave several jobs running and return to one short list of actions. Optimize for correct decisions and accepted results per interruption. When one answer can unblock the task, let the user answer and continue it from the current chat. This keeps the user from having to find the task again and repeat the instruction. Show the recipient and quota use before the user commits. Confirm the queue entry separately from the result. A direct chat still goes straight to Codex. Keep the personal Assistant available across subjects and authorized projects. Do not require a single permanent thread, a coordinator turn for every request or an Agent for each step.
 
 The [Mac sidebar and bell](../architecture/desktop-workspace.md#decisions-and-deliveries) share the same sources. The Agent Inbox records scheduled work. Codex owns its requests and responses. Work records decisions, input checks and assessments. A person can clear a reminder now and still find the action later.
 

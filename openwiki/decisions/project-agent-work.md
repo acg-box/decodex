@@ -5,7 +5,7 @@ description: "Accepted architecture, shared English vocabulary, minimum Work and
 tags: ["decodex", "architecture", "agents", "contracts", "guardian"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T09:16:17.888Z
+    at: 2026-12-28T10:03:42.430Z
 sources:
   - id: openwiki-source-9f74f8cc21d2fa33e52b5171
     resource: repo://apps/decodex-cli/src/agent/work.rs
@@ -145,7 +145,7 @@ sources:
     resource: repo://database/src/works/tests/review.rs
   - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
     resource: repo://database/src/works/tests/wakes.rs
-generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
+generated: { by: "codex", at: "2026-12-28T10:03:42.430Z" }
 ---
 
 # Project, Agent and Work contract
@@ -382,6 +382,8 @@ A Project association is business scope. A native conversation still has one act
 Use **Set up Assistant** in **New task** to prepare an idle Assistant if needed. Opening the form does not create an owner. **Save task** stores the goal without assigning it. **Save and start** queues a new assignment. An eligible assignment can establish the first native connection without a separate chat message. It keeps its original application authority. A scheduled check alone cannot take this path.
 
 For a saved standalone goal, **Start task** assigns the existing requirements once. Only the user can authorize it. Check the owner, project, required inputs, hold state, current revision and any selected method in the write transaction. A plan keeps its own start decision. This prevents a second click or a stale page from sending an obsolete request.
+
+For **Send and continue**, save the answer and queue the task in the same transaction. Check that no other question or assignment is pending and that the task can proceed. If a check fails, keep the answer editable. For a previously delivered assignment, bind the new queue entry to the question ID as well as the task and requirements. Send the question and answer to the owner as evidence through the existing Codex turn. The answer gives no permission to execute a command.
 
 Ask for a plan in the conversation. A proposal grants no assignment authority. Select **Review plan** below the reply or in **Overview**. The user can dismiss the proposal, save it or start eligible assignments. Check the Project again before starting. Required inputs and holds still apply. A saved plan stays accessible from its original reply.
 

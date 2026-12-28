@@ -186,6 +186,7 @@ mod tests {
 			kind: WorkNoticeKind::Decision,
 			target: "confidential project".into(),
 			sequence,
+			question_owner: None,
 			input_version: String::new(),
 		});
 		Notice::new("Decision needed", "private question", Tone::Warning, action)

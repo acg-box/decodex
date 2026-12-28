@@ -10,6 +10,8 @@ use super::{PAGE_SIZE, SqliteStore, StoreError, error, invalid, parse_work_state
 
 pub(super) enum Viewer<'a> {
 	User,
+	/// Preview the local user's next action if they answer this question.
+	AfterAnswer(&'a str),
 	Map(&'a WorkScope),
 	Agent(&'a str),
 	Turn(&'a str, &'a str),
@@ -171,7 +173,9 @@ fn work_notices(c: &Connection) -> Result<Vec<WorkNotice>, StoreError> {
 		WHERE w.state='completed' AND w.assessment_json IS NOT NULL
 		  AND NOT EXISTS (SELECT 1 FROM active_work_inputs i WHERE i.work_id=w.id
 		      AND i.status IN ('waiting','review'))
-	) SELECT kind,target,receipt,version FROM targets
+	) SELECT kind,target,receipt,version,
+	    CASE WHEN kind='decision' THEN (SELECT owner_agent_id FROM works WHERE id=target) END
+	  FROM targets
 	ORDER BY CASE kind WHEN 'decision' THEN 0 WHEN 'plan' THEN 1 WHEN 'input' THEN 2
 		WHEN 'review' THEN 3 ELSE 4 END,ordering,receipt";
 	let mut stmt = c.prepare_cached(TARGETS).map_err(error::sqlite_error)?;
@@ -192,6 +196,7 @@ fn work_notices(c: &Connection) -> Result<Vec<WorkNotice>, StoreError> {
 			continue;
 		}
 		notices.push(WorkNotice {
+			question_owner: row.get(4).map_err(error::sqlite_error)?,
 			kind,
 			target,
 			sequence: row.get(2).map_err(error::sqlite_error)?,
@@ -225,7 +230,7 @@ pub(super) fn page(
 	exact: Option<&str>,
 ) -> Result<WorkPage, StoreError> {
 	let (actor, events, overview) = match viewer {
-		Viewer::User | Viewer::Map(_) => (None, None, false),
+		Viewer::User | Viewer::AfterAnswer(_) | Viewer::Map(_) => (None, None, false),
 		Viewer::Agent(a) => (Some(a), None, false),
 		Viewer::Turn(a, e) => (Some(a), Some(e), false),
 		Viewer::Assistant(a) => (Some(a), None, true),
@@ -250,7 +255,11 @@ pub(super) fn page(
 			overview,
 			owner,
 			matches!(viewer, Viewer::Map(_)),
-			plan
+			plan,
+			match viewer {
+				Viewer::AfterAnswer(id) => Some(id),
+				_ => None,
+			}
 		])
 		.map_err(error::sqlite_error)?;
 	collect_page(&mut rows, query, local_search.then_some(c))
@@ -314,7 +323,7 @@ fn page_sql(local_search: bool) -> String {
           ) END AS needs_input,
           CASE WHEN (owned OR shared) AND w.state IN ('open','blocked') THEN (
             SELECT substr(d.question,1,193) FROM work_decisions d WHERE d.work_id=w.id
-              AND d.requirements_id=w.requirements_id AND d.answer IS NULL ORDER BY d.rowid DESC LIMIT 1
+              AND d.requirements_id=w.requirements_id AND d.answer IS NULL AND d.id IS NOT ?9 ORDER BY d.rowid DESC LIMIT 1
           ) END AS pending_question,
 		  CASE WHEN owned THEN substr(w.reason,1,193) END AS reason,
 		  CASE WHEN owned THEN substr(w.resume_condition,1,193) END AS resume_condition,

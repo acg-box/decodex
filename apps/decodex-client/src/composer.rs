@@ -908,10 +908,10 @@ fn editor(client: Client, answer: Option<Reply>) -> View {
 				}
 			})
 			.on_composition_change(move |event: &Composition| state.composing.set(event.composing))
-			.on_paste(move |event: &PasteEvent| {
-				if answer.is_none() {
-					attachments::paste(client, event)
-				}
+			// Answer fields accept native text only. Leave AppKit in full control
+			// of the paste instead of forwarding a duplicate attachment event.
+			.when(answer.is_none(), |input| {
+				input.on_paste(move |event: &PasteEvent| attachments::paste(client, event))
 			})
 			.submit_behavior(SubmitBehavior::Submit)
 			.on_submit(send),
@@ -962,13 +962,15 @@ pub(crate) fn task_reply(
 	question: &str,
 	field: crate::work::reply::Field,
 ) -> View {
-	let save =
+	let continuation = field.continuation();
+	let save = continuation.is_none().then(|| {
 		crate::settings::primary_action("Save answer", "Save answer", move || field.submit())
 			.tooltip(hint("Save the answer without starting the task (Enter)"))
 			.disabled(move || field.blocked())
 			.min_h(px(PRIMARY))
 			.rounded(px(PRIMARY / 2.))
-			.px(px(12.));
+			.px(px(12.))
+	});
 	view()
 		.gap(px(6.))
 		.child(
@@ -1012,8 +1014,9 @@ pub(crate) fn task_reply(
 				.child(
 					view().flex_1().min_w_0().child(draft_area(client, Some(Reply::Task(field)))),
 				)
-				.child(save),
+				.children(save),
 		)
+		.children(continuation.map(|row| row.pl(px(TEXT_INSET))))
 }
 
 pub(crate) fn input_surface() -> View {
@@ -1214,6 +1217,9 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 										let answer = target.map(|q| Answer::new(client, q));
 										view()
 											.when_some(answer, |v, a| v.child(a.card()))
+											.when(answer.is_none(), |v| {
+												v.child(crate::work::reply::prompt(client))
+											})
 											.child(when(
 												move || !voice::live(client),
 												move || {

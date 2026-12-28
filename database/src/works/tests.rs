@@ -157,7 +157,11 @@ async fn a_saved_goal_queues_only_the_reviewed_ready_revision_once() {
 		store.apply_work_command(
 			who.into(),
 			id.into(),
-			WorkCommand::Start { work_id: "venue".into(), expected_requirements: rev.into() },
+			WorkCommand::Start {
+				work_id: "venue".into(),
+				expected_requirements: rev.into(),
+				reply: None,
+			},
 			user,
 		)
 	};

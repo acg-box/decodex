@@ -49,6 +49,148 @@ fn decisions() -> WorkQuery {
 	WorkQuery { filter: WorkFilter::Decision, ..Default::default() }
 }
 
+fn reply_and_continue(id: &str) -> WorkCommand {
+	WorkCommand::Start {
+		work_id: "venue".into(),
+		expected_requirements: "r1".into(),
+		reply: Some(decodex_core::work::DecisionReply {
+			id: id.into(),
+			answer: "Include all 80 campers.".into(),
+		}),
+	}
+}
+
+#[tokio::test]
+async fn answers_start_and_resume_once_on_the_same_owner_and_revision() {
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	apply(&store, "sage", "save", WorkCommand::Create { work: work("venue", "sage") }).await;
+	let read = || store.work_portfolio(Some("venue".into()));
+	let pending = || store.list_agent_wake_events("sage".into(), 10);
+	for id in ["first", "next"] {
+		let mut q = ask();
+		if let WorkCommand::AskDecision { id: question, .. } = &mut q {
+			*question = id.into();
+		}
+		apply(&store, "sage", &format!("ask-{id}"), q).await;
+		let status = store.work_status().await.unwrap();
+		assert_eq!(
+			status.first(WorkNoticeKind::Decision).unwrap().question_owner.as_deref(),
+			Some("sage")
+		);
+		assert_eq!(read().await.unwrap().continue_after.as_deref(), Some(id));
+		let request = reply_and_continue(id);
+		for _ in 0..2 {
+			apply(&store, "sage", id, request.clone()).await;
+		}
+		assert!(
+			store.apply_work_command("sage".into(), "again".into(), request, true).await.is_err()
+		);
+		let events = pending().await.unwrap();
+		assert_eq!(events.len(), 1);
+		let payload: serde_json::Value = serde_json::from_str(&events[0].payload).unwrap();
+		assert_eq!(payload["decision"]["id"], id);
+		assert_eq!(payload["decision"]["question"], "Should we include the 20 additional campers?");
+		assert_eq!(payload["decision"]["answer"], "Include all 80 campers.");
+		assert_eq!(payload["workId"], "venue");
+		assert_eq!(read().await.unwrap().next, Some(decodex_core::work::WorkNext::Assigned));
+		store.begin_agent_dispatch_with_events("sage".into(), vec![events[0].id]).await.unwrap();
+		store.acknowledge_agent_dispatch("sage".into(), id.into()).await.unwrap();
+		assert_eq!(
+			store
+				.assigned_work_goals("sage".into(), "sage".into(), [id.into()].into())
+				.await
+				.unwrap()
+				.len(),
+			1
+		);
+		store
+			.dispose_agent_event(
+				events[0].id,
+				crate::AgentDisposition::Resolved,
+				"Applied the answer.".into(),
+				None,
+			)
+			.await
+			.unwrap();
+		store.complete_agent_turn("sage".into(), id.into()).await.unwrap();
+	}
+	assert!(pending().await.unwrap().is_empty());
+	assert!(store.list_agent_wake_events("iris".into(), 10).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_pending_assignment_cannot_be_sent_twice_and_a_revised_question_cannot_start_it() {
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	apply(&store, "sage", "assign", WorkCommand::Assign { work: work("venue", "sage") }).await;
+	apply(&store, "sage", "ask", ask()).await;
+	let read = || store.work_portfolio(Some("venue".into()));
+	let send = || {
+		store.apply_work_command("sage".into(), "send".into(), reply_and_continue("capacity"), true)
+	};
+	assert!(read().await.unwrap().continue_after.is_none());
+	assert!(send().await.is_err());
+	assert_eq!(store.list_agent_wake_events("sage".into(), 10).await.unwrap().len(), 1);
+	assert!(read().await.unwrap().decisions[0].answer.is_none());
+	apply(
+		&store,
+		"sage",
+		"change",
+		WorkCommand::Revise {
+			work_id: "venue".into(),
+			expected_requirements: "r1".into(),
+			requirements: requirements("r2"),
+		},
+	)
+	.await;
+	assert!(send().await.is_err());
+	assert!(store.list_agent_wake_events("sage".into(), 10).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_changed_gate_rolls_back_the_answer_and_allows_save_only() {
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	apply(&store, "sage", "save", WorkCommand::Create { work: work("venue", "sage") }).await;
+	apply(&store, "sage", "ask", ask()).await;
+	let read = || store.work_portfolio(Some("venue".into()));
+	let send = |owner: &str, user| {
+		store.apply_work_command(owner.into(), "send".into(), reply_and_continue("capacity"), user)
+	};
+	assert!(send("sage", false).await.is_err());
+	assert!(send("iris", true).await.is_err());
+	let mut q = ask();
+	if let WorkCommand::AskDecision { id, .. } = &mut q {
+		*id = "another".into();
+	}
+	apply(&store, "sage", "another", q).await;
+	assert!(read().await.unwrap().continue_after.is_none());
+	assert!(send("sage", true).await.is_err());
+	assert!(read().await.unwrap().decisions.iter().all(|d| d.answer.is_none()));
+	apply(&store, "sage", "local", answer()).await;
+	assert_eq!(read().await.unwrap().continue_after.as_deref(), Some("another"));
+	apply(
+		&store,
+		"sage",
+		"pause",
+		WorkCommand::SetHold {
+			work_id: "venue".into(),
+			expected_requirements: "r1".into(),
+			held: true,
+		},
+	)
+	.await;
+	assert!(read().await.unwrap().continue_after.is_none());
+	assert!(
+		store
+			.apply_work_command("sage".into(), "send".into(), reply_and_continue("another"), true)
+			.await
+			.is_err()
+	);
+	assert!(store.list_agent_wake_events("sage".into(), 10).await.unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn assistant_grants_are_revision_bound_header_only_and_never_injected_into_chat() {
 	let (_home, store) = persistent_store();

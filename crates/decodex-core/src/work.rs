@@ -14,7 +14,9 @@ pub use plan::{
 	PlanAssignment, PlanChoice, PlanLabel, PlanProposal, PlanStart, PlanStep, PlanSummary, WorkPlan,
 };
 mod review;
-pub use review::{KeptResponse, WorkAcceptance, WorkDecision, WorkOverviewGrant, WorkReuse};
+pub use review::{
+	DecisionReply, KeptResponse, WorkAcceptance, WorkDecision, WorkOverviewGrant, WorkReuse,
+};
 
 pub use overview::{
 	WORK_PAGE_SIZE, WorkCard, WorkFilter, WorkNext, WorkNotice, WorkNoticeKind, WorkPage,
@@ -386,6 +388,9 @@ pub struct WorkPortfolio {
 	/// Current action from the same authorized projection as the list. Only for exact reads.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub next: Option<WorkNext>,
+	/// Exact question that the user can answer and send to the task owner in one action.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub continue_after: Option<String>,
 	/// Private relationships touching the selected Work.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub links: Vec<WorkLink>,
@@ -581,6 +586,9 @@ pub enum WorkCommand {
 		work_id: String,
 		/// The exact revision the user chose to send.
 		expected_requirements: String,
+		/// An explicit request to save this answer and queue the same task atomically.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		reply: Option<DecisionReply>,
 	},
 	/// Change only this Work's requirements and retain all prior instructions and Results.
 	Revise {

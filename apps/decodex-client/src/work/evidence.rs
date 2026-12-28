@@ -662,6 +662,7 @@ fn start_control(client: Client, work: &Work, p: &WorkPortfolio) -> Option<super
 	let request = AgentActionDto::ManageWork {
 		agent_id: EntityId::new(&owner).ok()?,
 		command: WorkCommand::Start {
+			reply: None,
 			work_id: work.id.clone(),
 			expected_requirements: work.requirements.id.clone(),
 		},

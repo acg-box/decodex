@@ -525,6 +525,18 @@ pub(crate) fn panel(client: Client, status: Signal<bool>) -> impl IntoElement {
 	let has_notices = computed(move || notices.with(|rows| !rows.is_empty()));
 	overlay::controlled_popover(status)
 		.on_open(move || first.focus())
+		.on_close(move || {
+			// AppKit can still route Edit commands to the outgoing panel after
+			// the answer editor mounts. Return the keyboard after NSH removes it.
+			if !status.get_untracked()
+				&& client.task_reply.get_untracked().is_some()
+				&& client.section.get_untracked() == Section::Chat
+				&& let Some(window) = client.window.get()
+			{
+				window.focus();
+				client.composer.focus();
+			}
+		})
 		.open(move || Some(status.get()))
 		.on_open_change(move |event: &PopoverEvent| {
 			if let PopoverEvent::OpenChange(value, _) = event {
@@ -669,7 +681,13 @@ mod tests {
 	}
 
 	fn work(target: &str, sequence: i64, kind: WorkNoticeKind) -> WorkNotice {
-		WorkNotice { kind, target: target.into(), sequence, input_version: String::new() }
+		WorkNotice {
+			kind,
+			target: target.into(),
+			sequence,
+			question_owner: None,
+			input_version: String::new(),
+		}
 	}
 
 	fn batch(client: Client, s: &AgentSnapshotDto, a: &mut Arrivals) -> Vec<Notice> {

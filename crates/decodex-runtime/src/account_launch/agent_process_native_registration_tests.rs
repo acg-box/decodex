@@ -804,6 +804,54 @@ async fn ordinary_chat_can_start_work_on_the_same_native_thread() {
 
 	assert_owned_work(&authority, &history, actor, &thread, work, decision, None).await;
 
+	// The answer goes to the original native thread as task evidence. It must
+	// not enter an unrelated chat, or be submitted as a fresh user message.
+	let question = "Do we need a direct train?";
+	let answer = "Allow one transfer at Coimbra.";
+	let revision = format!("{work}-r1");
+	store
+		.apply_work_command(
+			actor.into(),
+			"ask-trains".into(),
+			WorkCommand::AskDecision {
+				id: "transfer".into(),
+				work_id: work.into(),
+				expected_requirements: revision.clone(),
+				question: question.into(),
+			},
+			false,
+		)
+		.await
+		.unwrap();
+	let start = WorkCommand::Start {
+		work_id: work.into(),
+		expected_requirements: revision,
+		reply: Some(decodex_core::work::DecisionReply {
+			id: "transfer".into(),
+			answer: answer.into(),
+		}),
+	};
+	assert!(crate::work_portfolio::starts_work(&start));
+	assert!(!crate::work_portfolio::local(&start));
+	let before = requests.lock().unwrap().len();
+	crate::work_portfolio::save(store, actor, "continue-trains".into(), start).await.unwrap();
+	let resumed = deliver(&mut agent, &mut session, store, actor, &thread).await;
+	assert_ne!(history["id"], resumed["id"]);
+	assert!(
+		!resumed["items"]
+			.as_array()
+			.unwrap()
+			.iter()
+			.any(|i| i["type"] == "userMessage" && i.to_string().contains(answer))
+	);
+	assert!(
+		requests.lock().unwrap()[before..].iter().any(|r| {
+			let input = r["input"].to_string();
+			input.contains(question) && input.contains(answer) && input.contains(work)
+		}),
+		"The native request must contain the exact question and answer."
+	);
+
 	backend.abort();
 
 	let captured = requests.lock().unwrap();

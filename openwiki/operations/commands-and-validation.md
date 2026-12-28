@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T07:29:16.868Z
+    at: 2026-12-28T10:03:42.430Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -219,7 +219,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
+generated: { by: "codex", at: "2026-12-28T10:03:42.430Z" }
 ---
 
 # Commands and validation
@@ -534,7 +534,9 @@ For feedback reuse, start the example with `--attention --methods`. In **Automat
 3. Decline the command and answer the station question with **East pier**. Confirm that the tide photograph and Lisbon route decisions remain. In **All tasks**, open **Completed** → **Tide chart guide** and check the restriction to practice readings. Search for `stairs`. Open **Lisbon walking route**, enter an answer and leave it unsaved. Select **Task actions** → **Revise requirements…**. Check that the answer form disappears. Select **Cancel** and verify the answer text. Clear the search. In **Map**, expand **Completed**, inspect **Friday field visit** and open **Full details**. Return to the list and verify that **Completed** stays open.
 4. Start a fresh example with `--attention --plans`. Review **Accessible Lisbon walk**, the fifth proposal. Check both steps. Select **Save only**. Verify that the proposal leaves the pending list and no work starts.
 
-For a separate check, start the example with `--attention --methods --team --accounts --activity-errors --cards --catalog`. In an empty chat, open the bell once and select the Friday field visit question. Verify that the answer field has focus. Press Escape. Type a travel request without sending it. Select the Lisbon question from the bell and save an answer. Check that the pending count decreases by one, the original draft returns and the number of live chats stays the same. Open a command approval and select the other question. Verify that the approval still requires a separate decision.
+For a separate check, start the example with `--attention --methods --team --accounts --activity-errors --cards --catalog`. In an empty chat, open the bell once and select the Friday field visit question. Verify that the answer field has focus. Press Escape. Type a travel request without sending it. Select the Lisbon question from the bell and select **Save only** after you type an answer. Check that the pending count decreases by one, the original draft returns and the number of live chats stays the same. Open a command approval and select the other question. Verify that the approval still requires a separate decision.
+
+Start a fresh `--attention` example. Leave a message in a new chat. Open **Travel** and select **Lisbon walking route**. Select **Answer task question**, paste a reply and press Escape. Return to the original draft and open the Lisbon question from the bell. Use Command-A and Command-V to replace the answer. Check the recipient and select **Send and continue**. Verify the queue confirmation, the original editable draft, one assignment for the route and two remaining notifications. The example does not run a model. To verify the native handoff, run `python3 -B scripts/vnext/run_native_regression.py --owned-home --filter 'test(/::ordinary_chat_can_start_work_on_the_same_native_thread$/)'`. The local provider must receive the question and answer in the original thread.
 
 ```sh
 cargo +stable nextest run --locked --offline -p decodex-client --all-targets --all-features -E 'test(quota_) or test(late_failures_cannot_replace_feedback_in_another_chat) or test(islands::status) or test(work::reply)'
