@@ -1,51 +1,51 @@
 {
   "version": 4,
   "status": "qualified_official_alpha_with_limits",
-  "source_commit": "fc4fe73b75206866f788a4f3456f8be7786c133a",
-  "release_commit": "3ee6ea5bb8897ab50bb79ab06d2b04f0a3addf09",
-  "upstream_source_reference": "https://github.com/openai/codex/commit/fc4fe73b75206866f788a4f3456f8be7786c133a",
-  "release_reference": "https://github.com/openai/codex/releases/tag/rust-v0.181.0-alpha.31",
-  "decodex_main_baseline": "aca5825fd3ee54b503dbd0cf52aba13140ab18a5",
-  "runtime_reference": "https://github.com/acg-box/decodex/commit/7e7dba0be8dac749b4527a6248b6fa4cc1eacba3",
-  "runtime_pin_sha256": "dd0ca12cdd5a294810ff2784eda94d478c1d632dd7783f99703648804fa5c3b0",
+  "source_commit": "cfbdbdcc4a6308425c91e70d30fca332f1bdd530",
+  "release_commit": "ca3330cf1adbff537f9e28969c3708981d73b88f",
+  "upstream_source_reference": "https://github.com/openai/codex/commit/cfbdbdcc4a6308425c91e70d30fca332f1bdd530",
+  "release_reference": "https://github.com/openai/codex/releases/tag/rust-v0.181.0-alpha.34",
+  "decodex_main_baseline": "bda223e08324260c574b613ac48e2c8eff2a8921",
+  "runtime_reference": "https://github.com/acg-box/decodex/commit/bed457cac09f9a37817530578c58660baf9c72c2",
+  "runtime_pin_sha256": "0985a52abac1dd0c7a48e0e2da1cd2106ef9875300dd9234bffdf19cba3a6b86",
   "artifact": {
-    "version": "0.181.0-alpha.31",
-    "tag": "rust-v0.181.0-alpha.31",
-    "source_commit": "fc4fe73b75206866f788a4f3456f8be7786c133a",
-    "release_commit": "3ee6ea5bb8897ab50bb79ab06d2b04f0a3addf09",
-    "url": "https://github.com/openai/codex/releases/download/rust-v0.181.0-alpha.31/codex-provisioned-package-aarch64-apple-darwin.tar.gz",
-    "archive_sha256": "cd8276c491529da794d31c6ae880ba8e19283a3f880802cdfcb7353458f386b9",
+    "version": "0.181.0-alpha.34",
+    "tag": "rust-v0.181.0-alpha.34",
+    "source_commit": "cfbdbdcc4a6308425c91e70d30fca332f1bdd530",
+    "release_commit": "ca3330cf1adbff537f9e28969c3708981d73b88f",
+    "url": "https://github.com/openai/codex/releases/download/rust-v0.181.0-alpha.34/codex-provisioned-package-aarch64-apple-darwin.tar.gz",
+    "archive_sha256": "f7dd39696160daa7915eb365b71a070b6e30dbe27ff11e2f83390b15beed0b4a",
     "schema_sha256": "55800a6e7ea9084140ba43531bdd78d9af02e16208b7a562e30444b141c268e5",
     "signer_team": "2DC432GLL2",
     "cli_keychain_group": "2DC432GLL2.com.openai.codex.cli",
     "components": [
       {
         "path": "CodexCLI.app/Contents/MacOS/codex",
-        "sha256": "e2efeb6391008e9f6a6f0c3c97c18eb4d64f7110529df33fccca971ee4072274",
-        "bytes": 307965760,
+        "sha256": "7b40e6997ecb45c48881dbea049a4174142de2acf2c8dcabc4403eb831e94215",
+        "bytes": 308339184,
         "strict_signature_verified": true,
         "signature_identifier": "codex",
-        "cdhash": "0e88b4a848cccd48149f37b4c73b2891e716bc90"
+        "cdhash": "52f2734217db50d953ad98d4681486dbe128d1ff"
       },
       {
         "path": "bin/codex-exec-server",
-        "sha256": "66e71452e7be78ab943b4bc1ece4b9b41ee68903a82b3871e09046dea62dc859",
-        "bytes": 79855040,
+        "sha256": "864758551aae5a138e731181c6a26f46e9c7f02b8ef9a199dc62222f6bbcc10c",
+        "bytes": 80259536,
         "strict_signature_verified": true,
         "signature_identifier": "codex-exec-server",
-        "cdhash": "5ce3c206b195126c2cd0652d009ff241a9c5176b"
+        "cdhash": "54b7bfabc7cac75660e61ba748ebc7013692b708"
       },
       {
         "path": "bin/codex-code-mode-host",
-        "sha256": "6210c6cdd937f4a832d9d541c832d5cb4286378ca1888fed2a3367a7ba4c99eb",
-        "bytes": 59761536,
+        "sha256": "0d7bb07d7a88fb11b03cf77a50f224a27c38a0efa89de3c243c8d7ea9871bc69",
+        "bytes": 59761408,
         "strict_signature_verified": true,
         "signature_identifier": "codex-code-mode-host",
-        "cdhash": "645ec2897306ca2a931de043aefdd207684d4e56"
+        "cdhash": "9c94d35a025afca6dfa4a89087b95d9ea6cec607"
       },
       {
         "path": "codex-path/rg",
-        "sha256": "b8b49f4de8ffcdf87b17be9b3df652071712f4a454093369ee616f119fe07470",
+        "sha256": "cf145890707a825e3be3482b604d39449a4222b3f80cf82d8d06498d845d7c6d",
         "bytes": 3849760,
         "strict_signature_verified": true,
         "signature_identifier": "com.openai.codex.rg",
@@ -53,19 +53,19 @@
       },
       {
         "path": "codex-resources/voice/bin/codex-voice-host",
-        "sha256": "791328cf3703b3371aac4a5e7d7f6e86b1e901d787f5116d5e3a4df9b77bc754",
+        "sha256": "0db10f11ee61b7336e39ff81d3d2526bad7af483248e92896a579013b5f9a8f3",
         "bytes": 10425248,
         "strict_signature_verified": true,
         "signature_identifier": "com.openai.codex.voice-host",
-        "cdhash": "8eb7ed176b4bc644fd9ce0fd59c7ecaff0c99ee0"
+        "cdhash": "65b6b8d3a049392d9ceec6649eff5711573e597e"
       }
     ]
   },
   "schema_identity": {
     "source": "Official Codex CLI",
-    "cli_version": "codex-cli 0.181.0-alpha.31",
+    "cli_version": "codex-cli 0.181.0-alpha.34",
     "export": "app-server generate-json-schema --experimental --out <directory>",
-    "comparison": "The Alpha 30 and Alpha 31 exports have identical JSON paths and bytes. Hash the sorted path-to-digest map as compact JSON.",
+    "comparison": "The Alpha 31 and Alpha 34 exports have identical JSON paths and bytes. Hash the sorted path-to-digest map as compact JSON.",
     "experimental": {
       "files": 502,
       "changed_documents": [],
@@ -76,83 +76,108 @@
   "selection": {
     "daily": "cargo +stable make pin-codex-daily",
     "preparation": "cargo +stable run --locked -p decodex-components -- prepare target/codex-runtime.daily.lock.json --store <isolated-store>",
-    "result": "Daily discovery selected Alpha 31 within the certified range. Its numeric version 0.181.0 exceeds Stable 0.180.0. This check does not select a formal release."
+    "result": "Daily discovery selected Alpha 34 at the certified target. The numeric catalog version 0.181.0 exceeds Stable 0.180.0. Formal release selection remains separate."
   },
   "retained_source_inclusion": {
-    "previous_selected_source": "b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e",
-    "candidate_source": "fc4fe73b75206866f788a4f3456f8be7786c133a",
-    "release_only_change": "The tag changes the workspace version. It has a single parent and no backports.",
-    "comparison": "https://github.com/openai/codex/compare/fc4fe73b75206866f788a4f3456f8be7786c133a...3ee6ea5bb8897ab50bb79ab06d2b04f0a3addf09",
-    "previous_qualification": "https://github.com/acg-box/decodex/blob/aca5825fd3ee54b503dbd0cf52aba13140ab18a5/automations/upstream/qualification.json",
-    "scope": "The only change since Alpha 30 on main affects Python SDK shutdown and its tests. The native CLI, protocol and helper sources are unchanged. The new signed images must still preserve native history, account checks, model selection, Work tools, scoped MCP discovery, sharing and private fallback. Decodex client changes since the previous qualification include the unified picker and speed hints."
+    "previous_selected_source": "fc4fe73b75206866f788a4f3456f8be7786c133a",
+    "candidate_source": "cfbdbdcc4a6308425c91e70d30fca332f1bdd530",
+    "release_only_change": "The tag adds only the workspace version. It has one parent and no backports.",
+    "comparison": "https://github.com/openai/codex/compare/cfbdbdcc4a6308425c91e70d30fca332f1bdd530...ca3330cf1adbff537f9e28969c3708981d73b88f",
+    "previous_qualification": "https://github.com/acg-box/decodex/blob/bda223e08324260c574b613ac48e2c8eff2a8921/automations/upstream/qualification.json",
+    "scope": "The source contains all 16 changes after Alpha 31. Thirteen affect SDKs and two affect the terminal UI. The executor adds checked remote reads and revises local file helpers. Decodex uses local files. The current client must preserve conversation continuity under backpressure, pending approvals, provider settings, Work ownership and isolated LayerFS drafts. The tests cover these consumers without enabling remote execution."
   },
   "retained_consumers": {
-    "registered": 11,
-    "executed": 11,
-    "passed": 11,
+    "registered": 18,
+    "executed": 18,
+    "passed": 18,
     "failed": 0,
     "unmatched_selectors": [],
     "toolchain": "rustc 1.101.0 (4fe83d837 2026-12-22)",
     "nextest": "cargo-nextest 0.9.151",
     "registration": "cargo +stable nextest list --locked -p decodex-runtime --lib --all-features --run-ignored only -E <filter> --message-format json",
     "entrypoint": "python3 -B scripts/vnext/run_native_regression.py --lock target/codex-runtime.daily.lock.json --filter <filter>",
-    "filter": "test(=account_launch::agent_process::native_tests::discovery::installed_native_mcp_inventory_retains_same_name_scopes) | test(=account_launch::agent_process::native_tests::registration::promoted_exec_discovers_and_uses_work_in_code_mode) | test(=account_launch::agent_process::native_tests::mcp_output::direct_mcp_preserves_the_image_and_one_copy_of_structured_content) | test(=account_launch::agent_process::native_tests::mcp_socket::separate_clients_share_a_compatible_native_mcp_helper) | test(=account_launch::agent_process::native_tests::mcp_socket::separate_clients_keep_unmarked_legacy_helpers_private) | test(=account_launch::agent_process::native_tests::installed_native_history_reads_cross_retained_bridge_without_new_model_work) | test(=account_launch::agent_process::native_tests::archive::installed_native_archive_roundtrip_refreshes_without_restarting_either_process) | test(=account_launch::agent_process::native_tests::model_access::native_catalog_change_invalidates_the_picker_without_a_turn) | test(=account_launch::agent_process::native_tests::models::installed_model_selection_changes_next_inference_and_survives_restart) | test(=account_launch::agent_process::native_tests::reviewer::store::live_model::installed_native_live_model_publication_preserves_future_defaults) | test(=account_launch::agent_process::native_tests::usage::quota::installed_native_quota_checks_identity_and_reset_summary)",
-    "test_executable_sha256": "2ec4b3b3bc4f2b4e0f2719d84bb916c7c8d67876b6ed65d61c1428a29fe4f645",
+    "filter": "test(=account_launch::agent_process::native_tests::discovery::installed_native_mcp_inventory_retains_same_name_scopes) | test(=account_launch::agent_process::native_tests::registration::promoted_exec_discovers_and_uses_work_in_code_mode) | test(=account_launch::agent_process::native_tests::registration::ordinary_chat_can_start_work_on_the_same_native_thread) | test(=account_launch::agent_process::native_tests::mcp_progress::native_task_progress_updates_the_original_row_until_completion) | test(=account_launch::agent_process::native_tests::installed_native_history_reads_cross_retained_bridge_without_new_model_work) | test(=account_launch::agent_process::native_tests::file_image::installed_native_file_images_survive_cold_history) | test(=account_launch::agent_process::native_tests::file_approval::installed_native_file_approval_saves_live_diff_before_history_and_declines_once) | test(=account_launch::agent_process::native_tests::reviewer::installed_native_live_reviewer_changes_only_the_selected_turn) | test(=account_launch::agent_process::native_tests::model_access::native_catalog_change_invalidates_the_picker_without_a_turn) | test(=account_launch::agent_process::native_tests::usage::quota::installed_native_quota_checks_identity_and_reset_summary) | test(=account_launch::agent_process::native_tests::project_work::native_mcp_continuation_preserves_history_and_permissions_after_restart) | test(=account_launch::agent_process::native_tests::cold_settings::recap_socket::fork::installed_fork_preserves_source_provider_after_default_changes) | test(=account_launch::agent_process::native_tests::cold_settings::recap_socket::fork::installed_saved_provider_continuation_and_fork_survive_default_changes) | test(=account_launch::agent_process::native_tests::layerfs::layerfs_isolates_native_writers_and_preserves_reviewed_results) | test(=account_launch::agent_process::native_tests::layerfs::layerfs_managed_writers_deliver_separate_results) | test(=account_launch::agent_process::native_tests::layerfs::layerfs_merges_independent_directories_before_acceptance) | test(=account_launch::agent_process::native_tests::mcp_socket::separate_clients_share_a_compatible_native_mcp_helper) | test(=account_launch::agent_process::native_tests::mcp_socket::separate_clients_keep_unmarked_legacy_helpers_private)",
+    "test_executable_sha256": "3eb5385552587c16286c6846cbf35c5873e45fa67c713aac35f135d1b1fdfdaf",
     "case_environment": {
       "DECODEX_TEST_CODEX_BINARY": "<package>/CodexCLI.app/Contents/MacOS/codex",
       "DECODEX_NATIVE_BINARY": "<package>/CodexCLI.app/Contents/MacOS/codex",
       "DECODEX_TEST_CODEX_EXEC_SERVER": "<package>/bin/codex-exec-server",
-      "DECODEX_RUNTIME_LOCK_PATH": "target/codex-runtime.daily.lock.json"
+      "DECODEX_RUNTIME_LOCK_PATH": "target/codex-runtime.daily.lock.json",
+      "DECODEX_TEST_LAYERFS_BINARY": "<isolated-layerfs>/Helpers/layerfs/layerfs",
+      "DECODEX_TEST_LAYERFS_PARENT": "<private-fixture-parent>"
     },
-    "image_verification": "Sampled descendants of the isolated runner. The CLI, exec-server, Code Mode host and rg matched the independently prepared package by SHA-256. The voice host passed signature and file checks only.",
+    "image_verification": "The CLI, exec-server and Code Mode host observed under the isolated runner matched the prepared package by SHA-256. The voice host and rg passed signature and file checks only.",
     "passed_selectors": [
-      "account_launch::agent_process::native_tests::archive::installed_native_archive_roundtrip_refreshes_without_restarting_either_process",
+      "account_launch::agent_process::native_tests::cold_settings::recap_socket::fork::installed_fork_preserves_source_provider_after_default_changes",
+      "account_launch::agent_process::native_tests::cold_settings::recap_socket::fork::installed_saved_provider_continuation_and_fork_survive_default_changes",
       "account_launch::agent_process::native_tests::discovery::installed_native_mcp_inventory_retains_same_name_scopes",
+      "account_launch::agent_process::native_tests::file_approval::installed_native_file_approval_saves_live_diff_before_history_and_declines_once",
+      "account_launch::agent_process::native_tests::file_image::installed_native_file_images_survive_cold_history",
       "account_launch::agent_process::native_tests::installed_native_history_reads_cross_retained_bridge_without_new_model_work",
-      "account_launch::agent_process::native_tests::mcp_output::direct_mcp_preserves_the_image_and_one_copy_of_structured_content",
+      "account_launch::agent_process::native_tests::layerfs::layerfs_isolates_native_writers_and_preserves_reviewed_results",
+      "account_launch::agent_process::native_tests::layerfs::layerfs_managed_writers_deliver_separate_results",
+      "account_launch::agent_process::native_tests::layerfs::layerfs_merges_independent_directories_before_acceptance",
+      "account_launch::agent_process::native_tests::mcp_progress::native_task_progress_updates_the_original_row_until_completion",
       "account_launch::agent_process::native_tests::mcp_socket::separate_clients_keep_unmarked_legacy_helpers_private",
       "account_launch::agent_process::native_tests::mcp_socket::separate_clients_share_a_compatible_native_mcp_helper",
       "account_launch::agent_process::native_tests::model_access::native_catalog_change_invalidates_the_picker_without_a_turn",
-      "account_launch::agent_process::native_tests::models::installed_model_selection_changes_next_inference_and_survives_restart",
+      "account_launch::agent_process::native_tests::project_work::native_mcp_continuation_preserves_history_and_permissions_after_restart",
+      "account_launch::agent_process::native_tests::registration::ordinary_chat_can_start_work_on_the_same_native_thread",
       "account_launch::agent_process::native_tests::registration::promoted_exec_discovers_and_uses_work_in_code_mode",
-      "account_launch::agent_process::native_tests::reviewer::store::live_model::installed_native_live_model_publication_preserves_future_defaults",
+      "account_launch::agent_process::native_tests::reviewer::installed_native_live_reviewer_changes_only_the_selected_turn",
       "account_launch::agent_process::native_tests::usage::quota::installed_native_quota_checks_identity_and_reset_summary"
     ],
-    "failed_selectors": []
+    "failed_selectors": [],
+    "layerfs": {
+      "version": "2.0.1",
+      "stage": "python3 -B scripts/macos/stage_layerfs.py arm64 <temporary-cache> <isolated-layerfs>",
+      "sha256": {
+        "layerfs": "fd46d1bdf5c74dd71b128f19d4076364d3032b1595ba9453710e3f8c6d1bb7e3",
+        "layerfs-daemon": "db42dc560035ae490c043bc1198e088529e98da37caa90738cff2761cdc281be"
+      },
+      "scope": "Use a private directory outside shared scratch space for synthetic files. The tests check writer isolation, cold resume, result recovery, conflicts and merging independent directories."
+    }
   },
   "fixture_source_sha256": {
     "Cargo.lock": "6053ce0b94723b5b8a0b29fea942823a40599b2bf7fe41db79e156f617e0dd35",
-    "apps/decodex-client/src/composer/options/speed.rs": "6650e7ee79ce3c326b3fccf0678ebeda927278851c70d6db5cdb7024c591df0d",
-    "apps/decodex-client/src/composer/options/speed/official-rates.json": "256a5c2367dd42675a6a872d00b612ad62e459dcd7a17f4ad4cf41e2c32a2d94",
-    "apps/decodex-client/src/composer/options/speed/rates.rs": "09fad38b26c972c25c639251faec187b3df4fe2313ef165a6fa59b8e8f20fd65",
-    "automations/upstream/check_speed_rates.py": "7714724880ebde490588c04afaa9debc7a9c6e6f3d3457643dbf49c4ce3275f7",
-    "crates/decodex-codex/src/app_server_client.rs": "3dfeba0a508782c3f4da1ee8c08c9a72b9ea057201847fb5b0f8fa0d2bb660ff",
+    "crates/decodex-codex/src/app_server_client.rs": "2ce9a23324f7943a738036a927a3067f52d5f367269f74a6e7b52b127e6c5a0d",
+    "crates/decodex-codex/src/app_server_client/mcp_progress.rs": "7bda7f74e76464e57cb18f26fc220b93a4aacd8b0d9c63cc6a638560c106afee",
     "crates/decodex-codex/src/schema.rs": "8be2a911c1d5cd3a22800ea1a27904bdd98d1c1d261ca48f4121a0dcf41a471b",
+    "crates/decodex-components/build.rs": "2ebd070e27641b5d3a82bd990ecd034794d47a514a538f5b6173c4255c82c022",
     "crates/decodex-components/src/install.rs": "3e6367fb7548fcd645b000e4c2b97f5d289a1092eb295043a50abae2a9d3a1c3",
     "crates/decodex-components/src/pin.rs": "25578838e1f5d96d1185200c4e63d775a93ea75c954338adffbe276ca9b256f6",
     "crates/decodex-components/tests/official_release.rs": "a9f16543d88a898575683fb72b5e31d4556506afff0c2cd84c8cce94d805c0ee",
-    "crates/decodex-runtime/src/account_launch/agent_process.rs": "0f25f85327bb8311ac5a0151c208102de93cab11c2067a81bd9fbb03edd6a46a",
-    "crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs": "ce16428820f41ecfcfcd2f883e205b35b45db6c9ad522b45b3433f4d832425e1",
+    "crates/decodex-runtime/src/account_launch/agent_process.rs": "2b84faeb8cfea9f48f71ef5eaba79f876c4e5779c3eba1c447622d97ef528d2f",
+    "crates/decodex-runtime/src/account_launch/agent_process_native_cold_settings_tests.rs": "862bb17ce4a888a47b9c0f1d34b6339e079aa7750bf92ae8175e6022ff68d925",
     "crates/decodex-runtime/src/account_launch/agent_process_native_discovery_tests.rs": "4a6af200db895f9b616dab864c2fd32b4b6b29ae68500853310b0cab5e86ef23",
-    "crates/decodex-runtime/src/account_launch/agent_process_native_live_model_tests.rs": "f33b763f168cb0f5eb60c80bf2db51f88024946e7d446a8a5f8bdbb89fc85ddd",
-    "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_output_tests.rs": "5e5a30f1481253752b2d482a26232e4ac8024bcefe5c3d7ba6d2964eead25656",
+    "crates/decodex-runtime/src/account_launch/agent_process_native_file_approval_tests.rs": "82e164ef1f001147cfddda18bc4c98a0873bb73f04439f5da355eb650edd21ed",
+    "crates/decodex-runtime/src/account_launch/agent_process_native_file_image_tests.rs": "3240e5051ff595c22585003d47394760313aca81e34d3ad909d1ee7fe9e053da",
+    "crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs": "a7f86f5c652c0edfcf87aebc20599c22f92309a8936a6d61173a8def3a446b97",
+    "crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs": "6c576269a54df6ad2545c0f29711085bc058cc9de389af0bb87ae03586afab43",
+    "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_progress_tests.rs": "cd81705012460e39f9c8226b2b5d1a4f9446e483d5d5ad063b4e3af111c9a41d",
     "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_socket_tests.rs": "a60e68435e39a3ec06e0b6cff959d183de627989afc8e23c1e4a71995a2ad3c8",
     "crates/decodex-runtime/src/account_launch/agent_process_native_model_access_tests.rs": "57ab5dffc38419532cad946d6d8c238f588f8f85f5a208293d0aacf3393b3412",
-    "crates/decodex-runtime/src/account_launch/agent_process_native_model_tests.rs": "2ff55ec73f029f6516db1149e125e56e77eceea3e8b44b8ca1cd8c9c3bf38372",
+    "crates/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs": "2110295670b4f89e72ae8bf3ae360f146a75d2438163c1ac3768112da6cd3b4a",
     "crates/decodex-runtime/src/account_launch/agent_process_native_quota_tests.rs": "f16b40bbbf4dcaccd3e66d221d57fa0f4496a0b80b54bdd0380a7c07d3b065eb",
-    "crates/decodex-runtime/src/account_launch/agent_process_native_registration_tests.rs": "9c3dc9c962f3cd4c34e735b7e69ae49909ea063d9fd667c010e73f7a365ab6fb",
-    "crates/decodex-runtime/src/account_launch/agent_process_native_reviewer_store.rs": "2362610c40ada2d8a86fa334f92410f55c54636714194b10b3e01f4061712651",
+    "crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs": "20b35af80fc23c7630ab6b2bcc6c7e9c6044f6ab1da26a95089458a80694aa78",
+    "crates/decodex-runtime/src/account_launch/agent_process_native_registration_tests.rs": "30ee01988af970ddd35a485268c0cbef8f4af27dd287937d5486fdb0aa8d71a0",
     "crates/decodex-runtime/src/account_launch/agent_process_native_reviewer_tests.rs": "445938a3c01a47a816666e24ba352af26addfbf1b23d67983f62ff3ccb455f99",
     "crates/decodex-runtime/src/account_launch/agent_process_native_tests.rs": "f39de1b2fb948ee60bf5df42b2dd2b32c0ad7253fa5cdf6846efeb2706ba473f",
-    "crates/decodex-runtime/src/account_launch/agent_process_native_usage_tests.rs": "99c8967561063218f81bfbb0fcd77682304c253b915da7da57ada15c6ea9acfd",
+    "crates/decodex-runtime/src/account_launch/agent_process_native_usage_tests.rs": "60cdbf91a7c6f1ec2306627a502dd775d61614fafd4e74310c8e61f7269657ac",
     "crates/decodex-runtime/src/account_launch/native_mcp_output.py": "be82176afd57f31308b24cab93a43b6a6f3ace4c19dffa8fc49bf8ff00d13f93",
     "crates/decodex-runtime/src/account_launch/native_mcp_sharing.py": "c58796ab40f1a51aa28e9ea548523c87639362514c55d8d85c85b6d85e8427dc",
     "crates/decodex-runtime/src/account_launch/native_scoped_mcp.py": "7b8ce2175a5043ad8f3987ff65bf5dd78d69721ce0b33a0a1346fdee64e210a6",
-    "crates/decodex-runtime/src/account_launch/process.rs": "f18ffff441712fd9ca3437ba00d2abc2ef212c2a65a343765ba613128b192581",
-    "crates/decodex-runtime/src/agent.rs": "dbda3ef0ffe0747c1ea017c347ea9e88fde6a515c04be726fbc80288d2ee5064",
-    "crates/decodex-runtime/src/agent_capabilities.rs": "0458dfc5d83d2e2c286e64ff7398611d3556d65d90a6f3f27cac28bc8adb4624",
-    "crates/decodex-runtime/src/agent_live_settings.rs": "6e76dccdfcc46e570806e3621dc17f77c40dcb779fb6b52e1413762c6af91af1",
+    "crates/decodex-runtime/src/account_launch/process.rs": "05cf314bf1e35764a616cc24ac78c36252734004442ef1054f0edca4f9393673",
+    "crates/decodex-runtime/src/agent.rs": "70c1c841ad9b28c96000d0d38a38fc037cdc5bef6cba04b5f8363327d2d7d5e0",
+    "crates/decodex-runtime/src/agent/work/layerfs.rs": "6872aff1e0708f8dbd8a46c7150ef7f223291b726e748849a9dc03272e6f69ec",
+    "crates/decodex-runtime/src/agent/work/layerfs/writer.rs": "3db35a86b2894cebb1630ec27ce4624dcb7fa376fb37c8dd520d42c2696ec67f",
+    "crates/decodex-runtime/src/agent/work/layerfs/writer/merge.rs": "f6cf007ff2c18a17c347b5b2434c0c593c01f48e47211f531a0c2b0bfbd69462",
+    "crates/decodex-runtime/src/agent/work/layerfs/writer/mount.rs": "b93d2724262578e1891fc5b3bc99e4be0a696bd5f096e194a6fd85a9431bcd48",
+    "crates/decodex-runtime/src/agent_api_pricing.rs": "370f034c2027b056cdabff710fd30bb54b2a68cdbfaed95a5e31f7dc2b49d8a0",
+    "crates/decodex-runtime/src/agent_api_pricing/official-rates.json": "c377fb5eee9424f9fb3e0236033f979a9281999c298bc5a934de16e690bc9e00",
+    "crates/decodex-runtime/src/agent_api_pricing/speed.rs": "b152aef8bb22e14909b7a9189a9b12f12c14be25b53d146e2d6e4fb20935bfea",
     "rust-toolchain.toml": "d6c06be84864a2e77f0d2c9b1392e206045bd17b9189817d26bb03c801620d33",
+    "scripts/macos/stage_layerfs.py": "50b7ef5a6ea9e871e061409b0dc779a3530038c6ee330f9e48562de4db5b5e71",
     "scripts/vnext/run_native_regression.py": "60fc8330b9c41cb04698dfc7848a3357bb4747eef8178ad956804b56066eacf7"
   },
   "component_cache_repair": {
@@ -161,17 +186,21 @@
     "result": "The official package passed isolated download, offline reuse, helper substitution rejection, schema corruption and explicit reinstall checks."
   },
   "direct_protocol_regressions": [
+    "account_launch::agent_process::native_tests::cold_settings::recap_socket::fork::installed_fork_preserves_source_provider_after_default_changes",
+    "account_launch::agent_process::native_tests::cold_settings::recap_socket::fork::installed_saved_provider_continuation_and_fork_survive_default_changes",
     "account_launch::agent_process::native_tests::discovery::installed_native_mcp_inventory_retains_same_name_scopes",
+    "account_launch::agent_process::native_tests::file_approval::installed_native_file_approval_saves_live_diff_before_history_and_declines_once",
+    "account_launch::agent_process::native_tests::file_image::installed_native_file_images_survive_cold_history",
     "account_launch::agent_process::native_tests::installed_native_history_reads_cross_retained_bridge_without_new_model_work",
-    "account_launch::agent_process::native_tests::archive::installed_native_archive_roundtrip_refreshes_without_restarting_either_process",
+    "account_launch::agent_process::native_tests::mcp_progress::native_task_progress_updates_the_original_row_until_completion",
     "account_launch::agent_process::native_tests::model_access::native_catalog_change_invalidates_the_picker_without_a_turn",
-    "account_launch::agent_process::native_tests::models::installed_model_selection_changes_next_inference_and_survives_restart",
-    "account_launch::agent_process::native_tests::reviewer::store::live_model::installed_native_live_model_publication_preserves_future_defaults",
+    "account_launch::agent_process::native_tests::project_work::native_mcp_continuation_preserves_history_and_permissions_after_restart",
+    "account_launch::agent_process::native_tests::reviewer::installed_native_live_reviewer_changes_only_the_selected_turn",
     "account_launch::agent_process::native_tests::usage::quota::installed_native_quota_checks_identity_and_reset_summary"
   ],
   "model_catalog": {
     "stable_release": "https://github.com/openai/codex/releases/tag/rust-v0.180.0",
-    "scope": "Compare Alpha 31 with Alpha 30 and Stable 0.180.0 on the same account, OpenAI provider and directory. Use separate temporary homes and read-only access to the native sign-in. Request account/read with refreshToken false and page through model/list with includeHidden false. No inference or sign-in change.",
+    "scope": "Compare Alpha 34 with Alpha 31 and Stable 0.180.0 on the same account, OpenAI provider and directory. Use a separate temporary home for each signed CLI and read-only access to the native sign-in. Call account/read with refreshToken false and page through model/list with includeHidden false. No inference or sign-in change.",
     "visible_models": 9,
     "comparison": "All three catalogs agree on visible IDs, model identifiers, default models, default and supported reasoning efforts and default and available service tiers. Each fresh home populated the catalog cache.",
     "stable_archive_sha256": "681287b485d2729f420ab243b8bab8b99354db8b4c960c469d356ecffb71e49b",
@@ -179,8 +208,8 @@
   },
   "agent_tool_integration": {
     "transport": "Codex MCP",
-    "scope": "The promoted exec test discovered Work tools and used work_read and work_manage through native MCP in Code Mode. Direct mixed output preserved the image and one copy of the structured result. No launch policy changed.",
-    "previous_feature_comparison": "https://github.com/acg-box/decodex/blob/aca5825fd3ee54b503dbd0cf52aba13140ab18a5/automations/upstream/qualification.json#agent_tool_integration",
+    "scope": "An ordinary chat started Work on its own native thread. A promoted Agent used work_read and work_manage through Code Mode. A loopback MCP task updated the same activity through completion. No launch policy changed.",
+    "previous_feature_comparison": "https://github.com/acg-box/decodex/blob/bda223e08324260c574b613ac48e2c8eff2a8921/automations/upstream/qualification.json#agent_tool_integration",
     "flag_changes": []
   },
   "local_mcp_sharing": {
@@ -190,7 +219,7 @@
     ],
     "result": "Two clients of one server shared a compatible helper and kept unmarked legacy helpers separate.",
     "known_limit": "The explicitly marked legacy helper with the experimental modern protocol was not retested. Its prior rejection remains separate from default sharing.",
-    "previous": "https://github.com/acg-box/decodex/blob/aca5825fd3ee54b503dbd0cf52aba13140ab18a5/automations/upstream/qualification.json#local_mcp_sharing"
+    "previous": "https://github.com/acg-box/decodex/blob/bda223e08324260c574b613ac48e2c8eff2a8921/automations/upstream/qualification.json#local_mcp_sharing"
   },
   "decodex_validation": {
     "schema_test": "DECODEX_REVIEW_SCHEMA=<package>/decodex-schemas cargo +stable nextest run --locked -p decodex-codex --lib --run-ignored only -E \"test(=schema::tests::official_schema_supports_current_consumers)\"",
@@ -210,26 +239,24 @@
     "registration": "For each Nextest command, use list with the same package, target, feature, ignored-test and filter settings and --message-format json. Check every selected name before execution.",
     "unmatched_selectors": [],
     "speed": {
-      "checked_at": "2026-12-27T20:06:18Z",
-      "check": "python3 -B automations/upstream/check_speed_rates.py",
+      "checked_at": "2026-12-28T20:07:59Z",
+      "registration": "cargo +stable test --locked -p decodex-runtime --lib agent_api_pricing::speed::tests::published_rates_match -- --list --ignored --exact",
+      "command": "cargo +stable test --locked -p decodex-runtime --lib agent_api_pricing::speed::tests::published_rates_match -- --ignored --exact --nocapture",
+      "passed": 1,
+      "passed_selectors": [
+        "agent_api_pricing::speed::tests::published_rates_match"
+      ],
+      "unmatched_selectors": [],
       "sources": [
         "https://learn.chatgpt.com/docs/pricing.md",
         "https://learn.chatgpt.com/docs/agent-configuration/speed.md"
       ],
-      "scope": "All eight Fast and four Ultrafast entries match. Business Fast stays at Standard through 2026-12-31. Eligible GPT-6.2 Astra and Sol overages use 3× through 2027-02-28 Pacific time with 6× included usage. The documented ceilings are 4.5× on supported GPT-6.2 models and 8× on GPT-6 Astra. Native model/list determines tier visibility for the account and workspace. The fallback does not grant access.",
-      "registration": "cargo +stable test --locked -p decodex-client --bin decodex-client composer::options::speed -- --list",
-      "command": "cargo +stable test --locked -p decodex-client --bin decodex-client -- --exact <space-separated selectors>",
-      "passed_selectors": [
-        "composer::options::speed::rates::tests::each_model_has_one_rate_per_tier",
-        "composer::options::speed::rates::tests::rates_distinguish_generation_speed_from_usage_and_expire_promotions",
-        "composer::options::speed::tests::the_catalog_describes_speed_independently_of_usage"
-      ],
-      "passed": 3,
-      "unmatched_selectors": []
+      "scope": "The live service parser matched the bundled regular rates for eight Fast and four Ultrafast models. It checked the refreshed cache after reopening. The fallback excludes temporary Business Fast and eligible GPT-6.2 credit discounts. Native model/list determines tier availability."
     }
   },
   "limits": [
-    "Apple Silicon macOS only. The native regressions use disposable homes and loopback fixtures. The catalog comparison is limited to one provider and account. No desktop installation, startup, live inference, physical audio or release qualification.",
-    "The source review extends beyond the selected artifact. SDK and remote executor changes do not supply new desktop controls. Prior results belong to their original artifacts. No local upstream suite execution."
+    "Apple Silicon macOS only. The native tests use isolated homes and loopback providers. The catalog comparison covers one account and provider. No installed desktop acceptance, live inference, physical audio or release validation.",
+    "The saved provider remained available after a default change. This did not trigger a provider refusal or exercise the conditional recovery interface. The earlier recovery evidence retains its original limits.",
+    "No upstream tests ran locally. The terminal and SDK changes do not add desktop controls. Remote file transfer was not exercised."
   ]
 }
