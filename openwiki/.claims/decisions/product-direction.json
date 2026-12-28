@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:bf81f3850dc179dfbc91df69b9ef793cc86bb9cbe47ab42f7298d99a5990e052",
+  "pageVersion": "sha256:a37747c011f5b0d23018dcfd1c51ef742f17afb245394714a0653714070f4ace",
   "claims": [
     {
       "id": "claim_b85c050c5b1848fd900af50d5dca4b26",
@@ -631,10 +631,24 @@
           "version": "repo-lines-v1:sha256:5d4541de415aaed7b2f665bdc8c5e0863ee3d8ad4cdd859e990a54a9dd5b91e5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE3LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJmZTJkYTQ2ZWU1ZmEyYmIzZmM3MWEwMDc4MDZmZDBhMTc2ODAzNzVhZGZiNTdkNzJjNTVmYjlhNGU4YjU0MDAxIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIzNzNlMGVkMWE0NGQzMTY0MWU5MDdkNDhiM2I5ZDk5MmFiZjc0OTE1NGMxMDc0NTFhMzI4ZjMwODYwNWI0MjlhIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI3NzcyZTkyNzVjYjZhMjRmZmE4OTUyY2NhNzdlNmE0YTVhMmFkZTYzY2VkNDM1MWM2YmM1ODYwYWFmZTUyMmQxIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJkODU4YTUxYWMyYjg4NGZkZTMwMTZiNWY1NzkyMzk4N2MxYThhYTA2MjQ0ZmM2NjlhNmZjYzE4MTZkMzFiYWU3In0"
         }
       ]
+    },
+    {
+      "id": "claim_dcbd49ea041c4f2997bed246f40139f4",
+      "statement": "Native Goal updates are addressed to a Codex thread and can set status and token budget. Decodex separately links an outcome to its current requirements and owner.",
+      "evidence": [
+        {
+          "resource": "repo://crates/decodex-codex/src/app_server_client/goals.rs#L48-L148",
+          "version": "repo-lines-v1:sha256:3aa33e8574b92936fa66801d4e66583a6235da30a7c4ca63dacbe3f0541189c1:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAxLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJkNzFkZGRhZWU0ZmRlNTBmMTA3MGU1ZTlhZGQ1MGZjOTlhNTczY2E4M2VmNDVjMTUyOGVkZDUyYmFmZjQ5ZThjIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJmOTE2OWYyNzE5Njg1ODBkYTBhOWE4NTRhYzEwMGYzNjU2Y2NiNmFjMjQ5NmFjYzZlYTY5N2Q2NmIxNWU2OWNjIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIzN2YwMWE1OGIzZWI0YzEzZmQxODJlNDIxZWJlODUxZTdmNjE4MzkyOTQxYWM3YTMzZGJiNDFiNWI0MzE0NGViIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJjMTg5YmZmZTdlYWY0OTdjY2ZjMDVhODg0NDAzODUyYmNjZDJlYjRiYzBjNWJlYTdmMzRhZTg4MDlkOGQ1ZWNiIn0"
+        },
+        {
+          "resource": "repo://crates/decodex-core/src/work.rs#L92-L150",
+          "version": "repo-lines-v1:sha256:7c7eb1846a3d522600e4fdca26cf379c1d845f4ed2f741a9d1a7bd9dad69ceaa:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI2MWM3YWYwNTU3OGNhZmQ5YzFlN2Y1NTBlMTc5ZjAxMTQ3ZGE3NjExOWU4MDc0NTRmZDc5ZmIxZTc5OTMxYWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFkMjJiYmM5ZTQxZjNkZjAxYTdmNDg4NWJmMjQyMjJiMzlmZTYzMmE0Mjk3NmM0NDhmZWJjZGY5ZjAzYzJjYTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY5M2JjMTA1ZTdmMzRjYWViZmU1ZmNhZTUzYTJhMTg3NDM1Y2QzOGEzYTM0MWEyZTNkNDU4ODVhY2EzNGU4NGUifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-28T10:03:42.430Z"
+    "at": "2026-12-28T11:19:20.887Z"
   }
 }

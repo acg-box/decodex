@@ -5,7 +5,7 @@ description: "The Mac client, the policy for pending actions and delivery, and h
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T10:03:42.430Z
+    at: 2026-12-28T11:19:20.887Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -65,6 +65,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/reply.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
+  - id: openwiki-source-f2483b817a8847254a871b51
+    resource: repo://crates/decodex-codex/src/app_server_client/goals.rs
   - id: openwiki-source-ecdf4586908bb6226955607a
     resource: repo://crates/decodex-codex/src/app_server_client/history_item.rs
   - id: openwiki-source-991553c8d747a54ecf5a9376
@@ -133,7 +135,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-28T10:03:42.430Z" }
+generated: { by: "codex", at: "2026-12-28T11:19:20.887Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -175,6 +177,24 @@ Use the last desktop before the port as the visual reference. Match [interface g
 Compare frames during sidebar, panel, activity island, composer and step transitions. Reverse each transition before it settles. Check hover dwell, keyboard focus, reduced motion, scrolling during output, selectable error text and live-to-history handoff. Verify a long conversation, a user decision, a multi-step tool run, the menu bar and account switching. A successful build or a still image alone cannot establish parity.
 
 ## What to build on
+
+### Use the smallest scope that can deliver the result
+
+**Architecture decision.** A conversation can finish a complex job. Its length, number of steps and use of helpers do not justify a second task. Introduce a persistent commitment only when something must survive that execution, such as an independent handoff, a future condition, a dependency on an accepted result or a review against changed requirements. Keep one reference to the original instruction and the authority to continue it. The user can return through any authorized chat.
+
+| User intent | Owner and lifetime |
+| --- | --- |
+| Ask a question or request a report | Send the original input to Codex. Let the thread own its plan, Goal, budget, pause, helpers and approvals. Avoid a classifier turn, a default manager, local step dispatch and plugin-specific operating instructions. |
+| Keep a useful answer | Retain the selected source and its scope. Saving must not start execution, create an assignment or ask for a completion test. Keep quotations in the draft until the user sends them. |
+| Continue after a future event or across conversations | Decodex records the trigger, permission, recipient and delivery receipt. Reuse the existing conversation when possible. A timer needs a schedule, not a graph. Keep independent agents only for distinct authority, context or continuing duties. |
+| Deliver one result to another job | Bind the required input to the actual result and current request. An old reply cannot satisfy a changed requirement. Keep delivery, acceptance and later observations distinct. Use [LayerFS](layerfs-workspaces.md) for managed file revisions. |
+| Return after an interruption | Show only decisions and useful results first. Derive the activity view from native execution and the dependency view from real handoffs. Do not ask users to maintain a second plan. |
+
+Keep account routing, grants, deduplication and evidence for uncertain outcomes local. A pause on a continuing commitment protects future sends. Use Codex to control a live Goal. A notification, a saved reference and a completed turn each have different effects. Independent review skills remain optional.
+
+**Acceptance check.** Ask for a comparison of two museums, retain the answer, then ask to revisit it when the opening hours change. The first two actions require no local assignment. One authorized update can reuse the evidence. After restart, an unchanged source must not cause another send. If a user corrects the date, keep the original comparison and use the correction only within its scope. Confirm that saving, reading and dismissing do not consume another turn.
+
+### Current persistence
 
 - Each Work has a stable identity, one accountable Agent and a current set of requirements. A Result identifies its source and the requirements it used. Completion requires the owner's assessment. The owner can reuse an older Result for the same Work after checking it against the current requirements.
 - The service reads the Work list on demand. It checks visibility before it ranks outcomes. It applies the project and status filters and checks search matches before the page limit. Only a local user can search the visible task previews. Open one Work to read its evidence. This keeps the ordinary chat snapshot small and makes later decisions searchable.
