@@ -44,11 +44,11 @@
       "completedRunId": "285f215f-463c-4246-9abe-8da6a18cbbf9"
     },
     "/openwiki/decisions/layerfs-workspaces.md": {
-      "pageVersion": "sha256:7c659763e4d8d7a4f33902c3dfebfa0a887e600667838ea5bfc4bb04a128fe1e",
+      "pageVersion": "sha256:a31f449539bd2e29a0e275ddff89009921e9a09ac6e10cefc7eb47c25c7a33cc",
       "completedBy": "codex",
-      "completedRunId": "082cfe23-d43f-4dee-a388-068e5d38213a",
-      "gitHead": "e5d9273bc13174d586c13c4b09b286c7a6bc650b",
-      "sourceFingerprint": "sha256:782c1e8f3b9bbdba860a8f4cb0f311747743b6007f77b5e058c8745f20a562b9"
+      "completedRunId": "c449c8bf-76b4-439e-b48d-fd63d8296570",
+      "gitHead": "442eb02c141c10eb5c4b72196f1ce0c9a2e51d2e",
+      "sourceFingerprint": "sha256:0f219ac35833c1abd7ea85776e4969964e7a546dcafa345f1013cb788d4c278d"
     },
     "/openwiki/decisions/product-direction.md": {
       "gitHead": "eb50e38279a2315fa85c614169784b5dd6f7d71d",

@@ -5,7 +5,7 @@ description: "Required file versioning for managed Work, the boundary with nativ
 tags: [decodex, architecture, work, layerfs, codex, collaboration]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T12:24:11.262Z
+    at: 2026-12-28T12:31:13.769Z
 sources:
   - id: openwiki-source-787f8ad27b8519fbed2bd039
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
@@ -33,7 +33,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-aabb5fb5dc1af4e657c631d6
     resource: repo://scripts/macos/stage_layerfs.py
-generated: { by: "codex", at: "2026-12-28T12:24:11.262Z" }
+generated: { by: "codex", at: "2026-12-28T12:31:13.769Z" }
 ---
 
 # LayerFS workspaces and native Codex agents
@@ -76,8 +76,8 @@ The service keeps each [attempt receipt](../../crates/decodex-runtime/src/agent/
 
 1. Check the Work, requirements, hold and assignment. Stage only authorized pinned files under their original names. Reject missing digests, duplicate filenames, private instructions and credentials. Never import the whole chat directory.
 2. Bind the Agent, account, process generation, current instruction, input version and branch. Store the [mount ID, handle, directory and branch head](../../crates/decodex-runtime/src/agent/work/layerfs/writer/mount.rs). Check the live list, doctor and status before dispatch. The same path with another mount ID is a different workspace.
-3. Start an ephemeral native thread on the existing connection. Verify the returned directory, single local root, named permission profile, sandbox and approval policy before sending input. The profile limits file access to the selected workspace and minimal system reads. It disables network access for sandboxed commands. The dedicated writer cannot delegate further. Record the native thread and turn IDs. The parent keeps its own permission and collaboration settings.
-4. Match the exact terminal turn and check background commands. Release the subscription through Codex. A closed thread notification can arrive much later. Save changes against the original head, then unmount only a clean workspace. Preserve interrupted edits separately. Do not retry a prompt or discard edits after a crash. On restart, finish a disconnected capture only when the recorded generation and account match positive process death evidence. Unknown ownership or a replaced mount pauses recovery.
+3. Start an ephemeral native thread on the existing connection. Verify the returned directory, single local root, named permission profile, sandbox and approval policy before sending input. The profile limits file access to the selected workspace and minimal system reads. It disables network access for sandboxed commands. The dedicated writer cannot delegate further. Disable configured MCP servers, plugins, apps and web search on this thread. A background MCP process can keep the working directory open after the turn ends. These overrides leave the caller's tools available. Record the native thread and turn IDs. The parent keeps its own permission and collaboration settings.
+4. Match the exact terminal turn and check background commands. Release the subscription through Codex. A closed thread notification can arrive much later. Save changes against the original head, then unmount only a clean workspace. If release fails after a successful turn, check the draft again. Retry the release from the saved version without paying for another turn. Preserve interrupted edits separately. Do not retry a prompt or discard edits after a crash. On restart, finish a disconnected capture only when the recorded generation and account match positive process death evidence. Unknown ownership or a replaced mount pauses recovery.
 5. Only a successful native completion with a verified single-file change can produce a file Result. Use the committed bytes for the digest, export and assessment. Show draft status in the existing task inspector. Keep the full version IDs in Details.
 
 A host mount alone cannot enforce read access. In a macOS comparison, a broad workspace write policy allowed reads of a sibling draft. The helper qualification gives the named profile read access to the Codex executable. The dedicated writer uses minimal system reads and one writable workspace root. Put mounts outside shared scratch space. Verify both allowed and denied operations with the installed binary. Require separate enforcement for connectors, network requests and actions outside the tree.
