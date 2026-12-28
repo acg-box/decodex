@@ -24,14 +24,7 @@ use nsh_core::{
 pub(super) fn panel(client: Client, context: Context) -> View {
 	let width = signal(0_f32);
 	let height = signal(0_f32);
-	let completed = signal(false);
-	let cancelled = signal(false);
-	effect(move || {
-		context.scope.get();
-		context.cursors.get();
-		completed.set(false);
-		cancelled.set(false);
-	});
+	let [completed, cancelled] = context.map_history;
 	let selection = computed(move || {
 		global::<Inspection>().with(|picked| match picked {
 			Inspection::Outcome { id, .. } => Some(id.clone()),
@@ -181,6 +174,16 @@ fn card(
 		}
 	});
 	let frame = view().flex_none().w(px(w)).element_ref(&target);
+	let date = work.accepted_at_micros.filter(|_| w >= settings::control_size(192.));
+	let project = if date.is_none()
+		&& w >= settings::control_size(208.)
+		&& work.project_id.is_some()
+		&& matches!(super::current_scope(), super::WorkScope::All)
+	{
+		client.snapshot.with_untracked(|s| crate::work::list::context(s.as_ref()?, work))
+	} else {
+		None
+	};
 	let button = control(format!("{} ({label})", work.title), move || inspect(client, &id));
 	// Linked cards have fixed connector positions. In a standalone row, let NSH
 	// size all cards to the tallest title and excerpt without measuring text twice.
@@ -237,10 +240,12 @@ fn card(
 						.min_w_0()
 						.truncate(),
 					)
-					.when_some(
-						work.accepted_at_micros.filter(|_| w >= settings::control_size(192.)),
-						|v, at| v.child(note(crate::catalog::day(at)).number_of_lines(1)),
-					),
+					.when_some(date, |v, at| {
+						v.child(note(crate::catalog::day(at)).number_of_lines(1))
+					})
+					.when_some(project, |v, label| {
+						v.child(note(label).max_w(px(w * 0.4)).truncate())
+					}),
 			),
 	)
 }
