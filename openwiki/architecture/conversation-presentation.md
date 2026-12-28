@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T15:52:03.849Z
+    at: 2026-12-28T16:01:56.360Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -161,11 +161,13 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
+  - id: openwiki-source-2e417eebd4f4e41ea0a42a84
+    resource: repo://database/src/agent/tests/partial_output.rs
   - id: openwiki-source-a3de5873132a0cb3fa99778c
     resource: repo://database/src/works/chat.rs
   - id: openwiki-source-437220c9467face2bf9227d4
     resource: repo://database/src/works/tests/reply.rs
-generated: { by: "codex", at: "2026-12-28T15:52:03.849Z" }
+generated: { by: "codex", at: "2026-12-28T16:01:56.360Z" }
 ---
 
 # Conversation presentation and motion
@@ -178,7 +180,7 @@ A native item belongs to a thread and turn. The client uses its identity to reco
 
 A slow reader must not cancel a reply. The [stdio reader](../../crates/decodex-runtime/src/account_launch/process.rs) and [account bridge](../../crates/decodex-runtime/src/account_launch/agent_process.rs) wait for space. The [client](../../crates/decodex-codex/src/app_server_client.rs) can join adjacent text updates for one thread, turn and item while it continues to process RPC replies. It keeps requests, completions and different items in order. This limits pending work without a timer or a second model request. The final native item takes precedence. When the connection closes, release both ends of the transport before waiting for a reader to collect pending events. Otherwise a peer that waits for end of input can block shutdown.
 
-An interruption does not prove that the user selected Stop. In the signed [Alpha 0.181.0-alpha.31](https://github.com/openai/codex/blob/3ee6ea5bb8897ab50bb79ab06d2b04f0a3addf09/codex-rs/core/src/session/handlers.rs#L485-L504) and [upstream main at 8eb11e41](https://github.com/openai/codex/blob/8eb11e410dab255ba2cb9ab4545b73e4805a3e1a/codex-rs/core/src/session/handlers.rs), session shutdown interrupts an active turn. If a failed or interrupted turn lacks a native item, show its saved text before the failure notice. Match all three identifiers. Keep the fragment separate from completed answers so it cannot imply success.
+An interruption does not prove that the user selected Stop. In the signed [Alpha 0.181.0-alpha.31](https://github.com/openai/codex/blob/3ee6ea5bb8897ab50bb79ab06d2b04f0a3addf09/codex-rs/core/src/session/handlers.rs#L485-L504) and [upstream main at 8eb11e41](https://github.com/openai/codex/blob/8eb11e410dab255ba2cb9ab4545b73e4805a3e1a/codex-rs/core/src/session/handlers.rs), session shutdown interrupts an active turn. If a failed or interrupted turn lacks a native item, show its saved text before the failure notice. Match all three identifiers. Read saved text with the [turn receipt](../../database/src/agent.rs) for the requested history page. The separate local event list may only include newer work. Use the same item text limit for the saved preview and indicate any truncation. Keep the fragment separate from completed answers so it cannot imply success.
 
 A change to the selected conversation or its live output requests a fresh read. Use the service's active and idle checks to recover from missed events. Loading an earlier page still uses the native cursor.
 

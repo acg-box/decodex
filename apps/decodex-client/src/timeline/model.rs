@@ -245,11 +245,36 @@ impl Row {
 
 #[derive(Default)]
 struct Outcome {
+	unfinished: Vec<AgentLiveMessageDto>,
 	metrics: Metrics,
 	error: Option<String>,
 }
 
 impl Outcome {
+	fn append_unfinished(
+		&self,
+		turn: &Turn,
+		native: &HashMap<Key, usize>,
+		rows: &mut Vec<Rc<Row>>,
+	) {
+		for part in &self.unfinished {
+			let key = Key::Native(turn.clone(), part.item_id.clone());
+			if part.turn_id != turn.turn || native.contains_key(&key) || part.text.trim().is_empty()
+			{
+				continue;
+			}
+			let (kind, label) = match part.kind {
+				AgentLiveMessageKind::AgentMessage => (Kind::Answer, "Unfinished response"),
+				AgentLiveMessageKind::Plan => (Kind::Plan, "Unfinished plan"),
+				AgentLiveMessageKind::ReasoningSummary => continue,
+			};
+			let mut fragment = Item::new(key, kind, &part.text);
+			fragment.label = label.into();
+			fragment.truncated = part.truncated;
+			rows.push(Rc::new(Row::message(Rc::new(fragment), rows.last().map(Rc::as_ref))));
+		}
+	}
+
 	fn failure(&self) -> Option<&str> {
 		self.error.as_deref().or(match self.metrics.status.as_deref() {
 			Some("failed") => Some("The response failed."),
@@ -285,6 +310,7 @@ impl Native {
 		for (id, outcome) in &page.terminal_turns {
 			let Some(source) = turn(id) else { continue };
 			self.outcomes.entry(source).or_insert_with(|| Outcome {
+				unfinished: Vec::new(),
 				metrics: Metrics { status: Some(outcome.status.clone()), ..Metrics::default() },
 				error: outcome.error.as_ref().map(|e| e.message.clone()),
 			});
@@ -317,6 +343,7 @@ impl Native {
 					usage,
 					timing,
 					work_links,
+					unfinished,
 					error,
 					..
 				} => {
@@ -332,6 +359,7 @@ impl Native {
 					self.outcomes.insert(
 						turn,
 						Outcome {
+							unfinished: unfinished.clone(),
 							metrics: Metrics {
 								started_at_micros: *started_at_micros,
 								completed_at_micros: *completed_at_micros,
@@ -436,40 +464,7 @@ impl Native {
 		sections
 	}
 
-	fn unfinished(
-		&self,
-		history: Option<&AgentHistoryResult>,
-		voice: &History,
-	) -> HashMap<Turn, Vec<Rc<Item>>> {
-		// A failed turn can have a native outcome but no final item. Keep saved
-		// fragments next to that exact outcome, never as a completed reply.
-		let mut unfinished = HashMap::<Turn, Vec<Rc<Item>>>::new();
-		if !self.outcomes.values().any(|outcome| outcome.failure().is_some()) {
-			return unfinished;
-		}
-		if let Some(AgentHistoryResult::Available { entries, .. }) = history {
-			for entry in entries {
-				if !matches!(entry.kind.as_str(), "partial_answer" | "partial_plan")
-					|| entry.text.trim().is_empty()
-					|| !matches!(voice.saved(entry), Disposition::Normal)
-				{
-					continue;
-				}
-				let item = Item::from_history(entry);
-				let Key::Native(turn, _) = &item.key else { continue };
-				if !self.indices.contains_key(&item.key)
-					&& self.indices.contains_key(&Key::Outcome(turn.clone()))
-				{
-					unfinished.entry(turn.clone()).or_default().push(Rc::new(item));
-				}
-			}
-		}
-
-		unfinished
-	}
-
-	fn finish(mut self, history: Option<&AgentHistoryResult>, voice: &History) -> Saved {
-		let mut unfinished = self.unfinished(history, voice);
+	fn finish(mut self) -> Saved {
 		let mut folded = HashSet::new();
 		let mut headers = HashMap::new();
 		// Live rows and the saved process use the same native boundaries.
@@ -565,11 +560,9 @@ impl Native {
 			.collect();
 		for (index, item) in self.items.into_iter().enumerate() {
 			if let Key::Outcome(turn) = &item.key
-				&& let Some(parts) = unfinished.remove(turn)
+				&& let Some(outcome) = self.outcomes.get(turn)
 			{
-				for part in parts {
-					rows.push(Rc::new(Row::message(part, rows.last().map(Rc::as_ref))));
-				}
+				outcome.append_unfinished(turn, &self.indices, &mut rows);
 			}
 			if let Some(label) = labels.remove(&index) {
 				rows.push(label);
@@ -622,7 +615,7 @@ impl Saved {
 		for page in pages {
 			native.add_observations(page);
 		}
-		let mut saved = native.finish(history, &voice);
+		let mut saved = native.finish();
 		saved.cursor = pages.first().and_then(|p| p.next_cursor.clone());
 		if let Some(AgentHistoryResult::Available { entries, has_more, .. }) = history {
 			let fallback = pages.is_empty();

@@ -9,11 +9,11 @@
       "completedRunId": "70442ef2-cc59-4211-8c9d-1a910e96324f"
     },
     "/openwiki/architecture/conversation-presentation.md": {
-      "pageVersion": "sha256:7f0adde6b1a2721743c5bbfb209cbbcc6d1870b976f717b9e067e620af50bb5c",
+      "pageVersion": "sha256:90fae9636449b0a894d01c1bff61a84f708c905d8bab546d1a5372721086bf28",
       "completedBy": "codex",
-      "completedRunId": "d6b90078-c87c-438c-adcf-bbdfc78e4444",
-      "gitHead": "8de7e8dfebde0dae26db04b28f01a87b5739b860",
-      "sourceFingerprint": "sha256:e3327f3ef46576b8e39abdfa4336b6ebb6538cb0ba21a818a36344e3ff049a3c"
+      "completedRunId": "75d6015d-e272-4a96-afc7-dd035ae4b0ac",
+      "gitHead": "dd9f558a2a12ff60baabc87369625ccc7e4e0c97",
+      "sourceFingerprint": "sha256:7a88bdac871f3dbb7cebfde9f68b59661f8f20c4fc4aba4d422ab1de7c23f78a"
     },
     "/openwiki/architecture/design-language.md": {
       "gitHead": "93082f8aea6b352f6eb5f909bea8a87d7cb7509a",

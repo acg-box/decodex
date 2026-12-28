@@ -5,8 +5,8 @@ use crate::agent::observations;
 use decodex_codex::ThreadTokenUsage;
 use decodex_database::{AgentResponseUsageSummary, AgentTurnMetrics, SqliteStore, StoreError};
 use decodex_protocol::{
-	AgentThreadTokenBreakdown, AgentTimelineContent, AgentTimelinePage, AgentTurnTimingDto,
-	AgentTurnUsageDto, AgentUsageDetailsDto,
+	AgentLiveMessageDto, AgentLiveMessageKind, AgentThreadTokenBreakdown, AgentTimelineContent,
+	AgentTimelinePage, AgentTurnTimingDto, AgentTurnUsageDto, AgentUsageDetailsDto,
 };
 
 pub(crate) async fn enrich(
@@ -180,12 +180,19 @@ pub(crate) async fn enrich_contents<'a>(
 			completed: true,
 			usage_summary,
 			work_links,
+			unfinished,
+			status,
 			usage,
 			timing,
 			..
 		} = &mut **entry
 		{
 			let receipt = saved.iter().find(|saved| &saved.turn_id == turn_id);
+			if matches!(status.as_deref(), Some("failed" | "interrupted"))
+				&& let Some(saved) = receipt
+			{
+				*unfinished = saved_fragments(saved);
+			}
 			*work_links = receipt
 				.and_then(|r| serde_json::from_str(&r.work_links_json).ok())
 				.unwrap_or_default();
@@ -219,6 +226,41 @@ pub(crate) async fn enrich_contents<'a>(
 	}
 
 	Ok(())
+}
+
+// Read only the fragments for this exact receipt. Local history has a separate
+// cursor and can be many pages ahead of the turn that the user reopened.
+fn saved_fragments(saved: &AgentTurnMetrics) -> Vec<AgentLiveMessageDto> {
+	let Some(rows) =
+		saved.unfinished_json.as_deref().and_then(|s| serde_json::from_str::<Vec<Value>>(s).ok())
+	else {
+		return vec![];
+	};
+	let mut budget = 8_192usize;
+	rows.into_iter()
+		.filter_map(|row| {
+			let kind = match row["kind"].as_str()? {
+				"agentMessage" => AgentLiveMessageKind::AgentMessage,
+				"plan" => AgentLiveMessageKind::Plan,
+				_ => return None,
+			};
+			let (mut text, shortened) = super::visible_text(row["text"].as_str()?);
+			let end = text.floor_char_boundary(budget.min(text.len()));
+			if end == 0 {
+				return None;
+			}
+			let truncated = shortened || row["truncated"] == true || end < text.len();
+			text.truncate(end);
+			budget -= end;
+			Some(AgentLiveMessageDto {
+				turn_id: saved.turn_id.clone(),
+				item_id: super::id(&row["itemId"])?,
+				kind,
+				text,
+				truncated,
+			})
+		})
+		.collect()
 }
 
 fn enrich_usage_details(
@@ -388,6 +430,7 @@ mod tests {
 			turn_id: "turn".into(),
 			timing_json: None,
             work_links_json: "[]".into(),
+			unfinished_json:None,
 			usage_json: Some(serde_json::json!({"input_tokens":240,"output_tokens":60}).to_string()),
 			observation_json: Some(
 				serde_json::json!({"last":counts,"total":{"totalTokens":900,"inputTokens":700,"cachedInputTokens":200,"cacheWriteInputTokens":20,"outputTokens":200,"reasoningOutputTokens":100},"modelContextWindow":128_000}).to_string(),

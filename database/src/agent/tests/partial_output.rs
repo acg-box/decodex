@@ -37,7 +37,7 @@ async fn terminal_partial_output_survives_restart_and_next_turn_without_waking()
 	}
 
 	store.complete_agent_turn_with_event("agent".into(),"turn".into(),EnqueueAgentEvent {
-        source_event_id:"terminal".into(),work_item_id:"agent".into(),event_kind:"agent_turn_completed".into(),payload:r#"{"terminal":{"threadId":"thread","turn":{"id":"turn","status":"interrupted"}}}"#.into()
+        source_event_id:serde_json::json!(["turn/completed","thread","turn"]).to_string(),work_item_id:"agent".into(),event_kind:"agent_turn_completed".into(),payload:r#"{"terminal":{"threadId":"thread","turn":{"id":"turn","status":"interrupted"}}}"#.into()
     }).await.unwrap();
 
 	assert!(store.read_agent_output("agent".into()).await.unwrap().is_empty());
@@ -108,12 +108,49 @@ async fn terminal_partial_output_survives_restart_and_next_turn_without_waking()
 
 	assert_eq!(events.iter().filter(|event| event.event_kind == "partial_output").count(), 2);
 
+	// Old native pages must not depend on the recent local event window.
+	for n in 0..40 {
+		store
+			.enqueue_agent_event(EnqueueAgentEvent {
+				source_event_id: format!("later-{n}"),
+				work_item_id: "agent".into(),
+				event_kind: "assistant_message".into(),
+				payload: "{}".into(),
+			})
+			.await
+			.unwrap();
+	}
+	let (recent, _) = store.read_agent_transcript("agent".into(), None, 33).await.unwrap();
+	assert!(recent.iter().all(|e| e.event_kind != "partial_output"));
+	let metrics = store
+		.read_agent_turn_metrics("agent".into(), "thread".into(), vec!["turn".into()])
+		.await
+		.unwrap();
+	let fragments: Vec<Value> =
+		serde_json::from_str(metrics[0].unfinished_json.as_deref().unwrap()).unwrap();
+	assert_eq!(fragments.len(), 2);
+	assert_eq!(fragments[0]["itemId"], "answer");
+	assert_eq!(fragments[1]["itemId"], "plan");
+	assert_eq!(fragments[0]["text"], source);
+	assert!(
+		store
+			.read_agent_turn_metrics("agent".into(), "other".into(), vec!["turn".into()])
+			.await
+			.unwrap()
+			.is_empty()
+	);
+
 	store.invalidate_agent_output("thread".into(), None).await.unwrap();
 
 	let (events, live) = store.read_agent_transcript("agent".into(), None, 10).await.unwrap();
 
 	assert!(!events.iter().any(|event| event.event_kind == "partial_output"));
 	assert!(live.is_empty());
+	let metrics = store
+		.read_agent_turn_metrics("agent".into(), "thread".into(), vec!["turn".into()])
+		.await
+		.unwrap();
+	assert_eq!(metrics[0].unfinished_json.as_deref(), Some("[]"));
 }
 
 #[tokio::test]
