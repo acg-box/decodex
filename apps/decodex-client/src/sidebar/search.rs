@@ -49,6 +49,7 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 			.then_some(decodex_protocol::work::WorkQuery { search, ..Default::default() })
 	});
 	let close = move || client.search.set(false);
+	crate::overlay::dismiss_on_window_blur(close);
 	let palette = nsh_core::prelude::component_ref::<nsh_base::Command>();
 	nsh_core::element::after_render(move || {
 		if let Some(api) = palette.api::<nsh_base::CommandApi>() {

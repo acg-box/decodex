@@ -231,12 +231,7 @@ pub(crate) fn dialog(
 		on_key("escape", move |_| close());
 	}
 
-	let surface = if matches!(size, Dialog::Search(_)) {
-		overlay::dismiss_on_window_blur(close);
-		Overlay::Panel
-	} else {
-		Overlay::Dialog
-	};
+	let surface = if matches!(size, Dialog::Search(_)) { Overlay::Panel } else { Overlay::Dialog };
 	let width = match size {
 		Dialog::Search(_) => 560.,
 		Dialog::Form | Dialog::Notice => 544.,

@@ -65,7 +65,7 @@ pub(crate) struct State {
 	removed: Signal<Option<u32>>,
 	status: Signal<Option<String>>,
 	pending: Signal<Option<Message>>,
-	busy: Memo<bool>,
+	pub(crate) busy: Memo<bool>,
 	revision: Signal<u64>,
 }
 impl State {
@@ -153,9 +153,21 @@ fn run(client: Client, task: Task, existing: Option<Rc<Edit>>) {
 		removed: state.removed.get_untracked(),
 	};
 	let refresh = matches!(task, Task::Apply(_) | Task::Continue(..) | Task::Recover | Task::Send);
+	let reading = matches!(task, Task::Read(_));
 	let revision = state.revision.get_untracked();
 	state.pending.set(Some(message.clone()));
-	state.status.set(None);
+	state.status.set(Some(
+		match task {
+			Task::Send => "Sending…",
+			Task::Apply(None) => "Replacing message…",
+			Task::Apply(Some(_)) | Task::Continue(..) => "Opening chat…",
+			Task::Recover => "Checking status…",
+			Task::Check => "Checking message…",
+			Task::Discard => "Discarding draft…",
+			Task::Read(_) => "Checking history…",
+		}
+		.into(),
+	));
 	state.owner.run(move || {
 		spawn(async move {
 			let outcome = crate::background(async move {
@@ -221,6 +233,7 @@ fn run(client: Client, task: Task, existing: Option<Rc<Edit>>) {
 			match result {
 				Err(message) if token.is_none() => client.chat_error(message.into()),
 				Ok(_) if token.is_none() => client.composer.focus(),
+				Ok(_) if reading => (),
 				Ok(message) | Err(message) => state.error(message),
 			}
 		})
@@ -246,10 +259,7 @@ fn update(client: Client, edit: Edit) {
 		spawn(async move {
 			let saved = save.await.unwrap_or(Err("Draft storage stopped."));
 			if state.revision.get_untracked() == revision && !state.busy.get_untracked() {
-				state.status.set(Some(saved.map_or_else(
-					|message| message.into(),
-					|()| "Edited draft saved locally.".into(),
-				)));
+				state.status.set(saved.err().map(Into::into));
 			}
 		})
 	});

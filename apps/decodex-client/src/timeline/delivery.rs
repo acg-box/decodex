@@ -3,7 +3,7 @@ use super::{Client, caption, control};
 use crate::settings::{ink, palette};
 use decodex_protocol::{
 	AgentClient, AgentDispatchStateDto as State, AgentHistoryEntryDto as Entry,
-	AgentHistoryResult as History, AgentInputReceiptsResult as Receipts,
+	AgentHistoryResult as History, AgentInputReceiptsResult as Receipts, AgentPendingEventDto,
 	DesktopMessageState as DeliveryState, EntityId,
 };
 use nsh_core::prelude::{
@@ -31,6 +31,13 @@ fn unconfirmed(entry: &Entry) -> bool {
 		})
 }
 
+// The service can accept a message before the scheduler claims its turn.
+// A queued event has no native receipt yet. An unknown dispatch still needs recovery.
+fn queued(state: State, events: &[AgentPendingEventDto], work: &str, id: i64) -> bool {
+	state == State::Idle
+		&& events.iter().any(|e| e.work_item_id == work && e.id == id && !e.delivery_claimed)
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Delivery {
 	archived: bool,
@@ -47,6 +54,7 @@ impl Delivery {
 			if archived
 				|| !client.connected.get()
 				|| client.pending.get().is_some()
+				|| client.prompt.busy.get()
 				|| client.input_preview().is_some()
 			{
 				return None;
@@ -147,9 +155,9 @@ impl Delivery {
 						.child(view().max_w(relative(0.78)).child(caption(error).selectable(true)));
 				}
 			}
-			if self.ready.get().is_none() {
+			let Some(work) = self.ready.get() else {
 				return group;
-			}
+			};
 			if self.after.get().is_some() {
 				group =
 					group.child(button("First unconfirmed inputs", move || self.after.set(None)));
@@ -164,13 +172,21 @@ impl Delivery {
 					return group.child(caption("Loading delivery records…"));
 				};
 				for entry in &page.entries {
-					group = group.child(bubble(entry.text.clone())).child(button(
-						"Delivery unconfirmed. Check status",
-						move || {
-							client.refresh();
-							self.rows.refetch();
-						},
-					));
+					group = group.child(bubble(entry.text.clone()));
+					if client.snapshot.with(|s| {
+						s.as_ref().is_some_and(|s| {
+							s.work_items.iter().find(|w| w.id == work.as_str()).is_some_and(|w| {
+								queued(w.dispatch_state, &s.pending_events, &w.id, entry.id)
+							})
+						})
+					}) {
+						group = group.child(caption("Queued"));
+						continue;
+					}
+					group = group.child(button("Delivery unconfirmed. Check status", move || {
+						client.refresh();
+						self.rows.refetch();
+					}));
 				}
 				if page.shortened {
 					group = group.child(caption("Some local input text is shortened."));
@@ -230,4 +246,27 @@ pub(super) fn refused(client: Client, id: i64, item: Memo<std::rc::Rc<super::Ite
 				.text_color(|| rgb(super::warning())),
 		)
 		.child(crate::requests::recovery(client, id))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	#[test]
+	fn queued_requires_the_exact_unclaimed_input_and_an_idle_dispatch() {
+		let mut events = [AgentPendingEventDto {
+			id: 9,
+			work_item_id: "visit".into(),
+			event_kind: "user_message".into(),
+			created_at_micros: 1,
+			source_event_id: "edit".into(),
+			is_blocking: None,
+			delivery_claimed: false,
+		}];
+		assert!(queued(State::Idle, &events, "visit", 9));
+		assert!(!queued(State::Idle, &events, "other", 9));
+		assert!(!queued(State::Idle, &events, "visit", 8));
+		assert!(!queued(State::Unknown, &events, "visit", 9));
+		events[0].delivery_claimed = true;
+		assert!(!queued(State::Idle, &events, "visit", 9));
+	}
 }

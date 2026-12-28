@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T18:05:57.263Z
+    at: 2026-12-28T18:24:22.941Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -271,7 +271,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-28T18:05:57.263Z" }
+generated: { by: "codex", at: "2026-12-28T18:24:22.941Z" }
 ---
 
 # Conversation input, history and recovery
@@ -312,7 +312,7 @@ If the client cannot save the draft before sending, it reports **Message not sen
 
 While the client waits for acceptance, the message appears in the conversation. A second submission from the same editor is blocked. A message can wait behind a history operation. The client allows the service to finish its acceptance check before it reports an uncertain outcome. The accepted receipt clears only the matching input. If you have already moved to another chat, its draft stays intact. After acceptance, the message stays visible through the transition from local history to the first native page. After acceptance, the temporary preview expires after eight seconds if history has not caught up. It does not send anything again.
 
-If a first send needs attention after you leave, look for **New chat (draft)** in the original project or under **Chats**. For **Not sent**, check the message and choose **Resend** if available, or **Dismiss** to clear that failed message. For **Delivery unconfirmed**, use **Check status**. Sending the text again can create a duplicate.
+If a first send needs attention after you leave, look for **New chat (draft)** in the original project or under **Chats**. For **Not sent**, check the message and choose **Resend** if available, or **Dismiss** to clear that failed message. When the service has the exact message in its queue and dispatch is idle, the client shows **Queued**. For **Delivery unconfirmed**, use **Check status**. Sending the text again can create a duplicate.
 
 ### Recover a queued follow-up
 
@@ -384,20 +384,20 @@ Filtering leaves the underlying records and dispatch state unchanged.
 
 If another application is writing to the original thread, **Fork** can prepare a separate conversation after its latest completed turn. The client requires the full source history and preserves the writer’s ownership.
 
-Open the edit control beside the user message. Check the text, images, skills and references. Review what the action will keep before confirming.
+Open the edit control beside the user message. Check the text, images, skills and references. To edit in place, check which replies the edit removes and select **Replace with draft**. You can still review the draft before sending. To keep the original conversation, select **More options…** and choose a branch.
 
 | Choice | Native history | Draft |
 | --- | --- | --- |
 | **Fork before input** | Keep the history before the selected input | Review the copied input in a separate draft |
 | **Fork after turn** | Include the selected completed turn | Copy the current composer draft, attachments and references into an empty destination |
 | **Side chat** | Open a temporary native branch at the reviewed source boundary | Open its own composer without sending input. Closing the tab discards the Side chat. |
-| **Remove turns from original and keep draft** | Revert the original before the selected input, removing it and all later turns | Keep the edited draft on the original thread |
+| **Replace with draft** | Revert the original before the selected input, removing it and all later turns | Keep the edited draft on the original thread |
 
 A branch before the first input is an empty-prefix native fork, not an unrelated replacement conversation. Ordinary branches defer copied Goal continuation. A Side chat starts with an empty transcript and inherits the source context for inference. Its later turns stay in its own transcript. Opening any branch does not send input or start a model turn. Neither a fork nor a same-thread revert undoes workspace file changes.
 
 The desktop saves the exact choice, destination and edited draft before dispatch. The service reserves the operation before one native write and records the returned fork ID. Ordinary forks validate the reviewed prefix. A temporary Side chat uses the verified fork identity on its current connection. If creation acceptance is unknown, retain the draft and read its receipt. The source keeps its normal history and has no branch-draft input fence.
 
-For a before-input branch or same-thread edit, projection refresh and durable draft handback must finish before that destination can accept normal input. Images and skill references stay in the canonical input path. **Send edited input** remains a separate explicit action. Ordinary composer drafts remain independent. Resuming a saved confirmation retains its original choice rather than asking for a new destination.
+For a before-input branch or same-thread edit, projection refresh and durable draft handback must finish before that destination can accept normal input. Images and skill references stay in the canonical input path. **Send edited message** remains a separate explicit action. Ordinary composer drafts remain independent. Resuming a saved confirmation retains its original choice rather than asking for a new destination.
 
 ## Archive or restore a saved Side chat
 

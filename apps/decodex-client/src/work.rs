@@ -357,6 +357,9 @@ fn response(label: &'static str, value: Signal<String>) -> Input {
 }
 
 fn title<'a>(snapshot: &'a AgentSnapshotDto, item: &'a AgentWorkItemDto) -> &'a str {
+	if item.title == "New Agent" && item.parent_goal_id.is_none() {
+		return crate::sidebar::chat_title(snapshot, item);
+	}
 	item.codex_thread_id
 		.as_ref()
 		.and_then(|id| snapshot.conversation_titles.get(id))
