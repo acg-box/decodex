@@ -323,6 +323,7 @@ mod tests {
 		let mut model = target();
 
 		model.service_tiers.push(decodex_protocol::AgentServiceTierDto {
+			published: None,
 			id: decodex_core::ServiceTier::new("priority").unwrap(),
 			name: "Fast".into(),
 			description: String::new(),

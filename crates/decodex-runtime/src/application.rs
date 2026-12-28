@@ -2744,7 +2744,7 @@ impl ServiceApplication {
 	}
 
 	async fn query_model_catalog(&self, query: &QueryEnvelope) -> QueryResultPayload {
-		match &query.payload {
+		let mut result = match &query.payload {
 			QueryPayload::GetConversationModelReview { conversation_id, expected_revision } =>
 				QueryResultPayload::ConversationModelReview(
 					self.conversation_model_review(
@@ -2785,7 +2785,21 @@ impl ServiceApplication {
 					None => AgentCapabilitiesResult::Unavailable,
 				}),
 			_ => unreachable!("model catalog query dispatched above"),
+		};
+		// Decorate only a completed read. Pricing metadata never enters native settings or a turn.
+		if let Some(agent) = &self.agent
+			&& let QueryResultPayload::InitialModelCatalog(InitialModelCatalogResult::Available {
+				models,
+				..
+			})
+			| QueryResultPayload::AgentCapabilities(AgentCapabilitiesResult::Available {
+				models,
+				..
+			}) = &mut result
+		{
+			agent.speed_rates.snapshot().await.annotate(models);
 		}
+		result
 	}
 
 	async fn query_account_observation(

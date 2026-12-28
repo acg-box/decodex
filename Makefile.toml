@@ -195,13 +195,8 @@ dependencies = [
 ]
 
 [tasks.test-automations]
-args = [
-	"-m",
-	"unittest",
-	"automations.decodex.scripts.config.tests.test_portfolio",
-	"automations.upstream.test_check_speed_rates",
-]
-command = "python3"
+args         = ["-m", "unittest", "automations.decodex.scripts.config.tests.test_portfolio"]
+command      = "python3"
 dependencies = ["test-upstream-checkpoint"]
 
 [tasks.test-upstream-checkpoint]

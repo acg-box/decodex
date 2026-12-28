@@ -27,7 +27,7 @@ fn advertised_speed(description: &str) -> Option<String> {
 	Some(format!("{prefix}{number}×"))
 }
 
-fn generation(model: &str, tier: &str, description: &str) -> Option<String> {
+fn generation(tier: &str, description: &str, limit: Option<&str>) -> Option<String> {
 	if tier == "default" {
 		return Some("1×".into());
 	}
@@ -36,7 +36,7 @@ fn generation(model: &str, tier: &str, description: &str) -> Option<String> {
 		if description.bytes().any(|b| b.is_ascii_digit()) {
 			return None;
 		}
-		rates::limit(model, tier)
+		Some(format!("up to {}×", limit?))
 	})
 }
 
@@ -64,17 +64,19 @@ fn details(client: Client, tier: &ServiceTier) -> Details {
 	if model.effective_service_tier(tier) != *tier {
 		return Details::default();
 	}
-	let desc = model
-		.service_tiers
-		.iter()
-		.find(|entry| entry.id == *tier)
-		.map_or("", |entry| entry.description.as_str());
+	let entry = model.service_tiers.iter().find(|entry| entry.id == *tier);
+	let description = entry.map_or("", |entry| entry.description.as_str());
+	let published = entry.and_then(|entry| entry.published.as_ref());
 	let plan = plan_type(client);
 	Details {
-		speed: generation(model.model.as_str(), tier.as_str(), desc),
-		rate: usage(
-			model.model.as_str(),
+		speed: generation(
 			tier.as_str(),
+			description,
+			published.and_then(|p| p.max_speed.as_deref()),
+		),
+		rate: usage(
+			tier.as_str(),
+			published,
 			plan.as_deref(),
 			time::OffsetDateTime::now_utc().unix_timestamp(),
 		),
@@ -208,22 +210,16 @@ mod tests {
 			assert_eq!(advertised_speed(claim), None);
 		}
 		assert_eq!(
-			generation("gpt-6.3-astra", "priority", "2x speed, increased usage").as_deref(),
+			generation("priority", "2x speed, increased usage", None).as_deref(),
 			Some("2×")
 		);
-		assert_eq!(
-			generation("gpt-6.2-astra", "ultrafast", "Fastest").as_deref(),
-			Some("up to 4.5×")
-		);
-		assert_eq!(generation("gpt-6-astra", "ultrafast", "").as_deref(), Some("up to 8×"));
-		assert_eq!(
-			generation("gpt-6.2-sol", "ultrafast", "up to 5x speed, increased usage").as_deref(),
-			Some("up to 5×")
-		);
-		assert_eq!(generation("gpt-6.2-sol", "ultrafast", "3x speed").as_deref(), Some("3×"));
-		assert_eq!(generation("gpt-6.2-sol", "ultrafast", "around 5x speed"), None);
-		assert_eq!(generation("gpt-6.1-sol", "ultrafast", ""), None);
-		assert_eq!(generation("gpt-future", "priority", ""), None);
-		assert_eq!(generation("gpt-future", "default", "").as_deref(), Some("1×"));
+		let ultra = |s| generation("ultrafast", s, Some("4.5"));
+		assert_eq!(ultra("Fastest").as_deref(), Some("up to 4.5×"));
+		assert_eq!(ultra("up to 5x speed, increased usage").as_deref(), Some("up to 5×"));
+		assert_eq!(ultra("3x speed").as_deref(), Some("3×"));
+		assert_eq!(ultra("around 5x speed"), None);
+		assert_eq!(generation("ultrafast", "", None), None);
+		assert_eq!(generation("priority", "", None), None);
+		assert_eq!(generation("default", "", None).as_deref(), Some("1×"));
 	}
 }

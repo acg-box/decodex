@@ -1,5 +1,6 @@
 //! Cached official API prices. Price reads never delay conversation startup or send.
 mod estimate;
+pub(crate) mod speed;
 
 pub(crate) use estimate::{calculate, calculate_turns};
 
@@ -121,20 +122,43 @@ pub(crate) struct Rates {
 	pub long: Option<[Option<u64>; 5]>,
 }
 
-#[derive(Clone)]
-pub(crate) struct Prices {
-	path: PathBuf,
-	state: Arc<Mutex<State>>,
+pub(crate) trait PriceSource:
+	Clone + Serialize + serde::de::DeserializeOwned + Send + Sync + 'static
+{
+	const INTERVAL: i64;
+	fn bundled() -> Self;
+	fn checked_at(&self) -> Option<i64>;
+	fn fetch(client: &Client) -> impl Future<Output = Option<Self>> + Send;
 }
-impl Prices {
-	pub(crate) fn new(path: PathBuf) -> Self {
-		let catalog = serde_json::from_str(include_str!("agent_api_pricing/official-prices.json"))
-			.expect("bundled official API prices");
 
+impl PriceSource for Catalog {
+	const INTERVAL: i64 = DAY_MICROS;
+
+	fn bundled() -> Self {
+		serde_json::from_str(include_str!("agent_api_pricing/official-prices.json"))
+			.expect("bundled official API prices")
+	}
+
+	fn checked_at(&self) -> Option<i64> {
+		self.valid().then_some(self.checked_at_micros)
+	}
+
+	async fn fetch(client: &Client) -> Option<Self> {
+		Self::parse(&markdown(client, SOURCE).await?, now())
+	}
+}
+
+#[derive(Clone)]
+pub(crate) struct Prices<T = Catalog> {
+	path: PathBuf,
+	state: Arc<Mutex<State<T>>>,
+}
+impl<T: PriceSource> Prices<T> {
+	pub(crate) fn new(path: PathBuf) -> Self {
 		Self {
 			path,
 			state: Arc::new(Mutex::new(State {
-				catalog,
+				catalog: T::bundled(),
 				loaded: false,
 				next_refresh: 0,
 				refreshing: false,
@@ -142,7 +166,7 @@ impl Prices {
 		}
 	}
 
-	pub(crate) async fn snapshot(&self) -> Catalog {
+	pub(crate) async fn snapshot(&self) -> T {
 		let mut state = self.state.lock().await;
 
 		if !state.loaded {
@@ -154,16 +178,17 @@ impl Prices {
 					return None;
 				}
 
-				let catalog: Catalog = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+				let catalog: T = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
 
-				catalog.valid().then_some(catalog)
+				let checked = catalog.checked_at()?;
+				(checked > 0 && checked <= now()).then_some((catalog, checked))
 			})
 			.await
 			.ok()
 			.flatten();
 
-			if let Some(catalog) = cached {
-				state.next_refresh = catalog.checked_at_micros.saturating_add(DAY_MICROS);
+			if let Some((catalog, checked)) = cached {
+				state.next_refresh = checked.saturating_add(T::INTERVAL);
 				state.catalog = catalog;
 			}
 		}
@@ -173,7 +198,10 @@ impl Prices {
 			let this = self.clone();
 
 			tokio::spawn(async move {
-				let updated = fetch().await;
+				let updated = match client() {
+					Some(client) => T::fetch(&client).await,
+					None => None,
+				};
 
 				if let Some(catalog) = &updated
 					&& let Ok(bytes) = serde_json::to_vec(catalog)
@@ -192,7 +220,7 @@ impl Prices {
 				let mut state = this.state.lock().await;
 
 				state.next_refresh = now().saturating_add(if updated.is_some() {
-					DAY_MICROS
+					T::INTERVAL
 				} else {
 					3_600_000_000
 				});
@@ -209,8 +237,8 @@ impl Prices {
 	}
 }
 
-struct State {
-	catalog: Catalog,
+struct State<T> {
+	catalog: T,
 	loaded: bool,
 	next_refresh: i64,
 	refreshing: bool,
@@ -245,10 +273,15 @@ fn money(value: &str) -> Option<Option<u64>> {
 	))
 }
 
-async fn fetch() -> Option<Catalog> {
-	let client =
-		Client::builder().timeout(Duration::from_secs(8)).redirect(Policy::none()).build().ok()?;
-	let mut response = client.get(SOURCE).send().await.ok()?.error_for_status().ok()?;
+fn client() -> Option<Client> {
+	Client::builder().timeout(Duration::from_secs(8)).redirect(Policy::none()).build().ok()
+}
+
+async fn markdown(client: &Client, url: &str) -> Option<String> {
+	let mut response = client.get(url).send().await.ok()?;
+	if response.status() != reqwest::StatusCode::OK {
+		return None;
+	}
 	let mut bytes = Vec::new();
 
 	while let Some(chunk) = response.chunk().await.ok()? {
@@ -259,7 +292,7 @@ async fn fetch() -> Option<Catalog> {
 		bytes.extend_from_slice(&chunk);
 	}
 
-	Catalog::parse(std::str::from_utf8(&bytes).ok()?, now())
+	String::from_utf8(bytes).ok()
 }
 
 #[cfg(test)]
@@ -289,6 +322,51 @@ mod tests {
 	}
 
 	#[tokio::test]
+	async fn unsuccessful_refresh_preserves_the_last_valid_cache_and_backs_off() {
+		use super::{PriceSource, now};
+		use std::sync::atomic::{AtomicUsize, Ordering};
+		static CALLS: AtomicUsize = AtomicUsize::new(0);
+		#[derive(Clone, serde::Serialize, serde::Deserialize)]
+		struct Offline(i64);
+		impl PriceSource for Offline {
+			const INTERVAL: i64 = 1;
+
+			fn bundled() -> Self {
+				Self(0)
+			}
+
+			fn checked_at(&self) -> Option<i64> {
+				Some(self.0)
+			}
+
+			async fn fetch(_: &reqwest::Client) -> Option<Self> {
+				CALLS.fetch_add(1, Ordering::Relaxed);
+				None
+			}
+		}
+
+		let dir = tempfile::tempdir().unwrap();
+		let path = dir.path().join("old.json");
+		let last = now() - 100;
+		let bytes = serde_json::to_vec(&Offline(last)).unwrap();
+		fs::write(&path, &bytes).unwrap();
+		let prices = Prices::<Offline>::new(path.clone());
+		let (first, second) = tokio::join!(prices.snapshot(), prices.snapshot());
+		assert_eq!((first.0, second.0), (last, last));
+		tokio::time::timeout(std::time::Duration::from_secs(5), async {
+			while prices.state.lock().await.refreshing {
+				tokio::task::yield_now().await;
+			}
+		})
+		.await
+		.unwrap();
+		assert_eq!(prices.snapshot().await.0, last);
+		assert_eq!(CALLS.load(Ordering::Relaxed), 1);
+		assert!(prices.state.lock().await.next_refresh >= last + 3_600_000_000);
+		assert_eq!(fs::read(path).unwrap(), bytes);
+	}
+
+	#[tokio::test]
 	async fn fresh_cached_prices_are_available_without_a_network_refresh() {
 		let directory = tempfile::tempdir().unwrap();
 		let path = directory.path().join("prices.json");
@@ -299,7 +377,7 @@ mod tests {
 
 		fs::write(&path, serde_json::to_vec(&catalog).unwrap()).unwrap();
 
-		let prices = Prices::new(path);
+		let prices = Prices::<Catalog>::new(path);
 
 		assert_eq!(prices.snapshot().await.checked_at_micros, catalog.checked_at_micros);
 		assert!(!prices.state.lock().await.refreshing);

@@ -139,6 +139,8 @@ pub(crate) struct AgentHost {
 	media: Transfers,
 	weather_cache: Arc<Mutex<Option<CachedWeather>>>,
 	api_prices: crate::agent_api_pricing::Prices,
+	pub(crate) speed_rates:
+		crate::agent_api_pricing::Prices<crate::agent_api_pricing::speed::Catalog>,
 	archive_visibility: Arc<Mutex<crate::agent_visibility::ArchiveVisibility>>,
 	voice: crate::agent_voice::VoiceGateway,
 	dictation: DictationGateway,
@@ -153,6 +155,9 @@ impl AgentHost {
 		let (sender, receiver) = mpsc::channel(32);
 
 		Self {
+			speed_rates: crate::agent_api_pricing::Prices::new(
+				store.path().with_file_name("speed-rates-cache.json"),
+			),
 			api_prices: crate::agent_api_pricing::Prices::new(
 				store.path().with_file_name("api-pricing-cache.json"),
 			),

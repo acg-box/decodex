@@ -56,7 +56,7 @@ Read back the issue before recording its canonical https://github.com/acg-box/de
 
 ## Qualify the selected artifact
 
-Run python3 -B automations/upstream/check_speed_rates.py daily, even without releases. Read both sources in speed/official-rates.json for model and plan scope, credits, limits and dates. Prefer verified model/list fields. Correct documented fallbacks and test composer::options::speed. Keep failed reads pending. Record results with package evidence.
+Run cargo +stable test --locked -p decodex-runtime --lib agent_api_pricing::speed::tests::published_rates_match -- --ignored --exact --nocapture daily, even without releases. Require one live pass. Prefer model/list. Review both pages for plans, credits, dates and limits before updating scope or bundled rates. Keep failed reads pending with package evidence.
 
 On every run, including an empty source delta, check the latest stable catalog baseline and run cargo +stable make pin-codex-daily with the certified current-review.json. Review main independently of package availability. The daily candidate in target/codex-runtime.daily.lock.json must be an official Alpha. If it equals the checked-in lock, keep that lock and record outstanding changes until a suitable package appears. If discovery fails, report the failure and ignore any old candidate file. Do not build, relabel or re-sign Codex.
 

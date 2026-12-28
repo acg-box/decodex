@@ -1903,6 +1903,7 @@ mod tests {
 		model.service_tiers.insert(
 			0,
 			decodex_protocol::AgentServiceTierDto {
+				published: None,
 				id: ultra.clone(),
 				name: "Ultrafast".into(),
 				description: String::new(),

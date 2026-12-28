@@ -1,0 +1,66 @@
+{
+  "scope": "9b0a334366aee94bfb4c5c2010c8f52e7ba50dda0714208cca5f2811bd3c8b5e",
+  "business_fast_until": 1798790400,
+  "eligible_credits_until": 1803888000,
+  "priority": [
+    {
+      "models": [
+        "gpt-6.3-astra"
+      ],
+      "included": "2",
+      "credits": "2"
+    },
+    {
+      "models": [
+        "gpt-6.2-astra",
+        "gpt-6.2-sol"
+      ],
+      "included": "2",
+      "credits": "2"
+    },
+    {
+      "models": [
+        "gpt-6.1-sol",
+        "gpt-6.1-terra"
+      ],
+      "included": "2.5",
+      "credits": "2"
+    },
+    {
+      "models": [
+        "gpt-6-astra",
+        "gpt-6-sol",
+        "gpt-6-luna"
+      ],
+      "included": "2.5",
+      "credits": "2"
+    }
+  ],
+  "ultrafast": [
+    {
+      "models": [
+        "gpt-6.2-astra",
+        "gpt-6.2-sol"
+      ],
+      "included": "6",
+      "credits": "6",
+      "eligible_credits": "3",
+      "max_speed": "4.5"
+    },
+    {
+      "models": [
+        "gpt-6-astra"
+      ],
+      "included": "8",
+      "credits": "6",
+      "max_speed": "8"
+    },
+    {
+      "models": [
+        "gpt-6.1-sol"
+      ],
+      "included": "8",
+      "credits": "6"
+    }
+  ]
+}
