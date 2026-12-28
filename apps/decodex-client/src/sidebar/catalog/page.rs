@@ -120,6 +120,7 @@ pub(super) fn listing(
 ) -> AnyElement {
 	settings::retain_controls();
 	let archived = origin == Origin::Archive;
+	let linked = archived && initial.is_some();
 	let catalog = Catalog::new(client, archived);
 	if let Some(query) = query {
 		catalog.search.set(query);
@@ -155,6 +156,9 @@ pub(super) fn listing(
 		confirming: signal(Vec::new()),
 	};
 	catalog.fetch(false);
+	if linked {
+		return page.linked_archive();
+	}
 	let title = if archived { "Archived" } else { "Codex conversations" };
 	let close = move || page.close();
 	dialog(
@@ -186,6 +190,78 @@ fn list_width() -> f32 {
 }
 
 impl Page {
+	// A link already identifies one conversation. Do not let hover over a
+	// different row redirect the preview or its restore action.
+	fn linked_archive(self) -> AnyElement {
+		let client = self.catalog.client;
+		let close = move || self.selection.set(None);
+		let error = signal(None::<&'static str>);
+		super::sheet(
+			"Archived chat",
+			view()
+				.flex_1()
+				.min_h_0()
+				.gap(px(8.))
+				.child(view().flex_1().min_h_0().child(self.reader(false)))
+				.child(dynamic(move || {
+					let line = view().flex_row().items_center().gap(px(6.)).px(px(8.));
+					if self.catalog.error.get().is_some() {
+						return line
+							.child(settings::action("Retry", move || self.catalog.fetch(false)));
+					}
+					let Some(chat) = self.preview.get() else { return line };
+					let op = restore(&chat);
+					let Some(data) = self.catalog.saved.get() else { return line };
+					line.child(
+						view()
+							.flex_1()
+							.when_some(error.get(), |v, message| v.child(caption(message))),
+					)
+					.child(settings::action("Open read-only", move || {
+						client.browser.archive.set(Some((chat.clone(), data.clone())));
+						client.section.set(crate::Section::Chat);
+						close();
+					}))
+					.when_some(op, |line, op| {
+						line.child(
+							settings::primary_action(
+								"Unarchive and open",
+								"Unarchive and open",
+								move || self.unarchive_and_open(op.clone(), error),
+							)
+							.disabled(move || client.busy.get() || !client.connected.get()),
+						)
+					})
+				})),
+			close,
+		)
+	}
+
+	fn unarchive_and_open(self, action: Action, error: Signal<Option<&'static str>>) {
+		let client = self.catalog.client;
+		let Action::RestoreArchivedThread { work_id, .. } = &action else { return };
+		if client.busy.get_untracked() || !client.connected.get_untracked() {
+			return;
+		}
+		let expected = work_id.as_str().to_owned();
+		error.set(None);
+		client.track(action, move |result| {
+			// The sheet can be dismissed, even if the same chat is opened again.
+			if !self.owner.is_live() {
+				return;
+			}
+			match result {
+				crate::client::ActionResult::Accepted(id) if id == expected => {
+					self.selection.set(None);
+					client.open(id);
+				},
+				crate::client::ActionResult::Rejected =>
+					error.set(Some("Could not unarchive this chat.")),
+				_ => error.set(Some("Check Archived before trying again.")),
+			}
+		});
+	}
+
 	fn close(self) {
 		if !self.confirming.get_untracked().is_empty() {
 			self.confirming.set(Vec::new());
@@ -621,7 +697,7 @@ impl Page {
 					return None;
 				}
 				let message = if self.catalog.error.get().is_some() {
-					"Could not open Archived. Try again from the list."
+					"Could not open Archived."
 				} else {
 					"This chat isn’t in Archived."
 				};
