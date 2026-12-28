@@ -5,7 +5,7 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:01:28.766Z
+    at: 2026-12-28T06:41:27.124Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -51,6 +51,8 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/metrics.rs
   - id: openwiki-source-471604eaa6ea219a765af16a
     resource: repo://apps/decodex-client/src/work.rs
+  - id: openwiki-source-7c62754dd8954a85c75c4d47
+    resource: repo://apps/decodex-client/src/work/evidence.rs
   - id: openwiki-source-bda336dd60fd8a79b9eba391
     resource: repo://apps/decodex-client/src/work/feedback/methods.rs
   - id: openwiki-source-28aeae6362f62ed0a6720dbe
@@ -125,7 +127,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-28T06:01:28.766Z" }
+generated: { by: "codex", at: "2026-12-28T06:41:27.124Z" }
 ---
 
 # OpenWiki quickstart
@@ -136,9 +138,9 @@ Start with the [product direction](decisions/product-direction.md) and [desktop 
 
 A Project groups related work. Each Work records an outcome, requirements and evidence. An Agent can own multiple outcomes. Codex runs the conversation. Use the personal Assistant to follow the status you have shared and the decisions that need your attention.
 
-In **Work**, select **New work** and type the result you want. Check the owner and choose **Start**. If no owner is available, choose **Draft plan in chat…** and review the request before sending it. For example, ask for a two-line museum label. To set criteria or save the request for later, select **Task options…**. **Save Work** keeps the goal without starting an assignment. To return to the delivery, choose **View result** below the reply or find it in **Work**. See [Review and reuse Work](workflows/work-review-and-reuse.md).
+Use **Assistant** to discuss a goal. Open **Work** to answer questions across chats, check blockers or find a delivery. To start a task, select **New work** (+) and type the result you want. Check the owner and choose **Start**. If no owner is available, choose **Draft plan in chat…** and review the request before sending it. For example, ask for a two-line museum label. To set criteria or save the request for later, select **Task options…**. **Save Work** keeps the goal without starting an assignment. To return to the delivery, choose **View result** below the reply or find it in **Work**. See [Review and reuse Work](workflows/work-review-and-reuse.md).
 
-For several connected goals, open **Work options** and choose **Draft plan in chat…**. Review the proposal in Work. Save it for later or start assignments. Open **Map** in Work to see required dependencies.
+For several connected goals, open the **Work** title menu and choose **Draft plan in chat…**. Review the proposal in Work. Save it for later or start assignments. Select **Map** from the same menu to see required dependencies. To change a task, open its full record and choose **Task actions** (…).
 
 ## Memory, collaboration and usage views
 

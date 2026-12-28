@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:01:28.766Z
+    at: 2026-12-28T06:41:27.124Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -147,7 +147,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-28T06:01:28.766Z" }
+generated: { by: "codex", at: "2026-12-28T06:41:27.124Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -226,7 +226,7 @@ If an existing conversation's directory disappears, select a replacement folder.
 
 The overview in the desktop Assistant view shows all Work available to the local user. `assistant_read` returns the Assistant's authorized Work and the current headers the user has shared. A shared header is bound to the selected requirements revision. It grants no private history, evidence, assignment or assessment rights. The user can change sharing independently. See [Review and reuse Work](../workflows/work-review-and-reuse.md).
 
-In Work, choose **Draft plan in chat…** to prepare a request. Review it before sending. The Assistant can propose outcomes, owners and dependencies. Choose **Review plan** in Work or open **Overview** in the associated chat. Only the user can save it or start assignments. A saved plan keeps its dependencies until the user returns to review it. Removing a Project requires a new scope decision.
+Open the **Work** title menu and choose **Draft plan in chat…** to prepare a request. Review it before sending. The Assistant can propose outcomes, owners and dependencies. Choose **Review plan** in Work or open **Overview** in the associated chat. Only the user can save it or start assignments. A saved plan keeps its dependencies until the user returns to review it. Removing a Project requires a new scope decision.
 
 ## Delegate Agents and teams
 
