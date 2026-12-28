@@ -4,11 +4,15 @@ use crate::{
 };
 
 async fn completed(store: &SqliteStore, n: i64) -> String {
+	complete_with_input(store, n, serde_json::json!({})).await
+}
+
+async fn complete_with_input(store: &SqliteStore, n: i64, payload: serde_json::Value) -> String {
 	let turn = format!("turn-{n}");
 	let copy = turn.clone();
 
 	store.run(move |c| {
-		c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros,disposition,disposition_note,disposed_at_micros,delivery_work_item_id,delivered_turn_id) VALUES(?1,'work','user_message','{}',1,'resolved','handled',1,'work',?2)",rusqlite::params![format!("user-{n}"),copy]).unwrap();
+		c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros,disposition,disposition_note,disposed_at_micros,delivery_work_item_id,delivered_turn_id) VALUES(?1,'work','user_message',?3,1,'resolved','handled',1,'work',?2)",rusqlite::params![format!("user-{n}"),copy,payload.to_string()]).unwrap();
 		c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros,disposition,disposition_note,disposed_at_micros) VALUES(?1,'work','agent_turn_completed',?2,1,'resolved','observed',1)",rusqlite::params![serde_json::json!(["turn/completed","thread",copy]).to_string(),serde_json::json!({"terminal":{"threadId":"thread","turn":{"id":copy,"status":"completed"}}}).to_string()]).unwrap();
 
 		Ok(())
@@ -141,11 +145,12 @@ async fn a_delivered_replacement_invalidates_only_the_previous_title_review() {
 			.await
 			.unwrap()
 	);
-	let edit = completed(&store, 2).await;
-	store.run(|c| {
-		c.execute("UPDATE agent_inbox_events SET payload=json_object('options',json_object('canonicalInput',json_object('threadId','thread'))) WHERE source_event_id='user-2'",[]).unwrap();
-		Ok(())
-	}).await.unwrap();
+	let edit = complete_with_input(
+		&store,
+		2,
+		serde_json::json!({"options":{"canonicalInput":{"threadId":"thread"}}}),
+	)
+	.await;
 	let changed = review(edit).await.unwrap().unwrap();
 	assert!(changed.history_replaced);
 	assert_eq!(changed.new_exchanges, 1);

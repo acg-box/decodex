@@ -23,11 +23,11 @@
       "completedRunId": "03863415-6806-48a2-ba1d-1b7fbed06144"
     },
     "/openwiki/architecture/desktop-workspace.md": {
+      "gitHead": "9871b2e3f2350b66167f910ea733f0772f269216",
+      "sourceFingerprint": "sha256:9a4ad64b60d6133905f71a1c8b74e37cab357ca0c5826cc88a0ef6e599d3d0f6",
       "pageVersion": "sha256:68023ed8729020c3a7a5f54bab619ff7d9ead2e780bcfbd984e0840c43ebce41",
       "completedBy": "codex",
-      "completedRunId": "9c3b3ffc-2577-4f51-8792-46de604df4a9",
-      "gitHead": "9871b2e3f2350b66167f910ea733f0772f269216",
-      "sourceFingerprint": "sha256:9a4ad64b60d6133905f71a1c8b74e37cab357ca0c5826cc88a0ef6e599d3d0f6"
+      "completedRunId": "9c3b3ffc-2577-4f51-8792-46de604df4a9"
     },
     "/openwiki/architecture/runtime-architecture.md": {
       "gitHead": "d6cb9d397e3e184eea68b122b8d353281d2bcb30",
@@ -247,11 +247,11 @@
       "completedRunId": "285f215f-463c-4246-9abe-8da6a18cbbf9"
     },
     "/openwiki/workflows/conversations-and-recovery.md": {
-      "pageVersion": "sha256:5d433a655adb21f1fb0d5134266e4dcee8628de7fff3785ebb77a1cfedc425d5",
+      "pageVersion": "sha256:ae2810dc8e53f77c752922805c816ec0caa463c6c8f155d887043d45d6f361c3",
       "completedBy": "codex",
-      "completedRunId": "9c3b3ffc-2577-4f51-8792-46de604df4a9",
-      "gitHead": "9871b2e3f2350b66167f910ea733f0772f269216",
-      "sourceFingerprint": "sha256:9a4ad64b60d6133905f71a1c8b74e37cab357ca0c5826cc88a0ef6e599d3d0f6"
+      "completedRunId": "af1408ae-f643-480a-af63-5e179b225f44",
+      "gitHead": "2c5530c48ff86ccb6f761322012a752fae6bad10",
+      "sourceFingerprint": "sha256:ff1111864bbb053bbfe2a35f4725de0a059f744fa7031a47504b9a2f052f9f35"
     },
     "/openwiki/workflows/models-and-settings.md": {
       "gitHead": "ed581223b69663a6c2f390678e2ca906229ddde6",
