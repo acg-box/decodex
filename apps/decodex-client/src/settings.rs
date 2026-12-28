@@ -36,10 +36,10 @@ use nsh_core::{
 		AccessibilityRole, AccessibilityState, Accessible, AdaptiveColor, AnyElement, Bounds,
 		ComponentBuilder, Element, ElementRef, FluentBuilder, FontWeight, Interactive, IntoElement,
 		KeyOptions, Owner, ParentElement, PointerEvents, Points, PressEvent, ResponderEvent,
-		SharedString, Signal, SignalEquals, Stored, Styled, Text, TouchClaim, View, batch, dynamic,
-		effect, element_ref, font_scale, global, measure_text, next_frame, on_key_with,
-		provide_context, px, rgb, rgba, signal, signal_with, spawn, stored, text, untracked,
-		use_context, view,
+		SharedString, Signal, SignalEquals, Stored, Styled, Text, TouchClaim, View, batch,
+		computed, dynamic, effect, element_ref, font_scale, global, measure_text, next_frame,
+		on_key_with, provide_context, px, rgb, rgba, signal, signal_with, spawn, stored, text,
+		untracked, use_context, view,
 	},
 };
 use objc2_foundation::{NSString, NSUserDefaults};
@@ -671,6 +671,49 @@ pub(crate) fn action(title: &'static str, press: impl Fn() + 'static) -> ButtonE
 }
 
 #[derive(Clone, Copy, PartialEq)]
+struct Segment {
+	left: f32,
+	width: f32,
+}
+
+impl Segment {
+	fn center(self) -> f32 {
+		self.left + self.width / 2.
+	}
+}
+
+// Keep equal targets when the labels fit. Otherwise share the spare space between
+// the labels so a short choice cannot crowd longer neighbors out of their padding.
+fn segment_layout(labels: &[f32], slot: f32) -> Vec<Segment> {
+	let count = labels.len() as f32;
+	let minimum = |width: f32| (width + 12.).max(40.);
+	let equal = labels.iter().all(|&w| minimum(w) <= slot);
+	let needed = labels.iter().map(|&w| minimum(w)).sum::<f32>();
+	let spare = (slot * count - needed).max(0.) / count;
+	let mut left = 0.;
+	labels
+		.iter()
+		.map(|&label| {
+			let width = if equal { slot } else { minimum(label) + spare };
+			let cell = Segment { left, width };
+			left += width;
+			cell
+		})
+		.collect()
+}
+
+fn segment_at(cells: &[Segment], index: f32) -> Segment {
+	let i = (index as usize).min(cells.len() - 1);
+	let from = cells[i];
+	let Some(to) = cells.get(i + 1) else { return from };
+	let t = index - i as f32;
+	Segment {
+		left: from.left + (to.left - from.left) * t,
+		width: from.width + (to.width - from.width) * t,
+	}
+}
+
+#[derive(Clone, Copy, PartialEq)]
 struct SegmentDrag {
 	start: f32,
 	origin: usize,
@@ -682,11 +725,17 @@ impl SegmentDrag {
 		Self { start, origin: index, value: index as f32, moved: false }
 	}
 
-	fn place(&mut self, x: f32, width: f32, last: usize) {
+	fn place(&mut self, x: f32, cells: &[Segment]) {
 		let delta = x - self.start;
 		self.moved |= delta.abs() >= 3.;
 		if self.moved {
-			self.value = (self.origin as f32 + delta / width).clamp(0., last as f32);
+			let center = cells[self.origin].center() + delta;
+			let i = cells.partition_point(|cell| cell.center() <= center).saturating_sub(1);
+			let start = cells[i].center();
+			self.value = i as f32
+				+ cells
+					.get(i + 1)
+					.map_or(0., |next| ((center - start) / (next.center() - start)).clamp(0., 1.));
 		}
 	}
 }
@@ -701,14 +750,20 @@ pub(crate) fn segmented<T>(
 where
 	T: Copy + PartialEq + 'static,
 {
-	let font_size = 11.5 * font_scale();
-	let width = fixed_width.map(control_size).unwrap_or_else(|| {
-		let face = format!("{font_size}px {}", font_family());
-		options.iter().map(|(_, label)| measure_text(&face, label).0 + 16.).fold(44., f32::max)
-	});
+	if options.is_empty() {
+		return view();
+	}
+	let face = format!("{}px {}", 11.5 * font_scale(), font_family());
+	let labels: Vec<_> =
+		options.iter().map(|(_, label)| measure_text(&face, label).0.ceil()).collect();
+	let slot = fixed_width
+		.map(control_size)
+		.unwrap_or_else(|| labels.iter().map(|&w| w + 16.).fold(44., f32::max));
+	let cells = segment_layout(&labels, slot);
 	// Use the actual row width. The available space also changes with the
 	// navigation column, text size and the number of choices.
-	let natural = (width * options.len() as f32 + 6.).ceil();
+	let natural = (cells.iter().map(|c| c.width).sum::<f32>() + 6.).round();
+	let cells = stored(cells);
 	let compact = signal(false);
 	let options = options.to_vec();
 
@@ -723,7 +778,7 @@ where
 			if compact.get() {
 				compact_choices(title, &options, current, change)
 			} else {
-				segments(title, &options, current, width, change)
+				segments(title, &options, current, cells, change)
 			}
 		}))
 }
@@ -772,16 +827,19 @@ fn segments<T>(
 	title: &'static str,
 	options: &[(T, &'static str)],
 	current: T,
-	width: f32,
+	cells: Stored<Vec<Segment>>,
 	change: impl Fn(T, &'static str) + Copy + 'static,
 ) -> View
 where
 	T: Copy + PartialEq + 'static,
 {
 	let selected = options.iter().position(|(option, _)| current == *option).unwrap_or_default();
-	let height = control_size(22.);
+	let height = control_size(20.);
 	let slide = position(title, selected as f32);
 	let drag = signal(None::<SegmentDrag>);
+	let index =
+		computed(move || drag.get().filter(|s| s.moved).map_or_else(|| slide.get(), |s| s.value));
+	let indicator = computed(move || cells.with(|cells| segment_at(cells, index.get())));
 	let choices = stored(options.to_vec());
 	let last = options.len().saturating_sub(1);
 	let choose = move |i: usize| {
@@ -797,22 +855,18 @@ where
 		.relative()
 		.flex_none()
 		.p(px(2.))
-		.rounded(px(10.))
+		.rounded(px(7.))
 		.border(px(1.))
-		.border_color(rgba(0))
+		.border_color(|| rgba(tint()))
 		.bg(|| rgba(if crate::dark() { 0xffffff08 } else { 0x26193008 }))
 		.child(
 			view()
 				.absolute()
-				.left(move || {
-					px(2.
-						+ drag.get().filter(|s| s.moved).map_or_else(|| slide.get(), |s| s.value)
-							* width)
-				})
+				.left(move || px(2. + indicator.get().left))
 				.top(px(2.))
-				.w(px(width))
+				.w(move || px(indicator.get().width))
 				.h(px(height))
-				.rounded(px(8.))
+				.rounded(px(4.))
 				.bg(|| rgb(palette().primary_fill))
 				.pointer_events(PointerEvents::None),
 		)
@@ -826,9 +880,9 @@ where
 				})
 				.focusable(true)
 				.cursor_pointer()
-				.w(px(width))
+				.w(px(cells.with(|c| c[index].width)))
 				.h(px(height))
-				.rounded(px(8.))
+				.rounded(px(4.))
 				.items_center()
 				.justify_center()
 				.transition_colors()
@@ -844,7 +898,7 @@ where
 				})
 				.on_responder_move(move |event: &ResponderEvent| {
 					if let Some(mut gesture) = drag.get_untracked() {
-						gesture.place(event.page.x.0, width, last);
+						cells.with(|c| gesture.place(event.page.x.0, c));
 						drag.set(Some(gesture));
 					}
 				})
@@ -852,7 +906,7 @@ where
 				.on_responder_release(move |event: &ResponderEvent| {
 					if let Some(mut gesture) = drag.get_untracked() {
 						drag.set(None);
-						gesture.place(event.page.x.0, width, last);
+						cells.with(|c| gesture.place(event.page.x.0, c));
 						if gesture.moved {
 							skip_click.replace(true);
 							choose(gesture.value.round() as usize);
@@ -875,8 +929,14 @@ where
 					},
 					_ => {},
 				})
-				.child(body(name).text_color(move || {
-					rgb(if current == option { palette().on_primary } else { ink() })
+				.child(body(name).number_of_lines(1).text_color(move || {
+					let mark = indicator.get();
+					let center = cells.with(|c| c[index].center());
+					rgb(if (mark.left..mark.left + mark.width).contains(&center) {
+						palette().on_primary
+					} else {
+						ink()
+					})
 				}))
 		}))
 }
@@ -1040,7 +1100,7 @@ fn isolated() -> bool {
 
 #[cfg(test)]
 mod tests {
-	use super::{SegmentDrag, WINDOW_TINT, WindowTint, preference};
+	use super::{SegmentDrag, WINDOW_TINT, WindowTint, preference, segment_at, segment_layout};
 
 	#[test]
 	fn window_tint_preserves_valid_percentages_and_ignores_invalid_preferences() {
@@ -1059,16 +1119,36 @@ mod tests {
 
 	#[test]
 	fn segment_drag_follows_the_initial_choice_after_the_pointer_moves_three_points() {
+		let cells = segment_layout(&[28.; 3], 48.);
 		let mut drag = SegmentDrag::new(112., 1);
-		drag.place(114., 48., 2);
+		drag.place(114., &cells);
 		assert!(!drag.moved);
 		assert_eq!(drag.value, 1.);
-		drag.place(128., 48., 2);
+		drag.place(128., &cells);
 		assert!(drag.moved);
 		assert!((drag.value - 4. / 3.).abs() < 0.001);
-		drag.place(240., 48., 2);
+		drag.place(240., &cells);
 		assert_eq!(drag.value, 2.);
-		drag.place(-1., 48., 2);
+		drag.place(-1., &cells);
 		assert_eq!(drag.value, 0.);
+	}
+
+	#[test]
+	fn speed_choices_share_space_and_track_the_actual_label_centers() {
+		let labels = [50., 23., 47.];
+		let cells = segment_layout(&labels, 56.);
+		assert!((cells.iter().map(|s| s.width).sum::<f32>() - 168.).abs() < 0.001);
+		assert!(cells[1].width < cells[0].width && cells[1].width < cells[2].width);
+		for (i, cell) in cells.iter().enumerate() {
+			assert!(cell.width >= labels[i] + 12.);
+			let mut drag = SegmentDrag::new(cell.center(), i);
+			for (j, target) in cells.iter().enumerate() {
+				drag.place(target.center(), &cells);
+				assert_eq!(drag.value.round() as usize, j);
+				let mark = segment_at(&cells, drag.value);
+				assert!((mark.center() - target.center()).abs() < 0.001);
+				assert!((mark.width - target.width).abs() < 0.001);
+			}
+		}
 	}
 }
