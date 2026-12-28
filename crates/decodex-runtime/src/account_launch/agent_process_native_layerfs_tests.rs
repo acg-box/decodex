@@ -510,19 +510,21 @@ async fn write_pair(
 	session: &mut NativeSession,
 	args: &Value,
 ) -> Vec<Value> {
-	let start =
-		agent.start_drafts(actor, args, "generation".into(), "fixture".into()).await.unwrap();
+	let start = agent
+		.start_drafts(actor, args, "generation".into(), "fixture".into())
+		.await
+		.expect("launch assigned writers");
 	let outcome = time::timeout(Duration::from_secs(35), async {
 		let mut statuses = vec![];
 		for mut reply in start {
 			loop {
 				tokio::select! {
 					result = &mut reply => {
-						statuses.push(result.unwrap());
+						statuses.push(result.expect("receive draft status"));
 						break;
 					}
 					event = session.events.recv() => {
-						if let ServerEvent::Notification { method, params } = event.unwrap()
+						if let ServerEvent::Notification { method, params } = event.expect("receive native event")
 							&& params["threadId"] != serde_json::json!(actor.codex_thread_id) {
 							agent.observe_draft(&method, &params).await;
 						}
@@ -533,7 +535,7 @@ async fn write_pair(
 		statuses
 	})
 	.await
-	.unwrap();
+	.expect("both independent writers should complete");
 	assert!(outcome.iter().all(|row| row["state"] == "ready"), "{outcome:?}");
 	outcome
 }
