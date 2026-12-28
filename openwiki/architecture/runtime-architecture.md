@@ -5,7 +5,7 @@ description: "Service ownership, fixed Codex components, shared acquisition and 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T11:44:16.030Z
+    at: 2026-12-28T12:16:13.022Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -105,8 +105,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_code_mode_tests.rs
   - id: openwiki-source-4a57fba4bea69171318c6323
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
-  - id: openwiki-source-f73a01ae43d41991f32d2165
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs
   - id: openwiki-source-8deed3df92ee012fa13bfea8
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_permission_tests.rs
   - id: openwiki-source-ddbcad5474bc4311e2556223
@@ -175,6 +173,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/work.rs
   - id: openwiki-source-32cd07f06775cbc479b346bd
     resource: repo://crates/decodex-runtime/src/agent/work/layerfs.rs
+  - id: openwiki-source-b9f76645f95a6118b377881e
+    resource: repo://crates/decodex-runtime/src/agent/work/layerfs/writer.rs
   - id: openwiki-source-eefcc1937d138170352d73d0
     resource: repo://crates/decodex-runtime/src/agent/workspace.rs
   - id: openwiki-source-3c62f617dc1d15daed2c93e4
@@ -237,7 +237,7 @@ sources:
     resource: repo://scripts/macos/test_decodex_app_stage.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
+generated: { by: "codex", at: "2026-12-28T12:16:13.022Z" }
 ---
 
 # Runtime Architecture
@@ -287,7 +287,7 @@ The accepted [Assistant lifecycle design](../decisions/assistant-lifecycle.md) k
 
 Project and Work are durable business records. A persistent Agent owns one current native conversation and can own several Works. Assistant and Project Lead select responsibilities of existing Agents. `work_read` and `work_manage` expose scoped evidence and atomic decisions. They do not create an execution engine. Native helpers use native spawn, messages, waits and continuation. Independent Agents exchange scoped Collaboration Requests through the existing inbox.
 
-The service checks the selected file in the native conversation folder, pins it in [LayerFS](../decisions/layerfs-workspaces.md) and verifies its digest again from the recorded Commit for assessment. Native threads still use their own conversation directories. An opt-in integration test exercises independent writer mounts.
+The service checks the selected file in the native conversation folder, pins it in [LayerFS](../decisions/layerfs-workspaces.md) and verifies its digest again from the recorded Commit for assessment. Each independent file writer uses a separate LayerFS mount and a temporary native thread on the existing account connection. Ordinary chats keep their own directories. On restart, the service checks the recorded process and mount before it saves interrupted edits.
 
 The desktop requests `GetWorkMap` for the right sidebar, task map and plan review. When the bell needs task labels, it uses an open global page or requests the first page. The service reads a page and its active links in one SQLite transaction. It applies the user's choice of all Work, a project, an owner or a saved plan before pagination. A page contains up to 100 headers and 200 links. Both endpoints must be on that page. The `more_links` flag tells the client when the view omits a link. The client checks the scope, page and link identities before display.
 
