@@ -79,6 +79,15 @@ fn fade() -> Option<SharedString> {
 #[derive(Default, Clone, Copy)]
 struct DialogOpened;
 
+pub(crate) fn dismiss_on_window_blur(close: impl Fn() + 'static) {
+	use nsh_core::element::desktop;
+	desktop::current_window().on_focus_change(move |focused| {
+		if !focused && !desktop::window_state().is_some_and(|s| s.visible && s.focused) {
+			close();
+		}
+	});
+}
+
 pub(crate) fn opening_dialog() {
 	global::<DialogOpened>().set(DialogOpened);
 	crate::islands::dismiss();

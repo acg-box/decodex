@@ -51,12 +51,8 @@ pub(super) fn browser(client: Client, selection: Selection) -> AnyElement {
 		let before = initial.with(|s| s.get_or_insert_with(|| present.clone()).clone());
 		let close = move || selection.set(None);
 		if matches!(choice, Browser::Preview(..) | Browser::List(..) | Browser::SearchTitles(_)) {
-			nsh_core::element::desktop::current_window().on_focus_change(move |focused| {
-				if !focused
-					&& !client.browser.adoption_sheet.get_untracked()
-					&& !nsh_core::element::desktop::window_state()
-						.is_some_and(|s| s.visible && s.focused)
-				{
+			crate::overlay::dismiss_on_window_blur(move || {
+				if !client.browser.adoption_sheet.get_untracked() {
 					close();
 				}
 			});

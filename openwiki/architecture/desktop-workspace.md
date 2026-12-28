@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T10:03:42.430Z
+    at: 2026-12-28T18:05:57.263Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -71,6 +71,8 @@ sources:
     resource: repo://apps/decodex-client/src/settings/general.rs
   - id: openwiki-source-ca3614b6b603cc3c5850241e
     resource: repo://apps/decodex-client/src/sidebar.rs
+  - id: openwiki-source-abcfa996db5a60002b69a90e
+    resource: repo://apps/decodex-client/src/sidebar/actions.rs
   - id: openwiki-source-05eb595a839994bf42b19d37
     resource: repo://apps/decodex-client/src/sidebar/model.rs
   - id: openwiki-source-917798e768ff58f17ff9484f
@@ -195,7 +197,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-generated: { by: "codex", at: "2026-12-28T10:03:42.430Z" }
+generated: { by: "codex", at: "2026-12-28T18:05:57.263Z" }
 ---
 
 # Desktop workspace and native glass
@@ -210,11 +212,13 @@ Two chats can have the same title. To help you select the correct one, the sideb
 
 To give the current agent responsibility for an existing Codex chat, select **Conversation settings → Assign a Codex chat to this agent…**. The action appears only for eligible agents. For a read-only reference, select **+ → Reference chat…** in the draft.
 
-Use Command-K to search titles and commands. Select **Search chat messages** to look for words in the saved messages of available chats. Typing a query keeps the search local until you select that action. Message search covers available saved conversations in Chats and Projects. Search the archive separately. The client checks up to 24 conversations at a time with at most four native reads in flight. It shows one match per chat. Open the match to read it in context. Search older chats or retry incomplete reads as needed.
+Use Command-K to search titles and commands. Select **Search chat messages** to look for words in the saved messages of available chats. Typing a query keeps the search local until you select that action. Message search covers available saved conversations in Chats and Projects. Search the archive separately. The client checks up to 24 conversations at a time with at most four native reads in flight. It shows one match per chat. Codex returns matches in time order. The preview and the opening position use the last matching message in the first page. This favors revisions without reading every page of every chat. Search older chats or retry incomplete reads as needed.
 
 Press Command-B to open the right sidebar. In a chat, **Overview** shows work that needs your attention, agent activity, cited files and a **Chat outline** when available. Select a file to inspect its actions. The reader opens the file only when you request it. Select an outline entry to jump to that exchange. The highlighted question determines which reply you can quote or save. The arrows change the outline page without moving the conversation.
 
 Open the **Overview** title menu for **All tasks**, **Task map** or **Project tasks** when you have a project. You can also use **View → All tasks** or Command-K. Select a task in the list to inspect it in the open sidebar. If the sidebar is closed, the same action opens the full record. A preview lets you check a result without leaving chat. Open the record for its full evidence or history. If only one comparison is due, its form opens directly. Select **Show original evidence** to check the earlier finding.
+
+In Assistant and a new chat outside a project, **Chat activity** includes up to three recent unread chats after the active items. Open a chat directly from the row. The client uses the existing Codex read state and keeps questions in **Needs you**. An unread message alone does not establish a successful delivery. In the expanded chat list, **Reply** or **Review** replaces the time when input is pending.
 
 In Assistant, the overview covers the local user’s tasks. In a project, it follows the project. A child conversation uses its manager or parent to find the scope. Other chats use their owner. Changing the project filter in the task list resets the selection and page. The user’s global view grants no extra access to the Assistant.
 

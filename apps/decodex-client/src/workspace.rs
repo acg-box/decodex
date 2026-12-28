@@ -231,6 +231,12 @@ pub(crate) fn dialog(
 		on_key("escape", move |_| close());
 	}
 
+	let surface = if matches!(size, Dialog::Search(_)) {
+		overlay::dismiss_on_window_blur(close);
+		Overlay::Panel
+	} else {
+		Overlay::Dialog
+	};
 	let width = match size {
 		Dialog::Search(_) => 560.,
 		Dialog::Form | Dialog::Notice => 544.,
@@ -274,14 +280,14 @@ pub(crate) fn dialog(
 						.on_press(close),
 				)
 				.child(
-					Overlay::Dialog
+					surface
 						.view()
 						.w(move || px((nsh_core::element::window().width.0 - 48.).min(width)))
 						.h(move || px(search.map_or_else(available, |h| available().min(h.get()))))
 						.child(
 							view()
 								.size_full()
-								.rounded(px(Overlay::Dialog.radius()))
+								.rounded(px(surface.radius()))
 								.overflow_hidden()
 								.child(content),
 						),

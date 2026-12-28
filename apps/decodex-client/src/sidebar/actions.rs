@@ -242,17 +242,19 @@ impl Sidebar {
 		)
 	}
 
-	fn timestamp(
+	fn row_detail(
 		self,
-		timestamp: i64,
+		chat: &Chat,
 		draft: nsh_core::prelude::Memo<bool>,
 		motion: RowActions,
 	) -> View {
+		let timestamp = chat.updated;
+		let request = chat.request_label();
 		view()
 			.absolute()
 			.top_0()
 			.right(px(5.))
-			.w(|| px(settings::control_size(34.)))
+			.w(|| px(settings::control_size(39.)))
 			.h(|| px(settings::control_size(28.)))
 			.flex_row()
 			.items_center()
@@ -260,7 +262,9 @@ impl Sidebar {
 			.opacity(move || 0.85_f32 * (1. - motion.progress.get()))
 			.child(
 				text(move || {
-					if draft.get() {
+					if let Some(action) = request {
+						action.into()
+					} else if draft.get() {
 						"Draft".into()
 					} else {
 						model::relative_time(timestamp, self.clock.get())
@@ -268,7 +272,15 @@ impl Sidebar {
 				})
 				.font_family(settings::font_family)
 				.tabular_nums()
-				.text_color(move || rgb(if draft.get() { settings::accent() } else { muted() }))
+				.text_color(move || {
+					rgb(if request.is_some() {
+						settings::palette().status_warning
+					} else if draft.get() {
+						settings::accent()
+					} else {
+						muted()
+					})
+				})
 				.text_size(px(10.5))
 				.number_of_lines(1)
 				.line_height(px(14.)),
@@ -335,7 +347,7 @@ impl Sidebar {
 
 		let motion = RowActions::new(self.client.compact);
 		let (count, buttons) = self.chat_actions(&chat);
-		let time = self.timestamp(chat.updated, draft, motion);
+		let detail = self.row_detail(&chat, draft, motion);
 		let base = if chat.thread.is_some() { 44. } else { 0. };
 		let action_space = 4. + 24. * f32::from(count);
 		let line = view()
@@ -369,7 +381,7 @@ impl Sidebar {
 						.opacity(move || reveal.get()),
 				)
 			})
-			.when(chat.thread.is_some(), |v| v.child(time))
+			.when(chat.thread.is_some(), |v| v.child(detail))
 			.when(count > 0, |v| {
 				v.child(
 					motion

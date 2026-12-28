@@ -18,7 +18,7 @@ use crate::{
 
 // The bottom result and the glass share a corner center, even with a single match.
 const RESULT_INSET: f32 = 8.;
-const RESULT_RADIUS: f32 = Overlay::Dialog.radius() - RESULT_INSET;
+const RESULT_RADIUS: f32 = Overlay::Panel.radius() - RESULT_INSET;
 const RESULT_HEIGHT: f32 = 36.;
 const HEADING_HEIGHT: f32 = 26.;
 const _: () = assert!(RESULT_RADIUS > 0. && RESULT_RADIUS <= 18.);
@@ -200,11 +200,10 @@ fn quick_search(close: impl Fn() + Copy + 'static) -> CommandElement {
 		.placeholder("Search chats and commands…")
 		.search_accessibility_label("Search chats and commands")
 		.search_bar_class(format!(
-			"flex-row items-center pl-[18px] pr-[12px] gap-[12px] h-[52px] border-b border-[#{:08x}]",
+			"flex-row items-center px-[18px] gap-[12px] h-[52px] border-b border-[#{:08x}]",
 			settings::tint()
 		))
 		.search_prefix(icon("activity-search", 18., muted))
-		.search_suffix(actions::button("Close search (Esc)", "close", muted(), close))
 		.search_class(format!(
 			"text-[#{:06x}] placeholder:text-[#{:06x}] text-[15px] h-[38px] flex-1",
 			ink(),

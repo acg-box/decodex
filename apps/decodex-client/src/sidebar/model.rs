@@ -146,6 +146,15 @@ impl Chat {
 		}
 	}
 
+	// Reuse the time slot. The whole row opens the original form.
+	pub fn request_label(&self) -> Option<&'static str> {
+		match self.status {
+			"Answer requested" | "Answer needed" => Some("Reply"),
+			"Permission needed" | "Request pending" | "Needs you" => Some("Review"),
+			_ => None,
+		}
+	}
+
 	pub fn sort(chats: &mut [Self], alphabetical: bool) {
 		chats.sort_by_cached_key(|chat| {
 			let age = std::cmp::Reverse(chat.updated);
@@ -185,6 +194,13 @@ pub(super) fn conversations(s: &AgentSnapshotDto) -> Vec<Chat> {
 			Some(row)
 		})
 		.collect()
+}
+
+pub(crate) fn unread_chats(s: &AgentSnapshotDto) -> impl Iterator<Item = (String, String)> {
+	let mut rows = conversations(s);
+	rows.retain(|chat| chat.idle && chat.indicator() == "Unread");
+	Chat::sort(&mut rows, false);
+	rows.into_iter().map(|chat| (chat.id, chat.title))
 }
 
 pub(super) fn can_register(
@@ -357,6 +373,24 @@ pub(super) mod tests {
 		assert_eq!(results(&s), ["New chat"]);
 		s.conversation_titles.insert("thread-venue".into(), "New Agent".into());
 		assert_eq!(results(&s), ["New Agent"]);
+	}
+
+	#[test]
+	fn the_overview_separates_idle_unread_chats_from_live_work_and_questions() {
+		let mut s = fixture();
+		s.runtime_source = Some(decodex_protocol::EntityId::new("runtime").unwrap());
+		for w in &s.work_items {
+			s.unread_threads.insert(w.codex_thread_id.clone().unwrap(), "revision".into());
+		}
+		s.work_items[2].dispatch_state = Dispatch::Running;
+		assert_eq!(super::unread_chats(&s).map(|(id, _)| id).collect::<Vec<_>>(), ["note"]);
+		s.pending_questions.insert(
+			"note".into(),
+			decodex_protocol::AgentQuestionTargetDto { id: "q".into(), arrived_live: true },
+		);
+		let chat = Chat::saved(&s, &s.work_items[4], None);
+		assert_eq!(chat.request_label(), Some("Reply"));
+		assert!(super::unread_chats(&s).next().is_none());
 	}
 
 	#[test]

@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T14:52:26.945Z
+    at: 2026-12-28T18:05:57.263Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -265,11 +265,13 @@ sources:
     resource: repo://database/src/agent/collaboration.rs
   - id: openwiki-source-86596187dc9df4e756031ef3
     resource: repo://database/src/agent/deletion.rs
+  - id: openwiki-source-97b2848624031e00319e7e3c
+    resource: repo://database/src/agent/tests/async_turn_end.rs
   - id: openwiki-source-7cbe85f6b9884923ffd5cbfa
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-28T14:52:26.945Z" }
+generated: { by: "codex", at: "2026-12-28T18:05:57.263Z" }
 ---
 
 # Conversation input, history and recovery
@@ -308,7 +310,7 @@ A saved draft belongs to its profile, project and conversation. Its contents inc
 
 If the client cannot save the draft before sending, it reports **Message not sent** in that chat and keeps the draft. If another window changed the saved drafts, copy your draft before restarting Decodex. For a storage error, also check the available disk space.
 
-While the client waits for acceptance, the message appears in the conversation. A second submission from the same editor is blocked. The accepted receipt clears only the matching input. If you have already moved to another chat, its draft stays intact. After acceptance, the message stays visible through the transition from local history to the first native page. If the service stops responding, the temporary preview expires after eight seconds. It does not send anything again.
+While the client waits for acceptance, the message appears in the conversation. A second submission from the same editor is blocked. A message can wait behind a history operation. The client allows the service to finish its acceptance check before it reports an uncertain outcome. The accepted receipt clears only the matching input. If you have already moved to another chat, its draft stays intact. After acceptance, the message stays visible through the transition from local history to the first native page. After acceptance, the temporary preview expires after eight seconds if history has not caught up. It does not send anything again.
 
 If a first send needs attention after you leave, look for **New chat (draft)** in the original project or under **Chats**. For **Not sent**, check the message and choose **Resend** if available, or **Dismiss** to clear that failed message. For **Delivery unconfirmed**, use **Check status**. Sending the text again can create a duplicate.
 
@@ -531,7 +533,7 @@ Answer a native question in the composer. Hover over an option to see **Send**. 
 
 Only your answer can mention a skill or plugin. If the question asks “Use `$prompt`?” and you answer “No”, the quoted name does not select that skill. You can still request another skill by name in your answer.
 
-For questions in another conversation, use [Needs you](../architecture/desktop-workspace.md#decisions-and-deliveries). Clearing a reminder preserves the question. A confirmed terminal turn retires its pending questions. Only current questions can be answered. Wait while the service recovers incomplete question history.
+For questions in another conversation, use [Needs you](../architecture/desktop-workspace.md#decisions-and-deliveries). Clearing a reminder preserves the question. A successful turn can end while a question still needs your reply. The question stays in its chat until you answer, skip or send a different request there. A failed or interrupted turn retires its questions. Closing or archiving the conversation also removes its open actions. Wait while the service recovers incomplete question history.
 
 For parent escalation and exact event receipts, use [Agent coordination](../architecture/chief-coordination.md#native-contributions-and-independent-collaboration).
 

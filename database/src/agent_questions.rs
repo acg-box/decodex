@@ -31,16 +31,23 @@ pub(crate) fn async_question(
 
 // History, Agent messages and the sidebar must agree about expired, answered and
 // skipped questions. This predicate runs against the current binding of q to w.
-pub(crate) const PENDING: &str = "
-    w.status<>'resolved' AND NOT EXISTS(SELECT 1 FROM agent_async_answers a WHERE a.work_id=q.work_id
+const UNANSWERED: &str = "
+    NOT EXISTS(SELECT 1 FROM agent_async_answers a WHERE a.work_id=q.work_id
         AND a.thread_id=q.thread_id AND a.question_id IN (q.question_id,q.item_id))
     AND NOT EXISTS(SELECT 1 FROM agent_async_skips s WHERE s.work_id=q.work_id
-        AND s.thread_id=q.thread_id AND s.question_id=q.question_id)
-    AND NOT EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=q.work_id
+        AND s.thread_id=q.thread_id AND s.question_id=q.question_id)";
+
+// Successful turns can still need a reply. A new prompt retires unanswered
+// questions separately, including on history reconstruction.
+const EXPIRED: &str = "EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=q.work_id
         AND e.event_kind IN ('agent_turn_completed','worker_turn_completed','capacity_retry')
         AND json_extract(e.payload,'$.terminal.threadId')=q.thread_id
         AND json_extract(e.payload,'$.terminal.turn.id')=q.turn_id
-        AND json_extract(e.payload,'$.terminal.turn.status') IN ('completed','interrupted','failed'))";
+        AND json_extract(e.payload,'$.terminal.turn.status') IN ('interrupted','failed'))";
+
+pub(crate) fn pending() -> String {
+	format!("w.status<>'resolved' AND {UNANSWERED} AND NOT {EXPIRED}")
+}
 
 pub(crate) const CURRENT: &str = "
     FROM agent_async_questions q JOIN agent_work_items w
@@ -52,10 +59,11 @@ pub(crate) const CURRENT: &str = "
 pub(crate) fn targets(
 	tx: &Transaction<'_>,
 ) -> Result<std::collections::BTreeMap<String, (String, bool)>, StoreError> {
+	let pending = pending();
 	let sql = format!("SELECT work_id,question_id,arrived_live FROM (
         SELECT q.work_id,q.question_id,q.arrived_live,
             row_number() OVER (PARTITION BY q.work_id ORDER BY q.created_at_micros,q.rowid) AS position
-        {CURRENT} AND {PENDING}
+        {CURRENT} AND {pending}
     ) WHERE position=1");
 	tx.prepare_cached(&sql)
 		.map_err(error::sqlite_error)?
@@ -285,8 +293,9 @@ impl SqliteStore {
 		work: String,
 	) -> Result<Vec<AgentAsyncQuestion>, StoreError> {
 		self.run(move |connection| {
+			let pending = pending();
 			let sql = format!("SELECT q.thread_id,q.turn_id,q.item_id,q.question_id,q.question_json,q.arrived_live
-				{CURRENT} AND q.work_id=?1 AND {PENDING} ORDER BY q.created_at_micros,q.rowid LIMIT 33");
+				{CURRENT} AND q.work_id=?1 AND {pending} ORDER BY q.created_at_micros,q.rowid LIMIT 33");
 			connection.prepare_cached(&sql).map_err(error::sqlite_error)?
 				.query_map([work], |row| async_question(row, 0))
 				.map_err(error::sqlite_error)?
@@ -301,11 +310,20 @@ impl SqliteStore {
 		work: String,
 	) -> Result<Vec<String>, StoreError> {
 		self.run(move |connection| {
-            let mut statement = connection.prepare("SELECT q.question_id FROM agent_async_questions q JOIN agent_work_items w ON w.id=q.work_id AND w.codex_thread_id=q.thread_id WHERE q.work_id=?1 AND q.arrived_live=1 AND EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=q.work_id AND e.event_kind IN ('agent_turn_completed','worker_turn_completed','capacity_retry') AND json_extract(e.payload,'$.terminal.threadId')=q.thread_id AND json_extract(e.payload,'$.terminal.turn.id')=q.turn_id AND json_extract(e.payload,'$.terminal.turn.status') IN ('completed','interrupted','failed')) AND NOT EXISTS(SELECT 1 FROM agent_async_answers a WHERE a.work_id=q.work_id AND a.thread_id=q.thread_id AND a.question_id=q.question_id) AND NOT EXISTS(SELECT 1 FROM agent_async_skips s WHERE s.work_id=q.work_id AND s.thread_id=q.thread_id AND s.question_id=q.question_id) ORDER BY q.created_at_micros,q.rowid LIMIT 1025").map_err(error::sqlite_error)?;
-            let ids = statement.query_map([work], |row| row.get(0)).map_err(error::sqlite_error)?.collect::<Result<Vec<_>,_>>().map_err(error::sqlite_error)?;
+			let sql = format!(
+				"SELECT q.question_id {CURRENT} AND q.work_id=?1 AND q.arrived_live=1
+                AND {EXPIRED} AND {UNANSWERED} ORDER BY q.created_at_micros,q.rowid LIMIT 1025"
+			);
+			let mut statement = connection.prepare(&sql).map_err(error::sqlite_error)?;
+			let ids = statement
+				.query_map([work], |row| row.get(0))
+				.map_err(error::sqlite_error)?
+				.collect::<Result<Vec<_>, _>>()
+				.map_err(error::sqlite_error)?;
 
-            Ok(ids)
-        }).await
+			Ok(ids)
+		})
+		.await
 	}
 }
 

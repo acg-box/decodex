@@ -81,9 +81,13 @@ fn preview(term: &str, snippet: &str) -> String {
 impl Read {
 	fn from_page(thread: &EntityId, term: &str, page: Option<ConversationMatches>) -> Self {
 		let Some(page) = page else { return Self::Failed };
-		match page.data.into_iter().next() {
-			Some(hit) if hit.thread_id == *thread =>
-				Self::Hit { preview: preview(term, &hit.snippet), message: Rc::new(hit) },
+		// Codex returns occurrences in chronological order. Preview and reveal the
+		// same recent edit without walking extra pages for every saved chat.
+		if page.data.iter().any(|hit| hit.thread_id != *thread) {
+			return Self::Failed;
+		}
+		match page.data.into_iter().next_back() {
+			Some(hit) => Self::Hit { preview: preview(term, &hit.snippet), message: Rc::new(hit) },
 			None if page.next_cursor.is_none() => Self::Miss,
 			_ => Self::Failed,
 		}
@@ -334,6 +338,25 @@ mod tests {
 			}],
 			next_cursor: None,
 		}
+	}
+
+	#[test]
+	fn the_preview_and_find_anchor_follow_the_last_match_in_the_native_page() {
+		let thread = EntityId::new("thread-a").unwrap();
+		let mut result = page(thread.as_str(), "Saturday invitation");
+		let mut edit = result.data[0].clone();
+		edit.item_id = WireText::new("revised").unwrap();
+		edit.snippet = "Sunday **invitation**".into();
+		result.data.push(edit.clone());
+		let Read::Hit { message, preview } =
+			Read::from_page(&thread, "invitation", Some(result.clone()))
+		else {
+			panic!("missing revision")
+		};
+		assert_eq!(preview, "Sunday invitation");
+		assert_eq!(*message, edit);
+		result.data[0].thread_id = EntityId::new("other").unwrap();
+		assert!(matches!(Read::from_page(&thread, "invitation", Some(result)), Read::Failed));
 	}
 
 	#[test]

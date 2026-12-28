@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T15:14:59.115Z
+    at: 2026-12-28T18:05:57.263Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -67,6 +67,8 @@ sources:
     resource: repo://apps/decodex-client/src/sidebar/actions.rs
   - id: openwiki-source-8e23de0b196b0ddabd529832
     resource: repo://apps/decodex-client/src/sidebar/catalog.rs
+  - id: openwiki-source-05eb595a839994bf42b19d37
+    resource: repo://apps/decodex-client/src/sidebar/model.rs
   - id: openwiki-source-316542b39c515329c420149e
     resource: repo://apps/decodex-client/src/sidebar/options.rs
   - id: openwiki-source-917798e768ff58f17ff9484f
@@ -105,7 +107,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-28T15:14:59.115Z" }
+generated: { by: "codex", at: "2026-12-28T18:05:57.263Z" }
 ---
 
 # Interface geometry and motion
@@ -172,11 +174,11 @@ Use the size and shadow for the role of the surface. The difference helps people
 
 | Surface | Examples | Corner radius | NSH shadow |
 | --- | --- | --- | --- |
-| Dialog | Search and commands, Settings, forms, document reader | 22 pt | `shadow_lg` |
-| Panel | Notifications, turn details, conversation settings, floating sidebars | 16 pt | `shadow_md` |
+| Dialog | Settings, forms, document reader | 22 pt | `shadow_lg` |
+| Panel | Search and commands, Reference chat, Notifications, turn details, conversation settings, floating sidebars | 16 pt | `shadow_md` |
 | Menu or preview | Sort and model menus, lists of choices, graph and history previews, hints | 12 pt | `shadow_sm` |
 
-In **Search and commands**, use the same 8 pt inset on the sides and at the bottom. Subtract that inset from the dialog radius for a 14 pt selection radius. The bottom result and the glass dialog then share a corner center, even for a single match. Let NSH handle scrolling and keyboard focus.
+Use the panel size for **Search and commands** and **Reference chat**. The command list has an 8 pt inset and an 8 pt selection radius. This keeps the bottom corners concentric without rounding each row into a pill. Press Escape, click outside the panel or switch windows to close it. A separate close button is unnecessary. NSH handles focus and scrolling.
 
 In **Settings** → **Appearance** → **Materials**, choose **Liquid Glass** under **Overlay material** to show **Overlay style**. **Regular** is the default. **Clear** uses the other native glass style. Both apply to dialogs, panels, menus and previews. Menu bar account cards use the panel geometry and the separate menu bar preferences. A docked sidebar and a collapsed activity indicator have no panel shadow.
 

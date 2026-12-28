@@ -182,10 +182,21 @@ pub(super) fn activity(client: Client, scope: &WorkScope, prompts: &[Prompt]) ->
 	let children = roster.as_ref().map_or(&[][..], |c| c.agents.as_slice());
 	let mut visible = tasks(snapshot, &current, scope, children);
 	visible.retain(|entry| entry.native || !prompts.iter().any(|p| p.chat == entry.id));
-	if visible.is_empty() {
+	// Use the same read state as the sidebar. A scoped inspector never pulls
+	// unrelated conversations into a project or a single chat.
+	let global = *scope == WorkScope::All;
+	let mut unread = global
+		.then(|| crate::sidebar::unread_chats(snapshot))
+		.into_iter()
+		.flatten()
+		.filter(|(id, _)| id != &current && !prompts.iter().any(|p| p.chat == *id))
+		.take(3)
+		.peekable();
+	if visible.is_empty() && unread.peek().is_none() {
 		return None;
 	}
-	let mut section = view().gap(px(2.)).child(heading("Agent activity"));
+	let mut section =
+		view().gap(px(2.)).child(heading(if global { "Chat activity" } else { "Agent activity" }));
 	for entry in visible {
 		if entry.native {
 			let Some(agent) = children.iter().find(|a| a.thread_id == entry.id).cloned() else {
@@ -197,8 +208,22 @@ pub(super) fn activity(client: Client, scope: &WorkScope, prompts: &[Prompt]) ->
 					open_child(owner.clone(), agent.clone())
 				}));
 		} else if let Some(w) = snapshot.work_items.iter().find(|w| w.id == entry.id) {
-			section = section.child(task(snapshot, w));
+			if global && w.parent_goal_id.is_none() && w.codex_thread_id.is_some() {
+				section = section.child(row(
+					&label(snapshot, w),
+					entry.status,
+					tint(entry.group),
+					move || crate::workspace::reveal_request(client, entry.id.clone()),
+				));
+			} else {
+				section = section.child(task(snapshot, w));
+			}
 		}
+	}
+	for (id, title) in unread {
+		section = section.child(row(&title, "Unread", settings::accent(), move || {
+			crate::workspace::reveal_request(client, id.clone())
+		}));
 	}
 	Some(section)
 }
