@@ -130,7 +130,9 @@ impl Draft {
 			{
 				return Err(paused());
 			}
-			files.call(&["workspace", "unmount", &handle], false).await?;
+			files.call(&["workspace", "unmount", &handle], false).await.map_err(|_| {
+				super::AgentError::Rejected("The draft version is saved, but the workspace could not be released. Close any process using the folder and check the draft again. Do not start another copy.".into())
+			})?;
 		}
 		let _ = fs::remove_dir(&self.path);
 		self.closed = true;

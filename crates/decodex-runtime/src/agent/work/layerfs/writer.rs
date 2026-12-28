@@ -281,7 +281,9 @@ impl AgentCoordinator {
 			"model":model.model,"modelProvider":model.model_provider,
 			"ephemeral":true,"cwd":path,"runtimeWorkspaceRoots":[path],"approvalPolicy":"never",
 			"permissions":"decodex-writer","disableImplicitProjectTrust":true,
-			"config":{"features.multi_agent":false,"features.multi_agent_v2":false,"permissions":{"decodex-writer":{
+			"config":{"features.multi_agent":false,"features.multi_agent_v2":false,
+				"features.plugins":false,"features.apps":false,"web_search":"disabled",
+				"permissions":{"decodex-writer":{
 				"filesystem":{":minimal":"read",":workspace_roots":"write"},
 				"network":{"enabled":false}
 			}}}
@@ -295,7 +297,28 @@ impl AgentCoordinator {
 		request: &Request,
 	) -> Result<()> {
 		draft.mount(files).await?;
-		let params = self.writer_params(&draft.caller, &draft.path)?;
+		let mut params = self.writer_params(&draft.caller, &draft.path)?;
+		// A stdio server inherits the writer's cwd and can hold the mount long
+		// after unsubscribe. Limit the ephemeral thread, never the user's config.
+		let settings = self
+			.client
+			.request(
+				"config/read",
+				json!({
+					"cwd":draft.path,"includeLayers":false,"excludeOrigins":true
+				}),
+			)
+			.await?;
+		let config = settings["config"].as_object().ok_or_else(paused)?;
+		for section in ["mcp_servers", "plugins"] {
+			if let Some(entries) = config.get(section).and_then(Value::as_object) {
+				for key in entries.keys() {
+					params["config"][section][key] = json!({"enabled":false});
+				}
+			}
+		}
+		params["config"]["plugins"]["_default"] = json!({"enabled":false});
+		drop(settings);
 		let reply = self.client.thread_start(params).await?;
 		let thread = agent::exact(&reply, "/thread/id")?;
 		if thread == draft.caller
@@ -528,6 +551,7 @@ impl AgentCoordinator {
 			{
 				draft.verify(&files).await.map(|()| draft.status())
 			} else if draft.closed
+				|| draft.completed
 				|| self.store.draft_process(draft.generation.clone()).await?.is_some_and(
 					|process| {
 						process.state == ProcessGenerationState::Dead

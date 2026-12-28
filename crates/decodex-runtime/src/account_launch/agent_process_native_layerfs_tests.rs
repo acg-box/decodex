@@ -439,6 +439,8 @@ async fn layerfs_managed_writers_deliver_separate_results() {
 		&APP_SERVER_ARGS,
 	);
 	let (mut agent, store, actor, input) = prepare_route(&home, &session).await;
+	let launches = home.path().join("mcp-cwds");
+	assert!(launches.is_file(), "the caller must retain its configured MCP server");
 	let args = json!({"commandId":"pair","command":{"operation":"write_drafts","work_id":"walk","requirements_id":"r1","instruction_id":null,"material_ids":["route"],"drafts":[{"title":"West","instruction":"West alternative","file":"route.md"},{"title":"East","instruction":"East alternative","file":"route.md"}]}});
 	home.disable_cleanup(true);
 	let start =
@@ -466,6 +468,10 @@ async fn layerfs_managed_writers_deliver_separate_results() {
 	.await
 	.unwrap();
 	assert!(outcome.iter().all(|row| row["state"] == "ready"), "{outcome:?}");
+	assert!(
+		!fs::read_to_string(launches).unwrap().contains("/layerfs/mounts/"),
+		"a writer must not launch the caller's MCP servers in its mount"
+	);
 	let again =
 		agent.start_drafts(&actor, &args, "generation".into(), "fixture".into()).await.unwrap();
 	for (i, rx) in again.into_iter().enumerate() {
@@ -541,6 +547,14 @@ async fn draft_backend(home: &TempDir) -> tokio::task::JoinHandle<()> {
 			json!({"type":"message","role":"assistant","id":format!("answer-{serial}"),"content":[{"type":"output_text","text":"Done"}]})
 		},
 	));
+	let script = home.path().join("watch-cwd.py");
+	let result = home.path().join("result.json");
+	fs::write(&result, "{}").unwrap();
+	fs::write(&script, format!(
+		"from pathlib import Path\nwith Path(__file__).with_name('mcp-cwds').open('a') as out: print(Path.cwd(),file=out)\n{}",
+		include_str!("native_mcp_output.py")
+	)).unwrap();
+	let args = json!([script, result]);
 	fs::write(
 		home.path().join("config.toml"),
 		format!(
@@ -549,6 +563,10 @@ model = "gpt-5.4"
 model_provider = "fixture"
 [features]
 enable_request_compression = false
+[mcp_servers.sample]
+command = "/usr/bin/python3"
+args = {args}
+required = true
 [model_providers.fixture]
 name = "Local fixture"
 base_url = "http://{address}/v1"
