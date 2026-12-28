@@ -1,5 +1,5 @@
 //! Start a conversation in Chats or a project. A chosen folder overrides either default.
-use std::{collections::hash_map::RandomState, hash::BuildHasher, path::Path, sync::LazyLock};
+use std::path::Path;
 
 use decodex_protocol::{
 	AgentActionDto, AgentDispatchStateDto, AgentHistoryResult, ConversationWorkingDirectory,
@@ -15,20 +15,6 @@ use nsh_core::{
 };
 
 use super::{Client, Menu, button, hint, icon, ink, muted, popup, row, separator};
-
-// Use a single attributed quote throughout the session, including offline launches.
-static QUOTE: LazyLock<String> = LazyLock::new(|| {
-	#[derive(serde::Deserialize)]
-	struct Quote {
-		q: String,
-		a: String,
-	}
-	let quotes: Vec<Quote> =
-		serde_json::from_str(include_str!("../../../../assets/quotes/zenquotes-curated.json"))
-			.expect("checked-in quote collection");
-	let quote = &quotes[RandomState::new().hash_one(0u8) as usize % quotes.len()];
-	format!("{} — {}", quote.q, quote.a)
-});
 
 pub(super) fn idle_unbound(snapshot: &decodex_protocol::AgentSnapshotDto, id: &str) -> bool {
 	!snapshot.archived_work_ids.contains(id)
@@ -75,17 +61,6 @@ fn verified_empty(history: Option<&AgentHistoryResult>) -> bool {
 	entries.is_empty() && live.is_empty() && questions.is_empty()
 }
 
-pub(super) fn placeholder(client: Client) -> String {
-	if client.draft.with(String::is_empty)
-		&& client.chat_alert.with(Option::is_none)
-		&& empty(client)
-	{
-		QUOTE.clone()
-	} else {
-		"Message".into()
-	}
-}
-
 pub(crate) fn welcome(client: Client) -> impl IntoElement {
 	dynamic(move || {
 		// On first launch an installation or connection failure has no chat to return to.
@@ -128,8 +103,9 @@ fn start(client: Client) -> impl IntoElement {
 		.flex_1()
 		.w_full()
 		.items_center()
-		.justify_center()
-		.gap(px(8.))
+		.justify_end()
+		.pb(px(12.))
+		.gap(px(6.))
 		.child(
 			text(move || {
 				let personal = client.selected.get().is_some_and(|id| {
@@ -146,14 +122,10 @@ fn start(client: Client) -> impl IntoElement {
 			.text_color(|| rgb(ink())),
 		)
 		.child(when(
-			move || client.selected.get().is_none(),
+			move || client.selected.get().is_none() && client.project.get().is_some(),
 			move || {
-				view()
-					.test_id("conversation-start-project")
-					.w(px(280.))
-					.items_center()
-					.gap(px(8.))
-					.child(popup(
+				view().test_id("conversation-start-project").w(px(280.)).items_center().child(
+					popup(
 						client,
 						Menu::Project,
 						button("Choose workspace")
@@ -171,9 +143,13 @@ fn start(client: Client) -> impl IntoElement {
 									.text_color(|| rgb(ink())),
 							)
 							.child(icon("chevron-down", 12., ink)),
-					))
-					.child(dynamic(move || folder_controls(client)))
+					),
+				)
 			},
+		))
+		.child(when(
+			move || client.selected.get().is_none() && client.composer.cwd.get().is_some(),
+			move || dynamic(move || folder_controls(client)),
 		))
 }
 
@@ -187,19 +163,10 @@ fn project_name(client: Client) -> String {
 }
 
 fn folder_controls(client: Client) -> View {
-	let custom = client.composer.cwd.get();
-	let selected = client.project.get();
-	let snapshot = client.snapshot.get();
-	let project = snapshot
-		.as_ref()
-		.and_then(|s| s.projects.iter().find(|p| selected.as_ref() == Some(&p.id)));
-	let label = match custom.as_deref() {
-		Some(path) => Path::new(path).file_name().and_then(|name| name.to_str()).unwrap_or(path),
-		None if project.is_some() => "Project folder",
-		None => "Codex chat folder",
-	};
-	let folder =
-		custom.as_deref().or_else(|| project.map(|p| p.directory.as_str())).unwrap_or(label);
+	let Some(folder) = client.composer.cwd.get() else { return view() };
+	let label = Path::new(&folder).file_name().and_then(|name| name.to_str()).unwrap_or(&folder);
+	let reset =
+		if client.project.get().is_some() { "Use project folder" } else { "Use default folder" };
 	view()
 		.flex_row()
 		.items_center()
@@ -213,7 +180,7 @@ fn folder_controls(client: Client) -> View {
 				.px(px(8.))
 				.gap(px(4.))
 				.tooltip(hint(format!("Choose working folder…\n{folder}")))
-				.on_press(move || choose_folder(client, Choice::Draft))
+				.on_press(move || choose_draft_folder(client))
 				.child(icon("navigation-folder", 13., muted))
 				.child(
 					text(label.to_owned())
@@ -222,17 +189,14 @@ fn folder_controls(client: Client) -> View {
 						.truncate(),
 				),
 		)
-		.when(custom.is_some(), |controls| {
-			let reset =
-				if project.is_some() { "Use project folder" } else { "Use Codex chat folder" };
-			controls.child(
-				button(reset)
-					.h(px(28.))
-					.px(px(6.))
-					.on_press(move || client.composer.cwd.set(None))
-					.child(text(reset).text_size(px(12.)).text_color(|| rgb(ink()))),
-			)
-		})
+		.child(super::symbol_button("close", reset, 12.).on_press(move || {
+			client.composer.cwd.set(None);
+			client.composer.focus();
+		}))
+}
+
+pub(super) fn choose_draft_folder(client: Client) {
+	choose_folder(client, Choice::Draft);
 }
 
 enum Choice {
@@ -255,6 +219,7 @@ fn choose_folder(client: Client, choice: Choice) {
 			if client.composer.active.get() != origin {
 				return;
 			}
+			super::restore_editor_focus(client);
 			let path = match result {
 				Ok(Some(path)) => path,
 				Ok(None) => return,

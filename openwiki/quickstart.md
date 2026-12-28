@@ -5,7 +5,7 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T07:29:16.868Z
+    at: 2026-12-28T08:40:18.401Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -15,6 +15,8 @@ sources:
     resource: repo://apps/decodex-client/src/client.rs
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs
+  - id: openwiki-source-44aa55887b54590ecc5f8adc
+    resource: repo://apps/decodex-client/src/composer/attachments.rs
   - id: openwiki-source-7569f1e88ffea82b376e4fbf
     resource: repo://apps/decodex-client/src/composer/welcome.rs
   - id: openwiki-source-6cd357ac4689faa2d8166501
@@ -39,6 +41,8 @@ sources:
     resource: repo://apps/decodex-client/src/sidebar.rs
   - id: openwiki-source-388832889562de53e30a3c5e
     resource: repo://apps/decodex-client/src/sidebar/search.rs
+  - id: openwiki-source-a4b7524ecc57db986532a03a
+    resource: repo://apps/decodex-client/src/sidebar/search/messages.rs
   - id: openwiki-source-802da11858733f8575cc8ecf
     resource: repo://apps/decodex-client/src/startup.rs
   - id: openwiki-source-35e85a1805673e76fe8570af
@@ -51,6 +55,8 @@ sources:
     resource: repo://apps/decodex-client/src/timeline.rs
   - id: openwiki-source-b032e47ce96e8ebdaa9da888
     resource: repo://apps/decodex-client/src/timeline/metrics.rs
+  - id: openwiki-source-6cff318b5b56d90e89d4c014
+    resource: repo://apps/decodex-client/src/timeline/rich_text.rs
   - id: openwiki-source-471604eaa6ea219a765af16a
     resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
@@ -129,18 +135,24 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
+generated: { by: "codex", at: "2026-12-28T08:40:18.401Z" }
 ---
 
 # OpenWiki quickstart
 
 Start with the [product direction](decisions/product-direction.md) and [desktop layout](architecture/desktop-workspace.md). The active macOS app is the Rust NSH client in `apps/decodex-client`. The workspace and menu bar share one process. The separate local service owns product data, credentials and Codex connections.
 
+## Start and continue a chat
+
+Press Command-N or choose **New chat**. Ask a question or attach a photo. For example, ask for a two-line museum label based on a picture of an object. To change one sentence, select it in the reply, choose **Quote** and type your request. You can switch chats before you send. Look for **Draft** when you return.
+
+Press Command-K to find a title. If you remember the words in the conversation, choose **Search chat messages**. To use the discussion in a new chat, select **+** and **Reference chat…**. After delivery the recipient can read the [selected conversation](workflows/conversations-and-recovery.md#reference-another-conversation).
+
 ## Project, Agent and Work
 
 A Project groups related work. Each Work records an outcome, requirements and evidence. An Agent can own multiple outcomes. Codex runs the conversation. Use the personal Assistant to follow the status you have shared and the decisions that need your attention.
 
-Start in any chat. For example, ask for a two-line museum label. You can keep discussing the answer there. If you need a record for later review, see [Review and reuse Work](workflows/work-review-and-reuse.md). Find the delivery through **View result** below the reply or **View** → **All tasks**.
+If you need a record of the museum label for later review, see [Review and reuse Work](workflows/work-review-and-reuse.md). Find the delivery through **View result** below the reply or **View** → **All tasks**.
 
 For several connected goals, ask for a plan in the conversation. Review a proposal before you save it or start assignments. To see required dependencies, choose **Task map** from **Overview**. For manual setup, search for **New task…** with Command-K. **Save task** keeps the goal without assigning it.
 
@@ -160,7 +172,7 @@ Inspect the target before opening a link. A Work reference can include a file pa
 
 ## Side chats
 
-A top-level source tab reads **Main** or **Assistant**. A delegated conversation names the recipient. Use Option-Command-S for a temporary side chat. Open conversation settings in the header. Use **Conversation connections** to inspect the apps, plugins and MCP servers for this chat.
+The header shows the chat title. Use Option-Command-S for a temporary side chat. The source tab then reads **Main** or **Assistant**. A delegated conversation names the recipient. Open conversation settings in the header. Use **Conversation connections** to inspect the apps, plugins and MCP servers for this chat.
 
 ## Find and reconnect
 

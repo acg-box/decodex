@@ -1,9 +1,42 @@
 //! Describe native non-text content without copying bytes, paths or signed URLs into history.
-use std::path::Path;
-
 use serde_json::Value;
 
-use decodex_protocol::{AgentTimelineAttachment, AgentTimelineAttachmentSource};
+use decodex_protocol::{
+	AgentAttachmentDto, AgentTimelineAttachment, AgentTimelineAttachmentSource,
+};
+
+pub(super) fn user_text(
+	item: &Value,
+	attachments: &mut Vec<AgentTimelineAttachment>,
+	omitted: &mut bool,
+) -> Option<String> {
+	let parts = item["content"].as_array()?;
+	if let Some((prompt, labels)) = crate::agent::selected_input::split(parts) {
+		for label in labels {
+			if attachments.len() == 16 {
+				*omitted = true;
+				break;
+			}
+			let (attachment, shortened) = make(
+				label.index,
+				label.kind,
+				&label.name,
+				AgentTimelineAttachmentSource::Reference,
+			);
+			attachments.push(attachment);
+			*omitted |= shortened;
+		}
+		attachments.sort_by_key(|part| part.index);
+		return Some(decodex_protocol::render_agent_async_question_history(prompt));
+	}
+
+	let text = parts
+		.iter()
+		.filter(|part| part["type"] == "text")
+		.map(|part| part["text"].as_str())
+		.collect::<Option<Vec<_>>>()?;
+	Some(decodex_protocol::render_agent_async_question_history(&text.join("\n")))
+}
 
 pub(super) fn project(item: &Value) -> (Vec<AgentTimelineAttachment>, bool) {
 	match item["type"].as_str() {
@@ -205,9 +238,7 @@ fn local(
 	path: Option<&str>,
 	fallback: &str,
 ) -> (AgentTimelineAttachment, bool) {
-	let label = path
-		.filter(|path| !path.is_empty())
-		.and_then(|path| Path::new(path).file_name().and_then(|name| name.to_str()));
+	let label = path.and_then(AgentAttachmentDto::display_name_for_path);
 
 	make(
 		index,

@@ -21,6 +21,11 @@ pub(super) struct Messages {
 }
 
 impl Messages {
+	// Reopening the same query from the palette must request the first page again.
+	pub(super) fn reopen(&self) -> Self {
+		Self { attempt: self.attempt.wrapping_add(1), ..Self::default() }
+	}
+
 	fn finish(&mut self, result: Option<ConversationMatches>) {
 		self.loading = false;
 		self.failed = result.is_none();
@@ -74,10 +79,14 @@ pub(super) fn observe(client: Client, state: Signal<Find>) {
 			if changed {
 				state.update(|s| s.messages = Messages { attempt: step, ..Default::default() });
 			}
-			Some((search, changed))
+			Some((search, changed, step))
 		},
-		move |(search, first), _| async move {
+		move |(search, first, step), _| async move {
 			let Some(search) = search else { return Ok::<_, ()>(()) };
+			let current = search.clone();
+			let is_current = || {
+				scope.get_untracked().as_ref() == Some(&current) && attempt.get_untracked() == step
+			};
 			let cursor = state.with_untracked(|s| s.messages.cursor.clone());
 			state.update(|s| {
 				s.messages.loading = true;
@@ -85,6 +94,9 @@ pub(super) fn observe(client: Client, state: Signal<Find>) {
 			});
 			if first {
 				timer(Duration::from_millis(180)).await;
+			}
+			if !is_current() {
+				return Ok(());
 			}
 			let result = crate::background(async move {
 				AgentClient::new(search.profile)
@@ -101,7 +113,9 @@ pub(super) fn observe(client: Client, state: Signal<Find>) {
 			.ok()
 			.and_then(Result::ok)
 			.flatten();
-			state.update(|s| s.messages.finish(result));
+			if is_current() {
+				state.update(|s| s.messages.finish(result));
+			}
 			Ok(())
 		},
 	);

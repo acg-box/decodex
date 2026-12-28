@@ -476,11 +476,14 @@ impl Scenario<'_> {
 		};
 		let Self { client, runtime, store, accounts, first, requests, .. } = *self;
 		let count = requests.load(Ordering::Acquire);
-		let (generation, owner, revision, _) = runtime.agent_usage_source().await.unwrap();
+		let (generation, owner, revision, _) = runtime
+			.agent_usage_source()
+			.await
+			.expect("active account before disabling the idle route");
 		assert_eq!(&owner, first);
 		observe(accounts, second, 0).await;
-		let command =
-			CommandIdentity::new("disable-active-route", b"disable fixture account").unwrap();
+		let command = CommandIdentity::new("disable-active-route", b"disable fixture account")
+			.expect("disable command identity");
 		let AccountCommandReceiptClaim::Owned(lease) = store
 			.reserve_account_command(
 				&command,
@@ -489,7 +492,7 @@ impl Scenario<'_> {
 				Some(revision),
 			)
 			.await
-			.unwrap()
+			.expect("reserve the account command")
 		else {
 			panic!("reserve account change")
 		};
@@ -498,7 +501,7 @@ impl Scenario<'_> {
 				Ok(serde_json::json!({"disabled":true}))
 			})
 			.await
-			.unwrap();
+			.expect("disable the idle account");
 		time::timeout(Duration::from_secs(5), await_account(runtime, second, &generation))
 			.await
 			.expect("disabling the owner must wake the actor before its next periodic check");
@@ -507,12 +510,12 @@ impl Scenario<'_> {
 			working_directory: ConversationWorkingDirectory::new(
 				recap_socket::fixture_working_directory().to_string_lossy().into_owned(),
 			)
-			.unwrap(),
+			.expect("new chat working directory"),
 			purpose: ModelCatalogPurpose::Agent,
 			account_id: None,
 		};
 		let InitialModelCatalogResult::Available { account_id, models, .. } =
-			client.initial_model_catalog(request).await.unwrap()
+			client.initial_model_catalog(request).await.expect("new chat model catalog")
 		else {
 			panic!("new draft catalog")
 		};

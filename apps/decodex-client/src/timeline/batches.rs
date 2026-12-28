@@ -229,7 +229,13 @@ mod tests {
 					if let Key::Native(t, _) = &mut edited.key {
 						t.thread = "other".into();
 					},
-				"attachment" => edited.attachments.push("chart.png".into()),
+				"attachment" =>
+					edited.attachments.push(decodex_protocol::AgentTimelineAttachment {
+						index: 0,
+						kind: "image".into(),
+						label: "chart.png".into(),
+						source: decodex_protocol::AgentTimelineAttachmentSource::Inline,
+					}),
 				_ => edited.activity.as_mut().unwrap().status = variant.into(),
 			}
 			assert!(batches(&[first.clone(), after]).is_empty(), "{variant}");

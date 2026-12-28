@@ -4709,13 +4709,19 @@ fn agent_user_message_text(value: &serde_json::Value) -> String {
 	if let Some(files) = value.pointer("/options/attachments").and_then(serde_json::Value::as_array)
 	{
 		for file in files.iter().take(16) {
-			if let Some(path) = file["path"].as_str() {
-				text.push_str("\n\nAttached: ");
-				text.push_str(path);
+			if let Ok(file) =
+				serde_json::from_value::<decodex_protocol::AgentAttachmentDto>(file.clone())
+			{
+				if !text.is_empty() {
+					text.push_str("\n\n");
+				}
+				text.push_str("Attached: ");
+				text.push_str(&file.display_name());
 			}
 		}
 	}
 
+	append_task_reference_labels(&mut text, value);
 	text
 }
 
@@ -5034,10 +5040,6 @@ fn render_agent_history(
 			text.push_str(note);
 		}
 
-		if event.event_kind == "user_message" {
-			append_task_reference_labels(&mut text, &value);
-		}
-
 		let activity_cost = if kind == "activity" { event.payload.len() } else { 0 }
 			+ serde_json::to_vec(&(
 				agent_history_receipt(&event),
@@ -5106,7 +5108,10 @@ fn append_task_reference_labels(text: &mut String, value: &serde_json::Value) {
 		return;
 	}
 
-	text.push_str("\n\nReferenced tasks: ");
+	if !text.is_empty() {
+		text.push_str("\n\n");
+	}
+	text.push_str("Referenced tasks: ");
 
 	for (index, reference) in references.iter().take(16).enumerate() {
 		if index > 0 {
@@ -6301,6 +6306,18 @@ async fn query_agent_context_references(
 #[cfg(test)]
 mod task_reference_display_tests {
 	#[test]
+	fn pending_and_failed_inputs_use_selected_names_without_private_paths_or_receipt_ids() {
+		let payload = serde_json::json!({"text":"","options":{
+			"attachments":[{"path":"/private/.decodex/attachments/12345678-1234-4321-8123-123456789abc-roadmap.png","image":true}],
+			"taskReferences":[{"workId":"hidden","threadId":"topic","title":"Summer travel"}]
+		}});
+		assert_eq!(
+			super::agent_user_message_text(&payload),
+			"Attached: roadmap.png\n\nReferenced tasks: @Summer travel"
+		);
+	}
+
+	#[test]
 	fn referenced_titles_are_literal_history_data_and_empty_options_leave_text_alone() {
 		let mut text = "Prompt".to_owned();
 
@@ -6389,7 +6406,8 @@ mod history_receipt_tests {
 
 		assert_eq!(rows[0].kind, "unsent_input");
 		assert!(rows[0].text.contains("Keep this input"));
-		assert!(rows[0].text.contains("Attached: /tmp/retained.txt"));
+		assert!(rows[0].text.contains("Attached: retained.txt"));
+		assert!(!rows[0].text.contains("/tmp/"));
 		assert!(!rows[0].text.contains("Not sent:"));
 		assert_eq!(
 			rows[0].receipt.as_ref().unwrap().unsent_reason.as_deref(),

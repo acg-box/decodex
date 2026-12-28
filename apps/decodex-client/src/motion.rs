@@ -45,13 +45,25 @@ pub(crate) fn disclosure(
 	clip(visible, when(mounted, body)).element_ref(&region)
 }
 
+// Keep the reveal mask only while it conceals content. Once a row settles,
+// a button attached to selected text may extend above the row's first line.
+pub(crate) fn reveal_mask(moving: impl Fn() -> bool + 'static) -> View {
+	let clipped = computed(moving);
+	view().state_inline_style(move || {
+		if clipped.get() {
+			nsh_core::element::StyleRefinement::default().overflow_hidden().into()
+		} else {
+			Default::default()
+		}
+	})
+}
+
 pub(crate) fn clip(fraction: impl Fn() -> f32 + Copy + 'static, body: impl IntoElement) -> View {
 	let natural = signal(0_f32);
-	view()
+	reveal_mask(move || fraction() < 1.)
 		.w_full()
 		.min_w_0()
 		.flex_none()
-		.overflow_hidden()
 		.h(move || if fraction() >= 1. { auto() } else { px(natural.get() * fraction()).into() })
 		.opacity(fraction)
 		.child(

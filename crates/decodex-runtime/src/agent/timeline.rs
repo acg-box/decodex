@@ -56,7 +56,7 @@ pub(crate) fn ordinary(row: &Value) -> Option<AgentTimelineContent> {
 	// Assigned instructions are visible context. Automatic wakeups stay in the
 	// execution details instead of adding synthetic chat messages.
 	let delegated_input = is_work_instruction(item);
-	let (attachments, omitted) = attachments::project(item);
+	let (mut attachments, mut omitted) = attachments::project(item);
 	let source = match kind.as_str() {
 		"agentMessage" => agent_message_history::assistant_text(item)?.to_owned(),
 		"plan" => item["text"].as_str()?.to_owned(),
@@ -70,18 +70,7 @@ pub(crate) fn ordinary(row: &Value) -> Option<AgentTimelineContent> {
 			tool_output::parts(item)?.into_iter().skip(1).collect::<Vec<_>>().join("\n"),
 		"functionCallOutput" => board::receipt(item).or_else(|| tool_output::text(item))?,
 		"mcpToolCall" => board::receipt(item).unwrap_or_default(),
-		"userMessage" => {
-			let parts = item["content"].as_array()?;
-			let mut text = Vec::new();
-
-			for part in parts {
-				if part["type"] == "text" {
-					text.push(part["text"].as_str()?);
-				}
-			}
-
-			decodex_protocol::render_agent_async_question_history(&text.join("\n"))
-		},
+		"userMessage" => attachments::user_text(item, &mut attachments, &mut omitted)?,
 		_ => String::new(),
 	};
 	let (text, truncated) = visible_text(&source);

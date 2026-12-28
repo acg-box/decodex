@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T07:29:16.868Z
+    at: 2026-12-28T08:40:18.401Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -61,6 +61,10 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/find/context.rs
   - id: openwiki-source-33d2f0b20775e0c89d729fe0
     resource: repo://apps/decodex-client/src/timeline/math.rs
+  - id: openwiki-source-4963ceb2371b095027ccf485
+    resource: repo://apps/decodex-client/src/timeline/media.rs
+  - id: openwiki-source-18aeec8bda5b7d5c3a6c23a6
+    resource: repo://apps/decodex-client/src/timeline/media/tests.rs
   - id: openwiki-source-f3c678f0889b1a3dfe78951f
     resource: repo://apps/decodex-client/src/timeline/mermaid.rs
   - id: openwiki-source-b032e47ce96e8ebdaa9da888
@@ -139,7 +143,7 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
+generated: { by: "codex", at: "2026-12-28T08:40:18.401Z" }
 ---
 
 # Conversation presentation and motion
@@ -180,19 +184,23 @@ The cached share uses cached input divided by total input for the turn. The reas
 
 ## Loading and retained content
 
+The timeline shows file names and selected chat titles with the message. For a visible user image, the client can request a preview from the original account and thread. It limits automatic reads to four visible images of up to 512 KiB each. Select a larger image to request it within the service limit. The viewer does not download images from links.
+
 The service requests the selected work and thread. It sends the continuation cursor back when the reader asks for earlier content. The client merges overlapping pages, retires acknowledged live items and keeps local history separate from the native cursor. A pending question or unsent message retains its own actions when the page changes.
 
 When the service confirms a new native context for the same Assistant, the reader keeps the loaded native entries and their original sources. It updates the pagination cursor and clears the old live state and context totals. The reader and composer check the same thread and turn before they retire a live response or stop accepting steering input. A reused turn ID from an earlier thread cannot end the current turn. A different runtime or an unrelated thread gets a new reader.
 
 ## Find in retained history
 
-Use **Find in conversation** to step through matches. Search can combine loaded activity and native message pages. When a native page is unavailable, the result stays incomplete. Load earlier records to inspect more of the conversation.
+Use **Find in conversation** to step through matching messages. The line beside a message identifies the current result. In plain user text and formatted replies, the client marks the first matching phrase when the text view can draw it. The search uses the visible text so Markdown punctuation and emoji do not shift the mark. Search can combine loaded activity and native message pages. When a native page is unavailable, the result stays incomplete. Load earlier records to inspect more of the conversation.
 
 Use the rail at the right edge to move through the conversation. Drag it to scroll or select a tick to jump to a question. The rail highlights visible exchanges and marks the current question in the theme accent. Hover over a tick for a 320-point preview. A dense conversation uses fewer ticks. **Overview > Chat outline** still lists every loaded question across its pages. The outline adjusts its page size to the available height. You can browse earlier questions without moving the conversation. Select a question to move the reading position.
 
 **Jump to latest message** returns to the end. Expanding a command can move the latest message out of view. The reading area makes room for the button only while it is visible. Three moving dots indicate an active turn.
 
 ## Side chat tabs
+
+To ask a follow-up here, select text in a reply and choose **Quote**. This adds the passage after any notes in your draft and returns focus to the editor. The selection menu also offers **Quote in this chat** and **Ask in side chat** when available. Neither action sends the draft.
 
 The header keeps the source and its Side chats together. A closed tab can be reopened from saved branches. Asking about a selected passage opens a draft with a bounded quote. Review the text before sending. Ordinary native forks carry the reported source settings. An explicit verified provider change leaves model defaults to the target provider.
 
@@ -208,7 +216,7 @@ The reading column has an 880-point maximum and 16-point horizontal insets. Ordi
 
 The composer adapts the toolbar to the available width. The native text view keeps its measured height, marked text and selection while the clip around it changes height. Attachments open above the draft. The last line stays next to the toolbar. NSH measures the text at full width. The editor enables the native scroll bar only when the text exceeds six lines. Editor shortcuts must preserve an active composition.
 
-To check the [input geometry](design-language.md), attach a folder, an image and a file with a long name. The folder and document symbols share the same space as the image preview. Narrow the window. The file name must shorten before the remove symbol leaves the attachment. Additional rows scroll after the third row. When you remove an item, keyboard focus returns to the draft so you can continue typing.
+To check the [input geometry](design-language.md), attach a folder, an image and a file with a long name. Select the thumbnail to check the image at its original aspect ratio. Use the separate remove button to discard an attachment. Narrow the window. The file name must shorten before the remove button leaves the attachment. The attachment area can scroll after two image rows or three rows of labels. When you remove an item, keyboard focus returns to the draft so you can continue typing.
 
 ## Empty editors and saved conversations
 

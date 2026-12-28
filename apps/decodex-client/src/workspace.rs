@@ -649,6 +649,22 @@ fn work_progress(
 	)
 }
 
+fn start_space(client: Client, empty: Memo<bool>, docked: Memo<bool>) -> Signal<f32> {
+	// Share one native editor between the start screen and the conversation.
+	// A flexible spacer yields to a long draft, the Dock and the first reply.
+	extent(move || {
+		if empty.get()
+			&& !docked.get()
+			&& client.connection_error.with(Option::is_none)
+			&& client.task_reply.with(Option::is_none)
+		{
+			1.
+		} else {
+			0.
+		}
+	})
+}
+
 fn split(client: Client, section: Section, left: Memo<f32>, right: Memo<f32>) -> View {
 	let panels = global::<Panels>();
 	let docked = computed(move || dock_visible(client));
@@ -727,6 +743,7 @@ fn split(client: Client, section: Section, left: Memo<f32>, right: Memo<f32>) ->
 		panes::column_inset(nsh_core::element::window().width.0, left.get(), right.get())
 	});
 	let empty = computed(move || composer::empty(client));
+	let start_space = start_space(client, empty, docked);
 	// Clip progress as the Dock opens. Hiding it first would briefly grow the
 	// list, putting a reader near the end back into automatic end following.
 	let progress = extent(move || if docked.get() { 0. } else { 1. });
@@ -767,6 +784,7 @@ fn split(client: Client, section: Section, left: Memo<f32>, right: Memo<f32>) ->
 						.child(composer::panel(client)),
 				),
 		)
+		.child(view().h(px(0.)).flex_grow(move || start_space.get()))
 }
 
 pub(crate) fn toolbar_menu(label: &'static str, open: Signal<bool>) -> View {

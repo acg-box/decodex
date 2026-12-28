@@ -242,6 +242,39 @@ impl Sidebar {
 		)
 	}
 
+	fn timestamp(
+		self,
+		timestamp: i64,
+		draft: nsh_core::prelude::Memo<bool>,
+		motion: RowActions,
+	) -> View {
+		view()
+			.absolute()
+			.top_0()
+			.right(px(5.))
+			.w(|| px(settings::control_size(34.)))
+			.h(|| px(settings::control_size(28.)))
+			.flex_row()
+			.items_center()
+			.justify_end()
+			.opacity(move || 0.85_f32 * (1. - motion.progress.get()))
+			.child(
+				text(move || {
+					if draft.get() {
+						"Draft".into()
+					} else {
+						model::relative_time(timestamp, self.clock.get())
+					}
+				})
+				.font_family(settings::font_family)
+				.tabular_nums()
+				.text_color(move || rgb(if draft.get() { settings::accent() } else { muted() }))
+				.text_size(px(10.5))
+				.number_of_lines(1)
+				.line_height(px(14.)),
+			)
+	}
+
 	pub(super) fn chat(self, mut chat: Chat, group: Group, location: &str) -> View {
 		let selected = !chat.external && self.selected(&chat.id);
 
@@ -261,6 +294,11 @@ impl Sidebar {
 			if chat.unread { " (unread)" } else { "" },
 			chat.assignment.as_ref().map_or(String::new(), |s| format!("\n{s}"))
 		);
+		let owner = chat.id.clone();
+		let draft = nsh_core::prelude::computed(move || {
+			!selected && !preview && self.client.parked.with(|d| d.chats.contains(&owner))
+		});
+		let name = description.clone();
 		let key = if let Some(project) = &chat.project {
 			format!("navigation-project-{project}-{}", chat.id)
 		} else {
@@ -282,6 +320,7 @@ impl Sidebar {
 					});
 				}
 			})
+			.label(move || if draft.get() { format!("{name} (draft)") } else { name.clone() })
 			.test_id(&key)
 			.when(selected, |v| {
 				v.element_ref(if group == Group::Pinned {
@@ -296,26 +335,7 @@ impl Sidebar {
 
 		let motion = RowActions::new(self.client.compact);
 		let (count, buttons) = self.chat_actions(&chat);
-		let timestamp = chat.updated;
-		let time = view()
-			.absolute()
-			.top_0()
-			.right(px(5.))
-			.w(|| px(settings::control_size(34.)))
-			.h(|| px(settings::control_size(28.)))
-			.flex_row()
-			.items_center()
-			.justify_end()
-			.opacity(move || 0.85_f32 * (1. - motion.progress.get()))
-			.child(
-				text(move || model::relative_time(timestamp, self.clock.get()))
-					.font_family(settings::font_family)
-					.tabular_nums()
-					.text_color(|| rgb(muted()))
-					.text_size(px(10.5))
-					.number_of_lines(1)
-					.line_height(px(14.)),
-			);
+		let time = self.timestamp(chat.updated, draft, motion);
 		let base = if chat.thread.is_some() { 44. } else { 0. };
 		let action_space = 4. + 24. * f32::from(count);
 		let line = view()

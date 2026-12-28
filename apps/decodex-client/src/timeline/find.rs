@@ -13,6 +13,28 @@ use super::{Body, Client, Item, Key, Kind, Row};
 use crate::tabs::find;
 
 #[derive(Clone, PartialEq)]
+pub(super) struct Query {
+	pub(super) term: String,
+	pub(super) options: ConversationSearchOptions,
+}
+
+impl Query {
+	pub(super) fn selected(client: Client, highlight: Memo<bool>) -> Memo<Option<Self>> {
+		computed(move || {
+			if !highlight.get() {
+				return None;
+			}
+			let term = find::query(client);
+			(!term.is_empty()).then(|| Self { term, options: find::options(client) })
+		})
+	}
+
+	pub(super) fn range(&self, text: &str) -> Option<std::ops::Range<usize>> {
+		ConversationSearchMatcher::new(&self.term, self.options).find(text)
+	}
+}
+
+#[derive(Clone, PartialEq)]
 struct Hit {
 	index: usize,
 	process: Option<Key>,
@@ -31,7 +53,7 @@ fn matches(query: &str, options: ConversationSearchOptions, rows: &[Rc<Row>]) ->
 				.activity
 				.as_ref()
 				.is_some_and(|a| matcher.is_match(&a.label) || matcher.is_match(&a.detail))
-			|| item.attachments.iter().any(|label| matcher.is_match(label))
+			|| item.attachments.iter().any(|part| matcher.is_match(&part.label))
 	})
 }
 
@@ -109,6 +131,7 @@ impl Matches {
 pub(super) struct Selection {
 	pub key: Signal<Option<Key>>,
 	pub viewport: ElementRef,
+	pub opening: Option<usize>,
 	group: Option<ElementRef>,
 	pending: Stored<Option<u32>>,
 	list: ElementRef,
@@ -176,6 +199,10 @@ pub(super) fn selected(
 		rows.with(|rows| matches(&query, options, rows))
 	});
 	let indexed = computed(move || find::messages(client));
+	let initial = computed(move || find::initial(client).map(|hit| key(&hit)));
+	let opening = initial.get_untracked().and_then(|wanted| {
+		local.with_untracked(|hits| hits.iter().find(|hit| hit.item == wanted).map(|hit| hit.index))
+	});
 	let hits = computed(move || Matches::new(local.get(), indexed.get()));
 	// Preserve the exact selection when preceding activity arrives, even when an indexed hit
 	// now has its own row on screen. Never carry an old index into a different query.
@@ -185,14 +212,16 @@ pub(super) fn selected(
 		let keys = hits.with(Matches::keys);
 		let count = keys.len();
 		let position = untracked(|| find::index(client));
-		let selected = previous.with(|old| {
-			let (before, list) = old.as_ref()?;
-			if before != &scope {
-				return None;
-			}
-			let wanted = list.get(position)?;
-			keys.iter().position(|id| id == wanted)
+		let wanted = initial.get().or_else(|| {
+			previous.with(|old| {
+				let (before, list) = old.as_ref()?;
+				if before != &scope {
+					return None;
+				}
+				list.get(position).cloned()
+			})
 		});
+		let selected = wanted.and_then(|wanted| keys.iter().position(|id| *id == wanted));
 		previous.replace(Some((scope, keys)));
 		untracked(move || find::set_count(client, count, selected));
 	});
@@ -214,7 +243,9 @@ pub(super) fn selected(
 	});
 	let pending = stored(None);
 	let key = signal(None);
+	let jump = computed(move || find::jump(client));
 	effect(move || {
+		jump.get();
 		pending.replace(None);
 		let Some(hit) = focused.get() else {
 			key.set(None);
@@ -232,28 +263,30 @@ pub(super) fn selected(
 			});
 		}
 		let index = hit.index as u32;
-		let scroll = move || {
-			target.scroll_to_index(
-				index,
-				Percentage(0.35),
-				px(0.),
-				!crate::settings::reduced_motion(),
-			)
-		};
 		if nested {
 			pending.replace(Some(index));
-			nsh_core::element::after_render(move || {
-				if pending.get().is_some() {
-					scroll();
-				}
-			});
-		} else {
-			scroll();
 		}
-		// Publish the selection after the row can claim the pending jump.
-		key.set(Some(hit.item));
+		key.set(Some(hit.item.clone()));
+		// A palette jump can predate the list's first mount. Send it once the ref
+		// is attached, after the initial scroll, unless a nested row claimed it.
+		let mounted = target.node().is_some();
+		nsh_core::element::after_render(move || {
+			if key.try_get().flatten().as_ref() == Some(&hit.item)
+				&& (!nested || pending.get() == Some(index))
+			{
+				target.scroll_to_index(
+					index,
+					Percentage(0.35),
+					px(0.),
+					mounted && !crate::settings::reduced_motion(),
+				);
+			}
+		});
 	});
-	(Selection { key, viewport: element_ref(), group: None, pending, list: target }, reader)
+	(
+		Selection { key, viewport: element_ref(), opening, group: None, pending, list: target },
+		reader,
+	)
 }
 
 #[cfg(test)]

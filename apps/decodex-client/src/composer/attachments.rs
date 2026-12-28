@@ -9,17 +9,18 @@ use std::{
 
 use decodex_protocol::{
 	AgentAttachmentDto, AgentClient, AgentSkillsPage, AgentSkillsResult, AgentSkillsTarget,
-	AgentTaskReferenceDto, ConversationWorkingDirectory, EntityId, WireText,
+	AgentSnapshotDto, AgentTaskReferenceDto, AgentWorkItemDto, ConversationWorkingDirectory,
+	EntityId, WireText,
 };
 use nsh_core::{
-	ImageData,
+	ImageData, ResizeMode,
 	access::file_url_path,
 	element::input,
 	prelude::{
 		Accessible as _, AnyElement, FileDropEvent, Input, Interactive as _, IntoElement, KeyEvent,
-		ParentElement as _, PasteEvent, Signal, Styled as _, SubmitBehavior, Text, View, blocking,
-		computed, dynamic, each, image, pixel_ratio, px, resource, rgb, rgba, run_on_main_thread,
-		scroll, signal, spawn, text, view, when,
+		ParentElement as _, PasteEvent, SharedString, Signal, Styled as _, SubmitBehavior, Text,
+		View, blocking, computed, dynamic, each, image, pixel_ratio, px, resource, rgb, rgba,
+		run_on_main_thread, scroll, signal, spawn, text, view, when,
 	},
 };
 
@@ -269,14 +270,33 @@ fn tint() -> u32 {
 	if crate::dark() { 0xffffff0a } else { 0x2619300d }
 }
 
-const CHIP_HEIGHT: f32 = CONTROL;
 const PREVIEW: f32 = 20.;
 const LABEL_SIZE: f32 = 11.5;
 const MAX_WIDTH: f32 = 220.;
-const REMOVE: f32 = 12.;
-const LEADING: f32 = (CHIP_HEIGHT - PREVIEW) / 2.;
-const TRAILING: f32 = 6.;
-const THREE_ROWS: f32 = 3. * CHIP_HEIGHT + 2. * GAP;
+const LEADING: f32 = (CONTROL - PREVIEW) / 2.;
+const THREE_ROWS: f32 = 3. * CONTROL + 2. * GAP;
+const PHOTO_SIZE: f32 = 52.;
+
+fn remove_button(client: Client, label: &str, remove: impl Fn() + Clone + 'static) -> View {
+	let remove = move || {
+		if client.pending.get().is_none() {
+			remove();
+			client.composer.focus();
+		}
+	};
+	button(format!("Remove {label}"))
+		.flex_none()
+		.w(px(20.))
+		.h(px(CONTROL))
+		.tooltip(hint(format!("Remove {label}")))
+		.on_press(remove.clone())
+		.on_key_down(move |event: &KeyEvent| {
+			if !event.repeat && event.key.as_str() == "Backspace" {
+				remove();
+			}
+		})
+		.child(crate::icon("close", 12., muted))
+}
 
 fn chip(
 	client: Client,
@@ -285,63 +305,106 @@ fn chip(
 	preview: Option<AnyElement>,
 	remove: impl Fn() + Clone + 'static,
 ) -> View {
-	let remove = move || {
-		if client.pending.get().is_none() {
-			remove();
-			// The focused button disappears. Keep typing at the draft selection.
-			client.composer.focus();
-		}
-	};
-	button(format!("Remove {label}"))
-		.gap(px(GAP))
-		.h(px(CHIP_HEIGHT))
+	view()
+		.test_id("draft-attachment")
+		.flex_row()
+		.items_center()
+		.h(px(CONTROL))
 		.flex_shrink(1.)
 		.min_w(px(0.))
 		.max_w(px(MAX_WIDTH))
 		.pl(px(if preview.is_some() { LEADING } else { 8. }))
-		.pr(px(TRAILING))
-		.tooltip(hint(detail))
-		.on_press(remove.clone())
-		.on_key_down(move |event: &KeyEvent| {
-			if !event.repeat && event.key.as_str() == "Backspace" {
-				remove();
-			}
-		})
 		.children(preview.map(|preview| {
-			view().size(px(PREVIEW)).items_center().justify_center().flex_none().child(preview)
+			view()
+				.size(px(PREVIEW))
+				.mr(px(GAP))
+				.items_center()
+				.justify_center()
+				.flex_none()
+				.child(preview)
 		}))
 		.child(
-			text(label)
-				.text_color(|| rgb(muted()))
-				.text_size(px(LABEL_SIZE))
-				.line_height(px(16.))
-				.flex_shrink(1.)
-				.min_w(px(0.))
-				.truncate(),
+			view().min_w_0().flex_shrink(1.).tooltip(hint(detail)).child(
+				text(label.clone())
+					.text_color(|| rgb(muted()))
+					.text_size(px(LABEL_SIZE))
+					.line_height(px(16.))
+					.truncate(),
+			),
 		)
-		.child(view().flex_none().child(crate::icon("close", REMOVE, muted)))
+		.child(remove_button(client, &label, remove))
 }
 
-fn file_label(file: &AgentAttachmentDto) -> String {
-	file.skill_name.as_ref().map_or_else(
-		|| {
-			Path::new(file.path.as_str())
-				.file_name()
-				.unwrap_or_default()
-				.to_string_lossy()
-				.into_owned()
-		},
-		|name| format!("Skill ({})", name.as_str()),
-	)
+fn photo(client: Client, file: AgentAttachmentDto) -> View {
+	let open = signal(None);
+	let failed = signal(false);
+	let image_path = file.path.as_str().to_owned();
+	let local = image_path.clone();
+	let label = file.display_name();
+	let name = label.clone();
+	let generation = client.composer.imports.generation;
+	view()
+		.test_id("draft-photo")
+		.relative()
+		.flex_none()
+		.w(px(PHOTO_SIZE + 10.))
+		.h(px(PHOTO_SIZE + 4.))
+		.pl(px(super::TEXT_INSET))
+		.pt(px(3.))
+		.child(
+			button(format!("Preview {label}"))
+				.size(px(PHOTO_SIZE))
+				.rounded(px(8.))
+				.border(px(1.))
+				.border_color(|| rgb(muted()).alpha(0.32))
+				.focus_visible(|style| style.border_color(rgb(super::accent())))
+				.bg(|| rgba(tint()))
+				.tooltip(hint(label.clone()))
+				.on_press(move || {
+					open.set(Some(generation.get()));
+				})
+				.child(dynamic(move || {
+					if failed.get() {
+						crate::icon("document", 18., muted)
+					} else {
+						image(local.clone())
+							.size_full()
+							.object_fit(ResizeMode::Cover)
+							.rounded(px(7.))
+							.on_error(move |_: &str| failed.set(true))
+							.into_element()
+					}
+				})),
+		)
+		.child(
+			remove_button(client, &label, move || {
+				client.composer.attachments.update(|files| files.retain(|f| f != &file));
+			})
+			.absolute()
+			.top(px(0.))
+			.right(px(0.))
+			.size(px(20.))
+			.rounded_full()
+			.bg(|| rgb(palette().canvas)),
+		)
+		.child(when(
+			move || open.get() == Some(generation.get()),
+			move || {
+				crate::timeline::image_preview(image_path.clone().into(), name.clone(), move || {
+					open.set(None);
+					client.composer.owner.run(|| super::restore_editor_focus(client));
+				})
+			},
+		))
 }
 
 fn file_chip(client: Client, file: AgentAttachmentDto) -> View {
+	if file.image {
+		return photo(client, file);
+	}
 	let path = file.path.as_str();
-	let preview = if file.image {
-		Some(image(path.to_owned()).size(px(PREVIEW)).rounded(px(4.)).into_element())
-	} else if file.skill_name.is_none() {
-		// A restored draft carries the path, but not its kind. Resolve it once
-		// per mounted path off the UI thread without changing the chip width.
+	let preview = if file.skill_name.is_none() {
+		// Keep the label width stable while a restored path resolves off the UI thread.
 		let path = PathBuf::from(path);
 		let folder = resource(
 			move || Some(path.clone()),
@@ -360,7 +423,15 @@ fn file_chip(client: Client, file: AgentAttachmentDto) -> View {
 	} else {
 		None
 	};
-	chip(client, file_label(&file), path.into(), preview, move || {
+	let label = file.display_name();
+	let detail = if file.skill_name.is_none()
+		&& Path::new(path).file_name().is_some_and(|name| name != label.as_str())
+	{
+		label.clone()
+	} else {
+		path.into()
+	};
+	chip(client, label, detail, preview, move || {
 		client.composer.attachments.update(|files| files.retain(|f| f != &file));
 	})
 }
@@ -386,20 +457,39 @@ pub(super) fn chips(client: Client) -> impl IntoElement {
 					|r| (r.work_id.clone(), r.thread_id.clone(), r.title.clone()),
 					move |item, _| {
 						let reference = item.get_untracked();
-						let label = format!("@{}", reference.title.as_str());
-						chip(client, label, reference.work_id.as_str().into(), None, move || {
-							state.references.update(|refs| refs.retain(|r| r != &reference));
-						})
+						let label = reference.display_name();
+						chip(
+							client,
+							label,
+							format!("Reference to {}", reference.title.as_str()),
+							None,
+							move || {
+								state.references.update(|refs| refs.retain(|r| r != &reference));
+							},
+						)
 					},
 				));
-			view().child(scroll().w_full().max_h(px(THREE_ROWS)).child(items)).child(
-				view()
-					.test_id("composer-attachment-divider")
-					.h(|| px(1. / pixel_ratio().max(1.)))
-					.mx(px(TEXT_INSET))
-					.my(px(GAP / 2.))
-					.bg(|| rgb(muted()).alpha(0.2)),
-			)
+			view()
+				.child(
+					crate::motion::scroll()
+						.w_full()
+						.max_h(move || {
+							px(if state.attachments.with(|items| items.iter().any(|f| f.image)) {
+								2. * (PHOTO_SIZE + GAP) + GAP
+							} else {
+								THREE_ROWS
+							})
+						})
+						.child(items),
+				)
+				.child(
+					view()
+						.test_id("composer-attachment-divider")
+						.h(|| px(1. / pixel_ratio().max(1.)))
+						.mx(px(TEXT_INSET))
+						.my(px(GAP / 2.))
+						.bg(|| rgb(muted()).alpha(0.2)),
+				)
 		},
 	)
 }
@@ -443,72 +533,149 @@ fn option(
 		.child(note(detail))
 }
 
-pub(super) fn references(client: Client) -> impl IntoElement {
-	let query = signal(String::new());
-	view()
-		.gap(px(8.))
-		.child(search("Search conversations", query))
-		.child(note("Sending shares the selected conversation’s history with this chat."))
-		.child(dynamic(move || {
-			let filter = query.get().trim().to_lowercase();
-			let snapshot = client.snapshot.get();
-			let mut options = Vec::new();
-			if let Some(snapshot) = snapshot {
-				for work in &snapshot.work_items {
-					let Some(thread) = work.codex_thread_id.as_ref() else { continue };
-					let title = snapshot
-						.conversation_titles
-						.get(thread)
-						.filter(|title| !title.trim().is_empty())
-						.unwrap_or(&work.title);
-					let title = if title.trim().is_empty() { &work.id } else { title };
-					if !title.to_lowercase().contains(&filter)
-						&& !work.id.to_lowercase().contains(&filter)
-					{
-						continue;
-					}
-					let (Ok(work_id), Ok(thread_id), Ok(title)) = (
-						EntityId::new(work.id.clone()),
-						WireText::new(thread.clone()),
-						WireText::new(title.chars().take(160).collect::<String>()),
-					) else {
-						continue;
-					};
-					let reference = AgentTaskReferenceDto { work_id, thread_id, title };
-					options.push(option(
-						reference.title.as_str().into(),
-						None,
-						work.id.clone(),
-						move || {
-							select_reference(client, &reference);
-						},
-					));
-					if options.len() == 50 {
-						break;
-					}
-				}
+fn eligible<'a>(
+	snapshot: &'a AgentSnapshotDto,
+	selected: Option<&'a str>,
+	chosen: &'a [AgentTaskReferenceDto],
+) -> impl Iterator<Item = &'a AgentWorkItemDto> {
+	// A worker cannot read another chat. A new chat gets its own manager on first send.
+	let receiver = selected.is_none_or(|id| snapshot.agents.iter().any(|a| a.id == id));
+	snapshot.work_items.iter().filter(move |work| {
+		receiver
+			&& Some(work.id.as_str()) != selected
+			&& !snapshot.archived_work_ids.contains(&work.id)
+			&& !snapshot.assistant.temporary_side_chat_ids.contains(&work.id)
+			&& work.codex_thread_id.as_deref().is_some_and(|thread| {
+				!thread.is_empty()
+					&& !chosen.iter().any(|item| {
+						item.work_id.as_str() == work.id && item.thread_id.as_str() == thread
+					})
+			})
+	})
+}
+
+pub(crate) fn can_reference(client: Client) -> bool {
+	if !super::can_add_context(client) {
+		return false;
+	}
+	let Some(snapshot) = client.snapshot.get() else { return false };
+	let selected = client.selected.get();
+	client.composer.references.with(|chosen| {
+		chosen.len() < LIMIT && eligible(&snapshot, selected.as_deref(), chosen).next().is_some()
+	})
+}
+
+fn candidates(client: Client) -> Vec<(AgentTaskReferenceDto, String)> {
+	let Some(snapshot) = client.snapshot.get() else { return Vec::new() };
+	let selected = client.selected.get();
+	let chosen = client.composer.references.get();
+	let mut rows: Vec<_> = eligible(&snapshot, selected.as_deref(), &chosen).collect();
+	rows.sort_by_key(|work| std::cmp::Reverse(work.updated_at_micros));
+	rows.into_iter()
+		.filter_map(|work| {
+			let thread = work.codex_thread_id.as_ref()?;
+			let title = snapshot
+				.conversation_titles
+				.get(thread)
+				.filter(|s| !s.trim().is_empty())
+				.unwrap_or(&work.title)
+				.trim();
+			let title = if title.is_empty() || title == work.id || title == thread {
+				"Untitled chat"
+			} else {
+				title
+			};
+			let scope = if snapshot.assistant.agent_id.as_ref() == Some(&work.id) {
+				"Assistant"
+			} else if snapshot.side_chat_sources.contains_key(&work.id) {
+				"Side chat"
+			} else {
+				let owner = work.parent_goal_id.as_ref().unwrap_or(&work.id);
+				snapshot
+					.projects
+					.iter()
+					.find(|p| p.agent_ids.contains(owner))
+					.map_or(if work.parent_goal_id.is_some() { "Task" } else { "Chats" }, |p| {
+						p.name.as_str()
+					})
+			};
+			let detail = if work.updated_at_micros > 0 {
+				format!("{scope} ({})", crate::sidebar::age(work.updated_at_micros))
+			} else {
+				scope.to_owned()
+			};
+			Some((
+				AgentTaskReferenceDto {
+					work_id: EntityId::new(work.id.clone()).ok()?,
+					thread_id: WireText::new(thread.clone()).ok()?,
+					title: WireText::new(title.chars().take(160).collect::<String>()).ok()?,
+				},
+				detail,
+			))
+		})
+		.collect()
+}
+
+pub(crate) fn references(client: Client, dismiss: impl Fn() + Copy + 'static) -> impl IntoElement {
+	// Freeze the choices while the user searches. An incoming reply must not
+	// move the target under the pointer or silently change the thread it cites.
+	let rows = nsh_core::prelude::untracked(move || candidates(client));
+	let generation = client.composer.imports.generation;
+	let draft = generation.get_untracked();
+	let height = 88. + rows.len().clamp(1, 7) as f32 * 44.;
+	let items: Vec<_> = rows
+		.iter()
+		.map(|(r, detail)| {
+			nsh_base::CommandItem::new(r.work_id.as_str().to_owned(), r.title.as_str().to_owned())
+				.keywords([detail.clone()])
+		})
+		.collect();
+	let close = move || {
+		dismiss();
+		client.composer.owner.run(|| super::restore_editor_focus(client));
+	};
+	let list = crate::sidebar::chooser("Search chats to reference", close).items(items).on_select(
+		move |id: &SharedString| {
+			if generation.get_untracked() == draft
+				&& super::can_add_context(client)
+				&& let Some((reference, _)) =
+					rows.iter().find(|(r, _)| r.work_id.as_str() == id.as_str())
+			{
+				select_reference(client, reference);
 			}
-			if options.is_empty() {
-				return note("No matching conversations.").into_element();
-			}
-			scroll().max_h(px(280.)).child(view().children(options)).into_element()
-		}))
+			close();
+		},
+	);
+	crate::workspace::dialog(
+		"Reference chat",
+		crate::workspace::Dialog::Search(computed(move || height)),
+		close,
+		view().test_id("reference-picker").size_full().p(px(8.)).child(list).child(
+			view()
+				.px(px(10.))
+				.pt(px(6.))
+				.pb(px(4.))
+				.child(note("This chat can read the selected chat after you send.")),
+		),
+	)
 }
 
 fn select_reference(client: Client, reference: &AgentTaskReferenceDto) {
 	if client.pending.get().is_some() {
 		return;
 	}
-	let mut items = client.composer.references.get();
-	if !items.iter().any(|r| r.work_id == reference.work_id && r.thread_id == reference.thread_id) {
-		if items.len() >= LIMIT {
-			client.chat_error("Select at most 16 conversations.".into());
-			return;
-		}
-		items.push(reference.clone());
-		client.composer.references.set(items);
+	let Some(snapshot) = client.snapshot.get() else { return };
+	let selected = client.selected.get();
+	let items = client.composer.references.get();
+	if items.len() < LIMIT
+		&& eligible(&snapshot, selected.as_deref(), &items).any(|work| {
+			work.id == reference.work_id.as_str()
+				&& work.codex_thread_id.as_deref() == Some(reference.thread_id.as_str())
+		}) {
+		client.composer.references.update(|items| items.push(reference.clone()));
+	} else {
+		client.chat_error("That chat is no longer available. Choose a chat again.".into());
 	}
-	client.composer.menu.set(None);
 }
 
 #[derive(Clone, PartialEq)]
@@ -610,6 +777,56 @@ fn skill_options(client: Client, source: SkillSource, page: AgentSkillsPage) -> 
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn selecting_an_earlier_chat_keeps_the_draft_and_excludes_invalid_targets() {
+		use crate::client::tests::{run, snapshot};
+		run(|client| {
+			let mut s = snapshot(&["old", "trip", "archived", "unbound", "temporary"]);
+			s.archived_work_ids.insert("archived".into());
+			s.work_items[1].updated_at_micros = 20;
+			s.work_items[3].codex_thread_id = None;
+			s.assistant.temporary_side_chat_ids.push("temporary".into());
+			s.conversation_titles.insert("thread-trip".into(), "山间路线".into());
+			s.projects.push(decodex_protocol::ProjectDto {
+				id: "p".into(),
+				name: "Travel".into(),
+				directory: "/example".into(),
+				agent_ids: vec!["trip".into()],
+				native_project_id: None,
+				lead_agent_id: None,
+			});
+			client.snapshot.set(Some(s.clone().into()));
+			client.draft.set("如果下雨呢？".into());
+			let rows = super::candidates(client);
+			assert_eq!(rows.len(), 2);
+			assert_eq!(rows[0].0.title.as_str(), "山间路线");
+			assert!(rows[0].1.starts_with("Travel ("));
+			assert_eq!(rows[1].0.title.as_str(), "Untitled chat");
+			super::select_reference(client, &rows[0].0);
+			assert_eq!(client.draft.get(), "如果下雨呢？");
+			assert!(client.pending.get().is_none());
+			assert_eq!(client.composer.references.get(), [rows[0].0.clone()]);
+			assert_eq!(super::candidates(client), rows[1..]);
+			s.work_items[0].codex_thread_id = Some("replacement".into());
+			client.snapshot.set(Some(s.into()));
+			super::select_reference(client, &rows[1].0);
+			assert_eq!(client.composer.references.get(), [rows[0].0.clone()]);
+			assert!(client.chat_alert.get().is_some());
+		});
+	}
+
+	#[test]
+	fn a_return_during_input_method_composition_does_not_send_the_draft() {
+		crate::client::tests::run(|client| {
+			client.composer.composing.set(true);
+			client.draft.set("再看一下".into());
+			super::super::submit(client, "再看一下");
+			assert!(client.pending.get().is_none());
+			assert!(client.chat_alert.get().is_none());
+			assert_eq!(client.draft.get(), "再看一下");
+		});
+	}
+
 	use std::{
 		fs, io,
 		os::unix::fs::{PermissionsExt as _, symlink},

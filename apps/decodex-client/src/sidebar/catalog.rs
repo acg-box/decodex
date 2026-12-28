@@ -31,6 +31,7 @@ pub(super) enum Browser {
 	List(Origin),
 	SearchTitles(String),
 	Project,
+	Reference,
 	Preview(Origin, String),
 	Assign(Chat),
 }
@@ -72,6 +73,7 @@ pub(super) fn browser(client: Client, selection: Selection) -> AnyElement {
 			Browser::SearchTitles(query) =>
 				listing(client, selection, Origin::Native, None, Some(query)),
 			Browser::Project => projects(client, selection, owner),
+			Browser::Reference => crate::composer::references(client, close).into_element(),
 			Browser::Preview(origin, id) => listing(client, selection, origin, Some(id), None),
 			Browser::Assign(chat) => assign(client, selection, chat),
 		})

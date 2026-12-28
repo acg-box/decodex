@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T07:29:16.868Z
+    at: 2026-12-28T08:40:18.401Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -99,7 +99,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
+generated: { by: "codex", at: "2026-12-28T08:40:18.401Z" }
 ---
 
 # Interface geometry and motion
@@ -134,19 +134,19 @@ Use the glass outline as the reference. The center of the first attachment previ
 
 Align the draft, the suggestion and the ends of the divider with the visible plus, about 13 points from the sides. Check visible text against the top and bottom edges. TextKit adds space within each line. The bearings of Chinese characters and Latin letters can differ.
 
-Keep files, folders, skills and references above the draft at every width. The header can wrap without moving items into the toolbar when usage changes. Separate the header from the draft with a one-pixel rule. Leave 4 points between items on both axes. Shorten the name before hiding the preview or remove control. Show import progress in the attachment button so it takes no extra row.
+Keep files, folders, skills and references above the draft at every width. The header can wrap without moving items into the toolbar when usage changes. Separate the header from the draft with a one-pixel rule. Leave 4 points between items on both axes. Use a 52-point thumbnail for a photo. Open a larger preview on click. Keep Remove separate from the preview. Shorten a file name before hiding either control. Show import progress in the attachment button so it takes no extra row.
 
 Use the same input surface for [requests and decisions](../workflows/approvals-and-native-ownership.md#respond-in-the-composer). Put the short reason on its own line. Put **Command** on the leading edge and the decision buttons on the trailing edge below it. The command can grow into the space between these rows. Keep long text inside its own scroll area so the user can reach the decisions at any scroll position.
 
 ## Conversation start
 
-Show the 20-point start prompt only when the selected conversation is empty. The personal Assistant asks “What’s next?” Other conversations ask “What would you like to do?” Saved history, a pending input and an incomplete read must take precedence. When a selected folder disappears, show the recovery action before allowing a send.
+Use one editor from the first question to the last reply. Center the prompt and editor in an empty chat. Let the editor move down when the conversation starts or the Dock opens. Keep the 20-point prompt above the empty chat editor. The personal Assistant asks “What’s next?” Other conversations ask “What would you like to do?” Saved history, a pending input and an incomplete read must take precedence. When a selected folder disappears, show the recovery action before allowing a send.
 
-A held first message stays under **New chat (draft)** in its original project or the Chats group. Keep the draft visible when the reader visits a different conversation.
+A held first message stays under **New chat (draft)** in its original project or the Chats group. For a saved conversation with unsent text or attachments, show **Draft** in place of the time when the reader switches away. This helps the reader find unfinished questions without creating another list.
 
 ## Navigation and attention
 
-Keep **Assistant** and **Automations** above the scrolling directory. Users start tasks in chat. Pinned, Projects and Chats expand independently. Each project can also show its conversations. Section headings must keep their focus and menu targets when new content arrives. Keep pin, archive and deletion actions with their row. A compact rail still needs a usable hit target.
+Keep **New chat**, **Assistant** and **Automations** above the scrolling directory. Users start tasks in chat. Pinned, Projects and Chats expand independently. Each project can also show its conversations. Section headings must keep their focus and menu targets when new content arrives. Keep pin, archive and deletion actions with their row. A compact rail still needs a usable hit target.
 
 Keep the Agents Dock and the right sidebar beside the activity area. Their buttons show the name and shortcut on hover and expose the expanded state to assistive technology. The **Overview** title opens the task list and map. Show **Up next** beside a task record. Keep the animated agents in the Dock when the user opens a task.
 

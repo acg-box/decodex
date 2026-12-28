@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:bb1efe125bc59bd67c60798d26d324e116431dde4ddea559edded3e0b1cd1867",
+  "pageVersion": "sha256:1fd9a482fdfeca44cdcf3a86aa7bf77925e55b887f13929edde808d7abee9f07",
   "claims": [
     {
       "id": "claim_180212e57d1d44369eb0d24fc94defa4",
@@ -110,7 +110,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:dbda3ef0ffe0747c1ea017c347ea9e88fde6a515c04be726fbc80288d2ee5064"
+          "version": "repo-file-v1:sha256:3d6f2f58006b677a4cfd6a27b03c673fef6460b627c948d80f308b4d4c45c377"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/assistant.rs",
@@ -149,15 +149,15 @@
       "statement": "A native prompt keeps priority in the composer and preserves the message draft. A task answer cannot approve a command. A late read cannot restore a resolved approval.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L1438-L1478",
+          "resource": "repo://apps/decodex-client/src/client.rs#L1461-L1501",
           "version": "repo-lines-v1:sha256:1fed71e24ddfc9867bfdda5649d14b399b4e0f4cd022069d987632759175be77:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgwMjk2YTNjMDQ3OGYxMTMxZDFjMzQ1ODI0YjA5ZDhjMTMwZDg3NmFkM2Q5Nzc2NjY4ZDIyNjE1YzkzNWIwMzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZjN2I2ODMwMWE0NTdmOGQxMmNhYmM3NDA3YWM0NmMxNjE4N2YzNDEzYzA1ZmU0MzZjOTUyY2RlMDJhNWYzNmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVlMWIwMzM5MzgzOThmMzE5Y2E1Zjk5MmZhODliMjEyOTYwYzM2YmRjMDEzZTQxNjI3MjA0NmNlOTc3OWZjZjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ2Njg3NjVjYTVmYmQ1MjJlZDJhYWRmNWZlYTc5OTc5YzRhYmZiOWQxZjk3OWUxODk4YmUzM2I5YjY5NzdkNzEifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L685-L701",
+          "resource": "repo://apps/decodex-client/src/client.rs#L708-L724",
           "version": "repo-lines-v1:sha256:f7afea469dcc875df316c52e31d5daaa3ce1f01b5e66c29a5dbc0b8ea93d6793:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2ODA2ZjE1NWM1YWMxYWUyNzIyY2EwNmYyYWM5Y2FkY2I4ODFiOTEyM2NiNjI0YTNjMTA0NzViNDQ0OWRjMmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI5ODg1OThjYzM0ZjgzZmEzNzVhZjRhNTJiMmYwMjY3ZWE4YTc4ODFhYTU2YWFjOWI5OTk0ODQzMTQxOWI4N2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAyODA3ZGVkMTIzMGUzZDhiZTc1Mzc2MjIzZGMyMDRlMzk1NTYzNWM2M2FkOTk4NzgyODllOWViYmEzY2Q4YjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI5MmU4YWUwZDdiN2YyNjJkZjM4MDBlMTdkZTg1NDliN2E0NmNiMTNiNTdmZTM4ZWUwMzZkYTE0M2M0MmQzZjUifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L1122-L1187",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L1149-L1214",
           "version": "repo-lines-v1:sha256:022358f859b529a37c93e3a1c22be38777f0f78a89403274ccf60e43d5e929ff:eyJzZWxlY3RlZExpbmVDb3VudCI6NjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3ZmM1ZGZiYmNlMTJlOGI2YzY0ZTFhNTYxYTYwNjRlN2VlMTk1Zjg3NTQwN2QxNjI1MDlmY2I5ZjhlMGQ2OGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMxNzZhNzc3YWM4NmZiYTEyZDkzNDFmMGRmMDc0NWJkNmMyZjEwNmIyZGZkYzM4NDkwZDU3MTIwZDFjNzc1OGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ1OWYzZTAxYjQ2YmZhOTliYmRlYjYzODQxYmE2ZDM4MTU2OGViMjFjMzI3NjZkMTQyZDQ5MDE0MmFiOWZhNjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdjZjhmNTE4ZTZjOGRhYTFiOTEyOTdkNjVlNTJiZDcyNTRiOWExYzNkMDViM2JmOGM0MDU5MDYyODMyMWQxNmQifQ"
         },
         {
@@ -199,6 +199,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-28T07:29:16.868Z"
+    "at": "2026-12-28T08:40:18.401Z"
   }
 }
