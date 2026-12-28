@@ -5,7 +5,7 @@ description: "The Mac client, the policy for pending actions and delivery, and h
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:41:27.124Z
+    at: 2026-12-28T07:37:15.222Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -25,6 +25,8 @@ sources:
     resource: repo://apps/decodex-client/src/islands/status/delivery.rs
   - id: openwiki-source-82eabf80f5f4afad5a926220
     resource: repo://apps/decodex-client/src/main.rs
+  - id: openwiki-source-11b45efed81072ca9b970974
+    resource: repo://apps/decodex-client/src/menu.rs
   - id: openwiki-source-66b800d93c5373e8e2dd2b23
     resource: repo://apps/decodex-client/src/requests.rs
   - id: openwiki-source-a8d72a32f3efb9415d90b4ad
@@ -43,8 +45,6 @@ sources:
     resource: repo://apps/decodex-client/src/work/keep.rs
   - id: openwiki-source-ae59ae7b7e537998187b15ec
     resource: repo://apps/decodex-client/src/work/keep/methods.rs
-  - id: openwiki-source-3e93919acac8abe29178fb48
-    resource: repo://apps/decodex-client/src/work/keep/request.rs
   - id: openwiki-source-9ae6e89df547eb5a4aad9f27
     resource: repo://apps/decodex-client/src/work/list.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
@@ -61,6 +61,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/data.rs
   - id: openwiki-source-ff8a789414eb0a20a4031ce6
     resource: repo://apps/decodex-client/src/work/relations/scene.rs
+  - id: openwiki-source-49b48f654b16080350348cbe
+    resource: repo://apps/decodex-client/src/work/reply.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-ecdf4586908bb6226955607a
@@ -73,8 +75,12 @@ sources:
     resource: repo://crates/decodex-protocol/src/client.rs
   - id: openwiki-source-f73a01ae43d41991f32d2165
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs
+  - id: openwiki-source-dbc533dc306a3f520c4241e0
+    resource: repo://crates/decodex-runtime/src/agent.rs
   - id: openwiki-source-13f64682e8d77fd2c031de39
     resource: repo://crates/decodex-runtime/src/agent/assistant.rs
+  - id: openwiki-source-d579f242643c5637afa274fa
+    resource: repo://crates/decodex-runtime/src/agent/work_manage.md
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
     resource: repo://crates/decodex-runtime/src/agent/work.rs
   - id: openwiki-source-b64b52a38baae4a78d1f841f
@@ -125,7 +131,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-28T06:41:27.124Z" }
+generated: { by: "codex", at: "2026-12-28T07:37:15.222Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -176,23 +182,23 @@ Compare frames during sidebar, panel, activity island, composer and step transit
 
 ## Where to find the next action
 
-**Start with one request.** A person can describe a result in their own words. Use that request as the test for completion unless they supply a separate check. Make the recipient and the action to start work clear. Leave project selection, methods and dependencies available without requiring a planning exercise. Reading Work or entering text must not start a model turn.
+**Start in chat.** Describe the result in an ordinary chat or to the Assistant. The user should not have to select a work mode, choose an owner or enter the same request twice. Use a task when an outcome needs a handoff, a dependency, later follow-up or acceptance. Keep explicit task setup available on demand. Before a separate execution, show who will receive the request and what will start. Reading a task or saving an answer must not start a model turn.
 
 **Return to a result.** Put the question that needs an answer or the delivered result first. Keep limitations with the result. Distinguish an unsaved suggestion from a recorded observation and keep both separate from the original assessment. Show the original request, source identifiers and administrative controls on demand. Repeated forms and activity records make it hard to see what changed. A person should be able to resume the same conversation from the result.
 
 Use the [Mac workspace](../architecture/desktop-workspace.md#information-hierarchy) to answer three different questions.
 
-- **What needs me?** Open **Work** to see requests across chats. In a conversation, press Command-B for **Overview**. Review a plan, answer a question, check a changed input or record an observation. Keep each request next to the action that resolves it. Put occasional management actions in the task menu so that the reader can focus on one decision at a time. In Work, the sidebar shows the selected task.
+- **What needs me?** Open **Notifications** or press Command-B for **Overview**. Select a question to answer it in the composer when it is available. Keep the unsent chat draft. For plans, changes and deliveries, open the relevant review. Use **View** → **All tasks** to see the full list. Keep administrative actions in the task menu.
 - **Who is involved?** Open the **Agents** Dock (Command-J) to see the animated Agents and their relationships. Inspect an Agent or return to its conversation. Saving Work does not change this shortcut.
-- **What depends on this?** Choose **Map** from the **Work** title menu. The map shows required dependencies even if one Agent owns the entire chain. References stay in the details.
+- **What depends on this?** Choose **Task map** from the **Overview** menu or **Map** from the task list title menu. The map shows required dependencies even when one Agent owns the entire chain. References stay in the details.
 
-The right sidebar and the Work map read a scoped page on demand. The Dock uses the existing conversation relationships. Opening any of these views needs no model call.
+The right sidebar and the task map read a scoped page on demand. The Dock uses the existing conversation relationships. Opening any of these views needs no model call.
 
 **Decide where to focus.** Give the user one personal Assistant for an overview of authorized work. Distinguish decisions that need the user from waits for other people or data. Identify the account and project before the user acts. Preserve each account's access rules, including for summaries. Let the user open a direct chat without involving the Assistant.
 
 **Follow the work.** Show which outcome needs which Result or decision. Explain what is waiting and what can proceed in parallel. This view must work with one Agent. Keep the Agent tree for inspecting who did what. An existing Agent can serve as Project Lead when coordination helps. Avoid a permanent role for every step.
 
-**Review before assignment.** Use **Plan a workflow…** for a workflow. Check the scope, owners and dependencies. The proposal creates no assignments. **Save only** keeps it available for later review. **Start plan** sends eligible assignments and leaves blocked outcomes waiting. Assignment does not imply execution.
+**Review before assignment.** Ask for a plan in the conversation. Choose **Review plan** to check the scope, owners and dependencies. The proposal creates no assignments. **Save only** keeps it available for later review. **Start plan** sends eligible assignments and leaves blocked outcomes waiting. Assignment does not imply execution.
 
 **Keep execution native.** Use Codex for ordinary conversations, context, permissions, recovery, temporary Subagents and supported messaging or Board tools. Use Decodex for durable Work, access to shared evidence, dependencies and user decisions. Keep simple conversations lightweight. The user need not create a project, draw a graph or select a team to ask a question.
 

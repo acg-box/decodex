@@ -5,7 +5,7 @@ title: "Approvals and native request ownership"
 description: "Complete request evidence, native child ownership, Guardian observations and explicit decisions."
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T16:37:33.739Z
+    at: 2026-12-28T07:29:16.868Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -25,6 +25,8 @@ sources:
     resource: repo://apps/decodex-client/src/settings/agents.rs
   - id: openwiki-source-213a313c7b1a4ae120f9a3fb
     resource: repo://apps/decodex-client/src/work/guardian.rs
+  - id: openwiki-source-49b48f654b16080350348cbe
+    resource: repo://apps/decodex-client/src/work/reply.rs
   - id: openwiki-source-40db4dc21bafde1429326458
     resource: repo://crates/decodex-core/src/permissions.rs
   - id: openwiki-source-5bc08ad67fcdb104dfcde7bf
@@ -47,7 +49,7 @@ sources:
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-d1279ad243eb550afec4d0e6
     resource: repo://database/src/guardian_settings.rs
-generated: { by: "codex", at: "2026-12-27T16:37:33.739Z" }
+generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
 ---
 
 # Approvals and native request ownership
@@ -62,7 +64,7 @@ Native child requests resolve through verified thread-spawn ancestry to the loca
 
 ## Respond in the composer
 
-A pending command, permission request or question uses the input area of its conversation. It keeps the user's message draft. Check the reason and open **Command** to inspect or copy the exact command. Keep the decision buttons in reach while the command scrolls. Use the decisions that Codex offers for that request.
+A pending command, permission request or question uses the input area of its conversation. It keeps the user's message draft. These native requests take priority over a task question selected from Notifications or Overview. Saving a task answer cannot approve a command. Check the reason and open **Command** to inspect or copy the exact command. Keep the decision buttons in reach while the command scrolls. Use the decisions that Codex offers for that request.
 
 A local command can start collapsed if it has one short reason and a choice to allow it once. Open the details first for terminal input, a remote environment, extra permissions, a network approval or unfamiliar decisions. An empty or multiline reason also opens the details. The reason describes the request. It does not change the command or prove that it is safe.
 

@@ -5,7 +5,7 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:41:27.124Z
+    at: 2026-12-28T07:29:16.868Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -13,6 +13,8 @@ sources:
     resource: repo://apps/decodex-client/examples/workspace.rs
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
+    resource: repo://apps/decodex-client/src/composer.rs
   - id: openwiki-source-7569f1e88ffea82b376e4fbf
     resource: repo://apps/decodex-client/src/composer/welcome.rs
   - id: openwiki-source-6cd357ac4689faa2d8166501
@@ -59,8 +61,6 @@ sources:
     resource: repo://apps/decodex-client/src/work/files.rs
   - id: openwiki-source-4901f461c0c4082c91c7cb5b
     resource: repo://apps/decodex-client/src/work/keep.rs
-  - id: openwiki-source-3e93919acac8abe29178fb48
-    resource: repo://apps/decodex-client/src/work/keep/request.rs
   - id: openwiki-source-9ae6e89df547eb5a4aad9f27
     resource: repo://apps/decodex-client/src/work/list.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
@@ -75,6 +75,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/overview/tasks.rs
   - id: openwiki-source-d3150ae619c8c781abd42785
     resource: repo://apps/decodex-client/src/work/relations/data.rs
+  - id: openwiki-source-49b48f654b16080350348cbe
+    resource: repo://apps/decodex-client/src/work/reply.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-14193a66abfb7d3230f476bf
@@ -127,7 +129,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-28T06:41:27.124Z" }
+generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
 ---
 
 # OpenWiki quickstart
@@ -138,17 +140,17 @@ Start with the [product direction](decisions/product-direction.md) and [desktop 
 
 A Project groups related work. Each Work records an outcome, requirements and evidence. An Agent can own multiple outcomes. Codex runs the conversation. Use the personal Assistant to follow the status you have shared and the decisions that need your attention.
 
-Use **Assistant** to discuss a goal. Open **Work** to answer questions across chats, check blockers or find a delivery. To start a task, select **New work** (+) and type the result you want. Check the owner and choose **Start**. If no owner is available, choose **Draft plan in chat…** and review the request before sending it. For example, ask for a two-line museum label. To set criteria or save the request for later, select **Task options…**. **Save Work** keeps the goal without starting an assignment. To return to the delivery, choose **View result** below the reply or find it in **Work**. See [Review and reuse Work](workflows/work-review-and-reuse.md).
+Start in any chat. For example, ask for a two-line museum label. You can keep discussing the answer there. If you need a record for later review, see [Review and reuse Work](workflows/work-review-and-reuse.md). Find the delivery through **View result** below the reply or **View** → **All tasks**.
 
-For several connected goals, open the **Work** title menu and choose **Draft plan in chat…**. Review the proposal in Work. Save it for later or start assignments. Select **Map** from the same menu to see required dependencies. To change a task, open its full record and choose **Task actions** (…).
+For several connected goals, ask for a plan in the conversation. Review a proposal before you save it or start assignments. To see required dependencies, choose **Task map** from **Overview**. For manual setup, search for **New task…** with Command-K. **Save task** keeps the goal without assigning it.
 
 ## Memory, collaboration and usage views
 
 Use **Settings > Components** to check the [installed Codex version](workflows/models-and-settings.md) and manage optional components. The bundled app probes the local service first and checks Codex before launching a missing service. Use **Settings > Agents** for native context preferences and **Settings > General** for the app version and update action.
 
-Find **Needs you** in the Work list. In a chat, press Command-B to open **Overview**. Use the bell to [see all pending items or turn on Quiet mode](architecture/desktop-workspace.md#decisions-and-deliveries). Clearing a reminder leaves the decision open. Inspect a waiting task to see its prerequisite. Choose **Agent messages** for requests and exchanges. Open the owning conversation to reply.
+Press Command-B for **Overview** or use the bell to [see pending items or turn on Quiet mode](architecture/desktop-workspace.md#decisions-and-deliveries). Select a question to answer it. Saving a task answer leaves your unsent chat draft intact. Clearing a reminder leaves the decision open. Inspect a waiting task to see its prerequisite. For exchanges, choose **Agent messages** from the **Overview** menu.
 
-Use **Chat outline** to return to a question. The highlighted question identifies the reply you can reuse. **Quote reply** adds the answer to your message draft. When an eligible Agent owns the thread, choose **Save as Work…** to review the answer and goal before saving. Command-K offers the same action for the selected reply.
+Use **Chat outline** to return to a question. The highlighted question identifies the reply you can reuse. **Quote reply** adds the answer to your message draft. When an eligible Agent owns the thread, choose **Save as task…** to review the answer and goal before saving. Command-K offers the same action for the selected reply.
 
 Open the [Agents Dock](architecture/desktop-workspace.md#information-hierarchy) (Command-J) to see who is involved. Inspect a connection to read the original activity and, when available, the latest reply. Turn metrics describe a reply. The menu bar shows daily account activity.
 

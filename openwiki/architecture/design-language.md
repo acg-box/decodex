@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:01:28.766Z
+    at: 2026-12-28T07:29:16.868Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -77,6 +77,8 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/metrics.rs
   - id: openwiki-source-94549f01718b469c9a72b323
     resource: repo://apps/decodex-client/src/timeline/rail.rs
+  - id: openwiki-source-86484951f673922b6bf72d8a
+    resource: repo://apps/decodex-client/src/work/overview/inspector.rs
   - id: openwiki-source-69ba46c538946493545e3d8e
     resource: repo://apps/decodex-client/src/work/relations.rs
   - id: openwiki-source-e8019af4119369e103f60e31
@@ -97,7 +99,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-28T03:45:48.081Z" }
+generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
 ---
 
 # Interface geometry and motion
@@ -144,9 +146,9 @@ A held first message stays under **New chat (draft)** in its original project or
 
 ## Navigation and attention
 
-Keep Assistant, Automations and Work above the scrolling directory. Pinned, Projects and Chats expand independently. Each project can also show its conversations. Section headings must keep their focus and menu targets when new content arrives. Keep pin, archive and deletion actions with their row. A compact rail still needs a usable hit target.
+Keep **Assistant** and **Automations** above the scrolling directory. Users start tasks in chat. Pinned, Projects and Chats expand independently. Each project can also show its conversations. Section headings must keep their focus and menu targets when new content arrives. Keep pin, archive and deletion actions with their row. A compact rail still needs a usable hit target.
 
-Keep the Agents Dock and the right sidebar beside the activity area. Their buttons show the name and shortcut on hover and expose the expanded state to assistive technology. The sidebar shows **Overview** in a conversation and **Up next** in Work. Keep the animated agents in the Dock when you open Work.
+Keep the Agents Dock and the right sidebar beside the activity area. Their buttons show the name and shortcut on hover and expose the expanded state to assistive technology. The **Overview** title opens the task list and map. Show **Up next** beside a task record. Keep the animated agents in the Dock when the user opens a task.
 
 Cross-fade the large and small status markers during zoom. Keep visible agent numbers and navigation controls readable. Check that selected names mask the connecting lines. Show only complete lines of text on a resource. When no line fits, use a marker. Hover to read the name and type. Exclude hidden project titles from hit testing and routing.
 

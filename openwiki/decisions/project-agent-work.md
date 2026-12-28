@@ -5,7 +5,7 @@ description: "Accepted architecture, shared English vocabulary, minimum Work and
 tags: ["decodex", "architecture", "agents", "contracts", "guardian"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:41:27.124Z
+    at: 2026-12-28T07:29:16.868Z
 sources:
   - id: openwiki-source-9f74f8cc21d2fa33e52b5171
     resource: repo://apps/decodex-cli/src/agent/work.rs
@@ -29,10 +29,10 @@ sources:
     resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
     resource: repo://apps/decodex-client/src/work/evidence.rs
+  - id: openwiki-source-e4a47fe3dc5e0a337002a867
+    resource: repo://apps/decodex-client/src/work/feedback.rs
   - id: openwiki-source-4901f461c0c4082c91c7cb5b
     resource: repo://apps/decodex-client/src/work/keep.rs
-  - id: openwiki-source-3e93919acac8abe29178fb48
-    resource: repo://apps/decodex-client/src/work/keep/request.rs
   - id: openwiki-source-9ae6e89df547eb5a4aad9f27
     resource: repo://apps/decodex-client/src/work/list.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
@@ -95,6 +95,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests/work_contract.rs
   - id: openwiki-source-4f59431f3f6264a65208bdcb
     resource: repo://crates/decodex-runtime/src/agent/work_delivery.rs
+  - id: openwiki-source-d579f242643c5637afa274fa
+    resource: repo://crates/decodex-runtime/src/agent/work_manage.md
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
     resource: repo://crates/decodex-runtime/src/agent/work.rs
   - id: openwiki-source-b64b52a38baae4a78d1f841f
@@ -143,7 +145,7 @@ sources:
     resource: repo://database/src/works/tests/review.rs
   - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
     resource: repo://database/src/works/tests/wakes.rs
-generated: { by: "codex", at: "2026-12-28T06:41:27.124Z" }
+generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
 ---
 
 # Project, Agent and Work contract
@@ -377,17 +379,17 @@ Ordinary chat retains its native context. [Work tools](../architecture/chief-coo
 
 A Project association is business scope. A native conversation still has one actual execution directory, Project and permission boundary. Work association does not switch them. In **Task actions**, **Put on hold** blocks new assignments, watched checks and completion. Running tasks can still return Results. Use native controls for actions, Goals and children already running. **Release hold** preserves any separate blocker.
 
-Use explicit setup in the full Work form to prepare an idle Assistant. Opening a request does not create an owner. **Start** and **Save and start** queue a new assignment. **Save Work** stores the goal without assigning it. An eligible assignment can establish the first native connection without a separate chat message. It keeps its original application authority. A scheduled check alone cannot take this path.
+Use **Set up Assistant** in **New task** to prepare an idle Assistant if needed. Opening the form does not create an owner. **Save task** stores the goal without assigning it. **Save and start** queues a new assignment. An eligible assignment can establish the first native connection without a separate chat message. It keeps its original application authority. A scheduled check alone cannot take this path.
 
 For a saved standalone goal, **Start task** assigns the existing requirements once. Only the user can authorize it. Check the owner, project, required inputs, hold state, current revision and any selected method in the write transaction. A plan keeps its own start decision. This prevents a second click or a stale page from sending an obsolete request.
 
-**Draft plan in chat…** opens an editable request. The proposal grants no assignment authority. Select **Review plan** below the reply or in Work. The user can dismiss the proposal, save it or start eligible assignments. Check the Project again before starting. Required inputs and holds still apply. A saved plan stays accessible from its original reply.
+Ask for a plan in the conversation. A proposal grants no assignment authority. Select **Review plan** below the reply or in **Overview**. The user can dismiss the proposal, save it or start eligible assignments. Check the Project again before starting. Required inputs and holds still apply. A saved plan stays accessible from its original reply.
 
 The owner can prepare an editable observation, correction or preference on an accepted Result. Only a user can record the feedback. Bind the draft to the original Work, requirements and Result. A draft does not change an assessment, schedule a review or select a method. Keep these actions with the [original reply](../architecture/conversation-presentation.md#native-answer-display).
 
 ### Find Work from a fresh session
 
-Use the Assistant to discuss a goal or draft a plan. Open Work to see which tasks need you across chats, what blocks each task and what the last delivery contained. Open a question to answer it in place. To add a dependency or change the requirements, use **Task actions** (…) in the full record. Only one of these forms is active at a time. The local list and map use the acceptance time for the completed revision when available. They never substitute the chat time. In a conversation, press Command-B to act on a request under **Overview**. Choose **Map** from the **Work** title menu to follow a required input to its consumer. References stay in the details. Only links with both endpoints on the page appear on the map. Inspect the selected goal if the map omits links. The Assistant still needs its own access to each header or item of evidence.
+Press Command-B for **Overview**. Select a pending question here or in **Notifications**. For one current question, the composer can save the answer and restore the chat draft. Multiple questions and protected input use a separate review. Use **View** → **All tasks** for the full list. To add a dependency or change the requirements, use **Task actions** (…) in the full record. Only one of these forms is active at a time. The list and map use the acceptance time for the completed revision when available. They never substitute the chat time. Choose **Map** from the list title menu to follow a required input to its consumer. References stay in the details. Only links with both endpoints on the page appear on the map. Inspect the selected goal if the map omits links. The Assistant still needs its own access to each header or item of evidence.
 
 Use the **Agents** Dock (Command-J) to inspect the participants in a conversation or Project. It keeps the same purpose when Work exists.
 

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:86aab471571e3e442713bf2a6fa8de35ad450163a911c49a6e77877db71fb9dd",
+  "pageVersion": "sha256:864243d03a450eda1048c2c1e8bf6e21726a5c2155689b966c2536074ea956af",
   "claims": [
     {
       "id": "claim_e8d1527490f540cdafcbe921403c8c3c",
@@ -343,7 +343,7 @@
       "statement": "After confirmed deletion of all owned native contexts, the database purges conversation-local content with SQLite secure_delete and a WAL checkpoint; the desktop removes saved drafts and history caches, while content-free deletion receipts preserve idempotence.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L2091-L2217",
+          "resource": "repo://apps/decodex-client/src/client.rs#L2070-L2196",
           "version": "repo-lines-v1:sha256:5d68169611a004822e58502c0aa81444a7f937f4d579389edd3a644a899e65ec:eyJzZWxlY3RlZExpbmVDb3VudCI6MTI3LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJiNjlmM2ZhYzUzZWQ5NzU0YmQ5ZDc2NjllMzE0YWYwYjMzMmEwMjk5ZjM0NGVmMDJjMjZiZGNiYWIwMWNmZDlhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJmMzViNGZkNmIxNzA0YTM3YWM0YmI0MTRjYTNmZjdmNTExMDZhYmE1ZTAxODU3ZTkzNmRiNDM5ZmUwODc2NDM1IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI4MDgyYWZjM2UxZDJmNDg2NDAwODA2YWU1ZTA0OGRkNmE2OTQ0YjhkOTAxMTgyODZlMGE4NzM5ZTI2M2IyMzQ5IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIxYWQ2NDEyYjU5ZTllYjM3MjcyMjEyNGQ2NTkxYThlZTRmM2Y1OWI5MzQyNTMyNmI3NTVkMzVhMWQ4Y2RkZGZhIn0"
         },
         {
@@ -425,12 +425,12 @@
       "statement": "The Work map uses existing Work records and active inputs in one read transaction. more_links signals omitted links. The selected Work detail remains the place to inspect those inputs.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/work/overview/flow.rs#L24-L130",
-          "version": "repo-lines-v1:sha256:2b47dd8b03f53bf0ec532e6d3ab1901f03dc35aa9466f9005d92dd24385ef4c9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA3LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI5YTU3Zjc3N2U5ODEyOTg4ODQwOWYxMGI0NzUzZGM1ODc0ZDQ3OWYzODVmMmMzZWRmYzY1ZWExOTFmOWExYTEzIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJjMTI1ODVmZjJlODVmYzgzZjYyNDlhNzhkNzZkNWNiMzdkOWMxMTFkNTEwZDcxNDUzMGM3MWQ0NTkyNWJmMmFlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIxZDM3YWI3NjM3YTM1ODFkODQ5M2YyMjFlOWJjNGE3OGFhYTMyYjkzMWY3MmZhNzZmYWIzMzFjNDE5MjA1YzM1In0"
+          "resource": "repo://apps/decodex-client/src/work/overview/flow.rs#L24-L124",
+          "version": "repo-lines-v1:sha256:5d2fd485df02b0081439b1e7e95366f956327607caca22d149785967157b7fad:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAxLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI5YTU3Zjc3N2U5ODEyOTg4ODQwOWYxMGI0NzUzZGM1ODc0ZDQ3OWYzODVmMmMzZWRmYzY1ZWExOTFmOWExYTEzIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJjMTI1ODVmZjJlODVmYzgzZjYyNDlhNzhkNzZkNWNiMzdkOWMxMTFkNTEwZDcxNDUzMGM3MWQ0NTkyNWJmMmFlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIxZDM3YWI3NjM3YTM1ODFkODQ5M2YyMjFlOWJjNGE3OGFhYTMyYjkzMWY3MmZhNzZmYWIzMzFjNDE5MjA1YzM1In0"
         },
         {
-          "resource": "repo://apps/decodex-client/src/work/overview/inspector.rs#L886-L997",
-          "version": "repo-lines-v1:sha256:53459187e3231a49db4558adc1f43b28e2e55fbfba5296b975f2dd3613860f8a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI4ZTA0MzdjYmZiY2QzNjEwZTc0YzRmZTQzMzM4OGI1Mjg3ZjFhMTIyOGI3NzFlOTIzZGRlYmExZTRmODIzYzkwIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJkZTM5YjNjOGE4Mzg5OGUxZjdkYjU2OGZhMTM5YTQ2NjAxNzcxMzczNzMzOTZkMDg4YzVkMDlhYzliMGQ2MzBkIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlYzhiOGU1OGE1YTZmODc2Y2Q3NDI1M2YyZDhmN2M4OWE0ZjU4OTVjZTAwM2Y2MzI1YTk3ZGFlMjQyODM2OWQ1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJhMTA4NGEwOGIwM2M4ZmIyOWYwZWZiOWVmZWZmMWJkNGMxYjcxYTI0ZDY5OTg1ODZmZmJhMDcxN2IyYTBlMzE4In0"
+          "resource": "repo://apps/decodex-client/src/work/overview/inspector.rs#L870-L981",
+          "version": "repo-lines-v1:sha256:c2601337981c5ce01a62779dea7b860e206c0f6e6533a78b754dd940fc330760:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI4ZTA0MzdjYmZiY2QzNjEwZTc0YzRmZTQzMzM4OGI1Mjg3ZjFhMTIyOGI3NzFlOTIzZGRlYmExZTRmODIzYzkwIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJkZTM5YjNjOGE4Mzg5OGUxZjdkYjU2OGZhMTM5YTQ2NjAxNzcxMzczNzMzOTZkMDg4YzVkMDlhYzliMGQ2MzBkIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlYzhiOGU1OGE1YTZmODc2Y2Q3NDI1M2YyZDhmN2M4OWE0ZjU4OTVjZTAwM2Y2MzI1YTk3ZGFlMjQyODM2OWQ1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJhMTA4NGEwOGIwM2M4ZmIyOWYwZWZiOWVmZWZmMWJkNGMxYjcxYTI0ZDY5OTg1ODZmZmJhMDcxN2IyYTBlMzE4In0"
         },
         {
           "resource": "repo://database/src/works/overview.rs#L36-L91",
@@ -459,6 +459,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-28T06:41:27.124Z"
+    "at": "2026-12-28T07:29:16.868Z"
   }
 }

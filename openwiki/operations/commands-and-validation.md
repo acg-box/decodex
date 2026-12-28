@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:49:11.947Z
+    at: 2026-12-28T07:29:16.868Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -23,6 +23,8 @@ sources:
     resource: repo://apps/decodex-client/src/client.rs
   - id: openwiki-source-de14c6c71c4b00022d360313
     resource: repo://apps/decodex-client/src/cloudlet.rs
+  - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
+    resource: repo://apps/decodex-client/src/composer.rs
   - id: openwiki-source-648e2b0fc142f6c5925300f0
     resource: repo://apps/decodex-client/src/composer/voice/native_voice_online_tests.rs
   - id: openwiki-source-6cd357ac4689faa2d8166501
@@ -57,6 +59,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/paint/animation.rs
   - id: openwiki-source-ff8a789414eb0a20a4031ce6
     resource: repo://apps/decodex-client/src/work/relations/scene.rs
+  - id: openwiki-source-49b48f654b16080350348cbe
+    resource: repo://apps/decodex-client/src/work/reply.rs
   - id: openwiki-source-cc99c7c7d71b23057909713c
     resource: repo://apps/decodex-client/src/workspace/benchmark.rs
   - id: openwiki-source-bc99e2ed516798ae8cac5ece
@@ -215,7 +219,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-28T06:41:27.124Z" }
+generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
 ---
 
 # Commands and validation
@@ -511,7 +515,7 @@ The original complete workspace run executed 2918 tests: 2916 passed, including 
 
 ### Check the overview and Work map
 
-Use the [Mac workspace](../architecture/desktop-workspace.md#information-hierarchy) with a disposable profile. Create one decision and two goals that require the answer. Open **Overview** (Command-B) and choose **Map** from the **Work** title menu. Supply the answer and confirm it for one goal. Check that only this goal becomes ready. Reopen the profile and verify that the other check is still outstanding. A goal with only a reference can proceed independently.
+Use the [Mac workspace](../architecture/desktop-workspace.md#information-hierarchy) with a disposable profile. Create one decision and two goals that require the answer. Press Command-B and choose **Task map** from the **Overview** menu. Supply the answer and confirm it for one goal. Check that only this goal becomes ready. Reopen the profile and verify that the other check is still outstanding. A goal with only a reference can proceed independently.
 
 The native socket test `installed_recap_public_socket_preserves_parent_and_exact_request_identity` also saves a completed answer. It compares the review list entry with the owner’s Work map and checks the Result against the exact native item. Use the [native regression runner](#attached-branch-native-regression-fixtures) with the selected runtime for this check. The socket test does not exercise the desktop controls.
 
@@ -523,17 +527,17 @@ For a method comparison, open a recorded correction on the original result. Use 
 
 In a terminal, run `cargo +stable run --locked --offline -p decodex-client --example workspace -- --attention`. Keep the service open. In another terminal, put its printed `DECODEX_CLIENT_PROFILE=...` assignment and `cargo +stable run --locked --offline -p decodex-client --bin decodex-client` on the same line. The example uses a temporary Work database and simulated conversations. The permission request cannot run a command. Quit this test client and press Control-C in the first terminal to remove the temporary profile.
 
-For feedback reuse, start the example with `--attention --methods`. In **Automations**, open the change check and follow **Open Work** to **Tide chart guide**. From **New Work** in **Field Notes**, choose the same owner and select **Use a saved method**. Inspect **Previous example**, enter a new goal and edit the criterion. Use Tab and Shift+Tab with the example open. Check that the project, owner and **Save Work** stay visible. Select **Save Work**, open the new goal and follow **Open original Work**. The new goal must have no turn. Start another draft in **Travel** and check that the Field Notes method is absent.
+For feedback reuse, start the example with `--attention --methods`. In **Automations**, open the change check and follow **Open task** to **Tide chart guide**. Open **View** → **All tasks**. Choose **New task…** from the title menu. Select **Field Notes**, the same owner and **Use a saved method**. Inspect **Previous example**, enter a new goal and edit the criterion. Use Tab and Shift+Tab with the example open. Check that the project, owner and **Save task** stay visible. Select **Save task**, open the new goal and follow **Open original task**. The new goal must have no turn. Start another draft in **Travel** and check that the Field Notes method is absent.
 
 1. Open the bell. Expect three reminders and **View all pending items (4)**. Check the hover or accessibility help for the missing reminder. Open the link. The restored station question needs an answer but has no new reminder.
 2. Open the bell again. Select the slashed bell to enable **Quiet mode**. Only the approval stays visible. Select the trash icon. The list must be empty, with four pending items. Turn off **Quiet mode**. The other two reminders must return. Open **View all pending items (4)**.
-3. Decline the command and answer the station question with **East pier**. Confirm that the tide photograph and Lisbon route decisions remain. In Work, open **Completed → Tide chart guide** and check the restriction to practice readings. Search for `stairs`. Open **Lisbon walking route**, enter an answer and leave it unsaved. Select **Task actions → Revise requirements…**. Check that the answer form disappears. Select **Cancel** and verify the answer text. Clear the search. In **Map**, expand **Completed**, inspect **Friday field visit** and open **Full details**. Return to Work and verify that **Completed** stays open.
+3. Decline the command and answer the station question with **East pier**. Confirm that the tide photograph and Lisbon route decisions remain. In **All tasks**, open **Completed** → **Tide chart guide** and check the restriction to practice readings. Search for `stairs`. Open **Lisbon walking route**, enter an answer and leave it unsaved. Select **Task actions** → **Revise requirements…**. Check that the answer form disappears. Select **Cancel** and verify the answer text. Clear the search. In **Map**, expand **Completed**, inspect **Friday field visit** and open **Full details**. Return to the list and verify that **Completed** stays open.
 4. Start a fresh example with `--attention --plans`. Review **Accessible Lisbon walk**, the fifth proposal. Check both steps. Select **Save only**. Verify that the proposal leaves the pending list and no work starts.
 
-Run the focused checks for replacement requests, dismissal, typing, composition, quota recovery and switching chats.
+For a separate check, start the example with `--attention --methods --team --accounts --activity-errors --cards --catalog`. In an empty chat, open the bell once and select the Friday field visit question. Verify that the answer field has focus. Press Escape. Type a travel request without sending it. Select the Lisbon question from the bell and save an answer. Check that the pending count decreases by one, the original draft returns and the number of live chats stays the same. Open a command approval and select the other question. Verify that the approval still requires a separate decision.
 
 ```sh
-cargo +stable nextest run --locked --offline -p decodex-client --all-targets --all-features -E 'test(quota_) or test(late_failures_cannot_replace_feedback_in_another_chat) or test(islands::status)'
+cargo +stable nextest run --locked --offline -p decodex-client --all-targets --all-features -E 'test(quota_) or test(late_failures_cannot_replace_feedback_in_another_chat) or test(islands::status) or test(work::reply)'
 ```
 
 Check that an account warning stays in the bell. A blocked send must keep the draft. Recovery must not send it. A delayed failure from a previous chat must not replace feedback in the current chat. Use the [native regression runner](#attached-branch-native-regression-fixtures) for the Codex request and response path. An isolated profile keeps preferences in memory. Test receipt restoration separately.
