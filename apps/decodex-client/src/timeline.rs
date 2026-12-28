@@ -606,6 +606,11 @@ fn message_body(
 
 fn user_bubble(client: Client, initial: &Item, body: View) -> View {
 	let mut bubble = view().self_end().max_w(relative(0.78));
+	if initial.key == Key::Pending
+		&& let Some(input) = untracked(|| client.input_preview())
+	{
+		bubble = transition::sending(bubble, &input);
+	}
 	if let Key::Native(turn, id) = &initial.key
 		&& initial.kind == Kind::User
 		&& !initial.streaming
