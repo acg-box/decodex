@@ -3,7 +3,6 @@ use std::{
 	collections::HashSet,
 	env, fs,
 	path::{Path, PathBuf},
-	process::Command,
 	sync::{Arc, Mutex, atomic::AtomicUsize},
 	thread,
 	time::Duration,
@@ -13,9 +12,12 @@ use serde_json::Value;
 use tempfile::TempDir;
 use tokio::{net::TcpListener, time};
 
-use crate::account_launch::{
-	agent_process::native_tests::{self, NativeSession, ServerEvent},
-	process::APP_SERVER_ARGS,
+use crate::{
+	account_launch::{
+		agent_process::native_tests::{self, NativeSession, ServerEvent},
+		process::APP_SERVER_ARGS,
+	},
+	layerfs_fixture,
 };
 use decodex_codex::app_server_client::InitializeCapabilities;
 
@@ -51,26 +53,10 @@ impl LayerFs {
 		fixture
 	}
 
-	fn cli(&self, args: &[&str]) -> Command {
-		let dir = self.root.path();
-		let mut command = Command::new(&self.binary);
-
-		command
-			.env_clear()
-			.env("HOME", dir)
-			.env("LAYERFS_ROOT", dir.join("store"))
-			.env("LAYERFS_CALLER", "decodex_test")
-			.env("LAYERFS_TEST_HOST_IDLE_MS", "1000")
-			.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
-			.current_dir(dir)
-			.args(args)
-			.arg("--json");
-
-		command
-	}
-
 	fn call(&self, args: &[&str]) -> Value {
-		let out = self.cli(args).output().expect("run LayerFS");
+		let out = layerfs_fixture::cli(&self.binary, self.root.path(), args)
+			.output()
+			.expect("run LayerFS");
 		let data = if out.stdout.is_empty() { &out.stderr } else { &out.stdout };
 		let answer: Value = serde_json::from_slice(data)
 			.unwrap_or_else(|_| panic!("{args:?}: {}", String::from_utf8_lossy(data)));
@@ -139,32 +125,13 @@ impl LayerFs {
 			assert_eq!(self.call(&["workspace", "doctor", handle])["error"], "NotFound");
 		}
 
-		assert!(self.idle(), "LayerFS still owns {}", self.root.path().display());
+		assert!(
+			layerfs_fixture::wait_for_idle(&self.binary, self.root.path()),
+			"LayerFS still owns {}",
+			self.root.path().display()
+		);
 
 		self.root.disable_cleanup(false);
-	}
-
-	fn idle(&self) -> bool {
-		// The CLI owns the daemon. Wait until it releases the private store.
-		for _ in 0..60 {
-			let Ok(out) = self.cli(&["sandbox", "get", "host", "--detail"]).output() else {
-				return false;
-			};
-			let Ok(host) = serde_json::from_slice::<Value>(&out.stdout) else {
-				return false;
-			};
-
-			if out.status.success()
-				&& host["workspaces"] == serde_json::json!([])
-				&& host["daemons"][0]["ended"] == true
-			{
-				return true;
-			}
-
-			thread::sleep(Duration::from_millis(100));
-		}
-
-		false
 	}
 }
 
@@ -173,10 +140,15 @@ impl Drop for LayerFs {
 		if thread::panicking() {
 			// Only the two disposable mounts in this test's private home can exist here.
 			for handle in ["host:west", "host:east"] {
-				let _ = self.cli(&["workspace", "unmount", handle, "--discard"]).output();
+				let _ = layerfs_fixture::cli(
+					&self.binary,
+					self.root.path(),
+					&["workspace", "unmount", handle, "--discard"],
+				)
+				.output();
 			}
 
-			if self.idle() {
+			if layerfs_fixture::wait_for_idle(&self.binary, self.root.path()) {
 				self.root.disable_cleanup(false);
 			} else {
 				eprintln!("Check the isolated LayerFS home at {}", self.root.path().display());
@@ -498,10 +470,15 @@ async fn layerfs_managed_writers_deliver_separate_results() {
 	check_draft_reuse(&store, &agent, selected.as_str().unwrap()).await;
 	assert_eq!(fs::read_to_string(input).unwrap(), "Original");
 	backend.abort();
-	let mounts = store.path().parent().unwrap().join("layerfs/mounts");
-	assert_eq!(fs::read_dir(mounts).unwrap().count(), 0);
-	time::sleep(Duration::from_millis(1400)).await;
-	home.disable_cleanup(false);
+	finish_managed(&mut home, &store);
+}
+
+fn finish_managed(home: &mut TempDir, store: &decodex_database::SqliteStore) {
+	let root = store.path().parent().unwrap().join("layerfs");
+	let binary =
+		PathBuf::from(env::var_os("DECODEX_TEST_LAYERFS_BINARY").expect("LayerFS CLI path"));
+	assert_eq!(fs::read_dir(root.join("mounts")).unwrap().count(), 0);
+	layerfs_fixture::finish(home, &binary, &root);
 }
 
 async fn write_pair(
@@ -823,10 +800,6 @@ async fn layerfs_merges_independent_directories_before_acceptance() {
 	assert_eq!(agent.work_tool(&actor, "work_manage", &review).await.unwrap()["recorded"], true);
 	assert_eq!(agent.publish_draft("sage", &publish).await.unwrap()["state"], "published");
 	assert_eq!(fs::read_to_string(input).unwrap(), "Original");
-	assert_eq!(
-		fs::read_dir(store.path().parent().unwrap().join("layerfs/mounts")).unwrap().count(),
-		0
-	);
 	backend.abort();
-	home.disable_cleanup(false);
+	finish_managed(&mut home, &store);
 }

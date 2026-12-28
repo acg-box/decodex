@@ -895,7 +895,6 @@ mod tests {
 		assert!(status["revision"].is_string());
 		assert!(status["resultId"].is_null());
 		assert!(!d.path.exists());
-		tokio::time::sleep(std::time::Duration::from_millis(1400)).await;
-		home.disable_cleanup(false);
+		crate::layerfs_fixture::finish(&mut home, &files.tool, &files.root);
 	}
 }

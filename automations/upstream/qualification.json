@@ -135,7 +135,23 @@
         "layerfs": "fd46d1bdf5c74dd71b128f19d4076364d3032b1595ba9453710e3f8c6d1bb7e3",
         "layerfs-daemon": "db42dc560035ae490c043bc1198e088529e98da37caa90738cff2761cdc281be"
       },
-      "scope": "Use a private directory outside shared scratch space for synthetic files. The tests check writer isolation, cold resume, result recovery, conflicts and merging independent directories."
+      "scope": "Use a private directory outside shared scratch space for synthetic files. The tests check writer isolation, cold resume, result recovery, conflicts and merging independent directories.",
+      "teardown_check": {
+        "source": "https://github.com/acg-box/decodex/commit/26bd90b6868cdef5c39878db7b13e5c90352b448",
+        "scope": "Use the same Alpha 34 lock, LayerFS pair and native regression entrypoint with this filter. Before the fix the merge test passed but left a daemon after its home disappeared. Each fixture now checks that there are no active workspaces and that all host daemons have ended before cleanup. The four cases left no fixture processes or private test directories. These results apply to the test-only revision. The original package checks retain their source and digests.",
+        "filter": "test(=account_launch::agent_process::native_tests::layerfs::layerfs_isolates_native_writers_and_preserves_reviewed_results) | test(=account_launch::agent_process::native_tests::layerfs::layerfs_managed_writers_deliver_separate_results) | test(=account_launch::agent_process::native_tests::layerfs::layerfs_merges_independent_directories_before_acceptance) | test(=agent::work::layerfs::writer::tests::layerfs_recovery_does_not_adopt_a_replacement_mount)",
+        "registered": 4,
+        "executed": 4,
+        "passed": 4,
+        "unmatched_selectors": [],
+        "test_executable_sha256": "32cccd3254807c3bce9624372a5d64b0af80b63014e5375b8fa1c427b1ddab57",
+        "fixture_source_sha256": {
+          "crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs": "09e93fda54c195f7e40d2d525622616898f4bc3dd7ff23cba7bf92e54a8201df",
+          "crates/decodex-runtime/src/agent/work/layerfs/writer.rs": "99d0e446a663dec571804ca9425c5fb1623c20b7440c9c8de219557ffc8a1026",
+          "crates/decodex-runtime/src/layerfs_fixture.rs": "f9d1a3768ef5fa460f7d44a1414b582ea399df7c7e6d0073c12cc1df3f620e96",
+          "crates/decodex-runtime/src/lib.rs": "a838bc9b7db8a45b9d4a1a2a200d8e1944957ab8f040f93ea539fe1ddb5f7ce3"
+        }
+      }
     }
   },
   "fixture_source_sha256": {
