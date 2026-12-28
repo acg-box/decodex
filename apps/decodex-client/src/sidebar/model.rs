@@ -15,6 +15,7 @@ pub(super) struct Chat {
 	pub id: String,
 	pub thread: Option<String>,
 	pub title: String,
+	pub title_slot: Option<u32>,
 	pub assignment: Option<String>,
 	pub project: Option<String>,
 	pub updated: i64,
@@ -24,12 +25,62 @@ pub(super) struct Chat {
 	pub external: bool,
 }
 
+pub(crate) fn chat_title<'a>(s: &'a AgentSnapshotDto, work: &'a AgentWorkItemDto) -> &'a str {
+	let thread = work.codex_thread_id.as_deref();
+	let saved = thread.and_then(|id| s.conversation_titles.get(id)).map(|t| t.trim());
+	let title = saved.filter(|t| !t.is_empty()).unwrap_or(work.title.trim());
+	if saved.is_none_or(str::is_empty) && title == "New Agent" && work.parent_goal_id.is_none() {
+		"New chat"
+	} else if title.is_empty() || title == work.id || Some(title) == thread {
+		"Untitled chat"
+	} else {
+		title
+	}
+}
+
+// Reuse the numbers already visible in the Dock. Never rename a native thread
+// or put a display number in a reference just to distinguish identical titles.
+pub(crate) fn duplicate_slots(s: &AgentSnapshotDto) -> HashMap<&str, u32> {
+	let mut first = HashMap::new();
+	let mut slots = HashMap::new();
+	for item in &s.work_items {
+		let Some(thread) = item.codex_thread_id.as_deref().filter(|id| !id.is_empty()) else {
+			continue;
+		};
+		if s.archived_work_ids.contains(&item.id)
+			|| s.assistant.temporary_side_chat_ids.contains(&item.id)
+		{
+			continue;
+		}
+		let Some(&n) = s.agent_slots.get(&item.id) else { continue };
+		if let Some((other, slot)) = first.insert(chat_title(s, item), (thread, n))
+			&& other != thread
+		{
+			slots.insert(other, slot);
+			slots.insert(thread, n);
+		}
+	}
+	slots
+}
+
+pub(crate) fn distinguish(title: &str, slot: Option<u32>) -> String {
+	slot.map_or_else(|| title.to_owned(), |n| format!("A{n} {title}"))
+}
+
 impl Chat {
+	pub fn with_slot(mut self, slot: Option<u32>) -> Self {
+		if slot.is_some() {
+			self.title_slot = slot;
+			self.title = distinguish(&self.title, slot);
+		}
+		self
+	}
+
 	pub fn saved(s: &AgentSnapshotDto, w: &AgentWorkItemDto, agent: Option<&str>) -> Self {
 		let thread = w.codex_thread_id.as_ref();
-		let title = thread.and_then(|id| s.conversation_titles.get(id)).unwrap_or(&w.title);
+		let title = chat_title(s, w);
 		let assignment = thread.and_then(|id| s.assignment_previews.get(id)).and_then(|preview| {
-			if let Some(name) = agent.filter(|name| *name != title.as_str()) {
+			if let Some(name) = agent.filter(|name| *name != title) {
 				Some(if preview == title { name.into() } else { format!("{name} — {preview}") })
 			} else {
 				(preview != title).then(|| preview.clone())
@@ -38,7 +89,8 @@ impl Chat {
 		Self {
 			id: w.id.clone(),
 			thread: thread.cloned(),
-			title: title.clone(),
+			title: title.to_owned(),
+			title_slot: None,
 			assignment,
 			project: None,
 			updated: w.updated_at_micros,
@@ -75,6 +127,7 @@ impl Chat {
 			id: candidate.thread_id.clone(),
 			thread: Some(candidate.thread_id.clone()),
 			title: candidate.title.clone(),
+			title_slot: None,
 			assignment: candidate.preview.clone(),
 			project: None,
 			updated: candidate.updated_at_micros,
@@ -108,6 +161,7 @@ impl Chat {
 }
 
 pub(super) fn conversations(s: &AgentSnapshotDto) -> Vec<Chat> {
+	let duplicates = duplicate_slots(s);
 	let agents: HashMap<_, _> = s.agents.iter().map(|a| (a.id.as_str(), a.name.as_str())).collect();
 	let projects: HashMap<_, _> =
 		s.projects.iter().flat_map(|p| p.agent_ids.iter().map(|a| (a, &p.id))).collect();
@@ -137,7 +191,8 @@ pub(super) fn conversations(s: &AgentSnapshotDto) -> Vec<Chat> {
 			{
 				return None;
 			}
-			let mut row = Chat::saved(s, w, name);
+			let slot = w.codex_thread_id.as_deref().and_then(|id| duplicates.get(id)).copied();
+			let mut row = Chat::saved(s, w, name).with_slot(slot);
 			row.project = projects.get(&w.id).copied().cloned();
 			if row.idle
 				&& !matches!(
@@ -166,9 +221,7 @@ pub(super) fn can_register(
 	!s.connection_initializing
 		&& !s.work_items.iter().any(|item| item.codex_thread_id.as_deref() == Some(thread))
 		&& match relation {
-			ThreadRegistration::Assign { agent_id } =>
-				!s.archived_work_ids.contains(agent_id)
-					&& s.agents.iter().any(|agent| agent.id == *agent_id),
+			ThreadRegistration::Assign { agent_id } => super::can_adopt(s, agent_id),
 			ThreadRegistration::Promote {} => true,
 		}
 }
@@ -282,6 +335,9 @@ pub(super) mod tests {
 		let assign = ThreadRegistration::Assign { agent_id: "venue".into() };
 		assert!(can_register(&snapshot, "invitation", &assign));
 		assert!(!can_register(&snapshot, "thread-venue", &assign));
+		snapshot.assistant.agent_id = Some("venue".into());
+		assert!(!can_register(&snapshot, "invitation", &assign));
+		snapshot.assistant.agent_id = Some("personal".into());
 		snapshot.archived_work_ids.insert("venue".into());
 		assert!(!can_register(&snapshot, "invitation", &assign));
 		assert!(can_register(&snapshot, "invitation", &ThreadRegistration::Promote {}));
@@ -301,6 +357,33 @@ pub(super) mod tests {
 		assert_eq!(chats[1].project.as_deref(), Some("meeting"));
 		assert_eq!(chats[1].title, "Venue options");
 		assert_eq!(chats[1].assignment.as_deref(), Some("Planner — Find room for 80 people"));
+	}
+
+	#[test]
+	fn only_live_namesakes_show_the_existing_agent_numbers() {
+		let mut s = fixture();
+		s.agent_slots.insert("note".into(), 4);
+		s.agent_slots.insert("venue".into(), 9);
+		s.agent_slots.insert("past".into(), 2);
+		s.agent_slots.insert("side".into(), 7);
+		for id in ["venue", "note", "past", "side"] {
+			s.conversation_titles.insert(format!("thread-{id}"), "青贝壳".into());
+		}
+		s.assistant.temporary_side_chat_ids.push("side".into());
+		let results = |s: &AgentSnapshotDto| {
+			let mut rows = conversations(s);
+			rows.sort_by(|a, b| a.id.cmp(&b.id));
+			rows.into_iter().map(|c| c.title).collect::<Vec<_>>()
+		};
+		assert_eq!(results(&s), ["A4 青贝壳", "A9 青贝壳"]);
+		assert_eq!(s.conversation_titles["thread-note"], "青贝壳");
+		s.archived_work_ids.insert("note".into());
+		assert_eq!(results(&s), ["青贝壳"]);
+		s.conversation_titles.remove("thread-venue");
+		s.work_items[2].title = "New Agent".into();
+		assert_eq!(results(&s), ["New chat"]);
+		s.conversation_titles.insert("thread-venue".into(), "New Agent".into());
+		assert_eq!(results(&s), ["New Agent"]);
 	}
 
 	#[test]

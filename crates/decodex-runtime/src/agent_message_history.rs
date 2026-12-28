@@ -20,10 +20,28 @@ pub(crate) struct Message {
 	pub text: String,
 }
 
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Purpose {
+	#[default]
+	History,
+	Voice,
+	Title,
+	Assistant,
+}
+
+impl Purpose {
+	fn voice(self) -> bool {
+		matches!(self, Self::Voice | Self::Assistant)
+	}
+
+	fn final_only(self) -> bool {
+		matches!(self, Self::Title | Self::Assistant)
+	}
+}
+
 #[derive(Default)]
 struct Recent {
-	voice: bool,
-	final_only: bool,
+	purpose: Purpose,
 	seen: HashSet<String>,
 	messages: Vec<Message>,
 	latest: Option<String>,
@@ -47,14 +65,14 @@ impl Recent {
 
 		let items = items.as_array().ok_or(ClientError::InvalidFrame)?;
 		let filtered = items.iter().filter(|item| {
-			(!self.voice || !agent::voice_handoff(item))
-				&& (!self.final_only
+			(!self.purpose.voice() || !agent::voice_handoff(item))
+				&& (!self.purpose.final_only()
 					|| item["type"] != "agentMessage"
 					|| item["phase"].as_str().is_none_or(|phase| phase == "final_answer"))
 		});
-		let mut next = visible(filtered)?;
+		let mut next = visible(filtered, self.purpose)?;
 
-		if self.voice {
+		if self.purpose.voice() {
 			for message in &mut next {
 				message.text =
 					format!("[Native task turn {}]\n{}", serde_json::json!(id), message.text);
@@ -83,7 +101,7 @@ impl Recent {
 	}
 
 	fn finish(self) -> Result<History, ClientError> {
-		if self.voice {
+		if self.purpose.voice() {
 			Ok(History { exchanges: select(&self.messages), latest_turn: self.latest })
 		} else {
 			finish(select(&self.messages), self.latest)
@@ -131,7 +149,8 @@ pub(crate) async fn read(
 	thread: &str,
 	voice: bool,
 ) -> Result<History, ClientError> {
-	time::timeout(Duration::from_secs(25), read_inner(client, thread, voice, false))
+	let purpose = if voice { Purpose::Voice } else { Purpose::History };
+	time::timeout(Duration::from_secs(25), read_inner(client, thread, purpose))
 		.await
 		.map_err(|_| ClientError::Io)?
 }
@@ -140,7 +159,7 @@ pub(crate) async fn read_for_title(
 	client: &AppServerClient,
 	thread: &str,
 ) -> Result<History, ClientError> {
-	time::timeout(Duration::from_secs(25), read_inner(client, thread, false, true))
+	time::timeout(Duration::from_secs(25), read_inner(client, thread, Purpose::Title))
 		.await
 		.map_err(|_| ClientError::Io)?
 }
@@ -150,7 +169,7 @@ pub(crate) async fn read_for_assistant(
 	client: &AppServerClient,
 	thread: &str,
 ) -> Result<History, ClientError> {
-	time::timeout(Duration::from_secs(25), read_inner(client, thread, true, true))
+	time::timeout(Duration::from_secs(25), read_inner(client, thread, Purpose::Assistant))
 		.await
 		.map_err(|_| ClientError::Io)?
 }
@@ -170,7 +189,10 @@ fn finish(exchanges: Vec<Exchange>, latest_turn: Option<String>) -> Result<Histo
 	Ok(History { exchanges, latest_turn })
 }
 
-fn visible<'a>(items: impl IntoIterator<Item = &'a Value>) -> Result<Vec<Message>, ClientError> {
+fn visible<'a>(
+	items: impl IntoIterator<Item = &'a Value>,
+	purpose: Purpose,
+) -> Result<Vec<Message>, ClientError> {
 	let mut messages = Vec::new();
 
 	for item in items {
@@ -182,9 +204,15 @@ fn visible<'a>(items: impl IntoIterator<Item = &'a Value>) -> Result<Vec<Message
 		let (user, text) = match item["type"].as_str() {
 			Some("userMessage") => {
 				let parts = item["content"].as_array().ok_or(ClientError::InvalidFrame)?;
+				// A title describes the question. Exclude only the verified, separate
+				// file and reference envelopes. Keep genuine user text and all handoffs.
+				let omit_context =
+					purpose == Purpose::Title && agent::selected_input::split(parts).is_some();
 				let text = parts
 					.iter()
-					.map(|part| match part["type"].as_str() {
+					.enumerate()
+					.map(|(index, part)| match part["type"].as_str() {
+						Some("text") if omit_context && index > 0 => Ok("[Attachment]".into()),
 						Some("text") => part["text"]
 							.as_str()
 							.map(str::to_owned)
@@ -217,8 +245,7 @@ fn visible<'a>(items: impl IntoIterator<Item = &'a Value>) -> Result<Vec<Message
 async fn read_inner(
 	client: &AppServerClient,
 	thread: &str,
-	voice: bool,
-	final_only: bool,
+	purpose: Purpose,
 ) -> Result<History, ClientError> {
 	let metadata = client.thread_read(serde_json::json!({"threadId":thread})).await?;
 
@@ -226,7 +253,7 @@ async fn read_inner(
 		return Err(ClientError::InvalidFrame);
 	}
 
-	let mut recent = Recent { voice, final_only, ..Default::default() };
+	let mut recent = Recent { purpose, ..Default::default() };
 
 	match metadata["thread"]["historyMode"].as_str() {
 		Some("legacy") => {

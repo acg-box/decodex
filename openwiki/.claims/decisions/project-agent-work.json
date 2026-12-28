@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:89fa8d406dc2c2b4a36ffed74852caed02865b0a7990119b6e73eb4de44cd669",
+  "pageVersion": "sha256:10996ee03ff8648ac581fa91f6077160a5311252cd2182e7995bf23de3cc902e",
   "claims": [
     {
       "id": "claim_820ae47a5a5d49aab10b5f306ac24685",
@@ -8,7 +8,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:3d6f2f58006b677a4cfd6a27b03c673fef6460b627c948d80f308b4d4c45c377"
+          "version": "repo-file-v1:sha256:345de1967e837a351674a99b0a7ae197b3e2a1a944904cc74092d838fcb844c2"
         },
         {
           "resource": "repo://database/schema.sql",
@@ -22,7 +22,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:3d6f2f58006b677a4cfd6a27b03c673fef6460b627c948d80f308b4d4c45c377"
+          "version": "repo-file-v1:sha256:345de1967e837a351674a99b0a7ae197b3e2a1a944904cc74092d838fcb844c2"
         },
         {
           "resource": "repo://database/src/works.rs",
@@ -277,7 +277,7 @@
           "version": "repo-lines-v1:sha256:2660e083cdd6b4ed078a96162cb23fbb3360672fc6c783a89a8612ff81e46010:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVlOWY3NDRkNzUxZTEyMzBmNDJjOTEyOTM0MGFlZDMxMTZjY2E1ZTE0MWUyMjE0YWRjODRiMzEyNzNiYzUxMzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2ODA2ZjE1NWM1YWMxYWUyNzIyY2EwNmYyYWM5Y2FkY2I4ODFiOTEyM2NiNjI0YTNjMTA0NzViNDQ0OWRjMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkxNTJmNDg0MTdlOGI0M2U1NzVjYjY5Y2U2Y2ExYjQxZGViN2M2YWU0MGI2Njc4ODYxZTliNmE0ODcwMWUxNjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/sidebar.rs#L501-L535",
+          "resource": "repo://apps/decodex-client/src/sidebar.rs#L502-L536",
           "version": "repo-lines-v1:sha256:1060820a0a77fe9b58046aa7e939e56b2a1e313bc99569a23c8833ffb2879313:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI0OTkxNzU3YzNlYTA4YWI3N2FhMGU0YzRjYzQwZDYyOGM1N2UzNTRjMDI1MmE0MWI3NzZhNTA5ZTlkMGMxMjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRjNjY1NTYzMWFjYWY0NWIxZTJkMjNiYmUyNjQyNTkxNGMxZWU5ZTZjODU0YTcyNzAxMmIyYjQ2YzAyMmQ5MjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU0MmExZDY0OThlMDFhYzQ0NGIyYWM5ZWY2YmU1MWJhNDFmOTZhMDg3M2I3OGI1ZGQ2YjlkNWEzZjFlNDhlOWQifQ"
         },
         {
@@ -296,7 +296,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:3d6f2f58006b677a4cfd6a27b03c673fef6460b627c948d80f308b4d4c45c377"
+          "version": "repo-file-v1:sha256:345de1967e837a351674a99b0a7ae197b3e2a1a944904cc74092d838fcb844c2"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/work.rs",
@@ -745,6 +745,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-28T08:40:18.401Z"
+    "at": "2026-12-28T09:16:17.888Z"
   }
 }

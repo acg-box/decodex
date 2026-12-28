@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T08:40:18.401Z
+    at: 2026-12-28T09:16:17.888Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -113,6 +113,10 @@ sources:
     resource: repo://crates/decodex-protocol/src/agent_timeline.rs
   - id: openwiki-source-720a745d503e0e60ebcad0c5
     resource: repo://crates/decodex-runtime/src/agent_detail.rs
+  - id: openwiki-source-c3df87a54ef9d43795de5124
+    resource: repo://crates/decodex-runtime/src/agent_message_history.rs
+  - id: openwiki-source-8a155c93f55f20176452e149
+    resource: repo://crates/decodex-runtime/src/agent_message_history/tests.rs
   - id: openwiki-source-98241e88a283d90105e672a7
     resource: repo://crates/decodex-runtime/src/agent_spend.rs
   - id: openwiki-source-c6a513f4a72008998a474ca0
@@ -129,6 +133,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/conversation_drafts.rs
   - id: openwiki-source-deaf00afb3b01f66706578c1
     resource: repo://crates/decodex-runtime/src/agent/reasoning.rs
+  - id: openwiki-source-f9fa675d8069996d0fe72c8d
+    resource: repo://crates/decodex-runtime/src/agent/selected_input.rs
   - id: openwiki-source-6b78c4fcf18e4d7a81d69679
     resource: repo://crates/decodex-runtime/src/agent/timeline/attachments.rs
   - id: openwiki-source-cb57a61e719abcde2e5a7754
@@ -143,7 +149,7 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-28T08:40:18.401Z" }
+generated: { by: "codex", at: "2026-12-28T09:16:17.888Z" }
 ---
 
 # Conversation presentation and motion
@@ -208,7 +214,9 @@ If a different writer owns the thread, the draft stays in place. After the write
 
 ## Automatic conversation topics
 
-A title can summarize the first completed exchange. After seven more completed user exchanges the title can be reviewed. A stable focus keeps its title. Generated titles have a 36-character limit.
+A title can summarize the first completed exchange. After seven more completed user exchanges, the service can review the title. A stable focus keeps its title. Generated titles have a 36-character limit.
+
+The title should describe the question. A reference can give two different conversations the same topic if the title generator reads the source title. For title generation only, replace each verified file or chat reference text part with `[Attachment]`. Keep the user's words intact, including text that resembles a reference. This rule does not change the conversation, voice history or Assistant handoff.
 
 ## Conversation layout
 

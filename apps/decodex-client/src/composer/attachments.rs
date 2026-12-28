@@ -436,6 +436,27 @@ fn file_chip(client: Client, file: AgentAttachmentDto) -> View {
 	})
 }
 
+fn reference_title(reference: &AgentTaskReferenceDto, slot: Option<u32>) -> String {
+	crate::sidebar::distinguish(&reference.title.as_str().replace(char::is_control, " "), slot)
+}
+
+fn reference_chips(client: Client) -> Vec<(AgentTaskReferenceDto, String)> {
+	let references = client.composer.references.get();
+	if references.is_empty() {
+		return Vec::new();
+	}
+	let snapshot = client.snapshot.get();
+	let slots = snapshot.as_deref().map(crate::sidebar::duplicate_slots).unwrap_or_default();
+	references
+		.into_iter()
+		.map(|reference| {
+			let title =
+				reference_title(&reference, slots.get(reference.thread_id.as_str()).copied());
+			(reference, title)
+		})
+		.collect()
+}
+
 pub(super) fn chips(client: Client) -> impl IntoElement {
 	let state = client.composer;
 	when(
@@ -453,15 +474,16 @@ pub(super) fn chips(client: Client) -> impl IntoElement {
 					move |file, _| file_chip(client, file.get_untracked()),
 				))
 				.child(each(
-					state.references,
-					|r| (r.work_id.clone(), r.thread_id.clone(), r.title.clone()),
+					move || reference_chips(client),
+					|(r, title)| {
+						(r.work_id.clone(), r.thread_id.clone(), r.title.clone(), title.clone())
+					},
 					move |item, _| {
-						let reference = item.get_untracked();
-						let label = reference.display_name();
+						let (reference, title) = item.get_untracked();
 						chip(
 							client,
-							label,
-							format!("Reference to {}", reference.title.as_str()),
+							format!("@{title}"),
+							format!("Reference to {title}"),
 							None,
 							move || {
 								state.references.update(|refs| refs.retain(|r| r != &reference));
@@ -574,17 +596,7 @@ fn candidates(client: Client) -> Vec<(AgentTaskReferenceDto, String)> {
 	rows.into_iter()
 		.filter_map(|work| {
 			let thread = work.codex_thread_id.as_ref()?;
-			let title = snapshot
-				.conversation_titles
-				.get(thread)
-				.filter(|s| !s.trim().is_empty())
-				.unwrap_or(&work.title)
-				.trim();
-			let title = if title.is_empty() || title == work.id || title == thread {
-				"Untitled chat"
-			} else {
-				title
-			};
+			let title = crate::sidebar::chat_title(&snapshot, work);
 			let scope = if snapshot.assistant.agent_id.as_ref() == Some(&work.id) {
 				"Assistant"
 			} else if snapshot.side_chat_sources.contains_key(&work.id) {
@@ -623,10 +635,13 @@ pub(crate) fn references(client: Client, dismiss: impl Fn() + Copy + 'static) ->
 	let generation = client.composer.imports.generation;
 	let draft = generation.get_untracked();
 	let height = 88. + rows.len().clamp(1, 7) as f32 * 44.;
+	let snapshot = client.snapshot.get_untracked();
+	let slots = snapshot.as_deref().map(crate::sidebar::duplicate_slots).unwrap_or_default();
 	let items: Vec<_> = rows
 		.iter()
 		.map(|(r, detail)| {
-			nsh_base::CommandItem::new(r.work_id.as_str().to_owned(), r.title.as_str().to_owned())
+			let title = reference_title(r, slots.get(r.thread_id.as_str()).copied());
+			nsh_base::CommandItem::new(r.work_id.as_str().to_owned(), title)
 				.keywords([detail.clone()])
 		})
 		.collect();
@@ -777,6 +792,31 @@ fn skill_options(client: Client, source: SkillSource, page: AgentSkillsPage) -> 
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn matching_chat_numbers_only_decorate_references_to_their_original_threads() {
+		use crate::client::tests::{run, snapshot};
+		run(|client| {
+			let mut s = snapshot(&["old", "new"]);
+			for (id, n) in [("old", 4), ("new", 9)] {
+				s.agent_slots.insert(id.into(), n);
+				s.conversation_titles.insert(format!("thread-{id}"), "两日游".into());
+			}
+			client.snapshot.set(Some(s.clone().into()));
+			let rows = super::candidates(client);
+			let (source, _) =
+				rows.iter().find(|(r, _)| r.work_id.as_str() == "old").expect("old chat");
+			super::select_reference(client, source);
+			let (saved, label) = super::reference_chips(client).pop().expect("one chip");
+			assert_eq!(label, "A4 两日游");
+			assert_eq!(saved.title.as_str(), "两日游");
+			assert_eq!(saved.thread_id.as_str(), "thread-old");
+			s.work_items[0].codex_thread_id = Some("replacement".into());
+			s.conversation_titles.insert("replacement".into(), "两日游".into());
+			client.snapshot.set(Some(s.into()));
+			assert_eq!(super::reference_chips(client), [(saved, "两日游".into())]);
+		});
+	}
+
 	#[test]
 	fn selecting_an_earlier_chat_keeps_the_draft_and_excludes_invalid_targets() {
 		use crate::client::tests::{run, snapshot};

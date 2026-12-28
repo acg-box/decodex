@@ -928,6 +928,7 @@ mod tests {
 		Chat {
 			id: id.into(),
 			title: "Side chat 1".into(),
+			title_slot: None,
 			updated: n,
 			thread: Some(format!("thread-{id}")),
 			assignment: Some(format!("From {id}")),

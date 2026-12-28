@@ -183,9 +183,10 @@ impl Sidebar {
 		title: &str,
 		status: Option<&str>,
 		actions: Option<RowActions>,
+		title_slot: Option<u32>,
 	) -> View {
 		let title = title.trim().replace(['\n', '\r'], " ");
-		let initial = model::initial(&title);
+		let initial = title_slot.map_or_else(|| model::initial(&title), |n| format!("A{n}"));
 		let suffix = title.strip_prefix(&initial).unwrap_or_default();
 		let folder = status.is_none();
 		let color = status.map_or_else(|| Group::Projects.info().2, initial_ink);

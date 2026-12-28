@@ -369,27 +369,39 @@ impl Panel {
 			}
 			menu = menu.child(section(page));
 		}
-		menu.child(view().h(px(0.5)).bg(rgba(0x80879744)).my(px(6.)))
-			.child(caption("Defaults", 11., muted()).px(px(6.)))
-			.child(dynamic(move || {
-				let enabled = composer::memory_enabled(client)?;
-				Some(note(if enabled { "Codex memory (On)" } else { "Codex memory (Off)" }))
-			}))
-			.child(section(Page::Search))
-			.child(link("Agent and context settings…", settings::open_assistant_speed))
-			.child(link("Voice and microphone…", settings::open_general))
-			.child(link("Assistant memory…", settings::open_components))
-			.child(dynamic(move || {
-				let history = client.history.get()?;
-				let AgentHistoryResult::Available { usage: Some(usage), .. } = history.as_ref()
-				else {
-					return None;
-				};
-				Some(note(format!(
-					"Input tokens ({})\nOutput tokens ({})\nContext tokens ({})",
-					usage.input_tokens, usage.output_tokens, usage.context_tokens
-				)))
-			}))
+		menu.child(dynamic(move || {
+			let source = self.source.get()?;
+			let snapshot = client.snapshot.get()?;
+			crate::sidebar::can_adopt(&snapshot, source.work.as_str()).then(|| {
+				row("Assign a Codex chat to this agent…", move || {
+					if self.source.get_untracked().as_ref() == Some(&source) {
+						self.open.set(false);
+						crate::sidebar::adopt(client, source.work.as_str().to_owned());
+					}
+				})
+				.test_id("conversation-thread-relationship")
+			})
+		}))
+		.child(view().h(px(0.5)).bg(rgba(0x80879744)).my(px(6.)))
+		.child(caption("Defaults", 11., muted()).px(px(6.)))
+		.child(dynamic(move || {
+			let enabled = composer::memory_enabled(client)?;
+			Some(note(if enabled { "Codex memory (On)" } else { "Codex memory (Off)" }))
+		}))
+		.child(section(Page::Search))
+		.child(link("Agent and context settings…", settings::open_assistant_speed))
+		.child(link("Voice and microphone…", settings::open_general))
+		.child(link("Assistant memory…", settings::open_components))
+		.child(dynamic(move || {
+			let history = client.history.get()?;
+			let AgentHistoryResult::Available { usage: Some(usage), .. } = history.as_ref() else {
+				return None;
+			};
+			Some(note(format!(
+				"Input tokens ({})\nOutput tokens ({})\nContext tokens ({})",
+				usage.input_tokens, usage.output_tokens, usage.context_tokens
+			)))
+		}))
 	}
 
 	fn turn(self) -> Option<String> {

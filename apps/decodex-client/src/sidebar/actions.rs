@@ -349,7 +349,7 @@ impl Sidebar {
 				let space = settings::control_size(base);
 				px(space + (action_space - space) * motion.progress.get())
 			})
-			.child(self.title(group, &chat.title, Some(indicator), Some(motion)))
+			.child(self.title(group, &chat.title, Some(indicator), Some(motion), chat.title_slot))
 			.children(rail::mark(indicator, reveal));
 		let extra = if chat.assignment.is_some() { 17. } else { 0. };
 		motion

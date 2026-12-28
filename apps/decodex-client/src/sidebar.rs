@@ -29,6 +29,7 @@ use crate::{
 };
 use catalog::{Browser, Origin};
 use model::Chat;
+pub(crate) use model::{chat_title, distinguish, duplicate_slots};
 pub(crate) fn age(micros: i64) -> String {
 	model::relative_time(micros, model::now())
 }
@@ -97,14 +98,14 @@ impl BrowserState {
 	}
 }
 
+pub(crate) fn can_adopt(snapshot: &decodex_protocol::AgentSnapshotDto, work: &str) -> bool {
+	snapshot.assistant.agent_id.as_deref() != Some(work)
+		&& !snapshot.archived_work_ids.contains(work)
+		&& snapshot.agents.iter().any(|agent| agent.id == work)
+}
+
 pub(crate) fn adopt(client: Client, agent: String) {
-	if !client.snapshot.with_untracked(|s| {
-		s.as_ref().is_some_and(|s| {
-			s.assistant.agent_id.as_ref() != Some(&agent)
-				&& !s.archived_work_ids.contains(&agent)
-				&& s.agents.iter().any(|a| a.id == agent)
-		})
-	}) {
+	if !client.snapshot.with_untracked(|s| s.as_ref().is_some_and(|s| can_adopt(s, &agent))) {
 		client.error("This agent is no longer available.".into());
 		return;
 	}
@@ -573,7 +574,11 @@ impl Sidebar {
 										if !s.side_chat_sources.contains_key(&w.id)
 											&& !s.archived_work_ids.contains(&w.id)
 										{
-											rows.push(Chat::saved(s, w, None));
+											let slot = chats
+												.iter()
+												.find(|c| c.id == w.id)
+												.and_then(|c| c.title_slot);
+											rows.push(Chat::saved(s, w, None).with_slot(slot));
 										}
 									} else {
 										rows.push(Chat::native(candidate));
@@ -672,7 +677,7 @@ impl Sidebar {
 		let label = "New chat (draft)";
 		self.entry(selected, label, move || self.client.new_chat(project.clone()))
 			.when(selected, |row| row.element_ref(&self.current))
-			.child(self.title(group, label, Some("Open"), None))
+			.child(self.title(group, label, Some("Open"), None, None))
 			.tooltip(tip(label))
 	}
 
@@ -724,7 +729,7 @@ impl Sidebar {
 				let motion = RowActions::new(self.client.compact);
 				motion
 					.track(folder)
-					.child(self.title(Group::Projects, &p.name, None, Some(motion)))
+					.child(self.title(Group::Projects, &p.name, None, Some(motion), None))
 					.when(!draft && chats.is_empty(), |v| {
 						v.child(dynamic(move || {
 							disclosure.open.get().then(|| caption("No chats yet."))

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:4391496bb0d97019d11979c4080b436b42d21afa1197e10cb486bc56ecbef067",
+  "pageVersion": "sha256:bf6e7696e165d542191c7477f3fe627f4813b363ff1320a0cf5cad29f787573c",
   "claims": [
     {
       "id": "claim_f0c37462522f4442acd94d53819ef75c",
@@ -159,8 +159,8 @@
       "statement": "Conversation settings shows retained token counts. Work usage distinguishes missing measurements from zero.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/tabs/options.rs#L380-L398",
-          "version": "repo-lines-v1:sha256:7018577dec64aa3e5a8aa5a7c7a985b12f79f70debf7fb98995349effc909c70:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkzMTg3MGVmYzI3OTIyMjdhYWVhMDRlMTk3ZDg5MjE5NjFhNDNlOTc2ZjYyZjk5NGNkYzM3ZmJkMjRhZmVjYjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc0OTdlMzM4MzUxNTFhOTFjMWIyMTg3M2ZjNTk3ZmQ1MTI5NGVjYzMwODFhMzU2NmM2YWNjODJkZDUwZGJiYzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY2NzkzZDBkZWZiYjA4NWRmZWZlNzQxYTYyYWQxMDE0NTY1YmQ0ODBkNDYwZTE2NTE5NDRmYTJjYTYxYTkxMDMifQ"
+          "resource": "repo://apps/decodex-client/src/tabs/options.rs#L372-L410",
+          "version": "repo-lines-v1:sha256:44036c72272d782adcd7ac3260ad877b70988181809679a3416f1d5f2875e319:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM1MmY1YTI2OTZmMTllMDdmNzU2YmY1OTAzZmFjMzM1MTA4NjY5ZDc5MTAwMWRhNGQ4ODA1MjdmMmYxMjJhZTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIwNzg2OTFjYTcwZTc2YmY1OTFiMWI2ZjY5MjNjNGY1ZGRlZDQ3OTZlNDIyYmMyMzljNzM0MzdjMTI2MDhiMDQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY2NzkzZDBkZWZiYjA4NWRmZWZlNzQxYTYyYWQxMDE0NTY1YmQ0ODBkNDYwZTE2NTE5NDRmYTJjYTYxYTkxMDMifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/work/usage.rs#L140-L153",
@@ -516,7 +516,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:3d6f2f58006b677a4cfd6a27b03c673fef6460b627c948d80f308b4d4c45c377"
+          "version": "repo-file-v1:sha256:345de1967e837a351674a99b0a7ae197b3e2a1a944904cc74092d838fcb844c2"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/assistant.rs",
@@ -591,7 +591,7 @@
       "statement": "The composer measures the current labels and optional lightning symbol. The trailing edge adjusts to the content while the model and effort retain their starting positions.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L1224-L1338",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L1238-L1352",
           "version": "repo-lines-v1:sha256:fa21552c9370e9f58fd945347cdb201be64f46d2ff01604ebe4d2c73a1a68aae:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI2MmExMjJjYzMzMGVkMWM2OTdkN2E0OTdjNTZiMmY5OWNkZWY2MDM4Njk2OTIxNWU3MTMzZDJlOGIzODE2NmNlIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJiNjQ0MzgyNzA3OTljZWMyN2YwMDdkMWRiYWNmYzIwNWI3YTJlYzIyYzI1NGQxMjQ3NmQzOWEzODU5YjVmNmQ4IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIzN2FlYWUzNmY3MTVjN2RjNWRhN2I3YTI4YWUzNjJhZDIwZGFjODc1Yzg2MDEzZmZlNTRjNzBhMWYxZTM0NjRhIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIzMDNkODk4NDJhZjIwNjc4MTE5MDViZDEzZTI5OWU3YjEyMWJiNTJjNDNjMTBhMDg2MjVkOTRiNjY2ZTc5YTdhIn0"
         },
         {
@@ -1441,6 +1441,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-28T08:40:18.401Z"
+    "at": "2026-12-28T09:16:17.888Z"
   }
 }

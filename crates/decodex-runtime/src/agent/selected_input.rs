@@ -22,7 +22,7 @@ pub(super) fn tasks(references: &[AgentTaskReferenceDto]) -> String {
 	)
 }
 
-pub(super) struct Label {
+pub(crate) struct Label {
 	pub index: u32,
 	pub kind: &'static str,
 	pub name: String,
@@ -30,7 +30,7 @@ pub(super) struct Label {
 
 /// The first part is always the user's text, even for a message with only attachments.
 /// Legacy history can concatenate the parts. Never interpret a substring of that text.
-pub(super) fn split(parts: &[Value]) -> Option<(&str, Vec<Label>)> {
+pub(crate) fn split(parts: &[Value]) -> Option<(&str, Vec<Label>)> {
 	let (prompt, rest) = parts.split_first()?;
 	if prompt["type"] != "text" || !(1..=17).contains(&rest.len()) {
 		return None;
