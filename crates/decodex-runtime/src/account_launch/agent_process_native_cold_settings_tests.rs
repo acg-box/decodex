@@ -546,8 +546,12 @@ async fn serve_with_quota_fault(
 			continue;
 		};
 		let (status, content_type, body) = if first.starts_with("GET ")
-			|| (first.starts_with("POST ") && path == "/backend-api/wham/usage/thread_usage/query")
-		{
+			|| (first.starts_with("POST ")
+				&& matches!(
+					path.as_str(),
+					"/backend-api/wham/usage/thread_usage/query"
+						| "/backend-api/wham/statsig/bootstrap"
+				)) {
 			metadata.fetch_add(1, Ordering::AcqRel);
 
 			metadata_response(&path)
