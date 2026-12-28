@@ -871,12 +871,24 @@ fn speed_choices(model: &AgentModelDto) -> Vec<ServiceTier> {
 	tiers
 }
 
-fn visible_efforts(
-	supported: Vec<ConversationReasoningEffort>,
-) -> Vec<ConversationReasoningEffort> {
-	let visible = crate::settings::reasoning::visible(supported.clone());
+fn visible_efforts(supported: &[ConversationReasoningEffort]) -> Vec<ConversationReasoningEffort> {
+	let visible = crate::settings::reasoning::visible(supported.to_vec());
 	// A disjoint preference must not hide every native choice or rewrite the saved list.
-	if visible.is_empty() { supported } else { visible }
+	if visible.is_empty() { supported.to_vec() } else { visible }
+}
+
+// A conversation can use a level hidden on this Mac. Keep its real position until
+// the next selection, without adding it to preferences or the keyboard cycle.
+fn slider_efforts(
+	supported: &[ConversationReasoningEffort],
+	preferred: &[ConversationReasoningEffort],
+	current: Option<&ConversationReasoningEffort>,
+) -> Vec<ConversationReasoningEffort> {
+	supported
+		.iter()
+		.filter(|level| Some(*level) == current || preferred.contains(level))
+		.cloned()
+		.collect()
 }
 
 fn next_choice<T: PartialEq + Clone>(choices: &[T], current: Option<&T>) -> Option<T> {
@@ -904,7 +916,7 @@ fn choose_effort(client: Client, level: ConversationReasoningEffort) {
 fn cycle_reasoning(client: Client) {
 	let Some(model) = selected_model(client) else { return };
 	if model.efforts.len() > 1
-		&& let Some(level) = next_choice(&visible_efforts(model.efforts), effort(client).as_ref())
+		&& let Some(level) = next_choice(&visible_efforts(&model.efforts), effort(client).as_ref())
 	{
 		choose_effort(client, level);
 	}
@@ -1109,7 +1121,8 @@ fn model_choices(client: Client, initial: nsh_core::prelude::ElementRef) -> impl
 				if supported.len() < 2 {
 					return None;
 				}
-				Some(reasoning(client, visible_efforts(supported)))
+				let preferred = visible_efforts(&supported);
+				Some(reasoning(client, supported, preferred))
 			}))
 			.child(dynamic(move || {
 				if named.get() {
@@ -1228,7 +1241,11 @@ fn reasoning_choices(client: Client, levels: &[ConversationReasoningEffort]) -> 
 	))
 }
 
-fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
+fn reasoning(
+	client: Client,
+	supported: Vec<ConversationReasoningEffort>,
+	preferred: Vec<ConversationReasoningEffort>,
+) -> View {
 	use nsh_base::SliderValue;
 	use nsh_core::{
 		TouchEvent, TouchPhase,
@@ -1236,41 +1253,38 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 		prelude::{ComponentBuilder, component_ref, element_ref},
 	};
 	let current = computed(move || effort(client));
+	let choices = computed(move || slider_efforts(&supported, &preferred, current.get().as_ref()));
+	let count = computed(move || choices.with(Vec::len));
+	let index = computed(move || {
+		let level = current.get()?;
+		choices.with(|levels| levels.iter().position(|item| item == &level))
+	});
+	let adjustable = computed(move || index.get().is_some() && count.get() > 1);
 	let label =
 		move || current.get().as_ref().map(effort_label).unwrap_or_else(|| "Default".into());
 	let hovered = signal(None::<usize>);
 	let preview = stop_preview(hovered);
-	let names = levels.iter().map(effort_label).collect::<Vec<_>>();
 	let drag_stop = signal(None::<usize>);
-	let active = computed({
-		let levels = levels.clone();
-		move || current.with(|value| value.as_ref().is_some_and(|level| levels.contains(level)))
-	});
 	let caption = move || {
-		if let Some(name) = drag_stop.get().and_then(|i| names.get(i)) {
-			return name.clone();
+		let name = |i| choices.with(|levels| levels.get(i).map(effort_label));
+		if let Some(name) = drag_stop.get().and_then(name) {
+			return name;
 		}
 		let selected = label();
-		match preview.get().and_then(|index| names.get(index)) {
-			Some(next) if next != &selected => format!("{selected} → {next}"),
+		match preview.get().and_then(name) {
+			Some(next) if next != selected => format!("{selected} → {next}"),
 			_ => selected,
 		}
 	};
 	let group = option_group("Reasoning", caption);
 
-	// Never turn a display preference into an override for an existing conversation.
-	// When its current level is hidden there is no truthful position for the thumb.
+	// Keep the native thumb mounted when the temporary stop disappears. Only offer
+	// unselected choices when Codex provided no position for the thumb.
 	group.child(dynamic(move || {
-		if !active.get() || levels.len() == 1 {
-			return if active.get() { view() } else { reasoning_choices(client, &levels) };
+		if !adjustable.get() {
+			return if index.get().is_some() { view() } else { reasoning_choices(client, &choices.get()) };
 		}
-		let choices = stored(levels.clone());
-		let count = levels.len();
-		let position = computed(move || {
-			current.with(|value| {
-				choices.with(|levels| levels.iter().position(|level| Some(level) == value.as_ref()).unwrap_or(0))
-			})
-		});
+		let position = computed(move || index.get().unwrap_or_default());
 		let slider = component_ref::<nsh_base::Slider>();
 		let track = element_ref();
 		let phase = signal(TouchPhase::End);
@@ -1280,17 +1294,19 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 			}
 		};
 		// A shortcut can move the controlled value without sending a slider event.
-		let previous = stored(position.get_untracked());
+		let previous = stored((position.get_untracked(), count.get_untracked()));
 		effect(move || {
-			let index = position.get();
-			if previous.replace(index) != index && drag_stop.get_untracked().is_none() {
+			let state = (position.get(), count.get());
+			if previous.replace(state) != state && drag_stop.get_untracked().is_none() {
 				hovered.set(None);
 				glide(160.);
 			}
 		});
 		let select = move |index: usize| {
-			if index != position.get_untracked() {
-				choices.with(|levels| choose_effort(client, levels[index].clone()));
+			if index != position.get_untracked()
+				&& let Some(level) = choices.with_untracked(|levels| levels.get(index).cloned())
+			{
+				choose_effort(client, level);
 			}
 		};
 		let control = nsh_base::slider()
@@ -1308,7 +1324,7 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 			.component_ref(&slider)
 			.accessibility_label(move || Some(format!("Reasoning: {}", label()).into()))
 			.min(0.)
-			.max((count - 1) as f64)
+			.max(move || count.get().saturating_sub(1) as f64)
 			// NSH moves the thumb and fill together at pointer resolution during a drag.
 			// A track press, an arrow key and an accessibility step still move by whole levels.
 			.step(move || if matches!(phase.get(), TouchPhase::Start | TouchPhase::Move) { 0. } else { 1. })
@@ -1333,12 +1349,12 @@ fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
 						nsh_core::element::after_answer(move || glide(120.));
 					}
 					let stop = next.start().round() as usize;
-					previous.replace(stop);
+					previous.replace((stop, count.get_untracked()));
 					select(stop);
 					drag_stop.set(None);
-				}
-				if let Some(api) = slider.api::<nsh_base::SliderApi>() {
-					api.focus(None);
+					if let Some(api) = slider.api::<nsh_base::SliderApi>() {
+						api.focus(None);
+					}
 				}
 			});
 		let marked = computed(move || drag_stop.get().or(preview.get()).unwrap_or_else(|| position.get()));
@@ -1368,7 +1384,7 @@ fn reasoning_stop(x: f32, width: f32, count: usize, rtl: bool) -> Option<usize> 
 fn reasoning_track(
 	control: nsh_base::SliderElement,
 	track: nsh_core::prelude::ElementRef,
-	count: usize,
+	count: Memo<usize>,
 	marked: Memo<usize>,
 	hovered: Signal<Option<usize>>,
 ) -> View {
@@ -1380,29 +1396,31 @@ fn reasoning_track(
 		hovered.set(if event.pressed_button.is_some() {
 			None
 		} else {
-			reasoning_stop(event.position.x.0, width.get(), count, rtl)
+			reasoning_stop(event.position.x.0, width.get(), count.get_untracked(), rtl)
 		});
 	};
-	let marks = view()
-		.absolute()
-		.flex_row()
-		.pointer_events(PointerEvents::None)
-		.left(px(SLIDER_INSET - 1.))
-		.right(px(SLIDER_INSET - 1.))
-		.top(px(26.))
-		.justify_between()
-		.children((0..count).map(|index| {
-			let active = move || index == marked.get();
-			view()
-				.w(px(2.))
-				.h(px(4.))
-				.rounded(px(1.))
-				.transition_all()
-				.duration(super::motion_ms)
-				.ease_out()
-				.scale_y(move || if active() { 1.4f32 } else { 1. })
-				.bg(move || if active() { rgb(accent()) } else { rgb(ink()).alpha(0.32) })
-		}));
+	let marks = dynamic(move || {
+		view()
+			.absolute()
+			.flex_row()
+			.pointer_events(PointerEvents::None)
+			.left(px(SLIDER_INSET - 1.))
+			.right(px(SLIDER_INSET - 1.))
+			.top(px(26.))
+			.justify_between()
+			.children((0..count.get()).map(|index| {
+				let active = move || index == marked.get();
+				view()
+					.w(px(2.))
+					.h(px(4.))
+					.rounded(px(1.))
+					.transition_all()
+					.duration(super::motion_ms)
+					.ease_out()
+					.scale_y(move || if active() { 1.4f32 } else { 1. })
+					.bg(move || if active() { rgb(accent()) } else { rgb(ink()).alpha(0.32) })
+			}))
+	});
 	view()
 		.element_ref(&track)
 		.relative()
@@ -1702,6 +1720,20 @@ mod tests {
 	};
 
 	#[test]
+	fn the_temporary_stop_follows_native_order_without_entering_the_keyboard_cycle() {
+		use decodex_protocol::ConversationReasoningEffort as E;
+		let supported = [E::Low, E::Medium, E::High, E::XHigh, E::Max, E::Ultra];
+		let preferred = [E::Low, E::Medium, E::XHigh];
+		let stops = |current| super::slider_efforts(&supported, &preferred, current);
+		assert_eq!(stops(Some(&E::High)), [E::Low, E::Medium, E::High, E::XHigh]);
+		assert_eq!(stops(Some(&E::Persistent)), preferred);
+		assert_eq!(stops(Some(&E::Medium)), preferred);
+		assert_eq!(stops(None), preferred);
+		assert_eq!(super::next_choice(&preferred, Some(&E::Max)), Some(E::Low));
+		assert_eq!(super::next_choice(&preferred, Some(&E::XHigh)), Some(E::Low));
+	}
+
+	#[test]
 	fn reasoning_previews_match_slider_stops_and_snap_midpoints_toward_the_higher_value() {
 		use super::reasoning_stop;
 		// 240 points between the end stops, plus the native track padding.
@@ -1752,6 +1784,135 @@ mod tests {
 		let mut core = Core::new(ApproxTextEngine, size(px(280.), px(400.)));
 		core.mount_root(&Root::new::<Picker>(|| ()));
 		core
+	}
+
+	#[tokio::test]
+	async fn a_hidden_current_level_uses_the_same_native_thumb_after_the_first_selection() {
+		use crate::composer::creation_defaults::tests::catalog_model;
+		use decodex_protocol::ConversationReasoningEffort as E;
+		use nsh_core::{
+			ApproxTextEngine, Core, MountItem, PayloadValue, element::Root, prelude::*,
+		};
+
+		struct Filtered;
+		impl Component for Filtered {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let client = crate::Client::new();
+				let mut model = catalog_model("astra");
+				model.efforts = vec![E::Low, E::Medium, E::High, E::XHigh, E::Max, E::Ultra];
+				let supported = model.efforts.clone();
+				let mut catalog = super::Catalog::default();
+				catalog.settings.model = Some(model.model.clone());
+				catalog.settings.reasoning_effort = Some(E::Max);
+				catalog.models.push(model);
+				client.composer.options.catalog.set(catalog.into());
+				let preferred = vec![E::Low, E::Medium, E::XHigh];
+				let control = super::reasoning(client, supported, preferred);
+				control.child(text(move || {
+					client
+						.composer
+						.execution
+						.get()
+						.reasoning_effort
+						.as_ref()
+						.map(super::effort_label)
+						.unwrap_or_else(|| "No override".into())
+				}))
+			}
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(260.), px(140.)));
+		core.mount_root(&Root::new::<Filtered>(|| ()));
+		let mut thumb = None;
+		for (step, label, now, max) in [
+			(None, "Max", 3., 3.),
+			(Some("decrement"), "Extra High", 2., 2.),
+			(Some("decrement"), "Medium", 1., 2.),
+			(Some("increment"), "Extra High", 2., 2.),
+		] {
+			if let Some(step) = step {
+				let action =
+					EventPayload::Map(vec![("actionName", PayloadValue::Str(step.into()))]);
+				assert!(core.component_event(
+					thumb.unwrap(),
+					EventKind::AccessibilityAction,
+					&action
+				));
+				core.run_component_tasks();
+			}
+			let items = core.commit().unwrap().items;
+			let expected = format!("Reasoning: {label}");
+			let (id, props) = items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::ViewProps { id, props }
+						if props.accessibility.label.as_deref() == Some(expected.as_str()) =>
+						Some((*id, props)),
+					_ => None,
+				})
+				.expect("native reasoning slider");
+			assert_eq!(*thumb.get_or_insert(id), id);
+			assert!(props.focus_stop(true));
+			let value = props.accessibility.value.as_ref().unwrap();
+			assert_eq!((value.now, value.max), (Some(now), Some(max)));
+			if step.is_none() {
+				assert!(items.iter().any(
+					|item| matches!(item, MountItem::Text { text, .. } if text.text == "No override")
+				));
+			}
+		}
+	}
+
+	#[tokio::test]
+	async fn a_single_preference_with_no_current_value_is_an_explicit_choice() {
+		use crate::composer::creation_defaults::tests::catalog_model;
+		use decodex_protocol::ConversationReasoningEffort as E;
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+		struct Unset;
+		impl Component for Unset {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let client = crate::Client::new();
+				let mut model = catalog_model("astra");
+				model.default_effort = None;
+				let supported = model.efforts.clone();
+				let mut catalog = super::Catalog::default();
+				catalog.settings.model = Some(model.model.clone());
+				catalog.models.push(model);
+				client.composer.options.catalog.set(catalog.into());
+				super::reasoning(client, supported, vec![E::Medium])
+			}
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(260.), px(140.)));
+		core.mount_root(&Root::new::<Unset>(|| ()));
+		for label in ["Default", "Medium"] {
+			let items = core.commit().unwrap().items;
+			assert!(
+				items
+					.iter()
+					.any(|item| matches!(item, MountItem::Text {text, ..} if text.text == label))
+			);
+			assert!(!items.iter().any(|item| matches!(item, MountItem::ViewProps {props, ..}
+				if props.accessibility.role == AccessibilityRole::Adjustable)));
+			if label == "Default" {
+				let button = items
+					.iter()
+					.find_map(|item| match item {
+						MountItem::ViewProps { id, props }
+							if props.accessibility.label.as_deref()
+								== Some("Use Medium reasoning") =>
+							Some(*id),
+						_ => None,
+					})
+					.expect("choice with no assumed default");
+				assert!(core.component_event(button, EventKind::Press, &EventPayload::None));
+			}
+		}
 	}
 
 	#[tokio::test]
