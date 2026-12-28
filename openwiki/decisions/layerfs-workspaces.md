@@ -5,7 +5,7 @@ description: "Required file versioning for managed Work, the boundary with nativ
 tags: [decodex, architecture, work, layerfs, codex, collaboration]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T13:45:08.844Z
+    at: 2026-12-28T20:38:59.923Z
 sources:
   - id: openwiki-source-784acef896096825c555f092
     resource: repo://apps/decodex-client/src/timeline/process.rs
@@ -39,6 +39,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/work/layerfs/writer/merge.rs
   - id: openwiki-source-cc3369006d87d6510a75511d
     resource: repo://crates/decodex-runtime/src/agent/work/layerfs/writer/mount.rs
+  - id: openwiki-source-7a891c1e04a47367b94a8ca6
+    resource: repo://crates/decodex-runtime/src/layerfs_fixture.rs
   - id: openwiki-source-ec3b1ad48439ba67d77bf786
     resource: repo://database/src/agent/registration.rs
   - id: openwiki-source-28af4781ad8d9558410630da
@@ -47,7 +49,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-aabb5fb5dc1af4e657c631d6
     resource: repo://scripts/macos/stage_layerfs.py
-generated: { by: "codex", at: "2026-12-28T13:45:08.844Z" }
+generated: { by: "codex", at: "2026-12-28T20:38:59.923Z" }
 ---
 
 # LayerFS workspaces and native Codex agents
@@ -113,9 +115,9 @@ Use `publish_draft` after acceptance to advance only the internal project. The s
 
 ## Qualification and rollout
 
-The [managed file test](../../crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs#L427) checks separate Results, retries, recovery of missing exports, selection and publication through the service. The [combined guide test](../../crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs#L764) checks nested files, source links, retries, acceptance and internal publication. The [replacement test](../../crates/decodex-runtime/src/agent/work/layerfs/writer.rs#L793) checks a different mount at the original path. The tests use a local model fixture and real native file operations.
+The [managed file test](../../crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs#L399) checks separate Results, retries, recovery of missing exports, selection and publication through the service. The [combined guide test](../../crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs#L741) checks nested files, source links, retries, acceptance and internal publication. The [replacement test](../../crates/decodex-runtime/src/agent/work/layerfs/writer.rs#L819) checks a different mount at the original path. The tests use a local model fixture and real native file operations.
 
-The implementation uses the [thread start contract in the pinned Codex package](https://github.com/openai/codex/blob/3ee6ea5bb8897ab50bb79ab06d2b04f0a3addf09/codex-rs/app-server/tests/suite/v2/thread_start.rs#L840-L884). The [reviewed upstream source](https://github.com/openai/codex/blob/8eb11e410dab255ba2cb9ab4545b73e4805a3e1a/codex-rs/core/src/thread_spawn.rs#L108-L123) selects inherited environments for a child. Verify the installed experimental schema and the effective directory and permissions before relying on the capability. The service test uses CLI 0.181.0-alpha.31 and LayerFS 2.0.1.
+The implementation uses the [thread start contract in the original Codex qualification](https://github.com/openai/codex/blob/3ee6ea5bb8897ab50bb79ab06d2b04f0a3addf09/codex-rs/app-server/tests/suite/v2/thread_start.rs#L840-L884). The [reviewed upstream source](https://github.com/openai/codex/blob/8eb11e410dab255ba2cb9ab4545b73e4805a3e1a/codex-rs/core/src/thread_spawn.rs#L108-L123) selects inherited environments for a child. Verify the installed experimental schema and the effective directory and permissions before relying on the capability. See the [current qualification](../../automations/upstream/qualification.json#retained_consumers) for the exact Codex and LayerFS binaries, test selectors and limits.
 
 Use the [macOS integration check](../../crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs) with a local LayerFS CLI, its matching daemon and a selected Codex binary. It enables native multi-agent v2 only in the fixture and drives the app-server with deterministic loopback model responses. It uses synthetic files and a separate profile. The two independent threads, helper, restart and filesystem operations are real.
 
@@ -127,6 +129,8 @@ cargo +stable nextest run --locked -p decodex-runtime --lib --all-features \
 ```
 
 Qualify a private parent directory with `DECODEX_TEST_LAYERFS_PARENT` when the runner's home is in shared scratch space. Repeat after either component changes.
+
+An empty mount directory does not show that LayerFS has released the store. Before removing the private test home, the [fixture](../../crates/decodex-runtime/src/layerfs_fixture.rs) checks `sandbox get host --detail`. It waits for an empty workspace list and an end record for every reported daemon. If the check fails or times out, keep the home for inspection.
 
 - [LayerFS 2.0.0 source](https://github.com/Ephemeral-AI-Lab/layerfs/blob/8f0df5419fd051d3eb2647c10bdebbbdeb390b25/docs/versioned/2.0.0/calls.md) supports a macOS host mount. The [release status](https://github.com/Ephemeral-AI-Lab/layerfs/blob/8f0df5419fd051d3eb2647c10bdebbbdeb390b25/README.md#L72-L75) gives no assurance of power-loss durability. Keep an independent recoverable copy of irreplaceable data. The [older Codex plugin](https://github.com/Ephemeral-AI-Lab/layerfs/blob/8f0df5419fd051d3eb2647c10bdebbbdeb390b25/docs/versioned/2.0.0/migration.md#L47) does not implement this interface.
 - The check passed with the [repository pin](../../codex-runtime.lock.json) at [730e91b](https://github.com/openai/codex/blob/730e91b6478516ed97a0416125015bc3671dfa37/codex-rs/core/src/thread_spawn.rs#L108-L117) and [CLI 0.180.0](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/core/src/thread_spawn.rs#L108-L119). The source review also covered [upstream main at 1c4499b](https://github.com/openai/codex/blob/1c4499ba49a6d4bbc2dc6e36f56fdb111abf7a45/codex-rs/core/src/environment_selection/state/snapshot.rs#L314-L327). Native child selection filters inherited environments. It cannot allocate a new LayerFS mount for a child. Generate the installed stable and experimental schemas before using permission and root overrides. The check requires the experimental profile and root fields.
