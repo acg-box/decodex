@@ -105,7 +105,7 @@ pub(super) fn reference(client: Client, reference: &str, digest: Option<&str>) -
 	}
 
 	let Some(file) = local_path(reference) else { return panel };
-	panel.child(file_actions(client, file, digest))
+	panel.child(file_actions(client, file, digest, None))
 }
 
 fn local_path(reference: &str) -> Option<PathBuf> {
@@ -118,21 +118,40 @@ fn local_path(reference: &str) -> Option<PathBuf> {
 	.then_some(file)
 }
 
+fn document_name(file: &Path, draft: Option<&str>, versioned: bool) -> String {
+	let name = file.file_name().unwrap_or_default().to_string_lossy();
+	// A recorded file lives under a commit ID. Use its assigned title instead.
+	let folder = file.parent().and_then(Path::file_name).and_then(|p| p.to_str());
+	let scope = draft.or_else(|| {
+		folder.filter(|s| {
+			let id = s.strip_prefix("chat-").unwrap_or(s);
+			let generated = id.len() >= 24 && id.bytes().all(|b| b.is_ascii_hexdigit());
+			!versioned && !generated
+		})
+	});
+	match scope.filter(|s| !s.is_empty() && *s != name) {
+		Some(scope) => format!("{name} ({scope})"),
+		None => name.into_owned(),
+	}
+}
+
 /// A single click reads the exact delivery. Other file types keep their viewer confirmation.
-pub(super) fn delivery(client: Client, path: &str, hash: &str) -> View {
+pub(super) fn delivery(client: Client, path: &str, hash: &str, draft: Option<&str>) -> View {
 	let Some(file) = local_path(path) else { return reference(client, path, Some(hash)) };
-	let name = file.file_name().and_then(|s| s.to_str()).unwrap_or(path).to_owned();
+	let name = document_name(&file, draft, true);
 	let Some(reader) = use_context::<Reader>().filter(|_| document(&file)) else {
 		return view().gap(px(5.)).child(body(name).selectable(true)).child(file_actions(
 			client,
 			file,
 			Some(hash),
+			draft,
 		));
 	};
 	let hash = hash.to_owned();
+	let title = name.clone();
 	super::actions().child(
 		super::control(format!("Read {name} in Decodex"), move || {
-			reader.show(file.clone(), Some(hash.clone()))
+			reader.show(file.clone(), Some(hash.clone()), title.clone())
 		})
 		.max_w(nsh_core::prelude::relative(1.))
 		.flex_row()
@@ -148,23 +167,29 @@ pub(super) fn delivery(client: Client, path: &str, hash: &str) -> View {
 	)
 }
 
-pub(super) fn artifact(client: Client, path: &str, hash: &str, ids: String) -> View {
+pub(super) fn artifact(
+	client: Client,
+	path: &str,
+	hash: &str,
+	ids: String,
+	draft: Option<&str>,
+) -> View {
 	let Some(file) = local_path(path) else {
 		return reference(client, path, Some(hash))
 			.child(super::assessment::identities("Source details", ids));
 	};
-	let title = file.file_name().and_then(|s| s.to_str()).unwrap_or(path);
+	let title = document_name(&file, draft, true);
 	view()
 		.gap(px(4.))
 		.child(body(title).selectable(true))
-		.child(file_actions(client, file, Some(hash)))
+		.child(file_actions(client, file, Some(hash), draft))
 		.child(super::assessment::identities(
 			"Source details",
 			format!("{ids}\nFile: {path}\nSHA-256: {hash}"),
 		))
 }
 
-fn file_actions(client: Client, file: PathBuf, digest: Option<&str>) -> View {
+fn file_actions(client: Client, file: PathBuf, digest: Option<&str>, draft: Option<&str>) -> View {
 	let readable = document(&file);
 	let reader = use_context::<Reader>();
 	let reveal = file.clone();
@@ -176,49 +201,44 @@ fn file_actions(client: Client, file: PathBuf, digest: Option<&str>) -> View {
 			}
 		});
 	});
-	// The local reader verifies the recorded bytes before displaying any text.
-	if readable && let (Some(reader), Some(digest)) = (reader, digest) {
-		let hash = digest.to_owned();
+	// Only an external launch needs confirmation. The reader checks any supplied digest.
+	if readable && let Some(reader) = reader {
+		let hash = digest.map(str::to_owned);
+		let title = document_name(&file, draft, hash.is_some());
 		return actions()
-			.child(action("Read in Decodex", move || reader.show(file.clone(), Some(hash.clone()))))
+			.child(action("Read in Decodex", move || {
+				reader.show(file.clone(), hash.clone(), title.clone())
+			}))
 			.child(finder);
 	}
 	let panel = view().gap(px(4.));
 	let mut buttons = actions().child(finder);
-	let Some(verb) = readable.then_some("Read file").or_else(|| viewer::action(&file)) else {
-		return panel.child(buttons);
-	};
+	let Some(verb) = viewer::action(&file) else { return panel.child(buttons) };
 	let confirm = signal(false);
-	let hash = digest.map(str::to_owned);
-	let versioned = hash.is_some();
+	let versioned = digest.is_some();
 	buttons = buttons.child(action(verb, move || confirm.set(true)));
 	panel.child(buttons).child(when(confirm, move || {
 		let file = file.clone();
-		let hash = hash.clone();
 		view()
 			.gap(px(4.))
 			.child(
 				note(format!("Open this file on your Mac?\n{}", file.display())).selectable(true),
 			)
-			.when(!readable && versioned, |v| {
+			.when(versioned, |v| {
 				v.child(note("The viewer opens the current file. Its content may have changed."))
 			})
 			.child(actions().child(action("Cancel", move || confirm.set(false))).child(action(
-				if readable { "Read in Decodex" } else { "Open in viewer" },
+				"Open in viewer",
 				move || {
 					confirm.set(false);
 					let path = file.clone();
-					if readable && let Some(reader) = reader {
-						reader.show(path, hash.clone());
-					} else {
-						spawn(async move {
-							if !open_file(None, path).await {
-								client.error(
-									"Cannot open this file. Check its path and permissions.".into(),
-								);
-							}
-						});
-					}
+					spawn(async move {
+						if !open_file(None, path).await {
+							client.error(
+								"Cannot open this file. Check its path and permissions.".into(),
+							);
+						}
+					});
 				},
 			)))
 	}))
@@ -239,7 +259,8 @@ pub(crate) async fn open_file(reader: Option<Reader>, path: PathBuf) -> bool {
 	if document(&path)
 		&& let Some(reader) = reader
 	{
-		reader.show(path, None);
+		let title = document_name(&path, None, false);
+		reader.show(path, None, title);
 		return true;
 	}
 	if viewer::action(&path).is_some() {
@@ -253,6 +274,7 @@ pub(crate) async fn open_file(reader: Option<Reader>, path: PathBuf) -> bool {
 
 #[derive(Clone, PartialEq)]
 struct Report {
+	title: String,
 	path: PathBuf,
 	digest: Option<String>,
 }
@@ -267,8 +289,8 @@ impl Reader {
 		reader
 	}
 
-	fn show(self, path: PathBuf, digest: Option<String>) {
-		self.0.set(Some(Report { path, digest }));
+	fn show(self, path: PathBuf, digest: Option<String>, title: String) {
+		self.0.set(Some(Report { path, digest, title }));
 	}
 
 	pub(crate) fn dialog(self, client: Client) -> impl IntoElement {
@@ -282,7 +304,8 @@ impl Reader {
 	fn page(self, client: Client, report: Report) -> View {
 		let path = report.path.clone();
 		let plain = path.extension().is_some_and(|s| s.eq_ignore_ascii_case("txt"));
-		let title = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+		let title = report.title.clone();
+		let report_path = path.to_string_lossy().into_owned();
 		let preview = resource(
 			|| Some(()),
 			move |(), _| {
@@ -303,17 +326,6 @@ impl Reader {
 				.self_center()
 				.gap(px(4.))
 				.pb(px(28.));
-			if !preview.with(|value| {
-				!plain && value.is_some_and(|text| text.trim_start().starts_with("# "))
-			}) {
-				article = article.child(
-					body(title.clone())
-						.role(AccessibilityRole::Header)
-						.font_weight(FontWeight::SEMIBOLD)
-						.py(px(5.))
-						.selectable(true),
-				);
-			}
 			if preview.loading() {
 				article = article.child(note("Opening document…"));
 			} else if let Some(error) = preview.error() {
@@ -343,14 +355,31 @@ impl Reader {
 			.size_full()
 			.min_h_0()
 			.min_w_0()
-			.child(view().h(px(36.)).px(px(10.)).flex_row().items_center().justify_end().child(
-				crate::workspace::tile(
-					"close",
-					"Close document",
-					|| false,
-					move || self.0.set(None),
-				),
-			))
+			.child(
+				view()
+					.h(px(36.))
+					.pl(px(24.))
+					.pr(px(10.))
+					.flex_row()
+					.items_center()
+					.gap(px(8.))
+					.child(
+						body(title)
+							.role(AccessibilityRole::Header)
+							.font_weight(FontWeight::MEDIUM)
+							.selectable(true)
+							.min_w_0()
+							.flex_1()
+							.truncate()
+							.tooltip(crate::overlay::hint(report_path)),
+					)
+					.child(crate::workspace::tile(
+						"close",
+						"Close document",
+						|| false,
+						move || self.0.set(None),
+					)),
+			)
 			.child(
 				crate::motion::scroll()
 					.test_id("document-viewport")
@@ -393,7 +422,19 @@ fn read_document(path: &Path, digest: Option<&str>) -> Result<String, &'static s
 
 #[cfg(test)]
 mod tests {
-	use super::{document, read_document};
+	use super::{document, document_name, read_document};
+
+	#[test]
+	fn same_name_documents_identify_the_folder_or_reviewed_draft() {
+		use std::path::Path;
+		let name = |p: &str| document_name(Path::new(p), None, false);
+		assert_eq!(name("/trip/east/route.md"), "route.md (east)");
+		assert_eq!(name("/trip/west/route.md"), "route.md (west)");
+		assert_eq!(name("/trip/chat-1234567890abcdef12345678/route.md"), "route.md");
+		let export = Path::new("/exports/revision/route.md");
+		assert_eq!(document_name(export, Some("Garden"), true), "route.md (Garden)");
+		assert_eq!(document_name(export, None, true), "route.md");
+	}
 
 	#[test]
 	fn the_reader_preserves_text_and_checks_the_size_before_rendering() -> std::io::Result<()> {

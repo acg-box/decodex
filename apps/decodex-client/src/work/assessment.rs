@@ -17,6 +17,11 @@ use nsh_core::prelude::{
 };
 use std::collections::BTreeSet;
 
+pub(super) fn acceptance_label(by_user: bool, at: i64) -> String {
+	let date = crate::catalog::timestamp(at);
+	if by_user { format!("Accepted by you on {date}") } else { format!("Accepted on {date}") }
+}
+
 #[derive(Clone)]
 struct Target {
 	owner: EntityId,
@@ -392,12 +397,11 @@ pub(super) fn earlier_deliveries(
 			.iter()
 			.filter(|a| a.work_id == w.id && a.requirements.id != w.requirements.id)
 		{
-			let by = if accepted.by_user { "you" } else { "the owner" };
-			let stamp = crate::catalog::timestamp(accepted.accepted_at_micros);
+			let stamp = acceptance_label(accepted.by_user, accepted.accepted_at_micros);
 			let r = &accepted.requirements;
 			page = page.child(
 				group()
-					.child(heading(format!("Accepted by {by} on {stamp}")))
+					.child(heading(stamp))
 					.child(body(&r.goal).selectable(true))
 					.when(r.criteria.trim() != r.goal.trim(), |v| {
 						v.child(

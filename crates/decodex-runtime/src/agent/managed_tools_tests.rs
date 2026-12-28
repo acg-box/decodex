@@ -142,7 +142,7 @@ async fn call(
 
 	match admitted.await.unwrap().await.unwrap()? {
 		super::ToolOutput::Complete(value) => Ok(value),
-		super::ToolOutput::Search(_) => panic!("unexpected search"),
+		_ => panic!("unexpected deferred response"),
 	}
 }
 

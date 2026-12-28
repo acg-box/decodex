@@ -5,7 +5,7 @@ description: "The Mac client, the policy for pending actions and delivery, and h
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T11:44:16.030Z
+    at: 2026-12-28T12:16:13.022Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -91,6 +91,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/work/delivery.rs
   - id: openwiki-source-32cd07f06775cbc479b346bd
     resource: repo://crates/decodex-runtime/src/agent/work/layerfs.rs
+  - id: openwiki-source-b9f76645f95a6118b377881e
+    resource: repo://crates/decodex-runtime/src/agent/work/layerfs/writer.rs
   - id: openwiki-source-1c07102453cc988039a8b045
     resource: repo://crates/decodex-runtime/src/application_workspace.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
@@ -141,7 +143,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
+generated: { by: "codex", at: "2026-12-28T12:16:13.022Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -160,7 +162,7 @@ Only macOS is in scope for this cutover. Windows, iOS, iPadOS and other clients 
 | --- | --- |
 | NSH client | Render the desktop, menu bar, conversation and Work views. Preserve selection, drafts, input composition, scroll position and animation continuity. Send typed requests and consume live revisions and saved history. |
 | Local Rust service | Own account selection, credentials, access decisions, schedules, Work and external action receipts. Use one authorized query for each view and Assistant tool. Apply access rules before sorting, paging, counting or generating a summary. |
-| [LayerFS](layerfs-workspaces.md) | Pin selected file inputs and deliveries on separate branches. The service checks a recorded Commit at acceptance. Independent mounted writers remain an opt-in integration check. |
+| [LayerFS](layerfs-workspaces.md) | Pin selected file inputs and deliveries on separate branches. The service checks a recorded Commit at acceptance. Use independent mounted drafts for alternative file versions. Keep ordinary chats and shared helpers in their current folders. |
 | Codex adapter | Check the installed runtime and use supported app-server operations. Keep native thread, turn and item identities. Reconcile uncertain sends before retrying them. |
 | Codex | Own ordinary conversations, language, context, execution, approvals, temporary helpers and supported messaging. Add coordination context only for an active assignment or an explicit Assistant responsibility. |
 

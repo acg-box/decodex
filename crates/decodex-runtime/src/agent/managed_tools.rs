@@ -34,6 +34,7 @@ type CallKey = (String, String);
 enum ToolOutput {
 	Complete(Value),
 	Search(WorkSearch),
+	Drafts(Vec<oneshot::Receiver<Value>>),
 }
 
 type ToolResponse = oneshot::Receiver<Result<ToolOutput, String>>;
@@ -184,7 +185,13 @@ struct Catalog {
 }
 impl ServerHandler for Catalog {
 	fn get_info(&self) -> ServerConfig {
-		ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+		ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
+			"For independent writers in separate folders or same-name file alternatives, \
+				 use Decodex work_read, then work_manage (create if needed, then write_drafts) \
+				 before writing. If blocked, report it. Sibling folders share access. Show the \
+				 returned files and wait for the user's choice before acceptance. For shared \
+				 work use native helpers as usual.",
+		)
 	}
 
 	async fn list_tools(
@@ -259,6 +266,18 @@ impl ServerHandler for Catalog {
 		let result = match result {
 			Ok(ToolOutput::Search(search)) => self.search(&key, search, &ctx).await,
 			Ok(ToolOutput::Complete(value)) => Ok(value),
+			Ok(ToolOutput::Drafts(replies)) => {
+				let mut drafts = vec![];
+				let deadline = time::Instant::now() + Duration::from_secs(40);
+				for reply in replies {
+					let received = tokio::select! {
+						value=time::timeout_at(deadline,reply)=>value.ok().and_then(Result::ok),
+						()=ctx.ct.cancelled()=>None,
+					};
+					drafts.push(received.unwrap_or_else(||serde_json::json!({"state":"pending","next":"Check work_read for this draft. Do not start another copy."})));
+				}
+				Ok(serde_json::json!({"drafts":drafts}))
+			},
 			Err(reason) => Err(reason),
 		};
 		Ok(match result {
@@ -383,6 +402,9 @@ impl AgentCoordinator {
 			return Ok(ToolOutput::Search(WorkSearch::new(self, &item, &call.arguments)));
 		}
 
+		if call.tool == "work_manage" && call.arguments["command"]["operation"] == "write_drafts" {
+			return self.write_drafts(&item, &call.arguments).await.map(ToolOutput::Drafts);
+		}
 		self.tool(&item, &call.tool, &call.arguments).await.map(ToolOutput::Complete)
 	}
 }

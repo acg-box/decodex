@@ -64,6 +64,11 @@ pub struct ProcessGenerationMutation {
 }
 
 impl SqliteStore {
+	/// Read the exact process that owns an isolated draft, including its death evidence.
+	pub async fn draft_process(&self, id: String) -> Result<Option<ProcessGeneration>, StoreError> {
+		self.run(move |c| read_generation(c, &id)).await
+	}
+
 	/// Persist one Conversation generation intent before process creation.
 	#[allow(clippy::too_many_lines)] // Keep one atomic generation-admission transaction together.
 	pub async fn prepare_conversation_bound_process_generation(

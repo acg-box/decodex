@@ -434,7 +434,7 @@ mod tests {
 		drop(writer);
 		assert!(open("b").1.saved_replies.is_empty());
 		let (writer, saved) = open("a");
-		assert_eq!(saved.saved_replies, [reply.clone()]);
+		assert_eq!(saved.saved_replies.as_slice(), std::slice::from_ref(&reply));
 		assert_eq!(saved.new_chats[""].composer.text, "Recheck the opening hours.");
 		assert!(saved.messages.is_empty());
 		assert!(!saved.has_unconfirmed_delivery());

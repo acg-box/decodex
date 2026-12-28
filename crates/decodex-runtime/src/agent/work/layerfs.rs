@@ -1,6 +1,7 @@
 //! Pin only a file the caller selected. The store never imports a chat folder.
 //! The published path embeds the immutable project and full Commit. Its leaf is a
 //! read-only export for the native file viewer. Acceptance reads the Commit again.
+mod writer;
 use decodex_core::{
 	BlobHash,
 	work::{ResultSource, WorkCommand, WorkPortfolio, WorkResult},
@@ -16,6 +17,7 @@ use std::{
 	time::Duration,
 };
 use tokio::{process::Command, time::timeout};
+pub(crate) use writer::Drafts;
 
 use super::{AgentCoordinator, AgentError, Evidence};
 
@@ -69,8 +71,10 @@ impl Files {
 
 	async fn call(&self, args: &[&str], exists_ok: bool) -> Result<Value> {
 		let mut cmd = Command::new(&self.tool);
-		cmd.env_clear()
-			.env("HOME", &self.root)
+		cmd.env_clear();
+		#[cfg(test)]
+		cmd.env("LAYERFS_TEST_HOST_IDLE_MS", "1000");
+		cmd.env("HOME", &self.root)
 			.env("LAYERFS_ROOT", self.root.join("store"))
 			.env("LAYERFS_CALLER", "decodex")
 			.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
@@ -122,21 +126,7 @@ impl Files {
 			.and_then(|s| s.to_str())
 			.filter(|n| !n.starts_with('.') && !n.chars().any(char::is_control))
 			.ok_or_else(invalid)?;
-		let lower = leaf.to_ascii_lowercase();
-		if matches!(
-			lower.as_str(),
-			"auth.json"
-				| "credentials"
-				| "credentials.json"
-				| "id_ed25519"
-				| "id_rsa"
-				| "agents.md"
-				| "agents.override.md"
-		) || lower.ends_with(".pem")
-			|| lower.ends_with(".key")
-		{
-			return Err(invalid());
-		}
+		validate_leaf(leaf)?;
 		let (root, src, dest, sha) =
 			(cwd.to_owned(), source.to_owned(), file.clone(), hash.to_owned());
 		tokio::task::spawn_blocking(move || stage_input(&root, &src, &dest, &sha))
@@ -210,7 +200,9 @@ impl Files {
 			.file_name()
 			.and_then(|s| s.to_str())
 			.filter(|s| {
-				s.len() == 41 && s.starts_with('f') && s.bytes().all(|b| b.is_ascii_hexdigit())
+				s.len() == 41
+					&& matches!(s.as_bytes()[0], b'f' | b'b')
+					&& s.bytes().all(|b| b.is_ascii_hexdigit())
 			})
 			.ok_or_else(invalid)?;
 		let revision = dest
@@ -218,6 +210,17 @@ impl Files {
 			.and_then(|s| s.to_str())
 			.filter(|s| valid_commit(s))
 			.ok_or_else(invalid)?;
+		let (project, file) = if branch.starts_with('b') {
+			let draft = self.draft(work, branch)?;
+			if draft.revision.as_deref() != Some(revision)
+				|| output.file_name() != Some(draft.spec.file.as_ref())
+			{
+				return Err(invalid());
+			}
+			(draft.project, format!("/{}", draft.spec.file))
+		} else {
+			(project, "/file".to_owned())
+		};
 		directory(dest)?;
 		let stage = tempfile::tempdir_in(dest).map_err(|_| unavailable())?;
 		let path = stage.path().join("file");
@@ -233,7 +236,7 @@ impl Files {
 					"--at",
 					revision,
 					"--path",
-					"/file",
+					&file,
 				],
 				false,
 			)
@@ -265,6 +268,33 @@ impl Files {
 		.await
 		.map_err(|_| unavailable())?
 	}
+}
+
+fn validate_leaf(leaf: &str) -> Result<()> {
+	if leaf.is_empty()
+		|| leaf.len() > 240
+		|| leaf.starts_with('.')
+		|| leaf.contains('/')
+		|| leaf.chars().any(char::is_control)
+	{
+		return Err(invalid());
+	}
+	let lower = leaf.to_ascii_lowercase();
+	if matches!(
+		lower.as_str(),
+		"auth.json"
+			| "credentials"
+			| "credentials.json"
+			| "id_ed25519"
+			| "id_rsa"
+			| "agents.md"
+			| "agents.override.md"
+	) || lower.ends_with(".pem")
+		|| lower.ends_with(".key")
+	{
+		return Err(invalid());
+	}
+	Ok(())
 }
 
 fn directory(path: &Path) -> Result<()> {
@@ -371,6 +401,24 @@ impl AgentCoordinator {
 			_ => return Ok(false),
 		};
 		self.store.check_file_command(actor.into(), key.into(), command.clone(), user).await?;
+		let files = Files::new(&self.store)?;
+		if matches!(command, WorkCommand::AddMaterial { .. })
+			&& Path::new(path).starts_with(files.root.join("exports"))
+		{
+			let current = self.store.agent_work_portfolio(actor.into(), Some(work.clone())).await?;
+			let accepted=current.results.iter().any(|r| {
+                r.work_id==*work && matches!(&r.source, ResultSource::Artifact{path:original,sha256} if original==path && sha256==hash)
+                    && current.acceptances.iter().any(|a|a.work_id==*work && a.assessment.result_ids.contains(&r.id))
+            });
+			if !accepted {
+				return Err(invalid());
+			}
+			files.read(work, Path::new(path), hash).await?;
+			self.store
+				.apply_file_command(actor.into(), key.into(), command.clone(), user, path.clone())
+				.await?;
+			return Ok(true);
+		}
 		let thread = self
 			.store
 			.get_agent_work_item(actor.to_owned())
@@ -379,9 +427,8 @@ impl AgentCoordinator {
 			.ok_or_else(invalid)?;
 		let directory = self.native_chat_directory(&thread).await?;
 		let identity = serde_json::json!([actor, thread, key, command]).to_string();
-		let export = Files::new(&self.store)?
-			.pin(work, &identity, Path::new(&directory), Path::new(path), hash)
-			.await?;
+		let export =
+			files.pin(work, &identity, Path::new(&directory), Path::new(path), hash).await?;
 		self.store
 			.apply_file_command(actor.into(), key.into(), command.clone(), user, export)
 			.await?;

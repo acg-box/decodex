@@ -100,12 +100,13 @@ pub(crate) async fn read(
 	expected: Option<&str>,
 	offset: usize,
 ) -> WorkDetailResult {
-	let Ok(portfolio) = store.work_portfolio(Some(id.into())).await else {
+	let Ok(mut portfolio) = store.work_portfolio(Some(id.into())).await else {
 		return WorkDetailResult::Unavailable;
 	};
 	if portfolio.works.len() != 1 || portfolio.works[0].id != id {
 		return WorkDetailResult::Unavailable;
 	}
+	let _ = crate::agent::AgentCoordinator::load_file_drafts(store, &mut portfolio).await;
 	if offset == 0 && expected.is_none() {
 		crate::agent::AgentCoordinator::restore_exports(store, &portfolio).await;
 	}

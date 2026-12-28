@@ -135,9 +135,7 @@ fn task(
 		.iter()
 		.find(|a| a.work_id == work.id && a.requirements.id == work.requirements.id);
 	let status = if let Some(accepted) = receipt.filter(|_| delivered.is_some()) {
-		let by = if accepted.by_user { "you" } else { display.as_deref().unwrap_or("the owner") };
-		let date = crate::catalog::timestamp(accepted.accepted_at_micros);
-		format!("Accepted by {by} on {date}")
+		assessment::acceptance_label(accepted.by_user, accepted.accepted_at_micros)
 	} else {
 		let state = portfolio
 			.next
@@ -169,6 +167,17 @@ fn task(
 	);
 	if let Some(editor) = editor {
 		return page.child(group().child(editor));
+	}
+	for draft in portfolio.file_drafts.iter().filter(|d| d.result_id.is_none()) {
+		let by = contributor(client, &draft.agent_id);
+		let state = if draft.writing {
+			"Writing"
+		} else if draft.stopped {
+			"Stopped"
+		} else {
+			"Check draft"
+		};
+		page = page.child(note(format!("{state}: {} ({by})", draft.title)).selectable(true));
 	}
 	if let Some(delivery) = delivered {
 		page = page.child(delivery_summary(client, work, portfolio, delivery));
@@ -301,7 +310,8 @@ fn delivery_summary(
 			continue;
 		}
 		summary = summary.child(match &result.source {
-			ResultSource::Artifact { path, sha256 } => files::delivery(client, path, sha256),
+			ResultSource::Artifact { path, sha256 } =>
+				files::delivery(client, path, sha256, draft_title(portfolio, result)),
 			ResultSource::NativeItem { .. } => read_source(client, result),
 		});
 		if !result.limits.trim().is_empty() && result.limits.trim() != delivery.limits.trim() {
@@ -515,6 +525,14 @@ fn contributor(client: Client, id: &str) -> String {
 		.with_untracked(|s| s.as_ref().map_or_else(|| id.to_owned(), |s| owner_label(s, id)))
 }
 
+fn draft_title<'a>(portfolio: &'a WorkPortfolio, result: &WorkResult) -> Option<&'a str> {
+	portfolio
+		.file_drafts
+		.iter()
+		.find(|d| d.result_id.as_deref() == Some(result.id.as_str()))
+		.map(|d| d.title.as_str())
+}
+
 fn results(client: Client, work: &Work, portfolio: &WorkPortfolio) -> View {
 	let mut panel = view().gap(px(10.));
 	for result in portfolio.results.iter().filter(|r| r.work_id == work.id) {
@@ -523,7 +541,13 @@ fn results(client: Client, work: &Work, portfolio: &WorkPortfolio) -> View {
 				&& a.requirements_id == work.requirements.id
 				&& a.result_ids.contains(&result.id)
 		});
-		let mut row = result_view(client, result, contributor(client, &result.agent_id), included);
+		let mut row = result_view(
+			client,
+			result,
+			contributor(client, &result.agent_id),
+			included,
+			draft_title(portfolio, result),
+		);
 		if let Some(check) = assessment::earlier(client, work, portfolio, result) {
 			row = row.child(check);
 		}
@@ -549,12 +573,34 @@ fn details(client: Client, work: &Work, portfolio: &WorkPortfolio) -> View {
 		work.id, work.requirements.id, work.requirements.source
 	);
 	if let Some(a) = &work.assessment {
+		if let Some(receipt) = portfolio
+			.acceptances
+			.iter()
+			.find(|r| r.work_id == work.id && r.requirements.id == a.requirements_id)
+		{
+			let recorder = if receipt.by_user {
+				"You".to_owned()
+			} else {
+				contributor(client, &work.owner_agent_id)
+			};
+			ids.push_str(&format!("\nAcceptance recorded by: {recorder}"));
+		}
 		ids.push_str(&format!("\nAccepted results: {}", a.result_ids.join(", ")));
 		if !a.input_check_ids.is_empty() {
 			ids.push_str(&format!("\nInput checks: {}", a.input_check_ids.join(", ")));
 		}
 	}
 	page = page.child(note(ids).selectable(true));
+	for draft in &portfolio.file_drafts {
+		let mut info = draft.title.clone();
+		if let Some(id) = &draft.revision {
+			info.push_str(&format!("\nDraft version: {id}"));
+		}
+		if let Some(id) = &draft.publication {
+			info.push_str(&format!("\nPublished version: {id}"));
+		}
+		page = page.child(note(info).selectable(true));
+	}
 	if independent_delivery(work, portfolio) {
 		page = page.child(note("No dependencies."));
 	}
@@ -718,6 +764,7 @@ fn result_view(
 	result: &WorkResult,
 	contributor: String,
 	included: Option<&WorkAssessment>,
+	draft: Option<&str>,
 ) -> View {
 	let mut ids = format!("Result: {}\nRequirements: {}", result.id, result.requirements_id);
 	if let ResultSource::NativeItem { thread_id, turn_id, item_id } = &result.source {
@@ -736,7 +783,7 @@ fn result_view(
 		);
 	match &result.source {
 		ResultSource::Artifact { path, sha256 } =>
-			panel.child(files::artifact(client, path, sha256, ids)),
+			panel.child(files::artifact(client, path, sha256, ids, draft)),
 		ResultSource::NativeItem { .. } => {
 			let request = result_request(client, result);
 			let agent = result.agent_id.clone();

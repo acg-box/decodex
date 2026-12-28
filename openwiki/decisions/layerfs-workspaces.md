@@ -5,29 +5,35 @@ description: "Required file versioning for managed Work, the boundary with nativ
 tags: [decodex, architecture, work, layerfs, codex, collaboration]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T11:44:16.030Z
+    at: 2026-12-28T12:31:13.769Z
 sources:
   - id: openwiki-source-787f8ad27b8519fbed2bd039
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
   - id: openwiki-source-f73a01ae43d41991f32d2165
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs
+  - id: openwiki-source-f6c343b03fd8c79caafffdd3
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_registration_tests.rs
   - id: openwiki-source-a0063c7b07a1bc990ee9af6c
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process.rs
+  - id: openwiki-source-94cfe9c7e1f35b609966fca3
+    resource: repo://crates/decodex-runtime/src/agent/managed_tools.rs
   - id: openwiki-source-1c25f1eb2ea8f33c9b46e78e
     resource: repo://crates/decodex-runtime/src/agent/tests/work_contract.rs
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
     resource: repo://crates/decodex-runtime/src/agent/work.rs
   - id: openwiki-source-32cd07f06775cbc479b346bd
     resource: repo://crates/decodex-runtime/src/agent/work/layerfs.rs
+  - id: openwiki-source-b9f76645f95a6118b377881e
+    resource: repo://crates/decodex-runtime/src/agent/work/layerfs/writer.rs
+  - id: openwiki-source-cc3369006d87d6510a75511d
+    resource: repo://crates/decodex-runtime/src/agent/work/layerfs/writer/mount.rs
   - id: openwiki-source-ec3b1ad48439ba67d77bf786
     resource: repo://database/src/agent/registration.rs
-  - id: openwiki-source-28af4781ad8d9558410630da
-    resource: repo://database/src/works.rs
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-aabb5fb5dc1af4e657c631d6
     resource: repo://scripts/macos/stage_layerfs.py
-generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
+generated: { by: "codex", at: "2026-12-28T12:31:13.769Z" }
 ---
 
 # LayerFS workspaces and native Codex agents
@@ -36,9 +42,11 @@ generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
 
 **Required architecture.** LayerFS owns the version history and working files that Decodex manages. This includes file Materials and Results for research, planning, writing, analysis and software. Do not offer a backend selector or manage the same files in a second Git worktree. When LayerFS is unavailable, pause only the operations that need it. Never redirect those writes to the original folder.
 
-**Current delivery.** macOS bundles the [verified LayerFS CLI and daemon](../../scripts/macos/stage_layerfs.py). The service [pins selected files](../../crates/decodex-runtime/src/agent/work/layerfs.rs) when a user or an authorized Agent adds a local Material or submits a file Result. It checks the current assignment, native working directory, regular file and SHA-256 before import. Each submission has its own branch in the outcome’s private LayerFS project. The command receipt preserves retry identity. The read-only path records the full Commit and original filename. Detail reads can restore a missing export. Acceptance reads the Commit and checks its digest again. A later change to the original file cannot change that delivery.
+**Current delivery.** macOS bundles the [verified LayerFS CLI and daemon](../../scripts/macos/stage_layerfs.py). The service [pins selected files](../../crates/decodex-runtime/src/agent/work/layerfs.rs) when a user or an authorized Agent adds a local Material or submits a file Result. It checks the current assignment, native working directory, regular file and SHA-256 before import. Each new file import has its own branch in the outcome’s private LayerFS project. The command receipt preserves retry identity. The read-only path records the full Commit and original filename. Detail reads can restore a missing export. Acceptance reads the Commit and checks its digest again. A later change to the original file cannot change that delivery.
 
-**Scope.** Normal chat keeps its [native directory](../../crates/decodex-runtime/src/agent/workspace.rs). The service never imports the entire directory. Persistent writer mounts and publication to a user destination remain outside this delivery. The following writer rules describe the [independent writer design](https://github.com/acg-box/decodex/issues/2555) and its macOS qualification.
+**Independent file drafts.** Use [write_drafts](../../crates/decodex-runtime/src/agent/work_manage.md) for separate alternatives or a scoped file assignment. For example, ask for independent east and west routes in two files named `route.md`. The [MCP server](../../crates/decodex-runtime/src/agent/managed_tools.rs) describes this use in its initialization response. This lets ordinary chat discover the operation before Codex loads the tool schemas. The model chooses the tool. Two subfolders under one conversation do not prove isolation. Check the two draft versions and their separate mount identities when you test this flow. Keep the original unchanged. Compare the files in the task and accept the one that meets the current requirements. Ordinary chat keeps its [native directory](../../crates/decodex-runtime/src/agent/workspace.rs). A helper that can share a draft still uses native collaboration. Do not allocate a new permanent Agent for an alternative.
+
+**Boundaries.** The [writer](../../crates/decodex-runtime/src/agent/work/layerfs/writer.rs) requires an open task, a current instruction for a contributor and a recognized writable permission mode on the caller. It accepts up to four alternatives per call and up to 16 explicitly selected file Materials. Each alternative has one output filename. Only that file may change. Give shared edits to native helpers. A multi-file merge or a delivery outside the managed project requires a separate review and authorization. An independent writer cannot grant itself access to a destination.
 
 | Owner | Responsibility |
 | --- | --- |
@@ -64,13 +72,15 @@ In the [Codex app-server](https://learn.chatgpt.com/docs/app-server), `thread/fo
 
 ## Bind and recover a writer
 
-1. **Select the input.** Stage only authorized paths in a private tree. Preserve the external source revision and selected file digests. LayerFS import can include hidden files, ignored files, symlinks and `.git`. Exclude credentials, private instructions and links outside scope before import. Give different read scopes separate trees. Keep the Store itself outside all writer grants.
-2. **Record intent.** Before creating a branch, reserve the assignment in the service. Bind the Project, Work, requirements revision, instruction, attempt, authorized Agent and account to a Store, LayerFS project, input Commit and unique Branch. Use full IDs. Persist the actual Workspace ID, handle, mount path and native thread and turn receipts as they arrive.
-3. **Check before execution.** Mount a non-main Branch on the execution host. Check the live workspace identity, project, branch, base, directory and health. Supply the canonical `cwd`, exact `runtimeWorkspaceRoots` and applicable native permission profile. Verify the returned environment, roots and effective permissions before input and on resume. Preserve stricter user or organization restrictions. Do not add a parent root, turn off the sandbox or rely on a prompt to change directories.
-4. **Stop on uncertainty.** A directory can survive unmount. A new mount can reuse the same path, handle and Commit with a new ID. Reconcile the service receipt with LayerFS and Codex before retry. On mismatch, keep the old evidence, pause the writer and offer recovery. Remount a known clean version only after the previous writer stops. Record the replacement identity. Never automatically discard edits or force a mount.
-5. **Capture the result.** Wait for all writers, including native helpers and background tools, to finish. Inspect pending changes. Commit against the expected Branch head. In the service, replace live path verification with a check of the committed bytes. Record the full Commit, relative path, digest, producing assignment and requirements in the Result. Keep referenced versions available after a clean unmount.
+The service keeps each [attempt receipt](../../crates/decodex-runtime/src/agent/work/layerfs/writer.rs) under its private LayerFS directory. It reserves the branch identity before the fork. An immutable input branch separates the selected file set from later publications. A retry with the same request can return the existing status. A changed request cannot take over the branch.
 
-A host mount alone cannot enforce read access. In a macOS comparison, a broad workspace write policy allowed reads of a sibling draft. The opt-in check uses a named Codex profile with minimal system reads, access to the Codex executable and one writable workspace root. Put mounts outside shared scratch space. Verify both allowed and denied operations with the installed binary. Require separate enforcement for connectors, network requests and actions outside the tree.
+1. Check the Work, requirements, hold and assignment. Stage only authorized pinned files under their original names. Reject missing digests, duplicate filenames, private instructions and credentials. Never import the whole chat directory.
+2. Bind the Agent, account, process generation, current instruction, input version and branch. Store the [mount ID, handle, directory and branch head](../../crates/decodex-runtime/src/agent/work/layerfs/writer/mount.rs). Check the live list, doctor and status before dispatch. The same path with another mount ID is a different workspace.
+3. Start an ephemeral native thread on the existing connection. Verify the returned directory, single local root, named permission profile, sandbox and approval policy before sending input. The profile limits file access to the selected workspace and minimal system reads. It disables network access for sandboxed commands. The dedicated writer cannot delegate further. Disable configured MCP servers, plugins, apps and web search on this thread. A background MCP process can keep the working directory open after the turn ends. These overrides leave the caller's tools available. Record the native thread and turn IDs. The parent keeps its own permission and collaboration settings.
+4. Match the exact terminal turn and check background commands. Release the subscription through Codex. A closed thread notification can arrive much later. Save changes against the original head, then unmount only a clean workspace. If release fails after a successful turn, check the draft again. Retry the release from the saved version without paying for another turn. Preserve interrupted edits separately. Do not retry a prompt or discard edits after a crash. On restart, finish a disconnected capture only when the recorded generation and account match positive process death evidence. Unknown ownership or a replaced mount pauses recovery.
+5. Only a successful native completion with a verified single-file change can produce a file Result. Use the committed bytes for the digest, export and assessment. Show draft status in the existing task inspector. Keep the full version IDs in Details.
+
+A host mount alone cannot enforce read access. In a macOS comparison, a broad workspace write policy allowed reads of a sibling draft. The helper qualification gives the named profile read access to the Codex executable. The dedicated writer uses minimal system reads and one writable workspace root. Put mounts outside shared scratch space. Verify both allowed and denied operations with the installed binary. Require separate enforcement for connectors, network requests and actions outside the tree.
 
 ## Compare, accept and deliver
 
@@ -81,9 +91,13 @@ For a Lisbon walk, two writers start with the same route. One proposes the west 
 - Publish only the reviewed Commit with `branch publish --at <reviewed> --expected <previous-main>`. Record the returned publication ID separately. Reconcile an unknown response before another attempt. If the base moved, compare again and renew the affected approval. Never retry against a newly observed head without this check.
 - Publication advances LayerFS main. Updating a user's file, creating a Git change or sending a report needs its own authorization and receipt. Check the destination against the original version before applying the selected paths. A file rollback cannot reverse external actions.
 
-In Work details show which draft is active, who owns it and what needs a decision. Offer a comparison before acceptance. Keep version IDs in details. The graph shows Work dependencies. Do not add a node for each mount or native tool call.
+Use `publish_draft` after acceptance to advance only the internal project. The service checks the selected Result and revision, publishes against the recorded head and reconciles a missing response with the source Commit. To reuse the accepted version after a revision, supply its export path and digest to `add_material`. The service checks the previous assessment. An unselected alternative cannot become an input by that route.
 
 ## Qualification and rollout
+
+The [managed file test](../../crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs#L427) checks separate Results, retries, recovery of missing exports, selection and publication through the service. The [replacement test](../../crates/decodex-runtime/src/agent/work/layerfs/writer.rs#L678) checks a different mount at the original path. The tests use a local model fixture and real native file operations.
+
+The implementation uses the [thread start contract in the pinned Codex package](https://github.com/openai/codex/blob/3ee6ea5bb8897ab50bb79ab06d2b04f0a3addf09/codex-rs/app-server/tests/suite/v2/thread_start.rs#L840-L884). The [reviewed upstream source](https://github.com/openai/codex/blob/8eb11e410dab255ba2cb9ab4545b73e4805a3e1a/codex-rs/core/src/thread_spawn.rs#L108-L123) selects inherited environments for a child. Verify the installed experimental schema and the effective directory and permissions before relying on the capability. The service test uses CLI 0.181.0-alpha.31 and LayerFS 2.0.1.
 
 Use the [macOS integration check](../../crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs) with a local LayerFS CLI, its matching daemon and a selected Codex binary. It enables native multi-agent v2 only in the fixture and drives the app-server with deterministic loopback model responses. It uses synthetic files and a separate profile. The two independent threads, helper, restart and filesystem operations are real.
 

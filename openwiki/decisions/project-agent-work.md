@@ -5,7 +5,7 @@ description: "Accepted architecture, shared English vocabulary, minimum Work and
 tags: ["decodex", "architecture", "agents", "contracts", "guardian"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T11:44:16.030Z
+    at: 2026-12-28T12:16:13.022Z
 sources:
   - id: openwiki-source-9f74f8cc21d2fa33e52b5171
     resource: repo://apps/decodex-cli/src/agent/work.rs
@@ -103,6 +103,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/work/delivery.rs
   - id: openwiki-source-32cd07f06775cbc479b346bd
     resource: repo://crates/decodex-runtime/src/agent/work/layerfs.rs
+  - id: openwiki-source-b9f76645f95a6118b377881e
+    resource: repo://crates/decodex-runtime/src/agent/work/layerfs/writer.rs
   - id: openwiki-source-1c07102453cc988039a8b045
     resource: repo://crates/decodex-runtime/src/application_workspace.rs
   - id: openwiki-source-6085af9603cb7ac0ff3ef1cf
@@ -147,7 +149,7 @@ sources:
     resource: repo://database/src/works/tests/review.rs
   - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
     resource: repo://database/src/works/tests/wakes.rs
-generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
+generated: { by: "codex", at: "2026-12-28T12:16:13.022Z" }
 ---
 
 # Project, Agent and Work contract
@@ -215,7 +217,7 @@ Every contribution retains its Work reference, the instruction actually issued, 
 
 The required chain is **Work -> requirements -> instruction -> execution -> Result -> assessment**. Bind native evidence to its exact thread, turn and item where applicable. Bind each file Result to the reviewed version. Never use an Agent's latest reply as the Result of every Work that Agent owns.
 
-For managed files, follow the [LayerFS workspace decision](layerfs-workspaces.md). Select a file from the native conversation directory and supply its SHA-256. The service records a read-only export path that identifies a specific Commit. The owner assesses that version under the current requirements. Record later edits as new Results.
+For managed files, follow the [LayerFS workspace decision](layerfs-workspaces.md). Select a file from the native conversation directory and supply its SHA-256. The service records a read-only export path that identifies a specific Commit. The owner assesses that version under the current requirements. Record later edits as new Results. For separate drafts, the owner or the recipient of an accepted instruction selects the permitted files. Each independent native turn returns its own version for assessment. Only the owner can publish a selected draft after acceptance.
 
 Native Subagents remain native. Associate their actual spawn and message events with the Work; do not promote them into persistent local Agents or launch them through a second local executor. If native admission occurs before a local binding is saved, recover the binding from exact native evidence. An ambiguous binding stays Unknown and does not authorize another spawn.
 

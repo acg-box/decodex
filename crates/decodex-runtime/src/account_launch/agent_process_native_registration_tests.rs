@@ -775,13 +775,14 @@ async fn ordinary_chat_can_start_work_on_the_same_native_thread() {
 
 		// The fixture model supports native tool search. Work remains discoverable
 		// without the full schema or the Assistant role in the first request.
+		assert!(first["input"].to_string().contains("then write_drafts"));
 		for marker in [
 			"decodex_agent_work",
 			"decodex_agent_skills",
 			"you are a persistent Agent with one current native conversation",
 			"assistant_memory",
-			"work_manage",
-			"work_read",
+			"commandContract",
+			"nativeContributionId",
 			"update_plan",
 		] {
 			assert!(!payload.contains(marker), "Unexpected first-turn context {marker}");
