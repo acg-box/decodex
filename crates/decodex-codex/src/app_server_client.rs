@@ -277,13 +277,23 @@ enum Outbound {
 }
 
 enum FrameSink {
-	Io(Box<dyn AsyncWrite + Unpin + Send>),
+	Io(Box<dyn AsyncWrite + Unpin + Send>, tokio::task::JoinHandle<()>),
 	Channel(mpsc::Sender<Value>),
 }
+impl Drop for FrameSink {
+	fn drop(&mut self) {
+		// Release both halves of a split stream before waiting for anyone to
+		// read the last events. A peer may be waiting for EOF before it returns.
+		if let Self::Io(_, reader) = self {
+			reader.abort();
+		}
+	}
+}
+
 impl FrameSink {
 	async fn write(&mut self, value: Value) -> Result<(), ClientError> {
 		match self {
-			Self::Io(writer) => write_frame(writer, value).await,
+			Self::Io(writer, _) => write_frame(writer, value).await,
 			Self::Channel(sender) => {
 				if serde_json::to_vec(&value).map_err(|_| ClientError::InvalidFrame)?.len()
 					> MAX_FRAME_BYTES
@@ -1136,10 +1146,16 @@ async fn run<R, W>(
 		}
 	});
 
-	run_frames(FrameSink::Io(Box::new(writer)), commands, events, frames, 0, cancellation, router)
-		.await;
-
-	reader_task.abort();
+	run_frames(
+		FrameSink::Io(Box::new(writer), reader_task),
+		commands,
+		events,
+		frames,
+		0,
+		cancellation,
+		router,
+	)
+	.await;
 }
 
 async fn run_frames(

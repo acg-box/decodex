@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:11b6ca27f99caf383db7cf09abdd4f430f6e31e1103171117fa7b249e18a026e",
+  "pageVersion": "sha256:7f0adde6b1a2721743c5bbfb209cbbcc6d1870b976f717b9e067e620af50bb5c",
   "claims": [
     {
       "id": "claim_36b9a49ffa87416e8add8befc7d10efe",
@@ -1177,15 +1177,15 @@
       "statement": "The supervised reader and account bridge wait for space. The client joins adjacent text updates for one item without blocking replies or crossing native boundaries.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-codex/src/app_server_client.rs#L1264-L1287",
+          "resource": "repo://crates/decodex-codex/src/app_server_client.rs#L1280-L1303",
           "version": "repo-lines-v1:sha256:ef6469590f1aa5f3d27b59151c7f9f9bb707c9f1ad9f472a532dd203eed4043c:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA3ODRhZDkxODRiNGY4MzdjMThhMjMxMGZmYThkMTcxM2MwYTg1ZDVkZDlkOWEwNjZmMGJjODkwYTk1NzQ1OTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM0NjE5Y2UwZjVkZjJmZTlhOTU3N2FmNDhkZTA3MTE0NDcyMzhkMDFjMzMyMTk4NjlmZjJkNDhkZjYxOGFlMTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEzNTUzNzNmYTgwNjQ0MWNmNTQwMDc0ODRiNjNjMjc1YmJkZmMwZjIyODQ1MDEzYjcxMDcyZGE2MmVlOTEyYjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVkMWU1ZGUyNjBmNGMyNzE3MjJkZDUwNzcwMmNmNTBhODZlNjNiNDVlODQyYzlkOWJhY2YzMDNkMDViOGRhYjMifQ"
         },
         {
-          "resource": "repo://crates/decodex-codex/src/app_server_client.rs#L2164-L2248",
+          "resource": "repo://crates/decodex-codex/src/app_server_client.rs#L2180-L2264",
           "version": "repo-lines-v1:sha256:5219b740ea5cf862766c012ba9776123e57474bd3ab7711fb14d8e1c88eadda7:eyJzZWxlY3RlZExpbmVDb3VudCI6ODUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzNWI0ZmQ2YjE3MDRhMzdhYzRiYjQxNGNhM2ZmN2Y1MTEwNmFiYTVlMDE4NTdlOTM2ZGI0MzlmZTA4NzY0MzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJlNmM1NmI5MWYwZGQ0MTM2Mjk3YTg4OWMwMzczNmJhYjRjNWQ1YWMzMjk3MjFhMDEzY2NhNmZmY2QxZmNhOTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzMWJiMDg5ZTU0NjViNzVjODc0N2EyMmM2ODA5MWVmYjRiZGE3MTcwYzlkNDMwN2EyNGMwM2I1YjhhMDk5NDcifQ"
         },
         {
-          "resource": "repo://crates/decodex-codex/src/app_server_client.rs#L905-L976",
+          "resource": "repo://crates/decodex-codex/src/app_server_client.rs#L915-L986",
           "version": "repo-lines-v1:sha256:a3568007c5d98838c81f5278c2cb61182f3acea6abad3405483c4485e1bfc60f:eyJzZWxlY3RlZExpbmVDb3VudCI6NzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUwMTM2ZTM4MDZjMjlhYjMxZGU1NDJlMGM5OGJlMWY1OGQ1ZDhlNjY5ZjNmN2UzZjVmZDc0MzZkYzVhYmIzNjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNhZTcxN2NiZmJjNWNlY2RlMGQyM2M5MmY0YzU1NWE0MjZjYWJhMmQ1OTg1YWU4MTI4MjJlMjNiOTQyNzkyMjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYxZTIyNThhMTlkOWIwZjkxY2FhZDY2OWU2N2Y0OGNjOTVjYmFmZWFmM2I2YmQxMzkwMGMyNjllOGNlZWJjMjIifQ"
         },
         {
@@ -1215,10 +1215,28 @@
           "version": "repo-lines-v1:sha256:c29f1d50545246b737c3b587ce34f29f8fff0fe364904bb2b54fbd1f166c4797:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyY2Q0ZGI0OGEzNTBlOGYwYjQ3OTQ0YzQ2ZTNmZmRiYmExMzJkMjI5MGE5MWQ3MDEyYjU2ZWI0NmM4YWI0ZjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyOTY0MDc5YzNjNWM4MTUyMGVmMzNhMmI5ZDJlMTVhMWI4NGQ3MjgwZGI4NTkwZGNkNjU3NDdlM2UwMTJhNDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE5OWQyNDE5MTFlZDA5YjQxM2E5MTQ2YjJiNDc5NDM4MDhkYjRlNDU5YjBlMzQyY2YwZTczYTFmYmU1M2ViYTIifQ"
         }
       ]
+    },
+    {
+      "id": "claim_f55b380d4a754bc19542612e5f70b170",
+      "statement": "The transport releases both halves of the stream before draining pending events, even if the consumer is waiting for the peer to exit.",
+      "evidence": [
+        {
+          "resource": "repo://crates/decodex-codex/src/app_server_client.rs#L1291-L1327",
+          "version": "repo-lines-v1:sha256:7b467cfee8bc948314859423b1f29af4672e78b5b86027e42755f2514104fe44:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEwMDQyMzM5ZWY1NzQwODcwODRiMmYyZDg5YmE5MDUyZDVkYzRhNDdkMjNlOGZkYTM0YTRlN2NlZTU0NWNmODkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNlMmFiMjk4NDhhZGY2OTA0YjI3YWIwNDdkNmVmOWRmYzFjZTBhMWM2ODZjODc2NjVjYzA0ODA3ZThmOTk3ZDQifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-codex/src/app_server_client.rs#L279-L292",
+          "version": "repo-lines-v1:sha256:7901a3cb33ac7f2fc3bb1fe897f033e652942ba8067f49e7811b9c3fcebe5dd1:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNjMzMyYWE4ZmFmN2E1YzU2NTYwZjlkZDEyZjRlNTI4ZDI2M2Q1NTdjOWM4ZWI5YjJkMjkwMzQzZWZhOTNhZTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE0ZTA1ZGIwOWQwZWU3ODMwODc1NmQzMzBjMDRhOTkxYzQzMzA3MzBkMWNiZDQ3MTE1NjlkNDA5OGJkNDFkZmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkwZTJmNDdiNzg4MzBjOTBjY2FhMjExMzRlYjNmNDAwZWZmYTVkYzBkNzA5ZDE0YmMwZjA2OTIxNDliOGM1ZDYifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-codex/src/app_server_client/thread_fork.rs#L289-L332",
+          "version": "repo-lines-v1:sha256:7bea5610278a16d54457cf97111d2f01c8617aad39913e679f0e31fda376dec5:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZmOWZiMWI3ZjdlNGEyNTliNDBkMmYyM2EyNDRhZGIzZjFjNGVlYjBjOTJlMzAyNDJiYThkZDMzNjQwMTUzMTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE3NzU0MGM1ZDRmNjJlNmY1ZjhhNjBlMGI2YjM3NzY1ZjM5MGNlNzc1ZTYzOTYwN2M2NmJjYjNlOTU1NGUyYjkifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-28T15:49:11.011Z"
+    "at": "2026-12-28T15:52:03.849Z"
   }
 }
