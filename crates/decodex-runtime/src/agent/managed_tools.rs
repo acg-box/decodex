@@ -185,7 +185,13 @@ struct Catalog {
 }
 impl ServerHandler for Catalog {
 	fn get_info(&self) -> ServerConfig {
-		ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+		ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
+			"For independent writers in separate folders or same-name file alternatives, \
+				 use Decodex work_read, then work_manage (create if needed, then write_drafts) \
+				 before writing. If blocked, report it. Sibling folders share access. Show the \
+				 returned files and wait for the user's choice before acceptance. For shared \
+				 work use native helpers as usual.",
+		)
 	}
 
 	async fn list_tools(
