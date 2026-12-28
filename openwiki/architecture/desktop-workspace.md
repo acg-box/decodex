@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T18:24:22.941Z
+    at: 2026-12-28T18:27:45.272Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -199,7 +199,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-generated: { by: "codex", at: "2026-12-28T18:24:22.941Z" }
+generated: { by: "codex", at: "2026-12-28T18:27:45.272Z" }
 ---
 
 # Desktop workspace and native glass
@@ -302,7 +302,7 @@ Choose a local Markdown or text link to read it above the conversation. The read
 
 Work forms keep unfinished text in memory for the current service session, goal, requirements and form. Return to resume a decision or comparison. A successful receipt clears the submitted text only if it is unchanged. Check the evidence again before confirming. Switching service sessions or quitting the app ends this recovery.
 
-Command-K opens a search field above the retained workspace. The field stays in place as the results change the height of the dialog. Keep the chat draft with its originating conversation or project. When a search shortcut fires, route typing to the new search field. If the native editor still has focus during the transition, use its original selection to separate the search text from the draft. Do not save the search text as a draft. Check a selection next to an emoji, an empty draft and immediate typing after Command-K or Command-F.
+Command-K opens a search field above the retained workspace. The field stays in place as the results change the height of the dialog. Keep the chat draft with its originating conversation or project. When a search shortcut fires, route typing to the new search field. If the native editor still has focus during the transition, use its original selection to separate the search text from the draft. Do not save the search text as a draft. Check a selection next to an emoji, an empty draft and immediate typing after Command-K or Command-F. With a query in Command-K, press Escape once. Check that the palette closes and the original draft stays intact.
 
 Choose **Settings → Agents → Conversations → Default permissions** to change the starting permission for a blank chat or an idle Assistant with no native thread. The shield reflects the new setting immediately. A choice in the composer belongs to that draft, even before you type. The hint identifies it as a draft choice. Changing the default leaves that choice and active native conversations intact.
 

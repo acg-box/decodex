@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T18:24:22.941Z
+    at: 2026-12-28T18:27:45.272Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -107,7 +107,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-28T18:24:22.941Z" }
+generated: { by: "codex", at: "2026-12-28T18:27:45.272Z" }
 ---
 
 # Interface geometry and motion
@@ -178,7 +178,7 @@ Use the size and shadow for the role of the surface. The difference helps people
 | Panel | Search and commands, Reference chat, Notifications, turn details, conversation settings, floating sidebars | 16 pt | `shadow_md` |
 | Menu or preview | Sort and model menus, lists of choices, graph and history previews, hints | 12 pt | `shadow_sm` |
 
-Use the panel size for **Search and commands** and **Reference chat**. The command list has an 8 pt inset and an 8 pt selection radius. This keeps the bottom corners concentric without rounding each row into a pill. Press Escape or click outside the panel to close it. **Search and commands** also closes when the window loses focus. Attach this behavior to the palette so that a menu can transfer focus to the reference picker. NSH handles focus and scrolling.
+Use the panel size for **Search and commands** and **Reference chat**. The command list has an 8 pt inset and an 8 pt selection radius. This keeps the bottom corners concentric without rounding each row into a pill. Click outside the panel or press Escape once to close it, even when the search field contains text. **Search and commands** also closes when the window loses focus. Attach this behavior to the palette so that a menu can transfer focus to the reference picker. NSH handles focus and scrolling.
 
 In **Settings** → **Appearance** → **Materials**, choose **Liquid Glass** under **Overlay material** to show **Overlay style**. **Regular** is the default. **Clear** uses the other native glass style. Both apply to dialogs, panels, menus and previews. Menu bar account cards use the panel geometry and the separate menu bar preferences. A docked sidebar and a collapsed activity indicator have no panel shadow.
 
