@@ -5,7 +5,7 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T14:39:29.756Z
+    at: 2026-12-28T14:45:13.990Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -117,6 +117,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent.rs
   - id: openwiki-source-1c25f1eb2ea8f33c9b46e78e
     resource: repo://crates/decodex-runtime/src/agent/tests/work_contract.rs
+  - id: openwiki-source-d579f242643c5637afa274fa
+    resource: repo://crates/decodex-runtime/src/agent/work_manage.md
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
     resource: repo://crates/decodex-runtime/src/agent/work.rs
   - id: openwiki-source-a67672a943dfe221574b2501
@@ -137,7 +139,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-28T14:39:29.756Z" }
+generated: { by: "codex", at: "2026-12-28T14:45:13.990Z" }
 ---
 
 # OpenWiki quickstart
@@ -154,7 +156,7 @@ Press Command-K to find a title. If you remember the words in the conversation, 
 
 A Project groups related work. Each Work records an outcome, requirements and evidence. An Agent can own multiple outcomes. Codex runs the conversation. Use the personal Assistant to follow the status you have shared and the decisions that need your attention.
 
-If you need a record of the museum label for later review, see [Review and reuse Work](workflows/work-review-and-reuse.md). For a file delivery, open the files under the reply. Check the sources and choose **Accept delivery** if the files meet your requirements. See [Review a delivery in chat](architecture/conversation-presentation.md#review-a-delivery-in-chat) for other cases.
+If you need a record of the museum label for later review, see [Review and reuse Work](workflows/work-review-and-reuse.md). [Check the files under the reply](architecture/conversation-presentation.md#review-a-delivery-in-chat). Ask for changes or tell the Agent which version to keep.
 
 For several connected goals, ask for a plan in the conversation. Review a proposal before you save it or start assignments. To see required dependencies, choose **Task map** from **Overview**. For manual setup, search for **New task…** with Command-K. **Save task** keeps the goal without assigning it.
 

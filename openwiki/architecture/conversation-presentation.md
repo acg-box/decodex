@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T14:33:41.867Z
+    at: 2026-12-28T14:45:13.990Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -93,12 +93,8 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/tests.rs
   - id: openwiki-source-cfabe04ed4c32f00297645db
     resource: repo://apps/decodex-client/src/timeline/transition.rs
-  - id: openwiki-source-5bbcc0170452662735337e0b
-    resource: repo://apps/decodex-client/src/work/assessment.rs
   - id: openwiki-source-3e596717fd0d64836e12965d
     resource: repo://apps/decodex-client/src/work/delivery.rs
-  - id: openwiki-source-7c62754dd8954a85c75c4d47
-    resource: repo://apps/decodex-client/src/work/evidence.rs
   - id: openwiki-source-e4a47fe3dc5e0a337002a867
     resource: repo://apps/decodex-client/src/work/feedback.rs
   - id: openwiki-source-28aeae6362f62ed0a6720dbe
@@ -145,6 +141,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/timeline/media.rs
   - id: openwiki-source-74145d84eb83d80ec3062595
     resource: repo://crates/decodex-runtime/src/agent/timeline/metrics.rs
+  - id: openwiki-source-d579f242643c5637afa274fa
+    resource: repo://crates/decodex-runtime/src/agent/work_manage.md
   - id: openwiki-source-a6440a3d3a3c3121fd4c553f
     resource: repo://database/src/agent_output.rs
   - id: openwiki-source-82bb214209944301d2efacfb
@@ -155,7 +153,7 @@ sources:
     resource: repo://database/src/works/chat.rs
   - id: openwiki-source-437220c9467face2bf9227d4
     resource: repo://database/src/works/tests/reply.rs
-generated: { by: "codex", at: "2026-12-28T14:33:41.867Z" }
+generated: { by: "codex", at: "2026-12-28T14:45:13.990Z" }
 ---
 
 # Conversation presentation and motion
@@ -172,9 +170,9 @@ A user assignment appears as **Task queued** while it waits for a conversation. 
 
 ### Review a delivery in chat
 
-When two authors return a visitor guide, open each file below the [reply that delivered it](../../apps/decodex-client/src/work/delivery.rs). Expand **From** to compare the original files. A single complete version has one **Accept delivery** action. This records the exact result set for the current requirements. It does not publish the files. For alternatives, select **Review results…** to choose the evidence. If you need a change, describe it in the same chat.
+Read a short visitor guide directly in the conversation. Expand [Files](../../apps/decodex-client/src/work/delivery.rs) under the answer to check the saved text. One file uses its name. A file with the same relative path and digest as a contribution shows the original author. Changed inputs remain under **Originals**. This lets an editor compare several contributions without opening a window for each one.
 
-The service [links each version](../../database/src/works/chat.rs) to the owner's thread and turn. A late writer cannot move it to a later reply. The inline view shares the [task reader](../../apps/decodex-client/src/work/evidence.rs) and [review checks](../../apps/decodex-client/src/work/assessment.rs) with the task details. Only the saved assessment can replace the action with **Accepted** for a user decision or **Completed** for an agent decision. You can still open the files after a restart. This keeps the current status visible without changing the original answer.
+The service [links each file version](../../database/src/works/chat.rs) to the original thread and turn. A late writer cannot move it to a later answer. Reading has no effect on acceptance. Ask for a change or confirm a specific version in the conversation. The [review rules](../decisions/project-agent-work.md) still apply.
 
 ## Progressive disclosure
 
@@ -252,7 +250,7 @@ The NSH text view renders raw HTML literally. It does not fetch remote images. A
 
 ## Open a local file
 
-Choose a local link in a reply or select **Read in Decodex** on a verified Work file. The workspace reader checks the recorded digest before it shows the text. It accepts UTF-8 Markdown and plain text up to 2 MiB. If a file is missing, restore it and try again. Close the document or press Escape to return. Unverified Work references and external viewers require a separate confirmation. Use **Show in Finder** to locate a file.
+Open a local Markdown or text link in an answer to read it in place. The reader accepts UTF-8 text up to 2 MiB and checks any recorded digest. If the file is missing, restore it and try again. Collapse the files or close the inline preview to hide the text. Hover over the preview or use keyboard focus to find **Show in Finder**. Opening a Work file in an external viewer requires confirmation.
 
 ## Generated image attachments
 

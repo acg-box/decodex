@@ -5,7 +5,7 @@ description: "Accepted architecture, shared English vocabulary, minimum Work and
 tags: ["decodex", "architecture", "agents", "contracts", "guardian"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T14:33:41.867Z
+    at: 2026-12-28T14:45:13.990Z
 sources:
   - id: openwiki-source-9f74f8cc21d2fa33e52b5171
     resource: repo://apps/decodex-cli/src/agent/work.rs
@@ -139,7 +139,7 @@ sources:
     resource: repo://database/src/works/tests/review.rs
   - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
     resource: repo://database/src/works/tests/wakes.rs
-generated: { by: "codex", at: "2026-12-28T14:33:41.867Z" }
+generated: { by: "codex", at: "2026-12-28T14:45:13.990Z" }
 ---
 
 # Project, Agent and Work contract
@@ -272,7 +272,7 @@ For Agent delivery, use the existing `work_manage` tool in the owner's turn.
 2. Check coverage and limits. Read the authorized source if a sample is insufficient. An excerpt can contain at most 2,048 bytes. Answers and Result samples share a 24 KiB budget. A peer's Result shares its summary and limits. The service excludes the peer's private text, raw tool arguments and private input evidence. Binary files have no text excerpt.
 3. If the evidence meets the criteria, repeat `complete` with the same `commandId` and put the returned `reviewId` beside `command`. The owner can refine the assessment. Decodex rechecks the sources and the local Work version before recording acceptance. A changed version requires another check. Only a successful receipt confirms completion.
 
-When the user [accepts a delivery in chat](../architecture/conversation-presentation.md#review-a-delivery-in-chat), the client submits the existing completion command with the current requirements, selected Results and checked inputs. Acceptance does not authorize publication or external delivery. Routine checks start no additional reviewer or conversation. A verified file can still omit a required date. The owner remains responsible for that judgment.
+When the user [confirms a version in chat](../architecture/conversation-presentation.md#review-a-delivery-in-chat), the owner uses the same two calls to check the evidence and record completion. The service attributes the operation to the Agent. A request to read or edit a file leaves the decision open. The client does not match phrases or simulate a user click. Acceptance does not authorize publication or external delivery. Routine checks start no additional reviewer or conversation. A verified file can still omit a required date. The owner remains responsible for that judgment.
 
 Required contributions must be assessed. Unneeded contributions can be explicitly cancelled or marked not used. Work completion need not wait for every redundant helper to succeed. Self-produced Results use the same evidence and assessment rule as delegated Results.
 
