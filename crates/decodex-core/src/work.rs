@@ -361,10 +361,32 @@ impl NativeAssignmentProof {
 		}
 	}
 }
+/// A single immutable attempt summary in the local user's task inspector.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub struct FileDraft {
+	/// Name given to this alternative.
+	pub title: String,
+	/// Agent responsible for the file.
+	pub agent_id: String,
+	/// Only an active native writer can change the file.
+	pub writing: bool,
+	/// A closed draft with no accepted evidence stays separate from results.
+	pub stopped: bool,
+	/// Result available for review after capture.
+	pub result_id: Option<String>,
+	/// Publication is internal to the managed project.
+	pub publication: Option<String>,
+	/// The saved draft, which can differ from the published commit.
+	pub revision: Option<String>,
+}
+
 /// A bounded detail view. Older evidence is retained in SQLite and can be queried per Work.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkPortfolio {
+	/// File alternatives are included on exact local detail reads only.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub file_drafts: Vec<FileDraft>,
 	/// Methods available from this delivery. Only the user can start a draft.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub retained_methods: Vec<RetainedMethod>,

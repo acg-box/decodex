@@ -421,3 +421,288 @@ async fn layerfs_isolates_native_writers_and_preserves_reviewed_results() {
 	assert_eq!(fs.call(&["file", "read", PROJECT, "main", "/route.md"])["text"], "West\n");
 	assert_eq!(fs::read_to_string(source.join("route.md")).unwrap(), "Draft\n");
 }
+
+#[tokio::test]
+#[ignore = "requires signed Codex and LayerFS on macOS"]
+async fn layerfs_managed_writers_deliver_separate_results() {
+	use decodex_core::work::ResultSource;
+	use serde_json::json;
+	let mut home = tempfile::tempdir_in(
+		env::var_os("DECODEX_TEST_LAYERFS_PARENT").or_else(|| env::var_os("HOME")).unwrap(),
+	)
+	.unwrap();
+	let backend = draft_backend(&home).await;
+	let mut session = NativeSession::with_arguments(
+		&env::var_os("DECODEX_TEST_CODEX_BINARY").unwrap(),
+		home.path(),
+		InitializeCapabilities::for_agent(),
+		&APP_SERVER_ARGS,
+	);
+	let (mut agent, store, actor, input) = prepare_route(&home, &session).await;
+	let args = json!({"commandId":"pair","command":{"operation":"write_drafts","work_id":"walk","requirements_id":"r1","instruction_id":null,"material_ids":["route"],"drafts":[{"title":"West","instruction":"West alternative","file":"route.md"},{"title":"East","instruction":"East alternative","file":"route.md"}]}});
+	home.disable_cleanup(true);
+	let start =
+		agent.start_drafts(&actor, &args, "generation".into(), "fixture".into()).await.unwrap();
+	let outcome = time::timeout(Duration::from_secs(35), async {
+		let mut statuses = vec![];
+		for mut reply in start {
+			loop {
+				tokio::select! {
+					result = &mut reply => {
+						statuses.push(result.unwrap());
+						break;
+					}
+					event = session.events.recv() => {
+						if let ServerEvent::Notification { method, params } = event.unwrap()
+							&& params["threadId"] != json!(actor.codex_thread_id) {
+							agent.observe_draft(&method, &params).await;
+						}
+					}
+				}
+			}
+		}
+		statuses
+	})
+	.await
+	.unwrap();
+	assert!(outcome.iter().all(|row| row["state"] == "ready"), "{outcome:?}");
+	let again =
+		agent.start_drafts(&actor, &args, "generation".into(), "fixture".into()).await.unwrap();
+	for (i, rx) in again.into_iter().enumerate() {
+		assert_eq!(rx.await.unwrap(), outcome[i]);
+	}
+	let current = store.work_portfolio(Some("walk".into())).await.unwrap();
+	assert_eq!(current.results.len(), 2);
+	for r in current.results {
+		let ResultSource::Artifact { path, .. } = &r.source else { panic!() };
+		assert_eq!(fs::read_to_string(path).unwrap(), r.summary);
+		fs::remove_file(path).unwrap();
+		agent.verify_work_result("sage", &r).await.unwrap();
+		assert_eq!(fs::read_to_string(path).unwrap(), r.summary);
+	}
+	let selected = &outcome[0]["resultId"];
+	let publish =
+		json!({"command":{"operation":"publish_draft","work_id":"walk","result_id":selected}});
+	assert!(agent.publish_draft("sage", &publish).await.is_err());
+	let mut args = json!({"commandId":"accept","command":{"operation":"complete","work_id":"walk","expected_requirements":"r1","assessment":{"requirements_id":"r1","result_ids":[selected],"input_check_ids":[],"summary":"West route checked","limits":"No booking"}}});
+	let review = agent.work_tool(&actor, "work_manage", &args).await.unwrap();
+	assert_eq!(review["results"][0]["excerpt"], "West");
+	args["reviewId"] = review["reviewId"].clone();
+	assert_eq!(agent.work_tool(&actor, "work_manage", &args).await.unwrap()["recorded"], true);
+	let published = agent.publish_draft("sage", &publish).await.unwrap();
+	assert_eq!(published["state"], "published");
+	assert_eq!(agent.publish_draft("sage", &publish).await.unwrap(), published);
+	assert!(
+		agent
+			.publish_draft(
+				"sage",
+				&json!({"command":{"work_id":"walk","result_id":outcome[1]["resultId"]}})
+			)
+			.await
+			.is_err()
+	);
+	check_draft_reuse(&store, &agent, selected.as_str().unwrap()).await;
+	assert_eq!(fs::read_to_string(input).unwrap(), "Original");
+	backend.abort();
+	let mounts = store.path().parent().unwrap().join("layerfs/mounts");
+	assert_eq!(fs::read_dir(mounts).unwrap().count(), 0);
+	time::sleep(Duration::from_millis(1400)).await;
+	home.disable_cleanup(false);
+}
+
+async fn draft_backend(home: &TempDir) -> tokio::task::JoinHandle<()> {
+	use serde_json::json;
+	let listener =
+		TcpListener::bind("127.0.0.1:0").await.expect("initialize the native draft fixture");
+	let address = listener.local_addr().expect("initialize the native draft fixture");
+	let bodies = Arc::new(Mutex::new(Vec::new()));
+	let requests = Arc::clone(&bodies);
+	let backend = tokio::spawn(native_tests::serve_fixture(
+		listener,
+		Arc::new(AtomicUsize::new(0)),
+		None,
+		Some(bodies),
+		None,
+		move |serial| {
+			let requests = requests.lock().expect("initialize the native draft fixture");
+			let task = requests[serial]["input"]
+				.as_array()
+				.expect("initialize the native draft fixture")
+				.last()
+				.expect("initialize the native draft fixture");
+			if task["type"] != "function_call_output" && task.to_string().contains("single file") {
+				let title = if task.to_string().contains("West") { "West" } else { "East" };
+				let cmd = format!(
+					"test \"$(cat route.md)\" = Original && ! ls .. && ! cat ../../store/home && printf '{title}' > route.md"
+				);
+				return json!({"type":"function_call","name":"exec_command","call_id":format!("exec-{serial}"),
+                "arguments":json!({"cmd":cmd,"login":false}).to_string()});
+			}
+			json!({"type":"message","role":"assistant","id":format!("answer-{serial}"),"content":[{"type":"output_text","text":"Done"}]})
+		},
+	));
+	fs::write(
+		home.path().join("config.toml"),
+		format!(
+			r#"
+model = "gpt-5.4"
+model_provider = "fixture"
+[features]
+enable_request_compression = false
+[model_providers.fixture]
+name = "Local fixture"
+base_url = "http://{address}/v1"
+wire_api = "responses"
+requires_openai_auth = false
+supports_websockets = false
+"#
+		),
+	)
+	.expect("initialize the native draft fixture");
+	backend
+}
+
+async fn prepare_route(
+	home: &TempDir,
+	session: &NativeSession,
+) -> (
+	crate::agent::AgentCoordinator,
+	decodex_database::SqliteStore,
+	decodex_database::AgentWorkItem,
+	PathBuf,
+) {
+	use crate::agent::{AgentConfig, AgentCoordinator};
+	use decodex_core::{
+		DecodexRoot,
+		work::{Material, Work, WorkCommand, WorkRequirements, WorkState},
+	};
+	use decodex_database::{EnqueueAgentEvent, SqliteStore};
+	use serde_json::json;
+	use sha2::{Digest as _, Sha256};
+
+	let root =
+		DecodexRoot::new(home.path().join("product")).expect("initialize the native draft fixture");
+	root.paths().ensure_layout().expect("initialize the native draft fixture");
+	let store = SqliteStore::open(&root.paths()).expect("initialize the native draft fixture");
+	let src = home.path().join("source");
+	fs::create_dir(&src).expect("initialize the native draft fixture");
+	let input = src.join("route.md");
+	fs::write(&input, "Original").expect("initialize the native draft fixture");
+	let mut agent = AgentCoordinator::new(
+		store.clone(),
+		session.client.clone(),
+		AgentConfig::new("gpt-5.4".into(), "medium".into(), src.display().to_string()),
+	)
+	.expect("initialize the native draft fixture");
+	store
+		.register_project("trip".into(), "Trip".into(), src.display().to_string())
+		.await
+		.expect("initialize the native draft fixture");
+	AgentCoordinator::create_conversation(
+		&store,
+		"sage",
+		EnqueueAgentEvent {
+			source_event_id: "walk".into(),
+			work_item_id: "sage".into(),
+			event_kind: "user_message".into(),
+			payload:
+				json!({"source":"user","text":"Compare independent east and west itineraries."})
+					.to_string(),
+		},
+		Some("trip".into()),
+	)
+	.await
+	.expect("initialize the native draft fixture");
+	agent.wake_pending().await.expect("initialize the native draft fixture");
+	let actor = store
+		.get_agent_work_item("sage".into())
+		.await
+		.expect("initialize the native draft fixture");
+	let context = agent
+		.work_tool(&actor, "work_read", &json!({}))
+		.await
+		.expect("initialize the native draft fixture");
+	let event = context["decisionEvents"][0]["eventId"]
+		.as_i64()
+		.expect("initialize the native draft fixture");
+	let work = Work {
+		id: "walk".into(),
+		owner_agent_id: "sage".into(),
+		project_id: Some("trip".into()),
+		title: "Walk".into(),
+		requirements: WorkRequirements {
+			id: "r1".into(),
+			goal: "Compare routes".into(),
+			criteria: "One itinerary".into(),
+			source: format!("event:{event}"),
+		},
+		state: WorkState::Open,
+		assessment: None,
+		user_hold: false,
+		reason: None,
+		resume_condition: None,
+	};
+	store
+		.apply_work_command("sage".into(), "start".into(), WorkCommand::Create { work }, false)
+		.await
+		.expect("initialize the native draft fixture");
+	let sha256 = Sha256::digest(b"Original").iter().map(|n| format!("{n:02x}")).collect();
+	let command = WorkCommand::AddMaterial {
+		material: Material {
+			id: "route".into(),
+			work_id: "walk".into(),
+			title: "Route".into(),
+			reference: input.display().to_string(),
+			sha256: Some(sha256),
+		},
+	};
+	agent
+		.save_managed_file("sage", "pin", &command, false)
+		.await
+		.expect("initialize the native draft fixture");
+	(agent, store, actor, input)
+}
+
+async fn check_draft_reuse(
+	store: &decodex_database::SqliteStore,
+	agent: &crate::agent::AgentCoordinator,
+	selected: &str,
+) {
+	use decodex_core::work::{Material, ResultSource, WorkCommand, WorkRequirements};
+	let revise = WorkCommand::Revise {
+		work_id: "walk".into(),
+		expected_requirements: "r1".into(),
+		requirements: WorkRequirements {
+			id: "r2".into(),
+			goal: "Check the accessible route".into(),
+			criteria: "No stairs".into(),
+			source: "user".into(),
+		},
+	};
+	store
+		.apply_work_command("sage".into(), "revision".into(), revise, true)
+		.await
+		.expect("revise the accepted route");
+	let current = store.work_portfolio(Some("walk".into())).await.expect("read earlier versions");
+	for result in &current.results {
+		let ResultSource::Artifact { path, sha256 } = &result.source else {
+			panic!("expected file")
+		};
+		let id = format!("source-{}", result.id);
+		let cmd = WorkCommand::AddMaterial {
+			material: Material {
+				id: id.clone(),
+				work_id: "walk".into(),
+				title: result.summary.clone(),
+				reference: path.clone(),
+				sha256: Some(sha256.clone()),
+			},
+		};
+		assert_eq!(
+			agent.save_managed_file("sage", &id, &cmd, false).await.is_ok(),
+			result.id == selected
+		);
+	}
+	let p = store.work_portfolio(Some("walk".into())).await.expect("check saved material");
+	assert_eq!(p.materials.len(), 2);
+}

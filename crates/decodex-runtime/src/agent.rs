@@ -134,6 +134,7 @@ impl AgentConfig {
 /// Coordinate durable business records around native Codex execution and Subagents.
 pub struct AgentCoordinator {
 	managed_tools: ManagedTools,
+	drafts: work::Drafts,
 	voice: Option<VoiceConnection>,
 	store: SqliteStore,
 	client: AppServerClient,
@@ -192,6 +193,7 @@ impl AgentCoordinator {
 
 		Ok(Self {
 			managed_tools: Default::default(),
+			drafts: Default::default(),
 			voice: None,
 			completed_chats: Vec::new(),
 			memory_export: None,
@@ -246,6 +248,7 @@ impl AgentCoordinator {
 
 		self.recover_voice_calls().await?;
 		self.discard_empty_conversation_drafts().await?;
+		self.recover_file_drafts().await;
 
 		drop(phase);
 
@@ -1786,6 +1789,9 @@ impl AgentCoordinator {
 	/// correlation continue independently while this method awaits a response.
 	pub async fn handle_event(&mut self, event: ServerEvent) -> Result<(), AgentError> {
 		if let ServerEvent::Notification { method, params } = &event {
+			if self.observe_draft(method, params).await {
+				return Ok(());
+			}
 			self.side_chats.observe(method, params);
 			self.managed_tools.observe(method, params);
 		}

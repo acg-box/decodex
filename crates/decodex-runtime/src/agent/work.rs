@@ -2,6 +2,7 @@
 mod delivery;
 mod layerfs;
 use delivery::Evidence;
+pub(crate) use layerfs::Drafts;
 
 use crate::agent::{self, AgentCoordinator, AgentError, AgentWorkItem, Value, native_subagents};
 use decodex_core::work::{
@@ -49,7 +50,7 @@ impl AgentCoordinator {
 			.collect())
 	}
 
-	pub(super) async fn work_tool(
+	pub(crate) async fn work_tool(
 		&mut self,
 		agent: &AgentWorkItem,
 		name: &str,
@@ -70,7 +71,13 @@ impl AgentCoordinator {
 					let detail =
 						self.store.agent_work_portfolio(agent.id.clone(), Some(id.clone())).await?;
 					Self::restore_exports(&self.store, &detail).await;
-					serde_json::json!(detail)
+					let mut view = serde_json::json!(detail);
+					if let Ok(statuses) = self.draft_status(&agent.id, &detail).await
+						&& !statuses.is_empty()
+					{
+						view["drafts"] = Value::Array(statuses);
+					}
+					view
 				},
 				Some(_) =>
 					return Err(AgentError::Invalid("Select one Work or list a page".into())),
@@ -101,6 +108,9 @@ impl AgentCoordinator {
 				})).collect());
 			}
 			return Ok(result);
+		}
+		if args["command"]["operation"] == "publish_draft" {
+			return self.publish_draft(&agent.id, args).await;
 		}
 		if args["command"]["operation"].as_str() == Some("message_thread") {
 			return self.thread_command(agent, args).await;
@@ -677,7 +687,7 @@ impl AgentCoordinator {
 pub(super) fn tools() -> Vec<Value> {
 	vec![
 		serde_json::json!({"name":"work_read","description":"List Work owned by or shared with this Agent. Use query.search to filter the list. Includes this Agent’s identity, inbox, decision event IDs and projects, the Agent directory and the work_manage contract. Listing Work does not open other conversations. Read before assigning, recovering or assessing Work. Ordinary chat and native subagents need no Work records.","inputSchema":{"type":"object","properties":{"query":list_schema(),"workId":{"type":"string","description":"Read evidence for a single authorized Work instead of listing headers."},"nativeContributionId":{"type":"string"},"cursor":{"type":"string"}},"additionalProperties":false}}),
-		serde_json::json!({"name":"work_manage","description":"Apply a Work command. Read work_read.commandContract for the operation fields and example, and work_read.nativeIdentity.agentId for your owner identity. Use a stable commandId for retries.","inputSchema":{"type":"object","properties":{"commandId":{"type":"string"},"reviewId":{"type":"string","description":"For complete only, return this after comparing the evidence with the requirements."},"command":{"type":"object","properties":{"operation":{"type":"string"}},"required":["operation"],"additionalProperties":true}},"required":["commandId","command"],"additionalProperties":false}}),
+		serde_json::json!({"name":"work_manage","description":"Apply a Work command. Use write_drafts for independent file alternatives in separate workspaces. Read work_read.commandContract for the operation fields and example, and work_read.nativeIdentity.agentId for your owner identity. Use a stable commandId for retries.","inputSchema":{"type":"object","properties":{"commandId":{"type":"string"},"reviewId":{"type":"string","description":"For complete only, return this after comparing the evidence with the requirements."},"command":{"type":"object","properties":{"operation":{"type":"string"}},"required":["operation"],"additionalProperties":true}},"required":["commandId","command"],"additionalProperties":false}}),
 	]
 }
 

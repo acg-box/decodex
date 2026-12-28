@@ -1052,6 +1052,32 @@ async fn check(
 	}
 }
 
+async fn last_public_reply(
+	client: &AgentClient,
+	agent: &EntityId,
+	thread_id: &EntityId,
+) -> (String, String, String) {
+	let AgentTimelineResult::Available { page, .. } =
+		client.timeline(agent.clone(), thread_id.clone(), None).await.expect("read history")
+	else {
+		panic!("saved parent's history unavailable")
+	};
+	let (turn_id, item_id, excerpt) = page
+		.entries
+		.iter()
+		.rev()
+		.find_map(|entry| match &entry.content {
+			AgentTimelineContent::Item { turn_id, item_id, text, kind, phase, .. }
+				if kind == "agentMessage"
+					&& phase.as_deref() != Some("commentary")
+					&& !text.trim().is_empty() =>
+				Some((turn_id.clone(), item_id.clone(), text.clone())),
+			_ => None,
+		})
+		.expect("public completed response");
+	(turn_id, item_id, excerpt)
+}
+
 async fn qualify_native_input_evidence(
 	client: &AgentClient,
 	agent: &EntityId,
@@ -1073,24 +1099,7 @@ async fn qualify_native_input_evidence(
 		.find(|project| project.agent_ids.iter().any(|a| a == agent.as_str()))
 		.map(|project| project.id.clone());
 	let thread_id = EntityId::new(thread).expect("thread id");
-	let AgentTimelineResult::Available { page, .. } =
-		client.timeline(agent.clone(), thread_id.clone(), None).await.expect("read history")
-	else {
-		panic!("saved parent's history unavailable")
-	};
-	let (turn_id, item_id, excerpt) = page
-		.entries
-		.iter()
-		.rev()
-		.find_map(|entry| match &entry.content {
-			AgentTimelineContent::Item { turn_id, item_id, text, kind, phase, .. }
-				if kind == "agentMessage"
-					&& phase.as_deref() != Some("commentary")
-					&& !text.trim().is_empty() =>
-				Some((turn_id.clone(), item_id.clone(), text.clone())),
-			_ => None,
-		})
-		.expect("public completed response");
+	let (turn_id, item_id, excerpt) = last_public_reply(client, agent, &thread_id).await;
 	let id = EntityId::new("review-trip").expect("outcome");
 	let manage = |command| AgentActionDto::ManageWork { agent_id: agent.clone(), command };
 	for (work_id, title) in

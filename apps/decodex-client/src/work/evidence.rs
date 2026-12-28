@@ -170,6 +170,17 @@ fn task(
 	if let Some(editor) = editor {
 		return page.child(group().child(editor));
 	}
+	for draft in portfolio.file_drafts.iter().filter(|d| d.result_id.is_none()) {
+		let by = contributor(client, &draft.agent_id);
+		let state = if draft.writing {
+			"Writing"
+		} else if draft.stopped {
+			"Stopped"
+		} else {
+			"Check draft"
+		};
+		page = page.child(note(format!("{state}: {} ({by})", draft.title)).selectable(true));
+	}
 	if let Some(delivery) = delivered {
 		page = page.child(delivery_summary(client, work, portfolio, delivery));
 	} else {
@@ -555,6 +566,16 @@ fn details(client: Client, work: &Work, portfolio: &WorkPortfolio) -> View {
 		}
 	}
 	page = page.child(note(ids).selectable(true));
+	for draft in &portfolio.file_drafts {
+		let mut info = draft.title.clone();
+		if let Some(id) = &draft.revision {
+			info.push_str(&format!("\nDraft version: {id}"));
+		}
+		if let Some(id) = &draft.publication {
+			info.push_str(&format!("\nPublished version: {id}"));
+		}
+		page = page.child(note(info).selectable(true));
+	}
 	if independent_delivery(work, portfolio) {
 		page = page.child(note("No dependencies."));
 	}
