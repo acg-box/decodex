@@ -433,6 +433,7 @@ fn previous(mut trail: Vec<String>) -> Inspection {
 enum WorkView {
 	#[default]
 	List,
+	Pending,
 	Map,
 	Plans(Option<String>, WorkScope),
 	Plan(String),
@@ -465,12 +466,17 @@ pub(crate) fn show_pending(client: Client) {
 		}
 		if in_work {
 			super::open_list(client);
+			global::<WorkView>().set(WorkView::Pending);
 		} else {
 			client.section.set(Section::Chat);
 			client.search.set(false);
 		}
-		crate::workspace::reveal_pending(in_work);
+		crate::workspace::reveal_pending(in_work, nsh_core::element::window().width.0);
 	});
+}
+
+pub(super) fn pending_requested() -> bool {
+	global::<WorkView>().get() == WorkView::Pending
 }
 
 pub(super) fn list_view() {
@@ -491,18 +497,6 @@ pub(crate) fn show_map(client: Client) {
 		client.section.set(Section::Work);
 		crate::workspace::reveal_work();
 	});
-}
-
-pub(super) fn selector() -> impl IntoElement {
-	dynamic(|| {
-		settings::segmented(
-			"Work view",
-			&[(false, "List"), (true, "Map")],
-			mapping(),
-			Some(54.),
-			move |mode, _| if mode { map_view() } else { list_view() },
-		)
-	})
 }
 
 pub(super) fn map_panel(client: Client) -> View {

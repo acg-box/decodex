@@ -41,14 +41,13 @@ fn empty(value: Signal<String>) -> bool {
 	value.with(|s| s.trim().is_empty())
 }
 
-pub(super) fn revise(client: Client, work: &Work) -> Option<View> {
+pub(super) fn revise(client: Client, work: &Work, close: impl Fn() + 'static) -> Option<View> {
 	if work.state == WorkState::Cancelled {
 		return None;
 	}
 	let target = Target::new(work)?;
 	let previous = work.requirements.clone();
 	let draft = Draft::new(&work.id, &previous.id, Form::Requirements);
-	let edit = signal(draft.has_text());
 	let goal = draft.field("goal", previous.goal.clone());
 	let criteria = draft.field("criteria", previous.criteria.clone());
 	let original = previous.clone();
@@ -61,55 +60,55 @@ pub(super) fn revise(client: Client, work: &Work) -> Option<View> {
 			|| (goal.with(|s| s.trim() == original.goal.trim())
 				&& criteria.with(|s| s.trim() == original.criteria.trim()))
 	};
-	let panel = move || {
-		let target = target.clone();
-		let previous = previous.clone();
-		let blocked = blocked.clone();
-		let disabled = blocked.clone();
-		let save = action("Save revision", move || {
-			if blocked() {
-				return;
-			}
-			let requirements = WorkRequirements {
-				id: crate::request_id(),
-				goal: goal.get_untracked().trim().into(),
-				criteria: criteria.get_untracked().trim().into(),
-				source: "user".into(),
-			};
-			draft.submit(
-				client,
-				&target.owner,
-				WorkCommand::Revise {
-					work_id: target.work_id.clone(),
-					expected_requirements: target.revision.clone(),
-					requirements,
-				},
-			);
-		})
-		.disabled(disabled);
-		let cancel = action("Cancel", move || {
-			goal.set(previous.goal.clone());
-			criteria.set(previous.criteria.clone());
-			edit.set(false);
-		});
-		let explanation = note(
-			"This reopens the Work and keeps earlier decisions and accepted results on record. Check any evidence you want to reuse.",
+	let disabled = blocked.clone();
+	let save = super::primary("Save revision", move || {
+		if blocked() {
+			return;
+		}
+		let requirements = WorkRequirements {
+			id: crate::request_id(),
+			goal: goal.get_untracked().trim().into(),
+			criteria: criteria.get_untracked().trim().into(),
+			source: "user".into(),
+		};
+		draft.submit(
+			client,
+			&target.owner,
+			WorkCommand::Revise {
+				work_id: target.work_id.clone(),
+				expected_requirements: target.revision.clone(),
+				requirements,
+			},
 		);
-		let limit = when(
-			move || too_long(goal) || too_long(criteria),
-			|| note("Shorten each entry to 16 KiB or less."),
-		);
+	})
+	.disabled(disabled);
+	let cancel = action("Cancel", move || {
+		goal.set(previous.goal.clone());
+		criteria.set(previous.criteria.clone());
+		close();
+	});
+	let explanation = note(match work.state {
+		WorkState::Completed =>
+			"Saving reopens this task. Earlier decisions and accepted results stay on record.",
+		WorkState::Blocked =>
+			"Saving clears the current blocker. Earlier decisions and results stay on record.",
+		_ => "Earlier decisions and results stay on record. Review them before reuse.",
+	});
+	let limit = when(
+		move || too_long(goal) || too_long(criteria),
+		|| note("Shorten each entry to 16 KiB or less."),
+	);
+	Some(
 		view()
 			.gap(px(6.))
 			.child(heading("Goal"))
-			.child(search("Updated goal", goal))
+			.child(search("Updated goal", goal).auto_focus(true))
 			.child(heading("Completion criteria"))
 			.child(search("Updated criteria", criteria))
 			.child(explanation)
 			.child(limit)
-			.child(actions().child(save).child(cancel))
-	};
-	Some(editor("Revise requirements…", edit, panel))
+			.child(actions().child(save).child(cancel)),
+	)
 }
 
 fn applies(work: &Work, p: &WorkPortfolio, r: &WorkResult) -> bool {

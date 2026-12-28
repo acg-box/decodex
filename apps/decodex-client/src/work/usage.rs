@@ -6,7 +6,7 @@ use decodex_protocol::{
 };
 use nsh_core::prelude::{
 	Element, FluentBuilder, ParentElement, Styled, Text, View, dynamic, px, resource,
-	set_clipboard_text, signal, view, when,
+	set_clipboard_text, view,
 };
 
 use super::{action, actions, note, source};
@@ -23,52 +23,42 @@ pub(super) fn agent(client: Client, id: &str) -> View {
 }
 
 fn panel(client: Client, scope: UsageEvidenceScope) -> View {
-	let expanded = signal(false);
-	let session = source(client);
-	let usage = resource(
-		move || {
-			if !expanded.get() {
-				return None;
-			}
-			let (profile, runtime) = session.get()?;
-			Some((profile, runtime?, scope.clone()))
-		},
-		|(profile, runtime, scope), _| async move {
-			let result =
-				crate::background(
-					async move { AgentClient::new(profile).usage_evidence(scope).await },
-				)
+	super::disclosure("Recorded usage", false, move || {
+		let scope = scope.clone();
+		let session = source(client);
+		let usage = resource(
+			move || {
+				let (profile, runtime) = session.get()?;
+				Some((profile, runtime?, scope.clone()))
+			},
+			|(profile, runtime, scope), _| async move {
+				let result = crate::background(async move {
+					AgentClient::new(profile).usage_evidence(scope).await
+				})
 				.await
 				.map_err(|_| ())?
 				.map_err(|_| ())?;
-			match &result {
-				UsageEvidenceResult::Available { source, .. } if *source == runtime => Ok(result),
-				_ => Err(()),
+				match &result {
+					UsageEvidenceResult::Available { source, .. } if *source == runtime =>
+						Ok(result),
+					_ => Err(()),
+				}
+			},
+		);
+		view().child(dynamic(move || {
+			if usage.loading() {
+				return view().child(note("Reading usage records…"));
 			}
-		},
-	);
-	let toggle = action("Recorded usage", move || expanded.update(|show| *show = !*show))
-		.expanded(move || Some(expanded.get()));
-	view().gap(px(6.)).child(actions().child(toggle)).child(when(
-		move || expanded.get(),
-		move || {
-			dynamic(move || {
-				if usage.loading() {
-					return view().child(note("Reading usage records…"));
-				}
-				if session.get().and_then(|(_, runtime)| runtime).is_none()
-					|| usage.error().is_some()
-				{
-					return view()
-						.child(note("Usage records are unavailable."))
-						.child(actions().child(action("Refresh", move || usage.refetch())));
-				}
-				usage
-					.with(records)
-					.child(actions().child(action("Refresh usage", move || usage.refetch())))
-			})
-		},
-	))
+			if session.get().and_then(|(_, runtime)| runtime).is_none() || usage.error().is_some() {
+				return view()
+					.child(note("Usage records are unavailable."))
+					.child(actions().child(action("Refresh", move || usage.refetch())));
+			}
+			usage
+				.with(records)
+				.child(actions().child(action("Refresh usage", move || usage.refetch())))
+		}))
+	})
 }
 
 fn records(value: Option<&UsageEvidenceResult>) -> View {

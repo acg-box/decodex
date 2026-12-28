@@ -91,29 +91,19 @@ pub(super) fn pending(links: &[WorkLink]) -> Option<String> {
 	links.iter().find(|l| !l.downstream && l.state == InputState::Review).map(|l| l.id.clone())
 }
 
-fn picker(
+pub(super) fn add_input(
 	client: Client,
-	target: Target,
-	links: &[WorkLink],
-	add: Signal<bool>,
-) -> impl nsh_core::prelude::IntoElement {
-	let used = links
-		.iter()
-		.filter(|l| !l.downstream)
-		.map(|l| l.related_work_id.clone())
-		.collect::<Vec<_>>();
-	when(move || add.get(), move || picker::panel(client, target.clone(), used.clone(), add))
-}
-
-pub(super) fn add_input(client: Client, work: &Work, data: &WorkPortfolio) -> Option<View> {
+	work: &Work,
+	data: &WorkPortfolio,
+	close: impl Fn() + 'static,
+) -> Option<View> {
 	let target = Target::new(work)?;
-	let add = signal(false);
-	target.editable.then(|| {
-		view()
-			.gap(px(6.))
-			.child(actions().child(action("Add dependency…", move || add.update(|v| *v = !*v))))
-			.child(picker(client, target, &data.links, add))
-	})
+	if !target.editable {
+		return None;
+	}
+	let used =
+		data.links.iter().filter(|l| !l.downstream).map(|l| l.related_work_id.clone()).collect();
+	Some(picker::panel(client, target, used, close))
 }
 
 pub(super) fn panel(
@@ -124,54 +114,36 @@ pub(super) fn panel(
 ) -> Option<View> {
 	let target = Target::new(work)?;
 	let links = p.links.clone();
-	if !target.editable && links.is_empty() {
+	if links.is_empty() {
 		return None;
 	}
 	let blocked = links
 		.iter()
 		.any(|l| !l.downstream && matches!(l.state, InputState::Waiting | InputState::Review));
 	let expanded = computed(move || disclosure.expanded.get().unwrap_or(blocked));
-	let add = signal(false);
 	let active = disclosure.selected(&links);
-	let mut row = actions();
-	if !links.is_empty() {
-		row = row.child(dynamic(move || {
-			action(
-				if expanded.get() { "Hide dependencies" } else { "Show dependencies" },
-				move || disclosure.expanded.set(Some(!expanded.get_untracked())),
-			)
-		}));
-	}
-	if target.editable {
-		row = row.child(action("Add dependency…", move || {
-			disclosure.expanded.set(Some(true));
-			add.update(|open| *open = !*open);
-		}));
-	}
-	let mut panel = view().gap(px(6.)).child(row);
-	if target.editable {
-		panel = panel.child(picker(client, target.clone(), &links, add));
-	}
-	if !links.is_empty() {
-		let title = work.title.clone();
-		let checks = p.input_checks.clone();
-		panel = panel.child(when(
-			move || expanded.get(),
-			move || {
-				let related = links.clone();
-				let target = target.clone();
-				let checks = checks.clone();
-				group().child(diagram(title.clone(), links.clone(), disclosure)).child(dynamic(
-					move || {
-						let id = active.get()?;
-						let link = related.iter().find(|l| l.id == id)?.clone();
-						Some(check::panel(client, &target, link, &checks, disclosure))
-					},
-				))
-			},
-		));
-	}
-	Some(panel)
+	let title = work.title.clone();
+	let checks = p.input_checks.clone();
+	let row = actions().child(dynamic(move || {
+		action(if expanded.get() { "Hide dependencies" } else { "Show dependencies" }, move || {
+			disclosure.expanded.set(Some(!expanded.get_untracked()))
+		})
+	}));
+	Some(view().gap(px(6.)).child(row).child(when(
+		move || expanded.get(),
+		move || {
+			let related = links.clone();
+			let target = target.clone();
+			let checks = checks.clone();
+			group().child(diagram(title.clone(), links.clone(), disclosure)).child(dynamic(
+				move || {
+					let id = active.get()?;
+					let link = related.iter().find(|l| l.id == id)?.clone();
+					Some(check::panel(client, &target, link, &checks, disclosure))
+				},
+			))
+		},
+	)))
 }
 
 fn diagram(title: String, links: Vec<WorkLink>, disclosure: Disclosure) -> View {

@@ -846,27 +846,37 @@ pub(crate) fn reveal_work() {
 	global::<Panels>().update(|p| p.dock_expanded = false);
 }
 
-/// A floating inspector must not cover the native request the user just opened.
+/// A floating inspector must not cover the request the user just opened.
+fn reveal_body(width: f32) {
+	global::<NarrowPreview>().set(NarrowPreview(false));
+	global::<Panels>().update(|p| {
+		p.expanded = false;
+		p.dock_expanded = false;
+		if p.right_slot(width, false) == 0. {
+			p.show_right = false;
+		}
+	});
+}
+
 pub(crate) fn reveal_request(client: Client, chat: String) {
 	let width = nsh_core::element::window().width.0;
 	nsh_core::prelude::batch(|| {
 		client.open(chat);
 		panes::select_surface(false);
-		global::<NarrowPreview>().set(NarrowPreview(false));
-		global::<Panels>().update(|p| {
-			p.dock_expanded = false;
-			if p.right_slot(width, false) == 0. {
-				p.show_right = false;
-			}
-		});
+		reveal_body(width);
 	});
 }
 
-pub(crate) fn reveal_pending(in_work: bool) {
+pub(crate) fn reveal_pending(in_work: bool, width: f32) {
 	panes::select_surface(in_work);
 	work::reset_inspector();
-	reveal_work();
-	examine_graph();
+	if in_work {
+		// Work shows pending items in the list. Chats use the inspector.
+		reveal_body(width);
+	} else {
+		reveal_work();
+		examine_graph();
+	}
 }
 
 pub(crate) fn toggle_overview(client: Client) {

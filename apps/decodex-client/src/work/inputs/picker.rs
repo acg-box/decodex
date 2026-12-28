@@ -6,10 +6,15 @@ use crate::{
 };
 use decodex_protocol::work::{WorkCard, WorkCommand, WorkQuery, WorkState};
 use nsh_core::prelude::{
-	Element, FluentBuilder, ParentElement, Signal, Styled, View, dynamic, effect, px, signal, view,
+	Element, FluentBuilder, ParentElement, Styled, View, dynamic, effect, px, signal, view,
 };
 
-pub(super) fn panel(client: Client, target: Target, used: Vec<String>, show: Signal<bool>) -> View {
+pub(super) fn panel(
+	client: Client,
+	target: Target,
+	used: Vec<String>,
+	close: impl Fn() + 'static,
+) -> View {
 	let value = signal(String::new());
 	let pages = signal(Vec::<String>::new());
 	let pick = signal(None::<String>);
@@ -95,12 +100,13 @@ pub(super) fn panel(client: Client, target: Target, used: Vec<String>, show: Sig
 	});
 	view()
 		.gap(px(6.))
-		.child(heading("Add an input"))
-		.child(note(
-			"Choose saved Work. Require its result or decision to proceed, or keep it as a reference.",
-		))
-		.child(search("Search Work by title", value).auto_focus(true))
-		.child(actions().child(action("Cancel link", move || show.set(false))))
+		.child(heading("Add dependency"))
+		.child(note("Choose a task to wait for or use as a reference."))
+		.child(
+			actions()
+				.child(search("Search Work", value).auto_focus(true).flex_1().min_w(px(128.)))
+				.child(action("Cancel", close)),
+		)
 		.child(results)
 }
 

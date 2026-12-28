@@ -16,6 +16,14 @@ pub(crate) fn scroll() -> Scroll {
 	nsh_core::prelude::scroll().smooth_wheel(crate::settings::smooth_wheel)
 }
 
+/// The reader owns its position across a trip into a detail view.
+pub(crate) fn reading_scroll(position: Signal<Points>) -> Scroll {
+	use nsh_core::prelude::{ScrollEvent, point};
+	scroll()
+		.content_offset(point(px(0.), position.get_untracked()))
+		.on_scroll(move |event: &ScrollEvent| position.set(event.offset.y))
+}
+
 pub(crate) fn disclosure(
 	open: Memo<bool>,
 	closing: Option<Memo<f32>>,

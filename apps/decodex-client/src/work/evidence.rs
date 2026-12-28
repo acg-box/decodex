@@ -3,13 +3,13 @@ use decodex_protocol::{
 	AgentActionDto, AgentClient, AgentTimelineContent, EntityId, ItemContextRequest,
 	ItemContextResult, WireText,
 	work::{
-		CollaborationState, ResultSource, Work, WorkAssessment, WorkCommand, WorkPortfolio,
-		WorkResult, WorkState,
+		CollaborationState, ResultSource, Work, WorkAssessment, WorkCommand, WorkNext,
+		WorkPortfolio, WorkResult, WorkState,
 	},
 };
 use nsh_core::prelude::{
 	AnyElement, ComponentBuilder, Element, FluentBuilder, FontWeight, IntoElement, ParentElement,
-	Signal, Styled, View, computed, dynamic, px, resource, signal, view, when,
+	SharedString, Signal, Styled, View, computed, dynamic, px, resource, signal, view, when,
 };
 use std::sync::Arc;
 
@@ -78,32 +78,15 @@ fn read(client: Client, selected: Signal<Option<String>>, compact: bool) -> impl
 				.child(when(
 					move || !compact,
 					move || {
-						actions()
-							.justify_between()
-							.child(
-								super::control("Back to Work", move || selected.set(None))
-									.flex_row()
-									.items_center()
-									.gap(px(5.))
-									.px(px(2.))
-									.child(crate::icon("chevron-left", 12., super::muted))
-									.child(body("Work")),
-							)
-							.child(dynamic(move || {
-								let data = visible.get().ok()?;
-								let work = data.works.first()?;
-								let owner = work.owner_agent_id.clone();
-								let title = work.title.clone();
-								let start = start_control(client, work, &data);
-								Some(
-									actions()
-										.when(start.is_none(), |v| {
-											v.children(hold_control(client, work, &data))
-										})
-										.child(super::owner_action(client, owner, Some(title)))
-										.children(start),
-								)
-							}))
+						actions().child(
+							super::control("Back to Work", move || selected.set(None))
+								.flex_row()
+								.items_center()
+								.gap(px(5.))
+								.px(px(2.))
+								.child(crate::icon("chevron-left", 12., super::muted))
+								.child(body("Work")),
+						)
 					},
 				))
 				.child(rows(dynamic(move || match visible.get() {
@@ -125,12 +108,25 @@ fn contents(
 	portfolio: &Arc<WorkPortfolio>,
 	disclosure: super::inputs::Disclosure,
 ) -> View {
+	let mode = signal(None);
+	let data = portfolio.clone();
+	view().min_w_0().child(dynamic(move || task(client, &data, disclosure, mode)))
+}
+
+// Keep a single active form. The Work draft store owns unsent text while a
+// different action is open, including an answer to a pending question.
+fn task(
+	client: Client,
+	portfolio: &Arc<WorkPortfolio>,
+	disclosure: super::inputs::Disclosure,
+	mode: Signal<Option<SharedString>>,
+) -> View {
 	let work = &portfolio.works[0];
 	let owner = work.owner_agent_id.clone();
 	let title = work.title.clone();
-	let display = client
-		.snapshot
-		.with_untracked(|s| s.as_ref().map_or_else(|| owner.clone(), |s| owner_label(s, &owner)));
+	let display = client.snapshot.with_untracked(|s| {
+		s.as_ref().filter(|s| Client::chat_available(s, &owner)).map(|s| owner_label(s, &owner))
+	});
 	let delivered = work.assessment.as_ref().filter(|a| {
 		work.state == WorkState::Completed && a.requirements_id == work.requirements.id
 	});
@@ -139,7 +135,7 @@ fn contents(
 		.iter()
 		.find(|a| a.work_id == work.id && a.requirements.id == work.requirements.id);
 	let status = if let Some(accepted) = receipt.filter(|_| delivered.is_some()) {
-		let by = if accepted.by_user { "you" } else { &display };
+		let by = if accepted.by_user { "you" } else { display.as_deref().unwrap_or("the owner") };
 		let date = crate::catalog::timestamp(accepted.accepted_at_micros);
 		format!("Accepted by {by} on {date}")
 	} else {
@@ -147,24 +143,43 @@ fn contents(
 			.next
 			.map(|n| super::list::status(n, work.state))
 			.unwrap_or("Status unavailable");
-		format!("{display} ({state})")
+		display.map_or_else(|| state.to_owned(), |name| format!("{name} ({state})"))
 	};
+	let editor = task_editor(client, portfolio, mode);
 	let mut page = view().min_w_0().gap(px(14.)).child(
 		view()
 			.gap(px(4.))
 			.child(
-				heading(&title)
-					.selectable(true)
-					.text_size(px(19.))
-					.line_height(px(26.))
-					.font_weight(FontWeight::SEMIBOLD),
+				view()
+					.flex_row()
+					.gap(px(8.))
+					.items_center()
+					.child(
+						heading(&title)
+							.flex_1()
+							.min_w_0()
+							.selectable(true)
+							.text_size(px(19.))
+							.line_height(px(26.))
+							.font_weight(FontWeight::SEMIBOLD),
+					)
+					.when(editor.is_none(), |v| v.child(task_menu(client, portfolio, mode))),
 			)
 			.child(note(status).text_size(px(12.))),
 	);
+	if let Some(editor) = editor {
+		return page.child(group().child(editor));
+	}
 	if let Some(delivery) = delivered {
 		page = page.child(delivery_summary(client, work, portfolio, delivery));
 	} else {
-		page = page.children(reason(work)).child(requirements(work));
+		page = page
+			.children(super::review::questions(client, work, portfolio))
+			.children(reason(work))
+			.children(next_action(client, work, portfolio));
+		if !focused(portfolio) {
+			page = page.child(requirements(work));
+		}
 	}
 	if work.user_hold {
 		page = page.child(note(
@@ -173,14 +188,6 @@ fn contents(
 	}
 	if let Some(plan) = &portfolio.plan {
 		page = page.child(super::overview::plans::link(client, plan));
-	}
-	let pending = portfolio.decisions.iter().any(|d| {
-		d.requirements_id == work.requirements.id
-			&& d.answer.is_none()
-			&& matches!(work.state, WorkState::Open | WorkState::Blocked)
-	});
-	if pending && let Some(panel) = super::review::panel(client, work, portfolio) {
-		page = page.child(panel);
 	}
 	if !portfolio.links.is_empty()
 		&& let Some(panel) = super::inputs::panel(client, work, portfolio, disclosure)
@@ -192,7 +199,7 @@ fn contents(
 			"More evidence is in storage. Ask the owner to review it before assessment.",
 		));
 	}
-	if delivered.is_none() {
+	if delivered.is_none() && !focused(portfolio) {
 		page = page.child(results(client, work, portfolio));
 		if let Some(panel) = assessment::review(client, work, portfolio) {
 			page = page.child(panel);
@@ -217,7 +224,7 @@ fn contents(
 	if let Some(earlier) = assessment::earlier_deliveries(client, portfolio) {
 		page = page.child(earlier);
 	}
-	page.child(extra_details(client, portfolio.clone(), delivered.is_some(), pending, disclosure))
+	page.child(extra_details(client, portfolio.clone(), delivered.is_some()))
 }
 
 // Only an unambiguous, current reply from the owner can replace the assessment
@@ -337,13 +344,111 @@ fn assessment_summary(delivery: &WorkAssessment) -> View {
 		})
 }
 
-fn extra_details(
+// The menu opens one editor at a time. It is mounted with this exact set of
+// requirements, so a new revision cannot submit another revision's draft.
+fn task_menu(
 	client: Client,
-	data: Arc<WorkPortfolio>,
-	completed: bool,
-	pending: bool,
-	disclosure: super::inputs::Disclosure,
-) -> View {
+	data: &WorkPortfolio,
+	mode: Signal<Option<SharedString>>,
+) -> impl IntoElement {
+	use super::drafts::{Draft, Form};
+	use nsh_base::MenuButtonItem;
+	use nsh_core::prelude::{rgb, rgba, text};
+
+	let work = &data.works[0];
+	let owner = work.owner_agent_id.clone();
+	let title = work.title.clone();
+	let editable = !work.user_hold && matches!(work.state, WorkState::Open | WorkState::Blocked);
+	let pause = (editable && data.plan.as_ref().is_none_or(|p| p.started))
+		.then(|| hold_action(work))
+		.flatten();
+	let share = super::review::sharing(client, work, data);
+	let question = Draft::new(&work.id, &work.requirements.id, Form::Decision(None));
+	let revision = Draft::new(&work.id, &work.requirements.id, Form::Requirements);
+	let show_chat = !chat_next(data);
+	let can_revise = work.state != WorkState::Cancelled;
+	let can_pause = pause.is_some();
+	nsh_base::menu_button()
+		.accessibility_label("Task actions")
+		.tooltip(crate::overlay::hint("Task actions"))
+		.w(px(24.))
+		.h(px(24.))
+		.cursor_pointer()
+		.rounded(px(6.))
+		.items_center()
+		.justify_center()
+		.hover(|v| v.bg(|| rgba(crate::settings::palette().hover_fill())))
+		.focus_visible(|v| v.bg(|| rgba(crate::settings::accent_fill(0x38))))
+		.items(move || {
+			let busy = client.busy.get() || !client.connected.get();
+			let mut items = Vec::new();
+			if show_chat {
+				items.push(MenuButtonItem::new("chat", "Open original chat"));
+			}
+			if editable {
+				let name =
+					if question.has_text() { "Resume question…" } else { "Add question…" };
+				items.push(MenuButtonItem::new("question", name));
+				items.push(MenuButtonItem::new("dependency", "Add dependency…"));
+			}
+			if can_revise {
+				let name = if revision.has_text() {
+					"Resume revision…"
+				} else {
+					"Revise requirements…"
+				};
+				items.push(MenuButtonItem::new("requirements", name));
+			}
+			if let Some(WorkCommand::ShareOverview { shared, .. }) = &share {
+				let name = if *shared { "Share status…" } else { "Stop sharing status…" };
+				items.push(MenuButtonItem::new("sharing", name));
+			}
+			if can_pause {
+				items.push(
+					MenuButtonItem::new("hold", "Put on hold")
+						.subtitle(
+							"Pause new assignments and completion. Running tasks can still finish.",
+						)
+						.disabled(busy),
+				);
+			}
+			items
+		})
+		.on_select(move |id: &SharedString| match id.as_ref() {
+			"chat" => super::open_task_chat(client, &owner, Some(&title)),
+			"hold" => {
+				if let Some(op) = pause.as_ref()
+					&& !client.busy.get_untracked()
+					&& client.connected.get_untracked()
+				{
+					client.action(op.clone());
+				}
+			},
+			_ => mode.set(Some(id.clone())),
+		})
+		.child(text("•••").text_size(px(10.)).text_color(|| rgb(super::muted())))
+}
+
+fn task_editor(
+	client: Client,
+	data: &WorkPortfolio,
+	mode: Signal<Option<SharedString>>,
+) -> Option<View> {
+	let work = &data.works[0];
+	let close = move || mode.set(None);
+	match mode.get()?.as_ref() {
+		"question" => Some(super::review::ask(client, work, close)),
+		"dependency" => super::inputs::add_input(client, work, data, close),
+		"requirements" => assessment::revise(client, work, close),
+		"sharing" => {
+			let share = super::review::sharing(client, work, data)?;
+			super::review::share(client, work, share, close)
+		},
+		_ => None,
+	}
+}
+
+fn extra_details(client: Client, data: Arc<WorkPortfolio>, completed: bool) -> View {
 	group().child(super::disclosure("Details", false, move || {
 		let work = &data.works[0];
 		let mut extra = view().gap(px(10.));
@@ -362,18 +467,16 @@ fn extra_details(
 				.child(requirements(work))
 				.child(results(client, work, &data));
 		}
-		if ready(&data) {
-			extra = extra.child(actions().children(hold_control(client, work, &data)));
+		if focused(&data) {
+			extra = extra.child(requirements(work)).child(results(client, work, &data));
 		}
-		if !pending && let Some(panel) = super::review::panel(client, work, &data) {
-			extra = extra.child(panel);
-		}
-		if data.links.is_empty()
-			&& let Some(panel) = super::inputs::panel(client, work, &data, disclosure)
-		{
-			extra = extra.child(panel);
-		}
-		extra.child(details(client, work, &data))
+		extra = extra.children(super::review::history(work, &data));
+		let more = data.clone();
+		extra.child(usage::recorded(client, work)).child(super::disclosure(
+			"Activity and identifiers",
+			false,
+			move || details(client, &more.works[0], &more),
+		))
 	}))
 }
 
@@ -431,9 +534,6 @@ fn results(client: Client, work: &Work, portfolio: &WorkPortfolio) -> View {
 
 fn details(client: Client, work: &Work, portfolio: &WorkPortfolio) -> View {
 	let mut page = view().gap(px(8.));
-	if let Some(revise) = assessment::revise(client, work) {
-		page = page.child(revise);
-	}
 	let mut ids = format!(
 		"Work: {}\nRequirements: {}\nSource: {}",
 		work.id, work.requirements.id, work.requirements.source
@@ -444,9 +544,7 @@ fn details(client: Client, work: &Work, portfolio: &WorkPortfolio) -> View {
 			ids.push_str(&format!("\nInput checks: {}", a.input_check_ids.join(", ")));
 		}
 	}
-	page = page
-		.child(usage::recorded(client, work))
-		.child(assessment::identities("Work details", ids));
+	page = page.child(note(ids).selectable(true));
 	for material in portfolio.materials.iter().filter(|m| m.work_id == work.id) {
 		page = page.child(
 			group()
@@ -507,7 +605,36 @@ fn contribution(
 			v.child(note(format!("Outcome: {}", outcome.replace('_', " "))))
 		})
 		.when_some(request.note.as_ref(), |v, message| v.child(note(message)))
-		.child(actions().child(action("Open contributor", move || client.open(recipient.clone()))))
+		.child(actions().child(action("Open contributor", move || {
+			super::open_task_chat(client, &recipient, None)
+		})))
+}
+
+fn focused(p: &WorkPortfolio) -> bool {
+	matches!(p.next, Some(WorkNext::Blocked | WorkNext::Decision | WorkNext::Inputs))
+}
+
+fn chat_next(p: &WorkPortfolio) -> bool {
+	matches!(p.next, Some(WorkNext::Blocked | WorkNext::Assigned))
+		&& p.works.first().is_some_and(|w| !w.user_hold)
+}
+
+/// The task and its inspector must offer the same immediate next step.
+/// Decisions, reviews and required inputs have their own inline controls.
+pub(super) fn next_action(client: Client, work: &Work, p: &WorkPortfolio) -> Option<View> {
+	if work.user_hold {
+		return release_control(client, work).map(|button| actions().child(button));
+	}
+	if let Some(start) = start_control(client, work, p) {
+		return Some(actions().child(start));
+	}
+	chat_next(p).then(|| {
+		actions().child(super::owner_action(
+			client,
+			work.owner_agent_id.clone(),
+			Some(work.title.clone()),
+		))
+	})
 }
 
 fn ready(p: &WorkPortfolio) -> bool {
@@ -546,25 +673,11 @@ fn start_control(client: Client, work: &Work, p: &WorkPortfolio) -> Option<super
 	)
 }
 
-pub(super) fn hold_control(
-	client: Client,
-	work: &Work,
-	portfolio: &WorkPortfolio,
-) -> Option<super::ButtonElement> {
+fn release_control(client: Client, work: &Work) -> Option<super::ButtonElement> {
 	let change = hold_action(work)?;
-	if !work.user_hold && portfolio.plan.as_ref().is_some_and(|p| !p.started) {
-		return None;
-	}
-	let (label, help) = if work.user_hold {
-		("Release hold", "Allow new assignments and completion again.")
-	} else {
-		(
-			"Put on hold",
-			"Block new assignments and completion. Running tasks can still return results.",
-		)
-	};
+	let help = "Allow new assignments and completion again.";
 	Some(
-		action(label, move || client.action(change.clone()))
+		action("Release hold", move || client.action(change.clone()))
 			.accessibility_description(help)
 			.tooltip(crate::overlay::hint(help))
 			.disabled(move || client.busy.get()),
@@ -596,12 +709,12 @@ fn result_view(
 	if let ResultSource::NativeItem { thread_id, turn_id, item_id } = &result.source {
 		ids.push_str(&format!("\nThread: {thread_id}\nTurn: {turn_id}\nItem: {item_id}"));
 	}
-	let mut panel = view()
+	let panel = view()
 		.gap(px(5.))
 		.when(included.is_none_or(|a| a.summary.trim() != result.summary.trim()), |v| {
 			v.child(crate::timeline::response(&result.summary))
 		})
-		.child(note(format!("From {contributor}")))
+		.when(contributor != result.agent_id, |v| v.child(note(format!("From {contributor}"))))
 		.when(
 			!result.limits.is_empty()
 				&& included.is_none_or(|a| a.limits.trim() != result.limits.trim()),
@@ -611,15 +724,22 @@ fn result_view(
 		ResultSource::Artifact { path, sha256 } =>
 			panel.child(files::artifact(client, path, sha256, ids)),
 		ResultSource::NativeItem { .. } => {
+			let request = result_request(client, result);
 			let agent = result.agent_id.clone();
-			panel = panel.child(assessment::identities("Source details", ids));
-			panel
-				.child(
-					actions().child(action("Open contributing Agent", move || {
-						client.open(agent.clone())
-					})),
+			panel.child(super::disclosure("Read source", false, move || {
+				let id = agent.clone();
+				view().gap(px(8.)).child(native_item(client, request.clone())).child(
+					actions()
+						.child(dynamic(move || {
+							let available = client.snapshot.with(|s| {
+								s.as_ref().is_some_and(|s| Client::chat_available(s, &id))
+							});
+							let id = id.clone();
+							available.then(|| action("Open chat", move || client.open(id.clone())))
+						}))
+						.child(assessment::identities("Source details", ids.clone())),
 				)
-				.child(read_source(client, result))
+			}))
 		},
 	}
 }
@@ -741,9 +861,7 @@ fn original_item(
 				.gap(px(5.))
 				.child(note("Saved summary. Check Details for the original source."))
 				.child(crate::timeline::response(summary)),
-			(None, None) => view().child(note(
-				"The original item is unavailable. Open the contributing Agent to check the source.",
-			)),
+			(None, None) => view().child(note("The original message is unavailable.")),
 		})
 	})
 }
@@ -777,6 +895,80 @@ mod tests {
 			user_hold: false,
 			assessment: None,
 		}
+	}
+
+	#[test]
+	fn a_pending_question_has_one_answer_form_per_reader_and_none_during_another_action() {
+		use decodex_protocol::work::{WorkDecision, WorkNext, WorkPortfolio};
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+		use std::sync::Arc;
+
+		#[component]
+		fn Decision() -> impl IntoElement {
+			let client = crate::Client::new();
+			client.surface.set(crate::Section::Work);
+			client.snapshot.set(Some(crate::client::tests::snapshot(&["organizer"]).into()));
+			crate::work::overview::install(client, computed(|| false));
+			let work = venue();
+			let decision = WorkDecision {
+				id: "choice".into(),
+				work_id: work.id.clone(),
+				requirements_id: work.requirements.id.clone(),
+				question: "May we book the larger hall?".into(),
+				requested_at_micros: 1,
+				answer: None,
+				answered_at_micros: None,
+			};
+			let data = Arc::new(WorkPortfolio {
+				works: vec![work],
+				decisions: vec![
+					WorkDecision {
+						requirements_id: "superseded".into(),
+						question: "Old question".into(),
+						..decision.clone()
+					},
+					decision,
+				],
+				next: Some(WorkNext::Decision),
+				..Default::default()
+			});
+			view()
+				.child(super::contents(client, &data, crate::work::inputs::Disclosure::new(|| ())))
+				.child(crate::work::overview::preview(client, &data))
+				.child(super::task(
+					client,
+					&data,
+					crate::work::inputs::Disclosure::new(|| ()),
+					signal(Some("question".into())),
+				))
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(360.), px(800.)));
+		core.mount_root(&Root::of::<Decision>());
+		let mounted = core.commit().unwrap();
+		let actions = mounted
+			.items
+			.iter()
+			.filter_map(|item| match item {
+				MountItem::ViewProps { props, .. } => props.accessibility.label.as_deref(),
+				_ => None,
+			})
+			.collect::<Vec<_>>();
+		assert_eq!(actions.iter().filter(|name| **name == "Save answer").count(), 2, "{actions:?}");
+		assert_eq!(
+			actions.iter().filter(|name| **name == "Save question").count(),
+			1,
+			"{actions:?}"
+		);
+		assert_eq!(actions.iter().filter(|name| **name == "Details").count(), 1, "{actions:?}");
+		for secondary in
+			["Put on hold", "Add question…", "Share status…", "Continue in chat", "Add dependency…"]
+		{
+			assert!(!actions.contains(&secondary), "{actions:?}");
+		}
+		assert!(actions.contains(&"Details") && actions.contains(&"Full details"));
+		assert!(!mounted.items.iter().any(
+			|item| matches!(item, MountItem::Text { text, .. } if text.text == "Old question")
+		));
 	}
 
 	#[test]

@@ -845,7 +845,6 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 	};
 	let id = work.id.clone();
 	let owner = work.owner_agent_id.clone();
-	let title = work.title.clone();
 	let snapshot = client.snapshot.get_untracked();
 	let mut page = view()
 		.gap(px(8.))
@@ -864,9 +863,9 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 			let owner = if Client::chat_available(&s, &owner) {
 				owner_label(&s, &owner)
 			} else if s.archived_work_ids.contains(&owner) {
-				"Archived owner".into()
+				"Archived chat".into()
 			} else {
-				"Owner unavailable".into()
+				return v.when_some(project, |v, p| v.child(note(&p.name)));
 			};
 			let caption = project
 				.filter(|p| p.name != owner)
@@ -887,8 +886,9 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 			),
 			|v, label| v.child(super::plans::link(client, label)),
 		)
-		.children(review::current(client, work, data))
-		.children(evidence::reason(work));
+		.children(review::questions(client, work, data))
+		.children(evidence::reason(work))
+		.children(evidence::next_action(client, work, data));
 	if data.review_points.iter().any(|r| r.due) {
 		page = page.children(crate::work::feedback::pending(client, work, data, true));
 	} else {
@@ -896,37 +896,34 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 	}
 	let page = dependencies(client, work, data, page);
 
-	page.child(
-		group()
-			.child(heading("What counts as done"))
-			.child(body(&work.requirements.criteria).selectable(true)),
-	)
-	.when(work.user_hold, |v| {
+	let label = if data.next == Some(WorkNext::Review) {
+		"Review in Work"
+	} else if client.surface.get() == Section::Work {
+		"Full details"
+	} else {
+		"Open in Work"
+	};
+	page.when(work.user_hold, |v| {
 		v.child(note(
 			"New assignments and completion are on hold. Running tasks can still return results.",
 		))
 	})
-	.children(inputs::add_input(client, work, data))
 	.child(
 		group().child(
-			actions()
-				.child(action(
-					if client.surface.get() == Section::Work {
-						"Full details"
-					} else if data.next == Some(WorkNext::Review) {
-						"Review in Work"
-					} else {
-						"Open in Work"
-					},
-					move || {
-						if client.surface.get_untracked() == Section::Work {
-							crate::workspace::toggle_overview(client);
-						}
-						open_work(client, id.clone());
-					},
-				))
-				.child(crate::work::owner_action(client, owner, Some(title)))
-				.when_some(evidence::hold_control(client, work, data), |v, button| v.child(button)),
+			actions().child(
+				control(label, move || {
+					if client.surface.get_untracked() == Section::Work {
+						crate::workspace::toggle_overview(client);
+					}
+					open_work(client, id.clone());
+				})
+				.px(px(2.))
+				.flex_row()
+				.items_center()
+				.gap(px(4.))
+				.child(body(label).text_color(|| rgb(settings::accent())))
+				.child(crate::icon("chevron-right", 10., muted)),
+			),
 		),
 	)
 }
