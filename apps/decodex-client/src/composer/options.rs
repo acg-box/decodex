@@ -1947,6 +1947,26 @@ mod tests {
 	}
 
 	#[test]
+	fn the_second_bolt_preserves_the_gap_after_the_reasoning_label() {
+		use objc2_app_kit::NSBitmapImageRep;
+		use objc2_foundation::NSData;
+
+		let bounds = |name| {
+			let data = NSData::with_bytes(crate::symbol(name).unwrap());
+			let mask = NSBitmapImageRep::imageRepWithData(&data).unwrap();
+			let (width, height) = (mask.pixelsWide(), mask.pixelsHigh());
+			let mut ink = (0..width).filter(|&x| {
+				(0..height).any(|y| mask.colorAtX_y(x, y).unwrap().alphaComponent() > 0.5)
+			});
+			(width, ink.next().unwrap(), ink.next_back().unwrap())
+		};
+		let (width, start, end) = bounds("fast");
+		let (stack_width, stack_start, stack_end) = bounds("ultrafast");
+		assert_eq!((stack_width, stack_start), (width, start));
+		assert!(stack_end > end && stack_end < width - 1);
+	}
+
+	#[test]
 	fn speed_steps_follow_capabilities_even_when_the_catalog_is_reversed() {
 		use super::next_speed;
 		let mut model = crate::composer::creation_defaults::tests::catalog_model("example");

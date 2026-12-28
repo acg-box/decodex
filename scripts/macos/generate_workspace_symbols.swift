@@ -92,10 +92,15 @@ for (name, symbolName) in symbols {
     NSGraphicsContext.current = context
     context.cgContext.scaleBy(x: 3, y: 3)
     if name == "ultrafast" {
-        // Separate the two filled bolts at both composer sizes.
-        for x: CGFloat in [0, 7] {
-            symbol.draw(in: NSRect(x: x, y: 1, width: 9, height: 14))
+        let front = NSRect(x: 1, y: 1, width: 10.5, height: 14)
+        symbol.draw(in: front.offsetBy(dx: 4, dy: 0), from: .zero, operation: .sourceOver, fraction: 0.8)
+        // Cut a transparent seam so the overlapping bolts stay distinct on glass.
+        for i in 0..<8 {
+            let angle = CGFloat(i) * .pi / 4
+            symbol.draw(in: front.offsetBy(dx: 0.8 * cos(angle), dy: 0.8 * sin(angle)),
+                from: .zero, operation: .destinationOut, fraction: 1)
         }
+        symbol.draw(in: front)
     } else if isSpeed {
         symbol.draw(in: NSRect(x: 2, y: 1, width: 12, height: 14))
     } else {
@@ -133,7 +138,8 @@ for (name, symbolName) in symbols {
         }
     }
     guard right >= left else { fatalError("Empty symbol: \(symbolName)") }
-    let dx = Int((Double(pixels - 1 - left - right) / 2).rounded())
+    // Both speed glyphs start four points into the same slot, next to the reasoning label.
+    let dx = isSpeed ? pixels / 4 - left : Int((Double(pixels - 1 - left - right) / 2).rounded())
     let dy = Int((Double(pixels - 1 - top - bottom) / 2).rounded())
     for index in 0..<(stride * pixels) { bytes[index] = 0 }
     for y in 0..<pixels {
