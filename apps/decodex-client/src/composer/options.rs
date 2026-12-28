@@ -799,7 +799,9 @@ fn acceleration(client: Client) -> Option<&'static str> {
 	}
 }
 
-const OPTION_GAP: f32 = 6.;
+const LEVEL_GAP: f32 = 6.;
+// The lightning artwork already has side bearings inside the 18-point slot.
+const BOLT_GAP: f32 = 1.;
 const BOLT: f32 = 18.;
 const MODEL_MAX: f32 = 180.;
 const EFFORT_MAX: f32 = 124.;
@@ -809,8 +811,8 @@ pub(super) fn model_width(client: Client) -> f32 {
 	let width = |value: &str| measure_text(&font, value).0.ceil();
 	let name = width(&model_label(client)).min(MODEL_MAX);
 	let effort =
-		displayed_effort(client).map_or(0., |level| OPTION_GAP + width(&level).min(EFFORT_MAX));
-	let speed = acceleration(client).map_or(0., |_| OPTION_GAP + BOLT);
+		displayed_effort(client).map_or(0., |level| LEVEL_GAP + width(&level).min(EFFORT_MAX));
+	let speed = acceleration(client).map_or(0., |_| BOLT_GAP + BOLT);
 	(2. * GAP + name + effort + speed).max(CONTROL)
 }
 
@@ -913,6 +915,7 @@ pub(super) fn model_button(
 	);
 	let available = move || !client.composer.options.catalog.get().models.is_empty();
 	let speed = computed(move || acceleration(client));
+	let level = computed(move || displayed_effort(client));
 	let trigger = button("Model, reasoning and speed for the next turn")
 		.test_id("composer-model")
 		.h(move || px(diameter.get()))
@@ -937,7 +940,6 @@ pub(super) fn model_button(
 			view()
 				.flex_row()
 				.items_center()
-				.gap(px(OPTION_GAP))
 				.flex_none()
 				.child(
 					text(move || model_label(client))
@@ -947,7 +949,8 @@ pub(super) fn model_button(
 						.truncate(),
 				)
 				.child(
-					text(move || displayed_effort(client).unwrap_or_default())
+					text(move || level.get().unwrap_or_default())
+						.ml(move || px(if level.get().is_some() { LEVEL_GAP } else { 0. }))
 						.text_size(px(12.5))
 						.text_color(|| rgb(muted()))
 						.max_w(px(EFFORT_MAX))
@@ -956,6 +959,7 @@ pub(super) fn model_button(
 				.child(
 					view()
 						.size(px(BOLT))
+						.ml(px(BOLT_GAP))
 						.flex_none()
 						.transition_opacity()
 						.duration(super::motion_ms)
@@ -1943,7 +1947,9 @@ mod tests {
 					.child(super::model_button(client, computed(|| false), width, signal(28.)))
 					.child(view().size(px(24.)).label("Next").on_press(move || {
 						super::cycle_reasoning(client);
+						let before = super::model_width(client);
 						super::cycle_speed(client);
+						assert_eq!((super::model_width(client) - before).abs(), 19.);
 					}))
 					.child(text(move || format!("width {}", width.get())))
 			}
