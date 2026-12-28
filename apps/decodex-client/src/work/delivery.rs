@@ -313,7 +313,9 @@ mod tests {
 				.items
 				.iter()
 				.filter_map(|item| match item {
-					MountItem::ViewProps { props, .. } => props.accessibility.label.as_deref(),
+					MountItem::ViewProps { props, .. }
+						if props.accessibility.role == AccessibilityRole::Button =>
+						props.accessibility.label.as_deref(),
 					_ => None,
 				})
 				.collect::<Vec<_>>();
