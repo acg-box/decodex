@@ -42,6 +42,7 @@ fn title_prompt_keeps_recent_focus_bounded_and_preserves_current_title() {
 	);
 
 	assert!(text.contains("Keep this title"));
+	assert!(text.contains("Omit temporary status"));
 	assert!(!text.contains("question-0"));
 	assert!(text.contains("question-7") && text.contains("final-7"));
 	assert!(text.len() < 6_000);

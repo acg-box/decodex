@@ -526,6 +526,7 @@ fn message_body(
 	let error = initial.kind == Kind::Error;
 	if initial.kind == Kind::Answer {
 		nsh_core::prelude::provide_context(metrics::ReplyPress(signal(None)));
+		nsh_core::prelude::provide_context(FileExpansion(expanded));
 	}
 	let mut body = view().min_w_0().gap(px(4.)).when(user, |v| delivery::surface(v.self_end()));
 	if initial.kind == Kind::Task {
@@ -667,6 +668,51 @@ fn user_bubble(client: Client, initial: &Item, body: View) -> View {
 		));
 	}
 	bubble.child(body)
+}
+
+// Keep the disclosure with the other reading state, outside the response
+// footer. An updated assessment can replace that footer while it is open.
+#[derive(Clone, Copy)]
+struct FileExpansion(Signal<HashSet<Key>>);
+
+pub(crate) fn file_section(
+	id: &str,
+	label: &str,
+	confirmed: bool,
+	content: impl Fn() -> View + 'static,
+) -> View {
+	use nsh_core::prelude::{AccessibilityState, use_context};
+	let expanded =
+		use_context::<FileExpansion>().map_or_else(|| signal(HashSet::new()), |state| state.0);
+	let key = Key::Files(id.to_owned());
+	let selection = key.clone();
+	let open = computed(move || expanded.with(|keys| keys.contains(&selection)));
+	let name = if confirmed { format!("{label} (confirmed)") } else { label.to_owned() };
+	let header = control(&name)
+		.accessibility_state(move || AccessibilityState {
+			expanded: Some(open.get()),
+			..Default::default()
+		})
+		.on_press(move || process::toggle(expanded, &key))
+		.min_h(px(26.))
+		.min_w_0()
+		.max_w(relative(1.))
+		.px(px(2.))
+		.gap(px(6.))
+		.child(arrow(open))
+		.child(caption(label.to_owned()).text_size(px(12.)).min_w_0().truncate())
+		.when(confirmed, |v| {
+			v.child(
+				view()
+					.child(icon("confirm", 13., crate::settings::accent))
+					.tooltip(crate::overlay::hint("Confirmed for this task")),
+			)
+		});
+	view()
+		.min_w_0()
+		.py(px(3.))
+		.child(view().flex_row().min_w_0().child(header))
+		.child(crate::motion::disclosure(open, None, move || content().pl(px(20.)).pb(px(6.))))
 }
 
 fn footer(client: Client, item: Memo<Rc<Item>>, metrics: &model::Metrics) -> View {

@@ -251,6 +251,15 @@ fn symbol(activity: Option<&decodex_protocol::AgentActivityDto>) -> &'static str
 	}
 }
 
+fn step_status<'a>(kind: &str, status: &'a str) -> (&'a str, bool) {
+	// A nonzero exit belongs to one command. Only the turn boundary knows
+	// whether the request failed.
+	if kind == "commandExecution" && status == "failed" {
+		return ("Command failed", false);
+	}
+	(readable_status(status), matches!(status, "failed" | "declined" | "interrupted"))
+}
+
 fn readable_status(status: &str) -> &str {
 	match status {
 		"declined" => "Declined",
@@ -280,8 +289,8 @@ pub(super) fn activity(client: Client, item: &Item, expanded: Signal<HashSet<Key
 		}
 	});
 	let status = activity.map_or("", |a| a.status.as_str());
-	let color =
-		if matches!(status, "failed" | "declined" | "interrupted") { warning() } else { muted() };
+	let (status_label, alert) = step_status(activity.map_or("", |a| a.kind.as_str()), status);
+	let color = if alert { warning() } else { muted() };
 	let running = matches!(status, "running" | "inProgress" | "waiting");
 	let glyph = symbol(activity);
 	let mut details = Vec::<String>::new();
@@ -361,7 +370,7 @@ pub(super) fn activity(client: Client, item: &Item, expanded: Signal<HashSet<Key
 			v.child(caption(assignment).flex_1().min_w_0().truncate())
 		});
 	if !matches!(status, "completed" | "recorded" | "") {
-		row = row.child(caption(readable_status(status)).text_color(rgb(color)));
+		row = row.child(caption(status_label).text_color(rgb(color)));
 	}
 	if let Some(n) = lines {
 		row = row.child(when(move || !open.get(), move || caption(format!("Output lines ({n})"))));
@@ -562,6 +571,13 @@ mod tests {
 		super::model::{Kind, Turn},
 		*,
 	};
+
+	#[test]
+	fn failed_commands_do_not_announce_an_entire_task_failure() {
+		assert_eq!(step_status("commandExecution", "failed"), ("Command failed", false));
+		assert_eq!(step_status("commandExecution", "declined"), ("Declined", true));
+		assert_eq!(step_status("mcpToolCall", "failed"), ("Failed", true));
+	}
 
 	#[test]
 	fn closing_a_command_clears_only_its_own_technical_details() {

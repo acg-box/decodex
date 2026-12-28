@@ -1,7 +1,7 @@
 //! Keep the exact files beside the answer. Reading never changes the decision.
 use super::{disclosure, evidence, files, note};
 use crate::Client;
-use decodex_protocol::work::{ResultSource, WorkPortfolio, WorkTurnLink};
+use decodex_protocol::work::{ResultSource, WorkPortfolio, WorkState, WorkTurnLink};
 use nsh_core::prelude::{ParentElement, Styled, View, px, signal, view};
 
 // Read the exact task only once for all versions delivered on one reply.
@@ -135,7 +135,7 @@ fn inline(
 		})
 		.collect::<Vec<_>>();
 	let alternatives = versions.len() > 1;
-	for (_, draft, items) in versions {
+	for (anchor, draft, items) in versions {
 		let mut items = items.clone();
 		let mut originals = Vec::new();
 		if let Some(d) = draft {
@@ -154,7 +154,15 @@ fn inline(
 			(_, [one]) => one.name.clone(),
 			_ => format!("Files ({})", items.len()),
 		};
-		panel = panel.child(disclosure(label, false, move || {
+		let owner = &p.works[0];
+		let confirmed = owner.state == WorkState::Completed
+			&& owner.requirements.id == revision
+			&& owner.assessment.as_ref().is_some_and(|a| {
+				a.requirements_id == revision
+					&& a.result_ids.contains(anchor)
+					&& draft.is_none_or(|d| d.result_ids.iter().all(|id| a.result_ids.contains(id)))
+			});
+		panel = panel.child(crate::timeline::file_section(anchor, &label, confirmed, move || {
 			let mut list = attachments(client, items.clone());
 			if !originals.is_empty() {
 				let other = originals.clone();
@@ -177,7 +185,7 @@ fn inline(
 mod tests {
 	use super::*;
 	use decodex_protocol::work::{
-		FileDraft, Work, WorkNext, WorkRequirements, WorkResult, WorkState,
+		FileDraft, Work, WorkAssessment, WorkNext, WorkRequirements, WorkResult,
 	};
 	use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
 
@@ -288,6 +296,13 @@ mod tests {
 			let ids = ["e", "w", "one"].map(|id| (id.to_owned(), true));
 			let pending = inline(client, &p, "walk", "r1", &ids);
 			p.works[0].state = WorkState::Completed;
+			p.works[0].assessment = Some(WorkAssessment {
+				requirements_id: "r1".into(),
+				result_ids: vec!["one".into(), "two".into()],
+				summary: "Guide".into(),
+				limits: String::new(),
+				input_check_ids: vec![],
+			});
 			view().child(pending).child(inline(client, &p, "walk", "r1", &ids))
 		}
 		for width in [320., 880.] {
@@ -302,7 +317,7 @@ mod tests {
 					_ => None,
 				})
 				.collect::<Vec<_>>();
-			assert_eq!(labels, ["Files (2)", "Files (2)"]);
+			assert_eq!(labels, ["Files (2)", "Files (2) (confirmed)"]);
 		}
 	}
 }
