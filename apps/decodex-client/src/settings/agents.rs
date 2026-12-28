@@ -8,7 +8,7 @@ use decodex_protocol::{
 };
 use nsh_core::prelude::{
 	AnyElement, Element, FluentBuilder, Interactive, IntoElement, ParentElement, Signal, Styled,
-	View, computed, dynamic, effect, font_scale, px, rgb, rgba, signal, view,
+	View, computed, dynamic, effect, font_scale, px, rgba, signal, view,
 };
 
 use super::{
@@ -257,7 +257,6 @@ fn delegation(
 					preparing.set(Some(create_assistant(client)));
 				}
 			})
-			.bg(rgb(super::accent()))
 			.disabled(busy),
 		);
 	};

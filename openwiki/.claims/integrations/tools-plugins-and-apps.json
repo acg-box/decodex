@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3a8366d8a7cd6ff1c96b01f18bfa71d740b4bb7a85f14a1dcc1d9d79356a5853",
+  "pageVersion": "sha256:23a5cb0573eda5d1056fe5b60edc06b4c2af994ef6f2333be4df4374fdf8a13f",
   "claims": [
     {
       "id": "claim_3f139c853db04d169600a9ee50a8d9b8",
@@ -87,12 +87,16 @@
       "statement": "Settings offers Install, Update and Reinstall for optional EGM through the Codex CLI.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/settings/components.rs#L182-L235",
-          "version": "repo-lines-v1:sha256:cca5dc6b8140459446110f92934a4787f42b77f88cf987f8f8916a2041b7bdb3:eyJzZWxlY3RlZExpbmVDb3VudCI6NTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM0MTE1NTE1MDBhZjJkZGRmNjM0NTZjZmY1MzYyOGRlYjg0ZTI4NDc3ODMyODhhZTEyMzkxY2EzMDBlYWIwODEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIwOGJkNWM4YWUxNGU3NTUzZjFlNzA5MjJkM2NiMTI1NzNkMWU1MDEwMmEzYmE0OTU3Yjk1MDgzMGM4ODBjN2QiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU4YzNjYmQ1ZmJjNzNhOTlhY2YwM2E2NTJhODIxYTdlMzU2OTNhODJjZWJlYzEzZjYyMzBkNTg1ZGY3MDU5YjIifQ"
+          "resource": "repo://apps/decodex-client/src/settings/components.rs#L260-L269",
+          "version": "repo-lines-v1:sha256:4ddddf85ac1350569624206b7e79d29f2398826baabf85e41e98363ae1557f05:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyNDgxMmYyZWJlOWYxMmRkZWM4ZGQxYWE3YzE3NWZlMTQzMmE0Y2U4M2JlODhhZjUwNWNmZDFhMzk0MzM3MDIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjliZGZlYWI4Nzc4ZDUwYzU2MmJmOTEyYWNjZTk4MDg2NTE0YTk3OWQ0NmE1MzBkN2RjZTJmMmM5ZjYyM2U0OGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE4ZTExOTdmY2JmMDQzMDdmYTc4ZGFkNTg3YjE0ODJlMmJkODRiMzRjNTQ2MTQxMGIzNjRhZGE5YzU1ZWRlMTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhiMzBhOTZjYWNkMzMwNWZiODhhMTkyNTk1YzdiMWFkNTAxNjU0YjE0YWQwZWQwOGZhMmVjNzVhNThlZjIyMzUifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/settings/components.rs#L260-L269",
-          "version": "repo-lines-v1:sha256:2099668ada38fa0b39b8ea52f5c95d70a71d75850dd8db9833e4c607691e227f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwOGM1MWQyZmM3ZjRjM2UzYWM4Y2NhNmE2YTBiMDgzOGU1ODllYWE3ZWIzMWY2ZDY2YTVlZTFmMDExNjMyY2MiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYxYTZmNjA0MjNiNzMxNjVkYzVhNzRkMGJjNDZiZTljZmM1MmNmYTExMDJhODQyMDIwNmI2MjIxNTU1ZDAzNmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRlMzI3ZWUxNDBkOTgwMTM5NzY2NzIwOGM2YjBkZDIxYjEyMzRkNzY5ZDMxZDJmN2UxYzIyNGJiYTc3M2JjNjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM4NWFjMjUxNzc2OTM4YzYwNzA2NmE4N2NjMDkxZjVjMWFiOWY2Mjk4YTNjNDQ0MWRjOWRjMjJlM2RiODIyZDAifQ"
+          "resource": "repo://apps/decodex-client/src/settings/components.rs#L364-L428",
+          "version": "repo-lines-v1:sha256:470aac4f635c22300dd3808dd79a6b0fb4dd522698ba72f9477b79d048061f8e:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZjYzhkNDM3OTJiZmE0Yjc5YTk3YmM1ZWM4MmNkNGZmMWM2ZTNjNmFmMjY1ZTJkYTJkM2MzMDVlYzkyYzk3ZjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkZjQ5ZTE1ZWJkM2FmOWU0YjEyMWNlZDcxMzkxMWFhNjYyZDNlYmZiZmJmNTk5ODk1YzdlMzVkOGQ2MTViNjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlkZmU0OTM0ZTdhYzFkMjYzN2ZlMjc4YzFjOTU2Njc3Y2UxOTgxNGRkNTFkMGVjN2EzMWUxOTVkNTUxNzM4ODQifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-client/src/settings/components.rs#L445-L452",
+          "version": "repo-lines-v1:sha256:8f8ba23dc2bee0afc356929646e66b5ac70d958749eb313c3b27b24c689b5b15:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNWMwMzk0M2MwYmUwZmNiOTA5MDE3ZjMxNjQ1YWRhMGU5NDdlODY1Y2NiMGI1ODEyMGQ3ODIzOTJjMWE1MzdlOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiN2ZhOTBiMTU3NjE3ZjlkYTQ2ZDQxMzk0M2E4OWRjYWExNTdhZmFmMjczYjFiNjUzNzc5ZjhiZjNjYjI0MTA5MiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjMxYTViMjY1ZDk1MWYzMzY0Y2UxZTU2N2FmNTg2ZjNhNWVlM2Y3YmM1ZmI5NzdlYThiOWYzZDUxOWE5OWJhZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDA1NWE3ZDU4NzdhMzhlY2Y1ZDg2Zjg2ZmI0YWM1NzAxYzZmNjI2NmYyODFkOTM4Yjg0YmZlZTFjNTc5NGYwYSJ9"
         },
         {
           "resource": "repo://apps/decodex-client/src/startup.rs#L49-L81",
@@ -109,11 +113,11 @@
       "statement": "Managed RAGFlow uses a pinned image with Infinity and a private account. Update checks use the nightly image. Model setup verifies the extraction and embedding models and connects dedicated Memory. New connections enable Learn from Assistant conversations. Updates and resets preserve that preference. Fresh and resumed Assistant threads disable native memory generation and use, and the bridge accepts only disabled memory-mode writes.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/settings/memory.rs#L459-L566",
+          "resource": "repo://apps/decodex-client/src/settings/memory.rs#L479-L586",
           "version": "repo-lines-v1:sha256:64e7bc63b0dbbb2dab4ee0c0e9c22bcad13bd6d3f6f9ed319a9060d03056e60d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA4LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIxN2I1OGVkY2MyNWQ1NjM1NTFiNWFlYzBkMGEzNjY4MjBkMGIxY2QzZGEzNGMyMDhmODE5NjUwMGU1MjVhNzFmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIyNWNmNWZjMjNmMmE2ZDIzYzNlYTUxZTcyZjVlODk2Yzc1NTVmYmFhMDVjZDViMWVhMTgyYmY5NjE4YThlODFiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlNDJhMWQ2NDk4ZTAxYWM0NDRiMmFjOWVmNmJlNTFiYTQxZjk2YTA4NzNiNzhiNWRkNmI5ZDVhM2YxZTQ4ZTlkIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIwOGUwMWRkYzQyNTFlMGEyYmY2NGJiMzVkNDJiYzRmMzc1ZGVlN2Y2YTY1MDRlM2ZiNzEwOTRlYzg2ODhmNzYwIn0"
         },
         {
-          "resource": "repo://apps/decodex-client/src/settings/memory.rs#L623-L638",
+          "resource": "repo://apps/decodex-client/src/settings/memory.rs#L643-L658",
           "version": "repo-lines-v1:sha256:dbcd513f7366e812430f275f4f5baf7d97723ad0071fe8d03a435c995db0a40e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzNWI0ZmQ2YjE3MDRhMzdhYzRiYjQxNGNhM2ZmN2Y1MTEwNmFiYTVlMDE4NTdlOTM2ZGI0MzlmZTA4NzY0MzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEwNGMyZDJjZTk0NmY0YWQ3YThkYzFhOGM2NTE1Nzc3NjcwNWRmMDZlYzdkNDhkNzUzNzUyMDFmZmJkYzgzYzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlkMzliMWRlMDE5ZWNmYzA2YWE1YmEyNDIxMzI2ZGI3ZjRkOGIxMTVjZTUwZmYwOGJhNzc2NDAwNzk2MjllMWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjliZTM0NWM1YTM5MGYyNWIwNTdjMjc3OTZlMTRiZGJhMTRhMTE0MGFmZTdjY2E1OWYwZmI1NTcxZGJiZmIyYzAifQ"
         },
         {
@@ -345,6 +349,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-28T03:04:11.925Z"
+    "at": "2026-12-28T04:08:30.468Z"
   }
 }
