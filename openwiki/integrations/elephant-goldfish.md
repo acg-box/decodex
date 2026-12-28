@@ -5,7 +5,7 @@ description: "Set up optional native components and use the original design, ind
 tags: ["components", "egm", "plugins", "review"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T13:18:32.810Z
+    at: 2026-12-28T04:08:30.468Z
 sources:
   - id: openwiki-source-0065b7ba52ef388a466ae5a2
     resource: repo://apps/decodex-client/src/settings.rs
@@ -43,7 +43,7 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/review_activity.rs
   - id: openwiki-source-fc1953f5b3c611122b91ca17
     resource: repo://crates/decodex-runtime/src/agent/skill_usage.md
-generated: { by: "codex", at: "2026-12-24T15:26:14.344Z" }
+generated: { by: "codex", at: "2026-12-28T04:08:30.468Z" }
 ---
 
 # Elephant–Goldfish and Archify
@@ -76,14 +76,14 @@ Native pending questions and approvals retain their existing controls and owners
 
 | Control | Effect |
 | --- | --- |
-| Check status | Read the enabled native installation and report its version. |
+| Refresh | Read the enabled native installation and report its version. |
 | Install | Ask native Codex to prepare the original Google plugin or install the pinned Archify skill, depending on the selected row. |
 | Update | Refresh its Git marketplace, then reinstall the plugin. A marketplace refresh alone does not update the installed payload. |
 | Reinstall | Ask the selected runtime or plugin owner to prepare its files again. |
 
 The EGM row uses the same disclosure, version and operation feedback as the other component rows. Only an enabled EGM installation supplies a visible version. Expand an installed EGM row to update it.
 
-Codex owns the marketplace, plugin cache and enabled state. The desktop runs `NativePlugins` on a background worker. The request ignores repeat presses while busy. On failure, it displays the error and retains the last successful observation. Choose **Check status** for a fresh observation.
+Codex owns the marketplace, plugin cache and enabled state. The desktop runs `NativePlugins` on a background worker. The request ignores repeat presses while busy. On failure, it displays the error and retains the last successful observation. To check only EGM, expand its row and select the refresh icon.
 
 A version identifies the configured installation. It does not verify every file. The native adapter can remove an orphaned installation independently of the desktop controls.
 

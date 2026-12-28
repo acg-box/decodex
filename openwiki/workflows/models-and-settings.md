@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T03:45:48.081Z
+    at: 2026-12-28T04:08:30.468Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -49,6 +49,8 @@ sources:
     resource: repo://apps/decodex-client/src/settings/reasoning.rs
   - id: openwiki-source-d37bbd710dfcf123ed91af8d
     resource: repo://apps/decodex-client/src/settings/recaps.rs
+  - id: openwiki-source-96cbf7f877d70458d5aaa446
+    resource: repo://apps/decodex-client/src/settings/research.rs
   - id: openwiki-source-2048a7c98ac2a88b4366b88b
     resource: repo://apps/decodex-client/src/settings/shortcuts.rs
   - id: openwiki-source-10516289c521e749d100e8c4
@@ -181,7 +183,7 @@ sources:
     resource: repo://database/src/agent_cost_observations.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-28T03:24:06.249Z" }
+generated: { by: "codex", at: "2026-12-28T04:08:30.468Z" }
 ---
 
 # Model selection and settings ownership
@@ -213,7 +215,11 @@ Open **Shortcuts** to change application bindings or look up macOS editing comma
 
 When the service is online and checks are healthy, the Diagnostics status panel shows a single **Service connection** row with **Online**. In other states, it also shows the check status and any recovery information. When a report is available, **Codex capabilities**, **Local services**, **Optional features** and **Agent process** show their results directly, in that order. **Versions and identity** follows these sections and shows app information before the first report. Each section heading sits above its panel and aligns with the panel’s left edge. When a process sample is available, **Agent process** lists **Process ID**, **Resident memory** and **Physical footprint** in separate rows with right-aligned values. If an older service returns only placeholders for Codex checks, those rows show **Unavailable** with one shared explanation. Restart Decodex with the updated service, then select **Run checks** again.
 
-Startup checks Codex App Server. If the runtime is missing, use the setup action to install it. **Settings > Components** shows the installed Codex release number, including the Alpha suffix when present. Each component header exposes its visible version or status to macOS accessibility tools even when collapsed. An isolated client shows the required version instead. **Reinstall** restores the same package. Update Decodex to change the Codex version.
+Startup checks Codex App Server. If the runtime is missing, use the setup action to install it. **Settings > Components** shows the installed Codex release number, including the Alpha suffix when present. An isolated client shows the required version instead. **Reinstall** restores the same package. Update Decodex to change the Codex version.
+
+In the default profile, opening **Components** checks local components in the background. Each result appears beside the component name. A slow initial check animates the refresh icon in the page header. The list keeps the last result during a refresh so that you can read or expand a row while the check runs. The collapsed header also reports the version and check progress to macOS accessibility tools.
+
+Use the page refresh icon to check available components together. Expand a row to refresh only that component. Refresh skips active operations and preserves edits and pending confirmations in RAGFlow. Errors appear below the affected header.
 
 Install EGM, Archify or RAGFlow in **Components** when needed. These optional components do not block ordinary chat.
 

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:7c0e38cffd5babcdec11807ef55d1ba938daf4c41259545bf6e3bc3def02c0ee",
+  "pageVersion": "sha256:a8ea66d1c8827a91f103acf168d4822f27c2cfda69dbf07d7e5e86472d992c21",
   "claims": [
     {
       "id": "claim_8d60aaceeea74d6189e3d7b0b3ed21fe",
@@ -139,7 +139,7 @@
       "statement": "The native defaults panel controls async compaction, client tool-output retention and user-server catalog readiness. Neither the panel nor the launcher forces `multi_agent_v2.disable_native_tools`.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L531-L636",
+          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L532-L637",
           "version": "repo-lines-v1:sha256:a0fc4ba1dfb284dd083e8173ae74426349f840d7d9f37667a688fe883948073f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJhZmQ5NmZjMDIxODBiMWZlNDNkOGRlOTY3MTgzZGNmOGMxODcwNmEzMjAwZGJlOWY1OWJiZjlmZTI5MjZiYTk3IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI3NjIzMzEyNTg1Zjk5Yzk0OTExZDhjMTMwNDNkYjg5MmNjNjdjNWY2NjcyODZmNDYxMTA4YWNiMmQ1NjMyOTYxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIwYmYyN2M2MzdmNTQyYmVkYzI5OGE0NjhiYjc2ZWJjMWE1M2VhMjk1NzAxNmZmZDg1MTk5MmZhM2NhODFmOGYxIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJkZDc1NDk1MmExNTQ4ZTU2MGZjMzIxMDlhYmZjZWZmYzM5MjAxMWQxNDFmNjc0OGZlNWZkNTZiYTFmOWNkM2NhIn0"
         },
         {
@@ -401,8 +401,8 @@
       "statement": "The explicit EGM Component controls invoke the original native plugin lifecycle without reopening generic plugin management through the Agent bridge.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/settings/components.rs#L223-L269",
-          "version": "repo-lines-v1:sha256:b6bc9f5fc3ca2b90a9aeedfa1696e0e5d72544f581fe6cb74beb56f3fe498440:eyJzZWxlY3RlZExpbmVDb3VudCI6NDcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgxYjMzYWNmMWVlZWFjODQzMzJjYTE3ZmM0NDA3ZTI5MDk3YjZmNjNmMTExNzI2ODA3OTllYzE4YzZiMjdlOTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYxYTZmNjA0MjNiNzMxNjVkYzVhNzRkMGJjNDZiZTljZmM1MmNmYTExMDJhODQyMDIwNmI2MjIxNTU1ZDAzNmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI2MGM2MjMwMjE2MjA1YmVmNGVjZmQxMjZiYmIzZWUzZTA0NjMzMGJiNmI5MzkxMjJlZDM5OWU5ZjRjOTE5NTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM4NWFjMjUxNzc2OTM4YzYwNzA2NmE4N2NjMDkxZjVjMWFiOWY2Mjk4YTNjNDQ0MWRjOWRjMjJlM2RiODIyZDAifQ"
+          "resource": "repo://apps/decodex-client/src/settings/components.rs#L430-L460",
+          "version": "repo-lines-v1:sha256:f2be5adf82833d5f8ed02298e54722a161d9b2d4af91ad4c3ede5d0fa36b5c07:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA1MGFmZDEyODIxZWQyMmFlMjQyZGNiMWRlZmY1MjFmODEyMTRmM2U5MTZkZDE2ZTYyNmQzY2FmMjI2ZTNkY2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNhMWVjOTFhMzI3YjcyN2I4ZTUyZmJiZjRmZDZlNThmNTQzZDZiMGQyZmI2NzM1NmU5MWVkOWI4ZmNlZTU0MWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRkMjk0ZTVhZTIzMzQzZThjMzdlNmNjNGJjNzllMGE2M2RkYmRkYzFkNDkyM2M1NmMzZWQyNzUyMThmODQ0YjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYzZmIyNTZkNjA2OGYwYzMyYTM3MmUwOTYzOWM5YzQzNjE0MTFjNDUxMGEzMzAxMWQ0MWY2NTE5MjE2NmY2YjUifQ"
         },
         {
           "resource": "repo://crates/decodex-components/src/plugins.rs#L63-L142",
@@ -451,7 +451,7 @@
       "statement": "Original item 29 is selected as a native per-server catalog-readiness switch. Settings > Agents > Context defaults edits only an existing user-configured server's startup_readiness as catalog or connection; it adds no global enablement or cache implementation. The executed exact-artifact test qualifies configuration roundtrips and preserves server transport and context thresholds, without cache-performance or installed-app acceptance.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L566-L636",
+          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L567-L637",
           "version": "repo-lines-v1:sha256:694c05c48bb90ab341e36ab91da20ce595b919dfa1f932405e244bed478275ab:eyJzZWxlY3RlZExpbmVDb3VudCI6NzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJjNDk0NTlkMDY5MmE4ZmRmMDMzNGRlMjdmYjk4MzgzODkxMmY5Y2FkYmNkMTMwYzU4OWQyNTQzMTcwYmIwYWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc2MjMzMTI1ODVmOTljOTQ5MTFkOGMxMzA0M2RiODkyY2M2N2M1ZjY2NzI4NmY0NjExMDhhY2IyZDU2MzI5NjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEwNjUzOWRjZDVhN2E0OWNiNmExMmFhZTdmZjNiOTQ1N2ZlZWZmNjg3ODU2MGYxZTM2MWZkMzY4NjBlNWZkZjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRkNzU0OTUyYTE1NDhlNTYwZmMzMjEwOWFiZmNlZmZjMzkyMDExZDE0MWY2NzQ4ZmU1ZmQ1NmJhMWY5Y2QzY2EifQ"
         },
         {
@@ -991,7 +991,7 @@
           "version": "repo-lines-v1:sha256:6e536b12789c9268b60ebba24152b005d884d42b177c2a196e7c4fd1b1ffc3dd:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTZhYTg1ZmMyY2ZmNjM0Yzc1YzY2ZjFmZGM1NTU0NTc1ODBhNzdjMzQxOTc3Yjc1ZTUxOTMwYjMyOWJkMzkwOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzA0ZDZjNzc3ZTMyYTVhM2I5NjNmMTU2YmMxM2NhM2RhYWMwOTE2NWRkZTFmYzdiYTgwZDI2ZWY2YWJhMWY3NSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDQwM2I0NDM4OTA3OWVhM2U3YTY5NGQ5Mjg3ZjYxNzJiNGIyYmY3NTg4M2ZmODIyZWJlNzgyZGNiNjBiZjc5MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZWZiOThhMDNjY2ZhYTJkYjU4MWFhMzRlNmVjNTI5MTMzZGQxNTNmMTlkODFiN2FjOGJjNDZhMDAzODJiZjUyZSJ9"
         },
         {
-          "resource": "repo://automations/upstream/prompts/maintainer.md#L91-L93",
+          "resource": "repo://automations/upstream/prompts/maintainer.md#L93-L95",
           "version": "repo-lines-v1:sha256:acfd887f0a53d068146d1935e504a72af686811610b0cd303fc915b96cb4ab35:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGI3ODhmZmExMWMzY2RkMjk3YzM3ZGRhZTc5ZTI2MTFjZDU1MDJlYmE1ODdkOWMzODJlNTE5MTRjZGYzNTM5NCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTk3YTZhMmMyOWQ2M2NmMGIzNmE5MDk3NmQ4NmI3Nzc1NDIyMGI4NzBiNTc3NGU1NzZmNGQyZmJmYjg2YzJmYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTI0Yjk0YWFkMWY0YWRkOWQ0ZmQ0NWZiZDRmMDNkMWMyOTM4NzEwODY0YzY4M2Y2NDY2NTFhMWJhMjczNDBlYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjIsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDE2ZGRiMTA0ODZjM2RkYjFhMTBhMWUyMmViNjQzM2I1YzdkNGQ2ZjAwMGU2Zjg5ZTA2Zjc0YWM3NDJhM2ZlNSJ9"
         }
       ]
@@ -999,6 +999,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-27T15:31:08.311Z"
+    "at": "2026-12-28T04:08:30.468Z"
   }
 }

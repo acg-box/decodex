@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:556eb3494b0b5fc6677835b9d92975c7018bc0847beff0dc0ced09fcae2411c0",
+  "pageVersion": "sha256:876082d282b27b43fc4558814c709715e359932b382a822d5f3b92ec4f69e24b",
   "claims": [
     {
       "id": "claim_ebacb67e562646d8af9fccd8e644cb32",
@@ -45,8 +45,8 @@
       "statement": "Assistant duties use the existing Inbox and host tick. Optional RAGFlow knowledge and Memory use explicit scopes and direct-user configuration through their HTTP adapter; they do not register repository maintenance schedules or replace Pro receipts.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/settings/memory.rs#L142-L187",
-          "version": "repo-lines-v1:sha256:64d10e6ff940a965471c89e518b4e311a099f1d3e563afc7b07db7298eeb5c07:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1NjIxY2Y1YTc3ZDM0YWVlMjZkZWQ2OWYwNjA5ZmJiYjgwMTk3MzNmYmVmYWE2NzQ0YTg2MzMxMWE3MzExYjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYzMWMzMjc1M2E2NTJmYWZjYTA2MWIwNmNkYTA4Njg2YWVmYTdiYjkwYTdmY2MwMjRiOGYyYzY2ZWRmZTA1MzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc0MjI4ZTZkZTJiYmI1ODAwNmZhN2QxM2I3MDk1ODJjN2E0MjVhYzA4Y2RkYjNmMmVmOTIwZGI0ZWYxOGU4ZDYifQ"
+          "resource": "repo://apps/decodex-client/src/settings/memory.rs#L144-L211",
+          "version": "repo-lines-v1:sha256:f25bf357d0f9794908413712a97b45c8c41ad71062f5444322902c8a060bdf7e:eyJzZWxlY3RlZExpbmVDb3VudCI6NjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY0MjFhYzYxMDYyOThjZTFmOTg2Yzk3MWMwY2IwZTU1YWY0MDAwZjE5NmFjNmRlZmEyN2I5NzlmNTFmODliZmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYzMWMzMjc1M2E2NTJmYWZjYTA2MWIwNmNkYTA4Njg2YWVmYTdiYjkwYTdmY2MwMjRiOGYyYzY2ZWRmZTA1MzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc0MjI4ZTZkZTJiYmI1ODAwNmZhN2QxM2I3MDk1ODJjN2E0MjVhYzA4Y2RkYjNmMmVmOTIwZGI0ZWYxOGU4ZDYifQ"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs#L2545-L2571",
@@ -199,6 +199,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-27T15:31:08.311Z"
+    "at": "2026-12-28T04:08:30.468Z"
   }
 }
