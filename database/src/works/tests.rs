@@ -1000,6 +1000,67 @@ async fn local_search_finds_the_current_goal_and_file_without_exposing_private_p
 }
 
 #[tokio::test]
+async fn local_search_pages_current_delivery_previews_with_title_matches() {
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	for i in 0..super::PAGE_SIZE {
+		let id = format!("caterer-{i}");
+		apply(&store, "sage", &id, WorkCommand::Create { work: work(&id, "sage") }).await;
+	}
+	apply(&store, "sage", "venue", WorkCommand::Create { work: work("venue", "sage") }).await;
+	apply(
+		&store,
+		"sage",
+		"quote",
+		WorkCommand::RecordResult { result: result("quote", "venue", "r1", "sage", None) },
+	)
+	.await;
+	let mut delivery = assessment("r1", &["quote"]);
+	delivery.summary = format!("The caterer confirmed lunch. {}unlisted", "席".repeat(192));
+	apply(
+		&store,
+		"sage",
+		"accept",
+		WorkCommand::Complete {
+			work_id: "venue".into(),
+			expected_requirements: "r1".into(),
+			assessment: delivery,
+		},
+	)
+	.await;
+	let query = WorkQuery { search: "CATERER".into(), ..Default::default() };
+	let first = store.work_page(query.clone()).await.unwrap();
+	assert!(first.matches_query(&query));
+	assert!(first.next_after.is_some());
+	let next = WorkQuery { after: first.next_after, ..query.clone() };
+	let second = store.work_page(next.clone()).await.unwrap();
+	assert!(second.matches_query(&next));
+	assert!(second.next_after.is_none());
+	assert_eq!(second.works.len(), 1);
+	let row = &second.works[0];
+	assert_eq!(row.id, "venue");
+	assert_eq!(row.search_excerpt, row.delivery_preview);
+	assert!(row.search_excerpt.as_ref().unwrap().contains("caterer"));
+	let completed = WorkQuery { filter: WorkFilter::Completed, ..query };
+	assert_eq!(store.work_page(completed.clone()).await.unwrap(), second);
+	assert!(store.agent_work_page("sage".into(), completed).await.unwrap().works.is_empty());
+	let hidden = WorkQuery { search: "unlisted".into(), ..Default::default() };
+	assert!(store.work_page(hidden).await.unwrap().works.is_empty());
+	apply(
+		&store,
+		"sage",
+		"revise",
+		WorkCommand::Revise {
+			work_id: "venue".into(),
+			expected_requirements: "r1".into(),
+			requirements: requirements("r2"),
+		},
+	)
+	.await;
+	assert!(store.work_page(next).await.unwrap().works.is_empty());
+}
+
+#[tokio::test]
 async fn focus_and_search_precede_paging_and_each_page_rechecks_the_viewer() {
 	let (_home, store) = persistent_store();
 	agents(&store).await;

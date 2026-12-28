@@ -22,7 +22,10 @@ impl SqliteStore {
 		self.run(move |c| {
 			let tx = c.transaction().map_err(error::sqlite_error)?;
 			let mut list = page(&tx, &query, Viewer::User, None)?;
-			super::feedback::preview(&tx, &mut list.works)?;
+			// A search already loaded the same previews before pagination.
+			if query.search.trim().is_empty() {
+				super::feedback::preview(&tx, &mut list.works)?;
+			}
 			tx.commit().map_err(error::sqlite_error)?;
 			Ok(list)
 		})
@@ -235,7 +238,9 @@ pub(super) fn page(
 	if !query.is_valid() {
 		return Err(invalid("invalid Work list query"));
 	}
-	let mut statement = c.prepare(&PAGE_SQL).map_err(error::sqlite_error)?;
+	let local_search = matches!(viewer, Viewer::User) && !query.search.trim().is_empty();
+	let sql = if local_search { &SEARCH_SQL } else { &PAGE_SQL };
+	let mut statement = c.prepare(sql).map_err(error::sqlite_error)?;
 	let mut rows = statement
 		.query(params![
 			exact,
@@ -248,16 +253,34 @@ pub(super) fn page(
 			plan
 		])
 		.map_err(error::sqlite_error)?;
-	collect_page(&mut rows, query, matches!(viewer, Viewer::User).then_some(c))
+	collect_page(&mut rows, query, local_search.then_some(c))
 }
 
-static PAGE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+static PAGE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| page_sql(false));
+static SEARCH_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| page_sql(true));
+
+fn page_sql(local_search: bool) -> String {
+	// A local search reuses the authorized set for both the list and its previews.
+	let (materialized, previews, preview_join) = if local_search {
+		(
+			"MATERIALIZED",
+			"draft_preview,delivery_preview",
+			format!(
+				"LEFT JOIN ({}) ON preview_work_id=evidence.id",
+				super::feedback::previews_sql()
+			),
+		)
+	} else {
+		("", "NULL,NULL", String::new())
+	};
 	// Keep private reasons and evidence out of a contributor's projection. The
 	// same ordered stream supplies the Work list, detail IDs and turn context.
 	format!(
 		"{GRANTS},
-	visible AS (
-		SELECT w.*, m.plan_id, (?2 IS NULL OR w.owner_agent_id=?2) AS owned, g.assistant_id IS NOT NULL AS shared
+	visible AS {materialized} (
+		SELECT w.id,w.project_id,w.owner_agent_id,w.title,w.requirements_id,w.state,w.user_hold,
+		       w.reason,w.resume_condition,m.plan_id,
+		       (?2 IS NULL OR w.owner_agent_id=?2) AS owned, g.assistant_id IS NOT NULL AS shared
         FROM works w LEFT JOIN work_plan_items m ON m.work_id=w.id LEFT JOIN work_overview_grants g
             ON ?5 AND g.work_id=w.id AND g.requirements_id=w.requirements_id
             AND g.assistant_id=?2 AND EXISTS(SELECT 1 FROM agents a WHERE a.id=?2 AND a.assistant=1)
@@ -330,8 +353,9 @@ static PAGE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         AND e.event_kind='followup_due' AND e.work_item_id=evidence.owner_agent_id
         AND json_extract(e.payload,'$.requirementsId')=evidence.requirements_id
         AND (e.disposition IS NULL OR length(e.delivered_turn_id)>0)
-    ) ELSE 0 END, a.accepted_at_micros
+    ) ELSE 0 END, a.accepted_at_micros, {previews}
     FROM evidence
+    {preview_join}
     -- Use one indexed receipt for the local date and the existing page order.
     -- A null key skips the lookup for other viewers and unfinished work.
     LEFT JOIN work_acceptances a ON a.work_id=CASE
@@ -348,7 +372,7 @@ static PAGE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         review_due_on,priority,
         CASE WHEN ?2 IS NULL AND priority=5 THEN a.rowid END DESC,id"
 	)
-});
+}
 
 fn collect_page(
 	rows: &mut rusqlite::Rows<'_>,
@@ -388,13 +412,27 @@ fn collect_page(
 	Ok(page)
 }
 
-// Search only saved metadata for an explicit local query. No files or conversation
-// transcripts are opened, and an Agent cannot probe a shared goal through searches.
+// Match the local list's current previews before looking up other saved metadata.
+// No files or conversation transcripts are opened.
 fn search_details(
 	c: &Connection,
 	card: &WorkCard,
 	search: &str,
 ) -> Result<Option<String>, StoreError> {
+	for preview in [
+		&card.question,
+		&card.draft_preview,
+		&card.resume_condition,
+		&card.delivery_preview,
+		&card.reason,
+	]
+	.into_iter()
+	.flatten()
+	{
+		if preview.to_lowercase().contains(search) {
+			return Ok(Some(preview.clone()));
+		}
+	}
 	let mut stmt = c.prepare_cached(
 		"SELECT goal,criteria,NULL FROM work_requirements WHERE work_id=?1 AND id=?2
 		 UNION ALL SELECT NULL,NULL,json_extract(r.record_json,'$.source.path')
@@ -451,8 +489,8 @@ fn card(row: &rusqlite::Row<'_>) -> Result<WorkCard, StoreError> {
 	let saved = plan.as_ref().is_some_and(|p| !p.started);
 	Ok(WorkCard {
 		accepted_at_micros: row.get(14).map_err(error::sqlite_error)?,
-		delivery_preview: None,
-		draft_preview: None,
+		delivery_preview: row.get(16).map_err(error::sqlite_error)?,
+		draft_preview: row.get(15).map_err(error::sqlite_error)?,
 		search_excerpt: None,
 		plan,
 		review_due_on: row.get(11).map_err(error::sqlite_error)?,

@@ -138,13 +138,9 @@ async fn feedback_drafts_keep_their_original_order_and_do_not_silently_displace_
 	begin(&store, "reply").await;
 	let propose = |id: usize| {
 		let name = format!("observed-{id}");
-		store.propose_work_feedback(
-			"sage".into(),
-			"sage".into(),
-			"reply".into(),
-			name.clone(),
-			feedback::finding(&name, FeedbackKind::Observation),
-		)
+		let mut entry = feedback::finding(&name, FeedbackKind::Observation);
+		entry.finding = format!("Counted {id} campers");
+		store.propose_work_feedback("sage".into(), "sage".into(), "reply".into(), name, entry)
 	};
 	for id in 0..8 {
 		propose(id).await.unwrap();
@@ -160,6 +156,14 @@ async fn feedback_drafts_keep_their_original_order_and_do_not_silently_displace_
 		assert!(matches!(card, WorkTurnLink::Delivery { draft: Some(note), .. }
 				if note.id == format!("observed-{id}") && **note == detail.feedback_drafts[id]));
 	}
+	let query = |n| WorkQuery { search: format!("{n} CAMPERS"), ..Default::default() };
+	assert!(store.work_page(query(1)).await.unwrap().works.is_empty());
+	let latest = store.work_page(query(7)).await.unwrap();
+	assert!(latest.matches_query(&query(7)));
+	assert_eq!(latest.works.len(), 1);
+	assert_eq!(latest.works[0].search_excerpt.as_deref(), Some("Counted 7 campers"));
+	assert_eq!(latest.works[0].search_excerpt, latest.works[0].draft_preview);
+	assert!(store.agent_work_page("sage".into(), query(7)).await.unwrap().works.is_empty());
 }
 
 #[tokio::test]
@@ -272,5 +276,7 @@ async fn a_reply_can_prepare_an_editable_note_but_only_the_user_can_save_feedbac
 	assert!(after.feedback_drafts.is_empty());
 	let list = store.work_page(Default::default()).await.unwrap();
 	assert!(list.works.iter().all(|w| w.draft_preview.is_none()));
+	let query = WorkQuery { search: "subscriber growth".into(), ..Default::default() };
+	assert!(store.work_page(query).await.unwrap().works.is_empty());
 	assert!(after.retained_methods.is_empty());
 }

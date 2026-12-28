@@ -231,8 +231,10 @@ fn record(c: &Connection, actor: &str, entry: WorkFeedback) -> Result<(), StoreE
 
 // Resolve the same receipt on the local list and on a specific delivery. Look up
 // only the visible owners' reply links, once per owner rather than once per row.
+const SELECTED: &str = "WITH visible AS (
+	SELECT id,owner_agent_id FROM works WHERE id IN (SELECT value FROM json_each(?1))
+)";
 const PROPOSALS: &str = "
-	WITH visible AS (SELECT id,owner_agent_id FROM works WHERE id IN (SELECT value FROM json_each(?1))),
 	proposals AS (
 	    SELECT l.id, w.id AS work_id, l.payload
 	    FROM (SELECT DISTINCT owner_agent_id FROM visible) owner
@@ -246,21 +248,27 @@ const PROPOSALS: &str = "
 	          AND f.result_id=json_extract(l.payload,'$.draft.result_id'))
 	)";
 
+// The caller supplies visible IDs and owners, either for one page or for a local search.
+pub(super) fn previews_sql() -> String {
+	format!(
+		"WITH {PROPOSALS}, latest AS (
+		    SELECT p.work_id, MAX(p.id) AS id FROM proposals p JOIN works w ON w.id=p.work_id
+		    WHERE w.state='completed' AND w.requirements_id=json_extract(p.payload,'$.draft.requirements_id')
+		    GROUP BY p.work_id)
+		SELECT w.id AS preview_work_id, substr(json_extract(e.payload,'$.draft.finding'),1,192) AS draft_preview,
+		       substr(json_extract(w.assessment_json,'$.summary'),1,192) AS delivery_preview
+		FROM works w LEFT JOIN latest ON latest.work_id=w.id
+		LEFT JOIN agent_inbox_events e ON e.id=latest.id WHERE w.id IN (SELECT id FROM visible)
+		AND w.state='completed' AND w.requirements_id=json_extract(w.assessment_json,'$.requirements_id')"
+	)
+}
+
 pub(super) fn preview(c: &Connection, cards: &mut [WorkCard]) -> Result<(), StoreError> {
 	if cards.is_empty() {
 		return Ok(());
 	}
 	let ids = encode(&cards.iter().map(|w| &w.id).collect::<Vec<_>>())?;
-	let sql = format!(
-		"{PROPOSALS}, latest AS (
-		    SELECT p.work_id, MAX(p.id) AS id FROM proposals p JOIN works w ON w.id=p.work_id
-		    WHERE w.state='completed' AND w.requirements_id=json_extract(p.payload,'$.draft.requirements_id')
-		    GROUP BY p.work_id)
-		SELECT w.id, substr(json_extract(e.payload,'$.draft.finding'),1,192),
-		       substr(json_extract(w.assessment_json,'$.summary'),1,192)
-		FROM works w LEFT JOIN latest ON latest.work_id=w.id
-		LEFT JOIN agent_inbox_events e ON e.id=latest.id WHERE w.id IN (SELECT id FROM visible)"
-	);
+	let sql = format!("{SELECTED} SELECT * FROM ({})", previews_sql());
 	let mut stmt = c.prepare_cached(&sql).map_err(error::sqlite_error)?;
 	let mut rows = stmt.query([ids]).map_err(error::sqlite_error)?;
 	while let Some(row) = rows.next().map_err(error::sqlite_error)? {
@@ -343,7 +351,7 @@ pub(super) fn read(
 		p.feedback_drafts = super::json_rows(
 			c,
 			&format!(
-				"{PROPOSALS} SELECT json_extract(payload,'$.draft')
+				"{SELECTED}, {PROPOSALS} SELECT json_extract(payload,'$.draft')
 			 FROM proposals ORDER BY id DESC LIMIT ?2"
 			),
 			params![selected, super::PAGE_SIZE as i64 + 1],
