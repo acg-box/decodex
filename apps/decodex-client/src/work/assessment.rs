@@ -261,7 +261,9 @@ pub(super) fn review(client: Client, w: &Work, p: &WorkPortfolio) -> Option<View
 		.collect::<BTreeSet<_>>();
 	let mut options = Vec::new();
 	let mut seen = BTreeSet::new();
-	for draft in &p.file_drafts {
+	let mut drafts = p.file_drafts.iter().collect::<Vec<_>>();
+	drafts.sort_by_key(|draft| draft.sources.is_empty());
+	for draft in drafts {
 		if draft.result_ids.is_empty() || !draft.result_ids.iter().all(|id| eligible.contains(id)) {
 			continue;
 		}

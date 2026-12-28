@@ -61,6 +61,14 @@ pub(super) fn divider(header: View) -> View {
 	)
 }
 
+fn live_assignment(items: &[Rc<Item>]) -> Option<String> {
+	items
+		.iter()
+		.filter_map(|i| i.activity.as_deref())
+		.find(|a| a.detail == "decodex/work_manage" && a.status == "running")
+		.map(|a| a.mcp_progress.clone().unwrap_or_else(|| a.label.clone()))
+}
+
 pub(super) fn group(
 	client: Client,
 	row: ReadSignal<Rc<Row>>,
@@ -81,13 +89,18 @@ pub(super) fn group(
 		})
 	});
 	let label = move || {
+		if !open.get()
+			&& let Some(progress) = steps.with(|items| live_assignment(items))
+		{
+			return progress;
+		}
 		let count = steps.with(Vec::len);
 		if count == 1 { "1 step".into() } else { format!("{count} steps") }
 	};
 	let header = heading(open, expanded, row, label)
 		.h(px(20.))
 		.py(px(3.))
-		.child(text(label).text_size(px(11.)).line_height(px(14.)));
+		.child(text(label).min_w_0().truncate().text_size(px(11.)).line_height(px(14.)));
 	let header = divider(header);
 	let header = if let Some(phase) = closing {
 		view()
@@ -192,12 +205,9 @@ fn tools(
 	let open = disclosed(row, expanded);
 	let label = move || {
 		row.with(|r| match &r.body {
-			Body::Tools { label, items } => items
-				.iter()
-				.filter_map(|i| i.activity.as_deref())
-				.find(|a| a.detail == "decodex/work_manage" && a.status == "running")
-				.map(|a| a.mcp_progress.clone().unwrap_or_else(|| a.label.clone()))
-				.unwrap_or_else(|| label.clone()),
+			Body::Tools { label, items } if !open.get() =>
+				live_assignment(items).unwrap_or_else(|| label.clone()),
+			Body::Tools { label, .. } => label.clone(),
 			_ => String::new(),
 		})
 	};

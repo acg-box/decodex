@@ -42,6 +42,10 @@ async fn bursts_update_only_the_started_call_and_never_displace_completion() {
 	);
 	assert_eq!(read(), None);
 
+	client.report_local_mcp_progress("t", "u", "i", "West ready, East writing");
+	client.report_local_mcp_progress("t", "other", "i", "Wrong assignment");
+	assert_eq!(read().as_deref(), Some("West ready, East writing"));
+
 	for index in 0..=MAX_BUFFERED_EVENTS {
 		tx.send(Ok(progress(&index.to_string()))).await.unwrap();
 	}
@@ -67,6 +71,7 @@ async fn bursts_update_only_the_started_call_and_never_displace_completion() {
 		matches!(events.recv().await, Some(ServerEvent::Notification {method,..}) if method == "item/completed")
 	);
 	events.recv().await.unwrap();
+	client.report_local_mcp_progress("t", "u", "i", "Already closed");
 	assert_eq!(read(), None);
 
 	for end in [Some("turn/completed"), Some("turn/started"), Some("thread/closed"), None] {

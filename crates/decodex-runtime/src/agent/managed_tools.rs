@@ -35,7 +35,14 @@ type CallKey = (String, String);
 enum ToolOutput {
 	Complete(Value),
 	Search(WorkSearch),
-	Drafts(Vec<oneshot::Receiver<Value>>, Vec<String>),
+	Drafts(Box<DraftBatch>),
+}
+
+struct DraftBatch {
+	replies: Vec<oneshot::Receiver<Value>>,
+	titles: Vec<String>,
+	client: super::AppServerClient,
+	turn: String,
 }
 
 type ToolResponse = oneshot::Receiver<Result<ToolOutput, String>>;
@@ -267,8 +274,7 @@ impl ServerHandler for Catalog {
 		let result = match result {
 			Ok(ToolOutput::Search(search)) => self.search(&key, search, &ctx).await,
 			Ok(ToolOutput::Complete(value)) => Ok(value),
-			Ok(ToolOutput::Drafts(replies, titles)) =>
-				Ok(collect_drafts(&ctx, replies, titles).await),
+			Ok(ToolOutput::Drafts(batch)) => Ok(collect_drafts(&ctx, &key, *batch).await),
 			Err(reason) => Err(reason),
 		};
 		Ok(match result {
@@ -282,9 +288,10 @@ impl ServerHandler for Catalog {
 // Report settled writers in completion order, but keep the original order in the receipt.
 async fn collect_drafts(
 	ctx: &RequestContext<RoleServer>,
-	replies: Vec<oneshot::Receiver<Value>>,
-	titles: Vec<String>,
+	key: &CallKey,
+	batch: DraftBatch,
 ) -> Value {
+	let DraftBatch { replies, titles, client, turn } = batch;
 	let deadline = time::Instant::now() + Duration::from_secs(40);
 	let mut drafts = vec![
 		serde_json::json!({"state":"pending","next":"Check work_read for this draft. Do not start another copy."});
@@ -296,10 +303,12 @@ async fn collect_drafts(
 		.map(|(i, rx)| async move { (i, rx.await) })
 		.collect::<FuturesUnordered<_>>();
 	while !pending.is_empty() {
+		let message = writer_progress(&titles, &drafts);
+		client.report_local_mcp_progress(&key.0, &turn, &key.1, &message);
 		if let Some(token) = ctx.meta.get_progress_token() {
 			let progress =
 				ProgressNotificationParam::new(token, (1 + drafts.len() - pending.len()) as f64)
-					.with_message(writer_progress(&titles, &drafts));
+					.with_message(message);
 			let _ =
 				time::timeout(Duration::from_millis(500), ctx.peer.notify_progress(progress)).await;
 		}
@@ -310,6 +319,26 @@ async fn collect_drafts(
 		}
 	}
 	serde_json::json!({"drafts":drafts})
+}
+
+pub(super) fn writer_titles(arguments: &Value) -> Vec<String> {
+	arguments["command"]["drafts"]
+		.as_array()
+		.into_iter()
+		.flatten()
+		.enumerate()
+		.map(|(i, s)| {
+			let name = s["title"].as_str().unwrap_or_default().trim();
+			if name.is_empty()
+				|| decodex_core::contains_credential_material(name)
+				|| name.chars().any(char::is_control)
+			{
+				format!("Draft {}", i + 1)
+			} else {
+				name.chars().take(23).collect()
+			}
+		})
+		.collect()
 }
 
 fn writer_progress(titles: &[String], rows: &[Value]) -> String {
@@ -445,24 +474,13 @@ impl AgentCoordinator {
 
 		if call.tool == "work_manage" && call.arguments["command"]["operation"] == "write_drafts" {
 			let replies = self.write_drafts(&item, &call.arguments).await?;
-			let titles = call.arguments["command"]["drafts"]
-				.as_array()
-				.into_iter()
-				.flatten()
-				.enumerate()
-				.map(|(i, s)| {
-					let name = s["title"].as_str().unwrap_or_default().trim();
-					if name.is_empty()
-						|| decodex_core::contains_credential_material(name)
-						|| name.chars().any(char::is_control)
-					{
-						format!("Draft {}", i + 1)
-					} else {
-						name.chars().take(23).collect()
-					}
-				})
-				.collect();
-			return Ok(ToolOutput::Drafts(replies, titles));
+			let titles = writer_titles(&call.arguments);
+			return Ok(ToolOutput::Drafts(Box::new(DraftBatch {
+				replies,
+				titles,
+				client: self.client.clone(),
+				turn: call.turn,
+			})));
 		}
 		self.tool(&item, &call.tool, &call.arguments).await.map(ToolOutput::Complete)
 	}

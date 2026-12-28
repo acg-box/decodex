@@ -585,7 +585,7 @@ pub(super) fn draft_flow(client: Client, p: &WorkPortfolio) -> Option<View> {
 				.child(line)
 				.child(note(format!("From {names}")).selectable(true));
 		}
-		if accepted.is_none() && !d.result_ids.is_empty() {
+		if !d.result_ids.is_empty() && (accepted.is_none() || state == "Merged") {
 			let documents = d
 				.result_ids
 				.iter()
@@ -1152,6 +1152,82 @@ mod tests {
 		assert!(!mounted.items.iter().any(
 			|item| matches!(item, MountItem::Text { text, .. } if text.text == "Old question")
 		));
+	}
+
+	#[test]
+	fn the_inspector_reviews_the_whole_guide_without_highlighting_the_last_file() {
+		use decodex_protocol::work::{FileDraft, WorkNext, WorkPortfolio};
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+		#[component]
+		fn Guide() -> impl IntoElement {
+			let client = crate::Client::new();
+			client.snapshot.set(Some(crate::client::tests::snapshot(&["organizer"]).into()));
+			crate::work::overview::install(client, computed(|| false));
+			crate::work::files::Reader::install();
+			let w = venue();
+			let files = ["east.md", "notes.md", "west.md"].map(String::from).to_vec();
+			let results = files
+				.iter()
+				.rev()
+				.map(|name| WorkResult {
+					id: name.clone(),
+					work_id: w.id.clone(),
+					agent_id: w.owner_agent_id.clone(),
+					requirements_id: w.requirements.id.clone(),
+					instruction_id: None,
+					native_contribution_id: None,
+					summary: format!("Guide ({name})"),
+					limits: String::new(),
+					source: ResultSource::Artifact {
+						path: format!("/guide/{name}"),
+						sha256: "a".repeat(64),
+					},
+				})
+				.collect();
+			let data = WorkPortfolio {
+				file_drafts: vec![FileDraft {
+					title: "Guide".into(),
+					agent_id: w.owner_agent_id.clone(),
+					writing: false,
+					stopped: false,
+					result_ids: files.clone(),
+					files,
+					sources: vec![],
+					publication: None,
+					revision: None,
+				}],
+				works: vec![w],
+				results,
+				next: Some(WorkNext::Review),
+				..Default::default()
+			};
+			crate::work::overview::preview(client, &data)
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(320.), px(700.)));
+		core.mount_root(&Root::of::<Guide>());
+		let mounted = core.commit().unwrap();
+		let actions = mounted
+			.items
+			.iter()
+			.filter_map(|item| match item {
+				MountItem::ViewProps { props, .. } => props.accessibility.label.as_deref(),
+				_ => None,
+			})
+			.collect::<Vec<_>>();
+		assert!(actions.contains(&"Review results…"), "{actions:?}");
+		assert!(!actions.contains(&"Review task"));
+		assert_eq!(
+			actions.iter().filter(|a| a.starts_with("Read ") && a.ends_with("in Decodex")).count(),
+			3,
+			"{actions:?}"
+		);
+		assert!(
+			!mounted
+				.items
+				.iter()
+				.any(|i| matches!(i,MountItem::Text{text,..} if text.text=="Result to review"))
+		);
 	}
 
 	#[test]
