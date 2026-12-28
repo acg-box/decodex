@@ -3,6 +3,7 @@
 use std::{collections::HashMap, net::Ipv4Addr, time::Duration};
 
 use axum::Router;
+use futures_util::{StreamExt as _, stream::FuturesUnordered};
 use rmcp::{
 	ErrorData, RoleServer, ServerHandler,
 	model::{
@@ -34,7 +35,7 @@ type CallKey = (String, String);
 enum ToolOutput {
 	Complete(Value),
 	Search(WorkSearch),
-	Drafts(Vec<oneshot::Receiver<Value>>),
+	Drafts(Vec<oneshot::Receiver<Value>>, Vec<String>),
 }
 
 type ToolResponse = oneshot::Receiver<Result<ToolOutput, String>>;
@@ -186,9 +187,9 @@ struct Catalog {
 impl ServerHandler for Catalog {
 	fn get_info(&self) -> ServerConfig {
 		ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
-			"For independent writers in separate folders or same-name file alternatives, \
+			"For independent writers, separate file assignments or same-name alternatives, \
 				 use Decodex work_read, then work_manage (create if needed, then write_drafts) \
-				 before writing. If blocked, report it. Sibling folders share access. Show the \
+				 before writing. Use merge_drafts for a combined delivery. Sibling folders share access. If blocked, report it. Show the \
 				 returned files and wait for the user's choice before acceptance. For shared \
 				 work use native helpers as usual.",
 		)
@@ -266,18 +267,8 @@ impl ServerHandler for Catalog {
 		let result = match result {
 			Ok(ToolOutput::Search(search)) => self.search(&key, search, &ctx).await,
 			Ok(ToolOutput::Complete(value)) => Ok(value),
-			Ok(ToolOutput::Drafts(replies)) => {
-				let mut drafts = vec![];
-				let deadline = time::Instant::now() + Duration::from_secs(40);
-				for reply in replies {
-					let received = tokio::select! {
-						value=time::timeout_at(deadline,reply)=>value.ok().and_then(Result::ok),
-						()=ctx.ct.cancelled()=>None,
-					};
-					drafts.push(received.unwrap_or_else(||serde_json::json!({"state":"pending","next":"Check work_read for this draft. Do not start another copy."})));
-				}
-				Ok(serde_json::json!({"drafts":drafts}))
-			},
+			Ok(ToolOutput::Drafts(replies, titles)) =>
+				Ok(collect_drafts(&ctx, replies, titles).await),
 			Err(reason) => Err(reason),
 		};
 		Ok(match result {
@@ -286,6 +277,56 @@ impl ServerHandler for Catalog {
 		}
 		.into())
 	}
+}
+
+// Report settled writers in completion order, but keep the original order in the receipt.
+async fn collect_drafts(
+	ctx: &RequestContext<RoleServer>,
+	replies: Vec<oneshot::Receiver<Value>>,
+	titles: Vec<String>,
+) -> Value {
+	let deadline = time::Instant::now() + Duration::from_secs(40);
+	let mut drafts = vec![
+		serde_json::json!({"state":"pending","next":"Check work_read for this draft. Do not start another copy."});
+		replies.len()
+	];
+	let mut pending = replies
+		.into_iter()
+		.enumerate()
+		.map(|(i, rx)| async move { (i, rx.await) })
+		.collect::<FuturesUnordered<_>>();
+	while !pending.is_empty() {
+		if let Some(token) = ctx.meta.get_progress_token() {
+			let progress =
+				ProgressNotificationParam::new(token, (1 + drafts.len() - pending.len()) as f64)
+					.with_message(writer_progress(&titles, &drafts));
+			let _ =
+				time::timeout(Duration::from_millis(500), ctx.peer.notify_progress(progress)).await;
+		}
+		tokio::select! {
+		  Some((i,value))=pending.next()=>if let Ok(row)=value{drafts[i]=row},
+		  ()=time::sleep_until(deadline)=>break,
+		  ()=ctx.ct.cancelled()=>break,
+		}
+	}
+	serde_json::json!({"drafts":drafts})
+}
+
+fn writer_progress(titles: &[String], rows: &[Value]) -> String {
+	titles
+		.iter()
+		.zip(rows)
+		.map(|(name, row)| {
+			let state = match row["state"].as_str() {
+				Some("pending" | "writing" | "preparing") => "writing",
+				Some("ready" | "published") => "ready",
+				Some("saving") => "saving",
+				_ => "needs review",
+			};
+			format!("{name} {state}")
+		})
+		.collect::<Vec<_>>()
+		.join(", ")
 }
 
 impl Catalog {
@@ -403,7 +444,25 @@ impl AgentCoordinator {
 		}
 
 		if call.tool == "work_manage" && call.arguments["command"]["operation"] == "write_drafts" {
-			return self.write_drafts(&item, &call.arguments).await.map(ToolOutput::Drafts);
+			let replies = self.write_drafts(&item, &call.arguments).await?;
+			let titles = call.arguments["command"]["drafts"]
+				.as_array()
+				.into_iter()
+				.flatten()
+				.enumerate()
+				.map(|(i, s)| {
+					let name = s["title"].as_str().unwrap_or_default().trim();
+					if name.is_empty()
+						|| decodex_core::contains_credential_material(name)
+						|| name.chars().any(char::is_control)
+					{
+						format!("Draft {}", i + 1)
+					} else {
+						name.chars().take(23).collect()
+					}
+				})
+				.collect();
+			return Ok(ToolOutput::Drafts(replies, titles));
 		}
 		self.tool(&item, &call.tool, &call.arguments).await.map(ToolOutput::Complete)
 	}

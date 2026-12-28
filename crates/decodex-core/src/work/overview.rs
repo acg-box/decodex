@@ -40,6 +40,9 @@ pub struct WorkStatus {
 	/// Local reply links can change the delivery view without committing a Work command.
 	#[serde(default)]
 	pub latest_reply_link: i64,
+	/// Receipt updates can change the open detail without a new Work command.
+	#[serde(default)]
+	pub draft_revision: u64,
 	/// Current action addresses and recent assessment receipts, without private text.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub notices: Vec<WorkNotice>,

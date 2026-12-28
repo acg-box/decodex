@@ -48,7 +48,11 @@ fn read(client: Client, selected: Signal<Option<String>>, compact: bool) -> impl
 		selection.get();
 	});
 	let detail = resource(
-		move || Some((selection.get()?, super::delivery_version(client)?)),
+		move || {
+			let drafts =
+				client.snapshot.with(|s| s.as_ref().map(|s| s.work_status.draft_revision))?;
+			Some((selection.get()?, (super::delivery_version(client)?, drafts)))
+		},
 		|(key, _), _| async move {
 			let ((profile, _), id) = &key;
 			let data = load(profile.clone(), id.clone()).await?;
@@ -168,17 +172,7 @@ fn task(
 	if let Some(editor) = editor {
 		return page.child(group().child(editor));
 	}
-	for draft in portfolio.file_drafts.iter().filter(|d| d.result_id.is_none()) {
-		let by = contributor(client, &draft.agent_id);
-		let state = if draft.writing {
-			"Writing"
-		} else if draft.stopped {
-			"Stopped"
-		} else {
-			"Check draft"
-		};
-		page = page.child(note(format!("{state}: {} ({by})", draft.title)).selectable(true));
-	}
+	page = page.children(draft_flow(client, portfolio));
 	if let Some(delivery) = delivered {
 		page = page.child(delivery_summary(client, work, portfolio, delivery));
 	} else {
@@ -525,17 +519,129 @@ fn contributor(client: Client, id: &str) -> String {
 		.with_untracked(|s| s.as_ref().map_or_else(|| id.to_owned(), |s| owner_label(s, id)))
 }
 
+// Summarize each version once. Only stored branch links establish a merge.
+pub(super) fn draft_flow(client: Client, p: &WorkPortfolio) -> Option<View> {
+	let work = p.works.first()?;
+	let accepted = work.assessment.as_ref().filter(|a| {
+		work.state == WorkState::Completed && a.requirements_id == work.requirements.id
+	});
+	let mut rows = view().min_w_0().gap(px(6.));
+	let mut count = 0;
+	let mut drafts = p.file_drafts.iter().collect::<Vec<_>>();
+	drafts.sort_by_key(|d| d.sources.is_empty());
+	for d in drafts {
+		if p.file_drafts.len() == 1 && d.files.len() == 1 && !d.result_ids.is_empty() {
+			continue;
+		}
+		let selected = d
+			.result_ids
+			.iter()
+			.filter(|id| accepted.is_some_and(|a| a.result_ids.contains(id)))
+			.count();
+		let state = if d.writing {
+			"Writing"
+		} else if d.stopped {
+			"Stopped"
+		} else if d.result_ids.is_empty() {
+			"Check draft"
+		} else if d.publication.is_some() {
+			"Published"
+		} else if selected == d.files.len() {
+			"Accepted"
+		} else if selected > 0 {
+			"Partly accepted"
+		} else if p.file_drafts.iter().any(|m| m.sources.iter().any(|id| d.result_ids.contains(id)))
+		{
+			"Merged"
+		} else {
+			"Ready"
+		};
+		let heading = if d.files.len() > 1 {
+			format!("{} ({} files)", d.title, d.files.len())
+		} else {
+			d.title.clone()
+		};
+		let mut line = view()
+			.flex_row()
+			.min_w_0()
+			.items_center()
+			.gap(px(8.))
+			.child(body(heading).flex_1().min_w_0().truncate())
+			.child(note(state));
+		if !d.sources.is_empty() {
+			let names = d
+				.sources
+				.iter()
+				.map(|id| {
+					p.file_drafts
+						.iter()
+						.find(|s| s.result_ids.contains(id))
+						.map_or("Earlier draft", |s| &s.title)
+				})
+				.collect::<Vec<_>>()
+				.join(", ");
+			line = view()
+				.gap(px(1.))
+				.child(line)
+				.child(note(format!("From {names}")).selectable(true));
+		}
+		if accepted.is_none() && !d.result_ids.is_empty() {
+			let documents = d
+				.result_ids
+				.iter()
+				.filter_map(|id| {
+					let r = p.results.iter().find(|r| r.id == *id)?;
+					let ResultSource::Artifact { path, sha256 } = &r.source else {
+						return None;
+					};
+					Some((path.clone(), sha256.clone()))
+				})
+				.collect::<Vec<_>>();
+			if !documents.is_empty() {
+				let title = d.title.clone();
+				let files = move || {
+					view().gap(px(4.)).children(
+						documents
+							.iter()
+							.map(|(path, hash)| files::delivery(client, path, hash, Some(&title))),
+					)
+				};
+				line = if state == "Merged" || d.files.len() > 6 {
+					line.child(super::disclosure(
+						if state == "Merged" { "Source files" } else { "Files" },
+						false,
+						files,
+					))
+				} else {
+					line.child(files())
+				};
+			}
+		}
+		rows = rows.child(line);
+		count += 1;
+	}
+	(count > 0).then_some(rows)
+}
+
 fn draft_title<'a>(portfolio: &'a WorkPortfolio, result: &WorkResult) -> Option<&'a str> {
 	portfolio
 		.file_drafts
 		.iter()
-		.find(|d| d.result_id.as_deref() == Some(result.id.as_str()))
+		.find(|d| d.result_ids.contains(&result.id))
 		.map(|d| d.title.as_str())
 }
 
 fn results(client: Client, work: &Work, portfolio: &WorkPortfolio) -> View {
 	let mut panel = view().gap(px(10.));
 	for result in portfolio.results.iter().filter(|r| r.work_id == work.id) {
+		if work.state != WorkState::Completed
+			&& matches!(result.source, ResultSource::Artifact { .. })
+			&& portfolio.file_drafts.iter().any(|d| {
+				(portfolio.file_drafts.len() > 1 || d.files.len() > 1)
+					&& d.result_ids.contains(&result.id)
+			}) {
+			continue;
+		}
 		let included = work.assessment.as_ref().filter(|a| {
 			work.state == WorkState::Completed
 				&& a.requirements_id == work.requirements.id

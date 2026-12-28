@@ -119,7 +119,22 @@ fn local_path(reference: &str) -> Option<PathBuf> {
 }
 
 fn document_name(file: &Path, draft: Option<&str>, versioned: bool) -> String {
-	let name = file.file_name().unwrap_or_default().to_string_lossy();
+	let relative = (versioned && draft.is_some())
+		.then(|| {
+			file.ancestors()
+				.skip(1)
+				.find(|p| {
+					p.file_name()
+						.and_then(|s| s.to_str())
+						.is_some_and(|s| s.len() == 66 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+				})
+				.and_then(|revision| file.strip_prefix(revision).ok())
+		})
+		.flatten();
+	let name = relative.map_or_else(
+		|| file.file_name().unwrap_or_default().to_string_lossy(),
+		Path::to_string_lossy,
+	);
 	// A recorded file lives under a commit ID. Use its assigned title instead.
 	let folder = file.parent().and_then(Path::file_name).and_then(|p| p.to_str());
 	let scope = draft.or_else(|| {
@@ -434,6 +449,8 @@ mod tests {
 		let export = Path::new("/exports/revision/route.md");
 		assert_eq!(document_name(export, Some("Garden"), true), "route.md (Garden)");
 		assert_eq!(document_name(export, None, true), "route.md");
+		let nested = Path::new("/exports").join("a".repeat(66)).join("east/route.md");
+		assert_eq!(document_name(&nested, Some("Guide"), true), "east/route.md (Guide)");
 	}
 
 	#[test]

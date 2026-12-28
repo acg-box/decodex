@@ -864,6 +864,7 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 			),
 			|v, label| v.child(super::plans::link(client, label)),
 		)
+		.children(evidence::draft_flow(client, data))
 		.children(review::questions(client, work, data))
 		.children(evidence::reason(work))
 		.children(evidence::next_action(client, work, data));

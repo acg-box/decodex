@@ -443,31 +443,7 @@ async fn layerfs_managed_writers_deliver_separate_results() {
 	assert!(launches.is_file(), "the caller must retain its configured MCP server");
 	let args = json!({"commandId":"pair","command":{"operation":"write_drafts","work_id":"walk","requirements_id":"r1","instruction_id":null,"material_ids":["route"],"drafts":[{"title":"West","instruction":"West alternative","file":"route.md"},{"title":"East","instruction":"East alternative","file":"route.md"}]}});
 	home.disable_cleanup(true);
-	let start =
-		agent.start_drafts(&actor, &args, "generation".into(), "fixture".into()).await.unwrap();
-	let outcome = time::timeout(Duration::from_secs(35), async {
-		let mut statuses = vec![];
-		for mut reply in start {
-			loop {
-				tokio::select! {
-					result = &mut reply => {
-						statuses.push(result.unwrap());
-						break;
-					}
-					event = session.events.recv() => {
-						if let ServerEvent::Notification { method, params } = event.unwrap()
-							&& params["threadId"] != json!(actor.codex_thread_id) {
-							agent.observe_draft(&method, &params).await;
-						}
-					}
-				}
-			}
-		}
-		statuses
-	})
-	.await
-	.unwrap();
-	assert!(outcome.iter().all(|row| row["state"] == "ready"), "{outcome:?}");
+	let outcome = write_pair(&mut agent, &actor, &mut session, &args).await;
 	assert!(
 		!fs::read_to_string(launches)
 			.expect("read MCP launch directories")
@@ -488,6 +464,16 @@ async fn layerfs_managed_writers_deliver_separate_results() {
 		agent.verify_work_result("sage", &r).await.unwrap();
 		assert_eq!(fs::read_to_string(path).unwrap(), r.summary);
 	}
+	let conflict = json!({"commandId":"overlap","command":{"operation":"merge_drafts","work_id":"walk","requirements_id":"r1","title":"Both","result_ids":[outcome[0]["resultId"],outcome[1]["resultId"]]}});
+	assert!(
+		agent
+			.work_tool(&actor, "work_manage", &conflict)
+			.await
+			.unwrap_err()
+			.to_string()
+			.contains("route.md")
+	);
+	assert_eq!(store.work_portfolio(Some("walk".into())).await.unwrap().results.len(), 2);
 	let selected = &outcome[0]["resultId"];
 	let publish =
 		json!({"command":{"operation":"publish_draft","work_id":"walk","result_id":selected}});
@@ -518,6 +504,40 @@ async fn layerfs_managed_writers_deliver_separate_results() {
 	home.disable_cleanup(false);
 }
 
+async fn write_pair(
+	agent: &mut crate::agent::AgentCoordinator,
+	actor: &decodex_database::AgentWorkItem,
+	session: &mut NativeSession,
+	args: &Value,
+) -> Vec<Value> {
+	let start =
+		agent.start_drafts(actor, args, "generation".into(), "fixture".into()).await.unwrap();
+	let outcome = time::timeout(Duration::from_secs(35), async {
+		let mut statuses = vec![];
+		for mut reply in start {
+			loop {
+				tokio::select! {
+					result = &mut reply => {
+						statuses.push(result.unwrap());
+						break;
+					}
+					event = session.events.recv() => {
+						if let ServerEvent::Notification { method, params } = event.unwrap()
+							&& params["threadId"] != serde_json::json!(actor.codex_thread_id) {
+							agent.observe_draft(&method, &params).await;
+						}
+					}
+				}
+			}
+		}
+		statuses
+	})
+	.await
+	.unwrap();
+	assert!(outcome.iter().all(|row| row["state"] == "ready"), "{outcome:?}");
+	outcome
+}
+
 async fn draft_backend(home: &TempDir) -> tokio::task::JoinHandle<()> {
 	use serde_json::json;
 	let listener =
@@ -538,11 +558,21 @@ async fn draft_backend(home: &TempDir) -> tokio::task::JoinHandle<()> {
 				.expect("initialize the native draft fixture")
 				.last()
 				.expect("initialize the native draft fixture");
-			if task["type"] != "function_call_output" && task.to_string().contains("single file") {
+			if task["type"] != "function_call_output"
+				&& task.to_string().contains("Write exactly these relative files")
+			{
 				let title = if task.to_string().contains("West") { "West" } else { "East" };
-				let cmd = format!(
-					"test \"$(cat route.md)\" = Original && ! ls .. && ! cat ../../store/home && printf '{title}' > route.md"
-				);
+				let cmd = if task.to_string().contains("guide/") {
+					if title == "West" {
+						"mkdir -p guide && printf Garden > guide/west.md && printf Flowers > guide/notes.md".to_owned()
+					} else {
+						"mkdir -p guide && printf Shore > guide/east.md".to_owned()
+					}
+				} else {
+					format!(
+						"test \"$(cat route.md)\" = Original && ! ls .. && ! cat ../../store/home && printf '{title}' > route.md"
+					)
+				};
 				return json!({"type":"function_call","name":"exec_command","call_id":format!("exec-{serial}"),
                 "arguments":json!({"cmd":cmd,"login":false}).to_string()});
 			}
@@ -725,4 +755,70 @@ async fn check_draft_reuse(
 	}
 	let p = store.work_portfolio(Some("walk".into())).await.expect("check saved material");
 	assert_eq!(p.materials.len(), 2);
+}
+
+#[tokio::test]
+#[ignore = "requires signed Codex and LayerFS on macOS"]
+async fn layerfs_merges_independent_directories_before_acceptance() {
+	use decodex_core::work::ResultSource;
+	use serde_json::json;
+	let mut home = tempfile::tempdir_in(
+		env::var_os("DECODEX_TEST_LAYERFS_PARENT").or_else(|| env::var_os("HOME")).unwrap(),
+	)
+	.unwrap();
+	let backend = draft_backend(&home).await;
+	let mut session = NativeSession::with_arguments(
+		&env::var_os("DECODEX_TEST_CODEX_BINARY").unwrap(),
+		home.path(),
+		InitializeCapabilities::for_agent(),
+		&APP_SERVER_ARGS,
+	);
+	let (mut agent, store, actor, input) = prepare_route(&home, &session).await;
+	let launches = home.path().join("mcp-cwds");
+	assert!(launches.is_file(), "the caller must retain its configured MCP server");
+
+	let args = json!({"commandId":"sections","command":{"operation":"write_drafts","work_id":"walk","requirements_id":"r1","material_ids":["route"],"drafts":[{"title":"West","instruction":"West chapter","files":["guide/west.md","guide/notes.md"]},{"title":"East","instruction":"East chapter","files":["guide/east.md"]}]}});
+	home.disable_cleanup(true);
+	let outcome = write_pair(&mut agent, &actor, &mut session, &args).await;
+	assert!(
+		!fs::read_to_string(launches)
+			.expect("read MCP launch directories")
+			.contains("/layerfs/mounts/"),
+		"a writer must not launch the caller's MCP servers in its mount"
+	);
+
+	assert_eq!(outcome[0]["resultIds"].as_array().unwrap().len(), 2);
+	let args = json!({"commandId":"combine","command":{"operation":"merge_drafts","title":"Travel guide","work_id":"walk","requirements_id":"r1","result_ids":[outcome[0]["resultId"],outcome[1]["resultId"]]}});
+	let merged = agent.work_tool(&actor, "work_manage", &args).await.unwrap();
+	assert_eq!(merged["state"], "ready");
+	assert_eq!(merged["files"], json!(["guide/east.md", "guide/notes.md", "guide/west.md"]));
+	assert_eq!(merged["sources"], args["command"]["result_ids"]);
+	assert_eq!(agent.work_tool(&actor, "work_manage", &args).await.unwrap(), merged);
+	let ids = &merged["resultIds"];
+	let mut current = store.work_portfolio(Some("walk".into())).await.unwrap();
+	assert_eq!(current.results.len(), 6);
+	crate::agent::AgentCoordinator::load_file_drafts(&store, &mut current).await.unwrap();
+	assert_eq!(current.file_drafts.len(), 3);
+	for (n, expected) in ["Shore", "Flowers", "Garden"].iter().enumerate() {
+		let r = current.results.iter().find(|r| ids[n] == r.id).unwrap();
+		let ResultSource::Artifact { path, .. } = &r.source else { panic!() };
+		fs::remove_file(path).unwrap();
+		agent.verify_work_result("sage", r).await.unwrap();
+		assert_eq!(fs::read_to_string(path).unwrap(), *expected);
+	}
+	let publish =
+		json!({"command":{"operation":"publish_draft","work_id":"walk","result_id":ids[1]}});
+	assert!(agent.publish_draft("sage", &publish).await.is_err());
+	let mut review = json!({"commandId":"final","command":{"operation":"complete","work_id":"walk","expected_requirements":"r1","assessment":{"requirements_id":"r1","result_ids":ids,"input_check_ids":[],"summary":"Guide checked","limits":"No booking"}}});
+	let preview = agent.work_tool(&actor, "work_manage", &review).await.unwrap();
+	review["reviewId"] = preview["reviewId"].clone();
+	assert_eq!(agent.work_tool(&actor, "work_manage", &review).await.unwrap()["recorded"], true);
+	assert_eq!(agent.publish_draft("sage", &publish).await.unwrap()["state"], "published");
+	assert_eq!(fs::read_to_string(input).unwrap(), "Original");
+	assert_eq!(
+		fs::read_dir(store.path().parent().unwrap().join("layerfs/mounts")).unwrap().count(),
+		0
+	);
+	backend.abort();
+	home.disable_cleanup(false);
 }

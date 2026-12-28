@@ -90,6 +90,46 @@ impl SqliteStore {
 		self.commit_work_command(actor, command_id, command, user_authority, None, None).await
 	}
 
+	/// Record all verified files from one immutable LayerFS revision or none of them.
+	pub async fn record_draft_files(
+		&self,
+		actor: String,
+		results: Vec<WorkResult>,
+	) -> Result<(), StoreError> {
+		self.run(move |c| {
+			let tx = c
+				.transaction_with_behavior(TransactionBehavior::Immediate)
+				.map_err(error::sqlite_error)?;
+			agent(&tx, &actor)?;
+			let first = results.first().ok_or_else(conflict)?;
+			let w = read_work(&tx, &first.work_id)?;
+			for result in results {
+				let key = result.id.clone();
+				let command = WorkCommand::RecordResult { result: result.clone() };
+				let json = encode(&command)?;
+				if command_applied(&tx, &actor, &key, &json)? {
+					continue;
+				}
+				active(&w)?;
+				if result.work_id != w.id
+					|| result.requirements_id != w.requirements.id
+					|| !matches!(result.source, decodex_core::work::ResultSource::Artifact { .. })
+				{
+					return Err(conflict());
+				}
+				commands::apply(&tx, &actor, &key, command, false)?;
+				tx.execute(
+					"INSERT INTO work_commands VALUES(?1,?2,?3)",
+					rusqlite::params![key, actor, json],
+				)
+				.map_err(error::sqlite_error)?;
+			}
+			tx.commit().map_err(error::sqlite_error)?;
+			Ok(())
+		})
+		.await
+	}
+
 	/// Check the exact owner, revision and assignment before importing any file.
 	/// Roll back all effects. Publication checks the same rules again after I/O.
 	pub async fn check_file_command(

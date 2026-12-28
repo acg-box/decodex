@@ -13,7 +13,8 @@ use decodex_protocol::{
 	},
 };
 use nsh_core::prelude::{
-	Element, FluentBuilder, ParentElement, Signal, Styled, View, dynamic, px, signal, view, when,
+	ComponentBuilder, Element, FluentBuilder, ParentElement, Signal, Styled, View, computed,
+	dynamic, px, rgba, signal, view, when,
 };
 use std::collections::BTreeSet;
 
@@ -252,12 +253,29 @@ pub(super) fn review(client: Client, w: &Work, p: &WorkPortfolio) -> Option<View
 		return None;
 	}
 	let target = Target::new(w)?;
-	let options: Vec<_> = p
+	let eligible = p
 		.results
 		.iter()
 		.filter(|r| applies(w, p, r))
-		.map(|r| (r.id.clone(), r.summary.clone()))
-		.collect();
+		.map(|r| r.id.clone())
+		.collect::<BTreeSet<_>>();
+	let mut options = Vec::new();
+	let mut seen = BTreeSet::new();
+	for draft in &p.file_drafts {
+		if draft.result_ids.is_empty() || !draft.result_ids.iter().all(|id| eligible.contains(id)) {
+			continue;
+		}
+		seen.extend(draft.result_ids.iter().cloned());
+		let title = if draft.files.len() > 1 {
+			format!("{} ({} files)", draft.title, draft.files.len())
+		} else {
+			draft.title.clone()
+		};
+		options.push((draft.result_ids.clone(), title));
+	}
+	for result in p.results.iter().filter(|r| eligible.contains(&r.id) && !seen.contains(&r.id)) {
+		options.push((vec![result.id.clone()], result.summary.clone()));
+	}
 	if options.is_empty() {
 		return None;
 	}
@@ -291,7 +309,7 @@ pub(super) fn review(client: Client, w: &Work, p: &WorkPortfolio) -> Option<View
 	let summary = draft.field("summary", String::new());
 	let limits = draft.field("limits", String::new());
 	let initial: BTreeSet<_> =
-		if options.len() == 1 { BTreeSet::from([options[0].0.clone()]) } else { BTreeSet::new() };
+		if options.len() == 1 { options[0].0.iter().cloned().collect() } else { BTreeSet::new() };
 	let chosen = signal(initial.clone());
 	let blocked = move || {
 		client.busy.get()
@@ -354,22 +372,46 @@ fn editor(label: &'static str, edit: Signal<bool>, panel: impl Fn() -> View + 's
 	view().gap(px(6.)).child(actions().child(toggle)).child(when(move || edit.get(), panel))
 }
 
-fn choice(chosen: Signal<BTreeSet<String>>, id: String, text: String) -> View {
-	view().gap(px(4.)).child(body(&text).number_of_lines(3).selectable(true)).child(dynamic(
-		move || {
-			let included = chosen.with(|ids| ids.contains(&id));
-			let key = id.clone();
-			let label = if included { "Exclude result" } else { "Include result" };
-			let toggle = action(label, move || {
-				chosen.update(|ids| {
-					if !ids.remove(&key) {
-						ids.insert(key.clone());
+fn choice(chosen: Signal<BTreeSet<String>>, ids: Vec<String>, text: String) -> View {
+	let selected = ids.clone();
+	let checked =
+		computed(move || chosen.with(|picked| selected.iter().all(|id| picked.contains(id))));
+	view().child(
+		nsh_base::checkbox()
+			.checked(move || checked.get())
+			.accessibility_label(Some(text.clone().into()))
+			.on_change(move |&on: &bool| {
+				chosen.update(|picked| {
+					for id in &ids {
+						if on {
+							picked.insert(id.clone());
+						} else {
+							picked.remove(id);
+						}
 					}
 				})
-			});
-			actions().child(toggle).child(note(if included { "Included" } else { "Excluded" }))
-		},
-	))
+			})
+			.cursor_pointer()
+			.flex_row()
+			.items_center()
+			.min_h(px(28.))
+			.gap(px(8.))
+			.rounded(px(6.))
+			.px(px(6.))
+			.hover(|s| s.bg(|| rgba(crate::settings::palette().hover_fill())))
+			.focus_visible(crate::overlay::focus_choice)
+			.child(
+				view()
+					.size(px(15.))
+					.items_center()
+					.justify_center()
+					.rounded(px(4.))
+					.border_1()
+					.border_color(|| rgba(crate::settings::accent_fill(0x90)))
+					.child(when(checked, || crate::icon("confirm", 12., super::accent))),
+			)
+			.child(body(text).min_w_0().flex_1().number_of_lines(2)),
+	)
 }
 
 pub(super) fn earlier_deliveries(

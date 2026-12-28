@@ -192,7 +192,12 @@ fn tools(
 	let open = disclosed(row, expanded);
 	let label = move || {
 		row.with(|r| match &r.body {
-			Body::Tools { label, .. } => label.clone(),
+			Body::Tools { label, items } => items
+				.iter()
+				.filter_map(|i| i.activity.as_deref())
+				.find(|a| a.detail == "decodex/work_manage" && a.status == "running")
+				.map(|a| a.mcp_progress.clone().unwrap_or_else(|| a.label.clone()))
+				.unwrap_or_else(|| label.clone()),
 			_ => String::new(),
 		})
 	};
@@ -291,8 +296,11 @@ pub(super) fn activity(client: Client, item: &Item, expanded: Signal<HashSet<Key
 		details.push(item.text.clone());
 	}
 	let progress = activity.and_then(|a| a.mcp_progress.clone()).filter(|_| running);
-	let heading =
-		progress.map_or_else(|| label.to_string(), |progress| format!("{label} ({progress})"));
+	let heading = match progress {
+		Some(progress) if activity.is_some_and(|a| a.detail == "decodex/work_manage") => progress,
+		Some(progress) => format!("{label} ({progress})"),
+		None => label.to_string(),
+	};
 	let lines = activity.and_then(|a| a.retained_output_lines);
 	let subagent = activity.is_some_and(|a| a.kind == "subAgentActivity");
 	// The duration of a start or finish event is not the duration of the child task.
