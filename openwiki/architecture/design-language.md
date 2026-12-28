@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T08:40:18.401Z
+    at: 2026-12-28T09:16:17.888Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -65,6 +65,8 @@ sources:
     resource: repo://apps/decodex-client/src/sidebar.rs
   - id: openwiki-source-abcfa996db5a60002b69a90e
     resource: repo://apps/decodex-client/src/sidebar/actions.rs
+  - id: openwiki-source-8e23de0b196b0ddabd529832
+    resource: repo://apps/decodex-client/src/sidebar/catalog.rs
   - id: openwiki-source-316542b39c515329c420149e
     resource: repo://apps/decodex-client/src/sidebar/options.rs
   - id: openwiki-source-917798e768ff58f17ff9484f
@@ -99,7 +101,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-28T08:40:18.401Z" }
+generated: { by: "codex", at: "2026-12-28T09:16:17.888Z" }
 ---
 
 # Interface geometry and motion
@@ -129,6 +131,8 @@ Use 12.5-point primary labels, 10.5-point supporting labels and 28-point navigat
 Measure the cloud body against the text. The transparent part of the canvas, moving props and particles do not define the center. Apply the 2-point vertical adjustment only to inline indicators. Leave the workspace loader and Dock portraits in their own coordinate systems.
 
 ## Composer edges
+
+Keep the outline visible when focus moves to a menu or another window. A light desktop can hide the native highlight. In light mode, draw a one-point edge in the theme text color at 22% opacity. Keep the edge outside layout and hit testing. Do not change the glass or the window tint. Check all four sides with the attachment menu open.
 
 Use the glass outline as the reference. The center of the first attachment preview, the plus and the send button are each 19 points from their adjacent edges. This leaves 7 points outside a 24-point target and 5 points outside the 28-point send button. A single line and the full toolbar use 64 points at the default text size.
 

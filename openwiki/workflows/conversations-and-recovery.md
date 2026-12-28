@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T08:40:18.401Z
+    at: 2026-12-28T09:16:17.888Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -269,7 +269,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-28T08:40:18.401Z" }
+generated: { by: "codex", at: "2026-12-28T09:16:17.888Z" }
 ---
 
 # Conversation input, history and recovery
@@ -417,7 +417,7 @@ Use the header's **Side chats** menu to **Open** an active tab or **Reopen** a h
 
 ## Reference another conversation
 
-In a new or existing chat, open **+** and choose **Reference chat…**. Search for a title. Check the project or chat type and age when two titles match. Select the chat to add it to the draft. Keep typing, add a file or remove the reference before you send. The option appears only when an eligible source and recipient are available.
+In a new or existing chat, open **+** and choose **Reference chat…**. Search by title or project. When titles match, check the [number from the Dock](../architecture/desktop-workspace.md) against the sidebar. Select the chat to add it to the draft. Keep typing, add a file or remove the reference before you send. The option appears only when an eligible source and recipient are available.
 
 A manager can read the selected conversation after Codex confirms delivery of your message. A draft or a pending delivery gives no access. The reference covers that conversation only. It does not give the manager access to other tasks in the same team or to a replacement conversation.
 

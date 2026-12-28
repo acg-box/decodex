@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:4a09f51325bc8acdea9a9f1e8b99d9ef85696bc9898be08e7d8659a5ebad728a",
+  "pageVersion": "sha256:61c06a43606ddb50df1d7fbfe46ba2167bb1cc753e7803b6b4116167b0b90232",
   "claims": [
     {
       "id": "claim_3f139c853db04d169600a9ee50a8d9b8",
@@ -37,7 +37,7 @@
       "statement": "The composer offers only enabled native skills for the selected source and inserts the exact name and absolute path as an input attachment without installing or enabling plugins.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer/attachments.rs#L688-L773",
+          "resource": "repo://apps/decodex-client/src/composer/attachments.rs#L703-L788",
           "version": "repo-lines-v1:sha256:9fd58c1b0d694bfdf706fc416c584706ff0080d9bace628672eda607aad79702:eyJzZWxlY3RlZExpbmVDb3VudCI6ODYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc0ZmY4MzJjODVlYjEwM2I4NWUwMjJlNmQ2OWFhMTcyMmFlMDAzYmIyNTMwZmU4OWJmZGJiMTVmZGUwMGVmYmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkOTYyODg0MzEzMTc1YzU2MDgyMjZmYzZhNDgzZmMxNWQ0YjJlOWYwNjAyNjIxZWZmMWVlMjZmMjA3ZWM4MWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY2ZDAwM2RiODUwNWQzYWI5NWM1YTQ4NDkyNTA0MTM0NzE3ZDgyMGFlODI1ZTAzY2Y4MDRiZTc3NTc4MmZmMGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdkZmM5ZWVjNjNmMDU0M2I3Y2EzZTBmNDllMTc3MGRkZGE0YjI2MjhiZWZhZDMwMGY2MDYyZGUzNDM5NjQyZGEifQ"
         },
         {
@@ -156,7 +156,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:3d6f2f58006b677a4cfd6a27b03c673fef6460b627c948d80f308b4d4c45c377"
+          "version": "repo-file-v1:sha256:345de1967e837a351674a99b0a7ae197b3e2a1a944904cc74092d838fcb844c2"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/assistant.rs",
@@ -213,7 +213,7 @@
           "version": "repo-lines-v1:sha256:db841896c93bc2101f12e81bf79234d3a68c4c5f4b5708babc56e48364583b8f:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVhY2M4YjA2N2ZmMzhiZTU5ZTYwZGY3ODg3MGM0NDA5MmQ1N2FhYTYwYmExZDJjMjZmZTc2NDJjNjI5Y2Y2MTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU4MjYwNDI3ZTBmYTVjYTUxMWQyYWMxMzBhZWFjMTc4NTZlYmM4NzAyYTlmNWU3NGU3ZmY0YWFkYjZlZWRjNzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg1MjFmMGYyMzEyNDkwZjIyNDViYmJhNDk3MDI1Mzk2YTdiNDVlYjg3NzM5NjZkZDJlMjdjZTZlNTAzYWU2YTQifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer/attachments.rs#L688-L773",
+          "resource": "repo://apps/decodex-client/src/composer/attachments.rs#L703-L788",
           "version": "repo-lines-v1:sha256:9fd58c1b0d694bfdf706fc416c584706ff0080d9bace628672eda607aad79702:eyJzZWxlY3RlZExpbmVDb3VudCI6ODYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc0ZmY4MzJjODVlYjEwM2I4NWUwMjJlNmQ2OWFhMTcyMmFlMDAzYmIyNTMwZmU4OWJmZGJiMTVmZGUwMGVmYmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkOTYyODg0MzEzMTc1YzU2MDgyMjZmYzZhNDgzZmMxNWQ0YjJlOWYwNjAyNjIxZWZmMWVlMjZmMjA3ZWM4MWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY2ZDAwM2RiODUwNWQzYWI5NWM1YTQ4NDkyNTA0MTM0NzE3ZDgyMGFlODI1ZTAzY2Y4MDRiZTc3NTc4MmZmMGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdkZmM5ZWVjNjNmMDU0M2I3Y2EzZTBmNDllMTc3MGRkZGE0YjI2MjhiZWZhZDMwMGY2MDYyZGUzNDM5NjQyZGEifQ"
         },
         {
@@ -349,6 +349,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-28T08:40:18.401Z"
+    "at": "2026-12-28T09:16:17.888Z"
   }
 }
