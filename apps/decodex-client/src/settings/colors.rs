@@ -23,6 +23,12 @@ pub(crate) fn usage_chart_ink(dark: bool) -> u32 {
 // Decodex uses one low-chroma blue scale from the frame to the reading surfaces.
 // Brighter blues mark actions; nearby blue-gray steps distinguish content and controls.
 // Solid controls have a separate foreground; text accents do not set button brightness.
+// Sent messages sit on the window material. Let that surface supply its
+// glass style and tint once, without a second backdrop for each list row.
+const fn message_material(color: u32) -> u32 {
+	(color << 8) | 0x80
+}
+
 const DECODEX_DARK: Palette = Palette {
 	canvas: 0x141a24,
 	shell_material: 0x181e29f8,
@@ -32,7 +38,7 @@ const DECODEX_DARK: Palette = Palette {
 	sidebar_material: 0x151c27f8,
 	surface_raised_material: 0x272f3ea0,
 	composer_material: 0x2a3342f8,
-	message_material: 0x3a4452ff,
+	message_material: message_material(0x3a4452),
 	surface_overlay_material: 0x2b3443fa,
 	surface_hover: 0x333c4d,
 	selection_fill: 0x2e4568e8,
@@ -75,7 +81,7 @@ const DECODEX_LIGHT: Palette = Palette {
 	sidebar_material: 0xeef1f684,
 	surface_raised_material: 0xf0f2f646,
 	composer_material: 0xffffff88,
-	message_material: 0xdbdfe6ff,
+	message_material: message_material(0xdbdfe6),
 	surface_overlay_material: 0xffffff70,
 	surface_hover: 0xe0e6f0,
 	selection_fill: 0x2e63c224,
@@ -153,7 +159,8 @@ const ONE_DARK: Palette = Palette {
 		[0xabb2bf, 0x9da5b4, 0x4b5263],
 		[0xc678dd, 0x61afef, 0x98c379, 0xe5c07b, 0xe06c75],
 	)
-};
+}
+.stronger_message_fill();
 // https://github.com/ayu-theme/ayu-colors/blob/master/themes/dark.yaml
 // Secondary text is brighter than the original comments to preserve UI readability.
 const AYU_DARK: Palette = Palette::from_colors(
@@ -210,7 +217,8 @@ const TOKYO_DAY: Palette = Palette::light(
 		shade(0x8c6c3e, 20),
 		shade(0xc64343, 20),
 	],
-);
+)
+.stronger_message_fill();
 // https://github.com/EdenEast/nightfox.nvim/blob/main/lua/nightfox/palette/dayfox.lua
 const DAYFOX: Palette = Palette::light(
 	[0xf6f2ee, 0xe4dcd4, 0xdbd1dd],
@@ -228,7 +236,8 @@ const CATPPUCCIN_LATTE: Palette = Palette::light(
 		shade(0xdf8e1d, 40),
 		shade(0xd20f39, 10),
 	],
-);
+)
+.stronger_message_fill();
 // https://draculatheme.com/spec#color-palette (Alucard Classic)
 const ALUCARD: Palette = Palette::light(
 	[0xfffbeb, 0xece9df, 0xefeddc],
@@ -266,7 +275,8 @@ const AYU_LIGHT: Palette = Palette::light(
 		shade(0xeba400, 45),
 		shade(0xe65050, 20),
 	],
-);
+)
+.stronger_message_fill();
 // https://github.com/rose-pine/neovim/blob/main/lua/rose-pine/palette.lua (Dawn)
 const ROSE_PINE_DAWN: Palette = Palette::light(
 	[0xfaf4ed, 0xfffaf3, 0xf2e9e1],
@@ -278,7 +288,8 @@ const KANAGAWA_LOTUS: Palette = Palette::light(
 	[0xf2ecbc, 0xe5ddb0, 0xe7dba0],
 	[shade(0x545464, 10), shade(0x716e61, 15), 0xd5cea3],
 	[0x624c83, shade(0x4d699b, 10), shade(0x6f894e, 30), shade(0x836f4a, 20), shade(0xc84053, 20)],
-);
+)
+.stronger_message_fill();
 // https://github.com/sainnhe/everforest/blob/master/autoload/everforest.vim (Light hard)
 const EVERFOREST_LIGHT: Palette = Palette::light(
 	[0xfffbef, 0xf2efdf, 0xf8f5e4],
@@ -290,7 +301,8 @@ const EVERFOREST_LIGHT: Palette = Palette::light(
 		shade(0xdfa000, 40),
 		shade(0xf85552, 25),
 	],
-);
+)
+.stronger_message_fill();
 // https://ethanschoonover.com/solarized/#the-values (base3 and base2)
 const SOLARIZED_LIGHT: Palette = Palette::light(
 	[0xfdf6e3, 0xeee8d5, 0xeee8d5],
@@ -302,7 +314,8 @@ const SOLARIZED_LIGHT: Palette = Palette::light(
 		shade(0xb58900, 30),
 		shade(0xdc322f, 15),
 	],
-);
+)
+.stronger_message_fill();
 // https://github.com/primer/github-vscode-theme/blob/main/src/colors.js (Primer Light)
 const GITHUB_LIGHT: Palette = Palette::light(
 	[0xffffff, 0xf6f8fa, 0xf6f8fa],
@@ -352,6 +365,13 @@ pub(crate) struct Palette {
 	pub(crate) mascot_bases: [u32; 12],
 }
 impl Palette {
+	// These presets have softer foregrounds. Keep the extra contrast in
+	// their color tokens so scrolling and tint changes need no extra work.
+	const fn stronger_message_fill(mut self) -> Self {
+		self.message_material = (self.message_material & !0xff) | 0xcc;
+		self
+	}
+
 	pub(crate) fn switch_track(&self, on: bool) -> u32 {
 		if on { self.accent } else { mix(self.canvas, self.text, 23) }
 	}
@@ -414,7 +434,7 @@ impl Palette {
 			sidebar_material: (sidebar << 8) | 0x84,
 			surface_raised_material: (raised << 8) | 0x46,
 			composer_material: (raised << 8) | 0x88,
-			message_material: (message << 8) | 0xff,
+			message_material: message_material(message),
 			surface_overlay_material: (raised << 8) | 0xd8,
 			surface_hover: raised,
 			selection_fill: (accent << 8) | 0x1c,

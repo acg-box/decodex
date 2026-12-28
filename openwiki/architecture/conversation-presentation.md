@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T15:06:14.511Z
+    at: 2026-12-28T15:09:48.309Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -109,8 +109,12 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/provider_recovery.rs
   - id: openwiki-source-787f8ad27b8519fbed2bd039
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
+  - id: openwiki-source-991553c8d747a54ecf5a9376
+    resource: repo://crates/decodex-core/src/work.rs
   - id: openwiki-source-8b27f0ff96b57583d8d59731
     resource: repo://crates/decodex-protocol/src/agent_timeline.rs
+  - id: openwiki-source-f73a01ae43d41991f32d2165
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs
   - id: openwiki-source-720a745d503e0e60ebcad0c5
     resource: repo://crates/decodex-runtime/src/agent_detail.rs
   - id: openwiki-source-c3df87a54ef9d43795de5124
@@ -143,6 +147,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/timeline/metrics.rs
   - id: openwiki-source-d579f242643c5637afa274fa
     resource: repo://crates/decodex-runtime/src/agent/work_manage.md
+  - id: openwiki-source-b9f76645f95a6118b377881e
+    resource: repo://crates/decodex-runtime/src/agent/work/layerfs/writer.rs
   - id: openwiki-source-a6440a3d3a3c3121fd4c553f
     resource: repo://database/src/agent_output.rs
   - id: openwiki-source-82bb214209944301d2efacfb
@@ -153,7 +159,7 @@ sources:
     resource: repo://database/src/works/chat.rs
   - id: openwiki-source-437220c9467face2bf9227d4
     resource: repo://database/src/works/tests/reply.rs
-generated: { by: "codex", at: "2026-12-28T15:06:14.511Z" }
+generated: { by: "codex", at: "2026-12-28T15:09:48.309Z" }
 ---
 
 # Conversation presentation and motion
@@ -172,7 +178,7 @@ A user assignment appears as **Task queued** while it waits for a conversation. 
 
 Read a short visitor guide directly in the conversation. Expand [Files](../../apps/decodex-client/src/work/delivery.rs) under the answer to check the saved text. One file uses its name. A file with the same relative path and digest as a contribution shows the original author. Changed inputs remain under **Originals**. This lets an editor compare several contributions without opening a window for each one.
 
-The service [links each file version](../../database/src/works/chat.rs) to the original thread and turn. A late writer cannot move it to a later answer. If the reply stops after files are ready, the interrupted turn still shows those files. Opening a file does not confirm it. The conversation keeps the files open when a confirmation arrives. A check mark identifies the confirmed version for the current requirements. Ask for a change or confirm a specific version in the conversation. The [review rules](../decisions/project-agent-work.md) still apply.
+The service [links each file version](../../database/src/works/chat.rs) to the original thread and turn. A late writer cannot move it to a later answer. If the reply stops after files are ready, the interrupted turn still shows those files. Opening a file does not confirm it. The conversation keeps the files open when a confirmation arrives. After a revision, an earlier reply can still show a complete file group if all its results match the saved records. Keep those groups separate from the files available for the current decision. A check mark identifies the confirmed version for the current requirements. Ask for a change or confirm a specific version in the conversation. The [review rules](../decisions/project-agent-work.md) still apply.
 
 ## Progressive disclosure
 
