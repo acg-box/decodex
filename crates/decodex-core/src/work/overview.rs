@@ -68,6 +68,9 @@ pub enum WorkNoticeKind {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkNotice {
+	/// Owner chat for a pending question. No question text enters the snapshot.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub question_owner: Option<String>,
 	/// Which record owns the action.
 	pub kind: WorkNoticeKind,
 	/// Plan ID for a proposal, Work ID for all other kinds.
@@ -89,6 +92,11 @@ impl WorkStatus {
 				n.sequence > 0
 					&& !n.target.is_empty()
 					&& n.target.len() <= 512
+					&& n.question_owner.as_ref().is_none_or(|owner| {
+						n.kind == WorkNoticeKind::Decision
+							&& !owner.is_empty()
+							&& owner.len() <= 512
+					})
 					&& n.input_version.len() <= 80
 					&& (n.kind == WorkNoticeKind::Input || n.input_version.is_empty())
 					&& (!matches!(n.kind, WorkNoticeKind::Plan | WorkNoticeKind::Delivery)

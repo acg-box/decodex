@@ -20,6 +20,14 @@ pub(crate) fn assigned_goal<'a>(
 					work,
 					value["requirementsId"].as_str()?,
 				))
+				.ok()?
+			&& event.source_event_id
+				!= serde_json::to_string(&(
+					"work_assigned",
+					work,
+					value["requirementsId"].as_str()?,
+					value["decision"]["id"].as_str()?,
+				))
 				.ok()?)
 	{
 		return None;

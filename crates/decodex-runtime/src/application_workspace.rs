@@ -153,6 +153,11 @@ fn offline(action: &AgentActionDto) -> AgentHostError {
 		} =>
 			"Work was not saved or started. Check Accounts and Components in Settings, then try again.",
 		AgentActionDto::ManageWork {
+			command: decodex_core::work::WorkCommand::Start { reply: Some(_), .. },
+			..
+		} =>
+			"Your answer was not saved or sent. Check Accounts and Components in Settings, or save the answer only.",
+		AgentActionDto::ManageWork {
 			command: decodex_core::work::WorkCommand::Start { .. },
 			..
 		} =>

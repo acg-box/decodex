@@ -14,7 +14,10 @@ const CURRENT_WORK_EVENT: &str = r#"
         THEN CASE WHEN json_valid(e.payload) THEN EXISTS (
             SELECT 1 FROM works w WHERE w.id=json_extract(e.payload,'$.workId')
             AND w.requirements_id=json_extract(e.payload,'$.requirementsId')
-            AND e.source_event_id IN (json_array('work_assigned',w.id),json_array('work_assigned',w.id,w.requirements_id))
+            AND (e.source_event_id IN (json_array('work_assigned',w.id),json_array('work_assigned',w.id,w.requirements_id))
+                OR EXISTS (SELECT 1 FROM work_decisions d WHERE d.id=json_extract(e.payload,'$.decision.id')
+                    AND d.work_id=w.id AND d.requirements_id=w.requirements_id AND d.answer=json_extract(e.payload,'$.decision.answer')
+                    AND e.source_event_id=json_array('work_assigned',w.id,w.requirements_id,d.id)))
             AND w.owner_agent_id=e.work_item_id AND w.state='open' AND w.user_hold=0
             AND NOT EXISTS(SELECT 1 FROM active_work_inputs i WHERE i.work_id=w.id AND i.status IN('review','waiting'))
         ) ELSE 0 END

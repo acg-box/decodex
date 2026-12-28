@@ -627,7 +627,8 @@ impl SqliteStore {
 				 FROM deliveries d JOIN works w
 				   ON w.id=CASE WHEN json_valid(d.payload) THEN json_extract(d.payload,'$.workId') END
 				 WHERE d.work_item_id=w.owner_agent_id AND d.work_item_id=?1
-				   AND d.source_event_id IN (json_array('work_assigned',w.id),json_array('work_assigned',w.id,json_extract(d.payload,'$.requirementsId')))
+				   AND (d.source_event_id IN (json_array('work_assigned',w.id),json_array('work_assigned',w.id,json_extract(d.payload,'$.requirementsId')))
+				        OR (json_type(d.payload,'$.decision.id')='text' AND d.source_event_id=json_array('work_assigned',w.id,json_extract(d.payload,'$.requirementsId'),json_extract(d.payload,'$.decision.id'))))
 				 ORDER BY d.id"
 				))
 				.map_err(error::sqlite_error)?

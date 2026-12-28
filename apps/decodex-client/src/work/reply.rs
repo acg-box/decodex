@@ -1,8 +1,11 @@
-//! A task decision is an explicit local reply. It never becomes chat input.
+//! A task answer stays separate from the chat draft. Only explicit continuation queues work.
 use crate::{Client, Section};
 use decodex_protocol::{
 	ClientProfile, EntityId,
-	work::{Work, WorkCommand, WorkDecision, WorkNotice, WorkNoticeKind, WorkPortfolio, WorkState},
+	work::{
+		DecisionReply, Work, WorkCommand, WorkDecision, WorkNotice, WorkNoticeKind, WorkPortfolio,
+		WorkState,
+	},
 };
 use nsh_core::prelude::{
 	ParentElement, Signal, Stored, Styled, View, batch, computed, dynamic, resource, stored, view,
@@ -78,11 +81,41 @@ pub(crate) fn close(client: Client) {
 	client.composer.focus();
 }
 
+// Keep the regular editor mounted. A task may need a decision while its chat
+// is doing unrelated work. Native requests keep the composer to themselves.
+pub(crate) fn prompt(client: Client) -> impl nsh_core::prelude::IntoElement {
+	let pending = computed(move || {
+		let owner = client.selected.get()?;
+		if crate::composer::voice::active(client) {
+			return None;
+		}
+		client.snapshot.with(|s| {
+			let s = s.as_ref()?;
+			if s.connection_initializing {
+				return None;
+			}
+			s.work_status
+				.notices
+				.iter()
+				.find(|n| {
+					n.kind == WorkNoticeKind::Decision
+						&& n.question_owner.as_deref() == Some(owner.as_str())
+				})
+				.map(|n| n.target.clone())
+		})
+	});
+	dynamic(move || {
+		let id = pending.get()?;
+		Some(super::action("Answer task question", move || open(client, &id)))
+	})
+}
+
 struct Binding {
 	owner: EntityId,
 	work: String,
 	revision: String,
 	answer_to: Option<String>,
+	can_continue: bool,
 	request: String,
 	target: Option<Target>,
 }
@@ -102,12 +135,14 @@ impl Field {
 		work: &Work,
 		answer_to: Option<String>,
 		target: Option<Target>,
+		continue_after: Option<&str>,
 	) -> Option<Self> {
 		let draft = Draft::new(&work.id, &work.requirements.id, Form::Decision(answer_to.clone()));
 		let binding = stored(Binding {
 			owner: EntityId::new(&work.owner_agent_id).ok()?,
 			work: work.id.clone(),
 			revision: work.requirements.id.clone(),
+			can_continue: answer_to.is_some() && answer_to.as_deref() == continue_after,
 			answer_to,
 			request: crate::request_id(),
 			target,
@@ -127,11 +162,46 @@ impl Field {
 	}
 
 	pub(crate) fn submit(self) {
+		self.send(false);
+	}
+
+	pub(crate) fn continuation(self) -> Option<View> {
+		let recipient = self.binding.with(|b| {
+			if !b.can_continue {
+				return None;
+			}
+			self.client.snapshot.with_untracked(|s| {
+				let s = s.as_ref()?;
+				let id = b.owner.as_str();
+				(s.agents.iter().any(|a| a.id == id)
+					|| s.work_items.iter().any(|item| item.id == id))
+				.then(|| super::owner_label(s, id))
+			})
+		})?;
+		Some(
+			super::actions()
+				.justify_end()
+				.child(note(format!("To {recipient} (uses quota)")).min_w_0().flex_1())
+				.child(
+					super::action("Save only", move || self.submit())
+						.disabled(move || self.blocked()),
+				)
+				.child(
+					super::primary("Send and continue", move || self.send(true))
+						.disabled(move || self.blocked()),
+				),
+		)
+	}
+
+	fn send(self, resume: bool) {
 		let client = self.client;
 		if self.blocked() || client.composer.is_composing() {
 			return;
 		}
 		self.binding.with(|binding| {
+			if resume && !binding.can_continue {
+				return;
+			}
 			let target = binding.target.clone();
 			if let Some(active) = &target
 				&& (!active.current(client)
@@ -146,6 +216,11 @@ impl Field {
 			let work_id = binding.work.clone();
 			let expected_requirements = binding.revision.clone();
 			let command = match &binding.answer_to {
+				Some(id) if resume => WorkCommand::Start {
+					work_id,
+					expected_requirements,
+					reply: Some(DecisionReply { id: id.clone(), answer: text }),
+				},
 				Some(id) => WorkCommand::AnswerDecision {
 					id: id.clone(),
 					work_id,
@@ -159,7 +234,16 @@ impl Field {
 					question: text,
 				},
 			};
+			let confirm = client.chat_confirmation();
+			let answered = binding.answer_to.is_some();
 			self.draft.submit_then(client, &binding.owner, command, move || {
+				if answered {
+					confirm(if resume {
+						"Answer saved. Task queued."
+					} else {
+						"Answer saved. No new run requested."
+					});
+				}
 				if target.is_some() && client.task_reply.get_untracked() == target {
 					close(client);
 				}
@@ -219,9 +303,13 @@ pub(crate) fn panel(client: Client, target: Target) -> View {
 		let Some(data) = detail.get() else { return status("Opening question…") };
 		let id = &target.notice.target;
 		if let Some((work, question)) = question(&data, id)
-			&& let Some(field) =
-				Field::new(client, work, Some(question.id.clone()), Some(target.clone()))
-		{
+			&& let Some(field) = Field::new(
+				client,
+				work,
+				Some(question.id.clone()),
+				Some(target.clone()),
+				data.continue_after.as_deref(),
+			) {
 			return crate::composer::task_reply(client, &work.title, &question.question, field);
 		}
 		let id = id.clone();
@@ -307,6 +395,7 @@ mod tests {
 					kind: WorkNoticeKind::Decision,
 					target: "visit".into(),
 					sequence: 1,
+					question_owner: None,
 					input_version: String::new(),
 				},
 			};

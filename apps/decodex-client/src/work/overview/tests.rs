@@ -173,6 +173,7 @@ fn pending_actions_follow_the_project_even_when_a_different_conversation_is_sele
 				kind,
 				target: format!("{kind:?}"),
 				sequence: 1,
+				question_owner: None,
 				input_version: String::new(),
 			});
 		}

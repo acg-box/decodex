@@ -7393,6 +7393,7 @@ mod tests {
 			kind: WorkNoticeKind::Decision,
 			target: "venue".into(),
 			sequence: 1,
+			question_owner: None,
 			input_version: String::new(),
 		});
 		snapshot.pending_questions.insert(

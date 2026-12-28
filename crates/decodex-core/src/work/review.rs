@@ -91,3 +91,13 @@ pub struct WorkReuse {
 	/// Why this Result still applies.
 	pub assessment: String,
 }
+
+/// The user's answer to a specific question when starting or resuming the task.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionReply {
+	/// Exact pending question.
+	pub id: String,
+	/// Answer for the current requirements.
+	pub answer: String,
+}

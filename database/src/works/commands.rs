@@ -5,8 +5,8 @@ use crate::{
 	works::{self, collaboration},
 };
 use decodex_core::work::{
-	Material, NativeContribution, Work, WorkAssessment, WorkCommand, WorkRequirements, WorkResult,
-	WorkState,
+	DecisionReply, Material, NativeContribution, Work, WorkAssessment, WorkCommand, WorkNext,
+	WorkRequirements, WorkResult, WorkState,
 };
 
 pub(super) fn apply(
@@ -79,7 +79,7 @@ pub(super) fn apply(
 			create(c, actor, &work, true)?;
 			queue(c, &work)
 		},
-		WorkCommand::Start { work_id, expected_requirements } => {
+		WorkCommand::Start { work_id, expected_requirements, reply } => {
 			if !user {
 				return Err(works::invalid("assigning Work requires a user decision"));
 			}
@@ -89,19 +89,17 @@ pub(super) fn apply(
 			if let Some(id) = w.requirements.method_decision() {
 				works::methods::check(c, actor, w.project_id.as_deref(), id)?;
 			}
-			// Reuse the exact readiness decision shown in Work, in the write transaction.
-			let page = works::overview::page(
-				c,
-				&Default::default(),
-				works::overview::Viewer::User,
-				Some(&work_id),
-			)?;
-			if !page.works.first().is_some_and(|card| {
-				card.plan.is_none() && card.next == decodex_core::work::WorkNext::Ready
-			}) {
+			if let Some(ref r) = reply {
+				works::review::answer(c, &w, &r.id, &r.answer, user)?;
+			}
+			// The preview is advisory. If any gate changed, roll back the answer too.
+			let next = startable(c, &w.id, None)?;
+			if next != Some(WorkNext::Ready)
+				&& !(reply.is_some() && next == Some(WorkNext::Assigned))
+			{
 				return Err(works::conflict());
 			}
-			queue(c, &w)
+			enqueue(c, &w, reply.as_ref(), next == Some(WorkNext::Assigned))
 		},
 		WorkCommand::Revise { work_id, expected_requirements, requirements: r } =>
 			revise(c, actor, work_id, expected_requirements, r, user),
@@ -174,18 +172,73 @@ fn bind_subagent(
 	Ok(())
 }
 
+/// Only an explicit reply may resume a previously delivered assignment.
+/// Never stack another turn on a pending dispatch.
+pub(super) fn startable(
+	c: &Connection,
+	work: &str,
+	preview_answer: Option<&str>,
+) -> Result<Option<WorkNext>, StoreError> {
+	use works::overview::Viewer;
+	let viewer = preview_answer.map_or(Viewer::User, Viewer::AfterAnswer);
+	let page = works::overview::page(c, &Default::default(), viewer, Some(work))?;
+	let Some(card) = page.works.first().filter(|card| card.plan.is_none()) else { return Ok(None) };
+	if card.next == WorkNext::Assigned {
+		let pending: bool = c
+			.query_row(
+				"SELECT EXISTS(SELECT 1 FROM agent_inbox_events e
+			 WHERE e.work_item_id=?1 AND e.event_kind='followup_due'
+			 AND e.disposition IS NULL AND e.delivered_turn_id IS NULL
+			 AND instr(e.source_event_id,'[\"work_assigned\",')=1
+			 AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.workId')=?2
+			 AND json_extract(e.payload,'$.requirementsId')=?3 END)",
+				rusqlite::params![card.owner_agent_id, work, card.requirements_id],
+				|row| row.get(0),
+			)
+			.map_err(error::sqlite_error)?;
+		if pending {
+			return Ok(None);
+		}
+	}
+	Ok(matches!(card.next, WorkNext::Ready | WorkNext::Assigned).then_some(card.next))
+}
+
 pub(super) fn queue(c: &Transaction<'_>, work: &Work) -> Result<(), StoreError> {
+	enqueue(c, work, None, false)
+}
+
+fn enqueue(
+	c: &Transaction<'_>,
+	work: &Work,
+	reply: Option<&DecisionReply>,
+	resume: bool,
+) -> Result<(), StoreError> {
+	let source = match reply.filter(|_| resume) {
+		Some(reply) =>
+			serde_json::json!(["work_assigned", work.id, work.requirements.id, reply.id]),
+		None => serde_json::json!(["work_assigned", work.id, work.requirements.id]),
+	};
+	let mut payload = serde_json::json!({
+		"workId": work.id, "requirementsId": work.requirements.id,
+		"instruction": work.requirements.goal, "criteria": work.requirements.criteria,
+		"source": work.requirements.source,
+	});
+	if let Some(reply) = reply {
+		let question: String = c
+			.query_row(
+				"SELECT question FROM work_decisions WHERE id=?1 AND work_id=?2 AND requirements_id=?3",
+				rusqlite::params![reply.id, work.id, work.requirements.id],
+				|row| row.get(0),
+			)
+			.map_err(error::sqlite_error)?;
+		payload["decision"] =
+			serde_json::json!({"id":reply.id,"question":question,"answer":reply.answer});
+	}
 	let event = EnqueueAgentEvent {
-		source_event_id: serde_json::json!(["work_assigned", work.id, work.requirements.id])
-			.to_string(),
+		source_event_id: source.to_string(),
 		work_item_id: work.owner_agent_id.clone(),
 		event_kind: "followup_due".into(),
-		payload: serde_json::json!({
-			"workId": work.id, "requirementsId": work.requirements.id,
-			"instruction": work.requirements.goal, "criteria": work.requirements.criteria,
-			"source": work.requirements.source,
-		})
-		.to_string(),
+		payload: payload.to_string(),
 	};
 
 	agent::insert_event(c, event, false)?;
