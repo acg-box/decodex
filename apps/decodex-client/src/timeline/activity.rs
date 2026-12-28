@@ -85,6 +85,28 @@ fn activity(
 		})
 }
 
+// A running tool has no native timeline position until Codex saves the item.
+// The pinned status line must also consult the observed call for this turn.
+pub(super) fn assignment(page: &AgentTimelinePage, thread: &str, turn: &str) -> Option<String> {
+	if page.turn_source(turn) != Some(thread)
+		|| page.terminal_turns.contains_key(turn)
+		|| page.safety_buffering_turn_id.as_deref() == Some(turn)
+	{
+		return None;
+	}
+	let native = page.entries.iter().rev().filter_map(|entry| match &entry.content {
+		Content::Item { turn_id, activity: Some(a), .. } if turn_id == turn => Some(a),
+		_ => None,
+	});
+	native.chain(page.observed_activities.iter().rev()).find_map(|a| {
+		(a.turn_id == turn
+			&& a.kind == "mcpToolCall"
+			&& a.detail == "decodex/work_manage"
+			&& a.status == "running")
+			.then(|| a.mcp_progress.clone().unwrap_or_else(|| a.label.clone()))
+	})
+}
+
 pub(super) fn status(
 	client: Client,
 	saved: Memo<Rc<Saved>>,

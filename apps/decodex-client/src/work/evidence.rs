@@ -172,7 +172,7 @@ fn task(
 	if let Some(editor) = editor {
 		return page.child(group().child(editor));
 	}
-	page = page.children(draft_flow(client, portfolio));
+	page = page.children(draft_flow(client, portfolio, false));
 	if let Some(delivery) = delivered {
 		page = page.child(delivery_summary(client, work, portfolio, delivery));
 	} else {
@@ -520,7 +520,7 @@ fn contributor(client: Client, id: &str) -> String {
 }
 
 // Summarize each version once. Only stored branch links establish a merge.
-pub(super) fn draft_flow(client: Client, p: &WorkPortfolio) -> Option<View> {
+pub(super) fn draft_flow(client: Client, p: &WorkPortfolio, inspector: bool) -> Option<View> {
 	let work = p.works.first()?;
 	let accepted = work.assessment.as_ref().filter(|a| {
 		work.state == WorkState::Completed && a.requirements_id == work.requirements.id
@@ -585,7 +585,9 @@ pub(super) fn draft_flow(client: Client, p: &WorkPortfolio) -> Option<View> {
 				.child(line)
 				.child(note(format!("From {names}")).selectable(true));
 		}
-		if !d.result_ids.is_empty() && (accepted.is_none() || state == "Merged") {
+		if !d.result_ids.is_empty()
+			&& (accepted.is_none() || state == "Merged" || (inspector && selected > 0))
+		{
 			let documents = d
 				.result_ids
 				.iter()

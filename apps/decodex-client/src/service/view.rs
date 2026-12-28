@@ -67,6 +67,7 @@ impl Source {
 			})
 			// Work assignments and reply links can change the visible page without a new turn.
 			|| before.work_status.revision != after.work_status.revision
+            || before.work_status.draft_revision != after.work_status.draft_revision
 			|| before.work_status.latest_reply_link != after.work_status.latest_reply_link
 	}
 }
