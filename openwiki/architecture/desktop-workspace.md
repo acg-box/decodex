@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:01:28.766Z
+    at: 2026-12-28T06:49:11.947Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -133,6 +133,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/overview/plans.rs
   - id: openwiki-source-8a460625c5629bcdcf173026
     resource: repo://apps/decodex-client/src/work/overview/tasks.rs
+  - id: openwiki-source-6de6a0e6f206034e40aaa90f
+    resource: repo://apps/decodex-client/src/work/overview/tests.rs
   - id: openwiki-source-856cc38e5af1c91d769074b2
     resource: repo://apps/decodex-client/src/work/projects.rs
   - id: openwiki-source-69ba46c538946493545e3d8e
@@ -189,7 +191,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-generated: { by: "codex", at: "2026-12-28T06:01:28.766Z" }
+generated: { by: "codex", at: "2026-12-28T06:49:11.947Z" }
 ---
 
 # Desktop workspace and native glass
@@ -202,7 +204,7 @@ Use Assistant for personal work. Search, Assistant, Automations and Work stay ab
 
 Press Command-B to open the right sidebar. In a chat, **Overview** shows work that needs your attention, agent activity, cited files and a **Chat outline** when available. Select a file to inspect its actions. The reader opens the file only when you request it. Select an outline entry to jump to that exchange. The highlighted question determines which reply you can quote or save. The arrows change the outline page without moving the conversation.
 
-In Work, use **List** to find decisions, active chats and blocked tasks across projects. Select a task to inspect it in the open sidebar. If the sidebar is closed, the same action opens the full record. Use **Full details** to move from a preview to the record. **Overview** keeps recent results available while you scan the list. It does not repeat the queue. If only one comparison is due, its form opens directly. Select **Show original evidence** to check the earlier finding. Use the back control to retrace related goals.
+Open Work to find decisions, active chats and blocked tasks across projects. Use the **Work** title menu to switch between **List** and **Map**. Select a task to inspect it in the open sidebar. If the sidebar is closed, the same action opens the full record. Use **Full details** to move from a preview to the record. **Overview** keeps recent results available while you scan the list. It does not repeat the queue. If only one comparison is due, its form opens directly. Select **Show original evidence** to check the earlier finding. Use the back control to retrace related goals.
 
 The Assistant view covers the local user's work. In a project, the overview follows the project. A child conversation uses its recorded manager or parent to find the scope. Other chats use their owner. In Work, the project filter sets the scope. Switching scope clears the selection and returns to the first page. A global view for the user does not grant the Assistant access to more evidence.
 
@@ -210,7 +212,7 @@ The Assistant view covers the local user's work. In a project, the overview foll
 
 **Needs you** lists the next action for each conversation, Work decisions, input checks and due reviews. A blocking request takes priority over an optional question in the same chat. Select **Review permission** or **Answer** to open the original conversation. The request control there submits the response. Select **Review plan** to read the exact proposal before you save or start it.
 
-The global pending count stops at **99+**. If the current scope omits decisions, use **All pending** to reach that view. The bell also offers **View all pending items**. It opens the sidebar in a global chat or takes you to **Work → List** with the project filter cleared.
+The global pending count stops at **99+**. If the current scope omits decisions, use **All pending** to reach that view. The bell also offers **View all pending items**. In a chat, it opens the sidebar. In Work, it opens the list across all projects and clears the current search and status filter. This does not change your saved filter.
 
 **Completed** in the sidebar shows up to three accepted results from the current page. Use **Show all** for the rest. Select a result to inspect its evidence and limits. **Awaiting assessment**, **Waiting** and **Agent activity** stay separate. A completed turn alone cannot add a delivery.
 
@@ -224,7 +226,7 @@ Select the slashed bell to turn **Quiet mode** on or off. You can also use **Set
 
 Press Command-J for **Agents**. The Dock shows animated agents, even when you have saved goals. Select one to inspect it without changing your chat. Select a native agent in the task list above the composer to open its graph at 100% zoom. This centers the agent once. Subsequent pans and zooms stay under your control. Double-click a conversation node or choose **Open conversation** to switch chats. A task without tabs shows its agent number and name in the conversation header when the number is available. Drag an actor to move it. Drag empty space to pan.
 
-Open **Work → Map** or **View work map** in the sidebar to see required inputs, parallel tasks and independent goals. This map uses vertical space in narrow windows. References appear in the details and cannot block the next task. Select a goal to inspect it in the sidebar. The **List** and **Map** views share the same toolbar width. A search opens the list. Press Escape in the search field to return to the previous view.
+Open **Work → Map** or **View work map** in the sidebar to see required inputs, parallel tasks and independent goals. This map uses vertical space in narrow windows. References appear in the details and cannot block the next task. Select a goal to inspect it in the sidebar. The toolbar keeps its width when you switch views. Search opens the list. Press Escape in the search field to return to the previous view. Returning to the same page keeps the expanded groups in both views. The list also keeps your reading position. Changing projects resets the list. On the map across projects, a card can show the project name when space permits. The acceptance date has priority.
 
 The Work map and the right sidebar share a scoped page. Use **Project work** to open the current project or **All work** for the full list. A saved plan opens on its own map. A saved plan has no assignments until the user starts it. **Assigned** means that Decodex recorded an assignment. Check **Agent activity** for execution status. A required input or pause can still delay dispatch.
 
@@ -268,7 +270,7 @@ At a width of 854 points, open the Dock and Overview in a chat. Keep the graph, 
 
 Center the reading column and composer on the window. Clamp them to the available pane with 16-point side insets. The maximum content width is 880 points. In a 1280-point window with 240-point navigation and no inspector, the column starts at 272. With a compact rail it starts at 200. The Dock must leave room for the measured input and pending requests.
 
-Work and the command palette use the same service query. Command-K groups mixed results by destination. A search can locate an outcome beyond the current page. Select an outcome to load its evidence. In Work, choose **New work** (+), type a request, choose an owner and select **Start**. Use **Task options…** to set criteria or save a draft. If no owner is available, **Draft plan in chat…** opens an editable request. This action does not send a message or start a task. **New Work…** opens the same options from the command palette. To reuse an answer, select its question in **Chat outline**. For a completed reply with an eligible owner, **Save as Work…** opens a draft for review. For a regular chat, **Quote reply** adds the reply to the current draft. Command-K offers the same action for the current question. From a goal, use **Add dependency…** for a prerequisite or a reference. See [Review and reuse Work](../workflows/work-review-and-reuse.md).
+Work and the command palette use the same service query. Command-K groups mixed results by destination. A search can locate an outcome beyond the current page. Select an outcome to load its evidence. In Work, choose **New work** (+), type a request, choose an owner and select **Start**. Use **Task options…** to set criteria or save a draft. If no owner is available, **Draft plan in chat…** opens an editable request. This action does not send a message or start a task. **New Work…** opens the same options from the command palette. To reuse an answer, select its question in **Chat outline**. For a completed reply with an eligible owner, **Save as Work…** opens a draft for review. For a regular chat, **Quote reply** adds the reply to the current draft. Command-K offers the same action for the current question. In a task, open **Task actions** (…) and select **Add dependency…** to choose a prerequisite or a reference. See [Review and reuse Work](../workflows/work-review-and-reuse.md).
 
 Use NSH file dialogs for a single file or folder and for transcript export. A message can include both files and folders in one selection. The composer presents an AppKit open panel on the NSH window for this case. Cancel preserves the draft. When the same draft is still active, the composer requests keyboard focus again after either selection or cancellation. Verify [attachment layout](design-language.md#composer-edges) before and after resizing.
 

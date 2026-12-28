@@ -4,13 +4,14 @@ use decodex_protocol::{
 	work::{WorkCard, WorkFilter, WorkNext, WorkPage, WorkQuery, WorkScope, WorkState},
 };
 use nsh_core::prelude::{
-	ComponentBuilder, FluentBuilder, FontWeight, IntoElement, Memo, ParentElement, Resource,
-	Signal, Styled, View, computed, dynamic, effect, global, px, resource, rgb, rgba, signal, view,
+	ComponentBuilder, FluentBuilder, FontWeight, IntoElement, Memo, ParentElement, Points,
+	Resource, Signal, Stored, Styled, View, computed, dynamic, effect, global, px, resource, rgb,
+	rgba, signal, stored, view,
 };
 
 use super::{
 	accent, action, actions, assistant_summary, body, control, heading, icon, muted, note,
-	overview, owner_label, rows, source,
+	overview, owner_label, source,
 };
 use crate::Client;
 
@@ -36,21 +37,115 @@ pub(crate) fn work_pages(
 	)
 }
 
+/// Keep navigation state with the portfolio. Opening a detail, the map or a
+/// search must not collapse the sections the reader just opened.
+#[derive(Clone, Copy)]
+pub(super) struct Location {
+	cursors: Signal<Vec<String>>,
+	history: [Signal<bool>; 2],
+	offset: Signal<Points>,
+	before_search: Stored<Option<(Vec<String>, Points)>>,
+}
+
+impl Location {
+	pub(super) fn new(client: Client, filter: Memo<WorkQuery>) -> Self {
+		let location = Self {
+			cursors: signal(Vec::new()),
+			history: [signal(false), signal(false)],
+			offset: signal(px(0.)),
+			before_search: stored(None),
+		};
+		let session = source(client);
+		let project = computed(move || filter.with(|f| f.project_id.clone()));
+		let status = computed(move || filter.with(|f| f.filter));
+		let search = computed(move || filter.with(|f| f.search.clone()));
+		let revision = computed(move || super::version(client));
+		effect(move || {
+			session.get();
+			project.get();
+			for open in location.history {
+				open.set(false);
+			}
+		});
+		effect(move || {
+			session.get();
+			project.get();
+			status.get();
+			location.first();
+		});
+		effect(move || {
+			if search.get().is_empty() {
+				if let Some((cursors, offset)) = location.before_search.replace(None) {
+					location.cursors.set(cursors);
+					location.offset.set(offset);
+				}
+			} else {
+				location.before_search.with(|saved| {
+					saved.get_or_insert_with(|| {
+						(location.cursors.get_untracked(), location.offset.get_untracked())
+					});
+				});
+				location.cursors.set(Vec::new());
+				location.offset.set(px(0.));
+			}
+		});
+		effect(move || {
+			revision.get();
+			location.before_search.replace(None);
+			if location.cursors.with_untracked(|v| !v.is_empty()) {
+				location.first();
+			}
+		});
+		location
+	}
+
+	pub(super) fn first(self) {
+		self.before_search.replace(None);
+		self.cursors.set(Vec::new());
+		self.offset.set(px(0.));
+	}
+}
+
+#[test]
+fn reading_a_task_or_searching_keeps_history_open_for_the_same_project() {
+	crate::client::tests::run(|client| {
+		let query = signal(WorkQuery::default());
+		let place = Location::new(client, computed(move || query.get()));
+		place.history[0].set(true);
+		place.offset.set(px(312.));
+		place.cursors.set(vec!["page two".to_owned()]);
+		client.work_detail.set(Some("venue".into()));
+		client.work_detail.set(None);
+		assert!(place.history[0].get());
+		assert_eq!(place.offset.get(), px(312.));
+		assert_eq!(place.cursors.with(Vec::len), 1);
+		query.update(|q| q.search = "venue".to_owned());
+		assert!(place.history[0].get());
+		assert!(place.cursors.with(Vec::is_empty));
+		assert_eq!(place.offset.get(), px(0.));
+		query.update(|q| q.search.push_str(" capacity"));
+		query.update(|q| q.search.clear());
+		assert!(place.history[0].get());
+		assert_eq!(place.offset.get(), px(312.));
+		assert_eq!(place.cursors.with(Vec::len), 1);
+		query.update(|q| q.search.push_str("venue"));
+		query.update(|q| q.project_id = Some("another project".into()));
+		query.update(|q| q.search.clear());
+		assert!(place.cursors.with(Vec::is_empty));
+		assert_eq!(place.offset.get(), px(0.));
+		assert!(!place.history[0].get());
+	});
+}
+
 pub(super) fn panel(
 	client: Client,
 	filter: Memo<WorkQuery>,
 	selected: Signal<Option<String>>,
+	location: Location,
 ) -> impl IntoElement {
-	let cursors = signal(Vec::<String>::new());
-	let history = [signal(false), signal(false)];
+	let Location { cursors, offset, .. } = location;
 	let session = source(client);
 	let revision = computed(move || super::version(client));
-	effect(move || {
-		revision.get();
-		filter.get();
-		session.get();
-		cursors.set(Vec::new());
-	});
 	// NSH retains the last page while reply previews refresh. Remount the reader
 	// whenever its authority, date, or query (including the cursor) changes.
 	let origin = computed(move || {
@@ -58,26 +153,39 @@ pub(super) fn panel(
 			WorkQuery { after: cursors.with(|stack| stack.last().cloned()), ..filter.get() };
 		Some((session.get()?, revision.get()?, query))
 	});
-	rows(dynamic(move || {
+	dynamic(move || {
 		let Some((_, _, query)) = origin.get() else {
 			return view().child(note("Connect to read Work."));
 		};
 		let request = query.clone();
 		let results = work_pages(client, move || Some(request.clone()));
-		view().child(dynamic(move || {
-			page_content(client, &query, selected, cursors, results, history)
+		// Restore the scroll offset only once the content can accommodate it.
+		let ready =
+			computed(move || results.with(|page| page.is_some()) || results.error().is_some());
+		view().flex_1().min_h_0().child(dynamic(move || {
+			if !ready.get() {
+				return view().child(note("Reading Work…"));
+			}
+			view().flex_1().min_h_0().child(
+				crate::motion::reading_scroll(offset).flex_1().min_h_0().child(
+					view().pb(px(16.)).child(dynamic({
+						let query = query.clone();
+						move || page_content(client, &query, selected, location, results)
+					})),
+				),
+			)
 		}))
-	}))
+	})
 }
 
 fn page_content(
 	client: Client,
 	query: &WorkQuery,
 	selected: Signal<Option<String>>,
-	cursors: Signal<Vec<String>>,
+	location: Location,
 	results: Resource<WorkPage, &'static str>,
-	history: [Signal<bool>; 2],
 ) -> View {
+	let Location { cursors, history, .. } = location;
 	let Some(snapshot) = client.snapshot.get() else {
 		return view().child(note("Connect to read Work."));
 	};
@@ -86,7 +194,7 @@ fn page_content(
 			if cursors.with_untracked(Vec::is_empty) {
 				results.refetch();
 			} else {
-				cursors.set(Vec::new());
+				location.first();
 			}
 		})
 		.disabled(move || results.loading());
@@ -103,6 +211,7 @@ fn page_content(
 					actions()
 						.when(back, |line| {
 							line.child(action("Previous page", move || {
+								location.offset.set(px(0.));
 								cursors.update(|items| {
 									items.pop();
 								})
@@ -110,6 +219,7 @@ fn page_content(
 						})
 						.when_some(more, |line, next| {
 							line.child(action("Next page", move || {
+								location.offset.set(px(0.));
 								cursors.update(|items| items.push(next.clone()))
 							}))
 						}),

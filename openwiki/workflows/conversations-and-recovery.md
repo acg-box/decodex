@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:01:28.766Z
+    at: 2026-12-28T06:41:27.124Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -265,7 +265,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-28T06:01:28.766Z" }
+generated: { by: "codex", at: "2026-12-28T06:41:27.124Z" }
 ---
 
 # Conversation input, history and recovery
@@ -290,7 +290,7 @@ Work Results and command receipts are separate from the conversation's latest re
 
 ### Find an Agent by assignment
 
-In the expanded sidebar, look below the conversation title for the current assignment. In Command-K, search by title, assignment or project. Matches of different types appear in separate groups. A link to an archived conversation opens that conversation by its ID. If it is unavailable, the reader explains the failure and keeps other chats closed. Combine a status with a topic to narrow the list. A match that depends on status includes it in the preview. Open the **Agents** Dock (Command-J) to inspect a participant. Press Command-B to open **Overview**. Select a waiting task to check its prerequisites and latest available reply.
+In the expanded sidebar, look below the conversation title for the current assignment. In Command-K, search by title, assignment or project. Matches of different types appear in separate groups. A link to an archived conversation previews only the matching ID. **Open read-only** keeps the chat archived. **Unarchive and open** restores it before opening it. If the linked chat is unavailable, other chats stay closed. Combine a status with a topic to narrow the list. A match that depends on status includes it in the preview. Open the **Agents** Dock (Command-J) to inspect a participant. Press Command-B to open **Overview**. Select a waiting task to check its prerequisites and latest available reply.
 
 To continue a discussion in the same chat, open **Chat outline** and select a question. Check the highlighted question. When **Quote reply** is available, use it to add the answer to the composer. You can edit the draft before you send it. To start a separate conversation, use [Ask in side chat](#ask-about-a-passage-in-a-side-chat).
 

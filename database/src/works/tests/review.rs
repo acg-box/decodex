@@ -98,6 +98,22 @@ async fn assistant_grants_are_revision_bound_header_only_and_never_injected_into
 			&& card.resume_condition.is_none()
 			&& card.result_id.is_none()
 	);
+	let search = |term: &str| WorkQuery { search: term.into(), ..Default::default() };
+	for term in ["additional campers", "FAMILY DETAILS", "personal contact"] {
+		let query = search(term);
+		let page = store.work_page(query.clone()).await.unwrap();
+		assert!(page.matches_query(&query));
+		assert_eq!(page.works.len(), 1);
+		assert_eq!(page.works[0].id, "venue");
+		let hit = page.works[0].search_excerpt.as_deref().unwrap();
+		assert!(hit.to_lowercase().contains(&term.to_lowercase()));
+		assert!(
+			store.agent_work_page("sage".into(), query.clone()).await.unwrap().works.is_empty()
+		);
+		assert!(
+			store.assistant_work_page("assistant".into(), query).await.unwrap().works.is_empty()
+		);
+	}
 	assert!(
 		store
 			.agent_work_page("assistant".into(), WorkQuery::default())
@@ -136,6 +152,9 @@ async fn assistant_grants_are_revision_bound_header_only_and_never_injected_into
 	.await;
 	assert!(page().await.unwrap().works.is_empty());
 	assert!(store.work_page(decisions()).await.unwrap().works.is_empty());
+	for term in ["additional campers", "family details", "personal contact"] {
+		assert!(store.work_page(search(term)).await.unwrap().works.is_empty());
+	}
 	assert!(store.apply_work_command("sage".into(), "stale".into(), answer(), true).await.is_err());
 	let current = store.work_portfolio(Some("venue".into())).await.unwrap();
 	assert!(current.overview_grants.is_empty());
@@ -187,6 +206,8 @@ async fn only_the_user_can_answer_and_the_answer_does_not_complete_or_dispatch()
 	assert_eq!(current.decisions.len(), 1);
 	assert_eq!(current.decisions[0].answer.as_deref(), Some("Include all 80 campers."));
 	assert!(store.work_page(decisions()).await.unwrap().works.is_empty());
+	let search = WorkQuery { search: "additional campers".into(), ..Default::default() };
+	assert!(store.work_page(search).await.unwrap().works.is_empty());
 	assert!(store.list_agent_wake_events("sage".into(), 100).await.unwrap().is_empty());
 	apply(&store, "sage", "finish", finish).await;
 }

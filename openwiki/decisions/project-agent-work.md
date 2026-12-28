@@ -5,7 +5,7 @@ description: "Accepted architecture, shared English vocabulary, minimum Work and
 tags: ["decodex", "architecture", "agents", "contracts", "guardian"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:01:28.766Z
+    at: 2026-12-28T06:41:27.124Z
 sources:
   - id: openwiki-source-9f74f8cc21d2fa33e52b5171
     resource: repo://apps/decodex-cli/src/agent/work.rs
@@ -125,6 +125,8 @@ sources:
     resource: repo://database/src/works/commands.rs
   - id: openwiki-source-5a9cb4f1cf7cbdd2507bd71c
     resource: repo://database/src/works/delivery.rs
+  - id: openwiki-source-a81d734fe9cb41496b391d70
+    resource: repo://database/src/works/feedback.rs
   - id: openwiki-source-0e690ee673d43111221d6483
     resource: repo://database/src/works/inputs.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
@@ -141,7 +143,7 @@ sources:
     resource: repo://database/src/works/tests/review.rs
   - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
     resource: repo://database/src/works/tests/wakes.rs
-generated: { by: "codex", at: "2026-12-28T06:01:28.766Z" }
+generated: { by: "codex", at: "2026-12-28T06:41:27.124Z" }
 ---
 
 # Project, Agent and Work contract
@@ -373,7 +375,7 @@ The Decodex MCP server advertises `work_read` and `work_manage` for Work. `work_
 
 Ordinary chat retains its native context. [Work tools](../architecture/chief-coordination.md#owners-and-flow) use MCP on the same thread after a restart. The selected Assistant can renew at a safe input boundary through a fresh native thread. Exact creation receipts and the existing thread-revision relationship preserve its identity and history. If a native effect is uncertain, read it back. Prior history alone grants no input authority.
 
-A Project association is business scope. A native conversation still has one actual execution directory, Project and permission boundary. Work association does not switch them. **Put on hold** blocks new assignments, watched checks and completion. Running tasks can still return Results. Use native controls for actions, Goals and children already running. **Release hold** preserves any separate blocker.
+A Project association is business scope. A native conversation still has one actual execution directory, Project and permission boundary. Work association does not switch them. In **Task actions**, **Put on hold** blocks new assignments, watched checks and completion. Running tasks can still return Results. Use native controls for actions, Goals and children already running. **Release hold** preserves any separate blocker.
 
 Use explicit setup in the full Work form to prepare an idle Assistant. Opening a request does not create an owner. **Start** and **Save and start** queue a new assignment. **Save Work** stores the goal without assigning it. An eligible assignment can establish the first native connection without a separate chat message. It keeps its original application authority. A scheduled check alone cannot take this path.
 
@@ -385,11 +387,11 @@ The owner can prepare an editable observation, correction or preference on an ac
 
 ### Find Work from a fresh session
 
-Use the Assistant for a conversation. Open Work to find outstanding decisions across chats, see what can unblock a task and check the evidence for a delivery. The local list and map use the acceptance time for the completed revision when available. They never substitute the chat time. In a conversation, press Command-B to act on a request under **Overview**. Open **Map** in **Work** to follow a required input to its consumer. References stay in the details. Only links with both endpoints on the page appear on the map. Inspect the selected goal if the map omits links. The Assistant still needs its own access to each header or item of evidence.
+Use the Assistant to discuss a goal or draft a plan. Open Work to see which tasks need you across chats, what blocks each task and what the last delivery contained. Open a question to answer it in place. To add a dependency or change the requirements, use **Task actions** (…) in the full record. Only one of these forms is active at a time. The local list and map use the acceptance time for the completed revision when available. They never substitute the chat time. In a conversation, press Command-B to act on a request under **Overview**. Choose **Map** from the **Work** title menu to follow a required input to its consumer. References stay in the details. Only links with both endpoints on the page appear on the map. Inspect the selected goal if the map omits links. The Assistant still needs its own access to each header or item of evidence.
 
 Use the **Agents** Dock (Command-J) to inspect the participants in a conversation or Project. It keeps the same purpose when Work exists.
 
-Search Work or use Command-K to find a title, current goal, completion criterion or result filename. The extended search is local to the user. Agent searches still match titles only. The search does not open files or inspect conversation text. In the CLI, use `decodex agent work --search venue --filter blocked`. Use `--id` for evidence or `--after` with the continuation from the previous page. The overview shows the owner, state and next step. For the local user it can also show the reason, resume condition and current Result reference. The list is separate from the ordinary chat snapshot. The client reloads it when the service session, Work revision or query changes.
+Search Work or use Command-K to find a title, current goal, completion criterion or result filename. You can also find the current question, blocker, condition to resume, delivery preview or pending feedback preview. For example, search for `stairs` to find a route whose pending question mentions stairs. The service checks these fields before pagination. Agent and Assistant queries still match titles only. Search does not open files or inspect conversation text. In the CLI, use `decodex agent work --search venue --filter blocked`. Use `--id` for evidence or `--after` with the continuation from the previous page. The overview shows the owner, state and next step. For the local user it can also show the reason, resume condition and current Result reference. The list is separate from the ordinary chat snapshot. The client reloads it when the service session, Work revision or query changes.
 
 The service selects Work visible to the caller, then applies project, title and status filters before the 100-row page limit. An Agent can inspect its own outcomes and current collaboration grants. A contributor cannot inspect an owner's private reason, unrelated Results or other instructions. The personal Assistant can also see the current headers the user explicitly shares. A new requirements revision ends the earlier share.
 

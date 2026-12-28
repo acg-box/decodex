@@ -308,15 +308,22 @@ mod tests {
 				p.show_bottom = true;
 				p.dock_expanded = true;
 			});
-			super::super::reveal_pending(true);
+			super::super::reveal_pending(true, 1200.);
 			select_surface(true);
 			let work = panels.get();
-			assert!(work.show_right && !work.show_bottom && !work.dock_expanded);
+			assert!(!work.show_right && !work.show_bottom && !work.dock_expanded);
 			select_surface(false);
 			let chat = panels.get();
 			assert!(!chat.show_right && chat.show_bottom && !chat.dock_expanded);
 			select_surface(true);
+			assert!(!panels.get().show_right);
+			panels.update(|p| p.show_right = true);
+			super::super::reveal_pending(true, 1200.);
 			assert!(panels.get().show_right);
+			super::super::reveal_pending(true, 460.);
+			assert!(!panels.get().show_right);
+			super::super::reveal_pending(false, 1200.);
+			assert!(panels.get().show_right && panels.get().show_bottom);
 		});
 	}
 

@@ -375,23 +375,35 @@ fn agent_name<'a>(snapshot: &'a AgentSnapshotDto, id: &'a str) -> &'a str {
 	snapshot.agents.iter().find(|agent| agent.id == id).map_or(id, |agent| &agent.name)
 }
 
+fn open_task_chat(client: Client, id: &str, title: Option<&str>) {
+	if !client
+		.snapshot
+		.with_untracked(|s| s.as_ref().is_some_and(|s| Client::chat_available(s, id)))
+	{
+		crate::sidebar::preview_archived(client, id.to_owned());
+	} else if let Some(title) = title {
+		client.discuss_work(id, title);
+	} else {
+		client.open(id.to_owned());
+	}
+}
+
 fn owner_action(client: Client, owner: String, title: Option<String>) -> impl IntoElement {
 	let id = owner.clone();
 	let available = computed(move || {
 		client.snapshot.with(|s| s.as_ref().is_some_and(|s| Client::chat_available(s, &id)))
 	});
-	dynamic(move || {
-		let id = owner.clone();
-		if !available.get() {
-			action("Find owner in Archived", move || {
-				crate::sidebar::preview_archived(client, id.clone())
-			})
-		} else if let Some(title) = title.clone() {
-			action("Continue in chat", move || client.discuss_work(&id, &title))
-		} else {
-			action("Open owner chat", move || client.open(id.clone()))
-		}
-	})
+	let continue_in_chat = title.is_some();
+	action(
+		move || {
+			if continue_in_chat && available.get() {
+				"Continue in chat"
+			} else {
+				"Open original chat"
+			}
+		},
+		move || open_task_chat(client, &owner, title.as_deref()),
+	)
 }
 
 fn owner_label(snapshot: &AgentSnapshotDto, id: &str) -> String {
@@ -479,9 +491,21 @@ fn portfolio(client: Client) -> View {
 	// authorized query, never a partial filter of the visible dependency graph.
 	let searching = signal(None::<SearchOrigin>);
 	let creating = signal(false);
+	let location = list::Location::new(client, filter);
 	let show_request = computed(move || creating.get());
 	effect(move || {
-		if overview::mapping() {
+		if overview::pending_requested() {
+			// The bell leads to all projects. Leave the saved filter preference alone.
+			batch(|| {
+				reviews.set(false);
+				creating.set(false);
+				searching.set(None);
+				query.set(String::new());
+				status.set("All statuses");
+				location.first();
+				overview::list_view();
+			});
+		} else if overview::mapping() {
 			query.set(String::new());
 			searching.set(None);
 		}
@@ -489,24 +513,20 @@ fn portfolio(client: Client) -> View {
 	let home = move || selected.get().is_none() && !reviews.get() && !overview::reviewing();
 	let board = when(home, move || {
 		let header = actions()
-			.gap(px(10.))
-			.child(
-				text("Work")
-					.text_size(px(18.))
-					.line_height(px(25.))
-					.font_weight(FontWeight::SEMIBOLD)
-					.text_color(|| rgb(ink())),
-			)
-			.child(project_menu(client, project_filter, "All projects"))
+			.child(work_menu(client, reviews))
+			.child(when(
+				move || {
+					project_filter.get().is_some() || creating.get() || searching.get().is_some()
+				},
+				move || project_menu(client, project_filter, "All projects"),
+			))
 			.child(view().flex_1())
-			.child(overview::selector())
 			.child(
 				view()
 					.flex_row()
 					.items_center()
 					.child(search_toggle(searching, query, creating))
-					.child(new_work_toggle(creating, searching, query))
-					.child(more(client, reviews)),
+					.child(new_work_toggle(creating, searching, query)),
 			);
 		view()
 			.gap(px(12.))
@@ -536,7 +556,7 @@ fn portfolio(client: Client) -> View {
 							move || searching.get().is_none() && status.get() != "All statuses",
 							move || actions().child(status_menu(status)),
 						))
-						.child(list::panel(client, filter, selected))
+						.child(list::panel(client, filter, selected, location))
 				},
 			))
 	});
@@ -653,11 +673,14 @@ fn work_search(searching: Signal<Option<SearchOrigin>>, query: Signal<String>) -
 		.min_w(px(128.))
 }
 
-fn more(client: Client, reviews: Signal<bool>) -> impl IntoElement {
+fn work_menu(client: Client, reviews: Signal<bool>) -> impl IntoElement {
 	menu_button()
-		.accessibility_label("Work options")
-		.w(px(20.))
-		.h(px(24.))
+		.accessibility_label("Work views and options")
+		.accessibility_hint("Switch between the list and map, or open more Work actions.")
+		.flex_row()
+		.gap(px(5.))
+		.px(px(5.))
+		.h(px(30.))
 		.items_center()
 		.justify_center()
 		.cursor_pointer()
@@ -665,21 +688,51 @@ fn more(client: Client, reviews: Signal<bool>) -> impl IntoElement {
 		.hover(|v| v.bg(|| rgba(crate::settings::palette().hover_fill())))
 		.focus_visible(|v| v.bg(|| rgba(crate::settings::accent_fill(0x38))))
 		.items(move || {
-			let mut items = Vec::new();
+			let map = overview::mapping();
+			let mut items = vec![
+				MenuButtonItem::section(
+					"",
+					[
+						MenuButtonItem::new("list", "List").checked(!map),
+						MenuButtonItem::new("map", "Map").checked(map),
+					],
+				)
+				.single_selection(true),
+			];
 			if keep::can_create(client) {
-				items.push(MenuButtonItem::new("new", "New Work…"));
+				items.push(MenuButtonItem::new("new", "New task with options…"));
 			}
 			items.push(MenuButtonItem::new("plan", "Draft plan in chat…"));
 			items.push(MenuButtonItem::new("guardian", "Guardian history"));
 			items
 		})
-		.on_select(move |id: &SharedString| match id.as_ref() {
-			"new" => keep::create(client),
-			"plan" => keep::plan(client),
-			"guardian" => reviews.set(true),
-			_ => (),
-		})
-		.child(text("•••").text_size(px(10.)).text_color(|| rgb(muted())))
+		.on_select(move |id: &SharedString| select_work_option(client, reviews, id))
+		.child(
+			text("Work")
+				.text_size(px(18.))
+				.line_height(px(25.))
+				.font_weight(FontWeight::SEMIBOLD)
+				.text_color(|| rgb(ink())),
+		)
+		.child(when(overview::mapping, || {
+			text("map")
+				.text_size(px(18.))
+				.line_height(px(25.))
+				.font_weight(FontWeight::SEMIBOLD)
+				.text_color(|| rgb(ink()))
+		}))
+		.child(icon("chevron-down", 11., muted))
+}
+
+fn select_work_option(client: Client, reviews: Signal<bool>, id: &str) {
+	match id {
+		"list" => overview::list_view(),
+		"map" => overview::map_view(),
+		"new" => keep::create(client),
+		"plan" => keep::plan(client),
+		"guardian" => reviews.set(true),
+		_ => (),
+	}
 }
 
 const STATUS_KEY: &str = "DecodexWorkListStatus";
@@ -834,11 +887,23 @@ fn switching_between_list_and_map_keeps_the_work_toolbar_in_place() {
 			let client = Client::new();
 			client.surface.set(Section::Work);
 			overview::install(client, computed(|| false));
-			portfolio(client)
+			let reviews = signal(false);
+			view().flex_1().child(portfolio(client)).child(
+				// NSH displays desktop menu items in AppKit, outside this test surface.
+				view().absolute().label("Select map").on_press(move || {
+					select_work_option(client, reviews, "map");
+				}),
+			)
 		}
 	}
 	for width in [420., 760., 1340.] {
-		let mut core = Core::new(ApproxTextEngine, size(px(width), px(650.)));
+		let window = size(px(width), px(650.));
+		let mut core = Core::new(ApproxTextEngine, window);
+		core.set_environment(Environment {
+			window,
+			os: nsh_core::platform::Os::MacOs,
+			..Default::default()
+		});
 		core.mount_root(&Root::new::<Board>(|| ()));
 		let mounted = core.commit().unwrap();
 		let find = |label: &str| {
@@ -853,7 +918,14 @@ fn switching_between_list_and_map_keeps_the_work_toolbar_in_place() {
 				})
 				.unwrap_or_else(|| panic!("missing {label}"))
 		};
-		let map = find("Work view (Map)");
+		let map = find("Select map");
+		let _menu = find("Work views and options");
+		assert!(!mounted.items.iter().any(|item| matches!(
+			item,
+			MountItem::ViewProps { props, .. } if matches!(
+				props.accessibility.label.as_deref(), Some("Work view (Map)" | "Work view (List)" | "Project: All projects")
+			)
+		)));
 		let title = mounted
 			.items
 			.iter()
@@ -872,7 +944,10 @@ fn switching_between_list_and_map_keeps_the_work_toolbar_in_place() {
 		let before = bounds(&core);
 		assert!(before.iter().all(|(x, _, w)| *x > 0. && x + w <= width));
 		assert!(core.component_event(map, EventKind::Press, &EventPayload::None));
-		core.commit().unwrap();
+		let changed = core.commit().unwrap();
+		assert!(changed.items.iter().any(|item| matches!(
+			item, MountItem::Text { text, .. } if text.text == "map"
+		)));
 		assert_eq!(before, bounds(&core));
 	}
 }

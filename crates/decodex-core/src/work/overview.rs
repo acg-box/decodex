@@ -11,7 +11,8 @@ pub const WORK_PAGE_SIZE: usize = 100;
 pub struct WorkQuery {
 	/// Restrict the list to one exact project.
 	pub project_id: Option<String>,
-	/// Literal title text. A local user can also search goals, criteria and result filenames.
+	/// Literal title text. Local users can also search current previews, questions,
+	/// blockers, goals, criteria and result filenames.
 	pub search: String,
 	/// Status or next action.
 	pub filter: WorkFilter,

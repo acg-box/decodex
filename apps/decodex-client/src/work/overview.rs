@@ -39,6 +39,7 @@ struct Context {
 	scope: Memo<WorkScope>,
 	page: Memo<Page>,
 	cursors: Signal<Vec<String>>,
+	map_history: [Signal<bool>; 2],
 	retry: Signal<u32>,
 	blocked: Signal<bool>,
 	waiting: Signal<bool>,
@@ -122,6 +123,18 @@ pub(crate) fn install(client: Client, visible: Memo<bool>) {
 		})
 	});
 	let cursors = signal(Vec::<String>::new());
+	// The map unmounts while a full task is open. Its history belongs to
+	// the same scope and page as the inspector, not to the card grid.
+	let map_history = [signal(false), signal(false)];
+	let page_cursor = computed(move || cursors.with(|v| v.last().cloned()));
+	effect(move || {
+		session.get();
+		scope.get();
+		page_cursor.get();
+		for open in map_history {
+			open.set(false);
+		}
+	});
 	let retry = signal(0u32);
 	let version = computed(move || version(client));
 	let map_view = global::<WorkView>();
@@ -149,7 +162,7 @@ pub(crate) fn install(client: Client, visible: Memo<bool>) {
 		{
 			return None;
 		}
-		let query = WorkMapQuery { scope: scope.get(), after: cursors.with(|v| v.last().cloned()) };
+		let query = WorkMapQuery { scope: scope.get(), after: page_cursor.get() };
 		Some((session.get()?, query, version.get()?, retry.get()))
 	});
 	let map = resource(
@@ -196,6 +209,7 @@ pub(crate) fn install(client: Client, visible: Memo<bool>) {
 		scope,
 		page,
 		cursors,
+		map_history,
 		retry,
 		blocked: signal(true),
 		waiting: signal(true),
@@ -433,6 +447,7 @@ fn previous(mut trail: Vec<String>) -> Inspection {
 enum WorkView {
 	#[default]
 	List,
+	Pending,
 	Map,
 	Plans(Option<String>, WorkScope),
 	Plan(String),
@@ -465,12 +480,17 @@ pub(crate) fn show_pending(client: Client) {
 		}
 		if in_work {
 			super::open_list(client);
+			global::<WorkView>().set(WorkView::Pending);
 		} else {
 			client.section.set(Section::Chat);
 			client.search.set(false);
 		}
-		crate::workspace::reveal_pending(in_work);
+		crate::workspace::reveal_pending(in_work, nsh_core::element::window().width.0);
 	});
+}
+
+pub(super) fn pending_requested() -> bool {
+	global::<WorkView>().get() == WorkView::Pending
 }
 
 pub(super) fn list_view() {
@@ -491,18 +511,6 @@ pub(crate) fn show_map(client: Client) {
 		client.section.set(Section::Work);
 		crate::workspace::reveal_work();
 	});
-}
-
-pub(super) fn selector() -> impl IntoElement {
-	dynamic(|| {
-		settings::segmented(
-			"Work view",
-			&[(false, "List"), (true, "Map")],
-			mapping(),
-			Some(54.),
-			move |mode, _| if mode { map_view() } else { list_view() },
-		)
-	})
 }
 
 pub(super) fn map_panel(client: Client) -> View {

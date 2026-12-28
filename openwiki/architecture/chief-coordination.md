@@ -5,7 +5,7 @@ description: "Local work ownership, native conversation dispatch, explicit branc
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:01:28.766Z
+    at: 2026-12-28T06:49:11.947Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -161,7 +161,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-26T20:23:01.496Z" }
+generated: { by: "codex", at: "2026-12-28T06:41:27.124Z" }
 ---
 
 # Project, Agent and Work coordination
@@ -232,7 +232,7 @@ Open collaboration history to inspect a retained question and its answer. The jo
 
 Independent contribution history uses the request and immutable instruction identities. A repair creates another cycle. Earlier cycles keep their own sources and do not borrow the current cycle's acceptance or owner assessment. Native admission observations append evidence in the existing inbox without rewriting the original request or waking an Agent. The display adds no automatic escalation or acceptance policy.
 
-Expand **Recorded usage** in the Agent inspector or the Work detail. Agent totals count each Agent, native thread and turn once. Work uses exact Result, native delivery and peer admission references across retained requirements. A turn referenced by several outcomes appears as shared and is excluded from the linked totals for any one Work. Missing receipts and unobserved child usage remain unknown.
+Expand **Recorded usage** in the Agent inspector. For a task in Work, expand **Details** first. Agent totals count each Agent, native thread and turn once. Work uses exact Result, native delivery and peer admission references across retained requirements. A turn referenced by several outcomes appears as shared and is excluded from the linked totals for any one Work. Missing receipts and unobserved child usage remain unknown.
 
 The reader sums known whole-turn input and output deltas, and separately sums recorded native duration. It does not sum cumulative thread counters or convert provider amounts into a bill. Recorded durations can overlap and are not Work elapsed time. Bounded source examples identify the underlying turns; the aggregate still covers all retained matching receipts. See the [qualification limits](../testing/upstream-acceptance-boundaries.md#selected-read-only-views).
 

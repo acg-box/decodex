@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:01:28.766Z
+    at: 2026-12-28T06:41:27.124Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -139,7 +139,7 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
+generated: { by: "codex", at: "2026-12-28T06:41:27.124Z" }
 ---
 
 # Conversation presentation and motion
@@ -166,7 +166,7 @@ When you open another task and go back, the window restores the open steps, comm
 
 When you switch conversations, the [reading controls](../../apps/decodex-client/src/timeline/reading.rs) keep the key of the first visible row and how far you have read into it. NSH measures this position in the list. On return, the window finds the row by key and restores the same point within it. This works when an earlier page moves the row or NSH estimates the heights of unseen rows again. If the row is absent from the loaded page or you were at the end, the list opens at the latest message. The window keeps row identifiers and display state. It reads the conversation from the source again.
 
-When the answer is ready, the process moves under a step count and a horizontal rule above the answer. A turn with no answer keeps the activity visible unless it has a failure to show. Closing the group clears the expansion of its children. An inspected item can keep the group open when it becomes history. Saved turns do not replay arrival animations. Normal motion uses 260 ms for an arrival, 280 ms for completion and 200 ms for an interactive disclosure. Reduce Motion skips these transitions.
+When the answer is ready, the process moves under a step count and a horizontal rule above the answer. A turn with no answer keeps the activity visible unless it has a failure to show. Closing the group clears the expansion of its children. An inspected item can keep the group open when it becomes history. A new outgoing message appears on its first frame and moves into place over 180 ms. Switching views does not repeat this motion for the same submission. Saved turns do not replay arrival animations. A live step takes 260 ms to appear and 280 ms to complete. An interactive disclosure takes 200 ms. Reduce Motion skips these transitions.
 
 ### Observed turn activity
 

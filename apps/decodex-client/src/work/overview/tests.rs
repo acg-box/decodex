@@ -7,6 +7,31 @@ use decodex_protocol::{
 };
 
 #[test]
+fn map_history_survives_reading_a_task_until_the_page_or_project_changes() {
+	use nsh_core::prelude::{computed, global, use_context};
+
+	crate::client::tests::run(|client| {
+		client.surface.set(crate::Section::Work);
+		let (scope, context) = nsh_core::element::create_root(|| {
+			super::install(client, computed(|| false));
+			global::<super::WorkView>().set(super::WorkView::Map);
+			use_context::<super::Context>().unwrap()
+		});
+		let [done, cancelled] = context.map_history;
+		done.set(true);
+		client.work_detail.set(Some("route".into()));
+		client.work_detail.set(None);
+		assert!(done.get());
+		context.cursors.set(vec!["next".to_owned()]);
+		assert!(!done.get());
+		cancelled.set(true);
+		context.project.set(Some("field".to_owned()));
+		assert!(!cancelled.get());
+		scope.dispose();
+	});
+}
+
+#[test]
 fn a_missing_owner_does_not_replace_readable_context_with_a_service_key() {
 	let mut data = snapshot(&["guide"]);
 	let mut work = card("Compare rail passes", WorkNext::Blocked);

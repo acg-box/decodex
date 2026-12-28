@@ -11,13 +11,15 @@ use decodex_protocol::{
 };
 use nsh_core::prelude::{
 	AccessibilityState, Accessible, Element, FluentBuilder, FontWeight, Interactive, Memo, Owner,
-	Painter, ParentElement, Points, Scroll, ScrollEvent, Scrollable, Signal, Styled, Text, View,
-	canvas, computed, dynamic, effect, point, px, rgb, rgba, signal, spawn, stored, untracked,
-	view,
+	Painter, ParentElement, Points, Signal, Styled, Text, View, canvas, computed, dynamic, effect,
+	px, rgb, rgba, signal, spawn, stored, untracked, view,
 };
 
 use super::{action, actions, agent_name, body, heading, muted, note, source, tint};
-use crate::{Client, catalog, motion::scroll};
+use crate::{
+	Client, catalog,
+	motion::{reading_scroll, scroll},
+};
 
 #[derive(Clone, PartialEq)]
 struct Task {
@@ -209,12 +211,6 @@ struct RunDetails {
 	saved_expanded: Signal<bool>,
 	confirm: Signal<bool>,
 	position: Signal<Points>,
-}
-
-fn reading_scroll(position: Signal<Points>) -> Scroll {
-	scroll()
-		.content_offset(point(px(0.), position.get_untracked()))
-		.on_scroll(move |event: &ScrollEvent| position.set(event.offset.y))
 }
 
 #[derive(Clone, Copy, PartialEq)]

@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T02:31:22.827Z
+    at: 2026-12-28T06:49:11.947Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -43,8 +43,16 @@ sources:
     resource: repo://apps/decodex-client/src/settings/memory.rs
   - id: openwiki-source-b032e47ce96e8ebdaa9da888
     resource: repo://apps/decodex-client/src/timeline/metrics.rs
+  - id: openwiki-source-7c62754dd8954a85c75c4d47
+    resource: repo://apps/decodex-client/src/work/evidence.rs
   - id: openwiki-source-bda336dd60fd8a79b9eba391
     resource: repo://apps/decodex-client/src/work/feedback/methods.rs
+  - id: openwiki-source-5c6a67850ae4e9439aabbf3f
+    resource: repo://apps/decodex-client/src/work/overview.rs
+  - id: openwiki-source-7846d0d33dc64e48f7eae691
+    resource: repo://apps/decodex-client/src/work/overview/flow.rs
+  - id: openwiki-source-6de6a0e6f206034e40aaa90f
+    resource: repo://apps/decodex-client/src/work/overview/tests.rs
   - id: openwiki-source-64e4d277e427e27f51ec8bd2
     resource: repo://apps/decodex-client/src/work/relations/paint/animation.rs
   - id: openwiki-source-ff8a789414eb0a20a4031ce6
@@ -207,7 +215,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-28T02:31:22.827Z" }
+generated: { by: "codex", at: "2026-12-28T06:41:27.124Z" }
 ---
 
 # Commands and validation
@@ -503,7 +511,7 @@ The original complete workspace run executed 2918 tests: 2916 passed, including 
 
 ### Check the overview and Work map
 
-Use the [Mac workspace](../architecture/desktop-workspace.md#information-hierarchy) with a disposable profile. Create one decision and two goals that require the answer. Open **Up next** (Command-B) and **Map** in **Work** together. Supply the answer and confirm it for one goal. Check that only this goal becomes ready. Reopen the profile and verify that the other check is still outstanding. A goal with only a reference can proceed independently.
+Use the [Mac workspace](../architecture/desktop-workspace.md#information-hierarchy) with a disposable profile. Create one decision and two goals that require the answer. Open **Overview** (Command-B) and choose **Map** from the **Work** title menu. Supply the answer and confirm it for one goal. Check that only this goal becomes ready. Reopen the profile and verify that the other check is still outstanding. A goal with only a reference can proceed independently.
 
 The native socket test `installed_recap_public_socket_preserves_parent_and_exact_request_identity` also saves a completed answer. It compares the review list entry with the owner’s Work map and checks the Result against the exact native item. Use the [native regression runner](#attached-branch-native-regression-fixtures) with the selected runtime for this check. The socket test does not exercise the desktop controls.
 
@@ -519,7 +527,7 @@ For feedback reuse, start the example with `--attention --methods`. In **Automat
 
 1. Open the bell. Expect three reminders and **View all pending items (4)**. Check the hover or accessibility help for the missing reminder. Open the link. The restored station question needs an answer but has no new reminder.
 2. Open the bell again. Select the slashed bell to enable **Quiet mode**. Only the approval stays visible. Select the trash icon. The list must be empty, with four pending items. Turn off **Quiet mode**. The other two reminders must return. Open **View all pending items (4)**.
-3. Decline the command and answer the station question with **East pier**. Confirm that the tide photograph and Lisbon route decisions remain. Open **Delivered → Tide chart guide** and check the restriction to practice readings.
+3. Decline the command and answer the station question with **East pier**. Confirm that the tide photograph and Lisbon route decisions remain. In Work, open **Completed → Tide chart guide** and check the restriction to practice readings. Search for `stairs`. Open **Lisbon walking route**, enter an answer and leave it unsaved. Select **Task actions → Revise requirements…**. Check that the answer form disappears. Select **Cancel** and verify the answer text. Clear the search. In **Map**, expand **Completed**, inspect **Friday field visit** and open **Full details**. Return to Work and verify that **Completed** stays open.
 4. Start a fresh example with `--attention --plans`. Review **Accessible Lisbon walk**, the fifth proposal. Check both steps. Select **Save only**. Verify that the proposal leaves the pending list and no work starts.
 
 Run the focused checks for replacement requests, dismissal, typing, composition, quota recovery and switching chats.

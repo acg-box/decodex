@@ -1660,7 +1660,7 @@ fn subagent_instruction(tier: &ServiceTier, draft: &str) -> Option<String> {
 	let label = speed_label(id);
 	let separator = if draft.is_empty() { "" } else { "\n\n" };
 	let result = format!(
-		"{draft}{separator}Use {label} speed (`service_tier` = `{id}`) for one new subagent working on this task."
+		"{draft}{separator}For one new subagent on this task, use {label} speed (`service_tier` = `{id}`) if `spawn_agent` supports it. Otherwise omit `service_tier` to inherit the current speed."
 	);
 	(result.len() <= decodex_protocol::MAX_HISTORY_INLINE_BYTES).then_some(result)
 }
@@ -1676,7 +1676,7 @@ pub(super) fn subagent_speed(client: Client) -> View {
 	view()
 		.gap(px(2.))
 		.child(note(
-			"Add a speed instruction for one new subagent. You can review it before sending your message.",
+			"Add a request to your draft. If the subagent can’t use this speed, it inherits the current speed.",
 		))
 		.children(
 			[
@@ -2644,7 +2644,7 @@ mod tests {
 		let text = subagent_instruction(&tier, "Review sources").expect("fits");
 		assert_eq!(
 			text,
-			"Review sources\n\nUse Fast speed (`service_tier` = `priority`) for one new subagent working on this task."
+			"Review sources\n\nFor one new subagent on this task, use Fast speed (`service_tier` = `priority`) if `spawn_agent` supports it. Otherwise omit `service_tier` to inherit the current speed."
 		);
 		assert!(subagent_instruction(&tier, &"x".repeat(MAX_HISTORY_INLINE_BYTES)).is_none());
 	}

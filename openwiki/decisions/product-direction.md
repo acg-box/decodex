@@ -5,7 +5,7 @@ description: "The Mac client, the policy for pending actions and delivery, and h
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:01:28.766Z
+    at: 2026-12-28T06:41:27.124Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -29,6 +29,8 @@ sources:
     resource: repo://apps/decodex-client/src/requests.rs
   - id: openwiki-source-a8d72a32f3efb9415d90b4ad
     resource: repo://apps/decodex-client/src/requests/history.rs
+  - id: openwiki-source-4e0b0cb63b5a53af88a53255
+    resource: repo://apps/decodex-client/src/sidebar/catalog/page.rs
   - id: openwiki-source-471604eaa6ea219a765af16a
     resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
@@ -123,7 +125,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-28T06:01:28.766Z" }
+generated: { by: "codex", at: "2026-12-28T06:41:27.124Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -167,7 +169,7 @@ Compare frames during sidebar, panel, activity island, composer and step transit
 ## What to build on
 
 - Each Work has a stable identity, one accountable Agent and a current set of requirements. A Result identifies its source and the requirements it used. Completion requires the owner's assessment. The owner can reuse an older Result for the same Work after checking it against the current requirements.
-- The service reads the Work list on demand. It checks visibility before it ranks outcomes. It applies project, status and title filters before the page limit. Open one Work to read its evidence. This keeps the ordinary chat snapshot small and makes later decisions searchable.
+- The service reads the Work list on demand. It checks visibility before it ranks outcomes. It applies the project and status filters and checks search matches before the page limit. Only a local user can search the visible task previews. Open one Work to read its evidence. This keeps the ordinary chat snapshot small and makes later decisions searchable.
 - The local user can initialize the Assistant, change settings, schedule duties and maintain Work records without a running model. Dispatch and native evidence checks require the Agent host. A pause prevents new assignments and completion. Resuming leaves a separate blocker intact.
 - The personal Assistant can read a limited Work overview under its own access. A team role alone cannot expose a colleague's private history. When it renews its context, it receives the current mandate, teams and scheduled duties. The original decisions retain their authority.
 - Decodex reads local Codex Board posts for the relevant conversation tree. Codex owns the posts. A discussion can inform a decision. It cannot by itself complete Work or authorize an action.
@@ -180,9 +182,9 @@ Compare frames during sidebar, panel, activity island, composer and step transit
 
 Use the [Mac workspace](../architecture/desktop-workspace.md#information-hierarchy) to answer three different questions.
 
-- **What needs me?** Open **Work** to see requests across chats. In a conversation, press Command-B for **Overview**. Review a plan, answer a question, check a changed input or record an observation. Keep each request next to the action that resolves it. In Work, use the sidebar to inspect a selection without repeating the queue.
+- **What needs me?** Open **Work** to see requests across chats. In a conversation, press Command-B for **Overview**. Review a plan, answer a question, check a changed input or record an observation. Keep each request next to the action that resolves it. Put occasional management actions in the task menu so that the reader can focus on one decision at a time. In Work, the sidebar shows the selected task.
 - **Who is involved?** Open the **Agents** Dock (Command-J) to see the animated Agents and their relationships. Inspect an Agent or return to its conversation. Saving Work does not change this shortcut.
-- **What depends on this?** Open **Map** in **Work**. The map shows required dependencies even if one Agent owns the entire chain. References stay in the details.
+- **What depends on this?** Choose **Map** from the **Work** title menu. The map shows required dependencies even if one Agent owns the entire chain. References stay in the details.
 
 The right sidebar and the Work map read a scoped page on demand. The Dock uses the existing conversation relationships. Opening any of these views needs no model call.
 

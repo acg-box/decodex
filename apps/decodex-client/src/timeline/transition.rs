@@ -1,12 +1,14 @@
 //! Only a change to the displayed turn can animate. Paging in older messages,
 //! switching conversations and recycling virtual cells use settled geometry.
 use nsh_core::prelude::{
-	Memo, ParentElement, Signal, Stored, Styled, View, computed, each, effect, next_frame, px,
-	signal, spawn, stored, view, when,
+	Curve, EaseMode, Easing, Element, KeyframeTiming, Memo, MotionChannel, MotionSpec,
+	ParentElement, Signal, Stored, Styled, View, computed, each, effect, global, motion,
+	next_frame, px, signal, spawn, stored, view, when,
 };
 use std::{
+	cell::RefCell,
 	collections::{HashMap, HashSet},
-	rc::Rc,
+	rc::{Rc, Weak},
 	time::{Duration, Instant},
 };
 
@@ -14,11 +16,40 @@ use super::{
 	Current,
 	model::{Body, Item, Key, Kind, Row, Turn},
 };
-use crate::settings::reduced_motion;
+use crate::{client::PendingInput, settings::reduced_motion};
 
 use super::activity::Status;
 const ARRIVAL: Duration = Duration::from_millis(260);
 const FINISH: Duration = Duration::from_millis(280);
+
+// The same submission can remount in another cell or reader before its receipt arrives.
+// Keep its identity on the surface without retaining the message.
+#[derive(Default)]
+struct MountedPreviews(RefCell<Vec<Weak<PendingInput>>>);
+
+pub(super) fn sending(bubble: View, input: &Rc<PendingInput>) -> View {
+	let entrance = global::<MountedPreviews>()
+		.with_untracked(|seen| preview_motion(&mut seen.0.borrow_mut(), input, reduced_motion()));
+	match entrance {
+		Some(spec) => bubble.bind_motion(&motion().entering(spec)),
+		None => bubble,
+	}
+}
+
+fn preview_motion<T>(seen: &mut Vec<Weak<T>>, input: &Rc<T>, reduced: bool) -> Option<MotionSpec> {
+	seen.retain(|item| item.strong_count() > 0);
+	let id = Rc::downgrade(input);
+	if seen.iter().any(|item| item.ptr_eq(&id)) {
+		return None;
+	}
+	seen.push(id);
+	(!reduced).then(|| {
+		let timing = KeyframeTiming::new(180.).easing(Easing::Curve(Curve::Cubic, EaseMode::Out));
+		MotionSpec::new(timing)
+			.values(MotionChannel::TranslateY, [8., 0.])
+			.values(MotionChannel::Opacity, [0.65, 1.])
+	})
+}
 
 #[derive(Clone, PartialEq)]
 struct Closing {
@@ -344,6 +375,28 @@ mod tests {
 	use super::*;
 
 	use crate::cloudlet::State;
+
+	#[test]
+	fn sending_moves_once_per_submission_even_across_reader_changes() {
+		let mut seen = Vec::new();
+		let first = Rc::new("Check tomorrow's train");
+		let next = Rc::new(*first);
+		let entrance = preview_motion(&mut seen, &first, false).unwrap();
+		assert_eq!(
+			entrance.start_values().collect::<Vec<_>>(),
+			[(MotionChannel::TranslateY, 8.), (MotionChannel::Opacity, 0.65)]
+		);
+		assert!(preview_motion(&mut seen, &first, false).is_none());
+		assert!(preview_motion(&mut seen, &next, false).is_some());
+		assert!(preview_motion(&mut seen, &first, false).is_none());
+		drop(first);
+		drop(next);
+		let quiet = Rc::new("Check tomorrow's train");
+		assert!(preview_motion(&mut seen, &quiet, true).is_none());
+		assert!(preview_motion(&mut seen, &quiet, false).is_none());
+		assert_eq!(seen.len(), 1);
+	}
+
 	#[test]
 	fn merging_two_commands_collapses_only_rows_already_on_screen() {
 		let turn = Turn { thread: "root".into(), turn: "t".into() };
