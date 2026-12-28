@@ -122,6 +122,11 @@ pub(crate) fn archive(client: Client) {
 	client.browser.selection.set(Some(Browser::List(Origin::Archive)));
 }
 
+pub(crate) fn preview_archived(client: Client, id: String) {
+	client.search.set(false);
+	client.browser.selection.set(Some(Browser::Preview(Origin::Archive, id)));
+}
+
 #[derive(Clone, Copy)]
 struct Sidebar {
 	reveal: Memo<f32>,

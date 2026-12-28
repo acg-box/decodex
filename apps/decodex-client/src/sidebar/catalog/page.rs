@@ -102,11 +102,20 @@ struct Page {
 	confirming: Signal<Vec<Chat>>,
 }
 
+// A link to a missing archived conversation must not expose another chat's
+// excerpt or offer to restore or delete that chat instead.
+fn selected_chat<'a>(rows: &'a [Chat], id: Option<&str>, archived: bool) -> Option<&'a Chat> {
+	match id {
+		Some(id) if archived => rows.iter().find(|row| row.id == id),
+		_ => rows.iter().find(|row| Some(row.id.as_str()) == id).or_else(|| rows.first()),
+	}
+}
+
 pub(super) fn listing(
 	client: Client,
 	selection: Selection,
 	origin: Origin,
-	initial: Option<Chat>,
+	initial: Option<String>,
 	query: Option<String>,
 ) -> AnyElement {
 	settings::retain_controls();
@@ -118,7 +127,7 @@ pub(super) fn listing(
 	let sort = signal(Sort::Recent);
 	let wide = signal(nsh_core::element::window().width.0 >= 808.);
 	let detail = signal(initial.is_some());
-	let current = signal(initial.map(|chat| chat.id));
+	let current = signal(initial);
 	let rows = computed(move || {
 		let query = if archived { catalog.search.get().to_lowercase() } else { String::new() };
 		let order = sort.get();
@@ -126,9 +135,7 @@ pub(super) fn listing(
 	});
 	let preview = computed(move || {
 		let cursor = current.get();
-		rows.with(|items| {
-			items.iter().find(|r| Some(&r.id) == cursor.as_ref()).or_else(|| items.first()).cloned()
-		})
+		rows.with(|items| selected_chat(items, cursor.as_deref(), archived).cloned())
 	});
 	let page = Page {
 		owner: Owner::current(),
@@ -606,7 +613,20 @@ impl Page {
 
 	fn reader(self, wide: bool) -> View {
 		view().size_full().child(dynamic(move || {
-			let chat = self.preview.get()?;
+			let Some(chat) = self.preview.get() else {
+				if !self.catalog.archived
+					|| self.current.get().is_none()
+					|| self.catalog.loading.get()
+				{
+					return None;
+				}
+				let message = if self.catalog.error.get().is_some() {
+					"Could not open Archived. Try again from the list."
+				} else {
+					"This chat isn’t in Archived."
+				};
+				return Some(scroll().size_full().child(view().p(px(8.)).child(caption(message))));
+			};
 			let title = chat.title.clone();
 			let mut article = view()
 				.flex_none()
@@ -827,7 +847,7 @@ pub(super) fn delete(chat: &Chat) -> Option<Action> {
 
 #[cfg(test)]
 mod tests {
-	use super::{Action, Chat, Picked, Sort, delete, filter, restore};
+	use super::{Action, Chat, Picked, Sort, delete, filter, restore, selected_chat};
 	fn row(id: &str, n: i64) -> Chat {
 		Chat {
 			id: id.into(),
@@ -841,6 +861,16 @@ mod tests {
 			idle: true,
 			external: false,
 		}
+	}
+
+	#[test]
+	fn archive_links_never_fall_through_to_the_most_recent_chat() {
+		let rows = [row("shore", 2), row("forest", 1)];
+		assert_eq!(selected_chat(&rows, None, true), rows.first());
+		assert_eq!(selected_chat(&rows, Some("forest"), true), rows.get(1));
+		assert!(selected_chat(&rows, Some("removed"), true).is_none());
+		assert!(selected_chat(&[], Some("shore"), true).is_none());
+		assert_eq!(selected_chat(&rows, Some("other-page"), false), rows.first());
 	}
 
 	#[test]

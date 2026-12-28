@@ -42,22 +42,19 @@ fn schedule(receipt: &Occurrence) -> Schedule {
 }
 
 impl Binding {
-	fn status(
+	fn run<'a>(
 		&self,
-		history: &[super::AgentAutomationRun],
+		history: &'a [super::AgentAutomationRun],
 		receipt: &Occurrence,
-	) -> Option<super::AgentAutomationRunStatus> {
-		history
-			.iter()
-			.find(|run| {
-				run.work_id == self.work
-					&& run.thread_id == self.thread
-					&& run.turn_id == self.turn
-					&& run.occurrence.occurrence_id == receipt.occurrence_id
-					&& run.occurrence.origin == receipt.origin
-					&& run.occurrence.task_id == receipt.task_id
-			})
-			.map(|run| run.status)
+	) -> Option<&'a super::AgentAutomationRun> {
+		history.iter().find(|run| {
+			run.work_id == self.work
+				&& run.thread_id == self.thread
+				&& run.turn_id == self.turn
+				&& run.occurrence.occurrence_id == receipt.occurrence_id
+				&& run.occurrence.origin == receipt.origin
+				&& run.occurrence.task_id == receipt.task_id
+		})
 	}
 
 	async fn read(self, profile: ClientProfile, after: Option<i64>) -> Result<Delivery, String> {
@@ -222,7 +219,10 @@ impl Linked {
 			for receipt in &data.items {
 				let key = schedule(receipt);
 				let title = title(&snapshot, &key);
-				let status = history.history.with(|h| data.binding.status(&h.runs, receipt));
+				let (status, message) = history.history.with(|h| {
+					let run = data.binding.run(&h.runs, receipt);
+					(run.map(|r| r.status), run.and_then(|r| super::run_message(client, r)))
+				});
 				let subtitle = status.map_or_else(
 					|| "Scheduled run".into(),
 					|s| format!("Scheduled run ({})", run_status(&s)),
@@ -247,7 +247,7 @@ impl Linked {
 						receipt_details(
 							owner(&snapshot, &receipt.origin).to_owned(),
 							receipt,
-							status,
+							message,
 						)
 						.py(px(8.))
 						.border_t_1()
@@ -310,9 +310,9 @@ mod tests {
 		let b = item(2, "report");
 		let runs = [run(a.clone(), Status::Failed), run(b.clone(), Status::Completed)];
 		assert_ne!(schedule(&a), schedule(&b));
-		assert_eq!(binding.status(&runs, &a), Some(Status::Failed));
-		assert_eq!(binding.status(&runs, &b), Some(Status::Completed));
-		assert_eq!(binding.status(&runs, &item(1, "report")), None);
-		assert_eq!(binding.status(&runs, &item(3, "report")), None);
+		assert_eq!(binding.run(&runs, &a), Some(&runs[0]));
+		assert_eq!(binding.run(&runs, &b), Some(&runs[1]));
+		assert_eq!(binding.run(&runs, &item(1, "report")), None);
+		assert_eq!(binding.run(&runs, &item(3, "report")), None);
 	}
 }

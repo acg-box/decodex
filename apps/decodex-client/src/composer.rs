@@ -1213,9 +1213,7 @@ impl Primary {
 
 fn mode(client: Client) -> Primary {
 	let state = client.composer;
-	let empty = client.draft.with(|draft| draft.trim().is_empty())
-		&& !state.has_attachments_or_references()
-		&& !state.imports.busy();
+	let empty = client.draft_is_empty();
 	let turn = running_turn(client);
 	if turn.is_some()
 		&& (empty

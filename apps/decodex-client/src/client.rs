@@ -394,9 +394,17 @@ impl Client {
 		self.navigate(to, true);
 	}
 
+	/// Use the same content boundary as Send. A folder or a model choice can belong
+	/// to an empty editor, whereas a pending import belongs to the user's draft.
+	pub(crate) fn draft_is_empty(self) -> bool {
+		self.draft.with(|draft| draft.trim().is_empty())
+			&& !self.composer.has_attachments_or_references()
+			&& !self.composer.importing()
+	}
+
 	pub(crate) fn discuss_work(self, owner: &str, title: &str) {
 		self.open(owner.to_owned());
-		if self.draft.get_untracked().is_empty() && !self.composer.has_attachments_or_references() {
+		if self.draft_is_empty() && !self.composer.is_composing() {
 			self.quote_reply(title);
 		} else {
 			self.composer.focus();
@@ -762,9 +770,25 @@ impl Client {
 		self.confirmed_request.set(None);
 	}
 
+	pub(crate) fn chat_available(snapshot: &AgentSnapshotDto, id: &str) -> bool {
+		!snapshot.archived_work_ids.contains(id)
+			&& (snapshot.work_items.iter().any(|item| item.id == id)
+				|| snapshot.agents.iter().any(|agent| agent.id == id))
+	}
+
 	pub fn assistant(self) {
-		if let Some(id) = self.snapshot.with_untracked(|s| s.as_ref()?.assistant.agent_id.clone()) {
-			self.open(id);
+		if let Some(snapshot) = self.snapshot.get_untracked()
+			&& let Some(id) = snapshot.assistant.agent_id.clone()
+		{
+			// The public snapshot can retain the Assistant identity after archival.
+			if self.connected.get_untracked()
+				&& !snapshot.connection_initializing
+				&& !Self::chat_available(&snapshot, &id)
+			{
+				crate::sidebar::preview_archived(self, id);
+			} else {
+				self.open(id);
+			}
 		} else if !self.busy.get_untracked() {
 			let id = request_id();
 			if let Ok(agent_id) = EntityId::new(&id) {
@@ -773,31 +797,28 @@ impl Client {
 		}
 	}
 
-	/// A visible, editable request. Nothing is sent or scheduled by opening the composer.
-	pub(crate) fn plan_with_assistant(self) {
-		let compose = move |id: String| {
+	/// Opening a draft creates neither an Agent nor an assignment.
+	pub(crate) fn draft_work_plan(
+		self,
+		owner: Option<String>,
+		project: Option<String>,
+		goal: &str,
+	) {
+		if let Some(id) = owner {
 			self.open(id);
-			if self.draft.get_untracked().is_empty()
-				&& self.composer.current() == composer::Draft::default()
-			{
-				self.draft.set("Propose a plan in Work for ".into());
-			}
-			self.composer.focus();
-		};
-		if let Some(id) = self.snapshot.with_untracked(|s| s.as_ref()?.assistant.agent_id.clone()) {
-			compose(id);
-		} else if !self.busy.get_untracked()
-			&& let Ok(agent_id) = EntityId::new(request_id())
-		{
-			let origin = self.origin();
-			self.track(AgentActionDto::CreateAssistant { agent_id }, move |result| {
-				if let ActionResult::Accepted(id) = result
-					&& self.origin() == origin
-				{
-					compose(id);
-				}
-			});
+		} else {
+			self.new_chat(project);
 		}
+		let request = format!(
+			"Propose a plan in Work for my review. Wait for approval before starting any tasks.\n\n{}",
+			goal.trim()
+		);
+		if self.draft_is_empty() && !self.composer.is_composing() {
+			self.draft.set(request);
+		} else if self.draft.get_untracked() != request {
+			self.chat_error("Finish or clear this draft, then try planning again in Work.".into());
+		}
+		self.composer.focus();
 	}
 
 	pub fn ask_in_side_chat(self, passage: &str) {
@@ -822,6 +843,9 @@ impl Client {
 	fn append_quote(self, quote: &str) {
 		if !quote.is_empty() {
 			let mut draft = self.draft.get_untracked();
+			if draft.trim().is_empty() {
+				draft.clear();
+			}
 			let separator = if draft.is_empty() { "" } else { "\n\n" };
 			if draft.len() + separator.len() + quote.len() <= MAX_HISTORY_INLINE_BYTES {
 				draft.push_str(separator);
@@ -1970,6 +1994,22 @@ pub(crate) mod tests {
 			assert_eq!(client.section.get_untracked(), Section::Settings);
 			assert_eq!(client.draft.get_untracked(), "Unsaved outline");
 			assert_eq!(client.selected.get_untracked().as_deref(), Some("start"));
+		});
+	}
+
+	#[test]
+	fn an_archived_assistant_opens_the_archive_without_touching_the_chat_draft() {
+		run(|client| {
+			let mut data = snapshot(&["start"]);
+			data.assistant.agent_id = Some("past".into());
+			client.receive(Update::Snapshot(data));
+			client.open("start".into());
+			client.draft.set("Compare train routes".into());
+			client.assistant();
+			assert!(client.browser.is_browsing());
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("start"));
+			assert_eq!(client.draft.get_untracked(), "Compare train routes");
+			assert!(!client.busy.get_untracked());
 		});
 	}
 
