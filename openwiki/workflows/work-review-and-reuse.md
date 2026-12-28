@@ -5,7 +5,7 @@ description: "Keep an answer, check what other decisions depend on it and compar
 tags: [decodex, work, feedback]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T11:44:16.030Z
+    at: 2026-12-28T14:39:29.756Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -15,8 +15,6 @@ sources:
     resource: repo://apps/decodex-client/src/drafts/store.rs
   - id: openwiki-source-6cd357ac4689faa2d8166501
     resource: repo://apps/decodex-client/src/islands/status.rs
-  - id: openwiki-source-4e0b0cb63b5a53af88a53255
-    resource: repo://apps/decodex-client/src/sidebar/catalog/page.rs
   - id: openwiki-source-388832889562de53e30a3c5e
     resource: repo://apps/decodex-client/src/sidebar/search.rs
   - id: openwiki-source-8e87f3d266951e874ea0e094
@@ -25,6 +23,8 @@ sources:
     resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-5bbcc0170452662735337e0b
     resource: repo://apps/decodex-client/src/work/assessment.rs
+  - id: openwiki-source-3e596717fd0d64836e12965d
+    resource: repo://apps/decodex-client/src/work/delivery.rs
   - id: openwiki-source-158b4da4b910f6b084cab207
     resource: repo://apps/decodex-client/src/work/drafts.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
@@ -101,7 +101,7 @@ sources:
     resource: repo://database/src/works/tests/reply.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
+generated: { by: "codex", at: "2026-12-28T14:39:29.756Z" }
 ---
 
 # Review and reuse Work
@@ -162,7 +162,9 @@ Open the **Agents** [Dock](../architecture/desktop-workspace.md#information-hier
 
 ## Compare a result with later evidence
 
-Choose **View result** below the original reply. To find the same task later, open **Search and filter tasks**. Search by title, goal, criteria or result filename. Phrases from the current question, blocker, resume condition or delivery and feedback previews also work. This search reads local records. It does not read file contents or chat history.
+Start at the original reply. For a file delivery, open each file and expand **From** or **Sources** to check the original contributions. Choose **Accept delivery** to accept the displayed version. If several versions need a decision, choose **Review results…** to select the evidence. See [Review a delivery in chat](../architecture/conversation-presentation.md#review-a-delivery-in-chat).
+
+For a saved text result with a **View result** link, follow that link. To find the same task later, open **Search and filter tasks**. Search by title, goal, criteria or result filename. Phrases from the current question, blocker, resume condition or delivery and feedback previews also work. This search reads local records. It does not read file contents or chat history.
 
 For a single accepted text reply from the owner, the first view shows the complete original message when available. **Details** contains the acceptance summary, the original request and the sources. A saved summary is marked if Decodex cannot display the original. For a file delivery, select the filename to read supported text after a digest check. Expand **Subagent contributions** to see the checks behind the result.
 

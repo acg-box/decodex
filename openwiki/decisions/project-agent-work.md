@@ -5,7 +5,7 @@ description: "Accepted architecture, shared English vocabulary, minimum Work and
 tags: ["decodex", "architecture", "agents", "contracts", "guardian"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T12:16:13.022Z
+    at: 2026-12-28T14:33:41.867Z
 sources:
   - id: openwiki-source-9f74f8cc21d2fa33e52b5171
     resource: repo://apps/decodex-cli/src/agent/work.rs
@@ -31,8 +31,6 @@ sources:
     resource: repo://apps/decodex-client/src/work/evidence.rs
   - id: openwiki-source-e4a47fe3dc5e0a337002a867
     resource: repo://apps/decodex-client/src/work/feedback.rs
-  - id: openwiki-source-4901f461c0c4082c91c7cb5b
-    resource: repo://apps/decodex-client/src/work/keep.rs
   - id: openwiki-source-9ae6e89df547eb5a4aad9f27
     resource: repo://apps/decodex-client/src/work/list.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
@@ -43,8 +41,6 @@ sources:
     resource: repo://apps/decodex-client/src/work/overview/flow/layout.rs
   - id: openwiki-source-86484951f673922b6bf72d8a
     resource: repo://apps/decodex-client/src/work/overview/inspector.rs
-  - id: openwiki-source-2707db6496b2eb13039d5a41
-    resource: repo://apps/decodex-client/src/work/overview/plans.rs
   - id: openwiki-source-ff8a789414eb0a20a4031ce6
     resource: repo://apps/decodex-client/src/work/relations/scene.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
@@ -89,10 +85,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/native_turns.rs
   - id: openwiki-source-419a87794b421322302c7d9e
     resource: repo://crates/decodex-runtime/src/agent/project.rs
-  - id: openwiki-source-a7b97dd347fbe2f630692d12
-    resource: repo://crates/decodex-runtime/src/agent/tests/native_agent_wake.rs
-  - id: openwiki-source-1c25f1eb2ea8f33c9b46e78e
-    resource: repo://crates/decodex-runtime/src/agent/tests/work_contract.rs
   - id: openwiki-source-4f59431f3f6264a65208bdcb
     resource: repo://crates/decodex-runtime/src/agent/work_delivery.rs
   - id: openwiki-source-d579f242643c5637afa274fa
@@ -129,8 +121,6 @@ sources:
     resource: repo://database/src/works/collaboration.rs
   - id: openwiki-source-c0eb738b42368debe7ef7545
     resource: repo://database/src/works/commands.rs
-  - id: openwiki-source-5a9cb4f1cf7cbdd2507bd71c
-    resource: repo://database/src/works/delivery.rs
   - id: openwiki-source-a81d734fe9cb41496b391d70
     resource: repo://database/src/works/feedback.rs
   - id: openwiki-source-0e690ee673d43111221d6483
@@ -149,7 +139,7 @@ sources:
     resource: repo://database/src/works/tests/review.rs
   - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
     resource: repo://database/src/works/tests/wakes.rs
-generated: { by: "codex", at: "2026-12-28T12:16:13.022Z" }
+generated: { by: "codex", at: "2026-12-28T14:33:41.867Z" }
 ---
 
 # Project, Agent and Work contract
@@ -282,7 +272,7 @@ For Agent delivery, use the existing `work_manage` tool in the owner's turn.
 2. Check coverage and limits. Read the authorized source if a sample is insufficient. An excerpt can contain at most 2,048 bytes. Answers and Result samples share a 24 KiB budget. A peer's Result shares its summary and limits. The service excludes the peer's private text, raw tool arguments and private input evidence. Binary files have no text excerpt.
 3. If the evidence meets the criteria, repeat `complete` with the same `commandId` and put the returned `reviewId` beside `command`. The owner can refine the assessment. Decodex rechecks the sources and the local Work version before recording acceptance. A changed version requires another check. Only a successful receipt confirms completion.
 
-The user's direct acceptance keeps its existing action. Routine checks start no additional reviewer or conversation. A verified file can still omit a required date. The owner remains responsible for that judgment.
+When the user [accepts a delivery in chat](../architecture/conversation-presentation.md#review-a-delivery-in-chat), the client submits the existing completion command with the current requirements, selected Results and checked inputs. Acceptance does not authorize publication or external delivery. Routine checks start no additional reviewer or conversation. A verified file can still omit a required date. The owner remains responsible for that judgment.
 
 Required contributions must be assessed. Unneeded contributions can be explicitly cancelled or marked not used. Work completion need not wait for every redundant helper to succeed. Self-produced Results use the same evidence and assessment rule as delegated Results.
 
@@ -361,7 +351,7 @@ This example illustrates the contract. The places, amounts and outcomes are assu
 
 ## Current implementation and persistence
 
-The current schema stores Project membership, persistent Agent responsibilities and separate Work directly. Protocol 4.38 accepts one exact revision. The service does not carry a second business-name API, historical migration chain or Program model. Native identities, inbox receipts and recorded history remain distinct from current Result qualification.
+The current schema stores Project membership, persistent Agent responsibilities and separate Work directly. The [local protocol](../architecture/runtime-architecture.md) accepts one exact revision. The service does not carry a second business-name API, historical migration chain or Program model. Native identities, inbox receipts and recorded history remain distinct from current Result qualification.
 
 Immutable native child-input receipts preserve exact delivery identity. Several independently owned native conversations can share an admitted account process. Received assignment proof records plaintext or native task identity. These records neither grant another Agent's private history nor invent missing input.
 

@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T10:03:42.430Z
+    at: 2026-12-28T14:33:41.867Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -93,6 +93,10 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/tests.rs
   - id: openwiki-source-cfabe04ed4c32f00297645db
     resource: repo://apps/decodex-client/src/timeline/transition.rs
+  - id: openwiki-source-5bbcc0170452662735337e0b
+    resource: repo://apps/decodex-client/src/work/assessment.rs
+  - id: openwiki-source-3e596717fd0d64836e12965d
+    resource: repo://apps/decodex-client/src/work/delivery.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
     resource: repo://apps/decodex-client/src/work/evidence.rs
   - id: openwiki-source-e4a47fe3dc5e0a337002a867
@@ -127,8 +131,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_voice_presentation.rs
   - id: openwiki-source-dbc533dc306a3f520c4241e0
     resource: repo://crates/decodex-runtime/src/agent.rs
-  - id: openwiki-source-4a97944ff4c701a054e27291
-    resource: repo://crates/decodex-runtime/src/agent/activity.rs
   - id: openwiki-source-a11095ee2d127564345b4574
     resource: repo://crates/decodex-runtime/src/agent/conversation_drafts.rs
   - id: openwiki-source-deaf00afb3b01f66706578c1
@@ -149,7 +151,11 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-28T09:16:17.888Z" }
+  - id: openwiki-source-a3de5873132a0cb3fa99778c
+    resource: repo://database/src/works/chat.rs
+  - id: openwiki-source-437220c9467face2bf9227d4
+    resource: repo://database/src/works/tests/reply.rs
+generated: { by: "codex", at: "2026-12-28T14:33:41.867Z" }
 ---
 
 # Conversation presentation and motion
@@ -163,6 +169,12 @@ A native item belongs to a thread and turn. The client uses its identity to reco
 A change to the selected conversation or its live output requests a fresh read. Use the service's active and idle checks to recover from missed events. Loading an earlier page still uses the native cursor.
 
 A user assignment appears as **Task queued** while it waits for a conversation. A delivery receipt links the full request to the matching owner, conversation and turn. A short title can omit task requirements, so the conversation shows the assigned goal. An automatic check does not become a user message. Keep a reply with Work controls separate from a later wake so the reader can still open its plan, result or feedback. Read the current action from the receipt and keep the original answer unchanged.
+
+### Review a delivery in chat
+
+When two authors return a visitor guide, open each file below the [reply that delivered it](../../apps/decodex-client/src/work/delivery.rs). Expand **From** to compare the original files. A single complete version has one **Accept delivery** action. This records the exact result set for the current requirements. It does not publish the files. For alternatives, select **Review results…** to choose the evidence. If you need a change, describe it in the same chat.
+
+The service [links each version](../../database/src/works/chat.rs) to the owner's thread and turn. A late writer cannot move it to a later reply. The inline view shares the [task reader](../../apps/decodex-client/src/work/evidence.rs) and [review checks](../../apps/decodex-client/src/work/assessment.rs) with the task details. Only the saved assessment can replace the action with **Accepted** for a user decision or **Completed** for an agent decision. You can still open the files after a restart. This keeps the current status visible without changing the original answer.
 
 ## Progressive disclosure
 

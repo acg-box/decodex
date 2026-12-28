@@ -5,7 +5,7 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T10:03:42.430Z
+    at: 2026-12-28T14:39:29.756Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -59,6 +59,8 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/rich_text.rs
   - id: openwiki-source-471604eaa6ea219a765af16a
     resource: repo://apps/decodex-client/src/work.rs
+  - id: openwiki-source-3e596717fd0d64836e12965d
+    resource: repo://apps/decodex-client/src/work/delivery.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
     resource: repo://apps/decodex-client/src/work/evidence.rs
   - id: openwiki-source-bda336dd60fd8a79b9eba391
@@ -135,7 +137,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-28T10:03:42.430Z" }
+generated: { by: "codex", at: "2026-12-28T14:39:29.756Z" }
 ---
 
 # OpenWiki quickstart
@@ -152,7 +154,7 @@ Press Command-K to find a title. If you remember the words in the conversation, 
 
 A Project groups related work. Each Work records an outcome, requirements and evidence. An Agent can own multiple outcomes. Codex runs the conversation. Use the personal Assistant to follow the status you have shared and the decisions that need your attention.
 
-If you need a record of the museum label for later review, see [Review and reuse Work](workflows/work-review-and-reuse.md). Find the delivery through **View result** below the reply or **View** → **All tasks**.
+If you need a record of the museum label for later review, see [Review and reuse Work](workflows/work-review-and-reuse.md). For a file delivery, open the files under the reply. Check the sources and choose **Accept delivery** if the files meet your requirements. See [Review a delivery in chat](architecture/conversation-presentation.md#review-a-delivery-in-chat) for other cases.
 
 For several connected goals, ask for a plan in the conversation. Review a proposal before you save it or start assignments. To see required dependencies, choose **Task map** from **Overview**. For manual setup, search for **New task…** with Command-K. **Save task** keeps the goal without assigning it.
 
@@ -213,7 +215,7 @@ Each completed reply keeps its copy control. Use **Ask in side chat** on an elig
 ## Current boundaries
 
 - The NSH client and CLI use the local protocol. The bundle includes `decodex` for `decodex serve`.
-- The local formats are protocol 4.38, SQLite schema 65 and desktop draft format 12. Startup verifies the current layout. See [Local database operations](operations/local-database.md) for the separate offline copy check.
+- The app uses the [current local protocol](architecture/runtime-architecture.md), SQLite schema 66 and desktop draft format 12. Startup verifies the current layout. See [Local database operations](operations/local-database.md) for the separate offline copy check.
 - All verified plans use the same account controls. OAuth and imported PAT credentials retain native identity, quota and entitlement checks. Decodex excludes organization administration. See [Accounts](operations/accounts-and-routing.md).
 - The service verifies the shared sign-in before it confirms a switch. A deferred switch waits for Codex clients to exit and can be cancelled by request ID. Decodex selects accounts for new conversations separately. Same-account refresh adopts a valid non-older native winner instead of restoring a losing token.
 - Unknown submission outcomes require exact receipts or native history. They do not authorize replay. Unavailable conversations keep readable history.
