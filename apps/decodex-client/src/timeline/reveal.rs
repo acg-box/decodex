@@ -58,7 +58,12 @@ pub(super) fn prefix(value: impl Fn() -> (String, bool) + 'static, start: Start)
 	shown
 }
 
-pub(super) fn reply(item: Memo<Rc<Item>>, client: crate::Client, track: Track) -> View {
+pub(super) fn reply(
+	item: Memo<Rc<Item>>,
+	client: crate::Client,
+	track: Track,
+	query: Memo<Option<super::find::Query>>,
+) -> View {
 	let initial = item.get_untracked();
 	if !initial.streaming && (initial.kind != Kind::Answer || initial.metrics.is_some()) {
 		return view().child(super::rich_text::live_response(
@@ -66,6 +71,7 @@ pub(super) fn reply(item: Memo<Rc<Item>>, client: crate::Client, track: Track) -
 			move || item.with(|i| i.streaming),
 			client,
 			item,
+			query,
 		));
 	}
 	let start = if !initial.streaming || track.resumed(&initial.key) {
@@ -80,6 +86,7 @@ pub(super) fn reply(item: Memo<Rc<Item>>, client: crate::Client, track: Track) -
 		move || streaming.get(),
 		client,
 		item,
+		query,
 	);
 	let size = signal((0_f32, 0_f32, false));
 	let height =
@@ -100,11 +107,10 @@ pub(super) fn reply(item: Memo<Rc<Item>>, client: crate::Client, track: Track) -
 			}
 		});
 	}
-	view()
+	motion::reveal_mask(move || streaming.get() || height.get() != size.get().1)
 		.w_full()
 		.min_w_0()
 		.flex_none()
-		.overflow_hidden()
 		// At rest keep the measured height. Returning to auto here would expose
 		// a newly wrapped line for one full frame before on_layout can retarget.
 		.h(move || if size.get().0 <= 0. { auto() } else { px(height.get()).into() })

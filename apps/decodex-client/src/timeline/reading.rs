@@ -84,10 +84,13 @@ impl Reading {
 		rows: Memo<Vec<Rc<Row>>>,
 		target: ElementRef,
 		viewport: Viewport,
+		opening: Option<usize>,
 	) -> List {
-		let start = self.resume(rows);
-		let list = match start {
-			Some((index, _)) => list.initial_scroll_index(index),
+		// A direct message jump takes precedence over both the latest message and
+		// the offset restored on the first scroll callback.
+		let start = if opening.is_none() { self.resume(rows) } else { None };
+		let list = match opening.or(start.map(|(index, _)| index)) {
+			Some(index) => list.initial_scroll_index(index),
 			None => list.initial_scroll_at_end(),
 		};
 		let restore = Cell::new(start);
@@ -172,7 +175,13 @@ mod tests {
 				.element_ref(&target);
 				view()
 					.flex_1()
-					.child(Reading::default().attach(list, computed(Vec::new), target, viewport))
+					.child(Reading::default().attach(
+						list,
+						computed(Vec::new),
+						target,
+						viewport,
+						None,
+					))
 					.child(text(move || if away.get() { "Jump" } else { "Latest" }))
 			}
 		}
@@ -198,6 +207,110 @@ mod tests {
 					.iter()
 					.any(|item| matches!(item,MountItem::Text{text,..} if text.text==title))
 			);
+		}
+	}
+
+	#[test]
+	fn a_palette_hit_beats_the_latest_message_and_a_saved_reading_position() {
+		use crate::{
+			tabs::find,
+			timeline::{Body, Item, Kind, Turn, find::selected},
+		};
+		use decodex_protocol::{ConversationMatch, WireText};
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+		#[derive(Clone, PartialEq, Props)]
+		struct ReaderProps {
+			bookmarked: bool,
+		}
+
+		struct Reader;
+		impl Component for Reader {
+			type Event = NoEvent;
+			type Props = ReaderProps;
+
+			fn view(props: ReaderProps, _: Scope<NoEvent>) -> impl IntoElement {
+				let client = Client::new();
+				client.snapshot.set(Some(Rc::from(crate::client::tests::snapshot(&["notes"]))));
+				client.open("notes".into());
+				let hit = Rc::new(ConversationMatch {
+					thread_id: EntityId::new("thread-notes").unwrap(),
+					turn_id: WireText::new("turn").unwrap(),
+					item_id: WireText::new("reply").unwrap(),
+					snippet: "潮汐观察记录".into(),
+				});
+				find::open_match(client, "观察记录", hit.clone());
+				let rows = computed(move || {
+					(0..100)
+						.map(|id| {
+							let (key, text) = if id == 7 {
+								let turn =
+									Turn { thread: "thread-notes".into(), turn: "turn".into() };
+								(Key::Native(turn, "reply".into()), hit.snippet.as_str())
+							} else {
+								(Key::Local(id), "Other text")
+							};
+							let item = Item::new(key.clone(), Kind::Answer, text);
+							Rc::new(Row { key, body: Body::Message(Rc::new(item)), compact: false })
+						})
+						.collect::<Vec<_>>()
+				});
+				let target = element_ref();
+				let reading = Reading(Some(Rc::default()));
+				if props.bookmarked {
+					reading.remember(rows, 75, px(12.));
+				}
+				let (hit, _) =
+					selected(client, rows, reading.expanded(), target, computed(|| None));
+				assert_eq!(hit.opening, Some(7));
+				let list = list(100usize, move |_| view().h(px(60.)))
+					.flex_1()
+					.estimated_item_size(px(60.))
+					.element_ref(&target)
+					.label("Conversation")
+					.on_press(move || find::step(client, false));
+				view().flex_1().child(reading.attach(
+					list,
+					rows,
+					target,
+					Viewport::new(),
+					hit.opening,
+				))
+			}
+		}
+		for bookmarked in [false, true] {
+			let window = size(px(480.), px(400.));
+			let mut core = Core::new(ApproxTextEngine, window);
+			core.set_environment(Environment { window, reduce_motion: true, ..Default::default() });
+			core.mount_root(&Root::new::<Reader>(move || ReaderProps { bookmarked }));
+			let mut list = None;
+			for step in 0..9 {
+				if step == 4 {
+					let position = core.list_scroll_position(list.unwrap()).unwrap();
+					assert!((1..=7).contains(&position.index), "{position:?}");
+					core.set_scroll_offset(list.unwrap(), point(px(0.), px(3000.)), u32::MAX);
+				}
+				if step == 6 {
+					assert!(core.list_scroll_position(list.unwrap()).unwrap().index > 30);
+					assert!(core.component_event(
+						list.unwrap(),
+						EventKind::Press,
+						&EventPayload::None
+					));
+				}
+				if let Some(batch) = core.commit() {
+					for item in batch.items {
+						if let MountItem::ViewProps { id, props } = item
+							&& props.accessibility.label.as_deref() == Some("Conversation")
+						{
+							list = Some(id);
+						}
+					}
+				}
+				core.run_component_tasks();
+			}
+			let position = core.list_scroll_position(list.unwrap()).unwrap();
+			assert!((1..=7).contains(&position.index), "{position:?}");
 		}
 	}
 
@@ -238,7 +351,7 @@ mod tests {
 				.element_ref(&target)
 				.label("Conversation");
 
-				view().flex_1().child(reading.attach(list, rows, target, Viewport::new()))
+				view().flex_1().child(reading.attach(list, rows, target, Viewport::new(), None))
 			}
 		}
 		let mut expected = None;

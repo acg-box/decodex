@@ -34,7 +34,7 @@ fn marks(rows: &[Rc<Row>]) -> Vec<Mark> {
 
 		if item.kind == Kind::User {
 			let title = if item.text.trim().is_empty() {
-				item.attachments.first().map_or("Message", String::as_str)
+				item.attachments.first().map_or("Message", |part| part.label.as_str())
 			} else {
 				item.text.trim()
 			};

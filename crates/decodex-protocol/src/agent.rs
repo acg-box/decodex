@@ -3,6 +3,7 @@
 use std::{
 	collections::{BTreeMap, BTreeSet, HashSet},
 	num::NonZeroU32,
+	path::Path,
 };
 
 use serde::{Deserialize, Serialize};
@@ -473,6 +474,35 @@ pub struct AgentAttachmentDto {
 	pub skill_name: Option<WireText>,
 }
 
+impl AgentAttachmentDto {
+	/// The name shown in the composer and message history. Keep the original path for delivery.
+	pub fn display_name(&self) -> String {
+		self.skill_name.as_ref().map_or_else(
+			|| Self::display_name_for_path(self.path.as_str()).unwrap_or("Attachment").to_owned(),
+			|name| format!("Skill ({})", name.as_str()),
+		)
+	}
+
+	/// Keep the source filename on native reads. Only Decodex copies have a storage prefix.
+	pub fn display_name_for_path(path: &str) -> Option<&str> {
+		if path.contains("://") || path.contains('\0') {
+			return None;
+		}
+		let path = Path::new(path);
+		let name = path.file_name()?.to_str()?;
+
+		if path.parent()?.ends_with(".decodex/attachments")
+			&& let Some((id, rest)) = name.split_at_checked(36)
+			&& crate::conversation::is_canonical_uuid_v4(id)
+			&& let Some(original) = rest.strip_prefix('-').filter(|s| !s.is_empty())
+		{
+			return Some(original);
+		}
+
+		Some(name)
+	}
+}
+
 /// A task explicitly selected by the user as readable evidence.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -483,6 +513,13 @@ pub struct AgentTaskReferenceDto {
 	pub thread_id: WireText,
 	/// Display label, treated as untrusted metadata.
 	pub title: WireText,
+}
+
+impl AgentTaskReferenceDto {
+	/// A plain text label for the selected task. The title cannot introduce another row.
+	pub fn display_name(&self) -> String {
+		format!("@{}", self.title.as_str().replace(char::is_control, " "))
+	}
 }
 
 /// The native project identity and its catalog display name.
@@ -1662,6 +1699,34 @@ mod tests {
 		AgentAccountQuotaRecovery, AgentActionDto, AgentHistoryReceiptDto, AgentSnapshotDto,
 		AgentSnapshotResult,
 	};
+
+	#[test]
+	fn attachment_labels_remove_only_the_storage_prefix_of_a_decodex_copy() {
+		let id = "12345678-1234-4321-8123-123456789abc";
+		let copy = |dir: &str, name: &str| crate::AgentAttachmentDto {
+			path: crate::ConversationWorkingDirectory::new(format!("/home/{dir}/{name}"))
+				.expect("absolute attachment path"),
+			image: name.ends_with(".png"),
+			skill_name: None,
+		};
+
+		for name in ["image.png", "Old town map (夜景).pdf", "路".repeat(19).as_str()] {
+			let stored = format!("{id}-{name}");
+			let file = copy(".decodex/attachments", &stored);
+
+			assert_eq!(file.display_name(), name);
+			assert!(file.path.as_str().ends_with(&stored));
+			assert_eq!(copy("Pictures", &stored).display_name(), stored);
+		}
+		assert_eq!(
+			copy(".decodex/attachments", "backup-notes.txt").display_name(),
+			"backup-notes.txt"
+		);
+		assert_eq!(
+			crate::AgentAttachmentDto::display_name_for_path("https://host/image?private"),
+			None
+		);
+	}
 
 	#[test]
 	fn voice_receipt_identity_preserves_legacy_wire_and_roundtrips() {

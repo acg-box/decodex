@@ -113,18 +113,18 @@ pub(crate) fn preview(input: &Input) -> String {
 		| Action::Steer { attachments, task_references, .. } => (attachments, task_references),
 		_ => return input.text.clone(),
 	};
-	let mut lines = Vec::new();
-	if !input.text.is_empty() {
-		lines.push(input.text.as_str());
+	let mut text = input.text.clone();
+	for name in attachments
+		.iter()
+		.map(|file| file.display_name())
+		.chain(references.iter().map(|reference| reference.display_name()))
+	{
+		if !text.is_empty() {
+			text.push('\n');
+		}
+		text.push_str(&name);
 	}
-	for file in attachments {
-		let path = std::path::Path::new(file.path.as_str());
-		lines.push(path.file_name().and_then(|p| p.to_str()).unwrap_or(file.path.as_str()));
-	}
-	for reference in references {
-		lines.push(reference.title.as_str());
-	}
-	lines.join("\n")
+	text
 }
 
 impl Client {
@@ -758,6 +758,28 @@ mod tests {
 			assert_eq!(client.selected.get().as_deref(), Some("other"));
 			assert_eq!(client.draft.get(), "Compare both estimates.");
 		});
+	}
+
+	#[test]
+	fn previews_name_selected_files_and_tasks_without_storage_or_thread_details() {
+		let mut input = original(true);
+		let Action::Steer { attachments, task_references, .. } = &mut input.action else {
+			panic!("expected steering input");
+		};
+		attachments.push(decodex_protocol::AgentAttachmentDto {
+			path: decodex_protocol::ConversationWorkingDirectory::new(
+				"/private/.decodex/attachments/12345678-1234-4321-8123-123456789abc-estimates.png",
+			)
+			.unwrap(),
+			image: true,
+			skill_name: None,
+		});
+		task_references.push(decodex_protocol::AgentTaskReferenceDto {
+			work_id: EntityId::new("selected").unwrap(),
+			thread_id: decodex_protocol::WireText::new("private-thread").unwrap(),
+			title: decodex_protocol::WireText::new("Travel\nbudget").unwrap(),
+		});
+		assert_eq!(preview(&input), "Compare both estimates.\nestimates.png\n@Travel budget");
 	}
 
 	#[test]

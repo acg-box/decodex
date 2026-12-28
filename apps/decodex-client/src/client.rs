@@ -61,6 +61,23 @@ struct Origin {
 	section: Section,
 }
 
+// Only identities reach the sidebar. The contents stay in the original draft stores.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct Parked {
+	pub new_chats: HashSet<Option<String>>,
+	pub chats: HashSet<String>,
+}
+
+impl Parked {
+	pub(crate) fn add(&mut self, work: &Option<String>, project: &Option<String>) {
+		if let Some(id) = work {
+			self.chats.insert(id.clone());
+		} else {
+			self.new_chats.insert(project.clone());
+		}
+	}
+}
+
 #[derive(Default)]
 struct Navigation {
 	back: Vec<Location>,
@@ -134,7 +151,7 @@ pub(crate) struct Client {
 	pub work_draft: Signal<Option<crate::work::keep::Draft>>,
 	pub feedback_draft: Signal<Option<decodex_protocol::work::WorkFeedback>>,
 	pub draft: Signal<String>,
-	pub parked_new_chats: Signal<HashSet<Option<String>>>,
+	pub parked: Signal<Parked>,
 	pub pending: Signal<Option<Rc<PendingInput>>>,
 	posted: Signal<Option<Rc<PendingInput>>>,
 	pub checking: Signal<HashSet<decodex_protocol::IdempotencyKey>>,
@@ -198,7 +215,7 @@ impl Client {
 			work_draft: signal(None),
 			feedback_draft: signal(None),
 			draft: signal(String::new()),
-			parked_new_chats: signal(HashSet::new()),
+			parked: signal(Parked::default()),
 			pending: signal(None),
 			posted: signal(None),
 			checking: signal(HashSet::new()),
@@ -367,16 +384,17 @@ impl Client {
 	// Inactive editors are stored outside the reactive tree. Publish only their
 	// locations when they change, never the contents of private drafts.
 	pub(crate) fn refresh_parked(self) {
-		let mut projects = self.navigation.with(|nav| {
-			nav.drafts
-				.iter()
-				.filter(|(location, text)| location.work.is_none() && !text.is_empty())
-				.map(|(location, _)| location.project.clone())
-				.collect::<HashSet<_>>()
+		let mut parked = Parked::default();
+		self.navigation.with(|nav| {
+			for (location, draft) in &nav.drafts {
+				if !draft.trim().is_empty() {
+					parked.add(&location.work, &location.project);
+				}
+			}
 		});
-		self.composer.add_parked_projects(&mut projects);
-		if self.parked_new_chats.with_untracked(|shown| shown != &projects) {
-			self.parked_new_chats.set(projects);
+		self.composer.add_parked(&mut parked);
+		if self.parked.with_untracked(|shown| shown != &parked) {
+			self.parked.set(parked);
 		}
 	}
 
@@ -415,6 +433,7 @@ impl Client {
 
 	pub fn new_chat(self, project: Option<String>) {
 		self.navigate(Location { work: None, project }, true);
+		self.composer.focus();
 	}
 
 	pub fn back_available(self) -> bool {
@@ -627,6 +646,9 @@ impl Client {
 			}
 			changed
 		});
+		if changed.is_empty() {
+			return;
+		}
 		for (id, renewed) in changed {
 			self.detach(id, renewed);
 			if current.as_ref() == Some(id) {
@@ -637,6 +659,7 @@ impl Client {
 				}
 			}
 		}
+		self.refresh_parked();
 	}
 
 	// Receipts from a retired thread must never clear the new editor, even for identical text.
@@ -1556,11 +1579,11 @@ pub(crate) mod tests {
 			assert!(client.pending.get().is_none());
 
 			client.open("two".into());
-
+			assert!(client.parked.get().chats.contains("one"));
 			assert!(client.draft.get().is_empty());
 
 			client.open("one".into());
-
+			assert!(client.parked.get().chats.is_empty());
 			assert!(client.draft.get().ends_with("> 答案\n\n"));
 		});
 	}
@@ -2354,12 +2377,36 @@ pub(crate) mod tests {
 	}
 
 	#[test]
+	fn an_unsent_image_marks_the_chat_until_the_draft_is_cleared() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["one", "two"])));
+			client.open("one".into());
+			let mut draft = crate::composer::Draft::default();
+			draft.attachments.push(decodex_protocol::AgentAttachmentDto {
+				path: decodex_protocol::ConversationWorkingDirectory::new("/tmp/chart.png")
+					.unwrap(),
+				image: true,
+				skill_name: None,
+			});
+			client.composer.restore(draft);
+			client.open("two".into());
+			assert!(client.parked.get().chats.contains("one"));
+			client.open("one".into());
+			assert!(client.composer.has_attachments_or_references());
+			client.composer.restore(crate::composer::Draft::default());
+			client.draft.set("   ".into());
+			client.open("two".into());
+			assert!(client.parked.get().chats.is_empty());
+		});
+	}
+
+	#[test]
 	fn parked_new_chats_retain_their_own_text_and_attachment_entries() {
 		run(|client| {
 			let project = Some("survey".to_owned());
 			client.draft.set("Separate unsent draft".into());
 			client.new_chat(project.clone());
-			assert!(client.parked_new_chats.get().contains(&None));
+			assert!(client.parked.get().new_chats.contains(&None));
 			let mut draft = crate::composer::Draft::default();
 			draft.attachments.push(decodex_protocol::AgentAttachmentDto {
 				path: decodex_protocol::ConversationWorkingDirectory::new("/tmp/photo.png")
@@ -2369,7 +2416,7 @@ pub(crate) mod tests {
 			});
 			client.composer.restore(draft);
 			client.open("tides".into());
-			assert_eq!(client.parked_new_chats.get().len(), 2);
+			assert_eq!(client.parked.get().new_chats.len(), 2);
 			client.new_chat(None);
 			assert_eq!(client.draft.get(), "Separate unsent draft");
 			assert!(!client.composer.has_attachments_or_references());
@@ -2377,7 +2424,7 @@ pub(crate) mod tests {
 			client.new_chat(project);
 			assert!(client.draft.get().is_empty());
 			assert!(client.composer.has_attachments_or_references());
-			assert!(client.parked_new_chats.get().is_empty());
+			assert!(client.parked.get().new_chats.is_empty());
 		});
 	}
 
@@ -2432,7 +2479,7 @@ pub(crate) mod tests {
 			assert_eq!(client.draft.get_untracked(), "New edits");
 			client.receive(Update::Snapshot(snapshot(&["accepted"])));
 			assert_eq!(client.selected.get_untracked().as_deref(), Some("accepted"));
-			assert!(client.parked_new_chats.get().is_empty());
+			assert!(client.parked.get().new_chats.is_empty());
 			assert_eq!(client.draft.get_untracked(), "New edits");
 			client.travel(false);
 			assert!(client.draft.get_untracked().is_empty());

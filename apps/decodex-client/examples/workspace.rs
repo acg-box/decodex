@@ -1120,6 +1120,14 @@ impl Workspace {
 
 	fn conversation_query(&self, payload: QueryPayload) -> Option<QueryResultPayload> {
 		Some(match payload {
+			QueryPayload::SearchConversation { work_id, thread_id, term, options, cursor } =>
+				QueryResultPayload::ConversationMatches(self.search_messages(
+					work_id.as_str(),
+					thread_id,
+					term.as_str(),
+					options,
+					cursor,
+				)),
 			QueryPayload::GetItemContext { request } => {
 				let owner =
 					self.snapshot.work_items.iter().find(|w| w.id == request.work_id.as_str())?;
@@ -1207,6 +1215,56 @@ impl Workspace {
 			},
 			payload => return self.catalog_query(payload),
 		})
+	}
+
+	// Synthetic workspace only. The desktop uses the service's native search, including
+	// its own visibility checks, excerpt projection and opaque continuation.
+	fn search_messages(
+		&self,
+		work: &str,
+		thread: EntityId,
+		term: &str,
+		options: decodex_protocol::ConversationSearchOptions,
+		cursor: Option<WireText>,
+	) -> Option<decodex_protocol::ConversationMatches> {
+		use decodex_protocol::{ConversationMatch, ConversationMatches, ConversationSearchMatcher};
+
+		let owner = self.snapshot.work_items.iter().find(|w| w.id == work)?;
+		if owner.codex_thread_id.as_deref() != Some(thread.as_str()) || term.trim().is_empty() {
+			return None;
+		}
+		let start = cursor.map(|c| c.as_str().parse::<usize>()).transpose().ok()?.unwrap_or(0);
+		let matcher = ConversationSearchMatcher::new(term, options);
+		let mut matches = self
+			.threads
+			.get(work)?
+			.iter()
+			.filter_map(|item| {
+				let AgentTimelineContent::Item { kind, phase, turn_id, item_id, text, .. } = item
+				else {
+					return None;
+				};
+				if kind != "userMessage"
+					&& !(kind == "agentMessage"
+						&& matches!(phase.as_deref(), Some("final_answer" | "partial_answer")))
+				{
+					return None;
+				}
+				let range = matcher.find(text)?;
+				let left = text.ceil_char_boundary(range.start.saturating_sub(48));
+				let right = text.floor_char_boundary((range.end + 96).min(text.len()));
+				Some(ConversationMatch {
+					thread_id: thread.clone(),
+					turn_id: WireText::new(turn_id).ok()?,
+					item_id: WireText::new(item_id).ok()?,
+					snippet: text[left..right].into(),
+				})
+			})
+			.skip(start);
+		let data = matches.by_ref().take(20).collect::<Vec<_>>();
+		let next_cursor =
+			matches.next().and_then(|_| WireText::new((start + data.len()).to_string()).ok());
+		Some(ConversationMatches { data, next_cursor })
 	}
 
 	fn catalog_query(&self, payload: QueryPayload) -> Option<QueryResultPayload> {
@@ -1501,9 +1559,23 @@ async fn desktop_can_probe_read_and_send_in_a_temporary_workspace() -> Result<()
 			AgentModelSettingsResult::Available { model: Some(model), .. } if model.as_str() == SAMPLE_MODEL));
 		assert!(matches!(client.timeline(id("lisbon"), id("lisbon-thread"), None).await?,
 			AgentTimelineResult::Available { page, .. } if page.entries.len() == 4));
+		let search = |thread, phrase| {
+			client.search_conversation(
+				id("tides"),
+				id(thread),
+				WireText::new(phrase).expect("query"),
+				None,
+			)
+		};
+		let page = search("tides-thread", "TIDAL RANGE").await?.expect("saved answer");
+		assert_eq!(page.data.len(), 1);
+		assert_eq!(page.data[0].item_id.as_str(), "turn-1-agentMessage");
+		assert!(page.data[0].snippet.contains("tidal range"));
+		assert!(search("lisbon-thread", "Baixa").await?.is_none());
+		assert!(search("tides-thread", "Baixa").await?.expect("no match").data.is_empty());
 		let action = AgentActionDto::SendConfigured {
 			root_id: id("tides"),
-			text: HistoryText::new("Test response").expect("example text"),
+			text: HistoryText::new("潮汐观察记录").expect("example text"),
 			execution: Default::default(),
 			attachments: vec![],
 			task_references: vec![],
@@ -1513,6 +1585,10 @@ async fn desktop_can_probe_read_and_send_in_a_temporary_workspace() -> Result<()
 			AgentCommandResponse::Accepted { work_id } if work_id == id("tides")));
 		assert!(matches!(client.timeline(id("tides"), id("tides-thread"), None).await?,
 			AgentTimelineResult::Saved { items, .. } if items.len() == 6));
+		let page = search("tides-thread", "观察记录").await?.expect("saved prompt");
+		assert_eq!(page.data.len(), 1);
+		assert_eq!(page.data[0].snippet, "潮汐观察记录");
+		assert_eq!(page.data[0].item_id.as_str(), "test-3-userMessage");
 		Ok(())
 	};
 	tokio::select! {

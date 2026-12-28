@@ -7,6 +7,8 @@ use crate::cloudlet;
 pub(crate) use archive::archived;
 mod find;
 mod math;
+mod media;
+pub(crate) use media::image_preview;
 mod mermaid;
 pub(crate) mod metrics;
 mod model;
@@ -193,6 +195,7 @@ fn conversation(
 	let cursor = computed(move || saved.with(|saved| saved.cursor.clone()));
 	let (selected_hit, contexts) = find::selected(client, rows, expanded, target, cursor);
 	let viewport = rail::Viewport::new();
+	media::install(rows, viewport);
 	let arrival = cloudlet::Arrival::new(false, move || {
 		client.selected.with(Option::is_some)
 			&& client.history.with(Option::is_none)
@@ -245,7 +248,7 @@ fn conversation(
 	.element_ref(&target)
 	.smooth_wheel(crate::settings::smooth_wheel)
 	.fading_edge_length(|| nsh_core::FadingEdge { start: px(0.), end: px(14.) })
-	.follow_end(px(24.))
+	.follow_end(move || selected_hit.key.with(|hit| hit.is_none().then_some(px(24.))))
 	.follow_end_animated(move || !crate::settings::reduced_motion())
 	.estimated_item_size(px(88.))
 	.content_padding_x(px(16.))
@@ -262,7 +265,7 @@ fn conversation(
 			header(client, &saved.get(), archive)
 		}
 	}));
-	let transcript = reading.attach(transcript, rows, target, viewport);
+	let transcript = reading.attach(transcript, rows, target, viewport, selected_hit.opening);
 	let original = view()
 		.element_ref(&selected_hit.viewport)
 		.flex_1()
@@ -459,27 +462,14 @@ fn message(
 		.border_l(move || px(if highlight.get() { 2. } else { 0. }))
 		.pl(move || px(if highlight.get() { 8. } else { 0. }))
 		.border_color(|| rgb(crate::settings::palette().blue))
-		.child(message_body(client, item, expanded, track));
+		.child(message_body(
+			client,
+			item,
+			expanded,
+			track,
+			find::Query::selected(client, highlight),
+		));
 	selected_hit.locate(highlight, body)
-}
-
-fn attachments(item: Memo<Rc<Item>>) -> impl IntoElement {
-	let attachments = computed(move || item.with(|i| i.attachments.clone()));
-	dynamic(move || {
-		attachments
-			.get()
-			.into_iter()
-			.map(|name| {
-				view()
-					.flex_row()
-					.items_center()
-					.gap(px(6.))
-					.min_h(px(24.))
-					.child(icon("document", 13., muted))
-					.child(caption(name))
-			})
-			.collect::<Vec<_>>()
-	})
 }
 
 fn message_body(
@@ -487,6 +477,7 @@ fn message_body(
 	item: Memo<Rc<Item>>,
 	expanded: Signal<HashSet<Key>>,
 	track: Track,
+	query: Memo<Option<find::Query>>,
 ) -> View {
 	let initial = item.get_untracked();
 	if let Key::Scheduled(turn) = &initial.key {
@@ -523,16 +514,14 @@ fn message_body(
 	} else if !initial.label.is_empty() && initial.kind != Kind::Tool {
 		body = body.child(caption(&initial.label));
 	}
-	body = body.child(attachments(item));
+	body = body.child(media::attachments(client, item));
 	body = match initial.kind {
-		Kind::User | Kind::Task => body.selectable(true).child(
-			text(move || item.with(|i| i.text.clone()))
-				.text_size(px(12.5))
-				.line_height(px(20.))
-				.text_color(|| rgb(ink())),
-		),
+		Kind::User | Kind::Task => body.selectable(true).child(when(
+			move || item.with(|i| !i.text.is_empty() || i.attachments.is_empty()),
+			move || rich_text::input(item, query),
+		)),
 		Kind::Answer | Kind::Plan | Kind::Reasoning | Kind::Comment =>
-			body.pt(px(2.)).child(reveal::reply(item, client, track)),
+			body.pt(px(2.)).child(reveal::reply(item, client, track, query)),
 		Kind::Tool => body.child(dynamic(move || process::activity(client, &item.get(), expanded))),
 		Kind::Notice | Kind::Error => body.selectable(true).child(
 			text(move || item.with(|i| i.text.clone()))

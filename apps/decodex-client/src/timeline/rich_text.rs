@@ -7,10 +7,10 @@ use nsh_base::text_view::{
 use nsh_core::{
 	element::desktop::MenuItem,
 	prelude::{
-		AccessibilityRole, Accessible, AdaptiveColor, AnyElement, Element, FontWeight, Interactive,
-		IntoElement, IntoReactive, ParentElement, SharedString, Styled, TextSelectionEvent, View,
-		computed, dynamic, open_url, provide_context, px, rgb, rgba, signal, spawn, stored, text,
-		use_context, view, when,
+		AccessibilityRole, Accessible, AdaptiveColor, AnyElement, Bounds, Element, FontWeight,
+		Interactive, IntoElement, IntoReactive, ParentElement, PointerEvents, Points, SharedString,
+		Styled, TextSelectionEvent, View, computed, dynamic, open_url, provide_context, px, rgb,
+		rgba, signal, spawn, stored, text, use_context, view, when,
 	},
 };
 
@@ -19,32 +19,57 @@ use decodex_protocol::local_markdown_path;
 
 use crate::settings::{accent, accent_fill, ink, muted};
 
+type Query = nsh_core::prelude::Memo<Option<super::find::Query>>;
+type Message = nsh_core::prelude::Memo<std::rc::Rc<super::model::Item>>;
+
 pub(crate) fn response(value: &str) -> AnyElement {
-	reply(value.to_owned(), || options(false), Vec::new).into_element()
+	reply(value.to_owned(), || options(false), Vec::new, || None).into_element()
+}
+
+pub(super) fn input(item: Message, query: Query) -> impl IntoElement {
+	dynamic(move || {
+		let line = if let Some(query) = query.get() {
+			item.with(|i| match query.range(&i.text) {
+				Some(range) => text("")
+					.child(text(i.text[..range.start].to_owned()))
+					.child(text(i.text[range.clone()].to_owned()).bg(|| rgba(accent_fill(65))))
+					.child(text(i.text[range.end..].to_owned())),
+				None => text(i.text.clone()),
+			})
+		} else {
+			text(move || item.with(|i| i.text.clone()))
+		};
+		line.text_size(px(12.5)).line_height(px(20.)).text_color(|| rgb(ink()))
+	})
+}
+
+fn can_quote(client: Client) -> bool {
+	crate::composer::can_add_context(client) && !client.browser.is_browsing()
+}
+
+fn completed_answer(current: &super::model::Item) -> Option<(super::Turn, String)> {
+	let super::model::Key::Native(turn, id) = &current.key else {
+		return None;
+	};
+	let metrics = current.metrics.as_deref()?;
+	if current.streaming
+		|| current.kind != super::model::Kind::Answer
+		|| metrics.status.as_deref().is_some_and(|status| status != "completed")
+	{
+		return None;
+	}
+	Some((turn.clone(), id.clone()))
 }
 
 pub(super) fn live_response(
 	markdown: impl Fn() -> String + 'static,
 	streaming: impl Fn() -> bool + 'static,
 	client: Client,
-	item: nsh_core::prelude::Memo<std::rc::Rc<super::model::Item>>,
+	item: Message,
+	query: Query,
 ) -> AnyElement {
 	let streaming = computed(streaming);
-	let completed = computed(move || {
-		item.with(|current| {
-			let super::model::Key::Native(turn, id) = &current.key else {
-				return None;
-			};
-			let metrics = current.metrics.as_deref()?;
-			if current.streaming
-				|| current.kind != super::model::Kind::Answer
-				|| metrics.status.as_deref().is_some_and(|status| status != "completed")
-			{
-				return None;
-			}
-			Some((turn.clone(), id.clone()))
-		})
-	});
+	let completed = computed(move || item.with(|i| completed_answer(i)));
 	let choice = computed(move || {
 		let (turn, _) = completed.get()?;
 		client.composer.question_hint.with(|current| {
@@ -60,24 +85,63 @@ pub(super) fn live_response(
 			})
 		})
 	});
+	let matched = computed(move || {
+		let query = query.get()?;
+		(!streaming.get()).then(|| item.with(|i| search_range(&i.text, &query)))?
+	});
 	let body = reply(
 		move || Some(SharedString::from(markdown())),
 		move || options(streaming.get()),
-		move || choice.with(|value| value.iter().map(|(range, _)| *range).collect()),
+		move || {
+			matched
+				.get()
+				.or_else(|| choice.with(|value| value.as_ref().map(|(r, _)| *r)))
+				.into_iter()
+				.collect()
+		},
+		move || matched.get().map(|_| 0),
 	);
 	let Some(source) = client.selected.get_untracked() else { return body.into_element() };
+	let document = nsh_core::prelude::element_ref();
 	let passage = stored(String::new());
-
+	let selected = signal(None::<(Bounds<Points>, crate::tabs::SideChatSource)>);
+	let quote = move |origin: &crate::tabs::SideChatSource| {
+		let text = passage.get();
+		selected.set(None);
+		if !text.trim().is_empty()
+			&& can_quote(client)
+			&& crate::tabs::SideChatSource::current(client).as_ref() == Some(origin)
+		{
+			if crate::tabs::find::active(client) {
+				crate::tabs::find::dismiss(client);
+			}
+			document.clear_selection();
+			client.quote_reply(&text);
+		}
+	};
 	// The outer selectable view owns the native menu. Let NSH retain its standard Copy action.
 	let selectable = body
+		.element_ref(&document)
 		.selectable(true)
 		.on_text_selection_change(move |selection: &TextSelectionEvent| {
-			if !selection.dragging {
-				passage.with(|value| value.clone_from(&selection.text));
+			if selection.dragging {
+				selected.set(None);
+				return;
 			}
+			passage.with(|value| value.clone_from(&selection.text));
+			selected.set(if selection.text.trim().is_empty() || !can_quote(client) {
+				None
+			} else {
+				selection.bounds.zip(crate::tabs::SideChatSource::current(client))
+			});
 		})
 		.selection_menu(move || {
 			let mut menu = Vec::new();
+			if can_quote(client)
+				&& let Some(origin) = crate::tabs::SideChatSource::current(client)
+			{
+				menu.push(MenuItem::new("Quote in this chat").on_select(move || quote(&origin)));
+			}
 			if let Some(origin) = crate::tabs::creation_source(client) {
 				menu.push(MenuItem::new("Ask in side chat").on_select(move || {
 					let text = passage.get();
@@ -108,10 +172,72 @@ pub(super) fn live_response(
 			menu
 		});
 	view()
+		.relative()
 		.min_w_0()
 		.child(selectable)
+		.child(dynamic(move || {
+			let (bounds, origin) = selected.get()?;
+			if !can_quote(client)
+				|| crate::tabs::SideChatSource::current(client).as_ref() != Some(&origin)
+			{
+				return None;
+			}
+			crate::overlay::dismiss_on_dialog(selected);
+			Some(quote_action(bounds, move || quote(&origin)))
+		}))
 		.child(dynamic(move || choice.get().map(|(_, hint)| hint.buttons(client))))
 		.into_element()
+}
+
+// Keep the anchor in document coordinates so it moves with the passage while scrolling.
+fn quote_action(bounds: Bounds<Points>, quote: impl Fn() + 'static) -> View {
+	let button = view()
+		.role(AccessibilityRole::Button)
+		.label("Quote in this chat")
+		.test_id("quote-in-chat")
+		.focusable(true)
+		.cursor_pointer()
+		.h(px(24.))
+		.px(px(9.))
+		.rounded(px(8.))
+		.justify_center()
+		.hover(|style| style.bg(rgba(accent_fill(32))))
+		.focus_visible(|style| style.bg(rgba(accent_fill(32))))
+		.on_press(quote)
+		.child(
+			text("Quote")
+				.text_size(px(12.))
+				.font_weight(FontWeight::MEDIUM)
+				.text_color(move || rgb(ink())),
+		);
+	// A button inside the reply participates in NSH's own selection hit testing.
+	// The leading spacer can shrink so even a selection at the right edge fits.
+	let x = (bounds.center().x.0 - 30.).max(0.);
+	view()
+		.absolute()
+		.left_0()
+		.right_0()
+		.top(bounds.top() - px(36.))
+		.flex_row()
+		.pointer_events(PointerEvents::BoxNone)
+		.child(view().w(px(x)).min_w_0().flex_shrink(1.).pointer_events(PointerEvents::None))
+		.child(crate::overlay::Overlay::Menu.view().flex_none().p(px(3.)).child(button))
+}
+
+fn parser(streaming: bool) -> nsh_base::text_view::Parser {
+	nsh_base::text_view::Parser::new()
+		.options(options(streaming))
+		.plugin(super::math::ReplyMath)
+		.plugin(ReplyLinks)
+}
+
+// Find navigates one message at a time. Mark its first visible match with NSH's own ranges.
+fn search_range(markdown: &str, query: &super::find::Query) -> Option<TextViewRange> {
+	let plain = parser(false).markdown(markdown).plain_text();
+	let hit = query.range(&plain)?;
+	let start = u32::try_from(plain[..hit.start].encode_utf16().count()).ok()?;
+	let length = u32::try_from(plain[hit].encode_utf16().count()).ok()?;
+	Some(TextViewRange::new(start, start.checked_add(length)?))
 }
 
 // The sample can quote text but cannot provide offsets or edit the answer.
@@ -127,11 +253,7 @@ fn question_range(markdown: &str, question: &str) -> Option<TextViewRange> {
 		})
 	}
 
-	let doc = nsh_base::text_view::Parser::new()
-		.options(options(false))
-		.plugin(super::math::ReplyMath)
-		.plugin(ReplyLinks)
-		.markdown(markdown);
+	let doc = parser(false).markdown(markdown);
 	let plain = doc.plain_text();
 	let question = question.trim();
 	let start = plain.find(question)?;
@@ -150,6 +272,7 @@ fn reply(
 	markdown: impl IntoReactive<Option<SharedString>>,
 	mode: impl IntoReactive<MarkdownOptions>,
 	marks: impl Fn() -> Vec<TextViewRange> + 'static,
+	current: impl Fn() -> Option<u32> + 'static,
 ) -> View {
 	provide_context(typography());
 	provide_context(MarkdownPlugins::new().with(super::math::ReplyMath).with(ReplyLinks));
@@ -160,6 +283,7 @@ fn reply(
 		.markdown(markdown.into_reactive())
 		.options(mode.into_reactive())
 		.search_matches(marks)
+		.current_search_match(current)
 		.selectable(true)
 		.classes(move || TextViewClasses {
 			// NSH also binds a reactive system foreground on the text view. Resolve
@@ -346,9 +470,88 @@ fn typography() -> TextViewParts {
 
 #[cfg(test)]
 mod tests {
-	use nsh_base::text_view::{Block, Inline, MarkdownStream, Parser};
+	use nsh_base::text_view::{Block, Inline, MarkdownStream};
 
-	use super::{ReplyLinks, options};
+	use super::parser;
+
+	#[tokio::test]
+	async fn a_finished_selection_offers_a_single_quote_in_the_existing_draft() {
+		use crate::timeline::{Item, pages::tests::message};
+		use nsh_core::{
+			ApproxTextEngine, Core, MountItem, PayloadValue, element::Root, prelude::*,
+		};
+
+		struct Example;
+		impl Component for Example {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let client = crate::Client::new();
+				client.snapshot.set(Some(crate::client::tests::snapshot(&["beach"]).into()));
+				client.selected.set(Some("beach".into()));
+				client.draft.set("Notes".into());
+				let body = "A short answer";
+				let content = message("a", "b", "agentMessage", body);
+				let item =
+					std::rc::Rc::new(Item::native("thread-beach", &content).expect("answer"));
+				view()
+					.size_full()
+					.pt(px(48.))
+					.child(super::live_response(
+						move || body.into(),
+						|| false,
+						client,
+						computed(move || item.clone()),
+						computed(|| None),
+					))
+					.child(text(move || client.draft.get()))
+			}
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(220.), px(180.)));
+		core.mount_root(&Root::new::<Example>(|| ()));
+		let mount = core.commit().expect("reply");
+		let document = mount
+			.items
+			.iter()
+			.find_map(|entry| match entry {
+				MountItem::ViewProps { id, props } if !props.selection_menu.is_empty() => Some(*id),
+				_ => None,
+			})
+			.expect("selectable reply");
+		let select = |dragging| {
+			EventPayload::Map(vec![
+				("text", PayloadValue::Str("answer".into())),
+				(
+					"bounds",
+					PayloadValue::Bounds(Bounds::new(
+						point(px(179.), px(0.)),
+						size(px(40.), px(20.)),
+					)),
+				),
+				("dragging", PayloadValue::Bool(dragging)),
+			])
+		};
+		let quote = |entry: &MountItem| match entry {
+			MountItem::ViewProps { id, props }
+				if props.test_id.as_deref() == Some("quote-in-chat") =>
+				Some(*id),
+			_ => None,
+		};
+		assert!(core.component_event(document, EventKind::SelectionChange, &select(true)));
+		assert!(core.commit().is_none_or(|updates| updates.items.iter().find_map(quote).is_none()));
+		assert!(core.component_event(document, EventKind::SelectionChange, &select(false)));
+		let action = core.commit().expect("selection").items.iter().find_map(quote).expect("Quote");
+		let hit = core.measure(action).expect("visible quote button");
+		assert!(hit.page.x + hit.frame.size.width <= px(220.));
+		assert!(hit.page.y + hit.frame.size.height <= px(48.));
+		assert!(core.component_event(action, EventKind::Press, &EventPayload::None));
+		let result = core.commit().expect("quoted draft");
+		assert!(result.items.iter().any(
+			|m| matches!(m, MountItem::Text {text,..} if text.text == "Notes\n\n> answer\n\n")
+		));
+		assert!(core.measure(action).is_none());
+	}
 
 	#[test]
 	fn a_question_is_marked_on_the_visible_utf16_text_only_when_unambiguous() {
@@ -376,11 +579,23 @@ mod tests {
 		);
 	}
 
-	fn parser(streaming: bool) -> Parser {
-		Parser::new()
-			.options(options(streaming))
-			.plugin(super::super::math::ReplyMath)
-			.plugin(ReplyLinks)
+	#[test]
+	fn finding_a_phrase_marks_visible_text_after_unicode_and_markdown() {
+		let mut query =
+			super::super::find::Query { term: "tidal range".into(), options: Default::default() };
+		let source = "🌊 **潮差**\n\nThe **Tidal** range is 2.4 m.";
+		let span = super::search_range(source, &query).unwrap();
+		let plain = parser(false).markdown(source).plain_text();
+		let units: Vec<_> = plain.encode_utf16().collect();
+		assert_eq!(
+			String::from_utf16(&units[span.start as usize..span.end as usize]).unwrap(),
+			"Tidal range"
+		);
+		query.options.case_sensitive = true;
+		assert!(super::search_range(source, &query).is_none());
+		query.term = "range".into();
+		query.options.whole_word = true;
+		assert!(super::search_range("ranges", &query).is_none());
 	}
 
 	#[test]

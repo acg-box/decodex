@@ -23,14 +23,17 @@ struct Find {
 	text: String,
 	count: usize,
 	index: usize,
+	jump: u64,
 	focus: u64,
 	select_query: bool,
 	options: ConversationSearchOptions,
 	messages: search::Messages,
+	initial: Option<Rc<ConversationMatch>>,
 }
 
 impl Find {
 	fn restart(&mut self) {
+		self.initial = None;
 		self.index = 0;
 		self.count = 0;
 		self.messages = search::Messages::default();
@@ -40,6 +43,8 @@ impl Find {
 		if self.count == 0 {
 			return;
 		}
+		self.initial = None;
+		self.jump = self.jump.wrapping_add(1);
 		self.index = if previous {
 			self.index.checked_sub(1).unwrap_or(self.count - 1)
 		} else {
@@ -115,6 +120,31 @@ pub(crate) fn open(client: Client) {
 	}
 }
 
+/// A palette excerpt identifies one specific message. An earlier command output can
+/// also contain the query, so hand the exact native key to the timeline.
+pub(crate) fn open_match(client: Client, term: &str, hit: Rc<ConversationMatch>) {
+	let Some(target) = selection(client) else { return };
+	if !conversation_active(client) || target.thread.as_str() != hit.thread_id.as_str() {
+		return;
+	}
+	client.composer.begin_search();
+	global::<Find>().update(|state| {
+		*state = Find {
+			target: Some(target),
+			text: term.to_owned(),
+			focus: state.focus.wrapping_add(1),
+			jump: state.jump.wrapping_add(1),
+			initial: Some(hit),
+			messages: state.messages.reopen(),
+			..Find::default()
+		};
+	});
+}
+
+pub(crate) fn initial(client: Client) -> Option<Rc<ConversationMatch>> {
+	if active(client) { global::<Find>().with(|s| s.initial.clone()) } else { None }
+}
+
 pub(crate) fn active(client: Client) -> bool {
 	global::<Find>().with(|state| state.target.is_some() && state.target == selection(client))
 }
@@ -146,6 +176,11 @@ pub(crate) fn options(client: Client) -> ConversationSearchOptions {
 
 pub(crate) fn index(client: Client) -> usize {
 	if active(client) { global::<Find>().with(|state| state.index) } else { 0 }
+}
+
+/// Recenter even when Next wraps to the only match.
+pub(crate) fn jump(client: Client) -> u64 {
+	if active(client) { global::<Find>().with(|state| state.jump) } else { 0 }
 }
 
 pub(crate) fn messages(client: Client) -> Vec<Rc<ConversationMatch>> {
@@ -440,6 +475,38 @@ mod tests {
 	use super::Find;
 
 	#[test]
+	fn a_palette_hit_resets_old_find_options_and_releases_the_anchor_on_navigation() {
+		use std::rc::Rc;
+
+		use decodex_protocol::{ConversationMatch, ConversationSearchOptions, EntityId, WireText};
+		use nsh_core::prelude::global;
+
+		crate::client::tests::run(|client| {
+			client.snapshot.set(Some(Rc::from(crate::client::tests::snapshot(&["notes"]))));
+			client.open("notes".into());
+			super::open(client);
+			global::<Find>().update(|s| {
+				s.options = ConversationSearchOptions { case_sensitive: true, whole_word: true };
+				s.index = 2;
+			});
+			let hit = Rc::new(ConversationMatch {
+				thread_id: EntityId::new("thread-notes").expect("thread"),
+				turn_id: WireText::new("turn").expect("turn"),
+				item_id: WireText::new("message").expect("message"),
+				snippet: "潮汐观察记录".into(),
+			});
+			super::open_match(client, "观察记录", hit.clone());
+			assert_eq!(super::query(client), "观察记录");
+			assert!(super::options(client).is_default());
+			assert_eq!(super::initial(client), Some(hit));
+			super::set_count(client, 3, Some(1));
+			super::step(client, false);
+			assert_eq!(super::index(client), 2);
+			assert!(super::initial(client).is_none());
+		});
+	}
+
+	#[test]
 	fn match_navigation_wraps_without_underflow() {
 		let mut find = Find { text: "venue".into(), ..Find::default() };
 		find.step(true);
@@ -449,5 +516,10 @@ mod tests {
 		assert_eq!(find.status(), "3 of 3");
 		find.step(false);
 		assert_eq!(find.status(), "1 of 3");
+		find.count = 1;
+		let jump = find.jump;
+		find.step(false);
+		assert_eq!(find.status(), "1 of 1");
+		assert_ne!(find.jump, jump);
 	}
 }

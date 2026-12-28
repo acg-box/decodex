@@ -1,4 +1,6 @@
 //! Keyboard navigation stays in the native command palette and leaves drafts intact.
+mod messages;
+
 use nsh_base::{CommandElement, CommandEntry, CommandItem, command};
 use nsh_core::prelude::{
 	AnyElement, ComponentBuilder, FluentBuilder, FontWeight, IntoElement, Owner, ParentElement,
@@ -40,6 +42,7 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 		query.try_set(String::new());
 	});
 	let archived = catalog::searchable_archive(client);
+	let messages = messages::Search::new(client);
 	let work = crate::work::work_pages(client, move || {
 		let search = query.get().trim().to_owned();
 		(!search.is_empty())
@@ -54,7 +57,7 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 	});
 
 	let follow_up = computed(move || crate::work::keep::follow_up(client));
-	let choices = computed(move || {
+	let local = computed(move || {
 		let query = query.get().trim().to_lowercase();
 
 		work.with(|page| {
@@ -69,6 +72,7 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 			)
 		})
 	});
+	let choices = computed(move || messages.choices(local.get()));
 	let height = computed(move || choices.with(|items| search_height(items)));
 	let highlighted = signal(None::<SharedString>);
 	let commands = quick_search(close)
@@ -84,6 +88,9 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 		.query(move || Some(SharedString::from(query.get())))
 		.on_query_change(move |q: &SharedString| query.set(q.to_string()))
 		.on_select(move |id: &SharedString| {
+			if messages.select(owner, id) {
+				return;
+			}
 			let term = query.get_untracked().trim().to_owned();
 			let preview = id.strip_prefix("archived:").filter(|id| {
 				archived.with_untracked(|rows| rows.iter().any(|chat| chat.id == *id))
@@ -98,6 +105,7 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 					"assistant" => client.assistant(),
 					"new" => client.new_chat(None),
 					"project-chat" => catalog.set(Some(Browser::Project)),
+					"reference-chat" => super::reference_chat(client),
 					"add-project" => crate::work::add_project(client),
 					"native-search" => catalog.set(Some(Browser::SearchTitles(term))),
 					"native" => catalog.set(Some(Browser::List(Origin::Native))),
@@ -155,12 +163,19 @@ fn results_label(items: &[CommandItem], highlighted: Option<&str>) -> SharedStri
 	};
 	let kind = match item.id.split_once(':').map(|(kind, _)| kind) {
 		Some("chat") => "chat",
+		Some("message") => "message",
 		Some("archived") => "archived chat",
 		Some("project") => "project",
 		Some("work") => "task",
 		_ => "command",
 	};
-	format!("Search results. {}, {kind} ({} of {})", item.label, index + 1, items.len()).into()
+	let source = if kind == "message" {
+		item.keywords.first().map(|chat| format!(" in {chat}")).unwrap_or_default()
+	} else {
+		String::new()
+	};
+	format!("Search results. {}, {kind}{source} ({} of {})", item.label, index + 1, items.len())
+		.into()
 }
 
 fn quick_search(close: impl Fn() + Copy + 'static) -> CommandElement {
@@ -198,7 +213,10 @@ fn quick_search(close: impl Fn() + Copy + 'static) -> CommandElement {
 		.render_item(|item: &CommandEntry| {
 			let id = item.id.as_ref();
 			let symbol = match id {
+				"messages" | "messages-more" | "messages-retry" | "messages-status" =>
+					"activity-search",
 				"assistant" => "navigation-assistant",
+				"reference-chat" => "link",
 				"project-chat" | "new" => "navigation-chats",
 				"add-project" | "projects" => "navigation-folder",
 				"native" | "native-search" => "document",
@@ -223,7 +241,12 @@ fn quick_search(close: impl Fn() + Copy + 'static) -> CommandElement {
 				.min_w_0()
 				.gap(px(12.))
 				.child(icon(symbol, 16., muted))
-				.child(label(item.label.to_string(), ink()).text_size(px(13.)).min_w_0().flex_1())
+				.child(
+					label(item.label.to_string(), if item.disabled { muted() } else { ink() })
+						.text_size(px(13.))
+						.min_w_0()
+						.flex_1(),
+				)
 				.when_some(item.shortcut_label.as_ref(), |row, key| {
 					row.child(caption(key.to_string()).text_size(px(12.)))
 				})
@@ -273,6 +296,7 @@ fn commands(
 		("assistant", "Open Assistant", "Personal Assistant"),
 		("new", "New chat", "Chats"),
 		("project-chat", "New chat in project", "Choose a project"),
+		("reference-chat", "Reference chat…", "Add a chat to this message"),
 		("add-project", "New project", "Choose a project folder"),
 		("native", "Codex conversations", "Browse and add to Decodex"),
 		("archive", "Archived conversations", "Browse and restore"),
@@ -287,7 +311,8 @@ fn commands(
 		("dock", "Toggle Agents Dock", "Agent relationships"),
 		("graph", "Graph", "Agent relationships"),
 	] {
-		if query.is_empty() && matches!(id, "new-work" | "work-map")
+		if query.is_empty() && matches!(id, "new-work" | "work-map" | "reference-chat")
+			|| id == "reference-chat" && !crate::composer::can_reference(client)
 			|| id == "new-work" && !crate::work::keep::can_create(client)
 		{
 			continue;
@@ -333,11 +358,6 @@ fn commands(
 			}
 		}
 		choices = filtered(query, choices);
-		// The palette searches this workspace. Only send a title query to the native
-		// catalog after its own explicit user action.
-		if choices.is_empty() && client.connected.get() {
-			choices.push(entry("native-search", "Search Codex titles", "No matches in Decodex"));
-		}
 	}
 	choices
 }
@@ -406,7 +426,7 @@ pub(super) fn entry(
 	CommandItem::new(id, title).keywords([detail.into()])
 }
 
-pub(super) fn chooser(placeholder: &'static str, close: impl Fn() + 'static) -> CommandElement {
+pub(crate) fn chooser(placeholder: &'static str, close: impl Fn() + 'static) -> CommandElement {
 	let colors = format!(
 		"text-[#{:06x}] placeholder:text-[#{:06x}] text-[14px] h-[36px] flex-1",
 		ink(),

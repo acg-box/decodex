@@ -33,7 +33,7 @@ pub(crate) fn age(micros: i64) -> String {
 	model::relative_time(micros, model::now())
 }
 use rail::{Disclosure, RowActions};
-pub(crate) use search::search;
+pub(crate) use search::{chooser, search};
 
 #[derive(Clone, Copy)]
 pub(crate) struct BrowserState {
@@ -116,6 +116,11 @@ pub(crate) fn adopt(client: Client, agent: String) {
 pub(crate) fn native_browser(client: Client) {
 	client.search.set(false);
 	client.browser.selection.set(Some(Browser::List(Origin::Native)));
+}
+
+pub(crate) fn reference_chat(client: Client) {
+	client.search.set(false);
+	client.browser.selection.set(Some(Browser::Reference));
 }
 pub(crate) fn archive(client: Client) {
 	client.search.set(false);
@@ -232,7 +237,13 @@ fn utility(
 	activate: impl Fn() + 'static,
 ) -> View {
 	let search = glyph == "activity-search";
-	let shortcut = search.then(|| settings::shortcut_label("mod+k")).filter(|key| !key.is_empty());
+	let shortcut = match title {
+		"New chat" => Some("mod+n"),
+		"Search and commands" => Some("mod+k"),
+		_ => None,
+	}
+	.map(settings::shortcut_label)
+	.filter(|key| !key.is_empty());
 	let description =
 		shortcut.as_ref().map_or_else(|| title.to_owned(), |key| format!("{title} ({key})"));
 	sidebar
@@ -244,6 +255,7 @@ fn utility(
 		.hover(|s| s.opacity(1.))
 		.active(|s| s.opacity(0.9))
 		.test_id(match title {
+			"New chat" => "navigation-create-chat",
 			"Search and commands" => "navigation-command-entry",
 			"Automations" => "navigation-automations",
 			"Codex conversations" => "codex-conversations",
@@ -332,7 +344,7 @@ fn setup(client: Client, reveal: Memo<f32>) -> Sidebar {
 		open: signal([false, true, true]),
 		preferences: signal(options::load()),
 		parked: computed(move || {
-			let mut drafts = client.parked_new_chats.get();
+			let mut drafts = client.parked.with(|d| d.new_chats.clone());
 			client.book.messages.with(|messages| {
 				for message in messages.values() {
 					if let decodex_protocol::AgentActionDto::NewConversation { project_id, .. } =
@@ -436,6 +448,12 @@ pub(crate) fn panel(client: Client, reveal: Memo<f32>) -> impl IntoElement {
 		.py(px(4.))
 		.overflow_hidden()
 		.child(dynamic(move || {
+			utility(sidebar, false, "New chat", "plus", move || {
+				sidebar.open.update(|s| s[Group::Chats as usize] = true);
+				sidebar.owner.run(|| client.new_chat(None));
+			})
+		}))
+		.child(dynamic(move || {
 			utility(sidebar, false, "Search and commands", "activity-search", move || {
 				crate::menu::open_commands(client)
 			})
@@ -484,25 +502,35 @@ impl Sidebar {
 		let client = self.client;
 		let snapshot = client.snapshot.get();
 		let id = snapshot.as_ref().and_then(|s| s.assistant.agent_id.as_deref());
+		let draft = id.is_some_and(|id| client.parked.with(|d| d.chats.contains(id)));
+		let title = if draft { "Assistant (draft)" } else { "Assistant" };
 		let mut v = self
-			.entry(id.is_some_and(|id| self.selected(id)), "Assistant", move || client.assistant())
+			.entry(id.is_some_and(|id| self.selected(id)), title, move || client.assistant())
 			.test_id("navigation-section-assistant")
 			.child(slot().child(icon("navigation-assistant", 16., || {
 				settings::palette().navigation_icon(0)
 			})));
-		v = v.tooltip(tip("Assistant"));
+		v = v.tooltip(tip(title));
 		v = v.child(
 			label("Assistant", ink())
 				.font_weight(FontWeight::MEDIUM)
 				.flex_1()
 				.clip_path(move || self.text_clip(0.)),
 		);
+		let actions = RowActions::new(self.client.compact);
+		if draft {
+			v = v.child(
+				label("Draft", settings::accent())
+					.text_size(px(10.5))
+					.mr(px(5.))
+					.opacity(move || 0.85_f32 * (1. - actions.progress.get())),
+			);
+		}
 		if let (Some(id), Some(s)) = (id, &snapshot)
 			&& let Some(thread) =
 				s.work_items.iter().find(|w| w.id == id).and_then(|w| w.codex_thread_id.as_deref())
 			&& let Some(pin) = self.pin_control(thread, "Assistant")
 		{
-			let actions = RowActions::new(self.client.compact);
 			v = actions.track(v).child(actions.strip(1, controls().child(pin)));
 		}
 		v
@@ -606,14 +634,7 @@ impl Sidebar {
 		let row = motion.track(row);
 		let actions = controls().child(self.options(group, motion.menu));
 		let actions = match group {
-			Group::Pinned => actions,
-			Group::Chats => actions.child(
-				actions::button("New chat", "plus", muted(), move || {
-					self.open.update(|s| s[index] = true);
-					self.owner.run(|| client.new_chat(None));
-				})
-				.test_id("navigation-create-chat"),
-			),
+			Group::Pinned | Group::Chats => actions,
 			Group::Projects => actions.child(
 				actions::button("New project", "plus", muted(), move || {
 					self.open.update(|s| s[index] = true);
@@ -634,7 +655,7 @@ impl Sidebar {
 				.min_w(px(0.))
 				.child(dynamic(move || hint.get().map(|h| caption(h).ml(px(6.))))),
 		)
-		.child(motion.strip(if group == Group::Pinned { 1 } else { 2 }, actions))
+		.child(motion.strip(if group == Group::Projects { 2 } else { 1 }, actions))
 		.child(chevron(disclosure.progress))
 	}
 

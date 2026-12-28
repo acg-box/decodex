@@ -33,6 +33,7 @@ use nsh_core::{
 };
 
 use crate::{Client, icon, motion::extent, requests::Answer, service::Message};
+pub(crate) use attachments::{can_reference, references};
 use options::initial_request;
 pub(crate) use options::{
 	available_efforts, default_speed_hint, effort_label, memory_enabled, speed_label,
@@ -43,7 +44,6 @@ pub(crate) use welcome::{blocked, empty, welcome};
 enum Menu {
 	Project,
 	Actions,
-	References,
 	Skills,
 	Details,
 	Model,
@@ -53,7 +53,7 @@ enum Menu {
 impl Menu {
 	fn trigger(self) -> Self {
 		match self {
-			Self::References | Self::Skills | Self::Details => Self::Actions,
+			Self::Skills | Self::Details => Self::Actions,
 			other => other,
 		}
 	}
@@ -62,7 +62,7 @@ impl Menu {
 		match self {
 			Self::Permissions => 260.,
 			Self::Model => 260.,
-			Self::References | Self::Project => 280.,
+			Self::Project => 280.,
 			Self::Skills | Self::Details => 320.,
 			_ => 224.,
 		}
@@ -183,16 +183,11 @@ impl State {
 		self.drafts.with(|d| d.get(&(work, project)).cloned().unwrap_or_default())
 	}
 
-	pub(crate) fn add_parked_projects(
-		self,
-		projects: &mut std::collections::HashSet<Option<String>>,
-	) {
+	pub(crate) fn add_parked(self, parked: &mut crate::client::Parked) {
 		self.drafts.with(|drafts| {
 			for ((owner, project), draft) in drafts.iter() {
-				if owner.is_none()
-					&& (!draft.attachments.is_empty() || !draft.references.is_empty())
-				{
-					projects.insert(project.clone());
+				if !draft.attachments.is_empty() || !draft.references.is_empty() {
+					parked.add(owner, project);
 				}
 			}
 		});
@@ -466,12 +461,23 @@ fn popup(client: Client, menu: Menu, trigger: View) -> impl IntoElement {
 					Menu::Project => welcome::projects(client).into_element(),
 					Menu::Actions => actions(client, panel, initial).into_element(),
 					Menu::Skills => attachments::skills(client).into_element(),
-					Menu::References => attachments::references(client).into_element(),
 					Menu::Details => details::panel(client).into_element(),
 					Menu::Model => options::model_menu(client, initial).into_element(),
 					Menu::Permissions => options::permissions(client, initial).into_element(),
 				})),
 		)
+}
+
+pub(crate) fn can_add_context(client: Client) -> bool {
+	client.section.get() == crate::Section::Chat
+		&& !client.browser.reading()
+		&& client.pending.get().is_none()
+		&& client.task_reply.get().is_none()
+		&& !client.composer.is_composing()
+		&& crate::requests::selected_request(client).is_none()
+		&& !crate::prompt::editing(client)
+		&& !blocked(client)
+		&& !voice::active(client)
 }
 
 pub(crate) fn open_details(client: Client) {
@@ -496,10 +502,23 @@ fn actions(client: Client, panel: ElementRef, initial: ElementRef) -> impl IntoE
 	let availability = computed(move || {
 		let details = client.selected.get().is_some();
 		let blocked = details && (welcome::blocked(client) || voice::active(client));
-		(details, blocked, crate::tabs::can_export(client), speed_target(client).is_some())
+		let personal = client.selected.get().is_some_and(|id| {
+			client
+				.snapshot
+				.with(|s| s.as_ref().is_some_and(|s| s.assistant.agent_id.as_ref() == Some(&id)))
+		});
+		(
+			details,
+			blocked,
+			crate::tabs::can_export(client),
+			speed_target(client).is_some(),
+			personal,
+			running_turn(client).is_some(),
+			attachments::can_reference(client),
+		)
 	});
 	dynamic(move || {
-		let (details, blocked, export, speed) = availability.get();
+		let (details, blocked, export, speed, personal, running, references) = availability.get();
 
 		let keys = crate::option_keys::OptionKeys::new(initial);
 		let state = client.composer;
@@ -516,14 +535,25 @@ fn actions(client: Client, panel: ElementRef, initial: ElementRef) -> impl IntoE
 			.child(keys.attach(item("plus", "Add attachments…"), true, move || {
 				attachments::pick(client)
 			}))
+			.when(references, |v| {
+				v.child(keys.attach(item("link", "Reference chat…"), false, move || {
+					state.menu.set(None);
+					crate::sidebar::reference_chat(client);
+				}))
+			})
+			.when(!details, |v| {
+				v.child(keys.attach(
+					item("navigation-folder", "Choose working folder…"),
+					false,
+					move || {
+						welcome::choose_draft_folder(client);
+					},
+				))
+			})
 			.child(separator())
 			.child(keys.attach(item("activity-command", "Use Skill…"), false, move || {
 				state.menu.set(Some(Menu::Skills))
 			}))
-			.child(keys.attach(item("link", "Reference Conversation…"), false, move || {
-				state.menu.set(Some(Menu::References))
-			}))
-			.child(separator())
 			.when(details, |v| {
 				let button = item("bell-info", "Conversation details");
 				v.child(if blocked {
@@ -541,14 +571,16 @@ fn actions(client: Client, panel: ElementRef, initial: ElementRef) -> impl IntoE
 					crate::tabs::open_transcript(client);
 				}))
 			})
-			.child(keys.attach(
-				item("navigation-assistant", "Manage Assistant speed…"),
-				false,
-				move || {
-					state.menu.set(None);
-					crate::settings::open_assistant_speed(client);
-				},
-			))
+			.when(personal, |v| {
+				v.child(keys.attach(
+					item("navigation-assistant", "Manage Assistant speed…"),
+					false,
+					move || {
+						state.menu.set(None);
+						crate::settings::open_assistant_speed(client);
+					},
+				))
+			})
 			.when(speed, |v| {
 				v.child(keys.attach(
 					item("activity-performance", "Subagent speed…"),
@@ -559,33 +591,27 @@ fn actions(client: Client, panel: ElementRef, initial: ElementRef) -> impl IntoE
 					},
 				))
 			})
-			.child(separator())
-			.child(
-				keys.attach(
-					button("Send mode")
-						.h(|| px(crate::settings::control_size(28.)))
-						.px(px(8.))
-						.gap(px(10.))
-						.tooltip(hint(move || {
-							if state.steer.get() {
-								"Add to the current turn"
-							} else {
-								"Send after the current turn"
-							}
-						}))
-						.child(icon("activity-handoff", 14., ink))
-						.child(
-							text("Send mode").flex_1().text_size(px(12.)).text_color(|| rgb(ink())),
-						)
-						.child(
-							text(move || if state.steer.get() { "Steer" } else { "Queue" })
-								.text_size(px(12.))
-								.text_color(|| rgb(ink())),
-						),
-					false,
-					move || state.steer.update(|value| *value = !*value),
-				),
-			)
+			.when(running, |v| {
+				v.child(separator()).child(
+					keys.attach(
+						item("activity-handoff", "Send mode")
+							.tooltip(hint(move || {
+								if state.steer.get() {
+									"Add to the current turn"
+								} else {
+									"Send after the current turn"
+								}
+							}))
+							.child(
+								text(move || if state.steer.get() { "Steer" } else { "Queue" })
+									.text_size(px(12.))
+									.text_color(|| rgb(ink())),
+							),
+						false,
+						move || state.steer.update(|value| *value = !*value),
+					),
+				)
+			})
 	})
 }
 
@@ -620,6 +646,7 @@ fn running_turn(client: Client) -> Option<String> {
 fn submit(client: Client, text: &str) {
 	let state = client.composer;
 	if client.search.get()
+		|| client.browser.is_browsing()
 		|| state.search_selection.get().is_some()
 		|| client.task_reply.get_untracked().is_some()
 		|| state.composing.get()
@@ -869,7 +896,7 @@ fn editor(client: Client, answer: Option<Reply>) -> View {
 				None if matches!(answer, Some(Reply::Task(_))) => "Your answer".to_owned(),
 				None => "Type your own answer…".to_owned(),
 				Some(hint) if hint.visible() => String::new(),
-				Some(_) => welcome::placeholder(client),
+				Some(_) => "Message".to_owned(),
 			})
 			.placeholder_color(|| Hsla::from(rgb(muted())))
 			.value(move || answer.map_or_else(|| handoff.displayed(), |a| a.text().get()))
@@ -1556,19 +1583,16 @@ mod tests {
 		}
 	}
 
-	#[tokio::test]
-	async fn the_composer_keeps_its_visible_gutters_when_content_wraps() {
-		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
-
-		const LONG: &str = "Long attachment name that must truncate 0.txt";
-
+	mod layout_fixture {
+		use super::{super::panel, file};
+		use nsh_core::prelude::*;
 		#[derive(Clone, PartialEq, Props)]
-		struct DraftProps {
-			count: usize,
-			short: bool,
+		pub(super) struct DraftProps {
+			pub(super) count: usize,
+			pub(super) short: bool,
 		}
 
-		struct Composer;
+		pub(super) struct Composer;
 		impl Component for Composer {
 			type Event = NoEvent;
 			type Props = DraftProps;
@@ -1578,7 +1602,6 @@ mod tests {
 				_: Scope<NoEvent>,
 			) -> impl IntoElement {
 				let client = crate::Client::new();
-				// The random welcome quote can wrap. Measure the same line at every width.
 				client.draft.set("Walk".to_owned());
 				client.composer.attachments.set(
 					(0..count)
@@ -1590,9 +1613,17 @@ mod tests {
 						})
 						.collect(),
 				);
-				view().size_full().child(super::panel(client))
+				view().size_full().child(panel(client))
 			}
 		}
+	}
+
+	#[tokio::test]
+	async fn the_composer_keeps_its_visible_gutters_when_content_wraps() {
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+		use layout_fixture::{Composer, DraftProps};
+		const LONG: &str = "Long attachment name that must truncate 0.txt";
 
 		for (width, count, short) in [
 			(912., 0, false),
@@ -1618,9 +1649,13 @@ mod tests {
 			});
 			core.mount_root(&Root::new::<Composer>(move || DraftProps { count, short }));
 			let mut nodes = std::collections::HashMap::new();
+			let mut chips = vec![];
 			layout_draft(&mut core, |item| match item {
 				MountItem::ViewProps { id, props } => {
 					if let Some(key) = props.test_id.or(props.accessibility.label) {
+						if key.as_ref() == "draft-attachment" {
+							chips.push(id);
+						}
 						nodes.insert(key.to_string(), id);
 					}
 				},
@@ -1629,8 +1664,13 @@ mod tests {
 				},
 				_ => {},
 			});
+			if let Some(id) = chips.into_iter().find(|&id| core.measure(id).is_some()) {
+				nodes.insert("draft-attachment".into(), id);
+			}
 			let bounds = |name: &str| {
-				let item = core.measure(nodes[name]).expect("mounted control");
+				let item = core
+					.measure(nodes[name])
+					.unwrap_or_else(|| panic!("unmounted {name} at {width}"));
 				Bounds::new(item.page, item.frame.size)
 			};
 			let surface = bounds("agent-composer");
@@ -1647,7 +1687,8 @@ mod tests {
 				assert_eq!(surface.size.height, px(64.));
 			}
 			if count > 0 {
-				let first = bounds(&format!("Remove {label}"));
+				let first = bounds("draft-attachment");
+				let remove_bounds = bounds(&format!("Remove {label}"));
 				let filename = bounds(label);
 				let divider = bounds("composer-attachment-divider");
 				assert_eq!(divider.left() - surface.left(), px(13.));
@@ -1659,7 +1700,17 @@ mod tests {
 				assert_eq!(first.center().y - surface.top(), px(19.));
 				assert!(first.bottom() < divider.top());
 				assert!(filename.left() >= first.left());
-				assert!(filename.right() <= first.right() - px(18.));
+				assert_eq!(remove_bounds.size, size(px(20.), px(24.)));
+				assert_eq!(remove_bounds.right(), first.right());
+				assert!(filename.right() <= remove_bounds.left());
+				core.component_event(
+					nodes["draft-attachment"],
+					EventKind::Press,
+					&EventPayload::None,
+				);
+				let _ = core.commit();
+				let remove = nodes[&format!("Remove {label}")];
+				assert!(core.measure(remove).is_some(), "pressing a label must keep the file");
 				assert!(
 					first.right() <= surface.right() - px(7.),
 					"At {width} pt, {first:?} extends past {surface:?}"
@@ -1667,10 +1718,10 @@ mod tests {
 
 				// The clip still has its old height on the first frame after removal.
 				// Keep the last line by the toolbar and return focus from the deleted button.
-				let remove = nodes[&format!("Remove {label}")];
 				core.component_event(remove, EventKind::Focus, &EventPayload::None);
 				assert!(core.component_event(remove, EventKind::Press, &EventPayload::None));
 				let batch = core.commit().expect("remove the attachment");
+				assert!(core.measure(remove).is_none());
 				let id = nodes["composer-editor-area"];
 				assert!(
 					batch.items.iter().any(|item| matches!(item,
@@ -1694,7 +1745,7 @@ mod tests {
 		let project = Some("forecast".to_owned());
 		state.select(None, project.clone());
 		state.cwd.set(Some("/reports".into()));
-		state.menu.set(Some(Menu::References));
+		state.menu.set(Some(Menu::Actions));
 		state.attachments.set(vec![file("/quarter-1.csv")]);
 		state.references.set(vec![AgentTaskReferenceDto {
 			work_id: EntityId::new("review").expect("work"),

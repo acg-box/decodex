@@ -401,6 +401,31 @@ fn recipient(snapshot: &AgentSnapshotDto, item: &AgentWorkItemDto) -> String {
 	}
 }
 
+// "Main" only distinguishes a conversation from a side chat. Until another
+// tab is open, the actual title helps identify a chat reopened from search.
+fn single_title(snapshot: &AgentSnapshotDto, tabs: &[Tab]) -> Option<String> {
+	let mut shown = tabs.iter().filter(|tab| tab.visible);
+	let tab = shown.next()?;
+	if !tab.active || tab.kind != Kind::Main || shown.next().is_some() {
+		return None;
+	}
+	let item = visible(snapshot, tab.target.work.as_str())?;
+	if item.parent_goal_id.is_some() || snapshot.assistant.agent_id.as_ref() == Some(&item.id) {
+		return Some(tab.label.clone());
+	}
+	let title = snapshot
+		.conversation_titles
+		.get(tab.target.thread.as_str())
+		.filter(|s| !s.trim().is_empty())
+		.unwrap_or(&item.title)
+		.trim();
+	Some(if title.is_empty() || title == item.id || title == tab.target.thread.as_str() {
+		"Chat".into()
+	} else {
+		title.lines().next().unwrap_or_default().to_owned()
+	})
+}
+
 fn header(strip: Strip) -> impl IntoElement {
 	let client = strip.client;
 	let compact = signal(false);
@@ -590,9 +615,51 @@ impl Strip {
 	}
 
 	fn bar(self, compact: Signal<bool>) -> View {
+		let title = computed(move || {
+			let snapshot = self.client.snapshot.get()?;
+			self.tabs.with(|tabs| single_title(&snapshot, tabs))
+		});
+		view()
+			.flex_row()
+			.items_center()
+			.min_w_0()
+			.h(|| px(crate::settings::control_size(35.)))
+			.gap(px(5.))
+			.child(
+				when(
+					move || title.with(Option::is_some),
+					move || {
+						view()
+							.flex_row()
+							.flex_1()
+							.min_w_0()
+							.items_center()
+							.gap(px(5.))
+							.child(dynamic(move || {
+								self.tabs.with(|tabs| tabs.first()?.status.map(indicator))
+							}))
+							.child(
+								text(move || title.get().unwrap_or_default())
+									.role(AccessibilityRole::Header)
+									.test_id("conversation-title")
+									.text_size(px(13.))
+									.font_weight(nsh_core::prelude::FontWeight::MEDIUM)
+									.text_color(|| rgb(ink()))
+									.truncate()
+									.min_w_0()
+									.flex_shrink(1.),
+							)
+					},
+				)
+				.otherwise(move || self.tab_list()),
+			)
+			.child(dynamic(move || self.actions(compact.get(), title.with(Option::is_some))))
+	}
+
+	fn tab_list(self) -> impl IntoElement {
 		let selected = element_ref();
 		let width = Cell::new(None);
-		let strip = scroll()
+		scroll()
 			.test_id("conversation-tabs")
 			.horizontal()
 			.scrollbar(false)
@@ -624,23 +691,15 @@ impl Strip {
 						},
 						move |tab, _| self.revealing_tab(tab, selected),
 					)),
-			);
-		view()
-			.flex_row()
-			.items_center()
-			.min_w_0()
-			.h(|| px(crate::settings::control_size(35.)))
-			.gap(px(5.))
-			.child(strip)
-			.child(dynamic(move || self.actions(compact.get())))
+			)
 	}
 
-	fn actions(self, compact: bool) -> View {
+	fn actions(self, compact: bool, single: bool) -> View {
 		let ready = self.ready.get();
 		let opening = self.opening.get();
 		let tabs = self.tabs.get();
-		let label_new = opening || !compact && tabs.iter().filter(|t| t.visible).count() <= 1;
-		let show_menu = ready || tabs.len() > 1 || self.branches.error().is_some();
+		let label_new = opening && !compact;
+		let show_menu = tabs.len() > 1 || self.branches.error().is_some();
 		view()
 			.flex_row()
 			.flex_none()
@@ -662,17 +721,15 @@ impl Strip {
 								self.opening.set(self.client.busy.get_untracked());
 							}
 						})
-						.child(icon("plus", 12., muted))
-						.when(label_new, |v| {
-							v.child(caption(
-								if opening { "Opening…" } else { "Side chat" },
-								11.5,
-								muted(),
-							))
-						}),
+						.child(if single {
+							icon("ask-side-chat", 16., muted)
+						} else {
+							icon("plus", 12., muted)
+						})
+						.when(label_new, |v| v.child(caption("Opening…", 11.5, muted()))),
 				)
 			})
-			.when(show_menu, |group| group.child(self.menu(tabs, compact, ready)))
+			.when(show_menu, |group| group.child(self.menu(tabs, compact || single, ready)))
 	}
 
 	// Keep the clip keyed by the attachment. Selection, title and status changes must
@@ -1060,6 +1117,11 @@ mod tests {
 		assert!(main.active && main.mutation().is_none());
 		let hidden = Tab::new(&snapshot, &side, Kind::Saved, "source", &none).expect("saved");
 		assert!(!hidden.visible);
+		snapshot.conversation_titles.insert(source.thread.as_str().into(), "行程安排".into());
+		assert_eq!(
+			super::single_title(&snapshot, &[main.clone(), hidden.clone()]).as_deref(),
+			Some("行程安排")
+		);
 		assert_eq!(hidden.label, "Venue research");
 		assert!(
 			matches!(hidden.mutation(), Some(AgentActionDto::ArchiveConversation {work_id, thread_id}) if work_id == side.work && thread_id == side.thread)
@@ -1071,6 +1133,7 @@ mod tests {
 		let temporary =
 			Tab::new(&snapshot, &side, Kind::Temporary, "source", &none).expect("temporary");
 		assert!(temporary.visible);
+		assert!(super::single_title(&snapshot, &[main, temporary.clone()]).is_none());
 		assert!(
 			matches!(temporary.mutation(),Some(AgentActionDto::CloseSideChat {work_id, thread_id}) if work_id==side.work && thread_id==side.thread)
 		);

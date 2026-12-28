@@ -66,7 +66,7 @@ pub(super) struct Item {
 	pub truncated: bool,
 	pub streaming: bool,
 	pub label: String,
-	pub attachments: Vec<String>,
+	pub attachments: Vec<AgentTimelineAttachment>,
 	pub activity: Option<Box<AgentActivityDto>>,
 	pub collaboration: Option<Rc<AgentCollaborationDto>>,
 	pub separated: bool,
@@ -110,10 +110,6 @@ impl Item {
 		Self { voice: Some(call), ..Self::new(key, Kind::Notice, "") }
 	}
 
-	fn media(&mut self, attachments: &[AgentTimelineAttachment]) {
-		self.attachments = attachments.iter().map(|a| a.label.clone()).collect();
-	}
-
 	pub(super) fn native(thread: &str, content: &AgentTimelineContent) -> Option<Self> {
 		let AgentTimelineContent::Item {
 			turn_id,
@@ -150,7 +146,18 @@ impl Item {
 		item.activity = activity.clone().map(Box::new);
 		item.collaboration = collaboration.clone().map(Rc::new);
 		item.truncated = *truncated;
-		item.media(attachments);
+		item.attachments.clone_from(attachments);
+		if role == Kind::User {
+			for part in &mut item.attachments {
+				if matches!(part.kind.as_str(), "localImage" | "image")
+					&& (part.label.trim().is_empty()
+						|| part.label.contains(['/', '\\', ':'])
+						|| part.label.chars().any(char::is_control))
+				{
+					part.label = "Image".into();
+				}
+			}
+		}
 
 		Some(item)
 	}
@@ -355,7 +362,7 @@ impl Native {
 						item.truncated = source.truncated;
 						item.activity = source.activity.clone().map(Box::new);
 						item.kind = if item.activity.is_some() { Kind::Tool } else { Kind::Answer };
-						item.media(&source.attachments);
+						item.attachments.clone_from(&source.attachments);
 					}
 					self.put(item);
 				},
