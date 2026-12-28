@@ -5,23 +5,29 @@ description: "Required file versioning for managed Work, the boundary with nativ
 tags: [decodex, architecture, work, layerfs, codex, collaboration]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T07:20:58.751Z
+    at: 2026-12-28T11:44:16.030Z
 sources:
   - id: openwiki-source-787f8ad27b8519fbed2bd039
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
-  - id: openwiki-source-991553c8d747a54ecf5a9376
-    resource: repo://crates/decodex-core/src/work.rs
   - id: openwiki-source-f73a01ae43d41991f32d2165
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs
   - id: openwiki-source-a0063c7b07a1bc990ee9af6c
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process.rs
+  - id: openwiki-source-1c25f1eb2ea8f33c9b46e78e
+    resource: repo://crates/decodex-runtime/src/agent/tests/work_contract.rs
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
     resource: repo://crates/decodex-runtime/src/agent/work.rs
-  - id: openwiki-source-b64b52a38baae4a78d1f841f
-    resource: repo://crates/decodex-runtime/src/agent/work/delivery.rs
+  - id: openwiki-source-32cd07f06775cbc479b346bd
+    resource: repo://crates/decodex-runtime/src/agent/work/layerfs.rs
   - id: openwiki-source-ec3b1ad48439ba67d77bf786
     resource: repo://database/src/agent/registration.rs
-generated: { by: "codex", at: "2026-12-23T18:20:27.396Z" }
+  - id: openwiki-source-28af4781ad8d9558410630da
+    resource: repo://database/src/works.rs
+  - id: openwiki-source-3b57179b92b257bc3fff51a1
+    resource: repo://scripts/macos/stage_decodex_app.sh
+  - id: openwiki-source-aabb5fb5dc1af4e657c631d6
+    resource: repo://scripts/macos/stage_layerfs.py
+generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
 ---
 
 # LayerFS workspaces and native Codex agents
@@ -30,7 +36,9 @@ generated: { by: "codex", at: "2026-12-23T18:20:27.396Z" }
 
 **Required architecture.** LayerFS owns the version history and working files that Decodex manages. This includes file Materials and Results for research, planning, writing, analysis and software. Do not offer a backend selector or manage the same files in a second Git worktree. When LayerFS is unavailable, pause only the operations that need it. Never redirect those writes to the original folder.
 
-**Current delivery.** The repository has an opt-in macOS integration check. The desktop service still uses [conversation directories](../../crates/decodex-runtime/src/agent/workspace.rs) and [verifies an artifact by local path and digest](../../crates/decodex-runtime/src/agent/work.rs). The production path has no LayerFS dependency yet. See [the original isolation requirement](https://github.com/acg-box/decodex/issues/2555).
+**Current delivery.** macOS bundles the [verified LayerFS CLI and daemon](../../scripts/macos/stage_layerfs.py). The service [pins selected files](../../crates/decodex-runtime/src/agent/work/layerfs.rs) when a user or an authorized Agent adds a local Material or submits a file Result. It checks the current assignment, native working directory, regular file and SHA-256 before import. Each submission has its own branch in the outcome’s private LayerFS project. The command receipt preserves retry identity. The read-only path records the full Commit and original filename. Detail reads can restore a missing export. Acceptance reads the Commit and checks its digest again. A later change to the original file cannot change that delivery.
+
+**Scope.** Normal chat keeps its [native directory](../../crates/decodex-runtime/src/agent/workspace.rs). The service never imports the entire directory. Persistent writer mounts and publication to a user destination remain outside this delivery. The following writer rules describe the [independent writer design](https://github.com/acg-box/decodex/issues/2555) and its macOS qualification.
 
 | Owner | Responsibility |
 | --- | --- |
@@ -83,7 +91,7 @@ Use the [macOS integration check](../../crates/decodex-runtime/src/account_launc
 DECODEX_TEST_LAYERFS_BINARY=/absolute/path/to/layerfs \
 DECODEX_TEST_CODEX_BINARY=/absolute/path/to/codex \
 cargo +stable nextest run --locked -p decodex-runtime --lib --all-features \
-  --run-ignored only -E 'test(layerfs_isolates_native_writers_and_preserves_reviewed_results)'
+  --run-ignored only -E 'test(layerfs_)'
 ```
 
 Qualify a private parent directory with `DECODEX_TEST_LAYERFS_PARENT` when the runner's home is in shared scratch space. Repeat after either component changes.
@@ -91,4 +99,4 @@ Qualify a private parent directory with `DECODEX_TEST_LAYERFS_PARENT` when the r
 - [LayerFS 2.0.0 source](https://github.com/Ephemeral-AI-Lab/layerfs/blob/8f0df5419fd051d3eb2647c10bdebbbdeb390b25/docs/versioned/2.0.0/calls.md) supports a macOS host mount. The [release status](https://github.com/Ephemeral-AI-Lab/layerfs/blob/8f0df5419fd051d3eb2647c10bdebbbdeb390b25/README.md#L72-L75) gives no assurance of power-loss durability. Keep an independent recoverable copy of irreplaceable data. The [older Codex plugin](https://github.com/Ephemeral-AI-Lab/layerfs/blob/8f0df5419fd051d3eb2647c10bdebbbdeb390b25/docs/versioned/2.0.0/migration.md#L47) does not implement this interface.
 - The check passed with the [repository pin](../../codex-runtime.lock.json) at [730e91b](https://github.com/openai/codex/blob/730e91b6478516ed97a0416125015bc3671dfa37/codex-rs/core/src/thread_spawn.rs#L108-L117) and [CLI 0.180.0](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/core/src/thread_spawn.rs#L108-L119). The source review also covered [upstream main at 1c4499b](https://github.com/openai/codex/blob/1c4499ba49a6d4bbc2dc6e36f56fdb111abf7a45/codex-rs/core/src/environment_selection/state/snapshot.rs#L314-L327). Native child selection filters inherited environments. It cannot allocate a new LayerFS mount for a child. Generate the installed stable and experimental schemas before using permission and root overrides. The check requires the experimental profile and root fields.
 
-Start with one managed writer. Prove component installation, private import, interrupted writes, backup recovery and version retention. Then qualify two writers, conflict handling, restart and explicit delivery in the desktop. At cutover, replace live artifact references. Keep native message Results and account data intact.
+The [managed file check](../../crates/decodex-runtime/src/agent/tests/work_contract.rs) verifies two projects, a Material and a file Result in the same outcome, scope rejection, retry after edits and recovery of missing exports. Keep publication independent of assessment. Before enabling mounted writers in the desktop, test interrupted writes, backup recovery, conflict handling and restart with real assignment receipts.

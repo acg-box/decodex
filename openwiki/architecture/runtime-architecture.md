@@ -5,10 +5,8 @@ description: "Service ownership, fixed Codex components, shared acquisition and 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T10:03:42.430Z
+    at: 2026-12-28T11:44:16.030Z
 sources:
-  - id: openwiki-source-d700ef551f46158044378d8f
-    resource: repo://apps/decodex-cli/src/lib.rs
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
   - id: openwiki-source-7569f1e88ffea82b376e4fbf
@@ -17,8 +15,6 @@ sources:
     resource: repo://apps/decodex-client/src/islands/status.rs
   - id: openwiki-source-759b817b68ad8f0d1eb964b7
     resource: repo://apps/decodex-client/src/islands/status/delivery.rs
-  - id: openwiki-source-82eabf80f5f4afad5a926220
-    resource: repo://apps/decodex-client/src/main.rs
   - id: openwiki-source-c30500a5d892c38cf45a897b
     resource: repo://apps/decodex-client/src/menu/activity.rs
   - id: openwiki-source-db677a1a49d79aa582cd4f1f
@@ -177,8 +173,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/work_delivery.rs
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
     resource: repo://crates/decodex-runtime/src/agent/work.rs
-  - id: openwiki-source-b64b52a38baae4a78d1f841f
-    resource: repo://crates/decodex-runtime/src/agent/work/delivery.rs
+  - id: openwiki-source-32cd07f06775cbc479b346bd
+    resource: repo://crates/decodex-runtime/src/agent/work/layerfs.rs
   - id: openwiki-source-eefcc1937d138170352d73d0
     resource: repo://crates/decodex-runtime/src/agent/workspace.rs
   - id: openwiki-source-3c62f617dc1d15daed2c93e4
@@ -241,7 +237,7 @@ sources:
     resource: repo://scripts/macos/test_decodex_app_stage.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
+generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
 ---
 
 # Runtime Architecture
@@ -269,7 +265,7 @@ flowchart LR
 
 ## Application and bundle
 
-`Decodex.app` contains the `decodex-client` executable, signed `Contents/Helpers/decodex`, the research bridge and `libDecodexMenuBar.dylib`. The Rust NSH client owns the workspace and menu bar. The native library supplies audio and update integration.
+`Decodex.app` contains the `decodex-client` executable, signed `Contents/Helpers/decodex`, the research bridge, the signed LayerFS CLI and daemon, and `libDecodexMenuBar.dylib`. The Rust NSH client owns the workspace and menu bar. The native library supplies audio and update integration.
 
 An explicit profile connects only to its configured endpoint. With a bundled helper the desktop can initialize a local profile. Local configuration preserves existing database authority and creates the first execution authorization only for a new store. The client probes the endpoint before starting another process. Only an unavailable local endpoint permits it to check the Codex component and launch the helper with `serve`. A protocol mismatch is reported to the user. The service owns running turns and pending requests.
 
@@ -291,7 +287,7 @@ The accepted [Assistant lifecycle design](../decisions/assistant-lifecycle.md) k
 
 Project and Work are durable business records. A persistent Agent owns one current native conversation and can own several Works. Assistant and Project Lead select responsibilities of existing Agents. `work_read` and `work_manage` expose scoped evidence and atomic decisions. They do not create an execution engine. Native helpers use native spawn, messages, waits and continuation. Independent Agents exchange scoped Collaboration Requests through the existing inbox.
 
-The [LayerFS decision](../decisions/layerfs-workspaces.md) requires versioned working files for managed Work. Today the service checks a file Result against its canonical path in the Agent’s conversation directory and its SHA-256 digest. The macOS integration test exercises separate LayerFS mounts through the native bridge. Production dispatch still uses conversation directories.
+The service checks the selected file in the native conversation folder, pins it in [LayerFS](../decisions/layerfs-workspaces.md) and verifies its digest again from the recorded Commit for assessment. Native threads still use their own conversation directories. An opt-in integration test exercises independent writer mounts.
 
 The desktop requests `GetWorkMap` for the right sidebar, task map and plan review. When the bell needs task labels, it uses an open global page or requests the first page. The service reads a page and its active links in one SQLite transaction. It applies the user's choice of all Work, a project, an owner or a saved plan before pagination. A page contains up to 100 headers and 200 links. Both endpoints must be on that page. The `more_links` flag tells the client when the view omits a link. The client checks the scope, page and link identities before display.
 
@@ -447,7 +443,7 @@ Formal staging requires an explicit release lock. It accepts the exact approved 
 
 ## Protocol and safety
 
-The development build requires SQLite schema 65, desktop draft format 12 and local protocol 4.38. Execution settings carry a single `service_tier`. A per-turn change requires explicit override intent. The application opens only the current schema. For an offline schema 64 store, the [database procedure](../operations/local-database.md) prepares and verifies a separate copy. The source and sign-in records stay intact.
+The development build requires SQLite schema 66, desktop draft format 12 and local protocol 4.38. Execution settings carry a single `service_tier`. A per-turn change requires explicit override intent. The application opens only the current schema. For an offline schema 65 store, the [database procedure](../operations/local-database.md) prepares and verifies a separate copy. The source and sign-in records stay intact.
 
 Clients use same-UID local transport and exact protocol and artifact compatibility. Version 4.38 carries pending question references, Work notices, plan summaries, method comparisons and Project, Agent, Work, Guardian, attached-branch and provider-recovery observations. A pending account profile can show saved activity while the daemon completes the first observation. Publication-instance receipts support reconnect and idempotent recovery. Normal product views exclude credentials. Revisions and stable command identities guard mutations. Read back an unknown outcome before deciding whether to retry.
 
@@ -469,4 +465,4 @@ cargo +stable test -p decodex-client --all-targets
 scripts/macos/test_decodex_app_stage.sh
 ```
 
-The stage test verifies signed bundle shape, metadata, native ABI compatibility, and a deliberately incompatible fixture. It does not prove microphone permissions, visual quality, or live provider acceptance. See [Commands and validation](../operations/commands-and-validation.md), [Agent coordination](chief-coordination.md), and [Desktop workspace](desktop-workspace.md).
+The stage test verifies signed bundle shape, LayerFS helper architectures and license, metadata, native ABI compatibility, and a deliberately incompatible fixture. It does not prove microphone permissions, visual quality, or live provider acceptance. See [Commands and validation](../operations/commands-and-validation.md), [Agent coordination](chief-coordination.md), and [Desktop workspace](desktop-workspace.md).

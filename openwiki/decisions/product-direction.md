@@ -5,7 +5,7 @@ description: "The Mac client, the policy for pending actions and delivery, and h
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T11:19:20.887Z
+    at: 2026-12-28T11:44:16.030Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -63,6 +63,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/scene.rs
   - id: openwiki-source-49b48f654b16080350348cbe
     resource: repo://apps/decodex-client/src/work/reply.rs
+  - id: openwiki-source-2887e5d94a58be35ae914b0b
+    resource: repo://apps/decodex-client/src/work/saved.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-f2483b817a8847254a871b51
@@ -87,6 +89,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/work.rs
   - id: openwiki-source-b64b52a38baae4a78d1f841f
     resource: repo://crates/decodex-runtime/src/agent/work/delivery.rs
+  - id: openwiki-source-32cd07f06775cbc479b346bd
+    resource: repo://crates/decodex-runtime/src/agent/work/layerfs.rs
   - id: openwiki-source-1c07102453cc988039a8b045
     resource: repo://crates/decodex-runtime/src/application_workspace.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
@@ -105,6 +109,8 @@ sources:
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-7c3b932da49e58b50b150e50
     resource: repo://database/src/development_reset.rs
+  - id: openwiki-source-dc8958560b1230967470835f
+    resource: repo://database/src/schema.rs
   - id: openwiki-source-c0eb738b42368debe7ef7545
     resource: repo://database/src/works/commands.rs
   - id: openwiki-source-a81d734fe9cb41496b391d70
@@ -135,7 +141,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-28T11:19:20.887Z" }
+generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -154,7 +160,7 @@ Only macOS is in scope for this cutover. Windows, iOS, iPadOS and other clients 
 | --- | --- |
 | NSH client | Render the desktop, menu bar, conversation and Work views. Preserve selection, drafts, input composition, scroll position and animation continuity. Send typed requests and consume live revisions and saved history. |
 | Local Rust service | Own account selection, credentials, access decisions, schedules, Work and external action receipts. Use one authorized query for each view and Assistant tool. Apply access rules before sorting, paging, counting or generating a summary. |
-| [LayerFS](layerfs-workspaces.md) | Required for managed working files and version history. Keep separately reviewable drafts on independent branches. The native bridge has an opt-in integration check. Product activation is pending. |
+| [LayerFS](layerfs-workspaces.md) | Pin selected file inputs and deliveries on separate branches. The service checks a recorded Commit at acceptance. Independent mounted writers remain an opt-in integration check. |
 | Codex adapter | Check the installed runtime and use supported app-server operations. Keep native thread, turn and item identities. Reconcile uncertain sends before retrying them. |
 | Codex | Own ordinary conversations, language, context, execution, approvals, temporary helpers and supported messaging. Add coordination context only for an active assignment or an explicit Assistant responsibility. |
 
@@ -168,7 +174,7 @@ The development cutover can discard old Decodex conversations, Work, drafts, exe
 
 The development reset checks for active turns in a transaction. It retains account records, command receipts, account policy, settings and project registrations. Installing or testing the desktop does not require this reset.
 
-For a schema 64 development database, follow the [offline database procedure](../operations/local-database.md#installation-and-upgrade) to prepare a verified schema 65 copy. Keep the original file until you verify the new installation.
+For a schema 65 development database, follow the [offline database procedure](../operations/local-database.md#installation-and-upgrade) to prepare a verified schema 66 copy. Keep the original file until you verify the new installation.
 
 ### Release criteria for macOS
 
@@ -185,7 +191,7 @@ Compare frames during sidebar, panel, activity island, composer and step transit
 | User intent | Owner and lifetime |
 | --- | --- |
 | Ask a question or request a report | Send the original input to Codex. Let the thread own its plan, Goal, budget, pause, helpers and approvals. Avoid a classifier turn, a default manager, local step dispatch and plugin-specific operating instructions. |
-| Keep a useful answer | Retain the selected source and its scope. Saving must not start execution, create an assignment or ask for a completion test. Keep quotations in the draft until the user sends them. |
+| Keep a useful answer | [Save reply](../workflows/work-review-and-reuse.md#keep-a-response) keeps a local source reference in the original account, project and conversation. Saving creates no task or model turn. A quote stays in the draft until the user sends it. |
 | Continue after a future event or across conversations | Decodex records the trigger, permission, recipient and delivery receipt. Reuse the existing conversation when possible. A timer needs a schedule, not a graph. Keep independent agents only for distinct authority, context or continuing duties. |
 | Deliver one result to another job | Bind the required input to the actual result and current request. An old reply cannot satisfy a changed requirement. Keep delivery, acceptance and later observations distinct. Use [LayerFS](layerfs-workspaces.md) for managed file revisions. |
 | Return after an interruption | Show only decisions and useful results first. Derive the activity view from native execution and the dependency view from real handoffs. Do not ask users to maintain a second plan. |

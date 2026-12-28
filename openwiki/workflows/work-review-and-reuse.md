@@ -5,18 +5,22 @@ description: "Keep an answer, check what other decisions depend on it and compar
 tags: [decodex, work, feedback]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T10:03:42.430Z
+    at: 2026-12-28T11:44:16.030Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs
+  - id: openwiki-source-08472d7b1b695e83a9d628fc
+    resource: repo://apps/decodex-client/src/drafts/store.rs
   - id: openwiki-source-6cd357ac4689faa2d8166501
     resource: repo://apps/decodex-client/src/islands/status.rs
   - id: openwiki-source-4e0b0cb63b5a53af88a53255
     resource: repo://apps/decodex-client/src/sidebar/catalog/page.rs
   - id: openwiki-source-388832889562de53e30a3c5e
     resource: repo://apps/decodex-client/src/sidebar/search.rs
+  - id: openwiki-source-8e87f3d266951e874ea0e094
+    resource: repo://apps/decodex-client/src/timeline.rs
   - id: openwiki-source-471604eaa6ea219a765af16a
     resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-5bbcc0170452662735337e0b
@@ -63,6 +67,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/reply.rs
   - id: openwiki-source-d4e968c1024860db46d0974a
     resource: repo://apps/decodex-client/src/work/review.rs
+  - id: openwiki-source-2887e5d94a58be35ae914b0b
+    resource: repo://apps/decodex-client/src/work/saved.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-64d84463cde7a8aa5ba1bdfd
@@ -95,7 +101,7 @@ sources:
     resource: repo://database/src/works/tests/reply.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-28T10:03:42.430Z" }
+generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
 ---
 
 # Review and reuse Work
@@ -112,7 +118,7 @@ To specify a separate assignment yourself, search for **New task…** with Comma
 
 Open a task to see the question, blocker or result. From the sidebar preview, select **Full details**. The **Task actions** (…) menu holds occasional changes. To record a new question, choose **Add question…**, enter the question and select **Save question**.
 
-Open **Notifications** or press Command-B for **Overview**. Select a task question. You can also select **Answer task question** in the owner chat. Type your answer in the composer.
+Open **Notifications** or press Command-B for **Overview**. Select a task question. You can also choose **Answer** beside the question in the owner chat. Type your answer in the composer.
 
 - To continue an eligible task, check the recipient and select **Send and continue**. This can use account quota. For example, you can allow a longer route to avoid stairs without leaving a draft in another chat. **Task queued** confirms that the owner has a request to process. Check the owner chat for the result.
 - To record the answer without requesting a run, select **Save only** or **Save answer**. Enter in the chat answer field also saves only. If another question, plan or required input needs review, follow the next action on the task.
@@ -132,12 +138,10 @@ To defer a goal, select **Task actions** → **Put on hold**. In the task list, 
 
 ## Keep a response
 
-1. Open the original conversation after the answer finishes. Press Command-B and select its question in **Chat outline**.
-2. Choose **Save as task…** in the outline or in Command-K. Check the project, the reply excerpt and the title. In the completion criteria, specify what to measure, the time period and the expected source.
-3. Choose **Save task**. This records the excerpt and links to the original reply without sending another prompt. If the status is uncertain, check **All tasks** before trying again.
-4. In the task, resolve outstanding decisions and check required inputs. Choose **Review results…**, select the evidence you checked and explain how it meets the criteria. Record any limitations. Choose **Mark complete**.
-
-Saving a reply requires an eligible owner for the original thread. If the conversation offers **Quote reply**, use it to continue the discussion in an editable message draft. To record a separate goal, choose **New task…**.
+1. Choose **Save reply** below a completed answer. You can also select its question in **Chat outline** and save the reply from the outline or Command-K.
+2. Return to the original chat and open **Overview** (Command-B). Expand **Saved replies**. The bookmark belongs to this account, project and thread. Saving it creates no assignment and uses no model quota.
+3. Choose **Quote in draft** to add the original reply to an editable draft. If only part is available, the action says **Quote excerpt in draft**. When a native question is open, the quote waits in your regular draft. Answer or skip the question to see it.
+4. Choose **Remove from saved replies** to remove the bookmark. A quote already in your draft stays there. Choose **New task…** only when you want to track a separate outcome.
 
 A decision records a choice. It does not authorize a purchase, a message or another action. If you want the Assistant to track progress, use **Task actions → Share status…**. This shares the title, owner, identifiers and status for the current requirements. It leaves the questions, answers and evidence private.
 
