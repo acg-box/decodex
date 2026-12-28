@@ -5,7 +5,7 @@ description: "Keep an answer, check what other decisions depend on it and compar
 tags: [decodex, work, feedback]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T15:09:48.309Z
+    at: 2026-12-28T15:17:58.637Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -101,7 +101,7 @@ sources:
     resource: repo://database/src/works/tests/reply.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-28T15:09:48.309Z" }
+generated: { by: "codex", at: "2026-12-28T15:17:58.637Z" }
 ---
 
 # Review and reuse Work
@@ -162,7 +162,7 @@ Open the **Agents** [Dock](../architecture/desktop-workspace.md#information-hier
 
 ## Compare a result with later evidence
 
-Read the answer in the conversation. To check the actual text, expand the filename or **Files** below the answer. [Review the files and their sources in place](../architecture/conversation-presentation.md#review-a-delivery-in-chat). Ask for edits in your next message. To compare versions, open the files under the original reply and the revised reply. Confirm the version you want to keep. For example, “Use the combined visitor guide. Keep it private.”
+Read the answer in the conversation. To check the actual text, expand the filename or **Files** below the answer. [Review the files and their sources in place](../architecture/conversation-presentation.md#review-a-delivery-in-chat). Ask for edits in your next message. To compare two groups, open **Earlier files** under the original reply and **Files** under the revised reply. Confirm the version you want to keep. For example, “Use the combined visitor guide. Keep it private.”
 
 For a saved text result with a **View result** link, follow that link. To find the same task later, open **Search and filter tasks**. Search by title, goal, criteria or result filename. Phrases from the current question, blocker, resume condition or delivery and feedback previews also work. This search reads local records. It does not read file contents or chat history.
 

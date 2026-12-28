@@ -154,14 +154,21 @@ fn inline(
 				attribute(&mut items, inputs, &original.title, &mut originals);
 			}
 		}
-		let label = match (draft, items.as_slice()) {
-			(Some(d), _) if alternatives => d.title.clone(),
-			(_, [one]) => one.name.clone(),
+		let owner = &p.works[0];
+		let current = owner.requirements.id == revision;
+		let name = match (draft, items.as_slice()) {
+			(Some(d), _) if alternatives => Some(&d.title),
+			(_, [one]) => Some(&one.name),
+			_ => None,
+		};
+		let label = match name {
+			Some(name) if !current => format!("{name} (earlier version)"),
+			Some(name) => name.clone(),
+			None if !current => format!("Earlier files ({})", items.len()),
 			_ => format!("Files ({})", items.len()),
 		};
-		let owner = &p.works[0];
 		let confirmed = owner.state == WorkState::Completed
-			&& owner.requirements.id == revision
+			&& current
 			&& owner.assessment.as_ref().is_some_and(|a| {
 				a.requirements_id == revision
 					&& a.result_ids.contains(anchor)
@@ -311,7 +318,10 @@ mod tests {
 				limits: String::new(),
 				input_check_ids: vec![],
 			});
-			view().child(pending).child(inline(client, &p, "walk", "r1", &ids))
+			let confirmed = inline(client, &p, "walk", "r1", &ids);
+			p.works[0].requirements.id = "r2".into();
+			p.previous_file_drafts = std::mem::take(&mut p.file_drafts);
+			view().child(pending).child(confirmed).child(inline(client, &p, "walk", "r1", &ids))
 		}
 		for width in [320., 880.] {
 			let mut core = Core::new(ApproxTextEngine, size(px(width), px(620.)));
@@ -327,7 +337,7 @@ mod tests {
 					_ => None,
 				})
 				.collect::<Vec<_>>();
-			assert_eq!(labels, ["Files (2)", "Files (2) (confirmed)"]);
+			assert_eq!(labels, ["Files (2)", "Files (2) (confirmed)", "Earlier files (2)"]);
 		}
 	}
 }

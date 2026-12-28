@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:83c033c8b7efa00decd6ab9f25bba2dbe87b27ddd8c9f204b477068afe0db4c0",
+  "pageVersion": "sha256:c81fbf7ad6dafa1006b5cac42feff9bd25951301a3c6856844574e72091361cf",
   "claims": [
     {
       "id": "claim_3052133a851f4b119870cd62325e35ea",
@@ -645,8 +645,8 @@
       "statement": "An editor can read short text in the answer, expand the attached files to check their content and confirm a specific version in a new message.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/work/delivery.rs#L117-L186",
-          "version": "repo-lines-v1:sha256:8302edd6776707804add348b1da7b518aed45a0af1bb29fadb0491eaa4ed45b8:eyJzZWxlY3RlZExpbmVDb3VudCI6NzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkMjg1MTc4MWVkYjIxMzE0YTAxYjZhNmY5YzNlNTkyZDE1M2UxMzI1Y2VhMzkwMjQwNDBhYzE5MjgzMWExNWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZmYTk3MWQ5NGE4MjRjZDQzMTBkMTQ2OWRjYWJhNWFkYmM3ZDdhZGM3ZjdhMzgxMjQwODk5M2QzOTAzYTU2ZTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNhZTcxN2NiZmJjNWNlY2RlMGQyM2M5MmY0YzU1NWE0MjZjYWJhMmQ1OTg1YWU4MTI4MjJlMjNiOTQyNzkyMjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE1MjE2MDRiMzVmYzQwYWYwMGNiYTRlZWEyZmQ1ZTJjM2FmMTg2M2IzOTExODVkN2JmNGJiMDllNzJkMGM4YjMifQ"
+          "resource": "repo://apps/decodex-client/src/work/delivery.rs#L113-L194",
+          "version": "repo-lines-v1:sha256:9c155098c88869d90f9eb57ceb8b669acd51577a0f687019b84da5f661ad536e:eyJzZWxlY3RlZExpbmVDb3VudCI6ODIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVhMTQwN2YyZjIyMThmYjAyMGRkMjEwMzZiYTU0ZGFhNjU0NDAxNTA1YmM3N2FkN2U0MzA3YmM5ODUxNDA3YmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ1NDhlM2JjNzU2OWI3ZjcyZmVkYTYzYjJiZDZlMDQwZmY4YWIxNzhhMWY4MGE3ZWRmMWU0M2RkMzU1NjQ0NzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiYzk4ZDZiMGRjNDkyYzUwMTZkZjEwODA1YTNhNTRlYjljMTg0YTVhNjEzN2U3ZjRiZWNmYTBjMjIwNTUwZDAifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/work/delivery.rs#L47-L110",
@@ -665,6 +665,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-28T15:09:48.309Z"
+    "at": "2026-12-28T15:17:58.637Z"
   }
 }
