@@ -98,6 +98,23 @@ impl Files {
 			|| (exists_ok && reply["error"] == "Exists")
 		{
 			Ok(reply)
+		} else if args.starts_with(&["branch", "merge"]) && reply["error"] == "Conflict" {
+			let paths = reply["conflicts"]
+				.as_array()
+				.into_iter()
+				.flatten()
+				.filter_map(Value::as_str)
+				.take(6)
+				.collect::<Vec<_>>()
+				.join(", ");
+			Err(AgentError::Rejected(if paths.is_empty() {
+				"The branch changed. Compare the saved versions again. Neither source was modified."
+					.into()
+			} else {
+				format!(
+					"Merge conflict in {paths}. Both versions are saved. Ask which version to keep or prepare a revision."
+				)
+			}))
 		} else {
 			Err(unavailable())
 		}
@@ -194,31 +211,28 @@ impl Files {
 			return Err(invalid());
 		}
 		let dest = output.parent().ok_or_else(invalid)?;
-		let branch_dir =
-			dest.parent().filter(|dir| dir.parent() == Some(&base)).ok_or_else(invalid)?;
-		let branch = branch_dir
-			.file_name()
-			.and_then(|s| s.to_str())
+		let relative = text(output.strip_prefix(&base).map_err(|_| invalid())?)?;
+		let mut parts = relative.splitn(3, '/');
+		let branch = parts
+			.next()
 			.filter(|s| {
 				s.len() == 41
 					&& matches!(s.as_bytes()[0], b'f' | b'b')
 					&& s.bytes().all(|b| b.is_ascii_hexdigit())
 			})
 			.ok_or_else(invalid)?;
-		let revision = dest
-			.file_name()
-			.and_then(|s| s.to_str())
-			.filter(|s| valid_commit(s))
-			.ok_or_else(invalid)?;
+		let revision = parts.next().filter(|s| valid_commit(s)).ok_or_else(invalid)?;
+		let name = parts.next().ok_or_else(invalid)?;
 		let (project, file) = if branch.starts_with('b') {
 			let draft = self.draft(work, branch)?;
 			if draft.revision.as_deref() != Some(revision)
-				|| output.file_name() != Some(draft.spec.file.as_ref())
+				|| !draft.spec.files.iter().any(|p| p == name)
 			{
 				return Err(invalid());
 			}
-			(draft.project, format!("/{}", draft.spec.file))
+			(draft.project, format!("/{name}"))
 		} else {
+			validate_leaf(name)?;
 			(project, "/file".to_owned())
 		};
 		directory(dest)?;

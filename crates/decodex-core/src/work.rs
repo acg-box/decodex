@@ -372,8 +372,12 @@ pub struct FileDraft {
 	pub writing: bool,
 	/// A closed draft with no accepted evidence stays separate from results.
 	pub stopped: bool,
-	/// Result available for review after capture.
-	pub result_id: Option<String>,
+	/// Relative output paths, in the same order as the results after capture.
+	pub files: Vec<String>,
+	/// Verified results from the same revision.
+	pub result_ids: Vec<String>,
+	/// The first result from each input branch of a merge.
+	pub sources: Vec<String>,
 	/// Publication is internal to the managed project.
 	pub publication: Option<String>,
 	/// The saved draft, which can differ from the published commit.

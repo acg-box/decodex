@@ -20,6 +20,30 @@ pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDt
 		"commandExecution" if declined => "Command declined".into(),
 		"commandExecution" => command_label(action.as_ref(), completed),
 		"mcpToolCall" if sign_in => "Sign-in required".into(),
+		"mcpToolCall"
+			if item["server"] == "decodex"
+				&& item["tool"] == "work_manage"
+				&& item["arguments"]["command"]["operation"] == "write_drafts" =>
+		{
+			let titles = super::managed_tools::writer_titles(&item["arguments"]);
+			if titles.is_empty() {
+				"Independent drafts".into()
+			} else if !completed {
+				format!("Preparing {}", titles.join(", "))
+			} else {
+				format!("Drafts from {}", titles.join(", "))
+			}
+		},
+		"mcpToolCall" if item["server"] == "decodex" && item["tool"] == "work_manage" =>
+			match item["arguments"]["command"]["operation"].as_str() {
+				Some("merge_drafts") => "Combine drafts",
+				Some("publish_draft") => "Publish accepted files",
+				Some("complete") => "Delivery review",
+				_ => "Task update",
+			}
+			.into(),
+		"mcpToolCall" if item["server"] == "decodex" && item["tool"] == "work_read" =>
+			"Task details".into(),
 		_ => activity_label(item, kind, action.as_ref(), completed)?.to_owned(),
 	};
 	let detail = match kind {

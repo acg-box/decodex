@@ -1,7 +1,7 @@
 //! Mount identity, immutable capture and compare-and-swap publication.
 use super::{
-	Draft, File, Files, Result, ResultSource, SqliteStore, Value, WorkCommand, WorkResult, commit,
-	directory, fs, json, paused, reject, text, unavailable,
+	Draft, File, Files, Result, ResultSource, SqliteStore, Value, WorkResult, commit, directory,
+	fs, json, paused, text, unavailable,
 };
 use sha2::{Digest as _, Sha256};
 
@@ -143,26 +143,49 @@ impl Draft {
 		if !self.closed {
 			self.capture(files).await?;
 		}
-		if !self.completed || self.result.is_some() {
+		if !self.completed || !self.results.is_empty() {
 			return Ok(self.status());
 		}
 		let revision = self.revision.as_deref().ok_or_else(paused)?;
 		let diff = files
 			.call(
-				&["commit", "diff", &self.project, revision, "--from", &self.base, "--limit", "2"],
+				&[
+					"commit",
+					"diff",
+					&self.project,
+					revision,
+					"--from",
+					&self.base,
+					"--limit",
+					"1000",
+				],
 				false,
 			)
 			.await?;
-		let output = format!("/{}", self.spec.file);
-		let changes = diff["items"].as_array().ok_or_else(paused)?;
-		if changes.len() != 1
-			|| changes[0]["path"] != output
-			|| changes[0]["type"] != "file"
-			|| !diff["next_cursor"].is_null()
-			|| !matches!(changes[0]["change"].as_str(), Some("modified" | "added"))
+		if diff["from"] != self.base
+			|| diff["to"] != revision
+			|| !matches_outputs(&self.spec.files, &diff)
 		{
-			return Err(super::AgentError::Rejected("The writer did not change only the requested file. The draft was saved separately. Check the output before trying again.".into()));
+			return Err(super::AgentError::Rejected("The saved changes do not match the requested files. Review the draft before trying again.".into()));
 		}
+		let mut results = Vec::with_capacity(self.spec.files.len());
+		for (index, name) in self.spec.files.iter().enumerate() {
+			results.push(self.export(files, revision, index, name).await?);
+		}
+		store.record_draft_files(self.actor.clone(), results.clone()).await?;
+		self.results = results;
+		self.save(files, false)?;
+		Ok(self.status())
+	}
+
+	async fn export(
+		&self,
+		files: &Files,
+		revision: &str,
+		index: usize,
+		name: &str,
+	) -> Result<WorkResult> {
+		let output = format!("/{name}");
 		let stage = tempfile::tempdir_in(&files.root).map_err(|_| unavailable())?;
 		let target = stage.path().join("output");
 		let receipt = files
@@ -210,36 +233,30 @@ impl Draft {
 			.join(Files::project(&self.work))
 			.join(&self.branch)
 			.join(revision)
-			.join(&self.spec.file);
+			.join(name);
 		files.read(&self.work, &path, &sha256).await?;
-		let result = WorkResult {
-			id: format!("draft-{}", self.branch),
+		let mut id = format!("draft-{}", self.branch);
+		if index > 0 {
+			id.push_str(&format!("-{index}"));
+		}
+		Ok(WorkResult {
+			id,
 			work_id: self.work.clone(),
 			requirements_id: self.requirements.clone(),
 			agent_id: self.actor.clone(),
 			instruction_id: self.instruction.clone(),
 			native_contribution_id: None,
-			summary: self.spec.title.clone(),
+			summary: if self.spec.files.len() == 1 {
+				self.spec.title.clone()
+			} else {
+				format!("{} ({name})", self.spec.title)
+			},
 			limits: String::new(),
 			source: ResultSource::Artifact { path: text(&path)?.to_owned(), sha256 },
-		};
-		store
-			.apply_work_command(
-				self.actor.clone(),
-				result.id.clone(),
-				WorkCommand::RecordResult { result: result.clone() },
-				false,
-			)
-			.await?;
-		self.result = Some(result);
-		self.save(files, false)?;
-		Ok(self.status())
+		})
 	}
 
-	pub(super) async fn publish(&mut self, files: &Files, result: &WorkResult) -> Result<Value> {
-		if self.result.as_ref() != Some(result) {
-			return Err(reject());
-		}
+	pub(super) async fn publish(&mut self, files: &Files) -> Result<Value> {
 		if self.publication.is_some() {
 			return Ok(self.status());
 		}
@@ -272,5 +289,47 @@ impl Draft {
 		self.publication = Some(commit(&saved)?.into());
 		self.save(files, false)?;
 		Ok(self.status())
+	}
+}
+
+fn matches_outputs(paths: &[String], diff: &Value) -> bool {
+	let Some(items) = diff["items"].as_array() else { return false };
+	let mut wanted = paths.iter().map(String::as_str).collect::<std::collections::BTreeSet<_>>();
+	for item in items {
+		let Some(name) = item["path"].as_str().and_then(|path| path.strip_prefix('/')) else {
+			return false;
+		};
+		match (item["type"].as_str(), item["change"].as_str()) {
+			(Some("file"), Some("added" | "modified")) if wanted.remove(name) => (),
+			(Some("dir"), Some("added" | "mtime"))
+				if paths.iter().any(|path| {
+					path.strip_prefix(name).is_some_and(|suffix| suffix.starts_with('/'))
+				}) =>
+				(),
+			_ => return false,
+		}
+	}
+	wanted.is_empty() && diff["next_cursor"].is_null()
+}
+
+#[test]
+fn a_directory_delivery_requires_every_declared_file_and_nothing_else() {
+	use serde_json::json;
+	let files = ["guide/a.md".to_owned(), "guide/b.md".to_owned()];
+	let mut diff = json!({"items":[{"path":"/guide","type":"dir","change":"added"},{"path":"/guide/a.md","type":"file","change":"added"}]});
+	assert!(!matches_outputs(&files, &diff));
+	diff["items"]
+		.as_array_mut()
+		.unwrap()
+		.push(json!({"path":"/guide/b.md","type":"file","change":"modified"}));
+	assert!(matches_outputs(&files, &diff));
+	for extra in [
+		json!({"path":"/outside","type":"dir","change":"added"}),
+		json!({"path":"/guide/c","type":"file","change":"added"}),
+		json!({"path":"/guide/link","type":"symlink","change":"added"}),
+	] {
+		diff["items"].as_array_mut().unwrap().push(extra);
+		assert!(!matches_outputs(&files, &diff));
+		diff["items"].as_array_mut().unwrap().pop();
 	}
 }

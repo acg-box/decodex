@@ -252,3 +252,13 @@ async fn work_mutations_require_the_observed_thread_current_turn_and_ready_gener
 
 	assert_eq!(receipts, (1, "authorized".into()));
 }
+
+#[test]
+fn writer_progress_reports_the_first_finished_assignment_in_place() {
+	let titles = ["East".to_owned(), "West".to_owned()];
+	let rows = [
+		serde_json::json!({"state":"pending"}),
+		serde_json::json!({"state":"ready","resultId":"private-id"}),
+	];
+	assert_eq!(super::writer_progress(&titles, &rows), "East writing, West ready");
+}

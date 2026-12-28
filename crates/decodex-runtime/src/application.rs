@@ -6197,6 +6197,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 	else {
 		return decodex_protocol::AgentSnapshotResult::Unavailable;
 	};
+	work_status.draft_revision = crate::agent::AgentCoordinator::draft_revision();
 	let notices = std::mem::take(&mut work_status.notices);
 	let mut snapshot = AgentSnapshotDto {
 		agents: Box::new(agents),

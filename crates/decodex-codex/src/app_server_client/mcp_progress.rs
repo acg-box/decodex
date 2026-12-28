@@ -59,7 +59,13 @@ impl McpProgress {
 
 	pub(super) fn update(&self, params: &Value) {
 		let Some(key) = identity(params, &params["itemId"]) else { return };
-		let Some(message) = params["message"].as_str().and_then(public_message) else { return };
+		if let Some(raw) = params["message"].as_str() {
+			self.report(key, raw);
+		}
+	}
+
+	fn report(&self, key: Call, raw: &str) {
+		let Some(message) = public_message(raw) else { return };
 
 		if let Ok(mut calls) = self.0.lock()
 			&& let Some(slot) = calls.get_mut(&key)
@@ -70,6 +76,14 @@ impl McpProgress {
 }
 
 impl AppServerClient {
+	/// Attach local MCP status to a call that Codex has already started.
+	/// A synchronous tool may not receive a progress token on this transport.
+	pub fn report_local_mcp_progress(&self, thread: &str, turn: &str, item: &str, message: &str) {
+		self.server_requests
+			.mcp_progress()
+			.report((thread.into(), turn.into(), item.into()), message);
+	}
+
 	/// Latest public message for this exact live MCP call. Never use it as a result.
 	pub fn mcp_progress(&self, thread: &str, turn: &str, item: &str) -> Option<String> {
 		let calls = self.server_requests.mcp_progress().0.lock().ok()?;

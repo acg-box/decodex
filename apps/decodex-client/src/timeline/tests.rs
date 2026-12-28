@@ -720,3 +720,30 @@ fn progress_and_collaboration_share_only_the_current_participants() {
 		.collect::<Vec<_>>();
 	assert_eq!(shown, ["second", "first"]);
 }
+
+#[test]
+fn active_writer_status_precedes_a_saved_tool_position_and_stays_in_its_turn() {
+	use crate::timeline::activity::assignment;
+	let mut page =
+		local_page("t".into(), vec![message("visit", "start", "userMessage", "Prepare a guide")]);
+	let mut task = activity("writers");
+	task.kind = "mcpToolCall".into();
+	task.detail = "decodex/work_manage".into();
+	task.label = "Preparing East, West".into();
+	task.status = "running".into();
+	page.observed_activities.push(task.clone());
+	assert_eq!(assignment(&page, "t", "visit"), Some(task.label.clone()));
+	task.mcp_progress = Some("East writing, West ready".into());
+	page.observed_activities[0] = task.clone();
+	assert_eq!(assignment(&page, "t", "visit"), task.mcp_progress);
+	assert!(assignment(&page, "t", "other").is_none());
+	assert!(assignment(&page, "other", "visit").is_none());
+	page.observed_activities.clear();
+	let mut item = message("visit", "writers", "mcpToolCall", "");
+	let Content::Item { activity: slot, .. } = &mut item else { unreachable!() };
+	*slot = Some(task.clone());
+	let mut page = local_page("t".into(), vec![item]);
+	assert_eq!(assignment(&page, "t", "visit"), task.mcp_progress);
+	page.safety_buffering_turn_id = Some("visit".into());
+	assert!(assignment(&page, "t", "visit").is_none());
+}

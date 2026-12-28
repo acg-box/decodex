@@ -5,8 +5,18 @@ description: "Required file versioning for managed Work, the boundary with nativ
 tags: [decodex, architecture, work, layerfs, codex, collaboration]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T12:31:13.769Z
+    at: 2026-12-28T13:45:08.844Z
 sources:
+  - id: openwiki-source-784acef896096825c555f092
+    resource: repo://apps/decodex-client/src/timeline/process.rs
+  - id: openwiki-source-5bbcc0170452662735337e0b
+    resource: repo://apps/decodex-client/src/work/assessment.rs
+  - id: openwiki-source-7c62754dd8954a85c75c4d47
+    resource: repo://apps/decodex-client/src/work/evidence.rs
+  - id: openwiki-source-86484951f673922b6bf72d8a
+    resource: repo://apps/decodex-client/src/work/overview/inspector.rs
+  - id: openwiki-source-5e5574d1e537eea39ad3b494
+    resource: repo://crates/decodex-codex/src/app_server_client/mcp_progress.rs
   - id: openwiki-source-787f8ad27b8519fbed2bd039
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
   - id: openwiki-source-f73a01ae43d41991f32d2165
@@ -25,15 +35,19 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/work/layerfs.rs
   - id: openwiki-source-b9f76645f95a6118b377881e
     resource: repo://crates/decodex-runtime/src/agent/work/layerfs/writer.rs
+  - id: openwiki-source-3ac3d60d33cedb0cd1e31a28
+    resource: repo://crates/decodex-runtime/src/agent/work/layerfs/writer/merge.rs
   - id: openwiki-source-cc3369006d87d6510a75511d
     resource: repo://crates/decodex-runtime/src/agent/work/layerfs/writer/mount.rs
   - id: openwiki-source-ec3b1ad48439ba67d77bf786
     resource: repo://database/src/agent/registration.rs
+  - id: openwiki-source-28af4781ad8d9558410630da
+    resource: repo://database/src/works.rs
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-aabb5fb5dc1af4e657c631d6
     resource: repo://scripts/macos/stage_layerfs.py
-generated: { by: "codex", at: "2026-12-28T12:31:13.769Z" }
+generated: { by: "codex", at: "2026-12-28T13:45:08.844Z" }
 ---
 
 # LayerFS workspaces and native Codex agents
@@ -46,7 +60,7 @@ generated: { by: "codex", at: "2026-12-28T12:31:13.769Z" }
 
 **Independent file drafts.** Use [write_drafts](../../crates/decodex-runtime/src/agent/work_manage.md) for separate alternatives or a scoped file assignment. For example, ask for independent east and west routes in two files named `route.md`. The [MCP server](../../crates/decodex-runtime/src/agent/managed_tools.rs) describes this use in its initialization response. This lets ordinary chat discover the operation before Codex loads the tool schemas. The model chooses the tool. Two subfolders under one conversation do not prove isolation. Check the two draft versions and their separate mount identities when you test this flow. Keep the original unchanged. Compare the files in the task and accept the one that meets the current requirements. Ordinary chat keeps its [native directory](../../crates/decodex-runtime/src/agent/workspace.rs). A helper that can share a draft still uses native collaboration. Do not allocate a new permanent Agent for an alternative.
 
-**Boundaries.** The [writer](../../crates/decodex-runtime/src/agent/work/layerfs/writer.rs) requires an open task, a current instruction for a contributor and a recognized writable permission mode on the caller. It accepts up to four alternatives per call and up to 16 explicitly selected file Materials. Each alternative has one output filename. Only that file may change. Give shared edits to native helpers. A multi-file merge or a delivery outside the managed project requires a separate review and authorization. An independent writer cannot grant itself access to a destination.
+**Boundaries.** The [writer](../../crates/decodex-runtime/src/agent/work/layerfs/writer.rs) requires an open task, a current instruction for a contributor and a recognized writable permission mode on the caller. It accepts up to four alternatives per call and up to 16 explicitly selected file Materials. Each writer declares 1 to 64 relative output paths, up to 12 components deep. A writer can create the required folders. The service rejects undeclared changes, missing files and ambiguous paths. Give shared edits to native helpers. Keep external delivery separate from internal publication. An independent writer cannot grant itself access to a destination.
 
 | Owner | Responsibility |
 | --- | --- |
@@ -74,11 +88,13 @@ In the [Codex app-server](https://learn.chatgpt.com/docs/app-server), `thread/fo
 
 The service keeps each [attempt receipt](../../crates/decodex-runtime/src/agent/work/layerfs/writer.rs) under its private LayerFS directory. It reserves the branch identity before the fork. An immutable input branch separates the selected file set from later publications. A retry with the same request can return the existing status. A changed request cannot take over the branch.
 
-1. Check the Work, requirements, hold and assignment. Stage only authorized pinned files under their original names. Reject missing digests, duplicate filenames, private instructions and credentials. Never import the whole chat directory.
+1. Check the Work, requirements, hold and assignment. Stage only authorized pinned files. Keep the relative paths of accepted drafts so that two chapters can each contain `notes.md`. Reject missing digests, duplicate paths, private instructions and credentials. Never import the whole chat directory.
 2. Bind the Agent, account, process generation, current instruction, input version and branch. Store the [mount ID, handle, directory and branch head](../../crates/decodex-runtime/src/agent/work/layerfs/writer/mount.rs). Check the live list, doctor and status before dispatch. The same path with another mount ID is a different workspace.
 3. Start an ephemeral native thread on the existing connection. Verify the returned directory, single local root, named permission profile, sandbox and approval policy before sending input. The profile limits file access to the selected workspace and minimal system reads. It disables network access for sandboxed commands. The dedicated writer cannot delegate further. Disable configured MCP servers, plugins, apps and web search on this thread. A background MCP process can keep the working directory open after the turn ends. These overrides leave the caller's tools available. Record the native thread and turn IDs. The parent keeps its own permission and collaboration settings.
 4. Match the exact terminal turn and check background commands. Release the subscription through Codex. A closed thread notification can arrive much later. Save changes against the original head, then unmount only a clean workspace. If release fails after a successful turn, check the draft again. Retry the release from the saved version without paying for another turn. Preserve interrupted edits separately. Do not retry a prompt or discard edits after a crash. On restart, finish a disconnected capture only when the recorded generation and account match positive process death evidence. Unknown ownership or a replaced mount pauses recovery.
-5. Only a successful native completion with a verified single-file change can produce a file Result. Use the committed bytes for the digest, export and assessment. Show draft status in the existing task inspector. Keep the full version IDs in Details.
+5. After a successful native turn, compare the Commit with the input tree. Check the exact set of changed files and export each one at that Commit. Record all file Results in [one transaction](../../database/src/works.rs). A missing file prevents the whole set from appearing as ready.
+
+The [MCP call](../../crates/decodex-runtime/src/agent/managed_tools.rs) reports each writer by assignment as replies arrive. Chat shows writer status on the existing Codex tool row. Some synchronous calls have no progress token. The local server updates the [same active call](../../crates/decodex-codex/src/app_server_client/mcp_progress.rs) by thread, turn and item. It also sends native MCP progress when the caller supplies a token. Completion removes transient status. A wait limit ends the call with pending entries. Use `work_read` to check the saved status before a retry. The [task view](../../apps/decodex-client/src/work/evidence.rs) reads the receipt after a snapshot change. It shows the combined version first and names its sources. Expand a source to check its files. In the [overview](../../apps/decodex-client/src/work/overview/inspector.rs), review the whole version below the files. A single file cannot represent a combined delivery. Keep full version IDs in Details.
 
 A host mount alone cannot enforce read access. In a macOS comparison, a broad workspace write policy allowed reads of a sibling draft. The helper qualification gives the named profile read access to the Codex executable. The dedicated writer uses minimal system reads and one writable workspace root. Put mounts outside shared scratch space. Verify both allowed and denied operations with the installed binary. Require separate enforcement for connectors, network requests and actions outside the tree.
 
@@ -86,16 +102,18 @@ A host mount alone cannot enforce read access. In a macOS comparison, a broad wo
 
 For a Lisbon walk, two writers start with the same route. One proposes the west entrance and a helper checks its steps. The other proposes the east entrance. Show both versions and their evidence to the owner. Let the owner select one route or request a revision. A new accessibility finding can reopen the affected choice without erasing the previous assessment. Reuse the selected Commit as Material for the next iteration.
 
-- Compare pinned inputs and outputs. For compatible contributions, merge frozen versions into a **new** candidate. Check the expected destination and pin the source in a dedicated Branch if it can still change. Preserve both inputs on conflict. Check the overwrite list even on success. A `.lww` rule can choose the later write.
+For a joint guide, one writer can prepare `guide/east.md` and `guide/notes.md` while another prepares `guide/west.md`. The owner calls [merge_drafts](../../crates/decodex-runtime/src/agent/work/layerfs/writer/merge.rs) with one Result per version. Each selection includes the entire branch. One combined version then contains all three files.
+
+- Select 2 to 8 verified branches from the same open task, requirements, LayerFS project, base and publication target. The combined version has the same 64-file limit. Pin the source Commits before each native `branch merge`. Merge into a new branch and verify the parents. Preserve both inputs on conflict. Reject reported overwrites even on success. A `.lww` rule can choose the later write.
 - The [Work assessment](project-agent-work.md#contract-4-complete-work-through-a-current-assessment) identifies the exact candidate and current requirements. Release a required input only when its Work condition holds. A finished turn, a Guardian decision on one action or a successful merge is insufficient.
 - Publish only the reviewed Commit with `branch publish --at <reviewed> --expected <previous-main>`. Record the returned publication ID separately. Reconcile an unknown response before another attempt. If the base moved, compare again and renew the affected approval. Never retry against a newly observed head without this check.
 - Publication advances LayerFS main. Updating a user's file, creating a Git change or sending a report needs its own authorization and receipt. Check the destination against the original version before applying the selected paths. A file rollback cannot reverse external actions.
 
-Use `publish_draft` after acceptance to advance only the internal project. The service checks the selected Result and revision, publishes against the recorded head and reconciles a missing response with the source Commit. To reuse the accepted version after a revision, supply its export path and digest to `add_material`. The service checks the previous assessment. An unselected alternative cannot become an input by that route.
+Use `publish_draft` after acceptance to advance only the internal project. The service checks acceptance of every file in the selected version and each recorded digest, publishes against the recorded head and reconciles a missing response with the source Commit. To reuse the accepted version after a revision, supply its export path and digest to `add_material`. The service checks the previous assessment. An unselected alternative cannot become an input by that route.
 
 ## Qualification and rollout
 
-The [managed file test](../../crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs#L427) checks separate Results, retries, recovery of missing exports, selection and publication through the service. The [replacement test](../../crates/decodex-runtime/src/agent/work/layerfs/writer.rs#L678) checks a different mount at the original path. The tests use a local model fixture and real native file operations.
+The [managed file test](../../crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs#L427) checks separate Results, retries, recovery of missing exports, selection and publication through the service. The [combined guide test](../../crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs#L764) checks nested files, source links, retries, acceptance and internal publication. The [replacement test](../../crates/decodex-runtime/src/agent/work/layerfs/writer.rs#L793) checks a different mount at the original path. The tests use a local model fixture and real native file operations.
 
 The implementation uses the [thread start contract in the pinned Codex package](https://github.com/openai/codex/blob/3ee6ea5bb8897ab50bb79ab06d2b04f0a3addf09/codex-rs/app-server/tests/suite/v2/thread_start.rs#L840-L884). The [reviewed upstream source](https://github.com/openai/codex/blob/8eb11e410dab255ba2cb9ab4545b73e4805a3e1a/codex-rs/core/src/thread_spawn.rs#L108-L123) selects inherited environments for a child. Verify the installed experimental schema and the effective directory and permissions before relying on the capability. The service test uses CLI 0.181.0-alpha.31 and LayerFS 2.0.1.
 
@@ -113,4 +131,4 @@ Qualify a private parent directory with `DECODEX_TEST_LAYERFS_PARENT` when the r
 - [LayerFS 2.0.0 source](https://github.com/Ephemeral-AI-Lab/layerfs/blob/8f0df5419fd051d3eb2647c10bdebbbdeb390b25/docs/versioned/2.0.0/calls.md) supports a macOS host mount. The [release status](https://github.com/Ephemeral-AI-Lab/layerfs/blob/8f0df5419fd051d3eb2647c10bdebbbdeb390b25/README.md#L72-L75) gives no assurance of power-loss durability. Keep an independent recoverable copy of irreplaceable data. The [older Codex plugin](https://github.com/Ephemeral-AI-Lab/layerfs/blob/8f0df5419fd051d3eb2647c10bdebbbdeb390b25/docs/versioned/2.0.0/migration.md#L47) does not implement this interface.
 - The check passed with the [repository pin](../../codex-runtime.lock.json) at [730e91b](https://github.com/openai/codex/blob/730e91b6478516ed97a0416125015bc3671dfa37/codex-rs/core/src/thread_spawn.rs#L108-L117) and [CLI 0.180.0](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/core/src/thread_spawn.rs#L108-L119). The source review also covered [upstream main at 1c4499b](https://github.com/openai/codex/blob/1c4499ba49a6d4bbc2dc6e36f56fdb111abf7a45/codex-rs/core/src/environment_selection/state/snapshot.rs#L314-L327). Native child selection filters inherited environments. It cannot allocate a new LayerFS mount for a child. Generate the installed stable and experimental schemas before using permission and root overrides. The check requires the experimental profile and root fields.
 
-The [managed file check](../../crates/decodex-runtime/src/agent/tests/work_contract.rs) verifies two projects, a Material and a file Result in the same outcome, scope rejection, retry after edits and recovery of missing exports. Keep publication independent of assessment. Before enabling mounted writers in the desktop, test interrupted writes, backup recovery, conflict handling and restart with real assignment receipts.
+The [managed file check](../../crates/decodex-runtime/src/agent/tests/work_contract.rs) verifies two projects, a Material and a file Result in the same outcome, scope rejection, retry after edits and recovery of missing exports. Keep publication independent of assessment. When qualifying a new runtime, check interrupted writes, backup recovery, conflict handling and restart with real assignment receipts.

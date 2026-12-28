@@ -109,14 +109,12 @@ impl AgentCoordinator {
 			}
 			return Ok(result);
 		}
-		if args["command"]["operation"] == "publish_draft" {
-			return self.publish_draft(&agent.id, args).await;
-		}
-		if args["command"]["operation"].as_str() == Some("message_thread") {
-			return self.thread_command(agent, args).await;
-		}
-		if args["command"]["operation"].as_str() == Some("propose_feedback") {
-			return self.propose_feedback(agent, args).await;
+		match args["command"]["operation"].as_str() {
+			Some("publish_draft") => return self.publish_draft(&agent.id, args).await,
+			Some("merge_drafts") => return self.merge_drafts(agent, args).await,
+			Some("message_thread") => return self.thread_command(agent, args).await,
+			Some("propose_feedback") => return self.propose_feedback(agent, args).await,
+			_ => {},
 		}
 
 		let command: WorkCommand = serde_json::from_value(args["command"].clone())
@@ -687,7 +685,7 @@ impl AgentCoordinator {
 pub(super) fn tools() -> Vec<Value> {
 	vec![
 		serde_json::json!({"name":"work_read","description":"List Work owned by or shared with this Agent. Use query.search to filter the list. Includes this Agent’s identity, inbox, decision event IDs and projects, the Agent directory and the work_manage contract. Listing Work does not open other conversations. Read before assigning, recovering or assessing Work. Ordinary chat and native subagents need no Work records.","inputSchema":{"type":"object","properties":{"query":list_schema(),"workId":{"type":"string","description":"Read evidence for a single authorized Work instead of listing headers."},"nativeContributionId":{"type":"string"},"cursor":{"type":"string"}},"additionalProperties":false}}),
-		serde_json::json!({"name":"work_manage","description":"Apply a Work command. Use write_drafts for independent file alternatives in separate workspaces. Read work_read.commandContract for the operation fields and example, and work_read.nativeIdentity.agentId for your owner identity. Use a stable commandId for retries.","inputSchema":{"type":"object","properties":{"commandId":{"type":"string"},"reviewId":{"type":"string","description":"For complete only, return this after comparing the evidence with the requirements."},"command":{"type":"object","properties":{"operation":{"type":"string"}},"required":["operation"],"additionalProperties":true}},"required":["commandId","command"],"additionalProperties":false}}),
+		serde_json::json!({"name":"work_manage","description":"Apply a Work command. Use write_drafts for independent file assignments and merge_drafts for a combined delivery. Read work_read.commandContract for the operation fields and example, and work_read.nativeIdentity.agentId for your owner identity. Use a stable commandId for retries.","inputSchema":{"type":"object","properties":{"commandId":{"type":"string"},"reviewId":{"type":"string","description":"For complete only, return this after comparing the evidence with the requirements."},"command":{"type":"object","properties":{"operation":{"type":"string"}},"required":["operation"],"additionalProperties":true}},"required":["commandId","command"],"additionalProperties":false}}),
 	]
 }
 

@@ -236,7 +236,7 @@ fn conversation(
 							.w_full()
 							.items_center()
 							.child(captions(speech))
-							.child(dynamic(move || busy.get().map(working)))
+							.child(live_status(client, source, busy))
 							.child(receipts.panel(client))
 					},
 				))
@@ -388,11 +388,29 @@ fn captions(lines: Memo<Vec<Caption>>) -> impl IntoElement {
 	)
 }
 
-fn working(status: activity::Status) -> View {
+fn live_status(
+	client: Client,
+	source: Memo<Current>,
+	busy: Memo<Option<activity::Status>>,
+) -> impl IntoElement {
+	let assignment = computed(move || {
+		let (Some(thread), AgentDispatchStateDto::Running, Some(turn)) = source.get()? else {
+			return None;
+		};
+		client.timeline.with(|pages| activity::assignment(pages.last()?, &thread, &turn))
+	});
+	dynamic(move || busy.get().map(|status| working(status, assignment.get())))
+}
+
+fn working(status: activity::Status, assignment: Option<String>) -> View {
+	let assignment = assignment.filter(|_| status.sweeps());
+	let accessible = assignment
+		.as_ref()
+		.map_or_else(|| status.label.to_owned(), |progress| format!("{} {progress}", status.label));
 	view()
 		.test_id("pixel-work-status")
 		.role(AccessibilityRole::Status)
-		.label(status.label)
+		.label(accessible)
 		.w_full()
 		.max_w(px(880.))
 		.h(|| px(crate::settings::control_size(24.)))
@@ -402,6 +420,17 @@ fn working(status: activity::Status) -> View {
 		.items_center()
 		.child(cloudlet::inline_indicator(status.action, status.pose, status.started, 18.))
 		.child(cloudlet::label(status.label, status.started, status.sweeps()))
+		.when_some(assignment, |v, progress| {
+			v.child(
+				text(progress)
+					.flex_1()
+					.min_w_0()
+					.truncate()
+					.text_size(px(12.))
+					.line_height(px(18.))
+					.text_color(|| rgb(ink())),
+			)
+		})
 }
 
 fn reading_row(
@@ -549,7 +578,7 @@ fn message_body(
 				view().relative().child(footer.opacity(move || phase.get())).child(when(
 					move || phase.get() < 1.,
 					move || {
-						working(status)
+						working(status, None)
 							.mt(px(0.))
 							.absolute()
 							.top(px(0.))

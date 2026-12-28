@@ -864,17 +864,29 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 			),
 			|v, label| v.child(super::plans::link(client, label)),
 		)
+		.children(evidence::draft_flow(client, data, true))
 		.children(review::questions(client, work, data))
 		.children(evidence::reason(work))
 		.children(evidence::next_action(client, work, data));
+	let review_files = data.next == Some(WorkNext::Review)
+		&& !data.has_more
+		&& data
+			.file_drafts
+			.iter()
+			.any(|d| !d.result_ids.is_empty() && (data.file_drafts.len() > 1 || d.files.len() > 1));
 	if data.review_points.iter().any(|r| r.due) {
 		page = page.children(crate::work::feedback::pending(client, work, data, true));
+	} else if review_files {
+		// The combined version and its source files are already visible here.
+		page = page.children(crate::work::assessment::review(client, work, data));
 	} else {
 		page = page.children(crate::work::assessment::preview(client, work, data));
 	}
 	let page = dependencies(client, work, data, page);
 
-	let label = if data.next == Some(WorkNext::Review) {
+	let label = if review_files {
+		"Full details"
+	} else if data.next == Some(WorkNext::Review) {
 		"Review task"
 	} else if client.surface.get() == Section::Work {
 		"Full details"

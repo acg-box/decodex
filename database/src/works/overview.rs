@@ -136,7 +136,7 @@ impl SqliteStore {
 				.map_err(error::sqlite_error)?;
 			let notices = if revision == 0 { Vec::new() } else { work_notices(&tx)? };
 			tx.commit().map_err(error::sqlite_error)?;
-			Ok(WorkStatus { revision, latest_reply_link, local_day, notices })
+			Ok(WorkStatus { revision, latest_reply_link, local_day, notices, draft_revision: 0 })
 		})
 		.await
 	}

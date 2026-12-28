@@ -88,6 +88,11 @@ pub(super) fn command_icon(activity: &AgentActivityDto) -> &'static str {
 }
 
 pub(super) fn activity_title(activity: &AgentActivityDto) -> &str {
+	if activity.kind == "mcpToolCall"
+		&& matches!(activity.detail.as_str(), "decodex/work_manage" | "decodex/work_read")
+	{
+		return &activity.label;
+	}
 	let show_tool = match activity.kind.as_str() {
 		// A failed call without an identified action can carry a sign-in warning,
 		// including in receipts that predate the structured action.
