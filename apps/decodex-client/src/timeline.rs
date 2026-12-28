@@ -526,6 +526,8 @@ fn message_body(
 	let error = initial.kind == Kind::Error;
 	if initial.kind == Kind::Answer {
 		nsh_core::prelude::provide_context(metrics::ReplyPress(signal(None)));
+	}
+	if initial.kind == Kind::Answer || matches!(initial.key, Key::Outcome(_)) {
 		nsh_core::prelude::provide_context(FileExpansion(expanded));
 	}
 	let mut body = view().min_w_0().gap(px(4.)).when(user, |v| delivery::surface(v.self_end()));
@@ -564,6 +566,12 @@ fn message_body(
 		&& matches!(initial.kind, Kind::Notice | Kind::Error)
 	{
 		body = body.child(crate::requests::recovery(client, id));
+	}
+	if matches!(initial.key, Key::Outcome(_)) {
+		body = body.child(dynamic(move || {
+			let m = item.with(|i| i.metrics.clone())?;
+			Some(view().children(crate::work::turn_links(client, &m.work_links)))
+		}));
 	}
 	if initial.kind == Kind::Answer {
 		let metrics = computed(move || item.with(|item| item.metrics.clone()));
