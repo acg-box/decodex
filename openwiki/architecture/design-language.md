@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T17:19:08.550Z
+    at: 2026-12-28T03:45:48.081Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -49,6 +49,8 @@ sources:
     resource: repo://apps/decodex-client/src/requests/tests.rs
   - id: openwiki-source-0065b7ba52ef388a466ae5a2
     resource: repo://apps/decodex-client/src/settings.rs
+  - id: openwiki-source-db677a1a49d79aa582cd4f1f
+    resource: repo://apps/decodex-client/src/settings/agents.rs
   - id: openwiki-source-a1a8ee0986fb229c02750b56
     resource: repo://apps/decodex-client/src/settings/appearance.rs
   - id: openwiki-source-d81805de468792c1733d318c
@@ -95,7 +97,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-27T16:37:33.739Z" }
+generated: { by: "codex", at: "2026-12-28T03:45:48.081Z" }
 ---
 
 # Interface geometry and motion
@@ -184,7 +186,9 @@ Use the current palette for the two groups of title-bar buttons. Leave the space
 
 Use the same 24-point square targets in the notification header. Keep 4 points between them. This keeps the focus and hover backgrounds square when the symbols have different widths. Give each icon an accessible name and a hover hint. Show the state of **Quiet mode** with a filled symbol and the theme accent.
 
-Show a switch with a neutral track when off and an accent track when on. Move the thumb as well so that color alone does not convey state. Use the theme's primary fill and matching text for selected settings segments. In a menu with multiple selections, mark the selected items with checkmarks so that the user can scan the list.
+Show a switch with a neutral track when off and an accent track when on. Move the thumb as well so that color alone does not convey state. In a menu with multiple selections, mark the selected items with checkmarks so that the user can scan the list.
+
+Use the theme's primary fill and matching text for the selected segment. Keep equal widths when the labels fit. If a long label would touch the selection, distribute the space by label width. Track the center of each segment during a drag. Use a standard settings button to open an editor such as **Set up access**. This keeps the action distinct from the saved selection.
 
 Use the current palette and the selected text and code fonts. Verify long labels and user font changes at the actual panel width. A wheel can use smooth interpolation. Trackpad input retains native momentum. A motion preference must not disable the associated action.
 

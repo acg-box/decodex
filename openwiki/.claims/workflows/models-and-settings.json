@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:d3ba184d8f6808f049023c2a6b66c676f1c03ce3c701b9b9dbe75b537f461b55",
+  "pageVersion": "sha256:8379ce5fd231e8e1cb486a511e2c2b72836fd76fc940f5a1d1051ee368c78d23",
   "claims": [
     {
       "id": "claim_f0c37462522f4442acd94d53819ef75c",
@@ -243,7 +243,7 @@
       "statement": "Settings exposes background compaction, marked tool output retention and cached tool catalogs as source-bound native defaults.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L484-L640",
+          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L483-L639",
           "version": "repo-lines-v1:sha256:bf5fc4c7ff86aef1e614b37b86b7867455dfbf66a40359e3a7926dff386766f5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTU3LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI4ZmJkMWJjYzY3NjYzNmUyM2U3MzljYzFhMzVlZWQzNzY3ZGE3YjNjYjgwYzg5OTAxZWE1OWUyMmIxYzk5ZDQxIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmMjAyOGU4ZGZiZjZkNGE4YzgwYjQ2M2U3MWMyN2EzOGQ5ZmUwODkyZjdjZWEwNTJmZDhjNDg0ODc2OTUzMzFlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI3YmM5OGQ2YjBkYzQ5MmM1MDE2ZGYxMDgwNWEzYTU0ZWI5YzE4NGE1YTYxMzdlN2Y0YmVjZmEwYzIyMDU1MGQwIn0"
         },
         {
@@ -411,7 +411,7 @@
       "statement": "The Tool catalog cache disclosure shows configured servers. Opening or closing the section does not write a preference.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L533-L639",
+          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L532-L638",
           "version": "repo-lines-v1:sha256:353867587d3c74a358a80955674821c5553cd40cb4fd5f77f67bfae30c1265e9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA3LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJhZmQ5NmZjMDIxODBiMWZlNDNkOGRlOTY3MTgzZGNmOGMxODcwNmEzMjAwZGJlOWY1OWJiZjlmZTI5MjZiYTk3IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI1YTRlMGVhNDU3YWYyMTUyYTAwMzA3YTgwM2Y2Y2QzNGFlM2M4MjMwNmRkNWJkZTExYmVmMmMyYzUyZTBiNDAwIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIwYmYyN2M2MzdmNTQyYmVkYzI5OGE0NjhiYjc2ZWJjMWE1M2VhMjk1NzAxNmZmZDg1MTk5MmZhM2NhODFmOGYxIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJhNTIxNjA0YjM1ZmM0MGFmMDBjYmE0ZWVhMmZkNWUyYzNhZjE4NjNiMzkxMTg1ZDdiZjRiYjA5ZTcyZDBjOGIzIn0"
         }
       ]
@@ -789,8 +789,8 @@
       "statement": "The window, input, overlay and menu materials are independent. Window tint is a local Liquid Glass percentage from 0 to 100. Clear uses the transparent window directly.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/settings.rs#L1040-L1067",
-          "version": "repo-lines-v1:sha256:cb6a256676e38c53eee133e1d67cffcc274b229acdc2f97cf289605fa29a2cab:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYxNmUzMmUyY2M5NDk5MmU5NGZmMzI5ZDBiYTE0YWY3NjkwNmFiZWMzNGFmMDhhNGY1ODNhOTUzMjllM2JlMTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY1YzhhYmFlZjI2NjkyM2Q5YWUwZWNjZjQ0MTBhMGFlMGVjOTY1MTA1MGY4NGQ2M2M2YzI4ZDYxNDFiNTQwMTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE0OWI3OGVlMWMzZGIxNTk4MjE2YWU5OWEyMGI3OWY5NmYyMjIzOWIxZDc0ZjQ0ZDA1ZDk2Yzg1ZDI5ZGM0NjAifQ"
+          "resource": "repo://apps/decodex-client/src/settings.rs#L1101-L1119",
+          "version": "repo-lines-v1:sha256:e40e5d275ddfa34679a75106f42ee0be5acdbb8fc6f50c3320bd5357602bc443:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI1Y2Y1ZmMyM2YyYTZkMjNjM2VhNTFlNzJmNWU4OTZjNzU1NWZiYWEwNWNkNWIxZWExODJiZjk2MThhOGU4MWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkwNTI1YWZmNzNjOTBlZDZkMjVlOTFiYjE3YzgwODQ0MTE4MTlmZTZiZjVhZGM5MjU4NzY4YjliOWQyODhhNjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVkM2U4ZjljOTdkNDgzYWNlMWU1NmVmOGEzMjcwYzVjMjQ3OTdmNmM4YWI2NmZjMGY0MWEyYmZlNTJhNmQwZmUifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/settings.rs#L197-L273",
@@ -887,11 +887,11 @@
       "statement": "Settings > Agents > Assistant controls user delegation for speed resolution on later eligible conversation turns.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L242-L318",
-          "version": "repo-lines-v1:sha256:084bd5cf7cf73ab8eecbf91b8dea3d62945d55d3180ac5dd72582142e9f83cd1:eyJzZWxlY3RlZExpbmVDb3VudCI6NzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkNzIyZTVlZTExNjViYzc1N2FhY2Q2ZGRjOGI5ZWMyYWQwMDY0NjAyMGI2NTZiNDc0YjQxYjcwOGEyZmM5NTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZkZDFjZDZjYjkyYzRkZDBlOTAxOTllZTM5MTkzNDMyMWVkMmNiMmVmYWRmYTc1ODE3ZmVjNGQ1YmNkNjhhODciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdhNzYwMDRjM2E2Zjk3NGZmM2U1ZDk3OTVmNGQ2NzA4YmM1M2U5MDBhZTc3NTBmMDU2MjE4ZjhlMjNjMGE0MWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJhNzIyMGYwN2U2NTFiYjE5MGVmNmQzMjMyMjkxMjliNDhhMzgyNmVhZWY1MzMwNjgzNGFkMTNjN2U5MDJmMDIifQ"
+          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L242-L317",
+          "version": "repo-lines-v1:sha256:70679a15087a0c669b21002d3de93b569fc21c3e386d59f1a80c0f7d7461cb49:eyJzZWxlY3RlZExpbmVDb3VudCI6NzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkNzIyZTVlZTExNjViYzc1N2FhY2Q2ZGRjOGI5ZWMyYWQwMDY0NjAyMGI2NTZiNDc0YjQxYjcwOGEyZmM5NTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZkZDFjZDZjYjkyYzRkZDBlOTAxOTllZTM5MTkzNDMyMWVkMmNiMmVmYWRmYTc1ODE3ZmVjNGQ1YmNkNjhhODciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdhNzYwMDRjM2E2Zjk3NGZmM2U1ZDk3OTVmNGQ2NzA4YmM1M2U5MDBhZTc3NTBmMDU2MjE4ZjhlMjNjMGE0MWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJhNzIyMGYwN2U2NTFiYjE5MGVmNmQzMjMyMjkxMjliNDhhMzgyNmVhZWY1MzMwNjgzNGFkMTNjN2U5MDJmMDIifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L359-L473",
+          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L358-L472",
           "version": "repo-lines-v1:sha256:636542fb8277992d9ec96ac0651573e0608922ea7278d2e029ae4272dff9bd0f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI2ZDZjYmE1MzBhZDE1OGIzMzZjNDMyOGFjYWM3MTliN2UyNzJhNmRlMDY1NGI4YjBhMjc5NTgwNmFhNjRiN2QyIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJjMTljZjYyMWE2YTM5MTlhNzVmYWFmNDkzNWJmNjU5ZmVmZTJhY2U1ZDc0Y2Q4ZmQxNDIwMjY4NGI2ZWFkNzQ3IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmMjk2NDA3OWMzYzVjODE1MjBlZjMzYTJiOWQyZTE1YTFiODRkNzI4MGRiODU5MGRjZDY1NzQ3ZTNlMDEyYTQwIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIxODFjYjdjN2Y2ZTRlYmI5ZjYyMTBiZTJjYmZhNmY4ZDAxYzYyYjMyOGRmMTBkODE4ODEwZGRiYTczNTg5NjI0In0"
         },
         {
@@ -1353,6 +1353,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-28T03:24:06.249Z"
+    "at": "2026-12-28T03:45:48.081Z"
   }
 }

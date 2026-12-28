@@ -16,11 +16,11 @@
       "completedRunId": "efe03b2d-8e4d-40b2-aa3d-e5969f6d1ebf"
     },
     "/openwiki/architecture/design-language.md": {
-      "gitHead": "0f0afeaf73b696521fcd52441a36b52a12a7e903",
-      "sourceFingerprint": "sha256:4982aeef370dba5c3773dcf7dda42d6da7551eadb9e78c7313bdf6e8fcb39f46",
-      "pageVersion": "sha256:541c2d5738114369e8665e07537b75cbcfb3df280a68be58e1243fbcb29d2d5f",
+      "pageVersion": "sha256:3b459f7c1edee6c13a4a54d117fb6609a1b6bf6ea052b360ef664ce064fb5392",
       "completedBy": "codex",
-      "completedRunId": "efe03b2d-8e4d-40b2-aa3d-e5969f6d1ebf"
+      "completedRunId": "52f1315d-41a3-46d8-9073-7583edf0310e",
+      "gitHead": "b68d2c800b3d3b3b0beed61f9f777fad4a95bf42",
+      "sourceFingerprint": "sha256:db733771b2e62f7c13db918fe1a42da8ebc3033b6995a4604e1aee4503aa65cd"
     },
     "/openwiki/architecture/desktop-workspace.md": {
       "gitHead": "38651f470197bc08d0da80e094947e74897b416f",
@@ -37,11 +37,11 @@
       "completedRunId": "8c32206a-e1ea-446e-838b-c41355f1b1ea"
     },
     "/openwiki/decisions/assistant-lifecycle.md": {
-      "gitHead": "bdfab15fc83ef5fcac6c5d6b9257103d94682ab5",
-      "sourceFingerprint": "sha256:82767c3de3b4ef1e89089efc3cc071a1fa49511b3266891afceed60ee6684a9b",
-      "pageVersion": "sha256:a9fafa27b02ab7ac6f96117bb16372ba1d86f6317424ec5e717f370abc87490b",
+      "pageVersion": "sha256:e0f40d13a07a2bd1a4708a1a77ce20fe94de5c26721a9ee75f5bbcc5b777bc37",
       "completedBy": "codex",
-      "completedRunId": "8c32206a-e1ea-446e-838b-c41355f1b1ea"
+      "completedRunId": "52f1315d-41a3-46d8-9073-7583edf0310e",
+      "gitHead": "b68d2c800b3d3b3b0beed61f9f777fad4a95bf42",
+      "sourceFingerprint": "sha256:db733771b2e62f7c13db918fe1a42da8ebc3033b6995a4604e1aee4503aa65cd"
     },
     "/openwiki/decisions/layerfs-workspaces.md": {
       "gitHead": "05d65ade99d2ae3d1b6dd2f723afa919ea6ac2de",
@@ -254,11 +254,11 @@
       "completedRunId": "caf98b62-6f6e-4eb0-b2cb-7e747ad0a6fb"
     },
     "/openwiki/workflows/models-and-settings.md": {
-      "gitHead": "363afb1d93555eddbeaa1385feeb53c61925a72d",
-      "sourceFingerprint": "sha256:1468e3157d299ea4880c1909a4af96f424a97dd4be445abbac1d7a46140b107e",
-      "pageVersion": "sha256:d3ba184d8f6808f049023c2a6b66c676f1c03ce3c701b9b9dbe75b537f461b55",
+      "pageVersion": "sha256:8379ce5fd231e8e1cb486a511e2c2b72836fd76fc940f5a1d1051ee368c78d23",
       "completedBy": "codex",
-      "completedRunId": "04c765d5-bb9b-4d66-88cc-77d9c5238478"
+      "completedRunId": "52f1315d-41a3-46d8-9073-7583edf0310e",
+      "gitHead": "b68d2c800b3d3b3b0beed61f9f777fad4a95bf42",
+      "sourceFingerprint": "sha256:db733771b2e62f7c13db918fe1a42da8ebc3033b6995a4604e1aee4503aa65cd"
     },
     "/openwiki/workflows/work-review-and-reuse.md": {
       "gitHead": "f0794d987c41efe927fd13deefa2049f6f6cc204",
