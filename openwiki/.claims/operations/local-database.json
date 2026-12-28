@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3f34589baef30d23478dbbf22d84d922bfa6565338ac0c65175721b7eddb1b96",
+  "pageVersion": "sha256:b4a6bef770e6689c9bac0a1d0cdd2e1fab8eb375056dbfb885ef959fe7b3de15",
   "claims": [
     {
       "id": "claim_e8d1527490f540cdafcbe921403c8c3c",
@@ -50,7 +50,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-protocol/src/lib.rs",
-          "version": "repo-file-v1:sha256:c23b6c2e82e2d7c0ff272d62df13d316ca32238f0685c5409faa5aab31e3d148"
+          "version": "repo-file-v1:sha256:63cd9386faee07560fd254c084bee100ea7fbc885cb8d27a787e44ddf8511961"
         },
         {
           "resource": "repo://scripts/macos/verify_decodex_bundle_contracts.py",
@@ -295,7 +295,7 @@
       "statement": "Current conversation requests store one required service tier without a duplicate fast flag. The service owns quota activation preferences; the App owns menu-bar visibility and automatic recap preferences. Desktop draft format 12 requires explicit creation intent and one service tier.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/settings.rs#L240-L253",
+          "resource": "repo://apps/decodex-client/src/settings.rs#L245-L258",
           "version": "repo-lines-v1:sha256:96580312c854a02cb2a7ae3170daa6d9fedbdb953e941b21570e95979dc9332c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUyMWYxOGRkOWI3NmE4OThlMWJlZmMyZDAyYTc1MTNmMmVmNWFkZjZmZGIwMjQ2ZTVlNzU1Y2IwNmZjYzc0MjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYxZTUyYTgyYzFlYmE2NTA5MjJlNDFiZGI3OTFjZWI1NDZkNTYwZGQxYjM5MzM2MzA2Y2NkZDhhN2Y0NTgxYmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVjMjc1ZDhiZTRjMDI1YWYzNmFjMDEyYzE5MTA5YzZkY2FjNWNkZWE1NGNkMTU3NTkzNzQwMGY0ZjE1ZTEyYjcifQ"
         },
         {
@@ -455,6 +455,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T20:09:52.047Z"
+    "at": "2026-12-28T02:31:22.827Z"
   }
 }

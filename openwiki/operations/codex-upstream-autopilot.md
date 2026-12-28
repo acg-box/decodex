@@ -6,12 +6,10 @@ tags: ["codex", "maintenance", "automation"]
 openwiki_generated: true
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T18:05:04.257Z
+    at: 2026-12-28T02:31:22.827Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
-  - id: openwiki-source-34dff7679c12da4095fcd773
-    resource: repo://apps/decodex-client/src/composer/options/speed/rates.rs
   - id: openwiki-source-db677a1a49d79aa582cd4f1f
     resource: repo://apps/decodex-client/src/settings/agents.rs
   - id: openwiki-source-0f5f4ec32e280e80bc22af49
@@ -22,8 +20,6 @@ sources:
     resource: repo://automations/decodex/scripts/config/tests/test_portfolio.py
   - id: openwiki-source-14193a66abfb7d3230f476bf
     resource: repo://automations/portfolio.toml
-  - id: openwiki-source-0a9590e6acc212b83e8607a0
-    resource: repo://automations/upstream/check_speed_rates.py
   - id: openwiki-source-99e1051d423378c9417d6a88
     resource: repo://automations/upstream/checkpoint.mts
   - id: openwiki-source-f7ecbc6c02d8c1b7873858d6
@@ -36,8 +32,6 @@ sources:
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
-  - id: openwiki-source-e2c01e3c61a4ce536ad5eee3
-    resource: repo://automations/upstream/test_check_speed_rates.py
   - id: openwiki-source-2b08587e9b26e203156110c8
     resource: repo://crates/decodex-codex/src/app_server_client/context_preferences.rs
   - id: openwiki-source-0d4c68456f2e50c6fc7ad5eb
@@ -50,6 +44,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
   - id: openwiki-source-1e1e3397756e63672a9c1f2d
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_runtime_submit_tests.rs
+  - id: openwiki-source-19d400e67117ac5e308b05f3
+    resource: repo://crates/decodex-runtime/src/agent_api_pricing/speed.rs
   - id: openwiki-source-8a155c93f55f20176452e149
     resource: repo://crates/decodex-runtime/src/agent_message_history/tests.rs
   - id: openwiki-source-dbc533dc306a3f520c4241e0
@@ -74,7 +70,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-27T18:03:52.938Z" }
+generated: { by: "codex", at: "2026-12-28T02:31:22.827Z" }
 ---
 
 # Codex upstream maintenance
@@ -228,7 +224,9 @@ Use the official OpenAI-signed Alpha for daily builds. This keeps the upstream s
 
 On every run, check the [daily lock](../../codex-runtime.lock.json) against the [latest Stable](https://github.com/openai/codex/releases/latest), even if the source cursor is current. The checkpoint reports `catalog_baseline`. Native catalog requests use the numeric version without the Alpha suffix. `update_required` indicates a numeric gap. `unverified` means that the package version or Stable lookup could not be verified. A current number alone cannot prove the model choices match.
 
-Published rates can change without a CLI release. The same daily maintainer runs `python3 -B automations/upstream/check_speed_rates.py` even when the Alpha is unchanged. Review both sources in the [fallback table](../../apps/decodex-client/src/composer/options/speed/official-rates.json) for model and plan eligibility, credit terms and deadlines. Prefer verified native fields. Correct the affected entries, rerun the comparison and check `composer::options::speed`. Keep failed reads pending and record the result with the package evidence. A changed table reaches the client with the next build. See [model selection](../workflows/models-and-settings.md#unavailable-models-and-speed).
+Published rates can change without a CLI release. The daily maintainer runs the same parser as the service. Run `cargo +stable test --locked -p decodex-runtime --lib agent_api_pricing::speed::tests::published_rates_match -- --ignored --exact --nocapture` and require one passing test. It reads both official pages and compares the refreshed disk cache with the [bundled rates](../../crates/decodex-runtime/src/agent_api_pricing/official-rates.json).
+
+If the comparison fails, check the published model groups, columns, limits, credit conditions and offer dates. Change the parser and the reviewed scope only after you verify what the new text means. Keep a failed read pending with the package evidence. The live check is separate from the ordinary offline tests. It does not publish prices to clients. See [model selection](../workflows/models-and-settings.md#unavailable-models-and-speed).
 
 Run `cargo +stable make pin-codex-daily` after updating the certified review record. This command writes a candidate to `target/codex-runtime.daily.lock.json`. It checks published packages independently of the source delta. A package can arrive after the source review. If the candidate is unchanged, retain the lock and keep missing changes pending. If selection fails, ignore any previous candidate file.
 

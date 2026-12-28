@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:f0cf3b3afbc73e8e16ed20d258743dab705699e393c44ba42cd209526562eb06",
+  "pageVersion": "sha256:26af078e6100d2e85039aa11c1bba796e6e5adb13a1fa058bedca71e38fb3ea0",
   "claims": [
     {
       "id": "claim_43786e7afb4249548ed4fab09e0e4afa",
@@ -30,7 +30,7 @@
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_host.rs",
-          "version": "repo-file-v1:sha256:7161925add3d0fd5a805d93498be5067746ff9c98f481214a2abb047c6b52091"
+          "version": "repo-file-v1:sha256:4b592939b12f0a62763797faf479789e03bd59bc29c3823d47d21f14bd37ada1"
         }
       ]
     },
@@ -108,7 +108,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent_host.rs",
-          "version": "repo-file-v1:sha256:7161925add3d0fd5a805d93498be5067746ff9c98f481214a2abb047c6b52091"
+          "version": "repo-file-v1:sha256:4b592939b12f0a62763797faf479789e03bd59bc29c3823d47d21f14bd37ada1"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_visibility.rs",
@@ -171,7 +171,7 @@
       "statement": "The Context defaults control Retain marked tool outputs edits the native retain_client_tool_outputs setting. The client does not own compaction or durable Work storage.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L547-L634",
+          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L549-L636",
           "version": "repo-lines-v1:sha256:510afaca9f7e360c7ad5f5c819ea67cc138d8c753a2c7c3da0c68154aea54bba:eyJzZWxlY3RlZExpbmVDb3VudCI6ODgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkNDQyZGEwNmJmOGY0ODllMThjYTM4MDVhMTY5NGEwYWE3ODFiNTRlZjNhZGM4MjkwYzEzYTczMDFhZjJhNjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyM2E0MGZlNGE4MjJiNzk3N2E2ZjI3MzBiZDg1NTVjMWM2MDFiZDliNTUxNWYzYjNlYWM4NzM3M2I4NmVhNTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg5NWY0ODAyM2ZkMzk5MmE1ZTNiYjU0ODJhNzhkZWRhOTRlMjdiMmZjZjFmMzNmNzRkYWFjY2RlMWE1NWYzNTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc0YmIwY2UxYjE2MjZiOTg3M2RjYmIxNDUwMDE3YTYwZDA2MDhmOTliZDY4MTkzNjFhNmJmYmE0OTk3YzYzOWEifQ"
         },
         {
@@ -289,7 +289,7 @@
       "statement": "Native V2 continuation and V1 waits retain native ownership without Ultra; V1 nested Work attribution and V2 nesting explicitly permitted by native configuration are qualified while the V2 default remains direct-only.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L3000-L3005",
+          "resource": "repo://automations/upstream/retained-contracts.json#L2987-L2992",
           "version": "repo-lines-v1:sha256:6d3d1b45b5c7c121f34e0db1209c3c7cd5a04e94598d1207e38fea7b1d5d6d87:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNmE5OWM5MWVkOGY4ZmNkZTc4OTYyMDZmZDM5Y2RlNmYxNDc1OWQ3N2U2OGE1N2NmOGNkY2JiMGI3MTUxZmQwNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiN2VkYWU2MWRhNTgzMGYzNDY3Njg3ODg2MWE2MTVlMWNlYmUwYjU5ZjNhZmZlMWY3NmRkZWUyYTBmNzM4MTcwMSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTk5ZTU3NjZlOGI0Mjk2NjY0ZjAxOWI1NTA2NjQxZmYzM2VkNDIyNzc5YTFjNTA4ZjRiMDM2MjQ1N2RmNjVmZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDM5MjIzZDJkZWJlZTc1N2YwYzlmNzkzMWUzNWU4NTYyNjUyNjdkYjYyNTU4ZTRlOGFjNGUyOWY4OGQxYWUxZCJ9"
         },
         {
@@ -385,7 +385,7 @@
       "statement": "The control acceptance follow-up verified native owner links and exact encrypted delivery for the old venue and lodging helpers. Their own returned messages identified the expected contributions, but prepared-plaintext proof remained unavailable and no inferred Work binding was written.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L3656-L3707",
+          "resource": "repo://automations/upstream/retained-contracts.json#L3643-L3694",
           "version": "repo-lines-v1:sha256:8073c6320907a7bfb00f2f544498133bc8df82becbfdbf7fc92b965ba5f639a3:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQzZTBhYWIxMWFmZWMyN2I0NTg4YmY2ODFmOTEzZjNhZjgwNzQwYTY4NGY5YzI0MzdkZmFhNGVjNGQ2NDRkYzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJmZWEwMmExM2E5ZDAwMmVjZWUxM2ZkMTMzNzNiMWQ2NWZlNWEwYzRiOTI0Mzk4M2UxN2ZkZTEzNDUzYTIyOTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVhZDdlY2Q5ZGUxOTU4OTVlOTcwYWM3ZDIzZWMwOTViYjFhZDEwYTc4YjYwNmI5ODRmYzAzNmE3ZmY1NmNlNjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNjMjU5MzBjZDdjZWVhODkxMWRmYjRkZTE3MmE5OTgwMjI2YzhlZmNmNTU5MTk1OGVjZmVlMDU0NmU0ZWU4ZjQifQ"
         }
       ]
@@ -662,7 +662,7 @@
         },
         {
           "resource": "repo://crates/decodex-runtime/src/application.rs",
-          "version": "repo-file-v1:sha256:798d76346e860b286e42bb05f7878971f96be0257e4502817531eb781b26cc32"
+          "version": "repo-file-v1:sha256:e76d1d0c4c547fad62717294e2a49bf045d010ceace439f908b8d4bc210c2738"
         },
         {
           "resource": "repo://database/src/agent/deletion.rs",
@@ -907,6 +907,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T20:23:01.496Z"
+    "at": "2026-12-28T02:31:22.827Z"
   }
 }
