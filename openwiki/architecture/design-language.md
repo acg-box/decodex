@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T10:03:42.430Z
+    at: 2026-12-28T15:06:14.511Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -101,7 +101,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-28T09:16:17.888Z" }
+generated: { by: "codex", at: "2026-12-28T15:06:14.511Z" }
 ---
 
 # Interface geometry and motion
@@ -137,6 +137,8 @@ Keep the outline visible when focus moves to a menu or another window. A light d
 Use the glass outline as the reference. The center of the first attachment preview, the plus and the send button are each 19 points from their adjacent edges. This leaves 7 points outside a 24-point target and 5 points outside the 28-point send button. A single line and the full toolbar use 64 points at the default text size.
 
 Align the draft, the suggestion and the ends of the divider with the visible plus, about 13 points from the sides. Check visible text against the top and bottom edges. TextKit adds space within each line. The bearings of Chinese characters and Latin letters can differ.
+
+Keep Tab and Refresh suggestion together on the last line of the suggestion. Align the 16-point background with the text top. Center two 24-point targets on the background. The controls must keep the 19-point line height when the suggestion wraps.
 
 Keep files, folders, skills and references above the draft at every width. The header can wrap without moving items into the toolbar when usage changes. Separate the header from the draft with a one-pixel rule. Leave 4 points between items on both axes. Use a 52-point thumbnail for a photo. Open a larger preview on click. Keep Remove separate from the preview. Shorten a file name before hiding either control. Show import progress in the attachment button so it takes no extra row.
 
