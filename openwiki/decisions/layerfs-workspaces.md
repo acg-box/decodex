@@ -5,12 +5,14 @@ description: "Required file versioning for managed Work, the boundary with nativ
 tags: [decodex, architecture, work, layerfs, codex, collaboration]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T12:16:13.022Z
+    at: 2026-12-28T12:24:11.262Z
 sources:
   - id: openwiki-source-787f8ad27b8519fbed2bd039
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
   - id: openwiki-source-f73a01ae43d41991f32d2165
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs
+  - id: openwiki-source-f6c343b03fd8c79caafffdd3
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_registration_tests.rs
   - id: openwiki-source-a0063c7b07a1bc990ee9af6c
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process.rs
   - id: openwiki-source-94cfe9c7e1f35b609966fca3
@@ -31,7 +33,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-aabb5fb5dc1af4e657c631d6
     resource: repo://scripts/macos/stage_layerfs.py
-generated: { by: "codex", at: "2026-12-28T12:16:13.022Z" }
+generated: { by: "codex", at: "2026-12-28T12:24:11.262Z" }
 ---
 
 # LayerFS workspaces and native Codex agents
@@ -42,7 +44,7 @@ generated: { by: "codex", at: "2026-12-28T12:16:13.022Z" }
 
 **Current delivery.** macOS bundles the [verified LayerFS CLI and daemon](../../scripts/macos/stage_layerfs.py). The service [pins selected files](../../crates/decodex-runtime/src/agent/work/layerfs.rs) when a user or an authorized Agent adds a local Material or submits a file Result. It checks the current assignment, native working directory, regular file and SHA-256 before import. Each new file import has its own branch in the outcome’s private LayerFS project. The command receipt preserves retry identity. The read-only path records the full Commit and original filename. Detail reads can restore a missing export. Acceptance reads the Commit and checks its digest again. A later change to the original file cannot change that delivery.
 
-**Independent file drafts.** Use [write_drafts](../../crates/decodex-runtime/src/agent/work_manage.md) for separate alternatives or a scoped file assignment. For example, ask the Assistant for two independent revisions of the same walking route. Keep the original unchanged. Compare the files in the task and accept the one that meets the current requirements. Ordinary chat keeps its [native directory](../../crates/decodex-runtime/src/agent/workspace.rs). A helper that can share a draft still uses native collaboration. Do not allocate a new permanent Agent for an alternative.
+**Independent file drafts.** Use [write_drafts](../../crates/decodex-runtime/src/agent/work_manage.md) for separate alternatives or a scoped file assignment. For example, ask for independent east and west routes in two files named `route.md`. The [MCP server](../../crates/decodex-runtime/src/agent/managed_tools.rs) describes this use in its initialization response. This lets ordinary chat discover the operation before Codex loads the tool schemas. The model chooses the tool. Two subfolders under one conversation do not prove isolation. Check the two draft versions and their separate mount identities when you test this flow. Keep the original unchanged. Compare the files in the task and accept the one that meets the current requirements. Ordinary chat keeps its [native directory](../../crates/decodex-runtime/src/agent/workspace.rs). A helper that can share a draft still uses native collaboration. Do not allocate a new permanent Agent for an alternative.
 
 **Boundaries.** The [writer](../../crates/decodex-runtime/src/agent/work/layerfs/writer.rs) requires an open task, a current instruction for a contributor and a recognized writable permission mode on the caller. It accepts up to four alternatives per call and up to 16 explicitly selected file Materials. Each alternative has one output filename. Only that file may change. Give shared edits to native helpers. A multi-file merge or a delivery outside the managed project requires a separate review and authorization. An independent writer cannot grant itself access to a destination.
 

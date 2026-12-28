@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:54526f4f6bd0e9da998b4f60f1f17b72bbe0c9473287ed342111bdd059395f9e",
+  "pageVersion": "sha256:7c659763e4d8d7a4f33902c3dfebfa0a887e600667838ea5bfc4bb04a128fe1e",
   "claims": [
     {
       "id": "claim_cc2db68a1722401fb0bec9c1ec0b2e2d",
@@ -141,7 +141,7 @@
       "statement": "The managed tool admits independent drafts only for a current assignment and checks native permissions and the actual workspace before sending input.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-runtime/src/agent/managed_tools.rs#L370-L405",
+          "resource": "repo://crates/decodex-runtime/src/agent/managed_tools.rs#L376-L411",
           "version": "repo-lines-v1:sha256:d089c2c6620e9b8b3d83f896287ad8090ab82aea2516649673ac3f03496479e2:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI4ZjUzZDAzMTEwZjVhMjlmMTI0YTFkNWM3NzYyNDAyMTE3YjQ3YjRlYWUzMzg4MTEwNGRmYzY1MTAwZTA2OTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBhNmVkNGFjMGM1NTBlNDliY2U1YmE1YWEyZGNlZjEwMzVjOWQzOGI2NDg0NWFiYTE2OTIyM2JhYTA1NTJkMmQifQ"
         },
         {
@@ -189,10 +189,24 @@
           "version": "repo-lines-v1:sha256:9bc3c279edde29544be1eec565f04250a6d2f03e2fcaed0614cd4574e4ff9299:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhNDBmMjliYTVjZjc1ODY1Zjk3YzQyZjgyNTNmYmQ2YWQwNDE2NGY0YmM5MGU1ZjViMjA4ODI0YjhkMzRlNjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZjYzdmZWMxMjFlODg1NWRlNDFmZjc5NTExZGZkOGQ3MDUzZGU0ZGJiYmY3NjJmMDE2OWQ5ZDA1MjExMjFmZjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQxY2UyYTY3NWVlYzY5Yzc3ZTFlYjI2YzEyYmY1M2Y1YzU0ZmUzZTliZmRmYmZkOTVkN2YwN2JlNTIzY2RjZDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZmYTAwNmEzMmQxNjY4YjUxMWQ5Yzk4OTliMjE0MzFiODQ5NGRhNjg2NGE0YmMwYzk1NzcyOTAxZTMzMTNiNTMifQ"
         }
       ]
+    },
+    {
+      "id": "claim_b33267669b5645a8944d8d33157a0b62",
+      "statement": "The managed MCP server advertises write_drafts to ordinary chat. The pinned Codex integration check verifies first-turn discovery without the full Work schema or the Assistant role.",
+      "evidence": [
+        {
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_registration_tests.rs#L727-L791",
+          "version": "repo-lines-v1:sha256:0941096edb7789671c5469d389c6b58e91d5ba48396694a2ce7e503197d00258:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzOTU2NTM1NmVlNWMyNWEwNjYxOWFlZGJkODQzMmI2YTM4ZmQwMjEyOWZlOGUxMWJiYjIyZjRkNmUwNDI1MjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE3YzZmMzM3YjI2YWVmMmNlNjcxMDljOTU5NTA0ZmFmMDA4YmFhNDhkYzI4YzNlNjQ2Nzk3Y2RmZWRlMjBmYmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFmN2MwNTkxOTc0NGQ1Y2UzMTVmZWRjYjVmNDg0NDQyNzBhODRlOGIyYmIyN2E2YzRkZWVkYjA0OTY2Y2Y4ZDgifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent/managed_tools.rs#L187-L195",
+          "version": "repo-lines-v1:sha256:09ccb697656fd069a96348e3835cd84cec0b100c28b0b0b7a274c8fc413f054e:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTRlZGFhYzI3MjVhNjhhN2Y2NmY5ZTQ0YjZhODg2ZWYyMTI1YjUwNDI4MDA0Yjk0MDQzMDQwMGY2YmE2YTAzNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjdjZGE4MmRhNjA2MjM4ZTA1ZTYyMzk5NTY5YzVlZTAzOTkzNDE5NjQ4YWU1ZDQzYTJiZjhjZDYzNDdmODI2MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTA4Njk2MWIwYzM4NGM4OGJkNmYwYzU3NjUyYTFlZDEzMTU3NTNlZjMxZjhkZTY1YjIzNTA4YjRmMjYyNTI1OCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMTk0MGZkZjdjYzIyNjg1OTFlNGViYjFlNGJkNjZiMjY5OWQ5NzEzODFmYmJiYjU4ZDE2ZDhhYmQyNDYxYWRiNyJ9"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-28T12:16:13.022Z"
+    "at": "2026-12-28T12:24:11.262Z"
   }
 }
