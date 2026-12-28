@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:bf6e7696e165d542191c7477f3fe627f4813b363ff1320a0cf5cad29f787573c",
+  "pageVersion": "sha256:87f99ab58c8916f987abded5ec5852dcc17f90da600f618f5dd552d2ea540001",
   "claims": [
     {
       "id": "claim_f0c37462522f4442acd94d53819ef75c",
@@ -591,7 +591,7 @@
       "statement": "The composer measures the current labels and optional lightning symbol. The trailing edge adjusts to the content while the model and effort retain their starting positions.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L1238-L1352",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L1244-L1358",
           "version": "repo-lines-v1:sha256:fa21552c9370e9f58fd945347cdb201be64f46d2ff01604ebe4d2c73a1a68aae:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI2MmExMjJjYzMzMGVkMWM2OTdkN2E0OTdjNTZiMmY5OWNkZWY2MDM4Njk2OTIxNWU3MTMzZDJlOGIzODE2NmNlIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJiNjQ0MzgyNzA3OTljZWMyN2YwMDdkMWRiYWNmYzIwNWI3YTJlYzIyYzI1NGQxMjQ3NmQzOWEzODU5YjVmNmQ4IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIzN2FlYWUzNmY3MTVjN2RjNWRhN2I3YTI4YWUzNjJhZDIwZGFjODc1Yzg2MDEzZmZlNTRjNzBhMWYxZTM0NjRhIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIzMDNkODk4NDJhZjIwNjc4MTE5MDViZDEzZTI5OWU3YjEyMWJiNTJjNDNjMTBhMDg2MjVkOTRiNjY2ZTc5YTdhIn0"
         },
         {
@@ -986,7 +986,7 @@
         },
         {
           "resource": "repo://apps/decodex-client/src/composer.rs#L858-L916",
-          "version": "repo-lines-v1:sha256:2a16d9735a7b6cdea0222da4747fe0f398594bc7e32e389efd8ab56e918c0446:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc2YTljZjczMGI4NDIyNTEwZDJjNDYxMjI1OGI4MTFjM2FlY2Q1ZDc5ZWYwNTlhYzYxNWE5N2JhYWVhNGIwMDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMzMmFjZjFlNjkwODhjZjc1MTA4Zjc1MmMwNmZkMDM4MGM4MWNhN2MxMzc4Y2QxZDUxYzdiZjA2MWNiZDhlNGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYxMzI4ODYxYTcwZWYxMTZmNDRkNmU0NTViZGM0YmYxZjhjYTgxNmIyZGZkYTUxOWU0ZDRkMTU4MzZhMjIzY2EifQ"
+          "version": "repo-lines-v1:sha256:f5ce8c880aed90745d4b398f2ddbbe607551e44fb89350c583cb0a42cf07d5c2:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc2YTljZjczMGI4NDIyNTEwZDJjNDYxMjI1OGI4MTFjM2FlY2Q1ZDc5ZWYwNTlhYzYxNWE5N2JhYWVhNGIwMDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMzMmFjZjFlNjkwODhjZjc1MTA4Zjc1MmMwNmZkMDM4MGM4MWNhN2MxMzc4Y2QxZDUxYzdiZjA2MWNiZDhlNGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYxMzI4ODYxYTcwZWYxMTZmNDRkNmU0NTViZGM0YmYxZjhjYTgxNmIyZGZkYTUxOWU0ZDRkMTU4MzZhMjIzY2EifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/settings/shortcuts.rs#L237-L277",
@@ -1441,6 +1441,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-28T09:16:17.888Z"
+    "at": "2026-12-28T10:03:42.430Z"
   }
 }

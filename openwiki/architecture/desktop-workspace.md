@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T09:16:17.888Z
+    at: 2026-12-28T10:03:42.430Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -195,7 +195,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-generated: { by: "codex", at: "2026-12-28T09:16:17.888Z" }
+generated: { by: "codex", at: "2026-12-28T10:03:42.430Z" }
 ---
 
 # Desktop workspace and native glass
@@ -220,7 +220,7 @@ In Assistant, the overview covers the local user’s tasks. In a project, it fol
 
 ### Decisions and deliveries
 
-**Needs you** shows the next request for each chat, task questions, input checks and due reviews. Select a chat request to open its original conversation. A blocking request takes priority. For one current task question, select the row in the sidebar or the bell. The message field changes to **Your answer**. **Save answer** records the answer locally and restores the draft. It gives no permission to run the task. **Back to draft** or Escape keeps an unfinished answer while you work in this session. If the chat already needs a response or a task has several open questions, use the task record. Select **Review plan** to read the proposal before you save or start it.
+**Needs you** shows the next request for each chat, task questions, input checks and due reviews. Select a chat request to open its original conversation. A blocking request takes priority. For one current task question, select the row in the sidebar or the bell, or select **Answer task question** in the owner chat. **Your answer** has a separate draft. [Choose whether to continue the task](../workflows/work-review-and-reuse.md#start-with-a-goal). The original chat draft returns after submission. **Back to draft** or Escape keeps an unfinished answer while you work in this session. If the chat already needs a response or a task has several open questions, use the task record. Select **Review plan** to read the proposal before you save or start it.
 
 If the current scope omits decisions, use **All pending**. The bell also offers **View all pending items**. This opens the sidebar in a chat. In the task list it clears the project, search and status filters for that visit. The saved filter stays intact. The count stops at **99+**.
 

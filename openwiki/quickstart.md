@@ -5,7 +5,7 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T09:16:17.888Z
+    at: 2026-12-28T10:03:42.430Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -135,7 +135,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-28T08:40:18.401Z" }
+generated: { by: "codex", at: "2026-12-28T10:03:42.430Z" }
 ---
 
 # OpenWiki quickstart
@@ -160,7 +160,7 @@ For several connected goals, ask for a plan in the conversation. Review a propos
 
 Use **Settings > Components** to check the [installed Codex version](workflows/models-and-settings.md) and manage optional components. The bundled app probes the local service first and checks Codex before launching a missing service. Use **Settings > Agents** for native context preferences and **Settings > General** for the app version and update action.
 
-Press Command-B for **Overview** or use the bell to [see pending items or turn on Quiet mode](architecture/desktop-workspace.md#decisions-and-deliveries). Select a question to answer it. Saving a task answer leaves your unsent chat draft intact. Clearing a reminder leaves the decision open. Inspect a waiting task to see its prerequisite. For exchanges, choose **Agent messages** from the **Overview** menu.
+Press Command-B for **Overview** or use the bell to [see pending items or turn on Quiet mode](architecture/desktop-workspace.md#decisions-and-deliveries). Select a task question. You can [save the answer or continue the task](workflows/work-review-and-reuse.md#start-with-a-goal) without losing your unsent chat draft. Clearing a reminder leaves the decision open. Inspect a waiting task to see its prerequisite. For exchanges, choose **Agent messages** from the **Overview** menu.
 
 Use **Chat outline** to return to a question. The highlighted question identifies the reply you can reuse. **Quote reply** adds the answer to your message draft. When an eligible Agent owns the thread, choose **Save as task…** to review the answer and goal before saving. Command-K offers the same action for the selected reply.
 

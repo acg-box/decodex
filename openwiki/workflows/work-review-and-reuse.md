@@ -5,7 +5,7 @@ description: "Keep an answer, check what other decisions depend on it and compar
 tags: [decodex, work, feedback]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T08:40:18.401Z
+    at: 2026-12-28T10:03:42.430Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -95,7 +95,7 @@ sources:
     resource: repo://database/src/works/tests/reply.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
+generated: { by: "codex", at: "2026-12-28T10:03:42.430Z" }
 ---
 
 # Review and reuse Work
@@ -112,7 +112,12 @@ To specify a separate assignment yourself, search for **New task…** with Comma
 
 Open a task to see the question, blocker or result. From the sidebar preview, select **Full details**. The **Task actions** (…) menu holds occasional changes. To record a new question, choose **Add question…**, enter the question and select **Save question**.
 
-Open **Notifications** or press Command-B for **Overview**. Select a task question. For a single current question, type the answer in the composer and select **Save answer**. Your unsent message returns. Press Escape to go back without saving. If a native approval needs the composer, answer the task in the sidebar. For multiple questions, choose **View questions**. You can resume unsaved answers for the same question in the same service session. When you add a question, **Close** keeps unsaved text. Use **Task actions** → **Resume question…** to return to it. Quitting the app or switching service sessions ends this recovery.
+Open **Notifications** or press Command-B for **Overview**. Select a task question. You can also select **Answer task question** in the owner chat. Type your answer in the composer.
+
+- To continue an eligible task, check the recipient and select **Send and continue**. This can use account quota. For example, you can allow a longer route to avoid stairs without leaving a draft in another chat. **Task queued** confirms that the owner has a request to process. Check the owner chat for the result.
+- To record the answer without requesting a run, select **Save only** or **Save answer**. Enter in the chat answer field also saves only. If another question, plan or required input needs review, follow the next action on the task.
+
+Your unsent message returns. Press Escape to go back without saving. If a native approval needs the composer, answer the task in the sidebar. For multiple questions, choose **View questions**. You can resume unsaved answers for the same question in the same service session. When you add a question, **Close** keeps unsaved text. Use **Task actions** → **Resume question…** to return to it. Quitting the app or switching service sessions ends this recovery.
 
 Use [View all pending items](../architecture/desktop-workspace.md#decisions-and-deliveries) in Notifications to find decisions in other projects. Choose **View** → **All tasks** for the full list. Expand **Completed** and select the outcome to check its evidence.
 
