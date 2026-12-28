@@ -5,12 +5,18 @@ description: "Required file versioning for managed Work, the boundary with nativ
 tags: [decodex, architecture, work, layerfs, codex, collaboration]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T13:25:14.381Z
+    at: 2026-12-28T13:45:08.844Z
 sources:
   - id: openwiki-source-784acef896096825c555f092
     resource: repo://apps/decodex-client/src/timeline/process.rs
+  - id: openwiki-source-5bbcc0170452662735337e0b
+    resource: repo://apps/decodex-client/src/work/assessment.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
     resource: repo://apps/decodex-client/src/work/evidence.rs
+  - id: openwiki-source-86484951f673922b6bf72d8a
+    resource: repo://apps/decodex-client/src/work/overview/inspector.rs
+  - id: openwiki-source-5e5574d1e537eea39ad3b494
+    resource: repo://crates/decodex-codex/src/app_server_client/mcp_progress.rs
   - id: openwiki-source-787f8ad27b8519fbed2bd039
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
   - id: openwiki-source-f73a01ae43d41991f32d2165
@@ -41,7 +47,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-aabb5fb5dc1af4e657c631d6
     resource: repo://scripts/macos/stage_layerfs.py
-generated: { by: "codex", at: "2026-12-28T13:25:14.381Z" }
+generated: { by: "codex", at: "2026-12-28T13:45:08.844Z" }
 ---
 
 # LayerFS workspaces and native Codex agents
@@ -88,7 +94,7 @@ The service keeps each [attempt receipt](../../crates/decodex-runtime/src/agent/
 4. Match the exact terminal turn and check background commands. Release the subscription through Codex. A closed thread notification can arrive much later. Save changes against the original head, then unmount only a clean workspace. If release fails after a successful turn, check the draft again. Retry the release from the saved version without paying for another turn. Preserve interrupted edits separately. Do not retry a prompt or discard edits after a crash. On restart, finish a disconnected capture only when the recorded generation and account match positive process death evidence. Unknown ownership or a replaced mount pauses recovery.
 5. After a successful native turn, compare the Commit with the input tree. Check the exact set of changed files and export each one at that Commit. Record all file Results in [one transaction](../../database/src/works.rs). A missing file prevents the whole set from appearing as ready.
 
-The [MCP call](../../crates/decodex-runtime/src/agent/managed_tools.rs) reports each writer by assignment as replies arrive. Chat uses native MCP progress on the existing tool row. A wait limit ends the call with pending entries. Use `work_read` to check the saved status before a retry. The [task view](../../apps/decodex-client/src/work/evidence.rs) reads the receipt after a snapshot change. It shows the combined version first and names its sources. Expand a source to check its files. Keep full version IDs in Details.
+The [MCP call](../../crates/decodex-runtime/src/agent/managed_tools.rs) reports each writer by assignment as replies arrive. Chat shows writer status on the existing Codex tool row. Some synchronous calls have no progress token. The local server updates the [same active call](../../crates/decodex-codex/src/app_server_client/mcp_progress.rs) by thread, turn and item. It also sends native MCP progress when the caller supplies a token. Completion removes transient status. A wait limit ends the call with pending entries. Use `work_read` to check the saved status before a retry. The [task view](../../apps/decodex-client/src/work/evidence.rs) reads the receipt after a snapshot change. It shows the combined version first and names its sources. Expand a source to check its files. In the [overview](../../apps/decodex-client/src/work/overview/inspector.rs), review the whole version below the files. A single file cannot represent a combined delivery. Keep full version IDs in Details.
 
 A host mount alone cannot enforce read access. In a macOS comparison, a broad workspace write policy allowed reads of a sibling draft. The helper qualification gives the named profile read access to the Codex executable. The dedicated writer uses minimal system reads and one writable workspace root. Put mounts outside shared scratch space. Verify both allowed and denied operations with the installed binary. Require separate enforcement for connectors, network requests and actions outside the tree.
 
