@@ -5,7 +5,7 @@ description: "Source, native fixture, signed desktop, installation and physical 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:41:27.124Z
+    at: 2026-12-28T07:29:16.868Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -37,8 +37,6 @@ sources:
     resource: repo://apps/decodex-client/src/work/evidence.rs
   - id: openwiki-source-4901f461c0c4082c91c7cb5b
     resource: repo://apps/decodex-client/src/work/keep.rs
-  - id: openwiki-source-3e93919acac8abe29178fb48
-    resource: repo://apps/decodex-client/src/work/keep/request.rs
   - id: openwiki-source-9ae6e89df547eb5a4aad9f27
     resource: repo://apps/decodex-client/src/work/list.rs
   - id: openwiki-source-6de6a0e6f206034e40aaa90f
@@ -317,7 +315,7 @@ sources:
     resource: repo://scripts/macos/test_decodex_app_stage.sh
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-28T06:01:28.766Z" }
+generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
 ---
 
 # Upstream integration acceptance boundaries
@@ -833,7 +831,7 @@ The first full follow-up run had three failures and a passed resume-test LEAK. T
 
 ### Check first use and feedback in the desktop app
 
-Use an isolated signed-in profile. Record the installed component revision and the actual model for each turn. In Work, select **New work**, then type a museum label request before sending a chat message. If no owner is available, check that **Draft plan in chat…** opens an unsent draft. Repeat with an eligible owner. Choose **Task options…** and then **Save Work**. Verify that it has no assignment. Use **Start task** to assign it once. Send a second request with **Start**. Check the owner, assignment and result of each request.
+Use an isolated signed-in profile. Record the installed component revision and the actual model for each turn. Ask for a museum label in a new chat. Verify that the user can send the request without setting up an Assistant or choosing an owner. Leave a follow-up in the draft. Open **View** → **All tasks** and choose **New task…** from the title menu. If required, select **Set up Assistant**. Verify that setup preserves the draft and sends no request. With an eligible owner, select **Save task** and verify that the task has no assignment. Use **Start task** to assign it once. For a second task, select **Save and start**. Check the owner, assignment and result of each task.
 
 Open an approval while a chat draft exists. Inspect the command and its scope. Verify that a decision closes only that request and restores the draft. After a restart, check the original reply, the file digest and the acceptance record. If one owner reply supplies the text, verify that the first view contains the actual answer. A missing or incomplete item must not appear as the complete reply.
 

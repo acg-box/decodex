@@ -54,7 +54,7 @@ pub(super) fn panel(client: Client, reviews: Signal<bool>) -> View {
 			actions()
 				.child(dynamic(move || {
 					action(
-						if chosen.get().is_some() { "Back to reviews" } else { "Back to Work" },
+						if chosen.get().is_some() { "Back to reviews" } else { "Back to tasks" },
 						back,
 					)
 				}))

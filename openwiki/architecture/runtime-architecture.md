@@ -5,7 +5,7 @@ description: "Service ownership, fixed Codex components, shared acquisition and 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:41:27.124Z
+    at: 2026-12-28T07:29:16.868Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -43,6 +43,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/overview/plans.rs
   - id: openwiki-source-8a460625c5629bcdcf173026
     resource: repo://apps/decodex-client/src/work/overview/tasks.rs
+  - id: openwiki-source-49b48f654b16080350348cbe
+    resource: repo://apps/decodex-client/src/work/reply.rs
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
     resource: repo://automations/upstream/prompts/maintainer.md
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
@@ -239,7 +241,7 @@ sources:
     resource: repo://scripts/macos/test_decodex_app_stage.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-27T13:05:02.640Z" }
+generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
 ---
 
 # Runtime Architecture
@@ -291,7 +293,7 @@ Project and Work are durable business records. A persistent Agent owns one curre
 
 The [LayerFS decision](../decisions/layerfs-workspaces.md) requires versioned working files for managed Work. Today the service checks a file Result against its canonical path in the Agent’s conversation directory and its SHA-256 digest. The macOS integration test exercises separate LayerFS mounts through the native bridge. Production dispatch still uses conversation directories.
 
-The desktop requests `GetWorkMap` for the right sidebar, the Work map or plan review. The service reads a page and its active links in one SQLite transaction. It applies the user's choice of all Work, a project, an owner or a saved plan before pagination. A page contains up to 100 headers and 200 links. Both endpoints must be on that page. The `more_links` flag tells the client when the view omits a link. The client checks the scope, page and link identities before display.
+The desktop requests `GetWorkMap` for the right sidebar, task map and plan review. When the bell needs task labels, it uses an open global page or requests the first page. The service reads a page and its active links in one SQLite transaction. It applies the user's choice of all Work, a project, an owner or a saved plan before pagination. A page contains up to 100 headers and 200 links. Both endpoints must be on that page. The `more_links` flag tells the client when the view omits a link. The client checks the scope, page and link identities before display.
 
 The first page outside a plan can include up to 100 proposal headers. Each contains the proposal ID, owner, current project, title and outcome count. On selection, the client requests the full draft through `WorkScope::Plan` and checks it against the selected header. If the proposal changed or disappeared, the user must review the current list. Saving one creates its outcomes and required inputs in a single transaction. Only the user can start assignments. The service checks the reviewed project and, for saved plans, the command revision. The local map reads queue receipts to show assignment. Codex supplies the execution state. The Agents Dock can open independently of this query.
 

@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:41:27.124Z
+    at: 2026-12-28T07:29:16.868Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -111,6 +111,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/geometry.rs
   - id: openwiki-source-fe484c91671dfa1f398a9464
     resource: repo://apps/decodex-client/src/work/relations/paint.rs
+  - id: openwiki-source-49b48f654b16080350348cbe
+    resource: repo://apps/decodex-client/src/work/reply.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-b1948e1beb6e361503aa2db1
@@ -265,7 +267,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-28T06:41:27.124Z" }
+generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
 ---
 
 # Conversation input, history and recovery
@@ -370,7 +372,7 @@ The [qualification record](../testing/upstream-acceptance-boundaries.md#provider
 
 ## Filter existing lists by status
 
-Choose **Search and filter Work** in the list to narrow visible outcomes. A Work status describes the outcome. It does not describe whether a conversation is running.
+Choose **View** → **All tasks** and then **Search and filter tasks** to narrow visible outcomes. A task status describes the outcome. It does not describe whether a conversation is running.
 
 Filtering leaves the underlying records and dispatch state unchanged.
 

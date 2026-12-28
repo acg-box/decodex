@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:41:27.124Z
+    at: 2026-12-28T07:37:15.222Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -41,8 +41,6 @@ sources:
     resource: repo://apps/decodex-client/src/work/automations.rs
   - id: openwiki-source-4901f461c0c4082c91c7cb5b
     resource: repo://apps/decodex-client/src/work/keep.rs
-  - id: openwiki-source-3e93919acac8abe29178fb48
-    resource: repo://apps/decodex-client/src/work/keep/request.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
     resource: repo://apps/decodex-client/src/work/overview.rs
   - id: openwiki-source-86484951f673922b6bf72d8a
@@ -147,14 +145,14 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-28T06:41:27.124Z" }
+generated: { by: "codex", at: "2026-12-28T07:37:15.222Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
 
 ## Status and purpose
 
-The sidebar opens one personal Assistant and initializes it on first use. Opening a Work request does not create an Assistant. If no owner is available, **Draft plan in chat…** prepares an editable message. The full Work form offers **Set up Assistant** if setup is still needed. The form keeps the request and completion criteria. **Save Work** stores them locally. **Start** and **Save and start** assign the goal. This Agent accepts continuing instructions, coordinates Work, manages teams and uses optional RAGFlow Memory. Native context renewal keeps the same user-visible conversation. Independent chats and project Agents have their own histories and Work.
+Select **Assistant** in the sidebar to open the personal Assistant. The first use initializes it. An ordinary chat can start without it. The Assistant accepts continuing instructions, coordinates Work, manages teams and can use RAGFlow Memory. Native context renewal keeps the same conversation visible. Independent chats and project Agents keep their own histories and Work.
 
 Codex executes native threads, turns, tools and approvals. Decodex stores Agent identity, relationships, Work and delivery records. First use atomically creates or returns the personal Assistant. Concurrent clients resolve the same Agent. The service and desktop use the shared local Decodex protocol and SQLite.
 
@@ -226,7 +224,7 @@ If an existing conversation's directory disappears, select a replacement folder.
 
 The overview in the desktop Assistant view shows all Work available to the local user. `assistant_read` returns the Assistant's authorized Work and the current headers the user has shared. A shared header is bound to the selected requirements revision. It grants no private history, evidence, assignment or assessment rights. The user can change sharing independently. See [Review and reuse Work](../workflows/work-review-and-reuse.md).
 
-Open the **Work** title menu and choose **Draft plan in chat…** to prepare a request. Review it before sending. The Assistant can propose outcomes, owners and dependencies. Choose **Review plan** in Work or open **Overview** in the associated chat. Only the user can save it or start assignments. A saved plan keeps its dependencies until the user returns to review it. Removing a Project requires a new scope decision.
+Describe a goal in chat. When a plan is useful, ask the Assistant to propose outcomes, owners and dependencies. Select **Review plan** in **Overview** or the task list to inspect a proposal. Only the user can save it or start assignments. A saved plan keeps its dependencies. If you remove a Project, choose the scope again.
 
 ## Delegate Agents and teams
 
@@ -246,7 +244,7 @@ Every 15 seconds, the service checks due entries in the durable Inbox. It advanc
 
 For a recurring check of the owner's own Work, set `watch_work_id` only when the user wants updates on changes. Decodex records a local baseline when it saves the duty. It compares the requirements, state, decisions, materials, results, feedback and active inputs at the next check. An unchanged check advances the schedule without a model turn. The Inbox keeps one replaceable record for quiet checks and retains receipts for commands and actual deliveries across restarts.
 
-Several changes can share a pending input. A new change during a turn remains eligible for a later input. A hold blocks selection and dispatch. Cancelling the Work or replacing the check removes the old pending check. An admitted turn can still finish. Leave the field out for a promised reminder or an external search. In **Automations**, **Next check** and **Run when** distinguish a conditional check from a scheduled run. **Open Work** shows the record it checks.
+Several changes can share a pending input. A new change during a turn remains eligible for a later input. A hold blocks selection and dispatch. Cancelling the Work or replacing the check removes the old pending check. An admitted turn can still finish. Leave the field out for a promised reminder or an external search. In **Automations**, **Next check** and **Run when** distinguish a conditional check from a scheduled run. **Open task** shows the record it checks.
 
 Shared instructions request notifications for material changes, outcomes, failures or required user decisions unless the user requested routine reports. This instruction guides the Agent's choice of what to report. The [desktop notification controls](../architecture/desktop-workspace.md#decisions-and-deliveries) separately determine when the user sees a reminder.
 

@@ -176,7 +176,7 @@ fn diagram(title: String, links: Vec<WorkLink>, disclosure: Disclosure) -> View 
 				.rounded(px(9.))
 				.bg(rgba(tint()))
 				.when(horizontal, |v| v.flex_1())
-				.child(note("Selected Work"))
+				.child(note("Selected task"))
 				.child(heading(&title));
 			map = map.child(center);
 			if links.iter().any(|l| l.downstream) {

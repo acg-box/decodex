@@ -93,7 +93,7 @@ pub(super) fn live_response(
 				&& crate::work::keep::owns_thread(client, &turn.thread)
 			{
 				let origin = source.clone();
-				menu.push(MenuItem::new("Save response as Work…").on_select(move || {
+				menu.push(MenuItem::new("Save as task…").on_select(move || {
 					if client.selected.get_untracked().as_ref() == Some(&origin) {
 						crate::work::keep::selected(
 							client,

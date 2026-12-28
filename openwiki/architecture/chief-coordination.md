@@ -5,7 +5,7 @@ description: "Local work ownership, native conversation dispatch, explicit branc
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:49:11.947Z
+    at: 2026-12-28T07:29:16.868Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -161,7 +161,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-28T06:41:27.124Z" }
+generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
 ---
 
 # Project, Agent and Work coordination
@@ -264,7 +264,7 @@ The reader sends up to 100 `includedThreadIds` per `thread/list` request. It kee
 
 Archive observations refresh in the background on a five-second interval. Only one refresh runs at a time within a native process generation; a changed set of bindings can request an earlier refresh. Work snapshots use confirmed observations without waiting for the native read. A new process starts with no inherited observations, and a late result from an earlier process cannot replace them. The service does not write a second archive flag into SQLite.
 
-The active snapshot supplies the conversation list and the Agents graph. The [Work map](desktop-workspace.md) reads saved goals and their required inputs separately, on demand. Every positively confirmed archived conversation is hidden, including root Agents. Filtering removes incident relationships, pending-event entries and context references from the view. Hidden conversation records leave the active Project view. Live children of a hidden parent remain visible as independent roots in this projection. Stored work and the original hierarchy remain intact. A later positive active observation restores visibility without an application restart.
+The active snapshot supplies the conversation list and the Agents graph. The [task map](desktop-workspace.md) reads saved goals and their required inputs separately, on demand. Every positively confirmed archived conversation is hidden, including root Agents. Filtering removes incident relationships, pending-event entries and context references from the view. Hidden conversation records leave the active Project view. Live children of a hidden parent remain visible as independent roots in this projection. Stored work and the original hierarchy remain intact. A later positive active observation restores visibility without an application restart.
 
 A confirmed archive ends local pending interactions. The service discards user input that never reached dispatch, cancels pending capacity retries, retires old questions and notices, and clears scheduled checks. It retains sent history, claimed delivery receipts and Work records. Native notifications, positive catalog observations and an archived resume rejection use the same cleanup. Restoring a conversation does not resend discarded input. The desktop removes the archived conversation from active navigation, hides retry controls and ends voice capture owned by that conversation. Archive preserves its saved draft.
 

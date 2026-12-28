@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:41:27.124Z
+    at: 2026-12-28T07:29:16.868Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -139,7 +139,7 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-28T06:41:27.124Z" }
+generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
 ---
 
 # Conversation presentation and motion
@@ -152,7 +152,7 @@ A native item belongs to a thread and turn. The client uses its identity to reco
 
 A change to the selected conversation or its live output requests a fresh read. Use the service's active and idle checks to recover from missed events. Loading an earlier page still uses the native cursor.
 
-A user assignment appears as **Work queued** while it waits for a conversation. A delivery receipt links the full request to the matching owner, conversation and turn. A short title can omit task requirements, so the conversation shows the assigned goal. An automatic check does not become a user message. Keep a reply with Work controls separate from a later wake so the reader can still open its plan, result or feedback. Read the current action from the receipt and keep the original answer unchanged.
+A user assignment appears as **Task queued** while it waits for a conversation. A delivery receipt links the full request to the matching owner, conversation and turn. A short title can omit task requirements, so the conversation shows the assigned goal. An automatic check does not become a user message. Keep a reply with Work controls separate from a later wake so the reader can still open its plan, result or feedback. Read the current action from the receipt and keep the original answer unchanged.
 
 ## Progressive disclosure
 

@@ -112,7 +112,7 @@ fn form(client: Client, target: Target, schedule: bool, close: impl Fn() + Copy 
 			|| note("Shorten the expectation to 16 KiB or less."),
 		))
 		.child(note(
-			"A reminder will appear in Work. You can compare the evidence yourself. No Agent will start.",
+			"A reminder will appear on this task. You can compare the evidence yourself. No Agent will start.",
 		))
 		.child(actions().child(save).child(action("Cancel", move || {
 			draft.discard();
@@ -211,7 +211,7 @@ fn preview(kind: Option<Kind>, date: String, finding: String, source: String) ->
 
 fn scope(kind: Option<&FeedbackKind>) -> &'static str {
 	if kind.is_some_and(FeedbackKind::requires_input_review) {
-		"Work that relies on this result will need a new input check. Completed Work stays complete. You and the owner can read the feedback."
+		"Tasks that rely on this result will need a new input check. Completed tasks stay complete. You and the owner can read the feedback."
 	} else if matches!(kind, Some(FeedbackKind::Preference)) {
 		"You and the owner can read this note. It won’t apply automatically."
 	} else {

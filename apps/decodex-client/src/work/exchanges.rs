@@ -484,7 +484,7 @@ fn detail(client: Client, snapshot: &AgentSnapshotDto, entry: &AgentExchangeDto)
 		page = page
 			.child(
 				note(format!(
-					"Work: {id}\nRequest: {}\nInstruction: {}",
+					"Task: {id}\nRequest: {}\nInstruction: {}",
 					peer.request_id, peer.instruction_id
 				))
 				.selectable(true),
@@ -495,7 +495,7 @@ fn detail(client: Client, snapshot: &AgentSnapshotDto, entry: &AgentExchangeDto)
 				v.child(note(format!("Outcome: {outcome}")))
 			})
 			.when_some(peer.note.as_ref(), |v, n| v.child(body(n).selectable(true)))
-			.child(actions().child(action("Open Work", move || open_work(client, id.clone()))));
+			.child(actions().child(action("Open task", move || open_work(client, id.clone()))));
 	}
 	if let (Some(thread), Some(turn), Some(item)) =
 		(&entry.thread_id, &entry.turn_id, &entry.item_id)

@@ -24,9 +24,9 @@ use nsh_base::{OpenChangeReason, PopoverEvent};
 use nsh_core::{
 	element::input,
 	prelude::{
-		AccessibilityRole, Accessible, Align, Bounds, Composition, Element, ElementRef,
-		FileDropEvent, FluentBuilder, Hsla, Interactive, IntoElement, KeyEvent, Owner, Painter,
-		ParentElement, PasteEvent, Placement, Points, Selection, Signal, Stored, Styled,
+		AccessibilityRole, Accessible, Align, Bounds, ComponentBuilder, Composition, Element,
+		ElementRef, FileDropEvent, FluentBuilder, Hsla, Interactive, IntoElement, KeyEvent, Owner,
+		Painter, ParentElement, PasteEvent, Placement, Points, Selection, Signal, Stored, Styled,
 		SubmitBehavior, View, batch, canvas, computed, dynamic, px, rgb, rgba, set_timeout, signal,
 		stored, text, view, when,
 	},
@@ -621,6 +621,7 @@ fn submit(client: Client, text: &str) {
 	let state = client.composer;
 	if client.search.get()
 		|| state.search_selection.get().is_some()
+		|| client.task_reply.get_untracked().is_some()
 		|| state.composing.get()
 		|| client.pending.get().is_some()
 		|| welcome::blocked(client)
@@ -770,7 +771,36 @@ fn editor_shortcuts(client: Client, editor: ElementRef, send: impl Fn(&str) + Co
 	});
 }
 
-fn editor(client: Client, answer: Option<Answer>) -> View {
+#[derive(Clone, Copy)]
+enum Reply {
+	Native(Answer),
+	Task(crate::work::reply::Field),
+}
+
+impl Reply {
+	fn text(self) -> Signal<String> {
+		match self {
+			Self::Native(answer) => answer.text,
+			Self::Task(answer) => answer.text,
+		}
+	}
+
+	fn submit(self) {
+		match self {
+			Self::Native(answer) => answer.submit(),
+			Self::Task(answer) => answer.submit(),
+		}
+	}
+
+	fn change(self, value: &str) {
+		match self {
+			Self::Native(answer) => answer.change(value),
+			Self::Task(answer) => answer.text.set(value.to_owned()),
+		}
+	}
+}
+
+fn editor(client: Client, answer: Option<Reply>) -> View {
 	use nsh_core::prelude::effect;
 
 	let state = client.composer;
@@ -836,12 +866,13 @@ fn editor(client: Client, answer: Option<Answer>) -> View {
 			.auto_focus(true)
 			.auto_correct(false)
 			.placeholder(move || match hint {
+				None if matches!(answer, Some(Reply::Task(_))) => "Your answer".to_owned(),
 				None => "Type your own answer…".to_owned(),
 				Some(hint) if hint.visible() => String::new(),
 				Some(_) => welcome::placeholder(client),
 			})
 			.placeholder_color(|| Hsla::from(rgb(muted())))
-			.value(move || answer.map_or_else(|| handoff.displayed(), |a| a.text.get()))
+			.value(move || answer.map_or_else(|| handoff.displayed(), |a| a.text().get()))
 			.on_change(move |value: &str| {
 				crate::islands::status::writing();
 				match answer {
@@ -866,7 +897,7 @@ fn editor(client: Client, answer: Option<Answer>) -> View {
 
 // Keep the native text view at its measured height. Anchor the last line to the
 // toolbar so the attachment row can open and close above the cursor.
-fn draft_area(client: Client, answer: Option<Answer>) -> View {
+fn draft_area(client: Client, answer: Option<Reply>) -> View {
 	let height = signal(EDITOR_MIN);
 	let visible = extent(move || height.get(), TRANSITION);
 	view().w_full().flex_none().h(move || px(visible.get())).justify_end().overflow_hidden().child(
@@ -880,6 +911,82 @@ fn draft_area(client: Client, answer: Option<Answer>) -> View {
 			.when(answer.is_none(), |v| v.child(attachments::chips(client)))
 			.child(editor(client, answer)),
 	)
+}
+
+pub(crate) fn close_task_reply(client: Client) -> View {
+	let close = if !client.draft.with_untracked(String::is_empty)
+		|| client.composer.has_attachments_or_references()
+	{
+		button("Back to draft (Esc)")
+			.h(px(CONTROL))
+			.px(px(6.))
+			.tooltip(hint("Back to draft (Esc)"))
+			.child(text("Back to draft").text_size(px(12.)).text_color(|| rgb(accent())))
+	} else {
+		symbol_button("close", "Close answer (Esc)", 12.)
+	};
+	close.on_press(move || crate::work::reply::close(client))
+}
+
+// Local decisions use the chat editor but have no model, attachments or delivery target.
+pub(crate) fn task_reply(
+	client: Client,
+	title: &str,
+	question: &str,
+	field: crate::work::reply::Field,
+) -> View {
+	let save =
+		crate::settings::primary_action("Save answer", "Save answer", move || field.submit())
+			.tooltip(hint("Save the answer without starting the task (Enter)"))
+			.disabled(move || field.blocked())
+			.min_h(px(PRIMARY))
+			.rounded(px(PRIMARY / 2.))
+			.px(px(12.));
+	view()
+		.gap(px(6.))
+		.child(
+			view()
+				.flex_row()
+				.items_center()
+				.gap(px(6.))
+				.pl(px(TEXT_INSET))
+				.child(
+					text(title.to_owned())
+						.text_size(px(12.))
+						.text_color(|| rgb(muted()))
+						.flex_1()
+						.min_w_0()
+						.truncate(),
+				)
+				.child(close_task_reply(client)),
+		)
+		.child(
+			crate::motion::scroll().max_h(px(140.)).px(px(TEXT_INSET)).child(
+				text(question.to_owned())
+					.selectable(true)
+					.text_size(px(13.))
+					.line_height(px(19.))
+					.text_color(|| rgb(ink())),
+			),
+		)
+		.child(when(
+			move || field.over_limit(),
+			|| {
+				text("Shorten the answer to 4,096 bytes or fewer.")
+					.text_color(|| rgb(muted()))
+					.text_size(px(12.))
+			},
+		))
+		.child(
+			view()
+				.flex_row()
+				.items_end()
+				.gap(px(GAP))
+				.child(
+					view().flex_1().min_w_0().child(draft_area(client, Some(Reply::Task(field)))),
+				)
+				.child(save),
+		)
 }
 
 pub(crate) fn input_surface() -> View {
@@ -1018,12 +1125,19 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 				.pb(px(PRIMARY_INSET))
 				.justify_end()
 				.on_file_drop(move |event: &FileDropEvent| {
-					if request.get().is_none() && question.get().is_none() {
+					if request.get().is_none()
+						&& question.get().is_none()
+						&& client.task_reply.get().is_none()
+					{
 						attachments::drop_files(client, event)
 					}
 				})
 				.on_key_down(move |event: &KeyEvent| {
-					if request.get().is_none() && !event.repeat && event.key.as_str() == "Escape" {
+					if request.get().is_none()
+						&& client.task_reply.get_untracked().is_none()
+						&& !event.repeat
+						&& event.key.as_str() == "Escape"
+					{
 						escape(client);
 					}
 				})
@@ -1049,13 +1163,21 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 							.otherwise(move || {
 								dynamic(move || {
 									let target = question.get();
+									if target.is_none()
+										&& !voice::active(client)
+										&& let Some(task) = client.task_reply.get()
+									{
+										return crate::work::reply::panel(client, task);
+									}
 									nsh_core::prelude::untracked(|| {
 										let answer = target.map(|q| Answer::new(client, q));
 										view()
 											.when_some(answer, |v, a| v.child(a.card()))
 											.child(when(
 												move || !voice::live(client),
-												move || draft_area(client, answer),
+												move || {
+													draft_area(client, answer.map(Reply::Native))
+												},
 											))
 											.child(
 												when(

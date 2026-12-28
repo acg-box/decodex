@@ -1,12 +1,14 @@
 use std::cell::Cell;
 
 use decodex_protocol::work::{InputState, WorkPortfolio};
+use nsh_base::{MenuButtonItem, menu_button};
 use nsh_core::{
 	RevealOptions, ScrollAlignment,
 	prelude::{
 		AccessibilityRole, AccessibilityState, Accessible, Bounds, ComponentBuilder, Element,
-		FluentBuilder, FontWeight, Interactive, IntoElement, Memo, ParentElement, Points, Signal,
-		Styled, View, computed, dynamic, global, px, rgb, rgba, signal, use_context, view, when,
+		FluentBuilder, FontWeight, Interactive, IntoElement, Memo, ParentElement, Points,
+		SharedString, Signal, Styled, View, batch, computed, dynamic, global, px, rgb, rgba,
+		signal, use_context, view, when,
 	},
 };
 
@@ -20,7 +22,7 @@ use crate::{
 		action, actions, body, collaboration, control, disclosure_with, evidence, files, group,
 		heading, inputs, keep,
 		list::{Group, group as section},
-		muted, note, open_work, owner_label, review, rows, tint,
+		muted, note, open_work, owner_label, review, rows,
 	},
 };
 
@@ -46,9 +48,13 @@ pub(super) fn row(title: &str, subtitle: &str, color: u32, press: impl Fn() + 's
 	)
 }
 
+pub(super) fn decision(work: &WorkCard) -> Option<&str> {
+	work.question.as_deref().filter(|q| work.next == WorkNext::Decision && !q.trim().is_empty())
+}
+
 pub(super) fn subtitle(card: &WorkCard, map: &WorkMap) -> String {
-	if let Some(question) = &card.question {
-		return question.clone();
+	if let Some(question) = card.question.as_deref().filter(|q| !q.trim().is_empty()) {
+		return question.to_owned();
 	}
 	if let Some(date) = &card.review_due_on
 		&& card.next != WorkNext::Inputs
@@ -129,7 +135,7 @@ fn verb(work: &WorkCard) -> &'static str {
 		return "Compare outcome";
 	}
 	match work.next {
-		WorkNext::Decision => "Answer",
+		WorkNext::Decision if decision(work).is_some() => "Answer",
 		WorkNext::Inputs => "Check inputs",
 		_ => "View details",
 	}
@@ -137,12 +143,31 @@ fn verb(work: &WorkCard) -> &'static str {
 
 fn request(client: Client, work: &WorkCard, map: &WorkMap) -> View {
 	let id = work.id.clone();
+	let selected = work.id.clone();
 	let action = verb(work);
 	let detail = subtitle(work, map);
-	let question = work.question.is_some();
+	let question = decision(work).is_some();
 	let caption = super::scoped_caption(client, work.project_id.as_deref(), &work.title);
 	let detail = (detail != status(work) || question).then_some(detail);
-	pending_card(caption, detail, question, action, move || inspect(client, &id))
+	pending_row(caption, detail, question, action, move || {
+		if question && client.surface.get_untracked() == Section::Chat {
+			crate::work::reply::open(client, &id);
+		} else {
+			inspect(client, &id);
+		}
+	})
+	.rounded(px(8.))
+	.bg(move || {
+		rgba(
+			if question
+				&& client.task_reply.with(|r| r.as_ref().is_some_and(|t| t.matches(&selected)))
+			{
+				settings::accent_fill(0x1e)
+			} else {
+				0
+			},
+		)
+	})
 }
 
 fn prompt_card(client: Client, context: Context, prompt: crate::attention::Prompt) -> View {
@@ -150,10 +175,10 @@ fn prompt_card(client: Client, context: Context, prompt: crate::attention::Promp
 	let verb = if question.is_some() { "Answer" } else { prompt.kind.verb() };
 	let has_question = question.is_some();
 	let global = context.scope.get().project_id().is_none();
-	pending_card(prompt.caption(global), question, has_question, verb, move || prompt.open(client))
+	pending_row(prompt.caption(global), question, has_question, verb, move || prompt.open(client))
 }
 
-fn pending_card(
+pub(crate) fn pending_row(
 	caption: String,
 	detail: Option<String>,
 	question: bool,
@@ -164,41 +189,25 @@ fn pending_card(
 		Some(text) => format!("{caption} — {text} ({action})"),
 		None => format!("{caption} ({action})"),
 	};
+	let mut lines = view().flex_1().min_w_0().gap(px(2.)).child(note(caption).number_of_lines(2));
+	if let (true, Some(question)) = (question, detail.as_deref()) {
+		lines = lines.child(body(question).font_weight(FontWeight::MEDIUM).number_of_lines(4));
+	} else {
+		lines = lines
+			.child(
+				body(action).text_color(|| rgb(settings::accent())).font_weight(FontWeight::MEDIUM),
+			)
+			.when_some(detail, |v, detail| v.child(note(detail).number_of_lines(3)));
+	}
 	view().min_w_0().child(
 		control(label, press)
-			.px(px(9.))
-			.py(px(9.))
-			.rounded(px(10.))
-			.gap(px(5.))
-			.bg(rgba(tint()))
-			.hover(|v| v.bg(rgba(settings::accent() << 8 | 0x19)))
-			.child(if question {
-				note(caption).number_of_lines(2)
-			} else {
-				heading(caption).number_of_lines(2)
-			})
-			.when_some(detail, |v, detail| {
-				v.child(if question {
-					body(detail).font_weight(FontWeight::MEDIUM).number_of_lines(4)
-				} else {
-					note(detail).number_of_lines(3)
-				})
-			})
-			.child(
-				view()
-					.flex_row()
-					.items_center()
-					.gap(px(4.))
-					.pt(px(2.))
-					.child(
-						body(action)
-							.text_color(|| rgb(settings::accent()))
-							.font_weight(FontWeight::MEDIUM)
-							.flex_1()
-							.min_w_0(),
-					)
-					.child(crate::icon("chevron-right", 11., settings::accent)),
-			),
+			.flex_row()
+			.items_center()
+			.gap(px(6.))
+			.px(px(6.))
+			.py(px(5.))
+			.child(lines)
+			.child(crate::icon("chevron-right", 11., muted)),
 	)
 }
 
@@ -372,7 +381,7 @@ fn reply_action(
 ) -> impl IntoElement {
 	let title = match next {
 		keep::FollowUp::Quote => "Quote reply",
-		keep::FollowUp::Save => "Save as Work…",
+		keep::FollowUp::Save => next.label(),
 	};
 
 	control(next.label(), move || {
@@ -386,89 +395,74 @@ fn reply_action(
 	.child(note(title).font_weight(FontWeight::MEDIUM).text_color(|| rgb(settings::accent())))
 }
 
-fn link(
-	title: &'static str,
-	detail: Option<&'static str>,
-	name: &'static str,
-	press: impl Fn() + 'static,
-) -> impl IntoElement {
-	let label = detail.map_or_else(|| title.to_owned(), |hint| format!("{title} ({hint})"));
-
-	control(label, press)
-		.flex_row()
-		.items_center()
-		.gap(px(7.))
-		.min_h(px(30.))
-		.px(px(5.))
-		.child(crate::icon(name, 14., muted))
-		.child(
-			view()
-				.flex_1()
-				.min_w_0()
-				.flex_row()
-				.flex_wrap()
-				.items_center()
-				.justify_between()
-				.child(body(title).mr(px(4.)).number_of_lines(2))
-				.when_some(detail, |row, hint| row.child(note(hint))),
-		)
-		.child(crate::icon("chevron-right", 11., muted))
+fn destinations(client: Client, context: Context) -> Vec<MenuButtonItem> {
+	let mut items = Vec::new();
+	// The main task toolbar already switches between the list and map.
+	if !work_home(client) {
+		items.push(MenuButtonItem::new("all", "All tasks"));
+		if context.scope.get().project_id().is_some() {
+			items.push(MenuButtonItem::new("project", "Project tasks"));
+		}
+		items.push(MenuButtonItem::new("map", "Task map"));
+	}
+	if client.snapshot.with(|s| {
+		s.as_ref().is_some_and(|s| {
+			client.surface.get() == Section::Work
+				|| !s.pending_events.is_empty()
+				|| s.agents.len() > 1
+				|| s.work_items.iter().any(|item| item.parent_goal_id.is_some())
+		})
+	}) {
+		items.push(MenuButtonItem::new("messages", "Agent messages"));
+	}
+	items
 }
 
-fn shortcuts(client: Client, context: Context) -> View {
-	let can_map = computed(move || {
-		!work_home(client)
-			&& !super::map_visible(client)
-			&& matches!(context.page.get(),Page::Ready(map) if !map.links.is_empty() ||map.more_links)
-	});
-	let exchanges = computed(move || {
-		client.snapshot.with(|s| {
-			s.as_ref().is_some_and(|s| {
-				client.surface.get() == Section::Work
-					|| !s.pending_events.is_empty()
-					|| s.agents.len() > 1
-					|| s.work_items.iter().any(|item| item.parent_goal_id.is_some())
-			})
-		})
-	});
-	view()
-		.flex_none()
-		.gap(px(1.))
-		.px(px(12.))
-		.py(px(8.))
-		.border_t_1()
-		.border_color(rgba(tint()))
-		.child(when(can_map, move || {
-			link("View work map", None, "graph", move || super::show_map(client))
-		}))
-		.child(when(
-			move || !work_home(client),
-			move || {
-				dynamic(move || {
-					let project = context.scope.get().project_id().map(str::to_owned);
-					let label = if project.is_some() { "Project work" } else { "All work" };
-					// The map describes this scope, not the global list an owner can open.
-					let empty = project.is_some()
-						&& context.cursors.with(Vec::is_empty)
-						&& matches!(context.page.get(), Page::Ready(data)
-							if data.page.works.is_empty() && data.page.next_after.is_none()
-								&& data.proposals.is_empty());
-
-					link(label, empty.then_some("None saved"), "activity-work", move || {
-						nsh_core::prelude::batch(|| {
-							context.project.set(project.clone());
-
-							crate::work::open_list(client);
-						});
-					})
-				})
+fn navigate(client: Client, context: Context, id: &str) {
+	match id {
+		"all" => crate::work::open_all(client),
+		"project" =>
+			if let Some(project) = context.scope.get_untracked().project_id() {
+				batch(|| {
+					context.project.set(Some(project.to_owned()));
+					crate::work::open_list(client);
+				});
 			},
-		))
-		.child(when(exchanges, || {
-			link("Agent messages", None, "agents", || {
-				global::<Inspection>().set(Inspection::Collaboration)
-			})
-		}))
+		"map" => super::show_map_in(client, Some(context)),
+		"messages" => global::<Inspection>().set(Inspection::Collaboration),
+		_ => (),
+	}
+}
+
+fn overview_menu(client: Client, context: Context) -> impl IntoElement {
+	let items = computed(move || destinations(client, context));
+	let has_menu = computed(move || !items.with(Vec::is_empty));
+	dynamic(move || {
+		let title = overview_title(client);
+		let caption =
+			body(title).text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).min_w_0().truncate();
+		let slot = view().self_start().max_w_full().min_w_0();
+		if !has_menu.get() {
+			return slot.pl(px(5.)).child(caption);
+		}
+		slot.child(
+			menu_button()
+				.accessibility_label(format!("{title} options"))
+				.items(move || items.get())
+				.on_select(move |id: &SharedString| navigate(client, context, id))
+				.min_h(px(24.))
+				.flex_row()
+				.items_center()
+				.gap(px(5.))
+				.px(px(5.))
+				.cursor_pointer()
+				.rounded(px(5.))
+				.hover(|v| v.bg(|| rgba(settings::palette().hover_fill())))
+				.focus_visible(|v| v.bg(|| rgba(settings::accent_fill(0x38))))
+				.child(caption)
+				.child(crate::icon("chevron-down", 11., muted)),
+		)
+	})
 }
 
 fn close(client: Client) -> View {
@@ -506,7 +500,8 @@ fn delivered(client: Client, map: &WorkMap, all: Signal<bool>) -> Option<View> {
 					.and_then(|at| crate::catalog::reply_end(at, false))
 					.or_else(|| snapshot.as_ref().and_then(|s| crate::work::list::context(s, work)))
 					.unwrap_or_default();
-				row(&work.title, &context, settings::palette().status_success, move || {
+				let title = super::scoped_caption(client, work.project_id.as_deref(), &work.title);
+				row(&title, &context, settings::palette().status_success, move || {
 					inspect(client, &id)
 				})
 			}))
@@ -562,7 +557,7 @@ fn work_inspector(
 		}
 	}
 	match context.page.get() {
-		Page::Loading => Some(pane.child(note("Reading Work…"))),
+		Page::Loading => Some(pane.child(note("Loading tasks…"))),
 		Page::Error(message) => Some(pane.child(context.error(message))),
 		Page::Ready(map) => {
 			if let Some(recent) = delivered(client, &map, context.show_all_results) {
@@ -630,7 +625,7 @@ fn queue(
 					let id = plan.id.clone();
 					let caption =
 						super::scoped_caption(client, plan.project_id.as_deref(), &plan.title);
-					pending_card(
+					pending_row(
 						caption,
 						Some(format!("{} outcomes", plan.outcomes)),
 						false,
@@ -644,7 +639,7 @@ fn queue(
 		pane = pane.child(view().flex_row().child(all_pending(client, total)));
 	}
 	let map = match page {
-		Page::Loading => return Some(pane.child(note("Reading Work…")).children(activity)),
+		Page::Loading => return Some(pane.child(note("Loading tasks…")).children(activity)),
 		Page::Error(message) => return Some(pane.child(context.error(message)).children(activity)),
 		Page::Ready(data) => data,
 	};
@@ -706,7 +701,6 @@ pub(in crate::work) fn overview(client: Client) -> View {
 	let room = signal(0_f32);
 	let limit = computed(move || outline_page(room.get(), settings::control_size(40.)));
 	let index = use_context::<Outline>();
-	let can_create = computed(move || !work_home(client) && keep::can_create(client));
 	let observations = use_context::<crate::islands::Observations>();
 	let citations = computed(move || {
 		if client.surface.get() == Section::Work || client.browser.reading() {
@@ -728,7 +722,8 @@ pub(in crate::work) fn overview(client: Client) -> View {
 				.flex_row()
 				.items_center()
 				.gap(px(4.))
-				.px(px(13.))
+				.pl(px(8.))
+				.pr(px(13.))
 				.pt(px(10.))
 				.pb(px(9.))
 				.flex_none()
@@ -737,16 +732,11 @@ pub(in crate::work) fn overview(client: Client) -> View {
 						.flex_1()
 						.gap(px(1.))
 						.min_w_0()
+						.child(overview_menu(client, context))
 						.child(dynamic(move || {
-							let heading = overview_title(client);
-							body(heading).text_size(px(14.)).font_weight(FontWeight::SEMIBOLD)
-						}))
-						.child(dynamic(move || {
-							let scope = title.get();
-							(scope != "All work").then(|| note(scope).truncate())
+							title.get().map(|scope| note(scope).pl(px(5.)).truncate())
 						})),
 				)
-				.child(when(can_create, move || super::add(client)))
 				.child(close(client)),
 		)
 		.child(when(move || !super::map_visible(client), move || context.pagination()))
@@ -780,18 +770,10 @@ pub(in crate::work) fn overview(client: Client) -> View {
 							{
 								return None;
 							}
-							if can_create.get() {
-								Some(
-									actions()
-										.child(action("New Work…", move || keep::create(client))),
-								)
-							} else {
-								Some(view().child(note("No saved work here.")))
-							}
+							Some(view().child(note("No tasks yet.")))
 						})),
 				)),
 		)
-		.child(shortcuts(client, context))
 }
 
 pub(in crate::work) fn selected(client: Client, id: String, trail: Vec<String>) -> View {
@@ -841,7 +823,7 @@ pub(in crate::work) fn selected(client: Client, id: String, trail: Vec<String>) 
 
 pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 	let Some(work) = data.works.first() else {
-		return view().child(note("This Work is unavailable."));
+		return view().child(note("This task is unavailable."));
 	};
 	let id = work.id.clone();
 	let owner = work.owner_agent_id.clone();
@@ -852,10 +834,12 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 			body(&work.title).text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).selectable(true),
 		)
 		.when_some(data.next, |v, next| {
-			v.child(
-				note(crate::work::list::status(next, work.state))
-					.text_color(|| rgb(settings::accent())),
-			)
+			let label = if evidence::independent_delivery(work, data) {
+				"Completed (no dependencies)"
+			} else {
+				crate::work::list::status(next, work.state)
+			};
+			v.child(note(label).text_color(|| rgb(settings::accent())))
 		})
 		.when_some(snapshot, |v, s| {
 			let project =
@@ -897,11 +881,11 @@ pub(in crate::work) fn preview(client: Client, data: &WorkPortfolio) -> View {
 	let page = dependencies(client, work, data, page);
 
 	let label = if data.next == Some(WorkNext::Review) {
-		"Review in Work"
+		"Review task"
 	} else if client.surface.get() == Section::Work {
 		"Full details"
 	} else {
-		"Open in Work"
+		"Open task"
 	};
 	page.when(work.user_hold, |v| {
 		v.child(note(
@@ -1040,6 +1024,125 @@ mod tests {
 		super::tests::card, Client, Context, Group, Page, WorkMap, WorkNext, queue, section, tasks,
 	};
 	use decodex_protocol::work::{PlanLabel, WorkState};
+
+	#[test]
+	fn a_decision_needs_an_explicit_question_to_offer_an_answer() {
+		let mut work = card("Travel dates", WorkNext::Decision);
+		for question in [None, Some("  ".into())] {
+			work.question = question;
+			assert_eq!(super::decision(&work), None);
+			assert_eq!(super::verb(&work), "View details");
+		}
+		work.question = Some("Which weekend?".into());
+		assert_eq!(super::decision(&work), Some("Which weekend?"));
+		assert_eq!(super::verb(&work), "Answer");
+		work.next = WorkNext::Inputs;
+		assert_eq!(super::decision(&work), None);
+		assert_eq!(super::verb(&work), "Check inputs");
+	}
+
+	#[test]
+	fn the_overview_menu_links_to_all_tasks_and_the_current_project_without_a_dependency() {
+		use nsh_core::prelude::{computed, global, use_context};
+		crate::client::tests::run(|client| {
+			client.snapshot.set(Some(crate::client::tests::snapshot(&[]).into()));
+			let (owner, context) = nsh_core::element::create_root(|| {
+				super::super::install(client, computed(|| false));
+				use_context::<Context>().unwrap()
+			});
+			// Native menu callbacks can run without the inspector's owner.
+			let labels = || {
+				super::destinations(client, context)
+					.into_iter()
+					.map(|entry| entry.label.to_string())
+					.collect::<Vec<_>>()
+			};
+			assert_eq!(labels(), ["All tasks", "Task map"]);
+			client.project.set(Some("Japan".into()));
+			assert_eq!(labels(), ["All tasks", "Project tasks", "Task map"]);
+			super::navigate(client, context, "map");
+			assert!(super::super::mapping());
+			assert_eq!(context.project.get().as_deref(), Some("Japan"));
+			super::navigate(client, context, "all");
+			assert!(!super::super::mapping());
+			assert!(super::super::pending_requested());
+			super::navigate(client, context, "project");
+			assert_eq!(context.project.get().as_deref(), Some("Japan"));
+			client.surface.set(crate::Section::Work);
+			assert_eq!(labels(), ["Agent messages"]);
+			super::navigate(client, context, "messages");
+			assert!(matches!(
+				global::<super::Inspection>().get(),
+				super::Inspection::Collaboration
+			));
+			owner.dispose();
+		});
+	}
+
+	#[test]
+	fn a_narrow_empty_overview_keeps_navigation_in_the_title() {
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+		struct Empty;
+		impl Component for Empty {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let client = Client::new();
+				super::super::install(client, computed(|| false));
+				let mut context = use_context::<Context>().unwrap();
+				context.page = computed(|| Page::Ready(Default::default()));
+				provide_context(context);
+				super::overview(client)
+			}
+		}
+		for font_scale in [1., 1.5] {
+			let window = size(px(160.), px(380.));
+			let mut core = Core::new(ApproxTextEngine, window);
+			// Headless NSH defaults to iOS, where a native overlay owns the menu label.
+			core.set_environment(Environment {
+				window,
+				font_scale,
+				os: nsh_core::platform::Os::MacOs,
+				..Default::default()
+			});
+			core.mount_root(&Root::new::<Empty>(|| ()));
+			let mounted = core.commit().unwrap();
+			let span = |id| {
+				let rect = core.measure(id).unwrap();
+				(rect.page.x.0, rect.page.x.0 + rect.frame.size.width.0)
+			};
+			let bounds = |name: &str| {
+				mounted
+					.items
+					.iter()
+					.find_map(|item| match item {
+						MountItem::ViewProps { id, props }
+							if props.accessibility.label.as_deref() == Some(name) =>
+							Some(span(*id)),
+						MountItem::Text { id, text, .. } if text.text == name => Some(span(*id)),
+						_ => None,
+					})
+					.unwrap_or_else(|| panic!("missing {name}"))
+			};
+			let (left, right) = bounds("Overview options");
+			let (caption, end) = bounds("Overview");
+			let (close, edge) = bounds("Close sidebar");
+			assert!(left <= caption && caption < end);
+			assert!(
+				mounted.items.iter().any(|item| {
+					let MountItem::Image { id, .. } = item else { return false };
+					let (x, stop) = span(*id);
+					end <= x && x < stop && stop <= right
+				}),
+				"Missing menu arrow after {end} in {left}..{right} at scale {font_scale}"
+			);
+			assert!(right <= close && close < edge && edge <= window.width.0);
+			assert!(!mounted.items.iter().any(|item| matches!(item, MountItem::Text { text, .. }
+				if matches!(text.text.as_ref(), "All tasks" | "Task map" | "New task…" | "New Work…")
+			)));
+		}
+	}
 
 	#[test]
 	fn the_same_travel_tasks_have_one_priority_in_the_list_sidebar_and_map() {

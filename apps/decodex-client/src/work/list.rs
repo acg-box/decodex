@@ -32,7 +32,7 @@ pub(crate) fn work_pages(
 				.ok()
 				.and_then(Result::ok)
 				.flatten()
-				.ok_or("Work changed or is unavailable. Refresh to try again.")
+				.ok_or("The task list changed or is unavailable. Refresh to try again.")
 		},
 	)
 }
@@ -155,7 +155,7 @@ pub(super) fn panel(
 	});
 	dynamic(move || {
 		let Some((_, _, query)) = origin.get() else {
-			return view().child(note("Connect to read Work."));
+			return view().child(note("Connect to view tasks."));
 		};
 		let request = query.clone();
 		let results = work_pages(client, move || Some(request.clone()));
@@ -164,7 +164,7 @@ pub(super) fn panel(
 			computed(move || results.with(|page| page.is_some()) || results.error().is_some());
 		view().flex_1().min_h_0().child(dynamic(move || {
 			if !ready.get() {
-				return view().child(note("Reading Work…"));
+				return view().child(note("Loading tasks…"));
 			}
 			view().flex_1().min_h_0().child(
 				crate::motion::reading_scroll(offset).flex_1().min_h_0().child(
@@ -187,10 +187,10 @@ fn page_content(
 ) -> View {
 	let Location { cursors, history, .. } = location;
 	let Some(snapshot) = client.snapshot.get() else {
-		return view().child(note("Connect to read Work."));
+		return view().child(note("Connect to view tasks."));
 	};
 	if let Some(error) = results.error() {
-		let refresh = action("Refresh Work", move || {
+		let refresh = action("Refresh tasks", move || {
 			if cursors.with_untracked(Vec::is_empty) {
 				results.refetch();
 			} else {
@@ -201,7 +201,7 @@ fn page_content(
 		return view().gap(px(8.)).child(note(error)).child(actions().child(refresh));
 	}
 	results.with(|page| {
-		let Some(page) = page else { return view().child(note("Reading Work…")) };
+		let Some(page) = page else { return view().child(note("Loading tasks…")) };
 		let more = page.next_after.clone();
 		let back = cursors.with(|items| !items.is_empty());
 		view()
@@ -382,11 +382,11 @@ fn work_list(
 	}
 	if page.works.is_empty() {
 		return if !unfiltered {
-			list.child(note("No matching work."))
+			list.child(note("No matching tasks."))
 		} else if query.project_id.is_some() {
-			list.child(note("No saved work in this project."))
+			list.child(note("No saved tasks in this project."))
 		} else {
-			list.child(note("No saved work yet."))
+			list.child(note("No saved tasks yet."))
 		};
 	}
 	let mut plans = std::collections::HashSet::new();

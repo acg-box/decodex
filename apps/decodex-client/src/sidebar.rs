@@ -246,7 +246,6 @@ fn utility(
 		.test_id(match title {
 			"Search and commands" => "navigation-command-entry",
 			"Automations" => "navigation-automations",
-			"Work" => "navigation-work",
 			"Codex conversations" => "codex-conversations",
 			"Archived" => "archive-browser",
 			_ => "navigation-utility",
@@ -450,15 +449,6 @@ pub(crate) fn panel(client: Client, reveal: Memo<f32>) -> impl IntoElement {
 				"Automations",
 				"light/timeline",
 				move || client.section.set(Section::Automations),
-			)
-		}))
-		.child(dynamic(move || {
-			utility(
-				sidebar,
-				client.section.get() == Section::Work,
-				"Work",
-				"activity-work",
-				move || crate::work::open_list(client),
 			)
 		}))
 		.child(scroll().flex_1().min_h(px(0.)).my(px(12.)).child(sidebar.directory(sections)))

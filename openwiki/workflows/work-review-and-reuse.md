@@ -5,10 +5,12 @@ description: "Keep an answer, check what other decisions depend on it and compar
 tags: [decodex, work, feedback]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:41:27.124Z
+    at: 2026-12-28T07:29:16.868Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
+    resource: repo://apps/decodex-client/src/composer.rs
   - id: openwiki-source-6cd357ac4689faa2d8166501
     resource: repo://apps/decodex-client/src/islands/status.rs
   - id: openwiki-source-4e0b0cb63b5a53af88a53255
@@ -43,8 +45,6 @@ sources:
     resource: repo://apps/decodex-client/src/work/keep.rs
   - id: openwiki-source-ae59ae7b7e537998187b15ec
     resource: repo://apps/decodex-client/src/work/keep/methods.rs
-  - id: openwiki-source-3e93919acac8abe29178fb48
-    resource: repo://apps/decodex-client/src/work/keep/request.rs
   - id: openwiki-source-9ae6e89df547eb5a4aad9f27
     resource: repo://apps/decodex-client/src/work/list.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
@@ -59,6 +59,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/overview/plans.rs
   - id: openwiki-source-ff8a789414eb0a20a4031ce6
     resource: repo://apps/decodex-client/src/work/relations/scene.rs
+  - id: openwiki-source-49b48f654b16080350348cbe
+    resource: repo://apps/decodex-client/src/work/reply.rs
   - id: openwiki-source-d4e968c1024860db46d0974a
     resource: repo://apps/decodex-client/src/work/review.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
@@ -67,6 +69,8 @@ sources:
     resource: repo://crates/decodex-core/src/work/feedback.rs
   - id: openwiki-source-f7f97e67288b00b697ac053c
     resource: repo://crates/decodex-core/src/work/overview.rs
+  - id: openwiki-source-d579f242643c5637afa274fa
+    resource: repo://crates/decodex-runtime/src/agent/work_manage.md
   - id: openwiki-source-6085af9603cb7ac0ff3ef1cf
     resource: repo://crates/decodex-runtime/src/work_portfolio.rs
   - id: openwiki-source-c0eb738b42368debe7ef7545
@@ -91,43 +95,44 @@ sources:
     resource: repo://database/src/works/tests/reply.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-28T06:41:27.124Z" }
+generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
 ---
 
 # Review and reuse Work
 
-Use Work when an answer needs a decision, evidence or a later check. For example, an event plan predicts that 80% of registered guests will attend. You can accept a well-supported forecast today and still need to check it after the event.
+Use a task when an answer needs a decision, evidence or a later check. For example, an event plan predicts that 80% of registered guests will attend. You can accept a well-supported forecast today and still need to check it after the event.
 
 ## Start with a goal
 
-1. Open **Work** in the sidebar. Select **New work** and type your request. If no owner is available, select **Draft plan in chat…** to edit the plan request before sending it. Otherwise, check the owner and choose **Start** when ready. This sends the assignment and can use account quota.
-2. To specify the completion criteria, select **Task options…**. You can also choose **New Work…** from Command-K. Check the project and owner. For a new personal Assistant, setup can finish before you send a message.
-3. Leave the criteria blank to check the result against your request. The list uses a short title. The owner receives the full request.
-4. In task options, **Save and start** sends the assignment. **Save Work** stores the goal without starting it. To start a saved goal later, open it and choose **Start task**. **Work queued** means that the assignment is waiting. Sending a second message can duplicate the request.
+Ask in chat or tell the Assistant what result you need. For example, ask for an attendance forecast and a way to check it after the event. If a reply already contains the forecast, you can keep that reply for review.
+
+To specify a separate assignment yourself, search for **New task…** with Command-K or select it from the **All tasks** title menu. Check the project and owner. **Set up Assistant** creates an idle owner if needed. For a new goal, leave the optional criteria blank to check the result against your request. The owner receives the full goal.
+
+**Save task** records the goal. To assign it later, open it and select **Start task**. **Save and start** sends the assignment and can use account quota. **Task queued** means that the assignment is waiting. Sending a second request can duplicate the assignment.
 
 Open a task to see the question, blocker or result. From the sidebar preview, select **Full details**. The **Task actions** (…) menu holds occasional changes. To record a new question, choose **Add question…**, enter the question and select **Save question**.
 
-Find **Needs you** in the Work list or press Command-B in a chat to open **Overview**. Select the Work question, enter the decision and choose **Save answer**. To switch tasks before finishing, return to the same goal in this session. When you add a question, **Close** keeps unsaved text. Use **Task actions → Resume question…** to return to it. Opening a different form hides the answer field and keeps any unsaved answer. Quitting the app or switching service sessions ends this recovery.
+Open **Notifications** or press Command-B for **Overview**. Select a task question. For a single current question, type the answer in the composer and select **Save answer**. Your unsent message returns. Press Escape to go back without saving. If a native approval needs the composer, answer the task in the sidebar. For multiple questions, choose **View questions**. You can resume unsaved answers for the same question in the same service session. When you add a question, **Close** keeps unsaved text. Use **Task actions** → **Resume question…** to return to it. Quitting the app or switching service sessions ends this recovery.
 
-Use [View all pending items](../architecture/desktop-workspace.md#decisions-and-deliveries) in the bell to find decisions in other projects. For an accepted result, expand **Completed** in the list and select the outcome to check its evidence.
+Use [View all pending items](../architecture/desktop-workspace.md#decisions-and-deliveries) in Notifications to find decisions in other projects. Choose **View** → **All tasks** for the full list. Expand **Completed** and select the outcome to check its evidence.
 
-To defer a goal, select **Task actions → Put on hold**. In the Work list, choose **On hold** in the status filter to find it again. Open the goal and select **Release hold**. Clear the filter to see the goal's current status. An unanswered decision still needs your answer. A task already running can still return a result during the hold.
+To defer a goal, select **Task actions** → **Put on hold**. In the task list, choose **On hold** in the status filter to find it again. Open the goal and select **Release hold**. Clear the filter to see the current status. An unanswered decision still needs your answer. A task already running can still return a result during the hold.
 
 ## Review a plan before assigning work
 
-1. Open the **Work** title menu and choose **Draft plan in chat…**. Complete the request in the chat and send it when ready. For example, ask which of nine articles use independent sources.
+1. Ask for a plan in the conversation. For example, ask how to check which of nine articles use independent sources.
 2. Choose **Review plan** below the reply or in the right sidebar. Check the project, owners, intended results and dependencies. A proposal starts no assignments. Choose **Dismiss…** to discard it.
-3. Choose **Save only** to wait. Select **View plan** below the original reply or find the plan by title in Work or Command-K. Choose **Review and start…** when ready. To begin directly from a proposal, choose **Start plan**.
+3. Choose **Save only** to wait. Select **View plan** below the original reply or find the plan by title in **All tasks** or Command-K. Choose **Review and start…** when ready. To begin directly from a proposal, choose **Start plan**.
 4. Check which outcomes were assigned. An assignment can wait for delivery. Paused goals and unchecked dependencies can prevent work from starting. Inspect the original scope again if the Project was removed.
 
 ## Keep a response
 
 1. Open the original conversation after the answer finishes. Press Command-B and select its question in **Chat outline**.
-2. Choose **Save as Work…** beside the outline heading or **Save this reply as Work…** in Command-K. Check the project and the answer in the draft. Specify the goal, completion criteria, measure, time period and expected source.
-3. Choose **Save Work**. This records the answer without sending another prompt. If the status is uncertain, look in Work before trying again.
-4. In Work, resolve outstanding decisions and check required inputs. Choose **Review results…**, select the evidence you checked and explain how it meets the criteria. Record any limitations. Choose **Mark complete**.
+2. Choose **Save as task…** in the outline or in Command-K. Check the project, the reply excerpt and the title. In the completion criteria, specify what to measure, the time period and the expected source.
+3. Choose **Save task**. This records the excerpt and links to the original reply without sending another prompt. If the status is uncertain, check **All tasks** before trying again.
+4. In the task, resolve outstanding decisions and check required inputs. Choose **Review results…**, select the evidence you checked and explain how it meets the criteria. Record any limitations. Choose **Mark complete**.
 
-Saving a reply requires an eligible owner for the original thread. If the conversation offers **Quote reply**, use it to continue the discussion in an editable message draft. To record a separate goal, choose **New Work…**.
+Saving a reply requires an eligible owner for the original thread. If the conversation offers **Quote reply**, use it to continue the discussion in an editable message draft. To record a separate goal, choose **New task…**.
 
 A decision records a choice. It does not authorize a purchase, a message or another action. If you want the Assistant to track progress, use **Task actions → Share status…**. This shares the title, owner, identifiers and status for the current requirements. It leaves the questions, answers and evidence private.
 
@@ -142,13 +147,13 @@ Open the dependent Work, such as the catering budget. Choose **Task actions → 
 
 Open the input, select the current decision or accepted result, record why it applies and choose **Use this answer**, **Use this result** or **Use selected evidence**. Check the source again if its requirements change. Previously authorized assignments can continue when all required inputs are ready. Removing a link retains the two Works and earlier checks.
 
-Select **Check inputs** in the Work status filter to find affected goals. Choose **Map** from the **Work** title menu to follow a required input to its consumers. Tasks with no required link on this page appear as separate cards. Opening a full record keeps the history groups open when you return to the same page. If the venue and the caterer both need the final attendance, check the recorded number for each one. Confirming the room capacity leaves the catering check open.
+Select **Check inputs** in the status filter to find affected goals. Choose **Map** from the task list title menu to follow a required input to its consumers. Tasks with no required link on this page appear as separate cards. If links extend beyond the page, select a task to see all its inputs. Opening a full record keeps the history groups open when you return to the same page. If the venue and the caterer both need the final attendance, check the recorded number for each one. Confirming the room capacity leaves the catering check open.
 
 Open the **Agents** [Dock](../architecture/desktop-workspace.md#information-hierarchy) (Command-J) to see who exchanged information. **Show latest reply** can help you find an Agent's public answer. A more recent reply can belong to another turn. Open the source before you rely on it. Only an explicit Work input links the outcomes.
 
 ## Compare a result with later evidence
 
-Choose **View result** below the original reply. To find the same task later, open **Search and filter Work**. Search by title, goal, criteria or result filename. Phrases from the current question, blocker, resume condition or delivery and feedback previews also work. This search reads local records. It does not read file contents or chat history.
+Choose **View result** below the original reply. To find the same task later, open **Search and filter tasks**. Search by title, goal, criteria or result filename. Phrases from the current question, blocker, resume condition or delivery and feedback previews also work. This search reads local records. It does not read file contents or chat history.
 
 For a single accepted text reply from the owner, the first view shows the complete original message when available. **Details** contains the acceptance summary, the original request and the sources. A saved summary is marked if Decodex cannot display the original. For a file delivery, select the filename to read supported text after a digest check. Expand **Subagent contributions** to see the checks behind the result.
 
@@ -167,7 +172,7 @@ Choose **Compare outcome…** and record the observation date, finding and sourc
 
 Use a date on or before today. Include a source except for **Missing evidence** or a preference. To record a finding without a scheduled comparison, choose **Add feedback…**. Keep **Observed outcome** for a measurement. Select a correction if the original fact was wrong. A preference stays with the result.
 
-For example, a teacher asks for a familiar object beside each measurement. Select **Review feedback** and check the proposed preference. Choose **Save feedback**. Under **Saved preference**, choose **Use in new Work…**. The new draft has a blank goal and editable completion criteria for the same owner and project. Enter a new task, such as a paper airplane question. Check that the answer explains 12 meters as 24 floor tiles of 50 centimeters each. The old file and acceptance record stay intact.
+For example, a teacher asks for a familiar object beside each measurement. Select **Review feedback** and check the proposed preference. Choose **Save feedback**. Under **Saved preference**, choose **Use in new task…**. The new draft has a blank goal and editable completion criteria for the same owner and project. Enter a new task, such as a paper airplane question. Check that the answer explains 12 meters as 24 floor tiles of 50 centimeters each. The old file and acceptance record stay intact.
 
 ## Test a change on a new case
 
@@ -181,10 +186,10 @@ For example, a teacher asks for a familiar object beside each measurement. Selec
 
 Use a saved method when the new case falls within its scope. For example, a correction to a tide chart may apply only to stations with a published UTC offset.
 
-1. Open the comparison on the original result and select **Use in new Work…**. You can also start with **New Work…**. Select the same project and owner. When a method is available, choose **Use a saved method** and select the original goal by title and date.
+1. Open the comparison on the original result and select **Use in new task…**. You can also start with **New task…**. Select the same project and owner. When a method is available, choose **Use a saved method** and select the original goal by title and date.
 2. Read the scope. Expand **Previous example** to check the earlier prediction and its source. The form suggests the criterion. Enter the new goal and adjust the criterion as needed. The old prediction stays in the example.
 3. To drop the reference, select **Remove method**. Changing the owner or project also removes the reference. The form clears an unchanged suggestion and keeps a criterion that you edited.
-4. Select **Save Work** for a local record or **Save and start** to assign the new goal. Under **Method used**, use **Open original Work** to check the earlier review. A contributor who receives the new criteria gets no access to the old case through this reference.
+4. Select **Save task** for a local record or **Save and start** to assign the new goal. Under **Method used**, use **Open original task** to check the earlier review. A contributor who receives the new criteria gets no access to the old case through this reference.
 
 The picker shows up to eight recent choices for that owner and project. A narrower decision replaces the previous scope. Retiring the change removes the suggestion. A new correction, a missed expectation or revised requirements can also withdraw it. The service checks eligibility again when you save. Earlier goals retain their original reference.
 

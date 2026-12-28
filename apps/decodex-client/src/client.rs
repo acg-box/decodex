@@ -130,6 +130,7 @@ pub(crate) struct Client {
 	pub collapsed: Signal<bool>,
 	pub compact: Signal<bool>,
 	pub work_detail: Signal<Option<String>>,
+	pub task_reply: Signal<Option<crate::work::reply::Target>>,
 	pub work_draft: Signal<Option<crate::work::keep::Draft>>,
 	pub feedback_draft: Signal<Option<decodex_protocol::work::WorkFeedback>>,
 	pub draft: Signal<String>,
@@ -193,6 +194,7 @@ impl Client {
 			),
 			compact: signal(false),
 			work_detail: signal(None),
+			task_reply: signal(None),
 			work_draft: signal(None),
 			feedback_draft: signal(None),
 			draft: signal(String::new()),
@@ -754,6 +756,7 @@ impl Client {
 	}
 
 	fn clear_view(self) {
+		self.task_reply.set(None);
 		self.chat_alert.set(None);
 		self.confirmed_input.set(None);
 		self.reading_view.update(|id| *id = id.wrapping_add(1));
@@ -795,30 +798,6 @@ impl Client {
 				self.action(AgentActionDto::CreateAssistant { agent_id });
 			}
 		}
-	}
-
-	/// Opening a draft creates neither an Agent nor an assignment.
-	pub(crate) fn draft_work_plan(
-		self,
-		owner: Option<String>,
-		project: Option<String>,
-		goal: &str,
-	) {
-		if let Some(id) = owner {
-			self.open(id);
-		} else {
-			self.new_chat(project);
-		}
-		let request = format!(
-			"Propose a plan in Work for my review. Wait for approval before starting any tasks.\n\n{}",
-			goal.trim()
-		);
-		if self.draft_is_empty() && !self.composer.is_composing() {
-			self.draft.set(request);
-		} else if self.draft.get_untracked() != request {
-			self.chat_error("Finish or clear this draft, then try planning again in Work.".into());
-		}
-		self.composer.focus();
 	}
 
 	pub fn ask_in_side_chat(self, passage: &str) {

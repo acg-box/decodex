@@ -146,12 +146,12 @@ fn saved(client: Client, owner: &EntityId, p: &WorkPortfolio, f: &WorkFeedback) 
 		let project = work.project_id.clone();
 		let value = f.finding.clone();
 		panel = panel.child(
-			actions().pt(px(3.)).child(super::primary("Use in new Work…", move || {
+			actions().pt(px(3.)).child(super::primary("Use in new task…", move || {
 				super::keep::from_preference(client, &owner, project.as_deref(), &value)
 			})),
 		);
 	} else if let Some(m) = p.retained_methods.iter().find(|m| m.feedback_id == f.id).cloned() {
-		panel = panel.child(actions().child(super::primary("Use in new Work…", move || {
+		panel = panel.child(actions().child(super::primary("Use in new task…", move || {
 			super::keep::from_method(client, m.clone())
 		})));
 	}

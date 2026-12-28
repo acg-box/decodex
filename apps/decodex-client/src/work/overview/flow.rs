@@ -52,7 +52,7 @@ pub(super) fn panel(client: Client, context: Context) -> View {
 				let data = match context.page.get() {
 					Page::Error(message) =>
 						return page.child(inset().child(context.error(message))),
-					Page::Loading => return page.child(inset().child(note("Reading Work…"))),
+					Page::Loading => return page.child(inset().child(note("Loading tasks…"))),
 					Page::Ready(data) => data,
 				};
 				let available = width.get();
@@ -60,23 +60,17 @@ pub(super) fn panel(client: Client, context: Context) -> View {
 					return page;
 				}
 				if data.page.works.is_empty() {
-					let action = if crate::work::keep::can_create(client) {
-						super::action("New Work…", move || crate::work::keep::create(client))
-					} else {
-						super::action("Work list", super::list_view)
-					};
-					return page.child(
-						inset()
-							.child(heading("No saved work here"))
-							.child(super::actions().child(action)),
-					);
+					return page.child(inset().child(heading("No tasks to map")));
 				}
 				let plan = layout::plan(&data);
-				let mut page = page.justify_start().when(data.more_links, |v| {
-					v.child(inset().child(note(
-						"Some links are outside this view. Select an item to see all its inputs.",
-					)))
-				});
+				let mut page = page.justify_start();
+				if data.more_links {
+					page = page.child(inset().child(note(
+						"Some links are outside this view. Select a task to see all its inputs.",
+					)));
+				} else if data.links.is_empty() && data.page.works.len() > 1 {
+					page = page.child(inset().child(note("No dependencies between these tasks.")));
+				}
 				for levels in &plan.chains {
 					page =
 						page.child(chain(client, &data, levels, &plan.edges, available, selection));
@@ -96,7 +90,7 @@ pub(super) fn panel(client: Client, context: Context) -> View {
 				if !current.is_empty() {
 					page = page.child(
 						inset()
-							.when(!plan.chains.is_empty(), |v| v.child(note("Other work")))
+							.when(!plan.chains.is_empty(), |v| v.child(note("Other tasks")))
 							.child(grid(&data, &current)),
 					);
 				}
@@ -174,9 +168,7 @@ fn card(
 		}
 	});
 	let frame = view().flex_none().w(px(w)).element_ref(&target);
-	let date = work.accepted_at_micros.filter(|_| w >= settings::control_size(192.));
-	let project = if date.is_none()
-		&& w >= settings::control_size(208.)
+	let project = if w >= settings::control_size(192.)
 		&& work.project_id.is_some()
 		&& matches!(super::current_scope(), super::WorkScope::All)
 	{
@@ -184,7 +176,12 @@ fn card(
 	} else {
 		None
 	};
-	let button = control(format!("{} ({label})", work.title), move || inspect(client, &id));
+	let date =
+		work.accepted_at_micros.filter(|_| project.is_none() && w >= settings::control_size(192.));
+	let caption = project
+		.as_ref()
+		.map_or_else(|| work.title.clone(), |name| format!("{name} / {}", work.title));
+	let button = control(format!("{caption} ({label})"), move || inspect(client, &id));
 	// Linked cards have fixed connector positions. In a standalone row, let NSH
 	// size all cards to the tallest title and excerpt without measuring text twice.
 	let (frame, button, detail) = if let Some(h) = linked_height {

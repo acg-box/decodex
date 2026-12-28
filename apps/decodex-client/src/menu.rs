@@ -342,7 +342,11 @@ fn application_menu(client: Client, side_chat: bool, can_find: bool, can_export:
 				destination("Chat", Section::Chat, client)
 					.shortcut(&crate::settings::shortcut("mod+1")),
 				destination("Projects", Section::Projects, client),
-				destination("Work", Section::Work, client),
+				MenuItem::new("All tasks").on_select(move || {
+					dismiss();
+					client.show_workspace();
+					crate::work::open_all(client);
+				}),
 				destination("Automations", Section::Automations, client),
 				MenuItem::new("Reload Workspace")
 					.shortcut(&crate::settings::shortcut("mod+shift+r"))

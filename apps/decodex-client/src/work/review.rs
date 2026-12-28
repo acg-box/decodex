@@ -1,9 +1,5 @@
 //! Decisions are local user records. Recording an answer never launches the owner.
-use super::{
-	action, actions, body,
-	drafts::{Draft, Form},
-	group, heading, note, response,
-};
+use super::{action, actions, body, group, heading, note, response};
 use crate::Client;
 use decodex_protocol::{
 	AgentActionDto, EntityId,
@@ -20,53 +16,40 @@ fn form(
 	answer_to: Option<String>,
 	dismiss: Option<super::ButtonElement>,
 ) -> View {
-	let (Ok(owner), work_id, expected_requirements) =
-		(EntityId::new(&work.owner_agent_id), work.id.clone(), work.requirements.id.clone())
-	else {
-		return view();
-	};
-	let draft = Draft::new(&work_id, &expected_requirements, Form::Decision(answer_to.clone()));
-	let value = draft.field("text", String::new());
 	let (label, save) = if answer_to.is_some() {
 		("Your answer", "Save answer")
 	} else {
 		("Question to decide", "Save question")
 	};
-	let over_limit = move || value.with(|s| s.trim().len() > 4096);
-	let blocked = move || client.busy.get() || value.with(|s| s.trim().is_empty()) || over_limit();
-	let request = crate::request_id();
+	let Some(field) = super::reply::Field::new(client, work, answer_to, None) else {
+		return view();
+	};
 	view()
 		.gap(px(4.))
-		.child(response(label, value).auto_focus(answer_to.is_none()))
-		.child(when(over_limit, || note("Shorten this entry to 4,096 bytes or fewer.")))
+		.child(response(label, field.text).auto_focus(dismiss.is_some()))
+		.child(when(
+			move || field.over_limit(),
+			|| note("Shorten this entry to 4,096 bytes or fewer."),
+		))
 		.child(
 			actions()
 				.child(
-					crate::work::primary(save, move || {
-						if blocked() {
-							return;
-						}
-						let text = value.get_untracked().trim().to_owned();
-						let command = match &answer_to {
-							Some(id) => WorkCommand::AnswerDecision {
-								id: id.clone(),
-								work_id: work_id.clone(),
-								expected_requirements: expected_requirements.clone(),
-								answer: text,
-							},
-							None => WorkCommand::AskDecision {
-								id: request.clone(),
-								work_id: work_id.clone(),
-								expected_requirements: expected_requirements.clone(),
-								question: text,
-							},
-						};
-						draft.submit(client, &owner, command);
-					})
-					.disabled(blocked),
+					crate::work::primary(save, move || field.submit())
+						.disabled(move || field.blocked()),
 				)
 				.children(dismiss),
 		)
+}
+
+pub(super) fn pending<'a>(
+	work: &'a Work,
+	portfolio: &'a WorkPortfolio,
+) -> impl Iterator<Item = &'a decodex_protocol::work::WorkDecision> {
+	portfolio.decisions.iter().filter(move |item| {
+		item.work_id == work.id
+			&& item.requirements_id == work.requirements.id
+			&& item.answer.is_none()
+	})
 }
 
 // Keep only current, unanswered questions beside the task. Earlier decisions
@@ -75,15 +58,7 @@ pub(super) fn questions(client: Client, work: &Work, portfolio: &WorkPortfolio) 
 	if !matches!(work.state, WorkState::Open | WorkState::Blocked) {
 		return None;
 	}
-	let mut questions = portfolio
-		.decisions
-		.iter()
-		.filter(|item| {
-			item.work_id == work.id
-				&& item.requirements_id == work.requirements.id
-				&& item.answer.is_none()
-		})
-		.peekable();
+	let mut questions = pending(work, portfolio).peekable();
 	questions.peek()?;
 	Some(
 		view()

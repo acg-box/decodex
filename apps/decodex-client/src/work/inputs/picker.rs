@@ -32,7 +32,7 @@ pub(super) fn panel(
 	});
 	let results = dynamic(move || {
 		if candidates.loading() {
-			return view().child(note("Finding Work…"));
+			return view().child(note("Finding tasks…"));
 		}
 		if let Some(error) = candidates.error() {
 			return view()
@@ -40,7 +40,7 @@ pub(super) fn panel(
 				.child(actions().child(action("Try again", move || candidates.refetch())));
 		}
 		let Some(snapshot) = client.snapshot.get() else {
-			return view().child(note("Connect to find Work."));
+			return view().child(note("Connect to find tasks."));
 		};
 		candidates.with(|page| {
 			let Some(page) = page else {
@@ -77,7 +77,7 @@ pub(super) fn panel(
 				);
 			}
 			if included == 0 {
-				list = list.child(note("No other matching Work on this page."));
+				list = list.child(note("No other matching tasks on this page."));
 			}
 			let mut nav = actions();
 			if pages.with(|p| !p.is_empty()) {
@@ -104,7 +104,7 @@ pub(super) fn panel(
 		.child(note("Choose a task to wait for or use as a reference."))
 		.child(
 			actions()
-				.child(search("Search Work", value).auto_focus(true).flex_1().min_w(px(128.)))
+				.child(search("Search tasks", value).auto_focus(true).flex_1().min_w(px(128.)))
 				.child(action("Cancel", close)),
 		)
 		.child(results)
@@ -130,7 +130,7 @@ fn choices(client: Client, target: &Target, card: &WorkCard) -> View {
 	let explanation = if required {
 		"To proceed, you must check a recorded answer or an accepted result. A reference does not block progress."
 	} else {
-		"Cancelled Work is available as a reference only."
+		"You can only use a cancelled task as a reference."
 	};
 	let reached = nsh_core::prelude::element_ref();
 	nsh_core::element::after_render(move || reached.reveal(nsh_core::RevealOptions::default()));

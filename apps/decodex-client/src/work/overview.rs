@@ -20,6 +20,7 @@ use nsh_core::prelude::{
 };
 use std::rc::Rc;
 
+pub(crate) use inspector::pending_row;
 pub(super) use inspector::{overview, preview, selected};
 pub(super) use tasks::{active_chats, relationships};
 
@@ -175,7 +176,7 @@ pub(crate) fn install(client: Client, visible: Memo<bool>) {
 	);
 	let page = computed(move || {
 		if session.get().is_none() {
-			return Page::Error("Connect to read Work.");
+			return Page::Error("Connect to view tasks.");
 		}
 		if version.get().is_some_and(|(rev, _)| rev == 0) {
 			return Page::Ready(Rc::default());
@@ -230,7 +231,7 @@ async fn read_map(
 		.ok()
 		.and_then(Result::ok)
 		.flatten()
-		.ok_or("Couldn’t read Work. Refresh to try again.")
+		.ok_or("Couldn’t load tasks. Refresh to try again.")
 }
 
 fn caption(client: Client, project: Option<&str>, title: &str) -> String {
@@ -248,12 +249,18 @@ fn scoped_caption(client: Client, project: Option<&str>, title: &str) -> String 
 	caption(client, project, title)
 }
 
-// Titles stay out of ordinary chat snapshots. Reuse an open overview or read
+#[derive(Clone, PartialEq)]
+pub(crate) struct NoticeLabel {
+	pub title: String,
+	pub question: Option<String>,
+}
+
+// Titles and questions stay out of ordinary chat snapshots. Reuse an open overview or read
 // the authorized first page once when the user actually opens the bell.
 pub(crate) fn notification_labels(
 	client: Client,
 	visible: Memo<bool>,
-) -> Memo<std::collections::HashMap<(bool, String), String>> {
+) -> Memo<std::collections::HashMap<(bool, String), NoticeLabel>> {
 	let context = use_context::<Context>();
 	let session = source(client);
 	let existing = computed(move || {
@@ -295,18 +302,32 @@ pub(crate) fn notification_labels(
 		data.page
 			.works
 			.iter()
-			.map(|w| ((false, w.id.clone()), caption(client, w.project_id.as_deref(), &w.title)))
+			.map(|w| {
+				(
+					(false, w.id.clone()),
+					NoticeLabel {
+						title: caption(client, w.project_id.as_deref(), &w.title),
+						question: inspector::decision(w).map(str::to_owned),
+					},
+				)
+			})
 			.chain(data.proposals.iter().map(|p| {
-				((true, p.id.clone()), caption(client, p.project_id.as_deref(), &p.title))
+				(
+					(true, p.id.clone()),
+					NoticeLabel {
+						title: caption(client, p.project_id.as_deref(), &p.title),
+						question: None,
+					},
+				)
 			}))
 			.collect()
 	})
 }
 
 impl Context {
-	fn title(self, client: Client) -> String {
-		match self.scope.get() {
-			WorkScope::All => "All work".into(),
+	fn title(self, client: Client) -> Option<String> {
+		Some(match self.scope.get() {
+			WorkScope::All => return None,
 			WorkScope::Plan(_) => "This plan".into(),
 			WorkScope::Project(id) => client.snapshot.with(|data| {
 				data.as_ref()
@@ -318,12 +339,12 @@ impl Context {
 					.filter(|s| s.agents.iter().any(|a| a.id == id))
 					.map_or_else(|| "This chat".into(), |s| super::owner_label(s, &id))
 			}),
-		}
+		})
 	}
 
 	fn error(self, message: &'static str) -> View {
 		view().gap(px(6.)).child(note(message)).child(actions().child(action(
-			"Refresh Work",
+			"Refresh tasks",
 			move || {
 				batch(|| {
 					self.cursors.set(Vec::new());
@@ -364,14 +385,6 @@ impl Context {
 	}
 }
 
-fn add(client: Client) -> View {
-	relations::dock_button("New Work…", move || super::keep::create(client)).child(crate::icon(
-		"plus",
-		14.,
-		super::muted,
-	))
-}
-
 pub(super) fn project_filter() -> Signal<Option<String>> {
 	use_context::<Context>().map_or_else(|| signal(None), |context| context.project)
 }
@@ -392,7 +405,7 @@ pub(super) fn current_prompts() -> Vec<crate::attention::Prompt> {
 	use_context::<Context>().map(|ctx| ctx.pending.get().prompts).unwrap_or_default()
 }
 
-pub(super) fn question(key: &str) -> Option<String> {
+pub(crate) fn question(key: &str) -> Option<String> {
 	use_context::<Context>()?.titles.with(|titles| titles.get(key).cloned())
 }
 
@@ -473,20 +486,20 @@ pub(crate) fn show_pending(client: Client) {
 		|| current_scope() != WorkScope::All;
 	batch(|| {
 		if let Some(c) = use_context::<Context>() {
-			if in_work {
-				c.project.set(None);
-			}
 			c.cursors.set(Vec::new());
 		}
 		if in_work {
-			super::open_list(client);
-			global::<WorkView>().set(WorkView::Pending);
+			super::open_all(client);
 		} else {
 			client.section.set(Section::Chat);
 			client.search.set(false);
 		}
 		crate::workspace::reveal_pending(in_work, nsh_core::element::window().width.0);
 	});
+}
+
+pub(super) fn request_all() {
+	global::<WorkView>().set(WorkView::Pending);
 }
 
 pub(super) fn pending_requested() -> bool {
@@ -502,9 +515,14 @@ pub(super) fn map_view() {
 }
 
 pub(crate) fn show_map(client: Client) {
-	let project = current_scope().project_id().map(str::to_owned);
+	show_map_in(client, use_context::<Context>());
+}
+
+fn show_map_in(client: Client, context: Option<Context>) {
 	batch(|| {
-		project_filter().set(project);
+		if let Some(context) = context {
+			context.project.set(context.scope.get_untracked().project_id().map(str::to_owned));
+		}
 		client.work_detail.set(None);
 		map_view();
 		client.search.set(false);

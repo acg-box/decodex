@@ -103,6 +103,7 @@ enum Action {
 struct Notice {
 	title: &'static str,
 	detail: String,
+	question: Option<String>,
 	tone: Tone,
 	action: Action,
 	identity: Option<String>,
@@ -111,7 +112,20 @@ type Key = (&'static str, String);
 
 impl Notice {
 	fn new(title: &'static str, detail: impl Into<String>, tone: Tone, action: Action) -> Self {
-		Self { title, detail: detail.into(), tone, action, identity: None }
+		Self { title, detail: detail.into(), question: None, tone, action, identity: None }
+	}
+
+	fn pending(&self) -> bool {
+		match &self.action {
+			Action::Chat(_) => true,
+			Action::Work(work) => work.kind != WorkNoticeKind::Delivery,
+			_ => false,
+		}
+	}
+
+	// Display outstanding requests first, but keep the severity order for the bell.
+	fn panel_order(&self) -> bool {
+		!self.pending()
 	}
 
 	fn optional(&self) -> bool {
@@ -357,47 +371,20 @@ fn row(
 ) -> View {
 	let to_dismiss = notice.clone();
 	let tone = notice.tone;
-	let scope = if matches!(notice.action, Action::Chat(_) | Action::Work(_)) {
-		format!(" ({})", notice.detail)
-	} else {
-		String::new()
-	};
-	let mut item = view()
+	let title = notice.title;
+	let direct = matches!(notice.action, Action::Chat(_) | Action::Work(_));
+	let scope = if direct { format!(" ({})", notice.detail) } else { String::new() };
+	let dismiss = toolbar_button("Dismiss notification", || false)
+		.label(format!("Dismiss {title}{scope}"))
+		.child(icon("close", 10., muted))
+		.on_press(move || dismissed.update(|set| set.dismiss(std::slice::from_ref(&to_dismiss))));
+	let item = view()
 		.gap(px(4.))
 		.pb(px(if divider { 8. } else { 0. }))
 		.border_b(px(if divider { 0.5 } else { 0. }))
-		.border_color(|| rgba(settings::palette().pressed_fill()))
-		.child(
-			view()
-				.flex_row()
-				.items_center()
-				.child(
-					text(notice.title)
-						.flex_1()
-						.text_size(px(12.))
-						.font_weight(FontWeight::SEMIBOLD)
-						.text_color(move || {
-							rgb(if tone == Tone::Info { ink() } else { tone.color() })
-						}),
-				)
-				.child(
-					toolbar_button("Dismiss notification", || false)
-						.label(format!("Dismiss {}{scope}", notice.title))
-						.child(icon("close", 10., muted))
-						.on_press(move || {
-							dismissed.update(|set| set.dismiss(std::slice::from_ref(&to_dismiss)))
-						}),
-				),
-		)
-		.child(
-			text(notice.detail)
-				.selectable(true)
-				.text_color(|| rgb(ink()))
-				.text_size(px(12.))
-				.line_height(px(17.)),
-		);
+		.border_color(|| rgba(settings::palette().pressed_fill()));
 	let label = match &notice.action {
-		Action::None => return item,
+		Action::None => title,
 		Action::Connect(recovery) => recovery.label,
 		Action::Accounts => "Accounts",
 		Action::Chat(p) => p.kind.verb(),
@@ -409,36 +396,65 @@ fn row(
 			WorkNoticeKind::Delivery => "View result",
 		},
 	};
-	item = item.child(
-		view().flex_row().child(
-			control(format!("{label}{scope}"))
-				.px(px(4.))
-				.child(text(label).text_size(px(12.)).text_color(|| rgb(accent())))
-				.on_press(move || {
-					open.set(false);
-					match &notice.action {
-						Action::None => {},
-						Action::Connect(recovery) => client.connect(recovery.install),
-						Action::Accounts => client.section.set(Section::Accounts),
-						Action::Chat(p) => p.open(client),
-						Action::Work(w) => attention::open_work(client, w),
-					}
-				}),
-		),
-	);
-	item
+	let heading = |name: &'static str| {
+		text(name)
+			.text_size(px(12.))
+			.font_weight(FontWeight::SEMIBOLD)
+			.text_color(move || rgb(if tone == Tone::Info { ink() } else { tone.color() }))
+	};
+	let passive = matches!(notice.action, Action::None);
+	let question = match &notice.action {
+		Action::Chat(p)
+			if matches!(p.kind, Request::Question | Request::Input | Request::OptionalInput) =>
+			crate::work::overview::question(&p.key),
+		_ => notice.question,
+	};
+	let press = move || {
+		open.set(false);
+		match &notice.action {
+			Action::None => {},
+			Action::Connect(recovery) => client.connect(recovery.install),
+			Action::Accounts => client.section.set(Section::Accounts),
+			Action::Chat(p) => p.open(client),
+			Action::Work(w) => attention::open_work(client, w),
+		}
+	};
+	if direct {
+		let answering = question.is_some();
+		let row =
+			crate::work::overview::pending_row(notice.detail, question, answering, label, press);
+		return item.flex_row().items_start().child(row.flex_1()).child(dismiss);
+	}
+	let detail = text(notice.detail)
+		.selectable(true)
+		.text_color(|| rgb(ink()))
+		.text_size(px(12.))
+		.line_height(px(17.));
+	let action = control(label).on_press(press);
+	// Keep errors selectable. Use the account heading itself as the destination.
+	let mut header = view().flex_row().items_center().gap(px(4.));
+	if passive {
+		header = header.child(heading(title).flex_1());
+	} else if title == label {
+		header = header.child(
+			action
+				.flex_1()
+				.flex_row()
+				.justify_start()
+				.gap(px(4.))
+				.child(heading(title))
+				.child(icon("chevron-right", 11., muted)),
+		);
+	} else {
+		header = header.child(heading(title).flex_1()).child(
+			action.px(px(4.)).child(text(label).text_size(px(12.)).text_color(|| rgb(accent()))),
+		);
+	}
+	item.child(header.child(dismiss)).child(detail)
 }
 
 fn pending_help(pending: usize, rows: &[Notice]) -> String {
-	// The bell can also contain deliveries, account updates and connection errors.
-	let visible = rows
-		.iter()
-		.filter(|n| match &n.action {
-			Action::Chat(_) => true,
-			Action::Work(w) => w.kind != WorkNoticeKind::Delivery,
-			_ => false,
-		})
-		.count();
+	let visible = rows.iter().filter(|n| n.pending()).count();
 	if pending <= visible || pending >= decodex_core::work::WORK_PAGE_SIZE {
 		return "Clearing notifications leaves pending items open.".into();
 	}
@@ -506,14 +522,9 @@ pub(crate) fn panel(client: Client, status: Signal<bool>) -> impl IntoElement {
 		}),
 	);
 	let first = nsh_core::prelude::element_ref();
+	let has_notices = computed(move || notices.with(|rows| !rows.is_empty()));
 	overlay::controlled_popover(status)
-		.on_open(move || {
-			if nsh_core::prelude::input_modality()
-				== Some(nsh_core::platform::InputModality::Keyboard)
-			{
-				first.focus();
-			}
-		})
+		.on_open(move || first.focus())
 		.open(move || Some(status.get()))
 		.on_open_change(move |event: &PopoverEvent| {
 			if let PopoverEvent::OpenChange(value, _) = event {
@@ -533,18 +544,7 @@ pub(crate) fn panel(client: Client, status: Signal<bool>) -> impl IntoElement {
 					.font_weight(FontWeight::SEMIBOLD)
 					.flex_1(),
 			);
-			let mut rows = notices.get();
-			labels.with(|names| {
-				for n in &mut rows {
-					if let Action::Work(work) = &n.action
-						&& let Some(title) =
-							names.get(&(work.kind == WorkNoticeKind::Plan, work.target.clone()))
-					{
-						n.detail = title.clone();
-					}
-				}
-			});
-			if !rows.is_empty() {
+			if has_notices.get() {
 				let (label, hint) = if quiet() {
 					(
 						"Clear visible notifications",
@@ -576,26 +576,50 @@ pub(crate) fn panel(client: Client, status: Signal<bool>) -> impl IntoElement {
 					},
 				))
 				.child(tile("close", "Close notifications", || false, move || status.set(false)));
-			let card = card.child(header);
-			let pending = source.with(|feed| feed.pending);
-			let footer = (pending > 0).then(|| footer(client, status, pending, &rows));
-			let count = rows.len();
-			let card = if rows.is_empty() {
-				let message =
-					if pending > 0 { "No new notifications." } else { "No notifications." };
-				card.child(text(message).text_size(px(12.)).text_color(|| rgb(muted())))
-			} else {
-				card.child(
-					scroll().max_h(move || px((window().height.0 - 168.).clamp(100., 340.))).child(
-						view().gap(px(8.)).children(rows.into_iter().enumerate().map(
-							|(index, n)| {
-								row(client, status, n, dismissed, pending > 0 || index + 1 < count)
-							},
-						)),
-					),
-				)
-			};
-			card.children(footer)
+			// Keep the focused header mounted while task questions load.
+			card.child(header).child(dynamic(move || {
+				let mut rows = notices.get();
+				rows.sort_by_key(Notice::panel_order);
+				labels.with(|names| {
+					for n in &mut rows {
+						if let Action::Work(work) = &n.action
+							&& let Some(label) =
+								names.get(&(work.kind == WorkNoticeKind::Plan, work.target.clone()))
+						{
+							n.detail.clone_from(&label.title);
+							if work.kind == WorkNoticeKind::Decision {
+								n.question.clone_from(&label.question);
+							}
+						}
+					}
+				});
+				let card = view().gap(px(8.)).min_h_0();
+				let pending = source.with(|feed| feed.pending);
+				let footer = (pending > 0).then(|| footer(client, status, pending, &rows));
+				let count = rows.len();
+				let card = if rows.is_empty() {
+					let message =
+						if pending > 0 { "No new notifications." } else { "No notifications." };
+					card.child(text(message).text_size(px(12.)).text_color(|| rgb(muted())))
+				} else {
+					card.child(
+						scroll()
+							.max_h(move || px((window().height.0 - 168.).clamp(100., 384.)))
+							.child(view().gap(px(8.)).children(rows.into_iter().enumerate().map(
+								|(index, n)| {
+									row(
+										client,
+										status,
+										n,
+										dismissed,
+										pending > 0 || index + 1 < count,
+									)
+								},
+							))),
+					)
+				};
+				card.children(footer)
+			}))
 		}))
 }
 
@@ -1029,6 +1053,35 @@ mod tests {
 	}
 
 	#[test]
+	fn the_panel_puts_questions_before_account_alerts_without_changing_bell_severity() {
+		let feed = [
+			Notice::new("Accounts", "Sign in", Tone::Error, Action::Accounts),
+			Notice::new(
+				"Check input",
+				"Map",
+				Tone::Warning,
+				Action::Work(work("map", 1, WorkNoticeKind::Input)),
+			),
+			Notice::new(
+				"Decision needed",
+				"Friday",
+				Tone::Info,
+				Action::Work(work("visit", 2, WorkNoticeKind::Decision)),
+			),
+			Notice::new(
+				"Delivered",
+				"Guide",
+				Tone::Success,
+				Action::Work(work("guide", 3, WorkNoticeKind::Delivery)),
+			),
+		];
+		let mut panel = feed.clone();
+		panel.sort_by_key(Notice::panel_order);
+		assert!(feed[0].tone == Tone::Error);
+		assert_eq!(panel.map(|row| row.detail), ["Map", "Friday", "Sign in", "Guide"]);
+	}
+
+	#[test]
 	fn pending_help_excludes_deliveries_and_status_messages_and_respects_the_page_limit() {
 		let rows = [
 			Notice::new(
@@ -1110,9 +1163,21 @@ mod tests {
 				client.error("Could not save navigation settings.".into());
 				client.chat_error("Could not attach the file.".into());
 				let status = signal(false);
-				view().flex_row().child(panel(client, status)).child(text(move || {
-					if client.connection_error.get().is_some() { "Offline" } else { "Recovered" }
-				}))
+				view()
+					.flex_row()
+					.child(panel(client, status))
+					.child(
+						view()
+							.label("Refresh notices")
+							.on_press(move || client.error("Updated workspace notice.".into())),
+					)
+					.child(text(move || {
+						if client.connection_error.get().is_some() {
+							"Offline"
+						} else {
+							"Recovered"
+						}
+					}))
 			}
 		}
 		let mut core = Core::new(ApproxTextEngine, size(px(480.), px(360.)));
@@ -1157,6 +1222,13 @@ mod tests {
 		assert!(!open.items.iter().any(|item| matches!(item, MountItem::Text{text,..}
             if matches!(text.text.as_ref(), "Clear" | "Clear all" | "Quiet mode" | "Could not attach the file."))));
 		let mute = control(&open, "Quiet mode").expect("mute");
+		let refresh = control(&first, "Refresh notices").unwrap();
+		assert!(core.component_event(refresh, EventKind::Press, &EventPayload::None));
+		let refreshed = core.commit().expect("notice detail changed");
+		assert!(refreshed.items.iter().any(|item| matches!(item, MountItem::Text { text, .. }
+			if text.text == "Updated workspace notice.")));
+		// A refresh must not discard the header element that holds keyboard focus.
+		assert!(core.measure(mute).is_some());
 		assert!(core.component_event(mute, EventKind::Press, &EventPayload::None));
 		let quiet = core.commit().expect("muted panel");
 		assert!(quiet.items.iter().any(|item| matches!(item,

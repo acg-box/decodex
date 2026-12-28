@@ -5,7 +5,7 @@ description: "Set up optional native components and use the original design, ind
 tags: ["components", "egm", "plugins", "review"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:01:28.766Z
+    at: 2026-12-28T07:29:16.868Z
 sources:
   - id: openwiki-source-0065b7ba52ef388a466ae5a2
     resource: repo://apps/decodex-client/src/settings.rs
@@ -43,7 +43,7 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/review_activity.rs
   - id: openwiki-source-fc1953f5b3c611122b91ca17
     resource: repo://crates/decodex-runtime/src/agent/skill_usage.md
-generated: { by: "codex", at: "2026-12-28T04:08:30.468Z" }
+generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
 ---
 
 # Elephant–Goldfish and Archify
@@ -66,7 +66,7 @@ The coordinating Agent reads the original EGM resources, gives Goldfish the curr
 
 ## Follow a review in the workspace
 
-Open the **Agents** Dock (Command-J) to inspect the native reviewer and source conversation. When the owner is waiting for review, select the reviewer in the owner's details to inspect the assignment. Press Command-B and open **Agent messages** in the right sidebar to see exchanges and returned findings. A finished Subagent has ended its turn. The owner must still check the findings against the task.
+Open the **Agents** Dock (Command-J) to inspect the native reviewer and source conversation. When the owner is waiting for review, select the reviewer in the owner's details to inspect the assignment. In a conversation, press Command-B and choose **Agent messages** from the **Overview** menu to see exchanges and returned findings. A finished Subagent has ended its turn. The owner must still check the findings against the task.
 
 The adapter recognizes supported successful reads of installed EGM instructions, including a limited plain multi-file `cat` command. A launch, a failed read or a message containing the skill name cannot establish a review. The timeline keeps classified review activity out of ordinary command batches.
 
