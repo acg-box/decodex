@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T10:03:42.430Z
+    at: 2026-12-28T11:44:16.030Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -161,8 +161,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/assistant.rs
   - id: openwiki-source-25b711b5c98f4b49235a9888
     resource: repo://crates/decodex-runtime/src/agent/image_generation.rs
-  - id: openwiki-source-fc1953f5b3c611122b91ca17
-    resource: repo://crates/decodex-runtime/src/agent/skill_usage.md
   - id: openwiki-source-a7b97dd347fbe2f630692d12
     resource: repo://crates/decodex-runtime/src/agent/tests/native_agent_wake.rs
   - id: openwiki-source-76493de361f2a5f8a7730deb
@@ -185,7 +183,7 @@ sources:
     resource: repo://database/src/agent_cost_observations.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-28T06:41:27.124Z" }
+generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
 ---
 
 # Model selection and settings ownership
@@ -277,7 +275,7 @@ The [retained settings evidence](../../automations/upstream/retained-evidence.js
 
 ## Generated image delivery
 
-Tell the Agent where to put the selected image. If you specify a path, the Agent should copy the image there. Otherwise, it should put final project assets in the workspace and show previews in the conversation. Ask explicitly to replace an existing file. The Agent should verify the destination or tell you why it could not save the image.
+Specify the destination when you need a saved file. State whether the Agent may replace an existing file. Check the reported path before you rely on it. Decodex delegates image delivery to Codex and adds no skill instructions for this operation.
 
 Codex controls the original file. Its default location is under Codex home. Decodex leaves existing Codex settings in place. If you configured `tools.image_generation.storage` as `workspace`, Codex uses `generated_images` in the executor's working folder. That folder can differ from the project root. If a read-only folder blocks the write, the image can remain in chat without a file in either location. See [image details](conversations-and-recovery.md#read-state-and-exact-item-details).
 

@@ -30,7 +30,7 @@ async fn every_proven_capacity_refusal_preserves_failed_delivery_after_reopen() 
 			.await
 			.unwrap();
 
-		store.begin_agent_dispatch_with_input("agent".into(), vec![input.id], None).await.unwrap();
+		store.begin_agent_dispatch_with_events("agent".into(), vec![input.id]).await.unwrap();
 		store.acknowledge_agent_dispatch("agent".into(), "failed".into()).await.unwrap();
 
 		let event = store

@@ -225,7 +225,6 @@ fn activity(item: &str) -> AgentActivityDto {
 		detail: String::new(),
 		status: "completed".into(),
 		kind: "webSearch".into(),
-		review: None,
 		duration_ms: None,
 		native_timestamp_ms: None,
 		retained_output_lines: None,
@@ -448,7 +447,6 @@ fn the_native_list_expands_steps_without_remounting_the_reply_actions() {
 					created_at_micros: 1,
 					updated_at_micros: 1,
 				}],
-				dependencies: Vec::new(),
 				pending_events: Vec::new(),
 			})));
 			let mut step = message("visit", "step", "webSearch", "Checked timetable");

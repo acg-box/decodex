@@ -29,11 +29,9 @@ async fn native_delegation_preserves_tool_authority_and_history() -> Result<(), 
 
 		for phase in 0..3 {
 			if phase == 1 {
-				agent
-					.create_worker("agent", "worker", "Native delegated first instruction")
-					.await?;
+				agent.seed_task("agent", "worker", "Native delegated first instruction").await?;
 			} else if phase == 2 {
-				agent.continue_worker("worker", "Native delegated followup instruction").await?;
+				agent.send_fixture_input("worker", "Native delegated followup instruction").await?;
 			}
 
 			time::timeout(Duration::from_secs(45), async {
@@ -186,12 +184,12 @@ async fn delegated_instructions_keep_tool_authority_on_creation_and_followup() {
 	assert_eq!(root[0]["params"]["input"][0]["text"], "Actual user request");
 	assert!(root[0]["params"].get("toolOutput").is_none());
 
-	agent.create_worker("agent", "worker", "Delegated <request> & details").await.unwrap();
+	agent.seed_task("agent", "worker", "Delegated <request> & details").await.unwrap();
 
 	tests::complete(&mut agent, "worker").await;
 
-	agent.continue_worker("worker", "Repair the evidence").await.unwrap();
-	agent.create_manager("agent", "manager", "Manage this delegated outcome").await.unwrap();
+	agent.send_fixture_input("worker", "Repair the evidence").await.unwrap();
+	agent.seed_manager("agent", "manager", "Manage this delegated outcome").await.unwrap();
 
 	let starts: Vec<_> =
 		iter::from_fn(|| sent.try_recv().ok()).filter(|v| v["method"] == "turn/start").collect();
@@ -223,7 +221,12 @@ async fn delegated_instructions_keep_tool_authority_on_creation_and_followup() {
 
 	let worker = agent.store.get_agent_work_item("worker".into()).await.unwrap();
 	let private = "Authorization: Bearer this-is-a-test-token";
-	let (params, _) = agent.dispatch_input(&worker, private, &[], false).await.unwrap();
+	let mut sensitive = events.iter().find(|e| e.event_kind == "work_instruction").unwrap().clone();
+
+	sensitive.delivered_turn_id = None;
+	sensitive.payload = serde_json::json!({"text":private}).to_string();
+
+	let (params, _) = agent.dispatch_input(&worker, private, &[sensitive], false).await.unwrap();
 
 	assert!(params["toolOutput"].get("kind").is_none());
 	assert_eq!(params["toolOutput"]["output"], private);
@@ -260,7 +263,7 @@ async fn uncertain_delegation_is_not_replayed_as_user_input_after_reopen() {
 
 	while sent.try_recv().is_ok() {}
 
-	assert!(agent.create_worker("agent", "worker", "Do this once").await.is_err());
+	assert!(agent.seed_task("agent", "worker", "Do this once").await.is_err());
 
 	let starts: Vec<_> =
 		iter::from_fn(|| sent.try_recv().ok()).filter(|v| v["method"] == "turn/start").collect();
@@ -284,7 +287,7 @@ async fn uncertain_delegation_is_not_replayed_as_user_input_after_reopen() {
 	assert!(!iter::from_fn(|| requests.try_recv().ok()).any(|v| v["method"] == "turn/start"));
 
 	let AgentStoreSnapshot::Complete { assignment_previews, .. } =
-		recovered.store.read_agent_snapshot(100, 100, 100).await.unwrap()
+		recovered.store.read_agent_snapshot(100, 100).await.unwrap()
 	else {
 		panic!("snapshot")
 	};
@@ -446,7 +449,7 @@ async fn ordinary_chat_preserves_native_context_and_delegation_supplies_work_ide
 	assert!(steer["params"].get("additionalContext").is_none());
 	assert_eq!(steer["params"]["input"][0]["text"], "Keep working");
 
-	agent.create_worker("manager", "child", "Subordinate fixture work").await.unwrap();
+	agent.seed_task("manager", "child", "Subordinate fixture work").await.unwrap();
 
 	let child = agent.store.get_agent_work_item("child".into()).await.unwrap();
 	let requests: Vec<_> = iter::from_fn(|| sent.try_recv().ok()).collect();
@@ -464,44 +467,4 @@ async fn ordinary_chat_preserves_native_context_and_delegation_supplies_work_ide
 	);
 	assert_eq!(child_turn["params"]["input"], serde_json::json!([]));
 	assert_eq!(child_turn["params"]["toolOutput"]["name"], "work_instruction");
-}
-
-#[tokio::test]
-async fn saving_a_reply_does_not_turn_later_user_messages_into_work_assignments() {
-	use decodex_core::work::{KeptResponse, WorkCommand};
-	let (mut coordinator, _sent, _home) = tests::fixture().await;
-	coordinator.start_agent("reader", "Read this report").await.unwrap();
-	tests::complete(&mut coordinator, "reader").await;
-	let chat = coordinator.store.get_agent_work_item("reader".into()).await.unwrap();
-	let prompt = "下周去哪里玩？";
-	let before = coordinator.dispatch_input(&chat, prompt, &[], false).await.unwrap();
-	assert_eq!(before.0["additionalContext"], serde_json::json!({}));
-	let response = KeptResponse {
-		id: "report".into(),
-		project_id: None,
-		title: "Q2 report".into(),
-		criteria: "Keep the original figures".into(),
-		thread_id: chat.codex_thread_id.clone().unwrap(),
-		turn_id: "finished".into(),
-		item_id: "answer".into(),
-		excerpt: "Original figures".into(),
-	};
-	coordinator
-		.store
-		.apply_work_command(
-			chat.id.clone(),
-			"save".into(),
-			WorkCommand::KeepResponse { response },
-			true,
-		)
-		.await
-		.unwrap();
-	let explicit = coordinator
-		.store
-		.agent_work_portfolio(chat.id.clone(), Some("report".into()))
-		.await
-		.unwrap();
-	assert_eq!(explicit.results[0].summary, "Original figures");
-	let after = coordinator.dispatch_input(&chat, prompt, &[], false).await.unwrap();
-	assert_eq!(after, before);
 }

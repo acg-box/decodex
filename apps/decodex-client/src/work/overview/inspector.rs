@@ -20,9 +20,9 @@ use crate::{
 	timeline::Outline,
 	work::{
 		action, actions, body, collaboration, control, disclosure_with, evidence, files, group,
-		heading, inputs, keep,
+		heading, inputs,
 		list::{Group, group as section},
-		muted, note, open_work, owner_label, review, rows,
+		muted, note, open_work, owner_label, review, rows, saved,
 	},
 };
 
@@ -251,7 +251,7 @@ fn outline_page(height: f32, row_height: f32) -> usize {
 fn outline(
 	index: Outline,
 	client: Client,
-	follow_up: Memo<Option<keep::FollowUp>>,
+	follow_up: Memo<Option<saved::Target>>,
 	has_requests: Memo<bool>,
 	limit: usize,
 ) -> Option<View> {
@@ -315,7 +315,7 @@ fn outline(
 		.pl(px(5.))
 		.child(navigation)
 		.child(dynamic(move || {
-			if page.get() != active_page.get() {
+			if page.get() != active_page.get() || !crate::composer::can_add_context(client) {
 				return None;
 			}
 
@@ -373,26 +373,19 @@ fn outline(
 	)))
 }
 
-fn reply_action(
-	client: Client,
-	index: Outline,
-	i: usize,
-	next: keep::FollowUp,
-) -> impl IntoElement {
-	let title = match next {
-		keep::FollowUp::Quote => "Quote reply",
-		keep::FollowUp::Save => next.label(),
-	};
-
-	control(next.label(), move || {
+fn reply_action(client: Client, index: Outline, i: usize, next: saved::Target) -> impl IntoElement {
+	let label = "Quote this reply in draft";
+	control(label, move || {
 		if index.current.get_untracked() == Some(i) {
-			next.open(client);
+			next.quote(client);
 		}
 	})
 	.flex_none()
 	.px(px(6.))
-	.tooltip(crate::overlay::hint(next.label()))
-	.child(note(title).font_weight(FontWeight::MEDIUM).text_color(|| rgb(settings::accent())))
+	.tooltip(crate::overlay::hint(label))
+	.child(
+		note("Quote reply").font_weight(FontWeight::MEDIUM).text_color(|| rgb(settings::accent())),
+	)
 }
 
 fn destinations(client: Client, context: Context) -> Vec<MenuButtonItem> {
@@ -697,7 +690,7 @@ pub(in crate::work) fn overview(client: Client) -> View {
 			|| matches!(context.page.get(), Page::Ready(map) if !map.proposals.is_empty()
 				|| map.page.works.iter().any(|w| section(w) == Group::Attention))
 	});
-	let follow_up = computed(move || keep::follow_up(client));
+	let follow_up = computed(move || saved::Target::focused(client));
 	let room = signal(0_f32);
 	let limit = computed(move || outline_page(room.get(), settings::control_size(40.)));
 	let index = use_context::<Outline>();
@@ -752,6 +745,7 @@ pub(in crate::work) fn overview(client: Client) -> View {
 						.child(dynamic(move || {
 							queue(client, context, pending.get(), has_requests.get())
 						}))
+						.child(saved::panel(client))
 						.child(dynamic(move || {
 							let paths = citations.get()?;
 

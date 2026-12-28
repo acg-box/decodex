@@ -29,7 +29,6 @@
 //! Add --metrics to populate a mix of recorded counter values and unknowns.
 //! Add --steps to compare the same read-only activity in active and saved conversations.
 //! Add --exchanges with --team to inspect several native records on a single route.
-//! Add --review-loop with --team to show typed review phases in the collaboration views.
 //! Add --fleet with --team to exercise the overview and shared references.
 //! Add --suggestions to return a canned native sample without a model call.
 
@@ -529,7 +528,6 @@ impl Workspace {
 				chat("tides", "Reading a tide chart", time - 420_000_000, false),
 				chat("lisbon", "Lisbon walking route", time - 60_000_000, true),
 			],
-			dependencies: vec![],
 			pending_events: vec![],
 		}
 	}
@@ -733,20 +731,11 @@ impl Workspace {
 	}
 
 	fn add_team(&mut self) {
-		let mut viewpoint = exchange(
+		let viewpoint = exchange(
 			"approach",
 			"Check the approach on foot.",
 			"The lane climbs steeply. I am checking the ramp.",
 		);
-		if std::env::args().any(|a| a == "--review-loop") {
-			use decodex_protocol::AgentReviewActivity::{Prepare, Reviewer};
-			self.threads
-				.get_mut("lisbon")
-				.expect("sample live chat")
-				.push(steps::review("turn-live", Prepare));
-			viewpoint
-				.insert(1, steps::review("approach", Reviewer { role: "accessibility".into() }));
-		}
 		self.threads.insert("viewpoint".into(), viewpoint);
 		let s = &mut self.snapshot;
 		let project = &mut s.projects[0];
@@ -800,10 +789,6 @@ impl Workspace {
 		}
 		s.agent_slots
 			.insert("native:lisbon:viewpoint-thread".into(), (s.work_items.len() + 1) as u32);
-		s.dependencies.push(decodex_protocol::AgentDependencyDto {
-			work_item_id: "proof".into(),
-			depends_on_id: "examples".into(),
-		});
 		assert!(s.is_valid());
 	}
 

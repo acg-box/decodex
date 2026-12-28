@@ -77,7 +77,7 @@ mod tests {
 		store.acknowledge_agent_dispatch(target.id.clone(), "target-turn".into()).await.unwrap();
 
 		let decodex_database::AgentStoreSnapshot::Complete { assignment_previews, .. } =
-			store.read_agent_snapshot(100, 100, 100).await.unwrap()
+			store.read_agent_snapshot(100, 100).await.unwrap()
 		else {
 			panic!("snapshot")
 		};
@@ -213,6 +213,11 @@ mod tests {
 		coordinator: &crate::AgentCoordinator,
 		agent: &decodex_database::AgentWorkItem,
 	) {
+		let params = coordinator.resume_observer_params("conversation-1", false).await.unwrap();
+
+		assert!(params.get("developerInstructions").is_none());
+		assert!(params["config"].get("mcp_servers.decodex").is_none());
+
 		assert_eq!(
 			coordinator.list_work(agent).await.unwrap()["managedConversations"][0]["threadId"],
 			"conversation-1"

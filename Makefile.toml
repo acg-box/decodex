@@ -245,6 +245,7 @@ args = [
 	"tests/scripts/test_desktop_benchmark.py",
 	"tests/scripts/test_gate_contract.py",
 	"tests/scripts/test_install_decodex_app.py",
+	"tests/scripts/test_stage_layerfs.py",
 	"tests/scripts/test_vstyle_audit.py",
 ]
 command = "python3"

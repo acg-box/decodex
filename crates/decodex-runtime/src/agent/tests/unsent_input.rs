@@ -151,11 +151,7 @@ async fn only_local_refusals_without_prior_effects_release_input_after_restart()
 			.find(|e| e.event_kind == "user_message")
 			.unwrap();
 
-		agent
-			.store
-			.begin_agent_dispatch_with_input("agent".into(), vec![event.id], None)
-			.await
-			.unwrap();
+		agent.store.begin_agent_dispatch_with_events("agent".into(), vec![event.id]).await.unwrap();
 
 		while sent.try_recv().is_ok() {}
 
@@ -222,11 +218,7 @@ async fn local_question_refusal_releases_only_the_exact_pending_answer() {
 		.await
 		.unwrap();
 
-	agent
-		.store
-		.begin_agent_dispatch_with_input("agent".into(), vec![event.id], None)
-		.await
-		.unwrap();
+	agent.store.begin_agent_dispatch_with_events("agent".into(), vec![event.id]).await.unwrap();
 
 	assert!(
 		agent

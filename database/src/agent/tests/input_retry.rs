@@ -125,7 +125,7 @@ async fn input_retry_refuses_pending_claimed_and_running_inputs() {
 		let event = store.list_pending_agent_events(100).await.unwrap()[0].id;
 
 		if claimed {
-			store.begin_agent_dispatch_with_input("agent".into(), vec![event], None).await.unwrap();
+			store.begin_agent_dispatch_with_events("agent".into(), vec![event]).await.unwrap();
 		}
 
 		assert!(

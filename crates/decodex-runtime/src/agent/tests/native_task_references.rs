@@ -197,11 +197,11 @@ async fn native_task_reference_round_trip() {
 
 		drain_work(&mut agent,&mut events,"root").await;
 
-		agent.create_manager("root","child","CHILD_READY").await.unwrap();
+		agent.seed_manager("root","child","CHILD_READY").await.unwrap();
 
 		drain_work(&mut agent,&mut events,"child").await;
 
-		let target = agent.create_worker("child","target","TARGET_EVIDENCE_REQUEST").await.unwrap();
+		let target = agent.seed_task("child","target","TARGET_EVIDENCE_REQUEST").await.unwrap();
 
 		drain_work(&mut agent,&mut events,"target").await;
 

@@ -1730,7 +1730,7 @@ impl AgentHost {
 					},
 					request = requests.recv() => {
 						let Some(request) = request else {break;};
-						let defer_dispatch = matches!(&request.action,AgentActionDto::ManageWork{command:WorkCommand::KeepResponse{..}|WorkCommand::Complete{..}|WorkCommand::CheckInput{..},..}|AgentActionDto::RestoreChatFolder{..}|AgentActionDto::RegisterNativeThread{..}|AgentActionDto::SetThreadPinned{..}|AgentActionDto::ArchiveNativeThread{..}|AgentActionDto::DeleteNativeThread{..}|AgentActionDto::PreparePromptEdit{..}|AgentActionDto::ConfirmPromptEdit{..}|AgentActionDto::CloseSideChat{..}|AgentActionDto::OpenSideChat{..}|AgentActionDto::ForkPromptEdit{..}|AgentActionDto::RecoverPromptFork{..}|AgentActionDto::RecoverPromptEdit{..}|AgentActionDto::AcknowledgePromptEditDraft{..}|AgentActionDto::UploadPromptInput{..}|AgentActionDto::CompletePromptInputUpload{..}|AgentActionDto::DeleteProject{..}|AgentActionDto::GenerateSample{..}|AgentActionDto::CancelSample{..});
+						let defer_dispatch = matches!(&request.action,AgentActionDto::ManageWork{command:WorkCommand::Complete{..}|WorkCommand::CheckInput{..},..}|AgentActionDto::RestoreChatFolder{..}|AgentActionDto::RegisterNativeThread{..}|AgentActionDto::SetThreadPinned{..}|AgentActionDto::ArchiveNativeThread{..}|AgentActionDto::DeleteNativeThread{..}|AgentActionDto::PreparePromptEdit{..}|AgentActionDto::ConfirmPromptEdit{..}|AgentActionDto::CloseSideChat{..}|AgentActionDto::OpenSideChat{..}|AgentActionDto::ForkPromptEdit{..}|AgentActionDto::RecoverPromptFork{..}|AgentActionDto::RecoverPromptEdit{..}|AgentActionDto::AcknowledgePromptEditDraft{..}|AgentActionDto::UploadPromptInput{..}|AgentActionDto::CompletePromptInputUpload{..}|AgentActionDto::DeleteProject{..}|AgentActionDto::GenerateSample{..}|AgentActionDto::CancelSample{..});
 
 						if !defer_dispatch && !matches!(&request.action, AgentActionDto::SendPromptInput { .. }) { self.rotate_blocked_account(&mut active).await; }
 
@@ -2507,7 +2507,7 @@ impl AgentHost {
 				}
 				if matches!(
 					command,
-					WorkCommand::KeepResponse { .. }
+					WorkCommand::AddMaterial { .. }
 						| WorkCommand::CheckInput { .. }
 						| WorkCommand::RecordResult { .. }
 						| WorkCommand::BindSubagent { .. }
@@ -2515,6 +2515,16 @@ impl AgentHost {
 				) {
 					let (_, coordinator, _) = active.as_mut().ok_or("Agent is not connected")?;
 
+					if coordinator
+						.save_managed_file(agent_id.as_str(), &key, &command, true)
+						.await
+						.map_err(|_| {
+							AgentHostError::Rejected(
+								"Could not save the file. Check its location, version and LayerFS.",
+							)
+						})? {
+						return Ok(agent_id.as_str().into());
+					}
 					coordinator.verify_work_command(agent_id.as_str(), &command).await.map_err(
 						|_| {
 							AgentHostError::Rejected(
@@ -3572,7 +3582,6 @@ fn diagnostic(error: &AgentError) -> String {
 	match error {
         AgentError::ThreadArchived => "This conversation is archived. Unarchive it to continue. Your saved messages remain queued.".into(),
 		AgentError::Store(_) => "Agent delivery could not access its saved state.".into(),
-		AgentError::DependenciesPending(_) => "Agent is waiting for prerequisite work.".into(),
 		_ => error.to_string(),
 	}
 }

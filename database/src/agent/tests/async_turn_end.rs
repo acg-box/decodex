@@ -5,7 +5,7 @@ use crate::{
 
 async fn head(store: &SqliteStore) -> Option<(String, bool)> {
 	let crate::AgentStoreSnapshot::Complete { mut pending_questions, .. } =
-		store.read_agent_snapshot(20, 20, 100).await.unwrap()
+		store.read_agent_snapshot(20, 100).await.unwrap()
 	else {
 		panic!("small test snapshot")
 	};

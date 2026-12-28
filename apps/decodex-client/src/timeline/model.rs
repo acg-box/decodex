@@ -206,7 +206,6 @@ impl Item {
 		let activity = self.activity.as_ref()?;
 		(self.kind == Kind::Tool
 			&& self.attachments.is_empty()
-			&& activity.review.is_none()
 			&& matches!(activity.status.as_str(), "completed" | "exited")
 			&& matches!(
 				activity.kind.as_str(),

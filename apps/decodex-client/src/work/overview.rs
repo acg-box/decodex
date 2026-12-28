@@ -256,7 +256,7 @@ pub(crate) struct NoticeLabel {
 }
 
 // Titles and questions stay out of ordinary chat snapshots. Reuse an open overview or read
-// the authorized first page once when the user actually opens the bell.
+// the authorized first page when the bell or an outstanding task question is visible.
 pub(crate) fn notification_labels(
 	client: Client,
 	visible: Memo<bool>,

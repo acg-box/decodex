@@ -19,6 +19,11 @@ test -d "$app_path"
 test -x "$contents/MacOS/decodex-client"
 test -x "$contents/Helpers/decodex"
 test -x "$contents/Helpers/decodex-pro-bridge"
+for helper in layerfs layerfs-daemon; do
+  test -x "$contents/Helpers/layerfs/$helper"
+  test "$(lipo -archs "$contents/Helpers/layerfs/$helper")" = "$(lipo -archs "$contents/Helpers/decodex")"
+done
+test -s "$contents/Resources/ThirdPartyNotices/layerfs-LICENSE.txt"
 test ! -e "$contents/Helpers/decodexd"
 test -x "$contents/Frameworks/libDecodexMenuBar.dylib"
 otool -D "$contents/Frameworks/libDecodexMenuBar.dylib" | grep -Fx "@rpath/libDecodexMenuBar.dylib" >/dev/null
@@ -74,6 +79,8 @@ printf '%s\n' "$app_signing" | grep '^Authority=' >/dev/null
 for nested_code in \
   "$contents/Helpers/decodex" \
   "$contents/Helpers/decodex-pro-bridge" \
+  "$contents/Helpers/layerfs/layerfs" \
+  "$contents/Helpers/layerfs/layerfs-daemon" \
   "$contents/Frameworks/libDecodexMenuBar.dylib"
 do
   nested_team="$(codesign -dvvv "$nested_code" 2>&1 | sed -n 's/^TeamIdentifier=//p')"

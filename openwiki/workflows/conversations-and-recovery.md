@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T10:03:42.430Z
+    at: 2026-12-28T11:44:16.030Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -99,8 +99,6 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/tests.rs
   - id: openwiki-source-471604eaa6ea219a765af16a
     resource: repo://apps/decodex-client/src/work.rs
-  - id: openwiki-source-4901f461c0c4082c91c7cb5b
-    resource: repo://apps/decodex-client/src/work/keep.rs
   - id: openwiki-source-9ae6e89df547eb5a4aad9f27
     resource: repo://apps/decodex-client/src/work/list.rs
   - id: openwiki-source-86484951f673922b6bf72d8a
@@ -115,6 +113,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/paint.rs
   - id: openwiki-source-49b48f654b16080350348cbe
     resource: repo://apps/decodex-client/src/work/reply.rs
+  - id: openwiki-source-2887e5d94a58be35ae914b0b
+    resource: repo://apps/decodex-client/src/work/saved.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-b1948e1beb6e361503aa2db1
@@ -211,8 +211,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/observations.rs
   - id: openwiki-source-2a0e86d8a9789b05a13deccc
     resource: repo://crates/decodex-runtime/src/agent/prompt_edit.rs
-  - id: openwiki-source-fc1953f5b3c611122b91ca17
-    resource: repo://crates/decodex-runtime/src/agent/skill_usage.md
   - id: openwiki-source-631e27120327368f732ba4b7
     resource: repo://crates/decodex-runtime/src/agent/task_history.rs
   - id: openwiki-source-e464ca0bbad9eaab6ec7a754
@@ -269,7 +267,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-28T09:16:17.888Z" }
+generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
 ---
 
 # Conversation input, history and recovery
@@ -296,7 +294,7 @@ Work Results and command receipts are separate from the conversation's latest re
 
 In the expanded sidebar, look below the conversation title for the current assignment. In Command-K, search by title, assignment or project. Matches of different types appear in separate groups. A link to an archived conversation previews only the matching ID. **Open read-only** keeps the chat archived. **Unarchive and open** restores it before opening it. If the linked chat is unavailable, other chats stay closed. Combine a status with a topic to narrow the list. A match that depends on status includes it in the preview. Open the **Agents** Dock (Command-J) to inspect a participant. Press Command-B to open **Overview**. Select a waiting task to check its prerequisites and latest available reply.
 
-To ask about part of a reply, select the words and choose **Quote**. The selected passage goes into the current draft and you can type the follow-up below it. No message is sent yet. For a complete answer, select its question in **Chat outline** and use **Quote reply** when available. To start a separate conversation, use [Ask in side chat](#ask-about-a-passage-in-a-side-chat).
+To ask about part of a reply, select the words and choose **Quote**. The selected passage goes into the current draft and you can type the follow-up below it. No message is sent yet. For a complete answer, select its question in **Chat outline** and use **Quote reply** when available. To come back later, [save the reply](work-review-and-reuse.md#keep-a-response). To start a separate conversation, use [Ask in side chat](#ask-about-a-passage-in-a-side-chat).
 
 For local assignments, Decodex uses the latest confirmed delivery to the current conversation. It skips unconfirmed sends. A later ordinary user prompt clears the earlier assignment from the preview. Peer requests require a matching delivery and current instruction. Native Subagents can show their first native input. A Codex thread preview can therefore differ from the most recent local task.
 
@@ -501,7 +499,7 @@ Expanded tool and file details read the exact native history item through the cu
 
 For a generated image, open the activity details to see the path that the execution environment reported. That path can be on another machine. Decodex uses the image data from the call for the preview. **Image available in chat only** means Codex returned the image without a saved file reference.
 
-For a managed task, ask the Agent to keep a generated image in your project. Specify its destination and whether an existing file can be replaced. Check the reported path in the result.
+Codex owns image delivery. To keep a generated image in a project, ask for that file directly. Specify its destination and whether an existing file can be replaced. Check the reported path in the result.
 
 For a file move, approval and activity details show **Move destination** once. If Codex also puts the same destination at the end of the diff, Decodex omits that final line from the detail view. It keeps the full diff when the destinations differ or the item has no separate destination. The original history item stays unchanged.
 
@@ -527,7 +525,7 @@ Each automatic title and task recap uses a fresh [temporary Codex thread](../../
 
 Recaps use read-only access, even when the source conversation is closed. Titles preserve a named custom permission profile and use read-only access for built-in profiles. Before sending excerpts, Decodex checks the permissions and temporary status and requires `isolatedDynamicTools: true` in the native response. If Codex rejects the request or cannot confirm isolation, Decodex keeps the existing title or reports that it could not generate the recap. It does not retry with less restrictive settings.
 
-Asynchronous questions keep explicit answers and Skip. Structured replies use an array with the exact ID of each question. A message can contain several questions. If the question ID exceeds 512 bytes, Decodex quotes the question above the answer in plain text. The separate nonblocking timeout policy can produce an empty answer after its grace period and countdown.
+Answer a native question in the composer. Hover over an option to see **Send**. Selecting it sends that answer immediately. You can also type your own answer or choose **Skip**. Your regular draft and its controls return when the question closes. A separate pending task can then show its own question with **Answer**. Structured replies use an array with the exact ID of each question. A message can contain several questions. If the question ID exceeds 512 bytes, Decodex quotes the question above the answer in plain text. The separate nonblocking timeout policy can produce an empty answer after its grace period and countdown.
 
 Only your answer can mention a skill or plugin. If the question asks “Use `$prompt`?” and you answer “No”, the quoted name does not select that skill. You can still request another skill by name in your answer.
 

@@ -32,7 +32,7 @@ const DELIVERIES: &str = r#"WITH RECURSIVE owners AS (
  AND NOT EXISTS(SELECT 1 FROM agent_async_skips s WHERE s.work_id=q.work_id AND s.thread_id=q.thread_id AND s.question_id=q.question_id)
 ), events AS (
  SELECT o.owner,e.* FROM owned o JOIN agent_inbox_events e ON e.work_item_id=o.id
- WHERE e.event_kind IN ('user_message','work_instruction','plan_updated','agent_turn_completed','worker_turn_completed','goal_resolved',
+ WHERE e.event_kind IN ('user_message','work_instruction','plan_updated','agent_turn_completed','worker_turn_completed',
  'user_input_pending','permission_pending','server_request_pending','thread_in_use_needs_attention','user_decision_resolved','async_question_answer','voice_user','voice_assistant')
 ), deliveries AS (
  SELECT w.record_id,
@@ -58,10 +58,9 @@ const DELIVERIES: &str = r#"WITH RECURSIVE owners AS (
   AND e.id>=coalesce((SELECT max(input.id) FROM events input WHERE input.work_item_id=w.id AND input.event_kind IN ('user_message','work_instruction')),0)
   ORDER BY e.id DESC LIMIT 1) AS milestone,
  (SELECT q.question_json FROM questions q WHERE q.owner=w.id ORDER BY q.created_at_micros LIMIT 1) AS decision,
- (SELECT json_extract(e.payload,'$.summary') FROM events e WHERE e.work_item_id=w.id AND e.event_kind='goal_resolved' ORDER BY e.id DESC LIMIT 1) AS resolution,
  (SELECT json_group_array(json_object('id',recent.id,'kind',recent.event_kind,'payload',json(recent.payload),'at',recent.created_at_micros))
   FROM (SELECT e.id,e.event_kind,e.payload,e.created_at_micros FROM events e
-   WHERE e.owner=w.id AND (e.event_kind IN ('plan_updated','async_question_answer','goal_resolved','agent_turn_completed','worker_turn_completed')
+   WHERE e.owner=w.id AND (e.event_kind IN ('plan_updated','async_question_answer','agent_turn_completed','worker_turn_completed')
     OR (e.event_kind='user_message' AND json_extract(e.payload,'$.asyncQuestionReply')=1))
    AND NOT(e.event_kind IN ('agent_turn_completed','worker_turn_completed') AND EXISTS(
     SELECT 1 FROM agent_async_questions q WHERE q.work_id=e.work_item_id AND q.turn_id=json_extract(e.payload,'$.terminal.turn.id')
@@ -93,7 +92,6 @@ pub struct DeliveryRecord {
 	pub payload: Option<String>,
 	pub milestone: Option<String>,
 	pub decision: Option<String>,
-	pub resolution: Option<String>,
 	pub updates: String,
 }
 
@@ -150,7 +148,6 @@ impl SqliteStore {
 						payload: r.get("payload")?,
 						milestone: r.get("milestone")?,
 						decision: r.get("decision")?,
-						resolution: r.get("resolution")?,
 						updates: r.get("updates")?,
 					})
 				})

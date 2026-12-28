@@ -329,7 +329,7 @@ async fn start_wake_root(agent: &mut AgentCoordinator) -> (String, String) {
 
 	prepare_work(agent).await;
 
-	agent.start_reserved_agent("agent", "ROOT_SPAWN").await.expect("start root");
+	agent.send_fixture_input("agent", "ROOT_SPAWN").await.expect("start root");
 
 	let initial = agent.store.get_agent_work_item("agent".into()).await.expect("root work");
 	let root = initial.codex_thread_id.expect("root thread");

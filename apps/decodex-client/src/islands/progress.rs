@@ -71,15 +71,7 @@ pub(crate) fn task_state(
 	if item.status == Status::Resolved || item.kind != Kind::Task {
 		return None;
 	}
-	let blocked = snapshot.dependencies.iter().any(|edge| {
-		edge.work_item_id == item.id
-			&& snapshot.work_items.iter().any(|w| {
-				w.id == edge.depends_on_id
-					&& (w.status != Status::Resolved || w.dispatch_state != Dispatch::Idle)
-			})
-	});
 	let status = match item.status {
-		_ if blocked => "Waiting on work",
 		_ if has_update => "Update pending",
 		Status::FollowUp => "Follow-up pending",
 		Status::Wait if item.next_check_at_micros.is_some() => "Scheduled check",

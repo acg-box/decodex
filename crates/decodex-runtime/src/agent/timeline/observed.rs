@@ -59,7 +59,10 @@ fn project<'a>(
 	let mut observed = BTreeMap::new();
 
 	for row in rows {
-		let Ok(activity) = serde_json::from_str::<AgentActivityDto>(row) else { continue };
+		let Some(activity) = serde_json::from_str(row).ok().and_then(crate::agent::stored_activity)
+		else {
+			continue;
+		};
 
 		if matches!(activity.kind.as_str(), "reasoning" | "plan")
 			|| native.contains(&(activity.turn_id.as_str(), activity.item_id.as_str()))

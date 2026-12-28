@@ -95,7 +95,7 @@ use decodex_protocol::{
 	AccountUnsettledOperationDto, AccountsResult, AgentActivityDetailCursor,
 	AgentAppExposureResult, AgentAppUiCallReview, AgentAppUiReceiptResult, AgentAppUiResult,
 	AgentArchiveResult, AgentAsyncQuestionDto, AgentAutomationHistoryResult,
-	AgentCapabilitiesResult, AgentContextSettingsResult, AgentDependencyDto, AgentDispatchStateDto,
+	AgentCapabilitiesResult, AgentContextSettingsResult, AgentDispatchStateDto,
 	AgentGuardianDetailResult, AgentHookSettingsState, AgentInputReceiptsResult, AgentInstallState,
 	AgentIntegrationsResult, AgentLiveMessageKind, AgentLiveReviewerState, AgentMediaRequest,
 	AgentMediaResult, AgentMemoryResult, AgentMisalignmentDto, AgentModelSelectionState,
@@ -120,14 +120,14 @@ use decodex_protocol::{
 	HistoryItemKindDto, HistoryItemStatusDto, HistoryPayloadDto, HistoryQueryError,
 	HistorySideEffectState, HistoryText, HistoryTurnRole, IdempotencyKey,
 	InitialModelCatalogRequest, InitialModelCatalogResult, ItemContextResult,
-	MAX_AGENT_DEPENDENCIES, MAX_AGENT_PENDING_EVENTS, MAX_AGENT_SNAPSHOT_BYTES,
-	MAX_AGENT_WORK_ITEMS, MAX_HISTORY_INLINE_BYTES, MAX_HISTORY_PAGE_SIZE, McpLoginPhase,
-	McpLoginRequest, McpLoginStatus, ModelCatalogPurpose, NativeAgentsResult,
-	PrivateReviewDetailsResult, ProjectDto, PromptEditPhase, PromptEditStatus, PromptForkResult,
-	PromptInputSendStatus, PromptInputUploadStatus, ProviderThreadId, QueryEnvelope, QueryPayload,
-	QueryResultPayload, ResetCardDescriptorDto, ResetCardError, ResetCardInventoryResult,
-	ResetCardObservationDto, ResetCardOperationResult, ResetCardOperationView, ResetCardOutcome,
-	ResourceOwnersResult, ResultPayload, Sha256Digest, SnapshotItem, WireText, WorkDetailResult,
+	MAX_AGENT_PENDING_EVENTS, MAX_AGENT_SNAPSHOT_BYTES, MAX_AGENT_WORK_ITEMS,
+	MAX_HISTORY_INLINE_BYTES, MAX_HISTORY_PAGE_SIZE, McpLoginPhase, McpLoginRequest,
+	McpLoginStatus, ModelCatalogPurpose, NativeAgentsResult, PrivateReviewDetailsResult,
+	ProjectDto, PromptEditPhase, PromptEditStatus, PromptForkResult, PromptInputSendStatus,
+	PromptInputUploadStatus, ProviderThreadId, QueryEnvelope, QueryPayload, QueryResultPayload,
+	ResetCardDescriptorDto, ResetCardError, ResetCardInventoryResult, ResetCardObservationDto,
+	ResetCardOperationResult, ResetCardOperationView, ResetCardOutcome, ResourceOwnersResult,
+	ResultPayload, Sha256Digest, SnapshotItem, WireText, WorkDetailResult,
 };
 
 const ACCOUNT_COMMAND_RECEIPT_SCHEMA: &str = "decodex/account-command-result/1";
@@ -5207,7 +5207,7 @@ fn agent_history_entry(
 		weather: Vec::new(),
 		receipt: agent_history_receipt(event),
 		activity: if event.event_kind.starts_with("activity_") {
-			serde_json::from_value(value.clone()).ok()
+			agent::stored_activity(value.clone())
 		} else {
 			None
 		},
@@ -6144,15 +6144,13 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 	let ProductStore::Available(store) = store else {
 		return decodex_protocol::AgentSnapshotResult::Unavailable;
 	};
-	let Ok(records) = store
-		.read_agent_snapshot(MAX_AGENT_WORK_ITEMS, MAX_AGENT_DEPENDENCIES, MAX_AGENT_PENDING_EVENTS)
-		.await
+	let Ok(records) =
+		store.read_agent_snapshot(MAX_AGENT_WORK_ITEMS, MAX_AGENT_PENDING_EVENTS).await
 	else {
 		return decodex_protocol::AgentSnapshotResult::Unavailable;
 	};
 	let (
 		work_items,
-		dependencies,
 		pending_events,
 		managers,
 		projects,
@@ -6162,16 +6160,14 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 		temporary_side_chats,
 		pending_questions,
 	) = match records {
-		AgentStoreSnapshot::CapacityExceeded { work_items, dependencies, pending_events } => {
+		AgentStoreSnapshot::CapacityExceeded { work_items, pending_events } => {
 			return decodex_protocol::AgentSnapshotResult::CapacityExceeded {
 				work_items,
-				dependencies,
 				pending_events,
 			};
 		},
 		AgentStoreSnapshot::Complete {
 			work_items,
-			dependencies,
 			pending_events,
 			managers,
 			projects,
@@ -6182,7 +6178,6 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 			pending_questions,
 		} => (
 			work_items,
-			dependencies,
 			pending_events,
 			managers,
 			projects,
@@ -6193,7 +6188,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 			pending_questions,
 		),
 	};
-	let counts = (work_items.len() as u64, dependencies.len() as u64, pending_events.len() as u64);
+	let counts = (work_items.len() as u64, pending_events.len() as u64);
 	let Some(context_references) = query_agent_context_references(store).await else {
 		return decodex_protocol::AgentSnapshotResult::Unavailable;
 	};
@@ -6227,13 +6222,6 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 			.into_iter()
 			.map(|item| snapshot_work_item(item, &managers))
 			.collect(),
-		dependencies: dependencies
-			.into_iter()
-			.map(|edge| AgentDependencyDto {
-				work_item_id: edge.work_item_id,
-				depends_on_id: edge.depends_on_id,
-			})
-			.collect(),
 		pending_events: pending_events.into_iter().map(snapshot_pending_event).collect(),
 	};
 
@@ -6242,8 +6230,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 	if serde_json::to_vec(&snapshot).is_ok_and(|bytes| bytes.len() > MAX_AGENT_SNAPSHOT_BYTES) {
 		return decodex_protocol::AgentSnapshotResult::CapacityExceeded {
 			work_items: counts.0,
-			dependencies: counts.1,
-			pending_events: counts.2,
+			pending_events: counts.1,
 		};
 	}
 
@@ -7329,14 +7316,19 @@ mod tests {
 
 		store.create_agent_manager(worker).await.unwrap();
 		store.bind_agent_thread("reviewer".into(), "thread".into()).await.unwrap();
-		store
-			.begin_agent_dispatch_with_input(
-				"reviewer".into(),
-				vec![],
-				Some("Check the invoice".into()),
-			)
+
+		let event = store
+			.enqueue_agent_event(decodex_database::EnqueueAgentEvent {
+				source_event_id: "instruction".into(),
+				work_item_id: "reviewer".into(),
+				event_kind: "work_instruction".into(),
+				payload: r#"{"source":"agent","threadId":"thread","text":"Check the invoice"}"#
+					.into(),
+			})
 			.await
 			.unwrap();
+
+		store.begin_agent_dispatch_with_events("reviewer".into(), vec![event.id]).await.unwrap();
 		store.acknowledge_agent_dispatch("reviewer".into(), "turn".into()).await.unwrap();
 
 		let decodex_protocol::AgentSnapshotResult::Available(mut snapshot) =
@@ -7933,7 +7925,6 @@ mod tests {
 		let activity = decodex_protocol::AgentActivityDto {
 			action: None,
 			retained_output_lines: None,
-			review: None,
 			turn_id: "turn".into(),
 			item_id: "item".into(),
 			kind: "contextCompaction".into(),

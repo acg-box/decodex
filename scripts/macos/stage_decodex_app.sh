@@ -69,6 +69,8 @@ cp "$ROOT/apps/decodex-client/packaging/Info.plist" "$CONTENTS/Info.plist"
 cp "$BUILD_ROOT/release/decodex-client" "$MACOS/decodex-client"
 cp "$BUILD_ROOT/release/decodex" "$HELPERS/decodex"
 cp "$BUILD_ROOT/release/decodex-pro-bridge" "$HELPERS/decodex-pro-bridge"
+SERVICE_ARCH=$(lipo -archs "$HELPERS/decodex")
+python3 "$ROOT/scripts/macos/stage_layerfs.py" "$SERVICE_ARCH" "$BUILD_ROOT/layerfs" "$CONTENTS"
 cp "$SWIFT_BIN/libDecodexNative.dylib" "$FRAMEWORKS/$NATIVE_LIBRARY"
 install_name_tool -id "@rpath/$NATIVE_LIBRARY" "$FRAMEWORKS/$NATIVE_LIBRARY"
 SPARKLE_FRAMEWORK=$(find "$NATIVE_PACKAGE/.build/artifacts" -type d -path '*/macos-arm64_x86_64/Sparkle.framework' -print -quit)
@@ -116,6 +118,11 @@ codesign --force --options runtime --timestamp=none --sign "$SIGN_IDENTITY" \
 	--identifier box.acg.decodex.cli "$HELPERS/decodex"
 codesign --force --options runtime --timestamp=none --sign "$SIGN_IDENTITY" \
 	--identifier box.acg.decodex.research "$HELPERS/decodex-pro-bridge"
+for helper in layerfs layerfs-daemon; do
+	lipo "$HELPERS/layerfs/$helper" -verify_arch "$SERVICE_ARCH"
+	codesign --force --options runtime --timestamp=none --sign "$SIGN_IDENTITY" \
+		--identifier "box.acg.decodex.$helper" "$HELPERS/layerfs/$helper"
+done
 codesign --force --options runtime --timestamp=none --sign "$SIGN_IDENTITY" \
 	--identifier box.acg.decodex.native "$FRAMEWORKS/$NATIVE_LIBRARY"
 python3 "$ROOT/scripts/macos/verify_decodex_bundle_contracts.py" \
@@ -129,6 +136,8 @@ codesign --force --options runtime --timestamp=none --sign "$SIGN_IDENTITY" \
 for signed_path in \
 	"$HELPERS/decodex" \
 	"$HELPERS/decodex-pro-bridge" \
+	"$HELPERS/layerfs/layerfs" \
+	"$HELPERS/layerfs/layerfs-daemon" \
 	"$FRAMEWORKS/$NATIVE_LIBRARY"
 do
 	codesign --verify --strict --verbose=2 "$signed_path"

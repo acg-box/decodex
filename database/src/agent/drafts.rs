@@ -9,7 +9,6 @@ const CONTENT: &str = "SELECT EXISTS(
  'native_task_models','native_task_permissions','native_task_plugins','native_warning','conversation_title',
  'configuration_needs_attention','thread_delete_requested','voice_overview','voice_turn')
  UNION ALL SELECT 1 FROM agent_work_items WHERE parent_goal_id=?1
- UNION ALL SELECT 1 FROM agent_dependencies WHERE work_item_id=?1 OR depends_on_id=?1
  UNION ALL SELECT 1 FROM agent_thread_revisions WHERE work_id=?1
  UNION ALL SELECT 1 FROM agent_prompt_inputs WHERE work_item_id=?1
  UNION ALL SELECT 1 FROM agent_prompt_input_chunks WHERE work_item_id=?1

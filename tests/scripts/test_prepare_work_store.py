@@ -20,8 +20,8 @@ spec.loader.exec_module(tool)
 
 def fixture(db: sqlite3.Connection) -> None:
     db.executescript(tool.SCHEMA.read_text())
-    db.execute(tool.RETIRED_TABLE)
-    db.execute("PRAGMA user_version=64")
+    db.executescript(tool.RETIRED_SCHEMA)
+    db.execute("PRAGMA user_version=65")
     db.execute("PRAGMA application_id=0x44435831")
     db.execute("PRAGMA foreign_keys=ON")
     for number in (1, 2):
@@ -48,15 +48,25 @@ def fixture(db: sqlite3.Connection) -> None:
         "UPDATE account_routing_control SET mode='fixed',fixed_account_id=?,revision=3",
         ("2" * 36,),
     )
-    for agent, version in [("chat", None), ("assistant", 4), ("project", 5)]:
+    db.execute("UPDATE desktop_settings SET auto_activate_quota=0,revision=8")
+    for agent in ("chat", "assistant", "project"):
         db.execute(
             "INSERT INTO agent_work_items(id,kind,title,instructions,codex_thread_id,status,"
             "created_at_micros,updated_at_micros) VALUES(?,'goal','Gallery','Review',?,'open',1,1)",
             (agent, f"thread-{agent}"),
         )
         db.execute("INSERT INTO agents VALUES(?,?)", (agent, agent == "assistant"))
-        if version:
-            db.execute("INSERT INTO agent_tool_versions VALUES(?,?)", (agent, version))
+    db.execute("INSERT INTO projects VALUES('gallery','Gallery','/gallery',NULL,'project')")
+    db.execute("INSERT INTO project_agents VALUES('project','gallery')")
+    db.execute("INSERT INTO agent_managed_conversations VALUES('chat','assistant')")
+    db.execute(
+        "INSERT INTO work_commands VALUES('assignment','assistant',?)",
+        ('{"operation":"assign","work":{"id":"visit"}}',),
+    )
+    db.execute(
+        "INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros) "
+        "VALUES('request','chat','user','Review the exhibition',1)"
+    )
     db.commit()
 
 
@@ -70,20 +80,30 @@ class WorkStoreTests(unittest.TestCase):
         with closing(sqlite3.connect(self.before)) as db:
             fixture(db)
 
-    def test_only_the_retired_tool_versions_are_removed(self):
+    def test_removes_only_the_retired_schema_objects(self):
         original = self.before.read_bytes()
         tool.prepare(self.before, self.after)
         self.assertEqual(original, self.before.read_bytes())
         self.assertEqual(stat.S_IMODE(self.after.stat().st_mode), 0o600)
         with closing(tool.read_only(self.after)) as db, closing(tool.read_only(self.before)) as source:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (65,))
-            self.assertEqual(source.execute("PRAGMA user_version").fetchone(), (64,))
-            self.assertEqual(db.execute("SELECT count(*) FROM work_decisions").fetchone(), (0,))
-            self.assertEqual(db.execute("SELECT count(*) FROM work_overview_grants").fetchone(), (0,))
-            self.assertEqual(source.execute("SELECT COUNT(*) FROM agent_tool_versions").fetchone(), (2,))
-            self.assertIsNone(db.execute("SELECT name FROM sqlite_schema WHERE name='agent_tool_versions'").fetchone())
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (66,))
+            self.assertEqual(source.execute("PRAGMA user_version").fetchone(), (65,))
+            removed = {name for _, name, _ in tool.inventory(source).keys() - tool.inventory(db).keys()}
+            self.assertEqual(
+                removed,
+                {"agent_dependencies", "agent_dependency_acyclic", "agent_dependency_immutable", "work_saved_reply"},
+            )
             self.assertEqual(db.execute("SELECT COUNT(*) FROM agents").fetchone(), (3,))
             self.assertEqual(db.execute("SELECT COUNT(*) FROM accounts").fetchone(), (2,))
+            self.assertEqual(db.execute("SELECT * FROM desktop_settings").fetchone(), (1, 0, 8))
+            self.assertEqual(db.execute("SELECT * FROM project_agents").fetchone(), ("project", "gallery"))
+            self.assertEqual(
+                db.execute("SELECT * FROM agent_managed_conversations").fetchone(), ("chat", "assistant")
+            )
+            self.assertEqual(db.execute("SELECT id FROM work_commands").fetchall(), [("assignment",)])
+            self.assertEqual(
+                db.execute("SELECT payload FROM agent_inbox_events").fetchone(), ("Review the exhibition",)
+            )
             tool.same_rows(source, db, tool.inventory(db))
             rows = db.execute(
                 "SELECT c.credential_version,c.schema_version,p.position "
@@ -91,6 +111,31 @@ class WorkStoreTests(unittest.TestCase):
                 "JOIN account_routing_order p ON p.account_id=c.account_id ORDER BY p.position"
             )
             self.assertEqual(rows.fetchall(), [(6, 2, 0), (5, 1, 1)])
+        self.assertEqual(set(self.folder.iterdir()), {self.before, self.after})
+
+    def test_refuses_to_discard_dependency_edges(self):
+        with closing(sqlite3.connect(self.before)) as db:
+            db.execute("INSERT INTO agent_dependencies VALUES('project','chat')")
+            db.commit()
+        with self.assertRaisesRegex(ValueError, "agent dependencies"):
+            tool.prepare(self.before, self.after)
+        self.assertFalse(self.after.exists())
+
+    def test_refuses_to_expose_saved_replies_to_future_turns(self):
+        with closing(sqlite3.connect(self.before)) as db:
+            db.execute(
+                "INSERT INTO work_commands VALUES('saved','assistant',?)",
+                ('{"operation":"keep_response","response":{"id":"ref"}}',),
+            )
+            db.commit()
+        with self.assertRaisesRegex(ValueError, "saved replies"):
+            tool.prepare(self.before, self.after)
+        self.assertFalse(self.after.exists())
+
+    def test_refuses_a_second_cutover(self):
+        tool.prepare(self.before, self.after)
+        with self.assertRaisesRegex(ValueError, "exact Decodex schema 65"):
+            tool.prepare(self.after, self.folder / "second.db")
         self.assertEqual(set(self.folder.iterdir()), {self.before, self.after})
 
     def test_refuses_work_with_unconfirmed_delivery(self):

@@ -151,7 +151,7 @@ async fn installed_board_reply_uses_original_topic_after_restart() {
 
 	let mut agent = AgentCoordinator::new(store, session.client.clone(), config).unwrap();
 
-	agent.continue_worker("author", "Reply on the original topic").await.unwrap();
+	agent.send_fixture_input("author", "Reply on the original topic").await.unwrap();
 
 	finish(&mut session, &mut agent, &root).await;
 
@@ -221,7 +221,7 @@ async fn native_guardian_details_survive_cold_resume_without_raw_subscription() 
 			AgentCoordinator::new(store.clone(), session.client.clone(), config).unwrap();
 
 		agent
-			.continue_worker("sage", "Repeat the authorized harmless check after restart")
+			.send_fixture_input("sage", "Repeat the authorized harmless check after restart")
 			.await
 			.unwrap();
 
@@ -266,13 +266,13 @@ async fn native_project_global_review_and_private_records_cross_retained_bridge(
 
 		while session.client.configured_task_permissions(&root).expect("Project and Work qualification fixture").0.approvals_reviewer!="auto_review" {let event=time::timeout(Duration::from_secs(10),session.events.recv()).await.expect("Project and Work qualification fixture").expect("Project and Work qualification fixture");agent.handle_event(event).await.expect("Project and Work qualification fixture");}
 
-		agent.continue_worker("sage","Exercise Automatic Review").await.expect("Project and Work qualification fixture");finish(&mut session,&mut agent,&root).await;
+		agent.send_fixture_input("sage","Exercise Automatic Review").await.expect("Project and Work qualification fixture");finish(&mut session,&mut agent,&root).await;
 
 		let state=store.guardian_state().await.expect("Project and Work qualification fixture");assert!(!state.details.is_empty(),"production observer must retain private records");assert!(state.details.iter().all(|d|d.parent_thread_id.as_deref()==Some(&root)&&d.reviewer_thread_id!=root&&d.review_id.is_none()));
 		let after=session.client.configured_task_permissions(&root).expect("Project and Work qualification fixture").0;assert_eq!(before.sandbox_policy,after.sandbox_policy);assert_eq!(before.approval_policy,after.approval_policy);
 		let history=session.client.thread_read(serde_json::json!({"threadId":root,"includeTurns":true})).await.expect("Project and Work qualification fixture");assert!(!history.to_string().contains("outcome\\\":\\\"deny"));
 
-		store.set_review_details(3,false).await.expect("Project and Work qualification fixture");let count=state.details.len();agent.continue_worker("sage","Exercise observer opt out").await.expect("Project and Work qualification fixture");finish(&mut session,&mut agent,&root).await;assert_eq!(store.guardian_state().await.expect("Project and Work qualification fixture").details.len(),count);
+		store.set_review_details(3,false).await.expect("Project and Work qualification fixture");let count=state.details.len();agent.send_fixture_input("sage","Exercise observer opt out").await.expect("Project and Work qualification fixture");finish(&mut session,&mut agent,&root).await;assert_eq!(store.guardian_state().await.expect("Project and Work qualification fixture").details.len(),count);
 	}).await.expect("bounded native qualification");
 
 	backend.abort();
@@ -319,7 +319,7 @@ async fn native_mcp_continuation_preserves_history_and_permissions_after_restart
 
 		let history = session.client.thread_read_turn(thread, first_turn).await.unwrap();
 
-		agent.continue_worker("sage", "Continue the same conversation").await.unwrap();
+		agent.send_fixture_input("sage", "Continue the same conversation").await.unwrap();
 
 		finish(&mut session, &mut agent, thread).await;
 		drop(agent);
@@ -344,7 +344,7 @@ async fn native_mcp_continuation_preserves_history_and_permissions_after_restart
 		let mut agent =
 			AgentCoordinator::new(reopened.clone(), session.client.clone(), config).unwrap();
 
-		agent.continue_worker("sage", "Continue after process restart").await.unwrap();
+		agent.send_fixture_input("sage", "Continue after process restart").await.unwrap();
 
 		finish(&mut session, &mut agent, thread).await;
 

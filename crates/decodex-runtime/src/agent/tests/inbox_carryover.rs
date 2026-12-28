@@ -92,7 +92,7 @@ async fn later_wake_carries_unhandled_evidence_without_replaying_worker() {
 	let (mut coordinator, mut sent, _directory) = tests::fixture().await;
 
 	coordinator.start_agent("agent", "Coordinate").await.unwrap();
-	coordinator.create_worker("agent", "worker", "Inspect").await.unwrap();
+	coordinator.seed_task("agent", "worker", "Inspect").await.unwrap();
 
 	tests::complete(&mut coordinator, "agent").await;
 	tests::complete(&mut coordinator, "worker").await;
@@ -162,7 +162,7 @@ async fn user_turn_preserves_plain_text_and_can_inspect_earlier_unhandled_result
 	let (mut coordinator, mut sent, _directory) = tests::fixture().await;
 
 	coordinator.start_agent("agent", "Coordinate").await.unwrap();
-	coordinator.create_worker("agent", "worker", "Inspect").await.unwrap();
+	coordinator.seed_task("agent", "worker", "Inspect").await.unwrap();
 
 	tests::complete(&mut coordinator, "agent").await;
 	tests::complete(&mut coordinator, "worker").await;

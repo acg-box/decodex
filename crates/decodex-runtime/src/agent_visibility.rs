@@ -205,9 +205,6 @@ pub(crate) fn retain_active(snapshot: &mut AgentSnapshotDto, archived: &HashSet<
 		}
 	}
 
-	snapshot.dependencies.retain(|edge| {
-		!inactive.contains(&edge.work_item_id) && !inactive.contains(&edge.depends_on_id)
-	});
 	snapshot.pending_events.retain(|event| !inactive.contains(&event.work_item_id));
 	let mut references = std::mem::take(&mut snapshot.context_references).into_vec();
 	references.retain(|reference| {
@@ -237,8 +234,8 @@ mod tests {
 	use crate::agent_visibility::{self, ArchiveVisibility};
 	use decodex_codex::app_server_client::{AppServerClient, ThreadArchiveState};
 	use decodex_protocol::{
-		AgentDependencyDto, AgentDispatchStateDto, AgentSnapshotDto, AgentWorkItemDto,
-		AgentWorkKindDto, AgentWorkStatusDto, ProjectDto,
+		AgentDispatchStateDto, AgentSnapshotDto, AgentWorkItemDto, AgentWorkKindDto,
+		AgentWorkStatusDto, ProjectDto,
 	};
 
 	fn work(id: &str, parent: Option<&str>) -> AgentWorkItemDto {
@@ -287,10 +284,6 @@ mod tests {
 				work("old", Some("main")),
 				work("live", Some("old")),
 			],
-			dependencies: vec![AgentDependencyDto {
-				work_item_id: "live".into(),
-				depends_on_id: "old".into(),
-			}],
 			pending_events: vec![],
 		}
 	}
@@ -305,7 +298,6 @@ mod tests {
 		fresh.work_items[0].status = AgentWorkStatusDto::Wait;
 
 		fresh.projects.clear();
-		fresh.dependencies.clear();
 
 		for archived in [false, true] {
 			let mut visible = fresh.clone();
@@ -360,7 +352,6 @@ mod tests {
 		);
 		assert_eq!(visible.work_items[1].parent_goal_id, None);
 		assert_eq!(visible.projects[0].agent_ids, ["main", "live"]);
-		assert!(visible.dependencies.is_empty());
 		assert_eq!(visible.assignment_previews.len(), 1);
 		assert_eq!(visible.assignment_previews["thread-live"], "Current task");
 		assert!(visible.is_valid());
@@ -387,7 +378,6 @@ mod tests {
 
 		assert_eq!(catalog.work_items, original.work_items);
 		assert_eq!(catalog.projects, original.projects);
-		assert_eq!(catalog.dependencies, original.dependencies);
 		assert_eq!(*catalog.archived_work_ids, std::collections::BTreeSet::from(["old".into()]));
 		assert!(catalog.is_valid());
 
@@ -448,7 +438,6 @@ mod tests {
 			["live"]
 		);
 		assert!(visible.agents[0].managed_conversation_ids.is_empty());
-		assert!(visible.dependencies.is_empty());
 		assert!(visible.is_valid());
 
 		agent_visibility::retain_active(

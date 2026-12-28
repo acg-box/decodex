@@ -10,8 +10,8 @@ use nsh_core::prelude::{
 	rgba, signal, spawn, stored, view,
 };
 
-use super::{control, copy, heading, note, selected_request, tint};
-use crate::Client;
+use super::{copy, heading, note, selected_request, tint};
+use crate::{Client, composer::TEXT_INSET};
 
 #[derive(Clone, PartialEq)]
 pub(crate) struct Question {
@@ -139,9 +139,9 @@ impl Answer {
 		let mut content = view().w_full().gap(px(2.)).child(
 			view()
 				.flex_row()
-				.items_start()
-				.gap(px(12.))
-				.px(px(8.))
+				.items_center()
+				.gap(px(8.))
+				.pl(px(TEXT_INSET))
 				.child(
 					heading(&question.prompt.title)
 						.text_size(px(12.5))
@@ -150,21 +150,27 @@ impl Answer {
 						.min_w_0(),
 				)
 				.child(
-					control("Skip", move || self.respond(None))
-						.disabled(move || self.client.busy.get()),
+					crate::composer::button("Skip question")
+						.flex_none()
+						.min_h(px(24.))
+						.px(px(TEXT_INSET))
+						.disabled(move || self.client.busy.get())
+						.on_press(move || self.respond(None))
+						.child(note("Skip")),
 				),
 		);
 		for (i, option) in question.prompt.options.into_iter().enumerate() {
 			let item = element_ref();
 			let label = format!("Send: {option}");
 			let mut row = view()
+				.group_named("question-option")
 				.flex_row()
-				.gap(px(8.))
-				.py(px(6.))
-				.px(px(8.))
-				.min_h(px(32.))
+				.gap(px(6.))
+				.py(px(4.5))
+				.px(px(TEXT_INSET))
+				.min_h(px(28.))
 				.items_start()
-				.rounded(px(6.))
+				.rounded(px(8.))
 				.hover(|s| s.bg(rgba(tint())))
 				.focus_visible(|s| s.bg(rgba(tint())))
 				.transition_colors()
@@ -175,8 +181,15 @@ impl Answer {
 				.focusable(true)
 				.label(label)
 				.element_ref(&item)
-				.child(note((i + 1).to_string()).w(px(16.)))
-				.child(copy(&option).text_size(px(12.5)).min_w_0().flex_1());
+				.child(note((i + 1).to_string()).w(px(14.)))
+				.child(copy(&option).text_size(px(12.5)).min_w_0().flex_1())
+				.child(
+					view()
+						.flex_none()
+						.opacity(0.)
+						.group_hover_named("question-option", |s| s.opacity(1.))
+						.child(note("Send")),
+				);
 			row = row.on_press(move || {
 				let option = option.clone();
 				spawn(async move {

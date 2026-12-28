@@ -641,8 +641,30 @@ fn user_bubble(client: Client, initial: &Item, body: View) -> View {
 }
 
 fn footer(client: Client, item: Memo<Rc<Item>>, metrics: &model::Metrics) -> View {
+	let target = computed(move || {
+		let (turn, id) = item.with(|i| rich_text::completed_answer(i))?;
+		crate::work::saved::Target::new(client, &turn.thread, &turn.turn, &id)
+	});
 	let actions =
-		footer_actions(client, "Copy response", move || item.with_untracked(|i| i.text.clone()));
+		footer_actions(client, "Copy response", move || item.with_untracked(|i| i.text.clone()))
+			.child(dynamic(move || {
+				let target = target.get()?;
+				let saved = target.saved;
+				Some(
+					action(target.label()).on_press(move || target.toggle(client)).child(
+						nsh_core::prelude::canvas(move || {
+							let shape = "M4 2H12V14L8 11L4 14Z";
+							let pen = nsh_core::prelude::Painter::new();
+							if saved {
+								pen.fill_color(rgb(crate::settings::accent())).fill_svg(shape)
+							} else {
+								pen.stroke_color(rgb(muted())).line_width(1.2).stroke_svg(shape)
+							}
+						})
+						.size(px(16.)),
+					),
+				)
+			}));
 	view()
 		.children(
 			metrics.work_links.iter().cloned().map(|link| crate::work::turn_link(client, link)),

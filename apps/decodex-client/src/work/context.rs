@@ -129,15 +129,7 @@ pub(super) fn panel(
 		return reader;
 	};
 	if let Some(child) = native {
-		let agent = child.clone();
-		reader = reader
-			.child(dynamic(move || {
-				let (title, phase) = observations?.0.with(|map| {
-					super::relations::data::reviews::assignment(&agent, map.get(&agent.thread_id)?)
-				})?;
-				Some(note(format!("{title} ({phase})")).selectable(true))
-			}))
-			.child(note(super::graph::child_detail(child)).selectable(true));
+		reader = reader.child(note(super::graph::child_detail(child)).selectable(true));
 	}
 	let thread = native.map_or_else(|| root.clone(), |n| n.thread_id.clone());
 	let Ok(owner) = EntityId::new(&work) else {

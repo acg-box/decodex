@@ -138,7 +138,7 @@ async fn native_agent_resume_preserves_selected_profile_policy_and_cwd() {
 				agent.loaded_threads.clear();
 			}
 
-			agent.continue_worker("agent", "Reply Done again.").await.unwrap();
+			agent.send_fixture_input("agent", "Reply Done again.").await.unwrap();
 
 			finish(&mut agent, &mut events).await;
 

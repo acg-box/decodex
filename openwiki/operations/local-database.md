@@ -5,7 +5,7 @@ description: "Current-only SQLite initialization, account routing and durable cr
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T10:03:42.430Z
+    at: 2026-12-28T11:44:16.030Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -87,14 +87,14 @@ sources:
     resource: repo://scripts/vnext/prepare_work_store.py
   - id: openwiki-source-28becc536beea9fc004582e0
     resource: repo://tests/scripts/test_prepare_work_store.py
-generated: { by: "codex", at: "2026-12-26T17:03:08.231Z" }
+generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
 ---
 
 # Local database operations
 
 ## Current schema and ownership
 
-`database/schema.sql` defines the current product schema, version 64. `database/src/schema.rs` initializes empty databases directly and verifies existing databases against that exact application ID, version and structure. There is no migration ledger or historical account-transfer tool. An older database is refused without resetting its contents.
+`database/schema.sql` defines the current product schema, version 66. `database/src/schema.rs` initializes empty databases directly and verifies existing databases against that exact application ID, version and structure. There is no migration ledger or historical account-transfer tool. An older database is refused without resetting its contents.
 
 Project membership, persistent Agent responsibilities, Work, requirements, Materials, Results, Collaboration Requests, Guardian settings and execution receipts are current records in that schema. Native history and current editable input retain separate owners. Program and Domain Pack storage is retired.
 
@@ -132,7 +132,7 @@ Select the app-bundled CLI installation or the standalone local-service installa
 
 Use `decodex --help` and `decodex serve --help` from the installed artifact before operating a host. Use the repository stage/install scripts for that installation mode. Qualify retained data conversion as an explicit operator task before switching to a different schema. A documentation refresh does not authorize deletion of retained data.
 
-Startup accepts schema 65 only. For a schema 64 store, let active turns finish and reconcile any unconfirmed dispatch. Stop the service. Run `python3 scripts/vnext/prepare_work_store.py SOURCE DESTINATION` with a new private destination. The utility opens the source read-only. It takes a consistent snapshot, removes only `agent_tool_versions` and sets the new schema version. It reopens the mode 0600 copy, checks integrity and foreign keys, and compares every retained row, including credentials, account order and thread bindings. It refuses an existing destination or SQLite sidecar.
+Startup accepts only schema 66. For a schema 65 store, finish active turns and reconcile unconfirmed dispatches. Stop the service. Run `python3 scripts/vnext/prepare_work_store.py SOURCE DESTINATION` with an unused private destination. The tool refuses legacy dependency edges and saved reply commands that it cannot transfer safely. It reads one consistent snapshot, drops the empty `agent_dependencies` table and the `work_saved_reply` index from the copy, and updates the version. It reopens the mode 0600 copy, checks integrity and foreign keys and compares every retained row, including credentials, account order and native thread bindings. It refuses an existing destination or SQLite sidecar.
 
 The utility does not activate the copy. Validate it with the new CLI before switching the stopped service to it. Keep the original private until you verify account access, existing conversations and Work. Do not open the new database with an older service.
 

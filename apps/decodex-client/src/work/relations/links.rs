@@ -1,6 +1,6 @@
 //! Use the same visible route and caption for painting, keyboard access and pointer hits.
 use super::{
-	Camera, ConnectionLabel, Edge, Graph, Inspection, Kind, Presentation, Route, card::Rect, groups,
+	Camera, ConnectionLabel, Edge, Graph, Inspection, Presentation, Route, card::Rect, groups,
 };
 use std::rc::Rc;
 
@@ -84,17 +84,12 @@ impl Graph {
 					None
 				};
 				let active = running.is_some();
-				// Show the unfinished prerequisite as a quiet dotted line. It has
-				// neither a permanent caption nor a running-call animation.
-				let pending = presentation == Presentation::Links
-					&& matches!(base.kind, Kind::Dependency { pending: true });
 				let ownership =
 					base.kind.hierarchy() && (presentation == Presentation::Links || related);
-				if !local && !active && !pending && !ownership {
+				if !local && !active && !ownership {
 					return None;
 				}
 				let fact = running
-					.or(pending.then_some(base))
 					.or_else(|| {
 						self.edges.iter().rev().find(|e| !e.kind.hierarchy() && e.same_pair(base))
 					})
@@ -142,8 +137,6 @@ impl Graph {
 		let (a, b) = (self.title_for(&edge.from), self.title_for(&edge.to));
 		if count > 1 {
 			format!("Relationship records for {a} and {b} ({count})")
-		} else if edge.kind.dependency() {
-			dependency(a, b)
 		} else {
 			format!("{} from {a} to {b}", edge.label)
 		}
@@ -152,11 +145,6 @@ impl Graph {
 	pub(super) fn inspect(&self, edge: &Edge) -> Inspection {
 		inspect(&self.edges, edge, |key| self.title_for(key))
 	}
-}
-
-// A dependency points from the prerequisite to the dependent task.
-fn dependency(prerequisite: &str, dependent: &str) -> String {
-	format!("{dependent} depends on {prerequisite}")
 }
 
 pub(super) fn inspect<'a>(
@@ -168,11 +156,7 @@ pub(super) fn inspect<'a>(
 		.iter()
 		.filter(|e| e.same_pair(edge))
 		.map(|e| super::super::Record {
-			direction: if e.kind.dependency() {
-				dependency(title(&e.from), title(&e.to))
-			} else {
-				format!("{} → {}", title(&e.from), title(&e.to))
-			},
+			direction: format!("{} → {}", title(&e.from), title(&e.to)),
 			label: e.label.clone(),
 			detail: e.detail.clone(),
 			source: e.source.clone(),

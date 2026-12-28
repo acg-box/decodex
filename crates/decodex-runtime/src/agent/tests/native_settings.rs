@@ -68,7 +68,7 @@ async fn cold_resume_preserves_task_selection_and_partial_user_changes() {
 
 	while sent.try_recv().is_ok() {}
 
-	agent.continue_worker("agent", "Continue").await.unwrap();
+	agent.send_fixture_input("agent", "Continue").await.unwrap();
 
 	let requests: Vec<_> = iter::from_fn(|| sent.try_recv().ok()).collect();
 	let resume = requests.iter().find(|r| r["method"] == "thread/resume").unwrap();
@@ -158,11 +158,7 @@ async fn known_settings_refusal_preserves_unsent_input_for_user_decision() {
 		.find(|e| e.event_kind == "user_message")
 		.unwrap();
 
-	agent
-		.store
-		.begin_agent_dispatch_with_input("agent".into(), vec![event.id], None)
-		.await
-		.unwrap();
+	agent.store.begin_agent_dispatch_with_events("agent".into(), vec![event.id]).await.unwrap();
 
 	while sent.try_recv().is_ok() {}
 

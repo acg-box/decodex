@@ -95,21 +95,12 @@ fn metadata(client: Client) -> Option<View> {
 		panel = panel.child(note(format!("Managed by {}", manager.name)));
 	}
 	let parents = work.parent_goal_id.iter().map(|parent| ("Reports to", parent));
-	let dependencies = snapshot.dependencies.iter().filter_map(|edge| {
-		if edge.work_item_id == id {
-			Some(("Requires", &edge.depends_on_id))
-		} else if edge.depends_on_id == id {
-			Some(("Required by", &edge.work_item_id))
-		} else {
-			None
-		}
-	});
 	let children = snapshot
 		.work_items
 		.iter()
 		.filter(|w| w.parent_goal_id.as_ref() == Some(&id))
 		.map(|w| ("Coordinates", &w.id));
-	for (label, related) in parents.chain(dependencies).chain(children) {
+	for (label, related) in parents.chain(children) {
 		if let Some(item) = snapshot.work_items.iter().find(|item| &item.id == related) {
 			let id = item.id.clone();
 			panel = panel.child(row(format!("{label}: {}", item.title), false, move || {

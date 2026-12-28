@@ -59,31 +59,12 @@ fn operation(
 			duration_ms: Some(duration),
 			native_timestamp_ms: None,
 			retained_output_lines: Some(2),
-			review: None,
 			mcp_progress: None,
 			plugin_id: None,
 			read_only_hint: None,
 		});
 	}
 	entry
-}
-
-pub(super) fn review(
-	turn: &str,
-	step: decodex_protocol::AgentReviewActivity,
-) -> AgentTimelineContent {
-	let mut item = operation(
-		turn,
-		"review",
-		"Read review instructions".into(),
-		AgentActivityAction::Read(None),
-		12,
-	);
-	if let AgentTimelineContent::Item { activity: Some(activity), .. } = &mut item {
-		activity.review = Some(step);
-		activity.retained_output_lines = Some(1);
-	}
-	item
 }
 
 pub(super) fn exchanges() -> impl Iterator<Item = AgentTimelineContent> {
@@ -104,7 +85,6 @@ pub(super) fn exchanges() -> impl Iterator<Item = AgentTimelineContent> {
 					duration_ms: None,
 					native_timestamp_ms: None,
 					retained_output_lines: None,
-					review: None,
 					mcp_progress: None,
 					plugin_id: None,
 					read_only_hint: None,

@@ -299,14 +299,6 @@ fn page_sql(local_search: bool) -> String {
           AND (?2 IS NULL OR m.plan_id IS NULL OR EXISTS(
               SELECT 1 FROM work_plans p WHERE p.command_id=m.plan_id AND p.state='started'
           ))
-          AND (?3 IS NULL OR w.owner_agent_id<>?2 OR NOT EXISTS(
-              SELECT 1 FROM work_commands c WHERE json_extract(c.command_json,'$.operation')='keep_response'
-              AND CAST(json_extract(c.command_json,'$.response.id') AS TEXT)=w.id
-          ) OR EXISTS(
-              SELECT 1 FROM collaboration_requests q WHERE q.work_id=w.id AND q.state<>'closed'
-          ) OR EXISTS(
-              SELECT 1 FROM native_work_contributions n WHERE n.work_id=w.id AND n.requirements_id=w.requirements_id
-          ))
 		  AND (?2 IS NULL OR w.owner_agent_id=?2 OR w.id IN (SELECT work_id FROM grants) OR g.assistant_id IS NOT NULL)
 	), chain AS (
 		SELECT l.work_id,l.input_work_id

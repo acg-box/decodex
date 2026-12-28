@@ -5,7 +5,7 @@ description: "Set up optional native components and use the original design, ind
 tags: ["components", "egm", "plugins", "review"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T07:29:16.868Z
+    at: 2026-12-28T11:44:16.030Z
 sources:
   - id: openwiki-source-0065b7ba52ef388a466ae5a2
     resource: repo://apps/decodex-client/src/settings.rs
@@ -17,16 +17,12 @@ sources:
     resource: repo://apps/decodex-client/src/startup/tests.rs
   - id: openwiki-source-bae864a5cc75b28cccb23c25
     resource: repo://apps/decodex-client/src/timeline/batches.rs
-  - id: openwiki-source-471604eaa6ea219a765af16a
-    resource: repo://apps/decodex-client/src/work.rs
+  - id: openwiki-source-ebf3e73ff3bc2c3e321e6795
+    resource: repo://apps/decodex-client/src/work/context.rs
   - id: openwiki-source-2c3d8796cca8357bf6d0be34
     resource: repo://apps/decodex-client/src/work/exchanges.rs
-  - id: openwiki-source-86484951f673922b6bf72d8a
-    resource: repo://apps/decodex-client/src/work/overview/inspector.rs
-  - id: openwiki-source-8a460625c5629bcdcf173026
-    resource: repo://apps/decodex-client/src/work/overview/tasks.rs
-  - id: openwiki-source-6a49e92963dfdd9773ae23eb
-    resource: repo://apps/decodex-client/src/work/relations/data/reviews.rs
+  - id: openwiki-source-3127fd4c7b2aefcc9cea7961
+    resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-391187cccb682abbbe41cf12
     resource: repo://crates/decodex-components/src/archify.rs
   - id: openwiki-source-fac913afc0144f630680095f
@@ -37,13 +33,7 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/process_native_component_tests.rs
   - id: openwiki-source-dbc533dc306a3f520c4241e0
     resource: repo://crates/decodex-runtime/src/agent.rs
-  - id: openwiki-source-4a97944ff4c701a054e27291
-    resource: repo://crates/decodex-runtime/src/agent/activity.rs
-  - id: openwiki-source-f20a9fcd74237051ab396266
-    resource: repo://crates/decodex-runtime/src/agent/review_activity.rs
-  - id: openwiki-source-fc1953f5b3c611122b91ca17
-    resource: repo://crates/decodex-runtime/src/agent/skill_usage.md
-generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
+generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
 ---
 
 # Elephant–Goldfish and Archify
@@ -60,17 +50,17 @@ Use the original brainstorm, drafting, review or resolution skill that fits the 
 
 ## Choose a skill
 
-Ordinary chat uses the native inventory and invocation policy. For a turn with a relevant assignment or coordination event, Decodex can include application guidance for the persistent owner. It recommends EGM when independent review helps, and Archify for a complex system or dependency diagram. Follow the skill's user decision points.
+Use the Codex skill inventory and invocation policy in chat and on delegated work. Decodex adds no EGM or Archify recommendation to a turn. Choose EGM when independent review could change a decision. For example, ask a fresh reviewer to compare a research summary with the cited measurements before release. Use Archify for a diagram when useful.
 
 The coordinating Agent reads the original EGM resources, gives Goldfish the current artifact and bounded materials in fresh context, waits for their findings, and follows the original human decision gates. A completed review requires the actual findings.
 
 ## Follow a review in the workspace
 
-Open the **Agents** Dock (Command-J) to inspect the native reviewer and source conversation. When the owner is waiting for review, select the reviewer in the owner's details to inspect the assignment. In a conversation, press Command-B and choose **Agent messages** from the **Overview** menu to see exchanges and returned findings. A finished Subagent has ended its turn. The owner must still check the findings against the task.
+Open the **Agents** Dock (Command-J) to inspect the native child and its source conversation. In a conversation, open **Overview** (Command-B) and choose **Agent messages** to read the assignment and returned findings. The owner checks the findings against the request.
 
-The adapter recognizes supported successful reads of installed EGM instructions, including a limited plain multi-file `cat` command. A launch, a failed read or a message containing the skill name cannot establish a review. The timeline keeps classified review activity out of ordinary command batches.
+Opening a skill file cannot establish the reviewer’s role, progress or verdict. The timeline groups commands normally and uses native collaboration events to show Agent activity.
 
-Native pending questions and approvals retain their existing controls and owners. Text-only EGM checkpoints remain in the Lead conversation; the panel offers that conversation rather than fabricating a native question. No new panel, scheduler, review database or EGM modification is required.
+Native questions and approvals retain their existing controls. Answer text checkpoints in the coordinating conversation.
 
 ## Lifecycle and owners
 

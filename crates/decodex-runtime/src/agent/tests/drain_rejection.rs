@@ -104,7 +104,7 @@ async fn native_rejection_preserves_input_and_never_replays_ambiguous_effects() 
 
 			agent
 				.store
-				.begin_agent_dispatch_with_input("agent".into(), vec![event.id], None)
+				.begin_agent_dispatch_with_events("agent".into(), vec![event.id])
 				.await
 				.unwrap();
 

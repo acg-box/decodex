@@ -5,8 +5,8 @@ use sha2::{Digest as _, Sha256};
 
 use crate::agent::tests::{self, AgentCoordinator, AgentError, Value};
 use decodex_core::work::{
-	NativeContribution, ResultSource, Work, WorkAssessment, WorkCommand, WorkRequirements,
-	WorkResult, WorkState,
+	Material, NativeContribution, ResultSource, Work, WorkAssessment, WorkCommand,
+	WorkRequirements, WorkResult, WorkState,
 };
 
 async fn manage(
@@ -147,10 +147,22 @@ async fn first_user_message_can_start_work_and_closed_work_does_not_reactivate_i
 
 #[tokio::test]
 async fn four_works_in_two_projects_share_an_agent_without_sharing_results() {
+	qualify_projects(false).await;
+}
+
+#[tokio::test]
+#[ignore = "requires the LayerFS CLI in DECODEX_TEST_LAYERFS_BINARY"]
+async fn layerfs_pins_inputs_and_results_across_projects_and_recovers_a_missing_export() {
+	qualify_projects(true).await;
+}
+
+async fn qualify_projects(files: bool) {
 	let home = tempfile::tempdir().unwrap();
 	let cwd = home.path().canonicalize().unwrap();
 	let (mut agent, _sent, service_home) = tests::fixture_with_history(serde_json::json!({
-		"opaque thread/1": {"thread":{"id":"opaque thread/1","cwd":cwd,"turns":[]}}
+		"opaque thread/1": {"thread":{"id":"opaque thread/1","cwd":cwd,"turns":[
+			{"id":"venue-turn","status":"completed","items":[{"id":"venue-note","type":"agentMessage","text":"Public venue evidence","phase":"final_answer"}]}
+		]}}
 	}))
 	.await;
 
@@ -196,7 +208,7 @@ async fn four_works_in_two_projects_share_an_agent_without_sharing_results() {
 	agent.config.cwd = Some(service_home.path().display().to_string());
 
 	create_four_works(&mut agent, decision.id).await;
-	qualify_result_isolation(&mut agent, home.path()).await;
+	qualify_result_isolation(&mut agent, home.path(), files).await;
 
 	let state =
 		agent.store.work_portfolio(None).await.expect("Project and Work qualification fixture");
@@ -267,7 +279,7 @@ async fn create_four_works(agent: &mut AgentCoordinator, decision: i64) {
 	}
 }
 
-async fn qualify_result_isolation(agent: &mut AgentCoordinator, home: &Path) {
+async fn qualify_result_isolation(agent: &mut AgentCoordinator, home: &Path, files: bool) {
 	let path = home.join("venue.txt");
 
 	fs::write(&path, "Public venue evidence").expect("Project and Work qualification fixture");
@@ -284,21 +296,49 @@ async fn qualify_result_isolation(agent: &mut AgentCoordinator, home: &Path) {
 		native_contribution_id: None,
 		agent_id: "sage".into(),
 		summary: "A suitable public venue".into(),
-		source: ResultSource::Artifact { path: path.display().to_string(), sha256: digest },
+		source: if files {
+			ResultSource::Artifact { path: path.display().to_string(), sha256: digest.clone() }
+		} else {
+			ResultSource::NativeItem {
+				thread_id: "opaque thread/1".into(),
+				turn_id: "venue-turn".into(),
+				item_id: "venue-note".into(),
+			}
+		},
 		limits: "Research only; no reservation".into(),
 	};
 	let foreign_path = Path::new(agent.config.cwd.as_deref().unwrap()).join("foreign-evidence.txt");
 
 	fs::write(&foreign_path, "Public venue evidence").unwrap();
 
-	let mut foreign = result.clone();
-	let ResultSource::Artifact { path: reference_path, .. } = &mut foreign.source else {
-		unreachable!()
-	};
+	if files {
+		let material = Material {
+			id: "leaflet".into(),
+			work_id: "venue".into(),
+			title: "Public leaflet".into(),
+			reference: path.display().to_string(),
+			sha256: Some(digest),
+		};
+		manage(agent, "input", WorkCommand::AddMaterial { material }).await.unwrap();
+		let saved = agent.store.work_portfolio(Some("venue".into())).await.unwrap();
+		assert_ne!(Path::new(&saved.materials[0].reference), path);
+		fs::remove_file(&saved.materials[0].reference).unwrap();
+		crate::work_portfolio::read(&agent.store, "venue", None, 0).await;
+		assert_eq!(
+			fs::read_to_string(&saved.materials[0].reference).unwrap(),
+			"Public venue evidence"
+		);
+		let mut foreign = result.clone();
+		let ResultSource::Artifact { path: reference_path, .. } = &mut foreign.source else {
+			unreachable!()
+		};
 
-	*reference_path = foreign_path.display().to_string();
+		*reference_path = foreign_path.display().to_string();
 
-	assert!(agent.verify_work_result("sage", &foreign).await.is_err());
+		assert!(
+			manage(agent, "outside", WorkCommand::RecordResult { result: foreign }).await.is_err()
+		);
+	}
 
 	manage(agent, "record-result", WorkCommand::RecordResult { result: result.clone() })
 		.await
@@ -310,15 +350,17 @@ async fn qualify_result_isolation(agent: &mut AgentCoordinator, home: &Path) {
 		.await
 		.expect("an exact committed receipt survives a later artifact change");
 
-	let mut changed = result;
+	if files {
+		let mut changed = result;
 
-	changed.id = "changed-result".into();
+		changed.id = "changed-result".into();
 
-	assert!(
-		manage(agent, "changed-result", WorkCommand::RecordResult { result: changed })
-			.await
-			.is_err()
-	);
+		assert!(
+			manage(agent, "changed-result", WorkCommand::RecordResult { result: changed })
+				.await
+				.is_err()
+		);
+	}
 	assert!(
 		manage(
 			agent,
@@ -342,10 +384,10 @@ async fn qualify_result_isolation(agent: &mut AgentCoordinator, home: &Path) {
 	fs::write(home.join("venue.txt"), "Public venue evidence")
 		.expect("Project and Work qualification fixture");
 
-	review_venue(agent, home).await;
+	review_venue(agent, home, files).await;
 }
 
-async fn review_venue(agent: &mut AgentCoordinator, home: &Path) {
+async fn review_venue(agent: &mut AgentCoordinator, home: &Path, files: bool) {
 	let command = WorkCommand::Complete {
 		work_id: "venue".into(),
 		expected_requirements: "venue-r1".into(),
@@ -369,8 +411,16 @@ async fn review_venue(agent: &mut AgentCoordinator, home: &Path) {
 		serde_json::json!({"commandId":id,"command":command,"reviewId":review["reviewId"]});
 	let path = home.join("venue.txt");
 	fs::write(&path, "Unreviewed file").unwrap();
-	assert!(agent.work_tool(&caller, "work_manage", &confirm).await.is_err());
-	fs::write(&path, "Public venue evidence").unwrap();
+	if files {
+		let original =
+			agent.store.work_result("venue".into(), "venue-result".into()).await.unwrap();
+		let ResultSource::Artifact { path: export, .. } = &original.source else { unreachable!() };
+		assert_ne!(Path::new(export), path);
+		assert_eq!(fs::read_to_string(export).unwrap(), "Public venue evidence");
+		fs::remove_file(export).unwrap();
+		agent.verify_work_result("sage", &original).await.unwrap();
+		assert_eq!(fs::read_to_string(export).unwrap(), "Public venue evidence");
+	}
 	agent
 		.store
 		.apply_work_command(

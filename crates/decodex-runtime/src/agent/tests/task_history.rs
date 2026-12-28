@@ -62,7 +62,7 @@ async fn task_history_reads_live_evidence_without_dispatch_or_resume() {
 	]}]}}});
 	let (mut agent, mut sent, _directory) = tests::fixture_with_history(history).await;
 	let manager = agent.start_agent("agent", "Coordinate").await.unwrap();
-	let worker = agent.create_worker("agent", "worker", "Investigate").await.unwrap();
+	let worker = agent.seed_task("agent", "worker", "Investigate").await.unwrap();
 
 	while sent.try_recv().is_ok() {}
 
@@ -98,8 +98,8 @@ async fn task_history_reads_live_evidence_without_dispatch_or_resume() {
 async fn task_history_denies_foreign_scope_stale_binding_and_worker_authority() {
 	let (mut agent, mut sent, _directory) = tests::fixture().await;
 	let manager = agent.start_agent("agent", "Coordinate").await.unwrap();
-	let child = agent.create_manager("agent", "child", "Manage").await.unwrap();
-	let worker = agent.create_worker("child", "worker", "Investigate").await.unwrap();
+	let child = agent.seed_manager("agent", "child", "Manage").await.unwrap();
+	let worker = agent.seed_task("child", "worker", "Investigate").await.unwrap();
 
 	while sent.try_recv().is_ok() {}
 
@@ -181,9 +181,9 @@ async fn explicit_delivered_reference_reads_only_selected_foreign_thread() {
 	let (mut agent, mut sent, _directory) = tests::fixture_with_history(history).await;
 	let root = agent.start_agent("agent", "Coordinate").await.unwrap();
 
-	agent.create_manager("agent", "child", "Manage").await.unwrap();
+	agent.seed_manager("agent", "child", "Manage").await.unwrap();
 
-	let target = agent.create_worker("child", "target", "Investigate").await.unwrap();
+	let target = agent.seed_task("child", "target", "Investigate").await.unwrap();
 	let args = serde_json::json!({"id":"target","threadId":target.codex_thread_id});
 
 	while sent.try_recv().is_ok() {}
@@ -253,9 +253,9 @@ async fn native_steer_carries_typed_reference_and_only_acknowledgment_grants_rea
 	let (mut agent, mut sent, _directory) = tests::fixture().await;
 	let root = agent.start_agent("agent", "Coordinate").await.unwrap();
 
-	agent.create_manager("agent", "child", "Manage").await.unwrap();
+	agent.seed_manager("agent", "child", "Manage").await.unwrap();
 
-	let target = agent.create_worker("child", "target", "Work").await.unwrap();
+	let target = agent.seed_task("child", "target", "Work").await.unwrap();
 	let references = vec![decodex_protocol::AgentTaskReferenceDto {
 		work_id: decodex_protocol::EntityId::new("target").unwrap(),
 		thread_id: decodex_protocol::WireText::new(target.codex_thread_id.clone().unwrap())
@@ -485,8 +485,8 @@ async fn native_search_keeps_empty_filtered_pages_and_rejects_repeated_cursors()
 async fn native_occurrence_search_rejects_foreign_scope_before_rpc() {
 	let (mut agent, mut sent, _directory) = tests::fixture().await;
 	let manager = agent.start_agent("agent", "Coordinate").await.unwrap();
-	let _child = agent.create_manager("agent", "child", "Manage").await.unwrap();
-	let worker = agent.create_worker("child", "worker", "Investigate").await.unwrap();
+	let _child = agent.seed_manager("agent", "child", "Manage").await.unwrap();
+	let worker = agent.seed_task("child", "worker", "Investigate").await.unwrap();
 
 	while sent.try_recv().is_ok() {}
 
@@ -533,9 +533,9 @@ async fn manager_search_checks_only_its_own_threads_before_reading_messages() {
 	let (mut agent, mut sent, _dir) = tests::fixture_with_history(history).await;
 	let manager = agent.start_agent("lead", "Coordinate").await.unwrap();
 
-	agent.create_worker("lead", "check", "Verify").await.unwrap();
-	agent.create_manager("lead", "other", "Manage").await.unwrap();
-	agent.create_worker("other", "foreign", "Private").await.unwrap();
+	agent.seed_task("lead", "check", "Verify").await.unwrap();
+	agent.seed_manager("lead", "other", "Manage").await.unwrap();
+	agent.seed_task("other", "foreign", "Private").await.unwrap();
 
 	while sent.try_recv().is_ok() {}
 
@@ -582,7 +582,7 @@ async fn invalid_catalog_never_triggers_a_message_read() {
 			tests::fixture_with_history(serde_json::json!({"_threadCatalog":catalog})).await;
 		let manager = agent.start_agent("lead", "Coordinate").await.unwrap();
 
-		agent.create_worker("lead", "check", "Verify").await.unwrap();
+		agent.seed_task("lead", "check", "Verify").await.unwrap();
 
 		while sent.try_recv().is_ok() {}
 
@@ -602,10 +602,10 @@ async fn bulk_history_scope_stops_at_managers_and_keeps_exact_grants() {
 	let (mut agent, _sent, _d) = tests::fixture().await;
 	let manager = agent.start_agent("lead", "Coordinate").await.unwrap();
 
-	agent.create_worker("lead", "own", "Review").await.unwrap();
-	agent.create_manager("lead", "other", "Manage").await.unwrap();
+	agent.seed_task("lead", "own", "Review").await.unwrap();
+	agent.seed_manager("lead", "other", "Manage").await.unwrap();
 
-	let target = agent.create_worker("other", "foreign", "Review privately").await.unwrap();
+	let target = agent.seed_task("other", "foreign", "Review privately").await.unwrap();
 
 	agent
 		.store
@@ -824,9 +824,9 @@ async fn exact_search_rechecks_the_delivered_reference_before_returning_evidence
 	let (mut agent, _sent, directory) = tests::fixture().await;
 	let manager = agent.start_agent("lead", "Coordinate").await.unwrap();
 
-	agent.create_manager("lead", "other", "Manage").await.unwrap();
+	agent.seed_manager("lead", "other", "Manage").await.unwrap();
 
-	let target = agent.create_worker("other", "task", "Verify").await.unwrap();
+	let target = agent.seed_task("other", "task", "Verify").await.unwrap();
 	let thread = target.codex_thread_id.unwrap();
 	let payload = serde_json::json!({"text":"Review","source":"user","options":{"taskReferences":[
 		{"workId":"task","threadId":thread,"title":"Selected task"}

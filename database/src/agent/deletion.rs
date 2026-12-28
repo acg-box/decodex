@@ -258,8 +258,6 @@ fn purge_owner(
 	}
 
 	tx.execute("DELETE FROM agent_request_payloads WHERE event_id IN(SELECT id FROM agent_inbox_events WHERE work_item_id=?1)",[owner]).map_err(error::sqlite_error)?;
-	tx.execute("DELETE FROM agent_dependencies WHERE work_item_id=?1 OR depends_on_id=?1", [owner])
-		.map_err(error::sqlite_error)?;
 	tx.execute("UPDATE projects SET lead_agent_id=NULL WHERE lead_agent_id=?1", [owner])
 		.map_err(error::sqlite_error)?;
 	tx.execute("UPDATE agent_inbox_events SET disposition='resolved',disposition_note='Recipient conversation deleted.',disposed_at_micros=max(created_at_micros,?2) WHERE delivery_work_item_id=?1 AND work_item_id<>?1 AND disposition IS NULL",rusqlite::params![owner,now]).map_err(error::sqlite_error)?;

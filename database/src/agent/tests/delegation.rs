@@ -4,10 +4,24 @@ use crate::{
 };
 
 async fn finish(store: &SqliteStore, turn: &str, instruction: Option<&str>) -> AgentInboxEvent {
-	store
-		.begin_agent_dispatch_with_input("chat".into(), vec![], instruction.map(str::to_owned))
-		.await
-		.unwrap();
+	let mut events = Vec::new();
+
+	if let Some(text) = instruction {
+		let event = store
+			.enqueue_agent_event(EnqueueAgentEvent {
+				source_event_id: format!("assignment-{turn}"),
+				work_item_id: "chat".into(),
+				event_kind: "work_instruction".into(),
+				payload: serde_json::json!({"text":text,"source":"agent","threadId":"thread"})
+					.to_string(),
+			})
+			.await
+			.unwrap();
+
+		events.push(event.id);
+	}
+
+	store.begin_agent_dispatch_with_events("chat".into(), events).await.unwrap();
 	store.acknowledge_agent_dispatch("chat".into(), turn.into()).await.unwrap();
 
 	store
@@ -72,6 +86,48 @@ async fn ordinary_turns_stay_local_and_assignments_survive_waits_and_restart() {
 
 	assert_eq!(finish(&store, "follow-up-chat", None).await.event_kind, "agent_turn_completed");
 	assert!(store.list_agent_wake_events("main".into(), 100).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn reconciliation_routes_only_the_admitted_assignment_for_this_thread() {
+	let directory = tempfile::tempdir().unwrap();
+	let store = SqliteStore::open_test(&directory.path().join("recovery.sqlite3")).unwrap();
+
+	store.create_agent_work_item(tests::item("main", None)).await.unwrap();
+	store.create_agent_manager(tests::item("chat", Some("main"))).await.unwrap();
+	store.bind_agent_thread("chat".into(), "thread".into()).await.unwrap();
+
+	for (source, thread, assigned) in
+		[("agent", "old", false), ("manager", "thread", false), ("agent", "thread", true)]
+	{
+		let turn = format!("{source}-{thread}");
+		let event = store
+			.enqueue_agent_event(EnqueueAgentEvent {
+				source_event_id: turn.clone(),
+				work_item_id: "chat".into(),
+				event_kind: "work_instruction".into(),
+				payload:
+					serde_json::json!({"text":"Check hours","source":source,"threadId":thread})
+						.to_string(),
+			})
+			.await
+			.unwrap();
+		let pending = || store.run(|c| crate::agent::delegation::awaiting_result(c, "chat"));
+
+		store.begin_agent_dispatch_with_events("chat".into(), vec![event.id]).await.unwrap();
+
+		assert!(!pending().await.unwrap());
+
+		store.reconcile_agent_dispatch("chat".into(), turn.clone()).await.unwrap();
+
+		assert_eq!(pending().await.unwrap(), assigned);
+		assert_eq!(
+			store.get_agent_inbox_event(event.id).await.unwrap().disposition,
+			Some(AgentDisposition::Resolved)
+		);
+
+		store.complete_agent_turn("chat".into(), turn).await.unwrap();
+	}
 }
 
 #[tokio::test]

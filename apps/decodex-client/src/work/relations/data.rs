@@ -31,11 +31,9 @@ pub(crate) struct Brief {
 	turn: String,
 	task: String,
 	operation: Option<Operation>,
-	review: Option<decodex_protocol::AgentReviewActivity>,
 	calls: Vec<std::sync::Arc<calls::Call>>,
 }
 mod calls;
-pub(in crate::work) mod reviews;
 
 pub(in crate::work) fn native_label(call: &decodex_protocol::AgentCollaborationDto) -> &str {
 	calls::Call::kind(call).1
@@ -54,7 +52,7 @@ pub(in crate::work) fn native_source(call: &decodex_protocol::AgentCollaboration
 
 impl Brief {
 	// A fork can inherit entries from another owner. They remain readable in history,
-	// but cannot establish the current Agent’s role, task or collaboration events.
+	// but cannot establish the current Agent’s task or collaboration events.
 	pub(crate) fn from_page(page: &decodex_protocol::AgentTimelinePage) -> Self {
 		Self::read(
 			crate::timeline::own_entries(std::slice::from_ref(page), &page.thread_id),
@@ -90,19 +88,12 @@ impl Brief {
 					if turn_id != &brief.turn {
 						brief.turn.clone_from(turn_id);
 						brief.operation = None;
-						brief.review = None;
 						answer = None;
 						final_message = None;
 					}
 					if kind == "userMessage" {
 						brief.task = wording::purpose(text);
 					} else if let Some(a) = activity {
-						if let Some(step) = &a.review
-							&& a.turn_id == *turn_id
-							&& a.item_id == *item_id
-						{
-							brief.review = Some(step.clone());
-						}
 						if !a.label.trim().is_empty() {
 							brief.operation = Some(Operation {
 								id: item_id.clone(),
@@ -238,7 +229,6 @@ fn project(
 			if !brief.has_question() {
 				brief.operation = None;
 			}
-			brief.review = None;
 			brief.turn = w.active_turn_id.clone().unwrap_or_default();
 		}
 		let scope = format!("{thread}:{}", brief.turn);
@@ -258,7 +248,7 @@ fn project(
 			purpose
 		};
 		let state = match crate::islands::progress::task_state(snapshot, w) {
-			Some((_, "Waiting on work" | "Scheduled check")) => "Waiting",
+			Some((_, "Scheduled check")) => "Waiting",
 			Some((_, "Not running")) if brief.reply().is_some() => "Reply received",
 			Some((_, "Not running")) | None => status(w.dispatch_state, w.status),
 			Some((_, label)) => label,
@@ -312,7 +302,6 @@ fn project(
 			});
 		}
 	}
-	reviews::annotate(&mut rows, briefs, children);
 	connect(snapshot, &rows, &mut edges);
 	Source { rows, edges, projects: snapshot.projects.clone(), resources: BTreeMap::new() }
 }
@@ -360,29 +349,6 @@ fn connect(snapshot: &AgentSnapshotDto, rows: &[Row], edges: &mut Vec<Edge>) {
 				format!("context:{}:{}:{}", e.event_id, e.recipient_work_id, e.source_thread_id);
 			edges.push(edge);
 		}
-	}
-	for e in &snapshot.dependencies {
-		let complete = snapshot
-			.work_items
-			.iter()
-			.find(|w| w.id == e.depends_on_id)
-			.is_some_and(|item| super::super::graph::ready(item.dispatch_state, item.status));
-		let source = snapshot.agent_slots.get(&e.depends_on_id);
-		let target = snapshot.agent_slots.get(&e.work_item_id);
-		let detail = match (complete, source, target) {
-			(true, Some(a), _) => format!("A{a} has finished."),
-			(true, None, _) => "The prerequisite is complete.".to_owned(),
-			(false, Some(a), Some(b)) => format!("A{a} must finish before A{b} can start."),
-			(false, _, _) => "The prerequisite must finish before this task can start.".to_owned(),
-		};
-		// A blocked prerequisite is not a running Codex call.
-		edges.push(Edge::new(
-			&e.depends_on_id,
-			&e.work_item_id,
-			Kind::Dependency { pending: !complete },
-			"Dependency",
-			&detail,
-		));
 	}
 	let spawned: BTreeSet<_> = edges
 		.iter()
@@ -589,7 +555,7 @@ pub(super) fn observe(client: Client) -> Memo<Rc<Source>> {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use decodex_protocol::{AgentDependencyDto, AgentWorkItemDto, AgentWorkKindDto};
+	use decodex_protocol::{AgentWorkItemDto, AgentWorkKindDto};
 
 	pub(super) fn snapshot() -> AgentSnapshotDto {
 		let work_items = ["owner", "source", "result", "finished", "other"]
@@ -630,12 +596,8 @@ mod tests {
 			model_catalog_revision: None,
 			projects: vec![],
 			work_items,
-			dependencies: vec![edge("source", "result")],
 			pending_events: vec![],
 		}
-	}
-	fn edge(from: &str, to: &str) -> AgentDependencyDto {
-		AgentDependencyDto { depends_on_id: from.into(), work_item_id: to.into() }
 	}
 
 	#[test]
@@ -738,34 +700,17 @@ mod tests {
 	}
 
 	#[test]
-	fn relationships_keep_prerequisites_distinct_from_ownership_and_survive_cycles() {
+	fn relationships_preserve_ownership_and_hide_archived_chats() {
 		let mut data = snapshot();
 		let make = |s: &AgentSnapshotDto| project(s, &BTreeMap::new(), &HashMap::new());
-		data.agent_slots.insert("source".into(), 4);
-		data.agent_slots.insert("result".into(), 5);
 		let first = make(&data);
 		assert_eq!(first.rows.len(), 5);
-		assert!(first.edges.iter().any(|e| matches!(e.kind, Kind::Dependency { pending: false })
-			&& e.from == "source"
-			&& e.to == "result"
-			&& !e.in_progress));
 		assert!(
 			first
 				.edges
 				.iter()
 				.any(|e| e.kind == Kind::Assigned && e.from == "owner" && e.to == "result")
 		);
-		data.work_items[1].dispatch_state = Dispatch::Unknown;
-		data.dependencies.push(edge("result", "source"));
-		let cycle = make(&data);
-		assert!(cycle.edges.iter().any(|e| matches!(e.kind, Kind::Dependency { pending: true })
-			&& e.from == "source"
-			&& !e.in_progress
-			&& e.detail.contains("must finish")));
-		assert!(cycle.edges.iter().any(|e| matches!(e.kind, Kind::Dependency { pending: true })
-			&& e.from == "source"
-			&& e.detail == "A4 must finish before A5 can start."));
-		assert_eq!(cycle.edges.iter().filter(|e| e.kind.dependency()).count(), 2);
 		data.archived_work_ids.insert("source".into());
 		let archived = make(&data);
 		assert!(archived.edges.iter().all(|e| e.from != "source" && e.to != "source"));

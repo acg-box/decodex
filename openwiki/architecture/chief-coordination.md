@@ -5,7 +5,7 @@ description: "Local work ownership, native conversation dispatch, explicit branc
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T10:03:42.430Z
+    at: 2026-12-28T11:44:16.030Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -43,8 +43,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/data.rs
   - id: openwiki-source-18f223c7492649048835802f
     resource: repo://apps/decodex-client/src/work/relations/data/calls.rs
-  - id: openwiki-source-6a49e92963dfdd9773ae23eb
-    resource: repo://apps/decodex-client/src/work/relations/data/reviews.rs
+  - id: openwiki-source-2887e5d94a58be35ae914b0b
+    resource: repo://apps/decodex-client/src/work/saved.rs
   - id: openwiki-source-3c793186ffb048f2ac143ef8
     resource: repo://apps/decodex-client/src/work/usage.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
@@ -103,8 +103,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/project.rs
   - id: openwiki-source-2a0e86d8a9789b05a13deccc
     resource: repo://crates/decodex-runtime/src/agent/prompt_edit.rs
-  - id: openwiki-source-fc1953f5b3c611122b91ca17
-    resource: repo://crates/decodex-runtime/src/agent/skill_usage.md
   - id: openwiki-source-1a6e9328d4cd6c8e5904f167
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-30c7edf894a639091ecbafc6
@@ -123,8 +121,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/application_workspace.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
     resource: repo://crates/decodex-runtime/src/application.rs
-  - id: openwiki-source-003f00974f49a9f106bbcbea
-    resource: repo://database/schema.sql
   - id: openwiki-source-58c0167d31c3e40dc89591ab
     resource: repo://database/src/agent_fork.rs
   - id: openwiki-source-51332b5dcd4b194b62fec905
@@ -147,6 +143,8 @@ sources:
     resource: repo://database/src/guardian_settings.rs
   - id: openwiki-source-8c78df4b382026886ac50894
     resource: repo://database/src/usage_evidence.rs
+  - id: openwiki-source-28af4781ad8d9558410630da
+    resource: repo://database/src/works.rs
   - id: openwiki-source-4e05748daab41d1c9c2f54dd
     resource: repo://database/src/works/collaboration.rs
   - id: openwiki-source-c0eb738b42368debe7ef7545
@@ -161,7 +159,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
+generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
 ---
 
 # Project, Agent and Work coordination
@@ -174,7 +172,7 @@ The [accepted contract](../decisions/project-agent-work.md) defines the shared v
 
 The accepted [Assistant lifecycle design](../decisions/assistant-lifecycle.md) extends this model with delegated persistent-Agent management, optional RAGFlow Memory and fresh native contexts behind one Agent identity. The implementation reuses the existing Work, Collaboration and Inbox owners. Lightweight teams group existing Agents and responsibilities; membership grants no private-history access. Independent wakes retain their own due times. Assistant is built in and always available from the sidebar. Its first use creates an idle independent Agent and selects its role in one transaction. It does not submit a first message. Give it continuing instructions in chat. The optional RAGFlow component uses Install, Update and Uninstall. Installation prepares the service and account. The model form accepts one shared OpenAI-compatible Base URL and optional API key, plus separate extraction and embedding model IDs. Save verifies both APIs and initializes Memory automatically. There is no separate Connect action.
 
-Ordinary chat uses native Codex instructions. When a manager thread starts or resumes, the service connects the `decodex` MCP server. Its `work_read` and `work_manage` tools let the user start Work in the same conversation. The service adds role instructions for the personal Assistant, an initial delegation or a parent assignment. Only the selected Assistant receives `assistant_read`, `assistant_manage`, `assistant_memory` and personal context. The service checks that role again at use. Saving a reply as Work alone leaves the next ordinary message unchanged.
+Ordinary chat uses native Codex instructions. When a manager thread starts or resumes, the service connects the `decodex` MCP server. Its `work_read` and `work_manage` tools let the user start Work in the same conversation. The service adds role instructions for the personal Assistant, an initial delegation or a parent assignment. Only the selected Assistant receives `assistant_read`, `assistant_manage`, `assistant_memory` and personal context. The service checks that role again at use. [Save reply](../workflows/work-review-and-reuse.md#keep-a-response) stores a private local reference. It leaves the next ordinary message unchanged.
 
 The coordinator matches each MCP call to the active thread, turn, tool, arguments and process owner. It accepts the call once. A resumed thread can still contain a tool declaration from its original client. Decodex rejects those client calls without creating a pending question. It does not edit the native history or fork the thread to change its tools.
 
@@ -190,11 +188,11 @@ A Work has one accountable Agent, immutable requirements revisions and explicit 
 
 An Agent can propose a [Work plan](../workflows/work-review-and-reuse.md) with `work_manage`. The proposal creates no assignments. The user can dismiss it, save its outcomes and required inputs, or start the plan. Starting a saved plan checks the current project and instructions. Dispatch uses the existing inbox and checks pauses and required inputs again. A native Codex turn plan describes the current turn and cannot start a Work plan.
 
-The evidence chain is Work -> requirements -> issued instruction -> execution -> Result -> assessment. Native evidence keeps exact thread, turn and item identities. Mutable files keep their digest and execution-directory boundary. Identity checks establish provenance; the owner still judges whether the Result meets the requirements. Native completion, transport delivery, acceptance, a Guardian Review and a read receipt do not complete Work.
+The evidence chain is Work -> requirements -> issued instruction -> execution -> Result -> assessment. Native evidence keeps exact thread, turn and item identities. [LayerFS](../decisions/layerfs-workspaces.md) pins selected files from the native conversation folder. Identity checks establish provenance; the owner still judges whether the Result meets the requirements. Native completion, transport delivery, acceptance, a Guardian Review and a read receipt do not complete Work.
 
 Follow [Review and reuse Work](../workflows/work-review-and-reuse.md) to keep an accepted answer, check an input against its source and record what happened later.
 
-A Lead can select the installed original [EGM workflow](../integrations/elephant-goldfish.md) when an independent design review is useful. It uses fresh native reviewers and preserves the original user decision gates. Installing EGM does not start a review or create a separate executor.
+Codex owns skill selection. Use the optional [EGM workflow](../integrations/elephant-goldfish.md) for an independent review when a second opinion is useful. Decodex does not inject a recommendation into a turn.
 
 Project membership does not grant private conversation access. Agent and granted Material scope is applied in SQL before bounded reads. A native conversation still has its actual execution directory and Project. Associating Work with another Project does not switch that directory, change permissions or create a sandbox. Use a separate execution context when hard isolation is required.
 
@@ -220,7 +218,7 @@ Questions first stay within the assignment and existing authority. A Subagent us
 
 ## Native child model metadata
 
-Select a native child in the graph or its context view to inspect its last reported model and reasoning effort. Missing values stay unknown. These are thread settings. They cannot establish what ran on a particular turn. The context panel shows the current review assignment next to the child’s thread name. Use the same agent number in the graph to match the two.
+Select a native child in the graph or its context view to inspect its last reported model and reasoning effort. Missing values stay unknown. These are thread settings. They cannot establish what ran on a particular turn. Match the child’s thread name and agent number to the graph. Read the actual assignment and reply to identify the review.
 
 Native activity detail keeps a separate creation record. `subAgentActivity` model and effort are resolved creation settings and use **Created with**. Legacy collaboration metadata describes requested settings and uses **Spawn requested**. This presentation preserves native permission and speed ownership and adds no execution request. The retained contract and qualification limits are in `retained_desktop_feedback.child_model_metadata` in the [contract catalog](../../automations/upstream/retained-contracts.json).
 
@@ -248,7 +246,7 @@ Known external ownership rejects input before enqueueing it. A race can leave ac
 
 ## Inbox and native queues
 
-The existing inbox owns Decodex user input, async answers and peer application evidence. These retain different provenance and recovery rules. Decodex validates dispatch state, dependencies and native ownership, records intent, then submits the exact native turn. It does not write the same input to a second native queue.
+The existing inbox owns Decodex user input, async answers and peer application evidence. These retain different provenance and recovery rules. Decodex validates dispatch state and native ownership, records intent, then submits the exact native turn. It does not write the same input to a second native queue.
 
 Keep one pending copy until the service can admit it. A native queue can start the next input after a turn stops for confirmation. This could bypass a pending decision. Decodex submits admitted input through `turn/start` or `turn/steer`. Use `clientUserMessageId` to match a receipt, never as proof that a retry is safe. A later wake cannot reuse a delivered message's text, attachments or one-time settings.
 

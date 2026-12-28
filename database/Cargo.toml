@@ -8,6 +8,9 @@ name                 = "decodex-database"
 repository.workspace = true
 version.workspace    = true
 
+[features]
+test-support = []
+
 [lints]
 workspace = true
 

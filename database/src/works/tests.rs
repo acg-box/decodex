@@ -901,7 +901,7 @@ async fn collaboration_history_keeps_repair_cycles_and_exact_native_delivery_sou
 	let event = store.list_agent_wake_events("iris".into(), 100).await.unwrap()[0].id;
 	let previews = async || {
 		let AgentStoreSnapshot::Complete { assignment_previews, .. } =
-			store.read_agent_snapshot(100, 100, 100).await.unwrap()
+			store.read_agent_snapshot(100, 100).await.unwrap()
 		else {
 			panic!("snapshot")
 		};

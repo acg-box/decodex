@@ -5,9 +5,9 @@ async fn work_tools_distinguish_agent_conversations_from_child_goals() {
 	let (mut coordinator, _sent, _directory) = tests::fixture().await;
 
 	coordinator.start_agent("agent", "Coordinate").await.unwrap();
-	coordinator.create_goal("agent", "goal", "Outcome").await.unwrap();
-	coordinator.create_worker("goal", "worker", "Inspect").await.unwrap();
-	coordinator.create_manager("agent", "manager", "Separate outcome").await.unwrap();
+	coordinator.seed_goal("agent", "goal", "Outcome").await.unwrap();
+	coordinator.seed_task("goal", "worker", "Inspect").await.unwrap();
+	coordinator.seed_manager("agent", "manager", "Separate outcome").await.unwrap();
 
 	let agent = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
 	let view = coordinator.tool(&agent, "agent_list_work", &serde_json::json!({})).await.unwrap();
@@ -28,8 +28,8 @@ async fn completion_errors_preserve_evidence_and_allow_the_correct_closure() {
 	let (mut coordinator, _sent, _directory) = tests::fixture().await;
 
 	coordinator.start_agent("agent", "Coordinate").await.unwrap();
-	coordinator.create_goal("agent", "goal", "Outcome").await.unwrap();
-	coordinator.create_worker("goal", "worker", "Inspect").await.unwrap();
+	coordinator.seed_goal("agent", "goal", "Outcome").await.unwrap();
+	coordinator.seed_task("goal", "worker", "Inspect").await.unwrap();
 
 	tests::complete(&mut coordinator, "agent").await;
 	tests::complete(&mut coordinator, "worker").await;

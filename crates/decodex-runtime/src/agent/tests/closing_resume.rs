@@ -96,8 +96,8 @@ async fn exhausted_closing_recovery_rechecks_only_its_original_work_on_due_tick(
 	);
 	assert_eq!(agent.closing_resumes.len(), 1);
 
-	agent.create_goal("agent", "goal", "Goal").await.unwrap();
-	agent.create_worker("goal", "worker", "Inspect").await.unwrap();
+	agent.seed_goal("agent", "goal", "Goal").await.unwrap();
+	agent.seed_task("goal", "worker", "Inspect").await.unwrap();
 
 	while sent.try_recv().is_ok() {}
 

@@ -195,17 +195,6 @@ impl Tab {
 			AgentDispatchStateDto::Dispatching => Some("Starting"),
 			AgentDispatchStateDto::Running => Some("Running"),
 			AgentDispatchStateDto::Unknown => Some("Needs attention"),
-			AgentDispatchStateDto::Idle if item.status == AgentWorkStatusDto::Resolved => None,
-			AgentDispatchStateDto::Idle
-				if snapshot.dependencies.iter().any(|link| {
-					link.work_item_id == item.id
-						&& snapshot.work_items.iter().any(|other| {
-							other.id == link.depends_on_id
-								&& (other.dispatch_state != AgentDispatchStateDto::Idle
-									|| other.status != AgentWorkStatusDto::Resolved)
-						})
-				}) =>
-				Some("Blocked"),
 			AgentDispatchStateDto::Idle if item.status == AgentWorkStatusDto::UserDecision =>
 				Some("Needs you"),
 			AgentDispatchStateDto::Idle => None,
@@ -931,9 +920,9 @@ fn hover() -> Rgba {
 mod tests {
 	use super::{Family, Kind, Tab, Target};
 	use decodex_protocol::{
-		AgentActionDto, AgentDependencyDto, AgentDispatchStateDto, AgentSnapshotDto,
-		AgentWorkItemDto, AgentWorkKindDto, AgentWorkStatusDto, AttachedBranchesResult, EntityId,
-		PromptForkBoundary, PromptForkPhase, PromptForkStatus, WireText,
+		AgentActionDto, AgentDispatchStateDto, AgentSnapshotDto, AgentWorkItemDto,
+		AgentWorkKindDto, AgentWorkStatusDto, AttachedBranchesResult, EntityId, PromptForkBoundary,
+		PromptForkPhase, PromptForkStatus, WireText,
 	};
 
 	fn snapshot() -> AgentSnapshotDto {
@@ -968,7 +957,6 @@ mod tests {
 			model_catalog_revision: None,
 			projects: vec![],
 			work_items: vec![item("source"), item("side")],
-			dependencies: vec![],
 			pending_events: vec![],
 		}
 	}
@@ -981,13 +969,6 @@ mod tests {
 			Tab::new(snapshot, &source, Kind::Main, "source", &Default::default()).unwrap().status
 		};
 		snapshot.work_items[0].active_turn_id = Some("previous".into());
-		assert_eq!(status(&snapshot), None);
-		snapshot.dependencies.push(AgentDependencyDto {
-			work_item_id: "source".into(),
-			depends_on_id: "side".into(),
-		});
-		assert_eq!(status(&snapshot), Some("Blocked"));
-		snapshot.work_items[1].status = AgentWorkStatusDto::Resolved;
 		assert_eq!(status(&snapshot), None);
 		snapshot.work_items[0].status = AgentWorkStatusDto::UserDecision;
 		assert_eq!(status(&snapshot), Some("Needs you"));

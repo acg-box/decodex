@@ -48,6 +48,10 @@ pub(super) enum Change {
 		failure: Option<(DesktopMessageState, String)>,
 	},
 	Chat(Box<Chat>),
+	Reply {
+		reply: Box<super::Reply>,
+		save: bool,
+	},
 	BindNew(Box<Chat>),
 	Answers {
 		work: String,
@@ -75,6 +79,7 @@ impl Change {
 	) -> Result<bool, &'static str> {
 		let thread = match &self {
 			Self::Chat(chat) | Self::BindNew(chat) => chat.thread.as_deref(),
+			Self::Reply { reply, .. } => Some(reply.source.thread_id.as_str()),
 			Self::Answers { thread, .. } => Some(thread.as_str()),
 			Self::Stage(job) => job.message.thread_id.as_ref().map(|t| t.as_str()),
 			Self::Edit { new: Some(d), .. } => Some(d.thread_id.as_str()),
@@ -96,6 +101,8 @@ impl Change {
 				}
 			},
 			Self::Chat(chat) => chat.apply(profile),
+			Self::Reply { reply, save } =>
+				super::update_reply(&mut profile.saved_replies, *reply, save),
 			Self::BindNew(chat) => {
 				// Remove the project slot and save the bound editor in the same write.
 				profile.new_chats.remove(chat.project.as_deref().unwrap_or_default());
@@ -175,7 +182,12 @@ fn start(store: ClientDraftStore, scope: String) -> Loaded {
 					);
 					// A failed confirmation must not be committed by a later autosave.
 					// A barrier ends the batch. Keep all preceding edits on rollback.
-					if matches!(change, Change::Stage(_) | Change::Edit { barrier: true, .. }) {
+					if matches!(
+						change,
+						Change::Stage(_)
+							| Change::Reply { .. }
+							| Change::Edit { barrier: true, .. }
+					) {
 						rollback = Some((profile.clone(), dirty));
 					}
 					match change.apply(profile, &mut deleted_threads) {
@@ -390,6 +402,63 @@ mod tests {
 		let saved = load().1;
 		assert!(saved.messages.is_empty());
 		assert_eq!(saved.new_chats[""].composer.text, input.text);
+	}
+
+	#[tokio::test]
+	async fn saved_replies_survive_restart_without_changing_the_draft_or_staging_a_send() {
+		use decodex_protocol::{DesktopSavedReply, EntityId, ItemContextRequest, WireText};
+		let dir = tempfile::tempdir().unwrap();
+		let root = DecodexRoot::from_home(dir.path().canonicalize().unwrap()).unwrap();
+		let open = |key: &str| {
+			start(ClientDraftStore::open_at(root.as_path()).unwrap(), key.repeat(64)).ok().unwrap()
+		};
+		let reply = DesktopSavedReply {
+			account_id: EntityId::new("guide").unwrap(),
+			project_id: None,
+			label: "Compare the two museums".into(),
+			source: ItemContextRequest {
+				work_id: EntityId::new("trip").unwrap(),
+				thread_id: EntityId::new("thread-trip").unwrap(),
+				turn_id: WireText::new("turn").unwrap(),
+				item_id: WireText::new("answer").unwrap(),
+				before: false,
+				cursor: None,
+			},
+		};
+		let change = |save| Change::Reply { reply: Box::new(reply.clone()), save };
+		let (writer, _) = open("a");
+		drop(writer.write(chat(None, "Recheck the opening hours.")));
+		for _ in 0..2 {
+			writer.write(change(true)).await.unwrap().unwrap();
+		}
+		drop(writer);
+		assert!(open("b").1.saved_replies.is_empty());
+		let (writer, saved) = open("a");
+		assert_eq!(saved.saved_replies, [reply.clone()]);
+		assert_eq!(saved.new_chats[""].composer.text, "Recheck the opening hours.");
+		assert!(saved.messages.is_empty());
+		assert!(!saved.has_unconfirmed_delivery());
+		writer.write(change(false)).await.unwrap().unwrap();
+		assert!(open("a").1.saved_replies.is_empty());
+		let mut invalid = reply.clone();
+		invalid.source.cursor = Some(WireText::new("another-page").unwrap());
+		assert!(
+			writer
+				.write(Change::Reply { reply: Box::new(invalid), save: true })
+				.await
+				.unwrap()
+				.is_err()
+		);
+		writer.write(Change::Flush).await.unwrap().unwrap();
+		assert!(open("a").1.saved_replies.is_empty());
+		writer.write(change(true)).await.unwrap().unwrap();
+		writer
+			.write(Change::Forget { work: "trip".into(), thread: Some("thread-trip".into()) })
+			.await
+			.unwrap()
+			.unwrap();
+		assert!(writer.write(change(true)).await.unwrap().is_err());
+		assert!(open("a").1.saved_replies.is_empty());
 	}
 
 	#[tokio::test]

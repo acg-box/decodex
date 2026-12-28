@@ -5,7 +5,7 @@ description: "The Mac client, the policy for pending actions and delivery, and h
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T10:03:42.430Z
+    at: 2026-12-28T11:44:16.030Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -63,8 +63,12 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/scene.rs
   - id: openwiki-source-49b48f654b16080350348cbe
     resource: repo://apps/decodex-client/src/work/reply.rs
+  - id: openwiki-source-2887e5d94a58be35ae914b0b
+    resource: repo://apps/decodex-client/src/work/saved.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
+  - id: openwiki-source-f2483b817a8847254a871b51
+    resource: repo://crates/decodex-codex/src/app_server_client/goals.rs
   - id: openwiki-source-ecdf4586908bb6226955607a
     resource: repo://crates/decodex-codex/src/app_server_client/history_item.rs
   - id: openwiki-source-991553c8d747a54ecf5a9376
@@ -85,6 +89,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/work.rs
   - id: openwiki-source-b64b52a38baae4a78d1f841f
     resource: repo://crates/decodex-runtime/src/agent/work/delivery.rs
+  - id: openwiki-source-32cd07f06775cbc479b346bd
+    resource: repo://crates/decodex-runtime/src/agent/work/layerfs.rs
   - id: openwiki-source-1c07102453cc988039a8b045
     resource: repo://crates/decodex-runtime/src/application_workspace.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
@@ -103,6 +109,8 @@ sources:
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-7c3b932da49e58b50b150e50
     resource: repo://database/src/development_reset.rs
+  - id: openwiki-source-dc8958560b1230967470835f
+    resource: repo://database/src/schema.rs
   - id: openwiki-source-c0eb738b42368debe7ef7545
     resource: repo://database/src/works/commands.rs
   - id: openwiki-source-a81d734fe9cb41496b391d70
@@ -133,7 +141,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-28T10:03:42.430Z" }
+generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -152,7 +160,7 @@ Only macOS is in scope for this cutover. Windows, iOS, iPadOS and other clients 
 | --- | --- |
 | NSH client | Render the desktop, menu bar, conversation and Work views. Preserve selection, drafts, input composition, scroll position and animation continuity. Send typed requests and consume live revisions and saved history. |
 | Local Rust service | Own account selection, credentials, access decisions, schedules, Work and external action receipts. Use one authorized query for each view and Assistant tool. Apply access rules before sorting, paging, counting or generating a summary. |
-| [LayerFS](layerfs-workspaces.md) | Required for managed working files and version history. Keep separately reviewable drafts on independent branches. The native bridge has an opt-in integration check. Product activation is pending. |
+| [LayerFS](layerfs-workspaces.md) | Pin selected file inputs and deliveries on separate branches. The service checks a recorded Commit at acceptance. Independent mounted writers remain an opt-in integration check. |
 | Codex adapter | Check the installed runtime and use supported app-server operations. Keep native thread, turn and item identities. Reconcile uncertain sends before retrying them. |
 | Codex | Own ordinary conversations, language, context, execution, approvals, temporary helpers and supported messaging. Add coordination context only for an active assignment or an explicit Assistant responsibility. |
 
@@ -166,7 +174,7 @@ The development cutover can discard old Decodex conversations, Work, drafts, exe
 
 The development reset checks for active turns in a transaction. It retains account records, command receipts, account policy, settings and project registrations. Installing or testing the desktop does not require this reset.
 
-For a schema 64 development database, follow the [offline database procedure](../operations/local-database.md#installation-and-upgrade) to prepare a verified schema 65 copy. Keep the original file until you verify the new installation.
+For a schema 65 development database, follow the [offline database procedure](../operations/local-database.md#installation-and-upgrade) to prepare a verified schema 66 copy. Keep the original file until you verify the new installation.
 
 ### Release criteria for macOS
 
@@ -175,6 +183,24 @@ Use the last desktop before the port as the visual reference. Match [interface g
 Compare frames during sidebar, panel, activity island, composer and step transitions. Reverse each transition before it settles. Check hover dwell, keyboard focus, reduced motion, scrolling during output, selectable error text and live-to-history handoff. Verify a long conversation, a user decision, a multi-step tool run, the menu bar and account switching. A successful build or a still image alone cannot establish parity.
 
 ## What to build on
+
+### Use the smallest scope that can deliver the result
+
+**Architecture decision.** A conversation can finish a complex job. Its length, number of steps and use of helpers do not justify a second task. Introduce a persistent commitment only when something must survive that execution, such as an independent handoff, a future condition, a dependency on an accepted result or a review against changed requirements. Keep one reference to the original instruction and the authority to continue it. The user can return through any authorized chat.
+
+| User intent | Owner and lifetime |
+| --- | --- |
+| Ask a question or request a report | Send the original input to Codex. Let the thread own its plan, Goal, budget, pause, helpers and approvals. Avoid a classifier turn, a default manager, local step dispatch and plugin-specific operating instructions. |
+| Keep a useful answer | [Save reply](../workflows/work-review-and-reuse.md#keep-a-response) keeps a local source reference in the original account, project and conversation. Saving creates no task or model turn. A quote stays in the draft until the user sends it. |
+| Continue after a future event or across conversations | Decodex records the trigger, permission, recipient and delivery receipt. Reuse the existing conversation when possible. A timer needs a schedule, not a graph. Keep independent agents only for distinct authority, context or continuing duties. |
+| Deliver one result to another job | Bind the required input to the actual result and current request. An old reply cannot satisfy a changed requirement. Keep delivery, acceptance and later observations distinct. Use [LayerFS](layerfs-workspaces.md) for managed file revisions. |
+| Return after an interruption | Show only decisions and useful results first. Derive the activity view from native execution and the dependency view from real handoffs. Do not ask users to maintain a second plan. |
+
+Keep account routing, grants, deduplication and evidence for uncertain outcomes local. A pause on a continuing commitment protects future sends. Use Codex to control a live Goal. A notification, a saved reference and a completed turn each have different effects. Independent review skills remain optional.
+
+**Acceptance check.** Ask for a comparison of two museums, retain the answer, then ask to revisit it when the opening hours change. The first two actions require no local assignment. One authorized update can reuse the evidence. After restart, an unchanged source must not cause another send. If a user corrects the date, keep the original comparison and use the correction only within its scope. Confirm that saving, reading and dismissing do not consume another turn.
+
+### Current persistence
 
 - Each Work has a stable identity, one accountable Agent and a current set of requirements. A Result identifies its source and the requirements it used. Completion requires the owner's assessment. The owner can reuse an older Result for the same Work after checking it against the current requirements.
 - The service reads the Work list on demand. It checks visibility before it ranks outcomes. It applies the project and status filters and checks search matches before the page limit. Only a local user can search the visible task previews. Open one Work to read its evidence. This keeps the ordinary chat snapshot small and makes later decisions searchable.

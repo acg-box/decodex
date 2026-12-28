@@ -1,8 +1,8 @@
 use super::{WorkCard, WorkMap, WorkNext, WorkScope, flow, inspector, scope, tasks};
 use crate::client::tests::snapshot;
 use decodex_protocol::{
-	AgentDependencyDto, AgentDispatchStateDto as Dispatch, AgentWorkKindDto as Kind,
-	AgentWorkStatusDto as Status, ProjectDto,
+	AgentDispatchStateDto as Dispatch, AgentWorkKindDto as Kind, AgentWorkStatusDto as Status,
+	ProjectDto,
 	work::{Agent, InputState, WorkDependency, WorkState},
 };
 
@@ -194,7 +194,7 @@ fn pending_actions_follow_the_project_even_when_a_different_conversation_is_sele
 }
 
 #[test]
-fn the_team_view_names_the_unfinished_input_and_omits_an_unrelated_chat() {
+fn the_team_view_limits_activity_to_the_selected_owner() {
 	let mut data = snapshot(&["Guide", "Examples", "Verify", "Travel"]);
 	data.work_items[3].dispatch_state = Dispatch::Running;
 	for item in &mut data.work_items[1..3] {
@@ -202,24 +202,13 @@ fn the_team_view_names_the_unfinished_input_and_omits_an_unrelated_chat() {
 		item.parent_goal_id = Some("Guide".into());
 	}
 	data.work_items[1].dispatch_state = Dispatch::Running;
-	data.dependencies.push(AgentDependencyDto {
-		work_item_id: "Verify".into(),
-		depends_on_id: "Examples".into(),
-	});
 	let owner = WorkScope::Owner("Guide".into());
 	assert_eq!(scope(&data, Some("Verify"), None), owner);
 	let rows = tasks::tasks(&data, "Guide", &owner, &[]);
 	assert_eq!(rows.len(), 2);
 	assert_eq!((rows[0].id.as_str(), rows[0].status), ("Examples", "Running"));
-	assert_eq!(tasks::detail(&data, &data.work_items[2], rows[1].status), "Waiting for Examples");
-	data.archived_work_ids.insert("Examples".into());
-	assert_eq!(
-		tasks::detail(&data, &data.work_items[2], "Waiting on work"),
-		"Waiting for an unavailable task"
-	);
-	data.archived_work_ids.clear();
+	assert_eq!(rows[1].status, "Not running");
 	data.work_items[1].status = Status::Resolved;
-	assert_eq!(tasks::tasks(&data, "Guide", &owner, &[])[1].status, "Waiting on work");
 	data.work_items[1].dispatch_state = Dispatch::Idle;
 	let visible = tasks::tasks(&data, "Guide", &owner, &[]);
 	assert_eq!(visible.len(), 1);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a verified private copy of a stopped Decodex store. Never activate it."""
+"""Copy a stopped Decodex store from schema 65 to 66 without activating it."""
 
 import argparse
 from contextlib import closing
@@ -12,13 +12,37 @@ import tempfile
 
 SCHEMA = Path(__file__).resolve().parents[2] / "database" / "schema.sql"
 APPLICATION_ID = 0x44435831
-SOURCE_VERSION = 64
-CURRENT_VERSION = 65
-# Only this offline utility needs the retired table to check the source inventory.
-RETIRED_TABLE = """CREATE TABLE "agent_tool_versions" (
- work_id TEXT PRIMARY KEY REFERENCES "agent_work_items"(id),
- version INTEGER NOT NULL CHECK(version > 0)
-) STRICT;"""
+SOURCE_VERSION = 65
+CURRENT_VERSION = 66
+# Keep the retired objects here only. SQLite keeps the original SQL text in its inventory.
+RETIRED_SCHEMA = """
+CREATE TABLE "agent_dependencies" (
+	work_item_id TEXT NOT NULL REFERENCES "agent_work_items"(id),
+	depends_on_id TEXT NOT NULL REFERENCES "agent_work_items"(id),
+	PRIMARY KEY (work_item_id, depends_on_id),
+	CHECK (work_item_id <> depends_on_id)
+) STRICT;
+
+CREATE TRIGGER agent_dependency_acyclic BEFORE INSERT ON agent_dependencies
+BEGIN
+	SELECT RAISE(ABORT, 'dependency cycle') WHERE EXISTS (
+		WITH RECURSIVE ancestors(id) AS (
+			SELECT NEW.depends_on_id
+			UNION
+			SELECT depends_on_id FROM agent_dependencies JOIN ancestors ON work_item_id = ancestors.id
+		)
+		SELECT 1 FROM ancestors WHERE id = NEW.work_item_id
+	);
+END;
+
+CREATE TRIGGER agent_dependency_immutable BEFORE UPDATE ON agent_dependencies
+BEGIN
+	SELECT RAISE(ABORT, 'dependency is immutable');
+END;
+
+CREATE INDEX work_saved_reply ON work_commands(CAST(json_extract(command_json,'$.response.id') AS TEXT))
+ WHERE json_extract(command_json,'$.operation')='keep_response';
+"""
 
 
 def inventory(db: sqlite3.Connection) -> dict[tuple[str, str, str], str]:
@@ -64,7 +88,7 @@ def prepare(source: Path, destination: Path) -> None:
         with closing(sqlite3.connect(":memory:")) as reference:
             reference.executescript(SCHEMA.read_text())
             expected = inventory(reference)
-            reference.execute(RETIRED_TABLE)
+            reference.executescript(RETIRED_SCHEMA)
             prior = inventory(reference)
         verify(original, SOURCE_VERSION, prior)
         if original.execute(
@@ -72,6 +96,13 @@ def prepare(source: Path, destination: Path) -> None:
             "OR active_turn_id IS NOT NULL) OR EXISTS(SELECT 1 FROM turns WHERE status = 'active')"
         ).fetchone()[0]:
             raise ValueError("Finish or reconcile active turns before preparing a copy.")
+        # Without the old filter a saved excerpt could enter a subsequent turn.
+        if original.execute(
+            "SELECT 1 FROM work_commands WHERE json_extract(command_json,'$.operation')='keep_response' LIMIT 1"
+        ).fetchone():
+            raise ValueError("This copy tool cannot preserve the privacy of saved replies.")
+        if original.execute("SELECT 1 FROM agent_dependencies LIMIT 1").fetchone():
+            raise ValueError("This copy tool cannot preserve legacy agent dependencies.")
         with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".work-store-") as staging:
             output = Path(staging) / "decodex.sqlite3"
             output.touch(mode=0o600, exist_ok=False)
@@ -81,7 +112,8 @@ def prepare(source: Path, destination: Path) -> None:
                 if copy.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
                     raise ValueError("The staged store needs a separate journal.")
                 copy.execute("PRAGMA foreign_keys=ON")
-                copy.execute("DROP TABLE agent_tool_versions")
+                copy.execute("DROP TABLE agent_dependencies")
+                copy.execute("DROP INDEX work_saved_reply")
                 copy.execute(f"PRAGMA user_version={CURRENT_VERSION}")
                 copy.commit()
             with closing(read_only(output)) as reopened:
@@ -96,7 +128,7 @@ def prepare(source: Path, destination: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path, help="schema 64 database with the service stopped")
+    parser.add_argument("source", type=Path, help="schema 65 database with the service stopped")
     parser.add_argument("destination", type=Path, help="unused private path for the new copy")
     args = parser.parse_args()
     try:

@@ -119,8 +119,7 @@ pub(super) fn assignment_previews(c: &Connection) -> Result<BTreeMap<String, Str
 		 WHERE w.codex_thread_id IS NOT NULL
 		   AND NOT EXISTS (SELECT 1 FROM agents WHERE id=w.id AND assistant=1)
 		   AND ((e.event_kind='work_instruction' AND json_valid(e.payload)
-		         AND (json_extract(e.payload,'$.source')='agent'
-		              OR (json_extract(e.payload,'$.source')='manager' AND w.parent_goal_id IS NOT NULL))
+		         AND json_extract(e.payload,'$.source')='agent'
 		         AND json_type(e.payload,'$.text')='text'
 		         AND json_extract(e.payload,'$.threadId')=w.codex_thread_id)
 		     OR (e.event_kind='collaboration_request' AND q.recipient_agent_id=w.id AND q.state<>'closed'
@@ -148,10 +147,9 @@ pub(super) fn assignment_previews(c: &Connection) -> Result<BTreeMap<String, Str
 pub(super) fn record_delivery(
 	c: &Connection,
 	agent: &str,
-	thread: Option<&str>,
+	thread: &str,
 	turn: &str,
 ) -> Result<(), StoreError> {
-	let Some(thread) = thread else { return Ok(()) };
 	let now = crate::unix_micros()?;
 
 	c.execute("INSERT OR IGNORE INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros,disposition,disposition_note,disposed_at_micros) SELECT json_array('collaboration_delivery',id),?1,'collaboration_delivery',json_object('eventId',id,'threadId',?2,'turnId',?3),?4,'resolved','Native admission observed; contribution acceptance is separate.',?4 FROM agent_inbox_events WHERE event_kind='collaboration_request' AND delivery_work_item_id=?1 AND delivered_turn_id='' AND disposition IS NULL",rusqlite::params![agent,thread,turn,now]).map_err(error::sqlite_error)?;
