@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T02:31:22.827Z
+    at: 2026-12-28T02:42:04.984Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -179,7 +179,9 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-generated: { by: "codex", at: "2026-12-28T02:31:22.827Z" }
+  - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
+    resource: repo://scripts/macos/generate_workspace_symbols.swift
+generated: { by: "codex", at: "2026-12-28T02:42:04.984Z" }
 ---
 
 # Model selection and settings ownership
@@ -343,7 +345,7 @@ Recovery uses the existing source-bound settings journal and publication readbac
 
 Open the model menu to choose a speed for the next message. The menu lists Standard and the alternatives that Codex offers for this model. It hides the control when there is no alternative. Opening the menu leaves the draft unchanged.
 
-The composer shows a lightning symbol for Fast or Ultrafast. Keep the model name and the start of the reasoning label in place when a shortcut changes either setting. Only the trailing edge of the button moves to fit the content. This keeps the permissions button close to short labels.
+The composer shows one lightning bolt for Fast and two for Ultrafast. Use the theme accent color. Count the transparent space in the icon when setting the gap so the speed and reasoning level read as one group. Keep the model name and the start of the reasoning label in place when a shortcut changes either setting. Only the trailing edge of the button moves to fit the content. This keeps the permissions button close to short labels.
 
 In the composer, press **Option-R** to cycle through the visible reasoning levels or **Option-F** to cycle through available speeds. Each shortcut returns to the first choice after the last one. Reassign **Cycle reasoning level** or **Cycle speed** in **Settings > Shortcuts**. These shortcuts let you make a change without opening the menu.
 
