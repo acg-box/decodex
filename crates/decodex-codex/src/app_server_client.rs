@@ -118,7 +118,7 @@ pub use projects::{
 pub use search::SEARCH_PARTIAL_METHOD;
 
 use std::{
-	collections::HashMap,
+	collections::{HashMap, VecDeque},
 	error::Error,
 	fmt::{self, Debug, Display, Formatter},
 	path::{Path, PathBuf},
@@ -194,6 +194,7 @@ impl Display for ClientError {
 
 /// The owner must continuously consume this stream. It contains server notifications,
 /// approval requests, and tool requests; no default approval response is sent.
+/// Adjacent text deltas for the same thread, turn, and item can arrive together.
 /// A full event queue closes the connection with CapacityExceeded rather than silently
 /// dropping events and continuing with incomplete execution evidence.
 pub enum ServerEvent {
@@ -483,7 +484,7 @@ impl AppServerClient {
 		W: AsyncWrite + Unpin + Send + 'static,
 	{
 		let (outbound, commands) = mpsc::channel(64);
-		let (events, receiver) = mpsc::channel(MAX_BUFFERED_EVENTS);
+		let (events, receiver) = mpsc::channel(1);
 		let (closed, cancellation) = watch::channel(false);
 		let server_requests = ServerRequests::default();
 		let temporary_events = temporary_events::TemporaryEvents::default();
@@ -523,7 +524,7 @@ impl AppServerClient {
 		}
 
 		let (outbound, commands) = mpsc::channel(64);
-		let (events, receiver) = mpsc::channel(MAX_BUFFERED_EVENTS);
+		let (events, receiver) = mpsc::channel(1);
 		let (closed, cancellation) = watch::channel(false);
 		let server_requests = ServerRequests::default();
 		let temporary_events = temporary_events::TemporaryEvents::default();
@@ -901,10 +902,83 @@ fn new_connection_identity() -> String {
 	)
 }
 
+// Leave one event ready for the consumer. Keep the rest of the existing bounded
+// queue here so adjacent text can share a delivery while the consumer is busy.
+// The reader must still correlate RPC replies when that consumer awaits one.
+struct EventQueue {
+	sender: mpsc::Sender<ServerEvent>,
+	waiting: VecDeque<ServerEvent>,
+}
+
+impl EventQueue {
+	fn push(&mut self, event: ServerEvent) -> Result<(), ClientError> {
+		if self.sender.is_closed() {
+			return Err(ClientError::Closed);
+		}
+		if let Some(last) = self.waiting.back_mut()
+			&& append_text_delta(last, &event)
+		{
+			return Ok(());
+		}
+		if self.waiting.is_empty()
+			&& let Ok(slot) = self.sender.try_reserve()
+		{
+			slot.send(event);
+			return Ok(());
+		}
+		if self.waiting.len() >= MAX_BUFFERED_EVENTS - 1 {
+			return Err(ClientError::CapacityExceeded);
+		}
+		self.waiting.push_back(event);
+		Ok(())
+	}
+
+	async fn finish(self, reason: ClientError) {
+		for event in self.waiting {
+			if self.sender.send(event).await.is_err() {
+				return;
+			}
+		}
+		let _ = self.sender.send(ServerEvent::Closed(reason)).await;
+	}
+}
+
+// Only the native text delta shape is additive. Keep unknown fields and all
+// item, request, and turn boundaries intact, even across interleaved threads.
+fn append_text_delta(previous: &mut ServerEvent, next: &ServerEvent) -> bool {
+	let (
+		ServerEvent::Notification { method, params },
+		ServerEvent::Notification { method: next_method, params: next_params },
+	) = (previous, next)
+	else {
+		return false;
+	};
+	if method != next_method
+		|| !matches!(method.as_str(), "item/agentMessage/delta" | "item/plan/delta")
+		|| !params.as_object().is_some_and(|object| object.len() == 4)
+		|| !next_params.as_object().is_some_and(|object| object.len() == 4)
+		|| !["threadId", "turnId", "itemId"]
+			.iter()
+			.all(|key| params[*key].is_string() && params[*key] == next_params[*key])
+	{
+		return false;
+	}
+	let (Some(Value::String(text)), Some(delta)) =
+		(params.get_mut("delta"), next_params["delta"].as_str())
+	else {
+		return false;
+	};
+	if text.len() + delta.len() > MAX_FRAME_BYTES {
+		return false;
+	}
+	text.push_str(delta);
+	true
+}
+
 fn dispatch(
 	frame: Value,
 	pending: &mut HashMap<RequestId, PendingReply>,
-	events: &mpsc::Sender<ServerEvent>,
+	events: &mut EventQueue,
 	router: &EventRouter,
 ) -> Result<(), ClientError> {
 	let server_requests = &router.requests;
@@ -999,10 +1073,7 @@ fn dispatch(
 
 	server_requests.observe(&event)?;
 
-	events.try_send(event).map_err(|error| match error {
-		TrySendError::Full(_) => ClientError::CapacityExceeded,
-		TrySendError::Closed(_) => ClientError::Closed,
-	})
+	events.push(event)
 }
 
 async fn write_frame<W>(writer: &mut W, value: Value) -> Result<(), ClientError>
@@ -1082,6 +1153,8 @@ async fn run_frames(
 ) {
 	let server_requests = &router.requests;
 	let mut pending: HashMap<RequestId, PendingReply> = HashMap::new();
+	let delivery = events.clone();
+	let mut events = EventQueue { sender: events, waiting: VecDeque::new() };
 	let reason = 'transport: loop {
 		tokio::select! {
 			biased;
@@ -1096,7 +1169,7 @@ async fn run_frames(
 					for _ in 0..frames.len() {
 						let frame=match frames.try_recv() {Ok(Ok(frame))=>frame,Ok(Err(error))=>break 'transport error,Err(_)=>break};
 
-						if let Err(error)=dispatch(frame,&mut pending,&events,&router) {break 'transport error;}
+						if let Err(error)=dispatch(frame,&mut pending,&mut events,&router) {break 'transport error;}
 					}
 
 					if let Err(error) = guard.validate(server_requests) {
@@ -1188,14 +1261,21 @@ async fn run_frames(
 					},
 				}
 			},
+			slot = delivery.reserve(), if !events.waiting.is_empty() => {
+				let Ok(slot) = slot else {break ClientError::Closed};
+				if let Some(event) = events.waiting.pop_front() {
+					slot.send(event);
+				}
+			},
 			frame = frames.recv() => {
 				let frame = match frame { Some(Ok(frame)) => frame, Some(Err(error)) => break error, None => break ClientError::Closed };
 
-				if let Err(error) = dispatch(frame, &mut pending, &events, &router) { break error; }
+				if let Err(error) = dispatch(frame, &mut pending, &mut events, &router) { break error; }
 			},
 		}
 	};
 
+	drop(frames);
 	server_requests.clear();
 	router.temporary.close(&reason);
 
@@ -1205,7 +1285,7 @@ async fn run_frames(
 async fn finish_frame_stream(
 	writer: FrameSink,
 	mut commands: mpsc::Receiver<Outbound>,
-	events: mpsc::Sender<ServerEvent>,
+	events: EventQueue,
 	pending: HashMap<RequestId, PendingReply>,
 	reason: ClientError,
 ) {
@@ -1226,7 +1306,7 @@ async fn finish_frame_stream(
 		let _ = reply.send(Err(reason.clone()));
 	}
 
-	let _ = events.send(ServerEvent::Closed(reason)).await;
+	events.finish(reason).await;
 }
 
 #[cfg(test)]
@@ -2079,6 +2159,85 @@ mod tests {
 				assert!(matches!(event, Some(ServerEvent::Closed(ClientError::FrameTooLarge))));
 			}
 		}
+	}
+
+	#[test]
+	fn queued_text_never_crosses_native_identity_or_schema_boundaries() {
+		let delta = |method: &str, params: Value| ServerEvent::Notification {
+			method: method.into(),
+			params,
+		};
+		let params = serde_json::json!({"threadId":"a","turnId":"b","itemId":"c","delta":"one"});
+		let mut previous = delta("item/plan/delta", params.clone());
+		for field in ["threadId", "turnId", "itemId", "other"] {
+			let mut next = params.clone();
+			next[field] = Value::from("changed");
+			assert!(!app_server_client::append_text_delta(
+				&mut previous,
+				&delta("item/plan/delta", next)
+			));
+		}
+		assert!(!app_server_client::append_text_delta(
+			&mut previous,
+			&delta("item/agentMessage/delta", params.clone())
+		));
+		assert!(app_server_client::append_text_delta(
+			&mut previous,
+			&delta("item/plan/delta", params)
+		));
+		assert!(
+			matches!(previous,ServerEvent::Notification{params,..} if params["delta"]=="oneone")
+		);
+	}
+
+	#[tokio::test]
+	async fn stalled_transcript_reader_preserves_burst_order_and_rpc_replies() {
+		let (incoming, frames) = mpsc::channel(1024);
+		let (outgoing, mut writes) = mpsc::channel(1);
+		let (client, mut events) = AppServerClient::from_framed(1, frames, outgoing).unwrap();
+		let peer = client.clone();
+		let request = tokio::spawn(async move { peer.turn_start(serde_json::json!({})).await });
+		let id = writes.recv().await.unwrap()["id"].clone();
+
+		// A caller awaiting its RPC cannot drain the transcript until the reply arrives.
+		let mut expected = String::new();
+		for n in 0..851 {
+			let text = format!("竹{n}\n");
+			expected.push_str(&text);
+			incoming
+				.try_send(Ok(serde_json::json!({"method":"item/agentMessage/delta",
+				"params":{"threadId":"a","turnId":"b","itemId":"c","delta":text}})))
+				.unwrap();
+		}
+		for frame in [
+			serde_json::json!({"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"b","itemId":"d","delta":"next"}}),
+			serde_json::json!({"method":"item/completed","params":{"threadId":"a","turnId":"b","item":{"type":"agentMessage","id":"d","text":"next"}}}),
+			serde_json::json!({"method":"turn/completed","params":{"threadId":"a","turn":{"id":"b","status":"completed"}}}),
+			serde_json::json!({"id":id,"result":{"ok":true}}),
+		] {
+			incoming.try_send(Ok(frame)).unwrap();
+		}
+		let result = time::timeout(Duration::from_secs(2), request).await.unwrap().unwrap();
+		assert_eq!(result.unwrap()["ok"], true);
+		let mut received = String::new();
+		loop {
+			let Some(ServerEvent::Notification { method, params }) = events.recv().await else {
+				panic!("lost transcript")
+			};
+			assert_eq!(method, "item/agentMessage/delta");
+			if params["itemId"] == "d" {
+				assert_eq!(params["delta"], "next");
+				break;
+			}
+			received.push_str(params["delta"].as_str().unwrap());
+		}
+		assert_eq!(received, expected);
+		for boundary in ["item/completed", "turn/completed"] {
+			assert!(
+				matches!(events.recv().await,Some(ServerEvent::Notification{method,..}) if method==boundary)
+			);
+		}
+		client.shutdown().await.unwrap();
 	}
 
 	#[tokio::test]

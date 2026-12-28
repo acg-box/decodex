@@ -616,6 +616,55 @@ fn local(ids: &[i64], next_before: Option<i64>) -> decodex_protocol::AgentHistor
 }
 
 #[test]
+fn interrupted_native_turn_keeps_only_its_missing_saved_text_before_the_notice() {
+	let mut history = local(&[1, 2, 3, 4], None);
+	let decodex_protocol::AgentHistoryResult::Available { entries, .. } = &mut history else {
+		unreachable!()
+	};
+	for (entry, (thread, turn, id)) in entries.iter_mut().zip([
+		("thread", "visit", "draft"),
+		("other", "visit", "draft"),
+		("thread", "other", "draft"),
+		("thread", "visit", "status"),
+	]) {
+		entry.kind = "partial_answer".into();
+		entry.text = format!("Draft {}", entry.id);
+		entry.native_source = Some(decodex_protocol::AgentHistorySourceDto {
+			thread_id: thread.into(),
+			turn_id: turn.into(),
+			item_id: id.into(),
+		});
+	}
+	let mut failure = done("visit");
+	let Content::TurnBoundary { status, .. } = &mut failure else { unreachable!() };
+	*status = Some("interrupted".into());
+	let first = message("visit", "status", "agentMessage", "Checking the pier.");
+	let page = local_page("thread".into(), vec![first.clone(), failure.clone()]);
+	let saved = Saved::read(&[page], Some(&history), None);
+	assert_eq!(saved.rows.len(), 3);
+	assert_eq!(shown(&saved.rows[1]).text, "Draft 1");
+	assert!(shown(&saved.rows[1]).metrics.is_none());
+	assert_eq!(shown(&saved.rows[2]).kind, Kind::Error);
+
+	for outcome in [failure, done("visit")] {
+		let page = local_page(
+			"thread".into(),
+			vec![
+				first.clone(),
+				message("visit", "draft", "agentMessage", "Native answer"),
+				outcome,
+			],
+		);
+		let saved = Saved::read(&[page], Some(&history), None);
+		assert!(
+			saved.rows.iter().all(
+				|row| !matches!(&row.body,Body::Message(item) if item.text.starts_with("Draft"))
+			)
+		);
+	}
+}
+
+#[test]
 fn local_history_uses_exclusive_event_ids_and_preserves_the_current_head() {
 	use std::rc::Rc;
 

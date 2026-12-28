@@ -5728,25 +5728,28 @@ fn probe_thread_read(
 
 fn send_inbound_frame(
 	sender: &SyncSender<InboundFrame>,
-	frame: InboundFrame,
-	protocol_limit_exceeded: &AtomicBool,
+	mut frame: InboundFrame,
+	cancelled: &AtomicBool,
 	ready: Option<&Notify>,
 ) -> bool {
-	match sender.try_send(frame) {
-		Ok(()) => {
-			if let Some(ready) = ready {
-				ready.notify_one();
-			}
-
-			true
-		},
-		Err(TrySendError::Full(_)) => {
-			protocol_limit_exceeded.store(true, Ordering::Release);
-
-			false
-		},
-		Err(TrySendError::Disconnected(_)) => false,
+	// A slow receiver is not a wire-size violation. Keep the frame in its
+	// zeroizing owner. A blocking send cannot stop if supervision retains the receiver.
+	while !cancelled.load(Ordering::Acquire) {
+		match sender.try_send(frame) {
+			Ok(()) => {
+				if let Some(ready) = ready {
+					ready.notify_one();
+				}
+				return true;
+			},
+			Err(TrySendError::Full(pending)) => {
+				frame = pending;
+				thread::park_timeout(Duration::from_millis(1));
+			},
+			Err(TrySendError::Disconnected(_)) => return false,
+		}
 	}
+	false
 }
 
 fn set_nonblocking(descriptor: i32) -> Result<(), SupervisionError> {
@@ -5849,7 +5852,7 @@ fn pump_stdout(
 		let count = match reader.read(&mut read_buffer.bytes) {
 			Ok(0) => {
 				if !frame.is_empty() {
-					let _ = send_inbound_frame(&sender, frame, &protocol_limit_exceeded, ready);
+					let _ = send_inbound_frame(&sender, frame, cancelled, ready);
 				}
 
 				break;
@@ -5888,7 +5891,7 @@ fn pump_stdout(
 					complete.progress_slot = Some(slot);
 				}
 
-				if !send_inbound_frame(&sender, complete, &protocol_limit_exceeded, ready) {
+				if !send_inbound_frame(&sender, complete, cancelled, ready) {
 					return;
 				}
 			}
@@ -7702,29 +7705,42 @@ pub(crate) mod tests {
 	}
 
 	#[test]
-	fn stdout_queue_overflow_is_detected_without_blocking_the_reader() {
-		let frames = vec![b'\n'; PROTOCOL_QUEUE_CAPACITY + 1];
-		let (sender, receiver) = mpsc::sync_channel(PROTOCOL_QUEUE_CAPACITY);
-		let exceeded = Arc::new(AtomicBool::new(false));
-		let zeroized_before = process::ZEROIZED_INBOUND_BLOCKS.load(Ordering::Acquire);
-
-		process::pump_stdout(
-			Cursor::new(frames),
-			sender,
-			Arc::clone(&exceeded),
-			&AtomicBool::new(false),
-			None,
-			None,
-			|| false,
-		);
-
-		drop(receiver);
-
-		assert!(exceeded.load(Ordering::Acquire));
-		assert!(
-			process::ZEROIZED_INBOUND_BLOCKS.load(Ordering::Acquire) - zeroized_before
-				>= PROTOCOL_QUEUE_CAPACITY + 2
-		);
+	fn stalled_stdout_reader_preserves_frames_and_can_stop() {
+		for cancel in [false, true] {
+			let (sender, receiver) = mpsc::sync_channel(1);
+			let exceeded = Arc::new(AtomicBool::new(false));
+			let cancelled = AtomicBool::new(false);
+			thread::scope(|scope| {
+				let pump = scope.spawn(|| {
+					process::pump_stdout(
+						Cursor::new(b"one\ntwo\nthree\n"),
+						sender,
+						Arc::clone(&exceeded),
+						&cancelled,
+						None,
+						None,
+						|| false,
+					);
+				});
+				let first = receiver.recv_timeout(Duration::from_secs(2)).unwrap();
+				assert_eq!(&first.into_contiguous()[..], b"one\n");
+				if cancel {
+					cancelled.store(true, Ordering::Release);
+				} else {
+					for line in [b"two\n".as_slice(), b"three\n"] {
+						assert_eq!(
+							&receiver
+								.recv_timeout(Duration::from_secs(2))
+								.unwrap()
+								.into_contiguous()[..],
+							line
+						);
+					}
+				}
+				pump.join().unwrap();
+				assert!(!exceeded.load(Ordering::Acquire));
+			});
+		}
 	}
 
 	#[test]
@@ -7807,7 +7823,7 @@ pub(crate) mod tests {
 
 		assert!(after_disconnect - before >= 2, "frame and read buffer must both be wiped");
 
-		let (sender, receiver) = mpsc::sync_channel(1);
+		let (sender, receiver) = mpsc::sync_channel(2);
 
 		process::pump_stdout(
 			Cursor::new(b"first-sentinel\nsecond-sentinel\n"),
@@ -7823,7 +7839,7 @@ pub(crate) mod tests {
 
 		assert!(
 			process::ZEROIZED_INBOUND_BLOCKS.load(Ordering::Acquire) - after_disconnect >= 3,
-			"queued, overflowed, and read-buffer owners must all be wiped"
+			"both queued frames and the read buffer must all be wiped"
 		);
 	}
 

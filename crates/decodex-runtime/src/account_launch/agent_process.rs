@@ -21,7 +21,7 @@ use tokio::{
 	runtime::Handle,
 	sync::{
 		Notify,
-		mpsc::{self, Sender, error::TrySendError},
+		mpsc::{self, Sender},
 	},
 };
 
@@ -233,8 +233,11 @@ fn pump(
 				{
 					// Refuse this local RPC before writing any bytes. Optional UI reads
 					// must not close the conversation's shared transport.
-					events.try_send(Ok(serde_json::json!({"id":id,"error":{"code":-32_601,"message":"Method is not available on the Agent connection."}})))
-                        .map_err(|_| ClientError::CapacityExceeded)?;
+					let refusal = serde_json::json!({
+						"id":id,
+						"error":{"code":-32_601,"message":"Method is not available on the Agent connection."}
+					});
+					events.blocking_send(Ok(refusal)).map_err(|_| ClientError::Closed)?;
 
 					continue;
 				}
@@ -303,10 +306,8 @@ fn pump(
 
 		let value = serde_json::from_slice(&frame).map_err(|_| ClientError::InvalidFrame)?;
 
-		events.try_send(Ok(value)).map_err(|error| match error {
-			TrySendError::Full(_) => ClientError::CapacityExceeded,
-			TrySendError::Closed(_) => ClientError::Closed,
-		})?;
+		// This dedicated thread can wait. The client drops its receiver on close.
+		events.blocking_send(Ok(value)).map_err(|_| ClientError::Closed)?;
 	}
 }
 
@@ -1114,6 +1115,38 @@ mod tests {
 		assert!(matches!(result, Err(ClientError::Closed)));
 		assert_eq!(receiver.try_recv().unwrap().unwrap()["method"], "turn/completed");
 		assert!(matches!(receiver.try_recv(), Err(mpsc::error::TryRecvError::Disconnected)));
+	}
+
+	#[test]
+	fn stalled_bridge_reader_preserves_the_next_frame() {
+		let (sender, stdout) = std::sync::mpsc::sync_channel(1);
+		sender.send(InboundFrame::fixture(br#"{"method":"turn/completed"}"#)).unwrap();
+		drop(sender);
+
+		let (_outgoing, commands) = mpsc::channel(1);
+		let (events, mut receiver) = mpsc::channel(1);
+		events.try_send(Ok(serde_json::json!({"method":"item/completed"}))).unwrap();
+
+		let pump = thread::spawn(move || {
+			let mut writer: Box<dyn Write + Send> = Box::new(io::sink());
+			agent_process::pump(
+				&mut writer,
+				stdout,
+				commands,
+				events,
+				&Notify::new(),
+				test_runtime().handle(),
+				&AtomicBool::new(false),
+				&AtomicBool::new(false),
+				None,
+				|_, _, _| panic!("not an account callback"),
+			)
+		});
+		thread::sleep(Duration::from_millis(20));
+		for method in ["item/completed", "turn/completed"] {
+			assert_eq!(receiver.blocking_recv().unwrap().unwrap()["method"], method);
+		}
+		assert!(matches!(pump.join().unwrap(), Err(ClientError::Closed)));
 	}
 
 	#[test]

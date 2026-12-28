@@ -436,7 +436,40 @@ impl Native {
 		sections
 	}
 
-	fn finish(mut self) -> Saved {
+	fn unfinished(
+		&self,
+		history: Option<&AgentHistoryResult>,
+		voice: &History,
+	) -> HashMap<Turn, Vec<Rc<Item>>> {
+		// A failed turn can have a native outcome but no final item. Keep saved
+		// fragments next to that exact outcome, never as a completed reply.
+		let mut unfinished = HashMap::<Turn, Vec<Rc<Item>>>::new();
+		if !self.outcomes.values().any(|outcome| outcome.failure().is_some()) {
+			return unfinished;
+		}
+		if let Some(AgentHistoryResult::Available { entries, .. }) = history {
+			for entry in entries {
+				if !matches!(entry.kind.as_str(), "partial_answer" | "partial_plan")
+					|| entry.text.trim().is_empty()
+					|| !matches!(voice.saved(entry), Disposition::Normal)
+				{
+					continue;
+				}
+				let item = Item::from_history(entry);
+				let Key::Native(turn, _) = &item.key else { continue };
+				if !self.indices.contains_key(&item.key)
+					&& self.indices.contains_key(&Key::Outcome(turn.clone()))
+				{
+					unfinished.entry(turn.clone()).or_default().push(Rc::new(item));
+				}
+			}
+		}
+
+		unfinished
+	}
+
+	fn finish(mut self, history: Option<&AgentHistoryResult>, voice: &History) -> Saved {
+		let mut unfinished = self.unfinished(history, voice);
 		let mut folded = HashSet::new();
 		let mut headers = HashMap::new();
 		// Live rows and the saved process use the same native boundaries.
@@ -531,6 +564,13 @@ impl Native {
 			.map(|(turn, (i, text))| (i, Rc::new(Item::new(Key::Outcome(turn), Kind::Error, text))))
 			.collect();
 		for (index, item) in self.items.into_iter().enumerate() {
+			if let Key::Outcome(turn) = &item.key
+				&& let Some(parts) = unfinished.remove(turn)
+			{
+				for part in parts {
+					rows.push(Rc::new(Row::message(part, rows.last().map(Rc::as_ref))));
+				}
+			}
 			if let Some(label) = labels.remove(&index) {
 				rows.push(label);
 			}
@@ -582,7 +622,7 @@ impl Saved {
 		for page in pages {
 			native.add_observations(page);
 		}
-		let mut saved = native.finish();
+		let mut saved = native.finish(history, &voice);
 		saved.cursor = pages.first().and_then(|p| p.next_cursor.clone());
 		if let Some(AgentHistoryResult::Available { entries, has_more, .. }) = history {
 			let fallback = pages.is_empty();

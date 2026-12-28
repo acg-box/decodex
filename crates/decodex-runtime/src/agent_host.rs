@@ -3587,9 +3587,14 @@ fn diagnostic(error: &AgentError) -> String {
 }
 
 fn event_failure_needs_attention(closed: bool, error: &AgentError) -> bool {
-	// Closed deliberately returns its transport error after saving dispatch fences.
-	// A failed fence/store operation is still a real processing failure.
-	!closed || !matches!(error, AgentError::Transport(_))
+	// An expected disconnect returns its transport error after saving dispatch fences.
+	// Keep local limit failures observable even when the next connection recovers.
+	!closed
+		|| !matches!(error, AgentError::Transport(_))
+		|| matches!(
+			error,
+			AgentError::Transport(ClientError::CapacityExceeded | ClientError::FrameTooLarge)
+		)
 }
 
 fn decode_settings(encoded: &str) -> Option<(AgentConfig, Option<AccountId>)> {
@@ -3859,6 +3864,9 @@ mod tests {
 
 	#[test]
 	fn expected_transport_close_does_not_hide_real_processing_failures() {
+		for error in [ClientError::CapacityExceeded, ClientError::FrameTooLarge] {
+			assert!(agent_host::event_failure_needs_attention(true, &AgentError::Transport(error)));
+		}
 		assert!(!agent_host::event_failure_needs_attention(
 			true,
 			&AgentError::Transport(ClientError::Closed)
