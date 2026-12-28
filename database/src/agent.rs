@@ -253,7 +253,16 @@ impl SqliteStore {
                            AND f.result_id=json_extract(l.payload,'$.draft.result_id')
                        WHERE l.work_item_id=?1 AND l.event_kind='assistant_internal_work_link'
                            AND (json_extract(l.payload,'$.plan_id') IS NULL OR p.command_id IS NOT NULL)
-                       ORDER BY l.id))
+                       ORDER BY l.id)),
+                    CASE WHEN json_extract(e.payload,'$.terminal.turn.status') IN ('interrupted','failed')
+                    THEN (SELECT json_group_array(json(payload)) FROM (
+                       SELECT p.payload FROM agent_inbox_events p
+                       WHERE p.work_item_id=?1 AND p.delivered_turn_id=requested.value
+                         AND p.event_kind='partial_output'
+                         AND json_extract(p.payload,'$.threadId')=?2
+                         AND json_extract(p.payload,'$.turnId')=requested.value
+                         AND p.source_event_id=json_array('partial_output',?2,requested.value,json_extract(p.payload,'$.itemId'))
+                       ORDER BY p.id LIMIT 32)) END
                  FROM json_each(?3) requested CROSS JOIN agent_inbox_events e
                    ON e.source_event_id=json_array('turn/completed',?2,requested.value)
                  WHERE e.work_item_id=?1 AND e.event_kind IN ('agent_turn_completed','worker_turn_completed')
@@ -262,7 +271,7 @@ impl SqliteStore {
                 .map_err(error::sqlite_error)?
                 .query_map(rusqlite::params![work,thread,turns],|row|Ok(AgentTurnMetrics {
                     turn_id:row.get(0)?, usage_json:row.get(1)?, observation_json:row.get(2)?,
-                    timing_json:row.get(3)?, work_links_json:row.get(4)?,
+                    timing_json:row.get(3)?, work_links_json:row.get(4)?,unfinished_json:row.get(5)?,
                 }))
                 .map_err(error::sqlite_error)?.collect::<Result<Vec<_>,_>>().map_err(|error|error::sqlite_error(error).into())
 		}).await
@@ -1851,6 +1860,8 @@ pub struct AgentTurnMetrics {
 	pub timing_json: Option<String>,
 	/// Work actions available on this reply. A saved draft becomes a plain link.
 	pub work_links_json: String,
+	/// Display-only fragments saved with an interrupted or failed turn.
+	pub unfinished_json: Option<String>,
 }
 
 pub(crate) fn read_work(connection: &Connection, id: &str) -> Result<AgentWorkItem, StoreError> {

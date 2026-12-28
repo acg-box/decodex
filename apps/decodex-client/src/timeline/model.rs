@@ -245,11 +245,36 @@ impl Row {
 
 #[derive(Default)]
 struct Outcome {
+	unfinished: Vec<AgentLiveMessageDto>,
 	metrics: Metrics,
 	error: Option<String>,
 }
 
 impl Outcome {
+	fn append_unfinished(
+		&self,
+		turn: &Turn,
+		native: &HashMap<Key, usize>,
+		rows: &mut Vec<Rc<Row>>,
+	) {
+		for part in &self.unfinished {
+			let key = Key::Native(turn.clone(), part.item_id.clone());
+			if part.turn_id != turn.turn || native.contains_key(&key) || part.text.trim().is_empty()
+			{
+				continue;
+			}
+			let (kind, label) = match part.kind {
+				AgentLiveMessageKind::AgentMessage => (Kind::Answer, "Unfinished response"),
+				AgentLiveMessageKind::Plan => (Kind::Plan, "Unfinished plan"),
+				AgentLiveMessageKind::ReasoningSummary => continue,
+			};
+			let mut fragment = Item::new(key, kind, &part.text);
+			fragment.label = label.into();
+			fragment.truncated = part.truncated;
+			rows.push(Rc::new(Row::message(Rc::new(fragment), rows.last().map(Rc::as_ref))));
+		}
+	}
+
 	fn failure(&self) -> Option<&str> {
 		self.error.as_deref().or(match self.metrics.status.as_deref() {
 			Some("failed") => Some("The response failed."),
@@ -285,6 +310,7 @@ impl Native {
 		for (id, outcome) in &page.terminal_turns {
 			let Some(source) = turn(id) else { continue };
 			self.outcomes.entry(source).or_insert_with(|| Outcome {
+				unfinished: Vec::new(),
 				metrics: Metrics { status: Some(outcome.status.clone()), ..Metrics::default() },
 				error: outcome.error.as_ref().map(|e| e.message.clone()),
 			});
@@ -317,6 +343,7 @@ impl Native {
 					usage,
 					timing,
 					work_links,
+					unfinished,
 					error,
 					..
 				} => {
@@ -332,6 +359,7 @@ impl Native {
 					self.outcomes.insert(
 						turn,
 						Outcome {
+							unfinished: unfinished.clone(),
 							metrics: Metrics {
 								started_at_micros: *started_at_micros,
 								completed_at_micros: *completed_at_micros,
@@ -531,6 +559,11 @@ impl Native {
 			.map(|(turn, (i, text))| (i, Rc::new(Item::new(Key::Outcome(turn), Kind::Error, text))))
 			.collect();
 		for (index, item) in self.items.into_iter().enumerate() {
+			if let Key::Outcome(turn) = &item.key
+				&& let Some(outcome) = self.outcomes.get(turn)
+			{
+				outcome.append_unfinished(turn, &self.indices, &mut rows);
+			}
 			if let Some(label) = labels.remove(&index) {
 				rows.push(label);
 			}

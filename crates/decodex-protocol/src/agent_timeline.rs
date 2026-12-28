@@ -199,6 +199,10 @@ pub enum AgentTimelineContent {
 		/// Local Work receipts attached to this exact native turn.
 		#[serde(default, skip_serializing_if = "Vec::is_empty")]
 		work_links: Vec<decodex_core::work::WorkTurnLink>,
+		/// Display-only fragments for a failed turn. A native item with the same ID takes
+		/// precedence.
+		#[serde(default, skip_serializing_if = "Vec::is_empty")]
+		unfinished: Vec<crate::AgentLiveMessageDto>,
 		/// Local observations, absent for unobserved or recovered turns.
 		#[serde(default, skip_serializing_if = "Option::is_none")]
 		timing: Option<AgentTurnTimingDto>,

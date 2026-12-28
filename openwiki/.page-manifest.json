@@ -9,11 +9,11 @@
       "completedRunId": "70442ef2-cc59-4211-8c9d-1a910e96324f"
     },
     "/openwiki/architecture/conversation-presentation.md": {
-      "pageVersion": "sha256:788204cd72269c9226122e71f9acea4baa6e1232d6d4354282f3bd8656069739",
+      "pageVersion": "sha256:90fae9636449b0a894d01c1bff61a84f708c905d8bab546d1a5372721086bf28",
       "completedBy": "codex",
-      "completedRunId": "d68f8136-05c5-42da-960e-1bfa2260dfa3",
-      "gitHead": "4533bb1cd7d1ad9be45c9b85082ab458f0b9e809",
-      "sourceFingerprint": "sha256:adb1a120b6b923d224e0ecfc61b2613718bca9edadd87b187711b440b532d726"
+      "completedRunId": "75d6015d-e272-4a96-afc7-dd035ae4b0ac",
+      "gitHead": "dd9f558a2a12ff60baabc87369625ccc7e4e0c97",
+      "sourceFingerprint": "sha256:7a88bdac871f3dbb7cebfde9f68b59661f8f20c4fc4aba4d422ab1de7c23f78a"
     },
     "/openwiki/architecture/design-language.md": {
       "gitHead": "93082f8aea6b352f6eb5f909bea8a87d7cb7509a",
@@ -261,11 +261,11 @@
       "completedRunId": "70442ef2-cc59-4211-8c9d-1a910e96324f"
     },
     "/openwiki/workflows/work-review-and-reuse.md": {
+      "gitHead": "4533bb1cd7d1ad9be45c9b85082ab458f0b9e809",
+      "sourceFingerprint": "sha256:adb1a120b6b923d224e0ecfc61b2613718bca9edadd87b187711b440b532d726",
       "pageVersion": "sha256:c81fbf7ad6dafa1006b5cac42feff9bd25951301a3c6856844574e72091361cf",
       "completedBy": "codex",
-      "completedRunId": "d68f8136-05c5-42da-960e-1bfa2260dfa3",
-      "gitHead": "4533bb1cd7d1ad9be45c9b85082ab458f0b9e809",
-      "sourceFingerprint": "sha256:adb1a120b6b923d224e0ecfc61b2613718bca9edadd87b187711b440b532d726"
+      "completedRunId": "d68f8136-05c5-42da-960e-1bfa2260dfa3"
     }
   }
 }

@@ -24,7 +24,7 @@ fn dispatch(
 	app_server_client::dispatch(
 		frame,
 		pending,
-		events,
+		&mut app_server_client::EventQueue { sender: events.clone(), waiting: Default::default() },
 		&EventRouter { requests: requests.clone(), temporary: Default::default() },
 	)
 }

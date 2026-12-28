@@ -35,6 +35,7 @@ fn done(turn: &str) -> Content {
 		error: None,
 		usage_summary: None,
 		work_links: Vec::new(),
+		unfinished: Vec::new(),
 	}
 }
 
@@ -612,6 +613,46 @@ fn local(ids: &[i64], next_before: Option<i64>) -> decodex_protocol::AgentHistor
 				created_at_micros: 0,
 			})
 			.collect(),
+	}
+}
+
+#[test]
+fn interrupted_native_turn_keeps_only_its_missing_saved_text_before_the_notice() {
+	let mut failure = done("visit");
+	let Content::TurnBoundary { status, unfinished, .. } = &mut failure else { unreachable!() };
+	*status = Some("interrupted".into());
+	for (turn, id) in [("visit", "draft"), ("other", "draft"), ("visit", "status")] {
+		unfinished.push(AgentLiveMessageDto {
+			turn_id: turn.into(),
+			item_id: id.into(),
+			kind: AgentLiveMessageKind::AgentMessage,
+			text: format!("Draft {id}"),
+			truncated: false,
+		});
+	}
+	let first = message("visit", "status", "agentMessage", "Checking the pier.");
+	let page = local_page("thread".into(), vec![first.clone(), failure.clone()]);
+	let saved = Saved::read(&[page], None, None);
+	assert_eq!(saved.rows.len(), 3);
+	assert_eq!(shown(&saved.rows[1]).text, "Draft draft");
+	assert!(shown(&saved.rows[1]).metrics.is_none());
+	assert_eq!(shown(&saved.rows[2]).kind, Kind::Error);
+
+	for outcome in [failure, done("visit")] {
+		let page = local_page(
+			"thread".into(),
+			vec![
+				first.clone(),
+				message("visit", "draft", "agentMessage", "Native answer"),
+				outcome,
+			],
+		);
+		let saved = Saved::read(&[page], None, None);
+		assert!(
+			saved.rows.iter().all(
+				|row| !matches!(&row.body,Body::Message(item) if item.text.starts_with("Draft"))
+			)
+		);
 	}
 }
 
