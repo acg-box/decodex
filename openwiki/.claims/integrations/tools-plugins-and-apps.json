@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:5003dec323d752ac0df230f1bb6022d834b4dc756eb4e2bc4b8284dd2f529f6b",
+  "pageVersion": "sha256:3a8366d8a7cd6ff1c96b01f18bfa71d740b4bb7a85f14a1dcc1d9d79356a5853",
   "claims": [
     {
       "id": "claim_3f139c853db04d169600a9ee50a8d9b8",
@@ -55,7 +55,7 @@
           "version": "repo-lines-v1:sha256:61fb4acc3f18b8f788b5a48ff9ff68c7bc45ce0411a411c210fac53eb888bbd4:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRiMjM2ZmJkYTJhOTE4ZTA0ZGU1NGI5OGI5MjQyMzEyODNhYzllZTMyMWZmNmRlZGJiYzNjODAyMGU5OTdiZGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjN2RkYTNkZGRjYmJjODY5NzdkZGU1YjQ4YjA1MzJlODk2OTMwODE4ZWEyM2FjODFjNWNjYWY3ZjE1YWI1ZjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgzOWJjNmNkOGY2NmRlZmYzOTVjYmQ5Y2U4MzE5ZjI2MWJlNDBiNzFhOWJmMDVhZGE2Nzk3MzY5NzM2NTc1ZDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcyZWM3OTQyYTZiZWFhZThiMTcyNTRmMmFhNmI2YTdlZDg0NWQ0ZjFhZTk1ZTAyN2JlZDA4YjFiOWJmYzY0NDgifQ"
         },
         {
-          "resource": "repo://crates/decodex-runtime/src/agent_host.rs#L3211-L3264",
+          "resource": "repo://crates/decodex-runtime/src/agent_host.rs#L3209-L3262",
           "version": "repo-lines-v1:sha256:3b5a076e1640206e16e6750b0b023f8bd8792d20ea8adc5b54b1ea3a06e74e4c:eyJzZWxlY3RlZExpbmVDb3VudCI6NTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2YjI1MWE3MjdjYjY3YzM0NDYwNjZkNDc5MmM5OWRiNWE2Yjg0MGE0YmUwZjY3YTJhM2M3YjRkNmMyNmEwMmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJhNjU5YTRkYzUwNmZmMmVlOWJhNjEwMjk1ZGM0MzhlOGQ4YWIzYzdiMmE4MzYzYWEyZmYzNDE5YzNjMTk0ZTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk3Mjk0NGY1ZTM1OGRlMzBkNjA5MTQ3ZDZkNzRmM2VlN2NhMGM0NTRiMmM2MzEyOWI4ZTRiYjZhOTcwYjQ4NTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE0MDI3ODYyZTk2OWZlODE2ODJjZmY4YjM4Y2U5MGFlNTRmNmVhZjNhODlkZTliZTQ5ODRkMmVlMjdlZjVhM2UifQ"
         },
         {
@@ -70,7 +70,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-protocol/src/agent.rs",
-          "version": "repo-file-v1:sha256:fbca7e23b3914b10921ab04593548280c05aab55b0cbb65fdcf1c4269e130f06"
+          "version": "repo-file-v1:sha256:bc0eb2848e0a32bc77967a0708fa0a2bb23f1f242ab0e78b95d1b1b8fad07e2e"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs",
@@ -345,6 +345,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-28T02:31:22.827Z"
+    "at": "2026-12-28T03:04:11.925Z"
   }
 }

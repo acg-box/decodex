@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:d050d99612423b03d044627e98ffd4dece7e95191c4bdc0533964cf10a4665f2",
+  "pageVersion": "sha256:34b3b0aab2b39456f82fac04193bdd09ff932b2d4c44e956773e84d08f115300",
   "claims": [
     {
       "id": "claim_b34298a8647a4e0b8653926b7568c5d4",
@@ -64,7 +64,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/account_service.rs",
-          "version": "repo-file-v1:sha256:e92dd14229b585b01a5f6591d586f57fd785a86bda9defe3be1f9e1ac0619f8b"
+          "version": "repo-file-v1:sha256:e48f8e780b1ab7afd410d7701970f378d8836e8e1376588cc313059742061242"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/shared_auth_coordinator.rs",
@@ -143,7 +143,7 @@
       "statement": "Verified OAuth and imported PAT accounts use the same controls across plans. Native entitlement and quota still apply. Decodex excludes administration workflows.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L2593-L2610",
+          "resource": "repo://automations/upstream/retained-contracts.json#L2594-L2611",
           "version": "repo-lines-v1:sha256:26a8027b0b52ca441d7797b0f8d163602c8010d896be18f4dc6d3240a393fd7c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImViMDE5YjZhNjk2MDFiMTU2MmI1OWY0YTI2NWMxYTBhN2I1ZmM1MTJjODlhZjg0YWRjYzI0MTEyZmU5YWZlOTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1ZWYyZmMwZGE5N2Y1MWM1MDQ5YzFjMTNjNjE2YzM4ODY5NDExOTQ4NmIzNGQ4ZWE0NTNjMTRlZDBmMDY0MmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNkZDBhMTNhYzlkY2EwZDE5MzUwMmFkYzY3ZGU2MmJiOTc2Y2FlMmI2YzQ0Mzg2YmJlNThhNDBjZDcyMDlmZTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYzNDJhMGIzZWQ4ZDQ0YmQ4YzA1MmI0YjU4MzZkZDNmOTkyMDcwMGFjMzczMzhiNzI5Zjg4YjAyYjMzZDFlNjEifQ"
         },
         {
@@ -211,7 +211,7 @@
           "version": "repo-lines-v1:sha256:b86d9cb45c1f50952c0cf5cac723297a6c4139a4263b2d26ecd849ac79c3b915:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkxYWFjYWJhMmFlYTNjZGIyY2M5N2Q3MDRmZDc5NWU1YTM4YzdkN2RlNDlhYzVhMmQ1M2E0NGY0ZTM5ZTY4NmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIzZjliMGE0YmY5OGE3MjM1MGFlYWZlNjRlNmIyN2ZlNDA4MTliN2NlMzE5YTY4MzZmNmE5ZDFiZmY1ZGFmODQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgzOWYwN2I1YTQ4MjdjYjNmMDE4Mzc5YTg1NDc0Zjg0YzkwMWVjZDA4OGNiZjM2Y2NiYjdhZmQ4MThiZDA2ZmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ3OTZkNDJhOGE3YjA5ZWY1ZjM3OGYwZjk2YmIyNGY5M2YzYTI2ODdiZDM0N2U2YWY2YTAyOWEyYzhkNTEyYTEifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L482-L583",
+          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L484-L585",
           "version": "repo-lines-v1:sha256:c02230ba179cf5ba9f0dc27c9e1080f7f7e7bb3d55f293c4730c8e7dc1b8f564:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI4ZmJkMWJjYzY3NjYzNmUyM2U3MzljYzFhMzVlZWQzNzY3ZGE3YjNjYjgwYzg5OTAxZWE1OWUyMmIxYzk5ZDQxIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0Yzg1NDk0MGMxOWZiMTAwNmExNzZkMWE0MDJmNzFkMjRhOGQ1MGVkZjA5ZDM2NTQyMTZhYmI4Y2VjZmVkNWYwIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmMjAyOGU4ZGZiZjZkNGE4YzgwYjQ2M2U3MWMyN2EzOGQ5ZmUwODkyZjdjZWEwNTJmZDhjNDg0ODc2OTUzMzFlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI1M2Q3YmI2NmQ1ZTkwZDdhNWMyMmZkMjE4Yjk3YWIzYjczNTRmOGFjYzQwMDQ0OGM3NzJiNmEyYjUzMWQ1YjdiIn0"
         }
       ]
@@ -353,11 +353,11 @@
           "version": "repo-lines-v1:sha256:80d1893c1026f9d481311db0c88b10a6bc8f0be1c1d0a5c9ee9d43ee1c868930:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVkZjQyYjU5YjNkYWFmOWZiYjNkZDQ5OGZhNjk5NjQwZDRkM2RlNzQ4YzgwMDFiY2UxMzUxOTIzOWE5NzY5OWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNkM2U3ODdmODk5OTUxNzNlZWM2ZTM2YTkyMjBhZjA1YjdhNDVhYmIyYWQxOTZhNDEyNDYzYjcwZDYxNTZlNTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNjMmYzMWJkMjdiMWIzMWIzZjkyMTEzY2VjYWMwY2EyNGM3NDY4YTRkMDg3NWNlODE5ODQ0ZGFkM2MxYjFlNDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMxMWU0OTRlMTY2OTA2ZjAwZTk0MDIzNmRlM2E5ODhiMGQ2ZDQzMjc5Yzg0YmYyNThiYzM2M2I4ZjVlN2VlMzAifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/settings/shortcuts.rs#L30-L36",
+          "resource": "repo://apps/decodex-client/src/settings/shortcuts.rs#L34-L40",
           "version": "repo-lines-v1:sha256:95bf419b68dad7605279d299895ca93c750b018b77e815330ec6826b04ba9827:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMjM4MTA5NjNiNmNlZWU0Njc3OTgxZDBlNTExZTAyZTUxNDE4ZmQ5YmI1Nzc4ZTU4ZjkzNTZkNzhhNmRlMzQ0NiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYzFiM2I0YTIwNWNiZmUyMWM5YWQ5MzY4NzU1N2Y4MjQ1NzVmMGVkMmNlZDZmNWYwYzhhM2VmOTFkODE1NzMzNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODk2MjZjNmU2MTExY2EwYjJkZmVmYTA1MjNkM2I5NzkzMjUyMjU4ODE3M2I1Y2Y2ZDY0ZTM1YTBkODIxNGU1NCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDVkOGE2MDUxOThkZDBmYWFiMmQ5ZTJkNDMzZDRkNzM2YzU3YmVjY2E1NDdmNWNiN2RiYzhiMjNiYzQ1ZmVhYyJ9"
         },
         {
-          "resource": "repo://apps/decodex-client/src/workspace.rs#L954-L981",
+          "resource": "repo://apps/decodex-client/src/workspace.rs#L961-L988",
           "version": "repo-lines-v1:sha256:584a0abb762e6525b56749c3398352205c242ff19ad7c154de4b73b003a6cd68:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZjNzg0MjgwM2IyZmFmY2I4NDJiYjk1NTMxYzQxN2JkODkxMzc3OThhNzdlZWM3ZTUzNGE3NWMyMGNlMDUwY2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg5NGIwNWQwNmE4NmRmZThiZmU4MWQwZDRjZWExNTU3YzE4ODdkMTI5NDI3Mjc2YWMyNzhhM2NiOGZiMzYxMjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY1OTgwMGNmYjc4MjUxZWQwMjZmN2Q0ODZjODViYjBkOTdlYjJiZDY4NTg2YWI0Y2IyZjgwN2I1MGFmMGM1ZGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ2NmQwYWE0MDg5YjE1NDFmMGJiNzAzOGQyNzdjMWNjMTllNjU2YTZiNjZjZGQ1YjViMzNiOTkwN2U5MzBiYTkifQ"
         }
       ]
@@ -501,6 +501,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-27T13:18:32.810Z"
+    "at": "2026-12-28T03:04:11.925Z"
   }
 }

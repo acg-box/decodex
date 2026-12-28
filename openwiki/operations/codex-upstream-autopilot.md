@@ -6,7 +6,7 @@ tags: ["codex", "maintenance", "automation"]
 openwiki_generated: true
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T02:31:22.827Z
+    at: 2026-12-28T03:04:11.925Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -70,7 +70,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-28T02:31:22.827Z" }
+generated: { by: "codex", at: "2026-12-28T03:04:11.925Z" }
 ---
 
 # Codex upstream maintenance
@@ -226,7 +226,7 @@ On every run, check the [daily lock](../../codex-runtime.lock.json) against the 
 
 Published rates can change without a CLI release. The daily maintainer runs the same parser as the service. Run `cargo +stable test --locked -p decodex-runtime --lib agent_api_pricing::speed::tests::published_rates_match -- --ignored --exact --nocapture` and require one passing test. It reads both official pages and compares the refreshed disk cache with the [bundled rates](../../crates/decodex-runtime/src/agent_api_pricing/official-rates.json).
 
-If the comparison fails, check the published model groups, columns, limits, credit conditions and offer dates. Change the parser and the reviewed scope only after you verify what the new text means. Keep a failed read pending with the package evidence. The live check is separate from the ordinary offline tests. It does not publish prices to clients. See [model selection](../workflows/models-and-settings.md#unavailable-models-and-speed).
+Compare regular included usage and credit rates. Exclude temporary offers and account-specific discounts. If the comparison fails, check the published model groups, columns, limits and credit conditions. Change the parser and the reviewed scope only after you verify what the new text means. Keep a failed read pending with the package evidence. The live check is separate from the ordinary offline tests. It does not publish prices to clients. See [model selection](../workflows/models-and-settings.md#unavailable-models-and-speed).
 
 Run `cargo +stable make pin-codex-daily` after updating the certified review record. This command writes a candidate to `target/codex-runtime.daily.lock.json`. It checks published packages independently of the source delta. A package can arrive after the source review. If the candidate is unchanged, retain the lock and keep missing changes pending. If selection fails, ignore any previous candidate file.
 
