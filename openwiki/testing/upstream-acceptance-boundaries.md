@@ -5,7 +5,7 @@ description: "Source, native fixture, signed desktop, installation and physical 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T18:05:04.257Z
+    at: 2026-12-28T02:31:22.827Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -171,6 +171,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/process.rs
   - id: openwiki-source-f60d5027a41206063e757b44
     resource: repo://crates/decodex-runtime/src/account_login_native_tests.rs
+  - id: openwiki-source-19d400e67117ac5e308b05f3
+    resource: repo://crates/decodex-runtime/src/agent_api_pricing/speed.rs
   - id: openwiki-source-ba9677fef0b3a23f71d07771
     resource: repo://crates/decodex-runtime/src/agent_capabilities.rs
   - id: openwiki-source-e0466f2ae5f26ee2e692aa61
@@ -309,7 +311,7 @@ sources:
     resource: repo://scripts/macos/test_decodex_app_stage.sh
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-27T18:05:04.257Z" }
+generated: { by: "codex", at: "2026-12-28T02:31:22.827Z" }
 ---
 
 # Upstream integration acceptance boundaries
@@ -337,7 +339,7 @@ The [archived desktop evidence](https://github.com/acg-box/decodex/blob/491a1a73
 
 For native compatibility, record the upstream commit separately from the installed binary and generated schema. Test the actual consumer contract. A schema field or retained database row is not proof of a delivered UI or supported execution path.
 
-`cargo +stable make test-automations` checks checkpoint behavior, the portfolio and offline speed examples. It does not contact the pricing site or qualify a runtime. The [daily maintainer](../operations/codex-upstream-autopilot.md#qualify-the-daily-alpha) checks the published rates separately. The current qualification records the executed repository checks and limits; Git retains earlier workflow receipts. Native definition readback is separate from repository validation, and neither resumes a paused schedule.
+`cargo +stable make test-automations` checks checkpoint behavior and the portfolio. Run `cargo +stable test --locked -p decodex-runtime --lib agent_api_pricing` for offline rate tests. Neither command contacts the pricing site or qualifies a runtime. The [daily maintainer](../operations/codex-upstream-autopilot.md#qualify-the-daily-alpha) checks the published rates separately. The current qualification records the executed repository checks and limits; Git retains earlier workflow receipts. Native definition readback is separate from repository validation, and neither resumes a paused schedule.
 
 ## Usage and model refresh
 

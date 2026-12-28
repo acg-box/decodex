@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b7fcdd6fa907949b850797d69a76de03f908054e596bad3ef24f3e2c314ad0d4",
+  "pageVersion": "sha256:5003dec323d752ac0df230f1bb6022d834b4dc756eb4e2bc4b8284dd2f529f6b",
   "claims": [
     {
       "id": "claim_3f139c853db04d169600a9ee50a8d9b8",
@@ -51,12 +51,12 @@
       "statement": "DECODEX_SKILL_ROOTS is captured at service startup as an optional absolute path list and applied through native skills/extraRoots/set on fresh retained Agent processes; native discovery remains unchanged when the variable is absent.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-runtime/src/agent_host.rs#L150-L167",
-          "version": "repo-lines-v1:sha256:a917b2f25ade51fc8c9255ac17b80bb3de7f84643d92e863dec8e0ff4734e977:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMzMjM3ZWQxNjYwMzgxM2YyNjBiYmIzZTdlYjhhOTFmNDc2YzRlN2FlNjZkMjdiY2EyNmQyNmY3ZGU5ZTUzNzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ3MTY0YWEzMWQxOTlkOWJkZjk4Zjk5YjcyMWVjOTU0YjMyOTZhZWY4OGQ3OTFjZjdiZjk0NWM2Y2MxZjVlMzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU5NmNmNzVhOWE0ZTNiOWY0MmRkMjVkMTI0NDI2Y2MyYTczY2JiMWI0MWM5ODQ5NmU3OTgyZjcwOGM1Y2Q0NjMifQ"
+          "resource": "repo://crates/decodex-runtime/src/agent_host.rs#L154-L168",
+          "version": "repo-lines-v1:sha256:61fb4acc3f18b8f788b5a48ff9ff68c7bc45ce0411a411c210fac53eb888bbd4:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRiMjM2ZmJkYTJhOTE4ZTA0ZGU1NGI5OGI5MjQyMzEyODNhYzllZTMyMWZmNmRlZGJiYzNjODAyMGU5OTdiZGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjN2RkYTNkZGRjYmJjODY5NzdkZGU1YjQ4YjA1MzJlODk2OTMwODE4ZWEyM2FjODFjNWNjYWY3ZjE1YWI1ZjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgzOWJjNmNkOGY2NmRlZmYzOTVjYmQ5Y2U4MzE5ZjI2MWJlNDBiNzFhOWJmMDVhZGE2Nzk3MzY5NzM2NTc1ZDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcyZWM3OTQyYTZiZWFhZThiMTcyNTRmMmFhNmI2YTdlZDg0NWQ0ZjFhZTk1ZTAyN2JlZDA4YjFiOWJmYzY0NDgifQ"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_host.rs#L3211-L3264",
-          "version": "repo-lines-v1:sha256:bdf30e2df6870b9e4981498c4f8652dfaaee4486c2da79e73463464a518ad0fd:eyJzZWxlY3RlZExpbmVDb3VudCI6NTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM3YzdhMTQzY2RkZDk3NTQ3NjJmNGM2NmQxMGRlOTkxYTYxYmMyNjBiYjM3YzBmNzEwMWVlYzJlMWFiNzkyMjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE0ODNlMDQxZTllZjY2ZGI0YWYwMTIwNTQ0NDYyNzc1NDI0ZDI5YzY0Mjg5ODU1M2YxYTMwZDg5MTQyZjUxOWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNiMjcyZjQ4Y2QwMDE2MTdiZjFmOWNlNTJhZDUyODk2M2M4ZTFlN2Y0NTRkZWQ2MWUyZjczZjhiZmE3ZDRiNmIifQ"
+          "version": "repo-lines-v1:sha256:3b5a076e1640206e16e6750b0b023f8bd8792d20ea8adc5b54b1ea3a06e74e4c:eyJzZWxlY3RlZExpbmVDb3VudCI6NTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2YjI1MWE3MjdjYjY3YzM0NDYwNjZkNDc5MmM5OWRiNWE2Yjg0MGE0YmUwZjY3YTJhM2M3YjRkNmMyNmEwMmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJhNjU5YTRkYzUwNmZmMmVlOWJhNjEwMjk1ZGM0MzhlOGQ4YWIzYzdiMmE4MzYzYWEyZmYzNDE5YzNjMTk0ZTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk3Mjk0NGY1ZTM1OGRlMzBkNjA5MTQ3ZDZkNzRmM2VlN2NhMGM0NTRiMmM2MzEyOWI4ZTRiYjZhOTcwYjQ4NTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE0MDI3ODYyZTk2OWZlODE2ODJjZmY4YjM4Y2U5MGFlNTRmNmVhZjNhODlkZTliZTQ5ODRkMmVlMjdlZjVhM2UifQ"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_skill_roots.rs#L10-L60",
@@ -70,7 +70,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-protocol/src/agent.rs",
-          "version": "repo-file-v1:sha256:2ba860494f127b1d2e14a4c8e4e5a38524c13df290b253087833dda837459f84"
+          "version": "repo-file-v1:sha256:fbca7e23b3914b10921ab04593548280c05aab55b0cbb65fdcf1c4269e130f06"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs",
@@ -201,11 +201,11 @@
       "statement": "Use Skill in the composer + menu opens the existing native skill picker. It filters enabled skills from the selected workspace and account by name or description and adds the exact name and absolute path to the draft without sending.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L491-L505",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L493-L507",
           "version": "repo-lines-v1:sha256:f9d80eeb27e8d3899c7b5695f74aeb268b4ec34a9c090ce7c02d9135961e3512:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFiMTlkNzZmOTg3NzE5MzhhYWU3ZGM5OWI4YWY1MDgyMzkwMTFjYmM2NjFjNjJiNDY4ZGM1OTZhZmEzYmUxYzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiM2ExOGJmMTNiNzBlYzgyNGRmNmE3YzBmMmFiNDdkMzRhOWNjYjlhZTYwMmMxM2I2MTFjYWI5NmFmN2I3ZDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIzYTQ1OTQ1MGQzZjRhM2ViOGViZjU3NmUzOGFjYTRhM2MxNmNmOWRmOGJjZDI4NzllNTIwOTk3ZjFmMzk0NjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNjZWUxMzllNWZlMmEzODlhZDBhNTBiZDZhOTcxYTRhOGUxZWE2NTJjZTRmNjNmNDJiYTA1ODQ0NDc3MmNiNWEifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L511-L526",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L513-L528",
           "version": "repo-lines-v1:sha256:97b04e0d16b804bf9d1c38bd6f7072759353fc5ac19d3d716629104b2c13468c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVhY2M4YjA2N2ZmMzhiZTU5ZTYwZGY3ODg3MGM0NDA5MmQ1N2FhYTYwYmExZDJjMjZmZTc2NDJjNjI5Y2Y2MTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU4MjYwNDI3ZTBmYTVjYTUxMWQyYWMxMzBhZWFjMTc4NTZlYmM4NzAyYTlmNWU3NGU3ZmY0YWFkYjZlZWRjNzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg1MjFmMGYyMzEyNDkwZjIyNDViYmJhNDk3MDI1Mzk2YTdiNDVlYjg3NzM5NjZkZDJlMjdjZTZlNTAzYWU2YTQifQ"
         },
         {
@@ -313,7 +313,7 @@
       "statement": "Decodex requests disableMcp for native samples. It cannot guarantee the absence of server startup for every history.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L4651-L4662",
+          "resource": "repo://automations/upstream/retained-contracts.json#L4652-L4663",
           "version": "repo-lines-v1:sha256:40ab5e7dda76fdfed3fe2749e388ec169d1d7b387ee0a16e4179b6fb85e969a3:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFmMGNkYjk3MmE3YmZiN2VkMjQ2ZjlmZjY3MjM4NWU1NWY0OTY4ZmMxMTA0M2RjNWI2ODRkNTFkZmEzMWRiY2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRkNWNkMmZiNGYzZGY4ODQ1MTUyNTViMzk1MjNmMmY4YjU0NzJiZWVhOWY1NjZmZmNhMjA0ZGI4MDI1NjEwNDEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU2ZTQ3MDNiZDI3MmExYjlhYTI2NGI2NTZiOWJhMTgwNjA0Mzc3OWY4MzllMDY5ZDc5Yjg2Nzc3NTQ2YmFmYTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRlODc2NTkyNzdhNmQ4ZDVmNmVkODlkN2QzOTA0NjE5MmE3YzkwZWQwZjljM2Q0YWE5YmU4OWI2MzFkNzliYWQifQ"
         },
         {
@@ -345,6 +345,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-27T14:32:40.869Z"
+    "at": "2026-12-28T02:31:22.827Z"
   }
 }

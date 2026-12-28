@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T18:03:52.938Z
+    at: 2026-12-28T02:42:04.984Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -19,8 +19,6 @@ sources:
     resource: repo://apps/decodex-client/src/composer/options.rs
   - id: openwiki-source-11409cae9c696b7231e2d37e
     resource: repo://apps/decodex-client/src/composer/options/speed.rs
-  - id: openwiki-source-1dc8d05057ed8b09a0fc4666
-    resource: repo://apps/decodex-client/src/composer/options/speed/official-rates.json
   - id: openwiki-source-34dff7679c12da4095fcd773
     resource: repo://apps/decodex-client/src/composer/options/speed/rates.rs
   - id: openwiki-source-712aec84cbf36be653d4f0ee
@@ -123,8 +121,14 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_api_pricing/estimate.rs
   - id: openwiki-source-f8a12b245e7f29285b47055b
     resource: repo://crates/decodex-runtime/src/agent_api_pricing/official-prices.json
+  - id: openwiki-source-fc5116210eb2191828c63d53
+    resource: repo://crates/decodex-runtime/src/agent_api_pricing/official-rates.json
+  - id: openwiki-source-19d400e67117ac5e308b05f3
+    resource: repo://crates/decodex-runtime/src/agent_api_pricing/speed.rs
   - id: openwiki-source-ba9677fef0b3a23f71d07771
     resource: repo://crates/decodex-runtime/src/agent_capabilities.rs
+  - id: openwiki-source-c75093d19a3bc72db5836102
+    resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-1477615a268800361379ce21
     resource: repo://crates/decodex-runtime/src/agent_initial_settings.rs
   - id: openwiki-source-098c6a9588eb0a1e1188f475
@@ -175,7 +179,9 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-generated: { by: "codex", at: "2026-12-27T18:03:52.938Z" }
+  - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
+    resource: repo://scripts/macos/generate_workspace_symbols.swift
+generated: { by: "codex", at: "2026-12-28T02:42:04.984Z" }
 ---
 
 # Model selection and settings ownership
@@ -339,13 +345,17 @@ Recovery uses the existing source-bound settings journal and publication readbac
 
 Open the model menu to choose a speed for the next message. The menu lists Standard and the alternatives that Codex offers for this model. It hides the control when there is no alternative. Opening the menu leaves the draft unchanged.
 
-The composer shows a lightning symbol for Fast or Ultrafast. Keep the model name and the start of the reasoning label in place when a shortcut changes either setting. Only the trailing edge of the button moves to fit the content. This keeps the permissions button close to short labels.
+The composer shows one lightning bolt for Fast and two for Ultrafast. Use the theme accent color. Count the transparent space in the icon when setting the gap so the speed and reasoning level read as one group. Keep the model name and the start of the reasoning label in place when a shortcut changes either setting. Only the trailing edge of the button moves to fit the content. This keeps the permissions button close to short labels.
 
 In the composer, press **Option-R** to cycle through the visible reasoning levels or **Option-F** to cycle through available speeds. Each shortcut returns to the first choice after the last one. Reassign **Cycle reasoning level** or **Cycle speed** in **Settings > Shortcuts**. These shortcuts let you make a change without opening the menu.
 
 Read **Speed** and **Usage** together above the speed choices. Both compare the selected tier with Standard on the same model. Speed refers to token generation. Usage refers to the plan allowance. Keep multipliers off the choices and composer button to prevent confusion. When the credit rate differs, hover over Usage to check it. The default speed setting uses the same data.
 
-Use an explicit speed ratio from the selected tier description in `model/list`. The [Codex protocol](https://github.com/openai/codex/blob/ee870da581849471f939ae2f7ee3a6681c66bc34/codex-rs/app-server-protocol/src/protocol/v2/model.rs#L110-L114) supplies a description but no numeric speed field. For a documented [Ultrafast limit](https://learn.chatgpt.com/docs/agent-configuration/speed), keep the words **up to**. Read the [usage multipliers](https://learn.chatgpt.com/docs/pricing#speed-multipliers) separately. Check the catalog account's plan and the end dates of temporary offers. Keep the native qualifier when a description gives a limit. Use the [bundled table](../../apps/decodex-client/src/composer/options/speed/official-rates.json) only for missing values. An unrecognized numeric description suppresses the fallback speed because it might contradict the published limit. Omit a value if the available data cannot establish it. The [upstream maintainer](../operations/codex-upstream-autopilot.md#qualify-the-daily-alpha) checks these entries outside the client.
+Use an explicit speed ratio from the selected tier description in `model/list`. The [Codex protocol](https://github.com/openai/codex/blob/966b4b198f0ab6743ef3b98460abec5cd198d910/codex-rs/app-server-protocol/src/protocol/v2/model.rs#L110-L114) supplies a description but no numeric speed field. For a documented [Ultrafast limit](https://learn.chatgpt.com/docs/agent-configuration/speed), keep the words **up to**. Read the [usage multipliers](https://learn.chatgpt.com/docs/pricing#speed-multipliers) separately. Check the catalog account's plan and the end dates of temporary offers. Keep the native qualifier when a description gives a limit. An unrecognized numeric description suppresses the fallback speed because it might contradict the published limit. Omit a value if the available data cannot establish it.
+
+On a successful model catalog read, the service adds display values only to tiers that Codex returned. It uses the last valid cache or the [bundled table](../../crates/decodex-runtime/src/agent_api_pricing/official-rates.json). When the data is six hours old, the shared price cache requests both official pages in the background. The next catalog read can use the result. This keeps display rates current without a client release or a CI relay. API token prices keep their separate daily interval.
+
+Accept numeric changes only in the reviewed rows and conditions. If either page fails or the terms change, retain the last valid values and retry on demand after one hour. The [upstream maintainer](../operations/codex-upstream-autopilot.md#qualify-the-daily-alpha) checks the same parser and reviews changes to models, eligibility and deadlines.
 
 An unsupported speed uses the selected model's advertised default service tier, or Standard when no usable tier default is reported. A supported saved speed stays selected. The next message writes the replacement as both the thread preference and the per-turn speed. The desktop keeps that replacement after acceptance so an older observation cannot restore the removed speed. A missing catalog does not justify replacement.
 

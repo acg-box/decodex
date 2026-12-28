@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:785099f3776a89b02fca8c3acc054a3a9407184008b8f9b2b1d48b76617b7a60",
+  "pageVersion": "sha256:f184da8cdd1ba47f6a47f0a282a813dff5545ba5279af142a4db52e53aca08e8",
   "claims": [
     {
       "id": "claim_8fa9284d970947ab9981d4144ecb9648",
@@ -8,7 +8,7 @@
       "evidence": [
         {
           "resource": "repo://Makefile.toml",
-          "version": "repo-file-v1:sha256:23dc316d1a2e357a43125f64dcfa6201171d1aa73c11776f5742b85da2bcd332"
+          "version": "repo-file-v1:sha256:e1a5490e458a3f78bba5a39e087981907c1833c145032a230ed1e7e5e524968f"
         },
         {
           "resource": "repo://rust-toolchain.toml",
@@ -393,7 +393,7 @@
       "statement": "The macOS test-native-voice task requires an existing signing identity. It signs a separate copy of the client test target and runs four exact native media tests.",
       "evidence": [
         {
-          "resource": "repo://Makefile.toml#L285-L288",
+          "resource": "repo://Makefile.toml#L280-L283",
           "version": "repo-lines-v1:sha256:860d342f5eb9f00df6840168919fdedf8016ac3c68675524cd48147c47cfa55f:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTdlOTI1NGNjNWQ3ZDM0YTI3YzU3YTk0NTU5Mzg2ZTA2OTZiMDYzOGQxYjlkZTVhMjAxNjhkYmQ1MDA4ZmJlMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODdmMWNiN2U2MTI3MTNmODczZjllMDhjMDhmNzRlOTNjNDgxNWM5ODI2ZGZkYWMzZDZiOGEwMDAwMTk1OWMwOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOWViYzEwYWIzNDQ4N2MxZDgxYTM5ZWU5MzI3OGQ4YTllMjJhNzRmYjM0OGNkZjYxYjRlMmUzNWZjOGY4ZWI1MyJ9"
         },
         {
@@ -404,11 +404,11 @@
     },
     {
       "id": "claim_1a7cc4dedb0f4f72913a5f68d3e3f7e9",
-      "statement": "The automation test task runs Node checkpoint regressions before the portfolio tests and offline speed comparisons. Automation-only changes use the applicable maintenance checks.",
+      "statement": "The automation test task runs Node checkpoint regressions before the portfolio tests. Automation-only changes use the applicable maintenance checks.",
       "evidence": [
         {
-          "resource": "repo://Makefile.toml#L197-L209",
-          "version": "repo-lines-v1:sha256:e548c91e8412b9e8d8568e7f2c4a5822dedabd31e919a81fb648b7e1ab34a8b5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRhMGMyNThkM2I2NTI3ZWUwYmRhYzAxOGY4M2Y5OTk1NjZhNzYzY2ExOGE4MDNmMzc3MjNmMDc0N2Y3MWMwODIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmN2UzM2NhNmVhYjE5ZTBmYzA2ZGQxZDBkZTU0OGI1ZjJiYzJmNGQxMTQzMzQxNTVhNGI5ZjNjODA2MDAyM2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJiNTE4MjU3YmE1NGIyZGQ1MGMwMTYzNTUzNDAzODQxYjBjMWIyNmU5MDcyNzU3YzhkM2FhOWU2ODE4Y2FhZjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ5ODNkMmMwNWMwZTYzZDYxNzhlNmNlN2I2NjFhMDRiODM0MGRmODUxYzgxNDgwOWZlMjcwNTE3Yjc1ZjNhMGUifQ"
+          "resource": "repo://Makefile.toml#L197-L204",
+          "version": "repo-lines-v1:sha256:ac3c92fe4a29e7788be81ac8c81b676f3f8fc22b3b725a67dd00bc428e492ce4:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNGEwYzI1OGQzYjY1MjdlZTBiZGFjMDE4ZjgzZjk5OTU2NmE3NjNjYTE4YTgwM2YzNzcyM2YwNzQ3ZjcxYzA4MiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOGY3ZTMzY2E2ZWFiMTllMGZjMDZkZDFkMGRlNTQ4YjVmMmJjMmY0ZDExNDMzNDE1NWE0YjlmM2M4MDYwMDIzYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYmI1MTgyNTdiYTU0YjJkZDUwYzAxNjM1NTM0MDM4NDFiMGMxYjI2ZTkwNzI3NTdjOGQzYWE5ZTY4MThjYWFmOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDk4M2QyYzA1YzBlNjNkNjE3OGU2Y2U3YjY2MWEwNGI4MzQwZGY4NTFjODE0ODA5ZmUyNzA1MTdiNzVmM2EwZSJ9"
         },
         {
           "resource": "repo://automations/upstream/checkpoint.test.mts#L12-L34",
@@ -426,7 +426,7 @@
       "evidence": [
         {
           "resource": "repo://Makefile.toml",
-          "version": "repo-file-v1:sha256:23dc316d1a2e357a43125f64dcfa6201171d1aa73c11776f5742b85da2bcd332"
+          "version": "repo-file-v1:sha256:e1a5490e458a3f78bba5a39e087981907c1833c145032a230ed1e7e5e524968f"
         },
         {
           "resource": "repo://scripts/macos/run_native_voice_tests.py",
@@ -801,7 +801,7 @@
           "version": "repo-lines-v1:sha256:8798ee96de4fd1d3feea23c0eadf97dde178844193f2fdca37ef2c9610410236:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTQ4NTc1MDg0ZTQ3ZTgwMDgzZDViNTE2MjJkMzIxM2Q3OWU3OGU0ZWU3MDkyNDhiM2ZjMzYyZmI5ZDQ4NjA5MiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTBkNzYwOTVhOWNmOWFkYmE4MjU1MjlhODc4YjY4OGM3NmM2M2FlYWYxNWYyNDU4YzBhMzgzNzA0NTJkMTViOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjAxZDZlY2M5ZTcxZGQzNGU1MTE0ZmYxMjRjMzVkY2VkZTUzN2NjNjcyNjdiYmRjMGU1OGQ2MjljNjkxZjMzMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDFjMTdjZjU0NmM5ZTRiN2Q1NWE4YzU2YWM5ZjBhYjE3MDk2NzkwYWM5NzhmYmFiYjI3OTJjNzBiMmZkOGI4YiJ9"
         },
         {
-          "resource": "repo://Makefile.toml#L308-L317",
+          "resource": "repo://Makefile.toml#L303-L312",
           "version": "repo-lines-v1:sha256:7d1ac60e355812871c6c1c9bf08d85dfa577fc70205997c94505282a1bfc9ef2:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3M2ZjYTQ2ZDhlNGVjY2Q2NWRmMjhjNmY2NWEwMzFmYmRkMTA1MmY4ZjNlOTVhMDMzNWZjNTMxMTUyZjYyZjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkZWJlYWEzMzhmNDE5ZjllYWFmNmIyYTcwOTIzMGZhYmE1NGQxMWYxODk1ODVlNDU2Mzc0ZTM3Y2VhMzhmMTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcyNzY3YjkzYjA1MWVkYWU4ODY3MTJlZDkxNmI2OTQzZGVhNDBiNmE0MzRiMTUxNzM5NThmMWU3NjlmOTE0ZjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         }
       ]
@@ -1159,7 +1159,7 @@
           "version": "repo-lines-v1:sha256:00566a40fe22c7ce341b583aacd8f68f2da483ff3dcb2a499832166f679632ff:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTYxYjk5MGFkOGY0Mjg0YzM1NGNkOGY5YjZiMWIwZDAxNTY1MDJhYmIwOGFiMjlhYjUwODI0OTRkN2EwNzYwYyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzc2YmJkNmFmNTEzYWQyNjg4ZDJiZWMwODZlZTdlYWFhNjRhNGU5ZjliNWE5ZTFjNzUyM2JmNGY5MzEzM2MwZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZmIzYmE3NjEyMTRmMGNkZTQxOTNmNTE4MmUxNTFjZmIxODVhMTZiNjJmNWRlNzA2MTExZTg5ZGE0Zjc4ZjE4YSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMWI1ZjI1ZGE4MDAyZDZlOTczNjhlODc2NWQ2NjgwMjBhYmU2OWQ1YjJmNDIxYjBiMTcyYTg2NTYxYzAzMmI4NiJ9"
         },
         {
-          "resource": "repo://Makefile.toml#L281-L283",
+          "resource": "repo://Makefile.toml#L276-L278",
           "version": "repo-lines-v1:sha256:aef9df56226847ca0e98c06c6d9380f2be701391c527203f1bbcde16576e6232:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTBiOWQ2N2Y2MjFiMjc3YzI1ZjBhY2Q4NmU1MGI4M2I3ZTYxNjNlYzc5YzJmZWVmODFiZTQyY2YzZjJmNGRkZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOGNhZDdjYzg4MDM4MjljYzY0N2VmNTk2NzM4YjA2YWEzOGY4ZTBjMjQzYWU0NWY4OWRmYTdiMjQ5ZDg0NTBlNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODdmMWNiN2U2MTI3MTNmODczZjllMDhjMDhmNzRlOTNjNDgxNWM5ODI2ZGZkYWMzZDZiOGEwMDAwMTk1OWMwOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYzgzOGE0OTI2YzhhZGU2YmRiZTFkNDJhNDI5YTE3Zjc1ZDU0NTg5MThkYTlhOTllOWQ3NmRhMDAxNGI2MjNjOSJ9"
         },
         {
@@ -1791,6 +1791,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-27T18:05:04.257Z"
+    "at": "2026-12-28T02:31:22.827Z"
   }
 }

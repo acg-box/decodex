@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:666744e2949175ff59fee2670b0b44106614d18fe41d97758e8c052cfce44996",
+  "pageVersion": "sha256:da8c35ea9282c4d59467251c26803395d44dd97c83a889f50316c18231e00f8f",
   "claims": [
     {
       "id": "claim_2dd4ad01dd984b80a22d9cb9c9bfd397",
       "statement": "Repository Rust validation is defined by Makefile.toml; signed application staging has a separate executable bundle contract check.",
       "evidence": [
         {
-          "resource": "repo://Makefile.toml#L185-L212",
-          "version": "repo-lines-v1:sha256:86c4d39f601ee2d628ae1def0804ef2cc2309c2705496377ff4d16ec5cfd74a8:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiOTgwNDQ2NDE3ZmIwZmY2ZDk2YWYxZDYwYzI3YTQ1OTI1YjBhYTcwM2RiMDUzNTQ1NzVhMDFjYThjYmViMjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJhY2ExN2RiMWRiOTY1MzhmYzQ2NDYzODkxOGRhMzQ5NzYzODdhYmU4Zjc5YWM0MWE3NTZkNDgxZjNiYTNhMmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgxYjI2NWQ5YjNjZjFhZTM2YzU0OGU1OGUwYTAyODdmODBjMGMwODQzOGFkMDIyYzA5ZGQzN2I3NTk5ODg0YzcifQ"
+          "resource": "repo://Makefile.toml#L185-L207",
+          "version": "repo-lines-v1:sha256:8213875f10e9b3d8d5b337d2079bd499200a60a423b7c076a825c6e6d8922237:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiOTgwNDQ2NDE3ZmIwZmY2ZDk2YWYxZDYwYzI3YTQ1OTI1YjBhYTcwM2RiMDUzNTQ1NzVhMDFjYThjYmViMjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJhY2ExN2RiMWRiOTY1MzhmYzQ2NDYzODkxOGRhMzQ5NzYzODdhYmU4Zjc5YWM0MWE3NTZkNDgxZjNiYTNhMmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgxYjI2NWQ5YjNjZjFhZTM2YzU0OGU1OGUwYTAyODdmODBjMGMwODQzOGFkMDIyYzA5ZGQzN2I3NTk5ODg0YzcifQ"
         },
         {
-          "resource": "repo://Makefile.toml#L257-L287",
+          "resource": "repo://Makefile.toml#L252-L282",
           "version": "repo-lines-v1:sha256:ebb7768a1b4201c74346bc16722aeaf7e06177c40a3a9c34baad2da37210b278:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlkMWRmNWFmYjM4MmRkY2MwNzI3N2VlNDE0ZjM4NDMxZjFkYjcxN2ZiYmQyZGE2ZGMyNjJjMDY2NzYwNTI1MjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhjYWQ3Y2M4ODAzODI5Y2M2NDdlZjU5NjczOGIwNmFhMzhmOGUwYzI0M2FlNDVmODlkZmE3YjI0OWQ4NDUwZTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkwMDEzMmJiZDU1MzNkM2RhNGQ5YzE4MGQ4MzIzYzAyZGE4OTY1OGI2ZmQ2MjBkZGU4YWNmZTQ2ZjlmYzIzZTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc3M2ZkZjk4MTBiZDBmYWNhODRhM2M2ZTkxNTI3NGQ0ZDhlZDdkNWQ3Y2QyZTQ2YzUyYjE4ZmEwZTdhNzRmNDYifQ"
         },
         {
@@ -1032,15 +1032,19 @@
     },
     {
       "id": "claim_3a48546d333646a0a5e0f1b96a5c774d",
-      "statement": "Workflow maintenance runs the checkpoint, portfolio and offline rate tests through cargo +stable make test-automations. Runtime qualification uses separate signed-component checks. The repository gate does not change scheduler state.",
+      "statement": "Workflow maintenance runs the checkpoint and portfolio tests through cargo +stable make test-automations. The runtime pricing suite owns offline rate tests. Runtime qualification uses separate signed-component checks. The repository gate does not change scheduler state.",
       "evidence": [
         {
-          "resource": "repo://Makefile.toml#L197-L209",
-          "version": "repo-lines-v1:sha256:e548c91e8412b9e8d8568e7f2c4a5822dedabd31e919a81fb648b7e1ab34a8b5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRhMGMyNThkM2I2NTI3ZWUwYmRhYzAxOGY4M2Y5OTk1NjZhNzYzY2ExOGE4MDNmMzc3MjNmMDc0N2Y3MWMwODIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmN2UzM2NhNmVhYjE5ZTBmYzA2ZGQxZDBkZTU0OGI1ZjJiYzJmNGQxMTQzMzQxNTVhNGI5ZjNjODA2MDAyM2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJiNTE4MjU3YmE1NGIyZGQ1MGMwMTYzNTUzNDAzODQxYjBjMWIyNmU5MDcyNzU3YzhkM2FhOWU2ODE4Y2FhZjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ5ODNkMmMwNWMwZTYzZDYxNzhlNmNlN2I2NjFhMDRiODM0MGRmODUxYzgxNDgwOWZlMjcwNTE3Yjc1ZjNhMGUifQ"
+          "resource": "repo://Makefile.toml#L197-L204",
+          "version": "repo-lines-v1:sha256:ac3c92fe4a29e7788be81ac8c81b676f3f8fc22b3b725a67dd00bc428e492ce4:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNGEwYzI1OGQzYjY1MjdlZTBiZGFjMDE4ZjgzZjk5OTU2NmE3NjNjYTE4YTgwM2YzNzcyM2YwNzQ3ZjcxYzA4MiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOGY3ZTMzY2E2ZWFiMTllMGZjMDZkZDFkMGRlNTQ4YjVmMmJjMmY0ZDExNDMzNDE1NWE0YjlmM2M4MDYwMDIzYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYmI1MTgyNTdiYTU0YjJkZDUwYzAxNjM1NTM0MDM4NDFiMGMxYjI2ZTkwNzI3NTdjOGQzYWE5ZTY4MThjYWFmOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDk4M2QyYzA1YzBlNjNkNjE3OGU2Y2U3YjY2MWEwNGI4MzQwZGY4NTFjODE0ODA5ZmUyNzA1MTdiNzVmM2EwZSJ9"
         },
         {
           "resource": "repo://automations/upstream/README.md#L93-L102",
           "version": "repo-lines-v1:sha256:2e7042cd4fd62560d123fa35f6024c16b9368566721f7cdea1f339e7b604e212:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjliYmIyZDI5ZmQzZWNmNDFlMmJlZGVlNGY4N2JjNTAwOGJmZThkYjViZDVlNmYwNzEzZWM0ZTQ2NGZmMWUxZWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVlNzVmNWYyNWQ0ZmJlNTExOTY0ZTRmYmVkM2E2NDU1MTA2MDZiYmIzZTRlNTJlMzg1MjljZDJkNGQ5NWNlODciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyN2ZiZmY4ZWRkOGY1NzFlMzE2MGRjM2E0NjhhOTE3ZGExZDI3OThkODM5NjBkYzdlNWJhOTQ5NGFjY2EwZjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent_api_pricing/speed.rs#L211-L294",
+          "version": "repo-lines-v1:sha256:d2c61b34722d77e4ee31f92525e7fb9670ecd399da143360a08b35a63d7e9b21:eyJzZWxlY3RlZExpbmVDb3VudCI6ODQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdmZGUwZjQzZGQ5ZjJiYTNlZGY3ZGU5NGE2MGQ4M2EwNjUxNDY1NDZkZjZjNGZjNDVhMjMyY2NhOWQ0ZTk1MTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE0YWI2Y2NmZGYxZTczMjI3MGNjYjY4MzU1NWQwOWU1OTdkYzViZDAzZjVmYWE4MTA1ZTdlMWZjNzA4ZDJhYmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMzMGZjODU0MGUxN2FkMWQ1MzFmZDk1YTI5ZTkwZTcwMmQ4MWY2M2Q4ZDFjMTU3ZDhkNDIwN2MzMmUzOGUyMDEifQ"
         }
       ]
     },
@@ -2145,7 +2149,7 @@
       "statement": "The native Project reconciliation fixture names a persistent conversation before the first turn and checks its identity, Project, working directory and permissions after restart. File creation modes require a separate observation in the disposable home.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-evidence.json#L59-L64",
+          "resource": "repo://automations/upstream/retained-evidence.json#L60-L65",
           "version": "repo-lines-v1:sha256:397a6c36321ce25a066311cf9ba1c85d67d36a01869715be746fae697a7cbeda:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGVkYTBmY2RmMDAyYWMwZDFiODY0YWMwY2Q1NzRhNGY2MDJiNTQ3MGYwYmIwYTYwZTg1NWE0YTU3MWJlMWI5MyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiN2ZiMDAyN2ViMjkxMTBjMzNmYjExNmQ0YjE0OTk3YWU0ODA5ZWE5MTc2ZGQ2NjgwN2M3NDkxNmQ2NzgzYmI1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTE5ZWE2YjdmMDZiMTE0NjJlMjFmZDBkMWQ3ZTJmMTY1YzIzNmVlMTg1MDZlMzU5ZmMzNjYyYmY3OGY5MGU4NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjIsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDcyNDFhNGQyNjk5ZGI3NjYyMTQxNDgzZmI2MzFlYTM1MzFlNTMzY2EwNTU4YmYwYWU4OTg3NDM0NjM1MDk4NCJ9"
         },
         {
@@ -2163,7 +2167,7 @@
       "statement": "The retained refresh contract maps Codex usage timing and catalog invalidation to Decodex checks. The native test verifies that a cache change advances the connection revision and updates reasoning choices without a new HTTP fetch or turn.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer/options.rs#L2384-L2421",
+          "resource": "repo://apps/decodex-client/src/composer/options.rs#L2385-L2422",
           "version": "repo-lines-v1:sha256:b1707140d2f4783f61312d55d3f5213762f1359d0d5923e7bc80210c7d99cd67:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVlZGU5NzIwMTA1ZDcyMzE2YjIxZDI2ZmFmMWNjMzQ3YzVlZjNiNDMxNjk0NDAxZWExYmE5N2UyM2M1MGI0ZWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI1OGI5OWM0MDViMDg1OWE5YmJmOTkxYzlhNjY2NDAxODkwYzI5NGI0NTBkMzUxNmFlNGYyNGFmMDIxY2EzNzcifQ"
         },
         {
@@ -2371,6 +2375,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-27T18:05:04.257Z"
+    "at": "2026-12-28T02:31:22.827Z"
   }
 }

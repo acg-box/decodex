@@ -6,7 +6,7 @@ tags: ["decodex", "architecture"]
 openwiki_generated: true
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T18:05:04.257Z
+    at: 2026-12-28T02:31:22.827Z
 sources:
   - id: openwiki-source-afbe0bf0241c9df872f71b0c
     resource: repo://apps/decodex-publisher/README.md

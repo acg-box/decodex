@@ -1513,6 +1513,25 @@ pub struct AgentServiceTierDto {
 	pub name: String,
 	/// Provider description, including usage implications when supplied.
 	pub description: String,
+	/// Public ChatGPT pricing metadata. It never enables a tier or changes a request.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub published: Option<PublishedTierRates>,
+}
+
+/// Published multipliers relative to Standard on the same model.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PublishedTierRates {
+	/// Included usage multiplier.
+	pub included: String,
+	/// Purchased credit multiplier before offers.
+	pub credits: String,
+	/// Reduced credit rate and its exclusive Unix deadline, when applicable.
+	pub eligible_credits: Option<(String, i64)>,
+	/// Exclusive Unix deadline for Business Fast at the Standard rate.
+	pub business_fast_until: Option<i64>,
+	/// Published generation ceiling, not a guaranteed speed.
+	pub max_speed: Option<String>,
 }
 
 /// Provider-advertised model replacement information.

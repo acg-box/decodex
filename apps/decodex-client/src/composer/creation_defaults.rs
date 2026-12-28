@@ -238,6 +238,7 @@ pub(super) mod tests {
 			],
 			default_effort: Some(decodex_protocol::ConversationReasoningEffort::Medium),
 			service_tiers: vec![decodex_protocol::AgentServiceTierDto {
+				published: None,
 				id: decodex_protocol::ServiceTier::priority(),
 				name: "Fast".into(),
 				description: String::new(),

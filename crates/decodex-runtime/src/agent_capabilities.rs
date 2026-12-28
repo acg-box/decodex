@@ -256,6 +256,7 @@ fn project_service_tiers(value: &Value) -> Option<Vec<AgentServiceTierDto>> {
 			}
 
 			service_tiers.push(AgentServiceTierDto {
+				published: None,
 				name: name.into(),
 				description: description.into(),
 				id,
@@ -268,6 +269,7 @@ fn project_service_tiers(value: &Value) -> Option<Vec<AgentServiceTierDto>> {
 			.is_some_and(|tiers| tiers.iter().any(|tier| tier == "fast" || tier == "priority"))
 	{
 		service_tiers.push(AgentServiceTierDto {
+			published: None,
 			id: ServiceTier::priority(),
 			name: "Fast".into(),
 			description: String::new(),
