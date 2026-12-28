@@ -16,18 +16,18 @@
       "completedRunId": "75d6015d-e272-4a96-afc7-dd035ae4b0ac"
     },
     "/openwiki/architecture/design-language.md": {
+      "gitHead": "29359ca7b7139a1ebca1f2c8887048c959f45e3c",
+      "sourceFingerprint": "sha256:2c812d5ef340d4252b6863f12dc41a140e81f1637849a7ca2ba0aaaf092a9908",
       "pageVersion": "sha256:95bc06f42f43f841c658206deff5acbae3116a14b40c4d0e0fed44794a5d3e09",
       "completedBy": "codex",
-      "completedRunId": "03863415-6806-48a2-ba1d-1b7fbed06144",
-      "gitHead": "29359ca7b7139a1ebca1f2c8887048c959f45e3c",
-      "sourceFingerprint": "sha256:2c812d5ef340d4252b6863f12dc41a140e81f1637849a7ca2ba0aaaf092a9908"
+      "completedRunId": "03863415-6806-48a2-ba1d-1b7fbed06144"
     },
     "/openwiki/architecture/desktop-workspace.md": {
-      "pageVersion": "sha256:38b6729ed4c0f26a06e54c3ccf0db9f37c5fc0762f7bd51126cfe3a1636e4db1",
+      "pageVersion": "sha256:7469f30e8763bab2caa5247efe03ec659a1eef3299cde352e372f2b54613933e",
       "completedBy": "codex",
-      "completedRunId": "03863415-6806-48a2-ba1d-1b7fbed06144",
-      "gitHead": "29359ca7b7139a1ebca1f2c8887048c959f45e3c",
-      "sourceFingerprint": "sha256:2c812d5ef340d4252b6863f12dc41a140e81f1637849a7ca2ba0aaaf092a9908"
+      "completedRunId": "04e67b9e-c831-48c6-a2f8-125ab2f613c9",
+      "gitHead": "169a79da91c02d66f85c9cb724b7d3e811161e11",
+      "sourceFingerprint": "sha256:eb2487dcdcc76c07c1eb60fd23e45c8e5ca862d4ed7a38ddc1955748ebb7b4d3"
     },
     "/openwiki/architecture/runtime-architecture.md": {
       "gitHead": "d6cb9d397e3e184eea68b122b8d353281d2bcb30",
@@ -247,11 +247,11 @@
       "completedRunId": "285f215f-463c-4246-9abe-8da6a18cbbf9"
     },
     "/openwiki/workflows/conversations-and-recovery.md": {
-      "gitHead": "a12990d15d5a89a2487eb3a24c98772bff7e03de",
-      "sourceFingerprint": "sha256:e71c931b2b6ceec19ed054ef1f21dca05f7d59912fec627df088a66b3589a642",
-      "pageVersion": "sha256:d0154002700c936448c2d45acbe7dee997c06fddbe782be89207973f00587468",
+      "gitHead": "169a79da91c02d66f85c9cb724b7d3e811161e11",
+      "sourceFingerprint": "sha256:3479d1c0f0faa5c7db91f066f2cddc423c2139c505ad0a4a83cf8b73dad3c82d",
+      "pageVersion": "sha256:326750af2d6e40e798dbf1a6437be88096231151a69360a78bc007a82eb826a1",
       "completedBy": "codex",
-      "completedRunId": "9bd0c2db-715e-41ab-b503-31e5f2c078cd"
+      "completedRunId": "2e946944-44d9-4a7a-acbd-61a850949f42"
     },
     "/openwiki/workflows/models-and-settings.md": {
       "gitHead": "ed581223b69663a6c2f390678e2ca906229ddde6",

@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T18:24:22.941Z
+    at: 2026-12-28T18:36:08.997Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -179,6 +179,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_detail.rs
   - id: openwiki-source-c3df87a54ef9d43795de5124
     resource: repo://crates/decodex-runtime/src/agent_message_history.rs
+  - id: openwiki-source-c523cb6649419ff1abe62e7d
+    resource: repo://crates/decodex-runtime/src/agent_prompt_upload_host.rs
   - id: openwiki-source-3d25cb6558fde84d70520ac2
     resource: repo://crates/decodex-runtime/src/agent_read_state.rs
   - id: openwiki-source-adc5eb7bfe6eb3c7c00d1ff1
@@ -223,6 +225,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests/capacity.rs
   - id: openwiki-source-daa6d2b734110b9df8313b66
     resource: repo://crates/decodex-runtime/src/agent/tests/native_task_references.rs
+  - id: openwiki-source-0ad5e6eeeae98284e8f85f56
+    resource: repo://crates/decodex-runtime/src/agent/tests/prompt_edit.rs
   - id: openwiki-source-2e224a468b9f4baeca984e09
     resource: repo://crates/decodex-runtime/src/agent/tests/task_history.rs
   - id: openwiki-source-1c25f1eb2ea8f33c9b46e78e
@@ -271,7 +275,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-28T18:24:22.941Z" }
+generated: { by: "codex", at: "2026-12-28T18:36:08.997Z" }
 ---
 
 # Conversation input, history and recovery
@@ -397,7 +401,7 @@ A branch before the first input is an empty-prefix native fork, not an unrelated
 
 The desktop saves the exact choice, destination and edited draft before dispatch. The service reserves the operation before one native write and records the returned fork ID. Ordinary forks validate the reviewed prefix. A temporary Side chat uses the verified fork identity on its current connection. If creation acceptance is unknown, retain the draft and read its receipt. The source keeps its normal history and has no branch-draft input fence.
 
-For a before-input branch or same-thread edit, projection refresh and durable draft handback must finish before that destination can accept normal input. Images and skill references stay in the canonical input path. **Send edited message** remains a separate explicit action. Ordinary composer drafts remain independent. Resuming a saved confirmation retains its original choice rather than asking for a new destination.
+For a before-input branch or same-thread edit, projection refresh and durable draft handback must finish before that destination can accept normal input. Images and skill references stay in the canonical input path. **Send edited message** remains a separate explicit action. While the message is queued, Decodex shows up to 2,000 characters and an ellipsis if it cuts the text. Codex receives the full structured input. Ordinary composer drafts remain independent. Resuming a saved confirmation retains its original choice rather than asking for a new destination.
 
 ## Archive or restore a saved Side chat
 

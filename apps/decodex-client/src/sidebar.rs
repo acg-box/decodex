@@ -29,7 +29,7 @@ use crate::{
 };
 use catalog::{Browser, Origin};
 use model::Chat;
-pub(crate) use model::{chat_title, distinguish, duplicate_slots, unread_chats};
+pub(crate) use model::{chat_title, distinguish, duplicate_slots, provisional, unread_chats};
 pub(crate) fn age(micros: i64) -> String {
 	model::relative_time(micros, model::now())
 }

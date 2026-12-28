@@ -382,9 +382,20 @@ fn unread_never_infers_a_reply_or_exposes_a_provisional_agent_title() {
 	use decodex_protocol::AgentDeliveryKind as Outcome;
 	let mut data = snapshot(&["trip"]);
 	data.work_items[0].title = "New Agent".into();
+	data.agents.push(Agent {
+		id: "trip".into(),
+		name: "New Agent".into(),
+		assistant: false,
+		native_thread_id: Some("thread-trip".into()),
+		managed_conversation_ids: vec![],
+		scheduled_wakes: vec![],
+	});
 	assert_eq!(crate::work::actor_title(&data, &data.work_items[0]), "New chat");
 	data.conversation_titles.insert("thread-trip".into(), "Trip dates".into());
 	assert_eq!(crate::work::actor_title(&data, &data.work_items[0]), "Trip dates");
+	assert_eq!(crate::work::owner_label(&data, "trip"), "Trip dates");
+	data.agents[0].name = "Planner".into();
+	assert_eq!(crate::work::actor_title(&data, &data.work_items[0]), "Planner");
 	assert_eq!(tasks::outcome_label(None), "Unread");
 	assert_eq!(tasks::outcome_label(Some(&Outcome::Result)), "Replied");
 	assert_eq!(tasks::outcome_label(Some(&Outcome::Failed)), "Failed");

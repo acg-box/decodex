@@ -357,7 +357,7 @@ fn response(label: &'static str, value: Signal<String>) -> Input {
 }
 
 fn title<'a>(snapshot: &'a AgentSnapshotDto, item: &'a AgentWorkItemDto) -> &'a str {
-	if item.title == "New Agent" && item.parent_goal_id.is_none() {
+	if crate::sidebar::provisional(item) {
 		return crate::sidebar::chat_title(snapshot, item);
 	}
 	item.codex_thread_id
@@ -374,6 +374,7 @@ pub(crate) fn actor_title<'a>(
 		.agents
 		.iter()
 		.find(|a| a.id == item.id)
+		.filter(|a| !(crate::sidebar::provisional(item) && a.name == item.title))
 		.map_or_else(|| title(snapshot, item), |a| &a.name)
 }
 
@@ -414,12 +415,10 @@ fn owner_action(client: Client, owner: String, title: Option<String>) -> impl In
 
 fn owner_label(snapshot: &AgentSnapshotDto, id: &str) -> String {
 	let name = snapshot
-		.agents
+		.work_items
 		.iter()
-		.find(|a| a.id == id)
-		.map(|a| a.name.as_str())
-		.or_else(|| snapshot.work_items.iter().find(|w| w.id == id).map(|w| title(snapshot, w)))
-		.unwrap_or(id);
+		.find(|w| w.id == id)
+		.map_or_else(|| agent_name(snapshot, id), |w| actor_title(snapshot, w));
 	if snapshot.agents.iter().any(|agent| agent.id != id && agent.name == name) {
 		// Use the same display slot as the Agents graph. Commands always use the exact ID.
 		return match snapshot.agent_slots.get(id) {

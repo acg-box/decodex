@@ -25,11 +25,17 @@ pub(super) struct Chat {
 	pub external: bool,
 }
 
+// New conversations can have an Agent record before Codex supplies a title.
+// The placeholder belongs to the record, not to a user-named collaborator.
+pub(crate) fn provisional(work: &AgentWorkItemDto) -> bool {
+	work.title == "New Agent" && work.parent_goal_id.is_none()
+}
+
 pub(crate) fn chat_title<'a>(s: &'a AgentSnapshotDto, work: &'a AgentWorkItemDto) -> &'a str {
 	let thread = work.codex_thread_id.as_deref();
 	let saved = thread.and_then(|id| s.conversation_titles.get(id)).map(|t| t.trim());
 	let title = saved.filter(|t| !t.is_empty()).unwrap_or(work.title.trim());
-	if saved.is_none_or(str::is_empty) && title == "New Agent" && work.parent_goal_id.is_none() {
+	if saved.is_none_or(str::is_empty) && provisional(work) {
 		"New chat"
 	} else if title.is_empty() || title == work.id || Some(title) == thread {
 		"Untitled chat"
@@ -80,7 +86,9 @@ impl Chat {
 		let thread = w.codex_thread_id.as_ref();
 		let title = chat_title(s, w);
 		let assignment = thread.and_then(|id| s.assignment_previews.get(id)).and_then(|preview| {
-			if let Some(name) = agent.filter(|name| *name != title) {
+			if let Some(name) =
+				agent.filter(|name| *name != title && !(provisional(w) && *name == w.title))
+			{
 				Some(if preview == title { name.into() } else { format!("{name} — {preview}") })
 			} else {
 				(preview != title).then(|| preview.clone())
