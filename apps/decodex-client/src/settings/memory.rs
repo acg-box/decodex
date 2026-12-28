@@ -63,6 +63,8 @@ impl Summary {
 	}
 }
 
+type Assistant = (String, AssistantSettings, Option<MemoryImportStatus>);
+
 #[derive(Clone)]
 struct Status {
 	url: String,
@@ -83,6 +85,29 @@ impl Status {
 			models: item.models.map(Summary::from),
 			memory: item.memory,
 		}
+	}
+
+	fn detail(&self, assistant: Option<&Assistant>) -> String {
+		let version = components::version(&self.version);
+		// The version endpoint says nothing about search or the last import.
+		let status = match (&self.memory, assistant) {
+			_ if !self.running => "Service unavailable",
+			(_, None) => "Assistant not set up",
+			(None, _) => "Memory setup incomplete",
+			(Some(target), Some((_, settings, import))) => {
+				let current = settings.ragflow.as_ref();
+				let expected = connection(target, current);
+				match import {
+					_ if current != Some(&expected) => "Memory not connected",
+					_ if !expected.ingest_chats => return version,
+					Some(MemoryImportStatus::Queued) => "Import queued, search unconfirmed",
+					Some(MemoryImportStatus::Unavailable) => "Last import unconfirmed",
+					Some(MemoryImportStatus::Unknown) => "Last import status unknown",
+					None => return version,
+				}
+			},
+		};
+		format!("{version} ({status})")
 	}
 }
 
@@ -138,7 +163,7 @@ struct Editor {
 	expanded: Signal<bool>,
 	editing: Signal<bool>,
 	confirm: Signal<Option<MemorySetup>>,
-	assistant: Memo<Option<(String, AssistantSettings, Option<MemoryImportStatus>)>>,
+	assistant: Memo<Option<Assistant>>,
 }
 
 pub(super) fn panel(client: Client, checks: &mut components::Checks) -> AnyElement {
@@ -318,11 +343,7 @@ impl Editor {
 		let detail = move || {
 			self.current.data.with(|data| match data {
 				None => String::new(),
-				Some(Some(s)) if s.installed => format!(
-					"{} ({})",
-					components::version(&s.version),
-					if s.running { "Running" } else { "Stopped" }
-				),
+				Some(Some(s)) if s.installed => self.assistant.with(|a| s.detail(a.as_ref())),
 				Some(_) => "Not installed".into(),
 			})
 		};
@@ -378,6 +399,9 @@ impl Editor {
 				if let Some(memory) = &status.memory {
 					content = content
 						.child(self.connection_controls(owner, settings, import, memory, busy));
+				} else if status.models.is_some() {
+					content = content
+						.child(note("Edit and save the model settings to finish Memory setup."));
 				}
 			}
 		} else {
@@ -435,7 +459,7 @@ impl Editor {
 		if expected.ingest_chats {
 			detail.push_str(match import {
 				Some(MemoryImportStatus::Queued) =>
-					" The last import is queued. Search availability is unconfirmed.",
+					" The last import was queued. Search availability is unconfirmed.",
 				Some(MemoryImportStatus::Unavailable) =>
 					" The last import could not be confirmed. Check the connection.",
 				Some(MemoryImportStatus::Unknown) => " The last import status is unknown.",
@@ -586,6 +610,46 @@ fn connection(target: &MemorySetup, previous: Option<&RagflowConnection>) -> Rag
 #[cfg(test)]
 mod tests {
 	use super::{MemorySetup, ModelEndpoint, Models, connection, retain_key};
+
+	#[test]
+	fn the_heading_only_reports_imports_for_the_current_learning_connection() {
+		use super::{AssistantSettings, MemoryImportStatus, Status};
+		let target = MemorySetup {
+			url: "http://localhost:4040".into(),
+			credential_id: "local".into(),
+			user_id: "owner".into(),
+			memory_id: "current".into(),
+		};
+		let settings =
+			AssistantSettings { ragflow: Some(connection(&target, None)), ..Default::default() };
+		let mut assistant = ("owner".into(), settings, None);
+		let mut status = Status {
+			url: target.url.clone(),
+			installed: true,
+			running: true,
+			version: "1.0.0".into(),
+			models: Some(Models::default().into()),
+			memory: Some(target),
+		};
+		assert_eq!(status.detail(Some(&assistant)), "v1.0.0");
+		for (import, label) in [
+			(MemoryImportStatus::Queued, "Import queued, search unconfirmed"),
+			(MemoryImportStatus::Unavailable, "Last import unconfirmed"),
+			(MemoryImportStatus::Unknown, "Last import status unknown"),
+		] {
+			assistant.2 = Some(import);
+			assert_eq!(status.detail(Some(&assistant)), format!("v1.0.0 ({label})"));
+		}
+		assistant.1.ragflow.as_mut().expect("saved connection").ingest_chats = false;
+		assert_eq!(status.detail(Some(&assistant)), "v1.0.0");
+		status.memory.as_mut().expect("local Memory").memory_id = "new".into();
+		assert_eq!(status.detail(Some(&assistant)), "v1.0.0 (Memory not connected)");
+		status.memory = None;
+		assert_eq!(status.detail(Some(&assistant)), "v1.0.0 (Memory setup incomplete)");
+		assert_eq!(status.detail(None), "v1.0.0 (Assistant not set up)");
+		status.running = false;
+		assert_eq!(status.detail(Some(&assistant)), "v1.0.0 (Service unavailable)");
+	}
 
 	#[test]
 	fn a_saved_model_summary_shows_only_key_status_and_never_prefills_the_editor() {

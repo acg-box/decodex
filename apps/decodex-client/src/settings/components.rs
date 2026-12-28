@@ -1,5 +1,5 @@
 //! Explicit maintenance requests use the same pinned component store as startup.
-use std::{env, path::PathBuf, time::Duration};
+use std::{env, path::PathBuf};
 
 use decodex_components::{
 	ComponentStore, NativePlugins, PluginAction, RuntimeLock, archify_installation, egm_component,
@@ -10,12 +10,13 @@ use nsh_core::{
 	prelude::{
 		AnyElement, ComponentBuilder, Element, FluentBuilder, FontWeight, IntoElement, Memo,
 		ParentElement, Signal, Stored, Styled, View, computed, dynamic, effect, open_url, px, rgb,
-		rgba, set_timeout, signal, stored, view,
+		rgba, signal, stored, view,
 	},
 };
 
 use super::{
-	Client, Request, action, actions, column, isolated, memory, note, research, row, worker,
+	Client, Request, action, actions, column, isolated, memory, note, page_refresh, refresh_button,
+	research, row, worker,
 };
 
 #[derive(Clone, Copy)]
@@ -134,31 +135,13 @@ impl Checks {
 					.any(|check| check.busy.get() == Some(CHECKING) && !check.individual.get())
 			})
 		});
-		let spin = signal(false);
-		effect(move || {
-			if pending.get() {
-				// The effect cancels this timer when the check finishes or the page closes.
-				set_timeout(Duration::from_millis(350), move || spin.set(true));
-			} else {
-				spin.set(false);
-			}
-		});
-		let refresh = refresh_button(
-			"Refresh component status".into(),
-			move || spin.get(),
-			move || {
-				if pending.get_untracked() {
-					return;
+		let refresh = page_refresh("Refresh component status", pending, move || {
+			checks.with(|rows| {
+				for check in rows {
+					check.refresh();
 				}
-				checks.with(|rows| {
-					for check in rows {
-						check.refresh();
-					}
-				});
-				spin.set(pending.get_untracked());
-			},
-		)
-		.disabled(move || pending.get());
+			});
+		});
 		view()
 			.w_full()
 			.flex_row()
@@ -168,28 +151,6 @@ impl Checks {
 			.child(refresh)
 			.into_element()
 	}
-}
-
-fn refresh_button(
-	title: String,
-	spin: impl Fn() -> bool + 'static,
-	press: impl Fn() + 'static,
-) -> nsh_base::ButtonElement {
-	nsh_base::button()
-		.accessibility_label(title.clone())
-		.tooltip(crate::overlay::hint(title))
-		.cursor_pointer()
-		.size(px(24.))
-		.items_center()
-		.justify_center()
-		.rounded(px(5.))
-		.hover(|s| s.bg(|| rgba(super::tint())))
-		.focus_visible(crate::overlay::focus_choice)
-		.on_press(press)
-		.child(dynamic(move || {
-			let icon = view().size(px(14.)).child(crate::icon("reset-cards", 14., super::muted));
-			if spin() && !super::reduced_motion() { icon.animate_spin() } else { icon }
-		}))
 }
 
 pub(super) fn version(value: &str) -> String {

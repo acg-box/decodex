@@ -1,8 +1,8 @@
 //! Local macOS controls and NSH rendering preferences.
 use nsh_base::SliderValue;
 use nsh_core::prelude::{
-	Appearance, FluentBuilder, Interactive, IntoElement, ParentElement, Styled, View, dynamic,
-	global, px, rgb, rgba, run_on_main_thread, set_color_scheme, signal, view,
+	Appearance, FluentBuilder, Interactive, IntoElement, ParentElement, Signal, Styled, View,
+	computed, dynamic, global, px, rgb, rgba, run_on_main_thread, set_color_scheme, signal, view,
 };
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
@@ -19,6 +19,7 @@ pub(super) fn panel(client: Client) -> View {
 	if !isolated {
 		read_sleep(power, None);
 	}
+	let reading_power = super::delayed_progress(computed(move || power.active()));
 	column()
 		.child(startup(isolated))
 		.child(group(
@@ -59,7 +60,7 @@ pub(super) fn panel(client: Client) -> View {
 			dynamic(move || {
 				divided(vec![
 					super::recaps::control().into_element(),
-					power_item(power, isolated).into_element(),
+					power_item(power, isolated, reading_power).into_element(),
 				])
 			}),
 		))
@@ -80,20 +81,41 @@ pub(super) fn panel(client: Client) -> View {
 		))
 }
 
-fn power_item(power: Request<bool>, isolated: bool) -> View {
-	let current = power.data.get();
+// Reserve the switch target while macOS reads the setting. An unknown value must
+// never look or sound like a confirmed "off", even during a short check.
+fn system_switch<T>(
+	title: &'static str,
+	value: Option<bool>,
+	request: Request<T>,
+	progress: Signal<bool>,
+	set: impl Fn(bool) + 'static,
+) -> View {
+	let mut slot = view().w(px(34.)).h(px(24.)).items_center().justify_center();
+	if let Some(message) = request.busy.get()
+		&& progress.get()
+	{
+		slot = slot.child(crate::motion::loading(message, muted()));
+	} else if let Some(on) = value {
+		slot = slot.child(super::switch(title, on, !request.active(), set));
+	}
+	slot
+}
+
+fn power_item(power: Request<bool>, isolated: bool, progress: Signal<bool>) -> View {
+	let title = "Prevent system sleep";
+	let detail = if isolated {
+		"System power settings are unavailable in an isolated profile."
+	} else {
+		"Changes your Mac’s sleep setting on battery and external power, even after Decodex quits."
+	};
 	view()
-		.child(toggle(
-			"Prevent system sleep",
-			"Changes your Mac’s sleep setting on battery and external power, even after Decodex quits.",
-			current.unwrap_or_default(),
-			!isolated && !power.active() && current.is_some(),
-			move |on| read_sleep(power, Some(on)),
+		.child(row(
+			title,
+			detail,
+			system_switch(title, power.data.get(), power, progress, move |on| {
+				read_sleep(power, Some(on))
+			}),
 		))
-		.when(isolated, |v| {
-			v.child(notice("System power settings are unavailable in an isolated profile.", false))
-		})
-		.children(power.busy.get().map(|message| super::note(message).pb(px(8.))))
 		.children(power.error.get().map(|message| {
 			notice(message, true).child(action("Retry", move || read_sleep(power, None)))
 		}))
@@ -129,11 +151,12 @@ fn startup(isolated: bool) -> View {
 		read_login(login, None);
 		""
 	};
+	let progress = super::delayed_progress(computed(move || login.active()));
 	group(
 		"Startup",
 		dynamic(move || {
 			divided(vec![
-				login_item(login, description).into_element(),
+				login_item(login, description, progress).into_element(),
 				toggle("Show in menu bar", "", menu_bar_visible(), true, |on| {
 					preference("DecodexMenuBarVisible", Some(if on { "shown" } else { "hidden" }));
 					global::<HiddenMenuBar>().set(HiddenMenuBar(!on));
@@ -144,39 +167,37 @@ fn startup(isolated: bool) -> View {
 	)
 }
 
-fn login_item(login: Request<Login>, description: &str) -> View {
+fn login_item(login: Request<Login>, description: &str, progress: Signal<bool>) -> View {
+	let title = "Launch at login";
 	let current = login.data.get();
-	let message = match current {
-		Some(Login::Approval) => Some("Allow in System Settings > General > Login Items."),
-		Some(Login::Missing) => Some("macOS could not find Decodex’s login item."),
-		_ => None,
+	let open = || {
+		action("Open Login Items", || {
+			drop(run_on_main_thread(|| unsafe { SMAppService::openSystemSettingsLoginItems() }));
+		})
 	};
+	if current == Some(Login::Missing) && !login.active() && login.error.get().is_none() {
+		return row(title, "", actions().child(super::note("Login item not found")).child(open()));
+	}
+	let on = current.filter(|value| *value != Login::Missing).map(|value| value != Login::Off);
 	view()
-		.child(toggle(
-			"Launch at login",
-			"",
-			matches!(current, Some(Login::On | Login::Approval)),
-			!login.active() && matches!(current, Some(Login::On | Login::Off | Login::Approval)),
-			move |on| read_login(login, Some(on)),
+		.child(row(
+			title,
+			description,
+			system_switch(title, on, login, progress, move |on| read_login(login, Some(on))),
 		))
-		.when(!description.is_empty(), |v| v.child(notice(description, false)))
-		.children(login.busy.get().map(|message| super::note(message).pb(px(8.))))
 		.children(login.error.get().map(|message| {
 			notice(message, true).child(action("Retry", move || read_login(login, None)))
 		}))
-		.children(message.filter(|_| !login.active() && login.error.get().is_none()).map(
-			|message| {
-				notice(message, false)
-					.child(action("Open Login Items", || {
-						drop(run_on_main_thread(|| unsafe {
-							SMAppService::openSystemSettingsLoginItems()
-						}));
-					}))
-					.when(current == Some(Login::Approval), |v| {
-						v.child(action("Check again", move || read_login(login, None)))
-					})
-			},
-		))
+		.when(current == Some(Login::Approval) && login.error.get().is_none(), |v| {
+			v.child(
+				notice("Allow in System Settings > General > Login Items.", false)
+					.child(open())
+					.child(
+						action("Check again", move || read_login(login, None))
+							.disabled(login.active()),
+					),
+			)
+		})
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -188,7 +209,8 @@ enum Login {
 }
 
 fn read_login(request: Request<Login>, desired: Option<bool>) {
-	request.run("Checking Login Items…", async move {
+	let status = if desired.is_some() { "Updating login item" } else { "Checking login item" };
+	request.run(status, async move {
 		run_on_main_thread(move || {
 			// SAFETY: use the main app's service and read back its status on the AppKit thread.
 			let service = unsafe { SMAppService::mainAppService() };
@@ -218,7 +240,9 @@ fn read_login(request: Request<Login>, desired: Option<bool>) {
 }
 
 fn read_sleep(request: Request<bool>, desired: Option<bool>) {
-	request.run("Checking the sleep setting…", worker(move || desired.map_or_else(read, set)));
+	let status =
+		if desired.is_some() { "Updating sleep setting" } else { "Checking sleep setting" };
+	request.run(status, worker(move || desired.map_or_else(read, set)));
 }
 
 fn scheme() -> Appearance {
@@ -472,6 +496,57 @@ fn glass_style(surface: usize, scope: Option<usize>, material: Material) -> View
 mod tests {
 	use super::{parse_sleep_disabled, show_style};
 	use crate::settings::Material;
+
+	#[test]
+	fn reading_system_settings_reserves_the_controls_without_reporting_false_values() {
+		use nsh_core::{ApproxTextEngine, Core, MountBatch, MountItem, element::Root, prelude::*};
+
+		#[component]
+		fn Checks() -> impl IntoElement {
+			let login = super::Request::new();
+			let power = super::Request::new();
+			login.busy.set(Some("Checking login item"));
+			power.busy.set(Some("Checking sleep setting"));
+			let slow = signal(false);
+			view()
+				.child(dynamic(move || super::login_item(login, "", slow)))
+				.child(dynamic(move || super::power_item(power, false, slow)))
+				.child(view().size(px(20.)).label("Delay").on_press(move || slow.set(true)))
+				.child(view().size(px(20.)).label("Finish").on_press(move || {
+					login.data.set(Some(super::Login::On));
+					login.busy.set(None);
+					power.data.set(Some(true));
+					power.busy.set(None);
+				}))
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(600.), px(300.)));
+		core.mount_root(&Root::of::<Checks>());
+		let first = core.commit().unwrap();
+		let find = |batch: &MountBatch, label: &str| {
+			batch.items.iter().find_map(|item| match item {
+				MountItem::ViewProps { id, props }
+					if props.accessibility.label.as_deref() == Some(label) =>
+					Some(*id),
+				_ => None,
+			})
+		};
+		let delay = find(&first, "Delay").unwrap();
+		let end = find(&first, "Finish").unwrap();
+		let bottom = core.measure(end).unwrap().page.y;
+		assert!(find(&first, "Launch at login").is_none());
+		assert!(find(&first, "Prevent system sleep").is_none());
+		assert!(find(&first, "Checking login item").is_none());
+		assert!(core.component_event(delay, EventKind::Press, &EventPayload::None));
+		let waiting = core.commit().unwrap();
+		assert!(find(&waiting, "Checking login item").is_some());
+		assert!(find(&waiting, "Checking sleep setting").is_some());
+		assert_eq!(core.measure(end).unwrap().page.y, bottom);
+		assert!(core.component_event(end, EventKind::Press, &EventPayload::None));
+		let ready = core.commit().unwrap();
+		assert!(find(&ready, "Launch at login").is_some());
+		assert!(find(&ready, "Prevent system sleep").is_some());
+		assert_eq!(core.measure(end).unwrap().page.y, bottom);
+	}
 
 	#[test]
 	fn only_materials_with_a_choice_get_a_style_row() {

@@ -25,6 +25,15 @@ pub(crate) fn global_notice(s: &State) -> Option<Feedback> {
 }
 
 pub(crate) fn row_notice(s: &State, row: &AccountDto) -> Option<Feedback> {
+	account_notice(s, row).or_else(|| {
+		// Disabled accounts are not part of the next activity refresh. Preserve
+		// operation and sign-in feedback without advertising an impossible retry.
+		if row.enabled { warning_for(row, s.details.get(&row.account_id)) } else { None }
+	})
+}
+
+// An account operation, sign-in problem or reset receipt takes precedence on both surfaces.
+fn account_notice(s: &State, row: &AccountDto) -> Option<Feedback> {
 	use Tone::{Error, Info, Warning};
 	let id = &row.account_id;
 	if s.target.as_ref() == Some(id)
@@ -81,8 +90,18 @@ pub(crate) fn row_notice(s: &State, row: &AccountDto) -> Option<Feedback> {
 		Readiness::OperationUnsettled => Some(Feedback::new(Info, "Updating account…")),
 		Readiness::CallbackCapabilityUnready =>
 			Some(Feedback::new(Warning, "Conversation routing is unavailable.")),
-		_ => warning_for(row, details),
+		_ => None,
 	}
+}
+
+pub(super) fn activity_retry_available(s: &State) -> bool {
+	s.load == super::Load::Ready
+		&& s.accounts.iter().any(|row| {
+			row.enabled
+				&& row.unsettled_operation.is_none()
+				&& s.details.get(&row.account_id).is_some_and(|d| d.can_retry_activity(row))
+				&& account_notice(s, row).is_none()
+		})
 }
 
 fn glyph(tone: Tone) -> impl IntoElement {

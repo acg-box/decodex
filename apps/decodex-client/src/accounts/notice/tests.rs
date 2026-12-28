@@ -100,6 +100,134 @@ fn has_text(batch: &MountBatch, expected: &str) -> bool {
 }
 
 #[test]
+fn account_actions_use_the_same_mounted_text_color_as_other_settings_actions() {
+	use nsh_core::platform::Appearance;
+
+	#[component]
+	fn AccountActions() -> impl IntoElement {
+		view()
+			.child(accounts::login_controls(controller(), &State::default()))
+			.child(crate::settings::primary_action("Primary", "Primary", || {}))
+			.child(crate::settings::choice_button("Secondary", "Secondary", false, || {}))
+	}
+	for appearance in [Appearance::Light, Appearance::Dark] {
+		let mut core = Core::new(ApproxTextEngine, size(px(540.), px(180.)));
+		core.set_appearance(appearance);
+		core.mount_root(&Root::of::<AccountActions>());
+		let batch = core.commit().unwrap();
+		let ink = |label: &str| {
+			batch
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::Text { text, .. } if text.text == label =>
+						Some(text.spans[0].style.color),
+					_ => None,
+				})
+				.unwrap_or_else(|| panic!("missing {label}"))
+		};
+		assert_eq!(ink("Add account"), ink("Primary"));
+		assert_eq!(ink("Device code"), ink("Secondary"));
+	}
+}
+
+#[test]
+fn only_retryable_activity_errors_offer_the_shared_refresh() {
+	use decodex_protocol::{AccountQuotaErrorDto, AccountQuotaStateDto, EntityRevision};
+	let (row, mut details) = inventory(0);
+	let mut state = State { load: Load::Ready, accounts: vec![row.clone()], ..Default::default() };
+	for (error, available) in [
+		(Failure::ProviderUnavailable, true),
+		(Failure::ProtocolUnavailable, true),
+		(Failure::CredentialBusy, true),
+		(Failure::Unauthorized, false),
+		(Failure::ObservationPending, false),
+		(Failure::AccountChanged, false),
+		(Failure::AccountUnavailable, false),
+	] {
+		details.profile = Some(unavailable(error));
+		state.details.insert(row.account_id.clone(), details.clone());
+		assert_eq!(activity_retry_available(&state), available, "{error:?}");
+	}
+	details.cards = None;
+	details.profile = Some(Profile::Current(profile(&row)));
+	state.details.insert(row.account_id.clone(), details.clone());
+	state.accounts[0].five_hour_quota.result =
+		AccountQuotaStateDto::Error { error: AccountQuotaErrorDto::ProviderUnavailable };
+	assert_eq!(
+		row_notice(&state, &state.accounts[0]).unwrap().text,
+		"Could not update usage limits."
+	);
+	assert!(!activity_retry_available(&state));
+	details.profile = Some(Profile::Cached {
+		profile: profile(&row),
+		refresh_error: Failure::ProviderUnavailable,
+	});
+	state.details.insert(row.account_id.clone(), details);
+	assert!(activity_retry_available(&state));
+	state.accounts[0].enabled = false;
+	assert!(!activity_retry_available(&state));
+	assert!(row_notice(&state, &state.accounts[0]).is_none());
+	state.accounts[0].enabled = true;
+	state.accounts[0].account_revision = EntityRevision(2);
+	assert!(!activity_retry_available(&state));
+}
+
+#[test]
+fn a_failed_read_keeps_same_revision_metrics_but_never_overrides_the_daemon() {
+	use decodex_protocol::{ClientFailure, EntityRevision};
+	let (mut row, mut saved) = inventory(0);
+	saved.profile = Some(Profile::Current(profile(&row)));
+	let mut next = Details::default();
+	next.read_activity(&row, Err(ClientFailure::ProtocolTimeout), Some(&saved));
+	assert_eq!(next.profile, saved.profile);
+	assert!(next.can_retry_activity(&row));
+	assert_eq!(
+		warning_for(&row, Some(&next)).unwrap().text,
+		"Could not refresh. Showing saved activity."
+	);
+	next.read_activity(&row, Ok(unavailable(Failure::Unauthorized)), Some(&saved));
+	assert!(next.activity_needs_login());
+	assert!(!next.can_retry_activity(&row));
+	row.account_revision = EntityRevision(2);
+	next.read_activity(&row, Err(ClientFailure::ProtocolDisconnected), Some(&saved));
+	assert!(next.profile.is_none());
+}
+
+#[test]
+fn activity_retry_is_shared_and_leaves_the_saved_account_usable() {
+	#[component]
+	fn Accounts() -> impl IntoElement {
+		let c = controller();
+		let (row, mut detail) = inventory(0);
+		let mut saved = profile(&row);
+		saved.lifetime_tokens = Some(48);
+		detail.profile =
+			Some(Profile::Cached { profile: saved, refresh_error: Failure::ProviderUnavailable });
+		c.state.update(|s| {
+			s.load = Load::Ready;
+			s.details.insert(row.account_id.clone(), detail);
+			s.accounts.push(row);
+		});
+		let state = c.state.get_untracked();
+		view().child(accounts::toolbar(c, &state)).child(accounts::menu_toolbar(Some(c))).child(
+			view().label("Check").on_press(move || {
+				assert!(c.refreshing_activity.get_untracked());
+				assert!(c.state.get_untracked() == state);
+			}),
+		)
+	}
+	let mut core = Core::new(ApproxTextEngine, size(px(620.), px(320.)));
+	core.mount_root(&Root::of::<Accounts>());
+	let first = core.commit().unwrap();
+	let retry = button(&first, "Refresh activity for all accounts");
+	assert!(core.component_event(retry, EventKind::Press, &EventPayload::None));
+	let pending = core.commit().unwrap();
+	button(&pending, "Refreshing activity for all accounts");
+	assert!(core.component_event(button(&first, "Check"), EventKind::Press, &EventPayload::None));
+}
+
+#[test]
 fn a_profile_sign_in_keeps_local_controls_and_explains_the_error_on_demand() {
 	#[component]
 	fn Accounts() -> impl IntoElement {

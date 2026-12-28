@@ -36,24 +36,49 @@ struct Status {
 }
 
 impl Status {
-	fn help(&self) -> &'static str {
-		if self.version.is_none() {
-			return "Setup installs a local helper and Chrome extension files. Research uses your ChatGPT Pro subscription.";
-		}
-		match self.connected {
-			None =>
-				"In Chrome Extensions, turn on Developer mode, choose Load unpacked and select the extension folder. Then connect to ChatGPT.",
-			Some(ConnectionState::SignInRequired) =>
-				"Sign in to ChatGPT in the research tab, then connect again.",
-			Some(ConnectionState::VerificationRequired) =>
-				"Complete verification in the research tab, then connect again.",
-			Some(ConnectionState::AttentionRequired) =>
-				"Open the research tab to finish setup, then connect again.",
-			Some(ConnectionState::Connected) if self.tools == Some(true) =>
-				"Research tools are ready. Decodex checks the model for each answer.",
-			Some(ConnectionState::Connected) =>
-				"Chrome is connected. Enable the research tools for your Agents.",
-		}
+	fn description(&self) -> (String, &'static str) {
+		let Some(version) = self.version.as_deref() else {
+			return (
+				"Not installed".into(),
+				"Setup installs a local helper and Chrome extension files. Research uses your ChatGPT Pro subscription.",
+			);
+		};
+		let version = components::version(version);
+		let (status, help) = match self.connected {
+			// A closed setup tab also leaves the connection unconfirmed.
+			None => (
+				"Connection unconfirmed",
+				"If the extension is missing, turn on Developer mode in Chrome Extensions, choose Load unpacked and select the extension folder. Then choose Connect.",
+			),
+			Some(ConnectionState::SignInRequired) => (
+				"Sign-in required",
+				"Sign in to ChatGPT in the research tab, then refresh the component status.",
+			),
+			Some(ConnectionState::VerificationRequired) => (
+				"Verification required",
+				"Complete verification in the research tab, then refresh the component status.",
+			),
+			Some(ConnectionState::AttentionRequired) => (
+				"Check the research tab",
+				"Open ChatGPT to finish setup, then refresh the component status.",
+			),
+			Some(ConnectionState::Connected) => match self.tools {
+				Some(true) =>
+					return (
+						version,
+						"Agent tools are enabled. Decodex checks the model for each answer.",
+					),
+				Some(false) => (
+					"Agent tools disabled",
+					"Chrome is connected. Enable the research tools for your Agents.",
+				),
+				None => (
+					"Tool status unknown",
+					"Chrome is connected. Refresh the component status to check the research tools.",
+				),
+			},
+		};
+		(format!("{version} ({status})"), help)
 	}
 }
 
@@ -74,8 +99,7 @@ pub(super) fn panel(checks: &mut components::Checks) -> AnyElement {
 	let detail = move || {
 		request.data.with(|result| match result {
 			None => String::new(),
-			Some(state) =>
-				state.version.as_deref().map_or_else(|| "Not installed".into(), components::version),
+			Some(state) => state.description().0,
 		})
 	};
 	let entry = computed(move || {
@@ -104,7 +128,7 @@ pub(super) fn panel(checks: &mut components::Checks) -> AnyElement {
 				let busy = request.active();
 				let trigger =
 					move |label, operation| action(label, move || run(operation)).disabled(busy);
-				let mut body = view().child(note(state.help()).py(px(6.)));
+				let mut body = view().child(note(state.description().1).py(px(6.)));
 				if state.version.is_some() {
 					body = body
 						.child(
@@ -218,4 +242,24 @@ fn apply(op: Action) -> Result<Status, String> {
 	let connected = runtime.block_on(bridge()?.check())?.map(|c| c.state);
 	let tools = tools(PluginAction::Refresh).ok().map(|p| p.is_some_and(|plugin| plugin.enabled));
 	Ok(Status { version, connected, tools })
+}
+
+#[test]
+fn the_heading_distinguishes_setup_requirements_from_an_unconfirmed_connection() {
+	use ConnectionState::{AttentionRequired, Connected, SignInRequired, VerificationRequired};
+	let mut status = Status { version: Some("v1".into()), ..Default::default() };
+	for (connected, label) in [
+		(None, "Connection unconfirmed"),
+		(Some(SignInRequired), "Sign-in required"),
+		(Some(VerificationRequired), "Verification required"),
+		(Some(AttentionRequired), "Check the research tab"),
+		(Some(Connected), "Tool status unknown"),
+	] {
+		status.connected = connected;
+		assert_eq!(status.description().0, format!("v1 ({label})"));
+	}
+	status.tools = Some(false);
+	assert_eq!(status.description().0, "v1 (Agent tools disabled)");
+	status.tools = Some(true);
+	assert_eq!(status.description().0, "v1");
 }
