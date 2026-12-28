@@ -152,8 +152,18 @@ fn document_name(file: &Path, draft: Option<&str>, versioned: bool) -> String {
 
 /// A single click reads the exact delivery. Other file types keep their viewer confirmation.
 pub(super) fn delivery(client: Client, path: &str, hash: &str, draft: Option<&str>) -> View {
+	document_link(client, path, hash, draft, None)
+}
+
+pub(super) fn document_link(
+	client: Client,
+	path: &str,
+	hash: &str,
+	draft: Option<&str>,
+	label: Option<&str>,
+) -> View {
 	let Some(file) = local_path(path) else { return reference(client, path, Some(hash)) };
-	let name = document_name(&file, draft, true);
+	let name = label.map_or_else(|| document_name(&file, draft, true), str::to_owned);
 	let Some(reader) = use_context::<Reader>().filter(|_| document(&file)) else {
 		return view().gap(px(5.)).child(body(name).selectable(true)).child(file_actions(
 			client,
@@ -163,22 +173,21 @@ pub(super) fn delivery(client: Client, path: &str, hash: &str, draft: Option<&st
 		));
 	};
 	let hash = hash.to_owned();
-	let title = name.clone();
-	super::actions().child(
-		super::control(format!("Read {name} in Decodex"), move || {
+	let title = document_name(&file, draft, true);
+	let compact = label.is_some();
+	super::actions().min_w_0().max_w(nsh_core::prelude::relative(1.)).child(
+		super::control(format!("Read {title} in Decodex"), move || {
 			reader.show(file.clone(), Some(hash.clone()), title.clone())
 		})
 		.max_w(nsh_core::prelude::relative(1.))
 		.flex_row()
 		.items_center()
-		.gap(px(9.))
-		.px(px(12.))
-		.py(px(10.))
-		.rounded(px(10.))
+		.gap(px(if compact { 5. } else { 9. }))
+		.when(!compact, |b| b.px(px(12.)).py(px(10.)).rounded(px(10.)))
 		.bg(|| nsh_core::prelude::rgba(super::tint()))
-		.child(crate::icon("document", 17., super::accent))
+		.child(crate::icon("document", if compact { 14. } else { 17. }, super::accent))
 		.child(body(name).font_weight(FontWeight::MEDIUM).min_w_0().truncate())
-		.child(crate::icon("chevron-right", 11., super::muted)),
+		.when(!compact, |b| b.child(crate::icon("chevron-right", 11., super::muted))),
 	)
 }
 

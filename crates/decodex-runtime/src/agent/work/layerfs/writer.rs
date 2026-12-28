@@ -710,6 +710,7 @@ impl AgentCoordinator {
 		let Ok(dirs) = fs::read_dir(files.root.join("drafts/local")) else {
 			return;
 		};
+		let mut links = Vec::new();
 		for dir in dirs.flatten() {
 			if !dir.file_type().is_ok_and(|t| t.is_dir()) {
 				continue;
@@ -729,8 +730,22 @@ impl AgentCoordinator {
 				let Ok(mut d) = serde_json::from_slice::<Draft>(&bytes) else {
 					continue;
 				};
-				if !d.results.is_empty()
-					|| (d.closed && !d.completed)
+				if !d.results.is_empty() {
+					if d.closed
+						&& d.completed
+						&& d.instruction.is_none()
+						&& files.receipts(&d.work).join(format!("{}.json", d.branch))
+							== entry.path()
+						&& let Some(result) = d.results.into_iter().next()
+						&& result.work_id == d.work
+						&& result.agent_id == d.actor
+						&& result.requirements_id == d.requirements
+					{
+						links.push((d.caller, d.caller_turn, result));
+					}
+					continue;
+				}
+				if (d.closed && !d.completed)
 					|| d.mount.is_none()
 					|| files.receipts(&d.work).join(format!("{}.json", d.branch)) != entry.path()
 					|| files.draft(&d.work, &d.branch).is_err()
@@ -745,6 +760,7 @@ impl AgentCoordinator {
 				}
 			}
 		}
+		let _ = self.store.restore_draft_links(links).await;
 	}
 }
 

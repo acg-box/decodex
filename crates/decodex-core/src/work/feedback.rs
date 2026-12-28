@@ -168,6 +168,17 @@ pub struct WorkFeedback {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum WorkTurnLink {
+	/// One immutable result on this reply. A file version uses its first result.
+	Review {
+		/// The task owned by this conversation.
+		work_id: String,
+		/// The requirements in effect when the owner delivered the result.
+		requirements_id: String,
+		/// Anchor for the exact version, never a lookup for the latest result.
+		result_id: String,
+		/// Whether the result must resolve to a complete file version.
+		file_version: bool,
+	},
 	/// A result or a proposed note on that result.
 	Delivery {
 		/// Owned Work that the user can open.

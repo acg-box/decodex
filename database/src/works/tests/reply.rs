@@ -280,3 +280,69 @@ async fn a_reply_can_prepare_an_editable_note_but_only_the_user_can_save_feedbac
 	assert!(store.work_page(query).await.unwrap().works.is_empty());
 	assert!(after.retained_methods.is_empty());
 }
+
+#[tokio::test]
+async fn pending_results_follow_their_delivery_turn_even_after_a_late_writer_or_recovery() {
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	apply(&store, "sage", "create", WorkCommand::Create { work: work("exhibit", "sage") }).await;
+	begin(&store, "guide").await;
+	let first = result("caption", "exhibit", "r1", "sage", None);
+	store
+		.apply_work_command(
+			"sage".into(),
+			"caption".into(),
+			WorkCommand::RecordResult { result: first.clone() },
+			false,
+		)
+		.await
+		.unwrap();
+	finish(&store, "guide").await;
+	begin(&store, "other").await;
+	let mut files = vec![];
+	for id in ["east", "west"] {
+		let mut r = result(id, "exhibit", "r1", "sage", None);
+		r.source =
+			ResultSource::Artifact { path: format!("/museum/{id}.md"), sha256: "a".repeat(64) };
+		files.push(r);
+	}
+	let restore = |item: WorkResult| ("sage".into(), "guide".into(), item);
+	store
+		.record_draft_files("sage".into(), "guide".into(), "sage".into(), files.clone())
+		.await
+		.unwrap();
+	let old = store.work_status().await.unwrap().latest_reply_link;
+	let mut changed = files[1].clone();
+	changed.summary = "Different version".into();
+	store
+		.restore_draft_links(vec![
+			restore(files[0].clone()),
+			restore(changed),
+			("iris".into(), "guide".into(), files[1].clone()),
+		])
+		.await
+		.unwrap();
+	assert_eq!(store.work_status().await.unwrap().latest_reply_link, old);
+	finish(&store, "other").await;
+	assert!(links(&store, "other").await.is_empty());
+	let expected = |id: &str| WorkTurnLink::Review {
+		work_id: "exhibit".into(),
+		requirements_id: "r1".into(),
+		result_id: id.into(),
+		file_version: id == "east",
+	};
+	assert_eq!(links(&store, "guide").await, [expected("caption"), expected("east")]);
+	let command = WorkCommand::Complete {
+		work_id: "exhibit".into(),
+		expected_requirements: "r1".into(),
+		assessment: assessment("r1", &["east", "west"]),
+	};
+	apply(&store, "sage", "approve", command).await;
+	assert_eq!(links(&store, "guide").await, [expected("caption"), expected("east")]);
+	assert_eq!(
+		store.work_portfolio(Some("exhibit".into())).await.unwrap().acceptances[0]
+			.assessment
+			.result_ids,
+		["east", "west"]
+	);
+}

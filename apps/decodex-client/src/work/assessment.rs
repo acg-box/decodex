@@ -117,7 +117,7 @@ pub(super) fn revise(client: Client, work: &Work, close: impl Fn() + 'static) ->
 	)
 }
 
-fn applies(work: &Work, p: &WorkPortfolio, r: &WorkResult) -> bool {
+pub(super) fn applies(work: &Work, p: &WorkPortfolio, r: &WorkResult) -> bool {
 	r.work_id == work.id
 		&& (r.requirements_id == work.requirements.id
 			|| p.reuses.iter().any(|check| {
@@ -248,6 +248,31 @@ pub(super) fn earlier(
 	)
 }
 
+pub(super) fn checks(w: &Work, p: &WorkPortfolio) -> Result<Vec<String>, &'static str> {
+	let Some(checks) = p
+		.input_gates
+		.iter()
+		.filter(|g| g.work_id == w.id)
+		.map(|g| g.check_id.clone())
+		.collect::<Option<Vec<_>>>()
+	else {
+		return Err("Check the required inputs before accepting these results.");
+	};
+	if p.decisions
+		.iter()
+		.any(|q| q.work_id == w.id && q.requirements_id == w.requirements.id && q.answer.is_none())
+	{
+		return Err("Record your decision before accepting these results.");
+	}
+	if p.collaborations
+		.iter()
+		.any(|c| c.work_id == w.id && c.required && c.state != CollaborationState::Closed)
+	{
+		return Err("Review the required contributions before accepting these results.");
+	}
+	Ok(checks)
+}
+
 pub(super) fn review(client: Client, w: &Work, p: &WorkPortfolio) -> Option<View> {
 	if !active(w) {
 		return None;
@@ -281,31 +306,10 @@ pub(super) fn review(client: Client, w: &Work, p: &WorkPortfolio) -> Option<View
 	if options.is_empty() {
 		return None;
 	}
-	let Some(checks) = p
-		.input_gates
-		.iter()
-		.filter(|g| g.work_id == w.id)
-		.map(|g| g.check_id.clone())
-		.collect::<Option<Vec<_>>>()
-	else {
-		return Some(
-			view().child(note("Check the required inputs before accepting these results.")),
-		);
+	let checks = match checks(w, p) {
+		Ok(checks) => checks,
+		Err(message) => return Some(view().child(note(message))),
 	};
-	if p.decisions
-		.iter()
-		.any(|q| q.work_id == w.id && q.requirements_id == w.requirements.id && q.answer.is_none())
-	{
-		return Some(view().child(note("Record your decision before accepting these results.")));
-	}
-	if p.collaborations
-		.iter()
-		.any(|c| c.work_id == w.id && c.required && c.state != CollaborationState::Closed)
-	{
-		return Some(
-			view().child(note("Review the required contributions before accepting these results.")),
-		);
-	}
 	let draft = Draft::new(&w.id, &w.requirements.id, Form::Acceptance(checks.clone()));
 	let edit = signal(draft.has_text());
 	let summary = draft.field("summary", String::new());

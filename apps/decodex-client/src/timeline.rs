@@ -695,9 +695,7 @@ fn footer(client: Client, item: Memo<Rc<Item>>, metrics: &model::Metrics) -> Vie
 				)
 			}));
 	view()
-		.children(
-			metrics.work_links.iter().cloned().map(|link| crate::work::turn_link(client, link)),
-		)
+		.children(crate::work::turn_links(client, &metrics.work_links))
 		.child(metrics::summary(metrics, Some(actions)))
 }
 

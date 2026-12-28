@@ -93,6 +93,8 @@ impl SqliteStore {
 	/// Record all verified files from one immutable LayerFS revision or none of them.
 	pub async fn record_draft_files(
 		&self,
+		thread: String,
+		turn: String,
 		actor: String,
 		results: Vec<WorkResult>,
 	) -> Result<(), StoreError> {
@@ -103,7 +105,7 @@ impl SqliteStore {
 			agent(&tx, &actor)?;
 			let first = results.first().ok_or_else(conflict)?;
 			let w = read_work(&tx, &first.work_id)?;
-			for result in results {
+			for result in &results {
 				let key = result.id.clone();
 				let command = WorkCommand::RecordResult { result: result.clone() };
 				let json = encode(&command)?;
@@ -123,6 +125,26 @@ impl SqliteStore {
 					rusqlite::params![key, actor, json],
 				)
 				.map_err(error::sqlite_error)?;
+			}
+			chat::draft(&tx, &thread, &turn, first)?;
+			tx.commit().map_err(error::sqlite_error)?;
+			Ok(())
+		})
+		.await
+	}
+
+	/// Repair missing reply references from local receipts without replaying a write.
+	pub async fn restore_draft_links(
+		&self,
+		drafts: Vec<(String, String, WorkResult)>,
+	) -> Result<(), StoreError> {
+		if drafts.is_empty() {
+			return Ok(());
+		}
+		self.run(move |c| {
+			let tx = c.transaction().map_err(error::sqlite_error)?;
+			for (thread, turn, result) in drafts {
+				chat::draft(&tx, &thread, &turn, &result)?;
 			}
 			tx.commit().map_err(error::sqlite_error)?;
 			Ok(())
@@ -225,7 +247,14 @@ impl SqliteStore {
 				_ => None,
 			};
 
+			let review = match &command {
+				WorkCommand::RecordResult{result} if !user_authority && result.instruction_id.is_none() => Some(chat::review(result,false)),
+				_=>None
+			};
 			commands::apply(&tx, &actor, &command_id, command, user_authority)?;
+			if let Some(link) = review {
+				chat::attach(&tx,&actor,&command_id,link,None)?;
+			}
 
 			if let Some((work, revision)) = changed_work {
 				crate::agent::retire_stale_instructions(&tx, Some(&work), None)?;

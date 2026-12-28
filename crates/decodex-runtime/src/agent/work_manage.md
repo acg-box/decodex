@@ -1,5 +1,7 @@
 Manage Work and the conversations assigned to this Agent. Call work_read to get your Agent ID and a delivered decision event. Send {"commandId":"<stable ID for this mutation>","command":{"operation":"<operation>", ...}}. Retry an identical command with the same commandId.
 
+The desktop shows delivered files, their sources and the current review action below the owner's reply. If the user reserves acceptance, leave the task open. Summarize the outcome and any limits without repeating download links or giving navigation instructions.
+
 Example create arguments (replace the example values with current identities and requirements)
 
 {"commandId":"create-review","command":{"operation":"create","work":{"id":"review","project_id":null,"owner_agent_id":"<nativeIdentity.agentId>","title":"Review evidence","requirements":{"id":"review-r1","goal":"Review the supplied evidence","criteria":"Report a verified finding","source":"event:<delivered event id>"},"state":"open","reason":null,"resume_condition":null,"user_hold":false,"assessment":null}}}

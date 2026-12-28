@@ -2,7 +2,7 @@
 use super::{SqliteStore, StoreError, encode, error, feedback, invalid, text};
 use decodex_core::{
 	BlobHash,
-	work::{FeedbackKind, WorkFeedback, WorkTurnLink},
+	work::{FeedbackKind, WorkFeedback, WorkResult, WorkTurnLink},
 };
 use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior, params};
 
@@ -91,7 +91,53 @@ pub(super) fn attach(
 		return Err(stale());
 	}
 	let key = BlobHash::digest(encode(&(actor, command, expected.is_some()))?.as_bytes()).to_hex();
-	let payload = encode(&link)?;
+	insert(c, actor, &thread, &turn, &key, &link, expected.is_some())
+}
+
+pub(super) fn review(result: &WorkResult, file_version: bool) -> WorkTurnLink {
+	WorkTurnLink::Review {
+		work_id: result.work_id.clone(),
+		requirements_id: result.requirements_id.clone(),
+		result_id: result.id.clone(),
+		file_version,
+	}
+}
+
+// A writer can return after its caller has finished or started another turn.
+// The receipt identifies the original turn. Never infer it from current focus.
+pub(super) fn draft(
+	c: &Connection,
+	thread: &str,
+	turn: &str,
+	result: &WorkResult,
+) -> Result<(), StoreError> {
+	let actor = &result.agent_id;
+	let key = BlobHash::digest(encode(&("draft", actor, &result.id))?.as_bytes()).to_hex();
+	let valid: bool = c.query_row(
+		"SELECT EXISTS(SELECT 1 FROM work_results r JOIN works w ON w.id=r.work_id
+		 WHERE r.id=?1 AND r.work_id=?2 AND w.owner_agent_id=?3 AND r.record_json=?4
+		 AND NOT EXISTS(SELECT 1 FROM agent_inbox_events WHERE source_event_id=json_array('work/turn',?5,?6)||'/'||?7)
+		 AND (EXISTS(SELECT 1 FROM agent_work_items WHERE id=?3 AND codex_thread_id=?5 AND active_turn_id=?6 AND dispatch_state='running')
+		      OR EXISTS(SELECT 1 FROM agent_inbox_events WHERE source_event_id=json_array('turn/completed',?5,?6)
+		        AND work_item_id=?3 AND event_kind IN ('agent_turn_completed','worker_turn_completed'))))",
+		params![result.id,result.work_id,actor,encode(result)?,thread,turn,key], |row|row.get(0)
+	).map_err(error::sqlite_error)?;
+	if valid {
+		insert(c, actor, thread, turn, &key, &review(result, true), false)?;
+	}
+	Ok(())
+}
+
+fn insert(
+	c: &Connection,
+	actor: &str,
+	thread: &str,
+	turn: &str,
+	key: &str,
+	link: &WorkTurnLink,
+	required: bool,
+) -> Result<(), StoreError> {
+	let payload = encode(link)?;
 	let now = crate::unix_micros()?;
 	// Limit the optional controls on one timeline boundary. Keep a confirmed
 	// delivery even without a shortcut. A draft needs the same receipt in
@@ -107,7 +153,7 @@ pub(super) fn attach(
 		)
 		.map_err(error::sqlite_error)?;
 	if count >= 8 || bytes as usize + payload.len() > 12 * 1024 {
-		return if expected.is_none() {
+		return if !required {
 			Ok(())
 		} else {
 			Err(invalid(

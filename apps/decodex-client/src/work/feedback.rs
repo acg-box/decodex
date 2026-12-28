@@ -15,7 +15,16 @@ use nsh_core::prelude::{
 	Element, FluentBuilder, ParentElement, Signal, Styled, View, px, signal, view, when,
 };
 
-pub(crate) fn turn_link(client: Client, link: WorkTurnLink) -> View {
+pub(crate) fn turn_links(client: Client, links: &[WorkTurnLink]) -> Vec<View> {
+	links.iter().enumerate().filter_map(|(i, l)| turn_link(client, links, i, l.clone())).collect()
+}
+
+fn turn_link(
+	client: Client,
+	links: &[WorkTurnLink],
+	index: usize,
+	link: WorkTurnLink,
+) -> Option<View> {
 	let row = |title: String, button: nsh_core::prelude::View| {
 		view()
 			.flex_row()
@@ -25,7 +34,14 @@ pub(crate) fn turn_link(client: Client, link: WorkTurnLink) -> View {
 			.child(button)
 			.child(note(title).number_of_lines(1).flex_1().min_w_0())
 	};
-	match link {
+	Some(match link {
+		WorkTurnLink::Review { work_id, requirements_id, .. } =>
+			return super::delivery::on_reply(client, links, index, work_id, requirements_id),
+		WorkTurnLink::Delivery { work_id, draft: None, feedback_saved: false, .. }
+			if links
+				.iter()
+				.any(|l| matches!(l,WorkTurnLink::Review{work_id:id,..} if id==&work_id)) =>
+			return None,
 		WorkTurnLink::Delivery { work_id, title, draft, feedback_saved } => {
 			let label = if feedback_saved {
 				"View saved feedback"
@@ -58,7 +74,7 @@ pub(crate) fn turn_link(client: Client, link: WorkTurnLink) -> View {
 					})),
 				)
 			},
-	}
+	})
 }
 
 #[derive(Clone)]

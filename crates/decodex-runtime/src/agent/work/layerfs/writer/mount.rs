@@ -172,7 +172,14 @@ impl Draft {
 		for (index, name) in self.spec.files.iter().enumerate() {
 			results.push(self.export(files, revision, index, name).await?);
 		}
-		store.record_draft_files(self.actor.clone(), results.clone()).await?;
+		store
+			.record_draft_files(
+				self.caller.clone(),
+				self.caller_turn.clone(),
+				self.actor.clone(),
+				results.clone(),
+			)
+			.await?;
 		self.results = results;
 		self.save(files, false)?;
 		Ok(self.status())
