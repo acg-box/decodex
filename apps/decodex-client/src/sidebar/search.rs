@@ -105,7 +105,7 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 					"settings" => client.section.set(Section::Settings),
 					"accounts" => client.section.set(Section::Accounts),
 					"projects" => client.section.set(Section::Projects),
-					"work" => crate::work::open_list(client),
+					"work" => crate::work::open_all(client),
 					"work-map" => crate::work::overview::show_map(client),
 					"new-work" => crate::work::keep::create(client),
 					"keep-response" => crate::work::keep::FollowUp::Save.open(client),
@@ -157,7 +157,7 @@ fn results_label(items: &[CommandItem], highlighted: Option<&str>) -> SharedStri
 		Some("chat") => "chat",
 		Some("archived") => "archived chat",
 		Some("project") => "project",
-		Some("work") => "work item",
+		Some("work") => "task",
 		_ => "command",
 	};
 	format!("Search results. {}, {kind} ({} of {})", item.label, index + 1, items.len()).into()
@@ -279,15 +279,17 @@ fn commands(
 		("settings", "Settings", "App preferences"),
 		("accounts", "Accounts", "Settings"),
 		("projects", "Projects", "Project folders and chats"),
-		("work", "Work", "Outcomes and evidence"),
-		("work-map", "Work map", "Dependencies between goals"),
-		("new-work", "New Work…", "Set a goal and completion criteria"),
+		("work", "All tasks", "Work progress and results"),
+		("work-map", "Task map", "Dependencies between tasks"),
+		("new-work", "New task…", "Set a goal and completion criteria"),
 		("automations", "Automations", "Schedules and runs"),
 		("overview", "Toggle overview", "Right sidebar"),
 		("dock", "Toggle Agents Dock", "Agent relationships"),
 		("graph", "Graph", "Agent relationships"),
 	] {
-		if id == "new-work" && !crate::work::keep::can_create(client) {
+		if query.is_empty() && matches!(id, "new-work" | "work-map")
+			|| id == "new-work" && !crate::work::keep::can_create(client)
+		{
 			continue;
 		}
 
@@ -320,7 +322,7 @@ fn commands(
 		if let Some(s) = snapshot.as_ref() {
 			for work in work.into_iter().flat_map(|page| &page.works) {
 				choices.push(
-					entry(format!("work:{}", work.id), work.title.clone(), "Work").group("Work"),
+					entry(format!("work:{}", work.id), work.title.clone(), "Task").group("Tasks"),
 				);
 			}
 			for p in &s.projects {
@@ -477,6 +479,24 @@ mod tests {
 			super::search_height(&(0..40).map(|_| flat()).collect::<Vec<_>>()),
 			super::SEARCH_HEIGHT
 		);
+	}
+
+	#[test]
+	fn task_tools_stay_searchable_without_crowding_the_default_commands() {
+		crate::client::tests::run(|client| {
+			let archived = nsh_core::prelude::signal(Vec::new());
+			let ids = |query| {
+				super::commands(client, query, archived, None, None)
+					.into_iter()
+					.map(|item| item.id.to_string())
+					.collect::<Vec<_>>()
+			};
+			let initial = ids("");
+			assert!(initial.iter().any(|id| id == "work"));
+			assert!(!initial.iter().any(|id| matches!(id.as_str(), "work-map" | "new-work")));
+			assert!(ids("work").iter().any(|id| id == "work"));
+			assert!(ids("map").iter().any(|id| id == "work-map"));
+		});
 	}
 
 	#[test]

@@ -24,7 +24,7 @@ pub(super) fn panel(
 ) -> View {
 	let source_id = link.related_work_id.clone();
 	let mut controls =
-		actions().child(action("Open related Work", move || open_work(client, source_id.clone())));
+		actions().child(action("Open related task", move || open_work(client, source_id.clone())));
 	let mut panel = view().gap(px(6.)).child(heading(&link.related_title));
 	if !link.downstream {
 		if let Some(last) = checks.iter().find(|c| c.link_id == link.id) {
@@ -52,7 +52,7 @@ pub(super) fn panel(
 					})
 					.disabled(move || client.busy.get());
 					let hint = note(
-						"Both Works and earlier checks stay on record. This link will no longer block progress.",
+						"Both tasks and earlier checks stay on record. This link will no longer block progress.",
 					);
 					let cancel = action("Cancel", move || confirm.set(false));
 					view().gap(px(4.)).child(hint).child(actions().child(remove).child(cancel))
@@ -91,7 +91,7 @@ pub(super) fn review(
 	view().child(dynamic(move || match visible.get() {
 		Err(message) => view().child(note(message)),
 		Ok(p) if p.works[0].requirements.id != link.related_requirements_id =>
-			view().child(note("The source changed. Refresh Work to review the new evidence.")),
+			view().child(note("The source changed. Refresh tasks to review the new evidence.")),
 		Ok(p) => check(client, &target, &link, &p, disclosure),
 	}))
 }
@@ -151,7 +151,7 @@ fn check(
 	}
 	if options.is_empty() {
 		return panel.child(note(
-			"No current answer or accepted result is available. Refresh Work and check the source.",
+			"No current answer or accepted result is available. Refresh tasks and check the source.",
 		));
 	}
 	let draft = Draft::new(

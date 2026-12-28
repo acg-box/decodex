@@ -1,7 +1,5 @@
 //! Save a response, save a goal, or explicitly queue a new assignment.
 pub(super) mod methods;
-mod request;
-pub(super) use request::entry;
 
 use super::{action, actions, body, heading, note, primary, response, search};
 use crate::{
@@ -25,7 +23,6 @@ use nsh_core::prelude::{
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Draft {
 	id: String,
-	request: Option<Signal<String>>,
 	profile: Option<ClientProfile>,
 	runtime: Option<EntityId>,
 	scope: WorkScope,
@@ -87,59 +84,19 @@ pub(crate) fn can_create(client: Client) -> bool {
 }
 
 pub(crate) fn create(client: Client) {
-	if let Some(draft) = new_goal(client, None) {
-		client.work_draft.set(Some(draft));
-	}
-}
-
-pub(crate) fn plan(client: Client) {
-	let scope = if client.section.get_untracked() == Section::Work {
-		super::overview::current_scope()
-	} else {
-		WorkScope::All
-	};
-	let goal = request::draft(&scope).value("goal").unwrap_or_default();
-	plan_request(client, &scope, &goal);
-}
-
-fn plan_request(client: Client, scope: &WorkScope, goal: &str) {
-	if goal.trim().len() > 16_384 {
-		client.error("Shorten the request to 16 KiB or less.".into());
+	if client.work_draft.with_untracked(Option::is_some) {
 		return;
 	}
 	let Some(snapshot) =
 		client.snapshot.get_untracked().filter(|_| client.connected.get_untracked())
 	else {
-		client.error("Connect before planning Work.".into());
+		client.error("Connect before creating a task.".into());
 		return;
-	};
-	let project = scope.project_id();
-	if project.is_some_and(|id| !snapshot.projects.iter().any(|p| p.id == id)) {
-		client.error("Choose an available project in Work.".into());
-		return;
-	}
-	// An archived Assistant still has an identity but no active conversation.
-	// A new project chat can propose a plan without changing that identity.
-	let owner = snapshot.assistant.agent_id.as_ref().filter(|id| {
-		scope == &WorkScope::All
-			&& !snapshot.archived_work_ids.contains(*id)
-			&& snapshot.agents.iter().any(|agent| &agent.id == *id)
-	});
-	client.draft_work_plan(owner.cloned(), project.map(str::to_owned), goal);
-}
-
-fn new_goal(client: Client, request: Option<Signal<String>>) -> Option<Draft> {
-	let Some(snapshot) =
-		client.snapshot.get_untracked().filter(|_| client.connected.get_untracked())
-	else {
-		client.error("Connect before creating Work.".into());
-		return None;
 	};
 	let scope = super::overview::current_scope();
 	let choices = eligible(&snapshot, &scope);
-	Some(Draft {
+	client.work_draft.set(Some(Draft {
 		id: crate::request_id(),
-		request,
 		profile: client.profile.get_untracked(),
 		runtime: snapshot.runtime_source.clone(),
 		owner: preferred(&snapshot, &scope, &choices),
@@ -147,7 +104,7 @@ fn new_goal(client: Client, request: Option<Signal<String>>) -> Option<Draft> {
 		reply: None,
 		method: None,
 		preference: None,
-	})
+	}));
 }
 
 /// Reuse opens a local draft. Only the explicit start action assigns the new goal.
@@ -158,18 +115,17 @@ fn reuse(client: Client, owner: &str, project: Option<&str>) -> Option<Draft> {
 	let Some(snapshot) =
 		client.snapshot.get_untracked().filter(|_| client.connected.get_untracked())
 	else {
-		client.error("Connect before creating Work.".into());
+		client.error("Connect before creating a task.".into());
 		return None;
 	};
 	let scope =
 		project.map_or_else(|| WorkScope::Owner(owner.into()), |id| WorkScope::Project(id.into()));
 	if !eligible(&snapshot, &scope).iter().any(|(id, _)| id == owner) {
-		client.error("The original owner is unavailable for this Work.".into());
+		client.error("The original owner is unavailable for this task.".into());
 		return None;
 	}
 	Some(Draft {
 		id: crate::request_id(),
-		request: None,
 		profile: client.profile.get_untracked(),
 		runtime: snapshot.runtime_source.clone(),
 		scope,
@@ -271,7 +227,7 @@ pub(crate) enum FollowUp {
 impl FollowUp {
 	pub(crate) fn label(self) -> &'static str {
 		match self {
-			Self::Save => "Save this reply as Work…",
+			Self::Save => "Save as task…",
 			Self::Quote => "Quote this reply in draft",
 		}
 	}
@@ -366,7 +322,6 @@ fn capture(client: Client, thread: &str, turn: &str, item: &str, passage: &str) 
 		let id = crate::request_id();
 		Some(Draft {
 			id: id.clone(),
-			request: None,
 			profile: client.profile.get_untracked(),
 			scope: project.map_or_else(
 				|| WorkScope::Owner(owner.clone()),
@@ -507,7 +462,7 @@ pub(crate) fn dialog(client: Client) -> impl IntoElement {
 		let source = client.work_draft.get()?;
 		let close = move || client.work_draft.set(None);
 		let snapshot = client.snapshot.get_untracked()?;
-		let name = if source.reply.is_some() { "Save response as Work" } else { "New Work" };
+		let name = if source.reply.is_some() { "Save as task" } else { "New task" };
 		let subtitle = source
 			.scope
 			.project_id()
@@ -602,10 +557,10 @@ pub(crate) fn dialog(client: Client) -> impl IntoElement {
 		};
 		let controls = actions().child(action("Cancel", close));
 		let controls = if from_reply {
-			controls.child(primary("Save Work", save(false)).disabled(disabled))
+			controls.child(primary("Save task", save(false)).disabled(disabled))
 		} else {
 			controls
-				.child(action("Save Work", save(false)).disabled(disabled))
+				.child(action("Save task", save(false)).disabled(disabled))
 				.child(primary("Save and start", save(true)).disabled(disabled))
 		};
 		let content = view()
@@ -674,7 +629,7 @@ fn save_hint(
 	};
 	dynamic(move || {
 		if !client.connected.get() {
-			note("Reconnect before saving Work.")
+			note("Reconnect before saving the task.")
 		} else if from_reply && title.with(|s| s.trim().len() > 120) {
 			note("Shorten the title to 120 bytes or less.")
 		} else if title.with(|s| s.trim().len() > 16_384) {
@@ -692,14 +647,9 @@ fn valid(field: Signal<String>, limit: usize) -> bool {
 }
 
 impl Draft {
-	// Edit a copy so cancelling never changes the request, example or saved preference.
+	// Edit a copy so cancelling leaves the reply, example and saved preference intact.
 	fn fields(&self) -> (Signal<String>, Signal<String>) {
-		let title = self
-			.reply
-			.as_ref()
-			.map(|r| r.title.clone())
-			.or_else(|| self.request.and_then(|v| v.try_get()))
-			.unwrap_or_default();
+		let title = self.reply.as_ref().map(|r| r.title.clone()).unwrap_or_default();
 		let criteria = self
 			.preference
 			.clone()
@@ -748,9 +698,6 @@ impl Draft {
 		} else {
 			criteria.trim().to_owned()
 		};
-		let request = self.request;
-		let initial = request.and_then(|v| v.try_get());
-		let dialog = client.work_draft.with_untracked(|v| v.is_some());
 		let work = self.id;
 		let command = if let Some(mut response) = self.reply {
 			response.title = goal;
@@ -780,23 +727,12 @@ impl Draft {
 			if start { WorkCommand::Assign { work } } else { WorkCommand::Create { work } }
 		};
 		client.track(AgentActionDto::ManageWork { agent_id, command }, move |result| {
-			if dialog
-				&& !client.work_draft.with_untracked(|v| v.as_ref().is_some_and(|d| d.id == work))
-			{
+			if !client.work_draft.with_untracked(|v| v.as_ref().is_some_and(|d| d.id == work)) {
 				return;
 			}
 			match result {
 				ActionResult::Accepted(_) => {
-					if let Some(field) = request {
-						if field.try_get() == initial {
-							field.try_set(String::new());
-						} else if !dialog {
-							return;
-						}
-					}
-					if dialog {
-						client.work_draft.set(None);
-					}
+					client.work_draft.set(None);
 					if start {
 						client.open(agent);
 					} else if !from_reply {
@@ -809,14 +745,15 @@ impl Draft {
 				},
 				ActionResult::Rejected => {
 					feedback.try_set(Some(if from_method {
-						"Could not save Work. Check the original review or remove the method."
+						"Could not save the task. Check the original review or remove the method."
 					} else {
-						"Could not save Work. Refresh the workspace and try again."
+						"Could not save the task. Refresh the workspace and try again."
 					}));
 				},
 				ActionResult::Unknown => {
-					feedback
-						.try_set(Some("Save status is unknown. Check Work before trying again."));
+					feedback.try_set(Some(
+						"Save status is unknown. Check All tasks before trying again.",
+					));
 				},
 			}
 		});
@@ -829,75 +766,22 @@ mod tests {
 	use serde_json::{Value, json};
 
 	#[test]
-	fn planning_without_an_active_assistant_uses_a_draft_without_creating_an_owner() {
-		for state in ["new", "missing", "archived", "active"] {
-			crate::client::tests::run(|client| {
-				let mut snapshot = crate::client::tests::snapshot(&[]);
-				if state != "new" {
-					snapshot.assistant.agent_id = Some("home".into());
-				}
-				if matches!(state, "archived" | "active") {
-					snapshot.agents.push(decodex_protocol::work::Agent {
-						id: "home".into(),
-						name: "Assistant".into(),
-						native_thread_id: None,
-						assistant: true,
-						managed_conversation_ids: vec![],
-						scheduled_wakes: vec![],
-					});
-				}
-				if state == "archived" {
-					snapshot.archived_work_ids.insert("home".into());
-				}
-				client.connected.set(true);
-				client.snapshot.set(Some(snapshot.into()));
-				client.section.set(crate::Section::Work);
-				super::plan_request(
-					client,
-					&WorkScope::All,
-					"  Compare trains and hotels in Japan  ",
-				);
-				assert_eq!(client.section.get(), crate::Section::Chat);
-				assert_eq!(client.selected.get().as_deref(), (state == "active").then_some("home"));
-				assert!(client.draft.get().ends_with("Compare trains and hotels in Japan"));
-				assert!(client.draft.get().contains("Wait for approval"));
-				assert!(!client.busy.get());
-				assert!(client.pending.get().is_none());
-				assert!(client.work_draft.get().is_none());
-				assert!(client.workspace_alert.get().is_none());
-			});
-		}
-	}
-
-	#[test]
-	fn a_project_without_owners_keeps_its_scope_and_existing_chat_draft() {
+	fn opening_a_manual_task_keeps_the_chat_draft_and_waits_for_an_explicit_action() {
 		crate::client::tests::run(|client| {
-			let mut snapshot = crate::client::tests::snapshot(&[]);
-			snapshot.projects.push(decodex_protocol::ProjectDto {
-				id: "travel".into(),
-				name: "Travel".into(),
-				directory: "/travel".into(),
-				native_project_id: None,
-				lead_agent_id: None,
-				agent_ids: vec![],
-			});
 			client.connected.set(true);
-			client.snapshot.set(Some(snapshot.into()));
-			client.draft.set("Unrelated notes".into());
-			client.section.set(crate::Section::Work);
-			super::plan_request(client, &WorkScope::Project("removed".into()), "Budget");
-			assert_eq!(client.section.get(), crate::Section::Work);
-			assert_eq!(client.draft.get(), "Unrelated notes");
-			let project = WorkScope::Project("travel".into());
-			super::plan_request(client, &project, "Budget");
-			assert_eq!(client.project.get().as_deref(), Some("travel"));
-			assert!(client.draft.get().ends_with("Budget"));
+			client.snapshot.set(Some(crate::client::tests::snapshot(&[]).into()));
 			client.draft.set("Unsent travel dates".into());
-			client.new_chat(None);
-			assert_eq!(client.draft.get(), "Unrelated notes");
-			super::plan_request(client, &project, "Hotels");
+			client.section.set(crate::Section::Work);
+			assert!(super::can_create(client));
+			super::create(client);
+			let draft = client.work_draft.get().unwrap();
+			assert_eq!(draft.scope, WorkScope::All);
+			assert!(draft.owner.is_none());
+			super::create(client);
+			assert_eq!(client.work_draft.get(), Some(draft));
+			assert_eq!(client.section.get(), crate::Section::Work);
 			assert_eq!(client.draft.get(), "Unsent travel dates");
-			assert!(client.chat_alert.get().is_some());
+			assert!(!client.busy.get());
 			assert!(client.pending.get().is_none());
 		});
 	}
@@ -909,6 +793,7 @@ mod tests {
 		assert!(super::available(&snapshot, &WorkScope::All));
 		assert!(!super::available(&snapshot, &WorkScope::Owner("ordinary-chat".into())));
 		snapshot.assistant.agent_id = Some("home".into());
+		assert!(!super::available(&snapshot, &WorkScope::All));
 		for id in ["home", "lead", "analyst", "editor"] {
 			snapshot.agents.push(decodex_protocol::work::Agent {
 				id: id.into(),

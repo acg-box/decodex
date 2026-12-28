@@ -10,6 +10,7 @@ pub(crate) use feedback::turn_link;
 pub(crate) mod keep;
 mod list;
 pub(crate) mod overview;
+pub(crate) mod reply;
 mod review;
 pub(crate) use list::work_pages;
 mod exchanges;
@@ -448,6 +449,13 @@ fn delivery_version(client: Client) -> Option<(i64, String, i64)> {
 	})
 }
 
+pub(crate) fn open_all(client: Client) {
+	batch(|| {
+		open_list(client);
+		overview::request_all();
+	});
+}
+
 pub(crate) fn open_list(client: Client) {
 	batch(|| {
 		overview::list_view();
@@ -487,18 +495,17 @@ fn portfolio(client: Client) -> View {
 		filter: status_filter(status.get()),
 		after: None,
 	});
-	// Both views share one toolbar and one request. Searching uses the list's
+	// Both views share one toolbar. Searching uses the list's
 	// authorized query, never a partial filter of the visible dependency graph.
 	let searching = signal(None::<SearchOrigin>);
-	let creating = signal(false);
 	let location = list::Location::new(client, filter);
-	let show_request = computed(move || creating.get());
 	effect(move || {
 		if overview::pending_requested() {
-			// The bell leads to all projects. Leave the saved filter preference alone.
+			// The system menu has no project context. Clear filters here for
+			// all entry points without changing the saved status preference.
 			batch(|| {
+				project_filter.set(None);
 				reviews.set(false);
-				creating.set(false);
 				searching.set(None);
 				query.set(String::new());
 				status.set("All statuses");
@@ -513,30 +520,18 @@ fn portfolio(client: Client) -> View {
 	let home = move || selected.get().is_none() && !reviews.get() && !overview::reviewing();
 	let board = when(home, move || {
 		let header = actions()
-			.child(work_menu(client, reviews))
+			.child(work_menu(client, reviews, project_filter))
 			.child(when(
-				move || {
-					project_filter.get().is_some() || creating.get() || searching.get().is_some()
-				},
+				move || project_filter.get().is_some() || searching.get().is_some(),
 				move || project_menu(client, project_filter, "All projects"),
 			))
 			.child(view().flex_1())
-			.child(
-				view()
-					.flex_row()
-					.items_center()
-					.child(search_toggle(searching, query, creating))
-					.child(new_work_toggle(creating, searching, query)),
-			);
+			.child(search_toggle(searching, query));
 		view()
 			.gap(px(12.))
 			.flex_1()
 			.min_h_0()
-			.child(view().child(header).child(crate::motion::disclosure(
-				show_request,
-				None,
-				move || view().pt(px(12.)).child(keep::entry(client, project_filter)),
-			)))
+			.child(header)
 			.child(overview::plans::entry(client))
 			.child(when(overview::mapping, move || overview::map_panel(client)).otherwise(
 				move || {
@@ -596,39 +591,17 @@ fn close_search(searching: Signal<Option<SearchOrigin>>, query: Signal<String>) 
 	});
 }
 
-fn new_work_toggle(
-	creating: Signal<bool>,
-	searching: Signal<Option<SearchOrigin>>,
-	query: Signal<String>,
-) -> impl IntoElement {
-	use nsh_core::prelude::Interactive;
-	dynamic(move || {
-		let (name, glyph) =
-			if creating.get() { ("Close new work", "close") } else { ("New work", "plus") };
-		crate::workspace::toolbar_button(name, move || creating.get())
-			.w(px(20.))
-			.on_press(move || {
-				batch(|| {
-					close_search(searching, query);
-					creating.update(|open| *open = !*open);
-				})
-			})
-			.child(icon(glyph, 15., muted))
-	})
-}
-
 fn search_toggle(
 	searching: Signal<Option<SearchOrigin>>,
 	query: Signal<String>,
-	creating: Signal<bool>,
 ) -> impl IntoElement {
 	use nsh_core::prelude::Interactive;
 	dynamic(move || {
 		let open = searching.get().is_some();
 		let (name, glyph) = if open {
-			("Close Work search (Esc)", "close")
+			("Close task search (Esc)", "close")
 		} else {
-			("Search and filter Work", "activity-search")
+			("Search and filter tasks", "activity-search")
 		};
 		crate::workspace::toolbar_button(name, || false)
 			.w(px(20.))
@@ -637,7 +610,6 @@ fn search_toggle(
 					close_search(searching, query)
 				} else {
 					batch(|| {
-						creating.set(false);
 						searching.set(Some(if overview::mapping() {
 							SearchOrigin::Map
 						} else {
@@ -664,7 +636,7 @@ fn work_search(searching: Signal<Option<SearchOrigin>>, query: Signal<String>) -
 			on_key_with("escape", options, move |_| close_search(searching, query));
 		}
 	});
-	search("Search Work", query)
+	search("Search tasks", query)
 		.on_focus(move || focused.set(true))
 		.on_blur(move || focused.set(false))
 		.on_composition_change(move |event: &Composition| composing.set(event.composing))
@@ -673,16 +645,29 @@ fn work_search(searching: Signal<Option<SearchOrigin>>, query: Signal<String>) -
 		.min_w(px(128.))
 }
 
-fn work_menu(client: Client, reviews: Signal<bool>) -> impl IntoElement {
+fn work_menu(
+	client: Client,
+	reviews: Signal<bool>,
+	project: Signal<Option<String>>,
+) -> impl IntoElement {
+	use nsh_core::prelude::{font_scale, measure_text};
+	let list_title = move || if project.with(Option::is_some) { "Tasks" } else { "All tasks" };
+	const MAP_TITLE: &str = "Task map";
 	menu_button()
-		.accessibility_label("Work views and options")
-		.accessibility_hint("Switch between the list and map, or open more Work actions.")
+		.accessibility_label("Task views and options")
+		.accessibility_hint("Switch between the list and map, or open more task actions.")
 		.flex_row()
 		.gap(px(5.))
 		.px(px(5.))
 		.h(px(30.))
 		.items_center()
-		.justify_center()
+		.justify_start()
+		// Keep the project picker in place when the view changes.
+		.min_w(move || {
+			let face = format!("600 {}px {}", 18. * font_scale(), crate::settings::font_family());
+			let width = |label| measure_text(&face, label).0.ceil();
+			px(width(list_title()).max(width(MAP_TITLE)) + 2. * 5. + 5. + 11.)
+		})
 		.cursor_pointer()
 		.rounded(px(5.))
 		.hover(|v| v.bg(|| rgba(crate::settings::palette().hover_fill())))
@@ -700,27 +685,19 @@ fn work_menu(client: Client, reviews: Signal<bool>) -> impl IntoElement {
 				.single_selection(true),
 			];
 			if keep::can_create(client) {
-				items.push(MenuButtonItem::new("new", "New task with options…"));
+				items.push(MenuButtonItem::new("new", "New task…"));
 			}
-			items.push(MenuButtonItem::new("plan", "Draft plan in chat…"));
 			items.push(MenuButtonItem::new("guardian", "Guardian history"));
 			items
 		})
 		.on_select(move |id: &SharedString| select_work_option(client, reviews, id))
 		.child(
-			text("Work")
+			text(move || if overview::mapping() { MAP_TITLE } else { list_title() })
 				.text_size(px(18.))
 				.line_height(px(25.))
 				.font_weight(FontWeight::SEMIBOLD)
 				.text_color(|| rgb(ink())),
 		)
-		.child(when(overview::mapping, || {
-			text("map")
-				.text_size(px(18.))
-				.line_height(px(25.))
-				.font_weight(FontWeight::SEMIBOLD)
-				.text_color(|| rgb(ink()))
-		}))
 		.child(icon("chevron-down", 11., muted))
 }
 
@@ -729,7 +706,6 @@ fn select_work_option(client: Client, reviews: Signal<bool>, id: &str) {
 		"list" => overview::list_view(),
 		"map" => overview::map_view(),
 		"new" => keep::create(client),
-		"plan" => keep::plan(client),
 		"guardian" => reviews.set(true),
 		_ => (),
 	}
@@ -876,7 +852,37 @@ fn held_work_uses_the_same_label_in_the_list_and_status_filter() {
 
 #[cfg(test)]
 #[test]
-fn switching_between_list_and_map_keeps_the_work_toolbar_in_place() {
+fn opening_all_tasks_clears_the_task_scope_and_keeps_the_chat_project() {
+	crate::client::tests::run(|client| {
+		client.surface.set(Section::Work);
+		client.project.set(Some("travel".into()));
+		let saved = crate::settings::preference(STATUS_KEY, None);
+		let (root, project) = nsh_core::element::create_root(|| {
+			overview::install(client, computed(|| false));
+			let project = overview::project_filter();
+			let _board = portfolio(client);
+			project.set(Some("research".into()));
+			open_list(client);
+			assert_eq!(project.get().as_deref(), Some("research"));
+			overview::map_view();
+			client.work_detail.set(Some("survey".into()));
+			project
+		});
+		// The macOS menu runs outside the board's context.
+		open_all(client);
+		assert!(project.get().is_none());
+		assert!(client.work_detail.get().is_none());
+		assert!(!overview::mapping());
+		assert!(!overview::pending_requested());
+		assert_eq!(client.project.get().as_deref(), Some("travel"));
+		assert_eq!(crate::settings::preference(STATUS_KEY, None), saved);
+		root.dispose();
+	});
+}
+
+#[cfg(test)]
+#[test]
+fn list_and_map_share_a_stable_toolbar_without_a_second_composer() {
 	use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
 	struct Board;
 	impl Component for Board {
@@ -919,22 +925,21 @@ fn switching_between_list_and_map_keeps_the_work_toolbar_in_place() {
 				.unwrap_or_else(|| panic!("missing {label}"))
 		};
 		let map = find("Select map");
-		let _menu = find("Work views and options");
-		assert!(!mounted.items.iter().any(|item| matches!(
-			item,
-			MountItem::ViewProps { props, .. } if matches!(
-				props.accessibility.label.as_deref(), Some("Work view (Map)" | "Work view (List)" | "Project: All projects")
+		let tools = [find("Task views and options"), find("Search and filter tasks")];
+		let redundant = |item: &MountItem| {
+			matches!(
+				item,
+				MountItem::ViewProps { props, .. } if matches!(
+					props.accessibility.label.as_deref(),
+					Some("Work view (Map)" | "Work view (List)" | "Project: All projects"
+						| "New work" | "Close new work" | "Work request")
+				)
 			)
+		};
+		assert!(!mounted.items.iter().any(redundant));
+		assert!(mounted.items.iter().any(|item| matches!(
+			item, MountItem::Text { text, .. } if text.text == "All tasks"
 		)));
-		let title = mounted
-			.items
-			.iter()
-			.find_map(|item| match item {
-				MountItem::Text { id, text, .. } if text.text == "Work" => Some(*id),
-				_ => None,
-			})
-			.unwrap();
-		let tools = [title, find("Search and filter Work"), find("New work")];
 		let bounds = |core: &Core<ApproxTextEngine>| {
 			tools.map(|id| {
 				let item = core.measure(id).unwrap();
@@ -945,8 +950,9 @@ fn switching_between_list_and_map_keeps_the_work_toolbar_in_place() {
 		assert!(before.iter().all(|(x, _, w)| *x > 0. && x + w <= width));
 		assert!(core.component_event(map, EventKind::Press, &EventPayload::None));
 		let changed = core.commit().unwrap();
+		assert!(!changed.items.iter().any(redundant));
 		assert!(changed.items.iter().any(|item| matches!(
-			item, MountItem::Text { text, .. } if text.text == "map"
+			item, MountItem::Text { text, .. } if text.text == "Task map"
 		)));
 		assert_eq!(before, bounds(&core));
 	}

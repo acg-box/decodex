@@ -69,14 +69,14 @@ fn records(value: Option<&UsageEvidenceResult>) -> View {
 	};
 	if totals.turns == 0 {
 		return view().child(note(match scope {
-			UsageEvidenceScope::Work { .. } => "No turns are recorded for this Work.",
+			UsageEvidenceScope::Work { .. } => "No turns are recorded for this task.",
 			UsageEvidenceScope::Agent { .. } => "No turns are recorded for this Agent.",
 		}));
 	}
 	let coverage = match scope {
 		UsageEvidenceScope::Work { .. } => "Shared turns are excluded.".to_owned(),
 		UsageEvidenceScope::Agent { .. } => format!(
-			"Shared turns count once. Turns without Work attribution: {}",
+			"Shared turns count once. Turns not linked to a task: {}",
 			totals.unattributed_turns
 		),
 	};
@@ -109,7 +109,7 @@ fn source_row(row: &UsageEvidenceSource) -> Text {
 	let more = if row.work_count > row.work_ids.len() as u64 { "…" } else { "" };
 	let receipt = row.event_id.map_or_else(|| "Not retained".to_owned(), |id| id.to_string());
 	note(format!(
-        "Agent: {}\nThread: {}\nTurn: {}\nWork: {work}{more}\nReceipt: {receipt}\nInput tokens: {}\nOutput tokens: {}\nDuration: {}",
+        "Agent: {}\nThread: {}\nTurn: {}\nTasks: {work}{more}\nReceipt: {receipt}\nInput tokens: {}\nOutput tokens: {}\nDuration: {}",
         row.agent_id, row.thread_id, row.turn_id, count(row.input_tokens), count(row.output_tokens), elapsed(row.duration_ms)
     )).selectable(true)
 }

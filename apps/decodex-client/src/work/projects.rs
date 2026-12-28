@@ -127,7 +127,7 @@ fn project_header(
 		return panel.child(note("This project is unavailable. Refresh the project list."));
 	};
 	if confirming {
-		return panel.child(note("Removing this project keeps its chats, Work and files.")).child(
+		return panel.child(note("Removing this project keeps its chats, tasks and files.")).child(
 			actions().child(action("Cancel", move || choice.set(None))).child(action(
 				"Confirm removal",
 				move || {

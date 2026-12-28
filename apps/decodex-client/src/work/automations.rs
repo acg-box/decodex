@@ -523,7 +523,9 @@ fn schedule_fields(task: &Task, snapshot: &AgentSnapshotDto) -> View {
 			if task.due.is_some() { "Frequency" } else { "Previous frequency" },
 			frequency(task.interval),
 		))
-		.when(task.watch_work_id.is_some(), |v| v.child(field("Run when", "Work changes".into())))
+		.when(task.watch_work_id.is_some(), |v| {
+			v.child(field("Run when", "The task changes".into()))
+		})
 		.when(owner != title(snapshot, &task.key), |v| v.child(field("Owner", owner.to_owned())))
 }
 
@@ -624,7 +626,7 @@ fn details(
 						let Some(text) = task.instruction else {
 							return Some(view().child(note(
 								if matches!(task.key.origin, Origin::WorkCheck { .. }) {
-									"Check in on this work at the scheduled time."
+									"Check in on this task at the scheduled time."
 								} else {
 									"No instructions available."
 								},
@@ -676,7 +678,7 @@ fn details(
 						} else {
 							actions()
 								.when_some(task.watch_work_id, |v, id| {
-									v.child(action("Open Work", move || {
+									v.child(action("Open task", move || {
 										super::open_work(client, id.clone())
 									}))
 								})

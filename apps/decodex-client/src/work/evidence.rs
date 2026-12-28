@@ -23,12 +23,12 @@ pub(super) async fn load(
 	profile: decodex_protocol::ClientProfile,
 	id: String,
 ) -> Result<Arc<WorkPortfolio>, &'static str> {
-	let id = EntityId::new(id).map_err(|_| "The Work identity is unavailable.")?;
+	let id = EntityId::new(id).map_err(|_| "The task ID is unavailable.")?;
 	let reader = AgentClient::new(profile);
 	let value = crate::background(async move { reader.work_detail(id).await })
 		.await
-		.map_err(|_| "Work could not be loaded.")?
-		.map_err(|_| "Work changed or is unavailable. Refresh to try again.")?;
+		.map_err(|_| "Couldn’t load this task.")?
+		.map_err(|_| "This task changed or is unavailable. Refresh to try again.")?;
 	Ok(Arc::new(value))
 }
 
@@ -58,7 +58,7 @@ fn read(client: Client, selected: Signal<Option<String>>, compact: bool) -> impl
 	// Keep the mounted editor when another outcome changes. Never show a previous
 	// selection, a previous service's data or a failed read as the current one.
 	let visible = computed(move || {
-		let key = selection.get().ok_or("Connect to read Work.")?;
+		let key = selection.get().ok_or("Connect to view this task.")?;
 		if let Some(error) = detail.error() {
 			return Err(error);
 		}
@@ -66,7 +66,7 @@ fn read(client: Client, selected: Signal<Option<String>>, compact: bool) -> impl
 			value
 				.filter(|(origin, _)| origin == &key)
 				.map(|(_, p)| p.clone())
-				.ok_or("Reading Work…")
+				.ok_or("Loading task…")
 		})
 	});
 	when(
@@ -79,13 +79,13 @@ fn read(client: Client, selected: Signal<Option<String>>, compact: bool) -> impl
 					move || !compact,
 					move || {
 						actions().child(
-							super::control("Back to Work", move || selected.set(None))
+							super::control("Back to tasks", move || selected.set(None))
 								.flex_row()
 								.items_center()
 								.gap(px(5.))
 								.px(px(2.))
 								.child(crate::icon("chevron-left", 12., super::muted))
-								.child(body("Work")),
+								.child(body("Tasks")),
 						)
 					},
 				))
@@ -93,9 +93,9 @@ fn read(client: Client, selected: Signal<Option<String>>, compact: bool) -> impl
 					Ok(portfolio) if compact => super::overview::preview(client, &portfolio),
 					Ok(portfolio) => contents(client, &portfolio, disclosure),
 					Err(message) =>
-						view().child(note(message)).when(message != "Reading Work…", |v| {
+						view().child(note(message)).when(message != "Loading task…", |v| {
 							v.child(
-								actions().child(action("Refresh Work", move || detail.refetch())),
+								actions().child(action("Refresh task", move || detail.refetch())),
 							)
 						}),
 				})))
@@ -217,7 +217,7 @@ fn task(
 		let id = origin.work_id.clone();
 		page = page.child(super::disclosure("Method used", false, move || {
 			let id = id.clone();
-			let open = action("Open original Work", move || super::open_work(client, id.clone()));
+			let open = action("Open original task", move || super::open_work(client, id.clone()));
 			super::keep::methods::details(origin.clone(), open)
 		}));
 	}
@@ -532,10 +532,20 @@ fn results(client: Client, work: &Work, portfolio: &WorkPortfolio) -> View {
 	panel
 }
 
+pub(super) fn independent_delivery(work: &Work, portfolio: &WorkPortfolio) -> bool {
+	work.state == WorkState::Completed
+		&& !portfolio.has_more
+		&& portfolio.input_gates.is_empty()
+		&& portfolio
+			.links
+			.iter()
+			.all(|link| link.state == decodex_protocol::work::InputState::Reference)
+}
+
 fn details(client: Client, work: &Work, portfolio: &WorkPortfolio) -> View {
 	let mut page = view().gap(px(8.));
 	let mut ids = format!(
-		"Work: {}\nRequirements: {}\nSource: {}",
+		"Task: {}\nRequirements: {}\nSource: {}",
 		work.id, work.requirements.id, work.requirements.source
 	);
 	if let Some(a) = &work.assessment {
@@ -545,6 +555,9 @@ fn details(client: Client, work: &Work, portfolio: &WorkPortfolio) -> View {
 		}
 	}
 	page = page.child(note(ids).selectable(true));
+	if independent_delivery(work, portfolio) {
+		page = page.child(note("No dependencies."));
+	}
 	for material in portfolio.materials.iter().filter(|m| m.work_id == work.id) {
 		page = page.child(
 			group()
@@ -663,8 +676,8 @@ fn start_control(client: Client, work: &Work, p: &WorkPortfolio) -> Option<super
 			client.track(request.clone(), move |result| match result {
 				crate::client::ActionResult::Accepted(_) => client.open(owner),
 				crate::client::ActionResult::Rejected => client.refresh(),
-				crate::client::ActionResult::Unknown =>
-					client.error("Start status is unknown. Check Work before trying again.".into()),
+				crate::client::ActionResult::Unknown => client
+					.error("Start status is unknown. Check this task before trying again.".into()),
 			});
 		})
 		.accessibility_description(help)
@@ -969,6 +982,34 @@ mod tests {
 		assert!(!mounted.items.iter().any(
 			|item| matches!(item, MountItem::Text { text, .. } if text.text == "Old question")
 		));
+	}
+
+	#[test]
+	fn only_complete_records_can_rule_out_a_dependency() {
+		use decodex_protocol::work::{InputState, WorkLink, WorkPortfolio};
+		let mut work = venue();
+		let mut data = WorkPortfolio::default();
+		assert!(!super::independent_delivery(&work, &data));
+		work.state = WorkState::Completed;
+		assert!(super::independent_delivery(&work, &data));
+		data.has_more = true;
+		assert!(!super::independent_delivery(&work, &data));
+		data.has_more = false;
+		data.links.push(WorkLink {
+			work_id: work.id.clone(),
+			id: "room".into(),
+			downstream: true,
+			related_work_id: "visit".into(),
+			related_title: "Visit".into(),
+			related_requirements_id: "r1".into(),
+			state: InputState::Reference,
+			changed_feedback_id: None,
+		});
+		assert!(super::independent_delivery(&work, &data));
+		data.links[0].state = InputState::Checked;
+		assert!(!super::independent_delivery(&work, &data));
+		data.links[0].downstream = false;
+		assert!(!super::independent_delivery(&work, &data));
 	}
 
 	#[test]

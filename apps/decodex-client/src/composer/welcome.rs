@@ -109,6 +109,10 @@ pub(crate) fn welcome(client: Client) -> impl IntoElement {
 				)
 				.into_element();
 		}
+		// A local answer has no workspace, folder or model to choose.
+		if client.task_reply.get().is_some() {
+			return view().flex_1().into_element();
+		}
 		start(client).into_element()
 	})
 }

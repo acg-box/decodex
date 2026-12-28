@@ -10,7 +10,6 @@ use std::collections::HashMap;
 
 #[derive(Clone, Debug, Hash, Eq, PartialEq)]
 pub(super) enum Form {
-	Request,
 	Decision(Option<String>),
 	Input { link: String, source_revision: String, evidence: Vec<InputEvidence> },
 	Requirements,
@@ -81,18 +80,15 @@ impl Draft {
 			.with(|s| s.generation == self.generation && s.entries.contains_key(&self.key.get()))
 	}
 
-	pub(super) fn value(self, name: &'static str) -> Option<String> {
-		self.store.with(|s| {
+	pub(super) fn field(self, name: &'static str, initial: String) -> Signal<String> {
+		let key = self.key.get();
+		let saved = self.store.with(|s| {
 			if s.generation != self.generation {
 				return None;
 			}
-			s.entries.get(&self.key.get())?.get(name).cloned()
-		})
-	}
-
-	pub(super) fn field(self, name: &'static str, initial: String) -> Signal<String> {
-		let key = self.key.get();
-		let value = signal(self.value(name).unwrap_or_else(|| initial.clone()));
+			s.entries.get(&key)?.get(name).cloned()
+		});
+		let value = signal(saved.unwrap_or_else(|| initial.clone()));
 		effect(move || {
 			let text = value.get();
 			self.store.with(|s| {
@@ -121,6 +117,16 @@ impl Draft {
 	}
 
 	pub(super) fn submit(self, client: Client, owner: &EntityId, command: WorkCommand) {
+		self.submit_then(client, owner, command, || {});
+	}
+
+	pub(super) fn submit_then(
+		self,
+		client: Client,
+		owner: &EntityId,
+		command: WorkCommand,
+		accepted: impl FnOnce() + 'static,
+	) {
 		// Receipts can arrive after navigation or further edits. Only clear
 		// the unchanged draft from the session which sent this command.
 		let key = self.key.get();
@@ -137,6 +143,7 @@ impl Draft {
 					{
 						client.feedback_draft.set(None);
 					}
+					accepted();
 				}
 			},
 		);

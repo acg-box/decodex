@@ -193,6 +193,8 @@ pub(crate) fn open_work(client: Client, notice: &WorkNotice) {
 	}
 	if notice.kind == WorkNoticeKind::Plan {
 		crate::work::overview::plans::open_notification(client, notice.target.clone());
+	} else if notice.kind == WorkNoticeKind::Decision {
+		crate::work::reply::open(client, &notice.target);
 	} else {
 		crate::work::overview::inspect(client, &notice.target);
 	}

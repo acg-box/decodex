@@ -58,7 +58,7 @@ pub(in crate::work) fn panel(client: Client) -> View {
 		.flex_1()
 		.min_h_0()
 		.gap(px(12.))
-		.child(actions().child(action("Back to Work", move || crate::work::open_list(client))))
+		.child(actions().child(action("Back to tasks", move || crate::work::open_list(client))))
 		.child(dynamic(move || {
 			let selected = match global::<WorkView>().get() {
 				WorkView::Plans(selected, _) => selected,
@@ -368,9 +368,9 @@ fn saved(client: Client, context: Context) -> View {
 				);
 			}
 			let message = if review.get().is_some() {
-				"Work changed. Review the current instructions before starting."
+				"The plan changed. Review the current instructions before starting."
 			} else {
-				"Saved. No work has started."
+				"Saved. No tasks have started."
 			};
 			line = line
 				.child(note(message))

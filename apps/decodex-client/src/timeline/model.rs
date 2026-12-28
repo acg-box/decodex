@@ -143,7 +143,7 @@ impl Item {
 		if role == Kind::Notice {
 			item.label.clone_from(kind);
 		} else if kind == "workAssignment" {
-			item.label = "Work".into();
+			item.label = "Task".into();
 		} else if kind == "sleep" {
 			item.label = "Wait".into();
 		}
@@ -181,7 +181,7 @@ impl Item {
 					..Metrics::default()
 				}));
 			},
-			"work_assignment" => item.label = "Work queued".into(),
+			"work_assignment" => item.label = "Task queued".into(),
 			"capacity_retry_pending" => item.label = "Automatic retry".into(),
 			"partial_answer" => item.label = "Unfinished response".into(),
 			"partial_plan" => item.label = "Unfinished plan".into(),

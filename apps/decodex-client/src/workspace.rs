@@ -847,7 +847,7 @@ pub(crate) fn reveal_work() {
 }
 
 /// A floating inspector must not cover the request the user just opened.
-fn reveal_body(width: f32) {
+pub(crate) fn reveal_body(width: f32) {
 	global::<NarrowPreview>().set(NarrowPreview(false));
 	global::<Panels>().update(|p| {
 		p.expanded = false;
