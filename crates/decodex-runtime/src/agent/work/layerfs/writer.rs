@@ -672,11 +672,21 @@ impl AgentCoordinator {
 		let Some(work) = p.works.first() else { return Ok(()) };
 		let files = Files::new(store)?;
 		for d in files.drafts(&work.id)? {
-			if d.requirements != work.requirements.id {
+			let current = d.requirements == work.requirements.id;
+			// Old replies can read complete versions in this exact detail page.
+			// Do not probe a past writer or offer its files for a new decision.
+			let drafts = if current {
+				&mut p.file_drafts
+			} else if !d.results.is_empty()
+				&& d.results.iter().all(|result| p.results.contains(result))
+			{
+				&mut p.previous_file_drafts
+			} else {
 				continue;
-			}
+			};
 			let mut writing = false;
-			if !d.closed
+			if current
+				&& !d.closed
 				&& d.turn.is_some()
 				&& !d.completed
 				&& store.draft_process(d.generation.clone()).await?.is_some_and(|g| {
@@ -684,7 +694,7 @@ impl AgentCoordinator {
 				}) {
 				writing = d.verify(&files).await.is_ok();
 			}
-			p.file_drafts.push(decodex_core::work::FileDraft {
+			drafts.push(decodex_core::work::FileDraft {
 				title: d.spec.title,
 				agent_id: d.actor,
 				writing,

@@ -391,6 +391,9 @@ pub struct WorkPortfolio {
 	/// File alternatives are included on exact local detail reads only.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub file_drafts: Vec<FileDraft>,
+	/// Captured versions for earlier replies. Exclude these from current decisions.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub previous_file_drafts: Vec<FileDraft>,
 	/// Methods available from this delivery. Only the user can start a draft.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub retained_methods: Vec<RetainedMethod>,

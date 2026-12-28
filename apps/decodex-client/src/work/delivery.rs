@@ -1,7 +1,7 @@
 //! Keep the exact files beside the answer. Reading never changes the decision.
 use super::{disclosure, evidence, files, note};
 use crate::Client;
-use decodex_protocol::work::{ResultSource, WorkPortfolio, WorkState, WorkTurnLink};
+use decodex_protocol::work::{FileDraft, ResultSource, WorkPortfolio, WorkState, WorkTurnLink};
 use nsh_core::prelude::{ParentElement, Styled, View, px, signal, view};
 
 // Read the exact task only once for all versions delivered on one reply.
@@ -44,6 +44,13 @@ impl File {
 	}
 }
 
+fn linked_draft<'a>(p: &'a WorkPortfolio, anchor: &str) -> Option<&'a FileDraft> {
+	p.file_drafts
+		.iter()
+		.chain(&p.previous_file_drafts)
+		.find(|d| d.result_ids.first().is_some_and(|id| id == anchor))
+}
+
 fn version(
 	p: &WorkPortfolio,
 	task: &str,
@@ -69,7 +76,7 @@ fn version(
 	if !grouped {
 		return Some(vec![get(anchor, None)?]);
 	}
-	let d = p.file_drafts.iter().find(|d| d.result_ids.first().is_some_and(|id| id == anchor))?;
+	let d = linked_draft(p, anchor)?;
 	if d.writing || d.stopped || d.files.len() != d.result_ids.len() {
 		return None;
 	}
@@ -124,7 +131,7 @@ fn inline(
 		.iter()
 		.filter_map(|(id, grouped)| {
 			let files = version(p, task, revision, id, *grouped)?;
-			let d = p.file_drafts.iter().find(|d| d.result_ids.first() == Some(id));
+			let d = linked_draft(p, id);
 			Some((id, d, files))
 		})
 		.collect::<Vec<_>>();
@@ -140,9 +147,7 @@ fn inline(
 		let mut originals = Vec::new();
 		if let Some(d) = draft {
 			for source in &d.sources {
-				let Some(original) =
-					p.file_drafts.iter().find(|v| v.result_ids.first() == Some(source))
-				else {
+				let Some(original) = linked_draft(p, source) else {
 					continue;
 				};
 				let Some(inputs) = version(p, task, revision, source, true) else { continue };
@@ -266,6 +271,9 @@ mod tests {
 		assert!(version(&p, "other", "r1", "one", true).is_none());
 		assert!(version(&p, "walk", "r1", "two", true).is_none());
 		p.works[0].requirements.id = "new".into();
+		p.previous_file_drafts = std::mem::take(&mut p.file_drafts);
+		assert!(linked_draft(&p, "e").is_some());
+		assert!(version(&p, "walk", "new", "one", true).is_none());
 		assert_eq!(read(&p).unwrap(), files);
 		p.results.pop();
 		assert!(read(&p).is_none());
