@@ -463,8 +463,9 @@ fn page(client: Client, selected: Tab, animate: bool) -> View {
 		.h_full()
 		.overflow_hidden()
 		.opacity(move || opacity.get());
+	let titled = |body: View| column().child(page_title(selected)).child(body);
 	let content = match selected {
-		Tab::General => general::panel(client),
+		Tab::General => titled(general::panel(client)),
 		Tab::Accounts =>
 			return page
 				.px(|| px(if nsh_core::element::window().width.0 < 520. { 12. } else { 24. }))
@@ -477,9 +478,9 @@ fn page(client: Client, selected: Tab, animate: bool) -> View {
 						.child(view().w_full().max_w(px(620.)).child(page_title(selected))),
 				)
 				.child(crate::accounts::panel(client)),
-		Tab::Agents => agents::panel(client),
-		Tab::Appearance => general::appearance(),
-		Tab::Shortcuts => shortcuts::panel(),
+		Tab::Agents => titled(agents::panel(client)),
+		Tab::Appearance => titled(general::appearance()),
+		Tab::Shortcuts => titled(shortcuts::panel()),
 		Tab::Components => components::panel(client),
 		Tab::Diagnostics => return page.child(diagnostics::panel(client)),
 	};
@@ -491,7 +492,7 @@ fn page(client: Client, selected: Tab, animate: bool) -> View {
 				.pt(px(16.))
 				.pb(px(24.))
 				.items_center()
-				.child(column().max_w(px(620.)).child(page_title(selected)).child(content)),
+				.child(content.max_w(px(620.))),
 		),
 	)
 }

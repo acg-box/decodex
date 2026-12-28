@@ -10,12 +10,14 @@ use decodex_protocol::{
 };
 use nsh_base::input;
 use nsh_core::prelude::{
-	Accessible, AnyElement, Element, FluentBuilder, Memo, ParentElement, Prop, Signal, Stored,
-	Styled, View, computed, dynamic, effect, px, rgb, rgba, signal, stored, view,
+	Accessible, AnyElement, Element, FluentBuilder, IntoElement, Memo, ParentElement, Prop, Signal,
+	Stored, Styled, View, computed, dynamic, effect, px, rgb, rgba, signal, stored, view,
 };
 
 use super::{
-	Client, Request, action, actions, agents, body, components::header, note, row, toggle, worker,
+	Client, Request, action, actions, agents, body,
+	components::{self, header},
+	note, row, toggle, worker,
 };
 
 /// Keep credentials out of the reactive model summary and the editor defaults.
@@ -139,7 +141,7 @@ struct Editor {
 	assistant: Memo<Option<(String, AssistantSettings, Option<MemoryImportStatus>)>>,
 }
 
-pub(super) fn panel(client: Client) -> AnyElement {
+pub(super) fn panel(client: Client, checks: &mut components::Checks) -> AnyElement {
 	let editor = Editor {
 		client,
 		current: Request::new(),
@@ -183,7 +185,29 @@ pub(super) fn panel(client: Client) -> AnyElement {
 			editor.load(if setup { Operation::Apply(Action::Install) } else { Operation::Inspect });
 		}
 	});
-	dynamic(move || editor.contents())
+	// Refreshing the list must not interrupt setup, confirmation or a model edit.
+	let progress = checks.register(
+		editor.current,
+		move || {
+			binding.get().is_some()
+				&& !editor.editing.get()
+				&& editor.confirm.with(Option::is_none)
+				&& !client.busy.get()
+		},
+		move || {
+			if editor.setup.with(|pending| pending.is_none()) {
+				editor.load(Operation::Inspect);
+			}
+		},
+	);
+	view()
+		.child(editor.heading(progress))
+		.child(crate::motion::disclosure(
+			computed(move || editor.expanded.get()),
+			None,
+			move || view().pl(px(18.)).pb(px(6.)).child(dynamic(move || editor.contents())),
+		))
+		.into_element()
 }
 
 impl Editor {
@@ -203,7 +227,7 @@ impl Editor {
 			return;
 		}
 		let message = match &operation {
-			Operation::Inspect => "Checking RAGFlow…",
+			Operation::Inspect => components::CHECKING,
 			Operation::Apply(Action::Uninstall) => "Stopping RAGFlow and keeping the saved data…",
 			Operation::Apply(_) => "Preparing RAGFlow…",
 			Operation::Save(models) => {
@@ -285,46 +309,42 @@ impl Editor {
 		}
 	}
 
+	fn heading(self, progress: components::Status) -> View {
+		let installed = computed(move || {
+			self.current
+				.data
+				.with(|data| data.as_ref().map(|s| s.as_ref().is_some_and(|s| s.installed)))
+		});
+		let detail = move || {
+			self.current.data.with(|data| match data {
+				None => String::new(),
+				Some(Some(s)) if s.installed => format!(
+					"{} ({})",
+					components::version(&s.version),
+					if s.running { "Running" } else { "Stopped" }
+				),
+				Some(_) => "Not installed".into(),
+			})
+		};
+		header("RAGFlow", detail, Some(progress), self.expanded, move || {
+			(installed.get() == Some(false)).then(|| {
+				action("Install", move || {
+					self.expanded.set(true);
+					self.load(Operation::Apply(Action::Install));
+				})
+				.disabled(move || {
+					self.current.active() || self.client.busy.get() || !self.client.connected.get()
+				})
+			})
+		})
+	}
+
 	fn contents(self) -> View {
-		let state = self.current.data.get();
-		let ready = state.is_some();
-		let installed = state.flatten().filter(|status| status.installed);
+		let Some(state) = self.current.data.get() else { return view() };
+		let installed = state.filter(|s| s.installed);
 		let assistant = self.assistant.get();
 		let busy = self.current.active() || self.client.busy.get() || !self.client.connected.get();
-		let caption = if !ready {
-			"Check status"
-		} else if installed.is_none() {
-			"Install"
-		} else {
-			"Check status"
-		};
-		let status = installed.as_ref().map_or_else(
-			|| if ready { "Not installed".to_owned() } else { String::new() },
-			|s| {
-				format!("Version {} ({})", s.version, if s.running { "Running" } else { "Stopped" })
-			},
-		);
-		let button = action(caption, move || {
-			if caption == "Install" {
-				self.expanded.set(true);
-				self.load(Operation::Apply(Action::Install));
-			} else {
-				self.load(Operation::Inspect);
-			}
-		})
-		.disabled(busy);
-		let mut content = view()
-			.child(header(
-				"RAGFlow",
-				status,
-				installed.as_ref().is_some_and(|s| s.running),
-				self.expanded,
-				button,
-			))
-			.child(dynamic(move || self.current.feedback()));
-		if !self.expanded.get() {
-			return content;
-		}
+		let mut content = view();
 		let Some(status) = installed else {
 			return content.child(note("Optional Assistant Memory requires Docker Compose and a running Docker-compatible engine. Setup creates a private account and keeps the service on this Mac.").py(px(8.)));
 		};

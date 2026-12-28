@@ -4,12 +4,17 @@ use std::{env, path::PathBuf, process::Command};
 use decodex_components::{ComponentStore, NativePlugins, PluginAction, PluginComponent};
 use decodex_pro_bridge::{Config, ConnectionState, ProBridge, install};
 use nsh_core::prelude::{
-	AnyElement, FluentBuilder, ParentElement, Styled, dynamic, px, signal, view,
+	AnyElement, FluentBuilder, IntoElement, ParentElement, Styled, computed, dynamic, px, signal,
+	view,
 };
 
-use super::{Request, action, actions, components::header, note, row, worker};
+use super::{
+	Request, action, actions,
+	components::{self, header},
+	note, row, worker,
+};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Action {
 	Inspect,
 	Install,
@@ -52,69 +57,81 @@ impl Status {
 	}
 }
 
-pub(super) fn panel() -> AnyElement {
+pub(super) fn panel(checks: &mut components::Checks) -> AnyElement {
 	let expanded = signal(false);
 	let request = Request::new();
 	let run = move |op| {
 		let progress = match op {
-			Action::Inspect => "Checking research tools…",
+			Action::Inspect => components::CHECKING,
 			Action::Connect => "Opening ChatGPT…",
 			Action::Remove => "Uninstalling research tools and keeping results…",
 			_ => "Preparing research tools…",
 		};
 		request.run(progress, worker(move || apply(op)));
 	};
+	let status = checks.register(request, || true, move || run(Action::Inspect));
 	run(Action::Inspect);
-	dynamic(move || {
-		let busy = request.active();
-		let result = request.data.get();
-		let checked = result.is_some();
-		let state = result.unwrap_or_default();
-		let installed = state.version.is_some();
-		let trigger = move |label, operation| action(label, move || run(operation)).disabled(busy);
-		let entry = match (checked, installed, state.connected.is_some()) {
-			(false, _, _) => trigger("Check status", Action::Inspect),
-			(true, false, _) => trigger("Install", Action::Install),
-			(true, true, false) => trigger("Connect", Action::Connect),
-			(true, true, true) => trigger("Open ChatGPT", Action::Connect),
-		};
-		let status = state.version.as_ref().map_or_else(
-			|| if checked { "Not installed".into() } else { String::new() },
-			|s| format!("Version {s}"),
-		);
-		let mut body = view()
-			.child(header("Decodex Pro Research", status, installed, expanded, entry))
-			.child(request.feedback());
-		if !expanded.get() {
-			return body;
-		}
-		body = body.child(note(state.help()).py(px(6.)));
-		if installed {
-			body = body
-				.child(
-					actions()
-						.py(px(6.))
-						.child(trigger("Chrome extension", Action::Extension))
-						.child(trigger("Show folder", Action::Folder))
-						.when(state.connected.is_some(), |v| {
-							v.child(trigger("Close setup", Action::Disconnect))
-						})
-						.when(state.tools == Some(false), |v| {
-							v.child(trigger("Enable Agent tools", Action::EnableTools))
-						})
-						.child(trigger("Check status", Action::Inspect)),
-				)
-				.child(row(
-					"Installation",
-					"Uninstall keeps your research results.",
-					actions()
-						.child(trigger("Update", Action::Update))
-						.child(trigger("Reinstall", Action::Reinstall))
-						.child(trigger("Uninstall", Action::Remove)),
-				));
-		}
-		body
-	})
+	let detail = move || {
+		request.data.with(|result| match result {
+			None => String::new(),
+			Some(state) =>
+				state.version.as_deref().map_or_else(|| "Not installed".into(), components::version),
+		})
+	};
+	let entry = computed(move || {
+		request.data.with(|result| {
+			result.as_ref().map(|state| {
+				if state.version.is_none() {
+					("Install", Action::Install)
+				} else if state.connected.is_none() {
+					("Connect", Action::Connect)
+				} else {
+					("Open ChatGPT", Action::Connect)
+				}
+			})
+		})
+	});
+	let heading = header("Decodex Pro Research", detail, Some(status), expanded, move || {
+		entry
+			.get()
+			.map(|(label, op)| action(label, move || run(op)).disabled(move || request.active()))
+	});
+	view()
+		.child(heading)
+		.child(crate::motion::disclosure(computed(move || expanded.get()), None, move || {
+			view().pl(px(18.)).pb(px(6.)).child(dynamic(move || {
+				let Some(state) = request.data.get() else { return view() };
+				let busy = request.active();
+				let trigger =
+					move |label, operation| action(label, move || run(operation)).disabled(busy);
+				let mut body = view().child(note(state.help()).py(px(6.)));
+				if state.version.is_some() {
+					body = body
+						.child(
+							actions()
+								.py(px(6.))
+								.child(trigger("Chrome extension", Action::Extension))
+								.child(trigger("Show folder", Action::Folder))
+								.when(state.connected.is_some(), |v| {
+									v.child(trigger("Close setup", Action::Disconnect))
+								})
+								.when(state.tools == Some(false), |v| {
+									v.child(trigger("Enable Agent tools", Action::EnableTools))
+								}),
+						)
+						.child(row(
+							"Installation",
+							"Uninstall keeps your research results.",
+							actions()
+								.child(trigger("Update", Action::Update))
+								.child(trigger("Reinstall", Action::Reinstall))
+								.child(trigger("Uninstall", Action::Remove)),
+						));
+				}
+				body
+			}))
+		}))
+		.into_element()
 }
 
 fn apply(op: Action) -> Result<Status, String> {
