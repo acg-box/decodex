@@ -155,7 +155,7 @@ fn legend_links() -> View {
 			(Kind::Assigned, "Ownership"),
 			(Kind::Message, "Collaboration"),
 			(Kind::Resource, "Reference"),
-			(Kind::Wait, "Dependency"),
+			(Kind::Wait, "Waiting"),
 		]
 		.map(|(kind, label)| {
 			let line = move || {

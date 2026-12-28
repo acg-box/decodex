@@ -54,9 +54,9 @@ use tokio::{
 use crate::{
 	agent::{
 		self, AgentConfig, AgentCoordinator, AgentDisposition, AgentError, AgentInboxEvent,
-		AgentInputExtras, AgentWorkItem, AgentWorkStatus, AppServerClient, COORDINATION,
-		ClientError, EnqueueAgentEvent, INSTRUCTIONS, MAX_WAKE_BATCH_BYTES, RequestId, ServerEvent,
-		SqliteStore, Value, async_projection::Projection, misalignment, result_messages, timeline,
+		AgentInputExtras, AgentWorkItem, AgentWorkStatus, AppServerClient, ClientError,
+		EnqueueAgentEvent, INSTRUCTIONS, MAX_WAKE_BATCH_BYTES, RequestId, ServerEvent, SqliteStore,
+		Value, async_projection::Projection, misalignment, result_messages, timeline,
 		timeline::metrics,
 	},
 	application,
@@ -70,6 +70,95 @@ use decodex_database::{AgentMisalignment, AgentOutputUpdate};
 use decodex_protocol::{
 	AgentActivityDto, AgentAsyncQuestionDto, AgentRequestedDecision, AgentTimelineContent,
 };
+
+// Build scoped conversation fixtures without exposing a second execution API.
+impl AgentCoordinator {
+	pub(crate) async fn start_agent(
+		&mut self,
+		id: &str,
+		prompt: &str,
+	) -> Result<AgentWorkItem, AgentError> {
+		if !self.store.agent_manager_ids().await?.is_empty() {
+			return Err(AgentError::Invalid("a personal Agent already exists".into()));
+		}
+
+		Self::reserve_root(&self.store, id, prompt).await?;
+		self.store
+			.bind_agent_root_settings(id, &serde_json::to_string(&self.config).unwrap())
+			.await?;
+		self.send_fixture_input(id, prompt).await?;
+
+		Ok(self.store.get_agent_work_item(id.into()).await?)
+	}
+
+	async fn seed_goal(
+		&self,
+		parent: &str,
+		id: &str,
+		prompt: &str,
+	) -> Result<AgentWorkItem, AgentError> {
+		Ok(self.store.create_agent_work_item(Self::child_fixture(parent, id, prompt)?).await?)
+	}
+
+	async fn seed_manager(
+		&mut self,
+		parent: &str,
+		id: &str,
+		prompt: &str,
+	) -> Result<AgentWorkItem, AgentError> {
+		self.store.create_agent_manager(Self::child_fixture(parent, id, prompt)?).await?;
+		self.send_fixture_input(id, prompt).await?;
+
+		Ok(self.store.get_agent_work_item(id.into()).await?)
+	}
+
+	pub(crate) async fn seed_task(
+		&mut self,
+		parent: &str,
+		id: &str,
+		prompt: &str,
+	) -> Result<AgentWorkItem, AgentError> {
+		let mut item = Self::child_fixture(parent, id, prompt)?;
+
+		item.kind = decodex_database::AgentWorkKind::Task;
+		self.store.create_agent_work_item(item).await?;
+		self.send_fixture_input(id, prompt).await?;
+
+		Ok(self.store.get_agent_work_item(id.into()).await?)
+	}
+
+	fn child_fixture(parent: &str, id: &str, prompt: &str) -> Result<AgentWorkItem, AgentError> {
+		Ok(AgentWorkItem {
+			parent_goal_id: Some(parent.into()),
+			title: id.into(),
+			instructions: prompt.into(),
+			status: AgentWorkStatus::Open,
+			..Self::new_conversation_work(id)?
+		})
+	}
+
+	pub(crate) async fn send_fixture_input(
+		&mut self,
+		id: &str,
+		prompt: &str,
+	) -> Result<String, AgentError> {
+		let item = self.store.get_agent_work_item(id.into()).await?;
+
+		if item.parent_goal_id.is_none() {
+			return self.dispatch_with_events(&item, prompt, vec![]).await;
+		}
+
+		let item = self.ensure_thread(&item).await?;
+		let event = self.store.enqueue_agent_event(EnqueueAgentEvent {
+			work_item_id: id.into(),
+			source_event_id: format!("fixture:{id}:{}", agent::now_micros()?),
+			event_kind: "work_instruction".into(),
+			payload: serde_json::json!({"text":prompt,"source":"agent","threadId":item.codex_thread_id}).to_string(),
+		}).await?;
+
+		self.dispatch_with_events(&item, prompt, vec![event.id]).await
+	}
+}
 
 struct FixtureFaults {
 	deleted: bool,
@@ -982,15 +1071,7 @@ async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agen
 	let context = &personal_turn["additionalContext"];
 
 	assert_eq!(context["decodex_agent_work"]["kind"], "application");
-	assert_eq!(context["decodex_agent_skills"]["kind"], "application");
-
-	let skills = context["decodex_agent_skills"]["value"].as_str().unwrap();
-
-	assert!(skills.contains("Use Elephant-Goldfish (EGM)") && skills.contains("Use Archify"));
-	assert!(
-		skills.contains("imagegen") && skills.contains("final project assets in the workspace")
-	);
-	assert!(skills.contains("previews inline") && skills.contains("specified destination"));
+	assert!(context.get("decodex_agent_skills").is_none());
 
 	for params in [&ordinary, &personal] {
 		assert!(params["config"].get("tools.image_generation.storage").is_none());
@@ -1447,7 +1528,7 @@ async fn unloaded_thread_resumes_exact_identity_without_new_thread() {
 		})
 		.await
 		.unwrap();
-	coordinator.continue_worker("agent", "Continue the original Agent").await.unwrap();
+	coordinator.send_fixture_input("agent", "Continue the original Agent").await.unwrap();
 
 	let mut resumes = Vec::new();
 
@@ -1534,158 +1615,6 @@ async fn automation_delivery_is_deduplicated_across_later_agent_turns() {
 }
 
 #[tokio::test]
-async fn failed_dependency_write_cannot_leave_dispatchable_work() {
-	let (mut coordinator, mut sent, directory) = fixture().await;
-
-	coordinator.start_agent("agent", "Coordinate").await.unwrap();
-
-	complete(&mut coordinator, "agent").await;
-
-	coordinator.create_goal("agent", "ready", "Accepted result").await.unwrap();
-	coordinator.create_goal("agent", "waiting", "Unresolved result").await.unwrap();
-	coordinator
-		.store
-		.set_agent_work_status("ready".into(), AgentWorkStatus::Resolved, None)
-		.await
-		.unwrap();
-
-	let root = DecodexRoot::new(directory.path().canonicalize().unwrap().join("root")).unwrap();
-	let db = Connection::open(root.paths().product_database_file()).unwrap();
-
-	db.execute_batch("CREATE TRIGGER fail_second_dependency BEFORE INSERT ON agent_dependencies WHEN NEW.work_item_id='dependent' AND NEW.depends_on_id='waiting' BEGIN SELECT RAISE(ABORT, 'fixture dependency write failure'); END;").unwrap();
-
-	while sent.try_recv().is_ok() {}
-
-	assert!(
-		coordinator
-			.create_worker_with_dependencies(
-				"agent",
-				"dependent",
-				"Use both results",
-				vec!["ready".into(), "waiting".into()]
-			)
-			.await
-			.is_err()
-	);
-
-	coordinator.wake_pending().await.unwrap();
-
-	let requests: Vec<_> = iter::from_fn(|| sent.try_recv().ok()).collect();
-
-	assert!(
-		!requests.iter().any(|request| matches!(
-			request["method"].as_str(),
-			Some("thread/start" | "turn/start")
-		)),
-		"failed work creation dispatched native requests: {requests:?}"
-	);
-	assert!(coordinator.store.get_agent_work_item("dependent".into()).await.is_err());
-	assert!(coordinator.store.list_agent_dependencies().await.unwrap().is_empty());
-
-	db.execute_batch("DROP TRIGGER fail_second_dependency;").unwrap();
-
-	let work = coordinator
-		.create_worker_with_dependencies(
-			"agent",
-			"dependent",
-			"Use both results",
-			vec!["ready".into(), "waiting".into()],
-		)
-		.await
-		.unwrap();
-
-	assert!(work.codex_thread_id.is_none());
-	assert_eq!(coordinator.store.list_agent_dependencies().await.unwrap().len(), 2);
-	assert!(sent.try_recv().is_err());
-}
-
-#[tokio::test]
-async fn task_titles_survive_dispatch_without_changing_identity_or_legacy_names() {
-	let (mut coordinator, _sent, _directory) = fixture().await;
-
-	coordinator.start_agent("agent", "Coordinate").await.unwrap();
-
-	let work = coordinator
-		.create(
-			"inspect-ui",
-			Some("agent"),
-			"Inspect the interface",
-			vec![],
-			Some("Review interface"),
-		)
-		.await
-		.unwrap();
-
-	assert_eq!(work.id, "inspect-ui");
-	assert_eq!(work.title, "Review interface");
-	assert!(work.codex_thread_id.is_some());
-
-	let saved = coordinator.store.get_agent_work_item(work.id).await.unwrap();
-
-	assert_eq!(saved.title, "Review interface");
-	assert_eq!(saved.instructions, "Inspect the interface");
-
-	let legacy = coordinator.create_worker("agent", "legacy-task", "Inspect").await.unwrap();
-
-	assert_eq!(legacy.title, "legacy-task");
-}
-
-#[tokio::test]
-async fn dependencies_block_turns_until_explicit_resolution() {
-	let (mut coordinator, mut sent, _directory) = fixture().await;
-
-	coordinator.start_agent("agent", "Coordinate").await.unwrap();
-	coordinator.create_worker("agent", "first", "Inspect").await.unwrap();
-
-	let blocked = coordinator
-		.create_worker_with_dependencies("agent", "second", "Use inspection", vec!["first".into()])
-		.await
-		.unwrap();
-
-	assert!(blocked.active_turn_id.is_none());
-	assert!(blocked.codex_thread_id.is_none());
-
-	while sent.try_recv().is_ok() {}
-
-	assert!(
-		matches!(coordinator.continue_worker("second","Proceed").await,Err(AgentError::DependenciesPending(ids)) if ids==vec!["first"])
-	);
-	assert!(sent.try_recv().is_err());
-
-	complete(&mut coordinator, "first").await;
-
-	assert!(matches!(
-		coordinator.continue_worker("second", "Proceed").await,
-		Err(AgentError::DependenciesPending(_))
-	));
-
-	coordinator
-		.store
-		.set_agent_work_status("first".into(), AgentWorkStatus::Resolved, None)
-		.await
-		.unwrap();
-
-	let mut coordinator = AgentCoordinator::new(
-		coordinator.store.clone(),
-		coordinator.client.clone(),
-		coordinator.config.clone(),
-	)
-	.unwrap();
-
-	coordinator.continue_worker("second", "Proceed with accepted inspection").await.unwrap();
-
-	assert!(
-		coordinator
-			.store
-			.get_agent_work_item("second".into())
-			.await
-			.unwrap()
-			.active_turn_id
-			.is_some()
-	);
-}
-
-#[tokio::test]
 async fn scheduled_project_duty_uses_native_automation_input_without_personal_assistant() {
 	let (mut coordinator, mut sent, _directory) = fixture().await;
 
@@ -1730,7 +1659,7 @@ async fn scheduled_project_duty_uses_native_automation_input_without_personal_as
 	let submitted = submitted.expect("scheduled native turn");
 
 	assert_eq!(submitted["turnTrigger"], "automation");
-	assert_eq!(submitted["additionalContext"]["decodex_agent_skills"]["kind"], "application");
+	assert!(submitted["additionalContext"].get("decodex_agent_skills").is_none());
 	assert!(submitted["input"].as_array().unwrap().iter().all(|part| part["type"] != "text"));
 	assert!(
 		evidence
@@ -1859,7 +1788,7 @@ async fn failed_thread_start_remains_unknown_without_retry() {
 		decodex_database::AgentDispatchState::Unknown
 	);
 	assert!(matches!(
-		coordinator.continue_worker("agent", "Retry").await,
+		coordinator.send_fixture_input("agent", "Retry").await,
 		Err(AgentError::UnknownDispatch)
 	));
 
@@ -1881,7 +1810,7 @@ async fn failed_thread_start_remains_unknown_without_retry() {
 	assert_eq!(root.instructions, "Coordinate");
 	assert_eq!(root.dispatch_state, decodex_database::AgentDispatchState::Unknown);
 	assert!(matches!(
-		cold.start_reserved_agent("agent", "Retry after restart").await,
+		cold.send_fixture_input("agent", "Retry after restart").await,
 		Err(AgentError::UnknownDispatch)
 	));
 	assert!(cold.start_agent("replacement", "Duplicate root").await.is_err());
@@ -1900,8 +1829,8 @@ async fn recovery_records_only_exact_terminal_evidence_without_dispatching() {
 	let (mut coordinator, mut sent, _directory) = fixture_with_history(history).await;
 
 	coordinator.start_agent("agent", "Coordinate").await.unwrap();
-	coordinator.create_goal("agent", "goal", "Goal").await.unwrap();
-	coordinator.create_worker("goal", "worker", "Inspect").await.unwrap();
+	coordinator.seed_goal("agent", "goal", "Goal").await.unwrap();
+	coordinator.seed_task("goal", "worker", "Inspect").await.unwrap();
 
 	while sent.try_recv().is_ok() {}
 
@@ -1970,7 +1899,7 @@ async fn recovery_missing_exact_turn_preserves_unknown_without_replay() {
 	}
 
 	assert!(matches!(
-		coordinator.continue_worker("agent", "Do not replay").await,
+		coordinator.send_fixture_input("agent", "Do not replay").await,
 		Err(AgentError::UnknownDispatch)
 	));
 }
@@ -2180,53 +2109,64 @@ async fn permission_response_uses_live_event_identity_even_when_rpc_id_is_reused
 }
 
 #[tokio::test]
-async fn resolving_prerequisite_releases_authorized_unbound_worker_once() {
-	let (mut coordinator, mut sent, _directory) = fixture().await;
+async fn receipt_resolution_and_recovery_never_start_unassigned_children() {
+	let (mut coordinator, mut sent, _home) = fixture().await;
 
-	coordinator.start_agent("agent", "Coordinate").await.unwrap();
-	coordinator.create_worker("agent", "first", "Inspect").await.unwrap();
-	coordinator
-		.create_worker_with_dependencies("agent", "second", "Use the result", vec!["first".into()])
+	coordinator.start_agent("agent", "Compare two museums").await.unwrap();
+
+	let mut child = AgentCoordinator::child_fixture("agent", "hours", "Check hours").unwrap();
+
+	child.kind = decodex_database::AgentWorkKind::Task;
+	coordinator.store.create_agent_work_item(child.clone()).await.unwrap();
+
+	let update = coordinator
+		.store
+		.enqueue_agent_event(EnqueueAgentEvent {
+			work_item_id: "agent".into(),
+			source_event_id: "museum-report".into(),
+			event_kind: "automation_result".into(),
+			payload: serde_json::json!({"report":"Both museums close at six."}).to_string(),
+		})
 		.await
 		.unwrap();
 
 	complete(&mut coordinator, "agent").await;
-	complete(&mut coordinator, "first").await;
 
 	let agent = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
-	let event = coordinator
-		.store
-		.list_agent_events_for_turn(agent.id.clone(), agent.active_turn_id.clone().unwrap(), 100)
-		.await
-		.unwrap()
-		.into_iter()
-		.find(|event| event.work_item_id == "first")
-		.unwrap();
+
+	assert_eq!(coordinator.store.get_agent_work_item("hours".into()).await.unwrap(), child);
 
 	while sent.try_recv().is_ok() {}
 
-	let result=coordinator.tool(&agent, "agent_disposition", &serde_json::json!({"id":"first","status":"resolved","summary":"Evidence accepted","eventIds":[event.id]})).await.unwrap();
+	let reply = coordinator
+		.tool(
+			&agent,
+			"agent_disposition",
+			&serde_json::json!({
+				"id":"agent","status":"resolved","summary":"Hours checked","eventIds":[update.id]
+			}),
+		)
+		.await
+		.unwrap();
 
-	assert_eq!(result["releasedWorkIds"], serde_json::json!(["second"]));
+	assert_eq!(reply, serde_json::json!({"recorded":true}));
 
-	let second = coordinator.store.get_agent_work_item("second".into()).await.unwrap();
+	complete(&mut coordinator, "agent").await;
 
-	assert!(second.codex_thread_id.is_some());
-	assert!(second.active_turn_id.is_some());
-	assert!(coordinator.release_ready_workers("agent").await.unwrap().is_empty());
+	let mut recovered = AgentCoordinator::new(
+		coordinator.store.clone(),
+		coordinator.client.clone(),
+		coordinator.config.clone(),
+	)
+	.unwrap();
 
-	let requests: Vec<_> = iter::from_fn(|| sent.try_recv().ok()).collect();
+	recovered.recover_persisted().await.unwrap();
+	recovered.check_due_followups(0).await.unwrap();
 
-	assert_eq!(requests.iter().filter(|request| request["method"] == "thread/start").count(), 1);
-	assert_eq!(requests.iter().filter(|request| request["method"] == "turn/start").count(), 1);
-
-	let turn = requests.iter().find(|request| request["method"] == "turn/start").unwrap();
-
-	assert_eq!(turn["params"]["input"], serde_json::json!([]));
-	assert_eq!(
-		turn["params"]["toolOutput"],
-		serde_json::json!({"name":"work_instruction","namespace":"decodex","kind":"delegation","output":"Use the result","retain":true})
-	);
+	assert_eq!(recovered.store.get_agent_work_item("hours".into()).await.unwrap(), child);
+	assert!(!iter::from_fn(|| sent.try_recv().ok()).any(|request| {
+		matches!(request["method"].as_str(), Some("thread/start" | "turn/start"))
+	}));
 }
 
 async fn complete(coordinator: &mut AgentCoordinator, id: &str) {
@@ -2242,7 +2182,7 @@ async fn explicit_user_reply_resolves_worker_decision_without_rewriting_old_evid
 	let (mut coordinator, _sent, _directory) = fixture().await;
 
 	coordinator.start_agent("agent", "Coordinate").await.unwrap();
-	coordinator.create_worker("agent", "worker", "Inspect").await.unwrap();
+	coordinator.seed_task("agent", "worker", "Inspect").await.unwrap();
 
 	complete(&mut coordinator, "agent").await;
 	complete(&mut coordinator, "worker").await;
@@ -2304,11 +2244,11 @@ async fn independent_workers_queue_then_wake_and_continue_same_identity() {
 	let (mut coordinator, mut sent, _directory) = fixture().await;
 
 	coordinator.start_agent("agent", "Coordinate two workers").await.unwrap();
-	coordinator.create_goal("agent", "goal-a", "Goal A").await.unwrap();
-	coordinator.create_goal("agent", "goal-b", "Goal B").await.unwrap();
+	coordinator.seed_goal("agent", "goal-a", "Goal A").await.unwrap();
+	coordinator.seed_goal("agent", "goal-b", "Goal B").await.unwrap();
 
-	let first = coordinator.create_worker("goal-a", "first", "Inspect A").await.unwrap();
-	let second = coordinator.create_worker("goal-b", "second", "Inspect B").await.unwrap();
+	let first = coordinator.seed_task("goal-a", "first", "Inspect A").await.unwrap();
+	let second = coordinator.seed_task("goal-b", "second", "Inspect B").await.unwrap();
 
 	assert_ne!(first.codex_thread_id, second.codex_thread_id);
 
@@ -2331,7 +2271,7 @@ async fn independent_workers_queue_then_wake_and_continue_same_identity() {
 
 	assert_eq!(resumed.active_turn_id.as_deref(), Some("opaque turn/4"));
 
-	coordinator.continue_worker("first", "Repair missing evidence").await.unwrap();
+	coordinator.send_fixture_input("first", "Repair missing evidence").await.unwrap();
 
 	assert_eq!(
 		coordinator.store.get_agent_work_item("first".into()).await.unwrap().codex_thread_id,
@@ -2403,7 +2343,7 @@ async fn disposition_cannot_consume_undelivered_events_and_requests_stay_pending
 	let (mut coordinator, mut sent, _directory) = fixture().await;
 
 	coordinator.start_agent("agent", "Coordinate").await.unwrap();
-	coordinator.create_worker("agent", "first", "Inspect").await.unwrap();
+	coordinator.seed_task("agent", "first", "Inspect").await.unwrap();
 
 	complete(&mut coordinator, "agent").await;
 	complete(&mut coordinator, "first").await;
@@ -2473,7 +2413,7 @@ async fn unknown_dispatch_and_unprocessed_events_survive_restart() {
 	let (mut coordinator, _sent, directory) = fixture().await;
 
 	coordinator.start_agent("agent", "Coordinate").await.unwrap();
-	coordinator.create_worker("agent", "first", "Inspect").await.unwrap();
+	coordinator.seed_task("agent", "first", "Inspect").await.unwrap();
 
 	complete(&mut coordinator, "first").await;
 
@@ -2582,10 +2522,10 @@ async fn nested_managers_own_their_inbox_tools_and_workspace_directory() {
 	.unwrap();
 
 	let manager =
-		coordinator.create_manager("folder-chat", "project", "Manage project").await.unwrap();
+		coordinator.seed_manager("folder-chat", "project", "Manage project").await.unwrap();
 
-	coordinator.create_manager("project", "team", "Manage team").await.unwrap();
-	coordinator.create_worker("team", "worker", "Do work").await.unwrap();
+	coordinator.seed_manager("project", "team", "Manage team").await.unwrap();
+	coordinator.seed_task("team", "worker", "Do work").await.unwrap();
 
 	let root = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
 	let denied = coordinator
@@ -2637,12 +2577,7 @@ async fn nested_managers_own_their_inbox_tools_and_workspace_directory() {
 		let manager = index != 3;
 
 		assert_eq!(start["params"]["config"]["mcp_servers.decodex"].is_object(), manager);
-		let expected = match index {
-			0 | 4 => None,
-			3 => Some(COORDINATION),
-			_ => Some(INSTRUCTIONS),
-		};
-		assert_eq!(start["params"]["developerInstructions"].as_str(), expected);
+		assert!(start["params"].get("developerInstructions").is_none());
 	}
 
 	assert_eq!(
@@ -3075,7 +3010,7 @@ async fn turn_usage_sums_model_calls_without_double_counting_or_using_context_as
 
 	assert_eq!(first_usage["usage"], serde_json::json!({"input_tokens":1_000,"output_tokens":100}));
 
-	coordinator.continue_worker("agent", "Second").await.unwrap();
+	coordinator.send_fixture_input("agent", "Second").await.unwrap();
 
 	let second = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
 	let turn = second.active_turn_id.as_deref().unwrap();
@@ -3102,7 +3037,7 @@ async fn turn_usage_sums_model_calls_without_double_counting_or_using_context_as
 
 	assert_eq!(second_usage["usage"], serde_json::json!({"input_tokens":300,"output_tokens":50}));
 
-	coordinator.continue_worker("agent", "Third").await.unwrap();
+	coordinator.send_fixture_input("agent", "Third").await.unwrap();
 
 	let third = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
 	let turn = third.active_turn_id.as_deref().unwrap();
@@ -3128,7 +3063,7 @@ async fn native_usage_replay_restores_context_and_the_next_turn_baseline() {
 	complete(&mut coordinator, "agent").await;
 
 	coordinator.loaded_threads.clear();
-	coordinator.continue_worker("agent", "Next").await.unwrap();
+	coordinator.send_fixture_input("agent", "Next").await.unwrap();
 
 	let current = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
 	let thread = current.codex_thread_id.clone().unwrap();
@@ -4028,7 +3963,7 @@ async fn async_answers_target_running_and_idle_workers_and_preserve_sibling_ques
 
 		agent.start_agent("agent", "Coordinate").await.unwrap();
 
-		let worker = agent.create_worker("agent", "worker", "Inspect").await.unwrap();
+		let worker = agent.seed_task("agent", "worker", "Inspect").await.unwrap();
 		let thread = worker.codex_thread_id.unwrap();
 		let turn = worker.active_turn_id.unwrap();
 		let item = serde_json::json!({"id":"question","type":"agentMessage","delivery":"async","text":"Questions","questions":[{"title":"Same title"},{"title":"Same title"}]});
@@ -4291,7 +4226,7 @@ async fn misalignment_precaution_survives_reopen_and_blocks_ordinary_dispatch() 
 
 	agent.store.complete_agent_turn("agent".into(), "opaque turn/1".into()).await.unwrap();
 
-	assert!(agent.continue_worker("agent", "Continue").await.is_err());
+	assert!(agent.send_fixture_input("agent", "Continue").await.is_err());
 	assert!(sent.try_recv().is_err());
 
 	let root = DecodexRoot::new(directory.path().canonicalize().unwrap().join("root")).unwrap();

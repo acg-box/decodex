@@ -74,7 +74,7 @@ pub use self::{
 	},
 	accounts::AccountMetadata,
 	agent::{
-		AgentCapacityRetry, AgentCollaborationQuestion, AgentCollaborationRecord, AgentDependency,
+		AgentCapacityRetry, AgentCollaborationQuestion, AgentCollaborationRecord,
 		AgentDispatchState, AgentDisposition, AgentInboxEvent, AgentRecoveryKind,
 		AgentStoreSnapshot, AgentTurnMetrics, AgentWorkItem, AgentWorkKind, AgentWorkStatus,
 		EnqueueAgentEvent,

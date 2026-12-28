@@ -1064,51 +1064,6 @@ mod tests {
 	}
 
 	#[test]
-	fn a_dependency_names_the_task_that_waits_in_the_button_and_inspector() {
-		use crate::work::relations::{Graph, Inspection, Layout};
-		let mut prerequisite = edge("Comparison", "Review");
-		prerequisite.kind = Kind::Dependency { pending: true };
-		let graph = Graph {
-			layout: Layout::new(1.),
-			nodes: vec![node("Comparison", 0., 0.), node("Review", 320., 0.)],
-			edges: vec![prerequisite.clone()],
-			paths: Default::default(),
-			scopes: vec![],
-		};
-		assert_eq!(graph.describe(&prerequisite), "Review depends on Comparison");
-		let Inspection::Connection { records, .. } = graph.inspect(&prerequisite) else {
-			unreachable!()
-		};
-		assert_eq!(records[0].direction, "Review depends on Comparison");
-	}
-
-	#[test]
-	fn the_overview_shows_unfinished_dependencies_without_a_caption_or_activity() {
-		use crate::work::relations::{Camera, Graph, Inspection, Layout, Presentation};
-		let nodes = vec![node("A4", 0., 0.), node("A5", 350., 0.)];
-		let mut dependency = edge("A4", "A5");
-		dependency.kind = Kind::Dependency { pending: true };
-		let paths = Cache::default().paths(&nodes, std::slice::from_ref(&dependency), &[]);
-		let mut graph = Graph {
-			layout: Layout::new(1.),
-			nodes,
-			edges: vec![dependency],
-			paths,
-			scopes: vec![],
-		};
-		let camera = Camera::default();
-		let viewport = Some((camera, (920., 540.)));
-		let overview = Inspection::Overview;
-		let links = graph.links(viewport, "", &overview, Presentation::Links, true);
-		assert_eq!(links.len(), 1);
-		assert!(!links[0].active && !links[0].local && links[0].label.is_none());
-		assert!(graph.links(viewport, "", &overview, Presentation::Together, true).is_empty());
-		graph.edges[0].kind = Kind::Dependency { pending: false };
-		assert!(graph.links(viewport, "", &overview, Presentation::Links, true).is_empty());
-		assert_eq!(graph.links(viewport, "A5", &overview, Presentation::Links, true).len(), 1);
-	}
-
-	#[test]
 	fn the_nearest_painted_line_wins_when_zoomed_out_hit_areas_overlap() {
 		use crate::work::relations::{
 			Camera, Graph, Inspection, Layout, Presentation, links::nearest,

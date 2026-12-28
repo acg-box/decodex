@@ -91,7 +91,7 @@ async fn installed_native_usage_restores_agent_baseline_after_cold_resume() {
 
 		assert_eq!(requests.load(Ordering::Acquire), 1, "idle recovery must not replay input");
 
-		agent.continue_worker("agent", "Complete the second usage fixture turn.").await.unwrap();
+		agent.send_fixture_input("agent", "Complete the second usage fixture turn.").await.unwrap();
 
 		let (second, raw) = finish(&mut agent, &mut session.events).await;
 

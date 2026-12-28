@@ -94,7 +94,7 @@ async fn installed_native_realtime_history_survives_agent_and_cold_bridge() {
 
 		drain(&mut agent, &mut session.events, "thread/realtime/transcript/delta", 2, &mut completed).await;
 
-		agent.continue_worker("agent", "Typed input during speech").await.unwrap();
+		agent.send_fixture_input("agent", "Typed input during speech").await.unwrap();
 
 		drain(&mut agent, &mut session.events, "turn/completed", 1, &mut completed).await;
 

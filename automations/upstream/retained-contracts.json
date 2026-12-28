@@ -2568,10 +2568,9 @@
     },
     {
       "id": "workspace-generated-image-destination",
-      "contract": "Codex controls the initial save. Keep its storage setting out of Decodex preferences and configuration edits. Direct the Agent to deliver the selected result to a named destination, put final project assets in the workspace and show previews inline. Preserve existing files unless replacement is requested. Verify the delivered path or report the failure. Keep executor paths for display only.",
+      "contract": "Codex owns skill selection and image delivery. Keep its storage setting out of Decodex preferences and configuration edits. Do not inject skill instructions. Keep executor paths for display only.",
       "behavior_limits": "The Agent selects final assets and uses existing filesystem permissions. The desktop does not copy every candidate or infer a local file from an executor path. With no override the native default remains Codex home. A denied workspace save can still return inline bytes.",
       "source_symbols": [
-        "crates/decodex-runtime/src/agent/skill_usage.md",
         "crates/decodex-runtime/src/agent.rs#AgentCoordinator::turn_application_context",
         "crates/decodex-codex/src/app_server_client/context_preferences.rs#valid_preference_edit",
         "crates/decodex-runtime/src/agent/image_generation.rs#inline_only",

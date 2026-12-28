@@ -83,10 +83,7 @@ fn project(row: DeliveryRecord) -> AgentDeliveryEntry {
 	let outcome =
 		value.as_ref().and_then(|v| v.pointer("/terminal/turn/status")).and_then(Value::as_str);
 	let plan = milestone.as_ref().and_then(|v| v.get("progress"));
-	let result = row
-		.resolution
-		.clone()
-		.unwrap_or_else(|| value.as_ref().map(result_text).unwrap_or_default());
+	let result = value.as_ref().map(result_text).unwrap_or_default();
 	let (_, artifacts) = reported_result(&result);
 	let kind = if row.blocked || row.needs_input || row.status == "user_decision" {
 		AgentDeliveryKind::NeedsInput
@@ -169,10 +166,6 @@ fn recent_updates(source: &str) -> Vec<AgentDeliveryUpdate> {
 						.join("\n"),
 				)
 			},
-			Some("goal_resolved") => (
-				AgentDeliveryUpdateKind::Result,
-				payload["summary"].as_str().unwrap_or_default().to_owned(),
-			),
 			Some("agent_turn_completed" | "worker_turn_completed")
 				if payload.pointer("/terminal/turn/status").and_then(Value::as_str)
 					== Some("completed") =>
@@ -262,7 +255,7 @@ fn reported_result(text: &str) -> (String, Vec<AgentDeliveryArtifact>) {
 mod tests {
 	use crate::application::deliveries::{self, AgentDeliveryKind, AgentDeliveryUpdateKind};
 	fn row() -> decodex_database::DeliveryRecord {
-		decodex_database::DeliveryRecord{id:1,work_id:"work".into(),title:"Task".into(),slot:Some(1),updated_at_micros:1,status:"open".into(),running:false,resuming:false,needs_input:false,blocked:false,queued:false,uncertain:false,payload:Some(serde_json::json!({"terminal":{"turn":{"status":"completed"}},"threadReadback":{"assistantMessages":[{"phase":"commentary","text":"I will inspect."},{"phase":"final_answer","text":"Created the reading guide.\n\n[Open guide](/tmp/guide.md)"}]}}).to_string()),milestone:Some(serde_json::json!({"progress":{"summary":"Check the guide","complete":true}}).to_string()),decision:None,resolution:None,updates:"[]".into()}
+		decodex_database::DeliveryRecord{id:1,work_id:"work".into(),title:"Task".into(),slot:Some(1),updated_at_micros:1,status:"open".into(),running:false,resuming:false,needs_input:false,blocked:false,queued:false,uncertain:false,payload:Some(serde_json::json!({"terminal":{"turn":{"status":"completed"}},"threadReadback":{"assistantMessages":[{"phase":"commentary","text":"I will inspect."},{"phase":"final_answer","text":"Created the reading guide.\n\n[Open guide](/tmp/guide.md)"}]}}).to_string()),milestone:Some(serde_json::json!({"progress":{"summary":"Check the guide","complete":true}}).to_string()),decision:None,updates:"[]".into()}
 	}
 	#[test]
 	fn conversations_prioritize_decisions_and_show_the_latest_reply_without_a_plan() {

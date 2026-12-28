@@ -200,7 +200,7 @@ async fn native_project_reconciles_retained_conversation_and_survives_restart() 
 		let mut session = NativeSession::with_capabilities(&binary, home.path(), InitializeCapabilities::for_agent());
 		let mut agent = AgentCoordinator::new(store.clone(), session.client.clone(), config).unwrap();
 
-		agent.continue_worker("sage", "Resume after process restart").await.unwrap();
+		agent.send_fixture_input("sage", "Resume after process restart").await.unwrap();
 
 		project_work::finish(&mut session, &mut agent, thread).await;
 
@@ -227,7 +227,7 @@ async fn native_project_reconciles_retained_conversation_and_survives_restart() 
 
 		let latest = session.client.thread_latest_turn_id(thread).await.unwrap();
 
-		assert!(matches!(agent.continue_worker("sage", "Do not overwrite external membership").await, Err(AgentError::ProjectPending(_))));
+		assert!(matches!(agent.send_fixture_input("sage", "Do not overwrite external membership").await, Err(AgentError::ProjectPending(_))));
 
 		agent.enqueue_user_message("sage", "project-conflict", "Keep this request queued").await.unwrap();
 

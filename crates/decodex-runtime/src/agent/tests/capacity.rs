@@ -117,7 +117,7 @@ async fn worker_capacity_wait_does_not_wake_agent_and_cancel_publishes_failure()
 			})
 			.await
 			.unwrap();
-		agent.create_worker("agent", "worker", "work").await.unwrap();
+		agent.seed_task("agent", "worker", "work").await.unwrap();
 
 		while sent.try_recv().is_ok() {}
 
@@ -634,7 +634,7 @@ async fn reverted_worker_capacity_wait_does_not_publish_a_completion_or_wake_age
 		})
 		.await
 		.unwrap();
-	agent.create_worker("agent", "worker", "work").await.unwrap();
+	agent.seed_task("agent", "worker", "work").await.unwrap();
 
 	while sent.try_recv().is_ok() {}
 
@@ -831,7 +831,7 @@ async fn ordinary_continuation_binds_current_task_choice_instead_of_initial_defa
 
 	while sent.try_recv().is_ok() {}
 
-	agent.continue_worker("agent", "next user request").await.unwrap();
+	agent.send_fixture_input("agent", "next user request").await.unwrap();
 
 	let starts: Vec<_> =
 		iter::from_fn(|| sent.try_recv().ok()).filter(|v| v["method"] == "turn/start").collect();

@@ -342,7 +342,7 @@ const PADDING: f32 = CORNER_CENTER - CONTROL / 2.;
 const PRIMARY_INSET: f32 = CORNER_CENTER - PRIMARY / 2.;
 const ICON_INSET: f32 = (CONTROL - 10.) / 2.;
 // TextKit adds a glyph bearing and leading within the 19-point line box.
-const TEXT_INSET: f32 = ICON_INSET - 1.;
+pub(crate) const TEXT_INSET: f32 = ICON_INSET - 1.;
 const TEXT_TOP: f32 = 3.;
 const TEXT_BOTTOM: f32 = 2.;
 const LINE_HEIGHT: f32 = 19.;
@@ -354,7 +354,7 @@ fn motion_ms() -> f32 {
 	if crate::settings::reduced_motion() { 0. } else { TRANSITION }
 }
 
-fn button(label: impl Into<String>) -> View {
+pub(crate) fn button(label: impl Into<String>) -> View {
 	view()
 		.role(AccessibilityRole::Button)
 		.label(label.into())
@@ -940,6 +940,35 @@ fn draft_area(client: Client, answer: Option<Reply>) -> View {
 	)
 }
 
+// A question answers the current turn. Its controls should not change the
+// model, permissions or draft of the next message.
+fn question_panel(client: Client, answer: Answer) -> View {
+	view()
+		.child(view().pr(px(PADDING - PRIMARY_INSET)).child(answer.card()))
+		.child(when(
+			move || !voice::live(client),
+			move || {
+				view().child(separator()).child(
+					view()
+						.flex_row()
+						.items_end()
+						.child(
+							view()
+								.min_w_0()
+								.flex_1()
+								.pb(px((PRIMARY - EDITOR_MIN) / 2.))
+								.child(draft_area(client, Some(Reply::Native(answer)))),
+						)
+						.child(when(
+							move || !voice::active(client),
+							move || primary(client, signal(PRIMARY), Some(answer)),
+						)),
+				)
+			},
+		))
+		.child(when(move || voice::active(client), move || voice::controls(client)))
+}
+
 pub(crate) fn close_task_reply(client: Client) -> View {
 	let close = if !client.draft.with_untracked(String::is_empty)
 		|| client.composer.has_attachments_or_references()
@@ -1214,24 +1243,24 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 										return crate::work::reply::panel(client, task);
 									}
 									nsh_core::prelude::untracked(|| {
-										let answer = target.map(|q| Answer::new(client, q));
+										if let Some(question) = target {
+											return question_panel(
+												client,
+												Answer::new(client, question),
+											);
+										}
 										view()
-											.when_some(answer, |v, a| v.child(a.card()))
-											.when(answer.is_none(), |v| {
-												v.child(crate::work::reply::prompt(client))
-											})
+											.child(crate::work::reply::prompt(client))
 											.child(when(
 												move || !voice::live(client),
-												move || {
-													draft_area(client, answer.map(Reply::Native))
-												},
+												move || draft_area(client, None),
 											))
 											.child(
 												when(
 													move || voice::active(client),
 													move || voice::controls(client),
 												)
-												.otherwise(move || toolbar(client, answer)),
+												.otherwise(move || toolbar(client)),
 											)
 									})
 								})
@@ -1259,7 +1288,7 @@ fn toolbar_fit(width: f32, label_width: f32) -> ToolbarFit {
 	}
 }
 
-fn toolbar(client: Client, answer: Option<Answer>) -> impl IntoElement {
+fn toolbar(client: Client) -> impl IntoElement {
 	let width = signal(880.);
 	let label_width = computed(move || options::model_width(client));
 	let fit = computed(move || toolbar_fit(width.get(), label_width.get()));
@@ -1296,7 +1325,7 @@ fn toolbar(client: Client, answer: Option<Answer>) -> impl IntoElement {
 			.flex_none()
 			.items_center()
 			.justify_center()
-			.child(primary(client, diameter, answer))
+			.child(primary(client, diameter, None))
 	};
 	view()
 		.on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0))
@@ -1316,14 +1345,9 @@ fn toolbar(client: Client, answer: Option<Answer>) -> impl IntoElement {
 								.justify_center()
 								.child(model())
 								.child(options::permission_button(client))
-								.when(answer.is_none(), |v| v.child(dictate())),
+								.child(dictate()),
 						)
-						.child(
-							row()
-								.justify_between()
-								.when(answer.is_none(), |v| v.child(attach()))
-								.child(send()),
-						)
+						.child(row().justify_between().child(attach()).child(send()))
 				},
 			)
 			.otherwise(move || {
@@ -1338,7 +1362,7 @@ fn toolbar(client: Client, answer: Option<Answer>) -> impl IntoElement {
 							.flex_row()
 							.items_center()
 							.gap(px(GAP))
-							.when(answer.is_none(), |v| v.child(attach()))
+							.child(attach())
 							.child(model())
 							.child(options::permission_button(client)),
 					)
@@ -1353,7 +1377,7 @@ fn toolbar(client: Client, answer: Option<Answer>) -> impl IntoElement {
 									.flex_row()
 									.items_center()
 									.gap(move || px(if compact.get() { GAP } else { 2. * GAP }))
-									.when(answer.is_none(), |v| v.child(dictate()))
+									.child(dictate())
 									.child(send()),
 							),
 					)
@@ -1438,6 +1462,11 @@ fn primary(client: Client, diameter: Signal<f32>, answer: Option<Answer>) -> imp
 		.size(move || px(diameter.get()))
 		.rounded_full()
 		.bg(|| rgb(palette().primary_fill))
+		.when_some(answer, |button, answer| {
+			button.opacity(move || {
+				if answer.text.with(|value| value.trim().is_empty()) { 0.45_f32 } else { 1. }
+			})
+		})
 		.hover(|s| s.opacity(1.).bg(|| rgb(palette().primary_hover())))
 		.focus_visible(|s| s.bg(|| rgb(palette().primary_hover())))
 		.active(|s| s.opacity(0.90).bg(|| rgb(palette().primary_fill)))

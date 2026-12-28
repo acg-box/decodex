@@ -1,9 +1,14 @@
 //! Public activity projection from native item events. Raw arguments and output stay private.
-#[path = "review_activity.rs"] mod review;
 use serde_json::Value;
 
 use crate::agent::image_generation;
 use decodex_protocol::{AgentActivityAction, AgentActivityDto};
+
+pub(crate) fn stored_activity(mut value: Value) -> Option<AgentActivityDto> {
+	// Older receipts included a review phase inferred from command text or file paths.
+	value.as_object_mut()?.remove("review");
+	serde_json::from_value(value).ok()
+}
 
 pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDto> {
 	let item = &params["item"];
@@ -86,7 +91,6 @@ pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDt
 			.flatten()
 			.filter(|text| !decodex_core::contains_credential_material(text))
 			.map(|text| text.lines().count() as u64),
-		review: review::observe(item, completed && !declined),
 		turn_id: params["turnId"].as_str()?.into(),
 		item_id: item["id"].as_str()?.into(),
 		kind: kind.into(),
@@ -390,6 +394,26 @@ mod tests {
 				assert!(!receipt.contains("private") && !receipt.contains("sk-"));
 			}
 		}
+	}
+
+	#[test]
+	fn plugin_reads_keep_native_activity_without_inferring_review_progress() {
+		let path = "/private/plugins/cache/egm/egm/1.0/agents/accessibility.md";
+		let row = serde_json::json!({"turnId":"turn","item":{
+			"type":"commandExecution","id":"item","exitCode":0,"pluginId":"egm@egm",
+			"command":format!("cat {path}"),
+			"commandActions":[{"type":"read","name":"accessibility.md","path":path}]
+		}});
+		let activity = activity::project(&row, true).unwrap();
+		let mut receipt = serde_json::to_value(&activity).unwrap();
+
+		assert_eq!(activity.label, "Read accessibility.md");
+		assert_eq!(activity.plugin_id.as_deref(), Some("egm@egm"));
+		assert!(receipt.get("review").is_none());
+		receipt["review"] = serde_json::json!({"kind":"reviewer","role":"accessibility"});
+		assert_eq!(activity::stored_activity(receipt.clone()), Some(activity));
+		receipt["unexpected"] = true.into();
+		assert!(activity::stored_activity(receipt).is_none());
 	}
 
 	#[test]

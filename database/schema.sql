@@ -246,13 +246,6 @@ CREATE TABLE agent_delegations (
     instruction_event_id INTEGER NOT NULL REFERENCES agent_inbox_events(id)
 ) STRICT;
 
-CREATE TABLE "agent_dependencies" (
-	work_item_id TEXT NOT NULL REFERENCES "agent_work_items"(id),
-	depends_on_id TEXT NOT NULL REFERENCES "agent_work_items"(id),
-	PRIMARY KEY (work_item_id, depends_on_id),
-	CHECK (work_item_id <> depends_on_id)
-) STRICT;
-
 CREATE TABLE "agent_guardian_approvals" (
     id INTEGER PRIMARY KEY,
     review_row_id INTEGER NOT NULL REFERENCES "agent_guardian_reviews"(id) ON DELETE CASCADE,
@@ -1251,23 +1244,6 @@ BEGIN
     );
 END;
 
-CREATE TRIGGER agent_dependency_acyclic BEFORE INSERT ON agent_dependencies
-BEGIN
-	SELECT RAISE(ABORT, 'dependency cycle') WHERE EXISTS (
-		WITH RECURSIVE ancestors(id) AS (
-			SELECT NEW.depends_on_id
-			UNION
-			SELECT depends_on_id FROM agent_dependencies JOIN ancestors ON work_item_id = ancestors.id
-		)
-		SELECT 1 FROM ancestors WHERE id = NEW.work_item_id
-	);
-END;
-
-CREATE TRIGGER agent_dependency_immutable BEFORE UPDATE ON agent_dependencies
-BEGIN
-	SELECT RAISE(ABORT, 'dependency is immutable');
-END;
-
 CREATE TRIGGER agent_inbox_disposition_once BEFORE UPDATE ON agent_inbox_events
 WHEN OLD.disposition IS NOT NULL
 BEGIN
@@ -1364,10 +1340,6 @@ INSERT INTO "guardian_settings" VALUES(1,'user',0,1);
 INSERT INTO "role_profiles" VALUES('task',2,'gpt-5.4','high','default','Follow the user request for this task.',2);
 
 -- Current Work coordination records
--- An explicit save keeps a reference without assigning the next chat turn.
-CREATE INDEX work_saved_reply ON work_commands(CAST(json_extract(command_json,'$.response.id') AS TEXT))
- WHERE json_extract(command_json,'$.operation')='keep_response';
-
 CREATE TABLE work_overview_grants (
  work_id TEXT NOT NULL,
  requirements_id TEXT NOT NULL,

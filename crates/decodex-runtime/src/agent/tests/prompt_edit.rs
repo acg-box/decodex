@@ -295,6 +295,7 @@ async fn review_saved_source(parent: Option<&str>, create_side_chat: bool) {
 		requests.iter().filter(|r| r["method"] == "thread/fork").count(),
 		usize::from(create_side_chat)
 	);
+	assert!(requests.iter().all(|r| r["params"].get("developerInstructions").is_none()));
 	assert!(requests.iter().all(|r| {
 		[
 			"thread/read",

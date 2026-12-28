@@ -196,7 +196,7 @@ async fn research_result_read_by_inbox_recipient_acknowledges_child_notification
 	agent.research_directory = Some(root.clone());
 
 	agent.start_agent("agent", "Coordinate research").await.unwrap();
-	agent.create_goal("agent", "child", "Review this part").await.unwrap();
+	agent.seed_goal("agent", "child", "Review this part").await.unwrap();
 	agent.store.bind_agent_thread("child".into(), "child-native".into()).await.unwrap();
 	agent.observe_research_call(&serde_json::json!({"threadId":"child-native","item":{"type":"mcpToolCall","server":"decodex_research","tool":"pro_research","arguments":{"id":"child-result"}}})).await.unwrap();
 

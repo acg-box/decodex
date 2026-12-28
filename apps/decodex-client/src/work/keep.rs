@@ -1,23 +1,18 @@
-//! Save a response, save a goal, or explicitly queue a new assignment.
+//! Save a goal or explicitly queue a new assignment.
 pub(super) mod methods;
 
-use super::{action, actions, body, heading, note, primary, response, search};
+use super::{action, actions, body, heading, note, primary, response};
 use crate::{
-	Client, Section,
+	Client,
 	client::ActionResult,
-	timeline::Outline,
 	workspace::{self, Dialog},
 };
 use decodex_protocol::{
-	AgentActionDto, AgentSnapshotDto, AgentTimelineContent as Entry, AgentTimelinePage,
-	ClientProfile, EntityId,
-	work::{
-		KeptResponse, RetainedMethod, Work, WorkCommand, WorkRequirements, WorkScope, WorkState,
-	},
+	AgentActionDto, AgentSnapshotDto, ClientProfile, EntityId,
+	work::{RetainedMethod, Work, WorkCommand, WorkRequirements, WorkScope, WorkState},
 };
 use nsh_core::prelude::{
-	Accessible, Element, IntoElement, ParentElement, Signal, Styled, View, dynamic, px, signal,
-	view,
+	Accessible, IntoElement, ParentElement, Signal, Styled, View, dynamic, px, signal, view,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -27,7 +22,6 @@ pub(crate) struct Draft {
 	runtime: Option<EntityId>,
 	scope: WorkScope,
 	owner: Option<String>,
-	reply: Option<KeptResponse>,
 	method: Option<RetainedMethod>,
 	preference: Option<String>,
 }
@@ -101,7 +95,6 @@ pub(crate) fn create(client: Client) {
 		runtime: snapshot.runtime_source.clone(),
 		owner: preferred(&snapshot, &scope, &choices),
 		scope,
-		reply: None,
 		method: None,
 		preference: None,
 	}));
@@ -130,7 +123,6 @@ fn reuse(client: Client, owner: &str, project: Option<&str>) -> Option<Draft> {
 		runtime: snapshot.runtime_source.clone(),
 		scope,
 		owner: Some(owner.into()),
-		reply: None,
 		method: None,
 		preference: None,
 	})
@@ -155,7 +147,7 @@ pub(super) fn from_preference(
 	}
 }
 
-fn title(value: &str) -> String {
+pub(super) fn title(value: &str) -> String {
 	let first = value
 		.trim()
 		.lines()
@@ -172,187 +164,6 @@ fn title(value: &str) -> String {
 		return heading.trim().into();
 	}
 	format!("{}…", excerpt.trim_end())
-}
-
-// Page boundaries can split a reply from its terminal event. The same turn
-// identifier in another Assistant context must not qualify the current reply.
-fn answer<'a>(
-	pages: &'a [AgentTimelinePage],
-	thread: &'a str,
-	turn: &str,
-	item: &str,
-) -> Option<&'a str> {
-	if item.is_empty() {
-		return None;
-	}
-
-	let terminal = pages
-		.iter()
-		.rev()
-		.filter(|page| page.thread_id == thread && page.turn_source(turn) == Some(thread))
-		.find_map(|page| page.terminal_turns.get(turn));
-	let completed = terminal.map_or_else(
-		|| {
-			crate::timeline::own_entries(pages, thread).rev().any(|entry| {
-				matches!(entry,Entry::TurnBoundary {turn_id, completed:true,status,..}
-				if turn == turn_id && status.as_deref().is_none_or(|s| s == "completed"))
-			})
-		},
-		|state| state.status == "completed",
-	);
-
-	if !completed {
-		return None;
-	}
-
-	crate::timeline::own_entries(pages, thread).rev().find_map(|entry| match entry {
-		Entry::Item { turn_id, item_id, kind, phase, text, .. }
-			if turn == turn_id
-				&& item == item_id
-				&& kind == "agentMessage"
-				&& phase.as_deref() != Some("commentary")
-				&& !text.trim().is_empty() =>
-			Some(text.as_str()),
-		_ => None,
-	})
-}
-
-// Keep Work linked to an eligible Agent and its exact native thread. A plain
-// conversation can still quote a finished reply into the user's local draft.
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum FollowUp {
-	Save,
-	Quote,
-}
-impl FollowUp {
-	pub(crate) fn label(self) -> &'static str {
-		match self {
-			Self::Save => "Save as task…",
-			Self::Quote => "Quote this reply in draft",
-		}
-	}
-
-	pub(crate) fn open(self, client: Client) {
-		let Some((thread, turn, id)) = focused_reply(client) else { return };
-
-		if follow_up(client) != Some(self) {
-			return;
-		}
-
-		match self {
-			Self::Save => selected(client, &thread, &turn, &id, ""),
-			Self::Quote => {
-				if let Some(text) = client
-					.timeline
-					.with_untracked(|pages| answer(pages, &thread, &turn, &id).map(str::to_owned))
-				{
-					client.quote_reply(&text);
-				} else {
-					client.chat_error("Reopen the completed reply to quote it.".into());
-				}
-			},
-		}
-	}
-}
-
-fn focused_reply(client: Client) -> Option<(String, String, String)> {
-	if client.section.get() != Section::Chat
-		|| !client.connected.get()
-		|| client.browser.is_browsing()
-		|| client.browser.reading()
-	{
-		return None;
-	}
-
-	let id = client.selected.get()?;
-	let reply = nsh_core::prelude::use_context::<Outline>()?.reply()?;
-
-	client.snapshot.with(|data| {
-		let s = data.as_ref()?;
-		let item = s.work_items.iter().find(|item| item.id == id)?;
-
-		(!s.archived_work_ids.contains(&id) && item.codex_thread_id.as_ref() == Some(&reply.0))
-			.then_some(reply)
-	})
-}
-
-pub(crate) fn owns_thread(client: Client, thread: &str) -> bool {
-	let Some(id) = client.selected.get() else { return false };
-	client.snapshot.with(|data| {
-		data.as_ref().is_some_and(|s| {
-			!s.archived_work_ids.contains(&id)
-				&& s.agents
-					.iter()
-					.any(|a| a.id == id && a.native_thread_id.as_deref() == Some(thread))
-		})
-	})
-}
-
-pub(crate) fn follow_up(client: Client) -> Option<FollowUp> {
-	let (thread, _, _) = focused_reply(client)?;
-
-	if owns_thread(client, &thread) {
-		Some(FollowUp::Save)
-	} else if !crate::composer::blocked(client) && !crate::composer::voice::active(client) {
-		Some(FollowUp::Quote)
-	} else {
-		None
-	}
-}
-
-fn capture(client: Client, thread: &str, turn: &str, item: &str, passage: &str) -> Option<Draft> {
-	if client.section.get_untracked() != Section::Chat || !client.connected.get_untracked() {
-		return None;
-	}
-	let owner = client.selected.get_untracked()?;
-	let snapshot = client.snapshot.get_untracked()?;
-	let agent = snapshot.agents.iter().find(|a| a.id == owner)?;
-
-	if agent.native_thread_id.as_deref() != Some(thread)
-		|| snapshot.archived_work_ids.contains(&owner)
-	{
-		return None;
-	}
-	let project = snapshot
-		.projects
-		.iter()
-		.find(|p| p.agent_ids.contains(&owner) || p.lead_agent_id.as_ref() == Some(&owner));
-	client.timeline.with_untracked(|pages| {
-		let text = answer(pages, thread, turn, item)?;
-		let id = crate::request_id();
-		Some(Draft {
-			id: id.clone(),
-			profile: client.profile.get_untracked(),
-			scope: project.map_or_else(
-				|| WorkScope::Owner(owner.clone()),
-				|p| WorkScope::Project(p.id.clone()),
-			),
-			owner: Some(owner),
-			runtime: snapshot.runtime_source.clone(),
-			method: None,
-			preference: None,
-			reply: Some(KeptResponse {
-				id,
-				project_id: project.map(|p| p.id.clone()),
-				title: title(if passage.trim().is_empty() { text } else { passage }),
-				criteria: String::new(),
-				thread_id: thread.to_owned(),
-				turn_id: turn.into(),
-				item_id: item.into(),
-				excerpt: KeptResponse::excerpt(text),
-			}),
-		})
-	})
-}
-
-pub(crate) fn selected(client: Client, thread: &str, turn: &str, item: &str, passage: &str) {
-	if let Some(source) = capture(client, thread, turn, item, passage) {
-		client.work_draft.set(Some(source));
-	} else {
-		client.chat_error(
-			"Open the completed response in its original conversation and try again.".into(),
-		);
-	}
 }
 
 fn owner_menu(choices: &[(String, String)], choice: Signal<Option<String>>) -> impl IntoElement {
@@ -462,7 +273,7 @@ pub(crate) fn dialog(client: Client) -> impl IntoElement {
 		let source = client.work_draft.get()?;
 		let close = move || client.work_draft.set(None);
 		let snapshot = client.snapshot.get_untracked()?;
-		let name = if source.reply.is_some() { "Save as task" } else { "New task" };
+		let name = "New task";
 		let subtitle = source
 			.scope
 			.project_id()
@@ -475,7 +286,7 @@ pub(crate) fn dialog(client: Client) -> impl IntoElement {
 		let setup = choices.is_empty()
 			&& source.scope == WorkScope::All
 			&& snapshot.assistant.agent_id.is_none();
-		if source.reply.is_none() && choices.is_empty() && !setup {
+		if choices.is_empty() && !setup {
 			let content = view()
 				.size_full()
 				.p(px(18.))
@@ -497,22 +308,20 @@ pub(crate) fn dialog(client: Client) -> impl IntoElement {
 		let owner = signal(source.owner.clone());
 		let project = signal(source.scope.project_id().map(str::to_owned));
 		let (title, criteria) = source.fields();
-		let from_reply = source.reply.is_some();
 		let method = signal(source.method.clone());
 		let feedback = signal(None);
 		let disabled = move || {
 			!client.connected.get()
 				|| client.busy.get()
 				|| owner.with(Option::is_none)
-				|| !valid(title, if from_reply { 120 } else { 16_384 })
+				|| !valid(title, 16_384)
 				|| criteria.with(|s| {
-					s.trim().len() > 16_384
-						|| ((from_reply || method.with(Option::is_some)) && s.trim().is_empty())
+					s.trim().len() > 16_384 || (method.with(Option::is_some) && s.trim().is_empty())
 				})
 		};
 		// Keep the project and owner visible when a long example or the keyboard
 		// scrolls the fields. The save controls stay outside this scroll area too.
-		let context = if source.reply.is_some() || setup {
+		let context = if setup {
 			note(subtitle).into_element()
 		} else if source.scope == WorkScope::All && !snapshot.projects.is_empty() {
 			assignment(client, snapshot, project, owner).into_element()
@@ -524,9 +333,7 @@ pub(crate) fn dialog(client: Client) -> impl IntoElement {
 				.into_element()
 		};
 		let mut fields = view().gap(px(6.));
-		if let Some(reply) = &source.reply {
-			fields = fields.child(body(&reply.excerpt).number_of_lines(3).selectable(true));
-		} else if setup {
+		if setup {
 			fields = fields.child(set_up_owner(client, owner, feedback));
 		} else if source.preference.is_none() {
 			fields = fields.child(methods::picker(client, project, owner, method, criteria));
@@ -556,21 +363,17 @@ pub(crate) fn dialog(client: Client) -> impl IntoElement {
 			}
 		};
 		let controls = actions().child(action("Cancel", close));
-		let controls = if from_reply {
-			controls.child(primary("Save task", save(false)).disabled(disabled))
-		} else {
-			controls
-				.child(action("Save task", save(false)).disabled(disabled))
-				.child(primary("Save and start", save(true)).disabled(disabled))
-		};
+		let controls = controls
+			.child(action("Save task", save(false)).disabled(disabled))
+			.child(primary("Save and start", save(true)).disabled(disabled));
 		let content = view()
 			.size_full()
 			.p(px(18.))
 			.gap(px(8.))
 			.child(heading(name))
 			.child(context)
-			.child(request_fields(fields, from_reply, title, criteria, method))
-			.child(save_hint(client, from_reply, title, criteria, feedback))
+			.child(request_fields(fields, title, criteria, method))
+			.child(save_hint(client, title, criteria, feedback))
 			.child(controls);
 
 		Some(workspace::dialog(name, Dialog::Form, close, content))
@@ -579,18 +382,12 @@ pub(crate) fn dialog(client: Client) -> impl IntoElement {
 
 fn request_fields(
 	fields: View,
-	from_reply: bool,
 	title: Signal<String>,
 	criteria: Signal<String>,
 	method: Signal<Option<RetainedMethod>>,
 ) -> impl IntoElement {
-	let (label, goal) = if from_reply {
-		("Title", search("Title", title))
-	} else {
-		("Goal", response("Goal", title))
-	};
 	let caption = move || {
-		if from_reply || method.with(Option::is_some) {
+		if method.with(Option::is_some) {
 			"Completion criteria"
 		} else {
 			"Completion criteria (optional)"
@@ -598,40 +395,23 @@ fn request_fields(
 	};
 	crate::motion::scroll().flex_1().min_h(px(0.)).child(
 		fields
-			.child(heading(label))
-			.child(goal.auto_focus(true))
+			.child(heading("Goal"))
+			.child(response("Goal", title).auto_focus(true))
 			.child(dynamic(move || heading(caption())))
-			.child(
-				response(
-					if from_reply {
-						"What will you check?"
-					} else {
-						"Leave blank to check against your request."
-					},
-					criteria,
-				)
-				.label(caption),
-			),
+			.child(response("Leave blank to check against your request.", criteria).label(caption)),
 	)
 }
 
 fn save_hint(
 	client: Client,
-	from_reply: bool,
 	title: Signal<String>,
 	criteria: Signal<String>,
 	feedback: Signal<Option<&'static str>>,
 ) -> impl IntoElement {
-	let help = if from_reply {
-		"Saves an excerpt and a link to the original response. This does not assign a task or start a new turn."
-	} else {
-		"Save and start sends the goal to the owner and uses account quota."
-	};
+	let help = "Save and start sends the goal to the owner and uses account quota.";
 	dynamic(move || {
 		if !client.connected.get() {
 			note("Reconnect before saving the task.")
-		} else if from_reply && title.with(|s| s.trim().len() > 120) {
-			note("Shorten the title to 120 bytes or less.")
 		} else if title.with(|s| s.trim().len() > 16_384) {
 			note("Shorten the goal to 16 KiB or less.")
 		} else if criteria.with(|s| s.trim().len() > 16_384) {
@@ -647,15 +427,14 @@ fn valid(field: Signal<String>, limit: usize) -> bool {
 }
 
 impl Draft {
-	// Edit a copy so cancelling leaves the reply, example and saved preference intact.
+	// Edit a copy so cancelling leaves the example and saved preference intact.
 	fn fields(&self) -> (Signal<String>, Signal<String>) {
-		let title = self.reply.as_ref().map(|r| r.title.clone()).unwrap_or_default();
 		let criteria = self
 			.preference
 			.clone()
 			.or_else(|| self.method.as_ref().map(|m| m.criterion.clone()))
 			.unwrap_or_default();
-		(signal(title), signal(criteria))
+		(signal(String::new()), signal(criteria))
 	}
 
 	fn save(
@@ -668,7 +447,6 @@ impl Draft {
 		start: bool,
 	) {
 		let Ok(agent_id) = EntityId::new(&agent) else { return };
-		let from_reply = self.reply.is_some();
 		let from_method = self.method.is_some();
 		if self.method.as_ref().is_some_and(|m| {
 			m.owner_agent_id != agent || m.project_id.as_deref() != self.scope.project_id()
@@ -676,12 +454,7 @@ impl Draft {
 			feedback.set(Some("Choose a method for this owner and project."));
 			return;
 		}
-		let original = || {
-			client.section.get_untracked() == Section::Chat
-				&& client.selected.get_untracked().as_ref() == Some(&agent)
-		};
-		if (from_reply && (!original() || self.owner.as_ref() != Some(&agent)))
-			|| (self.preference.is_some() && self.owner.as_ref() != Some(&agent))
+		if (self.preference.is_some() && self.owner.as_ref() != Some(&agent))
 			|| self.profile != client.profile.get_untracked()
 			|| !client.snapshot.with_untracked(|s| {
 				s.as_ref().is_some_and(|s| {
@@ -693,17 +466,13 @@ impl Draft {
 			return;
 		}
 		let goal = goal.trim().to_owned();
-		let criteria = if criteria.trim().is_empty() && !from_reply && !from_method {
+		let criteria = if criteria.trim().is_empty() && !from_method {
 			goal.clone()
 		} else {
 			criteria.trim().to_owned()
 		};
 		let work = self.id;
-		let command = if let Some(mut response) = self.reply {
-			response.title = goal;
-			response.criteria = criteria;
-			WorkCommand::KeepResponse { response }
-		} else {
+		let command = {
 			let work = Work {
 				id: work.clone(),
 				project_id: self.scope.project_id().map(str::to_owned),
@@ -735,12 +504,8 @@ impl Draft {
 					client.work_draft.set(None);
 					if start {
 						client.open(agent);
-					} else if !from_reply {
+					} else {
 						super::overview::created(client, work);
-					} else if client.section.get_untracked() == Section::Chat
-						&& client.selected.get_untracked().as_ref() == Some(&agent)
-					{
-						super::open_work(client, work);
 					}
 				},
 				ActionResult::Rejected => {
@@ -762,8 +527,7 @@ impl Draft {
 
 #[cfg(test)]
 mod tests {
-	use super::{AgentTimelinePage, WorkScope, answer, eligible, preferred, title};
-	use serde_json::{Value, json};
+	use super::{WorkScope, eligible, preferred, title};
 
 	#[test]
 	fn opening_a_manual_task_keeps_the_chat_draft_and_waits_for_an_explicit_action() {
@@ -843,52 +607,6 @@ mod tests {
 		snapshot.archived_work_ids.insert("analyst".into());
 
 		assert!(!super::available(&snapshot, &project));
-	}
-
-	fn page(thread: &str, entries: Value) -> AgentTimelinePage {
-		serde_json::from_value(json!({"thread_id":thread,"weather":{},"entries":entries})).unwrap()
-	}
-
-	fn message(id: &str, phase: &str) -> Value {
-		json!({"type":"item","kind":"agentMessage","item_id":id,"turn_id":"same","phase":phase,
-               "text":id,"attachments":[],"truncated":false})
-	}
-
-	#[test]
-	fn only_a_completed_public_answer_in_the_selected_context_can_be_saved() {
-		let mut pages = vec![
-			page(
-				"parent",
-				json!([
-					{"position":1,"content":message("answer","final_answer")},
-					{"position":2,"content":message("progress","commentary")},
-					{"position":3,"content":message("foreign","final_answer")}
-				]),
-			),
-			page(
-				"parent",
-				json!([{"position":4,"content":{"type":"turn_boundary","turn_id":"same","completed":true,"status":"completed"}}]),
-			),
-		];
-		pages[0].source_threads.insert(3, "elsewhere".into());
-
-		assert_eq!(answer(&pages, "parent", "same", "answer"), Some("answer"));
-		assert_eq!(answer(&pages, "parent", "same", "foreign"), None);
-		assert_eq!(answer(&pages, "parent", "same", "progress"), None);
-		assert_eq!(answer(&pages, "elsewhere", "same", "answer"), None);
-		assert_eq!(answer(&pages, "parent", "same", "missing"), None);
-		assert_eq!(answer(&pages, "parent", "other", "answer"), None);
-		pages[1].source_threads.insert(4, "elsewhere".into());
-
-		assert_eq!(answer(&pages, "parent", "same", "answer"), None);
-		pages[1] = serde_json::from_value(json!({"thread_id":"parent","weather":{},"entries":[],
-            "terminal_turns":{"same":{"status":"interrupted"}}}))
-		.unwrap();
-
-		assert_eq!(answer(&pages, "parent", "same", "answer"), None);
-		pages[1].terminal_turns.get_mut("same").unwrap().status = "completed".into();
-
-		assert_eq!(answer(&pages, "parent", "same", "answer"), Some("answer"));
 	}
 
 	#[test]

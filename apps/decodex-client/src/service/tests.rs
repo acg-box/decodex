@@ -96,7 +96,6 @@ fn snapshot() -> AgentSnapshotDto {
 			created_at_micros: 1,
 			updated_at_micros: 1,
 		}],
-		dependencies: Vec::new(),
 		pending_events: Vec::new(),
 	}
 }

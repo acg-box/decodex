@@ -1,6 +1,6 @@
 //! Keep the sidebar and command search on the same conversation identities.
 use std::{
-	collections::{HashMap, HashSet},
+	collections::HashMap,
 	time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -165,18 +165,6 @@ pub(super) fn conversations(s: &AgentSnapshotDto) -> Vec<Chat> {
 	let agents: HashMap<_, _> = s.agents.iter().map(|a| (a.id.as_str(), a.name.as_str())).collect();
 	let projects: HashMap<_, _> =
 		s.projects.iter().flat_map(|p| p.agent_ids.iter().map(|a| (a, &p.id))).collect();
-	let pending: HashSet<_> = s
-		.work_items
-		.iter()
-		.filter(|w| w.status != Status::Resolved || w.dispatch_state != Dispatch::Idle)
-		.map(|w| &w.id)
-		.collect();
-	let blocked: HashSet<_> = s
-		.dependencies
-		.iter()
-		.filter(|e| pending.contains(&e.depends_on_id))
-		.map(|e| &e.work_item_id)
-		.collect();
 	s.work_items
 		.iter()
 		.filter_map(|w| {
@@ -194,20 +182,6 @@ pub(super) fn conversations(s: &AgentSnapshotDto) -> Vec<Chat> {
 			let slot = w.codex_thread_id.as_deref().and_then(|id| duplicates.get(id)).copied();
 			let mut row = Chat::saved(s, w, name).with_slot(slot);
 			row.project = projects.get(&w.id).copied().cloned();
-			if row.idle
-				&& !matches!(
-					row.status,
-					"Permission needed"
-						| "Answer needed"
-						| "Answer requested"
-						| "Request pending"
-						| "Needs you"
-						| "Resolved"
-				)
-				&& blocked.contains(&w.id)
-			{
-				row.status = "Blocked";
-			}
 			Some(row)
 		})
 		.collect()
@@ -307,7 +281,6 @@ pub(super) mod tests {
 				agent_ids: vec!["venue".into()],
 			}],
 			work_items: ["personal", "side", "venue", "past", "note"].map(item).into(),
-			dependencies: Vec::new(),
 			pending_events: Vec::new(),
 		};
 		snapshot.assistant.agent_id = Some("personal".into());

@@ -7,12 +7,12 @@ use crate::{Client, composer::Draft};
 use decodex_protocol::{
 	AgentSnapshotDto, ConversationWorkingDirectory, DesktopComposerDraft as Content,
 	DesktopMessage, DesktopMessageState as State, DesktopNewChatDraft,
-	DesktopProfileDraft as Profile, DesktopPromptEditDraft as Edit, EntityId,
-	IdempotencyKey as Key, WireText,
+	DesktopProfileDraft as Profile, DesktopPromptEditDraft as Edit, DesktopSavedReply as Reply,
+	EntityId, IdempotencyKey as Key, WireText,
 };
 use nsh_core::{
 	element::desktop,
-	prelude::{Signal, Stored, computed, effect, signal, spawn, stored},
+	prelude::{Owner, Signal, Stored, computed, effect, signal, spawn, stored},
 };
 use std::{collections::BTreeMap, rc::Rc};
 
@@ -147,11 +147,25 @@ fn restore_chats(mut profile: Profile, snapshot: &AgentSnapshotDto) -> Vec<Chat>
 	chats
 }
 
+fn update_reply(replies: &mut Vec<Reply>, reply: Reply, save: bool) {
+	replies.retain(|prior| {
+		prior.account_id != reply.account_id
+			|| prior.project_id != reply.project_id
+			|| prior.source != reply.source
+	});
+	if save {
+		replies.push(reply);
+	}
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Book {
+	owner: Owner,
 	writer: Stored<Option<Writer>>,
 	loaded: Stored<Option<Profile>>,
 	ready: Signal<bool>,
+	pub saved_replies: Signal<Vec<Reply>>,
+	saving_reply: Signal<Option<Reply>>,
 	pub questions: Stored<Vec<decodex_protocol::DesktopQuestionDraft>>,
 	pub submitted: Signal<std::collections::HashSet<(String, String, String)>>,
 	pub edits: Signal<BTreeMap<String, Rc<Edit>>>,
@@ -164,9 +178,12 @@ impl Book {
 
 	pub(crate) fn new() -> Self {
 		Self {
+			owner: Owner::current(),
 			writer: stored(None),
 			loaded: stored(None),
 			ready: signal(false),
+			saved_replies: signal(Vec::new()),
+			saving_reply: signal(None),
 			questions: stored(vec![]),
 			submitted: signal(Default::default()),
 			edits: signal(BTreeMap::new()),
@@ -176,6 +193,8 @@ impl Book {
 
 	pub(crate) fn attach(self, client: Client, loaded: Loaded) {
 		self.ready.set(false);
+		self.saved_replies.set(Vec::new());
+		self.saving_reply.set(None);
 		self.writer.replace(None);
 		self.loaded.replace(None);
 		self.questions.replace(vec![]);
@@ -193,6 +212,7 @@ impl Book {
 
 	pub(crate) fn restore(self, client: Client, snapshot: &AgentSnapshotDto) {
 		let Some(mut profile) = self.loaded.replace(None) else { return };
+		self.saved_replies.set(std::mem::take(&mut profile.saved_replies));
 		self.edits.set(
 			std::mem::take(&mut profile.prompt_edits)
 				.into_iter()
@@ -219,6 +239,48 @@ impl Book {
 		client.refresh_parked();
 		self.ready.set(true);
 		client.check_restored_inputs();
+	}
+
+	pub(crate) fn set_reply(self, client: Client, reply: Reply, save: bool) {
+		let Some(writer) = self.writer().filter(|_| self.ready.get_untracked()) else {
+			client.chat_error(
+				"Local storage is unavailable. Reconnect to update saved replies.".into(),
+			);
+			return;
+		};
+		if self.saving_reply.with_untracked(Option::is_some) {
+			client.chat_confirmation()("Saved replies are still updating. Try again in a moment.");
+			return;
+		}
+		let profile = client.profile.get_untracked();
+		self.saving_reply.set(Some(reply.clone()));
+		let result = writer.write(store::Change::Reply { reply: Box::new(reply.clone()), save });
+		let confirm = client.chat_confirmation();
+		let report = client.chat_reporter();
+		// Closing the menu must not cancel the confirmation or publish to a new profile.
+		self.owner.run(|| {
+			drop(spawn(async move {
+				let outcome = result
+					.await
+					.unwrap_or(Err("Local storage stopped. Reconnect and check saved replies."));
+				if client.profile.get_untracked() != profile
+					|| self.saving_reply.with_untracked(|current| current.as_ref() != Some(&reply))
+				{
+					return;
+				}
+				self.saving_reply.set(None);
+				if let Err(message) = outcome {
+					report(message.into());
+					return;
+				}
+				self.saved_replies.update(|items| update_reply(items, reply, save));
+				confirm(if save {
+					"Reply saved in this chat’s Overview."
+				} else {
+					"Removed from saved replies."
+				});
+			}))
+		});
 	}
 
 	pub(crate) fn stage(
@@ -415,6 +477,13 @@ impl Book {
 	}
 
 	pub(crate) fn forget(self, client: Client, work: String, thread: Option<String>) {
+		self.saved_replies.update(|items| items.retain(|r| r.source.work_id.as_str() != work));
+		if self
+			.saving_reply
+			.with_untracked(|r| r.as_ref().is_some_and(|r| r.source.work_id.as_str() == work))
+		{
+			self.saving_reply.set(None);
+		}
 		self.edits.update(|edits| edits.retain(|_, e| e.work_id.as_str() != work));
 		self.questions.with(|items| items.retain(|item| item.work_id.as_str() != work));
 		self.submitted.update(|ids| ids.retain(|(owner, _, _)| owner != &work));

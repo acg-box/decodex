@@ -805,15 +805,23 @@ pub(super) fn native_item(client: Client, request: Option<ItemContextRequest>) -
 	original_item(client, request, None)
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum ItemView {
+	Source,
+	SavedReply,
+	CompleteReply,
+}
+
 fn item_text(
 	item: AgentTimelineContent,
 	request: &ItemContextRequest,
-	reply_only: bool,
+	mode: ItemView,
 ) -> Option<(String, bool)> {
 	let AgentTimelineContent::Item {
 		item_id,
 		turn_id,
 		kind,
+		phase,
 		text,
 		activity,
 		attachments,
@@ -826,9 +834,14 @@ fn item_text(
 	if item_id != request.item_id.as_str() || turn_id != request.turn_id.as_str() {
 		return None;
 	}
-	if reply_only
-		&& (kind != "agentMessage" || activity.is_some() || truncated || !attachments.is_empty())
+	if !matches!(mode, ItemView::Source)
+		&& (kind != "agentMessage"
+			|| phase.as_deref().is_some_and(|phase| phase != "final_answer")
+			|| activity.is_some())
 	{
+		return None;
+	}
+	if matches!(mode, ItemView::CompleteReply) && (truncated || !attachments.is_empty()) {
 		return None;
 	}
 	let value = if text.is_empty() {
@@ -839,29 +852,32 @@ fn item_text(
 	(!value.trim().is_empty()).then_some((value, truncated))
 }
 
+pub(super) async fn read_item(
+	profile: decodex_protocol::ClientProfile,
+	request: ItemContextRequest,
+	mode: ItemView,
+) -> Result<(String, bool), ()> {
+	let exact = request.clone();
+	let Ok(Ok(ItemContextResult::Available { request: echoed, items, .. })) =
+		crate::background(async move { AgentClient::new(profile).item_context(exact).await }).await
+	else {
+		return Err(());
+	};
+	if echoed != request {
+		return Err(());
+	}
+	items.into_iter().find_map(|item| item_text(item, &request, mode)).ok_or(())
+}
+
 fn original_item(
 	client: Client,
 	request: Option<ItemContextRequest>,
 	saved_summary: Option<String>,
 ) -> AnyElement {
-	let reply_only = saved_summary.is_some();
+	let mode = if saved_summary.is_some() { ItemView::CompleteReply } else { ItemView::Source };
 	let source = resource(
 		move || Some((client.profile.get()?, request.clone()?)),
-		move |(profile, request), _| async move {
-			let exact = request.clone();
-			let Ok(Ok(ItemContextResult::Available { request: echoed, items, .. })) =
-				crate::background(
-					async move { AgentClient::new(profile).item_context(exact).await },
-				)
-				.await
-			else {
-				return Err(());
-			};
-			if echoed != request {
-				return Err(());
-			}
-			items.into_iter().find_map(|item| item_text(item, &request, reply_only)).ok_or(())
-		},
+		move |(profile, request), _| read_item(profile, request, mode),
 	);
 	dynamic(move || {
 		if source.loading() {
@@ -882,7 +898,7 @@ fn original_item(
 
 #[cfg(test)]
 mod tests {
-	use super::{hold_action, item_request, item_text, single_reply};
+	use super::{ItemView, hold_action, item_request, item_text, single_reply};
 	use decodex_protocol::{
 		AgentActionDto, AgentTimelineContent,
 		work::{
@@ -1069,19 +1085,29 @@ mod tests {
 			attachments: vec![],
 		};
 		let exact = item("a", "m", "agentMessage", false);
-		assert_eq!(item_text(exact, &request, true), Some(("80 seats".into(), false)));
+		assert_eq!(
+			item_text(exact, &request, ItemView::CompleteReply),
+			Some(("80 seats".into(), false))
+		);
 		for other in [
 			item("a", "m", "agentMessage", true),
 			item("a", "m", "commandExecution", false),
 			item("b", "m", "agentMessage", false),
 			item("a", "other", "agentMessage", false),
 		] {
-			assert!(item_text(other, &request, true).is_none());
+			assert!(item_text(other, &request, ItemView::CompleteReply).is_none());
 		}
-		assert_eq!(
-			item_text(item("a", "m", "agentMessage", true), &request, false),
-			Some(("80 seats".into(), true))
-		);
+		for mode in [ItemView::Source, ItemView::SavedReply] {
+			assert_eq!(
+				item_text(item("a", "m", "agentMessage", true), &request, mode),
+				Some(("80 seats".into(), true))
+			);
+		}
+		let mut progress = item("a", "m", "agentMessage", false);
+		if let AgentTimelineContent::Item { phase, .. } = &mut progress {
+			*phase = Some("commentary".into());
+		}
+		assert!(item_text(progress, &request, ItemView::SavedReply).is_none());
 	}
 
 	#[test]

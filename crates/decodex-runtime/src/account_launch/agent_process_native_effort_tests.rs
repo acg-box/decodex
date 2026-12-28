@@ -202,8 +202,10 @@ async fn qualify(
 	);
 	let mut agent = AgentCoordinator::new(store.clone(), session.client.clone(), config)
 		.expect("restarted coordinator");
-	let second =
-		agent.continue_worker("agent", "Continue the saved task").await.expect("cold continuation");
+	let second = agent
+		.send_fixture_input("agent", "Continue the saved task")
+		.await
+		.expect("cold continuation");
 
 	handle_completed_effort_turn(
 		&mut session,

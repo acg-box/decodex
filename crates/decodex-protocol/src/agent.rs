@@ -25,8 +25,8 @@ use decodex_core::{
 
 /// Maximum work records in one complete snapshot.
 pub const MAX_AGENT_WORK_ITEMS: usize = 100;
-/// Maximum dependency records in one complete snapshot.
-pub const MAX_AGENT_DEPENDENCIES: usize = 500;
+/// Maximum context references in one complete snapshot.
+const MAX_AGENT_CONTEXT_REFERENCES: usize = 500;
 /// Maximum undisposed inbox records in one complete snapshot.
 pub const MAX_AGENT_PENDING_EVENTS: usize = 100;
 /// Maximum encoded snapshot size, below the transport frame bound.
@@ -119,9 +119,6 @@ pub struct AgentActivityDto {
 	/// Retained command output lines available behind its disclosure, not discarded output.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub retained_output_lines: Option<u64>,
-	/// Observed read of an EGM instruction. This is not an approval or review result.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub review: Option<AgentReviewActivity>,
 	/// Exact provider turn.
 	pub turn_id: String,
 	/// Exact provider item.
@@ -180,21 +177,6 @@ pub enum AgentActivityAction {
 	SubagentInterrupted,
 	/// A subagent finished a turn.
 	SubagentCompleted,
-}
-
-/// A successfully read instruction from the original EGM plugin.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum AgentReviewActivity {
-	/// The Lead read the review-loop instructions.
-	Prepare,
-	/// A native agent read an EGM reviewer persona.
-	Reviewer {
-		/// Persona name read from the original plugin.
-		role: String,
-	},
-	/// The Lead read the findings-resolution instructions.
-	Assess,
 }
 
 /// A source-bound readable entry. Raw tool or credential frames are never projected.
@@ -1227,16 +1209,6 @@ pub struct AgentWorkItemDto {
 	pub updated_at_micros: i64,
 }
 
-/// One explicit dependency edge.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentDependencyDto {
-	/// Work that is blocked by the dependency.
-	pub work_item_id: String,
-	/// Work that must precede it.
-	pub depends_on_id: String,
-}
-
 /// Pending event metadata. Raw event payload and provider output are excluded.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -1349,8 +1321,6 @@ pub struct AgentSnapshotDto {
 	pub projects: Vec<ProjectDto>,
 	/// All work records.
 	pub work_items: Vec<AgentWorkItemDto>,
-	/// All explicit dependency edges.
-	pub dependencies: Vec<AgentDependencyDto>,
 	/// All undisposed result/event receipts.
 	pub pending_events: Vec<AgentPendingEventDto>,
 }
@@ -1441,7 +1411,7 @@ impl AgentSnapshotDto {
 					&& workspace.agent_ids.iter().all(|id| ids.contains(id.as_str()))
 			})
 			&& self.work_items.len() <= MAX_AGENT_WORK_ITEMS
-			&& self.context_references.len() <= MAX_AGENT_DEPENDENCIES
+			&& self.context_references.len() <= MAX_AGENT_CONTEXT_REFERENCES
 			&& self.context_references.iter().all(|r| {
 				r.event_id > 0
 					&& text(&r.recipient_work_id, 512)
@@ -1449,7 +1419,6 @@ impl AgentSnapshotDto {
 					&& text(&r.source_thread_id, 512)
 					&& optional(&r.delivery_turn_id)
 			})
-			&& self.dependencies.len() <= MAX_AGENT_DEPENDENCIES
 			&& self.pending_events.len() <= MAX_AGENT_PENDING_EVENTS
 			&& ids.len() == self.work_items.len()
 			&& self.work_items.iter().all(|item| {
@@ -1461,10 +1430,6 @@ impl AgentSnapshotDto {
 					&& item.created_at_micros >= 0
 					&& item.updated_at_micros >= item.created_at_micros
 					&& item.next_check_at_micros.is_none_or(|time| time >= 0)
-			})
-			&& self.dependencies.iter().all(|edge| {
-				ids.contains(edge.work_item_id.as_str())
-					&& ids.contains(edge.depends_on_id.as_str())
 			})
 			&& self.pending_events.iter().all(|event| {
 				event.id > 0
@@ -1501,8 +1466,6 @@ pub enum AgentSnapshotResult {
 	CapacityExceeded {
 		/// Total work records in the store.
 		work_items: u64,
-		/// Total dependency edges in the store.
-		dependencies: u64,
 		/// Total undisposed inbox events in the store.
 		pending_events: u64,
 	},
@@ -1805,17 +1768,12 @@ mod tests {
 				model_catalog_revision: None,
 				projects: vec![],
 				work_items: vec![],
-				dependencies: vec![],
 				pending_events: vec![],
 			})),
 			AgentSnapshotResult::Unavailable,
 			AgentSnapshotResult::AccountQuotaRecovery(AgentAccountQuotaRecovery::Unavailable),
 			AgentSnapshotResult::AccountQuotaRecovery(AgentAccountQuotaRecovery::Exhausted),
-			AgentSnapshotResult::CapacityExceeded {
-				work_items: 101,
-				dependencies: 0,
-				pending_events: 0,
-			},
+			AgentSnapshotResult::CapacityExceeded { work_items: 101, pending_events: 0 },
 		] {
 			let encoded = serde_json::to_string(&value).unwrap();
 
@@ -1841,7 +1799,6 @@ mod tests {
 				model_catalog_revision: None,
 				projects: vec![],
 				work_items: vec![],
-				dependencies: vec![],
 				pending_events: vec![]
 			}
 			.is_valid()

@@ -309,7 +309,7 @@ mod tests {
    {"id":"lead","parent_goal_id":"main","kind":"manager","title":"Lead","codex_thread_id":"lead-thread","active_turn_id":null,"dispatch_state":"idle","status":"open","next_check_at_micros":null,"created_at_micros":1,"updated_at_micros":1},
    {"id":"goal","parent_goal_id":"lead","kind":"goal","title":"Goal","codex_thread_id":null,"active_turn_id":null,"dispatch_state":"idle","status":"open","next_check_at_micros":null,"created_at_micros":1,"updated_at_micros":1},
    {"id":"worker","parent_goal_id":"goal","kind":"task","title":"Research","codex_thread_id":"worker-thread","active_turn_id":null,"dispatch_state":"idle","status":"open","next_check_at_micros":null,"created_at_micros":1,"updated_at_micros":1}
-  ],"dependencies":[],"pending_events":[]})).unwrap()
+  ],"pending_events":[]})).unwrap()
 	}
 	fn record(kind: &str, disposition: Option<AgentDisposition>) -> AgentCollaborationRecord {
 		AgentCollaborationRecord{instruction_event_id:Some(10),recipient_work_id:None,peer:None,event:AgentInboxEvent{id:20,source_event_id:"exact-source".into(),work_item_id:"worker".into(),event_kind:kind.into(),payload:serde_json::json!({"text":"Use Maple","terminal":{"threadId":"worker-thread","turn":{"id":"worker-turn","status":"completed"}},"threadReadback":{"assistantMessages":[{"phase":"final_answer","text":"The label uses Maple."}]}}).to_string(),created_at_micros:20,disposition,disposition_note:disposition.map(|_|"Checked the returned label".into()),disposed_at_micros:disposition.map(|_|21),delivered_turn_id:Some("review-turn".into())}}

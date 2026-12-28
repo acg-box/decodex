@@ -845,6 +845,13 @@ impl Client {
 	fn append_quote(self, quote: &str) {
 		if !quote.is_empty() {
 			let mut draft = self.draft.get_untracked();
+			// A native question temporarily owns the editor. The answer and the
+			// conversation draft are distinct even when the user clicks twice.
+			let parked = crate::requests::question(self).is_some();
+			if parked && draft.ends_with(quote) {
+				self.chat_confirmation()("This quote is already in your draft.");
+				return;
+			}
 			if draft.trim().is_empty() {
 				draft.clear();
 			}
@@ -853,6 +860,12 @@ impl Client {
 				draft.push_str(separator);
 				draft.push_str(quote);
 				self.draft.set(draft);
+				if parked {
+					self.chat_confirmation()(
+						"Quote added. Your draft will appear when the question closes.",
+					);
+					return;
+				}
 			} else {
 				self.chat_error("Could not add the passage. Your current draft is kept.".into());
 			}
@@ -1422,7 +1435,6 @@ pub(crate) mod tests {
 			runtime_source: Some(EntityId::new("runtime").unwrap()),
 			model_catalog_revision: None,
 			projects: Vec::new(),
-			dependencies: Vec::new(),
 			pending_events: Vec::new(),
 			work_items: ids
 				.iter()

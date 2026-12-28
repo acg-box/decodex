@@ -44,4 +44,5 @@ decodex-components = { workspace = true }
 security-framework = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["test-util"] }
+decodex-database = { workspace = true, features = ["test-support"] }
+tokio            = { workspace = true, features = ["test-util"] }

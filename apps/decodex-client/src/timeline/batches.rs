@@ -1,4 +1,4 @@
-//! Group only consecutive native facts. A user prompt, review, attachment,
+//! Group only consecutive native facts. A user prompt, attachment,
 //! unfinished activity or change of thread breaks the run.
 use super::{
 	metrics,
@@ -15,7 +15,6 @@ fn recipient<'a>(item: &'a Item, tool: &str) -> Option<(&'a Turn, &'a str)> {
 	(activity.kind == "collabAgentToolCall"
 		&& call.tool == tool
 		&& item.attachments.is_empty()
-		&& activity.review.is_none()
 		&& activity.status == "completed"
 		&& call.results.iter().all(|r| r.status != "failed"))
 	.then_some((turn, receiver.as_str()))
@@ -35,8 +34,7 @@ fn wait_turn(item: &Item) -> Option<&Turn> {
 		&& !item.truncated
 		&& item.attachments.is_empty()
 		&& item.text.trim().is_empty()
-		&& item.collaboration.is_none()
-		&& a.review.is_none())
+		&& item.collaboration.is_none())
 	.then_some(turn)
 }
 
@@ -156,7 +154,6 @@ mod tests {
 			duration_ms: Some(750),
 			native_timestamp_ms: None,
 			retained_output_lines: None,
-			review: None,
 			plugin_id: None,
 			mcp_progress: None,
 			read_only_hint: None,

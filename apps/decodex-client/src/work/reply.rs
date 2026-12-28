@@ -8,7 +8,8 @@ use decodex_protocol::{
 	},
 };
 use nsh_core::prelude::{
-	ParentElement, Signal, Stored, Styled, View, batch, computed, dynamic, resource, stored, view,
+	ParentElement, Signal, Stored, Styled, View, batch, computed, dynamic, px, resource, stored,
+	view,
 };
 
 use super::{
@@ -86,7 +87,7 @@ pub(crate) fn close(client: Client) {
 pub(crate) fn prompt(client: Client) -> impl nsh_core::prelude::IntoElement {
 	let pending = computed(move || {
 		let owner = client.selected.get()?;
-		if crate::composer::voice::active(client) {
+		if crate::composer::voice::active(client) || !client.connected.get() {
 			return None;
 		}
 		client.snapshot.with(|s| {
@@ -104,9 +105,26 @@ pub(crate) fn prompt(client: Client) -> impl nsh_core::prelude::IntoElement {
 				.map(|n| n.target.clone())
 		})
 	});
+	let labels =
+		super::overview::notification_labels(client, computed(move || pending.get().is_some()));
 	dynamic(move || {
 		let id = pending.get()?;
-		Some(super::action("Answer task question", move || open(client, &id)))
+		let title = labels
+			.with(|data| {
+				data.get(&(false, id.clone()))
+					.map(|label| label.question.clone().unwrap_or_else(|| label.title.clone()))
+			})
+			.unwrap_or_else(|| "Task question".to_owned());
+		Some(
+			super::control(format!("Answer task question: {title}"), move || open(client, &id))
+				.flex_row()
+				.items_center()
+				.gap(px(6.))
+				.px(px(crate::composer::TEXT_INSET))
+				.child(super::body(title).min_w_0().flex_1().truncate())
+				.child(note("Answer"))
+				.child(crate::icon("chevron-right", 11., crate::settings::muted)),
+		)
 	})
 }
 

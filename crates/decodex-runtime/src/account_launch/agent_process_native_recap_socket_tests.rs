@@ -1048,18 +1048,19 @@ async fn check(
 		)
 		.await;
 	} else {
-		qualify_kept_response(client, &work, &thread, requests).await;
+		qualify_native_input_evidence(client, &work, &thread, requests).await;
 	}
 }
 
-async fn qualify_kept_response(
+async fn qualify_native_input_evidence(
 	client: &AgentClient,
 	agent: &EntityId,
 	thread: &str,
 	requests: &std::sync::atomic::AtomicUsize,
 ) {
 	use decodex_core::work::{
-		KeptResponse, ResultSource, WorkCommand, WorkFilter, WorkQuery, WorkState,
+		ResultSource, Work, WorkCommand, WorkFilter, WorkQuery, WorkRequirements, WorkResult,
+		WorkState,
 	};
 	use decodex_protocol::{ItemContextRequest, ItemContextResult};
 	let count = requests.load(Ordering::Acquire);
@@ -1086,44 +1087,55 @@ async fn qualify_kept_response(
 				if kind == "agentMessage"
 					&& phase.as_deref() != Some("commentary")
 					&& !text.trim().is_empty() =>
-				Some((turn_id.clone(), item_id.clone(), KeptResponse::excerpt(text))),
+				Some((turn_id.clone(), item_id.clone(), text.clone())),
 			_ => None,
 		})
 		.expect("public completed response");
 	let id = EntityId::new("review-trip").expect("outcome");
-	let command = AgentActionDto::ManageWork {
-		agent_id: agent.clone(),
-		command: WorkCommand::KeepResponse {
-			response: KeptResponse {
-				id: id.as_str().into(),
-				project_id: project,
-				title: "Review trip options".into(),
+	let manage = |command| AgentActionDto::ManageWork { agent_id: agent.clone(), command };
+	for (work_id, title) in
+		[("review-trip", "Review trip options"), ("check-source", "Verify trip source")]
+	{
+		let work = Work {
+			id: work_id.into(),
+			project_id: project.clone(),
+			owner_agent_id: agent.as_str().into(),
+			title: title.into(),
+			requirements: WorkRequirements {
+				id: "r1".into(),
+				goal: title.into(),
 				criteria: "Check the source response".into(),
+				source: "user".into(),
+			},
+			state: WorkState::Open,
+			reason: None,
+			resume_condition: None,
+			user_hold: false,
+			assessment: None,
+		};
+		accepted(client, manage(WorkCommand::Create { work }), &format!("create-{work_id}")).await;
+		let result = WorkResult {
+			id: work_id.into(),
+			work_id: work_id.into(),
+			requirements_id: "r1".into(),
+			agent_id: agent.as_str().into(),
+			instruction_id: None,
+			native_contribution_id: None,
+			summary: excerpt.clone(),
+			limits: "Planning only".into(),
+			source: ResultSource::NativeItem {
 				thread_id: thread.into(),
 				turn_id: turn_id.clone(),
 				item_id: item_id.clone(),
-				excerpt: excerpt.clone(),
 			},
-		},
-	};
-	let mut altered = command.clone();
-	if let AgentActionDto::ManageWork { command: WorkCommand::KeepResponse { response }, .. } =
-		&mut altered
-	{
-		response.excerpt.push_str(" altered");
+		};
+		accepted(
+			client,
+			manage(WorkCommand::RecordResult { result }),
+			&format!("result-{work_id}"),
+		)
+		.await;
 	}
-	assert!(matches!(
-		client
-			.execute(
-				altered,
-				IdempotencyKey::new("reject-stale-excerpt").expect("rejected save key")
-			)
-			.await
-			.expect("check a different excerpt"),
-		AgentCommandResponse::Rejected { .. }
-	));
-	accepted(client, command.clone(), "keep-saved-response").await;
-	accepted(client, command.clone(), "keep-saved-response").await;
 	let view = client
 		.work_page(WorkQuery {
 			search: "Review trip options".into(),
@@ -1169,25 +1181,17 @@ async fn qualify_kept_response(
 	else {
 		panic!("original item window is unavailable")
 	};
-	assert!(items.iter().any(|i|matches!(i,AgentTimelineContent::Item{turn_id:t,item_id:id,text,..} if t==&turn_id && id==&item_id && KeptResponse::excerpt(text)==excerpt)));
-	qualify_input_check(client, agent, command).await;
+	assert!(items.iter().any(|i|matches!(i,AgentTimelineContent::Item{turn_id:t,item_id:id,text,..} if t==&turn_id && id==&item_id && text==&excerpt)));
+	qualify_input_check(client, agent).await;
 	assert_eq!(
 		requests.load(Ordering::Acquire),
 		count,
-		"capture, checks and acceptance must not prompt the model"
+		"native reads, checks and acceptance must not prompt the model"
 	);
 }
 
-async fn qualify_input_check(client: &AgentClient, agent: &EntityId, mut source: AgentActionDto) {
+async fn qualify_input_check(client: &AgentClient, agent: &EntityId) {
 	use decodex_core::work::{InputEvidence, InputState, WorkAssessment, WorkCommand, WorkState};
-	let AgentActionDto::ManageWork { command: WorkCommand::KeepResponse { response }, .. } =
-		&mut source
-	else {
-		panic!("expected a saved response")
-	};
-	response.id = "check-source".into();
-	response.title = "Verify trip source".into();
-	accepted(client, source, "capture-source").await;
 	let manage = |command| AgentActionDto::ManageWork { agent_id: agent.clone(), command };
 	let finish = |work: &str, input_check_ids: Vec<String>| {
 		manage(WorkCommand::Complete {

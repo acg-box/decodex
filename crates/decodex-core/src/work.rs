@@ -14,9 +14,7 @@ pub use plan::{
 	PlanAssignment, PlanChoice, PlanLabel, PlanProposal, PlanStart, PlanStep, PlanSummary, WorkPlan,
 };
 mod review;
-pub use review::{
-	DecisionReply, KeptResponse, WorkAcceptance, WorkDecision, WorkOverviewGrant, WorkReuse,
-};
+pub use review::{DecisionReply, WorkAcceptance, WorkDecision, WorkOverviewGrant, WorkReuse};
 
 pub use overview::{
 	WORK_PAGE_SIZE, WorkCard, WorkFilter, WorkNext, WorkNotice, WorkNoticeKind, WorkPage,
@@ -515,11 +513,6 @@ pub enum WorkCommand {
 		evidence: InputEvidence,
 		/// Why this evidence applies.
 		assessment: String,
-	},
-	/// Keep a selected completed reply. This is an explicit user operation.
-	KeepResponse {
-		/// Verified native source and the user's goal.
-		response: KeptResponse,
 	},
 	/// Share the current header with the selected personal Assistant or withdraw access.
 	ShareOverview {

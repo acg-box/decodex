@@ -14,7 +14,6 @@ fn link_strokes_and_legend_use_the_current_appearance() {
 				(Kind::Assigned, p.text_muted),
 				(Kind::Spawned, p.text_muted),
 				(Kind::Control, p.text_muted),
-				(Kind::Dependency { pending: true }, p.status_warning),
 				(Kind::Wait, p.status_warning),
 				(Kind::Returned, p.status_success),
 				(Kind::Message, p.blue),

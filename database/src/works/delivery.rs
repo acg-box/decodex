@@ -87,6 +87,6 @@ impl SqliteStore {
 		command: WorkCommand,
 		version: String,
 	) -> Result<(), StoreError> {
-		self.commit_work_command(actor, id, command, false, Some(version)).await
+		self.commit_work_command(actor, id, command, false, Some(version), None).await
 	}
 }

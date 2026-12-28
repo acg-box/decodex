@@ -17,8 +17,8 @@ use decodex_protocol::{
 	AgentAccountQuotaRecovery, AgentActionDto, AgentClient, AgentCommandResponse,
 	AgentRequestResult, AgentSnapshotDto, AgentSnapshotResult, AgentStartDto, ConversationModel,
 	ConversationReasoningEffort, ConversationWorkingDirectory, EntityId, HistoryText,
-	IdempotencyKey, MAX_AGENT_DEPENDENCIES, MAX_AGENT_PENDING_EVENTS, MAX_AGENT_SNAPSHOT_BYTES,
-	MAX_AGENT_WORK_ITEMS, MAX_HISTORY_INLINE_BYTES, PermissionMode, WireText,
+	IdempotencyKey, MAX_AGENT_PENDING_EVENTS, MAX_AGENT_SNAPSHOT_BYTES, MAX_AGENT_WORK_ITEMS,
+	MAX_HISTORY_INLINE_BYTES, PermissionMode, WireText,
 };
 
 /// Explicit Agent operations. Execution stays inside the service.
@@ -187,14 +187,6 @@ pub async fn execute(
 					// Keep task excerpts out of status reports and redirected CLI logs.
 					write_snapshot_summary(&mut text, snapshot);
 
-					for edge in &snapshot.dependencies {
-						let _ = writeln!(
-							text,
-							"{} depends on {}",
-							safe(&edge.work_item_id),
-							safe(&edge.depends_on_id)
-						);
-					}
 					for event in &snapshot.pending_events {
 						let _ = writeln!(
 							text,
@@ -224,14 +216,10 @@ pub async fn execute(
 
 					1
 				},
-				AgentSnapshotResult::CapacityExceeded {
-					work_items,
-					dependencies,
-					pending_events,
-				} => {
+				AgentSnapshotResult::CapacityExceeded { work_items, pending_events } => {
 					let _ = write!(
 						text,
-						"Agent snapshot exceeds the complete-response bounds: {work_items} work items, {dependencies} dependencies, {pending_events} pending events. Limits: {MAX_AGENT_WORK_ITEMS} items, {MAX_AGENT_DEPENDENCIES} dependencies, {MAX_AGENT_PENDING_EVENTS} events, {MAX_AGENT_SNAPSHOT_BYTES} encoded bytes. No partial graph was returned."
+						"Agent snapshot exceeds the complete-response bounds: {work_items} work items, {pending_events} pending events. Limits: {MAX_AGENT_WORK_ITEMS} items, {MAX_AGENT_PENDING_EVENTS} events, {MAX_AGENT_SNAPSHOT_BYTES} encoded bytes. No partial snapshot was returned."
 					);
 
 					1
@@ -267,9 +255,8 @@ fn write_snapshot_summary(text: &mut String, snapshot: &mut AgentSnapshotDto) {
 
 	let _ = writeln!(
 		text,
-		"Agent work: {} items, {} dependencies, {} pending events",
+		"Agent work: {} items, {} pending events",
 		snapshot.work_items.len(),
-		snapshot.dependencies.len(),
 		snapshot.pending_events.len()
 	);
 

@@ -48,6 +48,11 @@ pub(crate) fn starts_work(command: &WorkCommand) -> bool {
 /// A user can maintain local records without activating a model or dispatching inbox events.
 /// Commands that need native evidence or schedule delivery stay on the Agent host.
 pub(crate) fn local(command: &WorkCommand) -> bool {
+	if let WorkCommand::AddMaterial { material } = command {
+		return material.sha256.is_none()
+			&& !std::path::Path::new(&material.reference).is_absolute()
+			&& !material.reference.starts_with("file:");
+	}
 	matches!(
 		command,
 		WorkCommand::Create { .. }
@@ -69,7 +74,6 @@ pub(crate) fn local(command: &WorkCommand) -> bool {
 			| WorkCommand::Revise { .. }
 			| WorkCommand::SetState { .. }
 			| WorkCommand::SetHold { .. }
-			| WorkCommand::AddMaterial { .. }
 			| WorkCommand::ReuseResult { .. }
 	)
 }
@@ -101,6 +105,9 @@ pub(crate) async fn read(
 	};
 	if portfolio.works.len() != 1 || portfolio.works[0].id != id {
 		return WorkDetailResult::Unavailable;
+	}
+	if offset == 0 && expected.is_none() {
+		crate::agent::AgentCoordinator::restore_exports(store, &portfolio).await;
 	}
 	let Ok(text) = serde_json::to_string(&portfolio) else {
 		return WorkDetailResult::Unavailable;

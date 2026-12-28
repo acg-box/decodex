@@ -17,7 +17,7 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_PATH = ROOT / "database/schema.sql"
-SCHEMA_VERSION = 65
+SCHEMA_VERSION = 66
 
 DATABASE_RELATIVE_PATH = Path("server/decodex.sqlite3")
 APPLICATION_ID = 0x4443_5831
@@ -76,7 +76,6 @@ REQUIRED_TABLES = frozenset(
         "desktop_settings",
         "account_quota_activation",
         "agent_work_items",
-        "agent_dependencies",
         "agent_inbox_events",
         "agent_process_bindings",
         "agent_root_settings",

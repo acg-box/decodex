@@ -87,7 +87,40 @@ impl SqliteStore {
 		command: WorkCommand,
 		user_authority: bool,
 	) -> Result<(), StoreError> {
-		self.commit_work_command(actor, command_id, command, user_authority, None).await
+		self.commit_work_command(actor, command_id, command, user_authority, None, None).await
+	}
+
+	/// Check the exact owner, revision and assignment before importing any file.
+	/// Roll back all effects. Publication checks the same rules again after I/O.
+	pub async fn check_file_command(
+		&self,
+		actor: String,
+		key: String,
+		command: WorkCommand,
+		user: bool,
+	) -> Result<(), StoreError> {
+		text(&key, 512)?;
+		self.run(move |c| {
+			let tx = c.transaction().map_err(error::sqlite_error)?;
+			agent(&tx, &actor)?;
+			commands::apply(&tx, &actor, &key, command, user)?;
+			tx.rollback().map_err(error::sqlite_error)?;
+			Ok(())
+		})
+		.await
+	}
+
+	/// Publish the verified LayerFS export while keeping the original command as the retry key.
+	pub async fn apply_file_command(
+		&self,
+		actor: String,
+		command_id: String,
+		command: WorkCommand,
+		user_authority: bool,
+		export: String,
+	) -> Result<(), StoreError> {
+		self.commit_work_command(actor, command_id, command, user_authority, None, Some(export))
+			.await
 	}
 
 	async fn commit_work_command(
@@ -97,6 +130,7 @@ impl SqliteStore {
 		command: WorkCommand,
 		user_authority: bool,
 		reviewed: Option<String>,
+		export: Option<String>,
 	) -> Result<(), StoreError> {
 		text(&command_id, 512)?;
 
@@ -113,6 +147,19 @@ impl SqliteStore {
 				return Ok(());
 			}
 
+			let mut command = command;
+			if let Some(export) = export {
+				match &mut command {
+					WorkCommand::RecordResult { result } => {
+						let decodex_core::work::ResultSource::Artifact { path, .. } = &mut result.source
+						else { return Err(conflict()) };
+						*path = export;
+					},
+					WorkCommand::AddMaterial { material } if material.sha256.is_some() =>
+						material.reference = export,
+					_ => return Err(conflict()),
+				}
+			}
 			let acceptance = match &command {
 				WorkCommand::Complete { work_id, expected_requirements, .. } => {
 					if !user_authority {

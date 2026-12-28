@@ -242,11 +242,11 @@ async fn installed_native_tool_context_survives_restart_without_replay() {
 			"duplicate result must not start another turn"
 		);
 
-		agent.create_worker("agent", "worker", DELEGATED).await.unwrap();
+		agent.seed_task("agent", "worker", DELEGATED).await.unwrap();
 
 		terminal(&mut agent, &mut session.events, &store).await;
 
-		agent.continue_worker("worker", FOLLOWUP).await.unwrap();
+		agent.send_fixture_input("worker", FOLLOWUP).await.unwrap();
 
 		terminal(&mut agent, &mut session.events, &store).await;
 
@@ -418,7 +418,7 @@ async fn checked_histories(
 		assert_task_summaries(client, &thread, work).await;
 
 		let AgentStoreSnapshot::Complete { assignment_previews, .. } =
-			store.read_agent_snapshot(100, 100, 100).await.expect("read agent state")
+			store.read_agent_snapshot(100, 100).await.expect("read agent state")
 		else {
 			panic!("snapshot")
 		};
@@ -630,44 +630,6 @@ async fn qualify_independent_chat(
 		.expect("read the independent chat")
 		.codex_thread_id
 		.expect("the independent chat has a native thread");
-	// Saving a public reply is an explicit local read. Its title and the management
-	// instructions must stay out of a later ordinary model request.
-	use decodex_core::work::{KeptResponse, WorkCommand};
-	let turns = session.client.thread_turns_since(&thread, None).await.expect("saved chat turn");
-	let turn_id = turns.last().expect("one completed turn")["id"].as_str().expect("native turn ID");
-	let history =
-		session.client.thread_read_turn(&thread, turn_id).await.expect("read the original turn");
-	let item = history["thread"]["turns"]
-		.as_array()
-		.expect("complete native history")
-		.iter()
-		.find(|turn| turn["id"] == turn_id)
-		.expect("selected turn")["items"]
-		.as_array()
-		.expect("items in the completed turn")
-		.iter()
-		.find(|item| item["type"] == "agentMessage")
-		.expect("completed public reply");
-	let command = WorkCommand::KeepResponse {
-		response: KeptResponse {
-			id: "kept".into(),
-			project_id: None,
-			title: "SAVED_REPLY_TITLE_SENTINEL".into(),
-			criteria: "SAVED_CRITERIA_SENTINEL".into(),
-			thread_id: thread.clone(),
-			turn_id: turn_id.into(),
-			item_id: item["id"].as_str().expect("public answer ID").into(),
-			excerpt: KeptResponse::excerpt(
-				crate::agent_message_history::assistant_text(item).expect("public answer text"),
-			),
-		},
-	};
-	agent.verify_work_command(id, &command).await.expect("verify the saved reference");
-	store
-		.apply_work_command(id.into(), "save-independent-answer".into(), command, true)
-		.await
-		.expect("save the response");
-
 	let followup = "What would you suggest for a day trip?";
 	agent
 		.enqueue_user_message(id, "ordinary-followup", followup)
@@ -684,8 +646,6 @@ async fn qualify_independent_chat(
 	assert!(requests[1].to_string().contains(followup));
 	for request in requests {
 		let body = request.to_string();
-		assert!(!body.contains("SAVED_REPLY_TITLE_SENTINEL"));
-		assert!(!body.contains("SAVED_CRITERIA_SENTINEL"));
 		assert!(!body.contains("decodex_current_work"));
 		assert!(!body.contains("assistant_memory"));
 		assert!(!body.contains("do not publish"));

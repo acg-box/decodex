@@ -108,7 +108,6 @@ fn snapshot(ids: &[String]) -> AgentSnapshotDto {
 		model_catalog_revision: None,
 		projects: vec![],
 		work_items,
-		dependencies: vec![],
 		pending_events: vec![],
 	}
 }

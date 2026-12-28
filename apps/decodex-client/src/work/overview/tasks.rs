@@ -1,5 +1,4 @@
-//! Show the execution facts already used by the composer. Agent task
-//! dependencies have a different meaning from the inputs of saved Work.
+//! Show the conversation and native helper activity already used by the composer.
 use super::{Client, Inspection, WorkScope, inspector::row};
 use crate::{
 	Section,
@@ -9,9 +8,7 @@ use crate::{
 		progress::{self, Group},
 	},
 	settings,
-	work::{
-		action, actions, body, graph, group, heading, note, open_child, relations::data::reviews,
-	},
+	work::{action, actions, body, graph, group, heading, note, open_child},
 };
 use decodex_protocol::{
 	AgentClient, AgentExchangesResult, AgentSnapshotDto, AgentWorkItemDto as Item, NativeAgentDto,
@@ -22,45 +19,12 @@ use nsh_core::prelude::{
 };
 use std::collections::HashMap;
 
-fn related<'a>(snapshot: &'a AgentSnapshotDto, id: &str, downstream: bool) -> Vec<&'a Item> {
-	snapshot
-		.dependencies
-		.iter()
-		.filter_map(|edge| {
-			let (from, to) = if downstream {
-				(&edge.depends_on_id, &edge.work_item_id)
-			} else {
-				(&edge.work_item_id, &edge.depends_on_id)
-			};
-			if from != id || snapshot.archived_work_ids.contains(to) {
-				return None;
-			}
-			snapshot.work_items.iter().find(|w| &w.id == to)
-		})
-		.collect()
-}
-
 pub(super) fn label(snapshot: &AgentSnapshotDto, item: &Item) -> String {
 	if snapshot.agents.iter().any(|a| a.id == item.id) {
 		crate::work::owner_label(snapshot, &item.id)
 	} else {
 		crate::work::title(snapshot, item).into()
 	}
-}
-
-pub(super) fn detail(snapshot: &AgentSnapshotDto, item: &Item, status: &str) -> String {
-	if status == "Waiting on work" {
-		let names = related(snapshot, &item.id, false)
-			.into_iter()
-			.filter(|w| !graph::ready(w.dispatch_state, w.status))
-			.map(|w| label(snapshot, w))
-			.collect::<Vec<_>>();
-		if !names.is_empty() {
-			return format!("Waiting for {}", names.join(", "));
-		}
-		return "Waiting for an unavailable task".into();
-	}
-	status.into()
 }
 
 fn inspect(id: String) {
@@ -83,20 +47,15 @@ fn reply(item: &Item) -> Option<String> {
 		.with(|observed| observed.get(thread)?.reply().map(str::to_owned))
 }
 
-fn review(item: &Item, status: &str) -> Option<reviews::OwnerReview> {
-	matches!(status, "Running" | "Starting").then(|| reviews::owner_review(item))?
-}
-
 fn task(snapshot: &AgentSnapshotDto, item: &Item) -> View {
 	let id = item.id.clone();
 	let (status, color) = match progress::task_state(snapshot, item) {
-		Some((group, label)) =>
-			(detail(snapshot, item, review(item, label).map_or(label, |r| r.status)), tint(group)),
+		Some((group, label)) => (label, tint(group)),
 		None if graph::ready(item.dispatch_state, item.status) =>
-			("Resolved".into(), settings::palette().status_success),
-		None => ("Not running".into(), settings::muted()),
+			("Resolved", settings::palette().status_success),
+		None => ("Not running", settings::muted()),
 	};
-	row(&label(snapshot, item), &status, color, move || inspect(id.clone()))
+	row(&label(snapshot, item), status, color, move || inspect(id.clone()))
 }
 
 pub(in crate::work) fn relationships(client: Client, s: &AgentSnapshotDto, item: &Item) -> View {
@@ -106,50 +65,22 @@ pub(in crate::work) fn relationships(client: Client, s: &AgentSnapshotDto, item:
 		if graph::ready(item.dispatch_state, item.status) { "Resolved" } else { "Not running" }
 	});
 	let latest = reply(item);
-	let review = review(item, state);
-	let state = review.as_ref().map_or(state, |r| r.status);
-	let mut panel = view()
+	view()
 		.gap(px(5.))
 		.when_some(assignment, |v, title| v.child(body(title).selectable(true)))
-		.when(state != "Waiting on work", |v| v.child(note(state)))
+		.child(note(state))
 		.when_some(latest, |v, text| {
 			v.child(
 				group()
 					.child(heading("Latest reply"))
 					.child(body(text).number_of_lines(4).selectable(true)),
 			)
-		});
-	if let Some(review) = review {
-		for (child, name) in review.waiting_on {
-			let owner = id.clone();
-			let slot = s.agent_slots.get(&child.display_slot_key(&id));
-			let label = slot.map_or_else(|| name.clone(), |n| format!("A{n} {name}"));
-			panel = panel.child(row(&label, "", settings::palette().blue, move || {
-				open_child(owner.clone(), child.clone())
-			}));
-		}
-	}
-	for (label, downstream, done) in [
-		("Waiting for", false, false),
-		("Satisfied dependencies", false, true),
-		("Needed by", true, false),
-	] {
-		let mut related = related(s, &id, downstream)
-			.into_iter()
-			.filter(|w| downstream || graph::ready(w.dispatch_state, w.status) == done)
-			.peekable();
-		if related.peek().is_some() {
-			panel =
-				panel.child(group().child(heading(label)).children(related.map(|w| task(s, w))));
-		} else if !downstream && !done && state == "Waiting on work" {
-			panel = panel.child(note(detail(s, item, state)));
-		}
-	}
-	panel.when(client.selected.get().as_ref() != Some(&id), |v| {
-		v.child(actions().child(action("Open conversation", move || {
-			crate::workspace::reveal_request(client, id.clone())
-		})))
-	})
+		})
+		.when(client.selected.get().as_ref() != Some(&id), |v| {
+			v.child(actions().child(action("Open conversation", move || {
+				crate::workspace::reveal_request(client, id.clone())
+			})))
+		})
 }
 
 // Apply membership before counting or creating controls. A stale selected chat

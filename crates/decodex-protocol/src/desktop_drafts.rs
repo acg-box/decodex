@@ -97,10 +97,27 @@ impl Default for DesktopDraftDocument {
 	}
 }
 
-/// One service's unsent inputs and unresolved delivery identity.
+/// A local bookmark for one native reply. The label is for display only.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DesktopSavedReply {
+	/// Account that supplied the timeline.
+	pub account_id: EntityId,
+	/// Project at the time of capture, if any.
+	pub project_id: Option<EntityId>,
+	/// Original chat, native thread, turn and message.
+	pub source: crate::ItemContextRequest,
+	/// Short preview. Read the original item before quoting it.
+	pub label: String,
+}
+
+/// One service's saved references, unsent inputs and unresolved delivery identity.
 #[derive(Clone, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct DesktopProfileDraft {
+	/// Reply bookmarks in save order. Never part of a send or retry.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub saved_replies: Vec<DesktopSavedReply>,
 	/// Editors that do not have a work ID yet. The empty key is the project-free chat.
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	pub new_chats: BTreeMap<String, DesktopNewChatDraft>,
@@ -171,6 +188,7 @@ impl DesktopProfileDraft {
 		self.execution.remove(work);
 		self.chat_folders.remove(work);
 		self.questions.retain(|draft| draft.work_id.as_str() != work);
+		self.saved_replies.retain(|reply| reply.source.work_id.as_str() != work);
 
 		if self.composer.work_id.as_ref().is_some_and(|owner| owner.as_str() == work) {
 			self.composer = Default::default();
@@ -223,6 +241,26 @@ impl DesktopProfileDraft {
 	}
 
 	fn validate(&self) -> Result<(), &'static str> {
+		for reply in &self.saved_replies {
+			let item = &reply.source;
+			if item.cursor.is_some()
+				|| item.before
+				|| reply.label.trim().is_empty()
+				|| reply.label.len() > 120
+				|| [
+					reply.account_id.as_str(),
+					item.work_id.as_str(),
+					item.thread_id.as_str(),
+					item.turn_id.as_str(),
+					item.item_id.as_str(),
+				]
+				.into_iter()
+				.chain(reply.project_id.as_ref().map(EntityId::as_str))
+				.any(|id| id.is_empty() || id.len() > 512 || id.chars().any(char::is_control))
+			{
+				return Err("Invalid saved reply source");
+			}
+		}
 		if self.messages.len() > 64 {
 			return Err("Too many unresolved messages");
 		}

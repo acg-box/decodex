@@ -42,7 +42,7 @@ async fn installed_native_generation_rate_survives_cold_resume_without_raw_notif
 		time::timeout(Duration::from_secs(30), async {
 			if cold {
 				agent.recover_persisted().await.unwrap();
-				agent.continue_worker("speed", "Reply once more.").await.unwrap();
+				agent.send_fixture_input("speed", "Reply once more.").await.unwrap();
 			} else {
 				agent.start_agent("speed", "Reply briefly.").await.unwrap();
 			}

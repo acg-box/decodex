@@ -47,7 +47,7 @@ fn can_quote(client: Client) -> bool {
 	crate::composer::can_add_context(client) && !client.browser.is_browsing()
 }
 
-fn completed_answer(current: &super::model::Item) -> Option<(super::Turn, String)> {
+pub(super) fn completed_answer(current: &super::model::Item) -> Option<(super::Turn, String)> {
 	let super::model::Key::Native(turn, id) = &current.key else {
 		return None;
 	};
@@ -152,22 +152,12 @@ pub(super) fn live_response(
 					}
 				}));
 			}
-			if client.connected.get()
+			if client.selected.get().as_ref() == Some(&source)
 				&& let Some((turn, id)) = completed.get()
-				&& crate::work::keep::owns_thread(client, &turn.thread)
+				&& let Some(target) =
+					crate::work::saved::Target::new(client, &turn.thread, &turn.turn, &id)
 			{
-				let origin = source.clone();
-				menu.push(MenuItem::new("Save as task…").on_select(move || {
-					if client.selected.get_untracked().as_ref() == Some(&origin) {
-						crate::work::keep::selected(
-							client,
-							&turn.thread,
-							&turn.turn,
-							&id,
-							&passage.get(),
-						);
-					}
-				}));
+				menu.push(MenuItem::new(target.label()).on_select(move || target.toggle(client)));
 			}
 			menu
 		});

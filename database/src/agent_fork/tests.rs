@@ -353,7 +353,7 @@ async fn completed_chat_can_open_a_side_question_and_reservation_keeps_its_paren
 
 	store.reserve_agent_fork(a).await.unwrap().expect("resolved source stays readable");
 
-	let snapshot = store.read_agent_snapshot(16, 16, 16).await.unwrap();
+	let snapshot = store.read_agent_snapshot(16, 16).await.unwrap();
 	let AgentStoreSnapshot::Complete { side_chat_sources, .. } = snapshot else {
 		panic!("bounded fixture")
 	};
@@ -385,7 +385,7 @@ async fn temporary_side_chat_ends_with_its_tab_or_native_generation() {
 
 	assert_eq!(store.agent_attached_forks("main".into()).await.unwrap().0.len(), 3);
 
-	let snapshot = store.read_agent_snapshot(16, 16, 16).await.unwrap();
+	let snapshot = store.read_agent_snapshot(16, 16).await.unwrap();
 	let AgentStoreSnapshot::Complete { side_chat_sources, temporary_side_chats, .. } = snapshot
 	else {
 		panic!("bounded fixture")

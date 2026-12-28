@@ -307,7 +307,7 @@ async fn complete_question_reads_overlap_across_threads_without_unordered_writes
 	agent.start_agent("agent", "Coordinate").await.unwrap();
 
 	for index in 1..4 {
-		agent.create_worker("agent", &format!("worker-{index}"), "Research").await.unwrap();
+		agent.seed_task("agent", &format!("worker-{index}"), "Research").await.unwrap();
 	}
 
 	agent.store.queue_agent_async_reconnection().await.unwrap();
@@ -376,7 +376,7 @@ async fn independent_question_headers_are_prefetched_without_submitting_turns() 
 	agent.start_agent("agent", "Coordinate").await.unwrap();
 
 	for index in 1..4 {
-		agent.create_worker("agent", &format!("worker-{index}"), "Research").await.unwrap();
+		agent.seed_task("agent", &format!("worker-{index}"), "Research").await.unwrap();
 	}
 
 	agent.store.queue_agent_async_reconnection().await.unwrap();

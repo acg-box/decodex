@@ -56,7 +56,7 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 		}
 	});
 
-	let follow_up = computed(move || crate::work::keep::follow_up(client));
+	let follow_up = computed(move || crate::work::saved::Target::focused(client));
 	let local = computed(move || {
 		let query = query.get().trim().to_lowercase();
 
@@ -92,6 +92,7 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 				return;
 			}
 			let term = query.get_untracked().trim().to_owned();
+			let reply = follow_up.get_untracked();
 			let preview = id.strip_prefix("archived:").filter(|id| {
 				archived.with_untracked(|rows| rows.iter().any(|chat| chat.id == *id))
 			});
@@ -116,8 +117,21 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 					"work" => crate::work::open_all(client),
 					"work-map" => crate::work::overview::show_map(client),
 					"new-work" => crate::work::keep::create(client),
-					"keep-response" => crate::work::keep::FollowUp::Save.open(client),
-					"quote-response" => crate::work::keep::FollowUp::Quote.open(client),
+					"save-reply" | "remove-reply" => {
+						if let Some(target) =
+							reply.filter(|r| r.saved == (id.as_ref() == "remove-reply"))
+						{
+							target.toggle(client);
+						}
+					},
+					"quote-response" =>
+						if let Some(target) = reply {
+							target.quote(client);
+						},
+					"saved-replies" => {
+						crate::work::reset_inspector();
+						crate::workspace::examine_graph();
+					},
 					"automations" => client.section.set(Section::Automations),
 					"graph" => crate::workspace::show_graph(client),
 					"overview" => crate::workspace::toggle_overview(client),
@@ -224,7 +238,8 @@ fn quick_search(close: impl Fn() + Copy + 'static) -> CommandElement {
 				"settings" => "settings",
 				"accounts" => "account-switch",
 				"graph" | "work-map" => "graph",
-				"work" | "new-work" | "keep-response" => "all-work",
+				"work" | "new-work" => "all-work",
+				"save-reply" | "remove-reply" | "saved-replies" => "link",
 				"overview" => "sidebar",
 				"quote-response" => "ask-side-chat",
 				"dock" => "agents",
@@ -272,7 +287,7 @@ fn commands(
 	client: Client,
 	query: &str,
 	archived: Signal<Vec<Chat>>,
-	follow_up: Option<crate::work::keep::FollowUp>,
+	follow_up: Option<crate::work::saved::Target>,
 	work: Option<&decodex_protocol::work::WorkPage>,
 ) -> Vec<CommandItem> {
 	let mut choices = Vec::new();
@@ -330,12 +345,19 @@ fn commands(
 	}
 
 	if let Some(next) = follow_up {
-		let id = match next {
-			crate::work::keep::FollowUp::Save => "keep-response",
-			crate::work::keep::FollowUp::Quote => "quote-response",
-		};
-
+		let id = if next.saved { "remove-reply" } else { "save-reply" };
 		choices.push(entry(id, next.label(), "Current chat response").group("Commands"));
+		if crate::composer::can_add_context(client) {
+			choices.push(
+				entry("quote-response", "Quote this reply in draft", "Current chat response")
+					.group("Commands"),
+			);
+		}
+	}
+	if crate::work::saved::available(client) {
+		choices.push(
+			entry("saved-replies", "Show saved replies", "Current chat overview").group("Commands"),
+		);
 	}
 	if !query.is_empty() {
 		archived.with(|rows| {
