@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T14:52:26.945Z
+    at: 2026-12-28T18:47:15.414Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -179,6 +179,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_detail.rs
   - id: openwiki-source-c3df87a54ef9d43795de5124
     resource: repo://crates/decodex-runtime/src/agent_message_history.rs
+  - id: openwiki-source-c523cb6649419ff1abe62e7d
+    resource: repo://crates/decodex-runtime/src/agent_prompt_upload_host.rs
   - id: openwiki-source-3d25cb6558fde84d70520ac2
     resource: repo://crates/decodex-runtime/src/agent_read_state.rs
   - id: openwiki-source-adc5eb7bfe6eb3c7c00d1ff1
@@ -223,6 +225,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests/capacity.rs
   - id: openwiki-source-daa6d2b734110b9df8313b66
     resource: repo://crates/decodex-runtime/src/agent/tests/native_task_references.rs
+  - id: openwiki-source-0ad5e6eeeae98284e8f85f56
+    resource: repo://crates/decodex-runtime/src/agent/tests/prompt_edit.rs
   - id: openwiki-source-2e224a468b9f4baeca984e09
     resource: repo://crates/decodex-runtime/src/agent/tests/task_history.rs
   - id: openwiki-source-1c25f1eb2ea8f33c9b46e78e
@@ -257,6 +261,8 @@ sources:
     resource: repo://database/src/agent_task_references.rs
   - id: openwiki-source-82bb214209944301d2efacfb
     resource: repo://database/src/agent_titles.rs
+  - id: openwiki-source-3180274108b0da8720118132
+    resource: repo://database/src/agent_titles/tests.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
   - id: openwiki-source-dd880acfb699314e78cc9985
@@ -265,11 +271,13 @@ sources:
     resource: repo://database/src/agent/collaboration.rs
   - id: openwiki-source-86596187dc9df4e756031ef3
     resource: repo://database/src/agent/deletion.rs
+  - id: openwiki-source-97b2848624031e00319e7e3c
+    resource: repo://database/src/agent/tests/async_turn_end.rs
   - id: openwiki-source-7cbe85f6b9884923ffd5cbfa
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-28T14:52:26.945Z" }
+generated: { by: "codex", at: "2026-12-28T18:44:37.965Z" }
 ---
 
 # Conversation input, history and recovery
@@ -308,9 +316,9 @@ A saved draft belongs to its profile, project and conversation. Its contents inc
 
 If the client cannot save the draft before sending, it reports **Message not sent** in that chat and keeps the draft. If another window changed the saved drafts, copy your draft before restarting Decodex. For a storage error, also check the available disk space.
 
-While the client waits for acceptance, the message appears in the conversation. A second submission from the same editor is blocked. The accepted receipt clears only the matching input. If you have already moved to another chat, its draft stays intact. After acceptance, the message stays visible through the transition from local history to the first native page. If the service stops responding, the temporary preview expires after eight seconds. It does not send anything again.
+While the client waits for acceptance, the message appears in the conversation. A second submission from the same editor is blocked. A message can wait behind a history operation. The client allows the service to finish its acceptance check before it reports an uncertain outcome. The accepted receipt clears only the matching input. If you have already moved to another chat, its draft stays intact. After acceptance, the message stays visible through the transition from local history to the first native page. After acceptance, the temporary preview expires after eight seconds if history has not caught up. It does not send anything again.
 
-If a first send needs attention after you leave, look for **New chat (draft)** in the original project or under **Chats**. For **Not sent**, check the message and choose **Resend** if available, or **Dismiss** to clear that failed message. For **Delivery unconfirmed**, use **Check status**. Sending the text again can create a duplicate.
+If a first send needs attention after you leave, look for **New chat (draft)** in the original project or under **Chats**. For **Not sent**, check the message and choose **Resend** if available, or **Dismiss** to clear that failed message. When the service has the exact message in its queue and dispatch is idle, the client shows **Queued**. For **Delivery unconfirmed**, use **Check status**. Sending the text again can create a duplicate.
 
 ### Recover a queued follow-up
 
@@ -382,20 +390,20 @@ Filtering leaves the underlying records and dispatch state unchanged.
 
 If another application is writing to the original thread, **Fork** can prepare a separate conversation after its latest completed turn. The client requires the full source history and preserves the writer’s ownership.
 
-Open the edit control beside the user message. Check the text, images, skills and references. Review what the action will keep before confirming.
+Open the edit control beside the user message. Check the text, images, skills and references. To edit in place, check which replies the edit removes and select **Replace with draft**. You can still review the draft before sending. To keep the original conversation, select **More options…** and choose a branch.
 
 | Choice | Native history | Draft |
 | --- | --- | --- |
 | **Fork before input** | Keep the history before the selected input | Review the copied input in a separate draft |
 | **Fork after turn** | Include the selected completed turn | Copy the current composer draft, attachments and references into an empty destination |
 | **Side chat** | Open a temporary native branch at the reviewed source boundary | Open its own composer without sending input. Closing the tab discards the Side chat. |
-| **Remove turns from original and keep draft** | Revert the original before the selected input, removing it and all later turns | Keep the edited draft on the original thread |
+| **Replace with draft** | Revert the original before the selected input, removing it and all later turns | Keep the edited draft on the original thread |
 
 A branch before the first input is an empty-prefix native fork, not an unrelated replacement conversation. Ordinary branches defer copied Goal continuation. A Side chat starts with an empty transcript and inherits the source context for inference. Its later turns stay in its own transcript. Opening any branch does not send input or start a model turn. Neither a fork nor a same-thread revert undoes workspace file changes.
 
 The desktop saves the exact choice, destination and edited draft before dispatch. The service reserves the operation before one native write and records the returned fork ID. Ordinary forks validate the reviewed prefix. A temporary Side chat uses the verified fork identity on its current connection. If creation acceptance is unknown, retain the draft and read its receipt. The source keeps its normal history and has no branch-draft input fence.
 
-For a before-input branch or same-thread edit, projection refresh and durable draft handback must finish before that destination can accept normal input. Images and skill references stay in the canonical input path. **Send edited input** remains a separate explicit action. Ordinary composer drafts remain independent. Resuming a saved confirmation retains its original choice rather than asking for a new destination.
+For a before-input branch or same-thread edit, projection refresh and durable draft handback must finish before that destination can accept normal input. Images and skill references stay in the canonical input path. **Send edited message** remains a separate explicit action. While the message is queued, Decodex shows up to 2,000 characters and an ellipsis if it cuts the text. Codex receives the full structured input. Ordinary composer drafts remain independent. Resuming a saved confirmation retains its original choice rather than asking for a new destination.
 
 ## Archive or restore a saved Side chat
 
@@ -509,7 +517,9 @@ For a file move, approval and activity details show **Move destination** once. I
 
 Titles are automatic and require no extra action. After the first eligible completed user exchange, the service summarizes the goal in a short title in the user's language. A generated title has at most 36 characters. The title request asks for the subject and omits temporary states such as pending review. This keeps the name useful when the user confirms a version. The sidebar, conversation browser and Side chat tabs read the same native topic. Agent identity and Work titles do not change.
 
-After seven more completed user exchanges, the service reviews the recent focus against the current title. Details, progress updates and brief tangents keep that title. A sustained change of focus can replace it. Opening saved history and snapshot refresh do not start inference. Existing conversations wait for an eligible completion; this is not a bulk history rename.
+When you replace a message and send it, the next successful reply triggers a fresh automatic title from the remaining conversation. This prevents a removed date or name from guiding the new title. A manual title stays in place.
+
+For ordinary follow-ups, the service reviews the recent focus against the current title after seven more completed user exchanges. Details, progress updates and brief tangents keep that title. A sustained change of focus can replace it. Opening saved history and snapshot refresh do not start inference. Existing conversations wait for an eligible completion; this is not a bulk history rename.
 
 The service uses the current account and provider. It selects GPT-5.6-Luna at low effort only if that choice appears in the live OpenAI catalog; otherwise it uses the source model. The bounded prompt contains recent public user and final assistant messages, excluding native tool and reasoning frames. It runs through the isolated ephemeral structured adapter shared with Recap. Native connection-owned routes keep temporary events private, then interrupt or detach the exact temporary turn as required. Private inference does not invalidate foreground questions or reviews. Source history, draft and normal input remain separate.
 
@@ -531,7 +541,7 @@ Answer a native question in the composer. Hover over an option to see **Send**. 
 
 Only your answer can mention a skill or plugin. If the question asks “Use `$prompt`?” and you answer “No”, the quoted name does not select that skill. You can still request another skill by name in your answer.
 
-For questions in another conversation, use [Needs you](../architecture/desktop-workspace.md#decisions-and-deliveries). Clearing a reminder preserves the question. A confirmed terminal turn retires its pending questions. Only current questions can be answered. Wait while the service recovers incomplete question history.
+For questions in another conversation, use [Needs you](../architecture/desktop-workspace.md#decisions-and-deliveries). Clearing a reminder preserves the question. A successful turn can end while a question still needs your reply. The question stays in its chat until you answer, skip or send a different request there. A failed or interrupted turn retires its questions. Closing or archiving the conversation also removes its open actions. Wait while the service recovers incomplete question history.
 
 For parent escalation and exact event receipts, use [Agent coordination](../architecture/chief-coordination.md#native-contributions-and-independent-collaboration).
 

@@ -2852,8 +2852,17 @@ impl AgentClient {
 			| AgentActionDto::SetVoicePreference { .. }
 			| AgentActionDto::SetSearchPreference { .. }
 			| AgentActionDto::SetContextPreference { .. }
-			// Deletion can include archiving, native reference checks and local cleanup.
-			// Allow the host's full command deadline before reporting an unknown result.
+			// Input can queue behind a native archive or deletion. Wait for the host's
+			// acceptance deadline before falling back to an exact receipt check.
+			| AgentActionDto::NewConversation { .. }
+			| AgentActionDto::Send { .. }
+			| AgentActionDto::SendConfigured { .. }
+			| AgentActionDto::SendPromptInput { .. }
+			| AgentActionDto::Steer { .. }
+			| AgentActionDto::AnswerQuestion { .. }
+			| AgentActionDto::SkipQuestion { .. }
+			| AgentActionDto::Respond { .. }
+			| AgentActionDto::RespondWithRequestedDecision { .. }
 			| AgentActionDto::DeleteConversation { .. }
 			| AgentActionDto::DeleteNativeThread { .. }
 			| AgentActionDto::DeleteArchivedThread { .. } => Some(Duration::from_secs(65)),
@@ -5339,21 +5348,11 @@ max_entry_bytes = 0
 		});
 		let mut client = AgentClient::new(profile);
 		let work_id = EntityId::new("personal").expect("Agent protocol fixture succeeds");
-		let action = if matches!(mode, "archive" | "delete") {
-			// These operations must not inherit the short per-read budget for a send.
+		// These commands must not inherit the short per-read timeout.
+		if matches!(mode, "archive" | "delete" | "queued" | "new-chat") {
 			client.transport.timeout = Duration::ZERO;
-			let thread_id = WireText::new("conversation").expect("Agent protocol fixture succeeds");
-			if mode == "archive" {
-				AgentActionDto::ArchiveConversation { work_id, thread_id }
-			} else {
-				AgentActionDto::DeleteConversation { work_id, thread_id }
-			}
-		} else {
-			AgentActionDto::Send {
-				root_id: work_id,
-				text: HistoryText::new("Hello").expect("Agent protocol fixture succeeds"),
-			}
-		};
+		}
+		let action = agent_fixture_action(mode, work_id);
 		let result = client
 			.execute(
 				action,
@@ -5367,9 +5366,36 @@ max_entry_bytes = 0
 		result
 	}
 
+	fn agent_fixture_action(mode: &str, work_id: EntityId) -> AgentActionDto {
+		if matches!(mode, "archive" | "delete") {
+			let thread_id = WireText::new("conversation").expect("Agent protocol fixture succeeds");
+			if mode == "archive" {
+				AgentActionDto::ArchiveConversation { work_id, thread_id }
+			} else {
+				AgentActionDto::DeleteConversation { work_id, thread_id }
+			}
+		} else if mode == "new-chat" {
+			AgentActionDto::NewConversation {
+				work_id,
+				project_id: None,
+				cwd: None,
+				text: HistoryText::new("Hello").unwrap(),
+				execution: Default::default(),
+				permission_mode: None,
+				attachments: vec![],
+				task_references: vec![],
+			}
+		} else {
+			AgentActionDto::Send {
+				root_id: work_id,
+				text: HistoryText::new("Hello").expect("Agent protocol fixture succeeds"),
+			}
+		}
+	}
+
 	#[tokio::test]
-	async fn sidebar_archive_and_delete_use_the_native_history_timeout_without_resending() {
-		for mode in ["archive", "delete"] {
+	async fn queued_messages_and_history_commands_wait_for_acceptance_without_resending() {
+		for mode in ["archive", "delete", "queued", "new-chat"] {
 			assert!(matches!(
 				agent_command_exchange(mode).await,
 				AgentCommandResponse::Accepted { work_id } if work_id.as_str() == "personal"

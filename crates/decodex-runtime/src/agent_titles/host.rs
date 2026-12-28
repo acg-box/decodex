@@ -78,8 +78,11 @@ impl AgentHost {
 
 			return Some(());
 		}
+		// A replacement can invalidate a date or name in the old title without
+		// changing the topic. Title the surviving history as a fresh conversation.
+		let keep_title = state.generated && !review.history_replaced;
 		if state.reviewed_through >= review.completed_event
-			|| (state.generated && review.new_exchanges < 7)
+			|| (keep_title && review.new_exchanges < 7)
 		{
 			return Some(());
 		}
@@ -95,10 +98,8 @@ impl AgentHost {
 			return None;
 		}
 
-		let prompt = agent_titles::prompt(
-			state.generated.then_some(state.name.as_deref()).flatten(),
-			&history,
-		);
+		let prompt =
+			agent_titles::prompt(keep_title.then_some(state.name.as_deref()).flatten(), &history);
 		let model = title_model(&source, model).await?;
 
 		if *cancel.borrow() || !self.title_owner_is_current(&source, &guard).await {

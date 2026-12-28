@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension as _};
 
 use crate::{
 	agent::{self, AgentInboxEvent, SqliteStore, StoreError, error},
-	agent_questions::{CURRENT, PENDING, async_question},
+	agent_questions::{CURRENT, async_question, pending},
 };
 
 pub struct AgentCollaborationRecord {
@@ -46,8 +46,9 @@ impl SqliteStore {
 
 		self.run(move |connection| {
 			let tx = connection.transaction().map_err(error::sqlite_error)?;
+			let pending = pending();
 			let sql = format!("SELECT q.work_id,q.thread_id,q.turn_id,q.item_id,q.question_id,q.question_json,q.arrived_live,
-				({PENDING}) AS pending {CURRENT} AND q.work_id IN (SELECT value FROM json_each(?1))
+				({pending}) AS pending {CURRENT} AND q.work_id IN (SELECT value FROM json_each(?1))
 				ORDER BY pending DESC,q.created_at_micros DESC,q.rowid DESC LIMIT 101");
 			let mut rows = tx.prepare_cached(&sql).map_err(error::sqlite_error)?
 				.query_map([visible], |row| Ok(AgentCollaborationQuestion {

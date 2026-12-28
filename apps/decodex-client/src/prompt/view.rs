@@ -148,32 +148,28 @@ fn editor(client: Client, draft: Rc<Edit>) -> View {
 			root = root.child(line);
 		}
 	}
-	root.child(dynamic(move || {
-		if state.busy.get() {
-			return Some(label("Checking history…"));
-		}
-		state.status.get().map(|s| label(s).selectable(true))
-	}))
-	.child(dynamic(move || {
-		if state.busy.get() || composing.get() {
-			return view();
-		}
-		match choice.get() {
-			Choice::History => options(client, choice),
-			Choice::Cancel => view()
-				.gap(px(6.))
-				.child(label(
-					"Discard only this edited draft? Conversation history will stay as it is.",
-				))
-				.child(
-					row()
-						.child(task(client, "Discard draft", || Task::Discard))
-						.child(back(choice)),
-				),
-			Choice::Edit => actions(client, &draft, choice),
-			Choice::Remove(i) => remove(client, &draft.input, i, choice),
-		}
-	}))
+	root.child(dynamic(move || state.status.get().map(|s| label(s).selectable(true)))).child(
+		dynamic(move || {
+			if state.busy.get() || composing.get() {
+				return view();
+			}
+			match choice.get() {
+				Choice::History => options(client, &draft, choice),
+				Choice::Cancel => view()
+					.gap(px(6.))
+					.child(label(
+						"Discard only this edited draft? Conversation history will stay as it is.",
+					))
+					.child(
+						row()
+							.child(task(client, "Discard draft", || Task::Discard))
+							.child(back(choice)),
+					),
+				Choice::Edit => actions(client, &draft, choice),
+				Choice::Remove(i) => remove(client, &draft.input, i, choice),
+			}
+		}),
+	)
 }
 
 fn task(client: Client, title: &'static str, task: impl Fn() -> Task + 'static) -> ButtonElement {
@@ -196,38 +192,53 @@ fn actions(client: Client, d: &Edit, choice: Signal<Choice>) -> View {
 			|| Task::Recover,
 		));
 	}
+	let mut panel = view().gap(px(6.));
 	let mut controls = row();
 	if d.receipt_id.is_some() {
-		controls = controls.child(task(client, "Send edited input", || Task::Send));
+		controls = controls.child(task(client, "Send edited message", || Task::Send));
+	} else if let Some(count) = client.prompt.removed.get() {
+		panel = panel.child(label(replacement_warning(count)).selectable(true));
+		controls = controls.child(task(client, "Replace with draft", || Task::Apply(None)));
 	} else {
-		if client.prompt.removed.get().is_some() {
-			controls = controls
-				.child(action("Choose Edit or Fork…", move || choice.set(Choice::History)));
-		}
 		let message = Message::from(d);
-		controls = controls
-			.child(task(client, "Recheck original history", move || Task::Read(message.clone())));
+		controls =
+			controls.child(task(client, "Check history", move || Task::Read(message.clone())));
 	}
-	controls
-		.child(task(client, "Check edited input", || Task::Check))
-		.child(action("Discard draft…", move || choice.set(Choice::Cancel)))
+	panel.child(
+		controls
+			.child(action("More options…", move || choice.set(Choice::History)))
+			.child(action("Discard draft…", move || choice.set(Choice::Cancel))),
+	)
 }
 
-fn options(client: Client, choice: Signal<Choice>) -> View {
-	let n = client.prompt.removed.get().unwrap_or(1);
-	let turns = if n == 1 {
-		"this turn".to_owned()
-	} else {
-		format!("this turn and {} later {}", n - 1, if n == 2 { "turn" } else { "turns" })
+fn replacement_warning(count: u32) -> String {
+	let affected = match count {
+		0 | 1 => "this message and its reply".into(),
+		2 => "this message, its reply and the next turn".into(),
+		_ => format!("this message, its reply and all {} later turns", count - 1),
 	};
-	view().gap(px(7.))
-        .child(label("Fork before this input to edit a copy. Fork after the turn to continue from its reply. Closing a side chat discards it."))
-        .child(row()
-            .child(task(client,"Fork before input",||Task::Apply(Some(Boundary::BeforeInput))))
-            .child(task(client,"Fork after turn",||Task::Apply(Some(Boundary::AfterTurn))))
-            .child(task(client,"Side chat",||Task::Apply(Some(Boundary::TemporarySideChat)))))
-        .child(label(format!("Editing the original removes {turns}. File changes remain. Nothing is sent automatically.")).selectable(true))
-        .child(row().child(task(client,"Remove turns from original and keep draft",||Task::Apply(None))).child(back(choice)))
+	format!("Replacing removes {affected}. File changes stay. Review the draft before sending.")
+}
+
+fn options(client: Client, d: &Edit, choice: Signal<Choice>) -> View {
+	let mut panel = view().gap(px(6.));
+	let mut controls = row();
+	if d.receipt_id.is_none() && client.prompt.removed.get().is_some() {
+		panel = panel
+			.child(label("Fork before the message to edit a copy, or after the reply to continue. Closing a side chat discards it."))
+			.child(row()
+				.child(task(client, "Fork before input", || Task::Apply(Some(Boundary::BeforeInput))))
+				.child(task(client, "Fork after turn", || Task::Apply(Some(Boundary::AfterTurn))))
+				.child(task(client, "Side chat", || Task::Apply(Some(Boundary::TemporarySideChat)))));
+		let message = Message::from(d);
+		controls =
+			controls.child(task(client, "Recheck history", move || Task::Read(message.clone())));
+	}
+	panel.child(
+		controls
+			.child(task(client, "Check edited message", || Task::Check))
+			.child(action("Back", move || choice.set(Choice::Edit))),
+	)
 }
 
 fn field(client: Client, index: usize, composing: Signal<bool>, focus: bool) -> impl IntoElement {
@@ -381,5 +392,14 @@ mod tests {
 		let (range, replacement) = change(modified, "再看 🧭\n#saa 海潮");
 		assert!(draft.replace_text(0, range, replacement).is_err());
 		assert_eq!(draft.parts()[0]["text"], modified);
+	}
+	#[test]
+	fn replacement_warns_about_the_exact_history_loss_before_sending() {
+		for (count, loss) in [(1, "its reply."), (2, "the next turn."), (5, "all 4 later turns.")] {
+			let warning = super::replacement_warning(count);
+			assert!(warning.contains(loss));
+			assert!(warning.contains("File changes stay."));
+			assert!(warning.contains("before sending."));
+		}
 	}
 }

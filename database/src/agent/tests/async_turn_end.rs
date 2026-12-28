@@ -13,7 +13,7 @@ async fn head(store: &SqliteStore) -> Option<(String, bool)> {
 }
 
 #[tokio::test]
-async fn exact_terminal_turn_expires_questions_without_replaying_or_answering_them() {
+async fn only_failed_or_interrupted_turns_expire_questions_without_an_answer() {
 	for status in ["completed", "interrupted", "failed"] {
 		let directory = tempfile::tempdir().unwrap();
 		let store = SqliteStore::open_test(&directory.path().join("questions.sqlite3")).unwrap();
@@ -64,6 +64,16 @@ async fn exact_terminal_turn_expires_questions_without_replaying_or_answering_th
             source_event_id: "turn-end".into(), work_item_id: "agent".into(), event_kind: "agent_turn_completed".into(),
             payload: serde_json::json!({"terminal":{"threadId":"thread","turn":{"id":"turn","status":status}}}).to_string(),
         }).await.unwrap();
+
+		if status == "completed" {
+			assert_eq!(head(&store).await, Some(("q1".into(), true)));
+			assert!(
+				store.expired_agent_async_question_ids("agent".into()).await.unwrap().is_empty()
+			);
+			store.resolve_agent_async_questions("thread".into(), vec!["q1".into()]).await.unwrap();
+			assert_eq!(head(&store).await, Some(("q2".into(), true)));
+			continue;
+		}
 
 		assert_eq!(
 			store

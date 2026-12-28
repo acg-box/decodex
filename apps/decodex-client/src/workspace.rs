@@ -227,10 +227,27 @@ pub(crate) fn dialog(
 	overlay::opening_dialog();
 	// The workspace binds Escape for its floating panes. A dialog without a focused
 	// input must take precedence too. Settings handles its own nested shortcuts.
-	if !matches!(size, Dialog::Settings) {
-		on_key("escape", move |_| close());
-	}
-
+	let surface = match size {
+		Dialog::Search(_) => {
+			// The focused NSH Command normally spends the first Escape clearing the
+			// query. Here the panel owns Escape for its entire lifetime.
+			nsh_core::prelude::on_key_with(
+				"escape",
+				nsh_core::prelude::KeyOptions {
+					when: nsh_core::keymap::When::Always,
+					over_focused: nsh_core::keymap::OverFocused::Always,
+					..Default::default()
+				},
+				move |_| close(),
+			);
+			Overlay::Panel
+		},
+		Dialog::Settings => Overlay::Dialog,
+		_ => {
+			on_key("escape", move |_| close());
+			Overlay::Dialog
+		},
+	};
 	let width = match size {
 		Dialog::Search(_) => 560.,
 		Dialog::Form | Dialog::Notice => 544.,
@@ -274,14 +291,14 @@ pub(crate) fn dialog(
 						.on_press(close),
 				)
 				.child(
-					Overlay::Dialog
+					surface
 						.view()
 						.w(move || px((nsh_core::element::window().width.0 - 48.).min(width)))
 						.h(move || px(search.map_or_else(available, |h| available().min(h.get()))))
 						.child(
 							view()
 								.size_full()
-								.rounded(px(Overlay::Dialog.radius()))
+								.rounded(px(surface.radius()))
 								.overflow_hidden()
 								.child(content),
 						),

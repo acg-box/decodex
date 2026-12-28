@@ -4,11 +4,15 @@ use crate::{
 };
 
 async fn completed(store: &SqliteStore, n: i64) -> String {
+	complete_with_input(store, n, serde_json::json!({})).await
+}
+
+async fn complete_with_input(store: &SqliteStore, n: i64, payload: serde_json::Value) -> String {
 	let turn = format!("turn-{n}");
 	let copy = turn.clone();
 
 	store.run(move |c| {
-		c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros,disposition,disposition_note,disposed_at_micros,delivery_work_item_id,delivered_turn_id) VALUES(?1,'work','user_message','{}',1,'resolved','handled',1,'work',?2)",rusqlite::params![format!("user-{n}"),copy]).unwrap();
+		c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros,disposition,disposition_note,disposed_at_micros,delivery_work_item_id,delivered_turn_id) VALUES(?1,'work','user_message',?3,1,'resolved','handled',1,'work',?2)",rusqlite::params![format!("user-{n}"),copy,payload.to_string()]).unwrap();
 		c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros,disposition,disposition_note,disposed_at_micros) VALUES(?1,'work','agent_turn_completed',?2,1,'resolved','observed',1)",rusqlite::params![serde_json::json!(["turn/completed","thread",copy]).to_string(),serde_json::json!({"terminal":{"threadId":"thread","turn":{"id":copy,"status":"completed"}}}).to_string()]).unwrap();
 
 		Ok(())
@@ -120,4 +124,47 @@ async fn titles_survive_restart_without_renaming_agents_waking_work_or_consuming
 			.await
 			.unwrap()
 	);
+}
+
+#[tokio::test]
+async fn a_delivered_replacement_invalidates_only_the_previous_title_review() {
+	let dir = tempfile::tempdir().unwrap();
+	let store = tests::bound_agent_store(&dir.path().join("dates.sqlite3")).await;
+	let review = |turn| store.agent_title_review("work".into(), "thread".into(), turn);
+	let first = review(completed(&store, 1).await).await.unwrap().unwrap();
+	assert!(!first.history_replaced);
+	let mut state = AgentConversationTitle {
+		name: Some("Thursday".into()),
+		automatic: true,
+		generated: true,
+		reviewed_through: first.completed_event,
+	};
+	assert!(
+		store
+			.observe_agent_title("work".into(), "thread".into(), None, state.clone(), false)
+			.await
+			.unwrap()
+	);
+	let edit = complete_with_input(
+		&store,
+		2,
+		serde_json::json!({"options":{"canonicalInput":{"threadId":"thread"}}}),
+	)
+	.await;
+	let changed = review(edit).await.unwrap().unwrap();
+	assert!(changed.history_replaced);
+	assert_eq!(changed.new_exchanges, 1);
+	let next = completed(&store, 3).await;
+	assert!(review(next.clone()).await.unwrap().unwrap().history_replaced);
+	state.reviewed_through = changed.completed_event;
+	state.name = Some("Friday".into());
+	assert!(
+		store
+			.observe_agent_title("work".into(), "thread".into(), None, state, false)
+			.await
+			.unwrap()
+	);
+	let after = review(next).await.unwrap().unwrap();
+	assert!(!after.history_replaced);
+	assert_eq!(after.new_exchanges, 1);
 }

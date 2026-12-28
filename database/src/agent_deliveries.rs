@@ -6,7 +6,10 @@ use crate::{SqliteStore, StoreError};
 // supplies the same active work set used by the rest of the application. Child
 // workers contribute state to their owner, never another feed entry. Tool calls,
 // usage accounting and readback refreshes do not advance the timeline.
-const DELIVERIES: &str = r#"WITH RECURSIVE owners AS (
+fn deliveries() -> String {
+	let pending = crate::agent_questions::pending();
+	format!(
+		r#"WITH RECURSIVE owners AS (
  SELECT w.rowid AS record_id,w.* FROM agent_work_items w
  WHERE w.kind='goal'
  AND (?5 IS NULL OR w.id IN (SELECT value FROM json_each(?5)))
@@ -28,8 +31,7 @@ const DELIVERIES: &str = r#"WITH RECURSIVE owners AS (
  JOIN agent_async_questions q ON q.work_id=o.id
  JOIN agent_work_items w ON w.id=q.work_id AND w.codex_thread_id=q.thread_id
  WHERE NOT EXISTS(SELECT 1 FROM agent_async_recovery r WHERE r.work_id=q.work_id AND r.thread_id=q.thread_id)
- AND NOT EXISTS(SELECT 1 FROM agent_async_answers a WHERE a.work_id=q.work_id AND a.thread_id=q.thread_id AND a.question_id IN(q.question_id,q.item_id))
- AND NOT EXISTS(SELECT 1 FROM agent_async_skips s WHERE s.work_id=q.work_id AND s.thread_id=q.thread_id AND s.question_id=q.question_id)
+ AND {pending}
 ), events AS (
  SELECT o.owner,e.* FROM owned o JOIN agent_inbox_events e ON e.work_item_id=o.id
  WHERE e.event_kind IN ('user_message','work_instruction','plan_updated','agent_turn_completed','worker_turn_completed',
@@ -74,7 +76,9 @@ const DELIVERIES: &str = r#"WITH RECURSIVE owners AS (
  LEFT JOIN agent_slots s ON s.agent_key=w.id
  LEFT JOIN agent_slots ps ON ps.agent_key=w.parent_goal_id
  WHERE (?1 IS NULL OR w.parent_goal_id=?1 OR EXISTS(SELECT 1 FROM owned o WHERE o.owner=w.id AND o.id=?1))
-)"#;
+)"#
+	)
+}
 
 pub struct DeliveryRecord {
 	pub id: i64,
@@ -117,16 +121,17 @@ impl SqliteStore {
 
 		self.run(move |c| {
 			let tx = c.transaction().map_err(crate::error::sqlite_error)?;
+			let deliveries = deliveries();
 			let extent = tx
 				.query_row(
-					&format!("{DELIVERIES} SELECT min(changed),max(changed) FROM deliveries"),
+					&format!("{deliveries} SELECT min(changed),max(changed) FROM deliveries"),
 					rusqlite::params![agent, None::<i64>, None::<i64>, limit, visible],
 					|r| Ok(r.get::<_, Option<i64>>(0)?.zip(r.get::<_, Option<i64>>(1)?)),
 				)
 				.map_err(crate::error::sqlite_error)?;
 			let entries = tx
 				.prepare(&format!(
-					"{DELIVERIES} SELECT * FROM deliveries
+					"{deliveries} SELECT * FROM deliveries
                 WHERE (?2 IS NULL OR changed>=?2) AND (?3 IS NULL OR changed<?3)
                 ORDER BY changed DESC,record_id DESC LIMIT ?4"
 				))

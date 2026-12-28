@@ -342,7 +342,7 @@ impl Worker {
 		}
 		self.save(Some(recovered.clone())).await?;
 		match status.phase {
-			Phase::Restored => return Ok("Draft restored. Nothing was sent."),
+			Phase::Restored => return Ok("Draft ready to send."),
 			Phase::Unchanged =>
 				return Ok("History is unchanged. Recheck the original before editing."),
 			Phase::Applied => {},
@@ -373,7 +373,7 @@ impl Worker {
 			&PromptDraft::new(content.ok_or("The original input is unavailable.")?)?,
 		)?;
 		self.save(Some(restored)).await?;
-		Ok("Draft restored. Nothing was sent.")
+		Ok("Draft ready to send.")
 	}
 
 	async fn send(&mut self, mut draft: Edit) -> Result<&'static str> {

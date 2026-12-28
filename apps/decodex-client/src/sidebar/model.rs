@@ -25,11 +25,17 @@ pub(super) struct Chat {
 	pub external: bool,
 }
 
+// New conversations can have an Agent record before Codex supplies a title.
+// The placeholder belongs to the record, not to a user-named collaborator.
+pub(crate) fn provisional(work: &AgentWorkItemDto) -> bool {
+	work.title == "New Agent" && work.parent_goal_id.is_none()
+}
+
 pub(crate) fn chat_title<'a>(s: &'a AgentSnapshotDto, work: &'a AgentWorkItemDto) -> &'a str {
 	let thread = work.codex_thread_id.as_deref();
 	let saved = thread.and_then(|id| s.conversation_titles.get(id)).map(|t| t.trim());
 	let title = saved.filter(|t| !t.is_empty()).unwrap_or(work.title.trim());
-	if saved.is_none_or(str::is_empty) && title == "New Agent" && work.parent_goal_id.is_none() {
+	if saved.is_none_or(str::is_empty) && provisional(work) {
 		"New chat"
 	} else if title.is_empty() || title == work.id || Some(title) == thread {
 		"Untitled chat"
@@ -80,7 +86,9 @@ impl Chat {
 		let thread = w.codex_thread_id.as_ref();
 		let title = chat_title(s, w);
 		let assignment = thread.and_then(|id| s.assignment_previews.get(id)).and_then(|preview| {
-			if let Some(name) = agent.filter(|name| *name != title) {
+			if let Some(name) =
+				agent.filter(|name| *name != title && !(provisional(w) && *name == w.title))
+			{
 				Some(if preview == title { name.into() } else { format!("{name} — {preview}") })
 			} else {
 				(preview != title).then(|| preview.clone())
@@ -146,6 +154,15 @@ impl Chat {
 		}
 	}
 
+	// Reuse the time slot. The whole row opens the original form.
+	pub fn request_label(&self) -> Option<&'static str> {
+		match self.status {
+			"Answer requested" | "Answer needed" => Some("Reply"),
+			"Permission needed" | "Request pending" | "Needs you" => Some("Review"),
+			_ => None,
+		}
+	}
+
 	pub fn sort(chats: &mut [Self], alphabetical: bool) {
 		chats.sort_by_cached_key(|chat| {
 			let age = std::cmp::Reverse(chat.updated);
@@ -185,6 +202,13 @@ pub(super) fn conversations(s: &AgentSnapshotDto) -> Vec<Chat> {
 			Some(row)
 		})
 		.collect()
+}
+
+pub(crate) fn unread_chats(s: &AgentSnapshotDto) -> impl Iterator<Item = (String, String)> {
+	let mut rows = conversations(s);
+	rows.retain(|chat| chat.idle && chat.indicator() == "Unread");
+	Chat::sort(&mut rows, false);
+	rows.into_iter().map(|chat| (chat.id, chat.title))
 }
 
 pub(super) fn can_register(
@@ -357,6 +381,24 @@ pub(super) mod tests {
 		assert_eq!(results(&s), ["New chat"]);
 		s.conversation_titles.insert("thread-venue".into(), "New Agent".into());
 		assert_eq!(results(&s), ["New Agent"]);
+	}
+
+	#[test]
+	fn the_overview_separates_idle_unread_chats_from_live_work_and_questions() {
+		let mut s = fixture();
+		s.runtime_source = Some(decodex_protocol::EntityId::new("runtime").unwrap());
+		for w in &s.work_items {
+			s.unread_threads.insert(w.codex_thread_id.clone().unwrap(), "revision".into());
+		}
+		s.work_items[2].dispatch_state = Dispatch::Running;
+		assert_eq!(super::unread_chats(&s).map(|(id, _)| id).collect::<Vec<_>>(), ["note"]);
+		s.pending_questions.insert(
+			"note".into(),
+			decodex_protocol::AgentQuestionTargetDto { id: "q".into(), arrived_live: true },
+		);
+		let chat = Chat::saved(&s, &s.work_items[4], None);
+		assert_eq!(chat.request_label(), Some("Reply"));
+		assert!(super::unread_chats(&s).next().is_none());
 	}
 
 	#[test]

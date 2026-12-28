@@ -11,7 +11,8 @@ use crate::{
 	work::{action, actions, body, graph, group, heading, note, open_child},
 };
 use decodex_protocol::{
-	AgentClient, AgentExchangesResult, AgentSnapshotDto, AgentWorkItemDto as Item, NativeAgentDto,
+	AgentClient, AgentDeliveriesResult, AgentDeliveryKind as Outcome, AgentDeliveryQuery,
+	AgentExchangesResult, AgentSnapshotDto, AgentWorkItemDto as Item, NativeAgentDto,
 };
 use nsh_core::prelude::{
 	Element, FluentBuilder, Memo, ParentElement, Styled, View, computed, global, px, resource,
@@ -171,6 +172,91 @@ pub(super) fn question_titles(
 	})
 }
 
+// Only the global overview needs outcomes. A native unread marker alone may be
+// an explicit mark on an empty chat. Reuse the existing result projection.
+pub(super) fn outcomes(
+	client: Client,
+	visible: Memo<bool>,
+	scope: Memo<WorkScope>,
+) -> Memo<HashMap<String, Outcome>> {
+	let session = super::source(client);
+	let key = computed(move || {
+		if !visible.get()
+			|| !client.visible.get()
+			|| client.surface.get() != Section::Chat
+			|| scope.get() != WorkScope::All
+		{
+			return None;
+		}
+		let data = client.snapshot.get()?;
+		if data.connection_initializing || data.unread_threads.is_empty() {
+			return None;
+		}
+		let ids = data
+			.work_items
+			.iter()
+			.filter_map(|w| {
+				if w.dispatch_state != decodex_protocol::AgentDispatchStateDto::Idle
+					|| data.archived_work_ids.contains(&w.id)
+					|| data.pending_questions.contains_key(&w.id)
+				{
+					return None;
+				}
+				let revision = data.unread_threads.get(w.codex_thread_id.as_ref()?)?;
+				Some((w.id.clone(), revision.clone(), w.updated_at_micros))
+			})
+			.collect::<Vec<_>>();
+		if ids.is_empty() {
+			return None;
+		}
+		let (profile, source) = session.get()?;
+		Some((profile, source?, ids))
+	});
+	let results = resource(
+		move || key.get(),
+		|origin, _| async move {
+			let profile = origin.0.clone();
+			let entries = crate::background(async move {
+				let query =
+					AgentDeliveryQuery { agent_id: None, after: None, before: None, limit: 6 };
+				let AgentDeliveriesResult::Available { entries, .. } =
+					AgentClient::new(profile).deliveries(query).await.ok()?
+				else {
+					return None;
+				};
+				Some(entries.into_iter().map(|e| (e.work_id, e.kind)).collect::<HashMap<_, _>>())
+			})
+			.await
+			.map_err(|_| ())?
+			.ok_or(())?;
+			Ok::<_, ()>((origin, entries))
+		},
+	);
+	computed(move || {
+		let Some(current) = key.get() else { return HashMap::new() };
+		results.with(|entries| {
+			entries
+				.filter(|(origin, _)| *origin == current)
+				.map(|(_, entries)| entries.clone())
+				.unwrap_or_default()
+		})
+	})
+}
+
+pub(super) fn outcome_label(kind: Option<&Outcome>) -> &'static str {
+	match kind {
+		Some(Outcome::Result) => "Replied",
+		Some(Outcome::Accepted) => "Resolved",
+		Some(Outcome::Failed) => "Failed",
+		Some(Outcome::Stopped) => "Stopped",
+		Some(Outcome::Unconfirmed) => "Needs attention",
+		Some(Outcome::Working) => "Running",
+		Some(Outcome::NeedsInput) => "Needs you",
+		Some(Outcome::Waiting) => "Waiting",
+		Some(Outcome::Requested) | None => "Unread",
+	}
+}
+
 pub(super) fn activity(client: Client, scope: &WorkScope, prompts: &[Prompt]) -> Option<View> {
 	if client.surface.get() != Section::Chat || !client.connected.get() {
 		return None;
@@ -182,10 +268,21 @@ pub(super) fn activity(client: Client, scope: &WorkScope, prompts: &[Prompt]) ->
 	let children = roster.as_ref().map_or(&[][..], |c| c.agents.as_slice());
 	let mut visible = tasks(snapshot, &current, scope, children);
 	visible.retain(|entry| entry.native || !prompts.iter().any(|p| p.chat == entry.id));
-	if visible.is_empty() {
+	// Use the same read state as the sidebar. A scoped inspector never pulls
+	// unrelated conversations into a project or a single chat.
+	let global = *scope == WorkScope::All;
+	let mut unread = global
+		.then(|| crate::sidebar::unread_chats(snapshot))
+		.into_iter()
+		.flatten()
+		.filter(|(id, _)| id != &current && !prompts.iter().any(|p| p.chat == *id))
+		.take(3)
+		.peekable();
+	if visible.is_empty() && unread.peek().is_none() {
 		return None;
 	}
-	let mut section = view().gap(px(2.)).child(heading("Agent activity"));
+	let mut section =
+		view().gap(px(2.)).child(heading(if global { "Chat activity" } else { "Agent activity" }));
 	for entry in visible {
 		if entry.native {
 			let Some(agent) = children.iter().find(|a| a.thread_id == entry.id).cloned() else {
@@ -197,8 +294,23 @@ pub(super) fn activity(client: Client, scope: &WorkScope, prompts: &[Prompt]) ->
 					open_child(owner.clone(), agent.clone())
 				}));
 		} else if let Some(w) = snapshot.work_items.iter().find(|w| w.id == entry.id) {
-			section = section.child(task(snapshot, w));
+			if global && w.parent_goal_id.is_none() && w.codex_thread_id.is_some() {
+				section = section.child(row(
+					&label(snapshot, w),
+					entry.status,
+					tint(entry.group),
+					move || crate::workspace::reveal_request(client, entry.id.clone()),
+				));
+			} else {
+				section = section.child(task(snapshot, w));
+			}
 		}
+	}
+	for (id, title) in unread {
+		let status = use_context::<super::Context>()?.outcomes.with(|m| outcome_label(m.get(&id)));
+		section = section.child(row(&title, status, settings::accent(), move || {
+			crate::workspace::reveal_request(client, id.clone())
+		}));
 	}
 	Some(section)
 }
@@ -217,9 +329,7 @@ pub(in crate::work) fn active_chats(
 	// roster unconditionally, as the conversation inspector does.
 	let mut rows = tasks(snapshot, "", scope, &[]);
 	rows.retain_mut(|row| {
-		if row.group != Group::Active
-			|| prompts.iter().any(|p| p.chat == row.id && !p.kind.optional())
-		{
+		if row.group != Group::Active || prompts.iter().any(|p| p.chat == row.id) {
 			return false;
 		}
 		let Some(chat) = snapshot.work_items.iter().find(|w| w.id == row.id) else {

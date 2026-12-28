@@ -36,6 +36,7 @@ struct Context {
 	visible: Memo<bool>,
 	pending: Memo<tasks::Pending>,
 	titles: Memo<std::collections::HashMap<String, String>>,
+	outcomes: Memo<std::collections::HashMap<String, decodex_protocol::AgentDeliveryKind>>,
 	project: Signal<Option<String>>,
 	scope: Memo<WorkScope>,
 	page: Memo<Page>,
@@ -205,6 +206,7 @@ pub(crate) fn install(client: Client, visible: Memo<bool>) {
 	provide_context(Context {
 		pending,
 		titles,
+		outcomes: tasks::outcomes(client, visible, scope),
 		visible,
 		project,
 		scope,

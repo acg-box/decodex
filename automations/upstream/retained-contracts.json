@@ -4315,7 +4315,7 @@
   },
   "retained_attached_forks": {
     "entrypoints": [
-      "Completed input > Review > Choose Edit or Fork > Side chat",
+      "Completed input > Edit message > More options > Side chat",
       "Conversation settings > Side chats > Open or Archive",
       "Archived > Restore"
     ],
