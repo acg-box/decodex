@@ -469,7 +469,9 @@ async fn layerfs_managed_writers_deliver_separate_results() {
 	.unwrap();
 	assert!(outcome.iter().all(|row| row["state"] == "ready"), "{outcome:?}");
 	assert!(
-		!fs::read_to_string(launches).unwrap().contains("/layerfs/mounts/"),
+		!fs::read_to_string(launches)
+			.expect("read MCP launch directories")
+			.contains("/layerfs/mounts/"),
 		"a writer must not launch the caller's MCP servers in its mount"
 	);
 	let again =
@@ -549,11 +551,11 @@ async fn draft_backend(home: &TempDir) -> tokio::task::JoinHandle<()> {
 	));
 	let script = home.path().join("watch-cwd.py");
 	let result = home.path().join("result.json");
-	fs::write(&result, "{}").unwrap();
+	fs::write(&result, "{}").expect("write the MCP fixture result");
 	fs::write(&script, format!(
 		"from pathlib import Path\nwith Path(__file__).with_name('mcp-cwds').open('a') as out: print(Path.cwd(),file=out)\n{}",
 		include_str!("native_mcp_output.py")
-	)).unwrap();
+	)).expect("write the MCP launch probe");
 	let args = json!([script, result]);
 	fs::write(
 		home.path().join("config.toml"),
