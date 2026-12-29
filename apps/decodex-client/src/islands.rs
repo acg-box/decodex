@@ -8,8 +8,8 @@ mod work;
 
 use nsh_core::prelude::{
 	AccessibilityRole, AccessibilityState, Accessible, Bounds, FontWeight, Interactive,
-	IntoElement, IntoReactive, KeyOptions, Memo, MouseEvent, ParentElement, Points, SharedString,
-	Signal, Styled, Text, View, cleanup, computed, dynamic, effect, global, on_key_with,
+	IntoElement, IntoReactive, Memo, MouseEvent, ParentElement, Point, Points, SharedString,
+	Signal, Styled, Text, View, cleanup, computed, dynamic, effect, global, overlay,
 	provide_context, px, rgb, rgba, set_timeout, signal, text, view, when,
 };
 
@@ -96,8 +96,8 @@ pub(crate) fn install(client: Client) {
 	provide_context(Aggregate(work::observe(client, roster)));
 }
 
-pub(crate) fn title(client: Client) -> impl IntoElement {
-	let room = signal(0_f32);
+pub(crate) fn title(client: Client) -> View {
+	let slot = signal(Bounds::<Points>::default());
 	let Aggregate(chat) = nsh_core::prelude::use_context().unwrap_or_else(|| {
 		install(client);
 		nsh_core::prelude::use_context().expect("title observations")
@@ -108,20 +108,18 @@ pub(crate) fn title(client: Client) -> impl IntoElement {
 		.flex_1()
 		.min_w(px(0.))
 		.h(px(40.))
-		.relative()
-		.z_index(10)
-		.on_layout(move |frame: &Bounds<Points>| room.set(frame.size.width.0))
+		.on_layout(move |frame: &Bounds<Points>| slot.set(*frame))
 		.child(when(
 			move || chat.with(Option::is_some) || debug_enabled(),
-			move || pill(room, chat, diagnostics),
+			move || pill(slot, chat, diagnostics),
 		))
 }
 
 fn pill(
-	room: Signal<f32>,
+	slot: Signal<Bounds<Points>>,
 	chat: Memo<Option<Readout>>,
 	diagnostics: Memo<Option<performance::Readout>>,
-) -> View {
+) -> impl IntoElement {
 	let state = global::<Expansion>();
 	let layout = computed(move || {
 		chat.with(|chat| {
@@ -129,7 +127,7 @@ fn pill(
 				Layout::measure(
 					chat.as_ref(),
 					perf.as_ref(),
-					room.get(),
+					slot.get().size.width.0,
 					nsh_core::element::window().height.0 - 12.,
 				)
 			})
@@ -138,21 +136,6 @@ fn pill(
 	let target = computed(move || layout.get().target(state.get().active()));
 	let frame = geometry::animate(target);
 	let expanded = computed(move || target.get().height > HEIGHT);
-	// Opening the preview leaves keyboard focus in the editor. Consume Escape
-	// here so it cannot arm the composer's stop action at the same time.
-	effect(move || {
-		if expanded.get() {
-			on_key_with(
-				"escape",
-				KeyOptions {
-					when: nsh_core::keymap::When::Always,
-					over_focused: nsh_core::keymap::OverFocused::Always,
-					..Default::default()
-				},
-				move |_| state.set(Expansion::Closed),
-			);
-		}
-	});
 	let pending = computed(move || state.get() == Expansion::Pending);
 	effect(move || {
 		if pending.get() {
@@ -190,12 +173,8 @@ fn pill(
 		});
 		label
 	};
-	crate::overlay::floating_panel(move || expanded.get())
-		.absolute()
-		.top(px(6.))
-		.left(move || px((room.get() - frame.get().width) / 2.))
-		.w(move || px(frame.get().width))
-		.h(move || px(frame.get().height))
+	let surface = crate::overlay::floating_panel(move || expanded.get())
+		.size_full()
 		.rounded(radius)
 		.overflow_hidden()
 		.window_drag(false)
@@ -241,7 +220,23 @@ fn pill(
 						layout,
 					)))
 			},
-		))
+		));
+
+	// A fixed overlay stays in this window. Keep the header mounted and let
+	// NSH watch outside presses and Escape only while the details are open.
+	overlay()
+		.absolute()
+		.top(px(6.))
+		.left(move || {
+			let slot = slot.get();
+			px(slot.origin.x.0 + (slot.size.width.0 - frame.get().width) / 2.)
+		})
+		.w(move || px(frame.get().width))
+		.h(move || px(frame.get().height))
+		.closing(move || !expanded.get())
+		.on_press_outside(move |_: &Point<Points>| state.set(Expansion::Closed))
+		.on_cancel(move || state.set(Expansion::Closed))
+		.child(surface)
 }
 
 fn parts(value: &str) -> (&str, f32, &str) {
@@ -434,9 +429,14 @@ fn chat_details(chat: Memo<Option<Readout>>, layout: Memo<Layout>) -> View {
 				})
 			},
 		))
-		.child(metric(move || {
-			chat.with(|d| d.as_ref().map(|d| d.label.clone()).unwrap_or_default())
-		}))
+		.child(
+			metric(move || {
+				chat.with(|d| d.as_ref().map(|d| d.label.clone()).unwrap_or_default())
+			})
+			.tooltip(crate::overlay::hint(
+				"Usage across unarchived chats and observed agents. Input includes cached tokens. Output includes reasoning tokens.",
+			)),
+		)
 		.child(fields(
 			names,
 			move |index| {
@@ -644,12 +644,20 @@ mod tests {
 					..Default::default()
 				})
 			});
-			view().size_full().relative().child(pill(signal(390.), chat, debug)).child(
-				view()
-					.label("Diagnostics")
-					.role(AccessibilityRole::Button)
-					.on_press(move || on.set(!on.get_untracked())),
-			)
+			view()
+				.size_full()
+				.relative()
+				.child(pill(
+					signal(bounds(point(px(0.), px(0.)), size(px(390.), px(40.)))),
+					chat,
+					debug,
+				))
+				.child(
+					view()
+						.label("Diagnostics")
+						.role(AccessibilityRole::Button)
+						.on_press(move || on.set(!on.get_untracked())),
+				)
 		}
 		let window = size(px(390.), px(360.));
 		let mut core = Core::new(ApproxTextEngine, window);
@@ -721,7 +729,11 @@ mod tests {
 						..Default::default()
 					})
 				});
-				view().size_full().relative().child(pill(signal(320.), data, computed(|| None)))
+				view().size_full().relative().child(pill(
+					signal(bounds(point(px(0.), px(0.)), size(px(320.), px(40.)))),
+					data,
+					computed(|| None),
+				))
 			}
 		}
 		let window = size(px(320.), px(240.));
@@ -766,11 +778,29 @@ mod tests {
 		let Some(KeyMatch::Fire(binding)) = editing(&open) else {
 			panic!("The open island must take Escape with the editor focused");
 		};
+		let point = point(px(10.), px(200.));
+		assert!(core.presses_on_native(trigger, point).is_empty());
+		let outside = core.presses_on_native(nsh_core::ROOT_ID, point);
+		assert_eq!(outside.len(), 1);
 		assert!(core.component_event(
 			nsh_core::ROOT_ID,
 			EventKind::KeyCommand,
 			&EventPayload::Value(nsh_core::PayloadValue::Number(f64::from(binding))),
 		));
+		// Dispatch the cancellation that NSH posts to the top overlay.
+		let mut events = Vec::new();
+		core.take_events(&mut events);
+		let (surface, _) = &outside[0];
+		assert!(events.iter().any(|e| matches!(e,
+			nsh_core::element::JsEvent::Event(id, EventKind::Cancel, _) if id == surface
+		)));
+		assert!(core.component_event(*surface, EventKind::Cancel, &EventPayload::None));
+		assert_eq!(editing(&core.commit().unwrap()), Some(KeyMatch::None));
+
+		assert!(core.component_event(trigger, EventKind::Press, &EventPayload::None));
+		core.commit().unwrap();
+		let shown = core.presses_on_native(nsh_core::ROOT_ID, point);
+		assert!(core.component_event(shown[0].0, EventKind::PressOutside, &shown[0].1));
 		assert_eq!(editing(&core.commit().unwrap()), Some(KeyMatch::None));
 	}
 }
