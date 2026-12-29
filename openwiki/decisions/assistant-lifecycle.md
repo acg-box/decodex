@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T03:48:21.483Z
+    at: 2026-12-29T04:05:53.587Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -161,7 +161,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-29T03:48:21.483Z" }
+generated: { by: "codex", at: "2026-12-29T04:05:53.587Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -184,6 +184,18 @@ flowchart LR
     S[Existing service and SQLite Inbox] --> A
     S --> W
 ```
+
+## Start with the Assistant and continue in place
+
+**Design decision.** Open the personal Assistant on an unclaimed desktop start. Preserve a user's explicit destination, restored draft and in-progress input. Opening the window must not start a model turn. Keep New chat for a separate outcome. Inside a project, that action uses the current project. A change of topic alone must not create a new Agent, project or task.
+
+The Assistant coordinates a person's requests across projects. A project groups shared decisions, progress and results. A conversation keeps the original exchanges for one outcome. Use the existing native project and thread identities. Resume the relevant conversation and prefer native compaction. Keep an explicit context boundary for a changed mandate or memory configuration. A project needs no permanent lead.
+
+Find prior decisions in original messages on demand. This keeps corrections and results attributable and avoids a second summary store. For a direct request in a project, allow a read of the relevant visible exchanges from that project only. Never infer project membership from a folder, similar title or topic. If several projects fit, ask once before acting. Check for a later correction before using an earlier result. Preserve the source link.
+
+Use the existing change checks for explicit ongoing follow-up. Limit a check to the selected conversations. Send no model input for an unchanged check. Report the decision, blocker or result once with its project. A check grants no authority to answer approvals or send new work to another chat.
+
+To verify, run two projects with similar invitations and different start times. Restart, resume and correct one time. Read back the matching invitation and speech. The other project must retain its time. Verify a quiet check and a subsequent change without giving a background turn access to unrelated chats.
 
 ## Owners
 
