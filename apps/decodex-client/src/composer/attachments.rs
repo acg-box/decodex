@@ -15,7 +15,7 @@ use decodex_protocol::{
 use nsh_core::{
 	ImageData, ResizeMode,
 	access::file_url_path,
-	element::input,
+	element::{FluentBuilder as _, input},
 	prelude::{
 		Accessible as _, AnyElement, FileDropEvent, Input, Interactive as _, IntoElement, KeyEvent,
 		ParentElement as _, PasteEvent, SharedString, Signal, Styled as _, SubmitBehavior, Text,
