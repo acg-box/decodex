@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T10:03:42.430Z
+    at: 2026-12-29T02:07:30.770Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -101,6 +101,12 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/instructions.md
   - id: openwiki-source-1bebc823fa8b6426acb4d5e2
     resource: repo://crates/decodex-runtime/src/agent/native_settings.rs
+  - id: openwiki-source-951317fb6b3ac89e636e2e96
+    resource: repo://crates/decodex-runtime/src/agent/registration_commands.rs
+  - id: openwiki-source-631e27120327368f732ba4b7
+    resource: repo://crates/decodex-runtime/src/agent/task_history.rs
+  - id: openwiki-source-e464ca0bbad9eaab6ec7a754
+    resource: repo://crates/decodex-runtime/src/agent/task_history/scoped.rs
   - id: openwiki-source-1a6e9328d4cd6c8e5904f167
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-efd01c181e05be3cb110ec94
@@ -119,10 +125,16 @@ sources:
     resource: repo://crates/decodex-runtime/src/ragflow.rs
   - id: openwiki-source-605dc8d044212b397f13e8d7
     resource: repo://database/src/agent_schedule.rs
+  - id: openwiki-source-8df40b7eae979cd40a1dfa84
+    resource: repo://database/src/agent_task_references.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
   - id: openwiki-source-86596187dc9df4e756031ef3
     resource: repo://database/src/agent/deletion.rs
+  - id: openwiki-source-ec3b1ad48439ba67d77bf786
+    resource: repo://database/src/agent/registration.rs
+  - id: openwiki-source-f3e6089fcead0a0606e5f8d9
+    resource: repo://database/src/agent/tests/registration.rs
   - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-8d2cdf5b649414d2519ccd12
@@ -145,7 +157,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-28T07:37:15.222Z" }
+generated: { by: "codex", at: "2026-12-29T02:07:30.770Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -226,6 +238,16 @@ The overview in the desktop Assistant view shows all Work available to the local
 
 Describe a goal in chat. When a plan is useful, ask the Assistant to propose outcomes, owners and dependencies. Select **Review plan** in **Overview** or the task list to inspect a proposal. Only the user can save it or start assignments. A saved plan keeps its dependencies. If you remove a Project, choose the scope again.
 
+## Resume work from a short request
+
+For example, ask the Assistant, “What did we leave open yesterday? Tell me what needs my decision and continue the rest.” It checks current decisions and assignments before it sends an instruction. A queued instruction means that the service recorded it. Check the new reply for the result. A pending permission request stays with the user.
+
+The Assistant can list recent conversations without a search term. It uses the native Codex catalog for its own history, assigned conversations and exact references that the user sent. It checks access again after the read. It does not scan unrelated projects. A chat can read a selected reference again in later replies. A reference does not let the reader send messages to that chat.
+
+Recent activity can include a reply from today to a request from yesterday. The Assistant checks the local times of the original turns and later replies before it decides what remains open. A long turn keeps its first and most recent user inputs within the 20-item summary. This keeps a correction visible after many tool calls. The Assistant must identify gaps if a source is unavailable.
+
+For several outcomes in one request, the Agent can use a native plan and permitted helpers. It checks the results and gives one answer. Use [isolated writers](layerfs-workspaces.md) when the contributors need separate file trees. You do not need to save a plan for these steps.
+
 ## Delegate Agents and teams
 
 Use an independent persistent Agent for a continuing collaborator with its own conversation. Use native Subagents for bounded contributions. `create_agent` retains the creating Assistant, stable command identity and exact delivered user decision. The initial `assistant_instruction` is application-origin input, not a fabricated user message. It uses normal native admission and independent ownership, with no mandatory parent link.
@@ -238,7 +260,11 @@ Assign outcome contributions through existing Work and Collaboration Requests. T
 
 ## Continuing duties and background behavior
 
-`set_mandate` saves enduring instructions with an exact delivered user decision and requests a fresh context at the next safe input boundary, so later turns receive the current instructions. `schedule` registers a wake with an independent stable identity, instruction, decision reference and future Unix microsecond timestamp. A recurring interval is at least 60 seconds. `cancel_wake` cancels that duty alone. There is no default patrol.
+Apply a correction to the current reply first. “Use centimeters on this card” changes one card. “Use centimeters on all future gallery labels” also gives the personal Assistant an instruction for future labels. A request to keep a review note about an accepted result stays with that result.
+
+With `set_mandate`, the Assistant cites the delivered user decision and adds one instruction. To change or remove an instruction, it must identify a unique, complete line in the current mandate. This protects unrelated duties when a later correction arrives. A changed mandate requests a fresh context at the next safe input boundary, even if periodic renewal is off. The local user can still replace the complete mandate.
+
+`schedule` registers a wake with an independent stable identity, instruction, decision reference and future Unix microsecond timestamp. A recurring interval is at least 60 seconds. `cancel_wake` cancels that duty alone. There is no default patrol.
 
 Every 15 seconds, the service checks due entries in the durable Inbox. It advances each duty independently in the same transaction. One wake covers missed intervals. The next recurring Assistant check falls one interval after the check just made. User input and scoped Collaboration results follow the usual delivery rules.
 

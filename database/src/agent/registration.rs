@@ -128,6 +128,33 @@ impl SqliteStore {
 				.collect::<Result<Vec<_>, _>>().map_err(|error| error::sqlite_error(error).into())
 		}).await
 	}
+
+	/// Read the current assignments and their delivery state together. A manager
+	/// can see that input is pending without receiving the request or its answer.
+	pub async fn managed_conversation_activity(
+		&self,
+		agent: String,
+	) -> Result<Vec<serde_json::Value>, StoreError> {
+		self.run(move |c| {
+			let mut statement = c.prepare(
+				"SELECT w.id, w.codex_thread_id, w.title, w.status, w.dispatch_state,
+				    EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=w.id
+				        AND e.disposition IS NULL AND e.delivered_turn_id IS NULL
+				        AND e.event_kind IN ('work_instruction','user_message','async_question_answer')),
+				    EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=w.id
+				        AND e.disposition IS NULL
+				        AND e.event_kind IN ('permission_pending','user_input_pending','server_request_pending'))
+				FROM agent_managed_conversations m JOIN agent_work_items w ON w.id=m.conversation_id
+				WHERE m.agent_id=?1 ORDER BY w.updated_at_micros DESC,w.id"
+			).map_err(error::sqlite_error)?;
+			statement.query_map([agent], |r| Ok(serde_json::json!({
+				"id":r.get::<_,String>(0)?, "threadId":r.get::<_,Option<String>>(1)?,
+				"title":r.get::<_,String>(2)?, "status":r.get::<_,String>(3)?,
+				"dispatch":r.get::<_,String>(4)?, "inputQueued":r.get::<_,bool>(5)?,
+				"requestPending":r.get::<_,bool>(6)?
+			}))).map_err(error::sqlite_error)?.collect::<Result<Vec<_>,_>>().map_err(|e| error::sqlite_error(e).into())
+		}).await
+	}
 }
 
 /// Retire positively unsent instructions when the Work changes, or before the recipient claims

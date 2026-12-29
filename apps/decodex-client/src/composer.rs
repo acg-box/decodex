@@ -1434,8 +1434,19 @@ fn mode(client: Client) -> Primary {
 
 fn primary(client: Client, diameter: Signal<f32>, answer: Option<Answer>) -> impl IntoElement {
 	let current = computed(move || if answer.is_some() { Primary::Send } else { mode(client) });
-	let label =
-		move || if answer.is_some() { "Send answer (Enter)" } else { current.get().label() };
+	let label = move || {
+		if answer.is_some() {
+			"Send answer (Enter)"
+		} else if current.get() == Primary::Send && running_turn(client).is_some() {
+			if client.composer.steer.get() {
+				"Add to the current response (Enter)"
+			} else {
+				"Send after the current response (Enter)"
+			}
+		} else {
+			current.get().label()
+		}
+	};
 	// All three marks share one hit area. Reversals start from their current opacity.
 	let layer = move |mode| {
 		let opacity = extent(

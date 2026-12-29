@@ -193,6 +193,9 @@ pub enum AssistantCommand {
 	SetMandate {
 		/// Continuing user instructions.
 		text: String,
+		/// Exact instruction to correct. Assistant additions preserve other instructions.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		replaces: Option<String>,
 		/// Exact delivered user decision.
 		authority_event_id: i64,
 	},

@@ -5,7 +5,7 @@ description: "Required file versioning for managed Work, the boundary with nativ
 tags: [decodex, architecture, work, layerfs, codex, collaboration]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T20:38:59.923Z
+    at: 2026-12-29T02:07:30.770Z
 sources:
   - id: openwiki-source-784acef896096825c555f092
     resource: repo://apps/decodex-client/src/timeline/process.rs
@@ -25,6 +25,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_registration_tests.rs
   - id: openwiki-source-a0063c7b07a1bc990ee9af6c
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process.rs
+  - id: openwiki-source-9362fc658f5d65c2d3384d29
+    resource: repo://crates/decodex-runtime/src/agent/managed_tools_tests.rs
   - id: openwiki-source-94cfe9c7e1f35b609966fca3
     resource: repo://crates/decodex-runtime/src/agent/managed_tools.rs
   - id: openwiki-source-1c25f1eb2ea8f33c9b46e78e
@@ -49,7 +51,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-aabb5fb5dc1af4e657c631d6
     resource: repo://scripts/macos/stage_layerfs.py
-generated: { by: "codex", at: "2026-12-28T20:38:59.923Z" }
+generated: { by: "codex", at: "2026-12-29T02:07:30.770Z" }
 ---
 
 # LayerFS workspaces and native Codex agents
@@ -96,7 +98,7 @@ The service keeps each [attempt receipt](../../crates/decodex-runtime/src/agent/
 4. Match the exact terminal turn and check background commands. Release the subscription through Codex. A closed thread notification can arrive much later. Save changes against the original head, then unmount only a clean workspace. If release fails after a successful turn, check the draft again. Retry the release from the saved version without paying for another turn. Preserve interrupted edits separately. Do not retry a prompt or discard edits after a crash. On restart, finish a disconnected capture only when the recorded generation and account match positive process death evidence. Unknown ownership or a replaced mount pauses recovery.
 5. After a successful native turn, compare the Commit with the input tree. Check the exact set of changed files and export each one at that Commit. Record all file Results in [one transaction](../../database/src/works.rs). A missing file prevents the whole set from appearing as ready.
 
-The [MCP call](../../crates/decodex-runtime/src/agent/managed_tools.rs) reports each writer by assignment as replies arrive. Chat shows writer status on the existing Codex tool row. Some synchronous calls have no progress token. The local server updates the [same active call](../../crates/decodex-codex/src/app_server_client/mcp_progress.rs) by thread, turn and item. It also sends native MCP progress when the caller supplies a token. Completion removes transient status. A wait limit ends the call with pending entries. Use `work_read` to check the saved status before a retry. The [task view](../../apps/decodex-client/src/work/evidence.rs) reads the receipt after a snapshot change. It shows the combined version first and names its sources. Expand a source to check its files. In the [overview](../../apps/decodex-client/src/work/overview/inspector.rs), review the whole version below the files. A single file cannot represent a combined delivery. Keep full version IDs in Details.
+The [MCP call](../../crates/decodex-runtime/src/agent/managed_tools.rs) reports each writer by assignment as replies arrive. Chat shows writer status on the existing Codex tool row. Some synchronous calls have no progress token. The local server updates the [same active call](../../crates/decodex-codex/src/app_server_client/mcp_progress.rs) by thread, turn and item. It also sends native MCP progress when the caller supplies a token. Completion removes transient status. A call waits up to 240 seconds to leave time for a handoff before the native MCP deadline. If a writer is still active, keep the same turn open. Call `work_read` with `workId` and `waitForDrafts: true` to wait for the same writers. This checks the caller, thread, turn and Work. It does not start another writer. Read the complete set of saved results before combining them. Ending the parent turn can interrupt unfinished writers. The [task view](../../apps/decodex-client/src/work/evidence.rs) reads the receipt after a snapshot change. It shows the combined version first and names its sources. Expand a source to check its files. In the [overview](../../apps/decodex-client/src/work/overview/inspector.rs), review the whole version below the files. A single file cannot represent a combined delivery. Keep full version IDs in Details.
 
 A host mount alone cannot enforce read access. In a macOS comparison, a broad workspace write policy allowed reads of a sibling draft. The helper qualification gives the named profile read access to the Codex executable. The dedicated writer uses minimal system reads and one writable workspace root. Put mounts outside shared scratch space. Verify both allowed and denied operations with the installed binary. Require separate enforcement for connectors, network requests and actions outside the tree.
 

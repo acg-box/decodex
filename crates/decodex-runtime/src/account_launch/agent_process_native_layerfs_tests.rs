@@ -491,6 +491,13 @@ async fn write_pair(
 		.start_drafts(actor, args, "generation".into(), "fixture".into())
 		.await
 		.expect("launch assigned writers");
+	let work = args["command"]["work_id"].as_str().unwrap();
+	let mut stale = actor.clone();
+	stale.active_turn_id = Some("other-turn".into());
+	assert!(agent.pending_drafts(&stale, work).is_empty());
+	assert!(agent.pending_drafts(actor, "other-work").is_empty());
+	let waiting: Vec<_> = agent.pending_drafts(actor, work).into_iter().map(|(_, rx)| rx).collect();
+	assert_eq!(waiting.len(), start.len());
 	let outcome = time::timeout(Duration::from_secs(35), async {
 		let mut statuses = vec![];
 		for mut reply in start {
@@ -513,6 +520,10 @@ async fn write_pair(
 	})
 	.await
 	.expect("both independent writers should complete");
+	assert!(agent.pending_drafts(actor, work).is_empty());
+	for receipt in waiting {
+		assert!(outcome.contains(&receipt.await.unwrap()));
+	}
 	assert!(outcome.iter().all(|row| row["state"] == "ready"), "{outcome:?}");
 	outcome
 }

@@ -775,7 +775,16 @@ async fn ordinary_chat_can_start_work_on_the_same_native_thread() {
 
 		// The fixture model supports native tool search. Work remains discoverable
 		// without the full schema or the Assistant role in the first request.
-		assert!(first["input"].to_string().contains("then write_drafts"));
+		let instructions = first["input"].to_string();
+		for marker in [
+			"native plan",
+			"delegation and approval choices",
+			"one combined answer",
+			"then write_drafts",
+			"merge_drafts",
+		] {
+			assert!(instructions.contains(marker), "Missing first-turn guidance: {marker}");
+		}
 		for marker in [
 			"decodex_agent_work",
 			"decodex_agent_skills",

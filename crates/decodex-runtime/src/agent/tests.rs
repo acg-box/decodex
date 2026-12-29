@@ -1121,6 +1121,55 @@ async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agen
 }
 
 #[tokio::test]
+async fn assistant_preserves_scoped_corrections_on_renewal_without_rewriting_other_duties() {
+	let (mut agent, _sent, _directory) = fixture().await;
+	agent
+		.store
+		.create_assistant(AgentCoordinator::new_conversation_work("personal").unwrap())
+		.await
+		.unwrap();
+	agent.enqueue_user_message("personal", "start",
+		"Always cite research sources. For gallery labels use meters, actually centimeters. Just this time, include a joke.").await.unwrap();
+	agent.wake_pending().await.unwrap();
+	let owner = agent.store.get_agent_work_item("personal".into()).await.unwrap();
+	let context = agent.work_tool(&owner, "work_read", &serde_json::json!({})).await.unwrap();
+	let edit = |id: &str, text: &str, replaces: Option<&str>| {
+		serde_json::json!({
+			"commandId":id,"command":{"operation":"set_mandate","text":text,"replaces":replaces,
+				"authority_event_id":context["decisionEvents"][0]["eventId"]}
+		})
+	};
+	let source = "Cite research sources.";
+	let old = "Use meters for gallery labels.";
+	let new = "Use centimeters for gallery labels.";
+	for command in [
+		edit("cite", source, None),
+		edit("units", old, None),
+		edit("fix", new, Some(old)),
+		edit("fix", new, Some(old)),
+		edit("again", new, None),
+	] {
+		agent.assistant_tool(&owner, "assistant_manage", &command).await.unwrap();
+	}
+	let mut invalid = edit("foreign", "Apply to all projects.", None);
+	invalid["command"]["authority_event_id"] = serde_json::json!(-1);
+	for rejected in [
+		invalid,
+		edit("stale", "Use inches.", Some(old)),
+		edit("partial", "Other", Some("centimeters")),
+	] {
+		assert!(agent.assistant_tool(&owner, "assistant_manage", &rejected).await.is_err());
+	}
+	let current = agent.work_thread_params(&owner).await.unwrap();
+	let instructions = current["developerInstructions"].as_str().unwrap();
+	assert!(instructions.contains(&format!("{source}\n{new}")));
+	assert_eq!(instructions.matches(new).count(), 1);
+	assert!(!instructions.contains(old) && !instructions.contains("include a joke"));
+	agent.assistant_tool(&owner, "assistant_manage", &edit("clear", "", Some(new))).await.unwrap();
+	assert_eq!(agent.store.assistant_state().await.unwrap().settings.mandate, source);
+}
+
+#[tokio::test]
 async fn assistant_tools_limit_team_receipts_and_agent_details() {
 	let (mut agent, _sent, _directory) = fixture().await;
 

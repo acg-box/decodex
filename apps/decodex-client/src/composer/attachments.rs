@@ -670,7 +670,7 @@ pub(crate) fn references(client: Client, dismiss: impl Fn() + Copy + 'static) ->
 				.px(px(10.))
 				.pt(px(6.))
 				.pb(px(4.))
-				.child(note("This chat can read the selected chat after you send.")),
+				.child(note("Sending lets this chat read the selected chat in later replies too.")),
 		),
 	)
 }

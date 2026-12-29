@@ -262,3 +262,61 @@ fn writer_progress_reports_the_first_finished_assignment_in_place() {
 	];
 	assert_eq!(super::writer_progress(&titles, &rows), "East writing, West ready");
 }
+
+#[tokio::test(start_paused = true)]
+async fn slow_writers_finish_in_place_or_hand_off_the_same_receipt_to_work_read() {
+	use futures_util::{FutureExt as _, poll};
+	use rmcp::{
+		model::RequestId,
+		service::{RequestContext, serve_directly},
+	};
+	use serde_json::json;
+	use tokio::time::{Duration, Instant, advance};
+
+	let (transport, _server) = io::duplex(1024);
+	let (reader, writer) = io::split(transport);
+	let (client, _events) = AppServerClient::from_io(reader, writer);
+	let tools = super::ManagedTools::default();
+	let (server, _peer) = io::duplex(4096);
+	let service = serve_directly(tools.catalog.clone(), server, None);
+	let ctx = RequestContext::new(RequestId::Number(3), service.peer().clone());
+	let key = (THREAD.into(), "files".into());
+	let (west, first) = oneshot::channel();
+	let (east, second) = oneshot::channel();
+	let first = first.shared();
+	let batch = super::DraftBatch {
+		work: "guide".into(),
+		replies: vec![first.clone(), second.shared()],
+		titles: vec!["West".into(), "East".into()],
+		client: client.clone(),
+		turn: CURRENT_TURN.into(),
+	};
+	let deadline = Instant::now() + super::DRAFT_WAIT;
+	let initial = super::collect_drafts(&ctx, &key, batch, deadline);
+	tokio::pin!(initial);
+	assert!(poll!(&mut initial).is_pending());
+	advance(Duration::from_secs(45)).await;
+	assert!(poll!(&mut initial).is_pending());
+	east.send(json!({"state":"ready","resultId":"east"})).unwrap();
+	assert!(poll!(&mut initial).is_pending());
+	let receipt = initial.await;
+	assert_eq!(receipt["drafts"][1]["resultId"], "east");
+	assert_eq!(receipt["drafts"][0]["state"], "pending");
+	assert_eq!(receipt["work_read"], json!({"workId":"guide","waitForDrafts":true}));
+
+	let batch = super::DraftBatch {
+		work: "guide".into(),
+		replies: vec![first],
+		titles: vec!["West".into()],
+		client,
+		turn: CURRENT_TURN.into(),
+	};
+	let resumed = super::collect_drafts(&ctx, &key, batch, Instant::now() + super::DRAFT_WAIT);
+	tokio::pin!(resumed);
+	assert!(poll!(&mut resumed).is_pending());
+	west.send(json!({"state":"ready","resultId":"west"})).unwrap();
+	let final_receipt = resumed.await;
+	assert_eq!(final_receipt["drafts"][0]["resultId"], "west");
+	assert!(final_receipt.get("next").is_none());
+	service.cancel().await.unwrap();
+}

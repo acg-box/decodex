@@ -158,7 +158,7 @@ fn native_setting(value: &Value, key: &str) -> Option<String> {
 }
 
 // Preserve native waiting flags instead of presenting every active thread as executing.
-fn observed_status(item: &Value) -> String {
+pub(crate) fn observed_status(item: &Value) -> String {
 	let state = item.pointer("/status/type").and_then(Value::as_str).unwrap_or("unknown");
 
 	if state == "active" {

@@ -1,4 +1,4 @@
-//! Search visible native messages in a manager's current scope.
+//! List recent conversations or search visible native messages in a manager's current scope.
 use std::{
 	cmp::Reverse,
 	collections::{BTreeMap, HashSet},
@@ -11,6 +11,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::agent::task_history::{self, AgentError, PAGE_SIZE, SOURCE_KINDS};
 use decodex_codex::app_server_client::{AppServerClient, ClientError};
+use decodex_database::bounded_conversation_title;
 
 const CURSOR_PREFIX: &str = "work-search-v1:";
 // ThreadListParams.includedThreadIds accepts up to 100 IDs. The service may also
@@ -23,13 +24,14 @@ struct Candidate {
 	id: String,
 	title: Option<String>,
 	recency: i64,
+	status: Option<String>,
 }
 
 pub(super) async fn page(
 	client: &AppServerClient,
 	scope: &BTreeMap<String, String>,
 	manager: &str,
-	term: &str,
+	term: Option<&str>,
 	archived: bool,
 	cursor: Option<&str>,
 ) -> Result<Option<Value>, AgentError> {
@@ -46,7 +48,7 @@ pub(super) async fn page(
 		format!("{CURSOR_PREFIX}{}:{bits}", URL_SAFE_NO_PAD.encode(key))
 	};
 	let mut visited = progress(cursor, scope.len(), encode)?;
-	let Some(threads) = candidates(client, scope, archived, &visited).await? else {
+	let Some(threads) = candidates(client, scope, archived, &visited, term.is_some()).await? else {
 		return if cursor.is_some() { Err(changed()) } else { Ok(None) };
 	};
 	let mut data = Vec::new();
@@ -56,6 +58,14 @@ pub(super) async fn page(
 	// Wait for the earliest outstanding match first. Even a page of hits must
 	// preserve recency order without queuing work for the next page.
 	while data.len() < PAGE_SIZE {
+		let Some(term) = term else {
+			let Some(thread) = remaining.next() else { break };
+			data.push(serde_json::json!({
+				"threadId":thread.id,"title":thread.title,"status":thread.status,
+				"recencyAt":thread.recency,"localRecency":task_history::local_time(thread.recency)
+			}));
+			continue;
+		};
 		while reads.len() < PARALLEL_READS.min(PAGE_SIZE - data.len()) {
 			let Some(thread) = remaining.next() else { break };
 
@@ -130,6 +140,7 @@ async fn candidates(
 	scope: &BTreeMap<String, String>,
 	archived: bool,
 	visited: &[u8],
+	search: bool,
 ) -> Result<Option<Vec<Candidate>>, AgentError> {
 	let ids: Vec<_> =
 		scope.keys().enumerate().filter(|(i, _)| visited[i / 8] & (1 << (i % 8)) == 0).collect();
@@ -161,14 +172,24 @@ async fn candidates(
 			}
 			// Legacy threads cannot answer searchOccurrences. Keep native search
 			// and its cursor for the whole query instead of dropping older results.
-			if row["historyMode"] != "paginated" {
+			if search && row["historyMode"] != "paginated" {
 				return Ok(None);
 			}
 
+			let name = row["name"].as_str();
+			let title = if search {
+				name.filter(|s| s.len() <= 4_096).map(str::to_owned)
+			} else {
+				// Without a search snippet, use the same bounded title as a new chat.
+				name.filter(|s| !matches!(s.trim(), "" | "New Agent" | "New conversation"))
+					.or_else(|| row["preview"].as_str())
+					.map(bounded_conversation_title)
+			};
 			threads.push(Candidate {
 				slot: batch[index].0,
 				id: id.to_owned(),
-				title: row["name"].as_str().filter(|s| s.len() <= 4_096).map(str::to_owned),
+				title,
+				status: (!search).then(|| crate::native_agents::observed_status(row)),
 				recency: row["recencyAt"]
 					.as_i64()
 					.or_else(|| row["updatedAt"].as_i64())

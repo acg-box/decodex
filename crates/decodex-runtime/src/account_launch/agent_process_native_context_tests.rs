@@ -490,6 +490,13 @@ async fn installed_assistant_renews_fresh_contexts_with_original_dialogue_and_is
 
 			terminal(&mut agent, &mut session.events, &store).await;
 
+			if n == 0 {
+				let (events, _) = store.read_agent_transcript("assistant".into(), None, 20).await.unwrap();
+				let decision = events.iter().find(|e| e.event_kind == "user_message" && e.payload.contains("Original correction 0")).unwrap();
+				agent.manage_assistant("assistant", "exhibit-style", AssistantCommand::SetMandate {
+					text: "Use blue for exhibit labels.".into(), replaces: None, authority_event_id: decision.id,
+				}, false).await.unwrap();
+			}
 			let current = store.get_agent_work_item("assistant".into()).await.unwrap();
 			let thread = current.codex_thread_id.unwrap();
 
@@ -509,6 +516,15 @@ async fn installed_assistant_renews_fresh_contexts_with_original_dialogue_and_is
 
 		assert_eq!(store.agent_previous_threads("assistant".into()).await.unwrap().len(), 3);
 
+		let current = store.get_agent_work_item("assistant".into()).await.unwrap();
+		let recent = agent.read_work_history(&current, &serde_json::json!({"recent":true})).await.unwrap();
+		let rows = recent["matches"].as_array().unwrap();
+		assert!(rows.iter().any(|row| row["threadId"] == original), "original context missing from scoped native history");
+		assert!(rows.iter().all(|row| seen.contains(row["threadId"].as_str().unwrap())));
+		let source = agent.read_work_history(&current, &serde_json::json!({"id":"assistant", "threadId":original})).await.unwrap();
+		assert!(source.to_string().contains("Original user decision"));
+		assert!(source["turns"][0]["localStart"].is_string());
+
         let captured=bodies.lock().unwrap().clone();
         let observed=captured.iter().filter(|b|b["client_metadata"]["thread_id"].as_str().is_some_and(|id|seen.contains(id))).collect::<Vec<_>>();
 
@@ -524,6 +540,7 @@ async fn installed_assistant_renews_fresh_contexts_with_original_dialogue_and_is
 		assert!(observed[1].to_string().contains("Original user decision"));
 		assert!(observed[3].to_string().contains("Original correction 1"));
         assert!(observed[3].to_string().contains("Original correction 0"));
+		assert!(observed[3].to_string().contains("Use blue for exhibit labels."));
 
 		let control=session.client.thread_start(serde_json::json!({"cwd":home.path(),"ephemeral":true,"approvalPolicy":"never","sandbox":"read-only","config":{"memories.generate_memories":false}})).await.unwrap();
 

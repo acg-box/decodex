@@ -178,6 +178,38 @@ async fn superseded_scoped_instructions_stay_unsent_and_release_the_conversation
 }
 
 #[tokio::test]
+async fn only_the_assigned_manager_sees_a_request_flag_without_private_details() {
+	let dir = tempfile::tempdir().unwrap();
+	let store = SqliteStore::open_test(&dir.path().join("requests.sqlite3")).unwrap();
+	for agent in ["editor", "other"] {
+		store.create_agent_manager(tests::item(agent, None)).await.unwrap();
+		store.bind_agent_thread(agent.into(), format!("primary-{agent}")).await.unwrap();
+	}
+	let target = change(&store, assign("editor")).await.unwrap();
+	for kind in ["permission_pending", "user_input_pending", "server_request_pending"] {
+		let request = store
+			.enqueue_agent_event(EnqueueAgentEvent {
+				source_event_id: kind.into(),
+				work_item_id: target.id.clone(),
+				event_kind: kind.into(),
+				payload: serde_json::json!({"question":"Private approval details"}).to_string(),
+			})
+			.await
+			.unwrap();
+		let rows = store.managed_conversation_activity("editor".into()).await.unwrap();
+		assert_eq!(rows.len(), 1);
+		assert_eq!(rows[0]["requestPending"], true);
+		assert!(!rows[0].to_string().contains("Private approval details"));
+		assert!(store.managed_conversation_activity("other".into()).await.unwrap().is_empty());
+		store.acknowledge_agent_request_event(request.id).await.unwrap();
+		assert_eq!(
+			store.managed_conversation_activity("editor".into()).await.unwrap()[0]["requestPending"],
+			false
+		);
+	}
+}
+
+#[tokio::test]
 async fn competing_adoptions_commit_one_permanent_owner() {
 	let dir = tempfile::tempdir().unwrap();
 	let path = dir.path().join("adoption.sqlite3");

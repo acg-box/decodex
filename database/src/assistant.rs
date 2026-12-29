@@ -102,10 +102,13 @@ impl SqliteStore {
 
 			let (kind, id, value) = assistant_change(&tx, &owner, &receipt, &command, user)?;
 
-			if matches!(
-				&command,
-				AssistantCommand::Configure { .. } | AssistantCommand::SetMandate { .. }
-			) {
+			let refresh = match &command {
+				AssistantCommand::Configure { .. } => true,
+				AssistantCommand::SetMandate { .. } =>
+					value["mandate"] != settings(&tx, &owner)?.mandate,
+				_ => false,
+			};
+			if refresh {
 				record(
 					&tx,
 					&owner,
@@ -570,16 +573,20 @@ fn assistant_change(
 
 			(MANUAL_KIND, agent_id.clone(), serde_json::json!(enabled.then_some(agent_id)))
 		},
-		AssistantCommand::SetMandate { text, authority_event_id } => {
+		AssistantCommand::SetMandate { text, replaces, authority_event_id } => {
+			let mut s = settings(tx, owner)?;
 			if !user {
 				authority(tx, owner, *authority_event_id)?;
+				if decodex_core::contains_credential_material(text) {
+					return Err(invalid());
+				}
 			}
-
-			bounded(text, 16_384)?;
-
-			let mut s = settings(tx, owner)?;
-
-			s.mandate = text.clone();
+			if user && replaces.is_none() {
+				bounded(text, 16_384)?;
+				s.mandate = text.clone();
+			} else {
+				s.mandate = edit_instruction(&s.mandate, replaces.as_deref(), text)?;
+			}
 
 			("assistant_internal_settings", "settings".into(), serde_json::json!(s))
 		},
@@ -639,6 +646,45 @@ fn validate_team(tx: &Connection, team: &AgentTeam) -> Result<(), StoreError> {
 	}
 
 	Ok(())
+}
+
+// Change one continuing instruction in the same transaction that checks the
+// delivered decision. An older turn cannot silently rewrite unrelated duties.
+fn edit_instruction(
+	current: &str,
+	replaces: Option<&str>,
+	text: &str,
+) -> Result<String, StoreError> {
+	let text = text.trim();
+	if text.contains(['\r', '\n']) {
+		return Err(StoreError::InvalidInput("Save one continuing instruction at a time."));
+	}
+	let mut lines = current.lines().collect::<Vec<_>>();
+	if let Some(old) = replaces {
+		let mut found = lines.iter().enumerate().filter(|(_, line)| **line == old);
+		let (Some((index, _)), None, false) = (found.next(), found.next(), old.trim().is_empty())
+		else {
+			return Err(StoreError::InvalidInput(
+				"Read the current mandate and select one exact instruction to change.",
+			));
+		};
+		lines.remove(index);
+		if !text.is_empty() && !lines.contains(&text) {
+			lines.insert(index, text);
+		}
+	} else {
+		bounded(text, 16_384)?;
+		if !lines.contains(&text) {
+			lines.push(text);
+		}
+	}
+	let updated = lines.join("\n");
+	if updated.len() > 16_384 {
+		return Err(StoreError::InvalidInput(
+			"The mandate is full. Revise an existing instruction.",
+		));
+	}
+	Ok(updated)
 }
 
 fn invalid() -> StoreError {
@@ -1645,6 +1691,7 @@ mod tests {
 				"mandate".into(),
 				AssistantCommand::SetMandate {
 					text: "Use the corrected continuing instructions".into(),
+					replaces: None,
 					authority_event_id: event,
 				},
 				false,

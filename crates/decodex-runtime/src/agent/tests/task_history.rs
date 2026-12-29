@@ -571,6 +571,79 @@ async fn manager_search_checks_only_its_own_threads_before_reading_messages() {
 }
 
 #[tokio::test]
+async fn recent_chats_list_only_scoped_metadata_even_for_legacy_history() {
+	use serde_json::json;
+
+	let history = json!({"_threadCatalog":[
+		{"id":"opaque thread/2","name":"Summer camp","preview":"PRIVATE","recencyAt":1_700_000_030,
+		 "historyMode":"paginated","status":{"type":"active","activeFlags":["waitingOnUserInput"]}},
+		{"id":"venue","name":"New Agent","preview":"Check the venue\ncapacity",
+		 "historyMode":"legacy","updatedAt":1_700_000_020,"status":{"type":"notLoaded"}},
+		{"id":"opaque thread/1","preview":"旅行".repeat(100),"recencyAt":1_700_000_010,
+		 "turns":[{"text":"PRIVATE"}],"cwd":"PRIVATE","status":{"type":"idle"}}
+	]});
+	let (mut agent, mut sent, _dir) = tests::fixture_with_history(history).await;
+	let manager = agent.start_agent("lead", "Coordinate").await.unwrap();
+	let worker = agent.seed_task("lead", "camp", "Camp planning").await.unwrap();
+	agent.seed_manager("lead", "other", "Independent").await.unwrap();
+	agent
+		.store
+		.register_native_thread(
+			"venue".into(),
+			"Venue".into(),
+			ThreadRegistration::Assign { agent_id: "lead".into() },
+		)
+		.await
+		.unwrap();
+	while sent.try_recv().is_ok() {}
+
+	let page = agent
+		.tool(&manager, "agent_read_work", &json!({"recent":true,"archived":true}))
+		.await
+		.unwrap();
+	let rows = page["matches"].as_array().unwrap();
+	assert_eq!(rows.len(), 3);
+	assert_eq!(rows[0]["workId"], "camp");
+	assert_eq!(rows[0]["threadId"], "opaque thread/2");
+	assert_eq!(rows[0]["sourceUrl"], "codex://threads/opaque%20thread%2F2");
+	assert_eq!(rows[0]["title"], "Summer camp");
+	assert_eq!(rows[0]["status"], "waitingOnUserInput");
+	assert_eq!(rows[1]["workId"], "venue");
+	assert_eq!(rows[1]["title"], "Check the venue capacity");
+	assert_eq!(rows[1]["recencyAt"], 1_700_000_020);
+	assert_eq!(rows[1]["status"], "notLoaded");
+	assert_eq!(rows[2]["title"], "旅行".repeat(16));
+	assert_eq!(page["evidenceOnly"], true);
+	assert!(rows.iter().all(|row| row.get("snippet").is_none()));
+	assert!(!page.to_string().contains("PRIVATE"));
+	assert!(page["nextCursor"].is_null());
+	assert!(page["localNow"].is_string());
+	assert!(rows[0]["localRecency"].is_string());
+
+	let request = sent.try_recv().unwrap();
+	assert_eq!(request["method"], "thread/list");
+	let params = &request["params"];
+	assert_eq!(params["includedThreadIds"], json!(["opaque thread/1", "opaque thread/2", "venue"]));
+	assert_eq!(params["useStateDbOnly"], true);
+	assert_eq!(params["archived"], true);
+	assert_eq!(params["sortKey"], "recency_at");
+	assert_eq!(params["sortDirection"], "desc");
+	assert!(params.get("searchTerm").is_none());
+	assert!(agent.read_work_history(&worker, &json!({"recent":true})).await.is_err());
+	for args in [
+		json!({"recent":false}),
+		json!({"recent":"true"}),
+		json!({"recent":true,"cursor":"native"}),
+		json!({"recent":true,"id":"lead","threadId":"opaque thread/1"}),
+		json!({"recent":true,"searchTerm":"camp"}),
+		json!({"recent":true,"includeOutputs":true}),
+	] {
+		assert!(agent.read_work_history(&manager, &args).await.is_err());
+	}
+	assert!(sent.try_recv().is_err());
+}
+
+#[tokio::test]
 async fn invalid_catalog_never_triggers_a_message_read() {
 	let row = serde_json::json!({"id":"opaque thread/1","historyMode":"paginated","recencyAt":1});
 
@@ -586,13 +659,12 @@ async fn invalid_catalog_never_triggers_a_message_read() {
 
 		while sent.try_recv().is_ok() {}
 
-		assert!(
-			agent
-				.read_work_history(&manager, &serde_json::json!({"searchTerm":"invoice"}))
-				.await
-				.is_err()
-		);
-		assert_eq!(sent.try_recv().unwrap()["method"], "thread/list");
+		for args in
+			[serde_json::json!({"searchTerm":"invoice"}), serde_json::json!({"recent":true})]
+		{
+			assert!(agent.read_work_history(&manager, &args).await.is_err());
+			assert_eq!(sent.try_recv().unwrap()["method"], "thread/list");
+		}
 		assert!(sent.try_recv().is_err());
 	}
 }
@@ -722,6 +794,23 @@ async fn scoped_pages_keep_recency_and_bound_concurrent_reads_across_100_ids() {
 			w.write_all(format!("{response}\n").as_bytes()).await.unwrap();
 		}
 	});
+	let recent =
+		agent.read_work_history(&manager, &serde_json::json!({"recent":true})).await.unwrap();
+	assert_eq!(recent["matches"].as_array().unwrap().len(), 20);
+	assert_eq!(recent["matches"][0]["threadId"], "t102");
+	let cursor = &recent["nextCursor"];
+	for changed in [
+		serde_json::json!({"searchTerm":"invoice","cursor":cursor}),
+		serde_json::json!({"recent":true,"archived":true,"cursor":cursor}),
+	] {
+		assert!(agent.read_work_history(&manager, &changed).await.is_err());
+	}
+	let next = agent
+		.read_work_history(&manager, &serde_json::json!({"recent":true,"cursor":cursor}))
+		.await
+		.unwrap();
+	assert_eq!(next["matches"][0]["threadId"], "t082");
+	assert_eq!(counter.load(Ordering::SeqCst), 0);
 	let mut args = serde_json::json!({"searchTerm":"invoice"});
 
 	for page in 0..6 {
@@ -745,6 +834,7 @@ async fn scoped_pages_keep_recency_and_bound_concurrent_reads_across_100_ids() {
 				serde_json::json!({"searchTerm":"invoice","cursor":format!("{}x",cursor.as_str().unwrap())}),
 				serde_json::json!({"searchTerm":"other","cursor":cursor}),
 				serde_json::json!({"searchTerm":"invoice","cursor":cursor,"archived":true}),
+				serde_json::json!({"recent":true,"cursor":cursor}),
 			] {
 				assert!(agent.read_work_history(&manager, &changed).await.is_err());
 			}
@@ -765,6 +855,11 @@ async fn scoped_pages_keep_recency_and_bound_concurrent_reads_across_100_ids() {
 
 #[tokio::test]
 async fn recheck_scope_if_the_thread_binding_changes_during_search() {
+	check_binding_change(false).await;
+	check_binding_change(true).await;
+}
+
+async fn check_binding_change(recent: bool) {
 	let (mut agent, _sent, directory) = tests::fixture().await;
 	let manager = agent.start_agent("lead", "Check a delivery").await.unwrap();
 	let thread = manager.codex_thread_id.as_deref().unwrap();
@@ -783,7 +878,7 @@ async fn recheck_scope_if_the_thread_binding_changes_during_search() {
 		for (method, row) in [
 			(
 				"thread/list",
-				serde_json::json!({"id":thread,"historyMode":"paginated","updatedAt":1}),
+				serde_json::json!({"id":thread,"name":"STALE TITLE","historyMode":"paginated","updatedAt":1}),
 			),
 			(
 				"thread/searchOccurrences",
@@ -795,7 +890,7 @@ async fn recheck_scope_if_the_thread_binding_changes_during_search() {
 
 			assert_eq!(request["method"], method);
 
-			if method == "thread/searchOccurrences" {
+			if recent || method == "thread/searchOccurrences" {
 				assert_eq!(
 					database
 						.execute(
@@ -811,9 +906,16 @@ async fn recheck_scope_if_the_thread_binding_changes_during_search() {
 				serde_json::json!({"id":request["id"],"result":{"data":[row],"nextCursor":null}});
 
 			w.write_all(format!("{response}\n").as_bytes()).await.unwrap();
+			if recent {
+				break;
+			}
 		}
 	};
-	let query = serde_json::json!({"searchTerm":"evidence"});
+	let query = if recent {
+		serde_json::json!({"recent":true})
+	} else {
+		serde_json::json!({"searchTerm":"evidence"})
+	};
 	let (found, ()) = tokio::join!(agent.read_work_history(&manager, &query), provider);
 
 	assert_eq!(found.unwrap()["matches"], serde_json::json!([]));

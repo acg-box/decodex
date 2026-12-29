@@ -3,7 +3,7 @@
 use std::{collections::HashMap, net::Ipv4Addr, time::Duration};
 
 use axum::Router;
-use futures_util::{StreamExt as _, stream::FuturesUnordered};
+use futures_util::{StreamExt as _, future::Shared, stream::FuturesUnordered};
 use rmcp::{
 	ErrorData, RoleServer, ServerHandler,
 	model::{
@@ -30,6 +30,9 @@ use crate::agent::{
 
 type CallKey = (String, String);
 
+// Reserve time for the handoff before Codex's default five-minute MCP deadline.
+const DRAFT_WAIT: Duration = Duration::from_secs(240);
+
 // Long read-only searches return to their caller without blocking turn interrupts
 // or taking ownership of the coordinator. Mutations still finish on the actor.
 enum ToolOutput {
@@ -38,8 +41,11 @@ enum ToolOutput {
 	Drafts(Box<DraftBatch>),
 }
 
+pub(super) type DraftReply = Shared<oneshot::Receiver<Value>>;
+
 struct DraftBatch {
-	replies: Vec<oneshot::Receiver<Value>>,
+	work: String,
+	replies: Vec<DraftReply>,
 	titles: Vec<String>,
 	client: super::AppServerClient,
 	turn: String,
@@ -193,12 +199,11 @@ struct Catalog {
 }
 impl ServerHandler for Catalog {
 	fn get_info(&self) -> ServerConfig {
+		// Codex shows at most 250 characters of the first line for a deferred namespace.
 		ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
-			"For independent writers, separate file assignments or same-name alternatives, \
-				 use Decodex work_read, then work_manage (create if needed, then write_drafts) \
-				 before writing. Use merge_drafts for a combined delivery. Sibling folders share access. If blocked, report it. Show the \
-				 returned files and wait for the user's choice before acceptance. For shared \
-				 work use native helpers as usual.",
+			"For multiple outcomes use a native plan. Honor delegation and \
+			 approval choices. Verify results for one combined answer. For isolated writers use \
+			 work_read, work_manage (create if needed, then write_drafts). Combine with merge_drafts.",
 		)
 	}
 
@@ -218,6 +223,8 @@ impl ServerHandler for Catalog {
 		req: CallToolRequestParams,
 		ctx: RequestContext<RoleServer>,
 	) -> Result<CallToolResponse, ErrorData> {
+		// Queueing and writer startup consume the same budget.
+		let deadline = time::Instant::now() + DRAFT_WAIT;
 		let id = |name| ctx.meta.get(name).and_then(Value::as_str).map(str::to_owned);
 		let (Some(thread), Some(call_id)) = (id("threadId"), id("callId")) else {
 			return Ok(CallToolResult::error(vec![ContentBlock::text(
@@ -274,7 +281,15 @@ impl ServerHandler for Catalog {
 		let result = match result {
 			Ok(ToolOutput::Search(search)) => self.search(&key, search, &ctx).await,
 			Ok(ToolOutput::Complete(value)) => Ok(value),
-			Ok(ToolOutput::Drafts(batch)) => Ok(collect_drafts(&ctx, &key, *batch).await),
+			Ok(ToolOutput::Drafts(batch)) => {
+				let mut observed = self.observed.clone();
+				tokio::select! {
+					result = collect_drafts(&ctx, &key, *batch, deadline) => Ok(result),
+					_ = ctx.ct.cancelled() => Err("Tool call cancelled".into()),
+					_ = observed.wait_for(|calls| !calls.get(&key).is_some_and(|call| call.claimed)) =>
+						Err("Native call ended".into()),
+				}
+			},
 			Err(reason) => Err(reason),
 		};
 		Ok(match result {
@@ -290,13 +305,10 @@ async fn collect_drafts(
 	ctx: &RequestContext<RoleServer>,
 	key: &CallKey,
 	batch: DraftBatch,
+	deadline: time::Instant,
 ) -> Value {
-	let DraftBatch { replies, titles, client, turn } = batch;
-	let deadline = time::Instant::now() + Duration::from_secs(40);
-	let mut drafts = vec![
-		serde_json::json!({"state":"pending","next":"Check work_read for this draft. Do not start another copy."});
-		replies.len()
-	];
+	let DraftBatch { work, replies, titles, client, turn } = batch;
+	let mut drafts = vec![serde_json::json!({"state":"pending"}); replies.len()];
 	let mut pending = replies
 		.into_iter()
 		.enumerate()
@@ -313,12 +325,19 @@ async fn collect_drafts(
 				time::timeout(Duration::from_millis(500), ctx.peer.notify_progress(progress)).await;
 		}
 		tokio::select! {
-		  Some((i,value))=pending.next()=>if let Ok(row)=value{drafts[i]=row},
-		  ()=time::sleep_until(deadline)=>break,
-		  ()=ctx.ct.cancelled()=>break,
+			Some((i, value)) = pending.next() => {
+				drafts[i] = value.unwrap_or_else(|_| serde_json::json!({
+					"state":"unknown", "next":"Check work_read before taking another action."
+				}));
+			},
+			() = time::sleep_until(deadline) => return serde_json::json!({
+				"drafts":drafts,
+				"next":"Keep this turn open. Call work_read with these arguments to wait for the same writers. Do not restart them.",
+				"work_read":{"workId":work,"waitForDrafts":true}
+			}),
 		}
 	}
-	serde_json::json!({"drafts":drafts})
+	serde_json::json!({"drafts":drafts,"workId":work})
 }
 
 pub(super) fn writer_titles(arguments: &Value) -> Vec<String> {
@@ -327,18 +346,20 @@ pub(super) fn writer_titles(arguments: &Value) -> Vec<String> {
 		.into_iter()
 		.flatten()
 		.enumerate()
-		.map(|(i, s)| {
-			let name = s["title"].as_str().unwrap_or_default().trim();
-			if name.is_empty()
-				|| decodex_core::contains_credential_material(name)
-				|| name.chars().any(char::is_control)
-			{
-				format!("Draft {}", i + 1)
-			} else {
-				name.chars().take(23).collect()
-			}
-		})
+		.map(|(i, s)| writer_title(i, s["title"].as_str().unwrap_or_default()))
 		.collect()
+}
+
+fn writer_title(i: usize, name: &str) -> String {
+	let name = name.trim();
+	if name.is_empty()
+		|| decodex_core::contains_credential_material(name)
+		|| name.chars().any(char::is_control)
+	{
+		format!("Draft {}", i + 1)
+	} else {
+		name.chars().take(23).collect()
+	}
 }
 
 fn writer_progress(titles: &[String], rows: &[Value]) -> String {
@@ -472,10 +493,30 @@ impl AgentCoordinator {
 			return Ok(ToolOutput::Search(WorkSearch::new(self, &item, &call.arguments)));
 		}
 
-		if call.tool == "work_manage" && call.arguments["command"]["operation"] == "write_drafts" {
+		let batch = if call.tool == "work_manage"
+			&& call.arguments["command"]["operation"] == "write_drafts"
+		{
+			let work = super::exact(&call.arguments, "/command/work_id")?;
 			let replies = self.write_drafts(&item, &call.arguments).await?;
-			let titles = writer_titles(&call.arguments);
+			Some((work, writer_titles(&call.arguments), replies))
+		} else if call.tool == "work_read" && call.arguments["waitForDrafts"] == true {
+			let work = super::exact(&call.arguments, "/workId")?;
+			let pending = self.pending_drafts(&item, &work);
+			// If the writers finished between calls, read the current evidence as usual.
+			(!pending.is_empty()).then(|| {
+				let (titles, replies) = pending
+					.into_iter()
+					.enumerate()
+					.map(|(i, (name, rx))| (writer_title(i, name), rx))
+					.unzip();
+				(work, titles, replies)
+			})
+		} else {
+			None
+		};
+		if let Some((work, titles, replies)) = batch {
 			return Ok(ToolOutput::Drafts(Box::new(DraftBatch {
+				work,
 				replies,
 				titles,
 				client: self.client.clone(),
