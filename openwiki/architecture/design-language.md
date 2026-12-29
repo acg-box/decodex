@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T17:32:14.595Z
+    at: 2026-12-29T17:44:54.837Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -119,7 +119,7 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-29T17:32:14.595Z" }
+generated: { by: "codex", at: "2026-12-29T17:44:54.837Z" }
 ---
 
 # Interface geometry and motion
@@ -164,7 +164,7 @@ Align the draft, the suggestion and the ends of the divider with the visible plu
 
 Measure the suggestion and editor in the same NSH grid cell. Anchor the last line to the toolbar as the draft changes height. Keep Tab and Refresh suggestion with the last word. Align the 16-point background with the text top and keep hover inside it. Center two 24-point targets on the background. The controls must keep the 19-point line height when the suggestion wraps.
 
-Use the theme body color for the toolbar icons, reasoning level and the three readings. Muted text can look disabled on glass over a light desktop. Keep the readings on one baseline with a 12-point gap between adjacent values. Keep the context reading at a consistent decimal precision. When the first cost arrives, reveal its measured width and gap over 220 ms. Do not reserve empty space for an unknown cost. The microphone and primary action must stay in place.
+Use 11-point type on a 16-point line for the model name, reasoning level and three readings. Measure their widths at the same scale so that the permissions button follows the text. Keep the draft at 12.5 points. Use the theme body color for the toolbar text and secondary icons. Muted text can look disabled on glass over a light desktop. Keep the readings on one baseline with a 12-point gap between adjacent values. Keep the context reading at a consistent decimal precision. When the first cost arrives, reveal its measured width and gap over 220 ms. Do not reserve empty space for an unknown cost. The microphone and primary action must stay in place.
 
 Keep files, folders, skills and references above the draft at every width. The header can wrap without moving items into the toolbar when usage changes. Separate the header from the draft with a one-pixel rule. Leave 4 points between items on both axes. Use a 52-point thumbnail for a photo. Open a larger preview on click. Keep Remove separate from the preview. Shorten a file name before hiding either control. Show import progress in the attachment button so it takes no extra row.
 
