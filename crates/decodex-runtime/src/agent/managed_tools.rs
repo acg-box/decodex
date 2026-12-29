@@ -293,11 +293,26 @@ impl ServerHandler for Catalog {
 			Err(reason) => Err(reason),
 		};
 		Ok(match result {
-			Ok(value) => CallToolResult::success(vec![ContentBlock::text(value.to_string())]),
+			Ok(value) => tool_success(&req.name, value),
 			Err(reason) => CallToolResult::error(vec![ContentBlock::text(reason)]),
 		}
 		.into())
 	}
+}
+
+// Keep display metadata out of the model's evidence. Only the checked,
+// delivered reference supplies a title, never an argument from the caller.
+pub(super) fn tool_success(tool: &str, mut value: Value) -> CallToolResult {
+	let title = if tool == "agent_read_work" {
+		value.as_object_mut().and_then(|data| data.remove("referenceTitle"))
+	} else {
+		None
+	};
+	let mut result = CallToolResult::success(vec![ContentBlock::text(value.to_string())]);
+	if let Some(title) = title {
+		result.meta.get_or_insert_default().insert("decodex/referenceTitle".into(), title);
+	}
+	result
 }
 
 // Report settled writers in completion order, but keep the original order in the receipt.

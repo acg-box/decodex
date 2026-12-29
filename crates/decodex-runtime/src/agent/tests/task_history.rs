@@ -230,6 +230,7 @@ async fn explicit_delivered_reference_reads_only_selected_foreign_thread() {
 	let page = agent.read_work_history(&root, &args).await.unwrap();
 
 	assert_eq!(page["turns"][0]["items"][0]["text"], "selected evidence");
+	assert_eq!(page["referenceTitle"], "Selected task");
 	assert_eq!(page["previousThreadIds"], serde_json::json!([]));
 	assert!(
 		agent

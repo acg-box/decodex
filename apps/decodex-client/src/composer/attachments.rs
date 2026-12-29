@@ -662,15 +662,20 @@ pub(crate) fn references(client: Client, dismiss: impl Fn() + Copy + 'static) ->
 	};
 	let list = crate::sidebar::chooser("Search chats to reference", close).items(items).on_select(
 		move |id: &SharedString| {
-			use objc2_app_kit::{NSEvent, NSEventModifierFlags};
+			use objc2::MainThreadMarker;
+			use objc2_app_kit::{NSApplication, NSEventModifierFlags};
 			if generation.get_untracked() == draft
 				&& super::can_add_context(client)
 				&& let Some((reference, _)) =
 					rows.iter().find(|(r, _)| r.work_id.as_str() == id.as_str())
 			{
-				// NSH Command emits only the selected ID on press or Return.
-				let multiple =
-					NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Command);
+				// NSH Command emits only an ID. Use the initiating event, since
+				// Command may already be up by the time the callback runs.
+				let multiple = MainThreadMarker::new()
+					.and_then(|mtm| NSApplication::sharedApplication(mtm).currentEvent())
+					.is_some_and(|event| {
+						event.modifierFlags().contains(NSEventModifierFlags::Command)
+					});
 				if select_reference(client, reference, multiple) && multiple {
 					return;
 				}
@@ -830,7 +835,7 @@ mod tests {
 			assert!(super::select_reference(client, b, false));
 			assert_eq!(client.composer.references.get(), [a.clone(), b.clone()]);
 			assert!(super::select_reference(client, a, true));
-			assert_eq!(client.composer.references.get(), [b.clone()]);
+			assert_eq!(client.composer.references.get(), std::slice::from_ref(b));
 			assert!(client.pending.get().is_none() && client.chat_alert.get().is_none());
 			assert_eq!(client.draft.get(), "Compare the two labels.");
 		});

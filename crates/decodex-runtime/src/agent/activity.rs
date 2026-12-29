@@ -21,22 +21,8 @@ pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDt
 		"commandExecution" if declined => "Command declined".into(),
 		"commandExecution" => command_label(action.as_ref(), completed),
 		"mcpToolCall" if sign_in => "Sign-in required".into(),
-		"mcpToolCall" if item["server"] == "decodex" && item["tool"] == "agent_read_work" => {
-			let args = &item["arguments"];
-			let (running, done) = if args["recent"] == true {
-				("Listing recent chats", "Listed recent chats")
-			} else if args.get("searchTerm").is_some() {
-				("Searching chat history", "Searched chat history")
-			} else {
-				("Reading chat history", "Read chat history")
-			};
-			match status {
-				"running" => running,
-				"completed" => done,
-				_ => "Chat history",
-			}
-			.into()
-		},
+		"mcpToolCall" if item["server"] == "decodex" && item["tool"] == "agent_read_work" =>
+			chat_history_label(item, status),
 		"mcpToolCall"
 			if item["server"] == "decodex"
 				&& item["tool"] == "work_manage"
@@ -148,6 +134,28 @@ pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDt
 			.then(|| decodex_core::activity_elapsed_ms(kind, status, reported, start, end))
 			.flatten(),
 	})
+}
+
+fn chat_history_label(item: &Value, status: &str) -> String {
+	let args = &item["arguments"];
+	if status == "completed"
+		&& let Some(title) = item["result"]["_meta"]["decodex/referenceTitle"].as_str()
+	{
+		return format!("Read {}", decodex_database::bounded_conversation_title(title));
+	}
+	let (running, done) = if args["recent"] == true {
+		("Listing recent chats", "Listed recent chats")
+	} else if args.get("searchTerm").is_some() {
+		("Searching chat history", "Searched chat history")
+	} else {
+		("Reading chat history", "Read chat history")
+	};
+	match status {
+		"running" => running,
+		"completed" => done,
+		_ => "Chat history",
+	}
+	.into()
 }
 
 fn activity_status(item: &Value, kind: &str, completed: bool, declined: bool) -> &'static str {
@@ -386,6 +394,26 @@ mod tests {
 			assert_eq!(event.label, expected);
 			assert!(!serde_json::to_string(&event).unwrap().contains("private"));
 		}
+	}
+
+	#[test]
+	fn a_delivered_title_identifies_the_read_without_copying_output_or_ids() {
+		let receipt = crate::agent::managed_tools::tool_success(
+			"agent_read_work",
+			serde_json::json!({"referenceTitle":"Pier guide","threadId":"private","turns":["private"]}),
+		);
+		assert!(!serde_json::to_string(&receipt.content).unwrap().contains("Pier guide"));
+		let row = serde_json::json!({"turnId":"turn","item":{"id":"call","type":"mcpToolCall",
+			"status":"completed","server":"decodex","tool":"agent_read_work","result":receipt}});
+		let event = activity::project(&row, true).unwrap();
+		assert_eq!(event.label, "Read Pier guide");
+		assert!(!serde_json::to_string(&event).unwrap().contains("private"));
+		let AgentTimelineContent::Item { activity: Some(saved), .. } =
+			timeline::ordinary(&row).unwrap()
+		else {
+			panic!("history")
+		};
+		assert_eq!(event, saved);
 	}
 
 	#[test]

@@ -112,9 +112,12 @@ impl AgentCoordinator {
 			.iter()
 			.map(|turn| summarize_turn(turn, outputs))
 			.collect();
-		let result = serde_json::json!({"workId":id,"threadId":expected,"turns":turns,
+		let mut result = serde_json::json!({"workId":id,"threadId":expected,"turns":turns,
 			"order":"newest_first","nextCursor":native["nextCursor"],
 			"evidenceOnly":true,"previousThreadIds":previous});
+		if let Some(title) = original.reference_title {
+			result["referenceTitle"] = Value::String(title);
+		}
 
 		if result.to_string().len() > 64 * 1_024 {
 			return Err(AgentError::Invalid(
