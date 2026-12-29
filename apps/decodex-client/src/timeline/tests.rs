@@ -187,12 +187,15 @@ fn a_work_reply_and_its_actions_survive_a_later_automatic_completion() {
 
 #[test]
 fn worker_wakes_fold_once_and_a_late_tool_stays_with_its_original_prompt() {
+	let mut progress = message("visit", "reply", "agentMessage", "Checking");
+	let Content::Item { phase, .. } = &mut progress else { unreachable!() };
+	*phase = Some("commentary".into());
 	let mut page = local_page(
 		"thread".into(),
 		vec![
 			message("visit", "ask", "userMessage", "When is the next train?"),
 			message("visit", "tool", "functionCallOutput", "Timetable"),
-			message("visit", "reply", "agentMessage", "Checking"),
+			progress,
 			done("visit"),
 			message("wake", "answer", "agentMessage", "At 9:15."),
 			done("wake"),
@@ -216,6 +219,58 @@ fn worker_wakes_fold_once_and_a_late_tool_stays_with_its_original_prompt() {
 	assert_eq!(shown(&rows[3]).text, shown(&rows[0]).text);
 	assert_ne!(rows[3].key, rows[0].key);
 	assert_eq!(shown(&rows[4]).text, "At 10:00.");
+}
+
+#[test]
+fn independent_results_keep_both_replies_and_copy_actions_across_wakes_and_pages() {
+	let mut exhibit =
+		message("label", "answer", "agentMessage", "Comets [ESA](https://www.esa.int/)");
+	let Content::Item { phase, .. } = &mut exhibit else { unreachable!() };
+	*phase = Some("final_answer".into());
+	let first = local_page(
+		"museum".into(),
+		vec![
+			message("visit", "ask", "userMessage", "Prepare a label and a field trip."),
+			message("visit", "dispatch", "functionCallOutput", "Assignments"),
+			done("visit"),
+			exhibit,
+			done("label"),
+		],
+	);
+	let second = local_page(
+		"museum".into(),
+		vec![
+			message("trees", "check", "functionCallOutput", "Check the activity"),
+			message("trees", "answer", "agentMessage", "Redwoods [NPS](https://www.nps.gov/)"),
+			done("trees"),
+			message("visit", "late", "functionCallOutput", "Assignment receipt"),
+		],
+	);
+	let before = Saved::read(std::slice::from_ref(&first), None, None);
+	let pages = [first, second];
+	let after = Saved::read(&pages, None, None);
+	let answers = |saved: &Saved| {
+		saved
+			.rows
+			.iter()
+			.filter_map(|row| {
+				let Body::Message(item) = &row.body else { return None };
+				let (turn, _) = crate::timeline::rich_text::completed_answer(item)?;
+				Some((turn.turn, item.text.clone()))
+			})
+			.collect::<Vec<_>>()
+	};
+	assert_eq!(answers(&before), answers(&after)[..1]);
+	assert_eq!(
+		answers(&after),
+		[
+			("label".into(), "Comets [ESA](https://www.esa.int/)".into()),
+			("trees".into(), "Redwoods [NPS](https://www.nps.gov/)".into()),
+		]
+	);
+	assert_eq!(before.rows[2].key, after.rows[2].key);
+	assert!(matches!(&after.rows[1].body, Body::Steps(steps) if steps.len() == 2));
+	assert!(matches!(&after.rows[3].body, Body::Steps(steps) if steps.len() == 1));
 }
 
 fn activity(item: &str) -> AgentActivityDto {
