@@ -21,6 +21,7 @@ use crate::{
 	account_service::AccountApiCredential,
 };
 use decodex_core::{AccountId, ProcessGenerationAccountBinding};
+use decodex_protocol::AgentModelDto;
 
 const POLICY_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -138,7 +139,7 @@ pub(crate) async fn read_activation_policy(
 	profile: AttestedAppServerProfile,
 	account_id: AccountId,
 	credential: AccountApiCredential,
-) -> Result<(ActivationPolicy, AccountApiCredential), ()> {
+) -> Result<(ActivationPolicy, AgentModelDto, AccountApiCredential), ()> {
 	task::spawn_blocking(move || {
 		let binding = ProcessGenerationAccountBinding::new(
 			credential.account_revision,
@@ -159,12 +160,25 @@ pub(crate) async fn read_activation_policy(
 			.initialize_ordinary_turns(&ActivationVault { account_id, credential: &credential })
 			.and_then(|()| child.read_activation_policy());
 
+		// Ask the same authenticated child for OpenAI's catalog. A custom
+		// provider configured for ordinary chats cannot select this probe.
+		let model = policy.as_ref().ok().and_then(|_| activation_model(&mut child));
 		child.shutdown().map_err(|_| ())?;
 
-		Ok((policy.map_err(|_| ())?, credential))
+		Ok((policy.map_err(|_| ())?, model.ok_or(())?, credential))
 	})
 	.await
 	.map_err(|_| ())?
+}
+
+pub(super) fn activation_model(child: &mut super::AttestedProcessChild) -> Option<AgentModelDto> {
+	let (models, default) =
+		crate::conversation::read_catalog_with_default(child, Some("openai"), || false)?;
+	let mut models = models.into_iter();
+	match default {
+		Some(default) => models.find(|entry| entry.model == default),
+		None => models.next(),
+	}
 }
 
 // The native process supplies normalized, effective requirements. This is a send-time

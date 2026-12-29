@@ -168,6 +168,7 @@ pub enum AgentStoreSnapshot {
 		projects: Vec<Project>,
 		conversation_titles: BTreeMap<String, String>,
 		assignment_previews: BTreeMap<String, String>,
+		active_chat_requests: Box<BTreeMap<String, String>>,
 		work_items: Vec<AgentWorkItem>,
 		pending_events: Vec<AgentInboxEvent>,
 		pending_questions: Box<BTreeMap<String, (String, bool)>>,
@@ -428,7 +429,9 @@ impl SqliteStore {
 				.map_err(error::sqlite_error)?;
 			let projects = projects::read_projects(&transaction)?;
 			let conversation_titles = agent_titles::titles(&transaction)?;
-			let assignment_previews = collaboration::assignment_previews(&transaction)?;
+			let mut active_chat_requests = Box::new(BTreeMap::new());
+			let assignment_previews =
+				collaboration::assignment_previews(&transaction, &mut active_chat_requests)?;
 			let pending_questions = Box::new(crate::agent_questions::targets(&transaction)?);
 			let (side_chat_sources, temporary_side_chats) =
 				agent_fork::side_chat_sources(&transaction)?;
@@ -442,6 +445,7 @@ impl SqliteStore {
 				projects,
 				conversation_titles,
 				assignment_previews,
+				active_chat_requests,
 				work_items,
 				pending_events,
 				pending_questions,
@@ -2062,7 +2066,9 @@ fn record_dispatch_delivery(
 		 disposition_note='Input accepted by the provider. Completion is tracked separately.',
 		 disposed_at_micros=max(created_at_micros,?3)
 		 WHERE delivery_work_item_id=?1 AND delivered_turn_id=?2
-		   AND event_kind IN('work_instruction','assistant_instruction','assistant_result') AND disposition IS NULL",
+		   AND disposition IS NULL AND (
+			 event_kind IN('work_instruction','assistant_instruction','assistant_result')
+			 OR (event_kind='followup_due' AND json_valid(payload) AND json_type(payload,'$.watchThreads')='array'))",
 		rusqlite::params![work.id, turn, crate::unix_micros()?],
 	)
 	.map_err(error::sqlite_error)?;

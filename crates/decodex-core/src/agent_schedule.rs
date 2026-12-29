@@ -21,4 +21,8 @@ pub struct AgentWake {
 	/// Exact native chats to check for decisions or completed turns under a personal duty.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub watch_thread_ids: Vec<String>,
+	/// Only when the user asked for corrections to future answers in these chats.
+	/// With no criteria the change check remains read-only.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub review_criteria: Option<String>,
 }

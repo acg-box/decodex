@@ -27,7 +27,7 @@ struct Task {
 	due: Option<i64>,
 	interval: Option<u32>,
 	watch_work_id: Option<String>,
-	watch_chats: bool,
+	on_chat_change: Option<&'static str>,
 	instruction: Option<String>,
 	truncated: bool,
 }
@@ -39,14 +39,14 @@ impl Task {
 			due: None,
 			interval: receipt.interval_seconds,
 			watch_work_id: None,
-			watch_chats: false,
+			on_chat_change: None,
 			instruction: receipt.instruction.as_ref().and_then(|s| display(s.as_str())),
 			truncated: receipt.instruction_truncated,
 		}
 	}
 
 	fn next_label(&self) -> &'static str {
-		if self.watch_chats
+		if self.on_chat_change.is_some()
 			|| self.watch_work_id.is_some()
 			|| matches!(self.key.origin, Origin::WorkCheck { .. })
 		{
@@ -99,7 +99,7 @@ fn upcoming(snapshot: &AgentSnapshotDto) -> Vec<Task> {
 				truncated: false,
 				interval: None,
 				watch_work_id: None,
-				watch_chats: false,
+				on_chat_change: None,
 				instruction: None,
 			});
 		}
@@ -119,7 +119,13 @@ fn append(items: &mut Vec<Task>, origin: Origin, wakes: &[AssistantWake]) {
 				truncated: false,
 				interval: wake.interval_seconds,
 				watch_work_id: wake.watch_work_id.clone(),
-				watch_chats: !wake.watch_thread_ids.is_empty(),
+				on_chat_change: (!wake.watch_thread_ids.is_empty()).then_some(
+					if wake.review_criteria.is_some() {
+						"Review drafts and request corrections"
+					} else {
+						"Report changes"
+					},
+				),
 				instruction: display(&wake.instruction),
 			});
 		}
@@ -530,8 +536,8 @@ fn schedule_fields(task: &Task, snapshot: &AgentSnapshotDto) -> View {
 			if task.due.is_some() { "Frequency" } else { "Previous frequency" },
 			frequency(task.interval),
 		))
-		.when(task.watch_chats, |v| {
-			v.child(field("Run when", "A chat needs attention or finishes a turn".into()))
+		.when_some(task.on_chat_change, |v, action| {
+			v.child(field("On chat changes", action.into()))
 		})
 		.when(task.watch_work_id.is_some(), |v| {
 			v.child(field("Run when", "The task changes".into()))

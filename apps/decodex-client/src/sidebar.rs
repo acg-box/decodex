@@ -1,6 +1,7 @@
 //! Personal Assistant and conversation directory. Only the directory scrolls.
 mod actions;
 mod catalog;
+#[cfg(test)] mod layout_tests;
 mod model;
 mod options;
 mod rail;
@@ -35,6 +36,13 @@ pub(crate) fn age(micros: i64) -> String {
 }
 use rail::{Disclosure, RowActions};
 pub(crate) use search::{chooser, search};
+
+const EDGE: f32 = 6.;
+const ROW: f32 = 28.;
+const ROW_GAP: f32 = 2.;
+const ROW_RADIUS: f32 = crate::overlay::Overlay::Panel.radius() - EDGE;
+const LABEL_INSET: f32 = 8.;
+pub(crate) const RAIL: f32 = ROW + 2. * EDGE;
 
 #[derive(Clone, Copy)]
 pub(crate) struct BrowserState {
@@ -213,7 +221,7 @@ fn row_body(selected: bool, label: impl Into<String>) -> View {
 		.flex_row()
 		.items_center()
 		.w_full()
-		.h(|| px(settings::control_size(28.)))
+		.h(|| px(settings::control_size(ROW)))
 		.flex_none()
 		.rounded(px(5.))
 		.overflow_hidden()
@@ -227,6 +235,7 @@ fn row_body(selected: bool, label: impl Into<String>) -> View {
 fn label(title: impl Into<String>, color: u32) -> Text {
 	text(title.into())
 		.font_family(settings::font_family)
+		.font_weight(FontWeight::NORMAL)
 		.text_color(rgb(color))
 		.text_size(px(12.5))
 		.line_height(px(19.))
@@ -234,7 +243,7 @@ fn label(title: impl Into<String>, color: u32) -> Text {
 }
 
 fn slot() -> View {
-	view().size(px(28.)).flex_none().items_center().justify_center()
+	view().size(px(ROW)).flex_none().items_center().justify_center()
 }
 
 fn utility(
@@ -260,12 +269,7 @@ fn utility(
 		})
 		.child(slot().child(icon(glyph, 16., muted)))
 		.tooltip(tip(title))
-		.child(
-			label(title, ink())
-				.font_weight(FontWeight::MEDIUM)
-				.flex_1()
-				.clip_path(move || sidebar.text_clip(0.)),
-		)
+		.child(label(title, ink()).flex_1().clip_path(move || sidebar.text_clip(ROW)))
 }
 
 fn caption(value: impl Into<String>) -> Text {
@@ -324,7 +328,7 @@ fn setup(client: Client, reveal: Memo<f32>) -> Sidebar {
 	let source = source(client);
 	let sidebar = Sidebar {
 		reveal,
-		canvas_width: signal(40.),
+		canvas_width: signal(RAIL),
 		client,
 		owner: Owner::current(),
 		current: element_ref(),
@@ -439,8 +443,9 @@ pub(crate) fn panel(client: Client, reveal: Memo<f32>) -> impl IntoElement {
 		.test_id("navigation-content-canvas")
 		.on_layout(move |bounds: &Bounds<Points>| sidebar.canvas_width.set(bounds.size.width.0))
 		.size_full()
-		.px(px(6.))
-		.py(px(4.))
+		.px(px(EDGE))
+		// Each row supplies half the gap, including nested rows inside disclosures.
+		.py(px(EDGE - ROW_GAP / 2.))
 		.overflow_hidden()
 		.child(dynamic(move || sidebar.search_entry()))
 		.child(dynamic(move || sidebar.assistant()))
@@ -453,7 +458,14 @@ pub(crate) fn panel(client: Client, reveal: Memo<f32>) -> impl IntoElement {
 				move || client.section.set(Section::Automations),
 			)
 		}))
-		.child(scroll().flex_1().min_h(px(0.)).my(px(12.)).child(sidebar.directory(sections)))
+		.child(
+			scroll()
+				.test_id("navigation-directory")
+				.flex_1()
+				.min_h(px(0.))
+				.my(px(EDGE))
+				.child(sidebar.directory(sections)),
+		)
 		.child(destination("Codex conversations", "document", Browser::List(Origin::Native)))
 		.child(destination("Archived", "archive", Browser::List(Origin::Archive)))
 }
@@ -467,10 +479,12 @@ impl Sidebar {
 		label: impl Into<String>,
 		activate: impl Fn() + 'static,
 	) -> View {
-		row(selected, label, activate).clip_path(move || {
-			let hidden = (self.canvas_width.get() - 40.).max(0.) * (1. - self.reveal.get());
-			nsh_core::ClipInset::new().right(px(hidden)).rounded(px(5.))
-		})
+		row(selected, label, activate).my(px(ROW_GAP / 2.)).rounded(px(ROW_RADIUS)).clip_path(
+			move || {
+				let hidden = (self.canvas_width.get() - RAIL).max(0.) * (1. - self.reveal.get());
+				nsh_core::ClipInset::new().right(px(hidden)).rounded(px(ROW_RADIUS))
+			},
+		)
 	}
 
 	fn selected(self, id: &str) -> bool {
@@ -488,15 +502,13 @@ impl Sidebar {
 		let hint = if key.is_empty() { title.into() } else { format!("{title} ({key})") };
 		self.entry(false, title, move || crate::menu::open_commands(self.client))
 			.test_id("navigation-command-entry")
-			.mb(px(6.))
-			.rounded(px(8.))
 			.bg(|| rgba(settings::palette().hover_fill()))
 			.hover(|s| s.bg(|| rgba(settings::palette().pressed_fill())))
 			.focus_visible(|s| s.bg(|| rgba(settings::accent_fill(0x34))))
 			.tooltip(tip(hint))
 			.child(slot().child(icon("activity-search", 16., muted)))
-			.child(label("Search", muted()).flex_1().clip_path(move || self.text_clip(0.)))
-			.child(caption(key).text_size(px(11.5)).mr(px(9.)))
+			.child(label("Search", muted()).flex_1().clip_path(move || self.text_clip(ROW)))
+			.child(caption(key).text_size(px(11.5)).mr(px(LABEL_INSET)))
 	}
 
 	fn assistant(self) -> View {
@@ -524,13 +536,8 @@ impl Sidebar {
 				if selected { settings::accent() } else { settings::palette().navigation_icon(0) }
 			})))
 			.tooltip(tip("Return to your personal Assistant"))
-			.child(
-				label("Assistant", ink())
-					.font_weight(FontWeight::MEDIUM)
-					.flex_1()
-					.clip_path(move || self.text_clip(0.)),
-			)
-			.when_some(detail, |row, text| row.child(caption(text).mr(px(5.))))
+			.child(label("Assistant", ink()).flex_1().clip_path(move || self.text_clip(ROW)))
+			.when_some(detail, |row, text| row.child(caption(text).mr(px(LABEL_INSET))))
 			.children(chat.as_ref().and_then(|c| rail::mark(c.indicator(), self.reveal)));
 		// Only the visible personal conversation can be archived from this fixed row.
 		if selected && let Some(archive) = chat.as_ref().and_then(|c| self.personal_archive(c)) {
@@ -653,20 +660,15 @@ impl Sidebar {
 				.test_id("navigation-create-projects"),
 			),
 		};
-		row.child(
-			label(title, muted())
-				.font_weight(FontWeight::MEDIUM)
-				.flex_none()
-				.clip_path(move || self.text_clip(0.)),
-		)
-		.child(
-			view()
-				.flex_1()
-				.min_w(px(0.))
-				.child(dynamic(move || hint.get().map(|h| caption(h).ml(px(6.))))),
-		)
-		.child(motion.strip(if group == Group::Projects { 2 } else { 1 }, actions))
-		.child(chevron(disclosure.progress))
+		row.child(label(title, muted()).flex_none().clip_path(move || self.text_clip(ROW)))
+			.child(
+				view()
+					.flex_1()
+					.min_w(px(0.))
+					.child(dynamic(move || hint.get().map(|h| caption(h).ml(px(6.))))),
+			)
+			.child(motion.strip(if group == Group::Projects { 2 } else { 1 }, actions))
+			.child(chevron(disclosure.progress))
 	}
 
 	fn has_draft(self, project: Option<&String>) -> bool {

@@ -598,14 +598,7 @@ impl Page {
 				self.current.set(Some(id.get()));
 			}
 		};
-		let title = chat.title.clone();
-		let mut description = view().flex_1().min_w_0().child(dynamic(move || {
-			label(&title, ink()).font_weight(if active.get() {
-				FontWeight::MEDIUM
-			} else {
-				FontWeight::NORMAL
-			})
-		}));
+		let mut description = view().flex_1().min_w_0().child(label(&chat.title, ink()));
 		if self.catalog.archived
 			&& let Some(source) = &chat.assignment
 		{

@@ -96,6 +96,34 @@ impl State {
 		client.composer.focus();
 	}
 
+	fn dismiss(self, client: Client) {
+		let draft = current(client);
+		self.close(client);
+		let Some(draft) =
+			draft.filter(|d| !self.busy.get_untracked() && jobs::unchanged_preview(d))
+		else {
+			return;
+		};
+		let Some(writer) = client.book.writer() else { return };
+		let token = draft.review_token.as_str().to_owned();
+		// Enqueue before reopening the editor can submit a new change.
+		let pending = writer.dismiss_preview(token.clone());
+		client.book.edits.update(|drafts| {
+			drafts.remove(&token);
+		});
+		let report = client.chat_reporter();
+		self.owner.run(move || {
+			spawn(async move {
+				if !matches!(pending.await, Ok(Ok(()))) {
+					report(
+						"The original message is unchanged. Its draft may reappear on restart."
+							.into(),
+					);
+				}
+			})
+		});
+	}
+
 	fn error(self, message: impl Into<String>) {
 		self.status.set(Some(message.into()));
 	}

@@ -93,6 +93,15 @@ fn action(label: &'static str) -> View {
 		.tooltip(crate::overlay::hint(label))
 }
 
+fn reveal_action(button: View) -> View {
+	button
+		.transition_all()
+		.duration(motion_ms)
+		.opacity(0.)
+		.group_hover_named("reply", |s| s.opacity(1.))
+		.focus_visible(|s| s.opacity(1.))
+}
+
 pub(crate) fn panel(client: Client, offset: Memo<f32>) -> impl IntoElement {
 	// A confirmed Assistant renewal keeps the same reader, selection and scroll anchor.
 	// A different account or an unrelated binding creates a new reader.
@@ -138,7 +147,7 @@ fn projected(
 		let mut rows = saved.get().project(
 			&thread.get(),
 			drafts,
-			pending.as_ref().map(|input| input.text.as_str()),
+			pending.as_ref().map(|input| (input.text.as_str(), input.after_turn.as_deref())),
 		);
 		// Codex also provides the active questionnaire as an assistant message.
 		// The composer owns it while open. Never match by title or hide another item.
@@ -518,6 +527,19 @@ fn message(
 	selected_hit.locate(highlight, body)
 }
 
+fn reply_caption(item: Memo<Rc<Item>>) -> impl IntoElement {
+	// A stopped stream can retain the same item ID. Resolve its label when
+	// the saved fragment arrives, just as we do on a fresh history read.
+	let label = computed(move || {
+		item.with(|i| match (i.kind, i.label.as_str()) {
+			(Kind::Plan, "") => Some("Proposed plan".to_owned()),
+			(_, "") => None,
+			(_, label) => Some(label.to_owned()),
+		})
+	});
+	dynamic(move || label.get().map(caption))
+}
+
 fn message_body(
 	client: Client,
 	item: Memo<Rc<Item>>,
@@ -554,12 +576,8 @@ fn message_body(
 		} else {
 			initial.label.as_str()
 		}));
-	} else if initial.kind == Kind::Plan {
-		body = body.child(caption(if initial.label.is_empty() {
-			"Proposed plan"
-		} else {
-			initial.label.as_str()
-		}));
+	} else if matches!(initial.kind, Kind::Answer | Kind::Plan) {
+		body = body.child(reply_caption(item));
 	} else if !initial.label.is_empty() && initial.kind != Kind::Tool {
 		body = body.child(caption(&initial.label));
 	}
@@ -670,25 +688,13 @@ fn user_bubble(client: Client, initial: &Item, body: View) -> View {
 			},
 			move || {
 				let (turn, id) = (turn.clone(), id.clone());
-				action("Edit message")
-					.size(px(22.))
+				reveal_action(action("Edit message"))
 					.absolute()
 					.right(relative(1.))
 					.mr(px(4.))
-					.top(px(4.))
-					.opacity(0.)
-					.group_hover_named("reply", |s| s.opacity(1.))
-					.focus_visible(|s| s.opacity(1.))
+					.top(px(5.))
 					.on_press(move || crate::prompt::open(client, &turn.thread, &turn.turn, &id))
-					.child(
-						nsh_core::prelude::canvas(|| {
-							nsh_core::prelude::Painter::new()
-								.stroke_color(rgb(muted()))
-								.line_width(1.1)
-								.stroke_svg("M2 9L9 2L12 5L5 12L1 13ZM7 4L10 7")
-						})
-						.size(px(14.)),
-					)
+					.child(icon("activity-edit", 16., muted))
 			},
 		));
 	}
@@ -751,18 +757,15 @@ fn footer(client: Client, item: Memo<Rc<Item>>, metrics: &model::Metrics) -> Vie
 				let target = target.get()?;
 				let saved = target.saved;
 				Some(
-					action(target.label()).on_press(move || target.toggle(client)).child(
-						nsh_core::prelude::canvas(move || {
-							let shape = "M4 2H12V14L8 11L4 14Z";
-							let pen = nsh_core::prelude::Painter::new();
-							if saved {
-								pen.fill_color(rgb(crate::settings::accent())).fill_svg(shape)
-							} else {
-								pen.stroke_color(rgb(muted())).line_width(1.2).stroke_svg(shape)
-							}
-						})
-						.size(px(16.)),
-					),
+					action(target.label())
+						.w(px(20.))
+						.when(!saved, reveal_action)
+						.on_press(move || target.toggle(client))
+						.child(if saved {
+							icon("bookmark-selected", 16., crate::settings::accent)
+						} else {
+							icon("bookmark", 16., muted)
+						}),
 				)
 			}));
 	view()
@@ -803,7 +806,7 @@ pub(crate) fn copy_button<Report: Fn(String) + 'static>(
 			if copied.get() {
 				icon("confirm", 14., crate::settings::accent)
 			} else {
-				icon("copy", 14., muted)
+				icon("copy", 16., muted)
 			}
 		}))
 }
@@ -814,12 +817,13 @@ fn footer_actions(
 	content: impl Fn() -> String + Clone + 'static,
 ) -> View {
 	let source = computed(move || crate::tabs::creation_source(client));
-	let copy = copy_action(client, label, content.clone());
+	let copy = copy_action(client, label, content.clone()).w(px(20.));
 	let ask = dynamic(move || {
 		let owner = source.get()?;
 		let content = content.clone();
 		Some(
 			action("Ask in side chat")
+				.w(px(20.))
 				.on_press(move || {
 					if crate::tabs::creation_source(client).as_ref() == Some(&owner) {
 						client.ask_in_side_chat(&content());

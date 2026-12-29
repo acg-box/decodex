@@ -69,12 +69,56 @@ pub enum AgentThreadCommand {
 		/// Required for a personal Assistant follow-up on an independent chat.
 		#[serde(default, skip_serializing_if = "Option::is_none")]
 		expected_revision: Option<String>,
+		/// An exact, relevant excerpt of the current user's decision. Not an approval.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		decision_quote: Option<String>,
+		/// Criteria for an outcome the user asked the Assistant to check and correct.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		criteria: Option<String>,
 		/// Instruction from the managing Agent.
 		text: String,
 		/// Current owned Work and requirements served by this instruction.
 		#[serde(default, skip_serializing_if = "Option::is_none")]
 		work: Option<ThreadInstructionWork>,
 	},
+	/// Update an outstanding check on the user's direct instruction. Changing a
+	/// check cannot interrupt an active native turn or authorize new work.
+	AmendReview {
+		/// Exact chat binding at the time of the change.
+		thread_id: String,
+		/// Latest instruction shown on that chat.
+		instruction_id: i64,
+		/// An exact excerpt of the user's revised choice, if any.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		decision_quote: Option<String>,
+		/// Replace only the acceptance tests. Keep the remaining correction budget.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		criteria: Option<String>,
+		/// Explicit cancellation is required to withdraw a check.
+		#[serde(default)]
+		cancel: bool,
+	},
+	/// Assess one public answer delivered to this Assistant turn.
+	ReviewReply {
+		/// The delivered receipt fixes the target, source, criteria and repair limit.
+		receipt_id: i64,
+		/// A repair requests a corrected answer in the original conversation.
+		verdict: ReplyVerdict,
+		/// Evidence for the verdict. For repair, send only this gap to the author.
+		reason: String,
+	},
+}
+
+/// An assessment of the returned answer grants no permission for an external action.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReplyVerdict {
+	/// The returned answer satisfies the request.
+	Accept,
+	/// Ask the same conversation for a bounded correction.
+	Repair,
+	/// The outcome requires a decision, new evidence or a change of scope.
+	Blocked,
 }
 
 /// The exact Work revision an Agent assigned to its managed conversation.

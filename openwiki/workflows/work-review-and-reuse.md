@@ -5,14 +5,12 @@ description: "Keep an answer, check what other decisions depend on it and compar
 tags: [decodex, work, feedback]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T15:17:58.637Z
+    at: 2026-12-29T16:45:21.302Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs
-  - id: openwiki-source-08472d7b1b695e83a9d628fc
-    resource: repo://apps/decodex-client/src/drafts/store.rs
   - id: openwiki-source-6cd357ac4689faa2d8166501
     resource: repo://apps/decodex-client/src/islands/status.rs
   - id: openwiki-source-388832889562de53e30a3c5e
@@ -101,7 +99,7 @@ sources:
     resource: repo://database/src/works/tests/reply.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-28T15:17:58.637Z" }
+generated: { by: "codex", at: "2026-12-29T16:45:21.302Z" }
 ---
 
 # Review and reuse Work
@@ -138,8 +136,8 @@ To defer a goal, select **Task actions** → **Put on hold**. In the task list, 
 
 ## Keep a response
 
-1. Choose **Save reply** below a completed answer. You can also select its question in **Chat outline** and save the reply from the outline or Command-K.
-2. Return to the original chat and open **Overview** (Command-B). Expand **Saved replies**. The bookmark belongs to this account, project and thread. Saving it creates no assignment and uses no model quota.
+1. Point to a completed answer or use the keyboard to focus the bookmark below it. Choose **Save reply**. The filled bookmark stays visible. You can also select the question in **Chat outline** and choose **Save reply** in Command-K.
+2. Return to the original chat and open **Overview** (Command-B), or choose **Show saved replies** in Command-K. Under **Saved replies**, expand the entry. Each bookmark is a local reference for this account, project and thread. Saving a reply costs no model quota. It does not create an assignment or a memory.
 3. Choose **Quote in draft** to add the original reply to an editable draft. If only part is available, the action says **Quote excerpt in draft**. When a native question is open, the quote waits in your regular draft. Answer or skip the question to see it.
 4. Choose **Remove from saved replies** to remove the bookmark. A quote already in your draft stays there. Choose **New task…** only when you want to track a separate outcome.
 

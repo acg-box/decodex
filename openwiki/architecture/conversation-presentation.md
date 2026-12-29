@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T13:38:57.229Z
+    at: 2026-12-29T17:44:54.837Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -175,7 +175,7 @@ sources:
     resource: repo://database/src/works/chat.rs
   - id: openwiki-source-437220c9467face2bf9227d4
     resource: repo://database/src/works/tests/reply.rs
-generated: { by: "codex", at: "2026-12-29T13:38:57.229Z" }
+generated: { by: "codex", at: "2026-12-29T17:27:46.786Z" }
 ---
 
 # Conversation presentation and motion
@@ -188,7 +188,7 @@ A native item belongs to a thread and turn. The client uses its identity to reco
 
 A slow reader must not cancel a reply. The [stdio reader](../../crates/decodex-runtime/src/account_launch/process.rs) and [account bridge](../../crates/decodex-runtime/src/account_launch/agent_process.rs) wait for space. The [client](../../crates/decodex-codex/src/app_server_client.rs) can join adjacent text updates for one thread, turn and item while it continues to process RPC replies. It keeps requests, completions and different items in order. This limits pending work without a timer or a second model request. The final native item takes precedence. When the connection closes, release both ends of the transport before waiting for a reader to collect pending events. Otherwise a peer that waits for end of input can block shutdown.
 
-An interruption does not prove that the user selected Stop. In the signed [Alpha 0.181.0-alpha.31](https://github.com/openai/codex/blob/3ee6ea5bb8897ab50bb79ab06d2b04f0a3addf09/codex-rs/core/src/session/handlers.rs#L485-L504) and [upstream main at 8eb11e41](https://github.com/openai/codex/blob/8eb11e410dab255ba2cb9ab4545b73e4805a3e1a/codex-rs/core/src/session/handlers.rs), session shutdown interrupts an active turn. If a failed or interrupted turn lacks a native item, show its saved text before the failure notice. Match all three identifiers. Read saved text with the [turn receipt](../../database/src/agent.rs) for the requested history page. The separate local event list may only include newer work. Use the same item text limit for the saved preview and indicate any truncation. Keep the fragment separate from completed answers so it cannot imply success.
+The [signed Alpha 0.181.0-alpha.34](https://github.com/openai/codex/blob/ca3330cf1adbff537f9e28969c3708981d73b88f/codex-rs/app-server/src/bespoke_event_handling.rs#L1646-L1663) and [upstream main at cfbdbdcc](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/app-server/src/bespoke_event_handling.rs#L1646-L1663) report an interrupted turn separately from a failure. An interruption alone cannot identify who stopped the response. Show **Response stopped** in the secondary text color. Show an explicit provider error or a failed turn as an error. Replace the stream with the saved items in the same NSH update. If a saved fragment lacks a final native item, show the fragment before the notice. Match the thread, turn and item. Read saved text with the [turn receipt](../../database/src/agent.rs) for the requested history page. The separate local event list may only include newer work. Use the same item text limit for the saved preview and indicate any truncation. Keep the fragment separate from completed answers so it cannot imply success.
 
 A change to the selected conversation or its live output requests a fresh read. Use the service's active and idle checks to recover from missed events. Loading an earlier page still uses the native cursor.
 
@@ -222,7 +222,7 @@ The compact footer puts duration or status first and the completion date or time
 
 The [title bar indicator](design-language.md#activity-islands) shows **Idle** when no chat is active. Count each active chat once. The row above the editor counts tasks in the selected chat, so one live chat can have two active tasks. Add the latest measured rates of distinct streams that are generating output. Round the sum for display. A chat can stay active during a tool wait without contributing to the rate. Show **— tok/s** when there is no usable combined rate. Open the indicator to inspect active streams and cumulative token counts.
 
-The composer shows the selected conversation's latest measured **tok/s** beside its context and cost. Fade in **Last** when generation pauses or the measurement belongs to a previous turn. Reserve its width so the other controls stay in place. Explain the scope on hover. Use Codex output counters and observed generation intervals. Omit the rate until there is a valid observation. Tool waits, whole-turn averages and the text reveal animation cannot supply this value. In a narrow window, reduce the context display to its ring and hide optional details before the controls move.
+In the composer, show the selected chat's context usage and capacity, conversation cost and latest measured **tok/s**, in that order. Keep speed next to the actions. Show the exact counts, cost basis and whether the rate is current or from an earlier observation on hover and in accessibility labels. This keeps the readings short and does not move them when generation pauses. Use Codex output counters and observed generation intervals. Omit the rate until there is a valid observation. Tool waits, whole-turn averages and the text reveal animation cannot supply this value. At narrow widths, reduce context to a percentage. Give priority to the rate, then the percentage, then the cost. Keep the actions in place.
 
 The [detail panel](design-language.md#hover-content-and-surfaces) groups timing and model calls, token counts, then spend and completion time. **Reply ended** applies to that reply. Other tasks in the chat can continue. Each reported percentage follows its count in parentheses, as in **1,000(80%)**. The pair shares one right edge so the reader can see which count the percentage describes. Click the footer to keep the panel open. Opening a dialog dismisses it so the panel cannot cover a search result.
 
@@ -265,6 +265,8 @@ The reading column has an 880-point maximum and 16-point horizontal insets. Ordi
 Give each Markdown list item at least one line at the selected text scale, including empty entries on a sign-up list. NSH places the marker outside the text flow. Without this space, adjacent markers can overlap each other and the reply footer during generation or replay.
 
 The composer adapts the toolbar to the available width. The native text view keeps its measured height, marked text and selection while the clip around it changes height. Attachments open above the draft. The last line stays next to the toolbar. NSH measures the text at full width. The editor enables the native scroll bar only when the text exceeds six lines. Editor shortcuts must preserve an active composition.
+
+The service can accept a message before Codex starts its turn. While the submitted message stands in for the native input, keep the empty editor's primary action in the starting state. This prevents an accidental voice call. Enable Stop only when a running turn is available. A new draft can still be sent after acceptance.
 
 To check the [input geometry](design-language.md), attach a folder, an image and a file with a long name. Select the thumbnail to check the image at its original aspect ratio. Use the separate remove button to discard an attachment. Narrow the window. The file name must shorten before the remove button leaves the attachment. The attachment area can scroll after two image rows or three rows of labels. When you remove an item, keyboard focus returns to the draft so you can continue typing.
 

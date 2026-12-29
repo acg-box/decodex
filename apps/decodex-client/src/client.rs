@@ -1194,7 +1194,7 @@ impl Client {
 				self.reachable();
 			},
 			Update::Checked { key, work } => self.checked(&key, work),
-			Update::Accepted { key, work } => {
+			Update::Accepted { key, work } => batch(|| {
 				self.book.resolve(self, &key, None);
 				match self.take_receipt(&key) {
 					Some(Completion::Tracked(_, done)) => done(ActionResult::Accepted(work)),
@@ -1236,7 +1236,7 @@ impl Client {
 				if let Some(s) = self.service.get() {
 					s.refresh();
 				}
-			},
+			}),
 			Update::Rejected { key, message } => {
 				let saved = self.book.resolve(
 					self,
@@ -1285,7 +1285,10 @@ impl Client {
 			Update::Timeline { work, thread, cursor, result }
 				if current.work.as_ref() == Some(&work) =>
 			{
-				crate::timeline::receive(self, &work, &thread, cursor.as_deref(), *result);
+				// Retire the stream and publish its saved text in the same NSH update.
+				batch(|| {
+					crate::timeline::receive(self, &work, &thread, cursor.as_deref(), *result)
+				});
 			},
 			Update::Error(message) => self.error(message),
 			_ => {},
@@ -1306,6 +1309,18 @@ pub(crate) mod tests {
 		ChatAlert, Client, Completion, Location, Section, SideChatSource, Update, WorkspaceIssue,
 		quoted_passage,
 	};
+
+	pub(crate) fn stage_preview(client: Client) {
+		let input = super::PendingInput::new("Again".into(), client, None);
+		client.pending.set(Some(input.clone()));
+		client.receipts.with(|entries| {
+			entries.insert("submitted".into(), Completion::Sent { from: client.location(), input })
+		});
+	}
+
+	pub(crate) fn accept_input(client: Client, work: &str) {
+		client.receive(Update::Accepted { key: "submitted".into(), work: work.into() });
+	}
 
 	pub(crate) fn run(check: impl FnOnce(Client)) {
 		let runtime = Runtime::default();
@@ -1527,6 +1542,7 @@ pub(crate) mod tests {
 			agent_slots: Default::default(),
 			conversation_titles: Default::default(),
 			assignment_previews: Default::default(),
+			active_chat_requests: Default::default(),
 			unread_threads: Default::default(),
 			context_references: Default::default(),
 			connection_initializing: false,

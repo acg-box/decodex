@@ -1,5 +1,8 @@
 //! Keep the final answer outside the process disclosure, even through a cold history read.
-use std::{collections::HashSet, rc::Rc};
+use std::{
+	collections::{BTreeMap, HashSet},
+	rc::Rc,
+};
 
 mod details;
 use decodex_protocol::{
@@ -69,6 +72,26 @@ fn live_assignment(items: &[Rc<Item>]) -> Option<String> {
 		.map(|a| a.mcp_progress.clone().unwrap_or_else(|| a.label.clone()))
 }
 
+fn chat_progress(
+	requests: &BTreeMap<String, String>,
+	titles: &BTreeMap<String, String>,
+	turn: &str,
+	expanded: bool,
+) -> Option<String> {
+	let active = requests.iter().filter(|(_, source)| source.as_str() == turn);
+	let count = active.clone().count();
+	let label = match count {
+		0 => return None,
+		1 => "1 chat in progress".into(),
+		n => format!("{n} chats in progress"),
+	};
+	if !expanded && count > 1 {
+		return Some(label);
+	}
+	let names = active.filter_map(|(id, _)| titles.get(id).map(String::as_str)).collect::<Vec<_>>();
+	if names.len() == count { Some(format!("{label} ({})", names.join(", "))) } else { Some(label) }
+}
+
 pub(super) fn group(
 	client: Client,
 	row: ReadSignal<Rc<Row>>,
@@ -82,6 +105,13 @@ pub(super) fn group(
 	}
 	let closing = track.fold(&key);
 	let open = disclosed(row, expanded);
+	let active = computed(move || {
+		let Key::Process(turn) = &key else { return None };
+		client.snapshot.with(|snapshot| {
+			let s = snapshot.as_ref()?;
+			chat_progress(&s.active_chat_requests, &s.conversation_titles, &turn.turn, open.get())
+		})
+	});
 	let steps = computed(move || {
 		row.with(|r| match &r.body {
 			Body::Steps(items) => items.clone(),
@@ -89,6 +119,9 @@ pub(super) fn group(
 		})
 	});
 	let label = move || {
+		if let Some(progress) = active.get() {
+			return progress;
+		}
 		if !open.get()
 			&& let Some(progress) = steps.with(|items| live_assignment(items))
 		{
@@ -571,6 +604,31 @@ mod tests {
 		super::model::{Kind, Turn},
 		*,
 	};
+
+	#[test]
+	fn steps_keep_the_active_chat_names_when_expanded() {
+		let requests = [
+			("pier".into(), "outing".into()),
+			("picnic".into(), "outing".into()),
+			("library".into(), "story".into()),
+		]
+		.into();
+		let titles = [
+			("pier".into(), "Harbor".into()),
+			("picnic".into(), "Orchard".into()),
+			("library".into(), "Books".into()),
+		]
+		.into();
+		let label = |turn, open| chat_progress(&requests, &titles, turn, open);
+		assert_eq!(label("outing", false).as_deref(), Some("2 chats in progress"));
+		assert_eq!(label("outing", true).as_deref(), Some("2 chats in progress (Orchard, Harbor)"));
+		assert_eq!(label("story", false).as_deref(), Some("1 chat in progress (Books)"));
+		assert_eq!(
+			chat_progress(&requests, &BTreeMap::new(), "story", true).as_deref(),
+			Some("1 chat in progress")
+		);
+		assert_eq!(label("earlier", true), None);
+	}
 
 	#[test]
 	fn failed_commands_do_not_announce_an_entire_task_failure() {

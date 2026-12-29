@@ -1,4 +1,4 @@
-//! Temporary access for one delivery. Only a direct Assistant request can queue work.
+//! Temporary access for a user request or a read-only change check.
 use std::collections::BTreeMap;
 
 use rusqlite::{OptionalExtension as _, Transaction, params};
@@ -38,6 +38,8 @@ pub struct AssistantChat {
 	/// Only an eligible, freshly read conversation can receive a follow-up.
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub revision: Option<String>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub(crate) pending_review: Option<super::review::PendingReview>,
 	#[serde(skip)]
 	pub(crate) request_id: i64,
 }
@@ -54,53 +56,6 @@ impl SqliteStore {
 		self.run(move |c| {
 			let tx = c.transaction().map_err(error::sqlite_error)?;
 			current(&tx, &owner, &turn, thread.as_deref())
-		})
-		.await
-	}
-
-	/// Read one terminal receipt for its requesting Assistant conversation. A result
-	/// wake grants no access to other turns or subsequent project membership.
-	pub async fn assistant_reply(
-		&self,
-		owner: String,
-		event: i64,
-	) -> Result<Option<(String, Option<String>, Value)>, StoreError> {
-		self.run(move |c| {
-			let tx = c.transaction().map_err(error::sqlite_error)?;
-			if super::identity(&tx, &owner)?.is_none() {
-				return Ok(None);
-			}
-			let row = tx
-				.query_row(
-					"SELECT w.codex_thread_id, p.native_project_id, t.payload
-				 FROM agent_inbox_events r
-				 JOIN agent_inbox_events i ON i.id=json_extract(r.payload,'$.instructionId')
-				 JOIN agent_inbox_events t ON t.id=json_extract(r.payload,'$.resultId')
-				 JOIN agent_work_items w ON w.id=i.work_item_id AND w.id=t.work_item_id
-				 LEFT JOIN project_agents pa ON pa.agent_id=w.id
-				 LEFT JOIN projects p ON p.id=pa.project_id
-				 WHERE r.id=?1 AND r.work_item_id=?2 AND r.event_kind='assistant_result'
-				   AND r.disposition IS NULL AND json_valid(r.payload)
-				   AND r.source_event_id=json_array('assistant_result',i.id,t.id)
-				   AND i.event_kind='work_instruction' AND json_valid(i.payload)
-				   AND i.delivery_work_item_id=w.id AND json_extract(i.payload,'$.agentId')=?2
-				   AND w.codex_thread_id=json_extract(i.payload,'$.threadId')
-				   AND (pa.agent_id IS NULL OR p.native_project_id IS NOT NULL)
-				   AND p.native_project_id IS json_extract(i.payload,'$.projectId')
-				   AND t.event_kind='agent_turn_completed' AND json_valid(t.payload)
-				   AND json_extract(t.payload,'$.terminal.threadId')=w.codex_thread_id
-				   AND json_extract(t.payload,'$.terminal.turn.id')=json_extract(r.payload,'$.turnId')
-				   AND NOT EXISTS(SELECT 1 FROM agent_inbox_events x WHERE x.work_item_id=w.id
-				     AND x.event_kind IN ('temporary_side_chat','thread_delete_requested'))",
-					params![event, owner],
-					|r| Ok((r.get(0)?, r.get(1)?, r.get::<_, String>(2)?)),
-				)
-				.optional()
-				.map_err(error::sqlite_error)?;
-			let Some((thread, project, payload)) = row else { return Ok(None) };
-			let reply = serde_json::from_str(&payload)
-				.map_err(|_| StoreError::InvalidInput("Invalid turn receipt"))?;
-			Ok(Some((thread, project, reply)))
 		})
 		.await
 	}
@@ -122,19 +77,30 @@ pub(crate) fn return_result(
 		 )
 		 INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros)
 		 SELECT json_array('assistant_result',i.id,?3),cmd.agent_id,'assistant_result',
-		        json_object('instructionId',i.id,'resultId',?3,'turnId',?2),?4
+		        json_object('instructionId',i.id,'resultId',?3,'turnId',?2,'reviewWatchKey',json_extract(i.payload,'$.review.watch.key')),?4
 		 FROM agent_inbox_events i JOIN work_commands cmd ON cmd.id=json_extract(i.payload,'$.commandId')
 		 WHERE i.work_item_id=?1 AND i.event_kind='work_instruction' AND i.disposition='resolved'
 		   AND json_valid(i.payload)
 		   AND i.delivery_work_item_id=?1 AND i.delivered_turn_id IN (SELECT id FROM turns)
 		   AND i.source_event_id=json_array('managed_thread_message',cmd.agent_id,cmd.id)
 		   AND cmd.agent_id=json_extract(i.payload,'$.agentId')
-		   AND json_extract(cmd.command_json,'$.operation')='message_thread'
-		   AND json_extract(cmd.command_json,'$.thread_id')=json_extract(i.payload,'$.threadId')
-		   AND json_type(cmd.command_json,'$.expected_revision')='text'
-		   AND json_extract(i.payload,'$.assistantOrigin') IN ('user_reply','follow_up')
+		   AND ((json_extract(cmd.command_json,'$.operation')='message_thread'
+		     AND json_extract(cmd.command_json,'$.thread_id')=json_extract(i.payload,'$.threadId')
+		     AND json_type(cmd.command_json,'$.expected_revision')='text'
+		     AND json_extract(i.payload,'$.assistantOrigin') IN ('user_reply','follow_up'))
+		     OR (json_extract(cmd.command_json,'$.operation')='review_reply'
+		     AND json_extract(cmd.command_json,'$.verdict')='repair'
+		     AND json_extract(cmd.command_json,'$.receipt_id')=json_extract(i.payload,'$.reviewOf')
+		     AND json_extract(i.payload,'$.assistantOrigin')='repair'))
 		   AND NOT EXISTS(SELECT 1 FROM agent_inbox_events d
-		        WHERE d.work_item_id=cmd.agent_id AND d.event_kind='thread_delete_requested')
+		        WHERE d.work_item_id=cmd.agent_id AND (d.event_kind='thread_delete_requested'
+                  OR (d.event_kind='assistant_internal_review' AND json_extract(d.payload,'$.id')=CAST(i.id AS TEXT)
+                    AND json_type(d.payload,'$.value')='null')))
+           AND (json_extract(i.payload,'$.review.watch.key') IS NULL OR
+             (SELECT json_extract(h.payload,'$.watchKey') FROM agent_inbox_events h
+               WHERE h.work_item_id=cmd.agent_id AND h.event_kind='assistant_internal_wake'
+                 AND json_extract(h.payload,'$.id')=json_extract(i.payload,'$.review.watch.id')
+               ORDER BY h.id DESC LIMIT 1)=json_extract(i.payload,'$.review.watch.key'))
 		 ON CONFLICT(source_event_id) DO NOTHING",
 		params![work, turn, result, crate::unix_micros()?],
 	)
@@ -218,6 +184,42 @@ pub(crate) fn current(
 	thread: Option<&str>,
 ) -> Result<BTreeMap<String, AssistantChat>, StoreError> {
 	let Some(request) = access(tx, owner, turn)? else { return Ok(BTreeMap::new()) };
+	let mut chats = visible(tx, owner, turn, thread, &request)?;
+	if let Some(thread) = thread
+		&& let Some(chat) = chats.get_mut(thread)
+		&& !chat.read_only
+	{
+		chat.pending_review = super::review::pending(tx, owner, thread, chat)?;
+		if chat.pending_review.is_some() {
+			chat.revision = None;
+		}
+	}
+	Ok(chats)
+}
+
+// A result wake can recheck one exact recipient. It does not become a direct
+// request and cannot use the history tools to discover other conversations.
+pub(super) fn can_review(
+	tx: &Transaction<'_>,
+	owner: &str,
+	thread: &str,
+	project: Option<&str>,
+	turn: &str,
+	event: i64,
+) -> Result<bool, StoreError> {
+	let request = Access { event, personal: true, project: None, reader: None, watched: None };
+	Ok(visible(tx, owner, turn, Some(thread), &request)?
+		.get(thread)
+		.is_some_and(|c| c.project_id.as_deref() == project && c.revision.is_some()))
+}
+
+fn visible(
+	tx: &Transaction<'_>,
+	owner: &str,
+	turn: &str,
+	thread: Option<&str>,
+	request: &Access,
+) -> Result<BTreeMap<String, AssistantChat>, StoreError> {
 	// Use the same pending questions, child progress, and delivery state as
 	// the user-facing timeline. Its owner and visibility filters are ?1 and ?5.
 	let sql = format!("{}
@@ -271,7 +273,7 @@ pub(crate) fn current(
 		.map_err(error::sqlite_error)?;
 	let mut result = BTreeMap::new();
 	while let Some(row) = rows.next().map_err(error::sqlite_error)? {
-		let (key, state) = project(row, &request).map_err(error::sqlite_error)?;
+		let (key, state) = project(row, request).map_err(error::sqlite_error)?;
 		if result.insert(key, state).is_some() {
 			return Err(StoreError::InvalidInput("Ambiguous chat binding."));
 		}
@@ -323,6 +325,7 @@ fn project(row: &rusqlite::Row<'_>, request: &Access) -> rusqlite::Result<(Strin
 			request_kind: pending,
 			question,
 			revision,
+			pending_review: None,
 			request_id: request.event,
 			project_id,
 			project_name: row.get(14)?,

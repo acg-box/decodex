@@ -38,13 +38,7 @@ pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDt
 			}
 		},
 		"mcpToolCall" if item["server"] == "decodex" && item["tool"] == "work_manage" =>
-			match item["arguments"]["command"]["operation"].as_str() {
-				Some("merge_drafts") => "Combine drafts",
-				Some("publish_draft") => "Publish accepted files",
-				Some("complete") => "Delivery review",
-				_ => "Task update",
-			}
-			.into(),
+			work_label(item, status),
 		"mcpToolCall" if item["server"] == "decodex" && item["tool"] == "work_read" =>
 			"Task details".into(),
 		_ => activity_label(item, kind, action.as_ref(), completed)?.to_owned(),
@@ -134,6 +128,31 @@ pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDt
 			.then(|| decodex_core::activity_elapsed_ms(kind, status, reported, start, end))
 			.flatten(),
 	})
+}
+
+fn work_label(item: &Value, status: &str) -> String {
+	let command = &item["arguments"]["command"];
+	let (running, done) = match command["operation"].as_str() {
+		Some("message_thread") => ("Sending request", "Queued request"),
+		Some("amend_review") if command["cancel"] == true => ("Stopping review", "Stopped review"),
+		Some("amend_review") => ("Updating criteria", "Updated criteria"),
+		Some("review_reply") => match command["verdict"].as_str() {
+			Some("repair") => ("Requesting changes", "Queued changes"),
+			Some("blocked") => ("Checking reply", "Needs attention"),
+			_ => ("Checking reply", "Checked reply"),
+		},
+		Some("merge_drafts") => return "Combine drafts".into(),
+		Some("publish_draft") => return "Publish accepted files".into(),
+		Some("complete") => return "Delivery review".into(),
+		_ => return "Task update".into(),
+	};
+	if status != "completed" || item["result"]["isError"] == true {
+		return running.into();
+	}
+	match item["result"]["_meta"]["decodex/referenceTitle"].as_str() {
+		Some(title) => format!("{done}: {}", decodex_database::bounded_conversation_title(title)),
+		None => done.into(),
+	}
 }
 
 fn chat_history_label(item: &Value, status: &str) -> String {
@@ -414,6 +433,37 @@ mod tests {
 			panic!("history")
 		};
 		assert_eq!(event, saved);
+	}
+
+	#[test]
+	fn the_verified_title_distinguishes_queued_requests_and_reviews_in_live_and_saved_steps() {
+		for (operation, verdict, done) in [
+			("message_thread", "", "Queued request"),
+			("review_reply", "accept", "Checked reply"),
+			("review_reply", "repair", "Queued changes"),
+			("review_reply", "blocked", "Needs attention"),
+			("amend_review", "", "Updated criteria"),
+		] {
+			let result = crate::agent::managed_tools::tool_success(
+				"work_manage",
+				serde_json::json!({"referenceTitle":"Pier guide","recorded":true}),
+			);
+			assert!(!serde_json::to_string(&result.content).unwrap().contains("Pier guide"));
+			let mut row = serde_json::json!({"turnId":"turn","item":{"id":"call","type":"mcpToolCall",
+				"status":"completed","server":"decodex","tool":"work_manage","result":result,
+				"arguments":{"command":{"operation":operation,"verdict":verdict,"text":"private","referenceTitle":"private"}}}});
+			let event = activity::project(&row, true).unwrap();
+			assert_eq!(event.label, format!("{done}: Pier guide"));
+			assert!(!serde_json::to_string(&event).unwrap().contains("private"));
+			let AgentTimelineContent::Item { activity: Some(saved), .. } =
+				timeline::ordinary(&row).unwrap()
+			else {
+				panic!("history")
+			};
+			assert_eq!(event, saved);
+			row["item"]["status"] = "failed".into();
+			assert!(!activity::project(&row, true).unwrap().label.contains(done));
+		}
 	}
 
 	#[test]

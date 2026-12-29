@@ -522,6 +522,26 @@ mod tests {
 	}
 
 	#[test]
+	fn toolbar_text_and_flat_actions_remain_visible_on_each_composer() {
+		for (theme, _, dark, light) in PRESETS {
+			for p in [dark, light] {
+				let surface = p.composer_material;
+				let fill = mix(p.canvas, surface >> 8, (surface & 255) * 100 / 255);
+				assert!(
+					contrast(p.accent, fill) >= 3.,
+					"{theme} action {:x} on {fill:x}",
+					p.accent
+				);
+				assert!(
+					contrast(p.text_body, fill) >= 4.5,
+					"{theme} reading {:x} on {fill:x}",
+					p.text_body
+				);
+			}
+		}
+	}
+
+	#[test]
 	fn switch_states_are_distinct_in_every_theme() {
 		for (name, _, dark, light) in PRESETS {
 			for c in [dark, light] {

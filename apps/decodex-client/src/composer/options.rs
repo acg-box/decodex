@@ -16,8 +16,8 @@ use decodex_protocol::{
 };
 use nsh_core::prelude::{
 	AccessibilityRole, Accessible, FluentBuilder, Interactive, IntoElement, Memo, ParentElement,
-	Signal, Stored, Styled, View, computed, dynamic, effect, font_scale, measure_text, px, rgb,
-	rgba, scroll, signal, spawn, stored, text, timer, view, window,
+	Signal, Stored, Styled, View, computed, dynamic, effect, px, rgb, rgba, scroll, signal, spawn,
+	stored, text, timer, view, window,
 };
 
 use super::{
@@ -848,8 +848,7 @@ const MODEL_MAX: f32 = 180.;
 const EFFORT_MAX: f32 = 124.;
 
 pub(super) fn model_width(client: Client) -> f32 {
-	let font = format!("{}px {}", 12.5 * font_scale(), crate::settings::font_family());
-	let width = |value: &str| measure_text(&font, value).0.ceil();
+	let width = super::measure_toolbar_labels();
 	let name = width(&model_label(client)).min(MODEL_MAX);
 	let effort =
 		displayed_effort(client).map_or(0., |level| LEVEL_GAP + width(&level).min(EFFORT_MAX));
@@ -984,7 +983,7 @@ pub(super) fn model_button(
 		.child(dynamic(move || {
 			if compact.get() {
 				return speed.get().map_or_else(
-					|| icon("settings", 16., muted),
+					|| icon("settings", 16., super::toolbar_ink),
 					|symbol| icon(symbol, 16., accent),
 				);
 			}
@@ -995,17 +994,13 @@ pub(super) fn model_button(
 				.items_center()
 				.flex_none()
 				.child(
-					text(move || model_label(client))
-						.text_size(px(12.5))
-						.text_color(|| rgb(ink()))
+					super::toolbar_text(move || model_label(client))
 						.max_w(px(MODEL_MAX))
 						.truncate(),
 				)
 				.child(
-					text(move || level.get().unwrap_or_default())
+					super::toolbar_text(move || level.get().unwrap_or_default())
 						.ml(move || px(if level.get().is_some() { LEVEL_GAP } else { 0. }))
-						.text_size(px(12.5))
-						.text_color(|| rgb(muted()))
 						.max_w(px(EFFORT_MAX))
 						.truncate(),
 				)
@@ -1501,7 +1496,7 @@ pub(super) fn permission_button(client: Client) -> impl IntoElement {
 		.label(label)
 		.tooltip(crate::overlay::trigger_hint(label, move || client.composer.menu.get().is_some()))
 		.child(dynamic(move || {
-			icon(current_permission(client).map_or("shield", shield), 16., muted)
+			icon(current_permission(client).map_or("shield", shield), 16., super::toolbar_ink)
 		}));
 	popup(client, Menu::Permissions, trigger)
 }
@@ -2202,7 +2197,11 @@ mod tests {
 			items
 				.iter()
 				.find_map(|item| match item {
-					MountItem::Text { id, text, .. } if text.text.as_str() == name => Some(*id),
+					MountItem::Text { id, text, .. } if text.text.as_str() == name => {
+						assert_eq!(text.spans[0].style.font_size, px(11.));
+						assert_eq!(text.spans[0].style.line_height, px(16.));
+						Some(*id)
+					},
 					_ => None,
 				})
 				.unwrap()

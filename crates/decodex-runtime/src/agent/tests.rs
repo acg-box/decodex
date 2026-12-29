@@ -1714,6 +1714,7 @@ async fn scheduled_project_duty_uses_native_automation_input_without_personal_as
 			"maintenance".into(),
 			"daily".into(),
 			AgentWake {
+				review_criteria: None,
 				watch_thread_ids: Vec::new(),
 				watch_work_id: None,
 				id: "upstream".into(),

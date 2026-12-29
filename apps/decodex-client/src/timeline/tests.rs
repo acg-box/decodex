@@ -78,6 +78,28 @@ fn shown(row: &Row) -> &Item {
 }
 
 #[test]
+fn a_question_follows_the_live_reply_it_interrupted_and_precedes_its_own() {
+	let current = draft("Checking the book exchange");
+	let next = AgentLiveMessageDto { turn_id: "next".into(), ..draft("At 9:05") };
+	let saved = Saved::default();
+	let live = [current, next];
+	let projected = |messages: &[AgentLiveMessageDto], after| {
+		saved
+			.project("thread", messages, Some(("What time?", after)))
+			.iter()
+			.map(|r| shown(r).text.clone())
+			.collect::<Vec<_>>()
+	};
+	assert_eq!(projected(&live[..1], Some("visit")), ["Checking the book exchange", "What time?"]);
+	assert_eq!(
+		projected(&live, Some("visit")),
+		["Checking the book exchange", "What time?", "At 9:05"]
+	);
+	assert_eq!(projected(&live[1..], None), ["What time?", "At 9:05"]);
+	assert_eq!(projected(&live[1..], Some("visit")), ["What time?", "At 9:05"]);
+}
+
+#[test]
 fn one_reply_keeps_its_key_until_the_exact_saved_turn_owns_the_footer() {
 	let mut live = vec![draft("Take the train at 9")];
 	let pending = Saved::default().project("thread", &live, None);
@@ -312,7 +334,7 @@ fn live_tool_bursts_collapse_without_hiding_a_running_action() {
 }
 
 #[test]
-fn missing_answer_never_hides_a_failed_turn_or_its_visible_steps() {
+fn missing_answer_never_hides_a_stopped_turn_or_its_visible_steps() {
 	let mut failure = done("visit");
 	let Content::TurnBoundary { status, work_links, .. } = &mut failure else { unreachable!() };
 	*status = Some("interrupted".into());
@@ -335,8 +357,8 @@ fn missing_answer_never_hides_a_failed_turn_or_its_visible_steps() {
 	);
 	let saved = Saved::read(&[page], None, None);
 	assert!(matches!(&saved.rows[0].body, Body::Steps(steps) if steps.len() == 1));
-	assert_eq!(shown(&saved.rows[1]).kind, Kind::Error);
-	assert_eq!(shown(&saved.rows[1]).text, "The response was interrupted.");
+	assert_eq!(shown(&saved.rows[1]).kind, Kind::Notice);
+	assert_eq!(shown(&saved.rows[1]).text, "Response stopped");
 	assert_eq!(shown(&saved.rows[1]).metrics.as_ref().unwrap().work_links, [review]);
 	let page = local_page(
 		"thread".into(),
@@ -476,6 +498,71 @@ fn returning_to_a_thread_recovers_only_its_own_disclosures() {
 	});
 }
 
+#[tokio::test]
+async fn reply_tools_share_one_compact_row_and_edit_keeps_its_own_target() {
+	use decodex_core::{DecodexClientConfig, DecodexRoot};
+	use decodex_protocol::ClientProfile;
+	use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+	struct Conversation;
+	impl Component for Conversation {
+		type Event = NoEvent;
+		type Props = ();
+
+		fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+			let home = tempfile::tempdir().unwrap();
+			let root = DecodexRoot::from_home(home.path().canonicalize().unwrap()).unwrap();
+			DecodexClientConfig::load_or_initialize_local(&root.paths()).unwrap();
+			let client = crate::Client::new();
+			client.profile.set(Some(ClientProfile::load(root.as_path(), None).unwrap()));
+			client.connected.set(true);
+			client.selected.set(Some("visit".into()));
+			client.snapshot.set(Some(crate::client::tests::snapshot(&["visit"]).into()));
+			client.timeline_mode.set(Mode::Timeline(EntityId::new("guide").unwrap()));
+			client.timeline.set(
+				vec![local_page(
+					"thread-visit".into(),
+					vec![
+						message("trip", "question", "userMessage", "When does the ferry leave?"),
+						message("trip", "reply", "agentMessage", "At noon."),
+						done("trip"),
+					],
+				)]
+				.into(),
+			);
+			cleanup(move || drop(home));
+			crate::timeline::panel(client, computed(|| 0.))
+		}
+	}
+	let mut core = Core::new(ApproxTextEngine, size(px(480.), px(480.)));
+	core.mount_root(&Root::new::<Conversation>(|| ()));
+	let batch = core.commit().expect("conversation");
+	let button = |label: &str| {
+		let id = batch
+			.items
+			.iter()
+			.find_map(|item| match item {
+				MountItem::ViewProps { id, props }
+					if props.accessibility.label.as_deref() == Some(label) =>
+					Some(*id),
+				_ => None,
+			})
+			.unwrap_or_else(|| panic!("missing {label}"));
+		let rect = core.measure(id).unwrap();
+		Bounds::new(rect.page, rect.frame.size)
+	};
+	let copy = button("Copy response");
+	let ask = button("Ask in side chat");
+	let save = button("Save reply");
+	for rect in [copy, ask, save] {
+		assert_eq!(rect.size, size(px(20.), px(24.)));
+		assert_eq!(rect.top(), copy.top());
+	}
+	assert_eq!(copy.right(), ask.left());
+	assert_eq!(ask.right(), save.left());
+	assert_eq!(button("Edit message").size, size(px(24.), px(24.)));
+}
+
 #[test]
 fn the_native_list_expands_steps_without_remounting_the_reply_actions() {
 	use std::rc::Rc;
@@ -506,6 +593,7 @@ fn the_native_list_expands_steps_without_remounting_the_reply_actions() {
 				agent_slots: Default::default(),
 				conversation_titles: Default::default(),
 				assignment_previews: Default::default(),
+				active_chat_requests: Default::default(),
 				unread_threads: Default::default(),
 				context_references: Default::default(),
 				connection_initializing: false,
@@ -674,6 +762,39 @@ fn local(ids: &[i64], next_before: Option<i64>) -> decodex_protocol::AgentHistor
 }
 
 #[test]
+fn terminal_pages_and_full_boundaries_distinguish_stops_from_errors() {
+	use decodex_protocol::{AgentTimelineError, AgentTimelineTurnOutcome};
+	for (status, cause, expected, text) in [
+		("interrupted", None, Kind::Notice, "Response stopped"),
+		("interrupted", Some("Network failure"), Kind::Error, "Network failure"),
+		("failed", None, Kind::Error, "The response failed."),
+	] {
+		let error = cause.map(|s| AgentTimelineError { message: s.into(), truncated: false });
+		for boundary in [false, true] {
+			let mut items = vec![message("visit", "ask", "userMessage", "When is the tour?")];
+			if boundary {
+				let mut entry = done("visit");
+				let Content::TurnBoundary { status: s, error: e, .. } = &mut entry else {
+					unreachable!()
+				};
+				*s = Some(status.into());
+				*e = error.clone();
+				items.push(entry);
+			}
+			let mut page = local_page("thread".into(), items);
+			page.terminal_turns.insert(
+				"visit".into(),
+				AgentTimelineTurnOutcome { status: status.into(), error: error.clone() },
+			);
+			let rows = Saved::read(&[page], None, None).rows;
+			assert_eq!(rows.len(), 2);
+			assert_eq!(shown(&rows[1]).kind, expected);
+			assert_eq!(shown(&rows[1]).text, text);
+		}
+	}
+}
+
+#[test]
 fn interrupted_native_turn_keeps_only_its_missing_saved_text_before_the_notice() {
 	let mut failure = done("visit");
 	let Content::TurnBoundary { status, unfinished, .. } = &mut failure else { unreachable!() };
@@ -692,8 +813,10 @@ fn interrupted_native_turn_keeps_only_its_missing_saved_text_before_the_notice()
 	let saved = Saved::read(&[page], None, None);
 	assert_eq!(saved.rows.len(), 3);
 	assert_eq!(shown(&saved.rows[1]).text, "Draft draft");
+	assert_eq!(shown(&saved.rows[1]).label, "Unfinished response");
+	assert!(saved.rows[2].compact);
 	assert!(shown(&saved.rows[1]).metrics.is_none());
-	assert_eq!(shown(&saved.rows[2]).kind, Kind::Error);
+	assert_eq!(shown(&saved.rows[2]).kind, Kind::Notice);
 
 	for outcome in [failure, done("visit")] {
 		let page = local_page(

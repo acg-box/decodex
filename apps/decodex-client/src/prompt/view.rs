@@ -124,7 +124,9 @@ fn editor(client: Client, draft: Rc<Edit>) -> View {
 					.text_color(|| rgb(ink()))
 					.flex_1(),
 			)
-			.child(action("Close", move || state.close(client))),
+			.child(
+				action("Close", move || state.dismiss(client)).disabled(move || composing.get()),
+			),
 	);
 	let mut autofocus = true;
 	for (index, part) in draft.input.parts().iter().enumerate() {

@@ -13,7 +13,7 @@ use nsh_core::{
 	},
 };
 
-use super::{Group, Sidebar, ink, label, model, settings};
+use super::{EDGE, Group, LABEL_INSET, ROW, Sidebar, label, model, settings};
 use crate::motion::extent;
 
 const MOTION_MS: f32 = 200.;
@@ -125,7 +125,7 @@ pub(super) fn initial_ink(status: &str) -> u32 {
 		"Permission needed" | "Answer needed" | "Answer requested" | "Request pending"
 		| "Needs attention" | "Needs you" | "Blocked" => settings::palette().status_warning,
 		"Failed" => settings::palette().status_error,
-		_ => ink(),
+		_ => settings::palette().text_body,
 	}
 }
 
@@ -161,14 +161,13 @@ pub(super) fn mark(status: &'static str, reveal: Memo<f32>) -> Option<View> {
 }
 
 impl Sidebar {
-	// The title never reflows during a reveal. Its initial stays centered in the
-	// 28pt rail and only the suffix is clipped at the moving 6pt panel inset.
-	pub(super) fn text_clip(self, centered: f32) -> ClipInset {
+	// Keep the full text layout during reveal. The rail clips only the suffix.
+	pub(super) fn text_clip(self, start: f32) -> ClipInset {
 		let progress = self.reveal.get();
 		if progress >= 1. {
 			return ClipInset::new();
 		}
-		let visible = (self.canvas_width.get() - 40. + centered).max(0.) * progress;
+		let visible = (self.canvas_width.get() - 2. * EDGE - start).max(0.) * progress;
 		let mut clip = ClipInset::new().right(percentage(1.));
 		clip.offsets.right = px(-visible);
 		clip
@@ -187,7 +186,9 @@ impl Sidebar {
 		let suffix = title.strip_prefix(&initial).unwrap_or_default();
 		let folder = status.is_none();
 		let color = status.map_or_else(|| Group::Projects.info().2, initial_ink);
-		let weight = if folder { FontWeight::MEDIUM } else { FontWeight::SEMIBOLD };
+		// The initial stays in the rail when it collapses. Measure it and the suffix in the same
+		// face.
+		let weight = FontWeight::NORMAL;
 		let font = settings::font_family();
 		let face = weight.0;
 		let size = 12.5 * nsh_core::prelude::font_scale();
@@ -206,7 +207,10 @@ impl Sidebar {
 			initial
 		};
 		let reveal = self.reveal;
-		let centered = ((28. - width) / 2.).max(0.);
+		let centered = ((ROW - width) / 2.).max(0.);
+		let inset = title_inset(group, folder);
+		// Move the painted title with the panel, without laying it out on each frame.
+		let offset = move || px((centered - inset) * (1. - reveal.get()));
 		let root = view()
 			.flex_1()
 			.min_w_0()
@@ -218,7 +222,7 @@ impl Sidebar {
 					view()
 						.absolute()
 						.left(px(2.))
-						.top(|| px((settings::control_size(28.) - 24.) / 2.))
+						.top(|| px((settings::control_size(ROW) - 24.) / 2.))
 						.size(px(24.))
 						.rounded(px(5.))
 						.bg(rgb(color))
@@ -231,20 +235,24 @@ impl Sidebar {
 					.w(px(width.max(1.)))
 					.items_center()
 					.justify_center()
-					.ml(px(centered))
+					.ml(px(inset))
+					.translate_x(offset)
 					.child(initial),
 			);
 		if suffix.is_empty() {
 			return root;
 		}
-		let weight = if folder { FontWeight::MEDIUM } else { FontWeight::NORMAL };
-		let tail = label(suffix, body_ink()).font_weight(weight);
+		let tail = label(suffix, settings::palette().text_body);
 		let scroll =
 			self.preferences.get()[group as usize].auto_scroll && !settings::reduced_motion();
-		let mut clip =
-			view().flex_1().min_w_0().overflow_hidden().clip_path(move || self.text_clip(centered));
+		let mut clip = view()
+			.flex_1()
+			.min_w_0()
+			.overflow_hidden()
+			.translate_x(offset)
+			.clip_path(move || self.text_clip(inset + width));
 		if scroll && let Some(actions) = actions {
-			let width = measure_text(&format!("{} {size}px {font}", weight.0), suffix).0.ceil();
+			let width = measure_text(&format!("{face} {size}px {font}"), suffix).0.ceil();
 			clip = scrolling_suffix(clip, tail, width, actions, reveal);
 		} else {
 			clip = clip.child(tail);
@@ -253,12 +261,8 @@ impl Sidebar {
 	}
 }
 
-fn body_ink() -> u32 {
-	match ink() {
-		0xdee2ea => 0xc7ceda,
-		0x252c39 => 0x45536a,
-		color => color,
-	}
+pub(super) fn title_inset(group: Group, folder: bool) -> f32 {
+	if group == Group::Projects && !folder { ROW } else { LABEL_INSET }
 }
 
 fn scrolling_suffix(

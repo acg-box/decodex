@@ -513,6 +513,7 @@ impl Workspace {
 			agent_slots: Default::default(),
 			conversation_titles: Default::default(),
 			assignment_previews: Default::default(),
+			active_chat_requests: Default::default(),
 			unread_threads: Default::default(),
 			context_references: Default::default(),
 			connection_initializing: false,
@@ -654,6 +655,7 @@ impl Workspace {
 			assistant: false,
 			managed_conversation_ids: vec![],
 			scheduled_wakes: vec![decodex_protocol::AssistantWake {
+				review_criteria: None,
 				watch_thread_ids: Vec::new(),
 				watch_work_id: None,
 				id: "tide-summary".into(),

@@ -5587,8 +5587,9 @@ fn valid_agent_snapshot(snapshot: &mut AgentSnapshotDto) -> bool {
 			return true;
 		}
 	}
-	if !snapshot.assignment_previews.is_empty() {
+	if !snapshot.assignment_previews.is_empty() || !snapshot.active_chat_requests.is_empty() {
 		snapshot.assignment_previews.clear();
+		snapshot.active_chat_requests.clear();
 		if snapshot.is_valid() {
 			return true;
 		}
@@ -6172,6 +6173,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 		projects,
 		conversation_titles,
 		assignment_previews,
+		active_chat_requests,
 		side_chat_sources,
 		temporary_side_chats,
 		pending_questions,
@@ -6189,6 +6191,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 			projects,
 			conversation_titles,
 			assignment_previews,
+			active_chat_requests,
 			side_chat_sources,
 			temporary_side_chats,
 			pending_questions,
@@ -6199,6 +6202,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 			projects,
 			conversation_titles,
 			assignment_previews,
+			active_chat_requests,
 			side_chat_sources,
 			temporary_side_chats,
 			pending_questions,
@@ -6229,6 +6233,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 		agent_slots: Default::default(),
 		conversation_titles: Box::new(conversation_titles),
 		assignment_previews: Default::default(),
+		active_chat_requests: Default::default(),
 		unread_threads: Default::default(),
 		context_references: context_references.into_boxed_slice(),
 		connection_initializing: false,
@@ -6253,6 +6258,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 
 	snapshot.work_status.notices = notices;
 	*snapshot.assignment_previews = assignment_previews;
+	snapshot.active_chat_requests = active_chat_requests;
 	*snapshot.pending_questions = (*pending_questions)
 		.into_iter()
 		.map(|(work, (id, arrived_live))| {

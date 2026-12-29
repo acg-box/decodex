@@ -423,11 +423,12 @@ fn read_catalog(
 	child: &mut AttestedProcessChild,
 	cancelled: impl Fn() -> bool,
 ) -> Option<Vec<AgentModelDto>> {
-	read_catalog_with_default(child, cancelled).map(|(models, _)| models)
+	read_catalog_with_default(child, None, cancelled).map(|(models, _)| models)
 }
 
-fn read_catalog_with_default(
+pub(crate) fn read_catalog_with_default(
 	child: &mut AttestedProcessChild,
+	provider: Option<&str>,
 	cancelled: impl Fn() -> bool,
 ) -> Option<(Vec<AgentModelDto>, Option<decodex_protocol::ConversationModel>)> {
 	let (mut pages, mut cursor, deadline) =
@@ -438,7 +439,7 @@ fn read_catalog_with_default(
 			return None;
 		}
 
-		let (page, events) = child.read_ordinary_model_page(cursor.as_deref());
+		let (page, events) = child.read_ordinary_model_page(cursor.as_deref(), provider);
 
 		child.retain_ordinary_events(events).ok()?;
 
@@ -489,7 +490,7 @@ fn read_initial_defaults(
 	child.retain_ordinary_events(events).ok()?;
 
 	let managed = project_native_defaults(managed.ok()?)?;
-	let (models, catalog_model) = read_catalog_with_default(child, cancelled)?;
+	let (models, catalog_model) = read_catalog_with_default(child, None, cancelled)?;
 
 	Some((models, InitialModelDefaults { configured, managed, catalog_model }))
 }

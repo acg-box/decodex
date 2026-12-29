@@ -204,9 +204,11 @@ pub(crate) fn choice_class() -> String {
 
 pub(crate) fn trigger_hint(
 	label: impl IntoReactive<SharedString>,
-	open: impl Fn() -> bool + 'static,
+	suppressed: impl Fn() -> bool + 'static,
 ) -> TooltipElement {
-	nsh_base::tooltip().open(move || open().then_some(false)).child(hint(label))
+	// Disabling clears NSH's hover state. Overriding open only masks it
+	// and can restore a stale hint after the action or menu changes.
+	nsh_base::tooltip().disabled(suppressed).child(hint(label))
 }
 
 pub(crate) fn hint(label: impl IntoReactive<SharedString>) -> View {

@@ -112,7 +112,8 @@ impl AgentCoordinator {
 		match args["command"]["operation"].as_str() {
 			Some("publish_draft") => return self.publish_draft(&agent.id, args).await,
 			Some("merge_drafts") => return self.merge_drafts(agent, args).await,
-			Some("message_thread") => return self.thread_command(agent, args).await,
+			Some("message_thread" | "review_reply" | "amend_review") =>
+				return self.thread_command(agent, args).await,
 			Some("propose_feedback") => return self.propose_feedback(agent, args).await,
 			_ => {},
 		}

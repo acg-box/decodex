@@ -24,7 +24,7 @@ use decodex_protocol::{
 
 const EFFORT: &str = "future-provider-reasoning-effort-over-32-bytes";
 
-pub(super) fn fixture_model(slug: &str, effort: &str) -> Value {
+pub(in crate::account_launch) fn fixture_model(slug: &str, effort: &str) -> Value {
 	serde_json::json!({
 		"slug":slug,"display_name":"Fixture","description":"Synthetic model",
 		"default_reasoning_level":effort,"supported_reasoning_levels":[{"effort":effort,"description":"Custom"}],
