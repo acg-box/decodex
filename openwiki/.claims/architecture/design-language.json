@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:883a189080e5ba18fcc522c69036608ae5ce20df33ac16a9dbc7db2ca3997637",
+  "pageVersion": "sha256:1242f59caf835caba83f0ff973cb1e946b094721127175af23dea43da0ab71d1",
   "claims": [
     {
       "id": "claim_b70a9c3fa68642d29871a42ed05c1114",
@@ -802,8 +802,12 @@
     },
     {
       "id": "claim_a81f75854156466a9504632466489039",
-      "statement": "Menu choices and search results use an inner outline for keyboard focus. An open popup suppresses its trigger hint. The model picker reports the checked model to macOS independently of focus.",
+      "statement": "Menu choices and search results use an inner focus outline. NSH disables a trigger hint while its menu is open or the primary action changes under the pointer. The picker reports the checked model independently of keyboard focus.",
       "evidence": [
+        {
+          "resource": "repo://apps/decodex-client/src/composer.rs#L1516-L1527",
+          "version": "repo-lines-v1:sha256:9a954c9d6623b6a9e1b1f8826c27c217e7022776fae5dc8a86b4ca0b8efb7c2b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg3ODIwY2Y2NTY5NmYwNTNlMTgxMzZiMjRhMWM3ZTM5ODk4MDY4ZDczMGRiNTkzYWI2MDI5YWE5YzBkMzljMjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUwYzFkYzBjNmE5NTU2YWMwMWI2NmEwYjhiNDA4ZWIyMTE3NWQzNTdmNWY0MjAyNTJjNGE1ZjllZDQwNmQxNzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI3YzU0MDA1YjhlYWU0NWRmMzcxNWZhNmMxYTJkZWU5MmU0MTNkOThjYzU2N2EyZjMxOTVhOWI2YTZlZTBmYjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMyZmIxYzdiZTM0OTU1YmQzMmYyYjcwYWFjMjRlZWIwYjM5YWU0ZTkxMTE0MjUwNjg1NmI2MGMxMTU3MDQ1OTAifQ"
+        },
         {
           "resource": "repo://apps/decodex-client/src/composer.rs#L393-L416",
           "version": "repo-lines-v1:sha256:d17540c49be091a373f0fadf58f35d10de3e0cd4c262e677e508d5cfc7a4792e:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIzMWM2MTBmYjc0YTY0ZDk4YmMxMjc5NjczZmVkMmI1YmZlOWNiZjc2MWQ4MzMxMDI0MjM1M2U2NGNkNTk0ODgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRjZjg3YWFhNTZkMjIxYTNlYTY1NDEwZWI1OTk3OGE5MDNkZTc5NTQ5ZGQ4NzhmN2MzYWQ5OTQ2YjM3OWUzZDYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg5MzRhMjgzNTU0ZjczYjJmNzVmMDJlYTFhYWNjZjc3ZmEzNmJlYjQ3MDVkNjYwYmYwYjFiNTZjZWJkMmUyODAifQ"
@@ -817,8 +821,8 @@
           "version": "repo-lines-v1:sha256:a042c317d021856f5eb9a31758974d6d03e264da3aee89cfd5eb449d4147ea0b:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxYWZkYzVhYWNiZjljM2NkMGEyN2UzZTMzZDM3YjE5NTZmN2ZjZDExYjVhMmNlZmQ1YTZhYmVhNjA4MjdhMjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQzOGQ1YWFmODAzNTI1M2UwNzU5MDM3NmU5ZDFjMDU4MGQ3ZjRkNzlhNmM5OTU2ZThiNWNlOTM5MGQzMmEzODQifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/overlay.rs#L184-L216",
-          "version": "repo-lines-v1:sha256:3e82c655e53c1cc9023c8e648f26459e9920b1d5b59011e0cff1b958e54eba19:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRmYTNkYTNjMmVmYTlhYTRiNjFiMDZlNzVmZDczNDkzYWM0MmMyZDQxMTg5ODMzNmFkOGU4MmEzOTZlODQ4ZDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyMmZmNTFjOGMwNzM5YzY1NTExMDNmZmNiOTAxN2E5ZDNkOTNjMzM0NDgyM2RlMjFiYzcwNGQ5YjQ4N2ExMjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "resource": "repo://apps/decodex-client/src/overlay.rs#L189-L218",
+          "version": "repo-lines-v1:sha256:5fe23a529cbf41fe7db0d6b9abe43c380b4df096318f74204b905921dbfc71ee:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjllZmU4NmM5Y2RiNzg3MzBmN2E5NzZlYmFhNTAzZjYxNDJlNWQyOWRiMTI3Zjc1ZGQ4MDkzMGU3MmJjM2UyMTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI0MDI5MzA2NjA5NzkyMTZmOGU5YzViODA4YTgyYWM2YmYxZmVhNDQyZjI3MDRhMmJlNzU0YmUzMTU3MjI5ODUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/sidebar/options.rs#L77-L100",
@@ -1131,6 +1135,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-29T17:27:46.786Z"
+    "at": "2026-12-29T17:32:14.595Z"
   }
 }

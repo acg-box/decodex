@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T17:27:46.786Z
+    at: 2026-12-29T17:32:14.595Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -119,7 +119,7 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-29T17:27:46.786Z" }
+generated: { by: "codex", at: "2026-12-29T17:32:14.595Z" }
 ---
 
 # Interface geometry and motion
@@ -204,7 +204,7 @@ Use the panel size for **Search and commands** and **Reference chat**. The comma
 
 In **Settings** → **Appearance** → **Materials**, choose **Liquid Glass** under **Overlay material** to show **Overlay style**. **Regular** is the default. **Clear** uses the other native glass style. Both apply to dialogs, panels, menus and previews. Menu bar account cards use the panel geometry and the separate menu bar preferences. A docked sidebar and a collapsed activity indicator have no panel shadow.
 
-When a keyboard shortcut opens a dialog, close the previous popover and pinned details. Otherwise they can cover the new controls. Hide a trigger's hint while its menu is open. A thin inner outline identifies the focused choice when a selected row shows through the glass. The checkmark identifies the selected choice. In the [model picker](../workflows/models-and-settings.md#choose-reasoning-levels), the checkmark and the macOS selected state follow the same value even when keyboard focus moves.
+When a keyboard shortcut opens a dialog, close the previous popover and pinned details. Otherwise they can cover the new controls. Disable a trigger's hint while its menu is open. If the primary action changes under the pointer, wait for a new hover before showing the new hint. Use the NSH disabled state to clear a previous hint so it cannot return after the pointer leaves. A thin inner outline identifies the focused choice when a selected row shows through the glass. The checkmark identifies the selected choice. In the [model picker](../workflows/models-and-settings.md#choose-reasoning-levels), the checkmark and the macOS selected state follow the same value even when keyboard focus moves.
 
 Use the shared dwell for the history rail, graph node names, reply details, title activities and the temporary sidebar. An NSH hint can follow the pointer or keyboard focus. A click must remain usable without waiting for a preview. Pressing Escape dismisses the active dialog before the underlying workspace handles the key. The permission button keeps its shield and position. Its hint and accessible name identify a saved draft choice.
 
