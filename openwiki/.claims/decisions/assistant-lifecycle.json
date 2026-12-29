@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:a44cd40c935a6d9dd769259e1b57213c14e0b9d0ab996300364b5ea924a44428",
+  "pageVersion": "sha256:471bf9eb8597e5146f06e018aa776ad079399810e17d9db6303a024a16cd5372",
   "claims": [
     {
       "id": "claim_2f9fecf97f644372afb5684929656aac",
@@ -1231,10 +1231,28 @@
           "version": "repo-lines-v1:sha256:ca1794df6bd139586829302d2597fc30c9a08ddd743a590eea2289ccdf1b266b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1NzY3OTJhYjRhZmI5MzhiMDA2NGVhOWU3NWRlZjUzY2RlNTYzNjk5YmY2ZmI0NjdhOTZjZWM2YWY1NmNkMTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkxMTlmODE3YzdmN2QyOTQ3Y2NmZmEzZGNhYWZiNTkxODE0NTg5NjBkZDI0YzE1OTkzMDU3MzZlM2ZiOTY2NWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQyNWIyYmM2MWYwMzlmOWUxNzc4NGIwOTlkMzU0N2YzM2M2Y2Q3ZWU4ZGNiMmY0ZDMxNjRjYzI4ZDNlNjA3ODAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY1OTRlMDFjMWQ2YWJkYmU4MGE1YWJhN2ZhZWEyY2M5MTAxYTQ2YWY5M2U3NGVkMTE3NDdmZjM4YmExY2UxMjEifQ"
         }
       ]
+    },
+    {
+      "id": "claim_a7f7d44b9a394dcb829dc7abaa383799",
+      "statement": "Decodex enables Codex agent-message wakes. The native qualification checks that an idle root resumes once with a child result and its prior conversation.",
+      "evidence": [
+        {
+          "resource": "repo://crates/decodex-runtime/src/account_launch/process.rs#L139-L159",
+          "version": "repo-lines-v1:sha256:34a75b92c02199b45d5e2c0eea7ecfdb62cb337e351b38dbdea1e58acd2848c4:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU4NmNhMGQxMmQ5ZGNmYjlkMjRmMWE4MWM5ZmJjMzBkZTlhZDc1Y2U0Zjk0YjFhYzg5OTc5OTU3YWQwNzZkYTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwMmQyYzBkNmRjNWU3NGQ5MmZhMTRiOTFkYmVhMjY0MDkwYmViMzVmZGI5MTg4ZDliMzQxMTgxZGNlOWY0Y2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNhMTZmZDE4M2E4NjNmNjZkNWM5MmVmMjk2ZmU1Yzk2ZDM3MGE3MDJjYWY5YTY1NzllZGY0NmZjZTljMjhjYWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNhNmU0ZjMxZGM3MTM2OTU2NmI1MWNjMWExOTVkNDUwY2RmODU3NWU2ZDdhNzYxYzU2NDJiYTMwMjVkYzM0NzMifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent/tests/native_agent_wake.rs#L179-L185",
+          "version": "repo-lines-v1:sha256:afe46b5e0cbb7fe0890877f9ed7a9b9f93ddf8402b6addef2b6c22d1a07dc69b:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTE5NDg0ZWVkZjM2NGZiOGMxMmYxZWI5OGZiZjZhOWI0ZjY1MGY0Mjc4NzRhOGQ3MzU5MDEwYWFkZTQzMWJjOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjI5NjQwNzljM2M1YzgxNTIwZWYzM2EyYjlkMmUxNWExYjg0ZDcyODBkYjg1OTBkY2Q2NTc0N2UzZTAxMmE0MCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjZjYTYzY2EwZmMxYzg3MGE0NDRlOTcwNGEwZGQ4NzQwODg4NWFhODVlODllOTNkZjA2OWU0MzViNzJhZjI5MiJ9"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent/tests/native_agent_wake.rs#L86-L117",
+          "version": "repo-lines-v1:sha256:e81482cd38f461c5530485b99509f162d3b3a36030198457d4cf4eb6caa42c5f:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZkMmVkNGE2MDMzMTFhOTJlOTEwOWU2MzMwNWFlMDRhMGY0MjRiZGViYmVhMjVhZWEyNGJiOTJhMzcyMTkwOTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY0ZGVjZWFhY2Y5ZDZjMTY1NDEwNTczNWNlNzA4ZTk1YTk4OWE4ODQ3NWU4NzAxYzMwZDAzODlhZGIyMTZjMTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImExZGViZmQ3YmViZDcxMzIyODVlODFmNzM0YzFkMDY0NTdiZDkzZDJiZjhjZDFkMGFlN2Q1NzlkYWEwYjE3YWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk2ZTc3MjQwZGMyNDJkM2FjMmI3ZTRjOWRkM2FlNGYwZjIxMDFiNTM5Njg1Y2MyODJlYmVjNWJkMjk2Y2U2NGIifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-29T09:38:37.680Z"
+    "at": "2026-12-29T11:06:29.850Z"
   }
 }

@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T09:38:37.680Z
+    at: 2026-12-29T11:06:29.850Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -83,6 +83,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_memory_tests.rs
   - id: openwiki-source-1b314e86ab2f1adbc0ede4c8
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs
+  - id: openwiki-source-b2869e6da778a74cb6afc667
+    resource: repo://crates/decodex-runtime/src/account_launch/process.rs
   - id: openwiki-source-c75093d19a3bc72db5836102
     resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-1477615a268800361379ce21
@@ -119,6 +121,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-efd01c181e05be3cb110ec94
     resource: repo://crates/decodex-runtime/src/agent/tests/archive.rs
+  - id: openwiki-source-a7b97dd347fbe2f630692d12
+    resource: repo://crates/decodex-runtime/src/agent/tests/native_agent_wake.rs
   - id: openwiki-source-2e224a468b9f4baeca984e09
     resource: repo://crates/decodex-runtime/src/agent/tests/task_history.rs
   - id: openwiki-source-2d6de0f454e69bbff3bf6e5b
@@ -165,7 +169,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-29T09:18:17.171Z" }
+generated: { by: "codex", at: "2026-12-29T11:06:29.850Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -207,6 +211,21 @@ Find prior decisions in original messages on demand. This keeps corrections and 
 Use the existing change checks for explicit ongoing follow-up. Limit a check to the selected conversations. Send no model input for an unchanged check. Report the decision, blocker or result once with its project. A check grants no authority to answer approvals or send new work to another chat.
 
 To verify, run two projects with similar invitations and different start times. Restart, resume and correct one time. Read back the matching invitation and speech. The other project must retain its time. Verify a quiet check and a subsequent change without giving a background turn access to unrelated chats.
+
+## Keep the conversation available during work
+
+**Design decision.** A person can give the Assistant several outcomes, change one of them and ask an unrelated question in the same conversation. They need no task setup, reference picker or switch to a project. The user decides the outcome and limits. The Assistant decides how to do the work. Keep **New chat** for deliberate separation. Keep **Automations** for continuing duties.
+
+Use the smallest execution scope that can deliver the result.
+
+1. Answer a quick question here. If it changes an earlier request, apply the correction to that request only. Ask once if two targets fit.
+2. For independent work that would occupy the conversation, let Codex run bounded tasks with separate context. Give each helper only the information it needs. Leave the Assistant available after dispatch. Use native messages, follow-up and completion wakes. Keep the selected model, effort, limits and permissions. Respect explicit restrictions on delegation.
+3. Continue an existing outcome in its original conversation. Check the current project and revision. Return from dispatch as soon as the service records the instruction. Associate the result with the receiving thread, turn and the requesting Assistant conversation. Use the existing durable Inbox to return it. A scheduled read has no authority to continue a chat.
+4. Check each result against the latest request. Arrange repairs within the delegated scope. Report verified results, material changes, blockers and necessary decisions in the requesting conversation. Keep unrelated work running. A queue receipt is evidence of dispatch only. A pending approval stays with its native owner.
+
+Use one foreground composer. Keep background activity separate from the current turn's Stop action. A new question must not cancel an outstanding task or wait for its completion. Use the existing activity and reply surfaces. Do not add a mode selector, task dashboard, periodic model check or second message queue for this workflow.
+
+To accept this behavior, ask for a visit guide and an independent research note. While both run, ask a short unrelated question. Check that its answer arrives before the longer result. Change only the guide's meeting point. Check that the final guide uses the correction and the research note is unchanged. Check that the Assistant returns both outcomes without another prompt. Repeat with a follow-up to an existing project chat. Check the source, duplicate delivery, interrupted work and the scope of approvals.
 
 ## Owners
 
