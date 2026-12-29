@@ -897,7 +897,7 @@ impl SqliteStore {
 					SELECT ?2 UNION SELECT child.id FROM agent_work_items child JOIN owned ON child.parent_goal_id = owned.id WHERE owned.id=?2 OR NOT EXISTS(SELECT 1 FROM agent_managers WHERE work_id=owned.id))
 					UPDATE agent_inbox_events SET delivery_work_item_id = ?2, delivered_turn_id = ''
 					WHERE id = ?1 AND work_item_id IN (SELECT id FROM owned) AND disposition IS NULL
-					AND (event_kind IN ('worker_turn_completed', 'automation_result', 'followup_due', 'assistant_instruction', 'user_message', 'collaboration_request', 'collaboration_result', 'research_completed', 'research_attention') OR (event_kind IN ('work_instruction','async_question_answer') AND work_item_id=?2 AND delivered_turn_id IS NULL)) AND (work_item_id=?2 OR event_kind='worker_turn_completed' OR NOT EXISTS(SELECT 1 FROM agent_managers WHERE work_id=work_item_id)) AND (work_item_id<>?2 OR event_kind<>'worker_turn_completed')
+					AND (event_kind IN ('worker_turn_completed', 'automation_result', 'followup_due', 'assistant_instruction', 'user_message', 'collaboration_request', 'collaboration_result', 'research_completed', 'research_attention', 'assistant_result') OR (event_kind IN ('work_instruction','async_question_answer') AND work_item_id=?2 AND delivered_turn_id IS NULL)) AND (work_item_id=?2 OR event_kind='worker_turn_completed' OR NOT EXISTS(SELECT 1 FROM agent_managers WHERE work_id=work_item_id)) AND (work_item_id<>?2 OR event_kind<>'worker_turn_completed')
 					AND (delivered_turn_id IS NULL OR (delivery_work_item_id = ?2 AND delivered_turn_id != ''))", rusqlite::params![event_id, id]).map_err(error::sqlite_error)?;
 
 				if changed != 1 { return Err(DatabaseError::Conflict.into()); }
@@ -1138,6 +1138,8 @@ impl SqliteStore {
 
 			let event = if event.event_kind == "agent_turn_completed" && event.disposition.is_none() {
 				transaction.execute("UPDATE agent_inbox_events SET disposition = 'resolved', disposition_note = 'Agent turn receipt recorded; work judgment is unchanged.', disposed_at_micros = max(created_at_micros, ?2) WHERE id = ?1", rusqlite::params![event.id, crate::unix_micros()?]).map_err(error::sqlite_error)?;
+
+				assistant::chats::return_result(&transaction, &id, &turn_id, event.id)?;
 
 				read_event(&transaction, event.id)?
 			} else { event };
@@ -1607,7 +1609,7 @@ impl SqliteStore {
 		let limit = page_limit(limit)?;
 
 		self.run(move |connection| {
-			connection.prepare("SELECT * FROM agent_inbox_events WHERE disposition IS NULL AND delivered_turn_id IS NULL AND event_kind IN ('worker_turn_completed', 'automation_result', 'followup_due', 'assistant_instruction', 'work_instruction', 'user_message', 'collaboration_request', 'collaboration_result', 'research_completed', 'research_attention') ORDER BY id LIMIT ?1").map_err(error::sqlite_error)?.query_map([limit], event_row).map_err(error::sqlite_error)?.collect::<Result<Vec<_>, _>>().map_err(|error| error::sqlite_error(error).into())
+			connection.prepare("SELECT * FROM agent_inbox_events WHERE disposition IS NULL AND delivered_turn_id IS NULL AND event_kind IN ('worker_turn_completed', 'automation_result', 'followup_due', 'assistant_instruction', 'work_instruction', 'user_message', 'collaboration_request', 'collaboration_result', 'research_completed', 'research_attention', 'assistant_result') ORDER BY id LIMIT ?1").map_err(error::sqlite_error)?.query_map([limit], event_row).map_err(error::sqlite_error)?.collect::<Result<Vec<_>, _>>().map_err(|error| error::sqlite_error(error).into())
 		}).await
 	}
 
@@ -1624,7 +1626,7 @@ impl SqliteStore {
 			connection.prepare(&format!("WITH RECURSIVE owned(id) AS (
 				SELECT ?1 UNION SELECT child.id FROM agent_work_items child JOIN owned ON child.parent_goal_id = owned.id WHERE owned.id = ?1 OR NOT EXISTS(SELECT 1 FROM agent_managers WHERE work_id=owned.id))
 				SELECT * FROM agent_inbox_events e WHERE work_item_id IN (SELECT id FROM owned)
-				AND disposition IS NULL AND (event_kind IN ('worker_turn_completed', 'automation_result', 'followup_due', 'assistant_instruction', 'user_message', 'collaboration_request', 'collaboration_result', 'research_completed', 'research_attention') OR (event_kind='work_instruction' AND work_item_id=?1 AND delivered_turn_id IS NULL))
+				AND disposition IS NULL AND (event_kind IN ('worker_turn_completed', 'automation_result', 'followup_due', 'assistant_instruction', 'user_message', 'collaboration_request', 'collaboration_result', 'research_completed', 'research_attention', 'assistant_result') OR (event_kind='work_instruction' AND work_item_id=?1 AND delivered_turn_id IS NULL))
                 AND (work_item_id <> ?1 OR event_kind <> 'worker_turn_completed') AND (work_item_id=?1 OR event_kind='worker_turn_completed' OR NOT EXISTS(SELECT 1 FROM agent_managers WHERE work_id=work_item_id))
 				AND {CURRENT_WORK_EVENT}
 				AND (delivered_turn_id IS NULL OR (delivery_work_item_id = ?1 AND delivered_turn_id != ''))
@@ -2057,10 +2059,10 @@ fn record_dispatch_delivery(
 	.map_err(error::sqlite_error)?;
 	c.execute(
 		"UPDATE agent_inbox_events SET disposition='resolved',
-		 disposition_note='Instruction accepted by the provider; completion is tracked separately.',
+		 disposition_note='Input accepted by the provider. Completion is tracked separately.',
 		 disposed_at_micros=max(created_at_micros,?3)
 		 WHERE delivery_work_item_id=?1 AND delivered_turn_id=?2
-		   AND event_kind IN('work_instruction','assistant_instruction') AND disposition IS NULL",
+		   AND event_kind IN('work_instruction','assistant_instruction','assistant_result') AND disposition IS NULL",
 		rusqlite::params![work.id, turn, crate::unix_micros()?],
 	)
 	.map_err(error::sqlite_error)?;

@@ -418,8 +418,8 @@ impl Native {
 	}
 
 	fn sections(&self) -> HashMap<Turn, Section> {
-		// An input-free worker wake belongs to the same response. A user prompt, a scheduled
-		// delivery or a Work receipt has its own answer and actions. Late items retain their owner.
+		// An input-free wake can finish a process that has no answer yet.
+		// A completed reply keeps its own text, actions and usage across later wakes.
 		let mut current: Option<Turn> = None;
 		let mut owners = HashMap::<Turn, Turn>::new();
 		let mut sections = HashMap::<Turn, Section>::new();
@@ -462,7 +462,7 @@ impl Native {
 			{
 				section.steps.push(index);
 			}
-			if failed {
+			if (failed || section.answer.is_some()) && current.as_ref() == Some(owner) {
 				current = None;
 			}
 		}

@@ -20,14 +20,20 @@ impl AgentCoordinator {
 			.ok_or_else(|| AgentError::Invalid("Agent has no active turn".into()))?;
 		let command_id = agent::exact(args, "/commandId")?;
 
-		if let AgentThreadCommand::MessageThread { thread_id, expected_revision: Some(_), .. } =
-			&command
-		{
+		let AgentThreadCommand::MessageThread { thread_id, expected_revision, .. } = &command;
+		let follow_up = expected_revision.is_some();
+		if follow_up {
 			self.assistant_chat(agent, thread_id, None).await?;
 		}
 
 		self.store.apply_agent_thread_command(agent.id.clone(), turn, command_id, command).await?;
 
+		if follow_up {
+			return Ok(serde_json::json!({
+				"recorded":true, "status":"queued",
+				"receipt":"The result will return here after the receiving turn ends. Finish this turn without waiting, polling or sending again."
+			}));
+		}
 		Ok(serde_json::json!({
 			"recorded":true,
 			"receipt":"Queued. The result is unconfirmed. Check agent_read_work. Do not invent a draft, claim completion or send again."

@@ -58,41 +58,88 @@ impl SqliteStore {
 		.await
 	}
 
-	/// Return only the native reply tied to the accepted instruction and its receiving turn.
-	/// A pending delivery has no result, even if a previous turn has a final answer.
+	/// Read one terminal receipt for its requesting Assistant conversation. A result
+	/// wake grants no access to other turns or subsequent project membership.
 	pub async fn assistant_reply(
 		&self,
 		owner: String,
-		turn: String,
-		thread: String,
-		command: String,
-	) -> Result<Option<(Option<String>, Value)>, StoreError> {
+		event: i64,
+	) -> Result<Option<(String, Option<String>, Value)>, StoreError> {
 		self.run(move |c| {
 			let tx = c.transaction().map_err(error::sqlite_error)?;
-			let chat = current(&tx, &owner, &turn, Some(&thread))?
-				.remove(&thread)
-				.filter(|c| !c.read_only)
-				.ok_or(StoreError::InvalidInput("Chat unavailable"))?;
-			let payload:Option<String>=tx.query_row(
-				"SELECT t.payload FROM agent_inbox_events e
-				 LEFT JOIN agent_inbox_events t ON t.work_item_id=e.work_item_id
-				  AND t.event_kind='agent_turn_completed' AND json_extract(t.payload,'$.terminal.threadId')=?3
-				  AND json_extract(t.payload,'$.terminal.turn.id')=e.delivered_turn_id
-				 WHERE e.source_event_id=json_array('managed_thread_message',?1,?4)
-				  AND e.work_item_id=?5 AND e.event_kind='work_instruction'
-				  AND json_extract(e.payload,'$.turnId')=?2 AND json_extract(e.payload,'$.threadId')=?3",
-				params![owner,turn,thread,command,chat.work_id],|r|r.get(0)
-			).map_err(error::sqlite_error)?;
-			if let Some(payload) = payload {
-				let reply: Value = serde_json::from_str(&payload)
-					.map_err(|_| StoreError::InvalidInput("Invalid turn receipt"))?;
-				return Ok(Some((chat.project_id, reply)));
+			if super::identity(&tx, &owner)?.is_none() {
+				return Ok(None);
 			}
-			Ok((chat.request_pending || chat.held || chat.dispatch == "unknown")
-				.then_some((chat.project_id, Value::Null)))
+			let row = tx
+				.query_row(
+					"SELECT w.codex_thread_id, p.native_project_id, t.payload
+				 FROM agent_inbox_events r
+				 JOIN agent_inbox_events i ON i.id=json_extract(r.payload,'$.instructionId')
+				 JOIN agent_inbox_events t ON t.id=json_extract(r.payload,'$.resultId')
+				 JOIN agent_work_items w ON w.id=i.work_item_id AND w.id=t.work_item_id
+				 LEFT JOIN project_agents pa ON pa.agent_id=w.id
+				 LEFT JOIN projects p ON p.id=pa.project_id
+				 WHERE r.id=?1 AND r.work_item_id=?2 AND r.event_kind='assistant_result'
+				   AND r.disposition IS NULL AND json_valid(r.payload)
+				   AND r.source_event_id=json_array('assistant_result',i.id,t.id)
+				   AND i.event_kind='work_instruction' AND json_valid(i.payload)
+				   AND i.delivery_work_item_id=w.id AND json_extract(i.payload,'$.agentId')=?2
+				   AND w.codex_thread_id=json_extract(i.payload,'$.threadId')
+				   AND (pa.agent_id IS NULL OR p.native_project_id IS NOT NULL)
+				   AND p.native_project_id IS json_extract(i.payload,'$.projectId')
+				   AND t.event_kind='agent_turn_completed' AND json_valid(t.payload)
+				   AND json_extract(t.payload,'$.terminal.threadId')=w.codex_thread_id
+				   AND json_extract(t.payload,'$.terminal.turn.id')=json_extract(r.payload,'$.turnId')
+				   AND NOT EXISTS(SELECT 1 FROM agent_inbox_events x WHERE x.work_item_id=w.id
+				     AND x.event_kind IN ('temporary_side_chat','thread_delete_requested'))",
+					params![event, owner],
+					|r| Ok((r.get(0)?, r.get(1)?, r.get::<_, String>(2)?)),
+				)
+				.optional()
+				.map_err(error::sqlite_error)?;
+			let Some((thread, project, payload)) = row else { return Ok(None) };
+			let reply = serde_json::from_str(&payload)
+				.map_err(|_| StoreError::InvalidInput("Invalid turn receipt"))?;
+			Ok(Some((thread, project, reply)))
 		})
 		.await
 	}
+}
+
+/// Link the existing instruction and terminal evidence in the same transaction.
+/// Capacity retries can finish in a different native turn from the instruction.
+/// Store references only. The receiving Assistant checks the native scope at delivery.
+pub(crate) fn return_result(
+	tx: &Transaction<'_>,
+	work: &str,
+	turn: &str,
+	result: i64,
+) -> Result<(), StoreError> {
+	tx.execute(
+		"WITH RECURSIVE turns(id) AS (
+		   SELECT ?2 UNION SELECT r.failed_turn_id FROM agent_capacity_retries r
+		   JOIN turns ON turns.id=r.retry_turn_id WHERE r.work_item_id=?1 AND r.state='submitted'
+		 )
+		 INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros)
+		 SELECT json_array('assistant_result',i.id,?3),cmd.agent_id,'assistant_result',
+		        json_object('instructionId',i.id,'resultId',?3,'turnId',?2),?4
+		 FROM agent_inbox_events i JOIN work_commands cmd ON cmd.id=json_extract(i.payload,'$.commandId')
+		 WHERE i.work_item_id=?1 AND i.event_kind='work_instruction' AND i.disposition='resolved'
+		   AND json_valid(i.payload)
+		   AND i.delivery_work_item_id=?1 AND i.delivered_turn_id IN (SELECT id FROM turns)
+		   AND i.source_event_id=json_array('managed_thread_message',cmd.agent_id,cmd.id)
+		   AND cmd.agent_id=json_extract(i.payload,'$.agentId')
+		   AND json_extract(cmd.command_json,'$.operation')='message_thread'
+		   AND json_extract(cmd.command_json,'$.thread_id')=json_extract(i.payload,'$.threadId')
+		   AND json_type(cmd.command_json,'$.expected_revision')='text'
+		   AND json_extract(i.payload,'$.assistantOrigin') IN ('user_reply','follow_up')
+		   AND NOT EXISTS(SELECT 1 FROM agent_inbox_events d
+		        WHERE d.work_item_id=cmd.agent_id AND d.event_kind='thread_delete_requested')
+		 ON CONFLICT(source_event_id) DO NOTHING",
+		params![work, turn, result, crate::unix_micros()?],
+	)
+	.map_err(error::sqlite_error)?;
+	Ok(())
 }
 
 struct Access {

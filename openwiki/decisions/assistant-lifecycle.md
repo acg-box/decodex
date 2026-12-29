@@ -5,22 +5,28 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T09:38:37.680Z
+    at: 2026-12-29T12:53:42.988Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-87579f563b92dea38decb6e8
+    resource: repo://apps/decodex-client/src/client/delivery.rs
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs
   - id: openwiki-source-85bda217d74cf8d41aad24cc
     resource: repo://apps/decodex-client/src/composer/options.rs
   - id: openwiki-source-11409cae9c696b7231e2d37e
     resource: repo://apps/decodex-client/src/composer/options/speed.rs
+  - id: openwiki-source-712aec84cbf36be653d4f0ee
+    resource: repo://apps/decodex-client/src/composer/suggestions.rs
   - id: openwiki-source-37558e60946cba6ea26fab51
     resource: repo://apps/decodex-client/src/composer/voice/live.rs
   - id: openwiki-source-089416ff3a3d14ee079fa032
     resource: repo://apps/decodex-client/src/drafts.rs
+  - id: openwiki-source-a303e583deb226f4fb761e85
+    resource: repo://apps/decodex-client/src/islands/progress.rs
   - id: openwiki-source-6cd357ac4689faa2d8166501
     resource: repo://apps/decodex-client/src/islands/status.rs
   - id: openwiki-source-11b45efed81072ca9b970974
@@ -83,6 +89,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_memory_tests.rs
   - id: openwiki-source-1b314e86ab2f1adbc0ede4c8
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs
+  - id: openwiki-source-b2869e6da778a74cb6afc667
+    resource: repo://crates/decodex-runtime/src/account_launch/process.rs
   - id: openwiki-source-c75093d19a3bc72db5836102
     resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-1477615a268800361379ce21
@@ -107,10 +115,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/assistant.rs
   - id: openwiki-source-acd129fd3a88516b785fc929
     resource: repo://crates/decodex-runtime/src/agent/instructions.md
-  - id: openwiki-source-94cfe9c7e1f35b609966fca3
-    resource: repo://crates/decodex-runtime/src/agent/managed_tools.rs
   - id: openwiki-source-1bebc823fa8b6426acb4d5e2
     resource: repo://crates/decodex-runtime/src/agent/native_settings.rs
+  - id: openwiki-source-951317fb6b3ac89e636e2e96
+    resource: repo://crates/decodex-runtime/src/agent/registration_commands.rs
   - id: openwiki-source-631e27120327368f732ba4b7
     resource: repo://crates/decodex-runtime/src/agent/task_history.rs
   - id: openwiki-source-e464ca0bbad9eaab6ec7a754
@@ -119,6 +127,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-efd01c181e05be3cb110ec94
     resource: repo://crates/decodex-runtime/src/agent/tests/archive.rs
+  - id: openwiki-source-a7b97dd347fbe2f630692d12
+    resource: repo://crates/decodex-runtime/src/agent/tests/native_agent_wake.rs
+  - id: openwiki-source-612095e39f54557340662963
+    resource: repo://crates/decodex-runtime/src/agent/tests/native_settings.rs
   - id: openwiki-source-2e224a468b9f4baeca984e09
     resource: repo://crates/decodex-runtime/src/agent/tests/task_history.rs
   - id: openwiki-source-2d6de0f454e69bbff3bf6e5b
@@ -165,7 +177,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-29T09:18:17.171Z" }
+generated: { by: "codex", at: "2026-12-29T12:53:42.988Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -207,6 +219,27 @@ Find prior decisions in original messages on demand. This keeps corrections and 
 Use the existing change checks for explicit ongoing follow-up. Limit a check to the selected conversations. Send no model input for an unchanged check. Report the decision, blocker or result once with its project. A check grants no authority to answer approvals or send new work to another chat.
 
 To verify, run two projects with similar invitations and different start times. Restart, resume and correct one time. Read back the matching invitation and speech. The other project must retain its time. Verify a quiet check and a subsequent change without giving a background turn access to unrelated chats.
+
+## Keep the conversation available during work
+
+**Design decision.** A person can give the Assistant several outcomes, change one of them and ask an unrelated question in the same conversation. They need no task setup, reference picker or switch to a project. The user decides the outcome and limits. The Assistant decides how to do the work. Keep **New chat** for deliberate separation. Keep **Automations** for continuing duties.
+
+Use the smallest execution scope that can deliver the result.
+
+1. Answer a quick question here. If it changes an earlier request, apply the correction to that request only. Ask once if two targets fit.
+2. For independent work that would occupy the conversation, let Codex run bounded tasks with separate context. Give each helper only the information it needs. Leave the Assistant available after dispatch. Use native messages, follow-up and completion wakes. Keep the selected model, effort, limits and permissions. Respect explicit restrictions on delegation.
+3. Continue an existing outcome in its original conversation. Check the current project and revision. Return from dispatch as soon as the service records the instruction. Associate the result with the receiving thread, turn and the requesting Assistant conversation. Use the existing durable Inbox to return it. A scheduled read has no authority to continue a chat.
+4. Check each result against the latest request. Arrange repairs within the delegated scope. Report verified results, material changes, blockers and necessary decisions in the requesting conversation. Keep unrelated work running. A queue receipt is evidence of dispatch only. A pending approval stays with its native owner.
+
+Use one foreground composer. Keep background activity separate from the current turn's Stop action. A new question must not cancel an outstanding task or wait for its completion. Use the existing activity and reply surfaces. Do not add a mode selector, task dashboard, periodic model check or second message queue for this workflow.
+
+The signed Codex package tested for this decision was `0.181.0-alpha.34` at [ca3330c](https://github.com/openai/codex/commit/ca3330cf1adbff537f9e28969c3708981d73b88f). The [upstream main reference](https://github.com/openai/codex/commit/cfbdbdcc4a6308425c91e70d30fca332f1bdd530) is separate from the installed release. The package accepts `multiAgentMode` but does not use it to select the policy. For an eligible personal conversation, use the [native V2 instruction setting](../../crates/decodex-runtime/src/agent/native_settings.rs) on start, renewal and cold resume. Keep explicit settings. Codex decides when to start a helper and owns its messages and completion wake. The policy cannot guarantee a split on every request. Do not raise the user's reasoning level to force one.
+
+Keep the count and progress of native helpers above the editor while the user continues to chat. Defer suggestions while a task in this chat is active. The service can deliver work while the window is closed. It cannot run while the service is stopped.
+
+A correction during a direct reply can use native steering. Give a new question its own turn when a background result arrives. The direct reply can finish during submission. If the service detects this before sending, or Codex confirms that it did not accept the input because the turn changed, queue the message once in the same Assistant conversation. Keep the original submission key, attachments and references. Do not retry an uncertain send or redirect the message to a replacement conversation.
+
+To accept this behavior, ask for a visit guide and an independent research note. While both run, ask a short unrelated question. Check that its answer arrives before the longer result. Change only the guide's meeting point. Check that the final guide uses the correction and the research note is unchanged. Check that the Assistant returns both outcomes without another prompt. Repeat with a follow-up to an existing project chat. Check the source, duplicate delivery, interrupted work and the scope of approvals.
 
 ## Owners
 
@@ -277,7 +310,9 @@ A direct user request in a project can read eligible peer conversations in that 
 
 Recent activity can include a reply from today to a request from yesterday. The Assistant checks the local times and later replies. A long turn keeps its first and most recent user inputs within the 20-item summary. The Assistant must identify gaps if a source is unavailable.
 
-A follow-up requires a fresh read of an eligible idle chat. The service checks the native status and the local revision before it queues the instruction. A pending request, queued input, hold or change to the saved state can block delivery. The MCP call can wait up to 45 seconds for a native reply while the service continues to dispatch work. A completed result must match the receiving thread and turn and contain the full visible final answer. A pending question or approval can require attention. A timeout confirms only that the instruction entered the queue. Stopping the wait does not retract the message. Check the original conversation before sending another instruction.
+A follow-up requires a fresh read of an eligible idle chat. The service checks the native status and the local revision before it queues the instruction. A pending request, queued input, hold or change to the saved state can block delivery. The MCP call returns a queue receipt immediately. The service links the accepted instruction to the terminal receipt in the same transaction that ends the receiving turn. A capacity retry can supply the final turn. Only the requesting Assistant conversation receives that result.
+
+At delivery, verify the project, original thread, exact turn and public final answer again. Keep the source link when available. Treat the result as evidence only. A missing, partial or interrupted reply cannot confirm completion. Give a fresh user message priority and deliver pending results separately. An older interrupted turn must not block them. Do not poll the other chat or repeat an instruction because its reply is missing.
 
 For several outcomes in one request, the Agent can use a native plan and permitted helpers. It checks the results and gives one answer. Use [isolated writers](layerfs-workspaces.md) when the contributors need separate file trees. You do not need to save a plan for these steps.
 

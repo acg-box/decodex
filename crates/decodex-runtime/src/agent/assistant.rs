@@ -402,9 +402,7 @@ impl AgentCoordinator {
 		}
 
 		params["historyMode"] = serde_json::json!("paginated");
-		if self.use_board_default(&params, None).await {
-			params["config"]["features.multi_agent_v2.enabled"] = true.into();
-		}
+		self.configure_collaboration(&mut params, None, None, true).await;
 		params["sessionStartSource"] = serde_json::json!("clear");
 		params["threadSource"] = serde_json::json!(context_marker(&item.id, old));
 

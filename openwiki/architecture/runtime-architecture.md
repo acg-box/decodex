@@ -5,7 +5,7 @@ description: "Service ownership, fixed Codex components, shared acquisition and 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T07:41:14.884Z
+    at: 2026-12-29T12:53:42.988Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -237,7 +237,7 @@ sources:
     resource: repo://scripts/macos/test_decodex_app_stage.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-29T07:41:14.884Z" }
+generated: { by: "codex", at: "2026-12-29T12:53:42.988Z" }
 ---
 
 # Runtime Architecture
@@ -443,7 +443,7 @@ Formal staging requires an explicit release lock. It accepts the exact approved 
 
 ## Protocol and safety
 
-The development build requires SQLite schema 66, desktop draft format 12 and [local protocol 4.40](../../crates/decodex-protocol/src/lib.rs). Execution settings carry a single `service_tier`. A per-turn change requires explicit override intent. The application opens only the current schema. For an offline schema 65 store, the [database procedure](../operations/local-database.md) prepares and verifies a separate copy. The source and sign-in records stay intact.
+The development build requires SQLite schema 66, desktop draft format 12 and [local protocol 4.41](../../crates/decodex-protocol/src/lib.rs). Execution settings carry a single `service_tier`. A per-turn change requires explicit override intent. The application opens only the current schema. For an offline schema 65 store, the [database procedure](../operations/local-database.md) prepares and verifies a separate copy. The source and sign-in records stay intact.
 
 Clients use same-UID local transport and exact protocol and artifact compatibility. The protocol carries [version-specific reply links](../../crates/decodex-core/src/work/feedback.rs), pending question references, Work notices, plan summaries, method comparisons and Project, Agent, Work, Guardian, attached-branch and provider-recovery observations. A pending account profile can show saved activity while the daemon completes the first observation. Publication-instance receipts support reconnect and idempotent recovery. Normal product views exclude credentials. Revisions and stable command identities guard mutations. Read back an unknown outcome before deciding whether to retry.
 

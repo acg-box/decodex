@@ -13,10 +13,10 @@ use decodex_protocol::{
 use nsh_core::{
 	keymap::When,
 	prelude::{
-		AccessibilityRole, Accessible, Bounds, FontWeight, Interactive, KeyOptions, Memo,
-		ParentElement, Placement, Points, PressEvent, Signal, Stored, Styled, View, cleanup,
-		computed, dynamic, effect, global, on_key_with, px, rgb, rgba, signal, spawn, stored, text,
-		timer, view, when,
+		AccessibilityRole, Accessible, Element, FluentBuilder, FontWeight, Interactive, KeyOptions,
+		KeyframeTiming, Memo, MotionChannel, MotionSpec, ParentElement, Placement, PressEvent,
+		Signal, Stored, Styled, View, cleanup, computed, dynamic, effect, global, motion,
+		on_key_with, px, rgb, rgba, signal, spawn, stored, text, timer, view, when,
 	},
 };
 
@@ -183,7 +183,7 @@ fn awaiting_action(entries: &[decodex_protocol::AgentHistoryEntryDto]) -> bool {
 		})
 }
 
-fn target(client: Client, waiting: Stored<Option<Target>>) -> Option<Target> {
+fn target(client: Client, waiting: Stored<Option<Target>>, running: bool) -> Option<Target> {
 	let selected =
 		if global::<Enabled>().get().0 { settings::selected_source(client) } else { None };
 	waiting.with(|last| {
@@ -201,6 +201,12 @@ fn target(client: Client, waiting: Stored<Option<Target>>) -> Option<Target> {
 	// its native ID now, but wait for all outstanding actions before sampling.
 	if let Some(turn) = &item.active_turn_id {
 		waiting.with(|last| *last = Some(Target { owner, turn: turn.clone() }));
+		return None;
+	}
+	// A dispatch acknowledgement is not the final answer. Do not spend a sample
+	// suggesting the user ask again while a helper is already preparing it.
+	if running {
+		waiting.with(|last| *last = None);
 		return None;
 	}
 	if snapshot.pending_events.iter().any(|e| e.work_item_id == item.id)
@@ -332,7 +338,6 @@ async fn wait_for_answer(target: &Target, request: &str, prompt: &WireText) -> O
 pub(super) struct Hint {
 	editor: nsh_core::prelude::ElementRef,
 	message: Memo<Option<String>>,
-	height: Signal<f32>,
 	refresh: Signal<u64>,
 	pending: Signal<bool>,
 }
@@ -344,7 +349,8 @@ impl Hint {
 		editor: nsh_core::prelude::ElementRef,
 	) -> Self {
 		let waiting = stored(None);
-		let active = computed(move || target(client, waiting));
+		let tasks = nsh_core::prelude::use_context::<crate::islands::progress::Tasks>();
+		let active = computed(move || target(client, waiting, tasks.is_some_and(|t| t.running())));
 		let cached = signal(None::<(Target, Suggestion)>);
 		let refresh = signal(0_u64);
 		let pending = signal(false);
@@ -371,7 +377,7 @@ impl Hint {
 		cleanup(move || {
 			question.try_set(None);
 		});
-		let hint = Self { editor, message, height: signal(0.), refresh, pending };
+		let hint = Self { editor, message, refresh, pending };
 		effect(move || {
 			let next = active.get();
 			refresh.get();
@@ -416,10 +422,6 @@ impl Hint {
 		self.message.with(Option::is_some)
 	}
 
-	pub fn height(self) -> f32 {
-		if self.visible() { self.height.get() + super::EDITOR_INSETS } else { 0. }
-	}
-
 	fn accept(self) {
 		if !self.pending.get_untracked()
 			&& let Some(text) = self.message.get_untracked()
@@ -430,20 +432,45 @@ impl Hint {
 	}
 
 	fn actions(self) -> View {
-		let button = move |label: &'static str| {
+		let button = move |label: &'static str, face: View| {
 			view()
 				.role(AccessibilityRole::Button)
 				.label(label)
 				.size(px(24.))
+				.group()
 				.items_center()
 				.justify_center()
 				.cursor_pointer()
-				.rounded(px(5.))
-				.hover(|s| s.bg(rgba(0x8994a935)))
-				.focus_visible(|s| s.bg(rgba(0x6991de55)))
 				.focusable(move || !self.pending.get())
 				.opacity(move || if self.pending.get() { 0.55_f32 } else { 1. })
+				.child(
+					face.w(px(24.))
+						.h(px(16.))
+						.items_center()
+						.justify_center()
+						.rounded(px(5.))
+						.group_hover(|s| s.bg(rgba(0x8994a935)))
+						.group_focus_visible(|s| s.bg(rgba(0x6991de55)))
+						.group_active(|s| s.bg(rgba(0x8994a952)))
+						.transition_colors()
+						.duration(super::motion_ms),
+				)
 		};
+		let key = view().child(
+			text("Tab")
+				.line_height(px(16.))
+				.text_size(px(10.5))
+				.font_weight(FontWeight::MEDIUM)
+				.text_color(|| rgb(muted())),
+		);
+		let refresh = view().child(dynamic(move || {
+			let glyph = view().size(px(12.)).child(icon("reset-cards", 12., muted));
+			if self.pending.get() && !settings::reduced_motion() {
+				glyph.animate_spin()
+			} else {
+				glyph
+			}
+		}));
 		// CoreText places this single inline attachment on the current
 		// line. The 24 pt hit areas extend symmetrically past the 16 pt fill.
 		view().align_text_top().w(px(55.)).h(px(16.)).pl(px(6.)).child(
@@ -455,49 +482,38 @@ impl Hint {
 				.w(px(49.))
 				.rounded(px(5.))
 				.bg(rgba(0x8994a931))
-				.child(
-					button("Use suggestion (Tab)").on_press(move || self.accept()).child(
-						text("Tab")
-							.line_height(px(16.))
-							.text_size(px(10.5))
-							.font_weight(FontWeight::MEDIUM)
-							.text_color(|| rgb(muted())),
-					),
-				)
+				.child(button("Use suggestion (Tab)", key).on_press(move || self.accept()))
 				.child(view().h(px(10.)).w(px(0.5)).bg(rgba(0x8994a96a)))
-				.child(
-					button("Refresh suggestion")
-						.on_press(move || {
-							if !self.pending.get_untracked()
-								&& self.message.get_untracked().is_some()
-							{
-								self.refresh.update(|n| *n += 1);
-							}
-						})
-						.child(dynamic(move || {
-							let glyph = view().size(px(12.)).child(icon("reset-cards", 12., muted));
-							if self.pending.get() && !settings::reduced_motion() {
-								glyph.animate_spin()
-							} else {
-								glyph
-							}
-						})),
-				),
+				.child(button("Refresh suggestion", refresh).on_press(move || {
+					if !self.pending.get_untracked() && self.message.get_untracked().is_some() {
+						self.refresh.update(|n| *n += 1);
+					}
+				})),
 		)
 	}
 
 	pub fn overlay(self, input: View) -> View {
-		view().relative().w_full().child(input).child(when(
+		// One grid cell lets NSH size the editor and hint in the same layout
+		// pass. A previous hint's line count must never size the next draft.
+		let cell = |v: View| v.row_start(1i16).col_start(1i16).min_w_0();
+		view().grid().grid_cols(1u16).w_full().child(cell(input)).child(when(
 			move || self.visible(),
 			move || {
-				view()
-					.absolute()
-					.left(px(super::TEXT_INSET))
-					.top(px(super::TEXT_TOP))
-					.right(px(super::TEXT_INSET))
-					.on_layout(move |b: &Bounds<Points>| self.height.set(b.size.height.0))
+				cell(view())
+					.px(px(super::TEXT_INSET))
+					.pt(px(super::TEXT_TOP + 0.5))
+					.pb(px(super::TEXT_BOTTOM - 0.5))
+					.when(!settings::reduced_motion(), |v| {
+						// The draft opens from the bottom. Fade in the hint as a
+						// whole instead of flashing the final line and Tab first.
+						let reveal = MotionSpec::new(KeyframeTiming::new(super::TRANSITION))
+							.values(MotionChannel::Opacity, [0., 0., 0.8, 1.]);
+						v.bind_motion(&motion().entering(reveal))
+					})
 					.child(
-						text(move || self.message.get().unwrap_or_default())
+						// Keep the inline control with the final word in CoreText.
+						// This joiner belongs to the hint, never the editable draft.
+						text(move || format!("{}\u{2060}", self.message.get().unwrap_or_default()))
 							.font_family(settings::font_family)
 							.text_size(px(12.5))
 							.line_height(px(super::LINE_HEIGHT))
@@ -528,7 +544,6 @@ mod tests {
 			let hint = Hint {
 				editor: element_ref(),
 				message: computed(|| Some("收尾".into())),
-				height: signal(0.),
 				refresh: signal(0),
 				pending: signal(false),
 			};
@@ -558,6 +573,7 @@ mod tests {
 				.unwrap();
 			let last = lines.last().unwrap();
 			assert_eq!(lines.len(), if width > 100. { 1 } else { 2 });
+			assert!(slot.origin.x.0 > 8., "orphaned control at {width}: {slot:?} {last:?}");
 			assert!((last.height.0 - super::super::LINE_HEIGHT).abs() < 0.51);
 			assert!(
 				(slot.origin.y.0 + 8. - (last.y.0 + last.height.0 / 2.)).abs() < 0.75,
@@ -570,6 +586,16 @@ mod tests {
 					.filter(
 						|item| matches!(item, MountItem::Frame{frame,..} if frame.size==size(px(24.),px(24.)))
 					)
+					.count(),
+				2
+			);
+			assert_eq!(
+				batch
+					.items
+					.iter()
+					.filter(|item| matches!(
+						item, MountItem::Frame{frame,..} if frame.size==size(px(24.),px(16.))
+					))
 					.count(),
 				2
 			);
@@ -618,7 +644,7 @@ mod tests {
 			});
 			client.snapshot.set(Some(snapshot.into()));
 			let waiting = stored(None);
-			let active = computed(move || target(client, waiting));
+			let active = computed(move || target(client, waiting, false));
 			assert!(active.get().is_none());
 			let answer =
 				Target { owner: settings::selected_source(client).unwrap(), turn: "live".into() };
@@ -630,6 +656,16 @@ mod tests {
 			client.selected.set(None);
 			assert!(active.get().is_none());
 			assert!(waiting.with(|pending| pending.is_none()));
+		});
+	}
+
+	#[test]
+	fn a_running_helper_defers_suggestions_until_the_delivery_turn() {
+		with_chat(|client| {
+			let owner = settings::selected_source(client).unwrap();
+			let waiting = stored(Some(Target { owner, turn: "dispatch".into() }));
+			assert!(target(client, waiting, true).is_none());
+			assert!(waiting.with(|last| last.is_none()));
 		});
 	}
 

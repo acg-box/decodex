@@ -2702,7 +2702,10 @@ impl AgentHost {
 
 			AgentActionDto::StartConfigured { .. } | AgentActionDto::SendConfigured { .. } =>
 				unreachable!("normalized input"),
-			action @ AgentActionDto::Steer { .. } => Self::steer_action(action, &key, active).await,
+			action @ AgentActionDto::Steer { .. } => {
+				let (_, agent, _) = active.as_mut().ok_or("Agent is not connected")?;
+				Self::steer_action(&self.store, agent, action, &key).await
+			},
 			AgentActionDto::ContinueMisalignment { work_id, review_id } =>
 				self.continue_reviewed_misalignment(work_id, review_id, &key, active).await,
 
@@ -3010,20 +3013,43 @@ impl AgentHost {
 	}
 
 	async fn steer_action(
+		store: &SqliteStore,
+		agent: &mut AgentCoordinator,
 		action: AgentActionDto,
 		key: &str,
-		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
 	) -> Result<String, AgentHostError> {
-		let AgentActionDto::Steer { work_id, turn_id, text, attachments, task_references } = action
+		let AgentActionDto::Steer {
+			work_id,
+			turn_id,
+			next_turn_thread,
+			text,
+			attachments,
+			task_references,
+		} = action
 		else {
 			unreachable!("steer action")
 		};
 
 		validate_attachments(&attachments)?;
 
-		let (_, agent, _) = active.as_mut().ok_or("Agent is not connected")?;
+		if let Some(thread) = &next_turn_thread {
+			let id = work_id.as_str().to_owned();
+			let work =
+				store.get_agent_work_item(id.clone()).await.map_err(|_| "Chat unavailable")?;
+			if work.codex_thread_id.as_deref() != Some(thread.as_str())
+				|| work.status == AgentWorkStatus::Resolved
+				|| work.dispatch_state == AgentDispatchState::Unknown
+				|| store
+					.assistant_settings(id)
+					.await
+					.map_err(|_| "Assistant unavailable")?
+					.is_none()
+			{
+				return Err("The Assistant conversation changed. Check it before sending.".into());
+			}
+		}
 
-		agent
+		let result = agent
 			.steer_work_with_references(
 				work_id.as_str(),
 				turn_id.as_str(),
@@ -3031,8 +3057,16 @@ impl AgentHost {
 				text.as_str(),
 				AgentInputExtras { attachments: &attachments, task_references: &task_references },
 			)
-			.await
-			.map_err(steer_input_error)?;
+			.await;
+		match result {
+			// A completion wake can already own the next turn. Preserve that reply
+			// and use the ordinary user inbox with the original submission key.
+			Err(AgentError::SteerTurnEnded) if next_turn_thread.is_some() => {
+				let options = serde_json::json!({"attachments": attachments, "taskReferences": task_references});
+				persist_input(store, work_id.as_str(), key, text.as_str(), Some(&options)).await?;
+			},
+			other => other.map_err(steer_input_error)?,
+		}
 
 		Ok(work_id.as_str().into())
 	}
@@ -3688,9 +3722,9 @@ fn steer_input_error(error: AgentError) -> AgentHostError {
 		AgentError::Rejected(_) => AgentHostError::Rejected(
 			"Task references could not be accepted in this turn. Your draft is preserved; refresh the task and its selected references.",
 		),
-		AgentError::Invalid(ref message)
-			if message.starts_with("The running turn changed")
-				|| message.starts_with("Steer was rejected:") =>
+		AgentError::SteerTurnEnded =>
+			AgentHostError::Rejected("The turn ended. Your message was not sent."),
+		AgentError::Invalid(ref message) if message.starts_with("Steer was rejected:") =>
 			AgentHostError::Rejected(
 				"The running turn changed or rejected this input. Your draft is preserved; refresh before sending again.",
 			),
@@ -4145,6 +4179,60 @@ mod tests {
 			agent_host::await_acceptance(receiver, Duration::from_secs(1)).await,
 			Err(AgentHostError::Rejected("invalid identity"))
 		));
+	}
+
+	#[tokio::test]
+	async fn assistant_handoff_queues_one_message_without_steering_a_delivery() {
+		use decodex_protocol::{AgentActionDto, EntityId, HistoryText, WireText};
+		let directory = tempfile::tempdir().unwrap();
+		let root = DecodexRoot::new(directory.path().canonicalize().unwrap()).unwrap();
+		let store = SqliteStore::open(&root.paths()).unwrap();
+		store
+			.create_assistant(AgentCoordinator::new_conversation_work("personal").unwrap())
+			.await
+			.unwrap();
+		store.bind_agent_thread("personal".into(), "home".into()).await.unwrap();
+		let (io, _server) = io::duplex(4096);
+		let (reader, writer) = io::split(io);
+		let (client, _) = AppServerClient::from_io(reader, writer);
+		let mut agent = AgentCoordinator::new(
+			store.clone(),
+			client,
+			AgentConfig::new("gpt-6-astra".into(), "medium".into(), "/tmp".into()),
+		)
+		.unwrap();
+		let input = |thread: Option<&str>| AgentActionDto::Steer {
+			work_id: EntityId::new("personal").unwrap(),
+			turn_id: WireText::new("completed").unwrap(),
+			next_turn_thread: thread.map(|s| WireText::new(s).unwrap()),
+			text: HistoryText::new("When does the bus leave?").unwrap(),
+			attachments: vec![],
+			task_references: vec![],
+		};
+		for thread in [None, Some("different")] {
+			assert!(matches!(
+				super::AgentHost::steer_action(&store, &mut agent, input(thread), "exact").await,
+				Err(AgentHostError::Rejected(_))
+			));
+		}
+		assert!(!store.agent_message_received("personal".into(), "exact".into()).await.unwrap());
+		for _ in 0..2 {
+			super::AgentHost::steer_action(&store, &mut agent, input(Some("home")), "input")
+				.await
+				.unwrap();
+		}
+		assert!(store.agent_message_received("personal".into(), "input".into()).await.unwrap());
+		store.begin_agent_dispatch("personal".into()).await.unwrap();
+		store.acknowledge_agent_dispatch("personal".into(), "result".into()).await.unwrap();
+		super::AgentHost::steer_action(&store, &mut agent, input(Some("home")), "second")
+			.await
+			.unwrap();
+		let events = store.list_agent_wake_events("personal".into(), 20).await.unwrap();
+		assert_eq!(events.iter().filter(|e| e.event_kind == "user_message").count(), 2);
+		assert_eq!(
+			store.get_agent_work_item("personal".into()).await.unwrap().active_turn_id.as_deref(),
+			Some("result")
+		);
 	}
 
 	#[tokio::test]

@@ -104,6 +104,12 @@ pub(crate) fn target_matches(
 					.as_ref()
 					.is_none_or(|id| snapshot.projects.iter().any(|p| p.id == id.as_str())),
 		AgentActionDto::SendConfigured { root_id, .. } => (root_id, None),
+		AgentActionDto::Steer { work_id, next_turn_thread: Some(original), .. } => {
+			if thread != Some(original) || !snapshot.assistant.is_conversation(work_id.as_str()) {
+				return false;
+			}
+			(work_id, None)
+		},
 		AgentActionDto::Steer { work_id, turn_id, .. } => (work_id, Some(turn_id)),
 		_ => return false,
 	};
@@ -327,6 +333,7 @@ impl Message {
 			(Some(work), Some(turn)) => Ok(AgentActionDto::Steer {
 				work_id: entity_id(&work)?,
 				turn_id: turn_id(&turn)?,
+				next_turn_thread: None,
 				text,
 				attachments,
 				task_references,

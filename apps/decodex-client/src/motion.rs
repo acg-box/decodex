@@ -2,14 +2,91 @@
 use nsh_core::{
 	element::{LayoutCurve, LayoutTransition},
 	prelude::{
-		Bounds, Element, Interactive, IntoElement, Memo, ParentElement, Points, Scroll, Scrollable,
-		Signal, Styled, View, auto, computed, effect, element_ref, next_frame, px, signal, spawn,
-		stored, view, when,
+		Accessible, Bounds, Element, Interactive, IntoElement, Memo, ParentElement, Points, Scroll,
+		Scrollable, Signal, Styled, View, auto, computed, dynamic, effect, element_ref, next_frame,
+		px, signal, spawn, stored, view, when,
 	},
 };
 
 /// Hover previews wait for intent. Explicit clicks and departures take effect immediately.
 pub(crate) const HOVER_DELAY: std::time::Duration = std::time::Duration::from_millis(80);
+
+// Align by place value. Literal text, the decimal separator and equal digits
+// never travel with their neighbours. The parent exposes the complete AX label.
+fn changed_digits(before: &str, after: &str) -> Vec<(usize, Option<char>)> {
+	let mut prior = before.chars().rev().filter(char::is_ascii_digit);
+	let mut changes = Vec::new();
+	for (at, ch) in after.char_indices().rev().filter(|(_, c)| c.is_ascii_digit()) {
+		let from = prior.next();
+		if Some(ch) != from {
+			changes.push((at, from));
+		}
+	}
+	changes.reverse();
+	changes
+}
+
+pub(crate) fn reading(
+	value: impl Fn() -> String + Copy + 'static,
+	line: f32,
+	render: impl Fn(String) -> nsh_core::prelude::Text + Copy + 'static,
+) -> View {
+	use nsh_core::prelude::{Easing, animated_value, font_scale};
+
+	let current = computed(value);
+	let previous = stored(None::<String>);
+	view().accessibility_elements_hidden(true).overflow_hidden().child(dynamic(move || {
+		let label = current.get();
+		let mut row = view().flex_row().items_center().flex_none();
+		let prior = previous.replace(Some(label.clone()));
+		let old = prior.as_deref().filter(|_| !crate::settings::reduced_motion()).unwrap_or(&label);
+		let descending = (label.len(), label.as_str()) < (old.len(), old);
+		let travel = line * font_scale() * if descending { -1. } else { 1. };
+		// One native track moves the outgoing and incoming glyphs in lockstep.
+		let offset = (old != label).then(|| {
+			let y = animated_value(travel);
+			y.timing(0., 260., Easing::EaseInOut);
+			y
+		});
+		let roll = |from: Option<&str>, to: &str, offset| {
+			let mut pair = view().relative().flex_none().bind_translate_y(&offset);
+			if let Some(from) = from {
+				pair = pair.child(render(from.into()).absolute().right(px(0.)).top(px(-travel)));
+			}
+			pair.child(render(to.into()))
+		};
+		if let Some(y) = offset
+			&& (label == "—" || old == "—")
+		{
+			return row.child(roll(Some(old), &label, y));
+		}
+		// Give every digit the same neighbours at rest and in motion. Splitting
+		// only the moving run changes CoreText kerning by a physical pixel.
+		let mut changes = changed_digits(old, &label).into_iter().peekable();
+		let mut start = 0;
+		for (at, ch) in label.char_indices().filter(|(_, c)| c.is_ascii_digit()) {
+			if at > start {
+				// CoreText omits trailing whitespace when sizing a separate run.
+				let literal = &label[start..at];
+				let gap = if literal.ends_with(' ') { 3. * font_scale() } else { 0. };
+				row = row.child(render(literal.trim_end().into()).mr(px(gap)));
+			}
+			start = at + 1;
+			if let Some(y) = offset
+				&& let Some((_, from)) = changes.next_if(|&(i, _)| i == at)
+			{
+				let from = from.map(|digit| digit.to_string());
+				row = row.child(roll(from.as_deref(), &label[at..start], y));
+			} else {
+				row = row.child(render(ch.to_string()));
+			}
+		}
+		if start < label.len() {
+			row = row.child(render(label[start..].into()));
+		}
+		row
+	}))
+}
 
 /// NSH interpolates physical mouse wheel steps. Trackpad deltas keep native momentum.
 pub(crate) fn scroll() -> Scroll {
@@ -160,6 +237,63 @@ pub(crate) fn loading(label: &'static str, color: u32) -> View {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn rolling_values_keep_the_common_digits_and_all_units_still() {
+		assert_eq!(super::changed_digits("50 tok/s", "53 tok/s"), [(1, Some('0'))]);
+		assert_eq!(super::changed_digits("99", "100"), [(0, None), (1, Some('9')), (2, Some('9'))]);
+		assert_eq!(
+			super::changed_digits("CTX 39.0K / 258.4K", "CTX 39.1K / 258.4K"),
+			[(7, Some('0'))]
+		);
+		assert_eq!(super::changed_digits("≈ $0.97+", "≈ $0.98+"), [(8, Some('7'))]);
+		assert!(super::changed_digits("0 live", "0 live").is_empty());
+	}
+
+	#[test]
+	fn native_numeric_transitions_pair_successive_readings_and_honor_reduced_motion() {
+		use nsh_core::{
+			ApproxTextEngine, Core, MountItem,
+			element::{Environment, Root},
+			prelude::*,
+		};
+		#[component]
+		fn Meter() -> impl IntoElement {
+			let count = signal(0);
+			view()
+				.label("Meter")
+				.role(AccessibilityRole::Button)
+				.on_press(move || count.update(|n| *n += 1))
+				.child(super::reading(move || count.get().to_string(), 16., text))
+		}
+		for reduced in [false, true] {
+			let mut core = Core::new(ApproxTextEngine, size(px(128.), px(48.)));
+			core.set_environment(Environment { reduce_motion: reduced, ..Default::default() });
+			core.mount_root(&Root::of::<Meter>());
+			let button = core
+				.commit()
+				.unwrap()
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::ViewProps { id, props }
+						if props.accessibility.label.as_deref() == Some("Meter") =>
+						Some(*id),
+					_ => None,
+				})
+				.unwrap();
+			for _ in 0..2 {
+				assert!(core.component_event(button, EventKind::Press, &EventPayload::None));
+				let next = core.commit().unwrap();
+				assert_eq!(
+					next.items.iter().any(|item| matches!(
+						item, MountItem::AnimationBindings { bindings, .. } if !bindings.is_empty()
+					)),
+					!reduced
+				);
+			}
+		}
+	}
 
 	#[test]
 	fn panel_starts_and_finishes_at_the_same_speed() {

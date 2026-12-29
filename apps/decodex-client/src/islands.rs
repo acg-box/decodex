@@ -9,10 +9,10 @@ mod work;
 use std::time::Instant;
 
 use nsh_core::prelude::{
-	AccessibilityRole, AccessibilityState, Accessible, Bounds, FontWeight, Interactive,
-	IntoElement, IntoReactive, Memo, MouseEvent, ParentElement, Points, SharedString, Signal,
-	Styled, Text, View, cleanup, computed, dynamic, effect, global, provide_context, px, rgb, rgba,
-	scroll, set_timeout, signal, text, view, when,
+	AccessibilityRole, AccessibilityState, Accessible, Bounds, FluentBuilder, FontWeight,
+	Interactive, IntoElement, IntoReactive, Memo, MouseEvent, ParentElement, Points, SharedString,
+	Signal, Styled, Text, View, cleanup, computed, dynamic, effect, global, provide_context, px,
+	rgb, rgba, scroll, set_timeout, signal, text, view, when,
 };
 
 use self::geometry::{Frame, HEIGHT, Layout};
@@ -21,7 +21,7 @@ use crate::{
 	settings::{self, accent, ink, muted},
 };
 pub(crate) use progress::{Roster, progress};
-pub(crate) use work::Observations;
+pub(crate) use work::{Observations, chat_speed};
 
 #[derive(Clone, Copy)]
 struct DebugMode(bool);
@@ -105,7 +105,7 @@ fn close(kind: Kind) {
 struct Readout {
 	value: String,
 	label: String,
-	live_total: Option<String>,
+	rate: Option<String>,
 	fields: Vec<(&'static str, String)>,
 	live: Vec<(String, String)>,
 	history: Vec<(Instant, f32)>,
@@ -117,6 +117,7 @@ struct Aggregate(Memo<Option<Readout>>);
 pub(crate) fn install(client: Client) {
 	let roster = progress::observe(client);
 	provide_context(roster);
+	provide_context(progress::Tasks::new(client));
 	provide_context(Aggregate(work::observe(client, roster)));
 }
 
@@ -236,9 +237,13 @@ fn pill(
 				.focusable(true)
 				.cursor_pointer()
 				.label(move || {
-					content.with(|data| match &data.live_total {
-						Some(total) => format!("{name}. {}. {} {total}", data.value, data.label),
-						None => format!("{name}. {} {}", data.label, data.value),
+					content.with(|data| match (&kind, &data.rate) {
+						(Kind::Work, Some(rate)) => format!(
+							"{name}. {}. Combined output {rate}. {}",
+							data.value, data.label
+						),
+						(Kind::Work, None) => format!("{name}. {}. {}", data.value, data.label),
+						_ => format!("{name}. {} {}", data.label, data.value),
 					})
 				})
 				.accessibility_state(move || AccessibilityState {
@@ -253,6 +258,7 @@ fn pill(
 						.absolute()
 						.top(px(7.))
 						.left(move || px(((frame.get().width - 14.) / 2.).min(9.)))
+						.opacity(move || layout.get().icon(frame.get().width))
 						.child(dynamic(move || crate::icon(symbol, 14., accent))),
 				)
 				.child(header(kind, content, layout, frame)),
@@ -266,7 +272,7 @@ fn pill(
 					.left(px(12.))
 					.w(move || px(layout.get().expanded - 24.))
 					.opacity(move || ((frame.get().fraction - 0.55) / 0.45).clamp(0., 1.))
-					.child(dynamic(move || content.with(|data| details(data, layout.get()))))
+					.child(details(kind, content, layout))
 			},
 		))
 }
@@ -289,45 +295,73 @@ fn measurement(value: &str) -> View {
 		.child(caption(unit.to_owned()).text_color(|| rgb(muted())))
 }
 
+fn live_measurement(value: impl Fn() -> String + Copy + 'static) -> View {
+	view()
+		.flex_row()
+		.items_center()
+		.gap(px(4.))
+		.child(crate::motion::reading(
+			move || parts(&value()).0.to_owned(),
+			14.,
+			|digits| caption(digits).font_weight(FontWeight::MEDIUM),
+		))
+		.child(caption(move || parts(&value()).2.to_owned()).text_color(|| rgb(muted())))
+}
+
 fn header(kind: Kind, content: Memo<Readout>, layout: Memo<Layout>, frame: Signal<Frame>) -> View {
 	let slots = computed(move || layout.get().header(kind, frame.get().width));
+	let value = computed(move || content.with(|d| d.value.clone()));
 	view()
 		.absolute()
 		.inset_0()
-		.opacity(move || if frame.get().width >= layout.get().minimal { 1.0f32 } else { 0.0 })
-		.child(
-			view()
-				.absolute()
-				.left(move || px(slots.get().label))
-				.h(px(HEIGHT))
-				.justify_center()
-				.opacity(move || slots.get().opacity)
-				.child(
-					caption(move || content.with(|d| d.label.clone()))
-						.text_color(move || rgb(muted())),
-				),
-		)
+		.opacity(move || ((frame.get().width - layout.get().value - 6.) / 8.).clamp(0., 1.))
+		.when(kind == Kind::Debug, |v| {
+			v.child(
+				view()
+					.absolute()
+					.left(move || px(slots.get().label))
+					.h(px(HEIGHT))
+					.justify_center()
+					.opacity(move || slots.get().opacity)
+					.child(
+						caption(move || content.with(|d| d.label.clone()))
+							.text_color(move || rgb(muted())),
+					),
+			)
+		})
 		.child(
 			view()
 				.absolute()
 				.left(move || px(slots.get().value))
 				.h(px(HEIGHT))
 				.justify_center()
-				.child(dynamic(move || content.with(|d| measurement(&d.value)))),
+				.child(match kind {
+					Kind::Work => live_measurement(move || value.get()),
+					Kind::Debug => view().child(dynamic(move || measurement(&value.get()))),
+				}),
 		)
-		.child(dynamic(move || {
-			content.with(|data| {
-				data.live_total.as_deref().map(|total| {
+		.when(kind == Kind::Work, |v| {
+			// Keep the previous glyphs mounted while the shared frame closes.
+			// Accessibility always describes the actual current state.
+			let rate = signal(String::new());
+			effect(move || {
+				if let Some(next) = content.with(|d| d.rate.clone()) {
+					rate.set(next);
+				}
+			});
+			v.child(when(
+				move || frame.get().secondary > 0.,
+				move || {
 					view()
 						.absolute()
 						.right(px(13.))
 						.h(px(HEIGHT))
 						.justify_center()
-						.opacity(move || slots.get().opacity)
-						.child(measurement(total))
-				})
-			})
-		}))
+						.opacity(move || frame.get().secondary)
+						.child(live_measurement(move || rate.get()))
+				},
+			))
+		})
 }
 
 fn caption(label: impl IntoReactive<SharedString>) -> Text {
@@ -340,37 +374,71 @@ fn caption(label: impl IntoReactive<SharedString>) -> Text {
 		.text_color(move || rgb(ink()))
 }
 
-fn details(data: &Readout, layout: Layout) -> View {
+fn detail_value(kind: Kind, value: impl Fn() -> String + Copy + 'static) -> View {
+	match kind {
+		Kind::Work => view().label(value).child(crate::motion::reading(value, 14., |digits| {
+			caption(digits).font_weight(FontWeight::MEDIUM)
+		})),
+		// An animation would add presented frames to the very sample being measured.
+		Kind::Debug => view().child(caption(value).font_weight(FontWeight::MEDIUM)),
+	}
+}
+
+fn details(kind: Kind, content: Memo<Readout>, layout: Memo<Layout>) -> View {
 	let mut rows = view().gap(px(8.));
-	for fields in data.fields.chunks(2) {
+	if kind == Kind::Work {
+		rows = rows.child(detail_value(kind, move || content.with(|d| d.label.clone())));
+	}
+	// Both islands have fixed field names. A new observation updates its values in place.
+	let fields = content.with_untracked(|d| d.fields.iter().map(|f| f.0).collect::<Vec<_>>());
+	for (line, fields) in fields.chunks(2).enumerate() {
 		let mut row = view().flex_row().gap(px(16.)).h(px(28.));
-		for (i, (label, value)) in fields.iter().enumerate() {
+		for (i, label) in fields.iter().enumerate() {
+			let index = line * 2 + i;
 			row = row.child(
 				view()
-					.w(px(layout.columns[i]))
+					.w(move || px(layout.get().columns[i]))
 					.flex_none()
 					.child(caption(*label).text_color(move || rgb(muted())))
-					.child(caption(value.clone()).font_weight(FontWeight::MEDIUM)),
+					.child(detail_value(kind, move || {
+						content
+							.with(|d| d.fields.get(index).map(|f| f.1.clone()).unwrap_or_default())
+					})),
 			);
 		}
 		rows = rows.child(row);
 	}
-	if !data.live.is_empty() {
-		let entries = data.live.iter().map(|(name, action)| {
-			view()
-				.flex_row()
-				.items_center()
-				.h(px(22.))
-				.gap(px(8.))
-				.child(caption(name.clone()).font_weight(FontWeight::MEDIUM).flex_1().min_w_0())
-				.child(caption(action.clone()).text_color(move || rgb(muted())))
-		});
-		rows = rows.child(scroll().max_h(px(88.)).child(view().children(entries)));
+	match kind {
+		Kind::Work => {
+			let live = computed(move || content.with(|d| d.live.clone()));
+			rows.child(when(
+				move || live.with(|l| !l.is_empty()),
+				move || {
+					scroll().max_h(px(88.)).child(dynamic(move || {
+						view().children(live.get().into_iter().map(|(name, action)| {
+							view()
+								.flex_row()
+								.items_center()
+								.h(px(22.))
+								.gap(px(8.))
+								.child(
+									caption(name)
+										.font_weight(FontWeight::MEDIUM)
+										.flex_1()
+										.min_w_0(),
+								)
+								.child(caption(action).text_color(move || rgb(muted())))
+						}))
+					}))
+				},
+			))
+		},
+		Kind::Debug => rows.child(dynamic(move || {
+			content.with(|d| {
+				performance::sparkline(&d.history, layout.get().expanded - 24.).into_element()
+			})
+		})),
 	}
-	if !data.history.is_empty() {
-		rows = rows.child(performance::sparkline(&data.history, layout.expanded - 24.));
-	}
-	rows
 }
 
 #[cfg(test)]
@@ -401,6 +469,57 @@ mod tests {
 	}
 
 	#[test]
+	fn new_usage_rolls_inside_the_open_details_without_remounting_labels() {
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+		#[component]
+		fn Details() -> impl IntoElement {
+			let tokens = signal(97);
+			let content = computed(move || super::Readout {
+				label: format!("Total {} tok", tokens.get()),
+				value: "1 live chat".into(),
+				fields: vec![("Output", tokens.get().to_string())],
+				..Default::default()
+			});
+			let layout = computed(move || content.with(|d| super::Layout::measure(d, Work)));
+			view()
+				.label("Update")
+				.role(AccessibilityRole::Button)
+				.on_press(move || tokens.set(98))
+				.child(super::details(Work, content, layout))
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(320.), px(240.)));
+		core.mount_root(&Root::of::<Details>());
+		let initial = core.commit().unwrap();
+		let label = initial
+			.items
+			.iter()
+			.find_map(|item| match item {
+				MountItem::Text { id, text, .. } if text.text == "Output" => Some(*id),
+				_ => None,
+			})
+			.unwrap();
+		let trigger = initial
+			.items
+			.iter()
+			.find_map(|item| match item {
+				MountItem::ViewProps { id, props }
+					if props.accessibility.label.as_deref() == Some("Update") =>
+					Some(*id),
+				_ => None,
+			})
+			.unwrap();
+		assert!(core.component_event(trigger, EventKind::Press, &EventPayload::None));
+		let changed = core.commit().unwrap();
+		assert!(!changed.items.iter().any(|i| matches!(i,
+			MountItem::Delete { id } | MountItem::Remove { id } if *id == label)));
+		assert!(changed.items.iter().any(|i| matches!(i,
+			MountItem::AccessibilityLabel { label, .. } if label.as_deref() == Some("98"))));
+		assert!(changed.items.iter().any(|i| matches!(i,
+			MountItem::AnimationBindings { bindings, .. } if !bindings.is_empty())));
+	}
+
+	#[test]
 	fn reduced_motion_opens_the_readout_on_the_press_frame() {
 		use super::{Readout, pill};
 		use nsh_core::{
@@ -416,8 +535,9 @@ mod tests {
 
 			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
 				let data = computed(|| Readout {
-					label: "Total".into(),
-					value: "8 tok".into(),
+					label: "Total 8 tok".into(),
+					value: "2 live chats".into(),
+					rate: Some("120 tok/s".into()),
 					fields: vec![("Input", "5".into()), ("Output", "3".into())],
 					..Default::default()
 				});
@@ -440,7 +560,9 @@ mod tests {
 			.find_map(|item| match item {
 				MountItem::ViewProps { id, props }
 					if props.accessibility.label.as_deref()
-						== Some("Chat activity. Total 8 tok") =>
+						== Some(
+							"Chat activity. 2 live chats. Combined output 120 tok/s. Total 8 tok",
+						) =>
 					Some(*id),
 				_ => None,
 			})

@@ -48,7 +48,6 @@ use crate::{
 	icon,
 	settings::{ink, muted},
 };
-pub(crate) use metrics::compact;
 use model::{Body, Item, Key, Kind, Row, Saved, Turn};
 pub(crate) use rich_text::{answer_pairs, response, saved_response};
 use transition::Track;

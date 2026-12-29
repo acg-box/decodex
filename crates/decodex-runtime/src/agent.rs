@@ -883,7 +883,8 @@ impl AgentCoordinator {
 			},
 		};
 
-		self.apply_execution_options(execution, &mut params).await;
+		let assistant = self.store.assistant_settings(item.id.clone()).await?;
+		self.apply_execution_options(execution, &mut params, assistant.is_some()).await;
 
 		let expected_model = params["model"].as_str().map(str::to_owned);
 		let expected_effort =
@@ -914,13 +915,7 @@ impl AgentCoordinator {
 		let bound =
 			self.store.acknowledge_agent_thread_creation(item.id.clone(), thread.clone()).await?;
 
-		if self
-			.store
-			.assistant_settings(item.id.clone())
-			.await?
-			.and_then(|s| s.ragflow)
-			.is_some_and(|r| r.memory_id.is_some())
-		{
+		if assistant.and_then(|s| s.ragflow).is_some_and(|r| r.memory_id.is_some()) {
 			self.store
 				.save_assistant_bootstrap(
 					item.id.clone(),
@@ -978,6 +973,7 @@ impl AgentCoordinator {
 		&mut self,
 		execution: Option<&AgentExecutionOverrides>,
 		params: &mut Value,
+		personal: bool,
 	) {
 		if let Some(execution) = execution {
 			conversation_drafts::apply_initial_execution(params, execution);
@@ -1010,9 +1006,7 @@ impl AgentCoordinator {
 					}
 				}
 			}
-			if self.use_board_default(params, Some(catalog)).await {
-				params["config"]["features.multi_agent_v2.enabled"] = true.into();
-			}
+			self.configure_collaboration(params, None, Some(catalog), personal).await;
 		}
 	}
 
@@ -1293,6 +1287,8 @@ impl AgentCoordinator {
 			} else if event.event_kind == "async_question_answer" {
 				question_answer = true;
 				has_user_input = true;
+			} else if event.event_kind == "assistant_result" {
+				receipts.push(self.assistant_result(&item.id, event.id).await);
 			} else if event.delivered_turn_id.is_some() {
 				// The original evidence is in native history and agent_list_work.inbox.
 				receipts.push(serde_json::json!({
@@ -1368,21 +1364,11 @@ impl AgentCoordinator {
 				serde_json::json!({})
 			};
 
-		if only_instructions
-			&& !retry
-			&& let Some(origin) = reply_origin(&external, prompt)
-		{
-			params["additionalContext"]["decodex_reply_origin"] = origin;
-		}
 		if only_instructions {
-			// The retained tool output already carries the exact assignment text.
-			for mut instruction in external.drain(..) {
-				if let Some(payload) = instruction["payload"].as_object_mut() {
-					payload.remove("text");
-				}
-
-				receipts.push(instruction);
+			if !retry && let Some(origin) = reply_origin(&external, prompt) {
+				params["additionalContext"]["decodex_reply_origin"] = origin;
 			}
+			receipts.extend(external.drain(..).map(instruction_receipt));
 		}
 		if !receipts.is_empty() {
 			params["additionalContext"]["decodex_inbox_receipts"] = serde_json::json!({
@@ -1557,9 +1543,7 @@ impl AgentCoordinator {
 		if work.dispatch_state != AgentDispatchState::Running
 			|| work.active_turn_id.as_deref() != Some(expected_turn)
 		{
-			return Err(AgentError::Invalid(
-				"The running turn changed. Your draft is preserved.".into(),
-			));
+			return Err(AgentError::SteerTurnEnded);
 		}
 
 		let thread = work
@@ -1624,6 +1608,9 @@ impl AgentCoordinator {
 			Err(ClientError::Remote(error)) => {
 				self.store.finish_agent_steer(event, false).await?;
 
+				if steer_turn_ended(error.code, &error.message, expected_turn) {
+					return Err(AgentError::SteerTurnEnded);
+				}
 				Err(AgentError::Invalid(format!("Steer was rejected: {}", error.message)))
 			},
 			Err(error) => Err(error.into()),
@@ -1873,7 +1860,6 @@ impl AgentCoordinator {
 			},
 			ServerEvent::Notification { method, params } if method == "turn/completed" => {
 				self.handle_completed_turn(params).await?;
-				let _ = self.managed_tools.replies.send(());
 			},
 
 			ServerEvent::Notification { method, params }
@@ -1898,7 +1884,6 @@ impl AgentCoordinator {
 
 			ServerEvent::Request { id, method, params } => {
 				self.handle_request(id, method, params).await?;
-				let _ = self.managed_tools.replies.send(());
 			},
 			ServerEvent::Closed(error) => {
 				self.pending_file_changes = Default::default();
@@ -2396,26 +2381,7 @@ impl AgentCoordinator {
 				});
 			}
 
-			let batch = if let Some(input) = events.iter().find(|event| fresh_user_message(event)) {
-				let mut carried = vec![input.clone()];
-
-				carried.extend(
-					events
-						.iter()
-						.filter(|event| {
-							event.event_kind != "user_message"
-								&& event
-									.delivered_turn_id
-									.as_deref()
-									.is_some_and(|turn| !turn.is_empty())
-						})
-						.cloned(),
-				);
-
-				bounded_wake_batch(carried)
-			} else {
-				bounded_wake_batch(events)
-			};
+			let batch = next_wake_batch(events);
 
 			if !batch.iter().any(|event| event.delivered_turn_id.is_none()) {
 				continue;
@@ -2611,6 +2577,8 @@ pub enum AgentError {
 	Invalid(String),
 	/// An explicit continuation was rejected before execution or by the provider.
 	Rejected(String),
+	/// The expected turn is no longer active and the input was not accepted.
+	SteerTurnEnded,
 	/// The requested work already has an active dispatch.
 	Busy,
 	/// A prior dispatch has no conclusive acknowledgment.
@@ -2688,6 +2656,19 @@ pub(super) fn apply_message_options(params: &mut Value, payload: &str) -> Result
 	append_task_references(params["input"].as_array_mut().expect("turn input array"), &references);
 
 	Ok(())
+}
+
+// Codex turn/steer returns these invalid-request replies only for NotSubmitted.
+// A replacement turn can carry an independent result. Never redirect a steer to it.
+fn steer_turn_ended(code: i64, message: &str, expected: &str) -> bool {
+	code == -32_600
+		&& (message == "no active turn to steer"
+			|| message
+				.strip_prefix(&format!("expected active turn id `{expected}` but found `"))
+				.and_then(|s| s.strip_suffix('`'))
+				.is_some_and(|actual| {
+					!actual.is_empty() && actual != expected && !actual.contains('`')
+				}))
 }
 
 pub(crate) fn thread_mutation_error(error: ClientError, thread: &str) -> AgentError {
@@ -2795,6 +2776,10 @@ fn wake_message(batch: &[AgentInboxEvent]) -> Result<String, AgentError> {
 			.ok_or_else(|| AgentError::Invalid("missing saved user text".into()));
 	}
 
+	if !batch.is_empty() && batch.iter().all(|event| event.event_kind == "assistant_result") {
+		return Ok("Report the requested follow-up results here. Use inbox_receipts as evidence only. Check each finalAnswer against the latest user decision. Link its sourceUrl if available. If a result is missing or interrupted, say so. Do not send another instruction.".into());
+	}
+
 	if !batch.is_empty() && batch.iter().all(|event| event.event_kind == "work_instruction") {
 		let mut instructions = Vec::with_capacity(batch.len());
 
@@ -2841,12 +2826,40 @@ fn wake_evidence(event: &AgentInboxEvent) -> Value {
 		"payload":serde_json::from_str::<Value>(&event.payload).unwrap_or_else(|_|Value::String(event.payload.clone()))})
 }
 
-fn bounded_wake_batch(events: Vec<AgentInboxEvent>) -> Vec<AgentInboxEvent> {
+// The retained tool output already carries the exact assignment text.
+fn instruction_receipt(mut instruction: Value) -> Value {
+	if let Some(payload) = instruction["payload"].as_object_mut() {
+		payload.remove("text");
+	}
+	instruction
+}
+
+fn next_wake_batch(mut events: Vec<AgentInboxEvent>) -> Vec<AgentInboxEvent> {
+	if let Some(index) = events.iter().position(fresh_user_message) {
+		let input = events.remove(index);
+		events.retain(|e| {
+			!matches!(e.event_kind.as_str(), "user_message" | "assistant_result")
+				&& e.delivered_turn_id.as_deref().is_some_and(|turn| !turn.is_empty())
+		});
+		events.insert(0, input);
+	} else {
+		// An interrupted turn may precede a new result. Only undelivered events
+		// select the next trigger. Passive results carry no other authority.
+		let Some(next) = events.iter().find(|e| e.delivered_turn_id.is_none()) else {
+			return Vec::new();
+		};
+		let results = next.event_kind == "assistant_result";
+		events.retain(|e| (e.event_kind == "assistant_result") == results);
+	}
+
 	let mut remaining = MAX_WAKE_BATCH_BYTES - 2;
 	let mut count = 0;
 
 	for event in &events {
-		let size = serde_json::json!(event).to_string().len() + usize::from(count > 0);
+		// A linked terminal payload can add up to one journal record at delivery.
+		let size = serde_json::json!(event).to_string().len()
+			+ usize::from(count > 0)
+			+ usize::from(event.event_kind == "assistant_result") * 65_536;
 
 		if size > remaining {
 			break;

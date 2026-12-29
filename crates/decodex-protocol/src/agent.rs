@@ -1043,6 +1043,10 @@ pub enum AgentActionDto {
 		work_id: EntityId,
 		/// Running turn observed at send time.
 		turn_id: WireText,
+		/// Automatic Assistant input only. If this turn has already ended without
+		/// accepting the input, send it as a new message on this exact thread.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		next_turn_thread: Option<WireText>,
 		/// User-authored supplementary input.
 		text: HistoryText,
 		/// Files captured at send time.

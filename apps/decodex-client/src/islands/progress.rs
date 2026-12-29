@@ -211,8 +211,33 @@ pub(super) fn observe(client: Client) -> Roster {
 	let requested = signal(None);
 	effect(move || {
 		let owner = selected.get();
-		if inspecting.get() || requested.get_untracked() != owner {
-			requested.set(owner.filter(|_| inspecting.get()));
+		if inspecting.get() {
+			requested.set(owner);
+		} else if requested.get_untracked() != owner {
+			// The Assistant may already be idle when we return from another
+			// chat. Use history only to request the native roster, never as
+			// evidence that a previously seen helper is still running.
+			requested.set(owner.filter(|id| {
+				client.section.get() == Section::Chat
+					&& client.snapshot.with(|s| {
+						let Some(s) = s.as_ref().filter(|s| s.assistant.is_conversation(id)) else {
+							return false;
+						};
+						let Some(thread) = s
+							.work_items
+							.iter()
+							.find(|w| &w.id == id)
+							.and_then(|w| w.codex_thread_id.as_ref())
+						else {
+							return false;
+						};
+						client.timeline.with(|pages| {
+							crate::timeline::latest_discussion(pages)
+								.next()
+								.is_some_and(|(_, _, call)| &call.sender_thread_id == thread)
+						})
+					})
+			}));
 		}
 	});
 	let source = computed(move || {
@@ -269,16 +294,34 @@ pub(super) fn observe(client: Client) -> Roster {
 
 	Roster(
 		computed(move || {
-			// NSH retains the preceding value during a reload. Never show it under another owner.
+			// Keep the native roster across foreground turns in the same
+			// conversation. Never show it under a different thread or account.
 			native.with(|data| {
 				data.filter(|(owner, _)| {
-					source.with(|key| key.as_ref() == Some(owner)) && native.error().is_none()
+					source.with(|key| {
+						key.as_ref().is_some_and(|k| {
+							k.0 == owner.0 && k.1 == owner.1 && k.2 == owner.2 && k.3 == owner.3
+						})
+					}) && native.error().is_none()
 				})
 				.map(|(_, children)| children.clone())
 			})
 		}),
 		requested,
 	)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Tasks(Memo<Vec<Row>>);
+
+impl Tasks {
+	pub(super) fn new(client: Client) -> Self {
+		Self(progress_rows(client))
+	}
+
+	pub(crate) fn running(self) -> bool {
+		self.0.with(|rows| rows.iter().any(|row| row.group == Group::Active))
+	}
 }
 
 fn progress_rows(client: Client) -> Memo<Vec<Row>> {
@@ -378,14 +421,16 @@ fn detail(client: Client, row: ReadSignal<Row>) -> ButtonElement {
 }
 
 fn show_tasks(rows: &[Row]) -> bool {
-	// A single running task already has a live step beside the reply.
-	!matches!(rows, [] | [Row { group: Group::Active, .. }])
+	// A native helper can outlive the foreground step that started it.
+	!matches!(rows, [] | [Row { group: Group::Active, native: false, .. }])
 }
 
 fn summary(rows: &[Row], expanded: bool) -> (String, String) {
-	let title = "Agent tasks";
+	let title = if rows.iter().all(|r| r.native) { "Background tasks" } else { "Tasks" };
 	let Some(first) = rows.first() else { return (title.into(), String::new()) };
-	if !expanded && (first.group == Group::Attention || rows.len() == 1) {
+	// A native task name can be an internal path. Keep the same count when
+	// only one is left. Show the affected task immediately if it needs input.
+	if !expanded && (first.group == Group::Attention || (!first.native && rows.len() == 1)) {
 		let label = if first.title.trim().is_empty() { title } else { first.title.trim() };
 		return (label.into(), first.status.into());
 	}
@@ -406,7 +451,7 @@ fn summary(rows: &[Row], expanded: bool) -> (String, String) {
 }
 
 pub(crate) fn progress(client: Client, expanded: Signal<bool>) -> impl IntoElement {
-	let rows = progress_rows(client);
+	let Tasks(rows) = use_context().unwrap_or_else(|| Tasks::new(client));
 	let count = computed(move || rows.with(Vec::len));
 	let header = computed(move || rows.with(|r| summary(r, expanded.get())));
 	let attention =
@@ -451,12 +496,16 @@ pub(crate) fn progress(client: Client, expanded: Signal<bool>) -> impl IntoEleme
 								.min_w_0()
 								.number_of_lines(1),
 						)
-						.child(text(move || header.get().1).number_of_lines(1).text_color(
-							move || {
-								rgb(if attention.get() {
-									crate::settings::palette().status_warning
-								} else {
-									muted()
+						.child(crate::motion::reading(
+							move || header.get().1,
+							17.,
+							move |label| {
+								text(label).number_of_lines(1).text_color(move || {
+									rgb(if attention.get() {
+										crate::settings::palette().status_warning
+									} else {
+										muted()
+									})
 								})
 							},
 						))
@@ -568,11 +617,18 @@ mod tests {
 	}
 
 	#[test]
-	fn a_lone_running_task_does_not_repeat_the_live_step() {
+	fn the_last_native_assignment_stays_visible_while_the_assistant_is_available() {
 		let data = snapshot(vec![item("event", None)]);
 		let visible = rows(&data, "event", &[child("bus", "active"), child("train", "active")]);
 		assert!(!super::show_tasks(&[]));
-		assert!(!super::show_tasks(&visible[..1]));
+		assert!(super::show_tasks(&visible[..1]));
+		assert_eq!(
+			super::summary(&visible[..1], false),
+			("Background tasks".into(), "1 active".into())
+		);
+		assert_eq!(super::summary(&visible, false), ("Background tasks".into(), "2 active".into()));
+		assert_eq!(visible[0].title, "Check transit");
+		assert!(!super::show_tasks(&[super::Row { native: false, ..visible[0].clone() }]));
 		assert!(super::show_tasks(&visible));
 		let blocked = rows(&data, "event", &[child("bus", "waitingOnApproval")]);
 		assert!(super::show_tasks(&blocked));
@@ -592,7 +648,7 @@ mod tests {
 		);
 		assert_eq!(
 			super::summary(&visible, true),
-			("Agent tasks".into(), "1 needs attention, 1 waiting".into())
+			("Tasks".into(), "1 needs attention, 1 waiting".into())
 		);
 		assert_eq!(super::summary(&visible[1..], false).1, "Not running");
 	}

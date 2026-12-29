@@ -299,10 +299,17 @@ impl FixtureFaults {
 		{
 			return Some(false);
 		}
-		if request["method"] == "turn/steer" && history["_steer_error"] == true {
+		if request["method"] == "turn/steer"
+			&& (history["_steer_error"] == true || history["_steer_missing"] == true)
+		{
+			let message = if history["_steer_missing"] == true {
+				"no active turn to steer"
+			} else {
+				"turn ended"
+			};
 			let frame = format!(
 				"{}\n",
-				serde_json::json!({"id":request["id"],"error":{"code":-32_600,"message":"turn ended"}})
+				serde_json::json!({"id":request["id"],"error":{"code":-32_600,"message":message}})
 			);
 
 			writer.write_all(frame.as_bytes()).await.unwrap();
@@ -3277,6 +3284,40 @@ async fn steer_uses_exact_running_turn_and_never_starts_a_second_turn() {
 
 	while let Ok(request) = sent.try_recv() {
 		assert_ne!(request["method"], "turn/start");
+	}
+}
+
+#[test]
+fn stale_steer_requires_a_matching_rejected_turn() {
+	let mismatch = "expected active turn id `old` but found `delivery`";
+	assert!(super::steer_turn_ended(-32_600, mismatch, "old"));
+	assert!(!super::steer_turn_ended(-32_600, mismatch, "other"));
+	assert!(!super::steer_turn_ended(-32_603, "no active turn to steer", "old"));
+	assert!(!super::steer_turn_ended(-32_600, "cannot steer a review turn", "old"));
+}
+
+#[tokio::test]
+async fn only_a_positive_missing_turn_response_can_release_automatic_steering() {
+	for mode in ["_steer_missing", "_steer_error", "_steer_disconnect"] {
+		let (mut coordinator, mut sent, _temp) =
+			fixture_with_history(serde_json::json!({(mode):true})).await;
+		let work = coordinator.start_agent("agent", "Plan the trip").await.unwrap();
+		while sent.try_recv().is_ok() {}
+		let result = coordinator
+			.steer_work(
+				"agent",
+				work.active_turn_id.as_deref().unwrap(),
+				"message",
+				"When is lunch?",
+				&[],
+			)
+			.await;
+		assert_eq!(
+			matches!(result, Err(super::AgentError::SteerTurnEnded)),
+			mode == "_steer_missing"
+		);
+		assert_eq!(sent.recv().await.unwrap()["method"], "turn/steer");
+		assert!(sent.try_recv().is_err());
 	}
 }
 

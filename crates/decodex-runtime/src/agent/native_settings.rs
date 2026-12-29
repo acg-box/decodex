@@ -130,18 +130,23 @@ impl AgentCoordinator {
 		params["config"] = serde_json::json!({"features.guardian_recorded_items":details});
 
 		if let Some(item) = self.store.agent_work_item_for_thread(thread.to_owned()).await? {
+			let assistant = self.store.assistant_settings(item.id.clone()).await?;
 			if !self.loaded_threads.contains(thread)
 				&& let Ok(read) = self
 					.client
 					.thread_read(serde_json::json!({"threadId":thread,"includeTurns":false}))
 					.await
 				&& read["thread"]["id"] == thread
-				&& self.use_board_default(&read["thread"], None).await
 			{
-				params["config"]["features.multi_agent_v2.enabled"] = true.into();
+				self.configure_collaboration(
+					&mut params,
+					Some(&read["thread"]),
+					None,
+					assistant.is_some(),
+				)
+				.await;
 			}
 			if self.is_manager(&item.id).await? {
-				let assistant = self.store.assistant_settings(item.id.clone()).await?;
 				// An existing personal thread must pick up the same contract as
 				// a new one. Leave ordinary Codex instructions intact.
 				if let Some(settings) = &assistant
@@ -163,13 +168,16 @@ impl AgentCoordinator {
 
 	/// Codex binds the Board at startup. Enable its shared runtime only for models that
 	/// already declare it. Forcing this flag on a V1 model would change its tools.
-	pub(super) async fn use_board_default(
+	pub(super) async fn configure_collaboration(
 		&self,
-		chat: &Value,
+		params: &mut Value,
+		saved: Option<&Value>,
 		catalog: Option<agent_capabilities::ModelCatalogPages>,
-	) -> bool {
+		personal: bool,
+	) {
+		let chat = saved.unwrap_or(params);
 		let (Some(cwd), Some(model)) = (chat["cwd"].as_str(), chat["model"].as_str()) else {
-			return false;
+			return;
 		};
 		let Ok(result) = self
 			.client
@@ -181,21 +189,46 @@ impl AgentCoordinator {
 			)
 			.await
 		else {
-			return false;
+			return;
 		};
 		let mode = &result["config"]["features"]["multi_agent_v2"];
 		let unspecified = mode.is_null() || (mode.is_object() && mode.get("enabled").is_none());
 		if result["config"]["features"]["agent_message_board"] != true
 			|| result["config"]["agents"]["enabled"] == false
-			|| !unspecified
+			|| result["config"]["features"]["multi_agent"] == false
+			|| mode == false
+			|| mode["enabled"] == false
+			|| (!unspecified && !personal)
 		{
-			return false;
+			return;
 		}
 		let catalog = match catalog {
 			Some(catalog) => Some(catalog),
 			None => agent_capabilities::read_catalog(&self.client).await,
 		};
-		catalog.is_some_and(|catalog| catalog.board_models.contains(model))
+		if !catalog.is_some_and(|catalog| catalog.board_models.contains(model)) {
+			return;
+		}
+		if unspecified {
+			params["config"]["features.multi_agent_v2.enabled"] = true.into();
+		}
+		// Codex ignores multiAgentMode. Use the native model's V2 policy hook only
+		// for this personal thread. Never change effort or a configured mode hint.
+		if personal
+			&& mode.get("multi_agent_mode_hint_text").is_none()
+			&& mode["disable_native_tools"] != true
+			&& result["config"]["features"]["wake_on_agent_messages"] != false
+		{
+			params["config"]["features.multi_agent_v2.multi_agent_mode_hint_text"] = concat!(
+				"At the root, keep the personal Assistant available. Unless the user limits ",
+				"delegation, use spawn_agent for independent time-consuming requests. For ",
+				"multiple independent research tasks, start one helper per task with ",
+				"fork_turns=none before doing any research. End the foreground turn after ",
+				"dispatch. Codex will wake you with results. Answer quick questions yourself. ",
+				"Subagents must stay within their assignment and must not delegate further."
+			)
+			.into();
+		}
 	}
 
 	/// Apply the service role without replacing the native model, directory, or permissions.

@@ -12,12 +12,26 @@ use decodex_protocol::{NATIVE_PARENT_RECONNECT_MESSAGE, NativeAgentDto, NativeAg
 pub(crate) fn observation(item: &Value) -> Option<NativeAgentDto> {
 	let id = item["id"].as_str()?;
 	let parent = item["parentThreadId"].as_str()?;
-	let source = item.pointer("/source/subAgent/thread_spawn/parent_thread_id")?.as_str()?;
+	let spawn = item.pointer("/source/subAgent/thread_spawn")?;
+	let source = spawn["parent_thread_id"].as_str()?;
 
 	if parent != source || id.len() > 512 || parent.len() > 512 {
 		return None;
 	}
 
+	// Codex V2 can leave the thread preview empty. The public task path
+	// still identifies the assignment even when the helper has a random nickname.
+	let mut task = clean(item["preview"].as_str().unwrap_or(""), 320);
+	if task.trim().is_empty()
+		&& let Some(path) = spawn["agent_path"].as_str().and_then(|s| s.strip_prefix("/root/"))
+		&& let Some(name) = path.rsplit('/').next()
+		&& !name
+			.strip_prefix("work_")
+			.is_some_and(|id| id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit()))
+		&& name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+	{
+		task = clean(name, 120).replace('_', " ");
+	}
 	Some(NativeAgentDto {
 		model: native_setting(item, "model"),
 		reasoning_effort: native_setting(item, "reasoningEffort"),
@@ -31,7 +45,7 @@ pub(crate) fn observation(item: &Value) -> Option<NativeAgentDto> {
 				.unwrap_or("Agent"),
 			120,
 		),
-		task: clean(item["preview"].as_str().unwrap_or(""), 320),
+		task,
 		status: observed_status(item),
 	})
 }
@@ -452,6 +466,12 @@ mod observation_tests {
 		item["preview"] = Value::String("x".repeat(400));
 
 		assert_eq!(native_agents::observation(&item).unwrap().task.len(), 320);
+		item["preview"] = Value::String(String::new());
+		item["source"]["subAgent"]["thread_spawn"]["agent_path"] = "/root/mars_moons".into();
+		assert_eq!(native_agents::observation(&item).unwrap().task, "mars moons");
+		item["source"]["subAgent"]["thread_spawn"]["agent_path"] =
+			"/root/work_0123456789abcdef0123456789abcdef".into();
+		assert!(native_agents::observation(&item).unwrap().task.is_empty());
 
 		item["parentThreadId"] = Value::String("other".into());
 
