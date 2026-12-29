@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T11:43:17.720Z
+    at: 2026-12-29T12:53:42.988Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -23,6 +23,8 @@ sources:
     resource: repo://apps/decodex-client/src/composer/voice/history.rs
   - id: openwiki-source-7569f1e88ffea82b376e4fbf
     resource: repo://apps/decodex-client/src/composer/welcome.rs
+  - id: openwiki-source-a303e583deb226f4fb761e85
+    resource: repo://apps/decodex-client/src/islands/progress.rs
   - id: openwiki-source-350ef4e07d325550f8ed30ac
     resource: repo://apps/decodex-client/src/islands/work.rs
   - id: openwiki-source-6b21da5bb6efaf63c2d410b5
@@ -171,7 +173,7 @@ sources:
     resource: repo://database/src/works/chat.rs
   - id: openwiki-source-437220c9467face2bf9227d4
     resource: repo://database/src/works/tests/reply.rs
-generated: { by: "codex", at: "2026-12-29T11:43:17.720Z" }
+generated: { by: "codex", at: "2026-12-29T12:53:42.988Z" }
 ---
 
 # Conversation presentation and motion
@@ -189,6 +191,8 @@ An interruption does not prove that the user selected Stop. In the signed [Alpha
 A change to the selected conversation or its live output requests a fresh read. Use the service's active and idle checks to recover from missed events. Loading an earlier page still uses the native cursor.
 
 A user assignment appears as **Task queued** while it waits for a conversation. A delivery receipt links the full request to the matching owner, conversation and turn. A short title can omit task requirements, so the conversation shows the assigned goal. An automatic check does not become a user message. Keep a reply with Work controls separate from a later wake so the reader can still open its plan, result or feedback. Read the current action from the receipt and keep the original answer unchanged.
+
+A background result can arrive without a new user message. Keep each completed reply, its links, copy action and measurements in the conversation. For example, a museum label must stay readable after an activity guide arrives. Fold earlier steps into a later result only if the earlier turn has no answer. A late tool item stays with its original turn.
 
 ### Review a delivery in chat
 
@@ -214,11 +218,11 @@ When the answer is ready, the process moves under a step count and a horizontal 
 
 The compact footer puts duration or status first and the completion date or time last. A same-day reply shows the local clock. Earlier replies show the month and day. A reply from another year shows the year and keeps the time in details. Hover or press the footer for the activity, model calls, input, output and spend that were actually recorded. If Codex reports no token count or price, the footer omits that field. The composer omits an unknown conversation cost. A recorded zero still shows **$0.00**. Short operations show milliseconds. Longer operations use seconds, minutes, hours or days. The cost uses cents. A positive price below one cent shows **< $0.01**.
 
-Keep the scope of each output rate fixed. The title bar answers two questions together. How many chats are active? How fast are the observed model streams producing output in total? Count a chat once even when it has several native helpers. Include each distinct generating stream once in the combined rate. A tool wait can keep a chat active without generating tokens. Preserve the count when space is short. Open the indicator to inspect the active streams and cumulative token counts. Do not replace the rate with cumulative usage.
+The title bar shows the active chat count and the combined output rate. Count each chat once and include each distinct generating stream once. For example, one live chat can have two active tasks. The row above the editor shows the tasks in the selected chat. A tool wait can keep a chat active without generating tokens. Preserve the chat count when space is short. Open the indicator to inspect the active streams and cumulative token counts.
 
 Show the selected conversation's latest measured **tok/s** beside its context and cost in the composer. Keep the last observation readable when generation pauses. Explain the scope on hover. Use Codex output counters and observed generation intervals. Omit a rate if there is no valid observation. Tool waits, whole-turn averages and the text reveal animation cannot supply this value. On a narrow window, reduce the context display to its ring and hide optional details before the controls move.
 
-The [detail panel](design-language.md#hover-content-and-surfaces) groups timing and model calls, token counts, then spend and completion time. Each reported percentage follows its count in parentheses, as in **1,000(80%)**. The pair shares one right edge so the reader can see which count the percentage describes. Click the footer to keep the panel open. Opening a dialog dismisses it so the panel cannot cover a search result.
+The [detail panel](design-language.md#hover-content-and-surfaces) groups timing and model calls, token counts, then spend and completion time. **Reply ended** applies to that reply. Other tasks in the chat can continue. Each reported percentage follows its count in parentheses, as in **1,000(80%)**. The pair shares one right edge so the reader can see which count the percentage describes. Click the footer to keep the panel open. Opening a dialog dismisses it so the panel cannot cover a search result.
 
 The cached share uses cached input divided by total input for the turn. The reasoning share uses reasoning output divided by total output for the turn. A single response count cannot fill either gap. Incomplete coverage or a counter reset can leave these details unavailable. The reply estimate uses API-equivalent prices. Live voice uses its own elapsed-time estimate.
 

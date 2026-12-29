@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T09:38:37.680Z
+    at: 2026-12-29T12:53:42.988Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -25,6 +25,8 @@ sources:
     resource: repo://apps/decodex-client/src/composer/options.rs
   - id: openwiki-source-712aec84cbf36be653d4f0ee
     resource: repo://apps/decodex-client/src/composer/suggestions.rs
+  - id: openwiki-source-b1483c83d4b69a58308453be
+    resource: repo://apps/decodex-client/src/composer/usage.rs
   - id: openwiki-source-7569f1e88ffea82b376e4fbf
     resource: repo://apps/decodex-client/src/composer/welcome.rs
   - id: openwiki-source-4282baf18968f8dfc97eaa61
@@ -35,6 +37,8 @@ sources:
     resource: repo://apps/decodex-client/src/islands/performance.rs
   - id: openwiki-source-6cd357ac4689faa2d8166501
     resource: repo://apps/decodex-client/src/islands/status.rs
+  - id: openwiki-source-350ef4e07d325550f8ed30ac
+    resource: repo://apps/decodex-client/src/islands/work.rs
   - id: openwiki-source-6b21da5bb6efaf63c2d410b5
     resource: repo://apps/decodex-client/src/motion.rs
   - id: openwiki-source-142f8245041ba625eba74f6f
@@ -107,7 +111,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-29T09:38:37.680Z" }
+generated: { by: "codex", at: "2026-12-29T12:53:42.988Z" }
 ---
 
 # Interface geometry and motion
@@ -116,11 +120,15 @@ The macOS client uses one NSH window. Keep the title bar, the reading column and
 
 ## Activity islands
 
-Work and optional performance information share one layout and one expansion state. Measure the value, label and live total before allocating space. A single activity centers in the available title-bar space. A pair divides that space equally with 6 points between them. Both compact together when there is too little room. Collapsed height is 28 points.
+Chat activity and optional performance information share one layout and one expansion state. A single activity centers in the available title-bar space. A pair divides that space equally with 6 points between them. Both compact together when there is too little room. Collapsed height is 28 points.
+
+Keep the chat count in a capsule at rest, including **0 live chats**. Measure the plural label and allow three digits for the combined rate so a change from 99 to 100 tok/s does not resize the capsule. Give the count priority in a narrow window. Make room for the rate before it fades in. Fade it out before the capsule closes.
 
 The performance detail uses a line for the last 16 seconds. Each sample compares presented frames with the display refresh rate at that time. A short recording uses only the corresponding part of the time axis.
 
 Only one activity expands at a time. Entering the target starts an 80 ms dwell. Leaving cancels a pending preview. Click to pin or release the details. Press Escape to dismiss them. A change of target starts from the visible frame. The 240 ms transition interpolates width, height and content progress together. Reduce Motion uses the target immediately. Extend the shared geometry and checks for a new activity.
+
+Use tabular digits for chat activity, usage and cost. Roll only the digits that change over 260 ms with NSH. Keep the units, separators and unchanged digits still. Give assistive technology the complete current reading. With Reduce Motion, show the new value immediately. Keep frame rate diagnostics free of digit motion so the measurement does not generate extra frames.
 
 ## Responsive workspace
 
@@ -144,7 +152,9 @@ Use the glass outline as the reference. The center of the first attachment previ
 
 Align the draft, the suggestion and the ends of the divider with the visible plus, about 13 points from the sides. Check visible text against the top and bottom edges. TextKit adds space within each line. The bearings of Chinese characters and Latin letters can differ.
 
-Keep Tab and Refresh suggestion together on the last line of the suggestion. Align the 16-point background with the text top. Center two 24-point targets on the background. The controls must keep the 19-point line height when the suggestion wraps.
+Measure the suggestion and editor in the same NSH grid cell. Anchor the last line to the toolbar as the draft changes height. Keep Tab and Refresh suggestion with the last word. Align the 16-point background with the text top and keep hover inside it. Center two 24-point targets on the background. The controls must keep the 19-point line height when the suggestion wraps.
+
+Keep the context reading at a consistent decimal precision. When the first cost arrives, reveal its measured width and gap over 220 ms. Do not reserve empty space for an unknown cost. The microphone and primary action must stay in place.
 
 Keep files, folders, skills and references above the draft at every width. The header can wrap without moving items into the toolbar when usage changes. Separate the header from the draft with a one-pixel rule. Leave 4 points between items on both axes. Use a 52-point thumbnail for a photo. Open a larger preview on click. Keep Remove separate from the preview. Shorten a file name before hiding either control. Show import progress in the attachment button so it takes no extra row.
 
