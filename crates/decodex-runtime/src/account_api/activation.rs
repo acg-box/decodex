@@ -15,7 +15,6 @@ use decodex_core::{AccountId, AccountQuotaWindow};
 
 const ACTIVATION_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_STREAM_BYTES: usize = 256 * 1_024;
-const ACTIVATION_MODEL: &str = "gpt-5.6-sol";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ActivationOutcome {
@@ -89,7 +88,7 @@ impl AccountApiRuntime {
 			return observation;
 		}
 
-		let Ok((policy, credential)) =
+		let Ok((policy, model, credential)) =
 			account_launch::read_activation_policy(profile, account_id.clone(), credential).await
 		else {
 			// No model request was made. Preserve the existing bounded rejection backoff.
@@ -103,7 +102,10 @@ impl AccountApiRuntime {
 			.bearer_auth(credential.stored.bundle().access_token())
 			.header("ChatGPT-Account-Id", credential.binding.provider.account_id())
 			.header("Accept", "text/event-stream")
-			.json(&activation_request());
+			.json(&activation_request(
+				model.model.as_str(),
+				model.efforts.iter().any(|e| e.as_str() == "low"),
+			));
 		let outcome = send_activation(request).await;
 
 		// Do not retain the credential lock while querying again.
@@ -206,14 +208,18 @@ fn can_activate(inventory: &AccountApiInventory, now: i64) -> bool {
 	})
 }
 
-fn activation_request() -> Value {
-	serde_json::json!({
-		"model": ACTIVATION_MODEL,
+fn activation_request(model: &str, supports_low: bool) -> Value {
+	let mut request = serde_json::json!({
+		"model": model,
 		"instructions": "Reply exactly OK. Do not use tools.",
 		"input": [{"type":"message","role":"user","content":[{"type":"input_text","text":"Reply exactly OK."}]}],
 		"tools": [], "tool_choice": "none", "parallel_tool_calls": false,
-		"reasoning": {"effort":"low"}, "store": false, "stream": true, "include": []
-	})
+		"store": false, "stream": true, "include": []
+	});
+	if supports_low {
+		request["reasoning"] = serde_json::json!({"effort":"low"});
+	}
+	request
 }
 
 async fn send_activation(request: RequestBuilder) -> ActivationOutcome {
@@ -257,6 +263,17 @@ mod tests {
 	use crate::account_api::activation::{
 		self, ActivationOutcome, CompletionStream, MAX_STREAM_BYTES,
 	};
+
+	#[test]
+	fn activation_preserves_the_native_model_and_omits_unsupported_effort() {
+		let low = activation::activation_request("native-default", true);
+		assert_eq!(low["model"], "native-default");
+		assert_eq!(low["reasoning"]["effort"], "low");
+		let automatic = activation::activation_request("other", false);
+		assert_eq!(automatic["model"], "other");
+		assert!(automatic.get("reasoning").is_none());
+		assert!(automatic.get("service_tier").is_none());
+	}
 
 	#[test]
 	fn ordinary_denial_blocks_activation_even_after_the_displayed_reset() {
@@ -357,7 +374,7 @@ mod tests {
 		let request = reqwest::Client::new()
 			.post(format!("http://{address}/responses"))
 			.timeout(Duration::from_secs(2))
-			.json(&activation::activation_request());
+			.json(&activation::activation_request("current-model", true));
 
 		assert_eq!(activation::send_activation(request).await, ActivationOutcome::Rejected);
 	}
@@ -387,7 +404,7 @@ mod tests {
 			let request = super::super::account_http_client()
 				.expect("production client")
 				.post(format!("http://{address}/responses"))
-				.json(&activation::activation_request());
+				.json(&activation::activation_request("current-model", true));
 
 			assert_eq!(activation::send_activation(request).await, ActivationOutcome::Unknown);
 
@@ -458,7 +475,7 @@ mod tests {
 			let request = reqwest::Client::new()
 				.post(format!("http://{address}/responses"))
 				.timeout(Duration::from_secs(5))
-				.json(&activation::activation_request());
+				.json(&activation::activation_request("current-model", true));
 
 			assert_eq!(activation::send_activation(request).await, expected);
 

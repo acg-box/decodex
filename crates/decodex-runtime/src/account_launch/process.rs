@@ -958,6 +958,7 @@ impl AttestedProcessChild {
 	pub(crate) fn read_ordinary_model_page(
 		&mut self,
 		cursor: Option<&str>,
+		provider: Option<&str>,
 	) -> (Result<serde_json::Value, ConversationProcessError>, Vec<ConversationProcessEvent>) {
 		let mut events = Vec::new();
 		let result = (|| {
@@ -967,10 +968,11 @@ impl AttestedProcessChild {
 				return Err(ConversationProcessError::Incompatible);
 			}
 
-			let request = self.process.prepare_conversation_request(
-				"model/list",
-				&serde_json::json!({"limit":100,"includeHidden":false,"cursor":cursor}),
-			)?;
+			let mut params = serde_json::json!({"limit":100,"includeHidden":false,"cursor":cursor});
+			if let Some(provider) = provider {
+				params["modelProvider"] = serde_json::json!(provider);
+			}
+			let request = self.process.prepare_conversation_request("model/list", &params)?;
 
 			self.process
 				.conversation_request_buffered(
@@ -9366,7 +9368,7 @@ pub(crate) mod tests {
 
 		child.timeout = Duration::from_millis(20);
 
-		let (page, events) = child.read_ordinary_model_page(None);
+		let (page, events) = child.read_ordinary_model_page(None, None);
 
 		assert!(matches!(page, Err(super::ConversationProcessError::Ambiguous { .. })));
 
@@ -9384,7 +9386,7 @@ pub(crate) mod tests {
 	fn ordinary_model_read_preserves_notifications_and_escaped_catalog_text() {
 		for mode in ["exact", "exact-catalog-rejected"] {
 			let (_temp, mut child) = ordinary_catalog_child(mode);
-			let (page, events) = child.read_ordinary_model_page(None);
+			let (page, events) = child.read_ordinary_model_page(None, None);
 
 			if mode == "exact" {
 				let page = page.unwrap();

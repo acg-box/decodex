@@ -72,7 +72,15 @@ async fn installed_native_activation_policy_uses_selected_workspace_and_fails_cl
 	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("fixture backend");
 	let address = listener.local_addr().expect("backend address");
 
-	fs::write(codex_home.join("config.toml"), format!("chatgpt_base_url=\"http://{address}\"\ncli_auth_credentials_store=\"file\"\n[analytics]\nenabled=false\n")).expect("fixture configuration");
+	let catalog = codex_home.join("catalog.json");
+	let model = crate::account_launch::agent_process::native_tests::effort::fixture_model(
+		"activation-default",
+		"medium",
+	);
+	fs::write(&catalog, serde_json::json!({"models":[model]}).to_string())
+		.expect("fixture catalog");
+	// Keep Statsig's unrelated POST out of the read-only routing fixture.
+	fs::write(codex_home.join("config.toml"), format!("model_catalog_json={}\nchatgpt_base_url=\"http://{address}\"\ncli_auth_credentials_store=\"file\"\n[features]\napps=false\nremote_plugins=false\nstatsig_gates=false\n[analytics]\nenabled=false\n",serde_json::json!(catalog))).expect("fixture configuration");
 
 	let mode = Arc::new(AtomicUsize::new(0));
 	let reads = Arc::new(AtomicUsize::new(0));
@@ -92,6 +100,12 @@ async fn installed_native_activation_policy_uses_selected_workspace_and_fails_cl
 				.initialize_ordinary_turns(&SyntheticVault(id))
 				.and_then(|()| child.read_activation_policy());
 
+			if result.is_ok() {
+				let selected =
+					crate::account_launch::activation_policy::activation_model(&mut child)
+						.expect("selected workspace has a visible OpenAI model");
+				assert_eq!(selected.model.as_str(), "activation-default");
+			}
 			child.shutdown().expect("confirmed native cleanup");
 
 			if scenario == 1 {

@@ -16,7 +16,7 @@ mod assistant_speed;
 #[path = "agent_process_native_context_tests.rs"] mod context;
 #[path = "agent_process_native_detail_tests.rs"] mod detail;
 #[path = "agent_process_native_discovery_tests.rs"] mod discovery;
-#[path = "agent_process_native_effort_tests.rs"] mod effort;
+#[path = "agent_process_native_effort_tests.rs"] pub(in crate::account_launch) mod effort;
 #[path = "agent_process_native_file_approval_tests.rs"] mod file_approval;
 #[path = "agent_process_native_file_image_tests.rs"] mod file_image;
 #[path = "agent_process_native_flex_tests.rs"] mod flex;

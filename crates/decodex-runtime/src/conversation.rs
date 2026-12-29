@@ -6,6 +6,7 @@
 
 mod execution_overrides;
 mod model_catalog;
+pub(crate) use model_catalog::read_catalog_with_default;
 mod model_settings;
 mod non_submission;
 mod resume_retry;
@@ -353,7 +354,8 @@ impl ConversationRuntime {
 							return Err(ConversationProcessError::Unavailable);
 						}
 
-						let (page, events) = child.read_ordinary_model_page(cursor.as_deref());
+						let (page, events) =
+							child.read_ordinary_model_page(cursor.as_deref(), None);
 
 						child.retain_ordinary_events(events)?;
 
@@ -7167,7 +7169,7 @@ fn run_event_loop(
 						break;
 					}
 
-					let (page, events) = child.read_ordinary_model_page(cursor.as_deref());
+					let (page, events) = child.read_ordinary_model_page(cursor.as_deref(), None);
 					let terminal = forward_worker_events(events, output)?;
 
 					if terminal {
