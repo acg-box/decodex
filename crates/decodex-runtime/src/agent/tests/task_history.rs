@@ -1101,6 +1101,14 @@ async fn check_independent_chat(retry: bool) {
 	assert!(!store.agent_history_scope("personal".into()).await.unwrap().contains_key("pier"));
 	store.complete_agent_turn("personal".into(), "triage".into()).await.unwrap();
 	assert!(coordinator.read_work_history(&owner, &exact).await.is_err());
+	check_result_delivery(&coordinator, retry).await;
+}
+
+async fn check_result_delivery(coordinator: &agent::AgentCoordinator, retry: bool) {
+	use decodex_database::EnqueueAgentEvent;
+	use serde_json::json;
+
+	let store = &coordinator.store;
 	let instructions = store.list_agent_wake_events("pier".into(), 10).await.unwrap();
 	let instruction = instructions.iter().find(|e| e.event_kind == "work_instruction").unwrap();
 	store.begin_agent_dispatch_with_events("pier".into(), vec![instruction.id]).await.unwrap();
@@ -1136,7 +1144,15 @@ async fn check_independent_chat(retry: bool) {
 	}
 	store.acknowledge_agent_dispatch("pier".into(), "accepted".into()).await.unwrap();
 	// The user can change subjects before the target is done.
-	let question = send("personal", "separate", "What time is it?").await.unwrap();
+	let question = store
+		.enqueue_agent_event(EnqueueAgentEvent {
+			work_item_id: "personal".into(),
+			source_event_id: "separate".into(),
+			event_kind: "user_message".into(),
+			payload: json!({"source":"user","text":"What time is it?"}).to_string(),
+		})
+		.await
+		.unwrap();
 	store.begin_agent_dispatch_with_events("personal".into(), vec![question.id]).await.unwrap();
 	store.acknowledge_agent_dispatch("personal".into(), "unrelated".into()).await.unwrap();
 	store.complete_agent_turn_with_event("pier".into(),"accepted".into(), EnqueueAgentEvent{
@@ -1159,7 +1175,7 @@ async fn check_independent_chat(retry: bool) {
 	old.delivered_turn_id = Some("unrelated".into());
 	assert_eq!(agent::next_wake_batch(vec![old.clone(), result.clone()]), receipts);
 	assert_eq!(agent::next_wake_batch(vec![old, result.clone(), question.clone()]), vec![question]);
-	store.complete_agent_turn("personal".into(), "unrelated".into()).await.unwrap();
+	let owner = store.complete_agent_turn("personal".into(), "unrelated".into()).await.unwrap();
 	let prompt = agent::wake_message(&receipts).unwrap();
 	let (params, external) =
 		coordinator.dispatch_input(&owner, &prompt, &receipts, false).await.unwrap();
@@ -1173,6 +1189,7 @@ async fn check_independent_chat(retry: bool) {
 	let wake =
 		store.acknowledge_agent_dispatch("personal".into(), "delivery".into()).await.unwrap();
 	assert!(store.assistant_reply("personal".into(), result.id).await.unwrap().is_none());
+	let exact = json!({"id":"pier","threadId":"pier"});
 	assert!(coordinator.read_work_history(&wake, &exact).await.is_err());
 	assert!(
 		store

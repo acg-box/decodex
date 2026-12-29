@@ -1364,21 +1364,11 @@ impl AgentCoordinator {
 				serde_json::json!({})
 			};
 
-		if only_instructions
-			&& !retry
-			&& let Some(origin) = reply_origin(&external, prompt)
-		{
-			params["additionalContext"]["decodex_reply_origin"] = origin;
-		}
 		if only_instructions {
-			// The retained tool output already carries the exact assignment text.
-			for mut instruction in external.drain(..) {
-				if let Some(payload) = instruction["payload"].as_object_mut() {
-					payload.remove("text");
-				}
-
-				receipts.push(instruction);
+			if !retry && let Some(origin) = reply_origin(&external, prompt) {
+				params["additionalContext"]["decodex_reply_origin"] = origin;
 			}
+			receipts.extend(external.drain(..).map(instruction_receipt));
 		}
 		if !receipts.is_empty() {
 			params["additionalContext"]["decodex_inbox_receipts"] = serde_json::json!({
@@ -1553,9 +1543,7 @@ impl AgentCoordinator {
 		if work.dispatch_state != AgentDispatchState::Running
 			|| work.active_turn_id.as_deref() != Some(expected_turn)
 		{
-			return Err(AgentError::Invalid(
-				"The running turn changed. Your draft is preserved.".into(),
-			));
+			return Err(AgentError::SteerTurnEnded);
 		}
 
 		let thread = work
@@ -1620,6 +1608,9 @@ impl AgentCoordinator {
 			Err(ClientError::Remote(error)) => {
 				self.store.finish_agent_steer(event, false).await?;
 
+				if steer_turn_ended(error.code, &error.message, expected_turn) {
+					return Err(AgentError::SteerTurnEnded);
+				}
 				Err(AgentError::Invalid(format!("Steer was rejected: {}", error.message)))
 			},
 			Err(error) => Err(error.into()),
@@ -2586,6 +2577,8 @@ pub enum AgentError {
 	Invalid(String),
 	/// An explicit continuation was rejected before execution or by the provider.
 	Rejected(String),
+	/// The expected turn is no longer active and the input was not accepted.
+	SteerTurnEnded,
 	/// The requested work already has an active dispatch.
 	Busy,
 	/// A prior dispatch has no conclusive acknowledgment.
@@ -2663,6 +2656,19 @@ pub(super) fn apply_message_options(params: &mut Value, payload: &str) -> Result
 	append_task_references(params["input"].as_array_mut().expect("turn input array"), &references);
 
 	Ok(())
+}
+
+// Codex turn/steer returns these invalid-request replies only for NotSubmitted.
+// A replacement turn can carry an independent result. Never redirect a steer to it.
+fn steer_turn_ended(code: i64, message: &str, expected: &str) -> bool {
+	code == -32_600
+		&& (message == "no active turn to steer"
+			|| message
+				.strip_prefix(&format!("expected active turn id `{expected}` but found `"))
+				.and_then(|s| s.strip_suffix('`'))
+				.is_some_and(|actual| {
+					!actual.is_empty() && actual != expected && !actual.contains('`')
+				}))
 }
 
 pub(crate) fn thread_mutation_error(error: ClientError, thread: &str) -> AgentError {
@@ -2818,6 +2824,14 @@ fn reply_origin(external: &[Value], prompt: &str) -> Option<Value> {
 fn wake_evidence(event: &AgentInboxEvent) -> Value {
 	serde_json::json!({"id":event.id, "work_item_id":event.work_item_id, "event_kind":event.event_kind,
 		"payload":serde_json::from_str::<Value>(&event.payload).unwrap_or_else(|_|Value::String(event.payload.clone()))})
+}
+
+// The retained tool output already carries the exact assignment text.
+fn instruction_receipt(mut instruction: Value) -> Value {
+	if let Some(payload) = instruction["payload"].as_object_mut() {
+		payload.remove("text");
+	}
+	instruction
 }
 
 fn next_wake_batch(mut events: Vec<AgentInboxEvent>) -> Vec<AgentInboxEvent> {

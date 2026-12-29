@@ -230,7 +230,7 @@ impl Client {
 		});
 		let text = message.text.clone();
 		let owner = message.work.as_deref().and_then(|id| EntityId::new(id).ok());
-		let action = match message.into_action() {
+		let mut action = match message.into_action() {
 			Ok(action) => action,
 			Err(error) => return self.chat_error(error),
 		};
@@ -238,6 +238,12 @@ impl Client {
 			Ok(id) => id,
 			Err(_) => return self.chat_error("Check the conversation before sending.".into()),
 		};
+		if let Action::Steer { work_id, next_turn_thread, .. } = &mut action
+			&& self.snapshot.with_untracked(|s| {
+				s.as_ref().is_some_and(|s| s.assistant.is_conversation(work_id.as_str()))
+			}) {
+			*next_turn_thread = thread_id.clone();
+		}
 		self.stage_input(
 			Input { action, owner, thread_id, text, state: State::Sending, error: None },
 			None,
@@ -549,6 +555,24 @@ mod tests {
 			client.new_chat(None);
 			assert_eq!(client.draft.get(), "Next draft.");
 		});
+	}
+
+	#[test]
+	fn assistant_handoff_keeps_the_original_thread_after_the_observed_turn_ends() {
+		let mut state = snapshot(&["tides", "other"]);
+		let mut message = original(true);
+		let Action::Steer { next_turn_thread, .. } = &mut message.action else { unreachable!() };
+		*next_turn_thread = message.thread_id.clone();
+		let matches = |s: &decodex_protocol::AgentSnapshotDto| {
+			service::target_matches(&message.action, message.thread_id.as_ref(), s)
+		};
+		assert!(!matches(&state));
+		state.assistant.agent_id = Some("tides".into());
+		assert!(matches(&state));
+		state.work_items[0].active_turn_id = Some("incoming-result".into());
+		assert!(matches(&state));
+		state.work_items[0].codex_thread_id = Some("renewed".into());
+		assert!(!matches(&state));
 	}
 
 	#[test]

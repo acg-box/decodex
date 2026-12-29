@@ -9,7 +9,7 @@ use super::{Event, actor};
 
 pub(super) enum Receipt {
 	Message(EntityId),
-	Steer(AgentSteerIdentity),
+	Steer { identity: AgentSteerIdentity, may_queue: bool },
 	Archive { work: EntityId, expected: AgentArchiveResult },
 	SideChat { source: EntityId, thread: WireText, target: EntityId },
 	None,
@@ -38,25 +38,26 @@ impl Receipt {
 				work: work_id.clone(),
 				expected: AgentArchiveResult::Active { thread_id: thread_id.as_str().to_owned() },
 			},
-			AgentActionDto::Steer { work_id, turn_id, .. } => {
+			AgentActionDto::Steer { work_id, turn_id, next_turn_thread, .. } => {
 				let Some(thread_id) = snapshot
 					.work_items
 					.iter()
-					.find(|item| {
-						item.id == work_id.as_str()
-							&& item.active_turn_id.as_deref() == Some(turn_id.as_str())
-					})
+					.find(|item| item.id == work_id.as_str())
 					.and_then(|item| item.codex_thread_id.as_deref())
 					.and_then(|thread| WireText::new(thread).ok())
+					.filter(|thread| super::target_matches(action, Some(thread), snapshot))
 				else {
 					return Self::None;
 				};
-				Self::Steer(AgentSteerIdentity {
-					work_id: work_id.clone(),
-					thread_id,
-					turn_id: turn_id.clone(),
-					submission_id: key.clone(),
-				})
+				Self::Steer {
+					may_queue: next_turn_thread.as_ref() == Some(&thread_id),
+					identity: AgentSteerIdentity {
+						work_id: work_id.clone(),
+						thread_id,
+						turn_id: turn_id.clone(),
+						submission_id: key.clone(),
+					},
+				}
 			},
 			_ => Self::None,
 		}
@@ -67,14 +68,17 @@ impl Receipt {
 		match &message.action {
 			AgentActionDto::SendConfigured { root_id, .. }
 			| AgentActionDto::NewConversation { work_id: root_id, .. } => Self::Message(root_id.clone()),
-			AgentActionDto::Steer { work_id, turn_id, .. } => {
+			AgentActionDto::Steer { work_id, turn_id, next_turn_thread, .. } => {
 				let Some(thread_id) = message.thread_id.clone() else { return Self::None };
-				Self::Steer(AgentSteerIdentity {
-					work_id: work_id.clone(),
-					thread_id,
-					turn_id: turn_id.clone(),
-					submission_id: key.clone(),
-				})
+				Self::Steer {
+					may_queue: next_turn_thread.as_ref() == Some(&thread_id),
+					identity: AgentSteerIdentity {
+						work_id: work_id.clone(),
+						thread_id,
+						turn_id: turn_id.clone(),
+						submission_id: key.clone(),
+					},
+				}
 			},
 			_ => Self::None,
 		}
@@ -88,9 +92,17 @@ impl Receipt {
 		match self {
 			Self::Message(work) =>
 				client.message_received(work.clone(), key).await.ok()?.then_some(work),
-			Self::Steer(identity) => match client.steer_receipt(identity).await.ok()? {
-				AgentSteerReceiptResult::Confirmed { identity } => Some(identity.work_id),
-				_ => None,
+			Self::Steer { identity, may_queue } => {
+				if may_queue
+					&& client.message_received(identity.work_id.clone(), key).await.ok()
+						== Some(true)
+				{
+					return Some(identity.work_id);
+				}
+				match client.steer_receipt(identity).await.ok()? {
+					AgentSteerReceiptResult::Confirmed { identity } => Some(identity.work_id),
+					_ => None,
+				}
 			},
 			Self::SideChat { source, thread, target } => {
 				let AttachedBranchesResult::Available { branches, .. } =
