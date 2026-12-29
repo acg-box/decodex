@@ -130,7 +130,17 @@ impl SqliteStore {
 				tx.execute("INSERT OR IGNORE INTO agent_async_answers VALUES(?1,?2,?3,?4)",rusqlite::params![work,thread,answer,now]).map_err(error::sqlite_error)?;
 			}
 
-			tx.execute("UPDATE agent_inbox_events SET disposition='resolved',disposition_note='Unsent question answer retired because the question is no longer pending in native history.',disposed_at_micros=max(created_at_micros,?3) WHERE work_item_id=?1 AND event_kind='async_question_answer' AND disposition IS NULL AND delivered_turn_id IS NULL AND NOT EXISTS(SELECT 1 FROM agent_async_questions q WHERE q.work_id=?1 AND q.thread_id=?2 AND q.question_id=json_extract(agent_inbox_events.payload,'$.asyncQuestionId') AND NOT EXISTS(SELECT 1 FROM agent_async_answers a WHERE a.work_id=q.work_id AND a.thread_id=q.thread_id AND a.question_id IN(q.question_id,q.item_id)))",rusqlite::params![work,thread,now]).map_err(error::sqlite_error)?;
+            // An unsent envelope is indivisible. Never replay stale answers with current ones.
+            tx.execute("UPDATE agent_inbox_events SET disposition='resolved',
+                disposition_note='Unsent question answer retired because the question is no longer pending in native history.',
+                disposed_at_micros=max(created_at_micros,?3)
+                WHERE work_item_id=?1 AND event_kind='async_question_answer' AND disposition IS NULL AND delivered_turn_id IS NULL
+                AND EXISTS(SELECT 1 FROM json_each(agent_inbox_events.payload,'$.asyncQuestionId') page
+                    WHERE NOT EXISTS(SELECT 1 FROM agent_async_questions q
+                        WHERE q.work_id=?1 AND q.thread_id=?2 AND q.question_id=page.value
+                        AND NOT EXISTS(SELECT 1 FROM agent_async_answers a WHERE a.work_id=q.work_id
+                            AND a.thread_id=q.thread_id AND a.question_id IN(q.question_id,q.item_id))))",
+                rusqlite::params![work,thread,now]).map_err(error::sqlite_error)?;
 			tx.execute("DELETE FROM agent_async_recovery WHERE work_id=?1 AND thread_id=?2",rusqlite::params![work,thread]).map_err(error::sqlite_error)?;
 			tx.commit().map_err(error::sqlite_error)?;
 

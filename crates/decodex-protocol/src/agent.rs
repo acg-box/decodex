@@ -183,6 +183,9 @@ pub enum AgentActivityAction {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AgentHistoryEntryDto {
+	/// Complete question and answer pairs for this user message.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub answers: Vec<crate::AgentAnswerPair>,
 	/// Exact native identity of a retained display fallback, when present.
 	pub native_source: Option<AgentHistorySourceDto>,
 	/// Native turn identity that binds the entry to its saved source.
@@ -1065,23 +1068,14 @@ pub enum AgentActionDto {
 		review_digest: WireText,
 	},
 
-	/// Answer one source-bound asynchronous question with an explicit user message.
-	AnswerQuestion {
-		/// Work that owns the original question.
+	/// Respond once to a native asynchronous question group.
+	AnswerQuestions {
+		/// Work that owns the displayed questions.
 		work_id: EntityId,
-		/// Stable native question identity.
-		question_id: WireText,
-		/// Explicit free text or user-selected option.
-		answer: HistoryText,
-	},
-	/// Dismiss a local question without submitting an answer or starting a turn.
-	SkipQuestion {
-		/// Work that owns the displayed question.
-		work_id: EntityId,
-		/// Exact native thread displayed with the question.
+		/// Exact native thread displayed with the questions.
 		thread_id: WireText,
-		/// Stable native question identity.
-		question_id: WireText,
+		/// Ordered explicit answers and local skips from a single request.
+		answers: Vec<crate::AgentQuestionAnswer>,
 	},
 	/// Cancel one exact pending model-capacity retry.
 	CancelCapacityRetry {

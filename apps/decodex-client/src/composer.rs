@@ -938,6 +938,18 @@ fn draft_area(client: Client, answer: Option<Reply>) -> View {
 	)
 }
 
+// Recreate the native editor only when the page changes. A new page gets its
+// own selection and undo history, while the other pages keep their drafts.
+fn question_pages(client: Client, question: crate::requests::Question) -> View {
+	let page = signal(0usize);
+	view().child(dynamic(move || {
+		let index = page.get();
+		nsh_core::prelude::untracked(|| {
+			question_panel(client, Answer::new(client, question.clone(), page, index))
+		})
+	}))
+}
+
 // A question answers the current turn. Its controls should not change the
 // model, permissions or draft of the next message.
 fn question_panel(client: Client, answer: Answer) -> View {
@@ -1242,10 +1254,7 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 									}
 									nsh_core::prelude::untracked(|| {
 										if let Some(question) = target {
-											return question_panel(
-												client,
-												Answer::new(client, question),
-											);
+											return question_pages(client, question);
 										}
 										view()
 											.child(crate::work::reply::prompt(client))
@@ -1433,8 +1442,8 @@ fn mode(client: Client) -> Primary {
 fn primary(client: Client, diameter: Signal<f32>, answer: Option<Answer>) -> impl IntoElement {
 	let current = computed(move || if answer.is_some() { Primary::Send } else { mode(client) });
 	let label = move || {
-		if answer.is_some() {
-			"Send answer (Enter)"
+		if let Some(answer) = answer {
+			answer.label()
 		} else if current.get() == Primary::Send && running_turn(client).is_some() {
 			if client.composer.steer.get() {
 				"Add to the current response (Enter)"
@@ -1472,16 +1481,14 @@ fn primary(client: Client, diameter: Signal<f32>, answer: Option<Answer>) -> imp
 		.rounded_full()
 		.bg(|| rgb(palette().primary_fill))
 		.when_some(answer, |button, answer| {
-			button.opacity(move || {
-				if answer.text.with(|value| value.trim().is_empty()) { 0.45_f32 } else { 1. }
-			})
+			button.opacity(move || if answer.ready() { 1. } else { 0.45_f32 })
 		})
 		.hover(|s| s.opacity(1.).bg(|| rgb(palette().primary_hover())))
 		.focus_visible(|s| s.bg(|| rgb(palette().primary_hover())))
 		.active(|s| s.opacity(0.90).bg(|| rgb(palette().primary_fill)))
 		.disabled(move || {
 			current.get() == Primary::Starting
-				|| answer.is_some_and(|a| client.busy.get() || a.text.with(|t| t.trim().is_empty()))
+				|| answer.is_some_and(|a| client.busy.get() || !a.ready())
 		})
 		.on_press(move || match current.get() {
 			Primary::Live => voice::start(client),
@@ -1498,11 +1505,15 @@ fn primary(client: Client, diameter: Signal<f32>, answer: Option<Answer>) -> imp
 		.child(layer(Primary::Live).child(waveform))
 		.child(
 			layer(Primary::Send).child(
-				canvas(|| {
+				canvas(move || {
 					Painter::new()
 						.stroke_color(rgb(palette().on_primary))
 						.line_width(1.5f32)
-						.stroke_svg("M8 13V3 M3 8L8 3L13 8")
+						.stroke_svg(if answer.is_some_and(|a| a.advances()) {
+							"M3 8H13 M8 3L13 8L8 13"
+						} else {
+							"M8 13V3 M3 8L8 3L13 8"
+						})
 				})
 				.size(px(16.)),
 			),

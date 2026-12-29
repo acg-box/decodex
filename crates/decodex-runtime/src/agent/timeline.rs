@@ -73,7 +73,19 @@ pub(crate) fn ordinary(row: &Value) -> Option<AgentTimelineContent> {
 		"userMessage" => attachments::user_text(item, &mut attachments, &mut omitted)?,
 		_ => String::new(),
 	};
-	let (text, truncated) = visible_text(&source);
+	let (text, truncated, answers) = if kind == "userMessage" {
+		let display = decodex_protocol::render_agent_async_question_history(&source);
+		let (text, truncated) = visible_text(&display);
+		let answers = if truncated || omitted {
+			Vec::new()
+		} else {
+			decodex_protocol::agent_answer_pairs(&source, &text)
+		};
+		(text, truncated, answers)
+	} else {
+		let (text, truncated) = visible_text(&source);
+		(text, truncated, Vec::new())
+	};
 	let turn_id = id(&row["turnId"])?;
 	let completed = !matches!(item["status"].as_str(), Some("inProgress" | "in_progress"));
 	let activity = (kind != "reasoning")
@@ -81,6 +93,7 @@ pub(crate) fn ordinary(row: &Value) -> Option<AgentTimelineContent> {
 		.flatten();
 
 	Some(AgentTimelineContent::Item {
+		answers,
 		collaboration: collaboration(item),
 		phase: item["phase"].as_str().map(str::to_owned),
 
@@ -1129,6 +1142,7 @@ mod tests {
 		for (kind, source, display) in [
 			("userMessage", envelope.to_owned(), expected.to_owned()),
 			("userMessage", format!("Example: {envelope}"), format!("Example: {envelope}")),
+			("userMessage", expected.to_owned(), expected.to_owned()),
 			("agentMessage", envelope.to_owned(), envelope.to_owned()),
 		] {
 			let row = serde_json::json!({"type":"item","position":1,"turnId":"turn","item":{
@@ -1137,8 +1151,9 @@ mod tests {
 			let content = timeline::ordinary(&row).unwrap();
 
 			assert!(
-				matches!(content, AgentTimelineContent::Item { text, truncated:false, ref turn_id, ref item_id, .. }
-				if text == display && turn_id == "turn" && item_id == "message")
+				matches!(content, AgentTimelineContent::Item { text,answers, truncated:false, ref turn_id, ref item_id, .. }
+                if text == display && turn_id == "turn" && item_id == "message"
+                && answers.len()==usize::from(kind=="userMessage" && source==envelope))
 			);
 		}
 	}

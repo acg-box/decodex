@@ -23,6 +23,24 @@ pub struct AgentAsyncQuestionDto {
 	pub options: Vec<String>,
 }
 
+/// A user decision on one page of a native request. None is an explicit local skip.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentQuestionAnswer {
+	/// Native source and question index.
+	pub question_id: crate::WireText,
+	/// Final answer, without any draft alternatives.
+	pub answer: Option<HistoryText>,
+}
+
+impl AgentAsyncQuestionDto {
+	/// Group only questions from the same native request, even when titles match.
+	pub fn request_id(&self) -> Option<String> {
+		let (tool, item, _): (String, String, usize) = serde_json::from_str(&self.id).ok()?;
+		(tool == "request_user_input_async" && !item.is_empty()).then_some(item)
+	}
+}
+
 /// A committed native reply, used for readable history and exact dismissal.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -104,34 +122,46 @@ pub fn agent_async_question_reply(
 	question: &AgentAsyncQuestionDto,
 	answer: &str,
 ) -> Result<HistoryText, String> {
-	let answer = answer.trim();
+	agent_async_question_replies(&[(question, answer)])
+}
 
-	if answer.is_empty() {
-		return Err("Enter an answer before sending.".into());
+/// Match Codex's ordered desktop reply envelope. Only the user's answers can
+/// select a skill or plugin. Skipped pages never enter this message.
+pub fn agent_async_question_replies(
+	answers: &[(&AgentAsyncQuestionDto, &str)],
+) -> Result<HistoryText, String> {
+	if answers.is_empty() || answers.len() > 32 {
+		return Err("Select up to 32 answers.".into());
 	}
-
-	let end = question.title.floor_char_boundary(512);
-	let title = question.title[..end].replace(['\r', '\n'], " ");
-	// Codex scans raw text for mentions. Match native AnsweredQuestion framing
-	// so only the user's answer can select a skill or plugin.
-	let text = if question.id.len() > 512 {
-		let quote = if title.contains(['$', '@']) { "> Re: " } else { "> " };
-
-		format!("{quote}{title}\n\n{answer}")
-	} else {
-		let literal = |value: &str| {
-			serde_json::json!(value).to_string().replace('$', r"\u0024").replace('@', r"\u0040")
-		};
-		let id = literal(&question.id);
-		let title = literal(&title);
-		let answer = serde_json::json!(answer);
-		let replies =
-			format!(r#"[{{"answer":{answer},"question":{title},"questionItemId":{id}}}]"#);
-
-		format!("{OPEN}\n{replies}\n{CLOSE}")
+	let tagged = answers.iter().any(|(q, _)| q.id.len() <= 512);
+	let literal = |value: &str| {
+		serde_json::json!(value).to_string().replace('$', r"\u0024").replace('@', r"\u0040")
 	};
-
-	HistoryText::new(text).map_err(|_| "Answer too long; shorten it before sending.".into())
+	let mut entries = Vec::with_capacity(answers.len());
+	for (question, answer) in answers {
+		let answer = answer.trim();
+		if answer.is_empty() {
+			return Err("Enter an answer before sending.".into());
+		}
+		let title = question.title[..question.title.floor_char_boundary(512)].replace('\r', " ");
+		if tagged {
+			let id = literal(if question.id.len() <= 512 { &question.id } else { "" });
+			let title = literal(&title);
+			let answer = serde_json::json!(answer);
+			entries
+				.push(format!(r#"{{"answer":{answer},"question":{title},"questionItemId":{id}}}"#));
+		} else {
+			let title = title.replace('\n', " ");
+			let quote = if title.contains(['$', '@']) { "> Re: " } else { "> " };
+			entries.push(format!("{quote}{title}\n\n{answer}"));
+		}
+	}
+	let text = if tagged {
+		format!("{OPEN}\n[{}]\n{CLOSE}", entries.join(","))
+	} else {
+		entries.join("\n\n")
+	};
+	HistoryText::new(text).map_err(|_| "Shorten your answers before sending.".into())
 }
 
 /// Interpret only a complete native reply envelope. Plain text and embedded
@@ -148,31 +178,60 @@ pub fn parse_agent_async_question_replies(text: &str) -> Option<Vec<AgentAsyncQu
 		text
 	};
 	let json = text.strip_prefix(OPEN)?.strip_suffix(CLOSE)?;
-	let replies: Vec<AgentAsyncQuestionReply> = serde_json::from_str(json).ok()?;
+	let replies: Vec<AgentAsyncQuestionReply> = if json.trim_start().starts_with('{') {
+		vec![serde_json::from_str(json).ok()?]
+	} else {
+		serde_json::from_str(json).ok()?
+	};
 
 	(!replies.is_empty()).then_some(replies)
+}
+
+/// Public display values from one submitted question. Omit native routing IDs.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub struct AgentAnswerPair {
+	/// Public prompt, as shown to the user.
+	pub question: String,
+	/// Literal user text or selected option.
+	pub answer: String,
+}
+
+/// Keep the text projection for search and export. Never reintroduce content
+/// that the history reader shortened, redacted or replaced.
+pub fn agent_answer_pairs(raw: &str, visible: &str) -> Vec<AgentAnswerPair> {
+	let Some(replies) = parse_agent_async_question_replies(raw) else {
+		return vec![];
+	};
+	if replies.len() > 32 || quoted_replies(&replies) != visible {
+		return vec![];
+	}
+	replies
+		.into_iter()
+		.map(|r| AgentAnswerPair { question: r.question, answer: r.answer })
+		.collect()
 }
 
 /// Render complete committed reply envelopes as readable quoted questions and answers.
 /// Ordinary text, incomplete envelopes and embedded examples remain literal.
 pub fn render_agent_async_question_history(text: &str) -> String {
-	match parse_agent_async_question_replies(text) {
-		Some(replies) => replies
-			.into_iter()
-			.map(|reply| {
-				let question = reply
-					.question
-					.lines()
-					.map(|line| format!("> {line}"))
-					.collect::<Vec<_>>()
-					.join("\n");
+	parse_agent_async_question_replies(text)
+		.map_or_else(|| text.to_owned(), |items| quoted_replies(&items))
+}
 
-				format!("{question}\n\n{}", reply.answer)
-			})
-			.collect::<Vec<_>>()
-			.join("\n\n"),
-		None => text.to_owned(),
-	}
+fn quoted_replies(replies: &[AgentAsyncQuestionReply]) -> String {
+	replies
+		.iter()
+		.map(|reply| {
+			let question = reply
+				.question
+				.lines()
+				.map(|line| format!("> {line}"))
+				.collect::<Vec<_>>()
+				.join("\n");
+			format!("{question}\n\n{}", reply.answer)
+		})
+		.collect::<Vec<_>>()
+		.join("\n\n")
 }
 
 fn is_false(value: &bool) -> bool {
@@ -209,6 +268,53 @@ mod tests {
 			serde_json::from_value(serde_json::to_value(&observed).unwrap()).unwrap();
 
 		assert!(decoded.arrived_live);
+	}
+
+	#[test]
+	fn desktop_batch_preserves_order_multiline_questions_and_escapes_only_model_mentions() {
+		let mut a = question(0);
+		let b = question(1);
+		a.title = "A $skill?\n@team".into();
+		let text = agent_questions::agent_async_question_replies(&[
+			(&a, "  East  "),
+			(&b, "$typed\n@chosen"),
+		])
+		.unwrap();
+		let raw = text.as_str();
+		assert!(!raw.contains("$skill") && !raw.contains("@team"));
+		assert!(raw.contains("$typed") && raw.contains("@chosen"));
+		assert_eq!(raw.matches("<send_user_message_question_reply>").count(), 1);
+		assert_eq!(
+			agent_questions::render_agent_async_question_history(raw),
+			"> A $skill?\n> @team\n\nEast\n\n> Same title\n\n$typed\n@chosen"
+		);
+		assert!(agent_questions::agent_async_question_replies(&[(&a, "A"), (&b, "  ")]).is_err());
+		let long = "x".repeat(MAX_HISTORY_INLINE_BYTES / 2);
+		assert!(
+			agent_questions::agent_async_question_replies(&[(&a, &long), (&b, &long)]).is_err()
+		);
+		let single = r#"<send_user_message_question_reply>{"questionItemId":"id","question":"Day?","answer":"Tue"}</send_user_message_question_reply>"#;
+		assert_eq!(agent_questions::render_agent_async_question_history(single), "> Day?\n\nTue");
+	}
+
+	#[test]
+	fn history_only_styles_intact_public_question_pairs() {
+		let a = question(0);
+		let b = question(1);
+		let raw = agent_questions::agent_async_question_replies(&[
+			(&a, "> first\nline two"),
+			(&b, "[literal](url)"),
+		])
+		.unwrap();
+		let raw = raw.as_str();
+		let visible = agent_questions::render_agent_async_question_history(raw);
+		let pairs = agent_questions::agent_answer_pairs(raw, &visible);
+		assert_eq!(pairs.len(), 2);
+		assert_eq!(pairs[0].answer, "> first\nline two");
+		assert_eq!(pairs[1].answer, "[literal](url)");
+		assert!(agent_questions::agent_answer_pairs(&visible, &visible).is_empty());
+		assert!(agent_questions::agent_answer_pairs(raw, "Sensitive details omitted").is_empty());
+		assert!(agent_questions::agent_answer_pairs(raw, &visible[..10]).is_empty());
 	}
 
 	#[test]

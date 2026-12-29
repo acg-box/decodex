@@ -2859,8 +2859,7 @@ impl AgentClient {
 			| AgentActionDto::SendConfigured { .. }
 			| AgentActionDto::SendPromptInput { .. }
 			| AgentActionDto::Steer { .. }
-			| AgentActionDto::AnswerQuestion { .. }
-			| AgentActionDto::SkipQuestion { .. }
+			| AgentActionDto::AnswerQuestions { .. }
 			| AgentActionDto::Respond { .. }
 			| AgentActionDto::RespondWithRequestedDecision { .. }
 			| AgentActionDto::DeleteConversation { .. }
@@ -4369,8 +4368,7 @@ fn agent_action_work_id(action: &AgentActionDto) -> &EntityId {
 		| AgentActionDto::RespondWithRequestedDecision { work_id, .. }
 		| AgentActionDto::AutomationResult { work_id, .. }
 		| AgentActionDto::Steer { work_id, .. }
-		| AgentActionDto::AnswerQuestion { work_id, .. }
-		| AgentActionDto::SkipQuestion { work_id, .. }
+		| AgentActionDto::AnswerQuestions { work_id, .. }
 		| AgentActionDto::ContinueMisalignment { work_id, .. }
 		| AgentActionDto::ApproveGuardianDenial { work_id, .. }
 		| AgentActionDto::RestoreArchivedThread { work_id, .. }
@@ -7326,6 +7324,7 @@ max_entry_bytes = 0
 				);
 
 				let entry = AgentHistoryEntryDto {
+					answers: vec![],
 					native_source: None,
 					turn_id: None,
 					weather: Vec::new(),

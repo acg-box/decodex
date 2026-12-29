@@ -78,10 +78,18 @@ impl SqliteStore {
 	pub async fn agent_async_answer_pending(
 		&self,
 		work: String,
-		question: String,
+		questions: Vec<String>,
 	) -> Result<bool, StoreError> {
 		self.run(move |connection| {
-            connection.query_row("SELECT EXISTS(SELECT 1 FROM agent_inbox_events WHERE work_item_id=?1 AND disposition IS NULL AND json_extract(payload,'$.asyncQuestionId')=?2 AND (event_kind='steer_pending' OR (event_kind='async_question_answer' AND delivered_turn_id IS NOT NULL)))",rusqlite::params![work,question],|row|row.get(0)).map_err(|error|error::sqlite_error(error).into())
+            // json_each handles both a single stored receipt and a batch.
+            connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM agent_inbox_events e
+                    WHERE e.work_item_id=?1 AND e.disposition IS NULL
+                    AND (e.event_kind='steer_pending' OR (e.event_kind='async_question_answer' AND e.delivered_turn_id IS NOT NULL))
+                    AND EXISTS(SELECT 1 FROM json_each(e.payload,'$.asyncQuestionId') a
+                        WHERE a.value IN (SELECT value FROM json_each(?2))))",
+                rusqlite::params![work,serde_json::json!(questions).to_string()],|row|row.get(0)
+            ).map_err(|error|error::sqlite_error(error).into())
         }).await
 	}
 
@@ -223,9 +231,19 @@ impl SqliteStore {
 		thread: String,
 		ids: Vec<String>,
 	) -> Result<(), StoreError> {
+		self.settle_agent_async_questions(thread, ids, Vec::new()).await
+	}
+
+	/// Store local skips separately from native receipts, only after acceptance.
+	pub async fn settle_agent_async_questions(
+		&self,
+		thread: String,
+		ids: Vec<String>,
+		skipped: Vec<String>,
+	) -> Result<(), StoreError> {
 		if thread.len() > 512
-			|| ids.len() > 32
-			|| ids.iter().any(|id| id.is_empty() || id.len() > 4_096)
+			|| ids.len() + skipped.len() > 32
+			|| ids.iter().chain(&skipped).any(|id| id.is_empty() || id.len() > 4_096)
 		{
 			return Err(StoreError::InvalidInput("invalid async reply identities"));
 		}
@@ -247,6 +265,13 @@ impl SqliteStore {
 			};
 			let now = crate::unix_micros()?;
 
+			for id in skipped {
+				tx.execute(
+					"INSERT OR IGNORE INTO agent_async_skips VALUES(?1,?2,?3,?4)",
+					rusqlite::params![work, thread, id, now],
+				)
+				.map_err(error::sqlite_error)?;
+			}
 			for id in ids {
 				tx.execute(
 					"INSERT OR IGNORE INTO agent_async_answers VALUES(?1,?2,?3,?4)",
@@ -262,29 +287,37 @@ impl SqliteStore {
 		.await
 	}
 
-	/// Dismiss an exact current question without recording a native answer or queuing work.
-	pub async fn skip_agent_async_question(
+	/// Dismiss the displayed pages together without submitting a native answer.
+	pub async fn skip_agent_async_questions(
 		&self,
 		work: String,
 		thread: String,
-		question: String,
+		questions: Vec<String>,
 	) -> Result<bool, StoreError> {
+		if questions.is_empty() || questions.len() > 32 {
+			return Ok(false);
+		}
 		self.run(move |connection| {
-			let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(error::sqlite_error)?;
-			let eligible: bool = tx.query_row(
-				"SELECT EXISTS(SELECT 1 FROM agent_async_questions q JOIN agent_work_items w ON w.id=q.work_id AND w.codex_thread_id=q.thread_id WHERE q.work_id=?1 AND q.thread_id=?2 AND q.question_id=?3 AND w.status<>'resolved'
-				AND NOT EXISTS(SELECT 1 FROM agent_async_recovery r WHERE r.work_id=q.work_id AND r.thread_id=q.thread_id)
-				AND NOT EXISTS(SELECT 1 FROM agent_async_answers a WHERE a.work_id=q.work_id AND a.thread_id=q.thread_id AND a.question_id=q.question_id)
-				AND NOT EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=q.work_id AND e.disposition IS NULL AND json_extract(e.payload,'$.asyncQuestionId')=q.question_id AND (e.event_kind IN('steer_pending','async_question_answer'))))",
-				rusqlite::params![work,thread,question], |row| row.get(0)).map_err(error::sqlite_error)?;
-
-			if !eligible { return Ok(false); }
-
-			tx.execute("INSERT OR IGNORE INTO agent_async_skips VALUES(?1,?2,?3,?4)", rusqlite::params![work,thread,question,crate::unix_micros()?]).map_err(error::sqlite_error)?;
-			tx.commit().map_err(error::sqlite_error)?;
-
-			Ok(true)
-		}).await
+            let tx=connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(error::sqlite_error)?;
+            let sql=format!("SELECT count(*)=json_array_length(?3) AND count(DISTINCT q.item_id)=1
+                {CURRENT} AND q.work_id=?1 AND q.thread_id=?2 AND w.status<>'resolved' AND NOT {EXPIRED}
+                AND q.question_id IN (SELECT value FROM json_each(?3))
+                AND NOT EXISTS(SELECT 1 FROM agent_async_answers a WHERE a.work_id=q.work_id
+                    AND a.thread_id=q.thread_id AND a.question_id IN(q.question_id,q.item_id))
+                AND NOT EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=q.work_id AND e.disposition IS NULL
+                    AND e.event_kind IN('steer_pending','async_question_answer')
+                    AND q.question_id IN (SELECT value FROM json_each(e.payload,'$.asyncQuestionId')))");
+            let eligible:bool=tx.query_row(&sql,rusqlite::params![work,thread,serde_json::json!(questions).to_string()],|row|row.get(0))
+                .map_err(error::sqlite_error)?;
+            if !eligible {return Ok(false);}
+            let now=crate::unix_micros()?;
+            for question in questions {
+                tx.execute("INSERT OR IGNORE INTO agent_async_skips VALUES(?1,?2,?3,?4)",
+                    rusqlite::params![work,thread,question,now]).map_err(error::sqlite_error)?;
+            }
+            tx.commit().map_err(error::sqlite_error)?;
+            Ok(true)
+        }).await
 	}
 
 	/// Read unresolved questions in the current native thread.

@@ -244,7 +244,6 @@ fn utility(
 	glyph: &'static str,
 	activate: impl Fn() + 'static,
 ) -> View {
-	let search = glyph == "activity-search";
 	let shortcut = match title {
 		"New chat" => Some("mod+n"),
 		"Search and commands" => Some("mod+k"),
@@ -252,8 +251,7 @@ fn utility(
 	}
 	.map(settings::shortcut_label)
 	.filter(|key| !key.is_empty());
-	let description =
-		shortcut.as_ref().map_or_else(|| title.to_owned(), |key| format!("{title} ({key})"));
+	let description = shortcut.map_or_else(|| title.to_owned(), |key| format!("{title} ({key})"));
 	sidebar
 		.entry(selected, description.clone(), activate)
 		.opacity(0.96)
@@ -273,12 +271,11 @@ fn utility(
 		.child(slot().child(icon(glyph, 16., muted)))
 		.tooltip(tip(description))
 		.child(
-			label(title, if search { muted() } else { ink() })
-				.font_weight(if search { FontWeight::NORMAL } else { FontWeight::MEDIUM })
+			label(title, ink())
+				.font_weight(FontWeight::MEDIUM)
 				.flex_1()
 				.clip_path(move || sidebar.text_clip(0.)),
 		)
-		.when_some(shortcut, |v, key| v.child(caption(key).pr(px(4.))))
 }
 
 fn caption(value: impl Into<String>) -> Text {
@@ -514,6 +511,12 @@ impl Sidebar {
 	fn assistant(self) -> View {
 		let client = self.client;
 		let snapshot = client.snapshot.get();
+		let personal = matches!(client.section.get(), Section::Chat)
+			&& client.selected.with(|id| {
+				id.as_deref().is_some_and(|id| {
+					snapshot.as_ref().is_some_and(|s| s.assistant.is_conversation(id))
+				})
+			});
 		let id = snapshot.as_ref().and_then(|s| s.active_assistant_chat());
 		let blank = id.filter(|id| {
 			snapshot.as_ref().is_some_and(|s| {
@@ -525,12 +528,12 @@ impl Sidebar {
 		let mut v = self
 			.entry(blank.is_some_and(|id| self.selected(id)), title, move || client.assistant())
 			.test_id("navigation-section-assistant")
-			.child(slot().child(icon("navigation-assistant", 16., || {
-				settings::palette().navigation_icon(0)
+			.child(slot().child(icon("navigation-assistant", 16., move || {
+				if personal { settings::accent() } else { settings::palette().navigation_icon(0) }
 			})))
 			.tooltip(tip("Return to your personal Assistant"))
 			.child(
-				label("Assistant", ink())
+				label("Assistant", if personal { settings::accent() } else { ink() })
 					.font_weight(FontWeight::MEDIUM)
 					.flex_1()
 					.clip_path(move || self.text_clip(0.)),

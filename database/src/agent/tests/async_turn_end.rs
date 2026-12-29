@@ -120,7 +120,7 @@ async fn only_failed_or_interrupted_turns_expire_questions_without_an_answer() {
 		store.resolve_agent_async_questions("thread".into(), vec!["q1".into()]).await.unwrap();
 		assert_eq!(head(&store).await, Some(("later".into(), true)));
 		store
-			.skip_agent_async_question("agent".into(), "thread".into(), "later".into())
+			.skip_agent_async_questions("agent".into(), "thread".into(), vec!["later".into()])
 			.await
 			.unwrap();
 		assert!(head(&store).await.is_none());

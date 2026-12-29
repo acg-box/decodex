@@ -445,6 +445,7 @@ mod tests {
 	}
 	fn message(text: &str) -> AgentTimelineEntry {
 		entry(AgentTimelineContent::Item {
+			answers: vec![],
 			collaboration: None,
 			turn_id: "turn".into(),
 			item_id: text.into(),
@@ -519,6 +520,7 @@ mod tests {
 	#[test]
 	fn saved_voice_groups_keep_calls_separate_without_grouping_normal_messages() {
 		let make = |id, kind: &str, session: Option<&str>| decodex_protocol::AgentHistoryEntryDto {
+			answers: vec![],
 			id,
 			kind: kind.into(),
 			text: format!("message {id}"),

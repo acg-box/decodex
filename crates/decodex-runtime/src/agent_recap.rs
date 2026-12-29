@@ -37,8 +37,7 @@ impl Recaps {
 			| AgentActionDto::RetryInput { work_id, .. }
 			| AgentActionDto::Steer { work_id, .. }
 			| AgentActionDto::NativeAgentInput { work_id, .. }
-			| AgentActionDto::AnswerQuestion { work_id, .. }
-			| AgentActionDto::SkipQuestion { work_id, .. } => self.cancel_work(work_id.as_str()),
+			| AgentActionDto::AnswerQuestions { work_id, .. } => self.cancel_work(work_id.as_str()),
 			_ => {},
 		}
 	}

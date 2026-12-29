@@ -2859,7 +2859,7 @@ mod tests {
 		);
 		assert!(
 			store
-				.skip_agent_async_question("agent".into(), "thread".into(), "new".into())
+				.skip_agent_async_questions("agent".into(), "thread".into(), vec!["new".into()])
 				.await
 				.unwrap()
 		);

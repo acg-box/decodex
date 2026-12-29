@@ -162,7 +162,7 @@ pub(super) fn record_delivery(
 
 fn reply(c: &Connection, row: &mut AgentCollaborationQuestion) -> Result<(), StoreError> {
 	let event: Option<i64> = c.query_row(
-		"SELECT id FROM agent_inbox_events WHERE work_item_id=?1 AND event_kind IN ('async_question_answer','user_message') AND json_extract(payload,'$.threadId')=?2 AND json_extract(payload,'$.asyncQuestionId')=?3 ORDER BY id DESC LIMIT 1",
+		"SELECT id FROM agent_inbox_events WHERE work_item_id=?1 AND event_kind IN ('async_question_answer','user_message') AND json_extract(payload,'$.threadId')=?2 AND ?3 IN (SELECT value FROM json_each(payload,'$.asyncQuestionId')) ORDER BY id DESC LIMIT 1",
 		rusqlite::params![row.work,row.question.thread_id,row.question.question_id], |r|r.get(0)
 	).optional().map_err(error::sqlite_error)?;
 

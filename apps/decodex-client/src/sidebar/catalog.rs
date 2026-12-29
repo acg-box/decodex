@@ -284,6 +284,7 @@ fn archive_excerpt(client: Client, chat: &Chat) -> AnyElement {
 	});
 	dynamic(move || match excerpt.get() {
 		Excerpt::Reply(message) => crate::timeline::saved_response(client, message),
+		Excerpt::Answers(answers) => crate::timeline::answer_pairs(&answers, None).into_element(),
 		Excerpt::Plain(message) => text(message)
 			.font_family(crate::settings::font_family)
 			.text_size(px(12.5))
@@ -299,20 +300,25 @@ fn archive_excerpt(client: Client, chat: &Chat) -> AnyElement {
 enum Excerpt {
 	Plain(String),
 	Reply(String),
+	Answers(Vec<decodex_protocol::AgentAnswerPair>),
 }
 
 fn message_excerpt(
 	items: impl DoubleEndedIterator<Item = AgentTimelineContent>,
 ) -> Option<Excerpt> {
-	let (text, reply) = items.rev().find_map(|item| match item {
-		AgentTimelineContent::Item { kind, text, phase, .. }
+	let (text, reply, answers) = items.rev().find_map(|item| match item {
+		AgentTimelineContent::Item { kind, text, phase, answers, .. }
 			if matches!(kind.as_str(), "userMessage" | "agentMessage")
 				&& phase.as_deref() != Some("commentary")
 				&& !text.trim().is_empty() =>
-			Some((text, kind == "agentMessage")),
-		AgentTimelineContent::Speech { text, .. } if !text.trim().is_empty() => Some((text, false)),
+			Some((text, kind == "agentMessage", answers)),
+		AgentTimelineContent::Speech { text, .. } if !text.trim().is_empty() =>
+			Some((text, false, Vec::new())),
 		_ => None,
 	})?;
+	if !answers.is_empty() && text.chars().count() <= 1600 {
+		return Some(Excerpt::Answers(answers));
+	}
 	let mut chars = text.trim().chars();
 	let mut excerpt: String = chars.by_ref().take(1_600).collect();
 
@@ -520,6 +526,7 @@ mod tests {
 
 	fn item(kind: &str, phase: Option<&str>, text: &str) -> AgentTimelineContent {
 		AgentTimelineContent::Item {
+			answers: vec![],
 			collaboration: None,
 			turn_id: "turn".into(),
 			item_id: "message".into(),

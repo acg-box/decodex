@@ -148,7 +148,7 @@ pub(super) fn status(
 				}
 				let pages = client.timeline.get();
 				let request=client.request.with(|r|r.as_ref().is_some_and(|(_,r)|matches!(r.as_ref(), AgentRequestResult::Available{work_id,..} if client.selected.with(|id| id.as_ref()==Some(work_id)))));
-				let action = if request {
+				let action = if request || crate::requests::question(client).is_some() {
 					State::Attention
 				} else if let Some(turn) = active.as_deref() {
 					let history = client.history.get();

@@ -224,6 +224,7 @@ mod tests {
 				.unwrap();
 		let weather = HashMap::from([("turn-a".into(), vec![forecast.clone()])]);
 		let mut entry = decodex_protocol::AgentHistoryEntryDto {
+			answers: vec![],
 			native_source: None,
 			id: 1,
 			kind: "assistant".into(),

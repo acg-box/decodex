@@ -239,7 +239,11 @@ async fn local_question_refusal_releases_only_the_exact_pending_answer() {
 	assert_eq!(saved.disposition, Some(AgentDisposition::Resolved));
 	assert!(saved.disposition_note.unwrap().contains("local connection queue"));
 	assert!(
-		!agent.store.agent_async_answer_pending("agent".into(), "question".into()).await.unwrap()
+		!agent
+			.store
+			.agent_async_answer_pending("agent".into(), vec!["question".into()])
+			.await
+			.unwrap()
 	);
 	assert_eq!(
 		agent.store.get_agent_work_item("agent".into()).await.unwrap().dispatch_state,

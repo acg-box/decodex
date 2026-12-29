@@ -2125,23 +2125,6 @@ impl AgentHost {
 		Ok(work_id.as_str().into())
 	}
 
-	async fn skip_question(
-		identity: (&EntityId, &WireText, &WireText),
-		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
-	) -> Result<String, AgentHostError> {
-		let (work, thread, question) =
-			(identity.0.as_str(), identity.1.as_str(), identity.2.as_str());
-		let (_, agent, _) = active.as_mut().ok_or("Agent is not connected")?;
-
-		agent.skip_async_question(work, thread, question).await.map_err(|_| {
-			AgentHostError::Rejected(
-				"Question could not be skipped. Refresh the connected conversation before trying again.",
-			)
-		})?;
-
-		Ok(work.into())
-	}
-
 	async fn native_agent_input(
 		&self,
 		key: &str,
@@ -2720,16 +2703,9 @@ impl AgentHost {
 					active,
 				)
 				.await,
-			AgentActionDto::AnswerQuestion { work_id, question_id, answer } =>
-				Self::answer_question(
-					(work_id.as_str(), question_id.as_str(), answer.as_str()),
-					&key,
-					active,
-				)
-				.await,
-
-			AgentActionDto::SkipQuestion { work_id, thread_id, question_id } =>
-				Self::skip_question((&work_id, &thread_id, &question_id), active).await,
+			AgentActionDto::AnswerQuestions { work_id, thread_id, answers } =>
+				Self::answer_questions(work_id.as_str(), thread_id.as_str(), &answers, &key, active)
+					.await,
 			AgentActionDto::CancelCapacityRetry { work_id, event_id } =>
 				self.cancel_capacity_retry(work_id, event_id).await,
 			AgentActionDto::Respond { work_id, event_id, response_json } =>
@@ -2845,19 +2821,18 @@ impl AgentHost {
 		Ok(work.into())
 	}
 
-	async fn answer_question(
-		data: (&str, &str, &str),
+	async fn answer_questions(
+		work_id: &str,
+		thread: &str,
+		answers: &[decodex_protocol::AgentQuestionAnswer],
 		key: &str,
 		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
 	) -> Result<String, AgentHostError> {
-		let (work_id, question_id, answer) = data;
 		let (_, agent, _) = active.as_mut().ok_or("Agent is not connected")?;
-
 		agent
-			.answer_async_question(work_id, question_id, answer, key)
+			.answer_async_questions(work_id, thread, answers, key)
 			.await
 			.map_err(question_input_error)?;
-
 		Ok(work_id.into())
 	}
 
@@ -3715,10 +3690,11 @@ fn steer_input_error(error: AgentError) -> AgentHostError {
 
 fn question_input_error(error: AgentError) -> AgentHostError {
 	match error {
-		AgentError::InputNotSent(_) | AgentError::Transport(ClientError::StaleHistory) =>
-			AgentHostError::Rejected(
-				"Question reply was not sent. Your draft is preserved; refresh the question before sending again.",
-			),
+		AgentError::Rejected(_)
+		| AgentError::InputNotSent(_)
+		| AgentError::Transport(ClientError::StaleHistory) => AgentHostError::Rejected(
+			"Your answers were not sent. Refresh the conversation and try again.",
+		),
 		_ => AgentHostError::Unknown(
 			"Question reply acceptance could not be confirmed. Inspect the current conversation before sending again.",
 		),

@@ -10,6 +10,7 @@ use crate::timeline::model::{Body, Item, Key, Kind, Row, Saved};
 
 pub(in crate::timeline) fn message(turn: &str, item: &str, kind: &str, value: &str) -> Content {
 	Content::Item {
+		answers: vec![],
 		turn_id: turn.into(),
 		item_id: item.into(),
 		kind: kind.into(),
@@ -600,6 +601,7 @@ fn local(ids: &[i64], next_before: Option<i64>) -> decodex_protocol::AgentHistor
 		entries: ids
 			.iter()
 			.map(|&id| decodex_protocol::AgentHistoryEntryDto {
+				answers: vec![],
 				id,
 				native_source: None,
 				turn_id: Some("visit".into()),

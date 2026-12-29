@@ -115,6 +115,9 @@ pub enum AgentTimelineAttachmentSource {
 pub enum AgentTimelineContent {
 	/// An ordinary conversation or tool item.
 	Item {
+		/// Complete user replies with presentation-safe question and answer text.
+		#[serde(default, skip_serializing_if = "Vec::is_empty")]
+		answers: Vec<crate::AgentAnswerPair>,
 		/// Structured native collaboration evidence; absent for ordinary items.
 		#[serde(default, skip_serializing_if = "Option::is_none")]
 		collaboration: Option<AgentCollaborationDto>,

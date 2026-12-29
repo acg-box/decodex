@@ -617,6 +617,7 @@ mod tests {
 			assert!(client.input_preview().is_some());
 			client.history.set(Some(Rc::new(AgentHistoryResult::Available {
 				entries: vec![AgentHistoryEntryDto {
+					answers: vec![],
 					id: 1,
 					kind: "user".into(),
 					text: "Again".into(),

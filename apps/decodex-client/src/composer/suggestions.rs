@@ -701,6 +701,7 @@ mod tests {
 	#[test]
 	fn a_system_notice_after_unsent_input_does_not_request_a_suggestion() {
 		let message = |kind: &str| decodex_protocol::AgentHistoryEntryDto {
+			answers: vec![],
 			id: 1,
 			native_source: None,
 			turn_id: None,

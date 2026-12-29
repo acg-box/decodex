@@ -68,7 +68,7 @@ pub(crate) fn deliveries() -> String {
     SELECT 1 FROM agent_async_questions q WHERE q.work_id=e.work_item_id AND q.turn_id=json_extract(e.payload,'$.terminal.turn.id')
     AND NOT EXISTS(SELECT 1 FROM events reply WHERE reply.work_item_id=q.work_id
      AND reply.event_kind IN('user_message','async_question_answer')
-     AND reply.delivered_turn_id=q.turn_id AND json_extract(reply.payload,'$.asyncQuestionId') IN(q.question_id,q.item_id))
+     AND reply.delivered_turn_id=q.turn_id AND EXISTS (SELECT 1 FROM json_each(reply.payload,'$.asyncQuestionId') WHERE value IN(q.question_id,q.item_id)))
     AND NOT EXISTS(SELECT 1 FROM agent_async_skips s WHERE s.work_id=q.work_id AND s.thread_id=q.thread_id
      AND s.question_id=q.question_id AND s.created_at_micros<=e.created_at_micros)))
    ORDER BY e.id DESC LIMIT 6) recent) AS updates
