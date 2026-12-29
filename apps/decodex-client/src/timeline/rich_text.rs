@@ -23,7 +23,7 @@ type Query = nsh_core::prelude::Memo<Option<super::find::Query>>;
 type Message = nsh_core::prelude::Memo<std::rc::Rc<super::model::Item>>;
 
 pub(crate) fn response(value: &str) -> AnyElement {
-	reply(value.to_owned(), || options(false), Vec::new, || None).into_element()
+	reply(None, value.to_owned(), || options(false), Vec::new, || None).into_element()
 }
 
 pub(super) fn input(item: Message, query: Query) -> impl IntoElement {
@@ -90,6 +90,7 @@ pub(super) fn live_response(
 		(!streaming.get()).then(|| item.with(|i| search_range(&i.text, &query)))?
 	});
 	let body = reply(
+		Some(client),
 		move || Some(SharedString::from(markdown())),
 		move || options(streaming.get()),
 		move || {
@@ -258,7 +259,17 @@ fn question_range(markdown: &str, question: &str) -> Option<TextViewRange> {
 	Some(TextViewRange::new(start, start.checked_add(length)?))
 }
 
+fn chat_target(snapshot: &decodex_protocol::AgentSnapshotDto, url: &str) -> Option<String> {
+	let thread = url.strip_prefix("codex://threads/")?;
+	let mut matches = snapshot.work_items.iter().filter(|w| {
+		w.codex_thread_id.as_deref() == Some(thread) && !snapshot.archived_work_ids.contains(&w.id)
+	});
+	let item = matches.next()?;
+	matches.next().is_none().then(|| item.id.clone())
+}
+
 fn reply(
+	client: Option<Client>,
 	markdown: impl IntoReactive<Option<SharedString>>,
 	mode: impl IntoReactive<MarkdownOptions>,
 	marks: impl Fn() -> Vec<TextViewRange> + 'static,
@@ -295,6 +306,13 @@ fn reply(
 			let url = event.url.clone();
 
 			notice.set("");
+			if let Some(client) = client
+				&& let Some(id) =
+					client.snapshot.with_untracked(|s| chat_target(s.as_deref()?, &url))
+			{
+				client.open(id);
+				return;
+			}
 			spawn(async move {
 				if external(&url) {
 					if !open_url(url.to_string()).await {
@@ -485,6 +503,7 @@ mod tests {
 		#[component]
 		fn Example(props: ExampleProps) -> impl IntoElement {
 			view().size_full().child(super::reply(
+				None,
 				TABLE,
 				move || super::options(props.streaming),
 				Vec::new,
@@ -608,6 +627,17 @@ mod tests {
 			|m| matches!(m, MountItem::Text {text,..} if text.text == "Notes\n\n> answer\n\n")
 		));
 		assert!(core.measure(action).is_none());
+	}
+
+	#[test]
+	fn only_exact_active_chat_links_open_in_the_current_window() {
+		let mut s = crate::client::tests::snapshot(&["tour", "tour-2"]);
+		let link = "codex://threads/thread-tour";
+		assert_eq!(super::chat_target(&s, link).as_deref(), Some("tour"));
+		assert_eq!(super::chat_target(&s, "codex://threads/thread-tou"), None);
+		assert_eq!(super::chat_target(&s, "https://threads/thread-tour"), None);
+		s.archived_work_ids.insert("tour".into());
+		assert_eq!(super::chat_target(&s, link), None);
 	}
 
 	#[test]

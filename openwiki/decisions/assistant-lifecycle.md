@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T02:07:30.770Z
+    at: 2026-12-29T03:48:21.483Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -35,6 +35,8 @@ sources:
     resource: repo://apps/decodex-client/src/sidebar.rs
   - id: openwiki-source-adbdf2b821428f511bc84beb
     resource: repo://apps/decodex-client/src/timeline/pages.rs
+  - id: openwiki-source-6cff318b5b56d90e89d4c014
+    resource: repo://apps/decodex-client/src/timeline/rich_text.rs
   - id: openwiki-source-471604eaa6ea219a765af16a
     resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-a0589b1498c70bafd35af885
@@ -111,6 +113,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-efd01c181e05be3cb110ec94
     resource: repo://crates/decodex-runtime/src/agent/tests/archive.rs
+  - id: openwiki-source-2e224a468b9f4baeca984e09
+    resource: repo://crates/decodex-runtime/src/agent/tests/task_history.rs
   - id: openwiki-source-2d6de0f454e69bbff3bf6e5b
     resource: repo://crates/decodex-runtime/src/agent/turn_execution.rs
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
@@ -133,10 +137,10 @@ sources:
     resource: repo://database/src/agent/deletion.rs
   - id: openwiki-source-ec3b1ad48439ba67d77bf786
     resource: repo://database/src/agent/registration.rs
-  - id: openwiki-source-f3e6089fcead0a0606e5f8d9
-    resource: repo://database/src/agent/tests/registration.rs
   - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
     resource: repo://database/src/assistant.rs
+  - id: openwiki-source-1978ef650e0ae981d65e3d33
+    resource: repo://database/src/assistant/chats.rs
   - id: openwiki-source-8d2cdf5b649414d2519ccd12
     resource: repo://database/src/assistant/speed.rs
   - id: openwiki-source-7c3b932da49e58b50b150e50
@@ -157,7 +161,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-29T02:07:30.770Z" }
+generated: { by: "codex", at: "2026-12-29T03:48:21.483Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -240,11 +244,15 @@ Describe a goal in chat. When a plan is useful, ask the Assistant to propose out
 
 ## Resume work from a short request
 
-For example, ask the Assistant, “What did we leave open yesterday? Tell me what needs my decision and continue the rest.” It checks current decisions and assignments before it sends an instruction. A queued instruction means that the service recorded it. Check the new reply for the result. A pending permission request stays with the user.
+Open **Assistant** and ask, “Which of my chats need a decision? Continue the rest.” You do not have to attach the chats. Ask for a status report alone to leave work as it is. The Assistant checks recent requests and replies, reports choices first and links to the original chats. An exact link to a current chat opens in the same window.
 
-The Assistant can list recent conversations without a search term. It uses the native Codex catalog for its own history, assigned conversations and exact references that the user sent. It checks access again after the read. It does not scan unrelated projects. A chat can read a selected reference again in later replies. A reference does not let the reader send messages to that chat.
+For example, a concert invitation can need a start time while a writer can finish the welcome speech. The Assistant can continue the speech in its original chat. After you choose the time, it should check related drafts for conflicts. If you asked it to continue, it should request corrections in the affected chats. This check depends on the model and the messages it can read. If the time is the only open choice, answer “Four o’clock” in Assistant. Decodex can verify a complete reply against your message and pass it to the invitation chat. The receiving chat distinguishes a verified reply from an Assistant follow-up. Both use native delegation and keep the existing permission limits. Respond to a pending Codex question or permission request in its original chat.
 
-Recent activity can include a reply from today to a request from yesterday. The Assistant checks the local times of the original turns and later replies before it decides what remains open. A long turn keeps its first and most recent user inputs within the 20-item summary. This keeps a correction visible after many tool calls. The Assistant must identify gaps if a source is unavailable.
+During a direct user turn, the Assistant can check independent top-level chats with user input in the same Decodex profile. It matches local bindings against the current, non-archived Codex catalog. Temporary side chats, deleted chats and unrelated Codex threads are outside this scope. The Assistant reads recent visible text from relevant conversations and checks access again. This temporary access does not extend to background wakes, other Agents, tool transcripts or global text search. A manually attached reference still grants read access only. Existing assignments retain their own rules.
+
+Recent activity can include a reply from today to a request from yesterday. The Assistant checks the local times and later replies. A long turn keeps its first and most recent user inputs within the 20-item summary. The Assistant must identify gaps if a source is unavailable.
+
+A follow-up requires a fresh read of an eligible idle chat. The service checks the native status and the local revision before it queues the instruction. A pending request, queued input, hold or change to the saved state can block delivery. A receipt confirms the queue entry. Only a reply can confirm the outcome. This avoids restarting work that you have changed or sending the same instruction twice.
 
 For several outcomes in one request, the Agent can use a native plan and permitted helpers. It checks the results and gives one answer. Use [isolated writers](layerfs-workspaces.md) when the contributors need separate file trees. You do not need to save a plan for these steps.
 

@@ -66,6 +66,9 @@ pub enum AgentThreadCommand {
 	MessageThread {
 		/// Native conversation ID.
 		thread_id: String,
+		/// Required for a personal Assistant follow-up on an independent chat.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		expected_revision: Option<String>,
 		/// Instruction from the managing Agent.
 		text: String,
 		/// Current owned Work and requirements served by this instruction.

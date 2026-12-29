@@ -1,4 +1,5 @@
 //! Assistant records reuse the indexed Inbox journal. Native actions have separate receipts.
+pub(crate) mod chats;
 mod speed;
 
 use std::collections::HashSet;

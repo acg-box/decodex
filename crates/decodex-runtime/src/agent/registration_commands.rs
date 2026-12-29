@@ -20,11 +20,17 @@ impl AgentCoordinator {
 			.ok_or_else(|| AgentError::Invalid("Agent has no active turn".into()))?;
 		let command_id = agent::exact(args, "/commandId")?;
 
+		if let AgentThreadCommand::MessageThread { thread_id, expected_revision: Some(_), .. } =
+			&command
+		{
+			self.assistant_chat(agent, thread_id, None).await?;
+		}
+
 		self.store.apply_agent_thread_command(agent.id.clone(), turn, command_id, command).await?;
 
 		Ok(serde_json::json!({
 			"recorded":true,
-			"receipt":"The instruction was queued. Check agent_list_work and the receiving conversation for progress before reporting a result or sending another instruction."
+			"receipt":"The instruction was queued. Check the receiving conversation with agent_read_work before reporting a result or sending another instruction."
 		}))
 	}
 }

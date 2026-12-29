@@ -511,7 +511,7 @@ impl Sidebar {
 			.child(slot().child(icon("navigation-assistant", 16., || {
 				settings::palette().navigation_icon(0)
 			})));
-		v = v.tooltip(tip(title));
+		v = v.tooltip(tip("Ask what needs your decision and follow up across chats"));
 		v = v.child(
 			label("Assistant", ink())
 				.font_weight(FontWeight::MEDIUM)

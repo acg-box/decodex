@@ -6,7 +6,7 @@ use crate::{SqliteStore, StoreError};
 // supplies the same active work set used by the rest of the application. Child
 // workers contribute state to their owner, never another feed entry. Tool calls,
 // usage accounting and readback refreshes do not advance the timeline.
-fn deliveries() -> String {
+pub(crate) fn deliveries() -> String {
 	let pending = crate::agent_questions::pending();
 	format!(
 		r#"WITH RECURSIVE owners AS (

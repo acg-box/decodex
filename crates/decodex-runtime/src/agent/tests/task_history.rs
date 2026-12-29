@@ -987,3 +987,219 @@ async fn exact_search_rechecks_the_delivered_reference_before_returning_evidence
 
 	assert!(matches!(result, Err(AgentError::Invalid(_))), "Unexpected search result: {result:?}");
 }
+
+#[tokio::test]
+async fn direct_assistant_turn_can_check_and_continue_an_independent_chat_once() {
+	use decodex_database::EnqueueAgentEvent;
+	use serde_json::json;
+
+	let thread = json!({"id":"pier","name":"Friday visit","recencyAt":123,
+	"status":{"type":"idle"},"historyMode":"paginated","turns":[
+	{"id":"draft","status":"completed","items":[
+		{"id":"user","type":"userMessage","content":[{"type":"text","text":"Draft a tour."}]},
+		{"id":"private","type":"commandExecution","command":"private-command"},
+		{"id":"reply","type":"agentMessage","text":"First stop ready."}
+	]}]});
+	let (mut coordinator, _sent, _dir) = tests::fixture_with_history(json!({
+		"_threadCatalog":[thread],"pier":{"thread":thread}
+	}))
+	.await;
+	let store = coordinator.store.clone();
+	store
+		.create_assistant(agent::AgentCoordinator::new_conversation_work("personal").unwrap())
+		.await
+		.unwrap();
+	store.bind_agent_thread("personal".into(), "assistant-thread".into()).await.unwrap();
+	let resumed = coordinator.resume_observer_params("assistant-thread", false).await.unwrap();
+	assert!(resumed["developerInstructions"].as_str().unwrap().contains("expected_revision"));
+	store
+		.register_native_thread(
+			"pier".into(),
+			"Friday visit".into(),
+			ThreadRegistration::Promote {},
+		)
+		.await
+		.unwrap();
+	let send = |id: &str, key: &str, text: &str| {
+		store.enqueue_agent_event(EnqueueAgentEvent {
+			work_item_id: id.into(),
+			source_event_id: key.into(),
+			event_kind: "user_message".into(),
+			payload: json!({"source":"user","text":text}).to_string(),
+		})
+	};
+	let draft = send("pier", "first", "Draft a tour.").await.unwrap();
+	store.begin_agent_dispatch_with_events("pier".into(), vec![draft.id]).await.unwrap();
+	let other = store.acknowledge_agent_dispatch("pier".into(), "draft".into()).await.unwrap();
+	let exact = json!({"id":"pier","threadId":"pier"});
+	let owner = store.get_agent_work_item("personal".into()).await.unwrap();
+	assert!(coordinator.read_work_history(&owner, &exact).await.is_err());
+	assert!(
+		store.assistant_chats(other.id.clone(), "draft".into(), None).await.unwrap().is_empty()
+	);
+	let decision = send("personal", "triage", "The east pier.").await.unwrap();
+	store.begin_agent_dispatch_with_events("personal".into(), vec![decision.id]).await.unwrap();
+	let owner = store.acknowledge_agent_dispatch("personal".into(), "triage".into()).await.unwrap();
+	let recent = json!({"recent":true});
+	let list = coordinator.read_work_history(&owner, &recent).await.unwrap();
+	let chat = &list["matches"][0]["chat"];
+	assert_eq!(chat["dispatch"], "running", "{list}");
+	assert!(chat["revision"].is_null());
+	assert!(
+		coordinator.read_work_history(&owner, &exact).await.unwrap()["chat"]["revision"].is_null()
+	);
+	store.complete_agent_turn("pier".into(), "draft".into()).await.unwrap();
+	let page = coordinator.read_work_history(&owner, &exact).await.unwrap();
+	assert!(page.to_string().contains("First stop ready."));
+	assert!(!page.to_string().contains("private-command"));
+	assert!(
+		coordinator
+			.read_work_history(
+				&owner,
+				&json!({"id":"pier","threadId":"pier","includeOutputs":true})
+			)
+			.await
+			.is_err()
+	);
+	let message = |key: &str, read: &Value| {
+		json!({"commandId":key,"command":{
+			"operation":"message_thread","thread_id":"pier","text":"The east pier.",
+			"expected_revision":read["chat"]["revision"].as_str().expect("available revision")
+		}})
+	};
+	let stale = message("stale", &page);
+	let correction = send("pier", "change", "Start at the ferry.").await.unwrap();
+	assert!(coordinator.work_tool(&owner, "work_manage", &stale).await.is_err());
+	let queued = coordinator.read_work_history(&owner, &exact).await.unwrap();
+	assert_eq!(queued["chat"]["inputQueued"], true);
+	assert!(queued["chat"]["revision"].is_null());
+	store.begin_agent_dispatch_with_events("pier".into(), vec![correction.id]).await.unwrap();
+	store.acknowledge_agent_dispatch("pier".into(), "correction".into()).await.unwrap();
+	store.complete_agent_turn("pier".into(), "correction".into()).await.unwrap();
+	assert!(coordinator.work_tool(&owner, "work_manage", &stale).await.is_err());
+	let fresh = coordinator.read_work_history(&owner, &exact).await.unwrap();
+	let command = message("send", &fresh);
+	for _ in 0..2 {
+		assert_eq!(
+			coordinator.work_tool(&owner, "work_manage", &command).await.unwrap()["recorded"],
+			true
+		);
+	}
+	assert!(
+		coordinator.work_tool(&owner, "work_manage", &message("duplicate", &fresh)).await.is_err()
+	);
+	check_reply_origin(&coordinator, &other).await;
+	assert!(!store.agent_history_scope("personal".into()).await.unwrap().contains_key("pier"));
+	store.complete_agent_turn("personal".into(), "triage".into()).await.unwrap();
+	assert!(coordinator.read_work_history(&owner, &exact).await.is_err());
+}
+
+async fn check_reply_origin(coordinator: &agent::AgentCoordinator, other: &agent::AgentWorkItem) {
+	use serde_json::json;
+	let store = &coordinator.store;
+	let events = store.list_agent_wake_events("pier".into(), 10).await.unwrap();
+	let instructions: Vec<_> =
+		events.into_iter().filter(|e| e.event_kind == "work_instruction").collect();
+	assert_eq!(instructions.len(), 1);
+	let prompt = agent::wake_message(&instructions).unwrap();
+	assert_eq!(prompt, "The east pier.");
+	let (params, _) =
+		coordinator.dispatch_input(other, &prompt, &instructions, false).await.unwrap();
+	assert_eq!(params["input"], json!([]));
+	assert_eq!(params["toolOutput"]["kind"], "delegation");
+	assert_eq!(params["additionalContext"]["decodex_reply_origin"]["kind"], "application");
+	assert!(!params["additionalContext"].to_string().contains("The east pier."));
+	assert!(
+		params["additionalContext"]["decodex_reply_origin"]["value"]
+			.as_str()
+			.unwrap()
+			.contains("exact reply")
+	);
+	let mut delegated = instructions.clone();
+	let mut payload: Value = serde_json::from_str(&delegated[0].payload).unwrap();
+	payload["assistantOrigin"] = json!("follow_up");
+	delegated[0].payload = payload.to_string();
+	let (follow_up, _) =
+		coordinator.dispatch_input(other, &prompt, &delegated, false).await.unwrap();
+	assert!(
+		follow_up["additionalContext"]["decodex_reply_origin"]["value"]
+			.as_str()
+			.unwrap()
+			.contains("continuation")
+	);
+	assert_eq!(follow_up["input"], json!([]));
+	let (changed, _) =
+		coordinator.dispatch_input(other, "Some other choice", &instructions, false).await.unwrap();
+	assert!(changed["additionalContext"]["decodex_reply_origin"].is_null());
+}
+
+#[tokio::test]
+async fn background_wakes_side_chats_and_pending_approvals_do_not_grant_follow_ups() {
+	use decodex_database::EnqueueAgentEvent;
+	use serde_json::json;
+
+	let (coordinator, _sent, _dir) =
+		tests::fixture_with_history(json!({"_threadCatalog":[]})).await;
+	let store = &coordinator.store;
+	store
+		.create_assistant(agent::AgentCoordinator::new_conversation_work("personal").unwrap())
+		.await
+		.unwrap();
+	store.bind_agent_thread("personal".into(), "personal-thread".into()).await.unwrap();
+	let enqueue = |work: &str, kind: &str, payload: Value| {
+		store.enqueue_agent_event(EnqueueAgentEvent {
+			work_item_id: work.into(),
+			source_event_id: format!("{work}-{kind}"),
+			event_kind: kind.into(),
+			payload: payload.to_string(),
+		})
+	};
+	for id in ["visit", "side"] {
+		store
+			.register_native_thread(id.into(), "Trip".into(), ThreadRegistration::Promote {})
+			.await
+			.unwrap();
+		let input = enqueue(id, "user_message", json!({"source":"user","text":"Plan a trip."}))
+			.await
+			.unwrap();
+		store.begin_agent_dispatch_with_events(id.into(), vec![input.id]).await.unwrap();
+		store.acknowledge_agent_dispatch(id.into(), "trip".into()).await.unwrap();
+		store.complete_agent_turn(id.into(), "trip".into()).await.unwrap();
+	}
+	enqueue("side", "temporary_side_chat", json!({})).await.unwrap();
+	let wake =
+		enqueue("personal", "followup_due", json!({"text":"Check scheduled work."})).await.unwrap();
+	store.begin_agent_dispatch_with_events("personal".into(), vec![wake.id]).await.unwrap();
+	store.acknowledge_agent_dispatch("personal".into(), "wake".into()).await.unwrap();
+	assert!(
+		store.assistant_chats("personal".into(), "wake".into(), None).await.unwrap().is_empty()
+	);
+	store.complete_agent_turn("personal".into(), "wake".into()).await.unwrap();
+
+	let direct = enqueue(
+		"personal",
+		"user_message",
+		json!({"source":"user","text":"What needs my decision?"}),
+	)
+	.await
+	.unwrap();
+	store.begin_agent_dispatch_with_events("personal".into(), vec![direct.id]).await.unwrap();
+	let owner = store.acknowledge_agent_dispatch("personal".into(), "check".into()).await.unwrap();
+	enqueue("visit","permission_pending",json!({"id":42,"method":"item/commandExecution/requestApproval",
+		"ownerThreadId":"visit","params":{"threadId":"visit","turnId":"trip","itemId":"item","command":"private"}})).await.unwrap();
+	let chats = store.assistant_chats("personal".into(), "check".into(), None).await.unwrap();
+	assert_eq!(chats.len(), 1);
+	let visit = json!(chats["visit"]);
+	assert_eq!(visit["requestPending"], true);
+	assert!(visit["revision"].is_null());
+	assert!(!visit.to_string().contains("private"));
+	// The native active catalog is empty. Neither listing nor an exact ID can open this thread.
+	let list = coordinator.read_work_history(&owner, &json!({"recent":true})).await.unwrap();
+	assert_eq!(list["matches"], json!([]));
+	assert!(
+		coordinator
+			.read_work_history(&owner, &json!({"id":"visit","threadId":"visit"}))
+			.await
+			.is_err()
+	);
+}
