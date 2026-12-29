@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T13:38:57.229Z
+    at: 2026-12-29T17:02:28.078Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -27,6 +27,8 @@ sources:
     resource: repo://apps/decodex-client/src/composer/suggestions.rs
   - id: openwiki-source-b1483c83d4b69a58308453be
     resource: repo://apps/decodex-client/src/composer/usage.rs
+  - id: openwiki-source-236c61f91ad89fa0ddf3c611
+    resource: repo://apps/decodex-client/src/composer/voice/controls.rs
   - id: openwiki-source-7569f1e88ffea82b376e4fbf
     resource: repo://apps/decodex-client/src/composer/welcome.rs
   - id: openwiki-source-4282baf18968f8dfc97eaa61
@@ -69,6 +71,8 @@ sources:
     resource: repo://apps/decodex-client/src/sidebar/actions.rs
   - id: openwiki-source-8e23de0b196b0ddabd529832
     resource: repo://apps/decodex-client/src/sidebar/catalog.rs
+  - id: openwiki-source-4e0b0cb63b5a53af88a53255
+    resource: repo://apps/decodex-client/src/sidebar/catalog/page.rs
   - id: openwiki-source-05eb595a839994bf42b19d37
     resource: repo://apps/decodex-client/src/sidebar/model.rs
   - id: openwiki-source-316542b39c515329c420149e
@@ -87,6 +91,8 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/metrics.rs
   - id: openwiki-source-94549f01718b469c9a72b323
     resource: repo://apps/decodex-client/src/timeline/rail.rs
+  - id: openwiki-source-added8a8a6668440f9e62256
+    resource: repo://apps/decodex-client/src/timeline/tests.rs
   - id: openwiki-source-86484951f673922b6bf72d8a
     resource: repo://apps/decodex-client/src/work/overview/inspector.rs
   - id: openwiki-source-69ba46c538946493545e3d8e
@@ -109,7 +115,9 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-29T13:38:57.229Z" }
+  - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
+    resource: repo://scripts/macos/generate_workspace_symbols.swift
+generated: { by: "codex", at: "2026-12-29T16:45:21.302Z" }
 ---
 
 # Interface geometry and motion
@@ -138,7 +146,7 @@ During resizing the divider follows the pointer without a transition. Keep the n
 
 ## Reading rhythm
 
-Use 12.5-point primary labels, 10.5-point supporting labels and 28-point navigation rows at the default scale. Use 24 points between ordinary messages and 6 points for an attached process. Keep the cloud and activity label centered in the same row. Keep Copy and Ask in side chat adjacent when both are available. Controls need an accessible name and visible keyboard focus.
+Use 12.5-point primary labels, 10.5-point supporting labels and 28-point navigation rows at the default scale. Use 24 points between ordinary messages and 6 points for an attached process. Keep the cloud and activity label centered in the same row. Keep Copy and Ask in side chat visible together when both are available. Put related actions in one row of adjacent 20 by 24 point targets. Use a 24-point square for a single action. Align the edit pencil with the first line of the sent message. Reveal the pencil and the empty bookmark on hover or keyboard focus. Keep a saved bookmark visible in the accent color. Reserve the space so the row stays still. Give each control an accessible name and visible keyboard focus.
 
 Measure the cloud body against the text. The transparent part of the canvas, moving props and particles do not define the center. Apply the 2-point vertical adjustment only to inline indicators. Leave the workspace loader and Dock portraits in their own coordinate systems.
 
@@ -147,6 +155,8 @@ Measure the cloud body against the text. The transparent part of the canvas, mov
 Keep the outline visible when focus moves to a menu or another window. A light desktop can hide the native highlight. In light mode, draw a one-point edge in the theme text color at 22% opacity. Keep the edge outside layout and hit testing. Do not change the glass or the window tint. Check all four sides with the attachment menu open.
 
 Use the glass outline as the reference. The center of the first attachment preview, the plus and the send button are each 19 points from their adjacent edges. This leaves 7 points outside a 24-point target and 5 points outside the 28-point send button. A single line and the full toolbar use 64 points at the default text size.
+
+Keep Dictate and the primary action flat at rest. In the full toolbar, put their centers 26 points apart. Put the gap before this pair so a change in the usage reading cannot separate them. Use regular system symbols in the same 18-point box for Dictate, voice, Send and Stop. A paper plane sends a message, a right arrow advances a question and a solid square stops the response. Keep the same primary control as the symbol changes. Use the theme accent to identify the primary action. Share the send symbol with dictation. Keep the standard hover and keyboard focus feedback.
 
 Align the draft, the suggestion and the ends of the divider with the visible plus, about 13 points from the sides. Check visible text against the top and bottom edges. TextKit adds space within each line. The bearings of Chinese characters and Latin letters can differ.
 
@@ -166,7 +176,7 @@ A held first message stays under **New chat (draft)** in its original project or
 
 ## Navigation and attention
 
-Keep **Assistant** and **Automations** above the scrolling directory. Give the current conversation one selected row. Put a single **Search** field above the destinations. Show its configured shortcut on the trailing edge. In the compact rail, keep the magnifying glass. In the title bar, place the **New chat** icon after the history controls. Use a 24-point target and show the shortcut on hover. The field gives search room for its hint and keeps similar small symbols apart. Pinned, Projects and Chats expand independently. Each project can also show its conversations. Section headings must keep their focus and menu targets when new content arrives. Keep pin, archive and deletion actions with their row. A compact rail still needs a usable hit target.
+Keep **Assistant** and **Automations** above the scrolling directory. Give the current conversation one selected row. Keep regular weight across navigation labels, project names and chat titles, including the first character. Measure the collapsed initial and the rest of the title in the same face to keep them aligned during expansion. Use the selection background and status markers to convey state without changing text width. Put a single **Search** field above the destinations. Show its configured shortcut on the trailing edge. In the compact rail, keep the magnifying glass. In the title bar, place the **New chat** icon after the history controls. Use a 24-point target and show the shortcut on hover. The field gives search room for its hint and keeps similar small symbols apart. Pinned, Projects and Chats expand independently. Each project can also show its conversations. Section headings must keep their focus and menu targets when new content arrives. Keep pin, archive and deletion actions with their row. A compact rail still needs a usable hit target.
 
 Keep the Agents Dock and the right sidebar beside the activity area. Their buttons show the name and shortcut on hover and expose the expanded state to assistive technology. The **Overview** title opens the task list and map. Show **Up next** beside a task record. Keep the animated agents in the Dock when the user opens a task.
 

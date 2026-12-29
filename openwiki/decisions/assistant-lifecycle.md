@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T15:25:15.851Z
+    at: 2026-12-29T16:45:21.302Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -45,6 +45,8 @@ sources:
     resource: repo://apps/decodex-client/src/sidebar/catalog.rs
   - id: openwiki-source-adbdf2b821428f511bc84beb
     resource: repo://apps/decodex-client/src/timeline/pages.rs
+  - id: openwiki-source-784acef896096825c555f092
+    resource: repo://apps/decodex-client/src/timeline/process.rs
   - id: openwiki-source-6cff318b5b56d90e89d4c014
     resource: repo://apps/decodex-client/src/timeline/rich_text.rs
   - id: openwiki-source-471604eaa6ea219a765af16a
@@ -111,12 +113,16 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/assistant_instructions.md
   - id: openwiki-source-13f64682e8d77fd2c031de39
     resource: repo://crates/decodex-runtime/src/agent/assistant.rs
+  - id: openwiki-source-8cc95f61ceb1bc4ab9ea4baa
+    resource: repo://crates/decodex-runtime/src/agent/coordination_direct.md
+  - id: openwiki-source-593cdd78e71afea68517130e
+    resource: repo://crates/decodex-runtime/src/agent/coordination_review.md
   - id: openwiki-source-acd129fd3a88516b785fc929
     resource: repo://crates/decodex-runtime/src/agent/instructions.md
+  - id: openwiki-source-94cfe9c7e1f35b609966fca3
+    resource: repo://crates/decodex-runtime/src/agent/managed_tools.rs
   - id: openwiki-source-1bebc823fa8b6426acb4d5e2
     resource: repo://crates/decodex-runtime/src/agent/native_settings.rs
-  - id: openwiki-source-951317fb6b3ac89e636e2e96
-    resource: repo://crates/decodex-runtime/src/agent/registration_commands.rs
   - id: openwiki-source-631e27120327368f732ba4b7
     resource: repo://crates/decodex-runtime/src/agent/task_history.rs
   - id: openwiki-source-e464ca0bbad9eaab6ec7a754
@@ -149,6 +155,8 @@ sources:
     resource: repo://database/src/agent_task_references.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
+  - id: openwiki-source-7c1fe4a0f054521cb1d94e08
+    resource: repo://database/src/agent/collaboration.rs
   - id: openwiki-source-86596187dc9df4e756031ef3
     resource: repo://database/src/agent/deletion.rs
   - id: openwiki-source-ec3b1ad48439ba67d77bf786
@@ -157,16 +165,18 @@ sources:
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-1978ef650e0ae981d65e3d33
     resource: repo://database/src/assistant/chats.rs
+  - id: openwiki-source-7596a3684cb7169c95377432
+    resource: repo://database/src/assistant/review.rs
   - id: openwiki-source-8d2cdf5b649414d2519ccd12
     resource: repo://database/src/assistant/speed.rs
+  - id: openwiki-source-e51c3cf4656f3f80d368d5af
+    resource: repo://database/src/assistant/tests/reviews.rs
   - id: openwiki-source-7c3b932da49e58b50b150e50
     resource: repo://database/src/development_reset.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
   - id: openwiki-source-5a9cb4f1cf7cbdd2507bd71c
     resource: repo://database/src/works/delivery.rs
-  - id: openwiki-source-a81d734fe9cb41496b391d70
-    resource: repo://database/src/works/feedback.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
     resource: repo://database/src/works/overview.rs
   - id: openwiki-source-ef655db470795fec43774e80
@@ -177,7 +187,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-29T15:25:15.851Z" }
+generated: { by: "codex", at: "2026-12-29T16:38:29.001Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -216,7 +226,7 @@ The Assistant coordinates a person's requests across projects. A project groups 
 
 Find prior decisions in original messages on demand. This keeps corrections and results attributable and avoids a second summary store. For a direct request in a project, allow a read of the relevant visible exchanges from that project only. Never infer project membership from a folder, similar title or topic. If several projects fit, ask once before acting. Check for a later correction before using an earlier result. Preserve the source link.
 
-Use the existing change checks for explicit ongoing follow-up. Limit a check to the selected conversations. Send no model input for an unchanged check. Report the decision, blocker or result once with its project. A check grants no authority to answer approvals or send new work to another chat.
+Use the existing change checks for explicit ongoing follow-up. Limit a check to the selected conversations. Send no model input for an unchanged check. Report the decision, blocker or result once with its project. A change check cannot answer approvals. Only an explicit correction duty can request a revision, and only from the chat that returned the draft.
 
 To verify, run two projects with similar invitations and different start times. Restart, resume and correct one time. Read back the matching invitation and speech. The other project must retain its time. Verify a quiet check and a subsequent change without giving a background turn access to unrelated chats.
 
@@ -243,7 +253,7 @@ To accept this behavior, ask for a visit guide and an independent research note.
 
 ## Follow a request through delivery
 
-**Design decision.** Keep the user in one conversation. If two venues need the
+Keep the user in one conversation. If two venues need the
 same opening time, ask once. Apply the answer only to the authorized drafts.
 Check each returned invitation against its own brief. If one lacks the meeting
 point, send that gap back to its author. Return the corrected invitations with
@@ -260,7 +270,11 @@ For an existing project chat, use the following contract.
    user input. Read the related drafts before acting. Give each recipient only
    its part of the decision. Use the existing command receipt for each send.
    Report any part that could not proceed. Keep native questions and approvals
-   in the owning chat.
+   in the owning chat. The service can attach a short exact excerpt of the
+   current user's decision. It rejects a changed quotation. The receiving
+   chat gets native application context and the parent turn ID. It can tell
+   the quoted decision from the Assistant's instructions. Neither grants
+   permission to run a tool.
 2. When the user delegates an outcome, bind its acceptance criteria to the
    original instruction. Use the durable Inbox to return the exact public
    answer to the requesting conversation. Do not copy the project history.
@@ -275,6 +289,20 @@ For an existing project chat, use the following contract.
    operation. A newer instruction takes priority over an obsolete result.
    Report what is still missing. Do not ask the user to accept a routine draft.
 
+The service accepts one verdict per receipt. A correction goes to the source
+chat with the same criteria. Allow at most two corrections. Stop earlier
+when the answer repeats. A new user message can amend or cancel a pending
+check. Check the binding again before dispatch so that an obsolete
+correction cannot replace the latest decision.
+
+Give new user input priority. Group replies for the same request when they
+arrive close together. Wait at most 2.5 seconds for an active sibling before
+reviewing the available evidence. Do not combine duties from different
+requests. While the receiving chats run, the collapsed steps show their
+count on the originating turn. Expand the steps to see the active chat names where
+available. The label returns to the step count when they finish. Keep
+public drafts separate from internal notes when the user needs both.
+
 An ongoing request to report changes stays read-only. For an explicit duty to
 correct future results, bind the criteria to the selected conversations and
 their projects. Use the existing change check. Review only new, eligible
@@ -288,7 +316,8 @@ the new method on the next comparable event. Reuse the original judgment,
 outcome and limits as evidence. Save a continuing rule only at the user's
 request. Use the existing mandate for that rule. Check its scope each time.
 Retain a way to correct or withdraw it. A lesson cannot grant access or
-authorize an action.
+authorize an action. A direct read can include review notes for the matching
+source turns. Do not inject a review into unrelated chats or other duties.
 
 Verify this contract with two independent projects, a shared decision, an
 incomplete first draft and an unrelated question during execution. Restart
@@ -357,7 +386,7 @@ Describe a goal in chat. When a plan is useful, ask the Assistant to propose out
 
 Open **Assistant** and ask, “Which of my chats need a decision? Continue the rest.” You do not have to attach the chats. Ask for a status report alone to leave work as it is. The Assistant checks recent requests and replies, reports choices first and links to the original chats. An exact link to a current chat opens in the same window.
 
-For example, a concert invitation can need a start time while a writer can finish the welcome speech. The Assistant can continue the speech in its original chat. After you choose the time, it should check related drafts for conflicts. It should change only the drafts you authorized and point out any related draft that still has the old time. This check depends on the model and the messages it can read. If the time is the only open choice, answer “Four o’clock” in Assistant. Decodex can verify a complete reply against your message and pass it to the invitation chat. The receiving chat distinguishes a verified reply from an Assistant follow-up. Both use native delegation and keep the existing permission limits. Respond to a pending Codex question or permission request in its original chat.
+For example, a concert invitation can need a start time while a writer can finish the welcome speech. The Assistant can continue the speech in its original chat. After you choose the time, it should check related drafts for conflicts. It should change only the drafts you authorized and point out any related draft that still has the old time. This check depends on the model and the messages it can read. If the time is the only open choice, answer “Four o’clock” in Assistant. Decodex can verify a complete reply against your message and pass it to the invitation chat. The receiving chat distinguishes a verified reply, a quoted decision and an Assistant follow-up. Both use native delegation and keep the existing permission limits. Respond to a pending Codex question or permission request in its original chat.
 
 During a direct user turn, the Assistant can check independent top-level chats with user input in the same Decodex profile. It matches local bindings against the current, non-archived Codex catalog. Temporary side chats, deleted chats and unrelated Codex threads are outside this scope. The Assistant can page through public messages in relevant conversations. Earlier active personal chats supply read-only evidence. The service gives them no follow-up revision. Use the latest explicit correction and cite the original conversation. The Assistant does not need a manual reference for this lookup. The service checks access again after each read. Tool transcripts stay outside this scope. A manually attached reference still grants read access only. Existing assignments retain their own rules.
 
@@ -391,7 +420,7 @@ With `set_mandate`, the Assistant cites the delivered user decision and adds one
 
 Every 15 seconds, the service checks due entries in the durable Inbox. It advances each duty independently in the same transaction. One wake covers missed intervals. The next recurring Assistant check falls one interval after the check just made. User input and scoped Collaboration results follow the usual delivery rules.
 
-For an explicit request to follow selected conversations, use `watch_thread_ids` with one to 20 distinct native thread IDs. Decodex binds each ID to its project and the delivered user request. The check compares terminal turns and new requests for attention. An unchanged check sends no model input. A change can wake the Assistant with read access to the selected chats only. It cannot send follow-ups through that access. If all bindings disappear, the check ends.
+For an explicit request to follow selected conversations, use `watch_thread_ids` with one to 20 distinct native thread IDs. Decodex binds each ID to its project and the delivered user request. The check compares terminal turns and new requests for attention. An unchanged check sends no model input. **Report changes** gives the Assistant read access to the selected chats only. For **Review drafts and request corrections**, the original user request must specify what to check. The service binds `review_criteria` to this duty. Each eligible new reply can start a bounded review. Replies to a correction stay in that review. Cancelling or replacing the duty retires its pending corrections. If all bindings disappear, the check ends.
 
 For a recurring check of the owner's own Work, set `watch_work_id` only when the user wants updates on changes. Decodex records a local baseline when it saves the duty. It compares the requirements, state, decisions, materials, results, feedback and active inputs at the next check. An unchanged check advances the schedule without a model turn. The Inbox keeps one replaceable record for quiet checks and retains receipts for commands and actual deliveries across restarts.
 

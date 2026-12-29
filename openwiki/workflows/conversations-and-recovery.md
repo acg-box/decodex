@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T09:43:50.421Z
+    at: 2026-12-29T17:02:28.078Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -285,7 +285,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-29T09:38:37.680Z" }
+generated: { by: "codex", at: "2026-12-29T17:02:28.078Z" }
 ---
 
 # Conversation input, history and recovery
@@ -452,6 +452,8 @@ For older or mixed history, Decodex uses `thread/search/stream`. Codex searches 
 The [Codex protocol](https://github.com/openai/codex/blob/b78f3a1653d39a37b975a8a8c1a0b9e7a6ff1b4e/codex-rs/app-server-protocol/src/protocol/common.rs#L922-L950) defines these experimental methods. For the selected release and its main branch base, see the [package lock](../../codex-runtime.lock.json). Check the schema from the installed binary for the stream, partial notification and cancellation method after an upgrade. [Diagnostics](../operations/commands-and-validation.md#diagnostics-and-macos-packaging) checks a temporary sample separately.
 
 ## Finish or cancel an edit
+
+Select **Close** to leave the editor. If the full input matches the original and no operation has started, the client removes the preview. This includes typing a change and then undoing it. If you changed the text or attachments, use **Resume edited draft** to return to your changes. Closing the editor does not send a message.
 
 **Discard draft** removes the exact saved draft when no confirmation, native receipt, pending handback, fork or send exists. Once a native operation may have run, closing the editor retains its identity for recovery. It does not cancel a confirmed history mutation or make an unknown send safe to repeat.
 
