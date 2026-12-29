@@ -431,7 +431,7 @@ pub(super) fn notice(client: Client) -> impl IntoElement {
 			Block::InUse(..) => notice.child(crate::prompt::fork_notice(client, None)),
 			Block::ProviderUnavailable(detail) => notice
 				.child(message(detail))
-				.child(action("New chat").on_press(move || client.new_chat(client.project.get()))),
+				.child(action("New chat").on_press(move || client.new_chat_here())),
 			Block::Notice(reason, detail) => {
 				let reveal = signal(false);
 				let guidance = detail.as_deref().and_then(account_guidance);

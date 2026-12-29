@@ -62,7 +62,9 @@ impl AgentCoordinator {
 			.remove(thread)
 			.filter(|chat| read_for.is_none_or(|id| chat.work_id == id))
 			.ok_or_else(invalid)?;
-		let status = scoped::active_status(&self.client, thread).await?;
+		verify_reader(&self.client, &chat).await?;
+		let status =
+			scoped::active_status(&self.client, thread, chat.project_id.as_deref()).await?;
 		if !matches!(status.as_str(), "idle" | "notLoaded") {
 			if read_for.is_none() {
 				return Err(AgentError::Invalid(
@@ -72,6 +74,27 @@ impl AgentCoordinator {
 			chat.revision = None;
 		}
 		Ok(chat)
+	}
+
+	pub(super) async fn verify_watch(
+		&self,
+		agent: &AgentWorkItem,
+		threads: &[String],
+	) -> Result<(), AgentError> {
+		let unavailable =
+			|| AgentError::Invalid("Check current chats before scheduling follow-up.".into());
+		if threads.len() > PAGE_SIZE {
+			return Err(unavailable());
+		}
+		let turn = agent.active_turn_id.clone().ok_or_else(unavailable)?;
+		let mut chats = self.store.assistant_chats(agent.id.clone(), turn, None).await?;
+		let mut selected = BTreeMap::new();
+		for thread in threads {
+			let chat = chats.remove(thread).filter(|c| !c.read_only).ok_or_else(unavailable)?;
+			selected.insert(thread.clone(), chat.project_id);
+		}
+		scoped::verify_projects(&self.client, &selected).await?;
+		Ok(())
 	}
 
 	pub(crate) async fn read_work_history(
@@ -117,9 +140,9 @@ impl AgentCoordinator {
 			_ => return Err(AgentError::Invalid("includeOutputs must be boolean".into())),
 		};
 		let search = args.get("searchTerm").is_some();
-		if chat.is_some() && (outputs || search || cursor.is_some()) {
+		if chat.is_some() && (outputs || search) {
 			return Err(AgentError::Invalid(
-				"Use recent chat messages without search, cursor or tool outputs.".into(),
+				"Read visible chat messages with turnLimit and cursor. Omit searchTerm and includeOutputs.".into(),
 			));
 		}
 		let previous = if !search && original.as_ref().is_some_and(|b| b.owned) {
@@ -159,11 +182,19 @@ impl AgentCoordinator {
 			"evidenceOnly":true,"previousThreadIds":previous});
 		if let Some(chat) = chat {
 			let mut latest = self.assistant_chat(agent, &expected, Some(&id)).await?;
-			if chat.revision != latest.revision || result["turns"][0]["status"] != "completed" {
+			if chat.project_id != latest.project_id || chat.project_reader != latest.project_reader
+			{
+				return Err(AgentError::Invalid(
+					"Project changed. Read recent chats again.".into(),
+				));
+			}
+			if cursor.is_some()
+				|| chat.revision != latest.revision
+				|| result["turns"][0]["status"] != "completed"
+			{
 				latest.revision = None;
 			}
 			result["chat"] = serde_json::json!(latest);
-			result["nextCursor"] = Value::Null;
 			result["sourceUrl"] = Value::String(source_url(&expected));
 		}
 		if let Some(title) = original.and_then(|b| b.reference_title) {
@@ -199,6 +230,38 @@ impl WorkSearch {
 			turn: agent.active_turn_id.clone(),
 			args: args.clone(),
 		}
+	}
+
+	// Wait only for an instruction already admitted on this user turn. The
+	// native event stream wakes us; the journal resolves races with completion.
+	pub(super) async fn receipt(
+		self,
+		mut changes: tokio::sync::watch::Receiver<()>,
+		queued: Value,
+	) -> Value {
+		let read = async {
+			let thread = self.args["command"]["thread_id"].as_str()?;
+			let command = self.args["commandId"].as_str()?;
+			let turn = self.turn.as_ref()?;
+			loop {
+				let result = self
+					.store
+					.assistant_reply(
+						self.manager.clone(),
+						turn.clone(),
+						thread.into(),
+						command.into(),
+					)
+					.await
+					.ok()?;
+				if let Some((project, reply)) = result {
+					scoped::active_status(&self.client, thread, project.as_deref()).await.ok()?;
+					return followup_receipt(thread, &reply);
+				}
+				changes.changed().await.ok()?;
+			}
+		};
+		time::timeout(Duration::from_secs(45), read).await.ok().flatten().unwrap_or(queued)
 	}
 
 	async fn scope(
@@ -292,6 +355,10 @@ impl WorkSearch {
 		// A native hit grants no access. A transfer during the search cannot change
 		// the owner or grant a result outside the original set.
 		let (current, chats) = self.scope(recent).await?;
+		if let Some(chat) = chats.values().next() {
+			verify_reader(&self.client, chat).await?;
+		}
+		let mut changed = false;
 		let mut matches = Vec::new();
 
 		for row in page["data"].as_array().expect("validated search page") {
@@ -305,6 +372,12 @@ impl WorkSearch {
 					continue;
 				}
 				if let Some(chat) = chats.get(thread) {
+					if chat.project_id.as_deref() != row["projectId"].as_str()
+						|| initial[thread].project_id != chat.project_id
+					{
+						changed = true;
+						continue;
+					}
 					entry["chat"] = serde_json::json!(chat);
 				}
 				entry["workId"] = serde_json::json!(work);
@@ -317,8 +390,13 @@ impl WorkSearch {
 			"scope":"Owned work, managed conversations and exact user references on the current native connection.",
 			"pageMayBeEmptyAfterScopeFilter":true});
 
+		if changed {
+			result["incomplete"] = Value::String(
+				"Some conversations changed projects. Their messages are unavailable.".into(),
+			);
+		}
 		if !chats.is_empty() {
-			result["scope"]=Value::String("Includes active Decodex chats for this direct Assistant request. Read relevant latest turns before acting.".into());
+			result["scope"]=Value::String("Check projectId and chat.projectName. Read relevant turns before acting. A readOnly chat is evidence only.".into());
 		}
 		if term.is_none() {
 			result["localNow"] =
@@ -360,6 +438,47 @@ fn search_cursor(args: &Value) -> Result<Option<&str>, AgentError> {
 		Some(Value::String(s)) if !s.is_empty() && s.len() <= 4_096 => Ok(Some(s.as_str())),
 		_ => Err(AgentError::Invalid("invalid search cursor".into())),
 	}
+}
+
+async fn verify_reader(client: &AppServerClient, chat: &AssistantChat) -> Result<(), AgentError> {
+	if let Some(reader) = &chat.project_reader {
+		scoped::active_status(client, reader, chat.project_id.as_deref()).await?;
+	}
+	Ok(())
+}
+
+fn followup_receipt(thread: &str, reply: &Value) -> Option<Value> {
+	let mut receipt =
+		serde_json::json!({"recorded":true,"sourceUrl":source_url(thread),"evidenceOnly":true});
+	if reply.is_null() {
+		receipt["status"] = "needs_attention".into();
+		return Some(receipt);
+	}
+	let turn = &reply["terminal"]["turn"];
+	receipt["status"] = turn["status"].clone();
+	let source = &reply["threadReadback"];
+	if turn["status"] == "completed" {
+		if source["exactTurnReadback"] != true
+			|| source["threadId"] != thread
+			|| source["turnId"].as_str()? != turn["id"].as_str()?
+		{
+			return None;
+		}
+		let item = source["assistantMessages"].as_array()?.iter().rev().find(|item| {
+			item["type"] == "agentMessage"
+				&& (item["phase"].is_null() || item["phase"] == "final_answer")
+		})?;
+		let row = serde_json::json!({"turnId":turn["id"],"item":item});
+		let AgentTimelineContent::Item { text, truncated, .. } = agent::timeline::ordinary(&row)?
+		else {
+			return None;
+		};
+		if truncated || item["truncated"] == true || text.trim().is_empty() {
+			return None;
+		}
+		receipt["finalAnswer"] = Value::String(text);
+	}
+	Some(receipt)
 }
 
 fn source_url(thread: &str) -> String {
@@ -584,6 +703,26 @@ fn project_page(
 #[cfg(test)]
 mod tests {
 	use crate::agent::task_history::{self};
+
+	#[test]
+	fn only_the_exact_visible_final_answer_can_confirm_delivery() {
+		use serde_json::json;
+		let mut reply = json!({"terminal":{"turn":{"status":"completed","id":"current"}},
+		"threadReadback":{"threadId":"north","turnId":"previous","exactTurnReadback":true,"assistantMessages":[
+			{"id":"message","type":"agentMessage","text":"Three at the north pier.","phase":"final_answer"},
+			{"id":"progress","type":"agentMessage","text":"Drafting","phase":"commentary"}
+		]}});
+		assert!(task_history::followup_receipt("north", &reply).is_none());
+		reply["threadReadback"]["turnId"] = json!("current");
+		assert!(task_history::followup_receipt("south", &reply).is_none());
+		let result = task_history::followup_receipt("north", &reply).unwrap();
+		assert_eq!(result["finalAnswer"], "Three at the north pier.");
+		assert!(!result.to_string().contains("Drafting"));
+		reply["threadReadback"]["assistantMessages"][0]["truncated"] = json!(true);
+		assert!(task_history::followup_receipt("north", &reply).is_none());
+		reply["terminal"]["turn"]["status"] = json!("interrupted");
+		assert!(task_history::followup_receipt("north", &reply).unwrap()["finalAnswer"].is_null());
+	}
 
 	#[test]
 	fn work_history_keeps_public_summaries_and_omits_withheld_text_even_with_outputs() {

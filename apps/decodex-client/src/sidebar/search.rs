@@ -105,7 +105,7 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 				}
 				match id.as_ref() {
 					"assistant" => client.assistant(),
-					"new" => client.new_chat(None),
+					"new" => client.new_chat_here(),
 					"project-chat" => catalog.set(Some(Browser::Project)),
 					"reference-chat" => super::reference_chat(client),
 					"add-project" => crate::work::add_project(client),

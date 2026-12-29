@@ -240,7 +240,7 @@ fn file_menu(client: Client, side_chat: bool, can_export: bool) -> MenuItem {
 			MenuItem::new("New Chat").shortcut(&crate::settings::shortcut("mod+n")).on_select(
 				move || {
 					client.show_workspace();
-					client.new_chat(None);
+					client.new_chat_here();
 				},
 			),
 			MenuItem::new("New Temporary Side Chat")

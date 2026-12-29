@@ -24,10 +24,8 @@ impl AgentCoordinator {
 		&self,
 		item: &AgentWorkItem,
 		params: &Value,
+		settings: decodex_core::assistant::AssistantSettings,
 	) -> Result<Option<Value>, AgentError> {
-		let Some(settings) = self.store.assistant_settings(item.id.clone()).await? else {
-			return Ok(None);
-		};
 		let Some(connection) = settings.ragflow.filter(|r| r.memory_id.is_some()) else {
 			return Ok(None);
 		};
@@ -138,6 +136,11 @@ impl AgentCoordinator {
 			"assistant_manage" => {
 				let command = serde_json::from_value(args["command"].clone())
 					.map_err(|_| AgentError::Invalid("Invalid Assistant command".into()))?;
+				if let AssistantCommand::Schedule { wake } = &command
+					&& !wake.watch_thread_ids.is_empty()
+				{
+					self.verify_watch(owner, &wake.watch_thread_ids).await?;
+				}
 				let creates_agent = matches!(command, AssistantCommand::CreateAgent { .. });
 				let requested_tier = match &command {
 					AssistantCommand::SetManagedSpeed { tier, .. } => Some(*tier),

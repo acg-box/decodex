@@ -1203,3 +1203,64 @@ async fn background_wakes_side_chats_and_pending_approvals_do_not_grant_follow_u
 			.is_err()
 	);
 }
+
+#[tokio::test]
+async fn direct_project_input_gets_history_but_a_moved_chat_cannot_supply_answers() {
+	use decodex_database::EnqueueAgentEvent;
+	use serde_json::json;
+
+	let (coordinator, _sent, _dir)=tests::fixture_with_history(json!({"_threadCatalog":[
+		{"id":"invitation","projectId":"other","name":"Unrelated invitation","status":{"type":"idle"},"recencyAt":50}
+	]})).await;
+	let store = &coordinator.store;
+	store.register_project("project".into(), "Pier".into(), "/pier".into()).await.unwrap();
+	store.bind_native_project("project".into(), "local".into(), "Pier".into()).await.unwrap();
+	for id in ["invitation", "personal"] {
+		let input = EnqueueAgentEvent {
+			source_event_id: format!("{id}-input"),
+			work_item_id: id.into(),
+			event_kind: "user_message".into(),
+			payload: json!({"source":"user","text":"Check times"}).to_string(),
+		};
+		if id == "personal" {
+			store
+				.create_assistant(
+					agent::AgentCoordinator::new_conversation_work("personal").unwrap(),
+				)
+				.await
+				.unwrap();
+			store.enqueue_agent_event(input).await.unwrap();
+		} else {
+			agent::AgentCoordinator::create_conversation(store, id, input, Some("project".into()))
+				.await
+				.unwrap();
+		}
+		store.bind_agent_thread(id.into(), id.into()).await.unwrap();
+		let input = store.list_agent_wake_events(id.into(), 5).await.unwrap();
+		let item = store.get_agent_work_item(id.into()).await.unwrap();
+		let (params, _) =
+			coordinator.dispatch_input(&item, "Check times", &input, false).await.unwrap();
+		assert_eq!(
+			params["additionalContext"]["decodex_project_history"]["value"].is_string(),
+			id != "personal"
+		);
+		assert_eq!(
+			params["additionalContext"]["decodex_coordination"]["kind"] == "application",
+			id == "personal"
+		);
+		store.begin_agent_dispatch_with_events(id.into(), vec![input[0].id]).await.unwrap();
+		store.acknowledge_agent_dispatch(id.into(), "query".into()).await.unwrap();
+	}
+	let owner = store.get_agent_work_item("personal".into()).await.unwrap();
+	let list = coordinator.read_work_history(&owner, &json!({"recent":true})).await.unwrap();
+	assert!(list["incomplete"].is_string());
+	assert_eq!(list["matches"], json!([]));
+	assert!(!list.to_string().contains("Unrelated invitation"));
+	assert!(
+		coordinator
+			.read_work_history(&owner, &json!({"id":"invitation","threadId":"invitation"}))
+			.await
+			.is_err()
+	);
+	assert!(coordinator.verify_watch(&owner, &["invitation".into()]).await.is_err());
+}

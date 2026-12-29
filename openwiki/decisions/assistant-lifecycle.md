@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T04:05:53.587Z
+    at: 2026-12-29T04:24:21.642Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -23,6 +23,8 @@ sources:
     resource: repo://apps/decodex-client/src/drafts.rs
   - id: openwiki-source-6cd357ac4689faa2d8166501
     resource: repo://apps/decodex-client/src/islands/status.rs
+  - id: openwiki-source-11b45efed81072ca9b970974
+    resource: repo://apps/decodex-client/src/menu.rs
   - id: openwiki-source-4929b55ea96ecb704f760727
     resource: repo://apps/decodex-client/src/service.rs
   - id: openwiki-source-db677a1a49d79aa582cd4f1f
@@ -33,6 +35,8 @@ sources:
     resource: repo://apps/decodex-client/src/settings/memory.rs
   - id: openwiki-source-ca3614b6b603cc3c5850241e
     resource: repo://apps/decodex-client/src/sidebar.rs
+  - id: openwiki-source-388832889562de53e30a3c5e
+    resource: repo://apps/decodex-client/src/sidebar/search.rs
   - id: openwiki-source-adbdf2b821428f511bc84beb
     resource: repo://apps/decodex-client/src/timeline/pages.rs
   - id: openwiki-source-6cff318b5b56d90e89d4c014
@@ -41,8 +45,6 @@ sources:
     resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-a0589b1498c70bafd35af885
     resource: repo://apps/decodex-client/src/work/automations.rs
-  - id: openwiki-source-4901f461c0c4082c91c7cb5b
-    resource: repo://apps/decodex-client/src/work/keep.rs
   - id: openwiki-source-5c6a67850ae4e9439aabbf3f
     resource: repo://apps/decodex-client/src/work/overview.rs
   - id: openwiki-source-86484951f673922b6bf72d8a
@@ -51,6 +53,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/overview/plans.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
+  - id: openwiki-source-f02ae41e2bd15dda85dc86b9
+    resource: repo://codex-runtime.lock.json
   - id: openwiki-source-0d4c68456f2e50c6fc7ad5eb
     resource: repo://crates/decodex-components/src/install.rs
   - id: openwiki-source-69e9fd7efd8c3cd616184e27
@@ -77,6 +81,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
   - id: openwiki-source-e5be8be8499e6ccee0cf7ad0
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_memory_tests.rs
+  - id: openwiki-source-1b314e86ab2f1adbc0ede4c8
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs
   - id: openwiki-source-c75093d19a3bc72db5836102
     resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-1477615a268800361379ce21
@@ -101,10 +107,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/assistant.rs
   - id: openwiki-source-acd129fd3a88516b785fc929
     resource: repo://crates/decodex-runtime/src/agent/instructions.md
+  - id: openwiki-source-94cfe9c7e1f35b609966fca3
+    resource: repo://crates/decodex-runtime/src/agent/managed_tools.rs
   - id: openwiki-source-1bebc823fa8b6426acb4d5e2
     resource: repo://crates/decodex-runtime/src/agent/native_settings.rs
-  - id: openwiki-source-951317fb6b3ac89e636e2e96
-    resource: repo://crates/decodex-runtime/src/agent/registration_commands.rs
   - id: openwiki-source-631e27120327368f732ba4b7
     resource: repo://crates/decodex-runtime/src/agent/task_history.rs
   - id: openwiki-source-e464ca0bbad9eaab6ec7a754
@@ -147,8 +153,6 @@ sources:
     resource: repo://database/src/development_reset.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-  - id: openwiki-source-c0eb738b42368debe7ef7545
-    resource: repo://database/src/works/commands.rs
   - id: openwiki-source-5a9cb4f1cf7cbdd2507bd71c
     resource: repo://database/src/works/delivery.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
@@ -161,14 +165,14 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-29T04:05:53.587Z" }
+generated: { by: "codex", at: "2026-12-29T04:24:21.642Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
 
 ## Status and purpose
 
-Select **Assistant** in the sidebar to open the personal Assistant. The first use initializes it. An ordinary chat can start without it. The Assistant accepts continuing instructions, coordinates Work, manages teams and can use RAGFlow Memory. Native context renewal keeps the same conversation visible. Independent chats and project Agents keep their own histories and Work.
+The desktop opens the personal Assistant when it has no other destination or draft. Select **Assistant** in the sidebar to return to it. An ordinary chat can start independently. The Assistant accepts continuing instructions, coordinates Work, manages teams and can use RAGFlow Memory. Native context renewal keeps the same conversation visible. Independent chats and project Agents keep their own histories and Work.
 
 Codex executes native threads, turns, tools and approvals. Decodex stores Agent identity, relationships, Work and delivery records. First use atomically creates or returns the personal Assistant. Concurrent clients resolve the same Agent. The service and desktop use the shared local Decodex protocol and SQLite.
 
@@ -187,7 +191,7 @@ flowchart LR
 
 ## Start with the Assistant and continue in place
 
-**Design decision.** Open the personal Assistant on an unclaimed desktop start. Preserve a user's explicit destination, restored draft and in-progress input. Opening the window must not start a model turn. Keep New chat for a separate outcome. Inside a project, that action uses the current project. A change of topic alone must not create a new Agent, project or task.
+At startup, use the first connected snapshot. Preserve explicit navigation, a restored draft and input in progress. Opening the window can initialize an idle identity without starting a model turn. Use **New chat** for a separate outcome. A change of topic alone does not require a new Agent, project or task.
 
 The Assistant coordinates a person's requests across projects. A project groups shared decisions, progress and results. A conversation keeps the original exchanges for one outcome. Use the existing native project and thread identities. Resume the relevant conversation and prefer native compaction. Keep an explicit context boundary for a changed mandate or memory configuration. A project needs no permanent lead.
 
@@ -242,7 +246,7 @@ Under **Settings > Agents > Assistant**, **Undo speed change** restores the prec
 
 ## Independent chats and projects
 
-Use **New chat** in Chats for an independent Agent. Use **New chat** inside a registered Project to start the same kind of Agent in that Project. Both use the same submission and Work lifecycle, including voice. The draft retains its own text and directory selection.
+Use **New chat** for an independent conversation. In a project conversation, the sidebar action, File menu, keyboard shortcut and command palette keep the current project. Both use the same submission and Work lifecycle, including voice. The draft retains its own text and directory selection.
 
 An explicit working folder wins at creation. A project draft otherwise starts in its project directory. For an unscoped draft, Decodex reads the native Codex configuration when it allocates the chat directory. It creates a distinct folder for the chat under the configured root. Changing the default affects future allocations. Existing and adopted conversations retain their native working directory.
 
@@ -258,13 +262,15 @@ Describe a goal in chat. When a plan is useful, ask the Assistant to propose out
 
 Open **Assistant** and ask, “Which of my chats need a decision? Continue the rest.” You do not have to attach the chats. Ask for a status report alone to leave work as it is. The Assistant checks recent requests and replies, reports choices first and links to the original chats. An exact link to a current chat opens in the same window.
 
-For example, a concert invitation can need a start time while a writer can finish the welcome speech. The Assistant can continue the speech in its original chat. After you choose the time, it should check related drafts for conflicts. If you asked it to continue, it should request corrections in the affected chats. This check depends on the model and the messages it can read. If the time is the only open choice, answer “Four o’clock” in Assistant. Decodex can verify a complete reply against your message and pass it to the invitation chat. The receiving chat distinguishes a verified reply from an Assistant follow-up. Both use native delegation and keep the existing permission limits. Respond to a pending Codex question or permission request in its original chat.
+For example, a concert invitation can need a start time while a writer can finish the welcome speech. The Assistant can continue the speech in its original chat. After you choose the time, it should check related drafts for conflicts. It should change only the drafts you authorized and point out any related draft that still has the old time. This check depends on the model and the messages it can read. If the time is the only open choice, answer “Four o’clock” in Assistant. Decodex can verify a complete reply against your message and pass it to the invitation chat. The receiving chat distinguishes a verified reply from an Assistant follow-up. Both use native delegation and keep the existing permission limits. Respond to a pending Codex question or permission request in its original chat.
 
-During a direct user turn, the Assistant can check independent top-level chats with user input in the same Decodex profile. It matches local bindings against the current, non-archived Codex catalog. Temporary side chats, deleted chats and unrelated Codex threads are outside this scope. The Assistant reads recent visible text from relevant conversations and checks access again. This temporary access does not extend to background wakes, other Agents, tool transcripts or global text search. A manually attached reference still grants read access only. Existing assignments retain their own rules.
+During a direct user turn, the Assistant can check independent top-level chats with user input in the same Decodex profile. It matches local bindings against the current, non-archived Codex catalog. Temporary side chats, deleted chats and unrelated Codex threads are outside this scope. The Assistant can page through public messages in relevant conversations. The service checks access again after each read. Tool transcripts stay outside this scope. A manually attached reference still grants read access only. Existing assignments retain their own rules.
+
+A direct user request in a project can read eligible peer conversations in that project. Decodex supplies project identity and retrieval guidance through native `additionalContext`. It verifies both native project bindings before it returns evidence. It withholds stale results if a chat moves. This access does not permit messages to peers. The personal Assistant receives its own coordination guidance on direct turns so that a resumed thread can use the current rules.
 
 Recent activity can include a reply from today to a request from yesterday. The Assistant checks the local times and later replies. A long turn keeps its first and most recent user inputs within the 20-item summary. The Assistant must identify gaps if a source is unavailable.
 
-A follow-up requires a fresh read of an eligible idle chat. The service checks the native status and the local revision before it queues the instruction. A pending request, queued input, hold or change to the saved state can block delivery. A receipt confirms the queue entry. Only a reply can confirm the outcome. This avoids restarting work that you have changed or sending the same instruction twice.
+A follow-up requires a fresh read of an eligible idle chat. The service checks the native status and the local revision before it queues the instruction. A pending request, queued input, hold or change to the saved state can block delivery. The MCP call can wait up to 45 seconds for a native reply while the service continues to dispatch work. A completed result must match the receiving thread and turn and contain the full visible final answer. A pending question or approval can require attention. A timeout confirms only that the instruction entered the queue. Stopping the wait does not retract the message. Check the original conversation before sending another instruction.
 
 For several outcomes in one request, the Agent can use a native plan and permitted helpers. It checks the results and gives one answer. Use [isolated writers](layerfs-workspaces.md) when the contributors need separate file trees. You do not need to save a plan for these steps.
 
@@ -287,6 +293,8 @@ With `set_mandate`, the Assistant cites the delivered user decision and adds one
 `schedule` registers a wake with an independent stable identity, instruction, decision reference and future Unix microsecond timestamp. A recurring interval is at least 60 seconds. `cancel_wake` cancels that duty alone. There is no default patrol.
 
 Every 15 seconds, the service checks due entries in the durable Inbox. It advances each duty independently in the same transaction. One wake covers missed intervals. The next recurring Assistant check falls one interval after the check just made. User input and scoped Collaboration results follow the usual delivery rules.
+
+For an explicit request to follow selected conversations, use `watch_thread_ids` with one to 20 distinct native thread IDs. Decodex binds each ID to its project and the delivered user request. The check compares terminal turns and new requests for attention. An unchanged check sends no model input. A change can wake the Assistant with read access to the selected chats only. It cannot send follow-ups through that access. If all bindings disappear, the check ends.
 
 For a recurring check of the owner's own Work, set `watch_work_id` only when the user wants updates on changes. Decodex records a local baseline when it saves the duty. It compares the requirements, state, decisions, materials, results, feedback and active inputs at the next check. An unchanged check advances the schedule without a model turn. The Inbox keeps one replaceable record for quiet checks and retains receipts for commands and actual deliveries across restarts.
 
@@ -329,7 +337,7 @@ Current requirements, explicit user corrections and durable action receipts take
 
 ## Fresh-context renewal
 
-The default interval is 24 completed native turns. A nonzero interval also permits renewal at 80 percent of the observed native context window. Zero disables periodic and pressure-based renewal. An explicit `refresh_context`, saved mandate or saved configuration requests renewal independently. These are initial policy values, not an optimal threshold established by long-conversation benchmarks.
+The default interval is zero. Codex manages compaction in the original thread. An existing nonzero interval still allows renewal at that number of completed native turns or at 80 percent of the observed context window. Changing only the interval preserves the current thread. An explicit `refresh_context`, a change to the mandate or a change to the Memory configuration requests renewal independently.
 
 Renewal runs before the next ordinary input at a safe boundary:
 
@@ -407,6 +415,8 @@ See the [official HTTP API](https://ragflow.io/docs/v1.0.0-rc3/http_api_referenc
 Database tests cover team reuse, independent wakes, delegated creation, pending input, context receipts and import recovery. HTTP fixtures exercise scope checks, unsuccessful business responses, missing model configuration and recovery after a lost creation response. Component fixtures check prerequisites, loopback exposure, custom model endpoints, private receipts and project-scoped Uninstall. Desktop tests check key redaction, a changed endpoint and the saved learning choice. The CLI and service tests check idle initialization and local settings without model calls.
 
 Reset fixtures check the target identity, namespace, credential and model retention, failed replacement and missing-resource handling. Database fixtures reject stale import results. To test the desktop, cancel a reset, inspect the chosen target and retry after changing the selection. Use an isolated service for any confirmed reset.
+
+For the project continuity check, the [runtime lock](../../codex-runtime.lock.json) identifies the signed Codex package 0.181.0-alpha.34 at `ca3330cf1adbff537f9e28969c3708981d73b88f`. The source review used upstream main at `cfbdbdcc4a6308425c91e70d30fca332f1bdd530`. Check the package schema and the project creation, reconciliation and deletion tests on the installed executable.
 
 The isolated native test `installed_assistant_renews_fresh_contexts_with_original_dialogue_and_isolated_memory` uses the explicit `DECODEX_TEST_CODEX_BINARY`. Check the [current qualification](../../automations/upstream/qualification.json) for the exact signed executable and the tests that ran. Only a result for this selector verifies renewal on that package. The isolated test checks three successive fresh contexts, original dialogue across their boundaries, no fork ancestry, one model request per user turn, Assistant-specific context and absent native-memory injection. It also checks that unavailable automatic recall reaches the model as bounded untrusted context. Independent chat and project controls have no personal tools. An unrelated control context retains native memory settings. The selected binary supplies the schemas. Check installed capabilities separately from upstream main.
 

@@ -288,6 +288,7 @@ mod tests {
 		assert!(app.submit_agent_action("stale".into(), update()).await.is_err());
 		assert!(store.guardian_state().await.unwrap().settings.review_details);
 		let wake = AgentWake {
+			watch_thread_ids: Vec::new(),
 			watch_work_id: None,
 			id: "check".into(),
 			instruction: "Review this forecast.".into(),

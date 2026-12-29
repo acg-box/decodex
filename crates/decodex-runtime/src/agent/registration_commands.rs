@@ -30,7 +30,7 @@ impl AgentCoordinator {
 
 		Ok(serde_json::json!({
 			"recorded":true,
-			"receipt":"The instruction was queued. Check the receiving conversation with agent_read_work before reporting a result or sending another instruction."
+			"receipt":"Queued. The result is unconfirmed. Check agent_read_work. Do not invent a draft, claim completion or send again."
 		}))
 	}
 }

@@ -1,4 +1,4 @@
-//! Temporary coordination for a direct user turn. No adoption or grants survive it.
+//! Temporary access for one delivery. Only a direct Assistant request can queue work.
 use std::collections::BTreeMap;
 
 use rusqlite::{OptionalExtension as _, Transaction, params};
@@ -7,12 +7,22 @@ use serde_json::Value;
 
 use crate::{SqliteStore, StoreError, agent_deliveries, bounded_conversation_title, error};
 
-/// Bounded state of a chat visible to this direct Assistant turn.
+/// Bounded state of a conversation visible to this delivery.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssistantChat {
 	/// The exact Decodex binding from the current delivery snapshot.
 	pub work_id: String,
+	/// Confirm this binding against the current native thread before using it.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub project_id: Option<String>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	project_name: Option<String>,
+	/// The requesting project chat must still belong to this native project.
+	#[serde(skip)]
+	pub project_reader: Option<String>,
+	/// A project peer or scheduled check has no permission to send.
+	pub read_only: bool,
 	dispatch: String,
 	work_status: String,
 	input_queued: bool,
@@ -45,26 +55,110 @@ impl SqliteStore {
 		})
 		.await
 	}
+
+	/// Return only the native reply tied to the accepted instruction and its receiving turn.
+	/// A pending delivery has no result, even if a previous turn has a final answer.
+	pub async fn assistant_reply(
+		&self,
+		owner: String,
+		turn: String,
+		thread: String,
+		command: String,
+	) -> Result<Option<(Option<String>, Value)>, StoreError> {
+		self.run(move |c| {
+			let tx = c.transaction().map_err(error::sqlite_error)?;
+			let chat = current(&tx, &owner, &turn, Some(&thread))?
+				.remove(&thread)
+				.filter(|c| !c.read_only)
+				.ok_or(StoreError::InvalidInput("Chat unavailable"))?;
+			let payload:Option<String>=tx.query_row(
+				"SELECT t.payload FROM agent_inbox_events e
+				 LEFT JOIN agent_inbox_events t ON t.work_item_id=e.work_item_id
+				  AND t.event_kind='agent_turn_completed' AND json_extract(t.payload,'$.terminal.threadId')=?3
+				  AND json_extract(t.payload,'$.terminal.turn.id')=e.delivered_turn_id
+				 WHERE e.source_event_id=json_array('managed_thread_message',?1,?4)
+				  AND e.work_item_id=?5 AND e.event_kind='work_instruction'
+				  AND json_extract(e.payload,'$.turnId')=?2 AND json_extract(e.payload,'$.threadId')=?3",
+				params![owner,turn,thread,command,chat.work_id],|r|r.get(0)
+			).map_err(error::sqlite_error)?;
+			if let Some(payload) = payload {
+				let reply: Value = serde_json::from_str(&payload)
+					.map_err(|_| StoreError::InvalidInput("Invalid turn receipt"))?;
+				return Ok(Some((chat.project_id, reply)));
+			}
+			Ok((chat.request_pending || chat.held || chat.dispatch == "unknown")
+				.then_some((chat.project_id, Value::Null)))
+		})
+		.await
+	}
 }
 
-fn direct_request(
+struct Access {
+	event: i64,
+	personal: bool,
+	project: Option<String>,
+	reader: Option<String>,
+	watched: Option<String>,
+}
+
+fn access(tx: &Transaction<'_>, owner: &str, turn: &str) -> Result<Option<Access>, StoreError> {
+	// Only the exact delivered user input, or a change check with its scheduler
+	// receipt, may expand the ordinary reference scope.
+	tx.query_row(
+		"SELECT e.id,a.assistant,p.native_project_id,w.codex_thread_id,
+		 CASE WHEN e.event_kind='followup_due' THEN json_extract(e.payload,'$.watchThreads') END
+		FROM agents a JOIN agent_work_items w ON w.id=a.id
+		JOIN agent_inbox_events e ON e.work_item_id=a.id
+		LEFT JOIN project_agents pa ON pa.agent_id=a.id
+		LEFT JOIN projects p ON p.id=pa.project_id
+		WHERE a.id=?1 AND w.dispatch_state='running' AND w.active_turn_id=?2
+		  AND e.delivery_work_item_id=a.id AND e.delivered_turn_id=?2
+		  AND ((e.event_kind='user_message' AND json_extract(e.payload,'$.source')='user'
+		    AND (a.assistant=1 OR (p.native_project_id IS NOT NULL AND w.codex_thread_id IS NOT NULL
+		     AND w.parent_goal_id IS NULL AND NOT EXISTS (SELECT 1 FROM agent_inbox_events x
+		      WHERE x.work_item_id=a.id AND x.event_kind='temporary_side_chat'))))
+		  OR (a.assistant=1 AND e.event_kind='followup_due'
+		    AND json_type(e.payload,'$.watchThreads')='array'
+		    AND e.source_event_id=json_array('assistant_wake_due',a.id,json_extract(e.payload,'$.wakeId'),json_extract(e.payload,'$.dueAtMicros'))
+		    AND EXISTS(SELECT 1 FROM agent_inbox_events h WHERE h.work_item_id=a.id
+		       AND h.event_kind='assistant_internal_wake' AND h.source_event_id=e.source_event_id||':advance'
+		       AND json_extract(h.payload,'$.watchThreads')=json_extract(e.payload,'$.watchThreads'))))
+		ORDER BY e.event_kind='user_message' DESC,e.id DESC LIMIT 1",
+		params![owner,turn],
+		|r| Ok(Access {event:r.get(0)?,personal:r.get(1)?,project:r.get(2)?,reader:r.get(3)?,watched:r.get(4)?}),
+	).optional().map_err(|e| error::sqlite_error(e).into())
+}
+
+pub(crate) fn watch_bindings(
 	tx: &Transaction<'_>,
 	owner: &str,
-	turn: &str,
-) -> Result<Option<i64>, StoreError> {
-	// Scheduled wakes, instructions, relayed text and old turns have no authority.
-	tx.query_row(
-		"SELECT e.id FROM agents a JOIN agent_work_items w ON w.id=a.id
-		JOIN agent_inbox_events e ON e.work_item_id=a.id
-		WHERE a.id=?1 AND a.assistant=1 AND w.dispatch_state='running' AND w.active_turn_id=?2
-		  AND e.delivery_work_item_id=a.id AND e.delivered_turn_id=?2
-		  AND e.event_kind='user_message' AND json_extract(e.payload,'$.source')='user'
-		ORDER BY e.id DESC LIMIT 1",
-		params![owner, turn],
-		|r| r.get(0),
-	)
-	.optional()
-	.map_err(|e| error::sqlite_error(e).into())
+	wake: &decodex_core::agent_schedule::AgentWake,
+) -> Result<Value, StoreError> {
+	let invalid = || {
+		StoreError::InvalidInput(
+			"A change check requires the current user request and active chats.",
+		)
+	};
+	let turn: String = tx
+		.query_row(
+			"SELECT delivered_turn_id FROM agent_inbox_events WHERE id=?1 AND work_item_id=?2
+		AND event_kind='user_message' AND delivered_turn_id IS NOT NULL",
+			params![wake.authority_event_id, owner],
+			|r| r.get(0),
+		)
+		.optional()
+		.map_err(error::sqlite_error)?
+		.ok_or_else(invalid)?;
+	let mut chats = current(tx, owner, &turn, None)?;
+	let mut selected = Vec::new();
+	for id in &wake.watch_thread_ids {
+		let chat = chats
+			.remove(id)
+			.filter(|c| !c.read_only && c.request_id == wake.authority_event_id)
+			.ok_or_else(invalid)?;
+		selected.push(serde_json::json!([id, chat.project_id]));
+	}
+	Ok(Value::Array(selected))
 }
 
 pub(crate) fn current(
@@ -73,7 +167,7 @@ pub(crate) fn current(
 	turn: &str,
 	thread: Option<&str>,
 ) -> Result<BTreeMap<String, AssistantChat>, StoreError> {
-	let Some(request) = direct_request(tx, owner, turn)? else { return Ok(BTreeMap::new()) };
+	let Some(request) = access(tx, owner, turn)? else { return Ok(BTreeMap::new()) };
 	// Use the same pending questions, child progress, and delivery state as
 	// the user-facing timeline. Its owner and visibility filters are ?1 and ?5.
 	let sql = format!("{}
@@ -92,9 +186,15 @@ pub(crate) fn current(
 		d.decision,
 		EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=w.id AND e.event_kind='work_instruction'
 			AND json_extract(e.payload,'$.agentId')=?2 AND json_extract(e.payload,'$.turnId')=?3),
-		json_extract(d.payload,'$.terminal.turn.status'), d.needs_input OR d.blocked
+		json_extract(d.payload,'$.terminal.turn.status'), d.needs_input OR d.blocked,
+		p.native_project_id,p.name
 	FROM deliveries d JOIN agents a ON d.owner_id=a.id JOIN agent_work_items w ON w.id=a.id
-	WHERE a.assistant=0 AND w.id<>?2 AND w.parent_goal_id IS NULL AND w.codex_thread_id IS NOT NULL
+	LEFT JOIN project_agents pa ON pa.agent_id=w.id LEFT JOIN projects p ON p.id=pa.project_id
+	WHERE (pa.agent_id IS NULL OR p.native_project_id IS NOT NULL)
+		AND (?6 OR p.native_project_id=?7)
+		AND (?8 IS NULL OR EXISTS (SELECT 1 FROM json_each(?8) b
+		     WHERE json_extract(b.value,'$[0]')=w.codex_thread_id AND json_extract(b.value,'$[1]') IS p.native_project_id))
+		AND a.assistant=0 AND w.id<>?2 AND w.parent_goal_id IS NULL AND w.codex_thread_id IS NOT NULL
 		AND (?4 IS NULL OR w.codex_thread_id=?4)
 		AND NOT EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=w.id
 			AND e.event_kind IN ('temporary_side_chat','thread_delete_requested'))
@@ -103,11 +203,20 @@ pub(crate) fn current(
 	",agent_deliveries::deliveries());
 	let mut statement = tx.prepare_cached(&sql).map_err(error::sqlite_error)?;
 	let mut rows = statement
-		.query(params![None::<String>, owner, turn, thread, None::<String>])
+		.query(params![
+			None::<String>,
+			owner,
+			turn,
+			thread,
+			None::<String>,
+			request.personal,
+			request.project,
+			request.watched
+		])
 		.map_err(error::sqlite_error)?;
 	let mut result = BTreeMap::new();
 	while let Some(row) = rows.next().map_err(error::sqlite_error)? {
-		let (key, state) = project(row, request).map_err(error::sqlite_error)?;
+		let (key, state) = project(row, &request).map_err(error::sqlite_error)?;
 		if result.insert(key, state).is_some() {
 			return Err(StoreError::InvalidInput("Ambiguous chat binding."));
 		}
@@ -115,7 +224,7 @@ pub(crate) fn current(
 	Ok(result)
 }
 
-fn project(row: &rusqlite::Row<'_>, request: i64) -> rusqlite::Result<(String, AssistantChat)> {
+fn project(row: &rusqlite::Row<'_>, request: &Access) -> rusqlite::Result<(String, AssistantChat)> {
 	let id: String = row.get(0)?;
 	let thread: String = row.get(1)?;
 	let dispatch: String = row.get(2)?;
@@ -132,14 +241,19 @@ fn project(row: &rusqlite::Row<'_>, request: i64) -> rusqlite::Result<(String, A
 	let question = question
 		.and_then(|s| serde_json::from_str::<Value>(&s).ok())
 		.and_then(|q| q["title"].as_str().map(bounded_conversation_title));
-	let revision = (dispatch == "idle"
+	let project_id: Option<String> = row.get(13)?;
+	let read_only = !request.personal || request.watched.is_some();
+	let revision = (!read_only
+		&& dispatch == "idle"
 		&& matches!(state.as_str(), "open" | "follow_up")
 		&& !blocked
 		&& !queued
 		&& !held
 		&& !already_sent
 		&& outcome.as_deref() != Some("interrupted"))
-	.then(|| format!("{request}-{updated}-{last}"));
+	.then(|| {
+		format!("{}-{updated}-{last}-{}", request.event, project_id.as_deref().unwrap_or_default())
+	});
 	Ok((
 		thread,
 		AssistantChat {
@@ -153,7 +267,11 @@ fn project(row: &rusqlite::Row<'_>, request: i64) -> rusqlite::Result<(String, A
 			request_kind: pending,
 			question,
 			revision,
-			request_id: request,
+			request_id: request.event,
+			project_id,
+			project_name: row.get(14)?,
+			project_reader: if request.personal { None } else { request.reader.clone() },
+			read_only,
 		},
 	))
 }

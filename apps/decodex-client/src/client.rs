@@ -431,6 +431,15 @@ impl Client {
 		}
 	}
 
+	/// New chat follows the current project, even after a membership change.
+	pub fn new_chat_here(self) {
+		let project = self.selected.get_untracked().map_or_else(
+			|| self.project.get_untracked(),
+			|id| self.snapshot.with_untracked(|s| Location::chat(id, s.as_deref()).project),
+		);
+		self.new_chat(project);
+	}
+
 	pub fn new_chat(self, project: Option<String>) {
 		self.navigate(Location { work: None, project }, true);
 		self.composer.focus();
@@ -765,6 +774,9 @@ impl Client {
 			);
 		}
 		self.resolve_registration();
+		if previous.is_none() && self.service.get().is_some() {
+			self.start_in_assistant(&snapshot);
+		}
 		if same_runtime {
 			self.follow_created_chat();
 		} else {
@@ -800,6 +812,37 @@ impl Client {
 		!snapshot.archived_work_ids.contains(id)
 			&& (snapshot.work_items.iter().any(|item| item.id == id)
 				|| snapshot.agents.iter().any(|agent| agent.id == id))
+	}
+
+	fn unclaimed_start(self) -> bool {
+		self.origin().revision == 0
+			&& self.chat_view().is_some()
+			&& self.location() == Location::default()
+			&& !self.search.get_untracked()
+			&& self.draft_is_empty()
+			&& !self.composer.is_composing()
+			&& self.pending.get_untracked().is_none()
+	}
+
+	fn start_in_assistant(self, snapshot: &AgentSnapshotDto) {
+		if !self.unclaimed_start() || self.busy.get_untracked() {
+			return;
+		}
+		if let Some(id) = &snapshot.assistant.agent_id {
+			if Self::chat_available(snapshot, id) {
+				self.select_location(Location::chat(id.clone(), Some(snapshot)), false, false);
+			}
+		} else if let Ok(agent_id) = EntityId::new(request_id()) {
+			// Create only the idle identity. The first input starts its Codex thread.
+			self.track(AgentActionDto::CreateAssistant { agent_id }, move |result| {
+				if let ActionResult::Accepted(id) = result
+					&& !id.is_empty()
+					&& self.unclaimed_start()
+				{
+					self.select_location(Location::chat(id, None), false, false);
+				}
+			});
+		}
 	}
 
 	pub fn assistant(self) {
@@ -1989,6 +2032,42 @@ pub(crate) mod tests {
 			client.open("start".into());
 			client.travel(false);
 			client.receive(Update::Snapshot(snapshot(&["start", "imported"])));
+			assert_eq!(client.location(), Location::default());
+		});
+	}
+
+	#[test]
+	fn startup_and_new_chat_keep_the_intended_scope() {
+		run(|client| {
+			let mut data = snapshot(&["personal", "invite"]);
+			data.assistant.agent_id = Some("personal".into());
+			data.projects.push(decodex_protocol::ProjectDto {
+				id: "market".into(),
+				name: "Market".into(),
+				directory: "/market".into(),
+				native_project_id: None,
+				lead_agent_id: None,
+				agent_ids: vec!["invite".into()],
+			});
+			client.receive(Update::Snapshot(data.clone()));
+			client.start_in_assistant(&data);
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("personal"));
+			assert!(!client.back_available());
+			client.open("invite".into());
+			client.new_chat_here();
+			assert_eq!(client.location(), Location { work: None, project: Some("market".into()) });
+			client.start_in_assistant(&data);
+			assert_eq!(client.project.get_untracked().as_deref(), Some("market"));
+		});
+		run(|client| {
+			let mut data = snapshot(&["personal"]);
+			data.assistant.agent_id = Some("personal".into());
+			client.draft.set("Do not move me".into());
+			client.start_in_assistant(&data);
+			assert_eq!(client.location(), Location::default());
+			client.new_chat(None);
+			client.draft.set(String::new());
+			client.start_in_assistant(&data);
 			assert_eq!(client.location(), Location::default());
 		});
 	}
