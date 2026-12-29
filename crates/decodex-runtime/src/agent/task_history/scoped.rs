@@ -135,6 +135,19 @@ fn progress(
 	Ok(visited)
 }
 
+pub(super) async fn active_status(
+	client: &AppServerClient,
+	thread: &str,
+) -> Result<String, AgentError> {
+	let scope = BTreeMap::from([(thread.to_owned(), String::new())]);
+	candidates(client, &scope, false, &[0], false)
+		.await?
+		.and_then(|mut rows| rows.pop()?.status)
+		.ok_or_else(|| {
+			AgentError::Invalid("Chat no longer available. Check recent conversations.".into())
+		})
+}
+
 async fn candidates(
 	client: &AppServerClient,
 	scope: &BTreeMap<String, String>,

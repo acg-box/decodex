@@ -141,9 +141,15 @@ impl AgentCoordinator {
 				params["config"]["features.multi_agent_v2.enabled"] = true.into();
 			}
 			if self.is_manager(&item.id).await? {
-				let assistant = self.store.assistant_settings(item.id.clone()).await?.is_some();
-
-				self.managed_tools.configure(&mut params, assistant).await?;
+				let assistant = self.store.assistant_settings(item.id.clone()).await?;
+				// An existing personal thread must pick up the same contract as
+				// a new one. Leave ordinary Codex instructions intact.
+				if let Some(settings) = &assistant
+					&& !self.loaded_threads.contains(thread)
+				{
+					Self::apply_agent_role(&mut params, Some(settings));
+				}
+				self.managed_tools.configure(&mut params, assistant.is_some()).await?;
 			} else if item.parent_goal_id.is_none() {
 				params["config"]["thread_unload_delay_secs"] = serde_json::json!(0);
 			}

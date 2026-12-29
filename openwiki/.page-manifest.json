@@ -37,18 +37,18 @@
       "completedRunId": "95dd33be-32cf-4159-9c7a-5aea097550a0"
     },
     "/openwiki/decisions/assistant-lifecycle.md": {
-      "gitHead": "5561a4be69625bd01dd3586c1d773bae1eb181fa",
-      "sourceFingerprint": "sha256:f13cf66340ff1b1e5472d073570bff481e14d8072e7d265ee7bf1093b60a185e",
-      "pageVersion": "sha256:10261860c52c7d3d0b6f5744a0c05846463382e8b3dbede93b43c2c4876bf27b",
+      "pageVersion": "sha256:047cd994341ff0ed992e38c0ebe71ead40fe59a2a943e41881d888a0b91553de",
       "completedBy": "codex",
-      "completedRunId": "09d89023-1b90-4c6c-8a59-e67b2f703c6e"
+      "completedRunId": "6aff4b88-23f9-43bb-805a-9c280a2f236c",
+      "gitHead": "a397a702a9bf3eb249a392908230d8f08271e8ed",
+      "sourceFingerprint": "sha256:f0d8ed28208df76ebfa235901f0bac70a30fe9fd86ea48b40592bc14ccef1ec0"
     },
     "/openwiki/decisions/layerfs-workspaces.md": {
+      "gitHead": "505d9883aac0914e679423b007a14ce201f8f707",
+      "sourceFingerprint": "sha256:fddacecf48886f0abe9c3114b8df01c714000b651b5f4d0ae2d0c357243a8126",
       "pageVersion": "sha256:992382a1450a371819827d9f7259d78e26a52622a4e499a1db156bc01710d345",
       "completedBy": "codex",
-      "completedRunId": "2f4c5a70-705c-48e4-b6bb-c241a22df380",
-      "gitHead": "505d9883aac0914e679423b007a14ce201f8f707",
-      "sourceFingerprint": "sha256:fddacecf48886f0abe9c3114b8df01c714000b651b5f4d0ae2d0c357243a8126"
+      "completedRunId": "2f4c5a70-705c-48e4-b6bb-c241a22df380"
     },
     "/openwiki/decisions/product-direction.md": {
       "gitHead": "eb50e38279a2315fa85c614169784b5dd6f7d71d",

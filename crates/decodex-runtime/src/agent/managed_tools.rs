@@ -37,7 +37,7 @@ const DRAFT_WAIT: Duration = Duration::from_secs(240);
 // or taking ownership of the coordinator. Mutations still finish on the actor.
 enum ToolOutput {
 	Complete(Value),
-	Search(WorkSearch),
+	Search(Box<WorkSearch>),
 	Drafts(Box<DraftBatch>),
 }
 
@@ -279,7 +279,7 @@ impl ServerHandler for Catalog {
 		};
 
 		let result = match result {
-			Ok(ToolOutput::Search(search)) => self.search(&key, search, &ctx).await,
+			Ok(ToolOutput::Search(search)) => self.search(&key, *search, &ctx).await,
 			Ok(ToolOutput::Complete(value)) => Ok(value),
 			Ok(ToolOutput::Drafts(batch)) => {
 				let mut observed = self.observed.clone();
@@ -505,7 +505,7 @@ impl AgentCoordinator {
 		}
 
 		if call.tool == "agent_read_work" && task_history::is_work_search(&call.arguments) {
-			return Ok(ToolOutput::Search(WorkSearch::new(self, &item, &call.arguments)));
+			return Ok(ToolOutput::Search(Box::new(WorkSearch::new(self, &item, &call.arguments))));
 		}
 
 		let batch = if call.tool == "work_manage"

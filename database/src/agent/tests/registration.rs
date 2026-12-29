@@ -97,6 +97,7 @@ async fn superseded_scoped_instructions_stay_unsent_and_release_the_conversation
 				"actor-turn".into(),
 				key.into(),
 				AgentThreadCommand::MessageThread {
+					expected_revision: None,
 					thread_id: "thread".into(),
 					text: key.into(),
 					work: scoped.then(|| ThreadInstructionWork {

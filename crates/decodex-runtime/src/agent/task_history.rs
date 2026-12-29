@@ -2,7 +2,7 @@
 
 mod scoped;
 
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
 use ::time::{OffsetDateTime, UtcOffset, format_description::well_known::Rfc3339};
 use reqwest::Url;
@@ -11,7 +11,8 @@ use tokio::time;
 
 use crate::agent::{self, AgentCoordinator, AgentError, AgentWorkItem};
 use decodex_codex::app_server_client::{AppServerClient, answer_is_visible};
-use decodex_database::SqliteStore;
+use decodex_database::{AssistantChat, SqliteStore};
+use decodex_protocol::AgentTimelineContent;
 
 const PAGE_SIZE: usize = 20;
 const SOURCE_KINDS: &[&str] = &[
@@ -43,6 +44,36 @@ fn local_time(seconds: i64) -> Option<String> {
 }
 
 impl AgentCoordinator {
+	// Check the native catalog as well as the Decodex binding. thread/read
+	// alone can still return an archived conversation.
+	pub(super) async fn assistant_chat(
+		&self,
+		agent: &AgentWorkItem,
+		thread: &str,
+		read_for: Option<&str>,
+	) -> Result<AssistantChat, AgentError> {
+		let invalid =
+			|| AgentError::Invalid("Chat unavailable. Refresh recent conversations.".into());
+		let turn = agent.active_turn_id.clone().ok_or_else(invalid)?;
+		let mut chat = self
+			.store
+			.assistant_chats(agent.id.clone(), turn, Some(thread.to_owned()))
+			.await?
+			.remove(thread)
+			.filter(|chat| read_for.is_none_or(|id| chat.work_id == id))
+			.ok_or_else(invalid)?;
+		let status = scoped::active_status(&self.client, thread).await?;
+		if !matches!(status.as_str(), "idle" | "notLoaded") {
+			if read_for.is_none() {
+				return Err(AgentError::Invalid(
+					"Chat is busy or unavailable. Check recent conversations.".into(),
+				));
+			}
+			chat.revision = None;
+		}
+		Ok(chat)
+	}
+
 	pub(crate) async fn read_work_history(
 		&self,
 		agent: &AgentWorkItem,
@@ -63,9 +94,12 @@ impl AgentCoordinator {
 		let expected = agent::exact(args, "/threadId")?;
 		let binding =
 			|| self.store.agent_history_binding(agent.id.clone(), id.clone(), expected.clone());
-		let original = binding().await?.ok_or_else(|| {
-			AgentError::Invalid("Work or conversation unavailable. Refresh agent_list_work.".into())
-		})?;
+		let original = binding().await?;
+		let chat = if original.is_none() {
+			Some(self.assistant_chat(agent, &expected, Some(&id)).await?)
+		} else {
+			None
+		};
 		let limit = args.get("turnLimit").map_or(Ok(3), |v| {
 			v.as_u64()
 				.filter(|v| (1..=5).contains(v))
@@ -83,7 +117,12 @@ impl AgentCoordinator {
 			_ => return Err(AgentError::Invalid("includeOutputs must be boolean".into())),
 		};
 		let search = args.get("searchTerm").is_some();
-		let previous = if !search && original.owned {
+		if chat.is_some() && (outputs || search || cursor.is_some()) {
+			return Err(AgentError::Invalid(
+				"Use recent chat messages without search, cursor or tool outputs.".into(),
+			));
+		}
+		let previous = if !search && original.as_ref().is_some_and(|b| b.owned) {
 			self.store.agent_previous_threads(id.clone()).await?
 		} else {
 			Vec::new()
@@ -94,7 +133,7 @@ impl AgentCoordinator {
 			self.client.thread_history_page(&expected, cursor, limit).await?
 		};
 
-		if binding().await?.as_ref() != Some(&original) {
+		if binding().await? != original {
 			return Err(AgentError::Invalid(
 				"Conversation access changed. Refresh agent_list_work.".into(),
 			));
@@ -106,16 +145,28 @@ impl AgentCoordinator {
 			);
 		}
 
-		let turns: Vec<_> = native["turns"]
-			.as_array()
-			.ok_or_else(|| AgentError::Invalid("native history has no turns".into()))?
-			.iter()
-			.map(|turn| summarize_turn(turn, outputs))
-			.collect();
+		let turns: Vec<_> =
+			native["turns"]
+				.as_array()
+				.ok_or_else(|| AgentError::Invalid("native history has no turns".into()))?
+				.iter()
+				.map(|turn| {
+					if chat.is_some() { chat_messages(turn) } else { summarize_turn(turn, outputs) }
+				})
+				.collect();
 		let mut result = serde_json::json!({"workId":id,"threadId":expected,"turns":turns,
 			"order":"newest_first","nextCursor":native["nextCursor"],
 			"evidenceOnly":true,"previousThreadIds":previous});
-		if let Some(title) = original.reference_title {
+		if let Some(chat) = chat {
+			let mut latest = self.assistant_chat(agent, &expected, Some(&id)).await?;
+			if chat.revision != latest.revision || result["turns"][0]["status"] != "completed" {
+				latest.revision = None;
+			}
+			result["chat"] = serde_json::json!(latest);
+			result["nextCursor"] = Value::Null;
+			result["sourceUrl"] = Value::String(source_url(&expected));
+		}
+		if let Some(title) = original.and_then(|b| b.reference_title) {
 			result["referenceTitle"] = Value::String(title);
 		}
 
@@ -135,6 +186,7 @@ pub(super) struct WorkSearch {
 	store: SqliteStore,
 	client: AppServerClient,
 	manager: String,
+	turn: Option<String>,
 	args: Value,
 }
 
@@ -144,8 +196,27 @@ impl WorkSearch {
 			store: owner.store.clone(),
 			client: owner.client.clone(),
 			manager: agent.id.clone(),
+			turn: agent.active_turn_id.clone(),
 			args: args.clone(),
 		}
+	}
+
+	async fn scope(
+		&self,
+		recent: bool,
+	) -> Result<(BTreeMap<String, String>, BTreeMap<String, AssistantChat>), AgentError> {
+		let mut scope = self.store.agent_history_scope(self.manager.clone()).await?;
+		let mut chats = BTreeMap::new();
+		if recent && let Some(turn) = &self.turn {
+			chats = self.store.assistant_chats(self.manager.clone(), turn.clone(), None).await?;
+			// Preserve existing management and read-only reference contracts.
+			chats.retain(|thread, _| !scope.contains_key(thread));
+			for (thread, chat) in &mut chats {
+				scope.insert(thread.clone(), chat.work_id.clone());
+				chat.revision = None;
+			}
+		}
+		Ok((scope, chats))
 	}
 
 	pub(super) async fn run<F: Future<Output = ()>>(
@@ -175,7 +246,8 @@ impl WorkSearch {
 			Some(Value::Bool(value)) => *value,
 			_ => return Err(AgentError::Invalid("archived must be boolean".into())),
 		};
-		let scope = self.store.agent_history_scope(self.manager.clone()).await?;
+		let recent = term.is_none() && !archived;
+		let (scope, initial) = self.scope(recent).await?;
 		let timed_out =
 			|_| AgentError::Invalid("Native search timed out. Try a specific conversation.".into());
 		let scoped = time::timeout(
@@ -219,7 +291,7 @@ impl WorkSearch {
 		};
 		// A native hit grants no access. A transfer during the search cannot change
 		// the owner or grant a result outside the original set.
-		let current = self.store.agent_history_scope(self.manager).await?;
+		let (current, chats) = self.scope(recent).await?;
 		let mut matches = Vec::new();
 
 		for row in page["data"].as_array().expect("validated search page") {
@@ -229,6 +301,12 @@ impl WorkSearch {
 			{
 				// Both catalog and search pages have already projected their public fields.
 				let mut entry = row.clone();
+				if initial.contains_key(thread) != chats.contains_key(thread) {
+					continue;
+				}
+				if let Some(chat) = chats.get(thread) {
+					entry["chat"] = serde_json::json!(chat);
+				}
 				entry["workId"] = serde_json::json!(work);
 				entry["sourceUrl"] = serde_json::json!(source_url(thread));
 				matches.push(entry);
@@ -239,6 +317,9 @@ impl WorkSearch {
 			"scope":"Owned work, managed conversations and exact user references on the current native connection.",
 			"pageMayBeEmptyAfterScopeFilter":true});
 
+		if !chats.is_empty() {
+			result["scope"]=Value::String("Includes active Decodex chats for this direct Assistant request. Read relevant latest turns before acting.".into());
+		}
 		if term.is_none() {
 			result["localNow"] =
 				serde_json::json!(local_time(OffsetDateTime::now_utc().unix_timestamp()));
@@ -289,6 +370,36 @@ fn source_url(thread: &str) -> String {
 	url.into()
 }
 
+// Use the timeline's public text projection. Preserve delegated follow-ups
+// while excluding tool transcripts, attachments, and private reasoning.
+fn chat_messages(turn: &Value) -> Value {
+	let mut public = serde_json::json!({"id":turn["id"],"status":turn["status"],
+		"startedAt":turn["startedAt"],"completedAt":turn["completedAt"]});
+	let messages = turn["items"]
+		.as_array()
+		.expect("validated turn")
+		.iter()
+		.filter_map(|item| {
+			if !matches!(item["type"].as_str(), Some("agentMessage" | "userMessage"))
+				&& !agent::timeline::is_work_instruction(item)
+			{
+				return None;
+			}
+			let row = serde_json::json!({"turnId":turn["id"],"item":item});
+			let AgentTimelineContent::Item { kind, text, truncated, .. } =
+				agent::timeline::ordinary(&row)?
+			else {
+				return None;
+			};
+			Some(
+				serde_json::json!({"type":kind,"text":text,"truncated":truncated,"phase":item["phase"]}),
+			)
+		})
+		.collect();
+	public["items"] = Value::Array(messages);
+	summarize_turn(&public, false)
+}
+
 fn summarize_turn(turn: &Value, outputs: bool) -> Value {
 	let items = turn["items"].as_array().expect("native page validates items");
 	// Keep the request and the latest correction even after a long run of tools.
@@ -318,7 +429,7 @@ fn summarize_turn(turn: &Value, outputs: bool) -> Value {
 
 fn summarize_item(item: &Value, outputs: bool) -> Value {
 	let mut result = serde_json::json!({});
-	let mut truncated = false;
+	let mut truncated = item["truncated"] == true;
 	let withheld = item["type"] == "agentMessage" && !answer_is_visible(&item["moderation"]);
 
 	for field in [
