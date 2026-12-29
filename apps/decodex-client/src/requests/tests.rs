@@ -286,9 +286,11 @@ fn confirmation_describes_only_the_sent_response() {
 		json!({"action":"decline"}),
 		json!({"permissions":{},"scope":"turn"}),
 	] {
-		assert_eq!(super::confirmation(&obj), "Request declined.");
+		assert_eq!(super::confirmation(&obj), Some("Request declined."));
 	}
-	for obj in [json!({"decision":"accept"}), json!({"decision":"cancel"}), json!({"answers":{}})] {
-		assert_eq!(super::confirmation(&obj), "Response sent.");
+	assert_eq!(super::confirmation(&json!({"decision":"cancel"})), None);
+	assert_eq!(super::confirmation(&json!({"action":"cancel"})), Some("Request cancelled."));
+	for obj in [json!({"decision":"accept"}), json!({"answers":{}})] {
+		assert_eq!(super::confirmation(&obj), Some("Response sent."));
 	}
 }

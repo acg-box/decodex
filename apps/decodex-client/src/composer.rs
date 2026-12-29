@@ -589,7 +589,7 @@ fn actions(client: Client, panel: ElementRef, initial: ElementRef) -> impl IntoE
 					},
 				))
 			})
-			.when(running, |v| {
+			.when(running && !personal, |v| {
 				v.child(separator()).child(
 					keys.attach(
 						item("activity-handoff", "Send mode")
@@ -641,6 +641,31 @@ fn running_turn(client: Client) -> Option<String> {
 	(!completed).then(|| turn.clone())
 }
 
+// Native completions can wake the Assistant between user messages. Steering
+// that delivery with an unrelated question can replace the result. Use the
+// existing next-turn input path until a user-authored turn is visible.
+fn steer_input(client: Client, turn: &str) -> bool {
+	let Some(selected) = client.selected.get() else { return false };
+	let Some(snapshot) = client.snapshot.get() else { return false };
+	if !snapshot.assistant.is_conversation(&selected) {
+		return client.composer.steer.get();
+	}
+	let Some(thread) = snapshot
+		.work_items
+		.iter()
+		.find(|w| w.id == selected)
+		.and_then(|w| w.codex_thread_id.as_deref())
+	else {
+		return false;
+	};
+	client.timeline.with(|pages| {
+		crate::timeline::own_entries(pages, thread).rev().any(|entry| {
+			matches!(entry, decodex_protocol::AgentTimelineContent::Item { turn_id, kind, .. }
+				if turn_id == turn && kind == "userMessage")
+		})
+	})
+}
+
 fn submit(client: Client, text: &str) {
 	let state = client.composer;
 	if client.search.get()
@@ -662,7 +687,7 @@ fn submit(client: Client, text: &str) {
 	if text.trim().is_empty() && current.attachments.is_empty() && current.references.is_empty() {
 		return;
 	}
-	let steer_turn = if state.steer.get() { running_turn(client) } else { None };
+	let steer_turn = running_turn(client).filter(|turn| steer_input(client, turn));
 	if steer_turn.is_none() {
 		options::remember(client);
 	}
@@ -1444,8 +1469,10 @@ fn primary(client: Client, diameter: Signal<f32>, answer: Option<Answer>) -> imp
 	let label = move || {
 		if let Some(answer) = answer {
 			answer.label()
-		} else if current.get() == Primary::Send && running_turn(client).is_some() {
-			if client.composer.steer.get() {
+		} else if current.get() == Primary::Send
+			&& let Some(turn) = running_turn(client)
+		{
+			if steer_input(client, &turn) {
 				"Add to the current response (Enter)"
 			} else {
 				"Send after the current response (Enter)"
@@ -1563,6 +1590,48 @@ mod tests {
 			page.source_threads.clear();
 			client.timeline.set(std::rc::Rc::new(vec![page]));
 			assert!(super::running_turn(client).is_none());
+		});
+	}
+
+	#[test]
+	fn personal_input_steers_only_the_current_user_turn_and_ignores_a_prior_chat_mode() {
+		use crate::client::tests::{run, snapshot};
+		use decodex_protocol::{AgentTimelineContent, AgentTimelinePage};
+		run(|client| {
+			let mut state = snapshot(&["personal", "ordinary"]);
+			state.assistant.agent_id = Some("personal".into());
+			client.snapshot.set(Some(state.into()));
+			client.selected.set(Some("personal".into()));
+			assert!(!super::steer_input(client, "delivery"));
+			let mut page: AgentTimelinePage = serde_json::from_value(serde_json::json!({
+				"thread_id":"thread-personal","weather":{},"entries":[{"position":1,"content":{
+					"type":"turn_boundary","turn_id":"direct","completed":false
+				}}]
+			}))
+			.unwrap();
+			page.entries[0].content = AgentTimelineContent::Item {
+				turn_id: "direct".into(),
+				item_id: "question".into(),
+				kind: "userMessage".into(),
+				text: "How much time do we have?".into(),
+				phase: None,
+				truncated: false,
+				answers: Vec::new(),
+				attachments: Vec::new(),
+				activity: None,
+				collaboration: None,
+			};
+			client.composer.steer.set(false);
+			client.timeline.set(std::rc::Rc::new(vec![page.clone()]));
+			assert!(super::steer_input(client, "direct"));
+			assert!(!super::steer_input(client, "delivery"));
+			page.source_threads.insert(1, "prior".into());
+			client.timeline.set(std::rc::Rc::new(vec![page]));
+			assert!(!super::steer_input(client, "direct"));
+			client.selected.set(Some("ordinary".into()));
+			assert!(!super::steer_input(client, "regular"));
+			client.composer.steer.set(true);
+			assert!(super::steer_input(client, "regular"));
 		});
 	}
 

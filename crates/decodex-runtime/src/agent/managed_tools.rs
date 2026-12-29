@@ -38,7 +38,6 @@ const DRAFT_WAIT: Duration = Duration::from_secs(240);
 enum ToolOutput {
 	Complete(Value),
 	Search(Box<WorkSearch>),
-	Followup(futures_util::future::BoxFuture<'static, Value>),
 	Drafts(Box<DraftBatch>),
 }
 
@@ -64,7 +63,6 @@ pub(super) struct ManagedTools {
 	endpoint: OnceCell<Endpoint>,
 	catalog: Catalog,
 	observed: watch::Sender<HashMap<CallKey, NativeCall>>,
-	pub(super) replies: watch::Sender<()>,
 	rx: mpsc::Receiver<Call>,
 }
 impl ManagedTools {
@@ -181,7 +179,6 @@ impl Default for ManagedTools {
 			endpoint: OnceCell::new(),
 			catalog: Catalog { tx, observed: rx_observed },
 			observed,
-			replies: watch::channel(()).0,
 			rx,
 		}
 	}
@@ -283,15 +280,6 @@ impl ServerHandler for Catalog {
 
 		let result = match result {
 			Ok(ToolOutput::Search(search)) => self.search(&key, *search, &ctx).await,
-			Ok(ToolOutput::Followup(reply)) => {
-				let mut observed = self.observed.clone();
-				tokio::select! {
-					result=reply => Ok(result),
-					_ = ctx.ct.cancelled() => Err("Stopped waiting for the queued instruction".into()),
-					_ = observed.wait_for(|calls| !calls.get(&key).is_some_and(|call| call.claimed)) =>
-						Err("Native call ended".into()),
-				}
-			},
 			Ok(ToolOutput::Complete(value)) => Ok(value),
 			Ok(ToolOutput::Drafts(batch)) => {
 				let mut observed = self.observed.clone();
@@ -551,18 +539,6 @@ impl AgentCoordinator {
 			})));
 		}
 		let result = self.tool(&item, &call.tool, &call.arguments).await?;
-		let command = &call.arguments["command"];
-		if call.tool == "work_manage"
-			&& command["operation"] == "message_thread"
-			&& command["expected_revision"].is_string()
-			&& result["recorded"] == true
-		{
-			// Let the host dispatch the queued message while its MCP caller waits.
-			let query = WorkSearch::new(self, &item, &call.arguments);
-			return Ok(ToolOutput::Followup(Box::pin(
-				query.receipt(self.managed_tools.replies.subscribe(), result),
-			)));
-		}
 		Ok(ToolOutput::Complete(result))
 	}
 }

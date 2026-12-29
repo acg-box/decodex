@@ -176,9 +176,14 @@ fn summary(rows: &[Thread], samples: &[Sample], partial: bool) -> Readout {
 	} else {
 		// Waiting for tools or missing samples do not establish a measured
 		// generation speed. The active count still opens the same live list.
-		let value = speed(samples).unwrap_or_else(|| match live.len() {
-			1 => "1 live chat".to_owned(),
-			n => format!("{n} live chats"),
+		let value = speed(samples).unwrap_or_else(|| {
+			// A chat remains live while its helpers run. Count it once, even
+			// when the Assistant is also replying to another question.
+			let chats = rows.iter().filter(|t| t.active).map(|t| &t.work).collect::<HashSet<_>>();
+			match chats.len() {
+				1 => "1 live chat".to_owned(),
+				n => format!("{n} live chats"),
+			}
 		});
 
 		(value, Some(count))
@@ -406,6 +411,11 @@ mod tests {
 		assert_eq!(readout.live, [("A4  Planner".into(), "Active".into())]);
 		assert_eq!(readout.live_total.as_deref(), Some("6 tok"));
 		assert_eq!(readout.value, "1 live chat");
+		let mut simultaneous = rows.clone();
+		simultaneous.iter_mut().find(|t| t.thread == "event-thread").unwrap().active = true;
+		let together = summary(&simultaneous, &[sample; 3], false);
+		assert_eq!(together.value, "1 live chat");
+		assert_eq!(together.live.len(), 2);
 
 		let unknown = summary(&rows, &[Sample::default(); 3], false);
 

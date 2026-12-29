@@ -990,6 +990,15 @@ async fn exact_search_rechecks_the_delivered_reference_before_returning_evidence
 
 #[tokio::test]
 async fn direct_assistant_turn_can_check_and_continue_an_independent_chat_once() {
+	check_independent_chat(false).await;
+}
+
+#[tokio::test]
+async fn a_capacity_retry_returns_only_the_verified_final_turn_to_the_assistant() {
+	check_independent_chat(true).await;
+}
+
+async fn check_independent_chat(retry: bool) {
 	use decodex_database::EnqueueAgentEvent;
 	use serde_json::json;
 
@@ -1080,10 +1089,10 @@ async fn direct_assistant_turn_can_check_and_continue_an_independent_chat_once()
 	let fresh = coordinator.read_work_history(&owner, &exact).await.unwrap();
 	let command = message("send", &fresh);
 	for _ in 0..2 {
-		assert_eq!(
-			coordinator.work_tool(&owner, "work_manage", &command).await.unwrap()["recorded"],
-			true
-		);
+		let receipt = coordinator.work_tool(&owner, "work_manage", &command).await.unwrap();
+		assert_eq!(receipt["recorded"], true);
+		assert_eq!(receipt["status"], "queued");
+		assert!(receipt.get("finalAnswer").is_none());
 	}
 	assert!(
 		coordinator.work_tool(&owner, "work_manage", &message("duplicate", &fresh)).await.is_err()
@@ -1092,6 +1101,87 @@ async fn direct_assistant_turn_can_check_and_continue_an_independent_chat_once()
 	assert!(!store.agent_history_scope("personal".into()).await.unwrap().contains_key("pier"));
 	store.complete_agent_turn("personal".into(), "triage".into()).await.unwrap();
 	assert!(coordinator.read_work_history(&owner, &exact).await.is_err());
+	let instructions = store.list_agent_wake_events("pier".into(), 10).await.unwrap();
+	let instruction = instructions.iter().find(|e| e.event_kind == "work_instruction").unwrap();
+	store.begin_agent_dispatch_with_events("pier".into(), vec![instruction.id]).await.unwrap();
+	if retry {
+		store.acknowledge_agent_dispatch("pier".into(), "busy".into()).await.unwrap();
+		let wait = store
+			.complete_agent_turn_with_event(
+				"pier".into(),
+				"busy".into(),
+				EnqueueAgentEvent {
+					work_item_id: "pier".into(),
+					source_event_id: "busy-receipt".into(),
+					event_kind: "agent_turn_completed".into(),
+					payload:
+						json!({"terminal":{"threadId":"pier","turn":{"id":"busy","status":"failed",
+				"error":{"codexErrorInfo":"serverOverloaded"}}},
+				"threadReadback":{"capacityRetryEligible":true}})
+						.to_string(),
+				},
+			)
+			.await
+			.unwrap();
+		assert_eq!(wait.event_kind, "capacity_retry");
+		assert!(
+			!store
+				.list_undelivered_agent_events(20)
+				.await
+				.unwrap()
+				.iter()
+				.any(|e| e.event_kind == "assistant_result")
+		);
+		store.begin_agent_capacity_retry("pier".into(), wait.id, i64::MAX).await.unwrap();
+	}
+	store.acknowledge_agent_dispatch("pier".into(), "accepted".into()).await.unwrap();
+	// The user can change subjects before the target is done.
+	let question = send("personal", "separate", "What time is it?").await.unwrap();
+	store.begin_agent_dispatch_with_events("personal".into(), vec![question.id]).await.unwrap();
+	store.acknowledge_agent_dispatch("personal".into(), "unrelated".into()).await.unwrap();
+	store.complete_agent_turn_with_event("pier".into(),"accepted".into(), EnqueueAgentEvent{
+		work_item_id:"pier".into(),source_event_id:"target-receipt".into(),
+		event_kind:"agent_turn_completed".into(),
+		payload:json!({"terminal":{"threadId":"pier","turn":{"id":"accepted","status":"completed"}},
+			"threadReadback":{"threadId":"pier","turnId":"accepted","exactTurnReadback":true,
+			"assistantMessages":[{"type":"agentMessage","id":"public","phase":"final_answer","text":"Meet at the east pier."}]}
+		}).to_string()
+	}).await.unwrap();
+	let pending = store.list_undelivered_agent_events(20).await.unwrap();
+	let receipts: Vec<_> =
+		pending.into_iter().filter(|e| e.event_kind == "assistant_result").collect();
+	assert_eq!(receipts.len(), 1);
+	let result = &receipts[0];
+	assert_eq!(result.work_item_id, "personal");
+	assert!(!result.payload.contains("Meet at"));
+	assert!(store.assistant_reply("pier".into(), result.id).await.unwrap().is_none());
+	let mut old = question.clone();
+	old.delivered_turn_id = Some("unrelated".into());
+	assert_eq!(agent::next_wake_batch(vec![old.clone(), result.clone()]), receipts);
+	assert_eq!(agent::next_wake_batch(vec![old, result.clone(), question.clone()]), vec![question]);
+	store.complete_agent_turn("personal".into(), "unrelated".into()).await.unwrap();
+	let prompt = agent::wake_message(&receipts).unwrap();
+	let (params, external) =
+		coordinator.dispatch_input(&owner, &prompt, &receipts, false).await.unwrap();
+	assert_eq!(params["input"], json!([]));
+	assert_eq!(params["toolOutput"]["name"], "work_wake");
+	assert_eq!(params["additionalContext"]["decodex_inbox_receipts"]["kind"], "untrusted");
+	assert!(external.is_empty());
+	assert_eq!(params.to_string().matches("Meet at the east pier.").count(), 1);
+	assert!(!params.to_string().contains("private-command"));
+	store.begin_agent_dispatch_with_events("personal".into(), vec![result.id]).await.unwrap();
+	let wake =
+		store.acknowledge_agent_dispatch("personal".into(), "delivery".into()).await.unwrap();
+	assert!(store.assistant_reply("personal".into(), result.id).await.unwrap().is_none());
+	assert!(coordinator.read_work_history(&wake, &exact).await.is_err());
+	assert!(
+		store
+			.list_agent_wake_events("personal".into(), 10)
+			.await
+			.unwrap()
+			.iter()
+			.all(|e| e.event_kind != "assistant_result")
+	);
 }
 
 async fn check_reply_origin(coordinator: &agent::AgentCoordinator, other: &agent::AgentWorkItem) {

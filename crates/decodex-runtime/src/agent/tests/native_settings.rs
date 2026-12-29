@@ -38,10 +38,68 @@ async fn board_default_respects_native_selection_at_start_and_cold_resume() {
 			iter::from_fn(|| sent.try_recv().ok()).find(|r| r["method"] == "thread/start").unwrap();
 
 		for params in [&start["params"], &resume] {
+			assert!(
+				params["config"]
+					.get("features.multi_agent_v2.multi_agent_mode_hint_text")
+					.is_none()
+			);
 			assert_eq!(
 				params["config"]["features.multi_agent_v2.enabled"].as_bool(),
 				supply_default.then_some(true)
 			);
+		}
+	}
+}
+
+#[tokio::test]
+async fn personal_delegation_uses_native_policy_at_start_and_resume_without_changing_effort() {
+	use serde_json::json;
+
+	for (version, features, enabled, proactive) in [
+		("v2", json!({"multi_agent_v2":{"message_board_in_memory":false}}), true, true),
+		("v2", json!({"multi_agent_v2":{"enabled":true}}), true, true),
+		("v2", json!({"multi_agent_v2":{"multi_agent_mode_hint_text":""}}), true, false),
+		("v2", json!({"multi_agent_v2":{"multi_agent_mode_hint_text":"Custom"}}), true, false),
+		("v2", json!({"multi_agent_v2":{"disable_native_tools":true}}), true, false),
+		("v2", json!({"multi_agent_v2":{"enabled":false}}), true, false),
+		("v2", json!({"multi_agent_v2":false}), true, false),
+		("v2", json!({"multi_agent":false}), true, false),
+		("v2", json!({"wake_on_agent_messages":false}), true, false),
+		("v2", json!({}), false, false),
+		("v1", json!({}), true, false),
+	] {
+		let mut features = features;
+		features["agent_message_board"] = true.into();
+		let (mut agent, mut sent, _dir) = tests::fixture_with_history(json!({
+			"_features":features, "_agents":{"enabled":enabled},
+			"_models":[{"model":"selected-model","displayName":"Test","multiAgentVersion":version,
+				"supportedReasoningEfforts":[{"reasoningEffort":"high"}]}]
+		}))
+		.await;
+		agent
+			.store
+			.create_assistant(AgentCoordinator::new_conversation_work("personal").unwrap())
+			.await
+			.unwrap();
+		agent.send_fixture_input("personal", "Plan a tour and research tides.").await.unwrap();
+		tests::complete(&mut agent, "personal").await;
+		agent.loaded_threads.clear();
+		let resume = agent.resume_observer_params("opaque thread/1", true).await.unwrap();
+		let start =
+			iter::from_fn(|| sent.try_recv().ok()).find(|r| r["method"] == "thread/start").unwrap();
+		let work = agent.store.get_agent_work_item("personal".into()).await.unwrap();
+		let renewed = agent.work_thread_params(&work).await.unwrap();
+		assert_eq!(
+			start["params"]["config"]["model_reasoning_effort"],
+			renewed["config"]["model_reasoning_effort"]
+		);
+		for params in [&start["params"], &resume] {
+			assert_eq!(
+				params["config"]["features.multi_agent_v2.multi_agent_mode_hint_text"].is_string(),
+				proactive,
+				"{version} {features} {enabled}"
+			);
+			assert!(params.get("multiAgentMode").is_none());
 		}
 	}
 }

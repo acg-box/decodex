@@ -4920,6 +4920,7 @@ fn agent_history_shows_disposition(event_kind: &str) -> bool {
 		event_kind,
 		"agent_turn_completed"
 			| "worker_turn_completed"
+			| "assistant_result"
 			| "user_message"
 			| "voice_user"
 			| "voice_assistant"

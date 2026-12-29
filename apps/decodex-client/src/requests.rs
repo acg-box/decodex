@@ -225,7 +225,7 @@ impl Request {
 							&& client.selected.get_untracked().as_ref() == Some(&chat)
 							&& selected_request(client).is_none_or(|p| p.event.id == event.id)
 						{
-							client.confirmed_request.set(Some((event.id, message)));
+							client.confirmed_request.set(message.map(|text| (event.id, text)));
 						}
 					});
 				},
@@ -242,14 +242,19 @@ impl Request {
 
 // Describe only the acknowledged response. An approval does not mean that
 // the command ran, and the most recent assistant text can predate the request.
-fn confirmation(value: &Value) -> &'static str {
-	if value["decision"] == "decline"
+fn confirmation(value: &Value) -> Option<&'static str> {
+	if value["decision"] == "cancel" {
+		// The native turn reports its own interruption in the transcript.
+		None
+	} else if value["action"] == "cancel" {
+		Some("Request cancelled.")
+	} else if value["decision"] == "decline"
 		|| value["action"] == "decline"
 		|| value["permissions"].as_object().is_some_and(|p| p.is_empty())
 	{
-		"Request declined."
+		Some("Request declined.")
 	} else {
-		"Response sent."
+		Some("Response sent.")
 	}
 }
 

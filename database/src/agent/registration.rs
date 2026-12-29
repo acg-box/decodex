@@ -51,16 +51,18 @@ impl SqliteStore {
 					.filter(|chat| work.is_none() && chat.revision.as_ref()==Some(&expected))
 					.ok_or(StoreError::InvalidInput("Chat changed or cannot accept a follow-up. Check recent chats again."))?;
 				// A paraphrase or a fragment cannot carry verified provenance.
-				reply=Some(tx.query_row("SELECT json_extract(payload,'$.text') IS ?2 FROM agent_inbox_events WHERE id=?1",
-					rusqlite::params![chat.request_id,text],|r|r.get::<_,bool>(0)).map_err(error::sqlite_error)?);
+				let verbatim = tx.query_row("SELECT json_extract(payload,'$.text') IS ?2 FROM agent_inbox_events WHERE id=?1",
+					rusqlite::params![chat.request_id,text],|r|r.get::<_,bool>(0)).map_err(error::sqlite_error)?;
+				reply=Some((verbatim,chat.project_id));
 				chat.work_id
 			} else {
 				tx.query_row("SELECT w.id FROM agent_managed_conversations m JOIN agent_work_items w ON w.id=m.conversation_id WHERE m.agent_id=?1 AND w.codex_thread_id=?2",rusqlite::params![agent,thread_id],|r|r.get(0)).optional().map_err(crate::error::sqlite_error)?.ok_or(DatabaseError::Conflict)?
 			};
 
 			let mut payload=serde_json::json!({"source":"agent","agentId":agent,"turnId":turn,"threadId":thread_id,"commandId":command_id,"work":work,"text":text});
-			if let Some(verbatim) = reply {
+			if let Some((verbatim,project)) = reply {
 				payload["assistantOrigin"] = serde_json::json!(if verbatim { "user_reply" } else { "follow_up" });
+				payload["projectId"] = serde_json::json!(project);
 			}
 			super::insert_event(&tx, EnqueueAgentEvent{
 				work_item_id:target, source_event_id:serde_json::json!(["managed_thread_message",agent,command_id]).to_string(), event_kind:"work_instruction".into(),

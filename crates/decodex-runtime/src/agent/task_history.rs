@@ -44,6 +44,23 @@ fn local_time(seconds: i64) -> Option<String> {
 }
 
 impl AgentCoordinator {
+	/// One result is evidence for the requesting conversation only. It cannot
+	/// open the recent-chat catalog or authorize a new instruction.
+	pub(super) async fn assistant_result(&self, owner: &str, event: i64) -> Value {
+		let unavailable = || serde_json::json!({"status":"unverified","evidenceOnly":true});
+		let Ok(Some((thread, project, reply))) =
+			self.store.assistant_reply(owner.to_owned(), event).await
+		else {
+			return unavailable();
+		};
+		if scoped::active_status(&self.client, &thread, project.as_deref()).await.is_err() {
+			return unavailable();
+		}
+		followup_receipt(&thread,&reply).unwrap_or_else(|| {
+			serde_json::json!({"status":"unverified","evidenceOnly":true,"sourceUrl":source_url(&thread)})
+		})
+	}
+
 	// Check the native catalog as well as the Decodex binding. thread/read
 	// alone can still return an archived conversation.
 	pub(super) async fn assistant_chat(
@@ -232,38 +249,6 @@ impl WorkSearch {
 		}
 	}
 
-	// Wait only for an instruction already admitted on this user turn. The
-	// native event stream wakes us; the journal resolves races with completion.
-	pub(super) async fn receipt(
-		self,
-		mut changes: tokio::sync::watch::Receiver<()>,
-		queued: Value,
-	) -> Value {
-		let read = async {
-			let thread = self.args["command"]["thread_id"].as_str()?;
-			let command = self.args["commandId"].as_str()?;
-			let turn = self.turn.as_ref()?;
-			loop {
-				let result = self
-					.store
-					.assistant_reply(
-						self.manager.clone(),
-						turn.clone(),
-						thread.into(),
-						command.into(),
-					)
-					.await
-					.ok()?;
-				if let Some((project, reply)) = result {
-					scoped::active_status(&self.client, thread, project.as_deref()).await.ok()?;
-					return followup_receipt(thread, &reply);
-				}
-				changes.changed().await.ok()?;
-			}
-		};
-		time::timeout(Duration::from_secs(45), read).await.ok().flatten().unwrap_or(queued)
-	}
-
 	async fn scope(
 		&self,
 		recent: bool,
@@ -450,11 +435,10 @@ async fn verify_reader(client: &AppServerClient, chat: &AssistantChat) -> Result
 fn followup_receipt(thread: &str, reply: &Value) -> Option<Value> {
 	let mut receipt =
 		serde_json::json!({"recorded":true,"sourceUrl":source_url(thread),"evidenceOnly":true});
-	if reply.is_null() {
-		receipt["status"] = "needs_attention".into();
-		return Some(receipt);
-	}
 	let turn = &reply["terminal"]["turn"];
+	if !matches!(turn["status"].as_str()?, "completed" | "failed" | "interrupted") {
+		return None;
+	}
 	receipt["status"] = turn["status"].clone();
 	let source = &reply["threadReadback"];
 	if turn["status"] == "completed" {
