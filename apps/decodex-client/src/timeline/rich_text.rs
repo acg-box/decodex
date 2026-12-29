@@ -459,6 +459,7 @@ impl MarkdownPlugin for ReplyLinks {
 }
 
 fn typography() -> TextViewParts {
+	const LIST_LINE: f32 = 20.;
 	TextViewParts::new()
 		.part(Part::Root, |s| {
 			s.min_w_0().gap(px(14.)).text_size(px(12.5)).line_height(px(20.)).text_color(rgb(ink()))
@@ -482,9 +483,12 @@ fn typography() -> TextViewParts {
 		})
 		.part(Part::Link, |s| s.no_underline().cursor_pointer())
 		.part(Part::List, |s| s.gap(px(3.)))
-		.part(Part::ListItem, |s| s.ps(px(14.)))
+		// NSH positions the marker outside the text flow, even for an empty item.
+		.part(Part::ListItem, |s| {
+			s.ps(px(14.)).min_h(|| px(LIST_LINE * nsh_core::prelude::font_scale()))
+		})
 		.part(Part::OrderedList, |s| s.ps(px(6.)))
-		.part(Part::ListMarker, |s| s.text_color(rgb(muted())).line_height(px(20.)))
+		.part(Part::ListMarker, |s| s.text_color(rgb(muted())).line_height(px(LIST_LINE)))
 		.part(Part::Blockquote, |s| {
 			s.ps(px(13.))
 				.py(px(2.))
@@ -539,6 +543,63 @@ mod tests {
 	use nsh_base::text_view::{Block, Inline, MarkdownStream};
 
 	use super::parser;
+
+	#[tokio::test]
+	async fn blank_sign_up_rows_clear_each_other_and_the_reply_footer() {
+		use nsh_core::{Core, MountItem, element::Root, prelude::*};
+		use nsh_platform_macos::CoreTextEngine;
+
+		#[derive(Clone, PartialEq, Props)]
+		struct ExampleProps {
+			streaming: bool,
+		}
+		#[component]
+		fn Example(props: ExampleProps) -> impl IntoElement {
+			// The streaming parser holds back a marker until its line is complete.
+			let list = "Sign up below\n\n1.\n2.\n3.\n";
+			view()
+				.size_full()
+				.child(super::reply(
+					None,
+					if props.streaming { list } else { list.trim_end() },
+					move || super::options(props.streaming),
+					Vec::new,
+					|| None,
+				))
+				.child(text("Footer"))
+		}
+		for (streaming, scale) in [(true, 1.), (false, 1.), (true, 1.5), (false, 1.5)] {
+			let window = size(px(320.), px(360.));
+			let mut core = Core::new(CoreTextEngine::default(), window);
+			// NSH supplies the same scale to CoreText and the reactive view environment.
+			core.set_font_scale(scale);
+			core.set_environment(nsh_core::element::Environment {
+				window,
+				font_scale: scale,
+				..Default::default()
+			});
+			core.mount_root(&Root::new::<Example>(move || ExampleProps { streaming }));
+			let mount = core.commit().expect("reply");
+			let mut bottom = px(0.);
+			for label in ["1.", "2.", "3.", "Footer"] {
+				let id = mount
+					.items
+					.iter()
+					.find_map(|item| match item {
+						MountItem::Text { id, text, .. } if text.text == label => Some(*id),
+						_ => None,
+					})
+					.unwrap_or_else(|| panic!("Missing {label} (streaming={streaming})"));
+				let row = core.measure(id).unwrap();
+				assert!(
+					row.page.y >= bottom,
+					"{label} overlaps the previous line (streaming={streaming}, scale={scale}, y={:?}, bottom={bottom:?})",
+					row.page.y
+				);
+				bottom = row.page.y + row.frame.size.height;
+			}
+		}
+	}
 
 	#[tokio::test]
 	async fn checklist_table_wraps_long_chinese_sentences_in_the_reply() {

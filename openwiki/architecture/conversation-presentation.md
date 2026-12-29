@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T12:53:42.988Z
+    at: 2026-12-29T13:38:57.229Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -23,6 +23,8 @@ sources:
     resource: repo://apps/decodex-client/src/composer/voice/history.rs
   - id: openwiki-source-7569f1e88ffea82b376e4fbf
     resource: repo://apps/decodex-client/src/composer/welcome.rs
+  - id: openwiki-source-4282baf18968f8dfc97eaa61
+    resource: repo://apps/decodex-client/src/islands.rs
   - id: openwiki-source-a303e583deb226f4fb761e85
     resource: repo://apps/decodex-client/src/islands/progress.rs
   - id: openwiki-source-350ef4e07d325550f8ed30ac
@@ -173,7 +175,7 @@ sources:
     resource: repo://database/src/works/chat.rs
   - id: openwiki-source-437220c9467face2bf9227d4
     resource: repo://database/src/works/tests/reply.rs
-generated: { by: "codex", at: "2026-12-29T12:53:42.988Z" }
+generated: { by: "codex", at: "2026-12-29T13:38:57.229Z" }
 ---
 
 # Conversation presentation and motion
@@ -218,9 +220,9 @@ When the answer is ready, the process moves under a step count and a horizontal 
 
 The compact footer puts duration or status first and the completion date or time last. A same-day reply shows the local clock. Earlier replies show the month and day. A reply from another year shows the year and keeps the time in details. Hover or press the footer for the activity, model calls, input, output and spend that were actually recorded. If Codex reports no token count or price, the footer omits that field. The composer omits an unknown conversation cost. A recorded zero still shows **$0.00**. Short operations show milliseconds. Longer operations use seconds, minutes, hours or days. The cost uses cents. A positive price below one cent shows **< $0.01**.
 
-The title bar shows the active chat count and the combined output rate. Count each chat once and include each distinct generating stream once. For example, one live chat can have two active tasks. The row above the editor shows the tasks in the selected chat. A tool wait can keep a chat active without generating tokens. Preserve the chat count when space is short. Open the indicator to inspect the active streams and cumulative token counts.
+The [title bar indicator](design-language.md#activity-islands) shows **Idle** when no chat is active. Count each active chat once. The row above the editor counts tasks in the selected chat, so one live chat can have two active tasks. Add the latest measured rates of distinct streams that are generating output. Round the sum for display. A chat can stay active during a tool wait without contributing to the rate. Show **— tok/s** when there is no usable combined rate. Open the indicator to inspect active streams and cumulative token counts.
 
-Show the selected conversation's latest measured **tok/s** beside its context and cost in the composer. Keep the last observation readable when generation pauses. Explain the scope on hover. Use Codex output counters and observed generation intervals. Omit a rate if there is no valid observation. Tool waits, whole-turn averages and the text reveal animation cannot supply this value. On a narrow window, reduce the context display to its ring and hide optional details before the controls move.
+The composer shows the selected conversation's latest measured **tok/s** beside its context and cost. Fade in **Last** when generation pauses or the measurement belongs to a previous turn. Reserve its width so the other controls stay in place. Explain the scope on hover. Use Codex output counters and observed generation intervals. Omit the rate until there is a valid observation. Tool waits, whole-turn averages and the text reveal animation cannot supply this value. In a narrow window, reduce the context display to its ring and hide optional details before the controls move.
 
 The [detail panel](design-language.md#hover-content-and-surfaces) groups timing and model calls, token counts, then spend and completion time. **Reply ended** applies to that reply. Other tasks in the chat can continue. Each reported percentage follows its count in parentheses, as in **1,000(80%)**. The pair shares one right edge so the reader can see which count the percentage describes. Click the footer to keep the panel open. Opening a dialog dismisses it so the panel cannot cover a search result.
 
@@ -259,6 +261,8 @@ The title should describe the question. A reference can give two different conve
 ## Conversation layout
 
 The reading column has an 880-point maximum and 16-point horizontal insets. Ordinary rows have a 24-point gap. Related compact rows use 6 points. The current operation determines the cloud's pose. The cloud and its label share a centered row and an animation clock. The inline offset applies to the whole cloud so its gestures can move freely.
+
+Give each Markdown list item at least one line at the selected text scale, including empty entries on a sign-up list. NSH places the marker outside the text flow. Without this space, adjacent markers can overlap each other and the reply footer during generation or replay.
 
 The composer adapts the toolbar to the available width. The native text view keeps its measured height, marked text and selection while the clip around it changes height. Attachments open above the draft. The last line stays next to the toolbar. NSH measures the text at full width. The editor enables the native scroll bar only when the text exceeds six lines. Editor shortcuts must preserve an active composition.
 

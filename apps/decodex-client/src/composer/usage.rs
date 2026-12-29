@@ -137,11 +137,21 @@ fn fit(room: f32, speed: Option<f32>, context: Option<f32>, cost: Option<f32>) -
 	Fit { speed, ring, cost, context }
 }
 
-fn output(page: &decodex_protocol::AgentTimelinePage, thread: &str) -> Option<String> {
+#[derive(Clone, Debug, PartialEq)]
+struct OutputSpeed {
+	label: String,
+	previous: bool,
+}
+
+fn output(page: &decodex_protocol::AgentTimelinePage, thread: &str) -> Option<OutputSpeed> {
 	if page.thread_id != thread {
 		return None;
 	}
-	crate::islands::chat_speed(*page.thread_metrics.as_deref()?)
+	let metrics = *page.thread_metrics.as_deref()?;
+	Some(OutputSpeed {
+		label: crate::islands::chat_speed(metrics)?,
+		previous: !metrics.generating || !metrics.rate?.active,
+	})
 }
 
 type Binding = (EntityId, EntityId, String);
@@ -249,7 +259,12 @@ pub(super) fn line(client: Client, room: Memo<f32>) -> impl IntoElement {
 		let width = |label: &str| measure_text(&font, label).0.ceil();
 		fit(
 			room.get(),
-			speed.with(|v| v.as_ref().map(|label| width(label).max(width("888 tok/s")))),
+			// Reserve the qualifier in both states so it cannot displace the context or cost.
+			speed.with(|v| {
+				v.as_ref().map(|s| {
+					width("Last") + 3. * font_scale() + width(&s.label).max(width("888 tok/s"))
+				})
+			}),
 			usage.with(|v| v.as_ref().map(|(label, _, _)| width(label))),
 			amount.with(|v| v.as_ref().map(|cost| width(&cost.label))),
 		)
@@ -266,13 +281,32 @@ pub(super) fn line(client: Client, room: Memo<f32>) -> impl IntoElement {
 				.child(when(
 					move || visible.get().speed,
 					move || {
-						let label = computed(move || speed.get().unwrap_or_default());
-						let detail =
-							move || format!("Latest output speed in this chat ({})", label.get());
+						let label =
+							computed(move || speed.get().map(|s| s.label).unwrap_or_default());
+						let previous =
+							move || speed.with(|s| s.as_ref().is_some_and(|s| s.previous));
+						let detail = move || {
+							let scope = if previous() { "Last measured" } else { "Current" };
+							format!("{scope} output speed in this chat ({})", label.get())
+						};
 						view()
 							.test_id("composer-output-speed")
 							.label(detail)
 							.tooltip(hint(detail))
+							.flex_row()
+							.items_center()
+							.gap(|| px(3. * font_scale()))
+							.child(
+								text("Last")
+									.accessibility_elements_hidden(true)
+									.text_size(px(11.))
+									.line_height(px(16.))
+									.text_color(|| rgb(muted()))
+									.transition_opacity()
+									.duration(super::motion_ms)
+									.ease_out()
+									.opacity(move || f32::from(previous())),
+							)
 							.child(digits(label, muted))
 					},
 				))
@@ -308,7 +342,7 @@ pub(super) fn line(client: Client, room: Memo<f32>) -> impl IntoElement {
 
 #[cfg(test)]
 mod tests {
-	use super::{Fit, cost, fit, output};
+	use super::{Fit, OutputSpeed, cost, fit, output};
 	use decodex_protocol::{
 		AgentOutputRate, AgentThreadMetrics, AgentTimelinePage, AgentUsageEstimateResult, EntityId,
 		ThreadUsageEstimate,
@@ -354,10 +388,15 @@ mod tests {
 		let metrics =
 			AgentThreadMetrics { rate: Some(rate), generating: true, ..Default::default() };
 		page.thread_metrics = Some(Box::new(metrics));
-		assert_eq!(output(&page, "visit"), Some("86 tok/s".into()));
+		let reading = |previous| Some(OutputSpeed { label: "86 tok/s".into(), previous });
+		assert_eq!(output(&page, "visit"), reading(false));
 		assert_eq!(output(&page, "earlier"), None);
 		page.thread_metrics.as_mut().unwrap().generating = false;
-		assert_eq!(output(&page, "visit"), Some("86 tok/s".into()));
+		assert_eq!(output(&page, "visit"), reading(true));
+		// A new turn can be streaming before it has a measurement of its own.
+		page.thread_metrics.as_mut().unwrap().generating = true;
+		page.thread_metrics.as_mut().unwrap().rate.as_mut().unwrap().active = false;
+		assert_eq!(output(&page, "visit"), reading(true));
 		page.thread_metrics.as_mut().unwrap().rate.as_mut().unwrap().estimated = false;
 		assert_eq!(output(&page, "visit"), None);
 	}

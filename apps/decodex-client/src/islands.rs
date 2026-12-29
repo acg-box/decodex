@@ -1,4 +1,4 @@
-//! Title-bar activities share the same native material, input policy and moving bounds.
+//! Chat activity and optional diagnostics occupy one title-bar surface.
 #[cfg(test)] mod fixtures;
 mod geometry;
 mod performance;
@@ -6,18 +6,17 @@ pub(crate) mod progress;
 pub(crate) mod status;
 mod work;
 
-use std::time::Instant;
-
 use nsh_core::prelude::{
-	AccessibilityRole, AccessibilityState, Accessible, Bounds, FluentBuilder, FontWeight,
-	Interactive, IntoElement, IntoReactive, Memo, MouseEvent, ParentElement, Points, SharedString,
-	Signal, Styled, Text, View, cleanup, computed, dynamic, effect, global, provide_context, px,
-	rgb, rgba, scroll, set_timeout, signal, text, view, when,
+	AccessibilityRole, AccessibilityState, Accessible, Bounds, FontWeight, Interactive,
+	IntoElement, IntoReactive, Memo, MouseEvent, ParentElement, Point, Points, SharedString,
+	Signal, Styled, Text, View, cleanup, computed, dynamic, effect, global, overlay,
+	provide_context, px, rgb, rgba, set_timeout, signal, text, view, when,
 };
 
-use self::geometry::{Frame, HEIGHT, Layout};
+use self::geometry::{Frame, HEIGHT, ICON_GAP, LABEL_X, Layout, PAD, SYMBOL};
 use crate::{
 	Client,
+	motion::scroll,
 	settings::{self, accent, ink, muted},
 };
 pub(crate) use progress::{Roster, progress};
@@ -40,67 +39,44 @@ pub(crate) fn debug_enabled() -> bool {
 pub(crate) fn set_debug(enabled: bool) {
 	settings::preference("debugMode", Some(if enabled { "true" } else { "false" }));
 	global::<DebugMode>().set(DebugMode(enabled));
-	if !enabled {
-		close(Kind::Debug);
-	}
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Kind {
-	Work,
-	Debug,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 enum Expansion {
 	#[default]
 	Closed,
-	Pending(Kind),
-	Preview(Kind),
-	Pinned(Kind),
+	Pending,
+	Preview,
+	Pinned,
 }
 
 impl Expansion {
-	fn active(self, kind: Kind) -> bool {
-		matches!(self,Self::Preview(id)|Self::Pinned(id) if id==kind)
+	fn active(self) -> bool {
+		matches!(self, Self::Preview | Self::Pinned)
 	}
 
-	fn hover(self, kind: Kind, inside: bool) -> Self {
-		match self {
-			Self::Pinned(_) => self,
-			Self::Pending(id) | Self::Preview(id) if id == kind =>
-				if inside {
-					self
-				} else {
-					Self::Closed
-				},
-			_ if inside => Self::Pending(kind),
+	fn hover(self, inside: bool) -> Self {
+		match (self, inside) {
+			(Self::Pinned, _) => self,
+			(Self::Closed, true) => Self::Pending,
+			(_, false) => Self::Closed,
 			_ => self,
 		}
 	}
 
-	fn clicked(self, kind: Kind) -> Self {
-		if self == Self::Pinned(kind) { Self::Closed } else { Self::Pinned(kind) }
+	fn clicked(self) -> Self {
+		if self == Self::Pinned { Self::Closed } else { Self::Pinned }
 	}
 }
 
 pub(crate) fn dismiss() -> bool {
 	let state = global::<Expansion>();
 	let open = state.get_untracked() != Expansion::Closed;
-
 	if open {
 		state.set(Expansion::Closed);
 	}
 	open
 }
-
-fn close(kind: Kind) {
-	let current = global::<Expansion>().get_untracked();
-	if current.active(kind) || current == Expansion::Pending(kind) {
-		dismiss();
-	}
-}
-
 #[derive(Clone, Default, PartialEq)]
 struct Readout {
 	value: String,
@@ -108,7 +84,6 @@ struct Readout {
 	rate: Option<String>,
 	fields: Vec<(&'static str, String)>,
 	live: Vec<(String, String)>,
-	history: Vec<(Instant, f32)>,
 }
 
 #[derive(Clone, Copy)]
@@ -121,109 +96,90 @@ pub(crate) fn install(client: Client) {
 	provide_context(Aggregate(work::observe(client, roster)));
 }
 
-pub(crate) fn title(client: Client) -> impl IntoElement {
-	let room = signal(0_f32);
-	let minima = signal([0_f32; 2]);
-	let Aggregate(work) = nsh_core::prelude::use_context().unwrap_or_else(|| {
+pub(crate) fn title(client: Client) -> View {
+	let slot = signal(Bounds::<Points>::default());
+	let Aggregate(chat) = nsh_core::prelude::use_context().unwrap_or_else(|| {
 		install(client);
 		nsh_core::prelude::use_context().expect("title observations")
 	});
-	let present = computed(move || work.with(Option::is_some));
-	let paired = computed(move || present.get() && debug_enabled());
-
+	let stats = performance::observe(client);
+	let diagnostics = computed(move || debug_enabled().then(|| stats.get()));
 	view()
 		.flex_1()
 		.min_w(px(0.))
 		.h(px(40.))
-		.relative()
-		.z_index(10)
-		.on_layout(move |frame: &Bounds<Points>| room.set(frame.size.width.0))
+		.on_layout(move |frame: &Bounds<Points>| slot.set(*frame))
 		.child(when(
-			move || present.get(),
-			move || {
-				pill(
-					Kind::Work,
-					room,
-					paired,
-					minima,
-					computed(move || work.get().unwrap_or_default()),
-				)
-			},
+			move || chat.with(Option::is_some) || debug_enabled(),
+			move || pill(slot, chat, diagnostics),
 		))
-		.child(when(debug_enabled, move || {
-			let metrics = performance::observe(client);
-			let content = computed(move || {
-				let data = metrics.get();
-				Readout {
-					value: data.summary,
-					label: "Frame rate".into(),
-					fields: data.rows,
-					history: data.history,
-					..Default::default()
-				}
-			});
-			pill(Kind::Debug, room, paired, minima, content)
-		}))
 }
 
 fn pill(
-	kind: Kind,
-	room: Signal<f32>,
-	paired: Memo<bool>,
-	minima: Signal<[f32; 2]>,
-	content: Memo<Readout>,
-) -> View {
+	slot: Signal<Bounds<Points>>,
+	chat: Memo<Option<Readout>>,
+	diagnostics: Memo<Option<performance::Readout>>,
+) -> impl IntoElement {
 	let state = global::<Expansion>();
-	let open = computed(move || state.get().active(kind));
-	let layout = computed(move || content.with(|data| Layout::measure(data, kind)));
-	let minimum = computed(move || layout.get().minimal);
-	effect(move || {
-		let width = minimum.get();
-		minima.update(|values| values[kind as usize] = width);
+	let layout = computed(move || {
+		chat.with(|chat| {
+			diagnostics.with(|perf| {
+				Layout::measure(
+					chat.as_ref(),
+					perf.as_ref(),
+					slot.get().size.width.0,
+					nsh_core::element::window().height.0 - 12.,
+				)
+			})
+		})
 	});
-	let target = computed(move || {
-		let slot = geometry::slot(room.get(), paired.get(), minima.get());
-		layout.get().target(slot, open.get())
-	});
+	let target = computed(move || layout.get().target(state.get().active()));
 	let frame = geometry::animate(target);
 	let expanded = computed(move || target.get().height > HEIGHT);
-	let pending = computed(move || state.get() == Expansion::Pending(kind));
-
-	// The pending state owns its timer. An exit, click or Escape cancels it.
+	let pending = computed(move || state.get() == Expansion::Pending);
 	effect(move || {
 		if pending.get() {
 			set_timeout(crate::motion::HOVER_DELAY, move || {
 				if pending.get_untracked() {
-					state.set(Expansion::Preview(kind));
+					state.set(Expansion::Preview);
 				}
 			});
 		}
 	});
-	cleanup(move || close(kind));
-	let name = match kind {
-		Kind::Work => "Chat activity",
-		Kind::Debug => "Performance",
-	};
-	let symbol = match kind {
-		Kind::Work => "activity-work",
-		Kind::Debug => "activity-performance",
-	};
-
+	cleanup(|| {
+		dismiss();
+	});
 	let radius = move || {
 		let pill = HEIGHT / 2.;
 		px(pill + (crate::overlay::Overlay::Panel.radius() - pill) * frame.get().fraction)
 	};
-	crate::overlay::floating_panel(move || expanded.get())
-		.absolute()
-		.top(px(6.))
-		.left(move || px(geometry::left(kind, room.get(), paired.get(), frame.get().width)))
-		.w(move || px(frame.get().width))
-		.h(move || px(frame.get().height))
+	let description = move || {
+		let mut label = chat.with(|data| match data {
+			Some(d) => match &d.rate {
+				Some(rate) =>
+					format!("Chat activity. {}. Combined output {rate}. {}", d.value, d.label),
+				None => format!("Chat activity. {}. {}", d.value, d.label),
+			},
+			None => String::new(),
+		});
+		diagnostics.with(|data| {
+			if let Some(d) = data {
+				if !label.is_empty() {
+					label.push_str(". ");
+				}
+				label.push_str("Frame rate. ");
+				label.push_str(&d.summary);
+			}
+		});
+		label
+	};
+	let surface = crate::overlay::floating_panel(move || expanded.get())
+		.size_full()
 		.rounded(radius)
 		.overflow_hidden()
 		.window_drag(false)
-		.on_mouse_enter(move |_: &MouseEvent| state.update(|s| *s = s.hover(kind, true)))
-		.on_mouse_leave(move |_: &MouseEvent| state.update(|s| *s = s.hover(kind, false)))
+		.on_mouse_enter(move |_: &MouseEvent| state.update(|s| *s = s.hover(true)))
+		.on_mouse_leave(move |_: &MouseEvent| state.update(|s| *s = s.hover(false)))
 		.child(dynamic(move || {
 			crate::overlay::backdrop(view().absolute().inset_0().rounded(radius))
 		}))
@@ -236,32 +192,17 @@ fn pill(
 				.role(AccessibilityRole::Button)
 				.focusable(true)
 				.cursor_pointer()
-				.label(move || {
-					content.with(|data| match (&kind, &data.rate) {
-						(Kind::Work, Some(rate)) => format!(
-							"{name}. {}. Combined output {rate}. {}",
-							data.value, data.label
-						),
-						(Kind::Work, None) => format!("{name}. {}. {}", data.value, data.label),
-						_ => format!("{name}. {} {}", data.label, data.value),
-					})
-				})
+				.label(description)
 				.accessibility_state(move || AccessibilityState {
 					expanded: Some(expanded.get()),
 					..Default::default()
 				})
 				.focus_visible(|s| s.bg(rgba(0x6898ef38)))
-				.on_blur(move || close(kind))
-				.on_press(move || state.update(|s| *s = s.clicked(kind)))
-				.child(
-					view()
-						.absolute()
-						.top(px(7.))
-						.left(move || px(((frame.get().width - 14.) / 2.).min(9.)))
-						.opacity(move || layout.get().icon(frame.get().width))
-						.child(dynamic(move || crate::icon(symbol, 14., accent))),
-				)
-				.child(header(kind, content, layout, frame)),
+				.on_blur(move || {
+					dismiss();
+				})
+				.on_press(move || state.update(|s| *s = s.clicked()))
+				.child(header(chat, diagnostics, layout, frame)),
 		)
 		.child(when(
 			move || frame.get().height > HEIGHT,
@@ -270,11 +211,32 @@ fn pill(
 					.absolute()
 					.top(px(HEIGHT + 4.))
 					.left(px(12.))
-					.w(move || px(layout.get().expanded - 24.))
+					.w(move || px((layout.get().expanded - 24.).max(0.)))
+					.h(move || px((frame.get().height - HEIGHT - 12.).max(0.)))
 					.opacity(move || ((frame.get().fraction - 0.55) / 0.45).clamp(0., 1.))
-					.child(details(kind, content, layout))
+					.child(scroll().flex_1().min_h(px(0.)).child(details(
+						chat,
+						diagnostics,
+						layout,
+					)))
 			},
-		))
+		));
+
+	// A fixed overlay stays in this window. Keep the header mounted and let
+	// NSH watch outside presses and Escape only while the details are open.
+	overlay()
+		.absolute()
+		.top(px(6.))
+		.left(move || {
+			let slot = slot.get();
+			px(slot.origin.x.0 + (slot.size.width.0 - frame.get().width) / 2.)
+		})
+		.w(move || px(frame.get().width))
+		.h(move || px(frame.get().height))
+		.closing(move || !expanded.get())
+		.on_press_outside(move |_: &Point<Points>| state.set(Expansion::Closed))
+		.on_cancel(move || state.set(Expansion::Closed))
+		.child(surface)
 }
 
 fn parts(value: &str) -> (&str, f32, &str) {
@@ -283,16 +245,6 @@ fn parts(value: &str) -> (&str, f32, &str) {
 		Some((n, unit)) => (n, 4., unit),
 		None => (value, 0., ""),
 	}
-}
-
-fn measurement(value: &str) -> View {
-	let (number, gap, unit) = parts(value);
-	view()
-		.flex_row()
-		.items_center()
-		.gap(px(gap))
-		.child(caption(number.to_owned()).font_weight(FontWeight::MEDIUM))
-		.child(caption(unit.to_owned()).text_color(|| rgb(muted())))
 }
 
 fn live_measurement(value: impl Fn() -> String + Copy + 'static) -> View {
@@ -308,60 +260,101 @@ fn live_measurement(value: impl Fn() -> String + Copy + 'static) -> View {
 		.child(caption(move || parts(&value()).2.to_owned()).text_color(|| rgb(muted())))
 }
 
-fn header(kind: Kind, content: Memo<Readout>, layout: Memo<Layout>, frame: Signal<Frame>) -> View {
-	let slots = computed(move || layout.get().header(kind, frame.get().width));
-	let value = computed(move || content.with(|d| d.value.clone()));
+// Keep the last observation mounted while it fades out. The accessible name
+// above always comes from the current snapshot.
+fn header(
+	chat: Memo<Option<Readout>>,
+	diagnostics: Memo<Option<performance::Readout>>,
+	layout: Memo<Layout>,
+	frame: Signal<Frame>,
+) -> View {
+	let count = signal(String::new());
+	let speed = signal(String::new());
+	let fps = signal(String::new());
+	effect(move || {
+		chat.with(|d| {
+			if let Some(d) = d
+				&& let Some(rate) = &d.rate
+			{
+				count.set(d.value.clone());
+				speed.set(rate.clone());
+			}
+		})
+	});
+	effect(move || {
+		diagnostics.with(|data| {
+			if let Some(d) = data {
+				fps.set(d.summary.clone());
+			}
+		})
+	});
+	let line = || view().absolute().h(px(HEIGHT)).justify_center();
 	view()
 		.absolute()
 		.inset_0()
-		.opacity(move || ((frame.get().width - layout.get().value - 6.) / 8.).clamp(0., 1.))
-		.when(kind == Kind::Debug, |v| {
-			v.child(
+		.accessibility_elements_hidden(true)
+		.child(when(
+			move || chat.with(Option::is_some),
+			move || {
 				view()
 					.absolute()
-					.left(move || px(slots.get().label))
-					.h(px(HEIGHT))
-					.justify_center()
-					.opacity(move || slots.get().opacity)
+					.inset_0()
 					.child(
-						caption(move || content.with(|d| d.label.clone()))
-							.text_color(move || rgb(muted())),
-					),
-			)
-		})
+						line()
+							.left(px(PAD))
+							.child(dynamic(|| crate::icon("activity-work", SYMBOL, accent))),
+					)
+					.child(
+						line()
+							.left(px(LABEL_X))
+							.opacity(move || (1. - frame.get().live * 2.).max(0.))
+							.child(caption("Idle").font_weight(FontWeight::MEDIUM)),
+					)
+					.child(when(
+						move || frame.get().live > 0.,
+						move || {
+							line()
+								.left(px(LABEL_X))
+								.opacity(move || (2. * frame.get().live - 1.).max(0.))
+								.child(live_measurement(move || count.get()))
+						},
+					))
+					.child(when(
+						move || frame.get().rate > 0.,
+						move || {
+							line()
+								.left(move || px(layout.get().rate_left()))
+								.opacity(move || frame.get().rate)
+								.child(live_measurement(move || speed.get()))
+						},
+					))
+			},
+		))
+		.child(when(
+			move || frame.get().fps > 0.,
+			move || {
+				line()
+					.right(px(PAD))
+					.opacity(move || frame.get().fps)
+					.child(frame_rate(layout, move || fps.get()))
+			},
+		))
+}
+
+fn frame_rate(layout: Memo<Layout>, value: impl Fn() -> String + Copy + 'static) -> View {
+	// Animating the monitor would add presented frames to its own sample.
+	view()
+		.flex_row()
+		.items_center()
+		.child(dynamic(|| crate::icon("activity-performance", SYMBOL, accent)))
 		.child(
-			view()
-				.absolute()
-				.left(move || px(slots.get().value))
-				.h(px(HEIGHT))
-				.justify_center()
-				.child(match kind {
-					Kind::Work => live_measurement(move || value.get()),
-					Kind::Debug => view().child(dynamic(move || measurement(&value.get()))),
-				}),
+			caption(move || parts(&value()).0.to_owned())
+				.font_weight(FontWeight::MEDIUM)
+				.ml(px(ICON_GAP))
+				.w(move || px(layout.get().fps_digits))
+				.text_center(),
 		)
-		.when(kind == Kind::Work, |v| {
-			// Keep the previous glyphs mounted while the shared frame closes.
-			// Accessibility always describes the actual current state.
-			let rate = signal(String::new());
-			effect(move || {
-				if let Some(next) = content.with(|d| d.rate.clone()) {
-					rate.set(next);
-				}
-			});
-			v.child(when(
-				move || frame.get().secondary > 0.,
-				move || {
-					view()
-						.absolute()
-						.right(px(13.))
-						.h(px(HEIGHT))
-						.justify_center()
-						.opacity(move || frame.get().secondary)
-						.child(live_measurement(move || rate.get()))
-				},
-			))
-		})
+		.child(caption("FPS").ml(px(3.)).text_color(|| rgb(muted())))
 }
 
 fn caption(label: impl IntoReactive<SharedString>) -> Text {
@@ -374,79 +367,184 @@ fn caption(label: impl IntoReactive<SharedString>) -> Text {
 		.text_color(move || rgb(ink()))
 }
 
-fn detail_value(kind: Kind, value: impl Fn() -> String + Copy + 'static) -> View {
-	match kind {
-		Kind::Work => view().label(value).child(crate::motion::reading(value, 14., |digits| {
-			caption(digits).font_weight(FontWeight::MEDIUM)
-		})),
-		// An animation would add presented frames to the very sample being measured.
-		Kind::Debug => view().child(caption(value).font_weight(FontWeight::MEDIUM)),
-	}
+fn metric(value: impl Fn() -> String + Copy + 'static) -> View {
+	view().label(value).child(crate::motion::reading(value, 14., |digits| {
+		caption(digits).font_weight(FontWeight::MEDIUM)
+	}))
 }
 
-fn details(kind: Kind, content: Memo<Readout>, layout: Memo<Layout>) -> View {
-	let mut rows = view().gap(px(8.));
-	if kind == Kind::Work {
-		rows = rows.child(detail_value(kind, move || content.with(|d| d.label.clone())));
-	}
-	// Both islands have fixed field names. A new observation updates its values in place.
-	let fields = content.with_untracked(|d| d.fields.iter().map(|f| f.0).collect::<Vec<_>>());
-	for (line, fields) in fields.chunks(2).enumerate() {
-		let mut row = view().flex_row().gap(px(16.)).h(px(28.));
-		for (i, label) in fields.iter().enumerate() {
-			let index = line * 2 + i;
-			row = row.child(
-				view()
-					.w(move || px(layout.get().columns[i]))
-					.flex_none()
-					.child(caption(*label).text_color(move || rgb(muted())))
-					.child(detail_value(kind, move || {
-						content
-							.with(|d| d.fields.get(index).map(|f| f.1.clone()).unwrap_or_default())
-					})),
-			);
-		}
-		rows = rows.child(row);
-	}
-	match kind {
-		Kind::Work => {
-			let live = computed(move || content.with(|d| d.live.clone()));
-			rows.child(when(
-				move || live.with(|l| !l.is_empty()),
-				move || {
-					scroll().max_h(px(88.)).child(dynamic(move || {
-						view().children(live.get().into_iter().map(|(name, action)| {
+fn fields(
+	names: Vec<&'static str>,
+	value: impl Fn(usize) -> View + Copy + 'static,
+	layout: Memo<Layout>,
+) -> View {
+	// Only crossing the column breakpoint rebuilds these rows. A new reading
+	// updates the digits without replacing the labels or scroll container.
+	let single = computed(move || layout.get().single_column);
+	view().gap(px(8.)).child(dynamic(move || {
+		let columns = if single.get() { 1 } else { 2 };
+		view().gap(px(8.)).children(names.chunks(columns).enumerate().map(|(line, fields)| {
+			let mut row = view().flex_row().gap(px(16.)).h(px(28.));
+			for (i, name) in fields.iter().enumerate() {
+				let cell = view()
+					.flex_1()
+					.min_w_0()
+					.child(caption(*name).text_color(move || rgb(muted())))
+					.child(value(line * columns + i));
+				row = row.child(cell);
+			}
+			row
+		}))
+	}))
+}
+
+fn details(
+	chat: Memo<Option<Readout>>,
+	diagnostics: Memo<Option<performance::Readout>>,
+	layout: Memo<Layout>,
+) -> View {
+	view()
+		.gap(px(8.))
+		.child(when(move || chat.with(Option::is_some), move || chat_details(chat, layout)))
+		.child(when(
+			move || diagnostics.with(Option::is_some),
+			move || performance_details(diagnostics, layout),
+		))
+}
+
+fn chat_details(chat: Memo<Option<Readout>>, layout: Memo<Layout>) -> View {
+	let names = chat.with_untracked(|d| {
+		d.as_ref().map(|d| d.fields.iter().map(|f| f.0).collect()).unwrap_or_default()
+	});
+	let live =
+		computed(move || chat.with(|d| d.as_ref().map(|d| d.live.clone()).unwrap_or_default()));
+	let stacked = computed(move || layout.get().stack_live);
+	view()
+		.gap(px(8.))
+		.child(when(
+			move || layout.get().extra_rate,
+			move || {
+				metric(move || {
+					chat.with(|d| d.as_ref().and_then(|d| d.rate.clone()).unwrap_or_default())
+				})
+			},
+		))
+		.child(
+			metric(move || {
+				chat.with(|d| d.as_ref().map(|d| d.label.clone()).unwrap_or_default())
+			})
+			.tooltip(crate::overlay::hint(
+				"Usage across unarchived chats and observed agents. Input includes cached tokens. Output includes reasoning tokens.",
+			)),
+		)
+		.child(fields(
+			names,
+			move |index| {
+				metric(move || {
+					chat.with(|d| {
+						d.as_ref()
+							.and_then(|d| d.fields.get(index))
+							.map(|f| f.1.clone())
+							.unwrap_or_default()
+					})
+				})
+			},
+			layout,
+		))
+		.child(when(
+			move || live.with(|l| !l.is_empty()),
+			move || {
+				dynamic(move || {
+					let stack = stacked.get();
+					view().children(live.get().into_iter().map(move |(name, action)| {
+						let name = caption(name).font_weight(FontWeight::MEDIUM);
+						let status = caption(action).text_color(move || rgb(muted()));
+						if stack {
+							view()
+								.min_h(px(36.))
+								.justify_center()
+								.child(name)
+								.child(status.number_of_lines(2))
+						} else {
 							view()
 								.flex_row()
 								.items_center()
 								.h(px(22.))
 								.gap(px(8.))
-								.child(
-									caption(name)
-										.font_weight(FontWeight::MEDIUM)
-										.flex_1()
-										.min_w_0(),
-								)
-								.child(caption(action).text_color(move || rgb(muted())))
-						}))
+								.child(name.flex_1().min_w_0())
+								.child(status)
+						}
 					}))
-				},
-			))
-		},
-		Kind::Debug => rows.child(dynamic(move || {
-			content.with(|d| {
-				performance::sparkline(&d.history, layout.get().expanded - 24.).into_element()
-			})
-		})),
-	}
+				})
+			},
+		))
+}
+
+fn performance_details(
+	diagnostics: Memo<Option<performance::Readout>>,
+	layout: Memo<Layout>,
+) -> View {
+	let names = diagnostics.with_untracked(|d| {
+		d.as_ref().map(|d| d.rows.iter().map(|f| f.0).collect()).unwrap_or_default()
+	});
+	let chart_width = signal(0_f32);
+	let explanation =
+		"Frames displayed per second over the last 16 seconds. A still window can show 0 FPS.";
+	view()
+		.gap(px(8.))
+		.child(
+			view()
+				.flex_row()
+				.items_center()
+				.gap(px(8.))
+				.tooltip(crate::overlay::hint(explanation))
+				.child(
+					caption(move || {
+						if layout.get().extra_fps {
+							diagnostics
+								.with(|p| p.as_ref().map(|d| d.summary.clone()).unwrap_or_default())
+						} else {
+							"FPS".to_owned()
+						}
+					})
+					.text_color(|| rgb(muted())),
+				)
+				.child(
+					view()
+						.flex_1()
+						.min_w_0()
+						.on_layout(move |r: &Bounds<Points>| chart_width.set(r.size.width.0))
+						.child(dynamic(move || {
+							diagnostics.with(|p| {
+								let history =
+									p.as_ref().map(|p| p.history.as_slice()).unwrap_or_default();
+								performance::sparkline(history, chart_width.get()).into_element()
+							})
+						})),
+				),
+		)
+		.child(fields(
+			names,
+			move |index| {
+				view().child(
+					caption(move || {
+						diagnostics.with(|d| {
+							d.as_ref()
+								.and_then(|d| d.rows.get(index))
+								.map(|f| f.1.clone())
+								.unwrap_or_default()
+						})
+					})
+					.font_weight(FontWeight::MEDIUM),
+				)
+			},
+			layout,
+		))
 }
 
 #[cfg(test)]
 mod tests {
-	use super::{
-		Expansion,
-		Kind::{Debug, Work},
-	};
+	use super::Expansion;
 
 	#[test]
 	fn token_totals_and_speed_keep_distinct_unit_spacing() {
@@ -457,15 +555,12 @@ mod tests {
 	}
 
 	#[test]
-	fn stale_exit_and_clicks_do_not_reopen_the_other_island() {
-		let pending = Expansion::Closed.hover(Work, true);
-		assert_eq!(pending.hover(Work, false), Expansion::Closed);
-		let next = pending.hover(Debug, true);
-		assert_eq!(next.hover(Work, false), Expansion::Pending(Debug));
-		let click = Expansion::Preview(Debug).clicked(Debug);
-		assert_eq!(click.hover(Debug, false).hover(Work, true), Expansion::Pinned(Debug));
-		assert_eq!(click.clicked(Work), Expansion::Pinned(Work));
-		assert_eq!(click.clicked(Debug), Expansion::Closed);
+	fn chat_and_performance_share_one_preview_and_pin() {
+		let pending = Expansion::Closed.hover(true);
+		assert_eq!(pending.hover(false), Expansion::Closed);
+		let pinned = Expansion::Preview.clicked();
+		assert_eq!(pinned.hover(false).hover(true), Expansion::Pinned);
+		assert_eq!(pinned.clicked(), Expansion::Closed);
 	}
 
 	#[test]
@@ -475,18 +570,22 @@ mod tests {
 		#[component]
 		fn Details() -> impl IntoElement {
 			let tokens = signal(97);
-			let content = computed(move || super::Readout {
-				label: format!("Total {} tok", tokens.get()),
-				value: "1 live chat".into(),
-				fields: vec![("Output", tokens.get().to_string())],
-				..Default::default()
+			let content = computed(move || {
+				Some(super::Readout {
+					label: format!("Total {} tok", tokens.get()),
+					value: "1 live chat".into(),
+					fields: vec![("Output", tokens.get().to_string())],
+					..Default::default()
+				})
 			});
-			let layout = computed(move || content.with(|d| super::Layout::measure(d, Work)));
+			let layout = computed(move || {
+				content.with(|d| super::Layout::measure(d.as_ref(), None, 320., 228.))
+			});
 			view()
 				.label("Update")
 				.role(AccessibilityRole::Button)
 				.on_press(move || tokens.set(98))
-				.child(super::details(Work, content, layout))
+				.child(super::details(content, computed(|| None), layout))
 		}
 		let mut core = Core::new(ApproxTextEngine, size(px(320.), px(240.)));
 		core.mount_root(&Root::of::<Details>());
@@ -520,11 +619,98 @@ mod tests {
 	}
 
 	#[test]
-	fn reduced_motion_opens_the_readout_on_the_press_frame() {
+	fn the_same_header_toggles_both_sections_and_keeps_its_identity_when_diagnostics_change() {
+		use super::{Readout, performance, pill};
+		use nsh_core::{
+			ApproxTextEngine, Core, MountItem,
+			element::{Environment, Root},
+			prelude::*,
+		};
+		#[component]
+		fn Dashboard() -> impl IntoElement {
+			let on = signal(false);
+			let chat = computed(|| {
+				Some(Readout {
+					value: "0 live chats".into(),
+					label: "Total 19 tok".into(),
+					fields: vec![("Input", "14".into()), ("Output", "5".into())],
+					..Default::default()
+				})
+			});
+			let debug = computed(move || {
+				on.get().then(|| performance::Readout {
+					summary: "120 FPS".into(),
+					rows: vec![("System GPU", "4%".into()), ("UI CPU", "7%".into())],
+					..Default::default()
+				})
+			});
+			view()
+				.size_full()
+				.relative()
+				.child(pill(
+					signal(bounds(point(px(0.), px(0.)), size(px(390.), px(40.)))),
+					chat,
+					debug,
+				))
+				.child(
+					view()
+						.label("Diagnostics")
+						.role(AccessibilityRole::Button)
+						.on_press(move || on.set(!on.get_untracked())),
+				)
+		}
+		let window = size(px(390.), px(360.));
+		let mut core = Core::new(ApproxTextEngine, window);
+		core.set_environment(Environment { window, reduce_motion: true, ..Default::default() });
+		core.mount_root(&Root::of::<Dashboard>());
+		let first = core.commit().unwrap();
+		let node = |name: &str| {
+			first
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::ViewProps { id, props }
+						if props.accessibility.label.as_deref() == Some(name) =>
+						Some(*id),
+					_ => None,
+				})
+				.unwrap()
+		};
+		let island = node("Chat activity. 0 live chats. Total 19 tok");
+		let toggle = node("Diagnostics");
+		let has = |batch: &nsh_core::MountBatch, expected: &str| {
+			batch
+				.items
+				.iter()
+				.any(|item| matches!(item,MountItem::Text{text,..} if text.text==expected))
+		};
+		assert!(has(&first, "Idle"));
+		assert!(!has(&first, "FPS"));
+		assert!(core.component_event(toggle, EventKind::Press, &EventPayload::None));
+		let paired = core.commit().unwrap();
+		assert!(has(&paired, "FPS"));
+		assert!(paired.items.iter().any(|item|matches!(item,MountItem::AccessibilityLabel{id,label} if *id==island && label.as_deref()==Some("Chat activity. 0 live chats. Total 19 tok. Frame rate. 120 FPS"))));
+		assert!(!paired.items.iter().any(|item| matches!(item,MountItem::ViewProps{props,..} if props.accessibility.role==AccessibilityRole::Button)));
+		assert!(core.component_event(island, EventKind::Press, &EventPayload::None));
+		let open = core.commit().unwrap();
+		assert!(has(&open, "Input") && has(&open, "System GPU") && has(&open, "FPS"));
+		assert!(core.component_event(toggle, EventKind::Press, &EventPayload::None));
+		let after = core.commit().unwrap();
+		assert!(
+			!after.items.iter().any(
+				|item| matches!(item,MountItem::Delete{id}|MountItem::Remove{id} if *id==island)
+			)
+		);
+		assert!(core.component_event(island, EventKind::Press, &EventPayload::None));
+	}
+
+	#[test]
+	fn reduced_motion_opens_on_press_and_escape_closes_while_editing() {
 		use super::{Readout, pill};
 		use nsh_core::{
 			ApproxTextEngine, Core, MountItem,
 			element::{Environment, Root},
+			keymap::{KeyMatch, Keystroke},
 			prelude::*,
 		};
 
@@ -534,24 +720,25 @@ mod tests {
 			type Props = ();
 
 			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
-				let data = computed(|| Readout {
-					label: "Total 8 tok".into(),
-					value: "2 live chats".into(),
-					rate: Some("120 tok/s".into()),
-					fields: vec![("Input", "5".into()), ("Output", "3".into())],
-					..Default::default()
+				let data = computed(|| {
+					Some(Readout {
+						label: "Total 8 tok".into(),
+						value: "2 live chats".into(),
+						rate: Some("120 tok/s".into()),
+						fields: vec![("Input", "5".into()), ("Output", "3".into())],
+						..Default::default()
+					})
 				});
 				view().size_full().relative().child(pill(
-					Work,
-					signal(320.),
-					computed(|| false),
-					signal([0.; 2]),
+					signal(bounds(point(px(0.), px(0.)), size(px(320.), px(40.)))),
 					data,
+					computed(|| None),
 				))
 			}
 		}
-		let mut core = Core::new(ApproxTextEngine, size(px(320.), px(240.)));
-		core.set_environment(Environment { reduce_motion: true, ..Default::default() });
+		let window = size(px(320.), px(240.));
+		let mut core = Core::new(ApproxTextEngine, window);
+		core.set_environment(Environment { window, reduce_motion: true, ..Default::default() });
 		core.mount_root(&Root::new::<Activity>(|| ()));
 		let first = core.commit().expect("compact island");
 		let trigger = first
@@ -580,5 +767,40 @@ mod tests {
 				.iter()
 				.any(|item| matches!(item,MountItem::Text{text,..}if text.text=="Input"))
 		);
+		let escape = Keystroke::parse_with("escape", true).unwrap();
+		let editing = |batch: &nsh_core::MountBatch| {
+			batch.items.iter().rev().find_map(|i| match i {
+				MountItem::Keymap(keys) =>
+					Some(keys.find_in(nsh_core::ROOT_ID, escape, true, false)),
+				_ => None,
+			})
+		};
+		let Some(KeyMatch::Fire(binding)) = editing(&open) else {
+			panic!("The open island must take Escape with the editor focused");
+		};
+		let point = point(px(10.), px(200.));
+		assert!(core.presses_on_native(trigger, point).is_empty());
+		let outside = core.presses_on_native(nsh_core::ROOT_ID, point);
+		assert_eq!(outside.len(), 1);
+		assert!(core.component_event(
+			nsh_core::ROOT_ID,
+			EventKind::KeyCommand,
+			&EventPayload::Value(nsh_core::PayloadValue::Number(f64::from(binding))),
+		));
+		// Dispatch the cancellation that NSH posts to the top overlay.
+		let mut events = Vec::new();
+		core.take_events(&mut events);
+		let (surface, _) = &outside[0];
+		assert!(events.iter().any(|e| matches!(e,
+			nsh_core::element::JsEvent::Event(id, EventKind::Cancel, _) if id == surface
+		)));
+		assert!(core.component_event(*surface, EventKind::Cancel, &EventPayload::None));
+		assert_eq!(editing(&core.commit().unwrap()), Some(KeyMatch::None));
+
+		assert!(core.component_event(trigger, EventKind::Press, &EventPayload::None));
+		core.commit().unwrap();
+		let shown = core.presses_on_native(nsh_core::ROOT_ID, point);
+		assert!(core.component_event(shown[0].0, EventKind::PressOutside, &shown[0].1));
+		assert_eq!(editing(&core.commit().unwrap()), Some(KeyMatch::None));
 	}
 }

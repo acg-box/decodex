@@ -1009,14 +1009,10 @@ fn header(client: Client, toggle: impl Fn() + 'static) -> View {
 				.child(new_chat_button(client)),
 		)
 		.child(
-			view()
-				.flex_1()
-				.min_w_0()
-				.h_full()
+			// Measure the slot in the full-width title bar, including asymmetric controls.
+			islands::title(client)
 				.ml(px(12.))
-				// Balance both groups around the window center until the islands need room.
-				.mr(|| px((nsh_core::element::window().width.0 - 508.).clamp(12., 77.)))
-				.child(islands::title(client)),
+				.mr(|| px((nsh_core::element::window().width.0 - 508.).clamp(12., 77.))),
 		)
 		.child(
 			group()

@@ -120,7 +120,9 @@ pub(super) fn observe(client: Client) -> Signal<Readout> {
 	let mut initial = Readout::default();
 	initial.record(None, None, None, None);
 	let value = signal(initial.clone());
-	let visible = computed(move || client.visible.get() && lifecycle() != Lifecycle::Background);
+	let visible = computed(move || {
+		super::debug_enabled() && client.visible.get() && lifecycle() != Lifecycle::Background
+	});
 
 	effect(move || {
 		if !visible.get() {
