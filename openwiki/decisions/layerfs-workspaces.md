@@ -5,7 +5,7 @@ description: "Required file versioning for managed Work, the boundary with nativ
 tags: [decodex, architecture, work, layerfs, codex, collaboration]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T02:07:30.770Z
+    at: 2026-12-29T02:12:48.530Z
 sources:
   - id: openwiki-source-784acef896096825c555f092
     resource: repo://apps/decodex-client/src/timeline/process.rs
@@ -51,7 +51,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-aabb5fb5dc1af4e657c631d6
     resource: repo://scripts/macos/stage_layerfs.py
-generated: { by: "codex", at: "2026-12-29T02:07:30.770Z" }
+generated: { by: "codex", at: "2026-12-29T02:12:48.530Z" }
 ---
 
 # LayerFS workspaces and native Codex agents
@@ -117,7 +117,7 @@ Use `publish_draft` after acceptance to advance only the internal project. The s
 
 ## Qualification and rollout
 
-The [managed file test](../../crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs#L399) checks separate Results, retries, recovery of missing exports, selection and publication through the service. The [combined guide test](../../crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs#L741) checks nested files, source links, retries, acceptance and internal publication. The [replacement test](../../crates/decodex-runtime/src/agent/work/layerfs/writer.rs#L819) checks a different mount at the original path. The tests use a local model fixture and real native file operations.
+The [managed file test](../../crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs#L399) checks separate Results, retries, recovery of missing exports, selection and publication through the service. The [combined guide test](../../crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs#L752) checks nested files, source links, retries, acceptance and internal publication. The [replacement test](../../crates/decodex-runtime/src/agent/work/layerfs/writer.rs#L848) checks a different mount at the original path. The tests use a local model fixture and real native file operations. The [first-turn test](../../crates/decodex-runtime/src/account_launch/agent_process_native_registration_tests.rs#L869) checks the guidance that reaches the model, including the final merge operation. This detects truncation when Codex defers tool discovery.
 
 The implementation uses the [thread start contract in the original Codex qualification](https://github.com/openai/codex/blob/3ee6ea5bb8897ab50bb79ab06d2b04f0a3addf09/codex-rs/app-server/tests/suite/v2/thread_start.rs#L840-L884). The [reviewed upstream source](https://github.com/openai/codex/blob/8eb11e410dab255ba2cb9ab4545b73e4805a3e1a/codex-rs/core/src/thread_spawn.rs#L108-L123) selects inherited environments for a child. Verify the installed experimental schema and the effective directory and permissions before relying on the capability. See the [current qualification](../../automations/upstream/qualification.json#retained_consumers) for the exact Codex and LayerFS binaries, test selectors and limits.
 
