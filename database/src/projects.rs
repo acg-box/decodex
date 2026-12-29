@@ -14,6 +14,17 @@ pub struct Project {
 }
 
 impl SqliteStore {
+	/// The project that Decodex and Codex have bound to this conversation.
+	pub async fn chat_project(&self, id: String) -> Result<Option<(String, String)>, StoreError> {
+		self.run(move |c| {
+			c.query_row(
+			"SELECT p.native_project_id,p.name FROM projects p JOIN project_agents a ON a.project_id=p.id
+			 WHERE a.agent_id=?1 AND p.native_project_id IS NOT NULL", [id],|r| Ok((r.get(0)?,r.get(1)?))
+		).optional().map_err(|e| error::sqlite_error(e).into())
+		})
+		.await
+	}
+
 	pub async fn projects(&self) -> Result<Vec<Project>, StoreError> {
 		self.run(|c| read_projects(c)).await
 	}

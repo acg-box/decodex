@@ -23,6 +23,7 @@ struct Candidate {
 	slot: usize,
 	id: String,
 	title: Option<String>,
+	project: Option<String>,
 	recency: i64,
 	status: Option<String>,
 }
@@ -61,7 +62,7 @@ pub(super) async fn page(
 		let Some(term) = term else {
 			let Some(thread) = remaining.next() else { break };
 			data.push(serde_json::json!({
-				"threadId":thread.id,"title":thread.title,"status":thread.status,
+				"threadId":thread.id,"title":thread.title,"status":thread.status,"projectId":thread.project,
 				"recencyAt":thread.recency,"localRecency":task_history::local_time(thread.recency)
 			}));
 			continue;
@@ -135,14 +136,33 @@ fn progress(
 	Ok(visited)
 }
 
+/// Verify a whole change check against one bounded native list response.
+pub(super) async fn verify_projects(
+	client: &AppServerClient,
+	expected: &BTreeMap<String, Option<String>>,
+) -> Result<(), AgentError> {
+	let scope = expected.keys().map(|id| (id.clone(), String::new())).collect();
+	let visited = vec![0; expected.len().div_ceil(8)];
+	let rows = candidates(client, &scope, false, &visited, false).await?.ok_or_else(changed)?;
+	if rows.len() != expected.len()
+		|| rows.iter().any(|row| expected.get(&row.id) != Some(&row.project))
+	{
+		return Err(changed());
+	}
+	Ok(())
+}
+
 pub(super) async fn active_status(
 	client: &AppServerClient,
 	thread: &str,
+	project: Option<&str>,
 ) -> Result<String, AgentError> {
 	let scope = BTreeMap::from([(thread.to_owned(), String::new())]);
 	candidates(client, &scope, false, &[0], false)
 		.await?
-		.and_then(|mut rows| rows.pop()?.status)
+		.and_then(|mut rows| rows.pop())
+		.filter(|row| row.project.as_deref() == project)
+		.and_then(|row| row.status)
 		.ok_or_else(|| {
 			AgentError::Invalid("Chat no longer available. Check recent conversations.".into())
 		})
@@ -201,6 +221,7 @@ async fn candidates(
 			threads.push(Candidate {
 				slot: batch[index].0,
 				id: id.to_owned(),
+				project: row["projectId"].as_str().map(str::to_owned),
 				title,
 				status: (!search).then(|| crate::native_agents::observed_status(row)),
 				recency: row["recencyAt"]

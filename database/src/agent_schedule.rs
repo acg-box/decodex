@@ -104,6 +104,18 @@ pub(crate) fn save(
 		{
 			return Err(invalid());
 		}
+		if !wake.watch_thread_ids.is_empty() {
+			if kind != ASSISTANT_KIND
+				|| wake.watch_work_id.is_some()
+				|| wake.interval_seconds.is_none()
+				|| wake.watch_thread_ids.len() > 20
+			{
+				return Err(invalid());
+			}
+			let bindings = assistant::chats::watch_bindings(tx, owner, &wake)?;
+			entry["baseline"] = chat_changes(tx, &bindings)?;
+			entry["watchThreads"] = bindings;
+		}
 		if let Some(work) = wake.watch_work_id.as_deref() {
 			let Some((baseline, _)) =
 				evidence(tx, owner, work)?.filter(|_| wake.interval_seconds.is_some())
@@ -162,7 +174,7 @@ fn pending_check(
 		AND disposition IS NULL AND delivered_turn_id IS NULL
 		AND CASE WHEN json_valid(payload) AND json_valid(source_event_id) THEN
 			json_extract(source_event_id,'$[0]')=?2 AND json_extract(payload,'$.wakeId')=?3
-			AND json_type(payload,'$.watchWorkId')='text' END LIMIT 1",
+			AND (json_type(payload,'$.watchWorkId')='text' OR json_type(payload,'$.watchThreads')='array') END LIMIT 1",
 		[owner, source(kind), id],
 		|r| r.get(0),
 	)
@@ -184,6 +196,36 @@ pub(crate) fn enqueue_due(tx: &Transaction<'_>, now: i64) -> Result<(), StoreErr
 	Ok(())
 }
 
+// A change to usage, a title, a progress event or a read receipt is quiet.
+// Use delivery state for decisions, including approvals on child threads.
+fn chat_changes(tx: &Transaction<'_>, bindings: &Value) -> Result<Value, StoreError> {
+	let sql = format!(
+		"{} SELECT w.codex_thread_id,
+		(SELECT max(e.id) FROM agent_inbox_events e WHERE e.work_item_id=w.id
+		 AND e.event_kind IN ('agent_turn_completed','worker_turn_completed')),
+		d.needs_input OR d.blocked OR d.uncertain OR w.status='user_decision'
+		FROM deliveries d JOIN agent_work_items w ON d.owner_id=w.id
+		LEFT JOIN project_agents pa ON pa.agent_id=w.id LEFT JOIN projects p ON p.id=pa.project_id
+		JOIN json_each(?6) b ON json_extract(b.value,'$[0]')=w.codex_thread_id
+		 AND json_extract(b.value,'$[1]') IS p.native_project_id
+		WHERE NOT EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=w.id
+		 AND e.event_kind='thread_delete_requested')",
+		crate::agent_deliveries::deliveries()
+	);
+	let mut statement = tx.prepare_cached(&sql).map_err(error::sqlite_error)?;
+	let mut rows = statement
+		.query(rusqlite::params![None::<String>, 0, 0, 0, None::<String>, bindings.to_string()])
+		.map_err(error::sqlite_error)?;
+	let mut result = json!({});
+	while let Some(row) = rows.next().map_err(error::sqlite_error)? {
+		let thread: String = row.get(0).map_err(error::sqlite_error)?;
+		let terminal: Option<i64> = row.get(1).map_err(error::sqlite_error)?;
+		let pending: bool = row.get(2).map_err(error::sqlite_error)?;
+		result[thread] = json!([terminal, pending]);
+	}
+	Ok(result)
+}
+
 fn check_due(tx: &Transaction<'_>, owner: &str, kind: &str, now: i64) -> Result<(), StoreError> {
 	for mut entry in assistant::entries(tx, owner, kind)? {
 		let mut wake: AgentWake =
@@ -194,6 +236,19 @@ fn check_due(tx: &Transaction<'_>, owner: &str, kind: &str, now: i64) -> Result<
 		let key = json!([source(kind), owner, wake.id, due]).to_string();
 
 		let mut send = true;
+		if !wake.watch_thread_ids.is_empty() {
+			let changes = chat_changes(tx, &entry["watchThreads"])?;
+			let active = changes.as_object().expect("chat observations");
+			if active.is_empty() {
+				save(tx, owner, &format!("{key}:cancel"), kind, &wake.id, Value::Null)?;
+				continue;
+			}
+			send = active.iter().any(|(id, state)| {
+				let old = &entry["baseline"][id];
+				state[0] != old[0] || (state[1] == true && old[1] != true)
+			}) && pending_check(tx, owner, kind, &wake.id)?.is_none();
+			entry["baseline"] = changes;
+		}
 		if let Some(work) = wake.watch_work_id.as_deref() {
 			match evidence(tx, owner, work)? {
 				None => {
@@ -212,6 +267,9 @@ fn check_due(tx: &Transaction<'_>, owner: &str, kind: &str, now: i64) -> Result<
 			let mut payload = json!({"wakeId":wake.id,"instruction":wake.instruction,
 				"authorityEventId":wake.authority_event_id,"dueAtMicros":due,
 				"notificationPolicy":"Notify only on a meaningful change, result, failure or required user action."});
+			if !wake.watch_thread_ids.is_empty() {
+				payload["watchThreads"] = entry["watchThreads"].clone();
+			}
 			if let Some(work) = &wake.watch_work_id {
 				payload["watchWorkId"] = json!(work);
 			}
@@ -234,7 +292,7 @@ fn check_due(tx: &Transaction<'_>, owner: &str, kind: &str, now: i64) -> Result<
 			// Preserve the Agent's UTC cadence when occurrences are missed.
 			due.checked_add(((now - due) / period).checked_add(1)?.checked_mul(period)?)
 		});
-		let cursor = if wake.watch_work_id.is_some() {
+		let cursor = if wake.watch_work_id.is_some() || !wake.watch_thread_ids.is_empty() {
 			Some(clear_cursor(tx, owner, kind, &wake.id)?)
 		} else {
 			None

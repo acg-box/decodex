@@ -18,4 +18,7 @@ pub struct AgentWake {
 	/// For a recurring local check, wake only when this Agent's Work evidence changes.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub watch_work_id: Option<String>,
+	/// Exact native chats to check for decisions or completed turns under a personal duty.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub watch_thread_ids: Vec<String>,
 }

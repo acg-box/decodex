@@ -9,6 +9,7 @@ fn check(due: i64) -> AgentWake {
 	AgentWake {
 		id: "attendance".into(),
 		instruction: "Update the forecast when attendance changes".into(),
+		watch_thread_ids: Vec::new(),
 		watch_work_id: Some("event".into()),
 		authority_event_id: 0,
 		due_at_micros: Some(due),

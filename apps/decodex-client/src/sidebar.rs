@@ -450,8 +450,13 @@ pub(crate) fn panel(client: Client, reveal: Memo<f32>) -> impl IntoElement {
 		.overflow_hidden()
 		.child(dynamic(move || {
 			utility(sidebar, false, "New chat", "plus", move || {
-				sidebar.open.update(|s| s[Group::Chats as usize] = true);
-				sidebar.owner.run(|| client.new_chat(None));
+				let group = if client.project.get_untracked().is_some() {
+					Group::Projects
+				} else {
+					Group::Chats
+				};
+				sidebar.open.update(|s| s[group as usize] = true);
+				sidebar.owner.run(|| client.new_chat_here());
 			})
 		}))
 		.child(dynamic(move || {

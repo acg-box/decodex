@@ -104,7 +104,10 @@ impl SqliteStore {
 			let (kind, id, value) = assistant_change(&tx, &owner, &receipt, &command, user)?;
 
 			let refresh = match &command {
-				AssistantCommand::Configure { .. } => true,
+				AssistantCommand::Configure { settings: next } => {
+					let current = settings(&tx, &owner)?;
+					next.mandate != current.mandate || next.ragflow != current.ragflow
+				},
 				AssistantCommand::SetMandate { .. } =>
 					value["mandate"] != settings(&tx, &owner)?.mandate,
 				_ => false,
@@ -1268,6 +1271,7 @@ mod tests {
 			authority_event_id: 0,
 			due_at_micros: Some(due),
 			interval_seconds: Some(60),
+			watch_thread_ids: Vec::new(),
 			watch_work_id: Some(work.id.clone()),
 		};
 		assert!(
@@ -1330,6 +1334,125 @@ mod tests {
 	}
 
 	#[tokio::test]
+	async fn project_chats_reuse_only_their_own_project_without_write_access() {
+		let (_dir, store, _) = setup().await;
+		seed_chats(&store).await;
+		let chats = store.assistant_chats("press".into(), "draft".into(), None).await.unwrap();
+		assert_eq!(chats.len(), 1);
+		let north = &chats["north"];
+		assert_eq!(north.project_id.as_deref(), Some("catalog-A"));
+		assert_eq!(north.project_reader.as_deref(), Some("press"));
+		assert!(north.read_only && north.revision.is_none());
+		store.complete_agent_turn("press".into(), "draft".into()).await.unwrap();
+		assert!(
+			store.assistant_chats("press".into(), "draft".into(), None).await.unwrap().is_empty()
+		);
+	}
+
+	fn message(work: &str, key: &str) -> EnqueueAgentEvent {
+		EnqueueAgentEvent {
+			work_item_id: work.into(),
+			source_event_id: format!("{work}-{key}"),
+			event_kind: "user_message".into(),
+			payload: serde_json::json!({"source":"user","text":"Check the invitation."})
+				.to_string(),
+		}
+	}
+
+	async fn seed_chats(store: &SqliteStore) {
+		for project in ["A", "B"] {
+			store
+				.register_project(project.into(), "Pier".into(), format!("/{project}"))
+				.await
+				.unwrap();
+			store
+				.bind_native_project(project.into(), format!("catalog-{project}"), "Pier".into())
+				.await
+				.unwrap();
+		}
+		for (id, project) in [("north", "A"), ("south", "B"), ("press", "A")] {
+			let mut item = idle_agent(id);
+			item.status = AgentWorkStatus::Open;
+			store
+				.create_agent_conversation(item, message(id, "draft"), Some(project.into()))
+				.await
+				.unwrap();
+			store.bind_agent_thread(id.into(), id.into()).await.unwrap();
+			let inputs = store.list_agent_wake_events(id.into(), 10).await.unwrap();
+			store.begin_agent_dispatch_with_events(id.into(), vec![inputs[0].id]).await.unwrap();
+			store.acknowledge_agent_dispatch(id.into(), "draft".into()).await.unwrap();
+		}
+	}
+
+	#[tokio::test]
+	async fn chat_checks_coalesce_changes_across_projects_and_limit_each_delivery() {
+		let (dir, store, _) = setup().await;
+		seed_chats(&store).await;
+		let event = store.enqueue_agent_event(message("assistant", "check")).await.unwrap();
+		store.begin_agent_dispatch_with_events("assistant".into(), vec![event.id]).await.unwrap();
+		store.acknowledge_agent_dispatch("assistant".into(), "check".into()).await.unwrap();
+		let now = crate::unix_micros().unwrap() + 1_000_000;
+		let wake = AssistantWake {
+			id: "pier".into(),
+			instruction: "Check changes".into(),
+			authority_event_id: event.id,
+			watch_thread_ids: vec!["north".into(), "south".into()],
+			watch_work_id: None,
+			due_at_micros: Some(now),
+			interval_seconds: Some(60),
+		};
+		let save = |key: &str, wake| {
+			store.apply_assistant_command(
+				"assistant".into(),
+				key.into(),
+				AssistantCommand::Schedule { wake },
+				false,
+			)
+		};
+		let mut bad = wake.clone();
+		bad.watch_thread_ids.push("outside".into());
+		assert!(save("bad", bad).await.is_err());
+		save("save", wake.clone()).await.unwrap();
+		store.complete_agent_turn("assistant".into(), "check".into()).await.unwrap();
+		assert!(save("late", wake).await.is_err());
+		drop(store);
+		let store = SqliteStore::open_test(&dir.path().join("assistant.sqlite3")).unwrap();
+		let upcoming = || store.list_agent_wake_events("assistant".into(), 100);
+		store.enqueue_scheduled_agent_wakes(now).await.unwrap();
+		assert!(!upcoming().await.unwrap().iter().any(|e| e.event_kind == "followup_due"));
+		for (i, id) in ["north", "south"].into_iter().enumerate() {
+			store.complete_agent_turn_with_event(id.into(),"draft".into(),EnqueueAgentEvent{
+				work_item_id:id.into(),source_event_id:format!("done-{id}"),event_kind:"agent_turn_completed".into(),
+				payload:serde_json::json!({"terminal":{"turn":{"id":"draft","status":"completed"}}}).to_string()
+			}).await.unwrap();
+			store.enqueue_scheduled_agent_wakes(now + 60_000_000 * (i as i64 + 1)).await.unwrap();
+		}
+		let due: Vec<_> = upcoming()
+			.await
+			.unwrap()
+			.into_iter()
+			.filter(|e| e.event_kind == "followup_due")
+			.collect();
+		assert_eq!(due.len(), 1);
+		store.begin_agent_dispatch_with_events("assistant".into(), vec![due[0].id]).await.unwrap();
+		store.acknowledge_agent_dispatch("assistant".into(), "watch".into()).await.unwrap();
+		let chats = store.assistant_chats("assistant".into(), "watch".into(), None).await.unwrap();
+		assert_eq!(chats.keys().map(String::as_str).collect::<Vec<_>>(), ["north", "south"]);
+		assert!(chats.values().all(|chat| chat.read_only && chat.revision.is_none()));
+		store.complete_agent_turn("assistant".into(), "watch".into()).await.unwrap();
+		store.enqueue_scheduled_agent_wakes(now + 180_000_000).await.unwrap();
+		// The delivered receipt remains until disposition. No extra input may appear.
+		assert!(
+			upcoming()
+				.await
+				.unwrap()
+				.iter()
+				.filter(|e| e.event_kind == "followup_due")
+				.all(|e| e.id == due[0].id && e.delivered_turn_id.as_deref() == Some("watch"))
+		);
+	}
+
+	#[tokio::test]
 	async fn assistant_wakes_survive_restart_and_coalesce_without_overwriting_other_duties() {
 		let (dir, store, event) = setup().await;
 		let now = crate::unix_micros().unwrap();
@@ -1337,6 +1460,7 @@ mod tests {
 		for id in ["one", "two"] {
 			let command = AssistantCommand::Schedule {
 				wake: AssistantWake {
+					watch_thread_ids: Vec::new(),
 					watch_work_id: None,
 					id: id.into(),
 					instruction: format!("Inspect {id}"),
@@ -1382,6 +1506,7 @@ mod tests {
 		let day = 86_400_000_000;
 		let due = crate::unix_micros().unwrap() + 1_000_000;
 		let wake = AssistantWake {
+			watch_thread_ids: Vec::new(),
 			watch_work_id: None,
 			id: "upstream".into(),
 			instruction: "Review the fixed upstream target".into(),
@@ -1487,6 +1612,7 @@ mod tests {
 
 		let due = crate::unix_micros().unwrap() + 60_000_000;
 		let wake = AssistantWake {
+			watch_thread_ids: Vec::new(),
 			watch_work_id: None,
 			id: "daily".into(),
 			instruction: "Continue this duty".into(),
@@ -1680,6 +1806,31 @@ mod tests {
 
 		assert!(store.create_delegated_agent(item, changed, None).await.is_err());
 	}
+	#[tokio::test]
+	async fn changing_only_the_interval_preserves_the_current_context() {
+		let (_dir, store, _) = setup().await;
+		let mut settings = store.assistant_settings("assistant".into()).await.unwrap().unwrap();
+		assert_eq!(settings.renew_after_turns, 0);
+		for interval in [24, 0] {
+			settings.renew_after_turns = interval;
+			store
+				.apply_assistant_command(
+					"assistant".into(),
+					format!("interval-{interval}"),
+					AssistantCommand::Configure { settings: settings.clone() },
+					true,
+				)
+				.await
+				.unwrap();
+			assert!(
+				!store
+					.assistant_refresh_due("assistant".into(), "original".into(), interval)
+					.await
+					.unwrap()
+			);
+		}
+	}
+
 	#[tokio::test]
 	async fn assistant_policy_changes_refresh_and_restart_chat_export_scope() {
 		let (_dir, store, event) = setup().await;

@@ -5,7 +5,7 @@ pub use crate::agent_schedule::AgentWake as AssistantWake;
 use serde::{Deserialize, Serialize};
 
 /// User-selected settings for the personal Agent.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssistantSettings {
 	/// Current user mandate, rebuilt directly in each native context.
@@ -14,11 +14,6 @@ pub struct AssistantSettings {
 	pub renew_after_turns: u32,
 	/// Optional existing RAGFlow instance. No installation is implied.
 	pub ragflow: Option<RagflowConnection>,
-}
-impl Default for AssistantSettings {
-	fn default() -> Self {
-		Self { mandate: String::new(), renew_after_turns: 24, ragflow: None }
-	}
 }
 
 /// Explicit scopes and a private component credential reference.
