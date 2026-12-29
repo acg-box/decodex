@@ -637,7 +637,7 @@ pub(crate) fn references(client: Client, dismiss: impl Fn() + Copy + 'static) ->
 	let height = 88. + rows.len().clamp(1, 7) as f32 * 44.;
 	let snapshot = client.snapshot.get_untracked();
 	let slots = snapshot.as_deref().map(crate::sidebar::duplicate_slots).unwrap_or_default();
-	let items: Vec<_> = rows
+	let choices: Vec<_> = rows
 		.iter()
 		.map(|(r, detail)| {
 			let title = reference_title(r, slots.get(r.thread_id.as_str()).copied());
@@ -649,14 +649,31 @@ pub(crate) fn references(client: Client, dismiss: impl Fn() + Copy + 'static) ->
 		dismiss();
 		client.composer.owner.run(|| super::restore_editor_focus(client));
 	};
+	let items = move || {
+		client.composer.references.with(|chosen| {
+			choices
+				.iter()
+				.map(|item| {
+					let checked = chosen.iter().any(|r| r.work_id.as_str() == item.id.as_str());
+					item.clone().checked(checked).disabled(!checked && chosen.len() >= LIMIT)
+				})
+				.collect::<Vec<_>>()
+		})
+	};
 	let list = crate::sidebar::chooser("Search chats to reference", close).items(items).on_select(
 		move |id: &SharedString| {
+			use objc2_app_kit::{NSEvent, NSEventModifierFlags};
 			if generation.get_untracked() == draft
 				&& super::can_add_context(client)
 				&& let Some((reference, _)) =
 					rows.iter().find(|(r, _)| r.work_id.as_str() == id.as_str())
 			{
-				select_reference(client, reference);
+				// NSH Command emits only the selected ID on press or Return.
+				let multiple =
+					NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Command);
+				if select_reference(client, reference, multiple) && multiple {
+					return;
+				}
 			}
 			close();
 		},
@@ -666,30 +683,38 @@ pub(crate) fn references(client: Client, dismiss: impl Fn() + Copy + 'static) ->
 		crate::workspace::Dialog::Search(computed(move || height)),
 		close,
 		view().test_id("reference-picker").size_full().p(px(8.)).child(list).child(
-			view()
-				.px(px(10.))
-				.pt(px(6.))
-				.pb(px(4.))
-				.child(note("Sending lets this chat read the selected chat in later replies too.")),
+			view().px(px(10.)).pt(px(6.)).pb(px(4.)).child(note(
+				"⌘-click for multiple chats. This chat keeps read access after you send.",
+			)),
 		),
 	)
 }
 
-fn select_reference(client: Client, reference: &AgentTaskReferenceDto) {
+fn select_reference(client: Client, reference: &AgentTaskReferenceDto, toggle: bool) -> bool {
 	if client.pending.get().is_some() {
-		return;
+		return false;
 	}
-	let Some(snapshot) = client.snapshot.get() else { return };
+	let Some(snapshot) = client.snapshot.get() else { return false };
 	let selected = client.selected.get();
 	let items = client.composer.references.get();
+	if let Some(index) = items.iter().position(|item| item == reference) {
+		if toggle {
+			client.composer.references.update(|items| {
+				items.remove(index);
+			});
+		}
+		return true;
+	}
 	if items.len() < LIMIT
 		&& eligible(&snapshot, selected.as_deref(), &items).any(|work| {
 			work.id == reference.work_id.as_str()
 				&& work.codex_thread_id.as_deref() == Some(reference.thread_id.as_str())
 		}) {
 		client.composer.references.update(|items| items.push(reference.clone()));
+		true
 	} else {
 		client.chat_error("That chat is no longer available. Choose a chat again.".into());
+		false
 	}
 }
 
@@ -793,6 +818,25 @@ fn skill_options(client: Client, source: SkillSource, page: AgentSkillsPage) -> 
 #[cfg(test)]
 mod tests {
 	#[test]
+	fn adding_multiple_references_never_sends_input_or_duplicates_a_selection() {
+		use crate::client::tests::{run, snapshot};
+		run(|client| {
+			client.snapshot.set(Some(snapshot(&["pier", "bay"]).into()));
+			client.draft.set("Compare the two labels.".into());
+			let rows = super::candidates(client);
+			let (a, b) = (&rows[0].0, &rows[1].0);
+			assert!(super::select_reference(client, a, true));
+			assert!(super::select_reference(client, b, true));
+			assert!(super::select_reference(client, b, false));
+			assert_eq!(client.composer.references.get(), [a.clone(), b.clone()]);
+			assert!(super::select_reference(client, a, true));
+			assert_eq!(client.composer.references.get(), [b.clone()]);
+			assert!(client.pending.get().is_none() && client.chat_alert.get().is_none());
+			assert_eq!(client.draft.get(), "Compare the two labels.");
+		});
+	}
+
+	#[test]
 	fn matching_chat_numbers_only_decorate_references_to_their_original_threads() {
 		use crate::client::tests::{run, snapshot};
 		run(|client| {
@@ -805,7 +849,7 @@ mod tests {
 			let rows = super::candidates(client);
 			let (source, _) =
 				rows.iter().find(|(r, _)| r.work_id.as_str() == "old").expect("old chat");
-			super::select_reference(client, source);
+			super::select_reference(client, source, false);
 			let (saved, label) = super::reference_chips(client).pop().expect("one chip");
 			assert_eq!(label, "A4 两日游");
 			assert_eq!(saved.title.as_str(), "两日游");
@@ -842,14 +886,14 @@ mod tests {
 			assert_eq!(rows[0].0.title.as_str(), "山间路线");
 			assert!(rows[0].1.starts_with("Travel ("));
 			assert_eq!(rows[1].0.title.as_str(), "Untitled chat");
-			super::select_reference(client, &rows[0].0);
+			super::select_reference(client, &rows[0].0, false);
 			assert_eq!(client.draft.get(), "如果下雨呢？");
 			assert!(client.pending.get().is_none());
 			assert_eq!(client.composer.references.get(), [rows[0].0.clone()]);
 			assert_eq!(super::candidates(client), rows[1..]);
 			s.work_items[0].codex_thread_id = Some("replacement".into());
 			client.snapshot.set(Some(s.into()));
-			super::select_reference(client, &rows[1].0);
+			super::select_reference(client, &rows[1].0, false);
 			assert_eq!(client.composer.references.get(), [rows[0].0.clone()]);
 			assert!(client.chat_alert.get().is_some());
 		});

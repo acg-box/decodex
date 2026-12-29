@@ -282,8 +282,14 @@ fn reply(
 			link: Some(format!("text-[#{:06x}]", accent()).into()),
 			// The column has a 14 pt gap. Allow 24 pt above a heading and 8 pt below.
 			heading: Some("mt-[10px] first:mt-0 -mb-[6px] last:mb-0".into()),
+			// Let prose wrap in the available width. Keep room for three full-width
+			// characters and padding per column before the native table scrolls.
+			table_grid: Some("min-w-0 grid-cols-none auto-cols-[minmax(64px,auto)]".into()),
 			..Default::default()
 		})
+		// NSH 0.11.1 uses the same grid for streaming and completed tables when
+		// an action slot is present. Its streaming subgrids ignore table_grid.
+		.render_table_actions(|_| view().hidden())
 		.code_block_actions(vec![TextViewCodeAction::new("copy").with_label("Copy code")])
 		.on_link_press(move |event: &TextViewLinkPressEvent| {
 			let url = event.url.clone();
@@ -463,6 +469,67 @@ mod tests {
 	use nsh_base::text_view::{Block, Inline, MarkdownStream};
 
 	use super::parser;
+
+	#[tokio::test]
+	async fn checklist_table_wraps_long_chinese_sentences_in_the_reply() {
+		use nsh_core::{Core, MountItem, TextEngine, element::Root, prelude::*};
+		use nsh_platform_macos::CoreTextEngine;
+		const TABLE: &str = "| 事项 | 何时检查 | 出发前要做的事 |\n\
+			| --- | --- | --- |\n\
+			| 交通 | 出发的前一天晚上 | 确认第二天出发的火车车次、出发时间和站台，提前下载车票并将电子凭证保存在手机上以便在网络不稳定时也能顺利进站。 |\n\
+			| 住宿 | 办理入住前 | 与酒店确认最晚办理入住的时间。 |";
+		#[derive(Clone, PartialEq, Props)]
+		struct ExampleProps {
+			streaming: bool,
+		}
+		#[component]
+		fn Example(props: ExampleProps) -> impl IntoElement {
+			view().size_full().child(super::reply(
+				TABLE,
+				move || super::options(props.streaming),
+				Vec::new,
+				|| None,
+			))
+		}
+		for (width, streaming) in
+			[(620., false), (340., false), (620., true), (340., true), (160., false)]
+		{
+			let mut core = Core::new(CoreTextEngine::default(), size(px(width), px(800.)));
+			core.mount_root(&Root::new::<Example>(move || ExampleProps { streaming }));
+			let mount = core.commit().expect("reply");
+			let content = mount
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::ScrollContent { size, .. } => Some(size.width),
+					_ => None,
+				})
+				.expect("native table scroll view");
+			if width == 160. {
+				assert!(content > px(width), "very narrow tables must still scroll");
+			} else {
+				assert!(
+					content <= px(width),
+					"table overflows at {width} pt (streaming={streaming})"
+				);
+			}
+			let (id, text, layout) = mount
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::Text { id, text, layout, .. }
+						if text.text.ends_with("顺利进站。") =>
+						Some((*id, &text.text, layout)),
+					_ => None,
+				})
+				.expect("complete sentence");
+			let cell = core.measure(id).unwrap();
+			let lines = CoreTextEngine::default().lines(layout);
+			assert!(lines.len() > 1);
+			assert!(lines.iter().all(|line| cell.page.x + line.x + line.width <= content));
+			assert_eq!(lines.last().unwrap().end as usize, text.encode_utf16().count());
+		}
+	}
 
 	#[tokio::test]
 	async fn a_finished_selection_offers_a_single_quote_in_the_existing_draft() {
