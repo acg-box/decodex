@@ -22,13 +22,14 @@ use decodex_protocol::{
 };
 use nsh_base::{OpenChangeReason, PopoverEvent};
 use nsh_core::{
+	canvas::{LineCap, LineJoin},
 	element::input,
 	prelude::{
 		AccessibilityRole, Accessible, Align, Bounds, ComponentBuilder, Composition, Element,
 		ElementRef, FileDropEvent, FluentBuilder, Hsla, Interactive, IntoElement, KeyEvent, Owner,
-		ParentElement, PasteEvent, Placement, Points, Selection, Signal, Stored, Styled,
-		SubmitBehavior, View, batch, computed, deg, dynamic, px, rgb, rgba, set_timeout, signal,
-		stored, text, view, when,
+		Painter, ParentElement, PasteEvent, Placement, Points, Selection, Signal, Stored, Styled,
+		SubmitBehavior, View, batch, canvas, computed, deg, dynamic, px, rgb, rgba, set_timeout,
+		signal, stored, text, view, when,
 	},
 };
 
@@ -1459,7 +1460,16 @@ fn mode(client: Client) -> Primary {
 }
 
 fn send_mark() -> impl IntoElement {
-	icon("send", 20., accent)
+	// A square 14-point silhouette keeps the same weight when it turns to point right.
+	canvas(|| {
+		Painter::new()
+			.stroke_color(rgb(accent()))
+			.line_width(2_f32)
+			.line_cap(LineCap::Round)
+			.line_join(LineJoin::Round)
+			.stroke_svg("M10 16V4 M4 10L10 4L16 10")
+	})
+	.size(px(20.))
 }
 
 fn primary(client: Client, diameter: Signal<f32>, answer: Option<Answer>) -> impl IntoElement {
@@ -1715,6 +1725,25 @@ mod tests {
 			pub(super) short: bool,
 		}
 
+		pub(super) fn check_actions(
+			width: f32,
+			bounds: impl Fn(&str) -> Bounds<Points>,
+			flat: impl Fn(&str) -> bool,
+		) -> Bounds<Points> {
+			let send = bounds("composer-send");
+			let mic = bounds("composer-dictation");
+			assert!(send.size.width >= px(24.) && send.size.height >= px(24.));
+			for key in ["composer-dictation", "composer-send"] {
+				assert!(flat(key), "{key} should have no resting fill");
+			}
+			if width >= 352. {
+				assert_eq!(send.size, size(px(28.), px(28.)));
+				assert_eq!(mic.center().y, send.center().y);
+				assert_eq!(send.center().x - mic.center().x, px(26.));
+			}
+			send
+		}
+
 		pub(super) struct Composer;
 		impl Component for Composer {
 			type Event = NoEvent;
@@ -1802,20 +1831,9 @@ mod tests {
 			};
 			let surface = bounds("agent-composer");
 			let attach = bounds("composer-attach");
-			let send = bounds("composer-send");
-			let mic = bounds("composer-dictation");
-			assert!(send.size.width >= px(24.) && send.size.height >= px(24.));
-			for key in ["composer-dictation", "composer-send"] {
-				assert!(
-					fills.get(&nodes[key]).is_none_or(|color| color.0 == 0),
-					"{key} should have no resting fill"
-				);
-			}
-			if width >= 352. {
-				assert_eq!(send.size, size(px(28.), px(28.)));
-				assert_eq!(mic.center().y, send.center().y);
-				assert_eq!(send.center().x - mic.center().x, px(26.));
-			}
+			let send = layout_fixture::check_actions(width, bounds, |key| {
+				fills.get(&nodes[key]).is_none_or(|color| color.0 == 0)
+			});
 			let editor = bounds("composer-editor-area");
 			assert_eq!(attach.size, size(px(24.), px(24.)));
 			assert_eq!(attach.center().x - surface.left(), px(19.));
