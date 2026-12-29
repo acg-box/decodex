@@ -26,6 +26,10 @@ pub(crate) fn response(value: &str) -> AnyElement {
 	reply(None, value.to_owned(), || options(false), Vec::new, || None).into_element()
 }
 
+pub(crate) fn saved_response(client: Client, value: String) -> AnyElement {
+	reply(Some(client), value, || options(false), Vec::new, || None).into_element()
+}
+
 pub(super) fn input(item: Message, query: Query) -> impl IntoElement {
 	dynamic(move || {
 		let line = if let Some(query) = query.get() {

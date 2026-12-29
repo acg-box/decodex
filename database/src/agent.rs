@@ -181,6 +181,7 @@ pub enum AgentStoreSnapshot {
 enum CreationRole {
 	Agent,
 	Assistant,
+	AssistantChat,
 	VoiceDraft { cwd: Option<String> },
 }
 
@@ -483,6 +484,20 @@ impl SqliteStore {
 		self.create_agent_work_record(item, true, None, None, CreationRole::Assistant).await
 	}
 
+	/// Reserve a conversation without starting Codex or copying the last dialogue.
+	pub async fn create_assistant_chat(
+		&self,
+		item: AgentWorkItem,
+	) -> Result<AgentWorkItem, StoreError> {
+		if item.parent_goal_id.is_some()
+			|| item.kind != AgentWorkKind::Goal
+			|| item.status != AgentWorkStatus::Wait
+		{
+			return Err(StoreError::InvalidInput("Expected an empty Assistant chat"));
+		}
+		self.create_agent_work_record(item, true, None, None, CreationRole::AssistantChat).await
+	}
+
 	/// Publish a user conversation and its first message in one transaction.
 	pub async fn create_agent_conversation(
 		&self,
@@ -569,6 +584,15 @@ impl SqliteStore {
 				return read_work(&transaction, &id);
 			}
 
+			let identity = if matches!(role, CreationRole::AssistantChat) {
+				let owner = transaction.query_row("SELECT id FROM agents WHERE assistant=1", [], |r|r.get::<_,String>(0))
+					.optional().map_err(error::sqlite_error)?.ok_or(StoreError::InvalidInput("Set up the Assistant first"))?;
+				if let Some(id) = assistant::empty_conversation(&transaction, &owner)? {
+					return read_work(&transaction, &id);
+				}
+				Some(owner)
+			} else { None };
+
 			if let Some(parent) = &item.parent_goal_id {
 				let parent = read_work(&transaction, parent)?;
 
@@ -617,6 +641,10 @@ impl SqliteStore {
 				insert_agent(&transaction, &item.id, manager, assistant)?;
 			}
 
+			if let Some(owner) = identity {
+				assistant::record(&transaction, &item.id, &serde_json::json!(["assistant_chat",item.id]).to_string(),
+					"assistant_internal_chat", serde_json::json!({"identity":owner}))?;
+			}
 			if let CreationRole::VoiceDraft { cwd } = role {
 				assistant::record(&transaction, &item.id, &format!("voice-draft:{}", item.id), "voice_conversation_draft", serde_json::json!({"options":{"cwd":cwd}}))?;
 			}

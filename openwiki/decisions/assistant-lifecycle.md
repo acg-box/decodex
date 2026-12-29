@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T04:24:21.642Z
+    at: 2026-12-29T07:20:10.920Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -35,6 +35,10 @@ sources:
     resource: repo://apps/decodex-client/src/settings/memory.rs
   - id: openwiki-source-ca3614b6b603cc3c5850241e
     resource: repo://apps/decodex-client/src/sidebar.rs
+  - id: openwiki-source-8e23de0b196b0ddabd529832
+    resource: repo://apps/decodex-client/src/sidebar/catalog.rs
+  - id: openwiki-source-05eb595a839994bf42b19d37
+    resource: repo://apps/decodex-client/src/sidebar/model.rs
   - id: openwiki-source-388832889562de53e30a3c5e
     resource: repo://apps/decodex-client/src/sidebar/search.rs
   - id: openwiki-source-adbdf2b821428f511bc84beb
@@ -69,6 +73,8 @@ sources:
     resource: repo://crates/decodex-core/src/work.rs
   - id: openwiki-source-8b27f0ff96b57583d8d59731
     resource: repo://crates/decodex-protocol/src/agent_timeline.rs
+  - id: openwiki-source-eccf08613126ff810078b520
+    resource: repo://crates/decodex-protocol/src/agent.rs
   - id: openwiki-source-cc0439b23243c3697ba49199
     resource: repo://crates/decodex-protocol/src/lib.rs
   - id: openwiki-source-eac747e105c1c8d9e7e3c811
@@ -165,7 +171,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-29T04:24:21.642Z" }
+generated: { by: "codex", at: "2026-12-29T07:20:10.920Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -178,12 +184,13 @@ Codex executes native threads, turns, tools and approvals. Decodex stores Agent 
 
 ```mermaid
 flowchart LR
-    U[User] --> A[Stable Assistant Agent]
+    U[User] --> A[Personal Assistant identity]
     A --> W[Work and scoped Collaboration]
     W --> T[Independent team Agents]
     U --> O[Independent chats and project Agents]
-    A --> C[Current native Codex thread]
-    C --> H[Retired native history]
+    A --> C[Personal conversations]
+    C --> N[One current Codex thread per conversation]
+    N --> H[Earlier contexts of that conversation]
     A -. optional .-> R[RAGFlow knowledge and Memory]
     S[Existing service and SQLite Inbox] --> A
     S --> W
@@ -191,7 +198,11 @@ flowchart LR
 
 ## Start with the Assistant and continue in place
 
-At startup, use the first connected snapshot. Preserve explicit navigation, a restored draft and input in progress. Opening the window can initialize an idle identity without starting a model turn. Use **New chat** for a separate outcome. A change of topic alone does not require a new Agent, project or task.
+At startup, use the first connected snapshot. Preserve explicit navigation, a restored draft and input in progress. Opening the window can initialize an idle identity without starting a model turn. Select **Assistant** to return to the most recently used active personal conversation. If all personal conversations are archived, prepare an empty draft. Never restore history or send a message on startup.
+
+In a personal conversation, **New chat** starts a separate conversation with the same Assistant. The first message starts a native Codex thread. The thread appears under **Chats** with its own title, pin and archive actions. This keeps the Assistant available when a user archives the current chat. Repeated requests can reuse an idle empty draft without spending tokens.
+
+The identity owns the mandate, teams, speed grant and optional Memory configuration. Each chat owns its transcript, draft, approvals and native context history. Check the delivered user decision in the requesting chat before changing an ongoing instruction. An earlier answer cannot authorize another operation.
 
 The Assistant coordinates a person's requests across projects. A project groups shared decisions, progress and results. A conversation keeps the original exchanges for one outcome. Use the existing native project and thread identities. Resume the relevant conversation and prefer native compaction. Keep an explicit context boundary for a changed mandate or memory configuration. A project needs no permanent lead.
 
@@ -208,7 +219,7 @@ To verify, run two projects with similar invitations and different start times. 
 | User | Delegate outcomes and duties, set limits, select Memory and chat import, and answer decisions that require the user. |
 | Assistant | Perform simple work, select collaborators, arrange contributions, assess Results and report material outcomes or blockers. |
 | Work owner | Retain one accountable owner, current requirements, Materials and explicit assessment. |
-| Decodex service and SQLite | Retain Agent identity, mandate, teams, wakes, current native binding and exact operation receipts. |
+| Decodex service and SQLite | Retain Agent identity, mandate, teams, wakes, each conversation binding and exact operation receipts. |
 | Codex | Execute threads, tools, native Subagents, Goals, permissions, approvals and compaction. |
 | Optional RAGFlow component | Install and configure the local service, retrieve selected knowledge and extract or retrieve authorized long-term Memory. |
 | Desktop | Keep the selected conversation, its draft, reading state and source-linked history. |
@@ -219,7 +230,7 @@ Team membership does not grant private-chat access, approval authority or a shar
 
 Select **Assistant** in the sidebar or choose **Open Assistant** in Search and commands. First use saves an idle personal identity through the local service. The first message starts native work. Configure optional RAGFlow under **Settings → Components**.
 
-The first text or voice submission uses the choices in that draft. Until the Assistant has a native thread, it follows the permission default for new conversations unless the draft has its own choice. A mode selected in the composer stays with the draft across restarts. The shield hint identifies a draft choice. Existing native conversations retain their own settings.
+The first text or voice submission uses the choices in that draft. Until the selected Assistant chat has a native thread, it follows the permission default for new conversations unless the draft has its own choice. A mode selected in the composer stays with the draft across restarts. The shield hint identifies a draft choice. Existing native conversations retain their own settings.
 
 Use the CLI to initialize the identity and submit a separate Assistant command.
 
@@ -246,7 +257,7 @@ Under **Settings > Agents > Assistant**, **Undo speed change** restores the prec
 
 ## Independent chats and projects
 
-Use **New chat** for an independent conversation. In a project conversation, the sidebar action, File menu, keyboard shortcut and command palette keep the current project. Both use the same submission and Work lifecycle, including voice. The draft retains its own text and directory selection.
+**New chat** preserves the current scope. In a project conversation, the sidebar action, File menu, keyboard shortcut and command palette keep the current project. Both use the same submission and Work lifecycle, including voice. The draft retains its own text and directory selection.
 
 An explicit working folder wins at creation. A project draft otherwise starts in its project directory. For an unscoped draft, Decodex reads the native Codex configuration when it allocates the chat directory. It creates a distinct folder for the chat under the configured root. Changing the default affects future allocations. Existing and adopted conversations retain their native working directory.
 
@@ -264,7 +275,7 @@ Open **Assistant** and ask, “Which of my chats need a decision? Continue the r
 
 For example, a concert invitation can need a start time while a writer can finish the welcome speech. The Assistant can continue the speech in its original chat. After you choose the time, it should check related drafts for conflicts. It should change only the drafts you authorized and point out any related draft that still has the old time. This check depends on the model and the messages it can read. If the time is the only open choice, answer “Four o’clock” in Assistant. Decodex can verify a complete reply against your message and pass it to the invitation chat. The receiving chat distinguishes a verified reply from an Assistant follow-up. Both use native delegation and keep the existing permission limits. Respond to a pending Codex question or permission request in its original chat.
 
-During a direct user turn, the Assistant can check independent top-level chats with user input in the same Decodex profile. It matches local bindings against the current, non-archived Codex catalog. Temporary side chats, deleted chats and unrelated Codex threads are outside this scope. The Assistant can page through public messages in relevant conversations. The service checks access again after each read. Tool transcripts stay outside this scope. A manually attached reference still grants read access only. Existing assignments retain their own rules.
+During a direct user turn, the Assistant can check independent top-level chats with user input in the same Decodex profile. It matches local bindings against the current, non-archived Codex catalog. Temporary side chats, deleted chats and unrelated Codex threads are outside this scope. The Assistant can page through public messages in relevant conversations. Earlier active personal chats supply read-only evidence. The service gives them no follow-up revision. Use the latest explicit correction and cite the original conversation. The Assistant does not need a manual reference for this lookup. The service checks access again after each read. Tool transcripts stay outside this scope. A manually attached reference still grants read access only. Existing assignments retain their own rules.
 
 A direct user request in a project can read eligible peer conversations in that project. Decodex supplies project identity and retrieval guidance through native `additionalContext`. It verifies both native project bindings before it returns evidence. It withholds stale results if a chat moves. This access does not permit messages to peers. The personal Assistant receives its own coordination guidance on direct turns so that a resumed thread can use the current rules.
 
@@ -327,11 +338,11 @@ accepted internal handoff.
 
 ## Context assembly
 
-The stable Agent has one current native thread. Native compaction still operates within that context. Fresh context is a separate lifetime boundary.
+Each personal conversation has its own current native thread. Codex can compact it in place. An explicit new chat starts without a transcript. Renewal continues one conversation and keeps its original sources. This distinction prevents an unrelated new topic from inheriting an earlier transcript.
 
 The service selects current assignments for the delivered events. It attaches bounded Work context for the relevant assignment or coordination exchange. An unrelated ordinary chat receives no portfolio. The empty context clears a previous assignment. Use `work_read` to request authorized requirements, decisions and evidence.
 
-A new Assistant context receives the current mandate, teams and wakes. Decodex reads up to eight recent original exchanges from recorded native contexts with a 24,000-byte excerpt budget. It uses native user and final messages. Earlier bootstrap text stays out of the excerpt. Exact history and Result references remain available for detail.
+For renewal, the Assistant receives the current mandate, teams and wakes. Decodex reads up to eight recent original exchanges from that conversation’s recorded native contexts with a 24,000-byte excerpt budget. It uses native user and final messages. Earlier bootstrap text stays out of the excerpt. Exact history and Result references remain available for detail.
 
 Current requirements, explicit user corrections and durable action receipts take precedence over recollection. Work state, approvals, actions, scheduled duties and import status remain in their existing native or product owners; semantic Memory does not replace them.
 
@@ -356,17 +367,19 @@ For a verified successor of the same Assistant on the same runtime, the client k
 
 Use a retired context for reference. Details, media and Results retain their source thread and native item identifiers. A completion from an earlier context cannot stop the current turn. Normal renewal needs no user confirmation. External import status stays with RAGFlow. Side chats retain their separate inherited context.
 
-## Delete an Assistant conversation
+## Archive or delete an Assistant conversation
 
-Archive preserves conversation history and cancels its unsent interactions. Delete removes the current native conversation and its recorded earlier contexts, then purges local conversation text and desktop drafts. Partial native deletion remains visible in Archive until a retry completes.
+Archive preserves conversation history. It cancels unsent interactions and scheduled duties attached to that conversation. Other chats keep their duties. Archive previews render Assistant replies with the chat renderer. A link to an active source opens that chat and closes the preview. The archived chat stays archived.
+
+Deleting a chat is permanent. Delete removes the current native conversation and its recorded earlier contexts, then purges local conversation text and desktop drafts. Partial native deletion remains visible in Archive until a retry completes.
 
 Archive requires the exact idle native binding. The service verifies native archival before local retirement. Confirmed deletion then uses the durable deletion plan and can resume after interruption.
 
-Deleting the personal conversation's recorded content keeps the fixed Agent identity, saved Assistant configuration and learned RAGFlow Memory. Deletion clears the standing speed grant and manual locks stored with its command history. The next user input can start another native context.
+Deleting a conversation keeps the Assistant identity, configuration, teams, speed grant, manual locks and learned RAGFlow Memory. Other conversations retain their native threads.
 
 The next user input can start a fresh context. Conversation deletion neither clears Memory nor reimports the deleted conversation. Use the separate scoped Memory controls to remove learned content.
 
-Deletion does not change the renewal policy above. Continuous Assistant identity and Memory do not require one permanent native thread.
+To verify, save an ongoing exhibition title preference. Correct the meeting point in one invitation. Use **New chat** and ask for the current invitation without attaching a reference. Check the title, corrected location and source. Archive the reply and follow the source link from the preview. Restart with all chats archived. Check for an empty Assistant draft and the saved preference. No chat should be restored.
 
 ## Optional RAGFlow knowledge and Memory
 

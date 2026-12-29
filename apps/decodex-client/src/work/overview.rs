@@ -57,7 +57,7 @@ pub(crate) fn scope(
 	selected: Option<&str>,
 	project: Option<String>,
 ) -> WorkScope {
-	if selected.is_some() && snapshot.assistant.agent_id.as_deref() == selected {
+	if selected.is_some_and(|id| snapshot.assistant.is_conversation(id)) {
 		return WorkScope::All;
 	}
 	let Some(selected) = selected else {

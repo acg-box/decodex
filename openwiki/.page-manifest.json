@@ -37,11 +37,11 @@
       "completedRunId": "95dd33be-32cf-4159-9c7a-5aea097550a0"
     },
     "/openwiki/decisions/assistant-lifecycle.md": {
-      "pageVersion": "sha256:16f8f75d8bb3cadce71de14ebba15d6a5da58fc1322d3cc02315214abc9f919d",
+      "pageVersion": "sha256:ee3016e49819cbcacf704f5d59bdc07b999ac1b2bdef5653f06be166b7650100",
       "completedBy": "codex",
-      "completedRunId": "aeed2e07-7a6d-4e59-bcb7-fc1422c24bfe",
-      "gitHead": "6950a8d8847f74632d030881e71b235d3568882c",
-      "sourceFingerprint": "sha256:1a679ec94b7ff7fd9c876f63d965e98487db45f967911bacf714bb26e75f1a16"
+      "completedRunId": "180ce8e6-9a76-46e3-ba16-56f5f988c09a",
+      "gitHead": "04f8025474972e855efee9fd240ef9cf6bdb3b01",
+      "sourceFingerprint": "sha256:8bbcdb5b92b77ba3f75616590b57140e395e5b4be4a6523c48e3e457d774a4c6"
     },
     "/openwiki/decisions/layerfs-workspaces.md": {
       "gitHead": "505d9883aac0914e679423b007a14ce201f8f707",

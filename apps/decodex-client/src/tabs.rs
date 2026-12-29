@@ -69,7 +69,7 @@ impl Family {
 		let item = visible(snapshot, root)?;
 		if item.kind != AgentWorkKindDto::Manager
 			&& !(item.kind == AgentWorkKindDto::Goal && item.parent_goal_id.is_none())
-			&& snapshot.assistant.agent_id.as_deref() != Some(root)
+			&& !snapshot.assistant.is_conversation(root)
 			&& !snapshot.agents.iter().any(|agent| agent.id == root)
 		{
 			return None;
@@ -181,8 +181,7 @@ impl Tab {
 			return None;
 		}
 		let label = match kind {
-			Kind::Main if snapshot.assistant.agent_id.as_ref() == Some(&item.id) =>
-				"Assistant".into(),
+			Kind::Main if snapshot.assistant.is_conversation(&item.id) => "Assistant".into(),
 			Kind::Main if item.parent_goal_id.is_some() => recipient(snapshot, item),
 			Kind::Main => "Main".into(),
 			_ => snapshot
@@ -399,7 +398,7 @@ fn single_title(snapshot: &AgentSnapshotDto, tabs: &[Tab]) -> Option<String> {
 		return None;
 	}
 	let item = visible(snapshot, tab.target.work.as_str())?;
-	if item.parent_goal_id.is_some() || snapshot.assistant.agent_id.as_ref() == Some(&item.id) {
+	if item.parent_goal_id.is_some() || snapshot.assistant.is_conversation(&item.id) {
 		return Some(tab.label.clone());
 	}
 	let title = crate::sidebar::chat_title(snapshot, item);

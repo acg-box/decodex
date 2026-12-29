@@ -183,15 +183,12 @@ fn pending_check(
 }
 
 pub(crate) fn enqueue_due(tx: &Transaction<'_>, now: i64) -> Result<(), StoreError> {
-	for owner in owners(tx)? {
-		check_due(tx, &owner, KIND, now)?;
-	}
-	if let Some(owner) = tx
-		.query_row("SELECT id FROM agents WHERE assistant=1", [], |r| r.get::<_, String>(0))
-		.optional()
-		.map_err(error::sqlite_error)?
-	{
-		check_due(tx, &owner, ASSISTANT_KIND, now)?;
+	for kind in [KIND, ASSISTANT_KIND] {
+		for owner in owners(tx, kind)? {
+			if kind == KIND || assistant::identity(tx, &owner)?.is_some() {
+				check_due(tx, &owner, kind, now)?;
+			}
+		}
 	}
 	Ok(())
 }
@@ -341,8 +338,8 @@ fn require_agent(c: &Connection, owner: &str) -> Result<(), StoreError> {
 	}
 }
 
-fn owners(c: &Connection) -> Result<Vec<String>, StoreError> {
-	c.prepare("SELECT DISTINCT e.work_item_id FROM agent_inbox_events e JOIN agents a ON a.id=e.work_item_id WHERE e.event_kind=?1 ORDER BY e.work_item_id")
-		.map_err(error::sqlite_error)?.query_map([KIND], |r|r.get(0)).map_err(error::sqlite_error)?
+pub(crate) fn owners(c: &Connection, kind: &str) -> Result<Vec<String>, StoreError> {
+	c.prepare("SELECT a.id FROM agents a WHERE EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=a.id AND e.event_kind=?1) ORDER BY a.id")
+		.map_err(error::sqlite_error)?.query_map([kind], |r|r.get(0)).map_err(error::sqlite_error)?
 		.collect::<Result<Vec<_>,_>>().map_err(|e|error::sqlite_error(e).into())
 }

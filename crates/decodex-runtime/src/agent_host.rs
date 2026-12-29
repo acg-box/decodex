@@ -2631,6 +2631,7 @@ impl AgentHost {
 
 		match action {
 			AgentActionDto::CreateAssistant { .. }
+			| AgentActionDto::NewAssistantChat { .. }
 			| AgentActionDto::AddProject { .. }
 			| AgentActionDto::SetProjectLead { .. }
 			| AgentActionDto::DiscardEmptyWork { .. }

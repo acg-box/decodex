@@ -1,10 +1,8 @@
 //! Route user changes to the local store or the native execution host.
-use super::{ProductStore, ServiceApplication, application_unix_micros};
+use super::{ProductStore, ServiceApplication};
 use crate::{agent::AgentCoordinator, agent_host::AgentHostError, work_portfolio};
 use decodex_core::assistant::AssistantCommand;
-use decodex_database::{
-	AgentDispatchState, AgentWorkItem, AgentWorkKind, AgentWorkStatus, StoreError,
-};
+use decodex_database::{AgentWorkItem, StoreError};
 use decodex_protocol::AgentActionDto;
 
 impl ServiceApplication {
@@ -17,19 +15,16 @@ impl ServiceApplication {
 			return Err("Local product storage is unavailable".into());
 		};
 		match action {
-			AgentActionDto::CreateAssistant { agent_id } => {
-				let now = application_unix_micros().ok_or("Clock is unavailable")?;
-				let assistant = store.create_assistant(AgentWorkItem {
-					id: agent_id.as_str().into(), parent_goal_id: None,
-					kind: AgentWorkKind::Goal, title: "Assistant".into(),
-					instructions: "Help the user manage their Agents and teams. Keep continuing responsibilities only when the user delegates them.".into(),
-					codex_thread_id: None, status: AgentWorkStatus::Wait,
-					dispatch_state: AgentDispatchState::Idle, active_turn_id: None,
-					next_check_at_micros: None, created_at_micros: now, updated_at_micros: now,
-				}).await.map_err(|_| "Assistant could not be set up")?;
-
-				Ok(assistant.id)
-			},
+			AgentActionDto::CreateAssistant { agent_id } => Ok(store
+				.create_assistant(assistant_work(agent_id.as_str())?)
+				.await
+				.map_err(|_| "Assistant could not be set up")?
+				.id),
+			AgentActionDto::NewAssistantChat { work_id } => Ok(store
+				.create_assistant_chat(assistant_work(work_id.as_str())?)
+				.await
+				.map_err(|_| "Could not open a new Assistant chat.")?
+				.id),
 			AgentActionDto::DiscardEmptyWork { work_id } => {
 				store.discard_empty_agent_work(work_id.as_str().into()).await.map_err(|error| {
 					match error {
@@ -143,6 +138,14 @@ impl ServiceApplication {
 			},
 		}
 	}
+}
+
+fn assistant_work(id: &str) -> Result<AgentWorkItem, AgentHostError> {
+	let mut work = AgentCoordinator::new_conversation_work(id)
+		.map_err(|_| "Could not prepare an Assistant chat.")?;
+	work.title = "Assistant".into();
+	work.instructions="Help the user manage their Agents and teams. Keep continuing responsibilities only when the user delegates them.".into();
+	Ok(work)
 }
 
 fn offline(action: &AgentActionDto) -> AgentHostError {
@@ -293,7 +296,7 @@ mod tests {
 			id: "check".into(),
 			instruction: "Review this forecast.".into(),
 			authority_event_id: 0,
-			due_at_micros: Some(super::application_unix_micros().unwrap() + 300_000_000),
+			due_at_micros: Some(super::super::application_unix_micros().unwrap() + 300_000_000),
 			interval_seconds: None,
 		};
 		let plan = Action::ScheduleWake { agent_id: id("assistant"), wake };

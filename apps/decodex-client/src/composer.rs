@@ -503,9 +503,7 @@ fn actions(client: Client, panel: ElementRef, initial: ElementRef) -> impl IntoE
 		let details = client.selected.get().is_some();
 		let blocked = details && (welcome::blocked(client) || voice::active(client));
 		let personal = client.selected.get().is_some_and(|id| {
-			client
-				.snapshot
-				.with(|s| s.as_ref().is_some_and(|s| s.assistant.agent_id.as_ref() == Some(&id)))
+			client.snapshot.with(|s| s.as_ref().is_some_and(|s| s.assistant.is_conversation(&id)))
 		});
 		(
 			details,

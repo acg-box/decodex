@@ -255,7 +255,7 @@ fn archive_excerpt(client: Client, chat: &Chat) -> AnyElement {
 	) else {
 		return caption("No saved message is available.").into_element();
 	};
-	let excerpt = signal(String::from("Loading preview…"));
+	let excerpt = signal(Excerpt::Plain("Loading preview…".into()));
 	spawn(async move {
 		let result = crate::background(async move {
 			let reply = AgentClient::new(profile)
@@ -276,37 +276,61 @@ fn archive_excerpt(client: Client, chat: &Chat) -> AnyElement {
 		.await;
 		excerpt.set(match result {
 			Ok(Some(Some(message))) => message,
-			Ok(Some(None)) => "There are no messages to preview.".into(),
-			_ => "The preview could not be loaded. Reopen this conversation to try again.".into(),
+			Ok(Some(None)) => Excerpt::Plain("There are no messages to preview.".into()),
+			_ => Excerpt::Plain(
+				"The preview could not be loaded. Reopen this conversation to try again.".into(),
+			),
 		});
 	});
-	text(move || excerpt.get())
-		.font_family(crate::settings::font_family)
-		.text_size(px(12.5))
-		.line_height(px(19.))
-		.selectable(true)
-		.text_color(|| rgb(ink()))
-		.into_element()
+	dynamic(move || match excerpt.get() {
+		Excerpt::Reply(message) => crate::timeline::saved_response(client, message),
+		Excerpt::Plain(message) => text(message)
+			.font_family(crate::settings::font_family)
+			.text_size(px(12.5))
+			.line_height(px(19.))
+			.selectable(true)
+			.text_color(|| rgb(ink()))
+			.into_element(),
+	})
+	.into_element()
 }
 
-fn message_excerpt(items: impl DoubleEndedIterator<Item = AgentTimelineContent>) -> Option<String> {
-	let text = items.rev().find_map(|item| match item {
+#[derive(Clone, Debug, PartialEq)]
+enum Excerpt {
+	Plain(String),
+	Reply(String),
+}
+
+fn message_excerpt(
+	items: impl DoubleEndedIterator<Item = AgentTimelineContent>,
+) -> Option<Excerpt> {
+	let (text, reply) = items.rev().find_map(|item| match item {
 		AgentTimelineContent::Item { kind, text, phase, .. }
 			if matches!(kind.as_str(), "userMessage" | "agentMessage")
 				&& phase.as_deref() != Some("commentary")
 				&& !text.trim().is_empty() =>
-			Some(text),
-		AgentTimelineContent::Speech { text, .. } if !text.trim().is_empty() => Some(text),
+			Some((text, kind == "agentMessage")),
+		AgentTimelineContent::Speech { text, .. } if !text.trim().is_empty() => Some((text, false)),
 		_ => None,
 	})?;
 	let mut chars = text.trim().chars();
 	let mut excerpt: String = chars.by_ref().take(1_600).collect();
 
 	if chars.next().is_some() {
+		// A cut link would expose its raw address and may point to a different chat.
+		if reply
+			&& let Some(start) = excerpt.rfind("](")
+			&& !excerpt[start..].contains(')')
+		{
+			excerpt.truncate(start);
+			if let Some(open) = excerpt.rfind('[') {
+				excerpt.remove(open);
+			}
+		}
 		excerpt.push('…')
 	}
 
-	Some(excerpt)
+	Some(if reply { Excerpt::Reply(excerpt) } else { Excerpt::Plain(excerpt) })
 }
 
 fn agent_name(client: Client, id: &str) -> Option<String> {
@@ -517,7 +541,21 @@ mod tests {
 			item("commandExecution", None, "output"),
 			item("agentMessage", None, " "),
 		];
-		assert_eq!(message_excerpt(items.into_iter()).as_deref(), Some("Done."));
+		assert_eq!(message_excerpt(items.into_iter()), Some(super::Excerpt::Reply("Done.".into())));
+	}
+
+	#[test]
+	fn archived_replies_keep_source_links_but_user_text_stays_literal() {
+		let link = "集合点：[松门六号](codex://threads/tour)";
+		let excerpt =
+			|kind: &str, text: &str| message_excerpt([item(kind, None, text)].into_iter());
+		assert_eq!(excerpt("agentMessage", link), Some(super::Excerpt::Reply(link.into())));
+		assert_eq!(excerpt("userMessage", link), Some(super::Excerpt::Plain(link.into())));
+		let prefix = "林".repeat(1585);
+		assert_eq!(
+			excerpt("agentMessage", &format!("{prefix}{link}")),
+			Some(super::Excerpt::Reply(format!("{prefix}集合点：松门六号…")))
+		);
 	}
 
 	#[test]
@@ -529,6 +567,9 @@ mod tests {
 			text: "林".repeat(1601),
 			truncated: false,
 		};
-		assert_eq!(message_excerpt([item].into_iter()), Some("林".repeat(1600) + "…"));
+		assert_eq!(
+			message_excerpt([item].into_iter()),
+			Some(super::Excerpt::Plain("林".repeat(1600) + "…"))
+		);
 	}
 }

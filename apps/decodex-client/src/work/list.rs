@@ -445,7 +445,7 @@ pub(super) fn context(snapshot: &AgentSnapshotDto, work: &WorkCard) -> Option<St
 			.map_or_else(|| "Unavailable project".into(), |p| p.name.clone())
 	} else {
 		let id = &work.owner_agent_id;
-		if snapshot.assistant.agent_id.as_ref() == Some(id)
+		if snapshot.assistant.is_conversation(id)
 			|| (!snapshot.agents.iter().any(|a| &a.id == id)
 				&& !snapshot.work_items.iter().any(|w| &w.id == id))
 		{

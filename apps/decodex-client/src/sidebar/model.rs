@@ -35,7 +35,9 @@ pub(crate) fn chat_title<'a>(s: &'a AgentSnapshotDto, work: &'a AgentWorkItemDto
 	let thread = work.codex_thread_id.as_deref();
 	let saved = thread.and_then(|id| s.conversation_titles.get(id)).map(|t| t.trim());
 	let title = saved.filter(|t| !t.is_empty()).unwrap_or(work.title.trim());
-	if saved.is_none_or(str::is_empty) && provisional(work) {
+	if saved.is_none_or(str::is_empty)
+		&& (provisional(work) || s.assistant.is_conversation(&work.id))
+	{
 		"New chat"
 	} else if title.is_empty() || title == work.id || Some(title) == thread {
 		"Untitled chat"
@@ -192,7 +194,7 @@ pub(super) fn conversations(s: &AgentSnapshotDto) -> Vec<Chat> {
 			if (!root && name.is_none())
 				|| s.archived_work_ids.contains(&w.id)
 				|| s.side_chat_sources.contains_key(&w.id)
-				|| s.assistant.agent_id.as_ref() == Some(&w.id)
+				|| (!root && s.assistant.is_conversation(&w.id))
 			{
 				return None;
 			}
@@ -344,7 +346,11 @@ pub(super) mod tests {
 
 	#[test]
 	fn only_independent_visible_conversations_appear_in_the_directory() {
-		let snapshot = fixture();
+		let mut snapshot = fixture();
+		// A bound chat has its own actions. The permanent Assistant entry has none.
+		let rows = conversations(&snapshot);
+		assert_eq!(rows.iter().filter(|chat| chat.id == "personal").count(), 1);
+		snapshot.work_items.iter_mut().find(|w| w.id == "personal").unwrap().codex_thread_id = None;
 		let mut chats = conversations(&snapshot);
 		Chat::sort(&mut chats, true);
 		assert_eq!(chats.len(), 2);
@@ -359,6 +365,7 @@ pub(super) mod tests {
 	#[test]
 	fn only_live_namesakes_show_the_existing_agent_numbers() {
 		let mut s = fixture();
+		s.work_items[0].codex_thread_id = None;
 		s.agent_slots.insert("note".into(), 4);
 		s.agent_slots.insert("venue".into(), 9);
 		s.agent_slots.insert("past".into(), 2);
@@ -391,7 +398,11 @@ pub(super) mod tests {
 			s.unread_threads.insert(w.codex_thread_id.clone().unwrap(), "revision".into());
 		}
 		s.work_items[2].dispatch_state = Dispatch::Running;
-		assert_eq!(super::unread_chats(&s).map(|(id, _)| id).collect::<Vec<_>>(), ["note"]);
+		assert_eq!(
+			super::unread_chats(&s).map(|(id, _)| id).collect::<Vec<_>>(),
+			["personal", "note"]
+		);
+		s.unread_threads.remove("thread-personal");
 		s.pending_questions.insert(
 			"note".into(),
 			decodex_protocol::AgentQuestionTargetDto { id: "q".into(), arrived_live: true },

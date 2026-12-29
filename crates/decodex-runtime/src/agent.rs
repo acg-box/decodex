@@ -1400,7 +1400,7 @@ impl AgentCoordinator {
 					// Give resumed threads the current coordination rule without a context reset.
 					params["additionalContext"]["decodex_coordination"] = serde_json::json!({
 						"kind":"application",
-						"value":"Use agent_read_work with recent=true for prior work across projects. When a decision changes, check related drafts in the same project, even those excluded from editing. Change only authorized drafts. If any untouched drafts still conflict, end with one short warning naming them and the outdated detail."
+						"value":"Use agent_read_work with recent=true for prior work across projects and earlier personal chats. When asked about earlier decisions, read the matching original conversation with id set to workId and the exact threadId. Use the latest explicit user correction and cite sourceUrl. Other personal chats are read-only evidence. Never search session files or app storage. When a decision changes, check related drafts in the same project, even those excluded from editing. Change only authorized drafts. If any untouched drafts still conflict, end with one short warning naming them and the outdated detail."
 					});
 				}
 				if let Some(memory) = self.assistant_recall(item, &params, settings).await? {

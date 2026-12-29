@@ -169,13 +169,6 @@ impl Sidebar {
 			count += 1;
 			actions = actions.child(pin);
 		}
-		if self
-			.client
-			.snapshot
-			.with(|s| s.as_ref().and_then(|s| s.assistant.agent_id.as_ref()) == Some(&chat.id))
-		{
-			return (count, actions);
-		}
 		if !chat.idle {
 			let reason = "Wait for the current turn to finish.";
 			return (

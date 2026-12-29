@@ -119,6 +119,8 @@ pub(super) fn assignment_previews(c: &Connection) -> Result<BTreeMap<String, Str
 		 LEFT JOIN agent_inbox_events d ON d.source_event_id=json_array('collaboration_delivery',e.id)
 		 WHERE w.codex_thread_id IS NOT NULL
 		   AND NOT EXISTS (SELECT 1 FROM agents WHERE id=w.id AND assistant=1)
+		   AND NOT EXISTS (SELECT 1 FROM agent_inbox_events m WHERE m.source_event_id=json_array('assistant_chat',w.id)
+				AND m.event_kind='assistant_internal_chat' AND m.disposition='resolved')
 		   AND ((e.event_kind='work_instruction' AND json_valid(e.payload)
 		         AND json_extract(e.payload,'$.source')='agent'
 		         AND json_type(e.payload,'$.text')='text'

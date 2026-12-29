@@ -95,11 +95,12 @@ pub(crate) fn continuation(
 	previous: &str,
 	current: Option<&str>,
 ) -> bool {
-	snapshot.assistant.agent_id.as_deref() == Some(work)
+	snapshot.assistant.is_conversation(work)
 		&& current.is_some_and(|next| {
-			next != previous && !snapshot.assistant.previous_thread_ids.iter().any(|id| id == next)
+			next != previous
+				&& !snapshot.assistant.previous_contexts(work).iter().any(|id| id == next)
 		})
-		&& snapshot.assistant.previous_thread_ids.iter().any(|id| id == previous)
+		&& snapshot.assistant.previous_contexts(work).iter().any(|id| id == previous)
 }
 
 fn restore_chats(mut profile: Profile, snapshot: &AgentSnapshotDto) -> Vec<Chat> {
@@ -532,7 +533,10 @@ mod tests {
 			.apply(&mut profile);
 		}
 		assert!(restore_chats(profile.clone(), &state).is_empty());
-		state.assistant.previous_thread_ids = vec!["second".into(), "retired".into()];
+		state
+			.assistant
+			.conversation_history
+			.insert("personal".into(), vec!["second".into(), "retired".into()]);
 		let chats = restore_chats(profile.clone(), &state);
 		assert_eq!(chats.len(), 1);
 		assert_eq!(chats[0].text, "Draft for personal");

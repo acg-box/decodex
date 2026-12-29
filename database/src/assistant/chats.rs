@@ -23,6 +23,8 @@ pub struct AssistantChat {
 	pub project_reader: Option<String>,
 	/// A project peer or scheduled check has no permission to send.
 	pub read_only: bool,
+	/// Sibling conversations provide evidence only.
+	pub personal_chat: bool,
 	dispatch: String,
 	work_status: String,
 	input_queued: bool,
@@ -104,8 +106,9 @@ struct Access {
 fn access(tx: &Transaction<'_>, owner: &str, turn: &str) -> Result<Option<Access>, StoreError> {
 	// Only the exact delivered user input, or a change check with its scheduler
 	// receipt, may expand the ordinary reference scope.
+	let personal = super::identity(tx, owner)?.is_some();
 	tx.query_row(
-		"SELECT e.id,a.assistant,p.native_project_id,w.codex_thread_id,
+		"SELECT e.id,?3,p.native_project_id,w.codex_thread_id,
 		 CASE WHEN e.event_kind='followup_due' THEN json_extract(e.payload,'$.watchThreads') END
 		FROM agents a JOIN agent_work_items w ON w.id=a.id
 		JOIN agent_inbox_events e ON e.work_item_id=a.id
@@ -114,17 +117,17 @@ fn access(tx: &Transaction<'_>, owner: &str, turn: &str) -> Result<Option<Access
 		WHERE a.id=?1 AND w.dispatch_state='running' AND w.active_turn_id=?2
 		  AND e.delivery_work_item_id=a.id AND e.delivered_turn_id=?2
 		  AND ((e.event_kind='user_message' AND json_extract(e.payload,'$.source')='user'
-		    AND (a.assistant=1 OR (p.native_project_id IS NOT NULL AND w.codex_thread_id IS NOT NULL
+		    AND (?3 OR (p.native_project_id IS NOT NULL AND w.codex_thread_id IS NOT NULL
 		     AND w.parent_goal_id IS NULL AND NOT EXISTS (SELECT 1 FROM agent_inbox_events x
 		      WHERE x.work_item_id=a.id AND x.event_kind='temporary_side_chat'))))
-		  OR (a.assistant=1 AND e.event_kind='followup_due'
+		  OR (?3 AND e.event_kind='followup_due'
 		    AND json_type(e.payload,'$.watchThreads')='array'
 		    AND e.source_event_id=json_array('assistant_wake_due',a.id,json_extract(e.payload,'$.wakeId'),json_extract(e.payload,'$.dueAtMicros'))
 		    AND EXISTS(SELECT 1 FROM agent_inbox_events h WHERE h.work_item_id=a.id
 		       AND h.event_kind='assistant_internal_wake' AND h.source_event_id=e.source_event_id||':advance'
 		       AND json_extract(h.payload,'$.watchThreads')=json_extract(e.payload,'$.watchThreads'))))
 		ORDER BY e.event_kind='user_message' DESC,e.id DESC LIMIT 1",
-		params![owner,turn],
+		params![owner,turn,personal],
 		|r| Ok(Access {event:r.get(0)?,personal:r.get(1)?,project:r.get(2)?,reader:r.get(3)?,watched:r.get(4)?}),
 	).optional().map_err(|e| error::sqlite_error(e).into())
 }
@@ -187,20 +190,24 @@ pub(crate) fn current(
 		EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=w.id AND e.event_kind='work_instruction'
 			AND json_extract(e.payload,'$.agentId')=?2 AND json_extract(e.payload,'$.turnId')=?3),
 		json_extract(d.payload,'$.terminal.turn.status'), d.needs_input OR d.blocked,
-		p.native_project_id,p.name
+		p.native_project_id,p.name, w.id IN (SELECT value FROM json_each(?9))
 	FROM deliveries d JOIN agents a ON d.owner_id=a.id JOIN agent_work_items w ON w.id=a.id
 	LEFT JOIN project_agents pa ON pa.agent_id=w.id LEFT JOIN projects p ON p.id=pa.project_id
 	WHERE (pa.agent_id IS NULL OR p.native_project_id IS NOT NULL)
 		AND (?6 OR p.native_project_id=?7)
 		AND (?8 IS NULL OR EXISTS (SELECT 1 FROM json_each(?8) b
 		     WHERE json_extract(b.value,'$[0]')=w.codex_thread_id AND json_extract(b.value,'$[1]') IS p.native_project_id))
-		AND a.assistant=0 AND w.id<>?2 AND w.parent_goal_id IS NULL AND w.codex_thread_id IS NOT NULL
+		AND (?6 OR w.id NOT IN (SELECT value FROM json_each(?9))) AND w.id<>?2 AND w.parent_goal_id IS NULL AND w.codex_thread_id IS NOT NULL
 		AND (?4 IS NULL OR w.codex_thread_id=?4)
 		AND NOT EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=w.id
 			AND e.event_kind IN ('temporary_side_chat','thread_delete_requested'))
 		AND EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=w.id
 			AND e.event_kind='user_message' AND json_extract(e.payload,'$.source')='user')
 	",agent_deliveries::deliveries());
+	let ids = match super::identity(tx, owner)? {
+		Some(id) => super::conversations(tx, &id)?,
+		None => Vec::new(),
+	};
 	let mut statement = tx.prepare_cached(&sql).map_err(error::sqlite_error)?;
 	let mut rows = statement
 		.query(params![
@@ -211,7 +218,8 @@ pub(crate) fn current(
 			None::<String>,
 			request.personal,
 			request.project,
-			request.watched
+			request.watched,
+			serde_json::json!(ids).to_string()
 		])
 		.map_err(error::sqlite_error)?;
 	let mut result = BTreeMap::new();
@@ -242,7 +250,8 @@ fn project(row: &rusqlite::Row<'_>, request: &Access) -> rusqlite::Result<(Strin
 		.and_then(|s| serde_json::from_str::<Value>(&s).ok())
 		.and_then(|q| q["title"].as_str().map(bounded_conversation_title));
 	let project_id: Option<String> = row.get(13)?;
-	let read_only = !request.personal || request.watched.is_some();
+	let personal_chat = row.get::<_, bool>(15)?;
+	let read_only = personal_chat || !request.personal || request.watched.is_some();
 	let revision = (!read_only
 		&& dispatch == "idle"
 		&& matches!(state.as_str(), "open" | "follow_up")
@@ -271,6 +280,7 @@ fn project(row: &rusqlite::Row<'_>, request: &Access) -> rusqlite::Result<(Strin
 			project_id,
 			project_name: row.get(14)?,
 			project_reader: if request.personal { None } else { request.reader.clone() },
+			personal_chat,
 			read_only,
 		},
 	))

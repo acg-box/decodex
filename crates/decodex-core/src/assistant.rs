@@ -87,14 +87,19 @@ pub struct AssistantSpeedPolicy {
 pub struct AssistantState {
 	/// Stable personal Assistant identity after first setup.
 	pub agent_id: Option<String>,
+	/// Independent conversation roots in order of recent use. The identity can itself
+	/// have a first conversation, including an archived one.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub conversation_ids: Vec<String>,
+	/// Context replacements within a conversation never join different chats.
+	#[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+	pub conversation_history: std::collections::BTreeMap<String, Vec<String>>,
 	/// Current user-selected settings.
 	pub settings: AssistantSettings,
 	/// Current lightweight teams.
 	pub teams: Vec<AgentTeam>,
 	/// Independent continuing duties.
 	pub wakes: Vec<AssistantWake>,
-	/// Previous native contexts, newest first. They are read-only history.
-	pub previous_thread_ids: Vec<String>,
 	/// An unknown native creation must be reconciled instead of repeated.
 	pub context_pending: bool,
 	/// Last external import failure or asynchronous acceptance, without credential details.
@@ -109,6 +114,18 @@ pub struct AssistantState {
 	/// Temporary Side chat Agents excluded from the speed grant and manual lock pickers.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub temporary_side_chat_ids: Vec<String>,
+}
+
+impl AssistantState {
+	/// Whether a conversation belongs to the personal Assistant.
+	pub fn is_conversation(&self, work: &str) -> bool {
+		self.agent_id.as_deref() == Some(work) || self.conversation_ids.iter().any(|id| id == work)
+	}
+
+	/// Prior native contexts of this conversation, newest first.
+	pub fn previous_contexts(&self, work: &str) -> &[String] {
+		self.conversation_history.get(work).map_or(&[], Vec::as_slice)
+	}
 }
 
 /// Service tiers that the user can delegate to the Assistant, in increasing order.

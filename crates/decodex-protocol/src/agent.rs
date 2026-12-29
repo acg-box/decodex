@@ -590,6 +590,11 @@ pub enum AgentActionDto {
 		/// Stable identity for this setup attempt and its retries.
 		agent_id: EntityId,
 	},
+	/// Open a separate empty conversation for the existing personal Assistant.
+	NewAssistantChat {
+		/// Proposed conversation ID. Concurrent requests can reuse an empty draft.
+		work_id: EntityId,
+	},
 	/// Manage the personal Assistant, its teams and independent duties.
 	ManageAssistant {
 		/// Stable personal Agent identity.
@@ -1325,6 +1330,19 @@ pub struct AgentSnapshotDto {
 	pub pending_events: Vec<AgentPendingEventDto>,
 }
 impl AgentSnapshotDto {
+	/// Last used personal conversation that still appears in the active native catalog.
+	pub fn active_assistant_chat(&self) -> Option<&str> {
+		self.assistant
+			.conversation_ids
+			.iter()
+			.chain(self.assistant.agent_id.iter())
+			.find(|id| {
+				!self.archived_work_ids.contains(*id)
+					&& self.work_items.iter().any(|w| w.id == **id)
+			})
+			.map(String::as_str)
+	}
+
 	/// Visible root bindings that can carry a native read-state hint.
 	pub fn read_state_threads(&self) -> impl Iterator<Item = &str> {
 		self.work_items

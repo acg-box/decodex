@@ -433,6 +433,14 @@ impl Client {
 
 	/// New chat follows the current project, even after a membership change.
 	pub fn new_chat_here(self) {
+		if let Some(id) = self.selected.get_untracked()
+			&& self
+				.snapshot
+				.with_untracked(|s| s.as_ref().is_some_and(|s| s.assistant.is_conversation(&id)))
+		{
+			self.new_assistant_chat();
+			return;
+		}
 		let project = self.selected.get_untracked().map_or_else(
 			|| self.project.get_untracked(),
 			|id| self.snapshot.with_untracked(|s| Location::chat(id, s.as_deref()).project),
@@ -590,8 +598,16 @@ impl Client {
 				&& !snapshot.archived_work_ids.contains(&id))
 			.then(|| Location::chat(id, Some(snapshot)))
 		});
+		let personal = !permanent
+			&& self.selected.get_untracked().as_ref() == Some(&work)
+			&& self
+				.snapshot
+				.with_untracked(|s| s.as_ref().is_some_and(|s| s.assistant.is_conversation(&work)));
 		// Navigation parks the editor that it leaves. Forget it only afterwards.
 		self.retire(|entry| entry.work.as_ref() == Some(&work), target);
+		if personal && self.service.get().is_some() && self.chat_view().is_some() {
+			self.new_assistant_chat();
+		}
 		if permanent {
 			self.navigation.with(|nav| {
 				nav.draft_threads.remove(&work);
@@ -772,6 +788,14 @@ impl Client {
 				},
 				parent,
 			);
+			if selected
+				.as_ref()
+				.is_some_and(|id| removed.contains(id) && snapshot.assistant.is_conversation(id))
+				&& self.service.get().is_some()
+				&& self.chat_view().is_some()
+			{
+				self.new_assistant_chat();
+			}
 		}
 		self.resolve_registration();
 		if previous.is_none() && self.service.get().is_some() {
@@ -828,13 +852,16 @@ impl Client {
 		if !self.unclaimed_start() || self.busy.get_untracked() {
 			return;
 		}
-		if let Some(id) = &snapshot.assistant.agent_id {
-			if Self::chat_available(snapshot, id) {
-				self.select_location(Location::chat(id.clone(), Some(snapshot)), false, false);
-			}
-		} else if let Ok(agent_id) = EntityId::new(request_id()) {
-			// Create only the idle identity. The first input starts its Codex thread.
-			self.track(AgentActionDto::CreateAssistant { agent_id }, move |result| {
+		if let Some(id) = snapshot.active_assistant_chat() {
+			self.select_location(Location::chat(id.into(), Some(snapshot)), false, false);
+		} else if let Ok(id) = EntityId::new(request_id()) {
+			// The first input starts Codex. A late reply must never replace a new draft.
+			let action = if snapshot.assistant.agent_id.is_some() {
+				AgentActionDto::NewAssistantChat { work_id: id }
+			} else {
+				AgentActionDto::CreateAssistant { agent_id: id }
+			};
+			self.track(action, move |result| {
 				if let ActionResult::Accepted(id) = result
 					&& !id.is_empty()
 					&& self.unclaimed_start()
@@ -845,24 +872,22 @@ impl Client {
 		}
 	}
 
+	fn new_assistant_chat(self) {
+		if let Ok(work_id) = EntityId::new(request_id()) {
+			self.action(AgentActionDto::NewAssistantChat { work_id });
+		}
+	}
+
 	pub fn assistant(self) {
-		if let Some(snapshot) = self.snapshot.get_untracked()
-			&& let Some(id) = snapshot.assistant.agent_id.clone()
+		let snapshot = self.snapshot.get_untracked();
+		if let Some(id) = snapshot.as_ref().and_then(|s| s.active_assistant_chat()) {
+			self.open(id.into());
+		} else if snapshot.as_ref().is_some_and(|s| s.assistant.agent_id.is_some()) {
+			self.new_assistant_chat();
+		} else if !self.busy.get_untracked()
+			&& let Ok(agent_id) = EntityId::new(request_id())
 		{
-			// The public snapshot can retain the Assistant identity after archival.
-			if self.connected.get_untracked()
-				&& !snapshot.connection_initializing
-				&& !Self::chat_available(&snapshot, &id)
-			{
-				crate::sidebar::preview_archived(self, id);
-			} else {
-				self.open(id);
-			}
-		} else if !self.busy.get_untracked() {
-			let id = request_id();
-			if let Ok(agent_id) = EntityId::new(&id) {
-				self.action(AgentActionDto::CreateAssistant { agent_id });
-			}
+			self.action(AgentActionDto::CreateAssistant { agent_id });
 		}
 	}
 
@@ -939,8 +964,9 @@ impl Client {
 					Section::Settings | Section::Accounts
 				) =>
 				Completion::Refresh(None),
-			AgentActionDto::CreateAssistant { .. } | AgentActionDto::OpenSideChat { .. } =>
-				Completion::Open(self.origin()),
+			AgentActionDto::CreateAssistant { .. }
+			| AgentActionDto::NewAssistantChat { .. }
+			| AgentActionDto::OpenSideChat { .. } => Completion::Open(self.origin()),
 			AgentActionDto::ArchiveConversation { work_id, thread_id }
 			| AgentActionDto::CloseSideChat { work_id, thread_id }
 			| AgentActionDto::DeleteConversation { work_id, thread_id }
@@ -2073,6 +2099,30 @@ pub(crate) mod tests {
 	}
 
 	#[test]
+	fn assistant_follows_the_latest_active_chat_and_keeps_drafts_separate() {
+		run(|client| {
+			let mut data = snapshot(&["old", "recent", "book"]);
+			data.assistant.agent_id = Some("old".into());
+			data.assistant.conversation_ids = vec!["recent".into(), "old".into()];
+			client.receive(Update::Snapshot(data.clone()));
+			client.start_in_assistant(&data);
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("recent"));
+			client.draft.set("Museum notes".into());
+			client.open("old".into());
+			assert!(client.draft.get_untracked().is_empty());
+			client.assistant();
+			assert_eq!(client.draft.get_untracked(), "Museum notes");
+			data.archived_work_ids.insert("recent".into());
+			client.receive(Update::Snapshot(data.clone()));
+			client.assistant();
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("old"));
+			assert!(client.draft.get_untracked().is_empty());
+			data.archived_work_ids.insert("old".into());
+			assert_eq!(data.active_assistant_chat(), None);
+		});
+	}
+
+	#[test]
 	fn setting_up_assistant_does_not_navigate_or_replace_the_open_draft() {
 		run(|client| {
 			client.receive(Update::Snapshot(snapshot(&["start"])));
@@ -2091,7 +2141,19 @@ pub(crate) mod tests {
 	}
 
 	#[test]
-	fn an_archived_assistant_opens_the_archive_without_touching_the_chat_draft() {
+	fn opening_a_source_from_an_archived_preview_closes_the_sheet() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["guide"])));
+			crate::sidebar::archive(client);
+			assert!(client.browser.is_browsing());
+			client.open("guide".into());
+			assert!(!client.browser.is_browsing());
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("guide"));
+		});
+	}
+
+	#[test]
+	fn archived_assistant_never_opens_the_archive_or_overwrites_an_unrelated_draft() {
 		run(|client| {
 			let mut data = snapshot(&["start"]);
 			data.assistant.agent_id = Some("past".into());
@@ -2099,7 +2161,7 @@ pub(crate) mod tests {
 			client.open("start".into());
 			client.draft.set("Compare train routes".into());
 			client.assistant();
-			assert!(client.browser.is_browsing());
+			assert!(!client.browser.is_browsing());
 			assert_eq!(client.selected.get_untracked().as_deref(), Some("start"));
 			assert_eq!(client.draft.get_untracked(), "Compare train routes");
 			assert!(!client.busy.get_untracked());
@@ -2340,7 +2402,9 @@ pub(crate) mod tests {
 			initial.assistant.agent_id = Some("personal".into());
 			let mut next = initial.clone();
 			next.work_items[0].codex_thread_id = Some("fresh".into());
-			next.assistant.previous_thread_ids = vec!["thread-personal".into()];
+			next.assistant
+				.conversation_history
+				.insert("personal".into(), vec!["thread-personal".into()]);
 			client.receive(Update::Snapshot(initial));
 			client.open("personal".into());
 			let text = "Compare the revised forecasts.";
@@ -2390,7 +2454,11 @@ pub(crate) mod tests {
 			assert_eq!(client.draft.get_untracked(), text);
 			client.open("other".into());
 			next.work_items[0].codex_thread_id = Some("third".into());
-			next.assistant.previous_thread_ids.insert(0, "fresh".into());
+			next.assistant
+				.conversation_history
+				.get_mut("personal")
+				.unwrap()
+				.insert(0, "fresh".into());
 			client.receive(Update::Snapshot(next));
 			client.open("personal".into());
 			assert_eq!(client.draft.get_untracked(), text);
@@ -2406,13 +2474,21 @@ pub(crate) mod tests {
 				first.assistant.agent_id = Some("personal".into());
 				let mut second = first.clone();
 				second.work_items[0].codex_thread_id = Some("new-thread".into());
-				second.assistant.previous_thread_ids = vec!["thread-personal".into()];
+				second
+					.assistant
+					.conversation_history
+					.insert("personal".into(), vec!["thread-personal".into()]);
 				match invalid {
-					"missing" => second.assistant.previous_thread_ids.clear(),
+					"missing" => second.assistant.conversation_history.clear(),
 					"runtime" =>
 						second.runtime_source = Some(EntityId::new("another-runtime").unwrap()),
 					"wrong-owner" => second.assistant.agent_id = Some("other".into()),
-					"retired" => second.assistant.previous_thread_ids.push("new-thread".into()),
+					"retired" => second
+						.assistant
+						.conversation_history
+						.get_mut("personal")
+						.unwrap()
+						.push("new-thread".into()),
 					_ => unreachable!(),
 				}
 				client.receive(Update::Snapshot(first));

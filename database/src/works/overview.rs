@@ -107,7 +107,11 @@ impl SqliteStore {
 		actor: String,
 		query: WorkQuery,
 	) -> Result<WorkPage, StoreError> {
-		self.run(move |c| page(c, &query, Viewer::Assistant(&actor), None)).await
+		self.run(move |c| {
+			let identity = crate::assistant::identity(c, &actor)?.unwrap_or(actor);
+			page(c, &query, Viewer::Assistant(&identity), None)
+		})
+		.await
 	}
 
 	/// Read the current targets in the same transaction as their refresh watermark.

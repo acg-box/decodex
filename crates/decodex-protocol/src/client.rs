@@ -2972,6 +2972,7 @@ impl AgentClient {
 							action,
 							AgentActionDto::AddProject { .. }
 								| AgentActionDto::CreateAssistant { .. }
+								| AgentActionDto::NewAssistantChat { .. }
 						) || &work_id == agent_action_work_id(&action) =>
 							AgentCommandResponse::Accepted { work_id },
 						(CommandOutcome::Rejected, None, None, Some(error))
@@ -4322,7 +4323,8 @@ fn agent_action_work_id(action: &AgentActionDto) -> &EntityId {
 		| AgentActionDto::DeleteNativeThread { thread_id }
 		| AgentActionDto::RegisterNativeThread { thread_id, .. }
 		| AgentActionDto::SetThreadPinned { thread_id, .. } => thread_id,
-		AgentActionDto::NewConversation { work_id, .. }
+		AgentActionDto::NewAssistantChat { work_id }
+		| AgentActionDto::NewConversation { work_id, .. }
 		| AgentActionDto::RestoreChatFolder { work_id, .. }
 		| AgentActionDto::CloseSideChat { work_id, .. }
 		| AgentActionDto::DiscardEmptyWork { work_id } => work_id,
