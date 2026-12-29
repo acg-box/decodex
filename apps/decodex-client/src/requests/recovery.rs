@@ -211,6 +211,7 @@ mod tests {
 	fn resend_requires_a_confirmed_refusal_and_an_idle_native_owner() {
 		let a = source();
 		let mut message = Entry {
+			answers: vec![],
 			native_source: None,
 			turn_id: None,
 			weather: vec![],

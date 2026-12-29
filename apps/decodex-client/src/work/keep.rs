@@ -33,7 +33,12 @@ fn eligible(snapshot: &AgentSnapshotDto, scope: &WorkScope) -> Vec<(String, Stri
 		.filter(|agent| {
 			!snapshot.archived_work_ids.contains(&agent.id)
 				&& match scope {
-					WorkScope::All => true,
+					WorkScope::All =>
+						!snapshot.assistant.is_conversation(&agent.id)
+							|| snapshot
+								.active_assistant_chat()
+								.or(snapshot.assistant.agent_id.as_deref())
+								== Some(agent.id.as_str()),
 					WorkScope::Plan(_) => false,
 					WorkScope::Owner(id) => &agent.id == id,
 					WorkScope::Project(id) => snapshot.projects.iter().any(|p| {
@@ -56,13 +61,14 @@ fn preferred(
 		return Some(only.clone());
 	}
 	let preferred = match scope {
-		WorkScope::All => snapshot.assistant.agent_id.as_ref(),
+		WorkScope::All =>
+			snapshot.active_assistant_chat().or(snapshot.assistant.agent_id.as_deref()),
 		WorkScope::Project(key) =>
-			snapshot.projects.iter().find(|p| &p.id == key)?.lead_agent_id.as_ref(),
-		WorkScope::Owner(id) => Some(id),
+			snapshot.projects.iter().find(|p| &p.id == key)?.lead_agent_id.as_deref(),
+		WorkScope::Owner(id) => Some(id.as_str()),
 		WorkScope::Plan(_) => None,
 	}?;
-	choices.iter().any(|(id, _)| id == preferred).then(|| preferred.clone())
+	choices.iter().any(|(id, _)| id == preferred).then(|| preferred.to_owned())
 }
 
 fn available(snapshot: &AgentSnapshotDto, scope: &WorkScope) -> bool {
@@ -234,7 +240,7 @@ fn set_up_owner(
 	let available = nsh_core::prelude::computed(move || {
 		client.snapshot.with(|snapshot| {
 			let snapshot = snapshot.as_ref()?;
-			let id = snapshot.assistant.agent_id.as_ref()?;
+			let id = snapshot.active_assistant_chat().or(snapshot.assistant.agent_id.as_deref())?;
 			eligible(snapshot, &WorkScope::All).into_iter().find(|(owner, _)| owner == id)
 		})
 	});

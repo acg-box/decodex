@@ -1400,7 +1400,7 @@ impl AgentCoordinator {
 					// Give resumed threads the current coordination rule without a context reset.
 					params["additionalContext"]["decodex_coordination"] = serde_json::json!({
 						"kind":"application",
-						"value":"Use agent_read_work with recent=true for prior work across projects. When a decision changes, check related drafts in the same project, even those excluded from editing. Change only authorized drafts. If any untouched drafts still conflict, end with one short warning naming them and the outdated detail."
+						"value":"Use agent_read_work with recent=true for prior work across projects and earlier personal chats. When asked about earlier decisions, read the matching original conversation with id set to workId and the exact threadId. Use the latest explicit user correction and cite sourceUrl. Other personal chats are read-only evidence. Never search session files or app storage. When a decision changes, check related drafts in the same project, even those excluded from editing. Change only authorized drafts. If any untouched drafts still conflict, end with one short warning naming them and the outdated detail."
 					});
 				}
 				if let Some(memory) = self.assistant_recall(item, &params, settings).await? {
@@ -1535,7 +1535,7 @@ impl AgentCoordinator {
 		key: &str,
 		text: &str,
 		extras: AgentInputExtras<'_>,
-		question: Option<(&str, HistoryGuard)>,
+		question: Option<(&[String], HistoryGuard)>,
 	) -> Result<(), AgentError> {
 		let (async_question_id, history_guard) = match question {
 			Some((id, guard)) => (Some(id), Some(guard)),
@@ -1574,7 +1574,7 @@ impl AgentCoordinator {
 		let async_question_reply = async_question_id.is_some()
 			|| decodex_protocol::parse_agent_async_question_replies(text).is_some();
 		let payload =
-			serde_json::json!({"text":text,"source":"user","asyncQuestionId":async_question_id,"asyncQuestionReply":async_question_reply,"options":{"attachments":extras.attachments,"taskReferences":extras.task_references}}).to_string();
+			serde_json::json!({"text":text,"source":"user","asyncQuestionId":async_question_id,"threadId":thread,"asyncQuestionReply":async_question_reply,"options":{"attachments":extras.attachments,"taskReferences":extras.task_references}}).to_string();
 		let event = self
 			.store
 			.begin_agent_steer(id.into(), expected_turn.into(), key.into(), payload)
@@ -1633,80 +1633,81 @@ impl AgentCoordinator {
 		}
 	}
 
-	/// Persist local dismissal only while the original native history is available.
-	pub async fn skip_async_question(
+	/// Validate every page before a single native write. A skip is local, and
+	/// cannot retire a sibling answer if the write is rejected.
+	pub async fn answer_async_questions(
 		&mut self,
 		id: &str,
 		thread: &str,
-		question: &str,
-	) -> Result<(), AgentError> {
-		if self.dispatch_paused
-			|| self.client.question_guard(self.handled_question_revision).is_none()
-		{
-			return Err(AgentError::Invalid(
-				"Refresh the connected question before skipping".into(),
-			));
-		}
-		if !self.store.skip_agent_async_question(id.into(), thread.into(), question.into()).await? {
-			return Err(AgentError::Invalid(
-				"Question changed or an answer is pending; refresh before skipping".into(),
-			));
-		}
-
-		Ok(())
-	}
-
-	/// Route an explicit async answer to its original work and retain native reply identity.
-	pub async fn answer_async_question(
-		&mut self,
-		id: &str,
-		question_id: &str,
-		answer: &str,
+		answers: &[decodex_protocol::AgentQuestionAnswer],
 		key: &str,
 	) -> Result<(), AgentError> {
-		let history_guard =
-			self.client.question_guard(self.handled_question_revision).ok_or_else(|| {
-				AgentError::Invalid(
-					"Native history changed; refresh the question before answering".into(),
-				)
-			})?;
-
-		if self.store.agent_async_answer_pending(id.into(), question_id.into()).await? {
-			return Err(AgentError::UnknownDispatch);
+		let history_guard = self
+			.client
+			.question_guard(self.handled_question_revision)
+			.ok_or_else(|| AgentError::Invalid("Native question history changed".into()))?;
+		if self.dispatch_paused || answers.is_empty() || answers.len() > 32 {
+			return Err(AgentError::Rejected("Refresh the questions before answering.".into()));
 		}
-
 		let work = self.store.get_agent_work_item(id.into()).await?;
-		let source = self
-			.store
-			.read_agent_async_questions(id.into())
-			.await?
-			.into_iter()
-			.find(|question| question.question_id == question_id)
-			.ok_or_else(|| AgentError::Invalid("Async question is no longer available".into()))?;
-
-		if self.dispatch_paused
-			|| work.codex_thread_id.as_deref() != Some(&source.thread_id)
+		if work.codex_thread_id.as_deref() != Some(thread)
 			|| work.status == AgentWorkStatus::Resolved
 		{
-			return Err(AgentError::Invalid("Async question target cannot accept input".into()));
+			return Err(AgentError::Rejected("The original conversation is unavailable.".into()));
 		}
-
-		let question: AgentAsyncQuestionDto = serde_json::from_str(&source.question_json)
-			.map_err(|_| AgentError::Invalid("Invalid stored question".into()))?;
-		let reply = decodex_protocol::agent_async_question_reply(&question, answer)
-			.map_err(AgentError::Invalid)?;
-
+		let targets: Vec<_> = answers.iter().map(|a| a.question_id.as_str().to_owned()).collect();
+		if answers.iter().all(|a| a.answer.is_none()) {
+			if !self.store.skip_agent_async_questions(id.into(), thread.into(), targets).await? {
+				return Err(AgentError::Rejected("Refresh the questions before skipping.".into()));
+			}
+			return Ok(());
+		}
+		if self.store.agent_async_answer_pending(id.into(), targets).await? {
+			return Err(AgentError::UnknownDispatch);
+		}
+		let pending = self.store.read_agent_async_questions(id.into()).await?;
+		let mut ids = Vec::new();
+		let mut skipped = Vec::new();
+		let mut pages = Vec::new();
+		let mut source = None;
+		let mut previous = None;
+		for page in answers {
+			let (index, row) = pending
+				.iter()
+				.enumerate()
+				.find(|(_, q)| q.thread_id == thread && q.question_id == page.question_id.as_str())
+				.ok_or_else(|| AgentError::Rejected("A question is no longer pending.".into()))?;
+			if previous.is_some_and(|last| last >= index)
+				|| *source.get_or_insert(&row.item_id) != &row.item_id
+			{
+				return Err(AgentError::Rejected("The question order or source changed.".into()));
+			}
+			previous = Some(index);
+			let Some(answer) = page.answer.as_ref() else {
+				skipped.push(row.question_id.clone());
+				continue;
+			};
+			let question: AgentAsyncQuestionDto = serde_json::from_str(&row.question_json)
+				.map_err(|_| AgentError::Invalid("Invalid stored question".into()))?;
+			if question.id != row.question_id {
+				return Err(AgentError::Invalid("Invalid question identity".into()));
+			}
+			ids.push(row.question_id.clone());
+			pages.push((question, answer.as_str()));
+		}
+		let entries = pages.iter().map(|(q, text)| (q, *text)).collect::<Vec<_>>();
+		let reply = decodex_protocol::agent_async_question_replies(&entries)
+			.map_err(AgentError::Rejected)?;
 		match work.dispatch_state {
 			AgentDispatchState::Running => {
 				let turn = work.active_turn_id.as_deref().ok_or(AgentError::UnknownDispatch)?;
-
 				self.steer_work_with_question_reply(
 					id,
 					turn,
 					key,
 					reply.as_str(),
 					AgentInputExtras { attachments: &[], task_references: &[] },
-					Some((question_id, history_guard)),
+					Some((&ids, history_guard)),
 				)
 				.await?;
 			},
@@ -1717,10 +1718,12 @@ impl AgentCoordinator {
 						source_event_id: serde_json::json!(["async_answer", id, key]).to_string(),
 						work_item_id: id.into(),
 						event_kind: "async_question_answer".into(),
-						payload: serde_json::json!({"text":reply.as_str(),"source":"user","asyncQuestionId":question_id,"threadId":source.thread_id}).to_string(),
+						payload: serde_json::json!({
+							"text":reply.as_str(),"source":"user","asyncQuestionId":ids,"threadId":thread
+						})
+						.to_string(),
 					})
 					.await?;
-
 				self.dispatch_with_claim(
 					&work,
 					reply.as_str(),
@@ -1732,11 +1735,7 @@ impl AgentCoordinator {
 			},
 			_ => return Err(AgentError::UnknownDispatch),
 		}
-
-		self.store
-			.resolve_agent_async_questions(source.thread_id, vec![question_id.into()])
-			.await?;
-
+		self.store.settle_agent_async_questions(thread.into(), ids, skipped).await?;
 		Ok(())
 	}
 

@@ -597,7 +597,7 @@ fn candidates(client: Client) -> Vec<(AgentTaskReferenceDto, String)> {
 		.filter_map(|work| {
 			let thread = work.codex_thread_id.as_ref()?;
 			let title = crate::sidebar::chat_title(&snapshot, work);
-			let scope = if snapshot.assistant.agent_id.as_ref() == Some(&work.id) {
+			let scope = if snapshot.assistant.is_conversation(&work.id) {
 				"Assistant"
 			} else if snapshot.side_chat_sources.contains_key(&work.id) {
 				"Side chat"

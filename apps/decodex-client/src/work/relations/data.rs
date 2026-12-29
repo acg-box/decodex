@@ -615,6 +615,7 @@ mod tests {
 			reasoning_effort: None,
 		};
 		let call = |item: &str, tool: &str, prompt: &str| Content::Item {
+			answers: vec![],
 			item_id: item.into(),
 			turn_id: "turn".into(),
 			kind: "subAgentActivity".into(),

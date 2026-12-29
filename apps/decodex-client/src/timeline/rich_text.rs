@@ -26,8 +26,46 @@ pub(crate) fn response(value: &str) -> AnyElement {
 	reply(None, value.to_owned(), || options(false), Vec::new, || None).into_element()
 }
 
+pub(crate) fn saved_response(client: Client, value: String) -> AnyElement {
+	reply(Some(client), value, || options(false), Vec::new, || None).into_element()
+}
+
+pub(crate) fn answer_pairs(
+	answers: &[decodex_protocol::AgentAnswerPair],
+	query: Option<&super::find::Query>,
+) -> View {
+	let field = |value: &str| match query.and_then(|q| q.range(value)) {
+		Some(found) => text("")
+			.child(text(value[..found.start].to_owned()))
+			.child(text(value[found.clone()].to_owned()).bg(|| rgba(accent_fill(65))))
+			.child(text(value[found.end..].to_owned())),
+		None => text(value.to_owned()),
+	};
+	view().gap(px(9.)).min_w_0().selectable(true).children(answers.iter().map(|pair| {
+		view()
+			.gap(px(1.))
+			.min_w_0()
+			.child(
+				field(&pair.question)
+					.text_size(px(11.5))
+					.line_height(px(16.))
+					.text_color(|| rgb(muted())),
+			)
+			.child(
+				field(&pair.answer)
+					.text_size(px(12.5))
+					.line_height(px(19.))
+					.font_weight(FontWeight::MEDIUM)
+					.text_color(|| rgb(ink())),
+			)
+	}))
+}
+
 pub(super) fn input(item: Message, query: Query) -> impl IntoElement {
 	dynamic(move || {
+		if let Some(pairs) = item.with(|i| (!i.answers.is_empty()).then(|| i.answers.clone())) {
+			return answer_pairs(&pairs, query.get().as_ref()).into_element();
+		}
 		let line = if let Some(query) = query.get() {
 			item.with(|i| match query.range(&i.text) {
 				Some(range) => text("")
@@ -39,7 +77,7 @@ pub(super) fn input(item: Message, query: Query) -> impl IntoElement {
 		} else {
 			text(move || item.with(|i| i.text.clone()))
 		};
-		line.text_size(px(12.5)).line_height(px(20.)).text_color(|| rgb(ink()))
+		line.text_size(px(12.5)).line_height(px(20.)).text_color(|| rgb(ink())).into_element()
 	})
 }
 
@@ -342,7 +380,14 @@ fn reply(
 
 fn options(streaming: bool) -> MarkdownOptions {
 	// Render raw HTML literally. Image labels are safe to display without a network request.
-	MarkdownOptions { math: true, html: false, images: false, streaming, ..Default::default() }
+	MarkdownOptions {
+		math: true,
+		html: false,
+		images: false,
+		preserve_line_breaks: true,
+		streaming,
+		..Default::default()
+	}
 }
 
 fn external(url: &str) -> bool {
@@ -484,6 +529,13 @@ fn typography() -> TextViewParts {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn native_replies_keep_single_line_breaks_while_streaming_and_on_replay() {
+		for streaming in [true, false] {
+			assert!(super::options(streaming).preserve_line_breaks);
+		}
+	}
+
 	use nsh_base::text_view::{Block, Inline, MarkdownStream};
 
 	use super::parser;

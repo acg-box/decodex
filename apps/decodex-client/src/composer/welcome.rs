@@ -112,7 +112,7 @@ fn start(client: Client) -> impl IntoElement {
 					client
 						.snapshot
 						.get()
-						.is_some_and(|snapshot| snapshot.assistant.agent_id.as_ref() == Some(&id))
+						.is_some_and(|snapshot| snapshot.assistant.is_conversation(&id))
 				});
 				if personal { "What’s next?" } else { "What would you like to do?" }
 			})

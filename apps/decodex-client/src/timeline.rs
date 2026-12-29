@@ -49,7 +49,7 @@ use crate::{
 };
 pub(crate) use metrics::compact;
 use model::{Body, Item, Key, Kind, Row, Saved, Turn};
-pub(crate) use rich_text::response;
+pub(crate) use rich_text::{answer_pairs, response, saved_response};
 use transition::Track;
 
 fn warning() -> u32 {
@@ -135,11 +135,20 @@ fn projected(
 		} else {
 			live.as_slice()
 		};
-		saved.get().project(
+		let mut rows = saved.get().project(
 			&thread.get(),
 			drafts,
 			pending.as_ref().map(|input| input.text.as_str()),
-		)
+		);
+		// Codex also provides the active questionnaire as an assistant message.
+		// The composer owns it while open. Never match by title or hide another item.
+		if let Some((thread, id)) = crate::requests::question(client).and_then(|q| q.source_item())
+		{
+			rows.retain(
+				|row| !matches!(&row.key,Key::Native(turn,item) if turn.thread==thread && item==&id),
+			);
+		}
+		rows
 	})
 }
 
@@ -312,9 +321,9 @@ fn empty(client: Client) -> View {
 		if crate::prompt::editing(client) {
 			return area;
 		}
-		let personal = client.snapshot.with(|snapshot| {
-			snapshot.as_ref().is_some_and(|s| s.assistant.agent_id.as_ref() == Some(&id))
-		});
+		let personal = client
+			.snapshot
+			.with(|snapshot| snapshot.as_ref().is_some_and(|s| s.assistant.is_conversation(&id)));
 		area = area.child(
 			text(if personal { "What’s next?" } else { "What would you like to do?" })
 				.font_weight(FontWeight::SEMIBOLD)

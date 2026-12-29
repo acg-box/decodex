@@ -13,6 +13,7 @@ pub(super) struct Recovery {
 
 fn entry(id: i64, kind: &str, text: &str, refused: bool) -> Entry {
 	Entry {
+		answers: vec![],
 		id,
 		text: text.into(),
 		kind: kind.into(),

@@ -448,6 +448,7 @@ fn chat(id: &str, title: &str, micros: i64, live: bool) -> AgentWorkItemDto {
 
 fn item(turn: &str, kind: &str, text: &str) -> AgentTimelineContent {
 	AgentTimelineContent::Item {
+		answers: vec![],
 		collaboration: None,
 		turn_id: turn.into(),
 		item_id: format!("{turn}-{kind}"),
@@ -1416,20 +1417,17 @@ impl Workspace {
 				self.snapshot.pending_events.remove(idx);
 				return Some(work_id);
 			},
-			AgentActionDto::AnswerQuestion { work_id, question_id, answer }
-				if work_id.as_str() == "tides"
-					&& self.question.as_ref()?.id == question_id.as_str() =>
-			{
-				self.question = None;
-				(work_id, answer)
-			},
-			AgentActionDto::SkipQuestion { work_id, thread_id, question_id }
+			AgentActionDto::AnswerQuestions { work_id, thread_id, mut answers }
 				if work_id.as_str() == "tides"
 					&& thread_id.as_str() == "tides-thread"
-					&& self.question.as_ref()?.id == question_id.as_str() =>
+					&& answers.len() == 1
+					&& self.question.as_ref()?.id == answers[0].question_id.as_str() =>
 			{
 				self.question = None;
-				return Some(work_id);
+				let Some(answer) = answers.pop()?.answer else {
+					return Some(work_id);
+				};
+				(work_id, answer)
 			},
 			AgentActionDto::GenerateSample { work_id, thread_id, prompt } => {
 				let turn =

@@ -142,7 +142,8 @@ pub use self::{
 	agent_prompt_send::{PromptInputSend, PromptInputSendIdentity, PromptInputSendStatus},
 	agent_prompt_upload::{PromptInputUpload, PromptInputUploadStatus},
 	agent_questions::{
-		AgentAsyncQuestionDto, AgentAsyncQuestionReply, agent_async_question_id,
+		AgentAnswerPair, AgentAsyncQuestionDto, AgentAsyncQuestionReply, AgentQuestionAnswer,
+		agent_answer_pairs, agent_async_question_id, agent_async_question_replies,
 		agent_async_question_reply, parse_agent_async_question_replies,
 		project_agent_async_questions, render_agent_async_question_history,
 	},
@@ -306,7 +307,7 @@ pub use work_portfolio::{MAX_WORK_DETAIL_BYTES, WORK_DETAIL_PAGE_BYTES, WorkDeta
 use serde::{Deserialize, Serialize};
 
 /// The only protocol generation and revision accepted by this build.
-pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 39 };
+pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 40 };
 
 /// A version of the Decodex application protocol.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]

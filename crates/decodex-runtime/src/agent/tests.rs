@@ -137,6 +137,32 @@ impl AgentCoordinator {
 		})
 	}
 
+	async fn answer_async_question(
+		&mut self,
+		id: &str,
+		question: &str,
+		answer: &str,
+		key: &str,
+	) -> Result<(), AgentError> {
+		let work = self.store.get_agent_work_item(id.into()).await?;
+		self.answer_async_questions(
+			id,
+			work.codex_thread_id.as_deref().unwrap(),
+			&[page_answer(question, Some(answer))],
+			key,
+		)
+		.await
+	}
+
+	async fn skip_async_question(
+		&mut self,
+		id: &str,
+		thread: &str,
+		question: &str,
+	) -> Result<(), AgentError> {
+		self.answer_async_questions(id, thread, &[page_answer(question, None)], "skip").await
+	}
+
 	pub(crate) async fn send_fixture_input(
 		&mut self,
 		id: &str,
@@ -3808,7 +3834,7 @@ async fn stale_history_guard_prevents_async_turn_and_steer_without_unknown_recei
 					"stale-answer",
 					"answer",
 					AgentInputExtras { attachments: &[], task_references: &[] },
-					Some(("question", guard)),
+					Some((&["question".into()], guard)),
 				)
 				.await
 				.map(|_| String::new())
@@ -3848,7 +3874,7 @@ async fn stale_history_guard_prevents_async_turn_and_steer_without_unknown_recei
 		assert!(
 			!agent
 				.store
-				.agent_async_answer_pending("agent".into(), "question".into())
+				.agent_async_answer_pending("agent".into(), vec!["question".into()])
 				.await
 				.unwrap()
 		);
@@ -3924,7 +3950,7 @@ async fn async_revert_marker_survives_reopen_and_preserves_uncertain_deliveries(
 		reopened.get_agent_inbox_event(ids[1]).await.unwrap().delivered_turn_id.as_deref(),
 		Some("")
 	);
-	assert!(reopened.agent_async_answer_pending("agent".into(), "q".into()).await.unwrap());
+	assert!(reopened.agent_async_answer_pending("agent".into(), vec!["q".into()]).await.unwrap());
 
 	reopened
 		.request_agent_async_recovery("opaque thread/1".into(), "new-prompt".into())
@@ -4006,6 +4032,70 @@ async fn incomplete_async_recovery_hides_cards_until_a_later_complete_read() {
 	assert!(saw_items);
 }
 
+fn page_answer(id: &str, text: Option<&str>) -> decodex_protocol::AgentQuestionAnswer {
+	decodex_protocol::AgentQuestionAnswer {
+		question_id: decodex_protocol::WireText::new(id).unwrap(),
+		answer: text.map(|s| decodex_protocol::HistoryText::new(s).unwrap()),
+	}
+}
+
+#[tokio::test]
+async fn async_batch_writes_once_in_native_order_and_skips_only_locally() {
+	for idle in [false, true] {
+		let (mut agent, mut sent, _dir) = fixture().await;
+		agent.start_agent("agent", "Plan a museum visit").await.unwrap();
+		let (thread, turn) = ("opaque thread/1", "opaque turn/1");
+		let questions = serde_json::json!({"id":"tour","type":"agentMessage","delivery":"async","questions":[{"title":"Where?"},{"title":"When?"},{"title":"Who?"}]});
+		agent.observe_async_question_item(thread, turn, &questions).await.unwrap();
+		agent.observe_async_question_item(thread,turn,&serde_json::json!({"id":"other","type":"agentMessage","delivery":"async","questions":[{"title":"Where?"}]})).await.unwrap();
+		if idle {
+			agent.store.complete_agent_turn("agent".into(), turn.into()).await.unwrap();
+		}
+		while sent.try_recv().is_ok() {}
+		let ids = [0, 1, 2].map(|i| decodex_protocol::agent_async_question_id("tour", i));
+		let other = decodex_protocol::agent_async_question_id("other", 0);
+		let pages = [
+			page_answer(&ids[0], Some("East hall")),
+			page_answer(&ids[1], None),
+			page_answer(&ids[2], Some("Families")),
+		];
+		for invalid in [
+			vec![pages[0].clone(), pages[0].clone()],
+			vec![pages[0].clone(), page_answer(&other, Some("Friday"))],
+			vec![pages[0].clone(), page_answer("missing", Some("Saturday"))],
+		] {
+			assert!(agent.answer_async_questions("agent", thread, &invalid, "bad").await.is_err());
+		}
+		assert!(
+			agent.answer_async_questions("agent", "other-thread", &pages, "bad").await.is_err()
+		);
+		assert!(sent.try_recv().is_err());
+		agent.answer_async_questions("agent", thread, &pages, "tour-reply").await.unwrap();
+		assert!(agent.answer_async_questions("agent", thread, &pages, "again").await.is_err());
+		let mut inputs = vec![];
+		while let Ok(request) = sent.try_recv() {
+			if matches!(request["method"].as_str(), Some("turn/start" | "turn/steer")) {
+				inputs.push(request);
+			}
+		}
+		assert_eq!(inputs.len(), 1);
+		assert_eq!(inputs[0]["method"], if idle { "turn/start" } else { "turn/steer" });
+		let replies = decodex_protocol::parse_agent_async_question_replies(
+			inputs[0]["params"]["input"][0]["text"].as_str().unwrap(),
+		)
+		.unwrap();
+		assert_eq!(replies.len(), 2);
+		assert_eq!(replies[0].question_item_id, ids[0]);
+		assert_eq!(replies[0].answer, "East hall");
+		assert_eq!(replies[1].question_item_id, ids[2]);
+		assert_eq!(replies[1].answer, "Families");
+		agent.observe_async_question_item(thread, turn, &questions).await.unwrap();
+		let remaining = agent.store.read_agent_async_questions("agent".into()).await.unwrap();
+		assert_eq!(remaining.len(), 1);
+		assert_eq!(remaining[0].question_id, other);
+	}
+}
+
 #[tokio::test]
 async fn async_answers_target_running_and_idle_workers_and_preserve_sibling_questions() {
 	for idle in [false, true] {
@@ -4082,6 +4172,35 @@ async fn async_answers_target_running_and_idle_workers_and_preserve_sibling_ques
 }
 
 #[tokio::test]
+async fn uncertain_batch_fences_each_page_and_a_local_skip_cannot_hide_it() {
+	let (mut agent, mut sent, _dir) =
+		fixture_with_history(serde_json::json!({"_steer_disconnect":true})).await;
+	agent.start_agent("agent", "Museum time").await.unwrap();
+	let thread = "opaque thread/1";
+	let item = serde_json::json!({"id":"batch","type":"agentMessage","delivery":"async","questions":[{"title":"Where?"},{"title":"When?"}]});
+	agent.observe_async_question_item(thread, "opaque turn/1", &item).await.unwrap();
+	let ids = [0, 1].map(|i| decodex_protocol::agent_async_question_id("batch", i));
+	let answers = [page_answer(&ids[0], Some("Pier")), page_answer(&ids[1], Some("Monday"))];
+	while sent.try_recv().is_ok() {}
+	assert!(agent.answer_async_questions("agent", thread, &answers, "first").await.is_err());
+	for id in ids {
+		assert!(
+			agent.store.agent_async_answer_pending("agent".into(), vec![id.clone()]).await.unwrap()
+		);
+		assert!(agent.skip_async_question("agent", thread, &id).await.is_err());
+		assert!(agent.answer_async_question("agent", &id, "Again", "second").await.is_err());
+	}
+	assert_eq!(agent.store.read_agent_async_questions("agent".into()).await.unwrap().len(), 2);
+	let mut count = 0;
+	while let Ok(r) = sent.try_recv() {
+		if r["method"] == "turn/steer" {
+			count += 1;
+		}
+	}
+	assert_eq!(count, 1);
+}
+
+#[tokio::test]
 async fn rejected_or_uncertain_async_answers_keep_question_and_do_not_queue_retry() {
 	for history in
 		[serde_json::json!({"_steer_error":true}), serde_json::json!({"_steer_disconnect":true})]
@@ -4112,7 +4231,7 @@ async fn rejected_or_uncertain_async_answers_keep_question_and_do_not_queue_retr
 		assert_eq!(count, 1);
 		assert!(agent.store.list_undelivered_agent_events(100).await.unwrap().is_empty());
 		assert_eq!(
-			agent.store.agent_async_answer_pending("agent".into(), id.clone()).await.unwrap(),
+			agent.store.agent_async_answer_pending("agent".into(), vec![id.clone()]).await.unwrap(),
 			uncertain
 		);
 

@@ -47,11 +47,18 @@ pub(crate) struct BrowserState {
 
 impl BrowserState {
 	pub(crate) fn dismiss_archive(self) -> bool {
-		let current = self.archive.with_untracked(Option::is_some);
-		if current {
+		// A source link can be opened from either the list preview or the full reader.
+		let preview = self.selection.with_untracked(|s| {
+			matches!(s, Some(Browser::List(Origin::Archive) | Browser::Preview(Origin::Archive, _)))
+		});
+		if preview {
+			self.selection.set(None);
+		}
+		let reader = self.archive.with_untracked(Option::is_some);
+		if reader {
 			self.archive.set(None);
 		}
-		current
+		preview || reader
 	}
 
 	pub(crate) fn reader(self, client: Client) -> Option<AnyElement> {
@@ -99,7 +106,7 @@ impl BrowserState {
 }
 
 pub(crate) fn can_adopt(snapshot: &decodex_protocol::AgentSnapshotDto, work: &str) -> bool {
-	snapshot.assistant.agent_id.as_deref() != Some(work)
+	!snapshot.assistant.is_conversation(work)
 		&& !snapshot.archived_work_ids.contains(work)
 		&& snapshot.agents.iter().any(|agent| agent.id == work)
 }
@@ -237,7 +244,6 @@ fn utility(
 	glyph: &'static str,
 	activate: impl Fn() + 'static,
 ) -> View {
-	let search = glyph == "activity-search";
 	let shortcut = match title {
 		"New chat" => Some("mod+n"),
 		"Search and commands" => Some("mod+k"),
@@ -245,8 +251,7 @@ fn utility(
 	}
 	.map(settings::shortcut_label)
 	.filter(|key| !key.is_empty());
-	let description =
-		shortcut.as_ref().map_or_else(|| title.to_owned(), |key| format!("{title} ({key})"));
+	let description = shortcut.map_or_else(|| title.to_owned(), |key| format!("{title} ({key})"));
 	sidebar
 		.entry(selected, description.clone(), activate)
 		.opacity(0.96)
@@ -266,12 +271,11 @@ fn utility(
 		.child(slot().child(icon(glyph, 16., muted)))
 		.tooltip(tip(description))
 		.child(
-			label(title, if search { muted() } else { ink() })
-				.font_weight(if search { FontWeight::NORMAL } else { FontWeight::MEDIUM })
+			label(title, ink())
+				.font_weight(FontWeight::MEDIUM)
 				.flex_1()
 				.clip_path(move || sidebar.text_clip(0.)),
 		)
-		.when_some(shortcut, |v, key| v.child(caption(key).pr(px(4.))))
 }
 
 fn caption(value: impl Into<String>) -> Text {
@@ -393,7 +397,7 @@ fn setup(client: Client, reveal: Memo<f32>) -> Sidebar {
 		// A side chat is reached through its parent's directory entry.
 		let Some(s) = client.snapshot.get() else { return (Some(id), project) };
 		let source = s.side_chat_sources.get(&id).unwrap_or(&id);
-		if s.assistant.agent_id.as_ref() == Some(source) {
+		if s.assistant.is_conversation(source) {
 			return (None, None);
 		}
 		let folder = s.projects.iter().find(|p| p.agent_ids.contains(source)).map(|p| p.id.clone());
@@ -507,37 +511,37 @@ impl Sidebar {
 	fn assistant(self) -> View {
 		let client = self.client;
 		let snapshot = client.snapshot.get();
-		let id = snapshot.as_ref().and_then(|s| s.assistant.agent_id.as_deref());
-		let draft = id.is_some_and(|id| client.parked.with(|d| d.chats.contains(id)));
+		let personal = matches!(client.section.get(), Section::Chat)
+			&& client.selected.with(|id| {
+				id.as_deref().is_some_and(|id| {
+					snapshot.as_ref().is_some_and(|s| s.assistant.is_conversation(id))
+				})
+			});
+		let id = snapshot.as_ref().and_then(|s| s.active_assistant_chat());
+		let blank = id.filter(|id| {
+			snapshot.as_ref().is_some_and(|s| {
+				s.work_items.iter().any(|w| w.id == *id && w.codex_thread_id.is_none())
+			})
+		});
+		let draft = blank.is_some_and(|id| client.parked.with(|d| d.chats.contains(id)));
 		let title = if draft { "Assistant (draft)" } else { "Assistant" };
 		let mut v = self
-			.entry(id.is_some_and(|id| self.selected(id)), title, move || client.assistant())
+			.entry(blank.is_some_and(|id| self.selected(id)), title, move || client.assistant())
 			.test_id("navigation-section-assistant")
-			.child(slot().child(icon("navigation-assistant", 16., || {
-				settings::palette().navigation_icon(0)
-			})));
-		v = v.tooltip(tip("Ask what needs your decision and follow up across chats"));
-		v = v.child(
-			label("Assistant", ink())
-				.font_weight(FontWeight::MEDIUM)
-				.flex_1()
-				.clip_path(move || self.text_clip(0.)),
-		);
-		let actions = RowActions::new(self.client.compact);
+			.child(slot().child(icon("navigation-assistant", 16., move || {
+				if personal { settings::accent() } else { settings::palette().navigation_icon(0) }
+			})))
+			.tooltip(tip("Return to your personal Assistant"))
+			.child(
+				label("Assistant", if personal { settings::accent() } else { ink() })
+					.font_weight(FontWeight::MEDIUM)
+					.flex_1()
+					.clip_path(move || self.text_clip(0.)),
+			);
 		if draft {
 			v = v.child(
-				label("Draft", settings::accent())
-					.text_size(px(10.5))
-					.mr(px(5.))
-					.opacity(move || 0.85_f32 * (1. - actions.progress.get())),
+				label("Draft", settings::accent()).text_size(px(10.5)).mr(px(5.)).opacity(0.85),
 			);
-		}
-		if let (Some(id), Some(s)) = (id, &snapshot)
-			&& let Some(thread) =
-				s.work_items.iter().find(|w| w.id == id).and_then(|w| w.codex_thread_id.as_deref())
-			&& let Some(pin) = self.pin_control(thread, "Assistant")
-		{
-			v = actions.track(v).child(actions.strip(1, controls().child(pin)));
 		}
 		v
 	}

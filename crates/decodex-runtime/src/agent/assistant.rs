@@ -48,8 +48,11 @@ impl AgentCoordinator {
 		}
 
 		let query: String = query.chars().take(2_048).collect();
+		let Some(identity) = self.store.assistant_identity(item.id.clone()).await? else {
+			return Ok(None);
+		};
 		let recall =
-			time::timeout(Duration::from_secs(5), ragflow::recall(&item.id, &connection, &query))
+			time::timeout(Duration::from_secs(5), ragflow::recall(&identity, &connection, &query))
 				.await;
 		let evidence = match recall {
 			Ok(Ok(rows)) if rows.as_array().is_some_and(|rows| rows.is_empty()) => return Ok(None),
@@ -130,9 +133,15 @@ impl AgentCoordinator {
 		};
 
 		match name {
-			"assistant_read" => Ok(
-				serde_json::json!({"assistant":self.store.assistant_state().await?,"agents":self.agent_directory().await?,"work":self.store.assistant_work_page(owner.id.clone(),super::work::list_query(args)?).await?,"authority":"Team membership is a responsibility, not access to another Agent's private history. Use existing Work and scoped Collaboration for assignments and results."}),
-			),
+			"assistant_read" => {
+				// Discover other conversations through the native active catalog only.
+				let mut state = self.store.assistant_state().await?;
+				state.conversation_ids.clear();
+				state.conversation_history.retain(|id, _| id == &owner.id);
+				Ok(
+					serde_json::json!({"assistant":state,"agents":self.agent_directory().await?,"work":self.store.assistant_work_page(owner.id.clone(),super::work::list_query(args)?).await?,"authority":"Team membership is a responsibility, not access to another Agent's private history. Use existing Work and scoped Collaboration for assignments and results."}),
+				)
+			},
 			"assistant_manage" => {
 				let command = serde_json::from_value(args["command"].clone())
 					.map_err(|_| AgentError::Invalid("Invalid Assistant command".into()))?;

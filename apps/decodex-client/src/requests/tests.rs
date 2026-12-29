@@ -263,16 +263,20 @@ fn history_questions_validate_free_text_and_skip_only_the_exact_thread() {
 		title: "Which day?".into(),
 		options: vec!["Monday".into()],
 	};
-	let reply = |answer| super::history::response(&work, &thread, &prompt, answer);
-	assert!(reply(Some("  ")).is_err());
-	assert!(
-		matches!(reply(Some(" Tuesday ")).unwrap(), AgentActionDto::AnswerQuestion { work_id, question_id, answer }
-		if work_id == work && question_id.as_str() == prompt.id && answer.as_str() == "Tuesday")
-	);
-	assert!(
-		matches!(reply(None).unwrap(), AgentActionDto::SkipQuestion { work_id, thread_id, question_id }
-		if work_id == work && thread_id == thread && question_id.as_str() == prompt.id)
-	);
+	let reply = |s: &str| {
+		super::history::response(&work, &thread, std::slice::from_ref(&prompt), &[Some(s.into())])
+	};
+	assert!(reply("  ").is_err());
+	for (text, want) in [(" Tuesday ", Some("Tuesday")), ("", None)] {
+		let AgentActionDto::AnswerQuestions { work_id, thread_id, answers } = reply(text).unwrap()
+		else {
+			panic!()
+		};
+		assert_eq!(work_id, work);
+		assert_eq!(thread_id, thread);
+		assert_eq!(answers[0].question_id.as_str(), prompt.id);
+		assert_eq!(answers[0].answer.as_ref().map(|a| a.as_str()), want);
+	}
 }
 
 #[test]

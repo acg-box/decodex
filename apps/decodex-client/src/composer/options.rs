@@ -1454,7 +1454,7 @@ fn uses_creation_defaults(client: Client) -> bool {
 	client.snapshot.with(|snapshot| {
 		snapshot.as_ref().is_some_and(|snapshot| {
 			!snapshot.connection_initializing
-				&& snapshot.assistant.agent_id.as_ref() == Some(&id)
+				&& snapshot.assistant.is_conversation(&id)
 				&& super::welcome::idle_unbound(snapshot, &id)
 		})
 	})

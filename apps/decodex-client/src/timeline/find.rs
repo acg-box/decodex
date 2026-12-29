@@ -13,7 +13,7 @@ use super::{Body, Client, Item, Key, Kind, Row};
 use crate::tabs::find;
 
 #[derive(Clone, PartialEq)]
-pub(super) struct Query {
+pub(crate) struct Query {
 	pub(super) term: String,
 	pub(super) options: ConversationSearchOptions,
 }

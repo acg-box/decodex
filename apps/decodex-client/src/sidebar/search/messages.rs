@@ -419,7 +419,7 @@ mod tests {
 		let eligible = targets(&data);
 		assert_eq!(
 			eligible.iter().map(|t| t.thread.as_str()).collect::<Vec<_>>(),
-			["thread-second", "thread-first"]
+			["thread-second", "thread-assistant", "thread-first"]
 		);
 	}
 

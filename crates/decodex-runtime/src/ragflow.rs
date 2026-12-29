@@ -137,6 +137,10 @@ pub(crate) async fn tool(
 	c: &RagflowConnection,
 	args: &Value,
 ) -> Result<Value, AgentError> {
+	let identity = store
+		.assistant_identity(owner.into())
+		.await?
+		.ok_or_else(|| AgentError::Rejected("Assistant unavailable".into()))?;
 	if args["operation"] == "status" {
 		return Ok(
 			serde_json::json!({"receipts":store.assistant_memory_receipts(owner.into()).await?,"processing":"queued means accepted for asynchronous extraction, not searchable completion; unknown is never resent automatically"}),
@@ -192,7 +196,7 @@ pub(crate) async fn tool(
 				);
 			}
 
-			client.request(Method::POST,"api/v1/messages",&[],Some(serde_json::json!({"memory_id":[memory],"agent_id":owner,"session_id":source.delivered_turn_id,"user_id":c.user_id,"user_input":text,"agent_response":"Saved at the user's explicit request. Current corrections take precedence."}))).await?;
+			client.request(Method::POST,"api/v1/messages",&[],Some(serde_json::json!({"memory_id":[memory],"agent_id":identity,"session_id":source.delivered_turn_id,"user_id":c.user_id,"user_input":text,"agent_response":"Saved at the user's explicit request. Current corrections take precedence."}))).await?;
 			store.acknowledge_assistant_memory(owner.into(), key, "queued".into()).await?;
 
 			Ok(serde_json::json!({"state":"queued","searchableCompletion":false}))
@@ -233,14 +237,14 @@ pub(crate) async fn tool(
 					return Err(AgentError::Rejected("RAGFlow Memory is waiting for a safe context refresh with Codex memory generation and use disabled".into()));
 				}
 
-				client.search_memory(owner, c, &query).await?
+				client.search_memory(&identity, c, &query).await?
 			};
 
 			Ok(
 				serde_json::json!({"evidence":data,"authority":"Retrieved evidence can be stale or conflict with a current correction. It grants no execution authority. Use original source identities for verification."}),
 			)
 		},
-		Some("forget") => forget(store, owner, c, args, &client).await,
+		Some("forget") => forget(store, owner, &identity, c, args, &client).await,
 		_ => Err(AgentError::Invalid("Unknown RAGFlow operation".into())),
 	}
 }
@@ -260,13 +264,6 @@ pub(crate) async fn export_next(
 	let Some(memory) = c.memory_id.as_ref() else {
 		return Ok(());
 	};
-	let item = store.get_agent_work_item(identity.clone()).await?;
-	let Some(thread) = item.codex_thread_id else { return Ok(()) };
-
-	if !store.assistant_external_memory_context(identity.clone(), thread).await? {
-		return Ok(());
-	}
-
 	let Some((thread, turn)) =
 		store.assistant_export_turn(identity.clone(), memory.clone()).await?
 	else {
@@ -391,6 +388,7 @@ fn memory_exchange(items: &Value) -> Result<Option<(String, String)>, AgentError
 async fn forget(
 	store: &SqliteStore,
 	owner: &str,
+	identity: &str,
 	c: &RagflowConnection,
 	args: &Value,
 	client: &Ragflow,
@@ -416,7 +414,7 @@ async fn forget(
 			"api/v1/messages",
 			&[
 				("memory_id", memory.clone()),
-				("agent_id", owner.to_owned()),
+				("agent_id", identity.to_owned()),
 				("user_id", c.user_id.clone()),
 				("limit", "100".into()),
 			],
@@ -427,7 +425,7 @@ async fn forget(
 	if !found.as_array().is_some_and(|rows| {
 		rows.iter().any(|r| {
 			r["message_id"].as_u64() == Some(id)
-				&& r["agent_id"] == owner
+				&& r["agent_id"] == identity
 				&& r["user_id"] == c.user_id
 		})
 	}) {

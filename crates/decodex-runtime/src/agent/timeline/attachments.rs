@@ -27,7 +27,7 @@ pub(super) fn user_text(
 			*omitted |= shortened;
 		}
 		attachments.sort_by_key(|part| part.index);
-		return Some(decodex_protocol::render_agent_async_question_history(prompt));
+		return Some(prompt.to_owned());
 	}
 
 	let text = parts
@@ -35,7 +35,7 @@ pub(super) fn user_text(
 		.filter(|part| part["type"] == "text")
 		.map(|part| part["text"].as_str())
 		.collect::<Option<Vec<_>>>()?;
-	Some(decodex_protocol::render_agent_async_question_history(&text.join("\n")))
+	Some(text.join("\n"))
 }
 
 pub(super) fn project(item: &Value) -> (Vec<AgentTimelineAttachment>, bool) {

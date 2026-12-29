@@ -2,7 +2,9 @@
 mod approvals;
 mod forms;
 mod history;
-pub(crate) use history::{Answer, pending_question, reconcile_answers, selected as question};
+pub(crate) use history::{
+	Answer, Question, pending_question, reconcile_answers, selected as question,
+};
 mod recovery;
 mod reviews;
 pub(crate) use recovery::recovery;

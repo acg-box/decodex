@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T18:47:15.414Z
+    at: 2026-12-29T07:50:38.468Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -47,6 +47,8 @@ sources:
     resource: repo://apps/decodex-client/src/prompt/view.rs
   - id: openwiki-source-a8d72a32f3efb9415d90b4ad
     resource: repo://apps/decodex-client/src/requests/history.rs
+  - id: openwiki-source-8ab345a5b0cdaffe7c443df5
+    resource: repo://apps/decodex-client/src/requests/history/drafts.rs
   - id: openwiki-source-c39bbbd2617b04dd08293242
     resource: repo://apps/decodex-client/src/requests/recovery.rs
   - id: openwiki-source-9ef8fe10e4ffb3541f221d3c
@@ -277,7 +279,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-28T18:44:37.965Z" }
+generated: { by: "codex", at: "2026-12-29T07:50:38.468Z" }
 ---
 
 # Conversation input, history and recovery
@@ -293,6 +295,8 @@ A reply to a running conversation uses the active turn ID reported by Codex. If 
 ## Persistent Agent and Work context
 
 The built-in [Assistant lifecycle](../decisions/assistant-lifecycle.md) keeps a stable identity across fresh native contexts. Assistant is always available from the sidebar; first use initializes an idle independent Agent without sending a message. It supports delegated independent Agents, teams, wakes and optional RAGFlow Memory. Renewal waits for a safe ordinary-input boundary, records exact native creation and activation receipts, then retains the current editor, loaded history and reading state. The saved draft follows only that Assistant's acknowledged context chain and remains editable, including after restart. Submitted commands and history references retain their original identities. The native context chain remains readable with exact thread, turn and item sources. Unknown creation is reconciled without blind replay. Retiring the old context unsubscribes it and does not run Agent archive cleanup.
+
+Keep typing in the same chat to continue with the Assistant. The sidebar uses the accent color for **Assistant** and highlights the current conversation under **Chats** or **Pinned**. The two entries identify who you are talking to and which history you are reading. To see the current keyboard shortcuts, move the pointer over **New chat** or **Search and commands**.
 
 Each user-created Agent has one current native conversation. It can own several Works and act as Project Lead without creating a permanent component manager. Direct work with any Agent keeps that conversation's own input and context. Current Work requirements and authorized Materials are read before assignment, recovery and assessment; a compacted summary alone is not the authority. Different Work records do not create independent native directories or sandboxes within that conversation.
 
@@ -354,11 +358,11 @@ After Codex restores the original thread, a positive active-list observation res
 
 ## Delete an archived conversation
 
-Delete removes the selected native conversation and every earlier context recorded for that same Assistant. The service confirms native absence before it purges local message copies, partial output and related conversation state. The desktop clears that conversation's saved drafts and cached history. A failed partial deletion remains visible in Archive for retry with the same native identities.
+Delete removes the selected native conversation and the earlier contexts of that chat. Other chats with the same Assistant keep their own history. The service confirms native absence before it purges local message copies, partial output and related conversation state. The desktop clears that conversation's saved drafts and cached history. A failed partial deletion remains visible in Archive for retry with the same native identities.
 
 Keep the native confirmation window long enough for Codex to check references across active and archived histories. A timeout leaves the result uncertain. Read the current state before offering another delete. Local cleanup follows confirmed native deletion.
 
-Deleting the Assistant chat keeps its stable identity, configuration and learned personal Memory. It returns to an empty idle conversation. Independently owned Work and Results remain available. Archive itself preserves history; restoring an archive does not resend the input that archive cancelled.
+Deleting a personal chat preserves the [Assistant identity](../decisions/assistant-lifecycle.md), configuration and learned personal Memory. Independently owned Work and Results remain available. Archive itself preserves history; restoring an archive does not resend the input that archive cancelled.
 
 ## Branch from the conversation list
 
@@ -537,7 +541,13 @@ Each automatic title and task recap uses a fresh [temporary Codex thread](../../
 
 Recaps use read-only access, even when the source conversation is closed. Titles preserve a named custom permission profile and use read-only access for built-in profiles. Before sending excerpts, Decodex checks the permissions and temporary status and requires `isolatedDynamicTools: true` in the native response. If Codex rejects the request or cannot confirm isolation, Decodex keeps the existing title or reports that it could not generate the recap. It does not retry with less restrictive settings.
 
-Answer a native question in the composer. Hover over an option to see **Send**. Selecting it sends that answer immediately. You can also type your own answer or choose **Skip**. Your regular draft and its controls return when the question closes. A separate pending task can then show its own question with **Answer**. Structured replies use an array with the exact ID of each question. A message can contain several questions. If the question ID exceeds 512 bytes, Decodex quotes the question above the answer in plain text. The separate nonblocking timeout policy can produce an empty answer after its grace period and countdown.
+For one asynchronous question, select an option to send it immediately. You can also type an answer or select **Skip**.
+
+If Codex asks several questions in one request, the composer shows one at a time. Select an option or type an answer and press **Enter** to go to the next question. Use the arrows to check earlier answers and change them. Each question keeps its own draft. On the last question, check your selection and use **Send answers**. The composer returns to any question that still needs an answer or an explicit skip. If you skip every question, the request closes without a message. Your regular draft returns when the request closes. A question from another task can then appear with **Answer**.
+
+Decodex sends one [ordered reply](../../crates/decodex-protocol/src/agent_questions.rs) for the request. It omits skipped questions and keeps separate requests apart. Each entry includes the question, its original ID and the answer. If all IDs exceed 512 bytes, the reply uses plain text. In a mixed group, an oversized ID is empty. The separate nonblocking timeout policy can produce an empty answer after its grace period and countdown.
+
+In the conversation and archive preview, each question appears above its answer. The client groups only complete public reply data. A quotation in an ordinary message stays as written.
 
 Only your answer can mention a skill or plugin. If the question asks “Use `$prompt`?” and you answer “No”, the quoted name does not select that skill. You can still request another skill by name in your answer.
 

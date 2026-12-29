@@ -68,6 +68,7 @@ pub(super) struct Item {
 	pub streaming: bool,
 	pub label: String,
 	pub attachments: Vec<AgentTimelineAttachment>,
+	pub answers: Rc<[decodex_protocol::AgentAnswerPair]>,
 	pub activity: Option<Box<AgentActivityDto>>,
 	pub collaboration: Option<Rc<AgentCollaborationDto>>,
 	pub separated: bool,
@@ -99,6 +100,7 @@ impl Item {
 			streaming: false,
 			label: String::new(),
 			attachments: Vec::new(),
+			answers: Rc::default(),
 			activity: None,
 			collaboration: None,
 			separated: false,
@@ -113,6 +115,7 @@ impl Item {
 
 	pub(super) fn native(thread: &str, content: &AgentTimelineContent) -> Option<Self> {
 		let AgentTimelineContent::Item {
+			answers,
 			turn_id,
 			item_id,
 			kind,
@@ -131,6 +134,7 @@ impl Item {
 			Key::Native(Turn { thread: thread.into(), turn: turn_id.clone() }, item_id.clone());
 		let role = native_kind(kind, phase.as_deref(), activity.is_some());
 		let mut item = Self::new(key, role, text);
+		item.answers = Rc::from(answers.as_slice());
 		if kind == "userMessage"
 			&& attachments.is_empty()
 			&& let Some(value) = handoff(text)
@@ -180,6 +184,7 @@ impl Item {
 			_ => Kind::Notice,
 		};
 		let mut item = Self::new(key, kind, &entry.text);
+		item.answers = Rc::from(entry.answers.as_slice());
 		item.activity = entry.activity.clone().map(Box::new);
 		match entry.kind.as_str() {
 			"assistant" => {

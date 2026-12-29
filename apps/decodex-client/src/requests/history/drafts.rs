@@ -20,39 +20,50 @@ fn custom(item: &Draft) -> Option<&str> {
 }
 
 impl Question {
-	pub(super) fn identity(&self) -> Identity {
-		(self.work.as_str().into(), self.thread.as_str().into(), self.prompt.id.clone())
+	pub(super) fn identity(&self, id: &str) -> Identity {
+		(self.work.as_str().into(), self.thread.as_str().into(), id.into())
 	}
 
-	fn matches(&self, draft: &Draft) -> bool {
+	fn matches(&self, draft: &Draft, index: usize) -> bool {
 		self.work == draft.work_id
 			&& self.thread == draft.thread_id
-			&& self.prompt.id == draft.question_id.as_str()
+			&& self.prompts[index].id == draft.question_id.as_str()
 	}
 
-	pub(super) fn load(&self, client: Client) -> String {
-		client.book.questions.with(|items| {
-			items
-				.iter()
-				.find(|item| self.matches(item))
-				.and_then(custom)
-				.unwrap_or_default()
-				.to_owned()
-		})
+	pub(super) fn load(&self, client: Client, index: usize) -> Option<Draft> {
+		client
+			.book
+			.questions
+			.with(|items| items.iter().find(|item| self.matches(item, index)).cloned())
 	}
 
-	pub(super) fn save(&self, client: Client, text: &str) {
-		let Ok(question_id) = WireText::new(&self.prompt.id) else { return };
+	pub(super) fn save(
+		&self,
+		client: Client,
+		index: usize,
+		text: &str,
+		choice: Option<&str>,
+		skipped: bool,
+	) {
+		let Ok(question_id) = WireText::new(&self.prompts[index].id) else {
+			return;
+		};
 		client.book.questions.with(|items| {
-			items.retain(|item| !self.matches(item));
-			if !text.is_empty() {
+			let previous =
+				items.iter().position(|item| self.matches(item, index)).map(|at| items.remove(at));
+			if !text.is_empty() || skipped {
+				let alternative = if choice.is_some() || skipped {
+					previous.as_ref().and_then(custom).map(str::to_owned)
+				} else {
+					None
+				};
 				items.push(Draft {
 					work_id: self.work.clone(),
 					thread_id: self.thread.clone(),
 					question_id,
 					text: text.into(),
-					custom: None,
-					selected: None,
+					custom: alternative,
+					selected: choice.map(str::to_owned),
 					collapsed: false,
 				});
 			}

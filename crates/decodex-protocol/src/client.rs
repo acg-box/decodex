@@ -2859,8 +2859,7 @@ impl AgentClient {
 			| AgentActionDto::SendConfigured { .. }
 			| AgentActionDto::SendPromptInput { .. }
 			| AgentActionDto::Steer { .. }
-			| AgentActionDto::AnswerQuestion { .. }
-			| AgentActionDto::SkipQuestion { .. }
+			| AgentActionDto::AnswerQuestions { .. }
 			| AgentActionDto::Respond { .. }
 			| AgentActionDto::RespondWithRequestedDecision { .. }
 			| AgentActionDto::DeleteConversation { .. }
@@ -2972,6 +2971,7 @@ impl AgentClient {
 							action,
 							AgentActionDto::AddProject { .. }
 								| AgentActionDto::CreateAssistant { .. }
+								| AgentActionDto::NewAssistantChat { .. }
 						) || &work_id == agent_action_work_id(&action) =>
 							AgentCommandResponse::Accepted { work_id },
 						(CommandOutcome::Rejected, None, None, Some(error))
@@ -4322,7 +4322,8 @@ fn agent_action_work_id(action: &AgentActionDto) -> &EntityId {
 		| AgentActionDto::DeleteNativeThread { thread_id }
 		| AgentActionDto::RegisterNativeThread { thread_id, .. }
 		| AgentActionDto::SetThreadPinned { thread_id, .. } => thread_id,
-		AgentActionDto::NewConversation { work_id, .. }
+		AgentActionDto::NewAssistantChat { work_id }
+		| AgentActionDto::NewConversation { work_id, .. }
 		| AgentActionDto::RestoreChatFolder { work_id, .. }
 		| AgentActionDto::CloseSideChat { work_id, .. }
 		| AgentActionDto::DiscardEmptyWork { work_id } => work_id,
@@ -4367,8 +4368,7 @@ fn agent_action_work_id(action: &AgentActionDto) -> &EntityId {
 		| AgentActionDto::RespondWithRequestedDecision { work_id, .. }
 		| AgentActionDto::AutomationResult { work_id, .. }
 		| AgentActionDto::Steer { work_id, .. }
-		| AgentActionDto::AnswerQuestion { work_id, .. }
-		| AgentActionDto::SkipQuestion { work_id, .. }
+		| AgentActionDto::AnswerQuestions { work_id, .. }
 		| AgentActionDto::ContinueMisalignment { work_id, .. }
 		| AgentActionDto::ApproveGuardianDenial { work_id, .. }
 		| AgentActionDto::RestoreArchivedThread { work_id, .. }
@@ -7324,6 +7324,7 @@ max_entry_bytes = 0
 				);
 
 				let entry = AgentHistoryEntryDto {
+					answers: vec![],
 					native_source: None,
 					turn_id: None,
 					weather: Vec::new(),

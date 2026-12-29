@@ -100,6 +100,7 @@ mod tests {
 		};
 		let items = [
 			AgentTimelineContent::Item {
+				answers: vec![],
 				turn_id: "turn".into(),
 				item_id: "native".into(),
 				kind: "commandExecution".into(),

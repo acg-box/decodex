@@ -311,16 +311,16 @@ impl SqliteStore {
 		self.run(move |c| {
 			let tx = c.transaction().map_err(error::sqlite_error)?;
 			// Avoid the full Work query on an unrelated chat turn.
-			let (assistant, assigned): (bool, bool) = tx
+			let assigned: bool = tx
 				.query_row(
-					"SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1 AND assistant=1),
-					 EXISTS(SELECT 1 FROM works WHERE owner_agent_id=?1 AND state IN('open','blocked'))
+					"SELECT EXISTS(SELECT 1 FROM works WHERE owner_agent_id=?1 AND state IN('open','blocked'))
 					 OR EXISTS(SELECT 1 FROM collaboration_requests
 					  WHERE recipient_agent_id=?1 AND state IN('pending','accepted'))",
 					[&agent],
-					|r| Ok((r.get(0)?, r.get(1)?)),
+					|r| r.get(0),
 				)
 				.map_err(error::sqlite_error)?;
+			let assistant = crate::assistant::identity(&tx, &agent)?.is_some();
 			if !assigned {
 				return Ok(assistant.then(|| overview::headers(Default::default())));
 			}
@@ -353,7 +353,9 @@ impl SqliteStore {
 	pub async fn persistent_agents(&self) -> Result<Vec<(String, String)>, StoreError> {
 		self.run(|c| {
 			c.prepare(
-				"SELECT a.id,w.title FROM agents a JOIN agent_work_items w ON w.id=a.id ORDER BY a.id",
+				"SELECT a.id,w.title FROM agents a JOIN agent_work_items w ON w.id=a.id
+				WHERE NOT EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.source_event_id=json_array('assistant_chat',a.id)
+				AND e.event_kind='assistant_internal_chat' AND e.disposition='resolved') ORDER BY a.id",
 			)
 			.map_err(crate::error::sqlite_error)?
 			.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))

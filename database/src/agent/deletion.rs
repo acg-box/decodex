@@ -266,8 +266,13 @@ fn purge_owner(
 	// identity, but never its deleted conversation text or source label.
 	let referenced_events = tx.prepare("SELECT id,created_at_micros FROM agent_inbox_events WHERE work_item_id=?1 AND (EXISTS(SELECT 1 FROM collaboration_instructions WHERE event_id=agent_inbox_events.id) OR EXISTS(SELECT 1 FROM agent_delegations WHERE instruction_event_id=agent_inbox_events.id) OR EXISTS(SELECT 1 FROM agent_prompt_inputs WHERE edit_receipt_id=agent_inbox_events.id) OR EXISTS(SELECT 1 FROM agent_prompt_input_chunks WHERE edit_receipt_id=agent_inbox_events.id) OR EXISTS(SELECT 1 FROM agent_capacity_retries WHERE event_id=agent_inbox_events.id))").map_err(error::sqlite_error)?.query_map([owner],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?))).map_err(error::sqlite_error)?.collect::<Result<Vec<_>,_>>().map_err(error::sqlite_error)?;
 
-	tx.execute("DELETE FROM agent_inbox_events WHERE work_item_id=?1", [owner])
-		.map_err(error::sqlite_error)?;
+	tx.execute(
+		"DELETE FROM agent_inbox_events WHERE work_item_id=?1 AND NOT (?2 AND event_kind IN (
+		'assistant_internal_team','assistant_internal_speed_policy','assistant_internal_manual_speed',
+		'assistant_internal_export_boundary','assistant_internal_memory_health'))",
+		rusqlite::params![owner, assistant],
+	)
+	.map_err(error::sqlite_error)?;
 
 	for (id, created) in referenced_events {
 		tx.execute("INSERT INTO agent_inbox_events(id,source_event_id,work_item_id,event_kind,payload,created_at_micros,disposition,disposition_note,disposed_at_micros) VALUES(?1,'deleted-event:'||?1,?2,'deleted_record','{}',?3,'resolved','Conversation deleted.',max(?3,?4))",rusqlite::params![id,owner,created,now]).map_err(error::sqlite_error)?;

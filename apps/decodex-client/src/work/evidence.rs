@@ -1317,6 +1317,7 @@ mod tests {
 	fn an_automatic_preview_requires_exact_complete_message_text() {
 		let request = item_request("venue", "t", "a", "m").unwrap();
 		let item = |turn: &str, id: &str, kind: &str, truncated| AgentTimelineContent::Item {
+			answers: vec![],
 			turn_id: turn.into(),
 			item_id: id.into(),
 			kind: kind.into(),

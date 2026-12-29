@@ -5077,7 +5077,21 @@ fn render_agent_history(
 			rendered_messages.extend(completed_message_ids);
 		}
 
-		entries.push(agent_history_entry(&event, &value, kind, text));
+		let mut entry = agent_history_entry(&event, &value, kind, text);
+		if kind == "user"
+			&& !shortened
+			&& let Some(raw) = value["text"].as_str()
+		{
+			let pairs = decodex_protocol::agent_answer_pairs(raw, &entry.text);
+			if !pairs.is_empty()
+				&& let Ok(bytes) = serde_json::to_vec(&pairs)
+				&& bytes.len() + 16 <= remaining
+			{
+				remaining -= bytes.len() + 16;
+				entry.answers = pairs;
+			}
+		}
+		entries.push(entry);
 
 		if remaining == 0 {
 			has_more = true;
@@ -5198,6 +5212,7 @@ fn agent_history_entry(
 	text: String,
 ) -> decodex_protocol::AgentHistoryEntryDto {
 	decodex_protocol::AgentHistoryEntryDto {
+		answers: Vec::new(),
 		native_source: partial_history_source(event, value),
 		turn_id: value
 			.pointer("/threadReadback/turnId")
