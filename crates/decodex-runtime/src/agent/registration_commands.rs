@@ -22,7 +22,10 @@ impl AgentCoordinator {
 
 		self.store.apply_agent_thread_command(agent.id.clone(), turn, command_id, command).await?;
 
-		Ok(serde_json::json!({"recorded":true}))
+		Ok(serde_json::json!({
+			"recorded":true,
+			"receipt":"The instruction was queued. Check agent_list_work and the receiving conversation for progress before reporting a result or sending another instruction."
+		}))
 	}
 }
 
@@ -155,7 +158,13 @@ mod tests {
 			coordinator.work_tool(&agent, "work_manage", &message).await.unwrap();
 		}
 
+		let pending = &coordinator.list_work(&agent).await.unwrap()["managedConversations"][0];
+		assert_eq!(pending["inputQueued"], true);
+		assert_eq!(pending["requestPending"], false);
+		assert!(!pending.to_string().contains("Check the failing test."));
 		deliver_work_instruction(&mut coordinator).await;
+		let delivered = &coordinator.list_work(&agent).await.unwrap()["managedConversations"][0];
+		assert_eq!(delivered["inputQueued"], false);
 
 		for (actor, work, revision) in
 			[("actor", "other", "r1"), ("actor", "fix", "r2"), ("other", "fix", "r1")]

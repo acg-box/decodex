@@ -469,12 +469,23 @@ pub(crate) fn chooser(placeholder: &'static str, close: impl Fn() + 'static) -> 
 			crate::overlay::choice_class()
 		))
 		.render_item(|item: &CommandEntry| {
-			view()
+			let content = view()
 				.h_full()
 				.min_w(px(0.))
 				.justify_center()
 				.child(label(item.label.to_string(), ink()))
-				.when_some(item.keywords.first(), |v, detail| v.child(caption(detail.to_string())))
+				.when_some(item.keywords.first(), |v, detail| v.child(caption(detail.to_string())));
+			if item.checked {
+				view()
+					.flex_row()
+					.h_full()
+					.items_center()
+					.gap(px(8.))
+					.child(content.flex_1())
+					.child(label("✓", settings::accent()))
+			} else {
+				content
+			}
 		})
 		.empty(view().p(px(12.)).child(label("No matches.", muted())))
 		.on_cancel(close)

@@ -16,10 +16,13 @@ pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDt
 	let declined = item["status"] == "declined";
 	let sign_in = kind == "mcpToolCall" && completed && authentication_required(item);
 	let action = if declined || sign_in { None } else { public_action(item, kind) };
+	let status = activity_status(item, kind, completed, declined);
 	let label = match kind {
 		"commandExecution" if declined => "Command declined".into(),
 		"commandExecution" => command_label(action.as_ref(), completed),
 		"mcpToolCall" if sign_in => "Sign-in required".into(),
+		"mcpToolCall" if item["server"] == "decodex" && item["tool"] == "agent_read_work" =>
+			chat_history_label(item, status),
 		"mcpToolCall"
 			if item["server"] == "decodex"
 				&& item["tool"] == "work_manage"
@@ -101,7 +104,6 @@ pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDt
 			.map_or_else(String::new, |changes| format!("{} files", changes.len())),
 		_ => String::new(),
 	};
-	let status = activity_status(item, kind, completed, declined);
 	let timestamp =
 		|key: &str| params[key].as_u64().or_else(|| item[key].as_u64()).filter(|&ms| ms > 0);
 	let start = timestamp("startedAtMs");
@@ -132,6 +134,28 @@ pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDt
 			.then(|| decodex_core::activity_elapsed_ms(kind, status, reported, start, end))
 			.flatten(),
 	})
+}
+
+fn chat_history_label(item: &Value, status: &str) -> String {
+	let args = &item["arguments"];
+	if status == "completed"
+		&& let Some(title) = item["result"]["_meta"]["decodex/referenceTitle"].as_str()
+	{
+		return format!("Read {}", decodex_database::bounded_conversation_title(title));
+	}
+	let (running, done) = if args["recent"] == true {
+		("Listing recent chats", "Listed recent chats")
+	} else if args.get("searchTerm").is_some() {
+		("Searching chat history", "Searched chat history")
+	} else {
+		("Reading chat history", "Read chat history")
+	};
+	match status {
+		"running" => running,
+		"completed" => done,
+		_ => "Chat history",
+	}
+	.into()
 }
 
 fn activity_status(item: &Value, kind: &str, completed: bool, declined: bool) -> &'static str {
@@ -306,7 +330,26 @@ fn activity_label(
 			Some(AgentActivityAction::FindInPage) => "Finding text on page",
 			_ => "Searching the web",
 		},
-		"collabAgentToolCall" => "Coordinating agents",
+		"collabAgentToolCall" => {
+			let (running, done) = match item["tool"].as_str().unwrap_or_default() {
+				"spawnAgent" => ("Starting an agent", "Started an agent"),
+				"wait" => ("Waiting for agents", "Waited for agents"),
+				"sendMessage" | "sendInput" => ("Messaging an agent", "Sent a message to an agent"),
+				"followupTask" => ("Assigning a follow-up", "Assigned a follow-up"),
+				"listAgents" => ("Checking agents", "Checked agents"),
+				"interruptAgent" => ("Interrupting an agent", "Interrupted an agent"),
+				"resumeAgent" => ("Resuming an agent", "Resumed an agent"),
+				"closeAgent" => ("Closing an agent", "Closed an agent"),
+				_ => return Some("Coordinating agents"),
+			};
+			match item["status"].as_str() {
+				Some("completed") if completed => done,
+				Some("interrupted") => "Agent coordination interrupted",
+				Some("failed") => "Agent coordination failed",
+				_ if !completed => running,
+				_ => "Agent coordination",
+			}
+		},
 		"subAgentActivity" => match action? {
 			AgentActivityAction::SubagentStarted => "Subagent started",
 			AgentActivityAction::SubagentInteracted => "Message sent to subagent",
@@ -334,6 +377,80 @@ fn activity_label(
 mod tests {
 	use crate::agent::{activity, timeline};
 	use decodex_protocol::{AgentActivityAction, AgentActivityDto, AgentTimelineContent};
+
+	#[test]
+	fn coordination_describes_native_actions_without_claiming_delivery_after_a_wait() {
+		for (tool, status, expected) in [
+			("wait", "inProgress", "Waiting for agents"),
+			("wait", "completed", "Waited for agents"),
+			("sendMessage", "failed", "Agent coordination failed"),
+			("spawnAgent", "interrupted", "Agent coordination interrupted"),
+			("followupTask", "completed", "Assigned a follow-up"),
+			("newTool", "completed", "Coordinating agents"),
+		] {
+			let item = serde_json::json!({"type":"collabAgentToolCall","id":"call","tool":tool,"status":status,"prompt":"private"});
+			let row = serde_json::json!({"turnId":"turn","item":item});
+			let event = activity::project(&row, status != "inProgress").unwrap();
+			assert_eq!(event.label, expected);
+			assert!(!serde_json::to_string(&event).unwrap().contains("private"));
+		}
+	}
+
+	#[test]
+	fn a_delivered_title_identifies_the_read_without_copying_output_or_ids() {
+		let receipt = crate::agent::managed_tools::tool_success(
+			"agent_read_work",
+			serde_json::json!({"referenceTitle":"Pier guide","threadId":"private","turns":["private"]}),
+		);
+		assert!(!serde_json::to_string(&receipt.content).unwrap().contains("Pier guide"));
+		let row = serde_json::json!({"turnId":"turn","item":{"id":"call","type":"mcpToolCall",
+			"status":"completed","server":"decodex","tool":"agent_read_work","result":receipt}});
+		let event = activity::project(&row, true).unwrap();
+		assert_eq!(event.label, "Read Pier guide");
+		assert!(!serde_json::to_string(&event).unwrap().contains("private"));
+		let AgentTimelineContent::Item { activity: Some(saved), .. } =
+			timeline::ordinary(&row).unwrap()
+		else {
+			panic!("history")
+		};
+		assert_eq!(event, saved);
+	}
+
+	#[test]
+	fn chat_history_labels_keep_private_arguments_out_of_live_and_saved_activity() {
+		for (arguments, running, done) in [
+			(
+				serde_json::json!({"id":"private-work","threadId":"private-thread","cursor":"private-page"}),
+				"Reading chat history",
+				"Read chat history",
+			),
+			(
+				serde_json::json!({"searchTerm":"private-query","id":"private-work","threadId":"private-thread"}),
+				"Searching chat history",
+				"Searched chat history",
+			),
+			(
+				serde_json::json!({"recent":true,"cursor":"private-page"}),
+				"Listing recent chats",
+				"Listed recent chats",
+			),
+		] {
+			for (status, expected) in
+				[("inProgress", running), ("completed", done), ("failed", "Chat history")]
+			{
+				let row = serde_json::json!({"turnId":"turn","item":{"type":"mcpToolCall","id":"call","server":"decodex","tool":"agent_read_work","arguments":arguments,"status":status}});
+				let live = activity::project(&row, status != "inProgress").unwrap();
+				let AgentTimelineContent::Item { activity: Some(saved), .. } =
+					timeline::ordinary(&row).unwrap()
+				else {
+					panic!("missing chat history activity")
+				};
+				assert_eq!(saved, live);
+				assert_eq!(live.label, expected);
+				assert!(!serde_json::to_string(&live).unwrap().contains("private"));
+			}
+		}
+	}
 
 	#[test]
 	fn command_titles_only_expose_selected_public_facts() {

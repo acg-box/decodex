@@ -5,11 +5,12 @@ use super::{
 	SqliteStore, Value, WorkPortfolio, WorkResult, commit, directory, fs, stage_input, text,
 	unavailable, validate_leaf,
 };
-use crate::agent::{self, AgentWorkItem};
+use crate::agent::{self, AgentWorkItem, managed_tools::DraftReply};
 use decodex_core::{
 	PermissionMode, ProcessGenerationState,
 	work::{CollaborationState, WorkState},
 };
+use futures_util::FutureExt as _;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
@@ -30,6 +31,33 @@ pub(crate) struct Drafts(HashMap<String, Active>);
 struct Active {
 	draft: Draft,
 	reply: oneshot::Sender<Value>,
+	completion: DraftReply,
+}
+
+impl AgentCoordinator {
+	// Only the calling turn can rejoin a writer. Older or foreign calls
+	// must use the usual scoped Work evidence, never a live receipt.
+	pub(crate) fn pending_drafts(
+		&self,
+		actor: &AgentWorkItem,
+		work: &str,
+	) -> Vec<(&str, DraftReply)> {
+		let mut pending = self
+			.drafts
+			.0
+			.values()
+			.filter(|active| {
+				let d = &active.draft;
+				d.actor == actor.id
+					&& d.work == work
+					&& actor.codex_thread_id.as_ref() == Some(&d.caller)
+					&& actor.active_turn_id.as_ref() == Some(&d.caller_turn)
+			})
+			.map(|active| (active.draft.spec.title.as_str(), active.completion.clone()))
+			.collect::<Vec<_>>();
+		pending.sort_by_key(|(name, _)| *name);
+		pending
+	}
 }
 
 #[derive(Deserialize)]
@@ -440,7 +468,7 @@ impl AgentCoordinator {
 		&mut self,
 		actor: &AgentWorkItem,
 		args: &Value,
-	) -> Result<Vec<oneshot::Receiver<Value>>> {
+	) -> Result<Vec<DraftReply>> {
 		let generation = self.native_generation().ok_or_else(reject)?.as_str().to_owned();
 		let process = self
 			.store
@@ -457,7 +485,7 @@ impl AgentCoordinator {
 		args: &Value,
 		generation: String,
 		account: String,
-	) -> Result<Vec<oneshot::Receiver<Value>>> {
+	) -> Result<Vec<DraftReply>> {
 		let request = Request::parse(args)?;
 		let caller = actor.codex_thread_id.as_deref().ok_or_else(reject)?;
 		let caller_turn = actor.active_turn_id.as_deref().ok_or_else(reject)?;
@@ -480,7 +508,8 @@ impl AgentCoordinator {
 		for (index, spec) in request.drafts.iter().enumerate() {
 			let branch = format!("b{}", digest(&json!([actor.id, request.work_id, key, index])));
 			let (reply, rx) = oneshot::channel();
-			replies.push(rx);
+			let completion = rx.shared();
+			replies.push(completion.clone());
 			if files.receipts(&request.work_id).join(format!("{branch}.json")).exists() {
 				let existing = files.draft(&request.work_id, &branch)?;
 				if existing.request != fingerprint
@@ -533,7 +562,7 @@ impl AgentCoordinator {
 				continue;
 			}
 			let thread = draft.thread.clone().ok_or_else(paused)?;
-			self.drafts.0.insert(thread, Active { draft, reply });
+			self.drafts.0.insert(thread, Active { draft, reply, completion });
 		}
 		Ok(replies)
 	}

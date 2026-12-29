@@ -11,7 +11,9 @@ use crate::{SqliteStore, StoreError, error};
 // Never follow the target to a replacement conversation.
 const DELIVERED: &str = r#"
     SELECT w.id AS work,
-           json_extract(CASE WHEN r.type='object' THEN r.value ELSE '{}' END, '$.threadId') AS thread
+           json_extract(CASE WHEN r.type='object' THEN r.value ELSE '{}' END, '$.threadId') AS thread,
+           json_extract(CASE WHEN r.type='object' THEN r.value ELSE '{}' END, '$.title') AS reference_title,
+           e.id AS event_id
     FROM agent_inbox_events e, json_each(
         CASE WHEN json_valid(e.payload) THEN e.payload ELSE '{}' END, '$.options.taskReferences'
     ) r
@@ -29,6 +31,8 @@ pub struct AgentHistoryBinding {
 	assigned: bool,
 	/// Only the owner can enumerate earlier thread revisions of this work.
 	pub owned: bool,
+	/// Title shown on the last delivered reference to this exact thread.
+	pub reference_title: Option<String>,
 }
 
 impl SqliteStore {
@@ -97,11 +101,13 @@ impl SqliteStore {
 				                   WHERE agent_id=?1 AND conversation_id=?2) AS assigned
 				    FROM agent_work_items WHERE id=?2 AND EXISTS (SELECT 1 FROM agents WHERE id=?1)
 				)
-				SELECT codex_thread_id,owned,assigned FROM binding
+				SELECT codex_thread_id,owned,assigned,reference_title FROM binding
+				LEFT JOIN (SELECT reference_title,event_id FROM ({DELIVERED})
+				           WHERE work=?2 AND thread=?3 ORDER BY event_id DESC LIMIT 1) ON true
 				WHERE ((owned OR assigned) AND codex_thread_id=?3)
 				   OR (owned AND EXISTS (SELECT 1 FROM agent_thread_revisions
 				                         WHERE work_id=?2 AND old_thread_id=?3))
-				   OR EXISTS (SELECT 1 FROM ({DELIVERED}) WHERE work=?2 AND thread=?3)"#
+				   OR event_id IS NOT NULL"#
 			);
 
 			connection
@@ -112,6 +118,9 @@ impl SqliteStore {
 						current_thread: row.get(0)?,
 						owned: row.get(1)?,
 						assigned: row.get(2)?,
+						reference_title: row
+							.get::<_, Option<String>>(3)?
+							.map(|s| crate::bounded_conversation_title(&s)),
 					})
 				})
 				.optional()
@@ -142,7 +151,7 @@ impl SqliteStore {
 				    SELECT w.id,w.codex_thread_id FROM agent_managed_conversations m
 				    JOIN agent_work_items w ON w.id=m.conversation_id WHERE m.agent_id=?1
 				    UNION ALL
-				    {DELIVERED}
+				    SELECT work,thread FROM ({DELIVERED})
 				)
 				SELECT thread,min(work) FROM selected
 				WHERE thread<>'' AND EXISTS (SELECT 1 FROM owned)

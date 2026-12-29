@@ -474,10 +474,10 @@ async fn layerfs_managed_writers_deliver_separate_results() {
 }
 
 fn finish_managed(home: &mut TempDir, store: &decodex_database::SqliteStore) {
-	let root = store.path().parent().unwrap().join("layerfs");
+	let root = store.path().parent().expect("database directory").join("layerfs");
 	let binary =
 		PathBuf::from(env::var_os("DECODEX_TEST_LAYERFS_BINARY").expect("LayerFS CLI path"));
-	assert_eq!(fs::read_dir(root.join("mounts")).unwrap().count(), 0);
+	assert_eq!(fs::read_dir(root.join("mounts")).expect("list remaining mounts").count(), 0);
 	layerfs_fixture::finish(home, &binary, &root);
 }
 
@@ -491,6 +491,13 @@ async fn write_pair(
 		.start_drafts(actor, args, "generation".into(), "fixture".into())
 		.await
 		.expect("launch assigned writers");
+	let work = args["command"]["work_id"].as_str().expect("assigned work");
+	let mut stale = actor.clone();
+	stale.active_turn_id = Some("other-turn".into());
+	assert!(agent.pending_drafts(&stale, work).is_empty());
+	assert!(agent.pending_drafts(actor, "other-work").is_empty());
+	let waiting: Vec<_> = agent.pending_drafts(actor, work).into_iter().map(|(_, rx)| rx).collect();
+	assert_eq!(waiting.len(), start.len());
 	let outcome = time::timeout(Duration::from_secs(35), async {
 		let mut statuses = vec![];
 		for mut reply in start {
@@ -513,6 +520,10 @@ async fn write_pair(
 	})
 	.await
 	.expect("both independent writers should complete");
+	assert!(agent.pending_drafts(actor, work).is_empty());
+	for receipt in waiting {
+		assert!(outcome.contains(&receipt.await.expect("shared writer completion")));
+	}
 	assert!(outcome.iter().all(|row| row["state"] == "ready"), "{outcome:?}");
 	outcome
 }

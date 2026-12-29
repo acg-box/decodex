@@ -19,6 +19,7 @@ enum Operation {
 	WebSearch,
 	FindInPage,
 	Browser,
+	ChatHistory,
 	Mcp,
 	Tool,
 }
@@ -41,6 +42,8 @@ impl Operation {
 			("webSearch", Some(AgentActivityAction::FindInPage)) => (Self::FindInPage, None),
 			("webSearch", _) => (Self::WebSearch, None),
 			("mcpToolCall", Some(AgentActivityAction::Browser)) => (Self::Browser, None),
+			("mcpToolCall", _) if activity.detail == "decodex/agent_read_work" =>
+				(Self::ChatHistory, None),
 			("mcpToolCall", _) => (Self::Mcp, None),
 			_ => (Self::Tool, None),
 		}
@@ -71,6 +74,8 @@ impl Operation {
 			(Self::FindInPage, n) => format!("ran {n} in-page searches"),
 			(Self::Browser, 1) => "made a browser call".into(),
 			(Self::Browser, n) => format!("made {n} browser calls"),
+			// A call can search, list recent chats or read another page of the same chat.
+			(Self::ChatHistory, _) => "checked chat history".into(),
 			(Self::Mcp, 1) => "called an MCP tool".into(),
 			(Self::Mcp, n) => format!("made {n} MCP tool calls"),
 			(Self::Tool, 1) => "called a tool".into(),
@@ -89,8 +94,10 @@ pub(super) fn command_icon(activity: &AgentActivityDto) -> &'static str {
 
 pub(super) fn activity_title(activity: &AgentActivityDto) -> &str {
 	if activity.kind == "mcpToolCall"
-		&& matches!(activity.detail.as_str(), "decodex/work_manage" | "decodex/work_read")
-	{
+		&& matches!(
+			activity.detail.as_str(),
+			"decodex/work_manage" | "decodex/work_read" | "decodex/agent_read_work"
+		) {
 		return &activity.label;
 	}
 	let show_tool = match activity.kind.as_str() {
@@ -210,6 +217,19 @@ mod tests {
 			"Ran 3 commands and made 2 browser calls"
 		);
 		assert_eq!(operation_summary([&other], false), "Called an MCP tool");
+	}
+
+	#[test]
+	fn chat_history_groups_do_not_count_pages_as_chats() {
+		let read = activity("mcpToolCall", "Read chat history", "decodex/agent_read_work");
+		let other = activity("mcpToolCall", "Using tool", "other/agent_read_work");
+		assert_eq!(operation_summary([&read, &read], false), "Checked chat history");
+		assert_eq!(
+			operation_summary([&read, &other], false),
+			"Checked chat history and called an MCP tool"
+		);
+		assert_eq!(activity_title(&read), "Read chat history");
+		assert_eq!(activity_title(&other), "other/agent_read_work");
 	}
 
 	#[test]

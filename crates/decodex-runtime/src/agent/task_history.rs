@@ -4,6 +4,7 @@ mod scoped;
 
 use std::time::Duration;
 
+use ::time::{OffsetDateTime, UtcOffset, format_description::well_known::Rfc3339};
 use reqwest::Url;
 use serde_json::Value;
 use tokio::time;
@@ -27,11 +28,22 @@ const SOURCE_KINDS: &[&str] = &[
 ];
 
 pub(super) fn is_work_search(args: &Value) -> bool {
-	args.get("searchTerm").is_some() && args.get("id").is_none() && args.get("threadId").is_none()
+	args.get("recent").is_some()
+		|| (args.get("searchTerm").is_some()
+			&& args.get("id").is_none()
+			&& args.get("threadId").is_none())
+}
+
+// Resolve the offset at the event, including across daylight saving transitions.
+fn local_time(seconds: i64) -> Option<String> {
+	let time = OffsetDateTime::from_unix_timestamp(seconds).ok()?;
+	let offset = UtcOffset::local_offset_at(time).ok()?;
+
+	time.checked_to_offset(offset)?.format(&Rfc3339).ok()
 }
 
 impl AgentCoordinator {
-	pub(super) async fn read_work_history(
+	pub(crate) async fn read_work_history(
 		&self,
 		agent: &AgentWorkItem,
 		args: &Value,
@@ -100,9 +112,12 @@ impl AgentCoordinator {
 			.iter()
 			.map(|turn| summarize_turn(turn, outputs))
 			.collect();
-		let result = serde_json::json!({"workId":id,"threadId":expected,"turns":turns,
+		let mut result = serde_json::json!({"workId":id,"threadId":expected,"turns":turns,
 			"order":"newest_first","nextCursor":native["nextCursor"],
 			"evidenceOnly":true,"previousThreadIds":previous});
+		if let Some(title) = original.reference_title {
+			result["referenceTitle"] = Value::String(title);
+		}
 
 		if result.to_string().len() > 64 * 1_024 {
 			return Err(AgentError::Invalid(
@@ -137,8 +152,24 @@ impl WorkSearch {
 		self,
 		on_match: impl FnOnce() -> F,
 	) -> Result<Value, AgentError> {
-		let (term, cursor) = search_input(&self.args)?;
-		let term = term.trim();
+		let (term, cursor) = if let Some(recent) = self.args.get("recent") {
+			if recent != true
+				|| self
+					.args
+					.as_object()
+					.expect("recent field")
+					.keys()
+					.any(|key| !matches!(key.as_str(), "recent" | "archived" | "cursor"))
+			{
+				return Err(AgentError::Invalid(
+					"Use recent=true with only an optional archived flag and cursor.".into(),
+				));
+			}
+			(None, search_cursor(&self.args)?)
+		} else {
+			let (term, cursor) = search_input(&self.args)?;
+			(Some(term.trim()), cursor)
+		};
 		let archived = match self.args.get("archived") {
 			None => false,
 			Some(Value::Bool(value)) => *value,
@@ -156,6 +187,8 @@ impl WorkSearch {
 		let page = if let Some(page) = scoped {
 			page
 		} else {
+			// A recent page never falls back to a search outside the requested IDs.
+			let term = term.ok_or_else(|| AgentError::Invalid("Invalid recent cursor".into()))?;
 			// Legacy history cannot use searchOccurrences. The stream can be quiet
 			// during compressed history discovery, including for a valid empty page.
 			let params = serde_json::json!({
@@ -194,16 +227,22 @@ impl WorkSearch {
 
 			if let Some(work) = scope.get(thread).filter(|work| current.get(thread) == Some(*work))
 			{
-				matches
-					.push(serde_json::json!({"workId":work,"threadId":thread,"title":row["title"],
-					"snippet":row["snippet"],"sourceUrl":source_url(thread)}));
+				// Both catalog and search pages have already projected their public fields.
+				let mut entry = row.clone();
+				entry["workId"] = serde_json::json!(work);
+				entry["sourceUrl"] = serde_json::json!(source_url(thread));
+				matches.push(entry);
 			}
 		}
 
-		let result = serde_json::json!({"matches":matches,"nextCursor":page["nextCursor"],"evidenceOnly":true,
-			"scope":"current native connection; owned work and user-selected task references",
+		let mut result = serde_json::json!({"matches":matches,"nextCursor":page["nextCursor"],"evidenceOnly":true,
+			"scope":"Owned work, managed conversations and exact user references on the current native connection.",
 			"pageMayBeEmptyAfterScopeFilter":true});
 
+		if term.is_none() {
+			result["localNow"] =
+				serde_json::json!(local_time(OffsetDateTime::now_utc().unix_timestamp()));
+		}
 		if result.to_string().len() > 64 * 1_024 {
 			return Err(AgentError::Invalid(
 				"work search result exceeds the history budget".into(),
@@ -231,13 +270,15 @@ fn search_input(args: &Value) -> Result<(&str, Option<&str>), AgentError> {
 		.as_str()
 		.filter(|s| !s.trim().is_empty() && s.len() <= 512)
 		.ok_or_else(|| AgentError::Invalid("searchTerm must contain 1 to 512 bytes".into()))?;
-	let cursor = match args.get("cursor") {
-		None | Some(Value::Null) => None,
-		Some(Value::String(s)) if !s.is_empty() && s.len() <= 4_096 => Some(s.as_str()),
-		_ => return Err(AgentError::Invalid("invalid search cursor".into())),
-	};
+	Ok((query, search_cursor(args)?))
+}
 
-	Ok((query, cursor))
+fn search_cursor(args: &Value) -> Result<Option<&str>, AgentError> {
+	match args.get("cursor") {
+		None | Some(Value::Null) => Ok(None),
+		Some(Value::String(s)) if !s.is_empty() && s.len() <= 4_096 => Ok(Some(s.as_str())),
+		_ => Err(AgentError::Invalid("invalid search cursor".into())),
+	}
 }
 
 fn source_url(thread: &str) -> String {
@@ -250,12 +291,29 @@ fn source_url(thread: &str) -> String {
 
 fn summarize_turn(turn: &Value, outputs: bool) -> Value {
 	let items = turn["items"].as_array().expect("native page validates items");
-	let start = items.len().saturating_sub(20);
-	let summarized: Vec<_> =
-		items[start..].iter().map(|item| summarize_item(item, outputs)).collect();
+	// Keep the request and the latest correction even after a long run of tools.
+	// Reserve a slot only for input that would have fallen outside the tail.
+	let user_input = |item: &Value| item["type"] == "userMessage";
+	let mut start = items.len().saturating_sub(20);
+	let mut summarized = Vec::with_capacity(items.len().min(20));
+	if let Some(first) = items[..start].iter().position(user_input) {
+		summarized.push(summarize_item(&items[first], outputs));
+		start += 1;
+		if let Some(last) = items.iter().rposition(user_input)
+			&& last > first
+			&& last < start
+		{
+			summarized.push(summarize_item(&items[last], outputs));
+			start += 1;
+		}
+	}
+	summarized.extend(items[start..].iter().map(|item| summarize_item(item, outputs)));
 
 	serde_json::json!({"id":turn["id"],"status":turn["status"],"items":summarized,
-		"omittedEarlierItems":start,"startedAt":turn["startedAt"],"completedAt":turn["completedAt"]})
+		"omittedEarlierItems":items.len()-summarized.len(),
+		"startedAt":turn["startedAt"],"completedAt":turn["completedAt"],
+		"localStart":turn["startedAt"].as_i64().and_then(local_time),
+		"localEnd":turn["completedAt"].as_i64().and_then(local_time)})
 }
 
 fn summarize_item(item: &Value, outputs: bool) -> Value {
@@ -431,6 +489,26 @@ mod tests {
 			assert_eq!(result["items"][1]["summary"][0], "Reviewing sources");
 			assert_eq!(result["items"][2]["text"], "Public reply");
 		}
+	}
+
+	#[test]
+	fn a_long_turn_keeps_the_request_correction_and_result_within_the_same_limit() {
+		let mut items = vec![serde_json::json!({"type":"commandExecution"}); 30];
+		items[0] = serde_json::json!({"type":"userMessage","content":[{"text":"Write the exhibit labels."}]});
+		items[10] = serde_json::json!({"type":"userMessage","content":[{"text":"Use meters for this exhibit."}]});
+		items[29] =
+			serde_json::json!({"type":"agentMessage","text":"The whale is 12 meters long."});
+		let result = task_history::summarize_turn(
+			&serde_json::json!({"items":items,"startedAt":1700000000}),
+			false,
+		);
+		assert_eq!(result["items"].as_array().unwrap().len(), 20);
+		assert_eq!(result["omittedEarlierItems"], 10);
+		assert_eq!(result["items"][0]["content"], items[0]["content"]);
+		assert_eq!(result["items"][1]["content"], items[10]["content"]);
+		assert_eq!(result["items"][19]["text"], items[29]["text"]);
+		assert!(result["localStart"].is_string());
+		assert!(result["localEnd"].is_null());
 	}
 
 	#[test]
