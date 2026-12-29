@@ -610,6 +610,18 @@ impl AgentHost {
 		if !include_archived {
 			// Track roots before archive filtering can promote their children.
 			*snapshot.unread_threads = client.observe_unread_threads(snapshot.read_state_threads());
+			// The native first line can identify an otherwise untitled root even when
+			// automatic naming is unavailable. Never replace a saved or project name.
+			for item in &snapshot.work_items {
+				if item.parent_goal_id.is_none()
+					&& (item.title == "New Agent" || snapshot.assistant.is_conversation(&item.id))
+					&& let Some(id) = &item.codex_thread_id
+					&& !snapshot.conversation_titles.contains_key(id)
+					&& let Some(title) = client.observed_directory_title(id)
+				{
+					snapshot.conversation_titles.insert(id.clone(), title);
+				}
+			}
 		}
 
 		crate::agent_visibility::ArchiveVisibility::refresh(

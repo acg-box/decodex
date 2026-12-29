@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T18:44:37.965Z
+    at: 2026-12-29T09:43:50.421Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -199,7 +199,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-generated: { by: "codex", at: "2026-12-28T18:44:37.965Z" }
+generated: { by: "codex", at: "2026-12-29T09:43:50.421Z" }
 ---
 
 # Desktop workspace and native glass
@@ -208,13 +208,13 @@ The macOS client uses the Rust NSH API and its AppKit backend. One application o
 
 ## Information hierarchy
 
-Start a request in a chat or in **Assistant**. New chat, Search and commands, Assistant and Automations stay above the scrolling directory. Pinned, Projects and Chats share that directory. Codex conversations and Archived stay below it. A single conversation shows its title. Side chats add tabs when you open them.
+Open [Assistant](../decisions/assistant-lifecycle.md#start-with-the-assistant-and-continue-in-place) for personal requests. **Automations** remains available below it. Select **Search** above the Assistant to open **Search and commands**. The compact rail shows its magnifying glass. The compose icon for **New chat** stays in the title bar. Pinned, Projects and Chats share the scrolling directory. Keep the Assistant in its own row, including when its underlying conversation has a title or a pin. Codex conversations and Archived stay below it. A single conversation shows its title. Side chats add tabs when you open them.
 
 Two chats can have the same title. To help you select the correct one, the sidebar, search results, single chat header and reference picker show the existing Dock number before each matching title. For example, you can select **A2 Museum visit**. The number is a display aid. It does not change the native title or the reference. The number disappears when the title is unique again.
 
 To give the current agent responsibility for an existing Codex chat, select **Conversation settings → Assign a Codex chat to this agent…**. The action appears only for eligible agents. For a read-only reference, select **+ → Reference chat…** in the draft.
 
-Use Command-K to search titles and commands. Select **Search chat messages** to look for words in the saved messages of available chats. Typing a query keeps the search local until you select that action. Message search covers available saved conversations in Chats and Projects. Search the archive separately. The client checks up to 24 conversations at a time with at most four native reads in flight. It shows one match per chat. Codex returns matches in time order. The preview and the opening position use the last matching message in the first page. This favors revisions without reading every page of every chat. Search older chats or retry incomplete reads as needed.
+Use Command-K to search titles and commands. Select **Search chat messages** to look for words in the saved messages of available chats. Typing a query keeps the search local until you select that action. Message search includes available personal, independent and project conversations. Find earlier personal conversations by title. The Assistant symbol identifies personal chats in the results. Selecting a result opens that conversation in **Assistant**. Search the archive separately. The client checks up to 24 conversations at a time with at most four native reads in flight. It shows one match per chat. Codex returns matches in time order. The preview and the opening position use the last matching message in the first page. This favors revisions without reading every page of every chat. Search older chats or retry incomplete reads as needed.
 
 Press Command-B to open the right sidebar. In a chat, **Overview** shows work that needs your attention, agent activity, cited files and a **Chat outline** when available. Select a file to inspect its actions. The reader opens the file only when you request it. Select an outline entry to jump to that exchange. The highlighted question determines which reply you can quote or save. The arrows change the outline page without moving the conversation.
 

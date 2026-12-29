@@ -138,7 +138,9 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 					"overview" => crate::workspace::toggle_overview(client),
 					"dock" => crate::workspace::toggle_dock(client),
 					_ =>
-						if let Some(id) = id.strip_prefix("chat:") {
+						if let Some(id) =
+							id.strip_prefix("chat:").or_else(|| id.strip_prefix("assistant:"))
+						{
 							client.open(id.to_owned());
 						} else if let Some(id) = id.strip_prefix("work:") {
 							crate::work::open_work(client, id.to_owned());
@@ -178,6 +180,7 @@ fn results_label(items: &[CommandItem], highlighted: Option<&str>) -> SharedStri
 	};
 	let kind = match item.id.split_once(':').map(|(kind, _)| kind) {
 		Some("chat") => "chat",
+		Some("assistant") => "Assistant chat",
 		Some("message") => "message",
 		Some("archived") => "archived chat",
 		Some("project") => "project",
@@ -231,7 +234,8 @@ fn quick_search(close: impl Fn() + Copy + 'static) -> CommandElement {
 					"activity-search",
 				"assistant" => "navigation-assistant",
 				"reference-chat" => "link",
-				"project-chat" | "new" => "navigation-chats",
+				_ if id.starts_with("assistant:") => "navigation-assistant",
+				"project-chat" | "new" => "new-chat",
 				"add-project" | "projects" => "navigation-folder",
 				"native" | "native-search" => "document",
 				"archive" => "archive",
@@ -297,14 +301,17 @@ fn commands(
 		Chat::sort(&mut rows, false);
 		for chat in rows.into_iter().take(if query.is_empty() { 6 } else { usize::MAX }) {
 			let project = s.projects.iter().find(|p| Some(&p.id) == chat.project.as_ref());
-			let location =
-				project.map_or_else(|| "Chats".into(), |p| format!("Project: {}", p.name));
+			let (kind, location) = if s.assistant.is_conversation(&chat.id) {
+				("assistant", "Assistant".to_owned())
+			} else {
+				("chat", project.map_or_else(|| "Chats".into(), |p| format!("Project: {}", p.name)))
+			};
 			let detail = chat
 				.assignment
 				.map_or_else(|| location.to_string(), |v| format!("{v} ({location})"));
 			let detail = chat_detail(query, &chat.title, detail, chat.status);
 			let heading = if query.is_empty() { "Recent" } else { "Chats" };
-			choices.push(entry(format!("chat:{}", chat.id), chat.title, detail).group(heading));
+			choices.push(entry(format!("{kind}:{}", chat.id), chat.title, detail).group(heading));
 		}
 	}
 	for (id, title, detail) in [
@@ -584,6 +591,12 @@ mod tests {
 		assert_eq!(results_label(&items, Some("work")), "Search results. Work, command (1 of 2)");
 		assert_eq!(results_label(&items, Some("chat:1")), "Search results. Work, chat (2 of 2)");
 		assert_eq!(results_label(&items[..1], Some("chat:1")), "Search results");
+		let items =
+			[entry("assistant:1", "Meeting", "Assistant"), entry("chat:2", "Meeting", "Chats")];
+		assert_eq!(
+			results_label(&items, Some("assistant:1")),
+			"Search results. Meeting, Assistant chat (1 of 2)"
+		);
 		assert_eq!(results_label(&[], None), "Search results");
 	}
 

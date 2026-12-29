@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T07:20:10.920Z
+    at: 2026-12-29T09:38:37.680Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -37,10 +37,6 @@ sources:
     resource: repo://apps/decodex-client/src/sidebar.rs
   - id: openwiki-source-8e23de0b196b0ddabd529832
     resource: repo://apps/decodex-client/src/sidebar/catalog.rs
-  - id: openwiki-source-05eb595a839994bf42b19d37
-    resource: repo://apps/decodex-client/src/sidebar/model.rs
-  - id: openwiki-source-388832889562de53e30a3c5e
-    resource: repo://apps/decodex-client/src/sidebar/search.rs
   - id: openwiki-source-adbdf2b821428f511bc84beb
     resource: repo://apps/decodex-client/src/timeline/pages.rs
   - id: openwiki-source-6cff318b5b56d90e89d4c014
@@ -73,8 +69,6 @@ sources:
     resource: repo://crates/decodex-core/src/work.rs
   - id: openwiki-source-8b27f0ff96b57583d8d59731
     resource: repo://crates/decodex-protocol/src/agent_timeline.rs
-  - id: openwiki-source-eccf08613126ff810078b520
-    resource: repo://crates/decodex-protocol/src/agent.rs
   - id: openwiki-source-cc0439b23243c3697ba49199
     resource: repo://crates/decodex-protocol/src/lib.rs
   - id: openwiki-source-eac747e105c1c8d9e7e3c811
@@ -171,7 +165,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-29T07:20:10.920Z" }
+generated: { by: "codex", at: "2026-12-29T09:18:17.171Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -198,9 +192,11 @@ flowchart LR
 
 ## Start with the Assistant and continue in place
 
-At startup, use the first connected snapshot. Preserve explicit navigation, a restored draft and input in progress. Opening the window can initialize an idle identity without starting a model turn. Select **Assistant** to return to the most recently used active personal conversation. If all personal conversations are archived, prepare an empty draft. Never restore history or send a message on startup.
+Keep one **Assistant** destination. A personal conversation can continue for as many turns as necessary. Its title, new replies and context renewal must not add a row to **Chats** or **Pinned**. This gives the user one predictable place to return to. Use native Codex resume and compaction. Keep the existing renewal boundary when the mandate or Memory configuration must change.
 
-In a personal conversation, **New chat** starts a separate conversation with the same Assistant. The first message starts a native Codex thread. The thread appears under **Chats** with its own title, pin and archive actions. This keeps the Assistant available when a user archives the current chat. Repeated requests can reuse an idle empty draft without spending tokens.
+When the user visits a project or **Automations**, preserve the personal conversation, its draft and reading position. On return, prefer the personal conversation the user last viewed in this window. A background reply must not change that choice. Use **Search and commands** to find other retained personal conversations. Opening one changes the personal conversation in view. Keep its transcript and draft separate.
+
+At startup, use the first connected snapshot. Preserve explicit navigation, a restored draft and input in progress. Otherwise use the most recently used active personal conversation. If none remains, prepare an empty draft. Do not unarchive a conversation or send a message. Archiving the current personal conversation leaves the Assistant available.
 
 The identity owns the mandate, teams, speed grant and optional Memory configuration. Each chat owns its transcript, draft, approvals and native context history. Check the delivered user decision in the requesting chat before changing an ongoing instruction. An earlier answer cannot authorize another operation.
 
@@ -257,7 +253,7 @@ Under **Settings > Agents > Assistant**, **Undo speed change** restores the prec
 
 ## Independent chats and projects
 
-**New chat** preserves the current scope. In a project conversation, the sidebar action, File menu, keyboard shortcut and command palette keep the current project. Both use the same submission and Work lifecycle, including voice. The draft retains its own text and directory selection.
+**New chat** starts an independent draft when you are in Assistant or outside a project. It does not create a second personal conversation or transfer personal permissions. In a project conversation, the title bar action, File menu, keyboard shortcut and command palette keep the current project. All entry points use the same submission and Work lifecycle, including voice. The draft retains its own text and directory selection.
 
 An explicit working folder wins at creation. A project draft otherwise starts in its project directory. For an unscoped draft, Decodex reads the native Codex configuration when it allocates the chat directory. It creates a distinct folder for the chat under the configured root. Changing the default affects future allocations. Existing and adopted conversations retain their native working directory.
 
@@ -379,7 +375,7 @@ Deleting a conversation keeps the Assistant identity, configuration, teams, spee
 
 The next user input can start a fresh context. Conversation deletion neither clears Memory nor reimports the deleted conversation. Use the separate scoped Memory controls to remove learned content.
 
-To verify, save an ongoing exhibition title preference. Correct the meeting point in one invitation. Use **New chat** and ask for the current invitation without attaching a reference. Check the title, corrected location and source. Archive the reply and follow the source link from the preview. Restart with all chats archived. Check for an empty Assistant draft and the saved preference. No chat should be restored.
+To verify, save an ongoing exhibition title preference. Correct the meeting point in an independent invitation chat. Leave a draft in **Assistant**. Use **New chat**, visit a project and open **Automations**. Return to **Assistant** after a background reply. Check the draft and ask for the invitation without attaching a reference. Check the title, corrected location and source. Archive the conversation and follow the source link from the preview. Restart with all chats archived. Check for an empty Assistant draft and the saved preference. No chat should be restored.
 
 ## Optional RAGFlow knowledge and Memory
 
