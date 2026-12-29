@@ -12,8 +12,8 @@ use nsh_core::prelude::{
 };
 
 use super::{
-	Browser, Chat, Group, Origin, RowActions, Sidebar, caption, controls, hover, icon, model,
-	muted, rail, settings, tip,
+	Browser, Chat, Group, LABEL_INSET, Origin, ROW, RowActions, Sidebar, caption, controls, hover,
+	icon, model, muted, rail, settings, tip,
 };
 
 pub(super) fn button(
@@ -258,9 +258,9 @@ impl Sidebar {
 		view()
 			.absolute()
 			.top_0()
-			.right(px(5.))
+			.right(px(LABEL_INSET))
 			.w(|| px(settings::control_size(39.)))
-			.h(|| px(settings::control_size(28.)))
+			.h(|| px(settings::control_size(ROW)))
 			.flex_row()
 			.items_center()
 			.justify_end()
@@ -353,12 +353,12 @@ impl Sidebar {
 		let motion = RowActions::new(self.client.compact);
 		let (count, buttons) = self.chat_actions(&chat);
 		let detail = self.row_detail(&chat, draft, motion);
-		let base = if chat.thread.is_some() { 44. } else { 0. };
+		let base = if chat.thread.is_some() { 39. + LABEL_INSET } else { 0. };
 		let action_space = 4. + 24. * f32::from(count);
 		let line = view()
 			.flex_none()
 			.w_full()
-			.h(|| px(settings::control_size(28.)))
+			.h(|| px(settings::control_size(ROW)))
 			.flex_row()
 			.items_center()
 			.overflow_hidden()
@@ -373,14 +373,15 @@ impl Sidebar {
 			.track(root)
 			.relative()
 			.flex_col()
-			.h(move || px(settings::control_size(28. + extra * reveal.get())))
+			.h(move || px(settings::control_size(ROW + extra * reveal.get())))
 			.child(line)
 			.when_some(chat.assignment, |v, detail| {
 				v.child(
 					caption(detail)
 						.text_size(px(11.))
 						.w_full()
-						.px(px(6.))
+						.pl(px(rail::title_inset(group, false)))
+						.pr(px(LABEL_INSET))
 						.mt(px(-3.))
 						.flex_none()
 						.opacity(move || reveal.get()),
@@ -392,7 +393,7 @@ impl Sidebar {
 					motion
 						.strip(count, buttons)
 						.absolute()
-						.top(|| px((settings::control_size(28.) - 24.) / 2.))
+						.top(|| px((settings::control_size(ROW) - 24.) / 2.))
 						.right(px(1.)),
 				)
 			})

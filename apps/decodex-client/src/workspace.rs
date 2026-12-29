@@ -27,7 +27,7 @@ use crate::{
 // The command field, two section headers and nine complete results.
 pub(crate) const SEARCH_HEIGHT: f32 = 52. + 16. + 2. * 26. + 9. * 36.;
 
-const RAIL: f32 = 40.;
+use sidebar::RAIL;
 
 const MOTION: u64 = 200;
 

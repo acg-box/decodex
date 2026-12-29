@@ -13,7 +13,7 @@ use nsh_core::{
 	},
 };
 
-use super::{Group, Sidebar, label, model, settings};
+use super::{EDGE, Group, LABEL_INSET, ROW, Sidebar, label, model, settings};
 use crate::motion::extent;
 
 const MOTION_MS: f32 = 200.;
@@ -161,14 +161,13 @@ pub(super) fn mark(status: &'static str, reveal: Memo<f32>) -> Option<View> {
 }
 
 impl Sidebar {
-	// The title never reflows during a reveal. Its initial stays centered in the
-	// 28pt rail and only the suffix is clipped at the moving 6pt panel inset.
-	pub(super) fn text_clip(self, centered: f32) -> ClipInset {
+	// Keep the full text layout during reveal. The rail clips only the suffix.
+	pub(super) fn text_clip(self, start: f32) -> ClipInset {
 		let progress = self.reveal.get();
 		if progress >= 1. {
 			return ClipInset::new();
 		}
-		let visible = (self.canvas_width.get() - 40. + centered).max(0.) * progress;
+		let visible = (self.canvas_width.get() - 2. * EDGE - start).max(0.) * progress;
 		let mut clip = ClipInset::new().right(percentage(1.));
 		clip.offsets.right = px(-visible);
 		clip
@@ -208,7 +207,10 @@ impl Sidebar {
 			initial
 		};
 		let reveal = self.reveal;
-		let centered = ((28. - width) / 2.).max(0.);
+		let centered = ((ROW - width) / 2.).max(0.);
+		let inset = title_inset(group, folder);
+		// Move the painted title with the panel, without laying it out on each frame.
+		let offset = move || px((centered - inset) * (1. - reveal.get()));
 		let root = view()
 			.flex_1()
 			.min_w_0()
@@ -220,7 +222,7 @@ impl Sidebar {
 					view()
 						.absolute()
 						.left(px(2.))
-						.top(|| px((settings::control_size(28.) - 24.) / 2.))
+						.top(|| px((settings::control_size(ROW) - 24.) / 2.))
 						.size(px(24.))
 						.rounded(px(5.))
 						.bg(rgb(color))
@@ -233,7 +235,8 @@ impl Sidebar {
 					.w(px(width.max(1.)))
 					.items_center()
 					.justify_center()
-					.ml(px(centered))
+					.ml(px(inset))
+					.translate_x(offset)
 					.child(initial),
 			);
 		if suffix.is_empty() {
@@ -242,8 +245,12 @@ impl Sidebar {
 		let tail = label(suffix, settings::palette().text_body);
 		let scroll =
 			self.preferences.get()[group as usize].auto_scroll && !settings::reduced_motion();
-		let mut clip =
-			view().flex_1().min_w_0().overflow_hidden().clip_path(move || self.text_clip(centered));
+		let mut clip = view()
+			.flex_1()
+			.min_w_0()
+			.overflow_hidden()
+			.translate_x(offset)
+			.clip_path(move || self.text_clip(inset + width));
 		if scroll && let Some(actions) = actions {
 			let width = measure_text(&format!("{face} {size}px {font}"), suffix).0.ceil();
 			clip = scrolling_suffix(clip, tail, width, actions, reveal);
@@ -252,6 +259,10 @@ impl Sidebar {
 		}
 		root.child(clip)
 	}
+}
+
+pub(super) fn title_inset(group: Group, folder: bool) -> f32 {
+	if group == Group::Projects && !folder { ROW } else { LABEL_INSET }
 }
 
 fn scrolling_suffix(

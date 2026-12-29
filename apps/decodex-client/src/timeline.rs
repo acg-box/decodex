@@ -527,6 +527,19 @@ fn message(
 	selected_hit.locate(highlight, body)
 }
 
+fn reply_caption(item: Memo<Rc<Item>>) -> impl IntoElement {
+	// A stopped stream can retain the same item ID. Resolve its label when
+	// the saved fragment arrives, just as we do on a fresh history read.
+	let label = computed(move || {
+		item.with(|i| match (i.kind, i.label.as_str()) {
+			(Kind::Plan, "") => Some("Proposed plan".to_owned()),
+			(_, "") => None,
+			(_, label) => Some(label.to_owned()),
+		})
+	});
+	dynamic(move || label.get().map(caption))
+}
+
 fn message_body(
 	client: Client,
 	item: Memo<Rc<Item>>,
@@ -563,12 +576,8 @@ fn message_body(
 		} else {
 			initial.label.as_str()
 		}));
-	} else if initial.kind == Kind::Plan {
-		body = body.child(caption(if initial.label.is_empty() {
-			"Proposed plan"
-		} else {
-			initial.label.as_str()
-		}));
+	} else if matches!(initial.kind, Kind::Answer | Kind::Plan) {
+		body = body.child(reply_caption(item));
 	} else if !initial.label.is_empty() && initial.kind != Kind::Tool {
 		body = body.child(caption(&initial.label));
 	}

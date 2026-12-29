@@ -240,6 +240,8 @@ impl Row {
 		let compact = previous.is_some_and(|previous| match (&previous.body, &item.key) {
 			(Body::Steps(_), _) => item.kind == Kind::Answer,
 			(Body::Tools { .. }, _) => item.step(),
+			(Body::Message(prior), Key::Outcome(turn)) if item.kind == Kind::Notice =>
+				matches!(&prior.key, Key::Native(previous, _) if previous == turn && matches!(prior.kind, Kind::Answer | Kind::Plan)),
 			(Body::Message(prior), Key::Native(turn, _)) if prior.step() =>
 				matches!(&prior.key, Key::Native(previous, _) if previous == turn),
 			_ => false,
@@ -581,7 +583,7 @@ impl Native {
 				rows.push(Rc::new(Row::message(item, rows.last().map(Rc::as_ref))));
 			}
 			if let Some(notice) = notices.remove(&index) {
-				rows.push(Rc::new(Row::message(notice, None)));
+				rows.push(Rc::new(Row::message(notice, rows.last().map(Rc::as_ref))));
 			}
 		}
 		Saved { rows, closed: self.outcomes.into_keys().collect(), ..Saved::default() }

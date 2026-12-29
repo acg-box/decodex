@@ -813,6 +813,8 @@ fn interrupted_native_turn_keeps_only_its_missing_saved_text_before_the_notice()
 	let saved = Saved::read(&[page], None, None);
 	assert_eq!(saved.rows.len(), 3);
 	assert_eq!(shown(&saved.rows[1]).text, "Draft draft");
+	assert_eq!(shown(&saved.rows[1]).label, "Unfinished response");
+	assert!(saved.rows[2].compact);
 	assert!(shown(&saved.rows[1]).metrics.is_none());
 	assert_eq!(shown(&saved.rows[2]).kind, Kind::Notice);
 
