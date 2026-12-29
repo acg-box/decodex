@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T18:27:45.272Z
+    at: 2026-12-29T09:18:17.171Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -107,7 +107,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-28T18:27:45.272Z" }
+generated: { by: "codex", at: "2026-12-29T09:18:17.171Z" }
 ---
 
 # Interface geometry and motion
@@ -158,7 +158,7 @@ A held first message stays under **New chat (draft)** in its original project or
 
 ## Navigation and attention
 
-Keep **New chat**, **Assistant** and **Automations** above the scrolling directory. Users start tasks in chat. Pinned, Projects and Chats expand independently. Each project can also show its conversations. Section headings must keep their focus and menu targets when new content arrives. Keep pin, archive and deletion actions with their row. A compact rail still needs a usable hit target.
+Keep **Assistant** and **Automations** above the scrolling directory. Give the current conversation one selected row. In the title bar, group **Search and commands** and **New chat** as two icons after the history controls. Use 24-point targets and the configured shortcuts in their hover hints. Keep both actions available when the sidebar folds. This leaves the first sidebar row for the place you return to. Pinned, Projects and Chats expand independently. Each project can also show its conversations. Section headings must keep their focus and menu targets when new content arrives. Keep pin, archive and deletion actions with their row. A compact rail still needs a usable hit target.
 
 Keep the Agents Dock and the right sidebar beside the activity area. Their buttons show the name and shortcut on hover and expose the expanded state to assistive technology. The **Overview** title opens the task list and map. Show **Up next** beside a task record. Keep the animated agents in the Dock when the user opens a task.
 

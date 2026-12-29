@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T07:50:38.468Z
+    at: 2026-12-29T09:18:17.171Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -279,7 +279,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-29T07:50:38.468Z" }
+generated: { by: "codex", at: "2026-12-29T09:18:17.171Z" }
 ---
 
 # Conversation input, history and recovery
@@ -296,7 +296,7 @@ A reply to a running conversation uses the active turn ID reported by Codex. If 
 
 The built-in [Assistant lifecycle](../decisions/assistant-lifecycle.md) keeps a stable identity across fresh native contexts. Assistant is always available from the sidebar; first use initializes an idle independent Agent without sending a message. It supports delegated independent Agents, teams, wakes and optional RAGFlow Memory. Renewal waits for a safe ordinary-input boundary, records exact native creation and activation receipts, then retains the current editor, loaded history and reading state. The saved draft follows only that Assistant's acknowledged context chain and remains editable, including after restart. Submitted commands and history references retain their original identities. The native context chain remains readable with exact thread, turn and item sources. Unknown creation is reconciled without blind replay. Retiring the old context unsubscribes it and does not run Agent archive cleanup.
 
-Keep typing in the same chat to continue with the Assistant. The sidebar uses the accent color for **Assistant** and highlights the current conversation under **Chats** or **Pinned**. The two entries identify who you are talking to and which history you are reading. To see the current keyboard shortcuts, move the pointer over **New chat** or **Search and commands**.
+Keep typing in **Assistant** to continue the same exchange. To work on a separate question, select **New chat** in the title bar. Select **Assistant** to return to your draft. Look for earlier personal conversations in **Search and commands**. See [the navigation rules](../architecture/desktop-workspace.md#information-hierarchy).
 
 Each user-created Agent has one current native conversation. It can own several Works and act as Project Lead without creating a permanent component manager. Direct work with any Agent keeps that conversation's own input and context. Current Work requirements and authorized Materials are read before assignment, recovery and assessment; a compacted summary alone is not the authority. Different Work records do not create independent native directories or sandboxes within that conversation.
 

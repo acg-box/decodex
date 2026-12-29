@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:ea250aa46a7c17c8ec589aa28a8434dd85f71e3410b1552bb116615901c9bc6c",
+  "pageVersion": "sha256:4e3998b7bd131f4e08f216f44059f896c3597b26f78541d609214aaca3e8bdfd",
   "claims": [
     {
       "id": "claim_3881a280a4044cdca9e8599100f0a4f0",
@@ -774,15 +774,11 @@
     },
     {
       "id": "claim_a7fa3218065044a1899738a2326b7d37",
-      "statement": "The sidebar and a new personal chat use the same Assistant identity. Creating a chat sends no message. In a personal chat the Assistant name uses the accent color. Sidebar shortcuts for New chat and Search and commands appear in the hover hints.",
+      "statement": "The sidebar opens the existing Assistant identity. Initializing that identity or an empty personal conversation sends no message.",
       "evidence": [
         {
           "resource": "repo://apps/decodex-client/src/client.rs#L841-L892",
           "version": "repo-lines-v1:sha256:6d0384e0c4ec0cf1a0ec2aa782d731138b50a157745188d52253956047ad4e52:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVjNzg2YmE3Y2E3MTY2N2JkMDQyODk1N2QzY2EwYzc0MDU2MzFlNzQ1N2Y4ZWM2N2UxODU5NmRiYzEzZGNlMDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkxNTJmNDg0MTdlOGI0M2U1NzVjYjY5Y2U2Y2ExYjQxZGViN2M2YWU0MGI2Njc4ODYxZTliNmE0ODcwMWUxNjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMxZDhiMTc5NWZiNTcxYjg5YTc1MGI5ZTEyODMyNDFlZDZkMDZlMTZmMjA3NjJhOWE5NWZmNzQ1YjczNzM0NjQifQ"
-        },
-        {
-          "resource": "repo://apps/decodex-client/src/sidebar.rs#L240-L280",
-          "version": "repo-lines-v1:sha256:c38a366bfc2dbec61f673f278e8d5a82a9e415db4491facbcdda208f5e873d09:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRmM2FjZmQxOWI0MzZkMGQyZWEzMWQ5ODA1MGY0MGZhMmVhYjUxZjMzNjg2MDZkMWQ4MTExMjhmODQ1NjljMTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZiYzFlNzFhZDQ3NWU3OTIyZTAxMzU1NWI3MjlkNDJjNDY5Nzg0MTZmNWYwZmIzNGIxYmFiZTMyMDI2NzU2YzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJhY2I3YWQxMjNiZjIzZmFjNGU0ODkyYmMwNGJkNjExNmI2ZjljYWMzNWRjNjJhMjNmOGYzOTc3Yzg5N2JiYjYifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/sidebar.rs#L511-L545",
@@ -1813,6 +1809,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-29T07:50:38.468Z"
+    "at": "2026-12-29T09:18:17.171Z"
   }
 }
