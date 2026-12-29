@@ -9,11 +9,11 @@
       "completedRunId": "70442ef2-cc59-4211-8c9d-1a910e96324f"
     },
     "/openwiki/architecture/conversation-presentation.md": {
-      "gitHead": "dd9f558a2a12ff60baabc87369625ccc7e4e0c97",
-      "sourceFingerprint": "sha256:7a88bdac871f3dbb7cebfde9f68b59661f8f20c4fc4aba4d422ab1de7c23f78a",
-      "pageVersion": "sha256:90fae9636449b0a894d01c1bff61a84f708c905d8bab546d1a5372721086bf28",
+      "pageVersion": "sha256:dd3bdac3fa4bc9612d5485cdf79ff30ccbc85560be90d0b90d62c221f491e634",
       "completedBy": "codex",
-      "completedRunId": "75d6015d-e272-4a96-afc7-dd035ae4b0ac"
+      "completedRunId": "77792bed-034a-4a45-968a-d02fe6ea2358",
+      "gitHead": "0eaf759bf6a4931f40d520c75aa64c4d4dfd711a",
+      "sourceFingerprint": "sha256:b71b2dc671a69e6cb0dedb195274a6435a93266bf16fefd1b09b146c1e1d1370"
     },
     "/openwiki/architecture/design-language.md": {
       "gitHead": "fea61da76b45519cdae893931fe761413871f5d3",
@@ -37,11 +37,11 @@
       "completedRunId": "4bbcbe05-a7e7-4466-a87e-7d8f770b1102"
     },
     "/openwiki/decisions/assistant-lifecycle.md": {
-      "pageVersion": "sha256:471bf9eb8597e5146f06e018aa776ad079399810e17d9db6303a024a16cd5372",
+      "pageVersion": "sha256:72567c221f23b6dbfb4e3011cebf5a1d806c4e1a56c4f3f85e1996066aa6a4f1",
       "completedBy": "codex",
-      "completedRunId": "31b008e8-4c4a-4a03-b998-55ff71620d98",
-      "gitHead": "e0c716f873cf3b9c0b52d7aaa102c918538d7cb2",
-      "sourceFingerprint": "sha256:441f2f5f02c8a229bec47e6b331163ec7b9cb2a9b2b638ce79997d904d971a3f"
+      "completedRunId": "77792bed-034a-4a45-968a-d02fe6ea2358",
+      "gitHead": "0eaf759bf6a4931f40d520c75aa64c4d4dfd711a",
+      "sourceFingerprint": "sha256:b71b2dc671a69e6cb0dedb195274a6435a93266bf16fefd1b09b146c1e1d1370"
     },
     "/openwiki/decisions/layerfs-workspaces.md": {
       "gitHead": "505d9883aac0914e679423b007a14ce201f8f707",

@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T16:01:56.360Z
+    at: 2026-12-29T11:43:17.720Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -107,6 +107,8 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client.rs
   - id: openwiki-source-ecdf4586908bb6226955607a
     resource: repo://crates/decodex-codex/src/app_server_client/history_item.rs
+  - id: openwiki-source-0a216bf5d987044be8ce171d
+    resource: repo://crates/decodex-codex/src/app_server_client/output_rate.rs
   - id: openwiki-source-05eed4188305f36a07538b31
     resource: repo://crates/decodex-codex/src/app_server_client/provider_recovery.rs
   - id: openwiki-source-787f8ad27b8519fbed2bd039
@@ -151,6 +153,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/timeline/media.rs
   - id: openwiki-source-74145d84eb83d80ec3062595
     resource: repo://crates/decodex-runtime/src/agent/timeline/metrics.rs
+  - id: openwiki-source-4e34ff19d29a629ff2103943
+    resource: repo://crates/decodex-runtime/src/agent/timeline/statistics.rs
   - id: openwiki-source-d579f242643c5637afa274fa
     resource: repo://crates/decodex-runtime/src/agent/work_manage.md
   - id: openwiki-source-b9f76645f95a6118b377881e
@@ -167,7 +171,7 @@ sources:
     resource: repo://database/src/works/chat.rs
   - id: openwiki-source-437220c9467face2bf9227d4
     resource: repo://database/src/works/tests/reply.rs
-generated: { by: "codex", at: "2026-12-28T16:01:56.360Z" }
+generated: { by: "codex", at: "2026-12-29T11:43:17.720Z" }
 ---
 
 # Conversation presentation and motion
@@ -210,7 +214,9 @@ When the answer is ready, the process moves under a step count and a horizontal 
 
 The compact footer puts duration or status first and the completion date or time last. A same-day reply shows the local clock. Earlier replies show the month and day. A reply from another year shows the year and keeps the time in details. Hover or press the footer for the activity, model calls, input, output and spend that were actually recorded. If Codex reports no token count or price, the footer omits that field. The composer omits an unknown conversation cost. A recorded zero still shows **$0.00**. Short operations show milliseconds. Longer operations use seconds, minutes, hours or days. The cost uses cents. A positive price below one cent shows **< $0.01**.
 
-The activity indicator shows the measured output rate during generation. If the rate is unavailable, it shows the number of live chats. Open it to see which chats are active. At rest, a complete empty scope shows **0 tok**. A missing or incomplete total shows **— tok**. The control stays in place so you can inspect the available observations.
+Keep the scope of each output rate fixed. The title bar answers two questions together. How many chats are active? How fast are the observed model streams producing output in total? Count a chat once even when it has several native helpers. Include each distinct generating stream once in the combined rate. A tool wait can keep a chat active without generating tokens. Preserve the count when space is short. Open the indicator to inspect the active streams and cumulative token counts. Do not replace the rate with cumulative usage.
+
+Show the selected conversation's latest measured **tok/s** beside its context and cost in the composer. Keep the last observation readable when generation pauses. Explain the scope on hover. Use Codex output counters and observed generation intervals. Omit a rate if there is no valid observation. Tool waits, whole-turn averages and the text reveal animation cannot supply this value. On a narrow window, reduce the context display to its ring and hide optional details before the controls move.
 
 The [detail panel](design-language.md#hover-content-and-surfaces) groups timing and model calls, token counts, then spend and completion time. Each reported percentage follows its count in parentheses, as in **1,000(80%)**. The pair shares one right edge so the reader can see which count the percentage describes. Click the footer to keep the panel open. Opening a dialog dismisses it so the panel cannot cover a search result.
 
