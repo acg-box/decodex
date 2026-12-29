@@ -634,7 +634,8 @@ pub(crate) fn references(client: Client, dismiss: impl Fn() + Copy + 'static) ->
 	let rows = nsh_core::prelude::untracked(move || candidates(client));
 	let generation = client.composer.imports.generation;
 	let draft = generation.get_untracked();
-	let height = 88. + rows.len().clamp(1, 7) as f32 * 44.;
+	let multiple = rows.len() > 1 && client.composer.references.get_untracked().len() + 1 < LIMIT;
+	let height = 98. + rows.len().clamp(1, 7) as f32 * 44.;
 	let snapshot = client.snapshot.get_untracked();
 	let slots = snapshot.as_deref().map(crate::sidebar::duplicate_slots).unwrap_or_default();
 	let choices: Vec<_> = rows
@@ -662,23 +663,14 @@ pub(crate) fn references(client: Client, dismiss: impl Fn() + Copy + 'static) ->
 	};
 	let list = crate::sidebar::chooser("Search chats to reference", close).items(items).on_select(
 		move |id: &SharedString| {
-			use objc2::MainThreadMarker;
-			use objc2_app_kit::{NSApplication, NSEventModifierFlags};
 			if generation.get_untracked() == draft
 				&& super::can_add_context(client)
 				&& let Some((reference, _)) =
 					rows.iter().find(|(r, _)| r.work_id.as_str() == id.as_str())
+				&& select_reference(client, reference, multiple)
+				&& multiple
 			{
-				// NSH Command emits only an ID. Use the initiating event, since
-				// Command may already be up by the time the callback runs.
-				let multiple = MainThreadMarker::new()
-					.and_then(|mtm| NSApplication::sharedApplication(mtm).currentEvent())
-					.is_some_and(|event| {
-						event.modifierFlags().contains(NSEventModifierFlags::Command)
-					});
-				if select_reference(client, reference, multiple) && multiple {
-					return;
-				}
+				return;
 			}
 			close();
 		},
@@ -688,9 +680,26 @@ pub(crate) fn references(client: Client, dismiss: impl Fn() + Copy + 'static) ->
 		crate::workspace::Dialog::Search(computed(move || height)),
 		close,
 		view().test_id("reference-picker").size_full().p(px(8.)).child(list).child(
-			view().px(px(10.)).pt(px(6.)).pb(px(4.)).child(note(
-				"⌘-click for multiple chats. This chat keeps read access after you send.",
-			)),
+			view()
+				.flex_row()
+				.items_center()
+				.gap(px(8.))
+				.px(px(10.))
+				.pt(px(6.))
+				.pb(px(4.))
+				.child(
+					note("This chat keeps read access to selected chats after you send.")
+						.flex_1()
+						.min_w_0(),
+				)
+				.when(multiple, |v| {
+					v.child(dynamic(move || {
+						let count = client.composer.references.with(Vec::len);
+						let title =
+							if count == 0 { "Done".to_owned() } else { format!("Done ({count})") };
+						crate::settings::primary_action(title.clone(), title, close)
+					}))
+				}),
 		),
 	)
 }
