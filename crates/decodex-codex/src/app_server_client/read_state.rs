@@ -35,12 +35,34 @@ pub struct NativeReadState {
 	pub revision: String,
 }
 
+#[derive(Default)]
+struct DirectoryEntry {
+	order: u64,
+	unread: Option<String>,
+	title: Option<String>,
+}
+
+// Reuse the catalog entry while the service waits for a generated conversation name.
+// Never publish the prompt as a native rename or show a credential in navigation.
+fn directory_title(row: &Value) -> Option<String> {
+	let name = row["name"]
+		.as_str()
+		.map(str::trim)
+		.filter(|name| !matches!(*name, "" | "New Agent" | "Assistant" | "New conversation"));
+	let text = name.or_else(|| row["preview"].as_str())?.trim();
+	if text.is_empty() || decodex_core::contains_credential_material(text) {
+		return None;
+	}
+	let line: String = text.lines().next()?.chars().filter(|c| !c.is_control()).take(64).collect();
+	(!line.is_empty()).then_some(line)
+}
+
 // One connection observes only the bounded set of conversations in the current directory.
 // Use local request order to discard stale pages. Native revisions have no ordering.
 #[derive(Default)]
 pub(super) struct ReadStates {
 	order: u64,
-	rows: HashMap<String, (u64, Option<String>)>,
+	rows: HashMap<String, DirectoryEntry>,
 }
 impl ReadStates {
 	fn next(&mut self) -> u64 {
@@ -50,11 +72,11 @@ impl ReadStates {
 	}
 
 	fn record(&mut self, order: u64, thread: &str, value: &Value) {
-		if let Some((last, unread)) = self.rows.get_mut(thread)
-			&& order > *last
+		if let Some(entry) = self.rows.get_mut(thread)
+			&& order > entry.order
 		{
-			*last = order;
-			*unread = parse_state(value)
+			entry.order = order;
+			entry.unread = parse_state(value)
 				.ok()
 				.and_then(|state| state.first_unread.map(|_| state.revision));
 		}
@@ -89,15 +111,20 @@ impl AppServerClient {
 
 		for id in threads {
 			if !states.rows.contains_key(id) {
-				states.rows.insert(id.to_owned(), (order, None));
+				states.rows.insert(id.to_owned(), DirectoryEntry { order, ..Default::default() });
 			}
 		}
 
 		states
 			.rows
 			.iter()
-			.filter_map(|(id, (_, revision))| revision.as_ref().map(|r| (id.clone(), r.clone())))
+			.filter_map(|(id, row)| row.unread.as_ref().map(|r| (id.clone(), r.clone())))
 			.collect()
+	}
+
+	/// Display label from the existing bounded native list for this connection.
+	pub fn observed_directory_title(&self, thread: &str) -> Option<String> {
+		self.server_requests.read_states().lock().ok()?.rows.get(thread)?.title.clone()
 	}
 
 	pub(super) fn read_state_batch(&self) -> u64 {
@@ -106,7 +133,15 @@ impl AppServerClient {
 
 	pub(super) fn observe_read_states(&self, order: u64, page: &Value, ids: &[&str]) {
 		if let Ok(mut states) = self.server_requests.read_states().lock() {
-			for &id in ids {
+			let rows = page["data"].as_array();
+			for (i, &id) in ids.iter().enumerate() {
+				if let Some(entry) = states.rows.get_mut(id)
+					&& order > entry.order
+					&& let Some(row) = rows.and_then(|r| r.get(i))
+					&& row["id"] == id
+				{
+					entry.title = directory_title(row);
+				}
 				states.record(order, id, &page["readStates"][id]);
 			}
 		}
@@ -246,7 +281,7 @@ mod tests {
 			incoming
 				.send(Ok(serde_json::json!({
 					"id":request["id"],
-					"result":{"data":[{"id":"venue"},{"id":"menu"}],"nextCursor":null,
+					"result":{"data":[{"id":"venue"},{"id":"menu","name":"New Agent","preview":"Two ocean books\nMore"}],"nextCursor":null,
 						"readStates":{
 							"venue":{"revision":"z","firstUnread":null},
 							"menu":{"revision":"m","firstUnread":{"type":"threadStart"}},
@@ -260,6 +295,7 @@ mod tests {
 		let (observed, ()) = tokio::join!(list, reply);
 
 		assert_eq!(observed.len(), 2);
+		assert_eq!(client.observed_directory_title("menu").as_deref(), Some("Two ocean books"));
 		assert!(matches!(events.recv().await, Some(ServerEvent::Notification { .. })));
 		assert_eq!(
 			directory(),

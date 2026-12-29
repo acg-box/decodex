@@ -297,8 +297,11 @@ fn commands(
 		Chat::sort(&mut rows, false);
 		for chat in rows.into_iter().take(if query.is_empty() { 6 } else { usize::MAX }) {
 			let project = s.projects.iter().find(|p| Some(&p.id) == chat.project.as_ref());
-			let location =
-				project.map_or_else(|| "Chats".into(), |p| format!("Project: {}", p.name));
+			let location = if s.assistant.is_conversation(&chat.id) {
+				"Assistant".to_owned()
+			} else {
+				project.map_or_else(|| "Chats".into(), |p| format!("Project: {}", p.name))
+			};
 			let detail = chat
 				.assignment
 				.map_or_else(|| location.to_string(), |v| format!("{v} ({location})"));

@@ -155,11 +155,16 @@ impl Client {
 	// The reading surface owns the preview. Never hold the composer, change a receipt
 	// or retry a send while waiting for the service to publish the new history.
 	pub(crate) fn observe_preview(self) {
-		use nsh_core::prelude::{effect, set_timeout};
+		use nsh_core::prelude::{computed, effect, set_timeout};
 		self.observe_replacement();
+		let active = computed(move || self.preview_in_flight());
 		effect(move || {
 			let Some(input) = self.posted.get() else { return };
-			// If reads stall, release the existing recovery UI even without another snapshot.
+			// A cold start can outlive the fallback timer. NSH cancels the timer when
+			// dispatch starts. Allow recovery after an idle or disconnected read stalls.
+			if active.get() {
+				return;
+			}
 			set_timeout(std::time::Duration::from_secs(8), move || {
 				if self.posted.with_untracked(|v| v.as_ref().is_some_and(|p| Rc::ptr_eq(p, &input)))
 				{
@@ -167,6 +172,19 @@ impl Client {
 				}
 			});
 		});
+	}
+
+	fn preview_in_flight(self) -> bool {
+		use decodex_protocol::AgentDispatchStateDto::{Dispatching, Running};
+		let Some(id) = self.selected.get() else { return false };
+		self.connected.get()
+			&& self.snapshot.with(|s| {
+				s.as_ref().is_some_and(|s| {
+					s.work_items
+						.iter()
+						.any(|w| w.id == id && matches!(w.dispatch_state, Dispatching | Running))
+				})
+			})
 	}
 
 	pub(crate) fn local_inputs(self) -> Vec<(Key, Rc<Input>)> {
@@ -650,6 +668,10 @@ mod tests {
 			// The first native binding clears the local transcript before its page arrives.
 			assert!(client.history.get().is_none());
 			assert_eq!(client.input_preview().unwrap().text, "Again");
+			assert!(client.preview_in_flight());
+			client.connected.set(false);
+			assert!(!client.preview_in_flight());
+			client.connected.set(true);
 			page(client, "first", "input");
 			assert!(client.input_preview().is_none());
 			assert!(client.posted.get().is_none());

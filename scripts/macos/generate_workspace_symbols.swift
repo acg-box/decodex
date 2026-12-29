@@ -19,6 +19,7 @@ let symbols = [
     "activity-performance": "chart.xyaxis.line",
     "activity-goal": "scope",
     "activity-search": "magnifyingglass",
+    "new-chat": "square.and.pencil",
     "activity-edit": "pencil",
     "activity-command": "terminal",
     "activity-handoff": "arrow.turn.up.right",

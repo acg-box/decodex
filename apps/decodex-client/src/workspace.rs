@@ -956,6 +956,18 @@ pub(crate) fn toggle_dock(client: Client) {
 	})
 }
 
+fn new_chat_button(client: Client) -> impl IntoElement {
+	dynamic(move || {
+		let key = settings::shortcut_label("mod+n");
+		let hint = if key.is_empty() { "New chat".into() } else { format!("New chat ({key})") };
+		toolbar_icon("New chat", || false)
+			.test_id("navigation-create-chat")
+			.tooltip(overlay::hint(hint))
+			.child(icon("new-chat", 16., settings::muted))
+			.on_press(move || client.new_chat_here())
+	})
+}
+
 fn header(client: Client, toggle: impl Fn() + 'static) -> View {
 	let enabled = |can: Signal<bool>| move || if can.get() { 1. } else { 0.25_f32 };
 	let status = signal(false);
@@ -991,8 +1003,10 @@ fn header(client: Client, toggle: impl Fn() + 'static) -> View {
 				)
 				.child(
 					tile("forward", "Forward", || false, move || client.travel(true))
-						.opacity(enabled(client.can_forward)),
-				),
+						.opacity(enabled(client.can_forward))
+						.mr(px(6.)),
+				)
+				.child(new_chat_button(client)),
 		)
 		.child(
 			view()
@@ -1000,7 +1014,8 @@ fn header(client: Client, toggle: impl Fn() + 'static) -> View {
 				.min_w_0()
 				.h_full()
 				.ml(px(12.))
-				.mr(px(47.))
+				// Balance both groups around the window center until the islands need room.
+				.mr(|| px((nsh_core::element::window().width.0 - 508.).clamp(12., 77.)))
 				.child(islands::title(client)),
 		)
 		.child(

@@ -80,6 +80,8 @@ impl Parked {
 
 #[derive(Default)]
 struct Navigation {
+	// Window-local destination. A reply in another chat cannot move it.
+	personal: Option<String>,
 	back: Vec<Location>,
 	forward: Vec<Location>,
 	drafts: HashMap<Location, String>,
@@ -431,19 +433,19 @@ impl Client {
 		}
 	}
 
-	/// New chat follows the current project, even after a membership change.
+	/// A new draft inherits a project, never the Assistant's personal authority.
 	pub fn new_chat_here(self) {
-		if let Some(id) = self.selected.get_untracked()
-			&& self
-				.snapshot
-				.with_untracked(|s| s.as_ref().is_some_and(|s| s.assistant.is_conversation(&id)))
-		{
-			self.new_assistant_chat();
-			return;
-		}
 		let project = self.selected.get_untracked().map_or_else(
 			|| self.project.get_untracked(),
-			|id| self.snapshot.with_untracked(|s| Location::chat(id, s.as_deref()).project),
+			|id| {
+				self.snapshot.with_untracked(|s| {
+					if s.as_ref().is_some_and(|s| s.assistant.is_conversation(&id)) {
+						None
+					} else {
+						Location::chat(id, s.as_deref()).project
+					}
+				})
+			},
 		);
 		self.new_chat(project);
 	}
@@ -500,6 +502,11 @@ impl Client {
 		self.navigation.with(|nav| {
 			nav.revision = nav.revision.wrapping_add(1);
 			nav.registration = None;
+			if let Some(id) = &to.work
+				&& nav.ready.as_ref().is_some_and(|s| s.assistant.is_conversation(id))
+			{
+				nav.personal = Some(id.clone());
+			}
 		});
 		let from = self.location();
 		if from == to {
@@ -750,9 +757,6 @@ impl Client {
 			self.request.set(None);
 		}
 		self.detach_rebound_drafts(&snapshot, same_runtime);
-		self.snapshot.set(Some(snapshot.clone()));
-		self.book.restore(self, &snapshot);
-		self.navigation.with(|nav| nav.ready = Some(snapshot.clone()));
 		// Only a previously visible conversation can disappear. New work may be
 		// accepted while an older snapshot is already on the way to this window.
 		let visible: HashSet<_> = snapshot
@@ -761,6 +765,19 @@ impl Client {
 			.filter(|w| !snapshot.archived_work_ids.contains(&w.id))
 			.map(|w| &w.id)
 			.collect();
+		let personal = |id: &String| visible.contains(id) && snapshot.assistant.is_conversation(id);
+		self.navigation.with(|nav| {
+			if !same_runtime || nav.personal.as_ref().is_some_and(|id| !personal(id)) {
+				nav.personal = None;
+			}
+			// A newly created Assistant can open before its first snapshot.
+			if (same_runtime || previous.is_none()) && selected.as_ref().is_some_and(personal) {
+				nav.personal.clone_from(&selected);
+			}
+			nav.ready = Some(snapshot.clone());
+		});
+		self.snapshot.set(Some(snapshot.clone()));
+		self.book.restore(self, &snapshot);
 		self.bookmarks.with(|views| views.retain(|work, _| same_runtime && visible.contains(work)));
 		let mut removed: HashSet<_> = snapshot.archived_work_ids.iter().collect();
 		let mut removed_projects = HashSet::new();
@@ -878,10 +895,22 @@ impl Client {
 		}
 	}
 
+	pub(crate) fn assistant_target(self, snapshot: &AgentSnapshotDto) -> Option<String> {
+		if snapshot.connection_initializing {
+			return None;
+		}
+		self.navigation
+			.with(|nav| nav.personal.clone())
+			.or_else(|| snapshot.active_assistant_chat().map(str::to_owned))
+	}
+
 	pub fn assistant(self) {
 		let snapshot = self.snapshot.get_untracked();
-		if let Some(id) = snapshot.as_ref().and_then(|s| s.active_assistant_chat()) {
-			self.open(id.into());
+		if snapshot.as_ref().is_some_and(|s| s.connection_initializing) {
+			return;
+		}
+		if let Some(id) = snapshot.as_ref().and_then(|s| self.assistant_target(s)) {
+			self.open(id);
 		} else if snapshot.as_ref().is_some_and(|s| s.assistant.agent_id.is_some()) {
 			self.new_assistant_chat();
 		} else if !self.busy.get_untracked()
@@ -2079,6 +2108,15 @@ pub(crate) mod tests {
 			client.start_in_assistant(&data);
 			assert_eq!(client.selected.get_untracked().as_deref(), Some("personal"));
 			assert!(!client.back_available());
+			client.draft.set("Keep my meeting point".into());
+			client.new_chat_here();
+			assert_eq!(client.location(), Location::default());
+			assert!(client.draft.get_untracked().is_empty());
+			client.draft.set("Suggest three books".into());
+			client.assistant();
+			assert_eq!(client.draft.get_untracked(), "Keep my meeting point");
+			client.new_chat_here();
+			assert_eq!(client.draft.get_untracked(), "Suggest three books");
 			client.open("invite".into());
 			client.new_chat_here();
 			assert_eq!(client.location(), Location { work: None, project: Some("market".into()) });
@@ -2099,7 +2137,7 @@ pub(crate) mod tests {
 	}
 
 	#[test]
-	fn assistant_follows_the_latest_active_chat_and_keeps_drafts_separate() {
+	fn assistant_returns_to_the_last_viewed_personal_chat_until_it_is_archived() {
 		run(|client| {
 			let mut data = snapshot(&["old", "recent", "book"]);
 			data.assistant.agent_id = Some("old".into());
@@ -2110,15 +2148,36 @@ pub(crate) mod tests {
 			client.draft.set("Museum notes".into());
 			client.open("old".into());
 			assert!(client.draft.get_untracked().is_empty());
-			client.assistant();
-			assert_eq!(client.draft.get_untracked(), "Museum notes");
-			data.archived_work_ids.insert("recent".into());
+			client.draft.set("East gate".into());
+			client.open("book".into());
 			client.receive(Update::Snapshot(data.clone()));
 			client.assistant();
 			assert_eq!(client.selected.get_untracked().as_deref(), Some("old"));
-			assert!(client.draft.get_untracked().is_empty());
+			assert_eq!(client.draft.get_untracked(), "East gate");
+			client.open("book".into());
 			data.archived_work_ids.insert("old".into());
+			client.receive(Update::Snapshot(data.clone()));
+			client.assistant();
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("recent"));
+			assert_eq!(client.draft.get_untracked(), "Museum notes");
+			data.archived_work_ids.insert("recent".into());
 			assert_eq!(data.active_assistant_chat(), None);
+		});
+	}
+
+	#[test]
+	fn assistant_does_not_reuse_a_window_target_from_another_runtime() {
+		run(|client| {
+			let mut data = snapshot(&["old", "recent", "books"]);
+			data.assistant.agent_id = Some("old".into());
+			data.assistant.conversation_ids = vec!["recent".into(), "old".into()];
+			client.receive(Update::Snapshot(data.clone()));
+			client.open("old".into());
+			client.open("books".into());
+			data.runtime_source = Some(EntityId::new("other-runtime").unwrap());
+			client.receive(Update::Snapshot(data));
+			client.assistant();
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("recent"));
 		});
 	}
 

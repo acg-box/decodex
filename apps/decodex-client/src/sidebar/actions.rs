@@ -160,6 +160,25 @@ impl Sidebar {
 		}))
 	}
 
+	fn archive_button(self, title: &str, archive: Action) -> View {
+		button(format!("Archive {title}"), "archive", muted(), move || {
+			self.owner.run(|| self.client.action(archive.clone()));
+		})
+	}
+
+	pub(super) fn personal_archive(self, chat: &Chat) -> Option<View> {
+		let work_id = EntityId::new(chat.id.clone()).ok()?;
+		let thread_id = WireText::new(chat.thread.as_ref()?).ok()?;
+		if !chat.idle {
+			return Some(disabled_action(
+				format!("Archive {}", chat.title),
+				"archive",
+				"Wait for the current turn to finish.",
+			));
+		}
+		Some(self.archive_button(&chat.title, Action::ArchiveConversation { work_id, thread_id }))
+	}
+
 	fn chat_actions(self, chat: &Chat) -> (u8, View) {
 		let mut count = 0;
 		let mut actions = controls();
@@ -204,14 +223,7 @@ impl Sidebar {
 		};
 		if let Some(archive) = archive {
 			count += 1;
-			actions = actions.child(button(
-				format!("Archive {}", chat.title),
-				"archive",
-				muted(),
-				move || {
-					self.owner.run(|| self.client.action(archive.clone()));
-				},
-			));
+			actions = actions.child(self.archive_button(&chat.title, archive));
 		}
 		let name = chat.title.clone();
 		let message = if chat.thread.is_some() {

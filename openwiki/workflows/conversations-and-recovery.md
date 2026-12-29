@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T09:18:17.171Z
+    at: 2026-12-29T09:38:37.680Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -83,6 +83,8 @@ sources:
     resource: repo://apps/decodex-client/src/tabs/options.rs
   - id: openwiki-source-6783c8d63e108129564421e4
     resource: repo://apps/decodex-client/src/tabs/transcript.rs
+  - id: openwiki-source-8e87f3d266951e874ea0e094
+    resource: repo://apps/decodex-client/src/timeline.rs
   - id: openwiki-source-50df2bd2763e6d30f1a5eb4b
     resource: repo://apps/decodex-client/src/timeline/delivery.rs
   - id: openwiki-source-a5c30940b519dce06b7f964b
@@ -97,6 +99,8 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/process.rs
   - id: openwiki-source-6cff318b5b56d90e89d4c014
     resource: repo://apps/decodex-client/src/timeline/rich_text.rs
+  - id: openwiki-source-1b49fe3b38a760f75a4272d9
+    resource: repo://apps/decodex-client/src/timeline/seen.rs
   - id: openwiki-source-added8a8a6668440f9e62256
     resource: repo://apps/decodex-client/src/timeline/tests.rs
   - id: openwiki-source-471604eaa6ea219a765af16a
@@ -179,6 +183,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_collaboration_detail.rs
   - id: openwiki-source-720a745d503e0e60ebcad0c5
     resource: repo://crates/decodex-runtime/src/agent_detail.rs
+  - id: openwiki-source-c75093d19a3bc72db5836102
+    resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-c3df87a54ef9d43795de5124
     resource: repo://crates/decodex-runtime/src/agent_message_history.rs
   - id: openwiki-source-c523cb6649419ff1abe62e7d
@@ -279,7 +285,7 @@ sources:
     resource: repo://database/src/agent/tests/input_retry.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-29T09:18:17.171Z" }
+generated: { by: "codex", at: "2026-12-29T09:38:37.680Z" }
 ---
 
 # Conversation input, history and recovery
@@ -320,7 +326,7 @@ A saved draft belongs to its profile, project and conversation. Its contents inc
 
 If the client cannot save the draft before sending, it reports **Message not sent** in that chat and keeps the draft. If another window changed the saved drafts, copy your draft before restarting Decodex. For a storage error, also check the available disk space.
 
-While the client waits for acceptance, the message appears in the conversation. A second submission from the same editor is blocked. A message can wait behind a history operation. The client allows the service to finish its acceptance check before it reports an uncertain outcome. The accepted receipt clears only the matching input. If you have already moved to another chat, its draft stays intact. After acceptance, the message stays visible through the transition from local history to the first native page. After acceptance, the temporary preview expires after eight seconds if history has not caught up. It does not send anything again.
+While the client waits for acceptance, the message appears in the conversation. A second submission from the same editor is blocked. A message can wait behind a history operation. The client allows the service to finish its acceptance check before it reports an uncertain outcome. The accepted receipt clears only the matching input. If you have already moved to another chat, its draft stays intact. After acceptance, the message stays visible through the transition from local history to the first native page. Keep the accepted message visible while the connected chat starts or runs. If history stalls when idle or disconnected, release the temporary preview after eight seconds so that recovery actions remain available. It does not send anything again.
 
 If a first send needs attention after you leave, look for **New chat (draft)** in the original project or under **Chats**. For **Not sent**, check the message and choose **Resend** if available, or **Dismiss** to clear that failed message. When the service has the exact message in its queue and dispatch is idle, the client shows **Queued**. For **Delivery unconfirmed**, use **Check status**. Sending the text again can create a duplicate.
 
@@ -340,7 +346,7 @@ If creation stopped before a native thread was bound, **Try again** can release 
 
 ## Read status
 
-The sidebar can show **Unread** for a visible top-level conversation. Codex supplies the initial status in `thread/list` and sends `thread/readState/changed` for later changes. A pending decision, a running turn or a Work result takes precedence. A Work result has a separate local receipt. Opening a conversation or reading its history does not mark the native conversation as read.
+The sidebar can show **Unread** for a visible top-level conversation. Codex supplies the initial status in `thread/list` and sends `thread/readState/changed` for later changes. A pending decision, a running turn or a Work result takes precedence. A Work result has a separate local receipt. Decodex marks a completed reply as read when the focused conversation shows the latest answer at the end of the transcript. It checks the native revision before it writes. A newer result or an explicit unread mark must survive an older view. Background updates, search and archive previews do not acknowledge a reply.
 
 To change the native status, open **Read status** and choose **Mark as read** or **Mark as unread**. The update applies to the revision you reviewed. If a new result arrived in the meantime, check the current status again.
 
@@ -519,7 +525,7 @@ For a file move, approval and activity details show **Move destination** once. I
 
 ## Automatic conversation titles
 
-Titles are automatic and require no extra action. After the first eligible completed user exchange, the service summarizes the goal in a short title in the user's language. A generated title has at most 36 characters. The title request asks for the subject and omits temporary states such as pending review. This keeps the name useful when the user confirms a version. The sidebar, conversation browser and Side chat tabs read the same native topic. Agent identity and Work titles do not change.
+Titles are automatic and require no extra action. If an ordinary chat still has a placeholder name, the active directory can show the first line of its native preview. This helps identify the topic without waiting for a title. It does not rename the native thread or start another model call. After the first eligible completed user exchange, the service summarizes the goal in a short title in the user's language. A generated title has at most 36 characters. The title request asks for the subject and omits temporary states such as pending review. This keeps the name useful when the user confirms a version. The sidebar, conversation browser and Side chat tabs read the same native topic. Agent identity and Work titles do not change.
 
 When you replace a message and send it, the next successful reply triggers a fresh automatic title from the remaining conversation. This prevents a removed date or name from guiding the new title. A manual title stays in place.
 

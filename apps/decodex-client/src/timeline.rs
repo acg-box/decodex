@@ -19,6 +19,7 @@ pub(crate) use process::{arrow, participant_links, read_output};
 mod rail;
 pub(crate) use rail::{Outline, install_outline};
 mod reading;
+mod seen;
 pub(crate) use reading::Bookmark;
 mod reveal;
 pub(crate) use pages::{
@@ -168,6 +169,15 @@ fn reading_source(client: Client, selected: Option<String>) -> (Memo<Current>, M
 	(source, thread)
 }
 
+fn install_viewport(client: Client, rows: Memo<Vec<Rc<Row>>>, archived: bool) -> rail::Viewport {
+	let viewport = rail::Viewport::new();
+	media::install(rows, viewport);
+	if !archived {
+		seen::observe(client, rows, viewport);
+	}
+	viewport
+}
+
 fn conversation(
 	client: Client,
 	selected: Option<String>,
@@ -203,8 +213,7 @@ fn conversation(
 
 	let cursor = computed(move || saved.with(|saved| saved.cursor.clone()));
 	let (selected_hit, contexts) = find::selected(client, rows, expanded, target, cursor);
-	let viewport = rail::Viewport::new();
-	media::install(rows, viewport);
+	let viewport = install_viewport(client, rows, archive.is_some());
 	let arrival = cloudlet::Arrival::new(false, move || {
 		client.selected.with(Option::is_some)
 			&& client.history.with(Option::is_none)

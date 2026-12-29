@@ -244,16 +244,8 @@ fn utility(
 	glyph: &'static str,
 	activate: impl Fn() + 'static,
 ) -> View {
-	let shortcut = match title {
-		"New chat" => Some("mod+n"),
-		"Search and commands" => Some("mod+k"),
-		_ => None,
-	}
-	.map(settings::shortcut_label)
-	.filter(|key| !key.is_empty());
-	let description = shortcut.map_or_else(|| title.to_owned(), |key| format!("{title} ({key})"));
 	sidebar
-		.entry(selected, description.clone(), activate)
+		.entry(selected, title, activate)
 		.opacity(0.96)
 		.transition_opacity()
 		.duration(|| if settings::reduced_motion() { 0. } else { 200_f32 })
@@ -261,15 +253,13 @@ fn utility(
 		.hover(|s| s.opacity(1.))
 		.active(|s| s.opacity(0.9))
 		.test_id(match title {
-			"New chat" => "navigation-create-chat",
-			"Search and commands" => "navigation-command-entry",
 			"Automations" => "navigation-automations",
 			"Codex conversations" => "codex-conversations",
 			"Archived" => "archive-browser",
 			_ => "navigation-utility",
 		})
 		.child(slot().child(icon(glyph, 16., muted)))
-		.tooltip(tip(description))
+		.tooltip(tip(title))
 		.child(
 			label(title, ink())
 				.font_weight(FontWeight::MEDIUM)
@@ -452,23 +442,7 @@ pub(crate) fn panel(client: Client, reveal: Memo<f32>) -> impl IntoElement {
 		.px(px(6.))
 		.py(px(4.))
 		.overflow_hidden()
-		.child(dynamic(move || {
-			utility(sidebar, false, "New chat", "plus", move || {
-				let group = if client.project.get_untracked().is_some() {
-					Group::Projects
-				} else {
-					Group::Chats
-				};
-				sidebar.open.update(|s| s[group as usize] = true);
-				sidebar.owner.run(|| client.new_chat_here());
-			})
-		}))
-		.child(dynamic(move || {
-			utility(sidebar, false, "Search and commands", "activity-search", move || {
-				crate::menu::open_commands(client)
-			})
-		}))
-		.child(view().h(px(12.)).flex_none())
+		.child(dynamic(move || sidebar.search_entry()))
 		.child(dynamic(move || sidebar.assistant()))
 		.child(dynamic(move || {
 			utility(
@@ -508,42 +482,63 @@ impl Sidebar {
 				}))
 	}
 
+	fn search_entry(self) -> View {
+		let key = settings::shortcut_label("mod+k");
+		let title = "Search and commands";
+		let hint = if key.is_empty() { title.into() } else { format!("{title} ({key})") };
+		self.entry(false, title, move || crate::menu::open_commands(self.client))
+			.test_id("navigation-command-entry")
+			.mb(px(6.))
+			.rounded(px(8.))
+			.bg(|| rgba(settings::palette().hover_fill()))
+			.hover(|s| s.bg(|| rgba(settings::palette().pressed_fill())))
+			.focus_visible(|s| s.bg(|| rgba(settings::accent_fill(0x34))))
+			.tooltip(tip(hint))
+			.child(slot().child(icon("activity-search", 16., muted)))
+			.child(label("Search", muted()).flex_1().clip_path(move || self.text_clip(0.)))
+			.child(caption(key).text_size(px(11.5)).mr(px(9.)))
+	}
+
 	fn assistant(self) -> View {
 		let client = self.client;
 		let snapshot = client.snapshot.get();
-		let personal = matches!(client.section.get(), Section::Chat)
-			&& client.selected.with(|id| {
-				id.as_deref().is_some_and(|id| {
-					snapshot.as_ref().is_some_and(|s| s.assistant.is_conversation(id))
-				})
-			});
-		let id = snapshot.as_ref().and_then(|s| s.active_assistant_chat());
-		let blank = id.filter(|id| {
-			snapshot.as_ref().is_some_and(|s| {
-				s.work_items.iter().any(|w| w.id == *id && w.codex_thread_id.is_none())
-			})
+		let chat = snapshot.as_ref().and_then(|s| {
+			let id = client.assistant_target(s)?;
+			let work = s.work_items.iter().find(|w| w.id == id)?;
+			Some(Chat::saved(s, work, None))
 		});
-		let draft = blank.is_some_and(|id| client.parked.with(|d| d.chats.contains(id)));
-		let title = if draft { "Assistant (draft)" } else { "Assistant" };
-		let mut v = self
-			.entry(blank.is_some_and(|id| self.selected(id)), title, move || client.assistant())
+		let selected = chat.as_ref().is_some_and(|c| self.selected(&c.id));
+		let draft = !selected
+			&& chat.as_ref().is_some_and(|c| client.parked.with(|d| d.chats.contains(&c.id)));
+		let detail = chat.as_ref().and_then(Chat::request_label).or(draft.then_some("Draft"));
+		let title = detail.map_or_else(|| "Assistant".to_owned(), |s| format!("Assistant ({s})"));
+		let row = self
+			.entry(selected, title, move || {
+				self.owner.run(|| client.assistant());
+				if selected {
+					self.receipts.reopen();
+				}
+			})
 			.test_id("navigation-section-assistant")
 			.child(slot().child(icon("navigation-assistant", 16., move || {
-				if personal { settings::accent() } else { settings::palette().navigation_icon(0) }
+				if selected { settings::accent() } else { settings::palette().navigation_icon(0) }
 			})))
 			.tooltip(tip("Return to your personal Assistant"))
 			.child(
-				label("Assistant", if personal { settings::accent() } else { ink() })
+				label("Assistant", ink())
 					.font_weight(FontWeight::MEDIUM)
 					.flex_1()
 					.clip_path(move || self.text_clip(0.)),
-			);
-		if draft {
-			v = v.child(
-				label("Draft", settings::accent()).text_size(px(10.5)).mr(px(5.)).opacity(0.85),
-			);
+			)
+			.when_some(detail, |row, text| row.child(caption(text).mr(px(5.))))
+			.children(chat.as_ref().and_then(|c| rail::mark(c.indicator(), self.reveal)));
+		// Only the visible personal conversation can be archived from this fixed row.
+		if selected && let Some(archive) = chat.as_ref().and_then(|c| self.personal_archive(c)) {
+			let motion = RowActions::new(client.compact);
+			motion.track(row).child(motion.strip(1, controls().child(archive)))
+		} else {
+			row
 		}
-		v
 	}
 
 	fn directory(self, sections: [Disclosure; 3]) -> View {
@@ -553,7 +548,7 @@ impl Sidebar {
 			Rc::new(
 				self.client
 					.snapshot
-					.with(|s| s.as_deref().map(model::conversations).unwrap_or_default()),
+					.with(|s| s.as_deref().map(model::directory).unwrap_or_default()),
 			)
 		});
 		let mut list = view().w_full();
@@ -580,7 +575,8 @@ impl Sidebar {
 									if let Some(w) = s.work_items.iter().find(|w| {
 										w.codex_thread_id.as_ref() == Some(&candidate.thread_id)
 									}) {
-										if !s.side_chat_sources.contains_key(&w.id)
+										if !s.assistant.is_conversation(&w.id)
+											&& !s.side_chat_sources.contains_key(&w.id)
 											&& !s.archived_work_ids.contains(&w.id)
 										{
 											let slot = chats

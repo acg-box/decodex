@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T09:18:17.171Z
+    at: 2026-12-29T09:38:37.680Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -199,7 +199,7 @@ sources:
     resource: repo://database/src/works/tests/plans.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-generated: { by: "codex", at: "2026-12-29T09:18:17.171Z" }
+generated: { by: "codex", at: "2026-12-29T09:38:37.680Z" }
 ---
 
 # Desktop workspace and native glass
@@ -208,7 +208,7 @@ The macOS client uses the Rust NSH API and its AppKit backend. One application o
 
 ## Information hierarchy
 
-Open [Assistant](../decisions/assistant-lifecycle.md#start-with-the-assistant-and-continue-in-place) for personal requests. **Automations** remains available below it. Use the magnifying glass for **Search and commands** and the compose icon for **New chat**. Both actions stay in the title bar when the sidebar folds. Pinned, Projects and Chats share the scrolling directory. Keep the Assistant in its own row, including when its underlying conversation has a title or a pin. Codex conversations and Archived stay below it. A single conversation shows its title. Side chats add tabs when you open them.
+Open [Assistant](../decisions/assistant-lifecycle.md#start-with-the-assistant-and-continue-in-place) for personal requests. **Automations** remains available below it. Select **Search** above the Assistant to open **Search and commands**. The compact rail shows its magnifying glass. The compose icon for **New chat** stays in the title bar. Pinned, Projects and Chats share the scrolling directory. Keep the Assistant in its own row, including when its underlying conversation has a title or a pin. Codex conversations and Archived stay below it. A single conversation shows its title. Side chats add tabs when you open them.
 
 Two chats can have the same title. To help you select the correct one, the sidebar, search results, single chat header and reference picker show the existing Dock number before each matching title. For example, you can select **A2 Museum visit**. The number is a display aid. It does not change the native title or the reference. The number disappears when the title is unique again.
 

@@ -206,6 +206,13 @@ pub(super) fn conversations(s: &AgentSnapshotDto) -> Vec<Chat> {
 		.collect()
 }
 
+// Personal history remains searchable. It has one fixed destination in navigation.
+pub(super) fn directory(s: &AgentSnapshotDto) -> Vec<Chat> {
+	let mut rows = conversations(s);
+	rows.retain(|chat| !s.assistant.is_conversation(&chat.id));
+	rows
+}
+
 pub(crate) fn unread_chats(s: &AgentSnapshotDto) -> impl Iterator<Item = (String, String)> {
 	let mut rows = conversations(s);
 	rows.retain(|chat| chat.idle && chat.indicator() == "Unread");
@@ -262,7 +269,7 @@ pub(super) mod tests {
 
 	use super::{
 		AgentSnapshotDto, AgentWorkItemDto, AgentWorkKindDto, Chat, Dispatch, Status,
-		conversations, initial, relative_time,
+		conversations, directory, initial, relative_time,
 	};
 
 	fn item(id: &str) -> AgentWorkItemDto {
@@ -347,9 +354,9 @@ pub(super) mod tests {
 	#[test]
 	fn only_independent_visible_conversations_appear_in_the_directory() {
 		let mut snapshot = fixture();
-		// A bound chat has its own actions. The permanent Assistant entry has none.
 		let rows = conversations(&snapshot);
 		assert_eq!(rows.iter().filter(|chat| chat.id == "personal").count(), 1);
+		assert!(!directory(&snapshot).iter().any(|chat| chat.id == "personal"));
 		snapshot.work_items.iter_mut().find(|w| w.id == "personal").unwrap().codex_thread_id = None;
 		let mut chats = conversations(&snapshot);
 		Chat::sort(&mut chats, true);
