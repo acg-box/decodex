@@ -98,13 +98,19 @@ impl SqliteStore {
 
 /// A later delivered user prompt supersedes the assignment. Never substitute a wake,
 /// a pending request or a request from a previous binding of the same Agent.
-pub(super) fn assignment_previews(c: &Connection) -> Result<BTreeMap<String, String>, StoreError> {
+pub(super) fn assignment_previews(
+	c: &Connection,
+	active_chat_requests: &mut BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, StoreError> {
 	let mut statement = c.prepare(
 		"SELECT w.codex_thread_id,
 		 CASE e.event_kind
 		   WHEN 'work_instruction' THEN json_extract(e.payload,'$.text')
 		   WHEN 'collaboration_request' THEN i.text
-		 END
+		 END,
+		 CASE WHEN e.event_kind='work_instruction' AND w.dispatch_state='running'
+		   AND e.delivered_turn_id=w.active_turn_id AND json_type(e.payload,'$.assistantOrigin')='text'
+		   THEN json_extract(e.payload,'$.turnId') END
 		 FROM agent_work_items w
 		 JOIN agent_inbox_events e ON e.id=(
 		   SELECT id FROM agent_inbox_events
@@ -131,12 +137,21 @@ pub(super) fn assignment_previews(c: &Connection) -> Result<BTreeMap<String, Str
 		         AND json_extract(d.payload,'$.threadId')=w.codex_thread_id))"
 	).map_err(error::sqlite_error)?;
 	let rows = statement
-		.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+		.query_map([], |row| {
+			Ok((
+				row.get::<_, String>(0)?,
+				row.get::<_, String>(1)?,
+				row.get::<_, Option<String>>(2)?,
+			))
+		})
 		.map_err(error::sqlite_error)?;
 	let mut previews = BTreeMap::new();
 
 	for row in rows {
-		let (thread, text) = row.map_err(error::sqlite_error)?;
+		let (thread, text, origin) = row.map_err(error::sqlite_error)?;
+		if let Some(turn) = origin {
+			active_chat_requests.insert(thread.clone(), turn);
+		}
 
 		if let Some(preview) = decodex_core::assignment_preview(&text) {
 			previews.insert(thread, preview);

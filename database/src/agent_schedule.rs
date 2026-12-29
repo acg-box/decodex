@@ -113,8 +113,14 @@ pub(crate) fn save(
 				return Err(invalid());
 			}
 			let bindings = assistant::chats::watch_bindings(tx, owner, &wake)?;
+			if let Some(criteria) = &wake.review_criteria {
+				assistant::review::Review::new(criteria.clone(), wake.authority_event_id)?;
+				entry["watchKey"] = json!(key);
+			}
 			entry["baseline"] = chat_changes(tx, &bindings)?;
 			entry["watchThreads"] = bindings;
+		} else if wake.review_criteria.is_some() {
+			return Err(invalid());
 		}
 		if let Some(work) = wake.watch_work_id.as_deref() {
 			let Some((baseline, _)) =
@@ -128,6 +134,11 @@ pub(crate) fn save(
 		}
 	}
 	// A replacement or cancellation must not leak an old check out of a busy inbox.
+	if let Some(entry) = assistant::current(tx, owner, kind, id)?
+		&& let Some(previous) = entry["watchKey"].as_str()
+	{
+		assistant::review::cancel_watch(tx, owner, previous)?;
+	}
 	if let Some(event) = pending_check(tx, owner, kind, id)? {
 		tx.execute(
 			"UPDATE agent_inbox_events SET disposition='resolved',
@@ -240,10 +251,31 @@ fn check_due(tx: &Transaction<'_>, owner: &str, kind: &str, now: i64) -> Result<
 				save(tx, owner, &format!("{key}:cancel"), kind, &wake.id, Value::Null)?;
 				continue;
 			}
-			send = active.iter().any(|(id, state)| {
+			send = false;
+			for (id, state) in active {
 				let old = &entry["baseline"][id];
-				state[0] != old[0] || (state[1] == true && old[1] != true)
-			}) && pending_check(tx, owner, kind, &wake.id)?.is_none();
+				if state[1] == true {
+					send |= old[1] != true || state[0] != old[0];
+				} else if let Some(result) = state[0].as_i64()
+					&& state[0] != old[0]
+				{
+					// A delegated answer already has its own return path, including
+					// capacity retries. Never start another cycle on a correction.
+					let returned = tx.query_row(
+						"SELECT EXISTS(SELECT 1 FROM agent_inbox_events WHERE work_item_id=?1
+						 AND event_kind='assistant_result' AND json_extract(payload,'$.resultId')=?2)",
+						rusqlite::params![owner,result], |r|r.get::<_,bool>(0)
+					).map_err(error::sqlite_error)?;
+					if !returned {
+						if let Some(watch) = entry["watchKey"].as_str() {
+							assistant::review::watch_result(tx, owner, watch, id, result)?;
+						} else {
+							send = true;
+						}
+					}
+				}
+			}
+			send &= pending_check(tx, owner, kind, &wake.id)?.is_none();
 			entry["baseline"] = changes;
 		}
 		if let Some(work) = wake.watch_work_id.as_deref() {

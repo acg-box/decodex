@@ -101,6 +101,7 @@ fn snapshot(ids: &[String]) -> AgentSnapshotDto {
 		agent_slots: Default::default(),
 		conversation_titles: Default::default(),
 		assignment_previews: Default::default(),
+		active_chat_requests: Default::default(),
 		unread_threads: Default::default(),
 		context_references: Default::default(),
 		connection_initializing: false,

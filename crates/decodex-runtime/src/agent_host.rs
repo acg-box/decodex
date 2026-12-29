@@ -1723,7 +1723,13 @@ impl AgentHost {
 			tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
 			loop {
+				let review_due = active.as_ref().and_then(|(_, agent, _)| agent.review_due);
 				tokio::select! {
+					_ = async {if let Some(until)=review_due {time::sleep_until(until).await;}}, if review_due.is_some()=>{
+						if let Some((root,agent,_))=active.as_mut() {
+							self.record_delivery(root,agent.wake_pending().await).await;
+						}
+					},
 					_ = quota_changes.changed() => {
 						if active.is_none() {
 							// A newly available account ends quota backoff immediately.

@@ -1306,6 +1306,10 @@ pub struct AgentSnapshotDto {
 	/// Latest confirmed assignment for a native thread. This text conveys no execution status.
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	pub assignment_previews: Box<BTreeMap<String, String>>,
+	/// Receiving thread to the Assistant turn that started the current request.
+	/// This display hint expires with the receiving native turn.
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	pub active_chat_requests: Box<BTreeMap<String, String>>,
 	/// Native unread revisions by visible root thread, scoped to this runtime source.
 	/// Absence can also mean unavailable. Only an explicit read-state review permits a mark.
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -1364,6 +1368,7 @@ impl AgentSnapshotDto {
 		});
 		self.conversation_titles.retain(visible);
 		self.assignment_previews.retain(visible);
+		self.active_chat_requests.retain(visible);
 		self.unread_threads.retain(visible);
 	}
 
@@ -1405,6 +1410,15 @@ impl AgentSnapshotDto {
 			})
 			&& self.conversation_titles.len() <= MAX_AGENT_WORK_ITEMS
 			&& self.assignment_previews.len() <= MAX_AGENT_WORK_ITEMS
+			&& self.active_chat_requests.len() <= MAX_AGENT_WORK_ITEMS
+			&& self.active_chat_requests.iter().all(|(thread, turn)| {
+				text(thread, 512)
+					&& text(turn, 512)
+					&& self.work_items.iter().any(|w| {
+						w.codex_thread_id.as_ref() == Some(thread)
+							&& w.dispatch_state == AgentDispatchStateDto::Running
+					})
+			})
 			&& self.conversation_titles.iter().chain(self.assignment_previews.iter()).all(
 				|(thread, title)| {
 					text(thread, 512)
@@ -1776,6 +1790,7 @@ mod tests {
 				agent_slots: Default::default(),
 				conversation_titles: Default::default(),
 				assignment_previews: Default::default(),
+				active_chat_requests: Default::default(),
 				unread_threads: Default::default(),
 				side_chat_sources: Default::default(),
 				context_references: Default::default(),
@@ -1807,6 +1822,7 @@ mod tests {
 				agent_slots: Default::default(),
 				conversation_titles: Default::default(),
 				assignment_previews: Default::default(),
+				active_chat_requests: Default::default(),
 				unread_threads: Default::default(),
 				side_chat_sources: Default::default(),
 				context_references: Default::default(),

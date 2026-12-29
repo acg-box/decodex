@@ -138,7 +138,7 @@ fn projected(
 		let mut rows = saved.get().project(
 			&thread.get(),
 			drafts,
-			pending.as_ref().map(|input| input.text.as_str()),
+			pending.as_ref().map(|input| (input.text.as_str(), input.after_turn.as_deref())),
 		);
 		// Codex also provides the active questionnaire as an assistant message.
 		// The composer owns it while open. Never match by title or hide another item.

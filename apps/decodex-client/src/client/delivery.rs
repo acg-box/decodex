@@ -15,6 +15,8 @@ use std::rc::Rc;
 #[derive(Clone, PartialEq)]
 pub(crate) struct PendingInput {
 	pub(crate) text: String,
+	// A steer or a queued question follows the turn visible at submission.
+	pub(crate) after_turn: Option<String>,
 	source: Submission,
 	before: InputHead,
 }
@@ -74,6 +76,10 @@ impl PendingInput {
 	pub(super) fn new(text: String, client: Client, retry: Option<Key>) -> Rc<Self> {
 		Rc::new(Self {
 			text,
+			after_turn: client.snapshot.with_untracked(|s| {
+				let selected = client.selected.get_untracked()?;
+				s.as_ref()?.work_items.iter().find(|w| w.id == selected)?.active_turn_id.clone()
+			}),
 			source: retry.map_or(Submission::Fresh(client.origin()), Submission::Retry),
 			before: nsh_core::prelude::untracked(|| InputHead::read(client)),
 		})

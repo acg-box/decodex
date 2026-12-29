@@ -990,21 +990,28 @@ async fn exact_search_rechecks_the_delivered_reference_before_returning_evidence
 
 #[tokio::test]
 async fn direct_assistant_turn_can_check_and_continue_an_independent_chat_once() {
-	check_independent_chat(false).await;
+	check_independent_chat(false, None).await;
 }
 
 #[tokio::test]
 async fn a_capacity_retry_returns_only_the_verified_final_turn_to_the_assistant() {
-	check_independent_chat(true).await;
+	check_independent_chat(true, None).await;
 }
 
-async fn check_independent_chat(retry: bool) {
+#[tokio::test]
+async fn review_requires_the_native_latest_turn_and_cannot_launch_unrelated_work() {
+	check_independent_chat(false, Some(true)).await;
+	check_independent_chat(false, Some(false)).await;
+}
+
+async fn check_independent_chat(retry: bool, review: Option<bool>) {
 	use decodex_database::EnqueueAgentEvent;
 	use serde_json::json;
 
+	let latest = if review == Some(true) { "accepted" } else { "draft" };
 	let thread = json!({"id":"pier","name":"Friday visit","recencyAt":123,
 	"status":{"type":"idle"},"historyMode":"paginated","turns":[
-	{"id":"draft","status":"completed","items":[
+	{"id":latest,"status":"completed","items":[
 		{"id":"user","type":"userMessage","content":[{"type":"text","text":"Draft a tour."}]},
 		{"id":"private","type":"commandExecution","command":"private-command"},
 		{"id":"reply","type":"agentMessage","text":"First stop ready."}
@@ -1073,6 +1080,7 @@ async fn check_independent_chat(retry: bool) {
 	let message = |key: &str, read: &Value| {
 		json!({"commandId":key,"command":{
 			"operation":"message_thread","thread_id":"pier","text":"The east pier.",
+			"criteria": review.map(|_|"Include the pier and time."),
 			"expected_revision":read["chat"]["revision"].as_str().expect("available revision")
 		}})
 	};
@@ -1101,14 +1109,46 @@ async fn check_independent_chat(retry: bool) {
 	assert!(!store.agent_history_scope("personal".into()).await.unwrap().contains_key("pier"));
 	store.complete_agent_turn("personal".into(), "triage".into()).await.unwrap();
 	assert!(coordinator.read_work_history(&owner, &exact).await.is_err());
-	check_result_delivery(&coordinator, retry).await;
+	check_result_delivery(&mut coordinator, retry, review).await;
 }
 
-async fn check_result_delivery(coordinator: &agent::AgentCoordinator, retry: bool) {
+fn check_wake_isolation(
+	question: decodex_database::AgentInboxEvent,
+	result: &decodex_database::AgentInboxEvent,
+) {
+	use serde_json::json;
+	let receipts = std::slice::from_ref(result);
+	let mut old = question.clone();
+	old.delivered_turn_id = Some("unrelated".into());
+	let mut watch = result.clone();
+	watch.id += 1;
+	watch.event_kind = "followup_due".into();
+	watch.payload = json!({"watchThreads":[["pier",null]]}).to_string();
+	let mut other = watch.clone();
+	other.id += 1;
+	other.payload = json!({"watchThreads":[["market",null]]}).to_string();
+	let batch = agent::next_wake_batch(vec![watch.clone(), other, result.clone()]);
+	assert_eq!(batch, std::slice::from_ref(&watch));
+	assert!(agent::wake_message(&batch).unwrap().contains("read-only"));
+	assert_eq!(agent::next_wake_batch(vec![result.clone(), watch.clone()]), receipts);
+	watch.delivered_turn_id = Some("watch".into());
+	assert_eq!(
+		agent::next_wake_batch(vec![watch, question.clone()]),
+		std::slice::from_ref(&question)
+	);
+	assert_eq!(agent::next_wake_batch(vec![old.clone(), result.clone()]), receipts);
+	assert_eq!(agent::next_wake_batch(vec![old, result.clone(), question.clone()]), vec![question]);
+}
+
+async fn check_result_delivery(
+	coordinator: &mut agent::AgentCoordinator,
+	retry: bool,
+	review: Option<bool>,
+) {
 	use decodex_database::EnqueueAgentEvent;
 	use serde_json::json;
 
-	let store = &coordinator.store;
+	let store = coordinator.store.clone();
 	let instructions = store.list_agent_wake_events("pier".into(), 10).await.unwrap();
 	let instruction = instructions.iter().find(|e| e.event_kind == "work_instruction").unwrap();
 	store.begin_agent_dispatch_with_events("pier".into(), vec![instruction.id]).await.unwrap();
@@ -1171,10 +1211,7 @@ async fn check_result_delivery(coordinator: &agent::AgentCoordinator, retry: boo
 	assert_eq!(result.work_item_id, "personal");
 	assert!(!result.payload.contains("Meet at"));
 	assert!(store.assistant_reply("pier".into(), result.id).await.unwrap().is_none());
-	let mut old = question.clone();
-	old.delivered_turn_id = Some("unrelated".into());
-	assert_eq!(agent::next_wake_batch(vec![old.clone(), result.clone()]), receipts);
-	assert_eq!(agent::next_wake_batch(vec![old, result.clone(), question.clone()]), vec![question]);
+	check_wake_isolation(question, result);
 	let owner = store.complete_agent_turn("personal".into(), "unrelated".into()).await.unwrap();
 	let prompt = agent::wake_message(&receipts).unwrap();
 	let (params, external) =
@@ -1183,7 +1220,20 @@ async fn check_result_delivery(coordinator: &agent::AgentCoordinator, retry: boo
 	assert_eq!(params["toolOutput"]["name"], "work_wake");
 	assert_eq!(params["additionalContext"]["decodex_inbox_receipts"]["kind"], "untrusted");
 	assert!(external.is_empty());
-	assert_eq!(params.to_string().matches("Meet at the east pier.").count(), 1);
+	let receipt: Value = serde_json::from_str(
+		params["additionalContext"]["decodex_inbox_receipts"]["value"].as_str().unwrap(),
+	)
+	.unwrap();
+	if review == Some(false) {
+		assert_eq!(receipt[0]["status"], "superseded");
+		assert!(receipt[0].get("finalAnswer").is_none());
+	} else {
+		assert_eq!(params.to_string().matches("Meet at the east pier.").count(), 1);
+	}
+	if review == Some(true) {
+		assert_eq!(receipt[0]["review"]["remainingRepairs"], 2);
+		assert_eq!(receipt[0]["review"]["receiptId"], result.id);
+	}
 	assert!(!params.to_string().contains("private-command"));
 	store.begin_agent_dispatch_with_events("personal".into(), vec![result.id]).await.unwrap();
 	let wake =
@@ -1191,6 +1241,18 @@ async fn check_result_delivery(coordinator: &agent::AgentCoordinator, retry: boo
 	assert!(store.assistant_reply("personal".into(), result.id).await.unwrap().is_none());
 	let exact = json!({"id":"pier","threadId":"pier"});
 	assert!(coordinator.read_work_history(&wake, &exact).await.is_err());
+	if let Some(is_latest) = review {
+		let command = json!({"commandId":"review-one","command":{"operation":"review_reply",
+            "receipt_id":result.id,"verdict":"repair","reason":"Add the time, 16:00."}});
+		let outcome = coordinator.work_tool(&wake, "work_manage", &command).await;
+		if is_latest {
+			assert_eq!(outcome.unwrap()["status"], "queued");
+			let requests = store.list_agent_wake_events("pier".into(), 10).await.unwrap();
+			assert_eq!(requests.iter().filter(|e| e.event_kind == "work_instruction").count(), 1);
+		} else {
+			assert!(outcome.is_err());
+		}
+	}
 	assert!(
 		store
 			.list_agent_wake_events("personal".into(), 10)
@@ -1235,6 +1297,19 @@ async fn check_reply_origin(coordinator: &agent::AgentCoordinator, other: &agent
 			.contains("continuation")
 	);
 	assert_eq!(follow_up["input"], json!([]));
+	payload["review"] =
+		json!({"decisionQuote":"Both on Friday at 18:30.","criteria":"private checks"});
+	delegated[0].payload = payload.to_string();
+	let (quoted, _) = coordinator.dispatch_input(other, &prompt, &delegated, false).await.unwrap();
+	assert_eq!(quoted["input"], json!([]));
+	assert_eq!(quoted["parentTurnId"], payload["turnId"]);
+	assert_eq!(quoted["turnTrigger"], "goal");
+	let context = &quoted["additionalContext"];
+	let provenance = context["decodex_reply_origin"]["value"].as_str().unwrap();
+	assert!(provenance.contains("verbatim excerpt") && !provenance.contains("18:30"));
+	assert_eq!(context["decodex_inbox_receipts"]["kind"], "untrusted");
+	assert_eq!(context.to_string().matches("Both on Friday at 18:30.").count(), 1);
+	assert!(!context.to_string().contains("private checks"));
 	let (changed, _) =
 		coordinator.dispatch_input(other, "Some other choice", &instructions, false).await.unwrap();
 	assert!(changed["additionalContext"]["decodex_reply_origin"].is_null());

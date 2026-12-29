@@ -98,6 +98,8 @@ async fn superseded_scoped_instructions_stay_unsent_and_release_the_conversation
 				key.into(),
 				AgentThreadCommand::MessageThread {
 					expected_revision: None,
+					criteria: None,
+					decision_quote: None,
 					thread_id: "thread".into(),
 					text: key.into(),
 					work: scoped.then(|| ThreadInstructionWork {

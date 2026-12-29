@@ -179,7 +179,7 @@ pub use self::{
 };
 pub use agent_deliveries::{DeliveryPage, DeliveryRecord};
 pub use agent_slots::AgentSlot;
-pub use assistant::chats::AssistantChat;
+pub use assistant::{chats::AssistantChat, review::AssistantReply};
 pub use projects::Project;
 pub use works::delivery::WorkDelivery;
 

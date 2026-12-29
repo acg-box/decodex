@@ -300,10 +300,10 @@ impl ServerHandler for Catalog {
 	}
 }
 
-// Keep display metadata out of the model's evidence. Only the checked,
-// delivered reference supplies a title, never an argument from the caller.
+// Keep display metadata out of the model's evidence. Only the verified
+// conversation binding supplies a title, never an argument from the caller.
 pub(super) fn tool_success(tool: &str, mut value: Value) -> CallToolResult {
-	let title = if tool == "agent_read_work" {
+	let title = if matches!(tool, "agent_read_work" | "work_manage") {
 		value.as_object_mut().and_then(|data| data.remove("referenceTitle"))
 	} else {
 		None
@@ -504,6 +504,30 @@ impl AgentCoordinator {
 			return Err(AgentError::Rejected("The Agent process has changed.".into()));
 		}
 
+		if let Some(kind) = self.store.chat_wake_kind(item.id.clone(), call.turn.clone()).await? {
+			let permitted = match kind.as_str() {
+				"assistant_result" =>
+					call.tool == "work_manage"
+						&& call.arguments["command"]["operation"] == "review_reply",
+				"followup_due" if call.tool == "agent_read_work" => {
+					if !task_history::is_work_search(&call.arguments) {
+						let history = self.read_chat_turns(&item, &call.arguments, true).await?;
+						return Ok(ToolOutput::Complete(history));
+					}
+					if call.arguments["recent"] == true && call.arguments["archived"] != true {
+						let search = WorkSearch::new(self, &item, &call.arguments).watched_only();
+						return Ok(ToolOutput::Search(Box::new(search)));
+					}
+					false
+				},
+				_ => false,
+			};
+			if !permitted {
+				return Err(AgentError::Rejected(
+					"This check can only review its own replies or read the watched chats.".into(),
+				));
+			}
+		}
 		if call.tool == "agent_read_work" && task_history::is_work_search(&call.arguments) {
 			return Ok(ToolOutput::Search(Box::new(WorkSearch::new(self, &item, &call.arguments))));
 		}

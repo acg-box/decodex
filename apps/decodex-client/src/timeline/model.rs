@@ -667,13 +667,9 @@ impl Saved {
 		&self,
 		thread: &str,
 		live: &[AgentLiveMessageDto],
-		pending: Option<&str>,
+		pending: Option<(&str, Option<&str>)>,
 	) -> Vec<Rc<Row>> {
 		let mut rows = self.rows.clone();
-		if let Some(text) = pending.filter(|text| !text.is_empty()) {
-			let item = Rc::new(Item::new(Key::Pending, Kind::User, text));
-			rows.push(Rc::new(Row::message(item, None)));
-		}
 		for message in live {
 			let turn = Turn { thread: thread.to_owned(), turn: message.turn_id.clone() };
 			if self.closed.contains(&turn)
@@ -708,6 +704,20 @@ impl Saved {
 				item.streaming = true;
 				rows.push(Rc::new(Row::message(Rc::new(item), rows.last().map(Rc::as_ref))));
 			}
+		}
+		if let Some((text, after_turn)) = pending.filter(|(text, _)| !text.is_empty()) {
+			// Keep the preview after the reply already in progress, but before
+			// any reply which started after the send and beat the next page.
+			let tail = &rows[self.rows.len()..];
+			let offset = after_turn
+				.and_then(|id| {
+					tail.iter().rposition(
+						|row| matches!(&row.key, Key::Native(turn, _) if turn.turn == id),
+					)
+				})
+				.map_or(0, |i| i + 1);
+			let item = Rc::new(Item::new(Key::Pending, Kind::User, text));
+			rows.insert(self.rows.len() + offset, Rc::new(Row::message(item, None)));
 		}
 		rows
 	}

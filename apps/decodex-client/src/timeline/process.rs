@@ -69,6 +69,17 @@ fn live_assignment(items: &[Rc<Item>]) -> Option<String> {
 		.map(|a| a.mcp_progress.clone().unwrap_or_else(|| a.label.clone()))
 }
 
+fn chat_progress(
+	requests: &std::collections::BTreeMap<String, String>,
+	turn: &str,
+) -> Option<String> {
+	match requests.values().filter(|source| source.as_str() == turn).count() {
+		0 => None,
+		1 => Some("1 chat in progress".into()),
+		count => Some(format!("{count} chats in progress")),
+	}
+}
+
 pub(super) fn group(
 	client: Client,
 	row: ReadSignal<Rc<Row>>,
@@ -82,6 +93,12 @@ pub(super) fn group(
 	}
 	let closing = track.fold(&key);
 	let open = disclosed(row, expanded);
+	let active = computed(move || {
+		let Key::Process(turn) = &key else { return None };
+		client
+			.snapshot
+			.with(|snapshot| chat_progress(&snapshot.as_ref()?.active_chat_requests, &turn.turn))
+	});
 	let steps = computed(move || {
 		row.with(|r| match &r.body {
 			Body::Steps(items) => items.clone(),
@@ -90,7 +107,8 @@ pub(super) fn group(
 	});
 	let label = move || {
 		if !open.get()
-			&& let Some(progress) = steps.with(|items| live_assignment(items))
+			&& let Some(progress) =
+				active.get().or_else(|| steps.with(|items| live_assignment(items)))
 		{
 			return progress;
 		}
@@ -571,6 +589,19 @@ mod tests {
 		super::model::{Kind, Turn},
 		*,
 	};
+
+	#[test]
+	fn folded_steps_count_only_chats_running_for_this_request() {
+		let requests = [
+			("pier".into(), "outing".into()),
+			("picnic".into(), "outing".into()),
+			("library".into(), "story".into()),
+		]
+		.into();
+		assert_eq!(chat_progress(&requests, "outing").as_deref(), Some("2 chats in progress"));
+		assert_eq!(chat_progress(&requests, "story").as_deref(), Some("1 chat in progress"));
+		assert_eq!(chat_progress(&requests, "earlier"), None);
+	}
 
 	#[test]
 	fn failed_commands_do_not_announce_an_entire_task_failure() {

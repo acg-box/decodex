@@ -1,8 +1,8 @@
 //! Agent-initiated actions on an existing native conversation.
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::agent::{self, AgentCoordinator, AgentError, AgentWorkItem};
-use decodex_core::work::AgentThreadCommand;
+use decodex_core::work::{AgentThreadCommand, ReplyVerdict};
 
 impl AgentCoordinator {
 	pub(super) async fn thread_command(
@@ -20,24 +20,53 @@ impl AgentCoordinator {
 			.ok_or_else(|| AgentError::Invalid("Agent has no active turn".into()))?;
 		let command_id = agent::exact(args, "/commandId")?;
 
-		let AgentThreadCommand::MessageThread { thread_id, expected_revision, .. } = &command;
-		let follow_up = expected_revision.is_some();
-		if follow_up {
-			self.assistant_chat(agent, thread_id, None).await?;
-		}
-
-		self.store.apply_agent_thread_command(agent.id.clone(), turn, command_id, command).await?;
-
-		if follow_up {
-			return Ok(serde_json::json!({
+		let queued = || {
+			json!({
 				"recorded":true, "status":"queued",
 				"receipt":"The result will return here after the receiving turn ends. Finish this turn without waiting, polling or sending again."
-			}));
+			})
+		};
+		let (target, mut result) = match &command {
+			AgentThreadCommand::MessageThread { thread_id, expected_revision: Some(_), .. } => {
+				let chat = self.assistant_chat(agent, thread_id, None).await?;
+				(Some((chat.work_id, thread_id.clone())), queued())
+			},
+			AgentThreadCommand::MessageThread { .. } => (
+				None,
+				json!({
+					"recorded":true,
+					"receipt":"Queued. The result is unconfirmed. Check agent_read_work. Do not invent a draft, claim completion or send again."
+				}),
+			),
+			AgentThreadCommand::AmendReview { thread_id, cancel, .. } => {
+				let chat = self
+					.store
+					.assistant_chats(agent.id.clone(), turn.clone(), Some(thread_id.clone()))
+					.await?
+					.remove(thread_id)
+					.ok_or_else(|| AgentError::Invalid("No active review in this chat.".into()))?;
+				self.assistant_chat(agent, thread_id, Some(&chat.work_id)).await?;
+				let status = if *cancel { "review_cancelled" } else { "criteria_updated" };
+				(
+					Some((chat.work_id, thread_id.clone())),
+					json!({"recorded":true, "status":status, "interrupted":false}),
+				)
+			},
+			AgentThreadCommand::ReviewReply { receipt_id, verdict, .. } => {
+				let repair = *verdict == ReplyVerdict::Repair;
+				let target = self.check_assessment(&agent.id, &turn, *receipt_id, repair).await?;
+				let receipt =
+					if repair { queued() } else { json!({"recorded":true,"verdict":verdict}) };
+				(Some(target), receipt)
+			},
+		};
+		self.store.apply_agent_thread_command(agent.id.clone(), turn, command_id, command).await?;
+		if let Some((work, thread)) = target
+			&& let Some(title) = self.chat_title(work, thread).await
+		{
+			result["referenceTitle"] = Value::String(title);
 		}
-		Ok(serde_json::json!({
-			"recorded":true,
-			"receipt":"Queued. The result is unconfirmed. Check agent_read_work. Do not invent a draft, claim completion or send again."
-		}))
+		Ok(result)
 	}
 }
 

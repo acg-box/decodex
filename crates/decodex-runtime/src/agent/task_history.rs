@@ -44,21 +44,85 @@ fn local_time(seconds: i64) -> Option<String> {
 }
 
 impl AgentCoordinator {
-	/// One result is evidence for the requesting conversation only. It cannot
-	/// open the recent-chat catalog or authorize a new instruction.
+	/// Only offer an assessment for an exact, current public answer. The target
+	/// comes from the receipt. No history access is added to the wake.
 	pub(super) async fn assistant_result(&self, owner: &str, event: i64) -> Value {
 		let unavailable = || serde_json::json!({"status":"unverified","evidenceOnly":true});
-		let Ok(Some((thread, project, reply))) =
-			self.store.assistant_reply(owner.to_owned(), event).await
-		else {
+		let Ok(Some(reply)) = self.store.assistant_reply(owner.to_owned(), event).await else {
 			return unavailable();
 		};
-		if scoped::active_status(&self.client, &thread, project.as_deref()).await.is_err() {
-			return unavailable();
+		self.public_result(reply, event).await.unwrap_or_else(|_| unavailable())
+	}
+
+	pub(super) async fn check_assessment(
+		&self,
+		owner: &str,
+		turn: &str,
+		event: i64,
+		repair: bool,
+	) -> Result<(String, String), AgentError> {
+		let stale = || {
+			AgentError::Invalid(
+				"This answer cannot be reviewed now. Do not resend the instruction.".into(),
+			)
+		};
+		let reply = self
+			.store
+			.delivered_assistant_reply(owner.into(), event, turn.into())
+			.await?
+			.ok_or_else(stale)?;
+		let target = (reply.work.clone(), reply.thread_id.clone());
+		let receipt = self.public_result(reply, event).await?;
+		if receipt["review"]["receiptId"] != event
+			|| repair && receipt["review"]["remainingRepairs"].as_u64().unwrap_or(0) == 0
+		{
+			return Err(stale());
 		}
-		followup_receipt(&thread,&reply).unwrap_or_else(|| {
-			serde_json::json!({"status":"unverified","evidenceOnly":true,"sourceUrl":source_url(&thread)})
-		})
+		Ok(target)
+	}
+
+	// Only use the stored title of a verified binding. Missing display data
+	// must never turn a successful send into a retry.
+	pub(super) async fn chat_title(&self, work: String, thread: String) -> Option<String> {
+		self.store.agent_conversation_title(work, thread).await.ok()??.name
+	}
+
+	async fn public_result(
+		&self,
+		reply: decodex_database::AssistantReply,
+		event: i64,
+	) -> Result<Value, AgentError> {
+		let thread = &reply.thread_id;
+		let status =
+			scoped::active_status(&self.client, thread, reply.project_id.as_deref()).await?;
+		let superseded = || serde_json::json!({"status":"superseded","evidenceOnly":true,"sourceUrl":source_url(thread)});
+		if reply.superseded {
+			return Ok(superseded());
+		}
+		let Some(mut receipt) = followup_receipt(thread, &reply.terminal) else {
+			return Ok(
+				serde_json::json!({"status":"unverified","evidenceOnly":true,"sourceUrl":source_url(thread)}),
+			);
+		};
+		if let Some(review) = reply.review
+			&& receipt["finalAnswer"].is_string()
+		{
+			if !matches!(status.as_str(), "idle" | "notLoaded") {
+				return Ok(superseded());
+			}
+			// An external Codex client can advance a thread without changing the local inbox.
+			let page = self.client.thread_history_page(thread, None, 1).await?;
+			let latest = &page["turns"][0];
+			if latest["id"] != reply.terminal["terminal"]["turn"]["id"]
+				|| latest["status"] != "completed"
+			{
+				return Ok(superseded());
+			}
+			receipt["review"] = serde_json::json!({
+				"receiptId":event,"criteria":review.criteria,"remainingRepairs":review.remaining_repairs
+			});
+		}
+		Ok(receipt)
 	}
 
 	// Check the native catalog as well as the Decodex binding. thread/read
@@ -130,10 +194,24 @@ impl AgentCoordinator {
 			return WorkSearch::new(self, agent, args).run(|| async {}).await;
 		}
 
+		self.read_chat_turns(agent, args, false).await
+	}
+
+	pub(super) async fn read_chat_turns(
+		&self,
+		agent: &AgentWorkItem,
+		args: &Value,
+		watched_only: bool,
+	) -> Result<Value, AgentError> {
 		let id = agent::exact(args, "/id")?;
 		let expected = agent::exact(args, "/threadId")?;
-		let binding =
-			|| self.store.agent_history_binding(agent.id.clone(), id.clone(), expected.clone());
+		let binding = || async {
+			if watched_only {
+				// References and assignments belong to other requests.
+				return Ok(None);
+			}
+			self.store.agent_history_binding(agent.id.clone(), id.clone(), expected.clone()).await
+		};
 		let original = binding().await?;
 		let chat = if original.is_none() {
 			Some(self.assistant_chat(agent, &expected, Some(&id)).await?)
@@ -211,6 +289,26 @@ impl AgentCoordinator {
 			{
 				latest.revision = None;
 			}
+			if !latest.read_only {
+				let ids =
+					turns.iter().filter_map(|t| t["id"].as_str().map(str::to_owned)).collect();
+				let notes = self
+					.store
+					.assistant_review_notes(
+						agent.id.clone(),
+						agent.active_turn_id.clone().unwrap_or_default(),
+						expected.clone(),
+						latest.project_id.clone(),
+						ids,
+					)
+					.await?;
+				if !notes.is_empty() {
+					result["reviewNotes"] = Value::Array(notes);
+				}
+			}
+			if let Some(title) = self.chat_title(id, expected.clone()).await {
+				result["referenceTitle"] = Value::String(title);
+			}
 			result["chat"] = serde_json::json!(latest);
 			result["sourceUrl"] = Value::String(source_url(&expected));
 		}
@@ -235,6 +333,7 @@ pub(super) struct WorkSearch {
 	client: AppServerClient,
 	manager: String,
 	turn: Option<String>,
+	watched_only: bool,
 	args: Value,
 }
 
@@ -245,15 +344,25 @@ impl WorkSearch {
 			client: owner.client.clone(),
 			manager: agent.id.clone(),
 			turn: agent.active_turn_id.clone(),
+			watched_only: false,
 			args: args.clone(),
 		}
+	}
+
+	pub(super) fn watched_only(mut self) -> Self {
+		self.watched_only = true;
+		self
 	}
 
 	async fn scope(
 		&self,
 		recent: bool,
 	) -> Result<(BTreeMap<String, String>, BTreeMap<String, AssistantChat>), AgentError> {
-		let mut scope = self.store.agent_history_scope(self.manager.clone()).await?;
+		let mut scope = if self.watched_only {
+			BTreeMap::new()
+		} else {
+			self.store.agent_history_scope(self.manager.clone()).await?
+		};
 		let mut chats = BTreeMap::new();
 		if recent && let Some(turn) = &self.turn {
 			chats = self.store.assistant_chats(self.manager.clone(), turn.clone(), None).await?;

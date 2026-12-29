@@ -328,6 +328,7 @@ async fn add_method(store: &SqliteStore) -> Result<()> {
 				authority_event_id: 0,
 				due_at_micros: Some(now() + 3_600_000_000),
 				interval_seconds: Some(3600),
+				review_criteria: None,
 				watch_thread_ids: Vec::new(),
 				watch_work_id: Some("report".into()),
 			},

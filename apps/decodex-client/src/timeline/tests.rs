@@ -78,6 +78,28 @@ fn shown(row: &Row) -> &Item {
 }
 
 #[test]
+fn a_question_follows_the_live_reply_it_interrupted_and_precedes_its_own() {
+	let current = draft("Checking the book exchange");
+	let next = AgentLiveMessageDto { turn_id: "next".into(), ..draft("At 9:05") };
+	let saved = Saved::default();
+	let live = [current, next];
+	let projected = |messages: &[AgentLiveMessageDto], after| {
+		saved
+			.project("thread", messages, Some(("What time?", after)))
+			.iter()
+			.map(|r| shown(r).text.clone())
+			.collect::<Vec<_>>()
+	};
+	assert_eq!(projected(&live[..1], Some("visit")), ["Checking the book exchange", "What time?"]);
+	assert_eq!(
+		projected(&live, Some("visit")),
+		["Checking the book exchange", "What time?", "At 9:05"]
+	);
+	assert_eq!(projected(&live[1..], None), ["What time?", "At 9:05"]);
+	assert_eq!(projected(&live[1..], Some("visit")), ["What time?", "At 9:05"]);
+}
+
+#[test]
 fn one_reply_keeps_its_key_until_the_exact_saved_turn_owns_the_footer() {
 	let mut live = vec![draft("Take the train at 9")];
 	let pending = Saved::default().project("thread", &live, None);
@@ -506,6 +528,7 @@ fn the_native_list_expands_steps_without_remounting_the_reply_actions() {
 				agent_slots: Default::default(),
 				conversation_titles: Default::default(),
 				assignment_previews: Default::default(),
+				active_chat_requests: Default::default(),
 				unread_threads: Default::default(),
 				context_references: Default::default(),
 				connection_initializing: false,

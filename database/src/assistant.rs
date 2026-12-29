@@ -1,5 +1,6 @@
 //! Assistant records reuse the indexed Inbox journal. Native actions have separate receipts.
 pub(crate) mod chats;
+pub(crate) mod review;
 mod speed;
 
 use std::collections::HashSet;
@@ -810,7 +811,12 @@ where
 	serde_json::from_str(&s).map_err(|_| invalid())
 }
 
-fn current(c: &Connection, owner: &str, kind: &str, id: &str) -> Result<Option<Value>, StoreError> {
+pub(crate) fn current(
+	c: &Connection,
+	owner: &str,
+	kind: &str,
+	id: &str,
+) -> Result<Option<Value>, StoreError> {
 	c.query_row("SELECT payload FROM agent_inbox_events WHERE work_item_id=?1 AND event_kind=?2 AND json_extract(payload,'$.id')=?3 ORDER BY id DESC LIMIT 1",rusqlite::params![owner,kind,id],|r|r.get::<_,String>(0)).optional().map_err(error::sqlite_error)?.map(decode).transpose()
 }
 
@@ -890,6 +896,7 @@ fn memory_import_status(
 
 #[cfg(test)]
 mod tests {
+	mod reviews;
 
 	use crate::{
 		AgentDispatchState, AgentWorkItem, AgentWorkKind, AgentWorkStatus,
@@ -1058,6 +1065,7 @@ mod tests {
 		let policy = store.assistant_state().await.unwrap().speed_policy.unwrap();
 		let now = crate::unix_micros().unwrap();
 		let wake = AssistantWake {
+			review_criteria: None,
 			watch_thread_ids: Vec::new(),
 			watch_work_id: None,
 			id: "reminder".into(),
@@ -1474,6 +1482,7 @@ mod tests {
 			authority_event_id: 0,
 			due_at_micros: Some(due),
 			interval_seconds: Some(60),
+			review_criteria: None,
 			watch_thread_ids: Vec::new(),
 			watch_work_id: Some(work.id.clone()),
 		};
@@ -1599,6 +1608,7 @@ mod tests {
 			id: "pier".into(),
 			instruction: "Check changes".into(),
 			authority_event_id: event.id,
+			review_criteria: None,
 			watch_thread_ids: vec!["north".into(), "south".into()],
 			watch_work_id: None,
 			due_at_micros: Some(now),
@@ -1644,15 +1654,10 @@ mod tests {
 		assert!(chats.values().all(|chat| chat.read_only && chat.revision.is_none()));
 		store.complete_agent_turn("assistant".into(), "watch".into()).await.unwrap();
 		store.enqueue_scheduled_agent_wakes(now + 180_000_000).await.unwrap();
-		// The delivered receipt remains until disposition. No extra input may appear.
-		assert!(
-			upcoming()
-				.await
-				.unwrap()
-				.iter()
-				.filter(|e| e.event_kind == "followup_due")
-				.all(|e| e.id == due[0].id && e.delivered_turn_id.as_deref() == Some("watch"))
-		);
+		// Read-only checks cannot acknowledge their own receipts. Native turn
+		// acknowledgment retires that delivery. An unchanged poll stays quiet.
+		assert!(!upcoming().await.unwrap().iter().any(|e| e.event_kind == "followup_due"));
+		assert!(store.get_agent_inbox_event(due[0].id).await.unwrap().disposition.is_some());
 	}
 
 	#[tokio::test]
@@ -1663,6 +1668,7 @@ mod tests {
 		for id in ["one", "two"] {
 			let command = AssistantCommand::Schedule {
 				wake: AssistantWake {
+					review_criteria: None,
 					watch_thread_ids: Vec::new(),
 					watch_work_id: None,
 					id: id.into(),
@@ -1709,6 +1715,7 @@ mod tests {
 		let day = 86_400_000_000;
 		let due = crate::unix_micros().unwrap() + 1_000_000;
 		let wake = AssistantWake {
+			review_criteria: None,
 			watch_thread_ids: Vec::new(),
 			watch_work_id: None,
 			id: "upstream".into(),
@@ -1815,6 +1822,7 @@ mod tests {
 
 		let due = crate::unix_micros().unwrap() + 60_000_000;
 		let wake = AssistantWake {
+			review_criteria: None,
 			watch_thread_ids: Vec::new(),
 			watch_work_id: None,
 			id: "daily".into(),

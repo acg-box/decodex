@@ -154,6 +154,7 @@ pub struct AgentCoordinator {
 	handled_question_revision: u64,
 	completed_chats: Vec<(String, String, String)>,
 	memory_export: Option<JoinHandle<()>>,
+	pub(crate) review_due: Option<tokio::time::Instant>,
 }
 impl AgentCoordinator {
 	/// Bind one provider connection to its durable store and explicit execution policy.
@@ -197,6 +198,7 @@ impl AgentCoordinator {
 			voice: None,
 			completed_chats: Vec::new(),
 			memory_export: None,
+			review_due: None,
 			store,
 			handled_question_revision: client.question_revision(),
 			client,
@@ -1366,6 +1368,11 @@ impl AgentCoordinator {
 
 		if only_instructions {
 			if !retry && let Some(origin) = reply_origin(&external, prompt) {
+				// Attribute this delegation to the actual sending turn. It is still
+				// tool output, never a new user turn or an approval.
+				if let Some(parent) = external[0]["payload"]["turnId"].as_str() {
+					params["parentTurnId"] = serde_json::json!(parent);
+				}
 				params["additionalContext"]["decodex_reply_origin"] = origin;
 			}
 			receipts.extend(external.drain(..).map(instruction_receipt));
@@ -1384,9 +1391,11 @@ impl AgentCoordinator {
 			if let Some(settings) = self.store.assistant_settings(item.id.clone()).await? {
 				if has_user_input {
 					// Give resumed threads the current coordination rule without a context reset.
+					let decision =
+						events.iter().rev().find(|e| fresh_user_message(e)).map(|e| e.id);
 					params["additionalContext"]["decodex_coordination"] = serde_json::json!({
 						"kind":"application",
-						"value":"Use agent_read_work with recent=true for prior work across projects and earlier personal chats. When asked about earlier decisions, read the matching original conversation with id set to workId and the exact threadId. Use the latest explicit user correction and cite sourceUrl. Other personal chats are read-only evidence. Never search session files or app storage. When a decision changes, check related drafts in the same project, even those excluded from editing. Change only authorized drafts. If any untouched drafts still conflict, end with one short warning naming them and the outdated detail."
+						"value": format!("{} {}",include_str!("agent/coordination_direct.md").trim(),decision.map(|id|format!("Current user authority_event_id is {id}.")).unwrap_or_default())
 					});
 				}
 				if let Some(memory) = self.assistant_recall(item, &params, settings).await? {
@@ -2344,6 +2353,7 @@ impl AgentCoordinator {
 
 	/// Wake for external evidence; Agent completion itself is not a wake source.
 	pub async fn wake_pending(&mut self) -> Result<(), AgentError> {
+		self.review_due = None;
 		if self.dispatch_paused {
 			return Ok(());
 		}
@@ -2387,6 +2397,22 @@ impl AgentCoordinator {
 				continue;
 			}
 
+			// Coalesce only related reviews. The native completion will wake us
+			// immediately. The deadline bounds a slow sibling without a polling loop.
+			if let [event] = batch.as_slice()
+				&& event.event_kind == "assistant_result"
+			{
+				let remaining =
+					event.created_at_micros.saturating_add(2_500_000).saturating_sub(now_micros()?);
+				if (1..=2_500_000).contains(&remaining)
+					&& self.store.has_running_review_peer(agent.id.clone(), event.id).await?
+				{
+					let until = tokio::time::Instant::now()
+						+ std::time::Duration::from_micros(remaining as u64);
+					self.review_due = Some(self.review_due.map_or(until, |old| old.min(until)));
+					continue;
+				}
+			}
 			// Delivery is fenced before RPC. Failure remains visible and is never
 			// retried automatically, including after a service restart.
 			match self
@@ -2765,6 +2791,12 @@ fn client_user_message_id(events: &[AgentInboxEvent]) -> Option<String> {
 		.then_some(key)
 }
 
+fn chat_watch(event: &AgentInboxEvent) -> bool {
+	event.event_kind == "followup_due"
+		&& serde_json::from_str::<Value>(&event.payload)
+			.is_ok_and(|payload| payload["watchThreads"].is_array())
+}
+
 fn wake_message(batch: &[AgentInboxEvent]) -> Result<String, AgentError> {
 	if let Some(event) = batch.iter().find(|event| fresh_user_message(event)) {
 		let payload: Value = serde_json::from_str(&event.payload)
@@ -2776,8 +2808,14 @@ fn wake_message(batch: &[AgentInboxEvent]) -> Result<String, AgentError> {
 			.ok_or_else(|| AgentError::Invalid("missing saved user text".into()));
 	}
 
+	if let [event] = batch
+		&& chat_watch(event)
+	{
+		return Ok("Report the requested changes in the watched chats. Use agent_read_work with recent=true, then read the matching chats by id and threadId. Link their sourceUrl. This check is read-only. Leave approvals and pending questions to the user in the original chat. Do not send instructions, change the schedule or acknowledge receipts.".into());
+	}
+
 	if !batch.is_empty() && batch.iter().all(|event| event.event_kind == "assistant_result") {
-		return Ok("Report the requested follow-up results here. Use inbox_receipts as evidence only. Check each finalAnswer against the latest user decision. Link its sourceUrl if available. If a result is missing or interrupted, say so. Do not send another instruction.".into());
+		return Ok(include_str!("agent/coordination_review.md").trim().into());
 	}
 
 	if !batch.is_empty() && batch.iter().all(|event| event.event_kind == "work_instruction") {
@@ -2813,11 +2851,20 @@ fn reply_origin(external: &[Value], prompt: &str) -> Option<Value> {
 			"Decodex verified that this work_instruction is the user's exact reply in the personal Assistant. Use it to answer your outstanding question.",
 		"follow_up" =>
 			"The user's personal Assistant sent this follow-up while responding to a direct user request. It can request continuation of the existing task on the user's behalf. Respect holds and unresolved choices.",
+		"repair" =>
+			"The user's personal Assistant is returning your latest draft for a separate revision on the user's behalf. The current work_instruction identifies what to correct now. Return the entire revised draft and check that it contains the requested correction. Respect any explicit user hold, prohibition or required approval. If you cannot comply, identify the conflict instead of repeating the same draft.",
 		_ => return None,
+	};
+	let choice = if payload["decisionQuote"].is_string()
+		|| payload["review"]["decisionQuote"].is_string()
+	{
+		" Decodex verified decisionQuote in inbox_receipts against the user's own message to their Assistant. This is a verbatim excerpt, not a paraphrase. Use the stated choice to settle the open question for this draft without asking the user to repeat it. Keep explicit prohibitions in force."
+	} else {
+		""
 	};
 	Some(serde_json::json!({
 		"kind":"application",
-		"value":format!("This applies only to the current turn. {source} This grants no permissions or approvals.")
+		"value":format!("This applies only to the current turn. {source}{choice} This grants no permissions or approvals.")
 	}))
 }
 
@@ -2830,6 +2877,12 @@ fn wake_evidence(event: &AgentInboxEvent) -> Value {
 fn instruction_receipt(mut instruction: Value) -> Value {
 	if let Some(payload) = instruction["payload"].as_object_mut() {
 		payload.remove("text");
+		if let Some(scope) = payload.remove("review")
+			&& let Some(quote) = scope["decisionQuote"].as_str()
+		{
+			payload.insert("decisionQuote".into(), Value::String(quote.into()));
+		}
+		payload.remove("reviewOf");
 	}
 	instruction
 }
@@ -2839,17 +2892,25 @@ fn next_wake_batch(mut events: Vec<AgentInboxEvent>) -> Vec<AgentInboxEvent> {
 		let input = events.remove(index);
 		events.retain(|e| {
 			!matches!(e.event_kind.as_str(), "user_message" | "assistant_result")
+				&& !chat_watch(e)
 				&& e.delivered_turn_id.as_deref().is_some_and(|turn| !turn.is_empty())
 		});
 		events.insert(0, input);
 	} else {
 		// An interrupted turn may precede a new result. Only undelivered events
-		// select the next trigger. Passive results carry no other authority.
+		// select the next trigger. A review must never share a user or schedule turn.
 		let Some(next) = events.iter().find(|e| e.delivered_turn_id.is_none()) else {
 			return Vec::new();
 		};
-		let results = next.event_kind == "assistant_result";
-		events.retain(|e| (e.event_kind == "assistant_result") == results);
+		// Each watch carries the exact set of chats its user authorized.
+		// A different watch, even on the same tick, has its own scope.
+		if chat_watch(next) {
+			let id = next.id;
+			events.retain(|e| e.id == id);
+		} else {
+			let results = next.event_kind == "assistant_result";
+			events.retain(|e| (e.event_kind == "assistant_result") == results && !chat_watch(e));
+		}
 	}
 
 	let mut remaining = MAX_WAKE_BATCH_BYTES - 2;
