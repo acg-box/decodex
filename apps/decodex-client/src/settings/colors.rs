@@ -522,6 +522,17 @@ mod tests {
 	}
 
 	#[test]
+	fn the_flat_send_arrow_remains_visible_on_each_composer() {
+		for (theme, _, dark, light) in PRESETS {
+			for p in [dark, light] {
+				let surface = p.composer_material;
+				let fill = mix(p.canvas, surface >> 8, (surface & 255) * 100 / 255);
+				assert!(contrast(p.accent, fill) >= 3., "{theme} arrow {:x} on {fill:x}", p.accent);
+			}
+		}
+	}
+
+	#[test]
 	fn switch_states_are_distinct_in_every_theme() {
 		for (name, _, dark, light) in PRESETS {
 			for c in [dark, light] {

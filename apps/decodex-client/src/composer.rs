@@ -26,8 +26,8 @@ use nsh_core::{
 	prelude::{
 		AccessibilityRole, Accessible, Align, Bounds, ComponentBuilder, Composition, Element,
 		ElementRef, FileDropEvent, FluentBuilder, Hsla, Interactive, IntoElement, KeyEvent, Owner,
-		Painter, ParentElement, PasteEvent, Placement, Points, Selection, Signal, Stored, Styled,
-		SubmitBehavior, View, batch, canvas, computed, dynamic, px, rgb, rgba, set_timeout, signal,
+		ParentElement, PasteEvent, Placement, Points, Selection, Signal, Stored, Styled,
+		SubmitBehavior, View, batch, computed, deg, dynamic, px, rgb, rgba, set_timeout, signal,
 		stored, text, view, when,
 	},
 };
@@ -336,7 +336,7 @@ const CONTROL: f32 = 24.;
 const PRIMARY: f32 = 28.;
 const GAP: f32 = 4.;
 // Center the first preview, plus and send controls on the same corner axes.
-// The primary circle is larger, so its frame needs a smaller inset.
+// The primary target is larger, so its frame needs a smaller inset.
 const CORNER_CENTER: f32 = 19.;
 const PADDING: f32 = CORNER_CENTER - CONTROL / 2.;
 const PRIMARY_INSET: f32 = CORNER_CENTER - PRIMARY / 2.;
@@ -1403,15 +1403,9 @@ fn toolbar(client: Client) -> impl IntoElement {
 							.flex_row()
 							.flex_none()
 							.items_center()
+							.gap(move || px(if compact.get() { GAP } else { 2. * GAP }))
 							.child(usage::line(client, room))
-							.child(
-								view()
-									.flex_row()
-									.items_center()
-									.gap(move || px(if compact.get() { GAP } else { 2. * GAP }))
-									.child(dictate())
-									.child(send()),
-							),
+							.child(view().flex_row().items_center().child(dictate()).child(send())),
 					)
 			}),
 		)
@@ -1464,6 +1458,10 @@ fn mode(client: Client) -> Primary {
 	}
 }
 
+fn send_mark() -> impl IntoElement {
+	icon("send", 20., accent)
+}
+
 fn primary(client: Client, diameter: Signal<f32>, answer: Option<Answer>) -> impl IntoElement {
 	let current = computed(move || if answer.is_some() { Primary::Send } else { mode(client) });
 	let label = move || {
@@ -1494,25 +1492,14 @@ fn primary(client: Client, diameter: Signal<f32>, answer: Option<Answer>) -> imp
 		);
 		view().absolute().inset_0().items_center().justify_center().opacity(opacity)
 	};
-	let waveform =
-		view().size(px(16.)).flex_row().gap(px(2.)).items_center().justify_center().children(
-			[4., 8., 12., 8., 4.].map(|height| {
-				view().w(px(1.5)).h(px(height)).rounded_full().bg(|| rgb(palette().on_primary))
-			}),
-		);
 	button("Send")
 		.test_id("composer-send")
 		.label(label)
 		.tooltip(hint(label))
 		.size(move || px(diameter.get()))
-		.rounded_full()
-		.bg(|| rgb(palette().primary_fill))
 		.when_some(answer, |button, answer| {
 			button.opacity(move || if answer.ready() { 1. } else { 0.45_f32 })
 		})
-		.hover(|s| s.opacity(1.).bg(|| rgb(palette().primary_hover())))
-		.focus_visible(|s| s.bg(|| rgb(palette().primary_hover())))
-		.active(|s| s.opacity(0.90).bg(|| rgb(palette().primary_fill)))
 		.disabled(move || {
 			current.get() == Primary::Starting
 				|| answer.is_some_and(|a| client.busy.get() || !a.ready())
@@ -1529,29 +1516,27 @@ fn primary(client: Client, diameter: Signal<f32>, answer: Option<Answer>) -> imp
 			},
 			Primary::Starting => {},
 		})
-		.child(layer(Primary::Live).child(waveform))
+		.child(layer(Primary::Live).child(icon("waveform", 18., accent)))
 		.child(
 			layer(Primary::Send).child(
-				canvas(move || {
-					Painter::new()
-						.stroke_color(rgb(palette().on_primary))
-						.line_width(1.5f32)
-						.stroke_svg(if answer.is_some_and(|a| a.advances()) {
-							"M3 8H13 M8 3L13 8L8 13"
-						} else {
-							"M8 13V3 M3 8L8 3L13 8"
-						})
-				})
-				.size(px(16.)),
+				view()
+					.size(px(20.))
+					.transition_transform()
+					.duration(motion_ms)
+					.ease_out()
+					.rotate(move || {
+						deg(if answer.is_some_and(|a| a.advances()) { 90. } else { 0. })
+					})
+					.child(send_mark()),
 			),
 		)
 		.child(layer(Primary::Stop).child(
-			view().size(px(9.)).rounded(px(2.)).transition_colors().duration(motion_ms).bg(
+			view().size(px(10.)).rounded(px(2.)).transition_colors().duration(motion_ms).bg(
 				move || {
 					rgb(if client.composer.armed.get().is_some() {
 						palette().status_warning
 					} else {
-						palette().on_primary
+						accent()
 					})
 				},
 			),
@@ -1787,8 +1772,12 @@ mod tests {
 			});
 			core.mount_root(&Root::new::<Composer>(move || DraftProps { count, short }));
 			let mut nodes = std::collections::HashMap::new();
+			let mut fills = std::collections::HashMap::new();
 			let mut chips = vec![];
 			layout_draft(&mut core, |item| match item {
+				MountItem::ViewStyle { id, style } => {
+					fills.insert(id, style.background_color);
+				},
 				MountItem::ViewProps { id, props } => {
 					if let Some(key) = props.test_id.or(props.accessibility.label) {
 						if key.as_ref() == "draft-attachment" {
@@ -1814,6 +1803,19 @@ mod tests {
 			let surface = bounds("agent-composer");
 			let attach = bounds("composer-attach");
 			let send = bounds("composer-send");
+			let mic = bounds("composer-dictation");
+			assert!(send.size.width >= px(24.) && send.size.height >= px(24.));
+			for key in ["composer-dictation", "composer-send"] {
+				assert!(
+					fills.get(&nodes[key]).is_none_or(|color| color.0 == 0),
+					"{key} should have no resting fill"
+				);
+			}
+			if width >= 352. {
+				assert_eq!(send.size, size(px(28.), px(28.)));
+				assert_eq!(mic.center().y, send.center().y);
+				assert_eq!(send.center().x - mic.center().x, px(26.));
+			}
 			let editor = bounds("composer-editor-area");
 			assert_eq!(attach.size, size(px(24.), px(24.)));
 			assert_eq!(attach.center().x - surface.left(), px(19.));

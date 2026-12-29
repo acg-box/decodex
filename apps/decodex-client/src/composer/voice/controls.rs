@@ -8,7 +8,7 @@ use nsh_core::prelude::{
 use super::{Panel, State, cancel_dictation, dictation, live};
 use crate::{
 	Client,
-	composer::{PRIMARY, accent, button, hint, ink, muted},
+	composer::{PRIMARY, accent, button, hint, ink, muted, send_mark},
 	icon,
 };
 
@@ -207,9 +207,8 @@ fn dictation_controls(client: Client, panel: &Panel) -> View {
 						.child(
 							control("Finish dictation and send (Enter)")
 								.test_id("composer-send")
-								.bg(|| rgb(crate::settings::palette().primary_fill))
 								.on_press(move || dictation::finish(client, true))
-								.child(icon("send", 16., || crate::settings::palette().on_primary)),
+								.child(send_mark()),
 						)
 				}),
 		)
