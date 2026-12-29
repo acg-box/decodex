@@ -25,10 +25,10 @@ use nsh_core::{
 	element::input,
 	prelude::{
 		AccessibilityRole, Accessible, Align, Bounds, ComponentBuilder, Composition, Element,
-		ElementRef, FileDropEvent, FluentBuilder, Hsla, Interactive, IntoElement, KeyEvent,
-		MouseEvent, Owner, ParentElement, PasteEvent, Placement, Points, Selection, Signal, Stored,
-		Styled, SubmitBehavior, View, batch, computed, dynamic, px, rgb, rgba, set_timeout, signal,
-		stored, text, view, when,
+		ElementRef, FileDropEvent, FluentBuilder, Hsla, Interactive, IntoElement, IntoReactive,
+		KeyEvent, MouseEvent, Owner, ParentElement, PasteEvent, Placement, Points, Selection,
+		SharedString, Signal, Stored, Styled, SubmitBehavior, Text, View, batch, computed, dynamic,
+		font_scale, measure_text, px, rgb, rgba, set_timeout, signal, stored, text, view, when,
 	},
 };
 
@@ -349,6 +349,21 @@ const LINE_HEIGHT: f32 = 19.;
 const EDITOR_INSETS: f32 = TEXT_TOP + TEXT_BOTTOM;
 const EDITOR_MIN: f32 = LINE_HEIGHT + EDITOR_INSETS;
 const COMPOSER_MIN: f32 = PADDING + EDITOR_MIN + PRIMARY + PRIMARY_INSET;
+
+const TOOLBAR_TEXT: f32 = 11.;
+const TOOLBAR_LINE: f32 = 16.;
+
+fn toolbar_text(label: impl IntoReactive<SharedString>) -> Text {
+	text(label)
+		.text_size(px(TOOLBAR_TEXT))
+		.line_height(px(TOOLBAR_LINE))
+		.text_color(|| rgb(toolbar_ink()))
+}
+
+fn measure_toolbar_labels() -> impl Fn(&str) -> f32 {
+	let font = format!("{}px {}", TOOLBAR_TEXT * font_scale(), crate::settings::font_family());
+	move |label| measure_text(&font, label).0.ceil()
+}
 
 // Keep live controls legible against the desktop showing through the glass.
 fn toolbar_ink() -> u32 {

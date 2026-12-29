@@ -3,11 +3,11 @@
 use decodex_protocol::{AgentClient, AgentHistoryResult, AgentUsageEstimateResult, EntityId};
 use nsh_core::prelude::{
 	Accessible, Bounds, Interactive, IntoElement, Memo, ParentElement, Points, Signal, Styled,
-	computed, effect, font_scale, measure_text, px, rgb, signal, spawn, text, view, when,
+	computed, effect, px, signal, spawn, view, when,
 };
 use time::OffsetDateTime;
 
-use super::{Client, hint, toolbar_ink};
+use super::{Client, hint};
 use crate::timeline::metrics::meter_value;
 
 #[derive(Clone, PartialEq)]
@@ -190,14 +190,8 @@ fn estimate(client: Client, target: Memo<Option<(Binding, Option<i64>)>>) -> Mem
 fn digits(label: Memo<String>) -> impl IntoElement {
 	crate::motion::reading(
 		move || label.get(),
-		16.,
-		move |value| {
-			text(value)
-				.tabular_nums()
-				.text_size(px(11.))
-				.line_height(px(16.))
-				.text_color(|| rgb(toolbar_ink()))
-		},
+		super::TOOLBAR_LINE,
+		move |value| super::toolbar_text(value).tabular_nums(),
 	)
 }
 
@@ -251,8 +245,7 @@ pub(super) fn line(client: Client, room: Memo<f32>) -> impl IntoElement {
 	// Keep each control mounted while its neighbours update. The amount and
 	// native counters arrive independently at the end of a turn.
 	let visible = computed(move || {
-		let font = format!("{}px {}", 11. * font_scale(), crate::settings::font_family());
-		let width = |label: &str| measure_text(&font, label).0.ceil();
+		let width = super::measure_toolbar_labels();
 		fit(
 			room.get(),
 			speed.with(|v| v.as_ref().map(|s| width(&s.label).max(width("888 tok/s")))),
@@ -390,6 +383,8 @@ mod tests {
 		let mut runs = Vec::new();
 		super::super::tests::layout_draft(&mut core, |item| {
 			if let MountItem::Text { id, text, .. } = item {
+				assert_eq!(text.spans[0].style.font_size, px(11.));
+				assert_eq!(text.spans[0].style.line_height, px(16.));
 				runs.push((id, text));
 			}
 		});
