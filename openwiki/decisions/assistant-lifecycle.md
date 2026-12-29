@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T12:53:42.988Z
+    at: 2026-12-29T15:25:15.851Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -57,8 +57,6 @@ sources:
     resource: repo://apps/decodex-client/src/work/overview/inspector.rs
   - id: openwiki-source-2707db6496b2eb13039d5a41
     resource: repo://apps/decodex-client/src/work/overview/plans.rs
-  - id: openwiki-source-d569fad38b6d7da93f10dc87
-    resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-f02ae41e2bd15dda85dc86b9
     resource: repo://codex-runtime.lock.json
   - id: openwiki-source-0d4c68456f2e50c6fc7ad5eb
@@ -167,6 +165,8 @@ sources:
     resource: repo://database/src/works.rs
   - id: openwiki-source-5a9cb4f1cf7cbdd2507bd71c
     resource: repo://database/src/works/delivery.rs
+  - id: openwiki-source-a81d734fe9cb41496b391d70
+    resource: repo://database/src/works/feedback.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
     resource: repo://database/src/works/overview.rs
   - id: openwiki-source-ef655db470795fec43774e80
@@ -177,7 +177,7 @@ sources:
     resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-29T12:53:42.988Z" }
+generated: { by: "codex", at: "2026-12-29T15:25:15.851Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -240,6 +240,61 @@ Keep the count and progress of native helpers above the editor while the user co
 A correction during a direct reply can use native steering. Give a new question its own turn when a background result arrives. The direct reply can finish during submission. If the service detects this before sending, or Codex confirms that it did not accept the input because the turn changed, queue the message once in the same Assistant conversation. Keep the original submission key, attachments and references. Do not retry an uncertain send or redirect the message to a replacement conversation.
 
 To accept this behavior, ask for a visit guide and an independent research note. While both run, ask a short unrelated question. Check that its answer arrives before the longer result. Change only the guide's meeting point. Check that the final guide uses the correction and the research note is unchanged. Check that the Assistant returns both outcomes without another prompt. Repeat with a follow-up to an existing project chat. Check the source, duplicate delivery, interrupted work and the scope of approvals.
+
+## Follow a request through delivery
+
+**Design decision.** Keep the user in one conversation. If two venues need the
+same opening time, ask once. Apply the answer only to the authorized drafts.
+Check each returned invitation against its own brief. If one lacks the meeting
+point, send that gap back to its author. Return the corrected invitations with
+their sources. Leave the other venue's notes private.
+
+Use the smallest existing execution unit. Codex owns a native helper, its
+follow-up and its completion wake. A native Goal belongs to one thread. Keep
+formal Work assessment and LayerFS file versions for requests that need them.
+An ordinary chat needs no Work creation, review dialog or extra task list.
+
+For an existing project chat, use the following contract.
+
+1. Resolve each decision against the current project, conversation and latest
+   user input. Read the related drafts before acting. Give each recipient only
+   its part of the decision. Use the existing command receipt for each send.
+   Report any part that could not proceed. Keep native questions and approvals
+   in the owning chat.
+2. When the user delegates an outcome, bind its acceptance criteria to the
+   original instruction. Use the durable Inbox to return the exact public
+   answer to the requesting conversation. Do not copy the project history.
+   A status request or a reference grants no repair authority.
+3. The service checks attribution and freshness. The Assistant checks whether
+   the evidence meets the criteria. An answer can be authentic and still be
+   wrong. Keep the assessment with the original receipt. A correction can
+   request only the remaining work in that same chat. Recheck the binding
+   and current state before dispatch. A result cannot extend the delegation.
+4. Stop on a changed scope, cancellation, missing evidence, a need for user
+   action, repeated failure or the repair limit. Do not retry an uncertain
+   operation. A newer instruction takes priority over an obsolete result.
+   Report what is still missing. Do not ask the user to accept a routine draft.
+
+An ongoing request to report changes stays read-only. For an explicit duty to
+correct future results, bind the criteria to the selected conversations and
+their projects. Use the existing change check. Review only new, eligible
+answers. Do not turn a correction into another independent trigger. Cancel
+future action when the user withdraws the duty. A quiet check costs no model
+turn. The Assistant remains available for other questions.
+
+Keep a one-time observation with its source. For example, compare an earlier
+forecast with the actual attendance, record which assumption failed and test
+the new method on the next comparable event. Reuse the original judgment,
+outcome and limits as evidence. Save a continuing rule only at the user's
+request. Use the existing mandate for that rule. Check its scope each time.
+Retain a way to correct or withdraw it. A lesson cannot grant access or
+authorize an action.
+
+Verify this contract with two independent projects, a shared decision, an
+incomplete first draft and an unrelated question during execution. Restart
+the service during a continuing duty. Check a quiet interval, a later change,
+cancellation and the next comparable case. Check that neither a duplicate
+receipt nor a late reply repeats work.
 
 ## Owners
 
