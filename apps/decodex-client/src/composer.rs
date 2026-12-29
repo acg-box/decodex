@@ -897,10 +897,10 @@ fn editor(client: Client, answer: Option<Reply>) -> View {
 			.test_id("composer-editor-area")
 			.label(if answer.is_some() { "Question answer" } else { "Message" })
 			.w_full()
-			.min_h(move || {
-				px((LINE_HEIGHT * nsh_core::prelude::font_scale().max(1.) + EDITOR_INSETS)
-					.max(hint.map_or(0., |hint| hint.height())))
-			})
+			.flex_grow(1.)
+			.min_h(
+				move || px(LINE_HEIGHT * nsh_core::prelude::font_scale().max(1.) + EDITOR_INSETS),
+			)
 			.max_h(move || px(text_limit() + EDITOR_INSETS))
 			.on_content_size_change(move |size: &nsh_core::prelude::Size<Points>| {
 				overflow.set(size.height.0 > text_limit() + 0.5)

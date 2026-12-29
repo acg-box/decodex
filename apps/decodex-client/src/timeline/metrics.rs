@@ -65,6 +65,14 @@ pub(crate) fn activity_elapsed(ms: u64) -> String {
 }
 
 pub(crate) fn compact(value: u64) -> String {
+	abbreviate(value, false)
+}
+
+pub(crate) fn meter_value(value: u64) -> String {
+	abbreviate(value, true)
+}
+
+fn abbreviate(value: u64, fixed: bool) -> String {
 	let (scale, unit) = match value {
 		0..1_000 => return value.to_string(),
 		1_000..999_950 => (1_000., "K"),
@@ -72,7 +80,8 @@ pub(crate) fn compact(value: u64) -> String {
 		_ => (1_000_000_000., "B"),
 	};
 	let number = format!("{:.1}", value as f64 / scale);
-	format!("{}{unit}", number.trim_end_matches(".0"))
+	let digits = if fixed { &number } else { number.trim_end_matches(".0") };
+	format!("{digits}{unit}")
 }
 
 fn grouped(value: u64) -> String {
@@ -268,7 +277,7 @@ fn record(
 		let full = crate::catalog::reply_end(at, true)?;
 		Some(trigger(
 			true,
-			format!("Ended {full}"),
+			format!("Reply ended {full}"),
 			view().child(
 				text(clock)
 					.tabular_nums()
@@ -410,7 +419,7 @@ fn details(metrics: &Metrics, spend: Option<&AgentSpendDto>) -> View {
 	if let Some(end) =
 		metrics.completed_at_micros.and_then(|at| crate::catalog::reply_end(at, true))
 	{
-		receipt.push(subrow("Ended", text(end)));
+		receipt.push(subrow("Reply ended", text(end)));
 	}
 
 	let mut totals = view();

@@ -16,7 +16,7 @@ use super::{
 	Readout,
 	progress::{Children, Roster},
 };
-use crate::{Client, timeline::compact, work::Brief};
+use crate::{Client, timeline::metrics::meter_value, work::Brief};
 
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Sample {
@@ -54,18 +54,34 @@ impl Sample {
 		let Some(metrics) = self.metrics.filter(|m| m.generating) else {
 			return Some(0.);
 		};
-		let rate = metrics.rate?;
-		// Whole-turn averages include tool waits. Only generation intervals describe output.
-		if !rate.estimated || rate.duration_ms == 0 {
-			return None;
-		}
-		Some(rate.output_tokens as f64 * 1000. / rate.duration_ms as f64)
+		observed_rate(metrics)
 	}
+}
+
+// Whole-turn averages include tool waits. Both surfaces use only measured
+// generation intervals with native token counts, independent of text playback.
+fn observed_rate(metrics: AgentThreadMetrics) -> Option<f64> {
+	let rate = metrics.rate.filter(|r| r.estimated && r.duration_ms > 0 && r.output_tokens > 0)?;
+	Some(rate.output_tokens as f64 * 1000. / rate.duration_ms as f64)
+}
+
+fn format_speed(rate: f64) -> String {
+	if rate >= 999.5 {
+		format!("{:.1}K tok/s", rate / 1_000.)
+	} else if rate < 1. {
+		"<1 tok/s".into()
+	} else {
+		format!("{rate:.0} tok/s")
+	}
+}
+
+pub(crate) fn chat_speed(metrics: AgentThreadMetrics) -> Option<String> {
+	observed_rate(metrics).map(format_speed)
 }
 
 fn total(samples: &[Sample], index: usize) -> Option<String> {
 	let count = samples.iter().try_fold(0_u64, |acc, s| acc.checked_add(s.counts[index]?));
-	count.map(compact)
+	count.map(meter_value)
 }
 
 #[derive(Clone, PartialEq)]
@@ -127,15 +143,9 @@ fn threads(snapshot: &AgentSnapshotDto, children: Option<&Children>) -> Vec<Thre
 	rows
 }
 
-fn speed(samples: &[Sample]) -> Option<String> {
-	let rate = samples.iter().try_fold(0., |sum, sample| Some(sum + sample.generation()?))?;
-	if rate >= 1_000. {
-		Some(format!("{:.1}K tok/s", rate / 1_000.))
-	} else if rate > 0. {
-		Some(format!("{rate:.1} tok/s"))
-	} else {
-		None
-	}
+fn speed<'a>(mut samples: impl Iterator<Item = &'a Sample>) -> Option<String> {
+	let rate = samples.try_fold(0., |sum, sample| Some(sum + sample.generation()?))?;
+	(rate > 0.).then(|| format_speed(rate))
 }
 
 fn summary(rows: &[Thread], samples: &[Sample], partial: bool) -> Readout {
@@ -149,9 +159,18 @@ fn summary(rows: &[Thread], samples: &[Sample], partial: bool) -> Readout {
 		}
 		.unwrap_or_else(|| "—".into())
 	};
-	let count = format!("{} tok", amount(0));
+	let scope = if partial { "Observed" } else { "Total" };
+	let label = format!("{scope} {} tok", amount(0));
+	let active = rows.iter().zip(samples).filter(|(t, _)| t.active);
+	// The same chat can have multiple output streams. Count it once and sum
+	// each distinct stream only while it is generating.
+	let count = rows.iter().filter(|t| t.active).map(|t| &t.work).collect::<HashSet<_>>().len();
+	let value = format!("{count} live {}", if count == 1 { "chat" } else { "chats" });
+	let rate = (count > 0).then(|| {
+		speed(active.clone().map(|(_, sample)| sample)).unwrap_or_else(|| "— tok/s".into())
+	});
 	let mut live = Vec::new();
-	for (thread, sample) in rows.iter().zip(samples).filter(|(t, _)| t.active) {
+	for (thread, sample) in active {
 		let name = match (thread.slot, thread.name.is_empty()) {
 			(Some(n), false) => format!("A{n}  {}", thread.name),
 			(Some(n), true) => format!("A{n}"),
@@ -170,31 +189,13 @@ fn summary(rows: &[Thread], samples: &[Sample], partial: bool) -> Readout {
 		);
 		live.push((name, action));
 	}
-	let label = if partial { "Observed" } else { "Total" }.into();
-	let (value, live_total) = if live.is_empty() {
-		(count, None)
-	} else {
-		// Waiting for tools or missing samples do not establish a measured
-		// generation speed. The active count still opens the same live list.
-		let value = speed(samples).unwrap_or_else(|| {
-			// A chat remains live while its helpers run. Count it once, even
-			// when the Assistant is also replying to another question.
-			let chats = rows.iter().filter(|t| t.active).map(|t| &t.work).collect::<HashSet<_>>();
-			match chats.len() {
-				1 => "1 live chat".to_owned(),
-				n => format!("{n} live chats"),
-			}
-		});
-
-		(value, Some(count))
-	};
 	let fields = ["Input", "Output", "Cached input", "Reasoning"]
 		.into_iter()
 		.enumerate()
 		.map(|(i, name)| (name, amount(i + 1)))
 		.collect();
 
-	Readout { label, value, live_total, fields, live, history: vec![] }
+	Readout { label, value, rate, fields, live, history: vec![] }
 }
 
 #[derive(Clone, PartialEq)]
@@ -203,6 +204,22 @@ struct Saved {
 	read: Instant,
 	sample: Sample,
 	brief: Brief,
+}
+
+impl Saved {
+	fn display(&self, row: &Thread) -> Sample {
+		let old = &self.source;
+		if old.thread != row.thread || old.work != row.work || old.native != row.native {
+			return Sample::default();
+		}
+		// A new revision queues a read. Keep the last observed thread totals
+		// until it returns, without attributing a prior generation to a new turn.
+		if old.revision != row.revision || old.active != row.active {
+			Sample { metrics: None, ..self.sample }
+		} else {
+			self.sample
+		}
+	}
 }
 
 #[derive(Clone, Copy)]
@@ -349,11 +366,7 @@ pub(super) fn observe(client: Client, roster: Roster) -> Memo<Option<Readout>> {
 							.map(Sample::read)
 							.unwrap_or_default();
 					}
-					cache
-						.get(&t.thread)
-						.filter(|s| s.source == *t)
-						.map(|s| s.sample)
-						.unwrap_or_default()
+					cache.get(&t.thread).map(|s| s.display(t)).unwrap_or_default()
 				})
 				.collect()
 		});
@@ -373,10 +386,12 @@ mod tests {
 	fn empty_usage_stays_visible_and_distinguishes_a_partial_roster() {
 		let empty = summary(&[], &[], false);
 
-		assert_eq!(empty.value, "0 tok");
+		assert_eq!(empty.value, "0 live chats");
+		assert_eq!(empty.rate, None);
+		assert_eq!(empty.label, "Total 0 tok");
 		assert_eq!(empty.fields.len(), 4);
 		assert!(empty.fields.iter().all(|(_, value)| value == "0"));
-		assert_eq!(summary(&[], &[], true).value, "— tok");
+		assert_eq!(summary(&[], &[], true).label, "Observed — tok");
 	}
 
 	#[test]
@@ -407,9 +422,9 @@ mod tests {
 		assert!(rows[0].active);
 		let sample = Sample { counts: [Some(2); 5], ..Default::default() };
 		let readout = summary(&rows, &[sample; 3], children.partial);
-		assert_eq!(readout.label, "Observed");
+		assert_eq!(readout.label, "Observed 6 tok");
 		assert_eq!(readout.live, [("A4  Planner".into(), "Active".into())]);
-		assert_eq!(readout.live_total.as_deref(), Some("6 tok"));
+		assert_eq!(readout.rate.as_deref(), Some("— tok/s"));
 		assert_eq!(readout.value, "1 live chat");
 		let mut simultaneous = rows.clone();
 		simultaneous.iter_mut().find(|t| t.thread == "event-thread").unwrap().active = true;
@@ -419,12 +434,12 @@ mod tests {
 
 		let unknown = summary(&rows, &[Sample::default(); 3], false);
 
-		assert_eq!(unknown.live_total.as_deref(), Some("— tok"));
+		assert_eq!(unknown.label, "Total — tok");
 		assert!(unknown.fields.iter().all(|(_, value)| value == "—"));
 		assert_eq!(unknown.value, "1 live chat");
-		assert_eq!(summary(&rows[1..], &[Sample::default(); 2], false).value, "— tok");
-		assert_eq!(summary(&rows[1..], &[sample, Sample::default()], false).value, "— tok");
-		assert_eq!(summary(&rows[1..], &[sample; 2], false).value, "4 tok");
+		assert_eq!(summary(&rows[1..], &[Sample::default(); 2], false).label, "Total — tok");
+		assert_eq!(summary(&rows[1..], &[sample, Sample::default()], false).label, "Total — tok");
+		assert_eq!(summary(&rows[1..], &[sample; 2], false).label, "Total 4 tok");
 		state.archived_work_ids.insert("event".into());
 		assert_eq!(threads(&state, Some(&children)).len(), 1);
 	}
@@ -452,8 +467,32 @@ mod tests {
 		let mut sample = Sample { counts: [Some(0); 5], ..Default::default() };
 		assert_eq!(total(&[sample], 0).as_deref(), Some("0"));
 		assert_eq!(total(&[sample, Sample::default()], 0), None);
+		sample.counts[0] = Some(39_000);
+		assert_eq!(total(&[sample], 0).as_deref(), Some("39.0K"));
 		sample.counts[0] = Some(u64::MAX);
 		assert_eq!(total(&[sample, sample], 0), None);
+	}
+
+	#[test]
+	fn a_background_refresh_keeps_only_counts_from_the_same_thread() {
+		let mut row = threads(&snapshot(vec![item("museum", None)]), None).remove(0);
+		let saved = super::Saved {
+			source: row.clone(),
+			sample: Sample {
+				counts: [Some(43); 5],
+				metrics: Some(AgentThreadMetrics { generating: true, ..Default::default() }),
+				..Default::default()
+			},
+			read: std::time::Instant::now(),
+			brief: Default::default(),
+		};
+		row.name = "Exhibit".into();
+		assert!(saved.display(&row).metrics.is_some());
+		row.revision += 1;
+		assert_eq!(saved.display(&row).counts, saved.sample.counts);
+		assert!(saved.display(&row).metrics.is_none());
+		row.thread = "renewed".into();
+		assert_eq!(saved.display(&row).counts, [None; 5]);
 	}
 
 	#[test]
@@ -470,15 +509,27 @@ mod tests {
 			AgentThreadMetrics { rate: Some(rate), generating: true, ..Default::default() };
 		let measure = |m| Sample { metrics: Some(m), ..Default::default() }.generation();
 		let sample = |m| Sample { metrics: Some(m), ..Default::default() };
-		assert_eq!(speed(&[Sample::default()]), None);
-		assert_eq!(speed(&[sample(stats), Sample::default()]).as_deref(), Some("100.0 tok/s"));
-		assert_eq!(speed(&[sample(stats); 12]).as_deref(), Some("1.2K tok/s"));
-		assert_eq!(speed(&[sample(AgentThreadMetrics { rate: None, ..stats })]), None);
+		assert_eq!(speed([Sample::default()].iter()), None);
+		assert_eq!(speed([sample(stats), Sample::default()].iter()).as_deref(), Some("100 tok/s"));
+		assert_eq!(speed([sample(stats); 12].iter()).as_deref(), Some("1.2K tok/s"));
+		assert_eq!(speed([sample(AgentThreadMetrics { rate: None, ..stats })].iter()), None);
+		let mut chats = threads(&snapshot(vec![item("visit", None), item("train", None)]), None);
+		chats[0].active = true;
+		let one = summary(&chats, &[sample(stats); 2], false);
+		assert_eq!(one.value, "1 live chat");
+		assert_eq!(one.rate.as_deref(), Some("100 tok/s"));
+		chats[1].active = true;
+		let two = summary(&chats, &[sample(stats); 2], false);
+		assert_eq!(two.value, "2 live chats");
+		assert_eq!(two.rate.as_deref(), Some("200 tok/s"));
+		assert_eq!(super::chat_speed(stats).as_deref(), Some("100 tok/s"));
 		assert_eq!(measure(stats), Some(100.));
 		stats.generating = false;
 		assert_eq!(measure(stats), Some(0.));
+		assert_eq!(super::chat_speed(stats).as_deref(), Some("100 tok/s"));
 		stats.generating = true;
 		stats.rate = Some(AgentOutputRate { estimated: false, ..rate });
 		assert_eq!(measure(stats), None);
+		assert_eq!(super::chat_speed(stats), None);
 	}
 }
