@@ -1440,7 +1440,11 @@ fn mode(client: Client) -> Primary {
 	{
 		return Primary::Stop;
 	}
+	// The command receipt often precedes the native turn. Keep the square
+	// while the submitted bubble is still standing in for that turn, without
+	// preventing the user from composing and sending their next message.
 	if client.pending.get().is_some()
+		|| (empty && client.connected.get() && client.input_preview().is_some())
 		|| client.snapshot.with(|snapshot| {
 			let selected = client.selected.get();
 			snapshot.as_ref().is_some_and(|snapshot| {
@@ -1532,6 +1536,31 @@ mod tests {
 	};
 	use decodex_protocol::{PermissionMode, WireText};
 	use nsh_core::element::{Runtime, create_root};
+
+	#[test]
+	fn accepted_input_does_not_flash_voice_before_dispatch_or_block_a_new_draft() {
+		use super::{Primary, mode};
+		use crate::client::tests::{accept_input, run, snapshot, stage_preview};
+		use decodex_protocol::AgentDispatchStateDto;
+		run(|client| {
+			let mut state = snapshot(&["personal"]);
+			client.connected.set(true);
+			client.snapshot.set(Some(state.clone().into()));
+			client.selected.set(Some("personal".into()));
+			assert!(mode(client) == Primary::Live);
+			stage_preview(client);
+			assert!(mode(client) == Primary::Starting);
+			accept_input(client, "personal");
+			assert!(mode(client) == Primary::Starting);
+			client.draft.set("And the wind?".into());
+			assert!(mode(client) == Primary::Send);
+			client.draft.set(String::new());
+			state.work_items[0].dispatch_state = AgentDispatchStateDto::Running;
+			state.work_items[0].active_turn_id = Some("turn".into());
+			client.snapshot.set(Some(state.into()));
+			assert!(mode(client) == Primary::Stop);
+		});
+	}
 
 	#[test]
 	fn steering_ignores_inherited_boundaries_with_the_same_turn_id() {

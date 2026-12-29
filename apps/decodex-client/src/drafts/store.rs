@@ -245,6 +245,10 @@ impl Writer {
 		self.write(Change::Edit { old: None, new: Some(Box::new(draft)), barrier: false })
 	}
 
+	pub(crate) fn dismiss_preview(&self, token: String) -> oneshot::Receiver<Saved> {
+		self.write(Change::Edit { old: Some(token), new: None, barrier: true })
+	}
+
 	pub(crate) async fn edit(&self, old: Option<String>, new: Option<Edit>) -> Saved {
 		self.write(Change::Edit { old, new: new.map(Box::new), barrier: true })
 			.await

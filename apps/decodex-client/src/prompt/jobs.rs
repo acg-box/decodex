@@ -76,6 +76,17 @@ fn canonical(
 	))
 }
 
+// Once a fork, rollback or send has started, even the original input can
+// be the only recoverable copy. Compare all native parts, including media.
+pub(super) fn unchanged_preview(draft: &Edit) -> bool {
+	draft.receipt_id.is_none()
+		&& draft.confirmation_key.is_none()
+		&& draft.fork.is_none()
+		&& draft.pending_send.is_none()
+		&& !draft.handback_pending
+		&& draft.input.fingerprint().is_ok_and(|hash| hash == draft.original_hash)
+}
+
 fn check_files(input: &PromptDraft) -> Result<()> {
 	for part in input.parts() {
 		if matches!(part["type"].as_str(), Some("localImage" | "localAudio")) {
@@ -492,6 +503,20 @@ mod tests {
 		}
 		let (mut draft, removed) = canonical(status, Some(parts), &message).unwrap();
 		assert_eq!(removed, 2);
+		assert!(unchanged_preview(&draft));
+		let mut changed = draft.clone();
+		changed.input = PromptDraft::new(vec![serde_json::json!({
+			"type":"text","text":"Chart of tides","text_elements":[]
+		})])
+		.unwrap();
+		assert!(!unchanged_preview(&changed));
+		changed.input = draft.input.clone();
+		assert!(unchanged_preview(&changed));
+		changed.receipt_id = Some(9);
+		assert!(!unchanged_preview(&changed));
+		changed.receipt_id = None;
+		changed.handback_pending = true;
+		assert!(!unchanged_preview(&changed));
 		let reply = PromptForkStatus {
 			work_id: message.work,
 			thread_id: message.thread,
@@ -510,6 +535,7 @@ mod tests {
 			model_provider: None,
 		});
 		assert!(matches_fork(&draft, &reply));
+		assert!(!unchanged_preview(&draft));
 		for wrong in [
 			PromptForkStatus { work_id: work.clone(), ..reply.clone() },
 			PromptForkStatus { thread_id: other.clone(), ..reply.clone() },

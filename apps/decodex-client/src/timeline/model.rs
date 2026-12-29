@@ -280,12 +280,15 @@ impl Outcome {
 		}
 	}
 
-	fn failure(&self) -> Option<&str> {
-		self.error.as_deref().or(match self.metrics.status.as_deref() {
-			Some("failed") => Some("The response failed."),
-			Some("interrupted") => Some("The response was interrupted."),
+	fn notice(&self) -> Option<(Kind, &str)> {
+		if let Some(error) = self.error.as_deref().filter(|e| !e.trim().is_empty()) {
+			return Some((Kind::Error, error));
+		}
+		match self.metrics.status.as_deref() {
+			Some("failed") => Some((Kind::Error, "The response failed.")),
+			Some("interrupted") => Some((Kind::Notice, "Response stopped")),
 			_ => None,
-		})
+		}
 	}
 }
 
@@ -353,30 +356,23 @@ impl Native {
 					..
 				} => {
 					let turn = turn(turn_id);
-					if let Some(failure) =
-						error.as_ref().map(|e| e.message.as_str()).or(match status.as_deref() {
-							Some("failed") => Some("The response failed."),
-							Some("interrupted") => Some("The response was interrupted."),
-							_ => None,
-						}) {
-						self.put(Item::new(Key::Outcome(turn.clone()), Kind::Error, failure));
-					}
-					self.outcomes.insert(
-						turn,
-						Outcome {
-							unfinished: unfinished.clone(),
-							metrics: Metrics {
-								started_at_micros: *started_at_micros,
-								completed_at_micros: *completed_at_micros,
-								duration_ms: *duration_ms,
-								usage: usage.clone(),
-								timing: timing.clone(),
-								work_links: work_links.clone(),
-								status: status.clone(),
-							},
-							error: error.as_ref().map(|e| e.message.clone()),
+					let outcome = Outcome {
+						unfinished: unfinished.clone(),
+						metrics: Metrics {
+							started_at_micros: *started_at_micros,
+							completed_at_micros: *completed_at_micros,
+							duration_ms: *duration_ms,
+							usage: usage.clone(),
+							timing: timing.clone(),
+							work_links: work_links.clone(),
+							status: status.clone(),
 						},
-					);
+						error: error.as_ref().map(|e| e.message.clone()),
+					};
+					if let Some((kind, text)) = outcome.notice() {
+						self.put(Item::new(Key::Outcome(turn.clone()), kind, text));
+					}
+					self.outcomes.insert(turn, outcome);
 				},
 				AgentTimelineContent::TurnBoundary { .. } => {},
 				AgentTimelineContent::Item { .. } => {
@@ -433,10 +429,10 @@ impl Native {
 				current = None;
 				continue;
 			};
-			let failed = outcome.failure().is_some();
+			let stopped = outcome.notice().is_some();
 			let owner = owners.entry(turn.clone()).or_insert_with(|| {
 				if input
-					|| failed
+					|| stopped
 					|| self.scheduled.contains(turn)
 					|| !outcome.metrics.work_links.is_empty()
 					|| current.as_ref().is_none_or(|t| {
@@ -447,7 +443,7 @@ impl Native {
 				current.get_or_insert_with(|| turn.clone()).clone()
 			});
 			let section = sections.entry(owner.clone()).or_default();
-			section.failed |= failed;
+			section.stopped |= stopped;
 			if item.kind == Kind::Answer
 				&& (!item.text.trim().is_empty() || item.truncated || !item.attachments.is_empty())
 			{
@@ -462,7 +458,7 @@ impl Native {
 			{
 				section.steps.push(index);
 			}
-			if (failed || section.answer.is_some()) && current.as_ref() == Some(owner) {
+			if (stopped || section.answer.is_some()) && current.as_ref() == Some(owner) {
 				current = None;
 			}
 		}
@@ -491,7 +487,7 @@ impl Native {
 					outcome.metrics.work_links.clear();
 				}
 			}
-			if section.steps.is_empty() || (section.answer.is_none() && !section.failed) {
+			if section.steps.is_empty() || (section.answer.is_none() && !section.stopped) {
 				continue;
 			}
 			section.steps.sort_unstable();
@@ -553,15 +549,17 @@ impl Native {
 					labels.insert(index, Rc::new(Row::message(Rc::new(label), None)));
 				}
 				if !self.indices.contains_key(&Key::Outcome(turn.clone()))
-					&& let Some(error) = self.outcomes.get(turn).and_then(Outcome::failure)
+					&& let Some(notice) = self.outcomes.get(turn).and_then(Outcome::notice)
 				{
-					notices.insert(turn.clone(), (index, error));
+					notices.insert(turn.clone(), (index, notice));
 				}
 			}
 		}
-		let mut errors: HashMap<_, _> = notices
+		let mut notices: HashMap<_, _> = notices
 			.into_iter()
-			.map(|(turn, (i, text))| (i, Rc::new(Item::new(Key::Outcome(turn), Kind::Error, text))))
+			.map(|(turn, (i, (kind, text)))| {
+				(i, Rc::new(Item::new(Key::Outcome(turn), kind, text)))
+			})
 			.collect();
 		for (index, item) in self.items.into_iter().enumerate() {
 			if let Key::Outcome(turn) = &item.key
@@ -582,8 +580,8 @@ impl Native {
 			if !folded.contains(&index) && !blank {
 				rows.push(Rc::new(Row::message(item, rows.last().map(Rc::as_ref))));
 			}
-			if let Some(error) = errors.remove(&index) {
-				rows.push(Rc::new(Row::message(error, None)));
+			if let Some(notice) = notices.remove(&index) {
+				rows.push(Rc::new(Row::message(notice, None)));
 			}
 		}
 		Saved { rows, closed: self.outcomes.into_keys().collect(), ..Saved::default() }
@@ -594,7 +592,7 @@ impl Native {
 struct Section {
 	steps: Vec<usize>,
 	answer: Option<usize>,
-	failed: bool,
+	stopped: bool,
 }
 
 #[derive(Default, Debug, PartialEq)]

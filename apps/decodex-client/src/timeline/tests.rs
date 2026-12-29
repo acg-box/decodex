@@ -334,7 +334,7 @@ fn live_tool_bursts_collapse_without_hiding_a_running_action() {
 }
 
 #[test]
-fn missing_answer_never_hides_a_failed_turn_or_its_visible_steps() {
+fn missing_answer_never_hides_a_stopped_turn_or_its_visible_steps() {
 	let mut failure = done("visit");
 	let Content::TurnBoundary { status, work_links, .. } = &mut failure else { unreachable!() };
 	*status = Some("interrupted".into());
@@ -357,8 +357,8 @@ fn missing_answer_never_hides_a_failed_turn_or_its_visible_steps() {
 	);
 	let saved = Saved::read(&[page], None, None);
 	assert!(matches!(&saved.rows[0].body, Body::Steps(steps) if steps.len() == 1));
-	assert_eq!(shown(&saved.rows[1]).kind, Kind::Error);
-	assert_eq!(shown(&saved.rows[1]).text, "The response was interrupted.");
+	assert_eq!(shown(&saved.rows[1]).kind, Kind::Notice);
+	assert_eq!(shown(&saved.rows[1]).text, "Response stopped");
 	assert_eq!(shown(&saved.rows[1]).metrics.as_ref().unwrap().work_links, [review]);
 	let page = local_page(
 		"thread".into(),
@@ -762,6 +762,39 @@ fn local(ids: &[i64], next_before: Option<i64>) -> decodex_protocol::AgentHistor
 }
 
 #[test]
+fn terminal_pages_and_full_boundaries_distinguish_stops_from_errors() {
+	use decodex_protocol::{AgentTimelineError, AgentTimelineTurnOutcome};
+	for (status, cause, expected, text) in [
+		("interrupted", None, Kind::Notice, "Response stopped"),
+		("interrupted", Some("Network failure"), Kind::Error, "Network failure"),
+		("failed", None, Kind::Error, "The response failed."),
+	] {
+		let error = cause.map(|s| AgentTimelineError { message: s.into(), truncated: false });
+		for boundary in [false, true] {
+			let mut items = vec![message("visit", "ask", "userMessage", "When is the tour?")];
+			if boundary {
+				let mut entry = done("visit");
+				let Content::TurnBoundary { status: s, error: e, .. } = &mut entry else {
+					unreachable!()
+				};
+				*s = Some(status.into());
+				*e = error.clone();
+				items.push(entry);
+			}
+			let mut page = local_page("thread".into(), items);
+			page.terminal_turns.insert(
+				"visit".into(),
+				AgentTimelineTurnOutcome { status: status.into(), error: error.clone() },
+			);
+			let rows = Saved::read(&[page], None, None).rows;
+			assert_eq!(rows.len(), 2);
+			assert_eq!(shown(&rows[1]).kind, expected);
+			assert_eq!(shown(&rows[1]).text, text);
+		}
+	}
+}
+
+#[test]
 fn interrupted_native_turn_keeps_only_its_missing_saved_text_before_the_notice() {
 	let mut failure = done("visit");
 	let Content::TurnBoundary { status, unfinished, .. } = &mut failure else { unreachable!() };
@@ -781,7 +814,7 @@ fn interrupted_native_turn_keeps_only_its_missing_saved_text_before_the_notice()
 	assert_eq!(saved.rows.len(), 3);
 	assert_eq!(shown(&saved.rows[1]).text, "Draft draft");
 	assert!(shown(&saved.rows[1]).metrics.is_none());
-	assert_eq!(shown(&saved.rows[2]).kind, Kind::Error);
+	assert_eq!(shown(&saved.rows[2]).kind, Kind::Notice);
 
 	for outcome in [failure, done("visit")] {
 		let page = local_page(

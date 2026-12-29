@@ -15,7 +15,11 @@ The client embeds the symbols in its executable for development and packaged bui
 | minus.png | minus | Zoom out |
 | back.png | arrow.left | Back or parent graph scope |
 | forward.png | arrow.right | Forward in navigation history |
-| send.png | arrow.up | Send to Agent |
+| send.png | paperplane | Send a message |
+| stop-response.png | stop.fill | Stop the response |
+| bookmark.png | bookmark | Save a reply |
+| bookmark-selected.png | bookmark.fill | Remove a saved reply |
+| activity-edit.png | pencil | Edit a message |
 
 Regenerate on macOS with the host Swift toolchain:
 

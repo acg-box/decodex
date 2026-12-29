@@ -527,7 +527,7 @@ impl Client {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::client::tests::{run, snapshot};
+	use crate::client::tests::{accept_input, run, snapshot, stage_preview};
 
 	fn original(steer: bool) -> Input {
 		let work = EntityId::new("tides").unwrap();
@@ -613,14 +613,6 @@ mod tests {
 		client.timeline.set(Rc::new(vec![page]));
 	}
 
-	fn stage_preview(client: Client) {
-		let input = PendingInput::new("Again".into(), client, None);
-		client.pending.set(Some(input.clone()));
-		client.receipts.with(|m| {
-			m.insert("submitted".into(), Completion::Sent { from: client.location(), input })
-		});
-	}
-
 	#[test]
 	fn the_bubble_outlives_the_receipt_until_a_new_native_item_replaces_it_in_either_order() {
 		for ack_first in [true, false] {
@@ -630,10 +622,7 @@ mod tests {
 				page(client, "one", "original");
 				stage_preview(client);
 				assert!(client.input_preview().is_some());
-				let accept = || {
-					client
-						.receive(Update::Accepted { key: "submitted".into(), work: "tides".into() })
-				};
+				let accept = || accept_input(client, "tides");
 				if ack_first {
 					accept();
 					assert!(client.pending.get().is_none());
