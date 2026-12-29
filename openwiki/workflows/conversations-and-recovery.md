@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T09:38:37.680Z
+    at: 2026-12-29T09:43:50.421Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
