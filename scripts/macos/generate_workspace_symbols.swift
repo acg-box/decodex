@@ -71,7 +71,7 @@ let symbols = [
     "fast": "bolt.fill",
     "ultrafast": "bolt.fill",
     "microphone": "mic",
-    "waveform": "waveform",
+    "waveform": "waveform.mid",
     "bell": "bell",
     "bell-quiet": "bell.slash",
     "bell-quiet-on": "bell.slash.fill",
@@ -83,8 +83,10 @@ let symbols = [
 ]
 for (name, symbolName) in symbols {
     let isSpeed = symbolName == "bolt.fill"
+    let weight: NSFont.Weight = isSpeed ? .semibold
+        : name == "waveform" || name == "send" ? .medium : .regular
     guard let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
-        .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: isSpeed ? .semibold : .regular)) else {
+        .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: weight)) else {
         fatalError("System symbol unavailable: \(symbolName)")
     }
     let pixels = 48

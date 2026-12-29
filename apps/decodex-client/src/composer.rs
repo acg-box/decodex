@@ -25,10 +25,10 @@ use nsh_core::{
 	element::input,
 	prelude::{
 		AccessibilityRole, Accessible, Align, Bounds, ComponentBuilder, Composition, Element,
-		ElementRef, FileDropEvent, FluentBuilder, Hsla, Interactive, IntoElement, KeyEvent, Owner,
-		ParentElement, PasteEvent, Placement, Points, Selection, Signal, Stored, Styled,
-		SubmitBehavior, View, batch, computed, dynamic, px, rgb, rgba, set_timeout, signal, stored,
-		text, view, when,
+		ElementRef, FileDropEvent, FluentBuilder, Hsla, Interactive, IntoElement, KeyEvent,
+		MouseEvent, Owner, ParentElement, PasteEvent, Placement, Points, Selection, Signal, Stored,
+		Styled, SubmitBehavior, View, batch, computed, dynamic, px, rgb, rgba, set_timeout, signal,
+		stored, text, view, when,
 	},
 };
 
@@ -350,6 +350,11 @@ const EDITOR_INSETS: f32 = TEXT_TOP + TEXT_BOTTOM;
 const EDITOR_MIN: f32 = LINE_HEIGHT + EDITOR_INSETS;
 const COMPOSER_MIN: f32 = PADDING + EDITOR_MIN + PRIMARY + PRIMARY_INSET;
 
+// Keep live controls legible against the desktop showing through the glass.
+fn toolbar_ink() -> u32 {
+	palette().text_body
+}
+
 fn motion_ms() -> f32 {
 	if crate::settings::reduced_motion() { 0. } else { TRANSITION }
 }
@@ -374,7 +379,11 @@ pub(crate) fn button(label: impl Into<String>) -> View {
 }
 
 fn symbol_button(name: &str, label: &str, size: f32) -> View {
-	button(label).size(px(CONTROL)).tooltip(hint(label.to_owned())).child(icon(name, size, muted))
+	button(label).size(px(CONTROL)).tooltip(hint(label.to_owned())).child(icon(
+		name,
+		size,
+		toolbar_ink,
+	))
 }
 
 fn row(label: impl Into<String>, checked: bool, action: impl Fn() + 'static) -> View {
@@ -1309,13 +1318,19 @@ struct ToolbarFit {
 	usage_space: f32,
 }
 
+// Account for the padding already inside the buttons. At the default
+// scale this leaves about 12 pt between visible marks and readings.
+const MODEL_GAP: f32 = 1.;
+const GROUP_GAP: f32 = 6.;
+const DICTATE: f32 = 20.;
+
 fn toolbar_fit(width: f32, label_width: f32) -> ToolbarFit {
-	let spacing = 5. * GAP;
-	let available = width - (3. * CONTROL + PRIMARY + spacing);
+	let controls = 2. * (CONTROL + MODEL_GAP) + DICTATE + PRIMARY;
+	let available = width - controls - 2. * GROUP_GAP;
 	ToolbarFit {
 		compact: available < label_width,
-		// Compact mode trades one gap for the larger slot around the send button.
-		wrapped: width < 5. * CONTROL + spacing,
+		// When no readings fit, only the gap between the action groups remains.
+		wrapped: width < controls + CONTROL + GROUP_GAP,
 		usage_space: available - label_width,
 	}
 }
@@ -1339,14 +1354,15 @@ fn toolbar(client: Client) -> impl IntoElement {
 			.child(
 				when(
 					move || client.composer.imports.busy(),
-					|| crate::motion::loading("Loading attachments…", muted()),
+					|| crate::motion::loading("Loading attachments…", toolbar_ink()),
 				)
-				.otherwise(|| icon("plus", 16., muted)),
+				.otherwise(|| icon("plus", 16., toolbar_ink)),
 			);
 		popup(client, Menu::Actions, control)
 	};
 	let dictate = move || {
 		symbol_button("microphone", "Dictate into the draft", ACTION_ICON)
+			.w(px(DICTATE))
 			.test_id("composer-dictation")
 			.on_press(move || voice::dictate(client))
 	};
@@ -1387,13 +1403,13 @@ fn toolbar(client: Client) -> impl IntoElement {
 					.flex_row()
 					.items_center()
 					.justify_between()
-					.gap(px(GAP))
+					.gap(px(GROUP_GAP))
 					.h(px(PRIMARY))
 					.child(
 						view()
 							.flex_row()
 							.items_center()
-							.gap(px(GAP))
+							.gap(px(MODEL_GAP))
 							.child(attach())
 							.child(model())
 							.child(options::permission_button(client)),
@@ -1403,7 +1419,7 @@ fn toolbar(client: Client) -> impl IntoElement {
 							.flex_row()
 							.flex_none()
 							.items_center()
-							.gap(move || px(if compact.get() { GAP } else { 2. * GAP }))
+							.gap(px(GROUP_GAP))
 							.child(usage::line(client, room))
 							.child(view().flex_row().items_center().child(dictate()).child(send())),
 					)
@@ -1465,7 +1481,7 @@ fn mode(client: Client) -> Primary {
 const ACTION_ICON: f32 = 18.;
 
 fn send_mark(advance: bool) -> impl IntoElement {
-	icon(if advance { "forward" } else { "send" }, ACTION_ICON, accent)
+	icon(if advance { "forward" } else { "send" }, 17., accent)
 }
 
 fn primary(client: Client, diameter: Signal<f32>, answer: Option<Answer>) -> impl IntoElement {
@@ -1497,10 +1513,16 @@ fn primary(client: Client, diameter: Signal<f32>, answer: Option<Answer>) -> imp
 		);
 		view().absolute().inset_0().items_center().justify_center().opacity(opacity)
 	};
+	// A pointer parked on Send must not announce voice chat when the reply ends.
+	let hovered = signal(None);
 	button("Send")
 		.test_id("composer-send")
 		.label(label)
-		.tooltip(hint(label))
+		.on_mouse_enter(move |_: &MouseEvent| hovered.set(Some(current.get_untracked())))
+		.on_mouse_leave(move |_: &MouseEvent| hovered.set(None))
+		.tooltip(overlay::trigger_hint(label, move || {
+			hovered.get().is_some_and(|at_entry| at_entry != current.get())
+		}))
 		.size(move || px(diameter.get()))
 		.when_some(answer, |button, answer| {
 			button.opacity(move || if answer.ready() { 1. } else { 0.45_f32 })
@@ -1521,7 +1543,7 @@ fn primary(client: Client, diameter: Signal<f32>, answer: Option<Answer>) -> imp
 			},
 			Primary::Starting => {},
 		})
-		.child(layer(Primary::Live).child(icon("waveform", ACTION_ICON, accent)))
+		.child(layer(Primary::Live).child(icon("waveform", 19., accent)))
 		.child(layer(Primary::Send).child(send_mark(answer.is_some_and(Answer::advances))))
 		.child(layer(Primary::Stop).child(icon("stop-response", ACTION_ICON, move || {
 			if client.composer.armed.get().is_some() { palette().status_warning } else { accent() }
@@ -1636,8 +1658,8 @@ mod tests {
 			(500., false, false),
 			(300., false, false),
 			(170., true, false),
-			(140., true, false),
-			(139., true, true),
+			(128., true, false),
+			(127., true, true),
 			(95., true, true),
 		] {
 			let fit = super::toolbar_fit(width, 106.);
@@ -1658,7 +1680,7 @@ mod tests {
 	}
 
 	// Feed the native layout events back to the editor, clip and toolbar.
-	fn layout_draft(
+	pub(super) fn layout_draft(
 		core: &mut nsh_core::Core<nsh_core::ApproxTextEngine>,
 		mut inspect: impl FnMut(nsh_core::MountItem),
 	) {
@@ -1739,7 +1761,8 @@ mod tests {
 			if width >= 352. {
 				assert_eq!(send.size, size(px(28.), px(28.)));
 				assert_eq!(mic.center().y, send.center().y);
-				assert_eq!(send.center().x - mic.center().x, px(26.));
+				assert_eq!(mic.size, size(px(20.), px(24.)));
+				assert_eq!(send.center().x - mic.center().x, px(24.));
 			}
 			send
 		}

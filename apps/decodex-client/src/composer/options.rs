@@ -984,7 +984,7 @@ pub(super) fn model_button(
 		.child(dynamic(move || {
 			if compact.get() {
 				return speed.get().map_or_else(
-					|| icon("settings", 16., muted),
+					|| icon("settings", 16., super::toolbar_ink),
 					|symbol| icon(symbol, 16., accent),
 				);
 			}
@@ -1005,7 +1005,7 @@ pub(super) fn model_button(
 					text(move || level.get().unwrap_or_default())
 						.ml(move || px(if level.get().is_some() { LEVEL_GAP } else { 0. }))
 						.text_size(px(12.5))
-						.text_color(|| rgb(muted()))
+						.text_color(|| rgb(super::toolbar_ink()))
 						.max_w(px(EFFORT_MAX))
 						.truncate(),
 				)
@@ -1501,7 +1501,7 @@ pub(super) fn permission_button(client: Client) -> impl IntoElement {
 		.label(label)
 		.tooltip(crate::overlay::trigger_hint(label, move || client.composer.menu.get().is_some()))
 		.child(dynamic(move || {
-			icon(current_permission(client).map_or("shield", shield), 16., muted)
+			icon(current_permission(client).map_or("shield", shield), 16., super::toolbar_ink)
 		}));
 	popup(client, Menu::Permissions, trigger)
 }

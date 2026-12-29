@@ -16,6 +16,7 @@ The client embeds the symbols in its executable for development and packaged bui
 | back.png | arrow.left | Back or parent graph scope |
 | forward.png | arrow.right | Forward in navigation history |
 | send.png | paperplane | Send a message |
+| waveform.png | waveform.mid | Start a voice conversation |
 | stop-response.png | stop.fill | Stop the response |
 | bookmark.png | bookmark | Save a reply |
 | bookmark-selected.png | bookmark.fill | Remove a saved reply |

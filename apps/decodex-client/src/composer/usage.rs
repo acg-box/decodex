@@ -1,15 +1,13 @@
 //! Context and conversation totals for the exact selected thread.
-use std::f32::consts::{FRAC_PI_2, TAU};
 
 use decodex_protocol::{AgentClient, AgentHistoryResult, AgentUsageEstimateResult, EntityId};
 use nsh_core::prelude::{
-	Accessible, Bounds, Interactive, IntoElement, Memo, Painter, ParentElement, Points, Signal,
-	Styled, canvas, computed, effect, font_scale, measure_text, px, rgb, rgba, signal, spawn, text,
-	view, when,
+	Accessible, Bounds, Interactive, IntoElement, Memo, ParentElement, Points, Signal, Styled,
+	computed, effect, font_scale, measure_text, px, rgb, signal, spawn, text, view, when,
 };
 use time::OffsetDateTime;
 
-use super::{Client, hint, ink, muted};
+use super::{Client, hint, toolbar_ink};
 use crate::timeline::metrics::meter_value;
 
 #[derive(Clone, PartialEq)]
@@ -18,12 +16,13 @@ struct Cost {
 	detail: String,
 }
 
-fn currency(micros: u64) -> String {
+fn currency(micros: u64, estimated: bool) -> String {
 	if (1..10_000).contains(&micros) {
-		return "< $0.01".into();
+		return "<$0.01".into();
 	}
 	let cents = micros / 10_000 + u64::from(micros % 10_000 >= 5_000);
-	format!("${}.{:02}", cents / 100, cents % 100)
+	let prefix = if estimated { "≈" } else { "" };
+	format!("{prefix}${}.{:02}", cents / 100, cents % 100)
 }
 
 fn dollars(micros: u64) -> String {
@@ -38,10 +37,11 @@ fn cost(work: &str, thread: &str, result: AgentUsageEstimateResult) -> Option<Co
 				return None;
 			}
 			let amount = estimate.reported_usd_micros()?;
-			let prefix = if estimate.native_usage_usd_micros.is_some() { "" } else { "≈ " };
+			let estimated = estimate.native_usage_usd_micros.is_none();
+			let title = if estimated { "Estimated conversation cost" } else { "Conversation cost" };
 			Some(Cost {
-				label: format!("{prefix}{}", currency(amount)),
-				detail: format!("Conversation cost: ${} USD", dollars(amount)),
+				label: currency(amount, estimated),
+				detail: format!("{title}: ${} USD", dollars(amount)),
 			})
 		},
 		AgentUsageEstimateResult::ApiEstimate { work_id, estimate, .. } => {
@@ -59,7 +59,7 @@ fn cost(work: &str, thread: &str, result: AgentUsageEstimateResult) -> Option<Co
 				"Tool charges are excluded."
 			};
 			Some(Cost {
-				label: format!("≈ {}{suffix}", currency(estimate.usd_micros)),
+				label: format!("{}{suffix}", currency(estimate.usd_micros, true)),
 				detail: format!(
 					"API equivalent: ${} USD\nObserved responses: {}\nPrices checked: {date}\nText tokens only. {qualifier}",
 					dollars(estimate.usd_micros),
@@ -71,70 +71,66 @@ fn cost(work: &str, thread: &str, result: AgentUsageEstimateResult) -> Option<Co
 	}
 }
 
-fn context(client: Client) -> Option<(String, String, f32)> {
+#[derive(Clone, Debug, PartialEq)]
+struct Context {
+	full: String,
+	compact: String,
+	detail: String,
+}
+
+fn context(client: Client) -> Option<Context> {
 	let history = client.history.get()?;
 	let AgentHistoryResult::Available { usage: Some(usage), .. } = history.as_ref() else {
 		return None;
 	};
 	let used = usage.context_tokens;
 	let capacity = usage.context_window.filter(|&n| n > 0 && used > 0)?;
-	Some((
-		format!("CTX {} / {}", meter_value(used), meter_value(capacity)),
-		format!("Context: {used} of {capacity} tokens"),
-		(used as f32 / capacity as f32).min(1.),
-	))
+	let percent = u128::from(used) * 100 / u128::from(capacity);
+	Some(Context {
+		full: format!("{}/{}", meter_value(used), meter_value(capacity)),
+		compact: if percent == 0 { "<1%".into() } else { format!("{percent}%") },
+		detail: format!("Context: {used} of {capacity} tokens"),
+	})
 }
 
-fn context_ring(progress: impl Fn() -> f32 + 'static) -> impl IntoElement {
-	let shown = crate::motion::extent(progress, 240.);
-	canvas(move || {
-		let fraction = shown.get();
-		let colors = crate::settings::palette();
-		let color = match fraction {
-			0.9.. => colors.status_error,
-			0.7.. => colors.status_warning,
-			_ => colors.status_info,
-		};
-		Painter::new()
-			.line_width(1.6f32)
-			.stroke_color(rgba(0x8090ab44))
-			.begin_path()
-			.arc(8., 8., 5.7, 0., TAU)
-			.stroke()
-			.stroke_color(rgb(color))
-			.begin_path()
-			.arc(8., 8., 5.7, -FRAC_PI_2, TAU * fraction - FRAC_PI_2)
-			.stroke()
-	})
-	.size(px(16.))
+const READING_GAP: f32 = 12.;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ContextSize {
+	Full,
+	Compact,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Fit {
 	speed: bool,
-	ring: bool,
 	cost: bool,
-	context: bool,
+	context: Option<ContextSize>,
 }
 
-// Keep the controls anchored. A context ring can stand alone when its label
-// would compete with the selected conversation's output speed.
-fn fit(room: f32, speed: Option<f32>, context: Option<f32>, cost: Option<f32>) -> Fit {
-	let mut free = room - 16.;
+// Keep the chat's speed beside the actions. Reserve a percentage before
+// the price, then expand the context to exact usage if there is room.
+fn fit(room: f32, speed: Option<f32>, context: Option<(f32, f32)>, cost: Option<f32>) -> Fit {
+	let mut free = room;
 	let mut gap = 0.;
 	let mut take = |width: f32| {
 		if width + gap > free {
 			return false;
 		}
 		free -= width + gap;
-		gap = 8.;
+		gap = READING_GAP;
 		true
 	};
 	let speed = speed.is_some_and(&mut take);
-	let ring = context.is_some() && take(16.);
+	let context = context.filter(|&(_, compact)| take(compact));
 	let cost = cost.is_some_and(&mut take);
-	let context = ring && context.is_some_and(|width| width + 4. <= free);
-	Fit { speed, ring, cost, context }
+	let context =
+		context.map(
+			|(full, compact)| {
+				if full - compact <= free { ContextSize::Full } else { ContextSize::Compact }
+			},
+		);
+	Fit { speed, cost, context }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -191,7 +187,7 @@ fn estimate(client: Client, target: Memo<Option<(Binding, Option<i64>)>>) -> Mem
 	computed(move || amount.get().map(|(_, cost)| cost))
 }
 
-fn digits(label: Memo<String>, color: impl Fn() -> u32 + Copy + 'static) -> impl IntoElement {
+fn digits(label: Memo<String>) -> impl IntoElement {
 	crate::motion::reading(
 		move || label.get(),
 		16.,
@@ -200,7 +196,7 @@ fn digits(label: Memo<String>, color: impl Fn() -> u32 + Copy + 'static) -> impl
 				.tabular_nums()
 				.text_size(px(11.))
 				.line_height(px(16.))
-				.text_color(move || rgb(color()))
+				.text_color(|| rgb(toolbar_ink()))
 		},
 	)
 }
@@ -222,12 +218,12 @@ fn price(amount: Memo<Option<Cost>>, visible: Memo<Fit>) -> impl IntoElement {
 			view()
 				.flex_row()
 				.flex_none()
-				.pl(move || px(if visible.get().speed || visible.get().ring { 8. } else { 0. }))
+				.pl(move || px(if visible.get().context.is_some() { READING_GAP } else { 0. }))
 				.on_layout(move |bounds: &Bounds<Points>| natural.set(bounds.size.width.0))
 				.test_id("composer-conversation-cost")
 				.label(detail)
 				.tooltip(hint(detail))
-				.child(digits(label, ink)),
+				.child(digits(label)),
 		)
 }
 
@@ -259,17 +255,20 @@ pub(super) fn line(client: Client, room: Memo<f32>) -> impl IntoElement {
 		let width = |label: &str| measure_text(&font, label).0.ceil();
 		fit(
 			room.get(),
-			// Reserve the qualifier in both states so it cannot displace the context or cost.
-			speed.with(|v| {
-				v.as_ref().map(|s| {
-					width("Last") + 3. * font_scale() + width(&s.label).max(width("888 tok/s"))
-				})
-			}),
-			usage.with(|v| v.as_ref().map(|(label, _, _)| width(label))),
+			speed.with(|v| v.as_ref().map(|s| width(&s.label).max(width("888 tok/s")))),
+			usage.with(|v| v.as_ref().map(|u| (width(&u.full), width(&u.compact)))),
 			amount.with(|v| v.as_ref().map(|cost| width(&cost.label))),
 		)
 	});
+	readings(visible, usage, amount, speed)
+}
 
+fn readings(
+	visible: Memo<Fit>,
+	usage: Memo<Option<Context>>,
+	amount: Memo<Option<Cost>>,
+	speed: Memo<Option<OutputSpeed>>,
+) -> impl IntoElement {
 	when(
 		move || visible.get() != Fit::default(),
 		move || {
@@ -277,89 +276,145 @@ pub(super) fn line(client: Client, room: Memo<f32>) -> impl IntoElement {
 				.test_id("composer-usage-line")
 				.flex_row()
 				.items_center()
-				.px(px(8.))
+				.child(when(
+					move || visible.get().context.is_some(),
+					move || {
+						let detail = move || usage.get().map(|v| v.detail).unwrap_or_default();
+						let label = computed(move || match (usage.get(), visible.get().context) {
+							(Some(value), Some(ContextSize::Full)) => value.full,
+							(Some(value), Some(ContextSize::Compact)) => value.compact,
+							_ => String::new(),
+						});
+						view()
+							.test_id("composer-context")
+							.label(detail)
+							.tooltip(hint(detail))
+							.child(digits(label))
+					},
+				))
+				.child(when(move || visible.get().cost, move || price(amount, visible)))
 				.child(when(
 					move || visible.get().speed,
 					move || {
 						let label =
 							computed(move || speed.get().map(|s| s.label).unwrap_or_default());
-						let previous =
-							move || speed.with(|s| s.as_ref().is_some_and(|s| s.previous));
 						let detail = move || {
-							let scope = if previous() { "Last measured" } else { "Current" };
+							let previous = speed.with(|s| s.as_ref().is_some_and(|s| s.previous));
+							let scope = if previous { "Last measured" } else { "Current" };
 							format!("{scope} output speed in this chat ({})", label.get())
 						};
 						view()
 							.test_id("composer-output-speed")
 							.label(detail)
 							.tooltip(hint(detail))
-							.flex_row()
-							.items_center()
-							.gap(|| px(3. * font_scale()))
-							.child(
-								text("Last")
-									.accessibility_elements_hidden(true)
-									.text_size(px(11.))
-									.line_height(px(16.))
-									.text_color(|| rgb(muted()))
-									.transition_opacity()
-									.duration(super::motion_ms)
-									.ease_out()
-									.opacity(move || f32::from(previous())),
-							)
-							.child(digits(label, muted))
+							.ml(move || {
+								let fit = visible.get();
+								px(if fit.cost || fit.context.is_some() { READING_GAP } else { 0. })
+							})
+							.child(digits(label))
 					},
 				))
-				.child(when(
-					move || visible.get().ring,
-					move || {
-						let detail = move || usage.get().map(|v| v.1).unwrap_or_default();
-						view()
-							.flex_row()
-							.items_center()
-							.ml(move || px(if visible.get().speed { 8. } else { 0. }))
-							.gap(px(4.))
-							.label(detail)
-							.tooltip(hint(detail))
-							.child(context_ring(move || {
-								usage.with(|u| u.as_ref().map_or(0., |v| v.2))
-							}))
-							.child(when(
-								move || visible.get().context,
-								move || {
-									let label = computed(move || {
-										usage.get().map(|v| v.0).unwrap_or_default()
-									});
-									digits(label, muted)
-								},
-							))
-					},
-				))
-				.child(when(move || visible.get().cost, move || price(amount, visible)))
 		},
 	)
 }
 
 #[cfg(test)]
 mod tests {
-	use super::{Fit, OutputSpeed, cost, fit, output};
+	use super::{ContextSize, Fit, OutputSpeed, cost, fit, output};
 	use decodex_protocol::{
 		AgentOutputRate, AgentThreadMetrics, AgentTimelinePage, AgentUsageEstimateResult, EntityId,
 		ThreadUsageEstimate,
 	};
 
 	#[test]
-	fn narrow_composers_reduce_context_to_its_ring_before_hiding_speed() {
-		let visible = |room| fit(room, Some(52.), Some(100.), Some(40.));
-		assert_eq!(visible(244.), Fit { speed: true, ring: true, context: true, cost: true });
-		assert_eq!(visible(243.), Fit { speed: true, ring: true, context: false, cost: true });
-		assert_eq!(visible(139.), Fit { speed: true, ring: true, ..Fit::default() });
+	fn narrow_composers_keep_speed_and_reduce_context_to_a_percentage_before_hiding_cost() {
+		let visible = |room| fit(room, Some(52.), Some((100., 28.)), Some(40.));
+		let full = Fit { speed: true, context: Some(ContextSize::Full), cost: true };
+		let compact = Fit { context: Some(ContextSize::Compact), ..full };
+		assert_eq!(visible(216.), full);
+		assert_eq!(visible(215.), compact);
+		assert_eq!(visible(144.), compact);
+		assert_eq!(visible(143.), Fit { cost: false, ..compact });
 		assert_eq!(visible(91.), Fit { speed: true, ..Fit::default() });
-		assert_eq!(visible(31.), Fit::default());
+		assert_eq!(visible(28.), Fit { speed: false, cost: false, ..compact });
+		assert_eq!(visible(27.), Fit::default());
 		assert_eq!(
-			fit(136., None, Some(100.), None),
-			Fit { context: true, ring: true, ..Fit::default() }
+			fit(100., None, Some((100., 28.)), None),
+			Fit { context: Some(ContextSize::Full), ..Fit::default() }
 		);
+		assert_eq!(fit(40., None, None, Some(40.)), Fit { cost: true, ..Fit::default() });
+	}
+
+	#[tokio::test]
+	async fn the_three_readings_share_a_baseline_and_equal_gaps_without_visible_prefixes() {
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+		struct Readings;
+		impl Component for Readings {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let visible =
+					computed(|| Fit { speed: true, cost: true, context: Some(ContextSize::Full) });
+				let usage = computed(|| {
+					Some(super::Context {
+						full: "26.7K/258.4K".into(),
+						compact: "10%".into(),
+						detail: "Context used".into(),
+					})
+				});
+				let amount = computed(|| {
+					Some(super::Cost { label: "≈$0.13".into(), detail: "Estimated cost".into() })
+				});
+				let speed =
+					computed(|| Some(OutputSpeed { label: "35 tok/s".into(), previous: true }));
+				view()
+					.size_full()
+					.flex_row()
+					.items_center()
+					.child(super::readings(visible, usage, amount, speed))
+			}
+		}
+
+		let window = size(px(480.), px(28.));
+		let mut core = Core::new(ApproxTextEngine, window);
+		core.set_environment(Environment {
+			window,
+			reduce_motion: true,
+			pixel_ratio: 2.,
+			..Default::default()
+		});
+		core.mount_root(&Root::new::<Readings>(|| ()));
+		// Motion lays out the digits independently, even when nothing is rolling.
+		let mut runs = Vec::new();
+		super::super::tests::layout_draft(&mut core, |item| {
+			if let MountItem::Text { id, text, .. } = item {
+				runs.push((id, text));
+			}
+		});
+		let mut glyphs: Vec<_> = runs
+			.iter()
+			.filter_map(|(id, text)| {
+				let m = core.measure(*id)?;
+				Some((Bounds::new(m.page, m.frame.size), text.text.as_str()))
+			})
+			.collect();
+		glyphs.sort_by(|a, b| a.0.left().0.total_cmp(&b.0.left().0));
+		let mut fields = vec![String::new()];
+		let mut end = None;
+		for (frame, text) in glyphs {
+			assert_eq!(frame.center().y, px(14.));
+			if let Some(right) = end
+				&& frame.left() > right
+			{
+				assert_eq!(frame.left() - right, px(12.));
+				fields.push(String::new());
+			}
+			fields.last_mut().unwrap().push_str(text);
+			end = Some(frame.right());
+		}
+		assert_eq!(fields, ["26.7K/258.4K", "≈$0.13", "35 tok/s"]);
 	}
 
 	#[test]
@@ -418,7 +473,8 @@ mod tests {
 		assert!(cost("research", "side-chat", result(Some(100))).is_none());
 		assert!(cost("other", "forecast", result(Some(100))).is_none());
 		assert_eq!(cost("research", "forecast", result(Some(0))).unwrap().label, "$0.00");
-		assert_eq!(cost("research", "forecast", result(None)).unwrap().label, "≈ $1.23");
+		assert_eq!(cost("research", "forecast", result(None)).unwrap().label, "≈$1.23");
+		assert_eq!(super::currency(100, true), "<$0.01");
 		assert!(cost("research", "forecast", AgentUsageEstimateResult::Unavailable).is_none());
 	}
 }

@@ -242,11 +242,8 @@ mod tests {
 	fn rolling_values_keep_the_common_digits_and_all_units_still() {
 		assert_eq!(super::changed_digits("50 tok/s", "53 tok/s"), [(1, Some('0'))]);
 		assert_eq!(super::changed_digits("99", "100"), [(0, None), (1, Some('9')), (2, Some('9'))]);
-		assert_eq!(
-			super::changed_digits("CTX 39.0K / 258.4K", "CTX 39.1K / 258.4K"),
-			[(7, Some('0'))]
-		);
-		assert_eq!(super::changed_digits("≈ $0.97+", "≈ $0.98+"), [(8, Some('7'))]);
+		assert_eq!(super::changed_digits("39.0K/258.4K", "39.1K/258.4K"), [(3, Some('0'))]);
+		assert_eq!(super::changed_digits("≈$0.97+", "≈$0.98+"), [(7, Some('7'))]);
 		assert!(super::changed_digits("0 live", "0 live").is_empty());
 	}
 
