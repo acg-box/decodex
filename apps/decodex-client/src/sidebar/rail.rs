@@ -13,7 +13,7 @@ use nsh_core::{
 	},
 };
 
-use super::{Group, Sidebar, ink, label, model, settings};
+use super::{Group, Sidebar, label, model, settings};
 use crate::motion::extent;
 
 const MOTION_MS: f32 = 200.;
@@ -125,7 +125,7 @@ pub(super) fn initial_ink(status: &str) -> u32 {
 		"Permission needed" | "Answer needed" | "Answer requested" | "Request pending"
 		| "Needs attention" | "Needs you" | "Blocked" => settings::palette().status_warning,
 		"Failed" => settings::palette().status_error,
-		_ => ink(),
+		_ => settings::palette().text_body,
 	}
 }
 
@@ -187,7 +187,9 @@ impl Sidebar {
 		let suffix = title.strip_prefix(&initial).unwrap_or_default();
 		let folder = status.is_none();
 		let color = status.map_or_else(|| Group::Projects.info().2, initial_ink);
-		let weight = if folder { FontWeight::MEDIUM } else { FontWeight::SEMIBOLD };
+		// The initial stays in the rail when it collapses. Measure it and the suffix in the same
+		// face.
+		let weight = FontWeight::NORMAL;
 		let font = settings::font_family();
 		let face = weight.0;
 		let size = 12.5 * nsh_core::prelude::font_scale();
@@ -237,27 +239,18 @@ impl Sidebar {
 		if suffix.is_empty() {
 			return root;
 		}
-		let weight = if folder { FontWeight::MEDIUM } else { FontWeight::NORMAL };
-		let tail = label(suffix, body_ink()).font_weight(weight);
+		let tail = label(suffix, settings::palette().text_body);
 		let scroll =
 			self.preferences.get()[group as usize].auto_scroll && !settings::reduced_motion();
 		let mut clip =
 			view().flex_1().min_w_0().overflow_hidden().clip_path(move || self.text_clip(centered));
 		if scroll && let Some(actions) = actions {
-			let width = measure_text(&format!("{} {size}px {font}", weight.0), suffix).0.ceil();
+			let width = measure_text(&format!("{face} {size}px {font}"), suffix).0.ceil();
 			clip = scrolling_suffix(clip, tail, width, actions, reveal);
 		} else {
 			clip = clip.child(tail);
 		}
 		root.child(clip)
-	}
-}
-
-fn body_ink() -> u32 {
-	match ink() {
-		0xdee2ea => 0xc7ceda,
-		0x252c39 => 0x45536a,
-		color => color,
 	}
 }
 

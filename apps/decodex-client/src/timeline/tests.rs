@@ -498,6 +498,71 @@ fn returning_to_a_thread_recovers_only_its_own_disclosures() {
 	});
 }
 
+#[tokio::test]
+async fn reply_tools_share_one_compact_row_and_edit_keeps_its_own_target() {
+	use decodex_core::{DecodexClientConfig, DecodexRoot};
+	use decodex_protocol::ClientProfile;
+	use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+	struct Conversation;
+	impl Component for Conversation {
+		type Event = NoEvent;
+		type Props = ();
+
+		fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+			let home = tempfile::tempdir().unwrap();
+			let root = DecodexRoot::from_home(home.path().canonicalize().unwrap()).unwrap();
+			DecodexClientConfig::load_or_initialize_local(&root.paths()).unwrap();
+			let client = crate::Client::new();
+			client.profile.set(Some(ClientProfile::load(root.as_path(), None).unwrap()));
+			client.connected.set(true);
+			client.selected.set(Some("visit".into()));
+			client.snapshot.set(Some(crate::client::tests::snapshot(&["visit"]).into()));
+			client.timeline_mode.set(Mode::Timeline(EntityId::new("guide").unwrap()));
+			client.timeline.set(
+				vec![local_page(
+					"thread-visit".into(),
+					vec![
+						message("trip", "question", "userMessage", "When does the ferry leave?"),
+						message("trip", "reply", "agentMessage", "At noon."),
+						done("trip"),
+					],
+				)]
+				.into(),
+			);
+			cleanup(move || drop(home));
+			crate::timeline::panel(client, computed(|| 0.))
+		}
+	}
+	let mut core = Core::new(ApproxTextEngine, size(px(480.), px(480.)));
+	core.mount_root(&Root::new::<Conversation>(|| ()));
+	let batch = core.commit().expect("conversation");
+	let button = |label: &str| {
+		let id = batch
+			.items
+			.iter()
+			.find_map(|item| match item {
+				MountItem::ViewProps { id, props }
+					if props.accessibility.label.as_deref() == Some(label) =>
+					Some(*id),
+				_ => None,
+			})
+			.unwrap_or_else(|| panic!("missing {label}"));
+		let rect = core.measure(id).unwrap();
+		Bounds::new(rect.page, rect.frame.size)
+	};
+	let copy = button("Copy response");
+	let ask = button("Ask in side chat");
+	let save = button("Save reply");
+	for rect in [copy, ask, save] {
+		assert_eq!(rect.size, size(px(20.), px(24.)));
+		assert_eq!(rect.top(), copy.top());
+	}
+	assert_eq!(copy.right(), ask.left());
+	assert_eq!(ask.right(), save.left());
+	assert_eq!(button("Edit message").size, size(px(24.), px(24.)));
+}
+
 #[test]
 fn the_native_list_expands_steps_without_remounting_the_reply_actions() {
 	use std::rc::Rc;

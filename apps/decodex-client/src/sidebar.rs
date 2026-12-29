@@ -227,6 +227,7 @@ fn row_body(selected: bool, label: impl Into<String>) -> View {
 fn label(title: impl Into<String>, color: u32) -> Text {
 	text(title.into())
 		.font_family(settings::font_family)
+		.font_weight(FontWeight::NORMAL)
 		.text_color(rgb(color))
 		.text_size(px(12.5))
 		.line_height(px(19.))
@@ -260,12 +261,7 @@ fn utility(
 		})
 		.child(slot().child(icon(glyph, 16., muted)))
 		.tooltip(tip(title))
-		.child(
-			label(title, ink())
-				.font_weight(FontWeight::MEDIUM)
-				.flex_1()
-				.clip_path(move || sidebar.text_clip(0.)),
-		)
+		.child(label(title, ink()).flex_1().clip_path(move || sidebar.text_clip(0.)))
 }
 
 fn caption(value: impl Into<String>) -> Text {
@@ -524,12 +520,7 @@ impl Sidebar {
 				if selected { settings::accent() } else { settings::palette().navigation_icon(0) }
 			})))
 			.tooltip(tip("Return to your personal Assistant"))
-			.child(
-				label("Assistant", ink())
-					.font_weight(FontWeight::MEDIUM)
-					.flex_1()
-					.clip_path(move || self.text_clip(0.)),
-			)
+			.child(label("Assistant", ink()).flex_1().clip_path(move || self.text_clip(0.)))
 			.when_some(detail, |row, text| row.child(caption(text).mr(px(5.))))
 			.children(chat.as_ref().and_then(|c| rail::mark(c.indicator(), self.reveal)));
 		// Only the visible personal conversation can be archived from this fixed row.
@@ -653,20 +644,15 @@ impl Sidebar {
 				.test_id("navigation-create-projects"),
 			),
 		};
-		row.child(
-			label(title, muted())
-				.font_weight(FontWeight::MEDIUM)
-				.flex_none()
-				.clip_path(move || self.text_clip(0.)),
-		)
-		.child(
-			view()
-				.flex_1()
-				.min_w(px(0.))
-				.child(dynamic(move || hint.get().map(|h| caption(h).ml(px(6.))))),
-		)
-		.child(motion.strip(if group == Group::Projects { 2 } else { 1 }, actions))
-		.child(chevron(disclosure.progress))
+		row.child(label(title, muted()).flex_none().clip_path(move || self.text_clip(0.)))
+			.child(
+				view()
+					.flex_1()
+					.min_w(px(0.))
+					.child(dynamic(move || hint.get().map(|h| caption(h).ml(px(6.))))),
+			)
+			.child(motion.strip(if group == Group::Projects { 2 } else { 1 }, actions))
+			.child(chevron(disclosure.progress))
 	}
 
 	fn has_draft(self, project: Option<&String>) -> bool {

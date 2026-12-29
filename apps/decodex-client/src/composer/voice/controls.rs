@@ -208,7 +208,7 @@ fn dictation_controls(client: Client, panel: &Panel) -> View {
 							control("Finish dictation and send (Enter)")
 								.test_id("composer-send")
 								.on_press(move || dictation::finish(client, true))
-								.child(send_mark()),
+								.child(send_mark(false)),
 						)
 				}),
 		)

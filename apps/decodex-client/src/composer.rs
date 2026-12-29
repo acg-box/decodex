@@ -22,14 +22,13 @@ use decodex_protocol::{
 };
 use nsh_base::{OpenChangeReason, PopoverEvent};
 use nsh_core::{
-	canvas::{LineCap, LineJoin},
 	element::input,
 	prelude::{
 		AccessibilityRole, Accessible, Align, Bounds, ComponentBuilder, Composition, Element,
 		ElementRef, FileDropEvent, FluentBuilder, Hsla, Interactive, IntoElement, KeyEvent, Owner,
-		Painter, ParentElement, PasteEvent, Placement, Points, Selection, Signal, Stored, Styled,
-		SubmitBehavior, View, batch, canvas, computed, deg, dynamic, px, rgb, rgba, set_timeout,
-		signal, stored, text, view, when,
+		ParentElement, PasteEvent, Placement, Points, Selection, Signal, Stored, Styled,
+		SubmitBehavior, View, batch, computed, dynamic, px, rgb, rgba, set_timeout, signal, stored,
+		text, view, when,
 	},
 };
 
@@ -1347,7 +1346,7 @@ fn toolbar(client: Client) -> impl IntoElement {
 		popup(client, Menu::Actions, control)
 	};
 	let dictate = move || {
-		symbol_button("microphone", "Dictate into the draft", 18.)
+		symbol_button("microphone", "Dictate into the draft", ACTION_ICON)
 			.test_id("composer-dictation")
 			.on_press(move || voice::dictate(client))
 	};
@@ -1459,17 +1458,10 @@ fn mode(client: Client) -> Primary {
 	}
 }
 
-fn send_mark() -> impl IntoElement {
-	// A square 14-point silhouette keeps the same weight when it turns to point right.
-	canvas(|| {
-		Painter::new()
-			.stroke_color(rgb(accent()))
-			.line_width(2_f32)
-			.line_cap(LineCap::Round)
-			.line_join(LineJoin::Round)
-			.stroke_svg("M10 16V4 M4 10L10 4L16 10")
-	})
-	.size(px(20.))
+const ACTION_ICON: f32 = 18.;
+
+fn send_mark(advance: bool) -> impl IntoElement {
+	icon(if advance { "forward" } else { "send" }, ACTION_ICON, accent)
 }
 
 fn primary(client: Client, diameter: Signal<f32>, answer: Option<Answer>) -> impl IntoElement {
@@ -1494,7 +1486,6 @@ fn primary(client: Client, diameter: Signal<f32>, answer: Option<Answer>) -> imp
 		let opacity = extent(
 			move || match (mode, current.get()) {
 				(Primary::Stop, Primary::Starting) => 0.55,
-				(Primary::Stop, Primary::Stop) => 0.9,
 				(target, current) if target == current => 1.,
 				_ => 0.,
 			},
@@ -1526,31 +1517,11 @@ fn primary(client: Client, diameter: Signal<f32>, answer: Option<Answer>) -> imp
 			},
 			Primary::Starting => {},
 		})
-		.child(layer(Primary::Live).child(icon("waveform", 18., accent)))
-		.child(
-			layer(Primary::Send).child(
-				view()
-					.size(px(20.))
-					.transition_transform()
-					.duration(motion_ms)
-					.ease_out()
-					.rotate(move || {
-						deg(if answer.is_some_and(|a| a.advances()) { 90. } else { 0. })
-					})
-					.child(send_mark()),
-			),
-		)
-		.child(layer(Primary::Stop).child(
-			view().size(px(10.)).rounded(px(2.)).transition_colors().duration(motion_ms).bg(
-				move || {
-					rgb(if client.composer.armed.get().is_some() {
-						palette().status_warning
-					} else {
-						accent()
-					})
-				},
-			),
-		))
+		.child(layer(Primary::Live).child(icon("waveform", ACTION_ICON, accent)))
+		.child(layer(Primary::Send).child(send_mark(answer.is_some_and(Answer::advances))))
+		.child(layer(Primary::Stop).child(icon("stop-response", ACTION_ICON, move || {
+			if client.composer.armed.get().is_some() { palette().status_warning } else { accent() }
+		})))
 }
 
 #[cfg(test)]

@@ -339,7 +339,7 @@ fn reply(
 		// NSH 0.11.1 uses the same grid for streaming and completed tables when
 		// an action slot is present. Its streaming subgrids ignore table_grid.
 		.render_table_actions(|_| view().hidden())
-		.code_block_actions(vec![TextViewCodeAction::new("copy").with_label("Copy code")])
+		.code_block_actions(vec![TextViewCodeAction::new("copy").with_label("Copy")])
 		.on_link_press(move |event: &TextViewLinkPressEvent| {
 			let url = event.url.clone();
 

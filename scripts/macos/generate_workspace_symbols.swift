@@ -8,6 +8,8 @@ let light = CommandLine.arguments.contains("--light")
 let symbols = [
     "keyboard": "keyboard",
     "ask-side-chat": "questionmark.bubble",
+    "bookmark": "bookmark",
+    "bookmark-selected": "bookmark.fill",
     "navigation-pin": "pin",
     "navigation-assistant": "sparkles",
     "navigation-folder": "folder",
@@ -64,7 +66,8 @@ let symbols = [
     "minus": "minus",
     "back": "arrow.left",
     "forward": "arrow.right",
-    "send": "arrow.up",
+    "send": "paperplane",
+    "stop-response": "stop.fill",
     "fast": "bolt.fill",
     "ultrafast": "bolt.fill",
     "microphone": "mic",
@@ -111,17 +114,14 @@ for (name, symbolName) in symbols {
             from: .zero, operation: .sourceOver, fraction: 1)
     }
     // Keep the light and dark status tints for the bundled macOS symbols.
-    let lightColor: NSColor = name == "send"
-        ? NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
-        : name == "account-warning" || name == "bell-error"
+    let lightColor: NSColor = name == "account-warning" || name == "bell-error"
             ? NSColor(srgbRed: 200.0/255, green: 50.0/255, blue: 50.0/255, alpha: 1)
         : name == "bell-attention" || name == "account-warning-amber"
             ? NSColor(srgbRed: 149.0/255, green: 96.0/255, blue: 24.0/255, alpha: 1)
         : name == "bell-info" || name == "power-on"
             ? NSColor(srgbRed: 59.0/255, green: 96.0/255, blue: 187.0/255, alpha: 1)
         : NSColor(srgbRed: 63.0/255, green: 61.0/255, blue: 71.0/255, alpha: 1)
-    (light ? lightColor : name == "send" ? NSColor(srgbRed: 0.04, green: 0.04, blue: 0.06, alpha: 1)
-        : name == "account-warning" || name == "bell-error" ? NSColor(srgbRed: 239.0/255, green: 68.0/255, blue: 68.0/255, alpha: 1)
+    (light ? lightColor : name == "account-warning" || name == "bell-error" ? NSColor(srgbRed: 239.0/255, green: 68.0/255, blue: 68.0/255, alpha: 1)
         : name == "bell-attention" || name == "account-warning-amber" ? NSColor(srgbRed: 224.0/255, green: 181.0/255, blue: 111.0/255, alpha: 1)
         : name == "bell-info" || name == "power-on" ? NSColor(srgbRed: 139.0/255, green: 170.0/255, blue: 247.0/255, alpha: 1)
         : NSColor(srgbRed: 0.88, green: 0.86, blue: 0.90, alpha: 1)).setFill()
