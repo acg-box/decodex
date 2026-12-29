@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T12:53:42.988Z
+    at: 2026-12-29T13:38:57.229Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -37,8 +37,6 @@ sources:
     resource: repo://apps/decodex-client/src/islands/performance.rs
   - id: openwiki-source-6cd357ac4689faa2d8166501
     resource: repo://apps/decodex-client/src/islands/status.rs
-  - id: openwiki-source-350ef4e07d325550f8ed30ac
-    resource: repo://apps/decodex-client/src/islands/work.rs
   - id: openwiki-source-6b21da5bb6efaf63c2d410b5
     resource: repo://apps/decodex-client/src/motion.rs
   - id: openwiki-source-142f8245041ba625eba74f6f
@@ -111,7 +109,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-29T12:53:42.988Z" }
+generated: { by: "codex", at: "2026-12-29T13:38:57.229Z" }
 ---
 
 # Interface geometry and motion
@@ -120,13 +118,13 @@ The macOS client uses one NSH window. Keep the title bar, the reading column and
 
 ## Activity islands
 
-Chat activity and optional performance information share one layout and one expansion state. A single activity centers in the available title-bar space. A pair divides that space equally with 6 points between them. Both compact together when there is too little room. Collapsed height is 28 points.
+Use one 28-point-high capsule in the available center of the title bar. The waveform marks chat activity. When frame rate is enabled, a line chart marks the FPS reading in the same capsule. Separate the groups with 9 points of space. The icons distinguish the readings without a divider or a second button.
 
-Keep the chat count in a capsule at rest, including **0 live chats**. Measure the plural label and allow three digits for the combined rate so a change from 99 to 100 tok/s does not resize the capsule. Give the count priority in a narrow window. Make room for the rate before it fades in. Fade it out before the capsule closes.
+Show **Idle** at rest. During activity, measure the plural chat label and allow three digits for the [combined rate](conversation-presentation.md#observed-turn-activity) so a change from 99 to 100 tok/s does not resize the capsule. Give the chat count first priority, then the output rate, then FPS. Move readings that do not fit into the details. Stack names and status when space is short. Let the details scroll within the window.
 
-The performance detail uses a line for the last 16 seconds. Each sample compares presented frames with the display refresh rate at that time. A short recording uses only the corresponding part of the time axis.
+The FPS line covers the last 16 seconds. Each sample compares presented frames with the display refresh rate at that time. A short recording uses only the corresponding part of the time axis. A still window can report **0 FPS**. Show **— FPS** when NSH has no reading. Explain the time range and idle value on hover.
 
-Only one activity expands at a time. Entering the target starts an 80 ms dwell. Leaving cancels a pending preview. Click to pin or release the details. Press Escape to dismiss them. A change of target starts from the visible frame. The 240 ms transition interpolates width, height and content progress together. Reduce Motion uses the target immediately. Extend the shared geometry and checks for a new activity.
+Use one NSH overlay in the current window. Hover for 80 ms to preview both groups. Leaving cancels a pending preview or closes an unpinned preview. Click the header to pin or close the details. Press Escape or click outside to dismiss them. The overlay handles Escape only while open, so it does not also stop a reply. The 240 ms transition starts from the visible frame. Fade departing fields before shrinking and reveal new ones after making room. Reduce Motion uses the destination immediately. Extend the shared layout and checks for a new reading.
 
 Use tabular digits for chat activity, usage and cost. Roll only the digits that change over 260 ms with NSH. Keep the units, separators and unchanged digits still. Give assistive technology the complete current reading. With Reduce Motion, show the new value immediately. Keep frame rate diagnostics free of digit motion so the measurement does not generate extra frames.
 
