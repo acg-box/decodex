@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T17:02:28.078Z
+    at: 2026-12-29T17:27:46.786Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -175,7 +175,7 @@ sources:
     resource: repo://database/src/works/chat.rs
   - id: openwiki-source-437220c9467face2bf9227d4
     resource: repo://database/src/works/tests/reply.rs
-generated: { by: "codex", at: "2026-12-29T17:02:28.078Z" }
+generated: { by: "codex", at: "2026-12-29T17:27:46.786Z" }
 ---
 
 # Conversation presentation and motion
@@ -222,7 +222,7 @@ The compact footer puts duration or status first and the completion date or time
 
 The [title bar indicator](design-language.md#activity-islands) shows **Idle** when no chat is active. Count each active chat once. The row above the editor counts tasks in the selected chat, so one live chat can have two active tasks. Add the latest measured rates of distinct streams that are generating output. Round the sum for display. A chat can stay active during a tool wait without contributing to the rate. Show **— tok/s** when there is no usable combined rate. Open the indicator to inspect active streams and cumulative token counts.
 
-The composer shows the selected conversation's latest measured **tok/s** beside its context and cost. Fade in **Last** when generation pauses or the measurement belongs to a previous turn. Reserve its width so the other controls stay in place. Explain the scope on hover. Use Codex output counters and observed generation intervals. Omit the rate until there is a valid observation. Tool waits, whole-turn averages and the text reveal animation cannot supply this value. In a narrow window, reduce the context display to its ring and hide optional details before the controls move.
+In the composer, show the selected chat's context usage and capacity, conversation cost and latest measured **tok/s**, in that order. Keep speed next to the actions. Show the exact counts, cost basis and whether the rate is current or from an earlier observation on hover and in accessibility labels. This keeps the readings short and does not move them when generation pauses. Use Codex output counters and observed generation intervals. Omit the rate until there is a valid observation. Tool waits, whole-turn averages and the text reveal animation cannot supply this value. At narrow widths, reduce context to a percentage. Give priority to the rate, then the percentage, then the cost. Keep the actions in place.
 
 The [detail panel](design-language.md#hover-content-and-surfaces) groups timing and model calls, token counts, then spend and completion time. **Reply ended** applies to that reply. Other tasks in the chat can continue. Each reported percentage follows its count in parentheses, as in **1,000(80%)**. The pair shares one right edge so the reader can see which count the percentage describes. Click the footer to keep the panel open. Opening a dialog dismisses it so the panel cannot cover a search result.
 

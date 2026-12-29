@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T17:02:28.078Z
+    at: 2026-12-29T17:27:46.786Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -73,6 +73,8 @@ sources:
     resource: repo://apps/decodex-client/src/sidebar/catalog.rs
   - id: openwiki-source-4e0b0cb63b5a53af88a53255
     resource: repo://apps/decodex-client/src/sidebar/catalog/page.rs
+  - id: openwiki-source-717ca59cd027f7ba791af063
+    resource: repo://apps/decodex-client/src/sidebar/layout_tests.rs
   - id: openwiki-source-05eb595a839994bf42b19d37
     resource: repo://apps/decodex-client/src/sidebar/model.rs
   - id: openwiki-source-316542b39c515329c420149e
@@ -117,7 +119,7 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-29T16:45:21.302Z" }
+generated: { by: "codex", at: "2026-12-29T17:27:46.786Z" }
 ---
 
 # Interface geometry and motion
@@ -156,13 +158,13 @@ Keep the outline visible when focus moves to a menu or another window. A light d
 
 Use the glass outline as the reference. The center of the first attachment preview, the plus and the send button are each 19 points from their adjacent edges. This leaves 7 points outside a 24-point target and 5 points outside the 28-point send button. A single line and the full toolbar use 64 points at the default text size.
 
-Keep Dictate and the primary action flat at rest. In the full toolbar, put their centers 26 points apart. Put the gap before this pair so a change in the usage reading cannot separate them. Use regular system symbols in the same 18-point box for Dictate, voice, Send and Stop. A paper plane sends a message, a right arrow advances a question and a solid square stops the response. Keep the same primary control as the symbol changes. Use the theme accent to identify the primary action. Share the send symbol with dictation. Keep the standard hover and keyboard focus feedback.
+Keep Dictate and the primary action flat at rest. In the full toolbar, use adjacent targets of 20 by 24 points and 28 by 28 points. Their centers are 24 points apart. The space inside the controls leaves about 12 points between the visible marks. Keep the primary control in place when its action changes. Use the theme accent for this control. Match the visible size of the system symbols. The short waveform starts a voice chat, a paper plane sends a message, a right arrow advances a question and a solid square stops a response. Share the paper plane with dictation. Keep the standard hover and keyboard focus feedback.
 
 Align the draft, the suggestion and the ends of the divider with the visible plus, about 13 points from the sides. Check visible text against the top and bottom edges. TextKit adds space within each line. The bearings of Chinese characters and Latin letters can differ.
 
 Measure the suggestion and editor in the same NSH grid cell. Anchor the last line to the toolbar as the draft changes height. Keep Tab and Refresh suggestion with the last word. Align the 16-point background with the text top and keep hover inside it. Center two 24-point targets on the background. The controls must keep the 19-point line height when the suggestion wraps.
 
-Keep the context reading at a consistent decimal precision. When the first cost arrives, reveal its measured width and gap over 220 ms. Do not reserve empty space for an unknown cost. The microphone and primary action must stay in place.
+Use the theme body color for the toolbar icons, reasoning level and the three readings. Muted text can look disabled on glass over a light desktop. Keep the readings on one baseline with a 12-point gap between adjacent values. Keep the context reading at a consistent decimal precision. When the first cost arrives, reveal its measured width and gap over 220 ms. Do not reserve empty space for an unknown cost. The microphone and primary action must stay in place.
 
 Keep files, folders, skills and references above the draft at every width. The header can wrap without moving items into the toolbar when usage changes. Separate the header from the draft with a one-pixel rule. Leave 4 points between items on both axes. Use a 52-point thumbnail for a photo. Open a larger preview on click. Keep Remove separate from the preview. Shorten a file name before hiding either control. Show import progress in the attachment button so it takes no extra row.
 
@@ -175,6 +177,8 @@ Use one editor from the first question to the last reply. Center the prompt and 
 A held first message stays under **New chat (draft)** in its original project or the Chats group. For a saved conversation with unsent text or attachments, show **Draft** in place of the time when the reader switches away. This helps the reader find unfinished questions without creating another list.
 
 ## Navigation and attention
+
+Leave 6 points on all sides of the navigation panel. Leave 2 points between rows and 8 points before and after the scrolling directory. Give search and selected rows a 10-point radius to follow the 16-point panel corners. Start destination labels and project chats 34 points from the panel edge. Start project names and independent chats 14 points from the edge. On collapse, center the initial in the rail without changing the layout of the full title.
 
 Keep **Assistant** and **Automations** above the scrolling directory. Give the current conversation one selected row. Keep regular weight across navigation labels, project names and chat titles, including the first character. Measure the collapsed initial and the rest of the title in the same face to keep them aligned during expansion. Use the selection background and status markers to convey state without changing text width. Put a single **Search** field above the destinations. Show its configured shortcut on the trailing edge. In the compact rail, keep the magnifying glass. In the title bar, place the **New chat** icon after the history controls. Use a 24-point target and show the shortcut on hover. The field gives search room for its hint and keeps similar small symbols apart. Pinned, Projects and Chats expand independently. Each project can also show its conversations. Section headings must keep their focus and menu targets when new content arrives. Keep pin, archive and deletion actions with their row. A compact rail still needs a usable hit target.
 
