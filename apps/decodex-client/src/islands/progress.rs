@@ -205,7 +205,7 @@ pub(super) fn observe(client: Client) -> Roster {
 	});
 	let inspecting = computed(move || {
 		crate::workspace::inspecting_agents(client)
-			|| nsh_core::prelude::global::<super::Expansion>().get().active(super::Kind::Work)
+			|| nsh_core::prelude::global::<super::Expansion>().get().active()
 			|| collaborating.get()
 	});
 	let requested = signal(None);
@@ -545,7 +545,7 @@ mod tests {
 
 	#[test]
 	fn requesting_the_title_bar_summary_reads_children_without_opening_the_graph() {
-		use crate::islands::{Expansion, Kind};
+		use crate::islands::Expansion;
 		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
 		struct Summary;
 		impl Component for Summary {
@@ -560,9 +560,7 @@ mod tests {
 				view()
 					.role(AccessibilityRole::Button)
 					.label("Read activity")
-					.on_press(move |_: &PressEvent| {
-						global::<Expansion>().set(Expansion::Preview(Kind::Work))
-					})
+					.on_press(move |_: &PressEvent| global::<Expansion>().set(Expansion::Preview))
 					.child(text(move || roster.1.get().unwrap_or_default()))
 			}
 		}

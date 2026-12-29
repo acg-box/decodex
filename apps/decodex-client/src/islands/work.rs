@@ -195,7 +195,7 @@ fn summary(rows: &[Thread], samples: &[Sample], partial: bool) -> Readout {
 		.map(|(i, name)| (name, amount(i + 1)))
 		.collect();
 
-	Readout { label, value, rate, fields, live, history: vec![] }
+	Readout { label, value, rate, fields, live }
 }
 
 #[derive(Clone, PartialEq)]
@@ -275,7 +275,7 @@ pub(super) fn observe(client: Client, roster: Roster) -> Memo<Option<Readout>> {
 			return None;
 		}
 
-		Some((client.profile.get()?, state.runtime_source.clone()?))
+		Some((client.profile.get()?, state.runtime_source.clone()))
 	});
 	let rows = computed(move || {
 		client.snapshot.with(|s| {
@@ -287,7 +287,7 @@ pub(super) fn observe(client: Client, roster: Roster) -> Memo<Option<Readout>> {
 	let saved = signal(HashMap::<String, Saved>::new());
 	effect(move || {
 		saved.set(HashMap::new());
-		let Some((profile, _)) = scope.get() else { return };
+		let Some((profile, Some(_))) = scope.get() else { return };
 		spawn(async move {
 			let mut updated = HashMap::<String, Saved>::new();
 			loop {
@@ -351,8 +351,13 @@ pub(super) fn observe(client: Client, roster: Roster) -> Memo<Option<Readout>> {
 	});
 	provide_observations(client, rows, saved);
 	computed(move || {
-		scope.get()?;
+		let (_, source) = scope.get()?;
 		let visible = rows.get();
+		// A fresh Assistant can be ready before its first native context exists.
+		// Count the snapshot, but never reuse usage from an unbound runtime.
+		if source.is_none() {
+			return Some(summary(&visible, &[], true));
+		}
 		let selected = client.selected.get();
 		let page = client.timeline.get();
 		let samples: Vec<_> = saved.with(|cache| {
@@ -381,6 +386,33 @@ mod tests {
 	use super::{Children, Sample, speed, summary, threads, total};
 	use crate::islands::fixtures::{child, item, snapshot};
 	use decodex_protocol::{AgentOutputRate, AgentThreadMetrics};
+
+	#[test]
+	fn a_connected_assistant_has_an_idle_island_before_its_first_native_context() {
+		use decodex_core::{DecodexClientConfig, DecodexRoot};
+		use decodex_protocol::ClientProfile;
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+		#[component]
+		fn FreshAssistant() -> impl IntoElement {
+			let home = tempfile::TempDir::new_in("/private/tmp").unwrap();
+			let root = DecodexRoot::from_home(home.path()).unwrap();
+			DecodexClientConfig::load_or_initialize_local(&root.paths()).unwrap();
+			let client = crate::Client::new();
+			client.profile.set(Some(ClientProfile::load(root.as_path(), None).unwrap()));
+			client.connected.set(true);
+			client.visible.set(true);
+			client.snapshot.set(Some(snapshot(vec![]).into()));
+			crate::islands::title(client)
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(480.), px(360.)));
+		core.mount_root(&Root::of::<FreshAssistant>());
+		let first = core.commit().unwrap();
+		assert!(first.items.iter().any(|i| matches!(i,
+			MountItem::ViewProps { props, .. } if props.accessibility.label.as_deref()
+				== Some("Chat activity. 0 live chats. Observed — tok")
+		)));
+	}
 
 	#[test]
 	fn empty_usage_stays_visible_and_distinguishes_a_partial_roster() {
