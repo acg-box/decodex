@@ -7,4 +7,4 @@ version = "0.5.17"
 
 [dependencies]
 # Use the source revision of the 0.5.17 release. A registry dependency would select this patch again.
-upstream = { package = "crossbeam-channel", git = "https://github.com/crossbeam-rs/crossbeam.git", rev = "2920c984290229ab4e0ca0452ef09e48a82063f3" }
+upstream = { package = "crossbeam-channel", version = "=0.5.17", git = "https://github.com/crossbeam-rs/crossbeam.git", rev = "2920c984290229ab4e0ca0452ef09e48a82063f3" }

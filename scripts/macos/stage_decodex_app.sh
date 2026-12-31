@@ -76,16 +76,6 @@ install_name_tool -id "@rpath/$NATIVE_LIBRARY" "$FRAMEWORKS/$NATIVE_LIBRARY"
 SPARKLE_FRAMEWORK=$(find "$NATIVE_PACKAGE/.build/artifacts" -type d -path '*/macos-arm64_x86_64/Sparkle.framework' -print -quit)
 test -n "$SPARKLE_FRAMEWORK"
 ditto "$SPARKLE_FRAMEWORK" "$FRAMEWORKS/Sparkle.framework"
-# Re-sign nested Sparkle code before its enclosing framework for library validation.
-for sparkle_code in \
-    "$FRAMEWORKS/Sparkle.framework/Versions/B/XPCServices/Downloader.xpc" \
-    "$FRAMEWORKS/Sparkle.framework/Versions/B/XPCServices/Installer.xpc" \
-    "$FRAMEWORKS/Sparkle.framework/Versions/B/Autoupdate" \
-    "$FRAMEWORKS/Sparkle.framework/Versions/B/Updater.app" \
-    "$FRAMEWORKS/Sparkle.framework"
-do
-    codesign --force --preserve-metadata=identifier,entitlements --options runtime --timestamp=none --sign "$SIGN_IDENTITY" "$sparkle_code"
-done
 if [ -n "${DECODEX_SPARKLE_PUBLIC_KEY:-}" ]; then
 	plutil -insert SUPublicEDKey -string "$DECODEX_SPARKLE_PUBLIC_KEY" "$CONTENTS/Info.plist"
 	plutil -insert SUEnableAutomaticChecks -bool true "$CONTENTS/Info.plist"
@@ -114,6 +104,27 @@ chmod 755 \
 	"$HELPERS/decodex-pro-bridge" \
 	"$FRAMEWORKS/$NATIVE_LIBRARY"
 
+# The release job validates the ABI before the signing identity is available.
+# Repair the library's linker signature after install_name_tool. Never ship this input.
+if [ "${1:-}" = "--release-input" ]; then
+    test "${DECODEX_BUILD_CHANNEL:-daily}" = release
+    codesign --force --sign - "$FRAMEWORKS/$NATIVE_LIBRARY"
+    python3 "$ROOT/scripts/macos/verify_decodex_bundle_contracts.py" \
+        --service "$HELPERS/decodex" --app-info "$CONTENTS/Info.plist" \
+        --native-library "$FRAMEWORKS/$NATIVE_LIBRARY" --stamp-app-info
+    exit 0
+fi
+
+# Re-sign nested Sparkle code before its enclosing framework for library validation.
+for sparkle_code in \
+    "$FRAMEWORKS/Sparkle.framework/Versions/B/XPCServices/Downloader.xpc" \
+    "$FRAMEWORKS/Sparkle.framework/Versions/B/XPCServices/Installer.xpc" \
+    "$FRAMEWORKS/Sparkle.framework/Versions/B/Autoupdate" \
+    "$FRAMEWORKS/Sparkle.framework/Versions/B/Updater.app" \
+    "$FRAMEWORKS/Sparkle.framework"
+do
+    codesign --force --preserve-metadata=identifier,entitlements --options runtime --timestamp=none --sign "$SIGN_IDENTITY" "$sparkle_code"
+done
 codesign --force --options runtime --timestamp=none --sign "$SIGN_IDENTITY" \
 	--identifier box.acg.decodex.cli "$HELPERS/decodex"
 codesign --force --options runtime --timestamp=none --sign "$SIGN_IDENTITY" \
