@@ -6,7 +6,7 @@ multiple-versions = "warn"
 wildcards         = "deny"
 
 [licenses]
-allow = ["Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "CDLA-Permissive-2.0", "GPL-3.0-only", "ISC", "MIT", "MIT-0", "Unicode-3.0", "Zlib"]
+allow = ["Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "CDLA-Permissive-2.0", "GPL-3.0-or-later", "ISC", "MIT", "MIT-0", "Unicode-3.0", "Zlib"]
 
 # NSH's cap-primitives dependency uses winx only on Windows.
 [[licenses.exceptions]]

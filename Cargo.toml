@@ -7,7 +7,7 @@ resolver = "3"
 authors    = ["Xavier Lau <x@acg.box>"]
 edition    = "2024"
 homepage   = "https://decodex.space"
-license    = "GPL-3.0-only"
+license    = "GPL-3.0-or-later"
 repository = "https://github.com/acg-box/decodex"
 version    = "0.2.0"
 

@@ -4,13 +4,15 @@
 
 A local macOS workspace for conversations, accounts and ongoing work with Codex.
 
-[![License](https://img.shields.io/badge/License-GPLv3%20only-blue.svg)](https://spdx.org/licenses/GPL-3.0-only.html)
-[![GitHub tag (latest by date)](https://img.shields.io/github/v/tag/acg-box/decodex)](https://github.com/acg-box/decodex/tags)
-[![GitHub last commit](https://img.shields.io/github/last-commit/acg-box/decodex?color=red&style=plastic)](https://github.com/acg-box/decodex)
+[![License](https://img.shields.io/badge/License-GPLv3%20or%20later-blue.svg)](LICENSE)
+
+[Quick start](#quick-start) · [Conversations and Work](#conversations-and-work) · [Development](#development)
 
 </div>
 
-## Start here
+## Quick Start
+
+<a id="start-here"></a>
 
 Use **New chat** to talk to Codex. Open **Assistant** for personal follow-up.
 A Project can group conversations and designate one Agent as its lead. Each Agent
@@ -28,19 +30,9 @@ Work inputs show which conclusions depend on each other.
 - [Accounts and routing](openwiki/operations/accounts-and-routing.md)
 - [Conversation recovery](openwiki/workflows/conversations-and-recovery.md)
 
-## Workspace Posture
+## Conversations and Work
 
-- `database/`: SQLite authority and one-shot account transfer.
-- `crates/decodex-core/`: mechanism-neutral domain types and fixed local paths.
-- `crates/decodex-codex/`: Codex app-server contracts.
-- `crates/decodex-runtime/`: service composition and Conversation orchestration.
-- `crates/decodex-protocol/`: bounded same-UID protocol.
-- `apps/decodex-cli/`: the `decodex` composition root, explicit service command, diagnostics,
-  and product command client.
-- `apps/decodex-client/`: the Rust client for macOS and the packaging source for `Decodex.app`.
-- `openwiki/`: current product, architecture, operations, and evidence authority.
-
-## Usage
+<a id="usage"></a>
 
 ### Working with Agent
 
@@ -154,6 +146,27 @@ only the current [SQLite schema](database/schema.sql). To retain accounts when
 preparing an existing store for the new Work records, follow the
 [offline copy procedure](openwiki/operations/local-database.md) before launch.
 
+<a id="workspace-posture"></a>
+
+### Project Layout
+
+- `database/`: SQLite authority and one-shot account transfer.
+- `crates/decodex-core/`: mechanism-neutral domain types and fixed local paths.
+- `crates/decodex-codex/`: Codex app-server contracts.
+- `crates/decodex-runtime/`: service composition and Conversation orchestration.
+- `crates/decodex-protocol/`: bounded same-UID protocol.
+- `apps/decodex-cli/`: the `decodex` composition root, explicit service command, diagnostics,
+  and product command client.
+- `apps/decodex-client/`: the Rust client for macOS and the packaging source for `Decodex.app`.
+- `openwiki/`: current product, architecture, operations, and evidence authority.
+
+<a id="appreciation"></a>
+<a id="additional-acknowledgements"></a>
+
+## Acknowledgements
+
+Decodex uses [Codex](https://github.com/openai/codex) for conversations. See the [third-party licenses](assets/licenses/) for the components distributed with the app.
+
 ## Support Me
 
 If you find this project helpful and would like to support its development, you can buy me a coffee!
@@ -173,22 +186,12 @@ Your support is greatly appreciated and motivates me to keep improving this proj
 
 Thank you for your support!
 
-## Appreciation
-
-We would like to extend our heartfelt gratitude to the following projects and contributors:
-
-- The Rust community for their continuous support and development of the Rust ecosystem.
-
-## Additional Acknowledgements
-
-- TODO
-
 ---
 
 <div align="right">
 
 ### License
 
-<sup>Licensed under [GPL-3.0-only](LICENSE).</sup>
+<sup>Licensed under [GPL-3.0-or-later](LICENSE).</sup>
 
 </div>
