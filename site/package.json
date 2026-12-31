@@ -2,6 +2,7 @@
   "name": "decodex-site",
   "version": "0.0.0",
   "private": true,
+  "license": "GPL-3.0-or-later",
   "type": "module",
   "packageManager": "npm@12.1.0",
   "engines": {
