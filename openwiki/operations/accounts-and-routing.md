@@ -5,7 +5,7 @@ description: "Service-owned account routing, usage credits, quota recovery, and 
 tags: [decodex, accounts, operations, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T08:40:18.401Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-96374b161003fb4874b09534
     resource: repo://apps/decodex-cli/src/account.rs
@@ -55,67 +55,67 @@ sources:
     resource: repo://apps/decodex-client/src/settings/shortcuts.rs
   - id: openwiki-source-802da11858733f8575cc8ecf
     resource: repo://apps/decodex-client/src/startup.rs
-  - id: openwiki-source-2ef958201f21653cb495a5a4
-    resource: repo://crates/decodex-codex/src/account_api_banner.rs
-  - id: openwiki-source-07160a5020b6489730edb024
-    resource: repo://crates/decodex-codex/src/account_api.rs
-  - id: openwiki-source-73b0f94b6800ed56c9882231
-    resource: repo://crates/decodex-core/src/account.rs
-  - id: openwiki-source-6300acfa63d649228b90a504
-    resource: repo://crates/decodex-protocol/src/account_recovery.rs
-  - id: openwiki-source-268229e2b9f21dae93c32513
-    resource: repo://crates/decodex-protocol/src/wire.rs
-  - id: openwiki-source-84719462dc44acb0bf71023b
-    resource: repo://crates/decodex-runtime/src/account_api.rs
-  - id: openwiki-source-b52eea0658a5f27f944ae338
-    resource: repo://crates/decodex-runtime/src/account_api/activation.rs
-  - id: openwiki-source-1f5a631bc18a2ba4f49b83d1
-    resource: repo://crates/decodex-runtime/src/account_api/connected.rs
-  - id: openwiki-source-7415e92f61bcf0ca4195142c
-    resource: repo://crates/decodex-runtime/src/account_import.rs
-  - id: openwiki-source-7e81d788c8bc770a777687da
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_account_rotation_tests.rs
-  - id: openwiki-source-68238f7343c9fc1bd11783f3
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
-  - id: openwiki-source-a0063c7b07a1bc990ee9af6c
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process.rs
-  - id: openwiki-source-e349a925beef4eced1a93943
-    resource: repo://crates/decodex-runtime/src/account_launch/macos_attested_spawn.rs
-  - id: openwiki-source-9e51b87e53582d31beca7cf1
-    resource: repo://crates/decodex-runtime/src/account_launch/process_refresh_tests.rs
-  - id: openwiki-source-b2869e6da778a74cb6afc667
-    resource: repo://crates/decodex-runtime/src/account_launch/process.rs
-  - id: openwiki-source-5adf0ec82b5e2c2f06b583cb
-    resource: repo://crates/decodex-runtime/src/account_observation.rs
-  - id: openwiki-source-8f628f6d964746bdfc702cb3
-    resource: repo://crates/decodex-runtime/src/account_observation/recovery_actions.rs
-  - id: openwiki-source-f4724776aade804ebf838e2e
-    resource: repo://crates/decodex-runtime/src/account_service.rs
-  - id: openwiki-source-6834db450bf046fc2280bad7
-    resource: repo://crates/decodex-runtime/src/account_service/deferred_switch.rs
-  - id: openwiki-source-e2f4e298ab0a4c683b92158d
-    resource: repo://crates/decodex-runtime/src/account_service/personal_access_token.rs
-  - id: openwiki-source-ff8abff5a675874c627f1969
-    resource: repo://crates/decodex-runtime/src/account_service/tests/plan_scope.rs
-  - id: openwiki-source-c75093d19a3bc72db5836102
-    resource: repo://crates/decodex-runtime/src/agent_host.rs
-  - id: openwiki-source-e32adebfd6d3bf27dc186bad
-    resource: repo://crates/decodex-runtime/src/agent/tests/auth_recovery.rs
-  - id: openwiki-source-a09c082db4ad1473c4d1e557
-    resource: repo://crates/decodex-runtime/src/application.rs
-  - id: openwiki-source-bcf46230aacf1bf02db52366
-    resource: repo://crates/decodex-runtime/src/bootstrap.rs
-  - id: openwiki-source-ec5c9f32d2135154f4297a49
-    resource: repo://crates/decodex-runtime/src/conversation.rs
-  - id: openwiki-source-a67672a943dfe221574b2501
-    resource: repo://crates/decodex-runtime/src/shared_auth_coordinator.rs
-  - id: openwiki-source-63bea5f3704fcd7e4b161192
-    resource: repo://database/src/account_lifecycle.rs
-  - id: openwiki-source-9b561c5dd3054cdff0599fb9
-    resource: repo://database/src/quota_activation.rs
-  - id: openwiki-source-c149198a5b43c9fffa1c7640
-    resource: repo://database/tests/conversation_restart.rs
-generated: { by: "codex", at: "2026-12-28T06:01:28.766Z" }
+  - id: openwiki-source-d7b4a15d4832915e49a83c04
+    resource: repo://packages/decodex-codex/src/account_api_banner.rs
+  - id: openwiki-source-75be8f107ffe66ce86865ead
+    resource: repo://packages/decodex-codex/src/account_api.rs
+  - id: openwiki-source-94e24e6b4954f052b01bfc27
+    resource: repo://packages/decodex-core/src/account.rs
+  - id: openwiki-source-4ea65c0033d3469b75f5e187
+    resource: repo://packages/decodex-database/src/account_lifecycle.rs
+  - id: openwiki-source-5130c93288c7e1d10efc112f
+    resource: repo://packages/decodex-database/src/quota_activation.rs
+  - id: openwiki-source-cf8f87cedf59e1b494eca97a
+    resource: repo://packages/decodex-database/tests/conversation_restart.rs
+  - id: openwiki-source-6762d82b40ac34190716476b
+    resource: repo://packages/decodex-protocol/src/account_recovery.rs
+  - id: openwiki-source-5bf626b6c0ea6d600f479b57
+    resource: repo://packages/decodex-protocol/src/wire.rs
+  - id: openwiki-source-bd265a6114a4e652895641df
+    resource: repo://packages/decodex-runtime/src/account_api.rs
+  - id: openwiki-source-2069ad729d135377ded7d4d3
+    resource: repo://packages/decodex-runtime/src/account_api/activation.rs
+  - id: openwiki-source-39f06ed8128df904a8a84a2e
+    resource: repo://packages/decodex-runtime/src/account_api/connected.rs
+  - id: openwiki-source-a4b30099bab60f22d8c49dc7
+    resource: repo://packages/decodex-runtime/src/account_import.rs
+  - id: openwiki-source-4cadae0f1318f6ecf538a884
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_account_rotation_tests.rs
+  - id: openwiki-source-902f6eae15f09da01e66b067
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
+  - id: openwiki-source-cfda33d9352074a99f6b8a99
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process.rs
+  - id: openwiki-source-d6be7453b4f3b48e5bb3a159
+    resource: repo://packages/decodex-runtime/src/account_launch/macos_attested_spawn.rs
+  - id: openwiki-source-a804148f1c5e5f7fb42b9a60
+    resource: repo://packages/decodex-runtime/src/account_launch/process_refresh_tests.rs
+  - id: openwiki-source-a0ce3a835c15c1381f204d11
+    resource: repo://packages/decodex-runtime/src/account_launch/process.rs
+  - id: openwiki-source-e523cd94da9cdd802a8736fa
+    resource: repo://packages/decodex-runtime/src/account_observation.rs
+  - id: openwiki-source-654ff93ae5f7ed3c4de28dca
+    resource: repo://packages/decodex-runtime/src/account_observation/recovery_actions.rs
+  - id: openwiki-source-fbc12350eba748bf2f78d224
+    resource: repo://packages/decodex-runtime/src/account_service.rs
+  - id: openwiki-source-a70432b2af3bceedf0a277c7
+    resource: repo://packages/decodex-runtime/src/account_service/deferred_switch.rs
+  - id: openwiki-source-1ed63d2d40979b51b31bce1f
+    resource: repo://packages/decodex-runtime/src/account_service/personal_access_token.rs
+  - id: openwiki-source-0842c807492dcc4cacd19138
+    resource: repo://packages/decodex-runtime/src/account_service/tests/plan_scope.rs
+  - id: openwiki-source-bb5257de7915f0d5811a3668
+    resource: repo://packages/decodex-runtime/src/agent_host.rs
+  - id: openwiki-source-cf50185633c9a86a70525e0c
+    resource: repo://packages/decodex-runtime/src/agent/tests/auth_recovery.rs
+  - id: openwiki-source-19ebe537abb8a57fe49cf7f7
+    resource: repo://packages/decodex-runtime/src/application.rs
+  - id: openwiki-source-8dbf7a388d72f9dd8f089d79
+    resource: repo://packages/decodex-runtime/src/bootstrap.rs
+  - id: openwiki-source-f90f1100d3a4298852157117
+    resource: repo://packages/decodex-runtime/src/conversation.rs
+  - id: openwiki-source-16b41f5a82b1013da6e75392
+    resource: repo://packages/decodex-runtime/src/shared_auth_coordinator.rs
+generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
 ---
 
 # Account routing and recovery
@@ -191,7 +191,7 @@ Decodex waits **120 seconds** for an inactive account at any usage level. This r
 
 A failure or timeout also starts a new wait. Checks for one account cannot overlap. Startup, sign-in and reset actions can request an earlier check. Repeated requests during a check share one follow-up. Routine checks less than a minute after a detail read skip profile and Reset Card detail requests. Authentication recovery can require a full read.
 
-See the [daemon schedule](../../crates/decodex-runtime/src/account_observation.rs), [account activity and routing rules](../../crates/decodex-runtime/src/account_service.rs), [model catalog](../workflows/models-and-settings.md#model-catalog-and-startup) and [upgrade checks](../testing/upstream-acceptance-boundaries.md#usage-and-model-refresh).
+See the [daemon schedule](../../packages/decodex-runtime/src/account_observation.rs), [account activity and routing rules](../../packages/decodex-runtime/src/account_service.rs), [model catalog](../workflows/models-and-settings.md#model-catalog-and-startup) and [upgrade checks](../testing/upstream-acceptance-boundaries.md#usage-and-model-refresh).
 
 ## Usage credits and startup recovery
 

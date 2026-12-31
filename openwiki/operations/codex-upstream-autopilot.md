@@ -6,12 +6,18 @@ tags: ["codex", "maintenance", "automation"]
 openwiki_generated: true
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T09:16:17.888Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
   - id: openwiki-source-db677a1a49d79aa582cd4f1f
     resource: repo://apps/decodex-client/src/settings/agents.rs
+  - id: openwiki-source-3da233401a69fd828c4fb012
+    resource: repo://apps/decodex-components/src/install.rs
+  - id: openwiki-source-997ac523507bcd988ef441d0
+    resource: repo://apps/decodex-components/src/lib.rs
+  - id: openwiki-source-ea0ea3f37cd11640f21c3ed1
+    resource: repo://apps/decodex-components/src/pin.rs
   - id: openwiki-source-0f5f4ec32e280e80bc22af49
     resource: repo://automations/decodex/scripts/config/evaluate_automations.py
   - id: openwiki-source-fbc6868bdb4a02595051a16e
@@ -32,45 +38,39 @@ sources:
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
-  - id: openwiki-source-2b08587e9b26e203156110c8
-    resource: repo://crates/decodex-codex/src/app_server_client/context_preferences.rs
-  - id: openwiki-source-0d4c68456f2e50c6fc7ad5eb
-    resource: repo://crates/decodex-components/src/install.rs
-  - id: openwiki-source-fac913afc0144f630680095f
-    resource: repo://crates/decodex-components/src/lib.rs
-  - id: openwiki-source-2d990e4e2bc233a95b4894b9
-    resource: repo://crates/decodex-components/src/pin.rs
-  - id: openwiki-source-68238f7343c9fc1bd11783f3
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
-  - id: openwiki-source-1e1e3397756e63672a9c1f2d
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_runtime_submit_tests.rs
-  - id: openwiki-source-19d400e67117ac5e308b05f3
-    resource: repo://crates/decodex-runtime/src/agent_api_pricing/speed.rs
-  - id: openwiki-source-8a155c93f55f20176452e149
-    resource: repo://crates/decodex-runtime/src/agent_message_history/tests.rs
-  - id: openwiki-source-dbc533dc306a3f520c4241e0
-    resource: repo://crates/decodex-runtime/src/agent.rs
-  - id: openwiki-source-30c7edf894a639091ecbafc6
-    resource: repo://crates/decodex-runtime/src/agent/tests/external_context.rs
-  - id: openwiki-source-a7b97dd347fbe2f630692d12
-    resource: repo://crates/decodex-runtime/src/agent/tests/native_agent_wake.rs
-  - id: openwiki-source-0bdc548eba96b09c39e22383
-    resource: repo://crates/decodex-runtime/src/agent/tests/result_integrity.rs
-  - id: openwiki-source-e09ec698c2e4d73878b3aa45
-    resource: repo://crates/decodex-runtime/tests/native_qualification/answer_display.py
-  - id: openwiki-source-e7a53f398340c29957bd81d3
-    resource: repo://crates/decodex-runtime/tests/native_qualification/native_session.py
-  - id: openwiki-source-6cd65761e9a87b1e53c53373
-    resource: repo://crates/decodex-runtime/tests/native_qualification/pending_mail.py
-  - id: openwiki-source-dd880acfb699314e78cc9985
-    resource: repo://database/src/agent/archive.rs
   - id: openwiki-source-c8b1a2a9f2113ec43d4066da
     resource: repo://Makefile.toml
+  - id: openwiki-source-ce544b0e849ab01b45307c54
+    resource: repo://packages/decodex-codex/src/app_server_client/context_preferences.rs
+  - id: openwiki-source-daf7edf6f82b3a3e5e95fab1
+    resource: repo://packages/decodex-database/src/agent/archive.rs
+  - id: openwiki-source-902f6eae15f09da01e66b067
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
+  - id: openwiki-source-7891c17fd7b234c92fd39057
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_runtime_submit_tests.rs
+  - id: openwiki-source-d4bcfe4f37f757fdc6761e7e
+    resource: repo://packages/decodex-runtime/src/agent_api_pricing/speed.rs
+  - id: openwiki-source-0f4b64412a1cef5d7d8be3ce
+    resource: repo://packages/decodex-runtime/src/agent_message_history/tests.rs
+  - id: openwiki-source-b6c7e1ff59c73b0e854405e3
+    resource: repo://packages/decodex-runtime/src/agent.rs
+  - id: openwiki-source-de93048e9c81c4c2db07f473
+    resource: repo://packages/decodex-runtime/src/agent/tests/external_context.rs
+  - id: openwiki-source-27d68226c8a805dd08e87d34
+    resource: repo://packages/decodex-runtime/src/agent/tests/native_agent_wake.rs
+  - id: openwiki-source-3aedb1c790c10e2312cee631
+    resource: repo://packages/decodex-runtime/src/agent/tests/result_integrity.rs
+  - id: openwiki-source-9129221f4780a56670566631
+    resource: repo://packages/decodex-runtime/tests/native_qualification/answer_display.py
+  - id: openwiki-source-cca45e694923f9f1e37b8ca7
+    resource: repo://packages/decodex-runtime/tests/native_qualification/native_session.py
+  - id: openwiki-source-c5f77d2ce3c5457ea22bdc80
+    resource: repo://packages/decodex-runtime/tests/native_qualification/pending_mail.py
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-28T03:04:11.925Z" }
+generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
 ---
 
 # Codex upstream maintenance
@@ -224,7 +224,7 @@ Use the official OpenAI-signed Alpha for daily builds. This keeps the upstream s
 
 On every run, check the [daily lock](../../codex-runtime.lock.json) against the [latest Stable](https://github.com/openai/codex/releases/latest), even if the source cursor is current. The checkpoint reports `catalog_baseline`. Native catalog requests use the numeric version without the Alpha suffix. `update_required` indicates a numeric gap. `unverified` means that the package version or Stable lookup could not be verified. A current number alone cannot prove the model choices match.
 
-Published rates can change without a CLI release. The daily maintainer runs the same parser as the service. Run `cargo +stable test --locked -p decodex-runtime --lib agent_api_pricing::speed::tests::published_rates_match -- --ignored --exact --nocapture` and require one passing test. It reads both official pages and compares the refreshed disk cache with the [bundled rates](../../crates/decodex-runtime/src/agent_api_pricing/official-rates.json).
+Published rates can change without a CLI release. The daily maintainer runs the same parser as the service. Run `cargo +stable test --locked -p decodex-runtime --lib agent_api_pricing::speed::tests::published_rates_match -- --ignored --exact --nocapture` and require one passing test. It reads both official pages and compares the refreshed disk cache with the [bundled rates](../../packages/decodex-runtime/src/agent_api_pricing/official-rates.json).
 
 Compare regular included usage and credit rates. Exclude temporary offers and account-specific discounts. If the comparison fails, check the published model groups, columns, limits and credit conditions. Change the parser and the reviewed scope only after you verify what the new text means. Keep a failed read pending with the package evidence. The live check is separate from the ordinary offline tests. It does not publish prices to clients. See [model selection](../workflows/models-and-settings.md#unavailable-models-and-speed).
 

@@ -76,6 +76,12 @@ Run `cargo make check-deps` to check Rust dependencies with `cargo-machete` and
 `rust-toolchain.toml` selects the stable Rust toolchain. Rust formatting uses
 the unversioned nightly channel through the repository formatting tasks.
 
+Use the site versions in `site/.nvmrc` and `site/package.json`. Run
+`cargo make prepare-node` after checkout or a site lockfile change. Run
+`cargo make check` for local work. It verifies the lockfile before it builds
+and checks the site. Run `cargo make check-full` to include installation
+and the online dependency audits. The automation checks retain their audits.
+
 ```sh
 python3 scripts/vnext/local_database_gate.py
 python3 -m unittest tests/scripts/test_vnext_architecture.py
@@ -110,7 +116,7 @@ for the current checks.
   executable also provides the short-lived CLI commands.
 - A bundled SQLite database at `~/.decodex/server/decodex.sqlite3` is the only normal
   product store.
-- `database/` owns the current schema, verification, storage APIs, transfer tooling, and
+- `packages/decodex-database/` owns the current schema, verification, storage APIs, transfer tooling, and
   restart tests.
 - Account credentials are stored in a narrow owner-private SQLite table. They are
   available only to the service credential adapter and never enter protocol output.
@@ -142,7 +148,7 @@ for the current checks.
 ### Local data
 
 The app and service require the same local protocol version. The service opens
-only the current [SQLite schema](database/schema.sql). To retain accounts when
+only the current [SQLite schema](packages/decodex-database/schema.sql). To retain accounts when
 preparing an existing store for the new Work records, follow the
 [offline copy procedure](openwiki/operations/local-database.md) before launch.
 
@@ -150,11 +156,16 @@ preparing an existing store for the new Work records, follow the
 
 ### Project Layout
 
-- `database/`: SQLite authority and one-shot account transfer.
-- `crates/decodex-core/`: mechanism-neutral domain types and fixed local paths.
-- `crates/decodex-codex/`: Codex app-server contracts.
-- `crates/decodex-runtime/`: service composition and Conversation orchestration.
-- `crates/decodex-protocol/`: bounded same-UID protocol.
+- `packages/decodex-database/`: SQLite authority and one-shot account transfer.
+- `packages/decodex-core/`: mechanism-neutral domain types and fixed local paths.
+- `packages/decodex-codex/`: Codex app-server contracts.
+- `packages/decodex-runtime/`: service composition and Conversation orchestration.
+- `packages/decodex-protocol/`: bounded same-UID protocol.
+- `packages/decodex-account-login/` and `packages/decodex-webrtc-build/`:
+  account login and native build support.
+- `apps/decodex-components/` and `apps/decodex-pro-bridge/`:
+  Codex package management and the browser research bridge.
+- `apps/decodex-publisher/` and `apps/radar/`: publication and automation tools.
 - `apps/decodex-cli/`: the `decodex` composition root, explicit service command, diagnostics,
   and product command client.
 - `apps/decodex-client/`: the Rust client for macOS and the packaging source for `Decodex.app`.

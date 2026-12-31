@@ -5,7 +5,7 @@ description: "Native integrations, automations and auxiliary tools"
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T07:29:16.868Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-084dda009fcdfaf0e961968c
     resource: repo://apps/decodex-client/src/catalog.rs
@@ -21,24 +21,24 @@ sources:
     resource: repo://apps/decodex-client/src/work/automations.rs
   - id: openwiki-source-fa918b86cc8264a5f61da068
     resource: repo://apps/decodex-client/src/work/automations/link.rs
+  - id: openwiki-source-d7a592edc59b5f435b69664d
+    resource: repo://apps/decodex-pro-bridge/src/events.rs
+  - id: openwiki-source-9975fc5f5db6093ebb82a330
+    resource: repo://apps/decodex-pro-bridge/src/lib.rs
   - id: openwiki-source-14193a66abfb7d3230f476bf
     resource: repo://automations/portfolio.toml
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
     resource: repo://automations/upstream/prompts/maintainer.md
-  - id: openwiki-source-2b364d575520def19b215f0b
-    resource: repo://crates/decodex-pro-bridge/src/events.rs
-  - id: openwiki-source-e3c81936641ddff1a8714ac6
-    resource: repo://crates/decodex-pro-bridge/src/lib.rs
-  - id: openwiki-source-e9d609e612bb7e44111ec4b1
-    resource: repo://crates/decodex-runtime/src/agent_integrations.rs
-  - id: openwiki-source-dbc533dc306a3f520c4241e0
-    resource: repo://crates/decodex-runtime/src/agent.rs
-  - id: openwiki-source-3edc2f094826ee56ddec6b73
-    resource: repo://crates/decodex-runtime/src/ragflow.rs
-  - id: openwiki-source-a6440a3d3a3c3121fd4c553f
-    resource: repo://database/src/agent_output.rs
-  - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
-    resource: repo://database/src/assistant.rs
+  - id: openwiki-source-5a08e742019d2186c5147313
+    resource: repo://packages/decodex-database/src/agent_output.rs
+  - id: openwiki-source-f481660441a21bcc4441f1b8
+    resource: repo://packages/decodex-database/src/assistant.rs
+  - id: openwiki-source-e699cc794d0f64ef49433a6b
+    resource: repo://packages/decodex-runtime/src/agent_integrations.rs
+  - id: openwiki-source-b6c7e1ff59c73b0e854405e3
+    resource: repo://packages/decodex-runtime/src/agent.rs
+  - id: openwiki-source-af59331de188e4c4b526e374
+    resource: repo://packages/decodex-runtime/src/ragflow.rs
 generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
 ---
 

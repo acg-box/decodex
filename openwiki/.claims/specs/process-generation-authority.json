@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:59d32fbe02cef08995fe7506076414b8e3c041266e5344b38ee927fbb4508b3d",
+  "pageVersion": "sha256:3bdd7d7aa3d20fbe941221b72b703c315d7ecb94c1444086561c90f2a7b3095d",
   "claims": [
     {
       "id": "claim_2be91f3b07f54663a6f4b76c366b7238",
       "statement": "ProcessSupervisor reconciles durable process authority using positive evidence and does not adopt, reacquire or signal restored processes.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-runtime/src/process_supervisor.rs#L1-L5",
+          "resource": "repo://packages/decodex-runtime/src/process_supervisor.rs#L1-L5",
           "version": "repo-lines-v1:sha256:cbf7fc2516b2cbc608677ff2727e110015fccb946eec6531e4bb38ce251a8adf:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMmMxNDM4NzY0M2NmZWQzM2ZkZDgxNmE1NjJhMzk3NmU4OTU4OTMwNGIyYTllNGQzODFjOWJkNmM5OTMxOTViNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTEwODgwNGY2NDZiOGU2NThkMTUxZmZjZTNjODk1ZDdmM2U5NzY4MDExY2ZjYTE1ZmJjYjliNDY2MDg4ZjkyOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDU3NjYxNTY3ODhmNWQ3OTlkZGNiM2M3ZmViNGJkNGQ5Njk2YjhjMDBjM2RhN2IzMzkwZjcwZWI1OWM2Y2Q2ZSJ9"
         }
       ]
@@ -17,18 +17,26 @@
       "statement": "SQLite process transitions and Agent affinity release require valid positive death evidence, including correctly identified prior-boot termination.",
       "evidence": [
         {
-          "resource": "repo://database/src/agent_process.rs",
-          "version": "repo-file-v1:sha256:03c1e28699b40ee6cc6659f8d47c296799dc24aedc34a34b45ee39d8f815d6db"
+          "resource": "repo://packages/decodex-database/src/agent_process.rs#L511-L550",
+          "version": "repo-lines-v1:sha256:87d1a0fc009a5f277d58289aec8b797d36d5bdf92a572f4701ced1a540502bde:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMzNDM1ZjNmMzE1MjBiNDdlMjMwYWRkMWRjMDlkODc3MDhhMzFmOTJiMjFlODM5ZmEzNTc4MDY5ODUyODhkYzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU4ZGQ4YTk0NDU0MDA0NzY2MzI0NjYzNGUyMjg5NmY1ODdlZTA4YTAxMDJjMmNjNmZlZjhiMDFiMDc3MzY4OTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYxMTEyYjQ4OTExNzcxNDliMzU4Y2I5MzJmZjNmYzZiY2Q1NDUzZjU1OTdkM2ExZjliMDQ2ZDgyYjQ5ZDI1MWQifQ"
         },
         {
-          "resource": "repo://database/src/process_generations.rs",
-          "version": "repo-file-v1:sha256:ed4e2e4ed17a114b1801cdff960ebce6f600c32a6b2f2507d9a737cff2787963"
+          "resource": "repo://packages/decodex-database/src/agent_process.rs#L751-L790",
+          "version": "repo-lines-v1:sha256:a1c5fef36e169baa33cdf579809e626677065005dd5458bef99d2ad823750472:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjljNzY1NDBjMWVhNTkwOTJkNGUyOTZkNWM4OTY0Y2RkOWUyZjAzNTlkZjM0ZTA0NGFhYjlmMWYwZDVhNDY0MTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImViYmY1YWNhMjM4YWM0MDYyNzNiYTE1MTA4NWNmMTM2NGE1ODFiNGE2N2E1NjJlODE2MjVmYjg1MjljZmJkMjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZlZTFhZTE2ZjkxMjYxMWQzNmY5ZDYzMDJhMTBiMjhiOGIyN2NhNmFkODVkMjgxN2Q1NjcxMGNmN2JmNmM4ZWQifQ"
+        },
+        {
+          "resource": "repo://packages/decodex-database/src/process_generations.rs#L351-L390",
+          "version": "repo-lines-v1:sha256:951c742005bfb2fa7678f9718fdbd66f774d76c87ede2a41d2917d98554fb49a:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ5NDVkN2ZkYjc2ZjdhOGE5OGM1YmVhYzliYTNkYjJkZmU3OTY0M2I0OGE3ZTA0ZmQzYTdlMzY2ZWQzMjI5NWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgwNGNhZGRhYjU5M2RjNzZjODg3ZDMyMGNiNjY5YTNlYmE0YWMxYzk3N2I1NWZhODU1MjcyOGM5ZDY0MGE5NjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRkM2UxNTU2NmQ1MDkzMjA4YzU4MmI5ZTFjNDA0YTYzNzM0MjM4YzcwZjhkZjg1ZTRlOGRjNDk0OTk3NWVlOTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImExZDBkMzAyYzlhMzRmMGZlNTliYTBhZjlmNDFkNzdmNzk5NDQwZTQyYjViN2E5ODViY2NiMDkzZTIzYTY1OGQifQ"
+        },
+        {
+          "resource": "repo://packages/decodex-database/src/process_generations.rs#L41-L80",
+          "version": "repo-lines-v1:sha256:7cee2244a829d590f1f927862ef53fec55f6329e4a366b4778093bc5a4b66117:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc0OTEzZmM5NGZhODc4MTliMWYwNzIxZjRlNDQ3ZGNmZjQ4YmI4ZjVmYmY1YzJmYjBkNzNkYjI0ODQzMTUyNmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ0N2I4NjNjZjRhMTVjMDdjZjAzOTc5OGYxM2E3YTdlYjA3MDQ4OGNhZTU4ZGUzNTE3ZjUzN2JjMTAxYjhjOTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU3MGZlMzFiNzE5ODg4ZDE4N2M2NDI3YWE0MjE0NDhmN2E1NDk1MmZlZTQ2ZjMzNWZlNTJmYWFkNmZkMGFmMmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMyOGY2ZGVhMTAyOTAwNWMwNGI4OTkxODZkN2ZkODMwZWQ5NGZiZjk5MjQwM2U1YmUwMTBhYmViZWY2MjliNjYifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-26T06:17:47.811Z"
+    "at": "2026-12-31T19:49:43.277Z"
   }
 }

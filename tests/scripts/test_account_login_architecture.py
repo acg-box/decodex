@@ -33,17 +33,17 @@ class AccountLoginArchitectureTests(unittest.TestCase):
 			if package["id"] in metadata["workspace_members"]
 		}
 		self.assertIn("apps/decodex-client/Cargo.toml", members)
-		self.assertIn("crates/decodex-account-login/Cargo.toml", members)
-		owner = toml("crates/decodex-account-login/Cargo.toml")
+		self.assertIn("packages/decodex-account-login/Cargo.toml", members)
+		owner = toml("packages/decodex-account-login/Cargo.toml")
 		self.assertEqual(owner["package"]["name"], "decodex-account-login")
 		self.assertNotIn("crate-type", owner.get("lib", {}))
 		self.assertIn(
 			"decodex-account-login",
-			toml("crates/decodex-runtime/Cargo.toml")["dependencies"],
+			toml("packages/decodex-runtime/Cargo.toml")["dependencies"],
 		)
 		for manifest in (
 			"apps/decodex-client/Cargo.toml",
-			"crates/decodex-protocol/Cargo.toml",
+			"packages/decodex-protocol/Cargo.toml",
 		):
 			with self.subTest(manifest=manifest):
 				self.assertNotIn(
@@ -82,7 +82,7 @@ class AccountLoginArchitectureTests(unittest.TestCase):
 				self.assertNotIn(provider_dependency, dependencies)
 
 	def test_owner_preserves_license_and_forbidden_surfaces(self) -> None:
-		owner_root = ROOT / "crates/decodex-account-login"
+		owner_root = ROOT / "packages/decodex-account-login"
 		production = "\n".join(
 			path.read_text(encoding="utf-8").split("\n#[cfg(test)]\nmod tests", 1)[0]
 			for path in sorted((owner_root / "src").glob("*.rs"))
@@ -101,18 +101,18 @@ class AccountLoginArchitectureTests(unittest.TestCase):
 		):
 			with self.subTest(marker=forbidden):
 				self.assertNotIn(forbidden, production)
-		notice = read("crates/decodex-account-login/THIRD_PARTY_NOTICES.md")
+		notice = read("packages/decodex-account-login/THIRD_PARTY_NOTICES.md")
 		license_text = read(
-			"crates/decodex-account-login/third_party/openai-codex-LICENSE-APACHE"
+			"packages/decodex-account-login/third_party/openai-codex-LICENSE-APACHE"
 		)
 		self.assertIn("src/system_proxy_macos.rs", notice)
 		self.assertIn("595cc91e8cbb1c2ca822d0311dcf12709410c582", notice)
 		self.assertIn("Apache License", license_text)
 
 	def test_login_uses_only_the_attested_private_app_server(self) -> None:
-		adapter = read("crates/decodex-runtime/src/account_login_native.rs")
-		launch = read("crates/decodex-runtime/src/account_launch/process_login.rs")
-		owner = read("crates/decodex-account-login/src/lib.rs")
+		adapter = read("packages/decodex-runtime/src/account_login_native.rs")
+		launch = read("packages/decodex-runtime/src/account_launch/process_login.rs")
+		owner = read("packages/decodex-account-login/src/lib.rs")
 		for method in ("account/login/start", "account/login/completed", "account/login/cancel"):
 			self.assertIn(method, adapter)
 			self.assertIn(method, launch)
@@ -127,9 +127,9 @@ class AccountLoginArchitectureTests(unittest.TestCase):
 				self.assertNotIn(forbidden, owner + adapter + launch)
 
 	def test_protocol_login_surface_is_dedicated_and_not_durable(self) -> None:
-		wire = read("crates/decodex-protocol/src/wire.rs")
+		wire = read("packages/decodex-protocol/src/wire.rs")
 		production_wire = wire.split("\n#[cfg(test)]\nmod tests", 1)[0]
-		client = read("crates/decodex-protocol/src/client.rs")
+		client = read("packages/decodex-protocol/src/client.rs")
 		for retired_ingress in (
 			"EnrollAccountFromCredentialFile",
 			"ReauthenticateAccountFromCredentialFile",
@@ -143,7 +143,7 @@ class AccountLoginArchitectureTests(unittest.TestCase):
 			block = wire[block_start:] if block_end == -1 else wire[block_start:block_end]
 			with self.subTest(surface=durable_surface):
 				self.assertNotIn("AccountLogin", block)
-		for path in (ROOT / "database").rglob("*"):
+		for path in (ROOT / "packages/decodex-database").rglob("*"):
 			if path.is_file():
 				self.assertNotIn(
 					"account_login_session",

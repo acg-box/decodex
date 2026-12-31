@@ -50,6 +50,7 @@ EXPECTED_ROOT_SCRIPTS = {
 ROOT_PACKAGE_KEYS = {
     "dependencies",
     "engines",
+    "license",
     "name",
     "overrides",
     "packageManager",
@@ -219,6 +220,8 @@ def validate_root_contract(
         or package.get("name") != "decodex-site"
         or package.get("version") != "0.0.0"
         or package.get("private") is not True
+        or package.get("license") != "GPL-3.0-or-later"
+        or lock_root.get("license") != package["license"]
         or package.get("type") != "module"
         or package.get("packageManager") != EXPECTED_PACKAGE_MANAGER
         or package.get("engines") != {"node": ">=22.12.0"}

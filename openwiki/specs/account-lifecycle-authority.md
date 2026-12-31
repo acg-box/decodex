@@ -5,36 +5,36 @@ description: "Service-owned account effects, synchronous routing and exact crede
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T03:04:11.925Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-230c7c1843682509316cd745
     resource: repo://apps/decodex-cli/tests/account_route_process.rs
   - id: openwiki-source-9b3f5b35f07158742ee02291
     resource: repo://apps/decodex-client/src/accounts/service.rs
-  - id: openwiki-source-6230c010baca677fa60c32c1
-    resource: repo://crates/decodex-protocol/src/client.rs
-  - id: openwiki-source-268229e2b9f21dae93c32513
-    resource: repo://crates/decodex-protocol/src/wire.rs
-  - id: openwiki-source-322084ad97a65cdd5246cbad
-    resource: repo://crates/decodex-runtime/src/account_launch/process_refresh_native_tests.rs
-  - id: openwiki-source-f4724776aade804ebf838e2e
-    resource: repo://crates/decodex-runtime/src/account_service.rs
-  - id: openwiki-source-6834db450bf046fc2280bad7
-    resource: repo://crates/decodex-runtime/src/account_service/deferred_switch.rs
-  - id: openwiki-source-8f2097b5cf560d992ed89670
-    resource: repo://crates/decodex-runtime/src/account_service/tests/credential_identity.rs
-  - id: openwiki-source-a09c082db4ad1473c4d1e557
-    resource: repo://crates/decodex-runtime/src/application.rs
-  - id: openwiki-source-82e4f987f46e34e31621081e
-    resource: repo://crates/decodex-runtime/src/auth_projection.rs
-  - id: openwiki-source-ec5c9f32d2135154f4297a49
-    resource: repo://crates/decodex-runtime/src/conversation.rs
-  - id: openwiki-source-a67672a943dfe221574b2501
-    resource: repo://crates/decodex-runtime/src/shared_auth_coordinator.rs
-  - id: openwiki-source-63bea5f3704fcd7e4b161192
-    resource: repo://database/src/account_lifecycle.rs
-  - id: openwiki-source-dc8958560b1230967470835f
-    resource: repo://database/src/schema.rs
+  - id: openwiki-source-4ea65c0033d3469b75f5e187
+    resource: repo://packages/decodex-database/src/account_lifecycle.rs
+  - id: openwiki-source-ec527a8554955e883d78f3f0
+    resource: repo://packages/decodex-database/src/schema.rs
+  - id: openwiki-source-c1b666f83406859faaeb3ba7
+    resource: repo://packages/decodex-protocol/src/client.rs
+  - id: openwiki-source-5bf626b6c0ea6d600f479b57
+    resource: repo://packages/decodex-protocol/src/wire.rs
+  - id: openwiki-source-ffda95a6f9f235745a78f003
+    resource: repo://packages/decodex-runtime/src/account_launch/process_refresh_native_tests.rs
+  - id: openwiki-source-fbc12350eba748bf2f78d224
+    resource: repo://packages/decodex-runtime/src/account_service.rs
+  - id: openwiki-source-a70432b2af3bceedf0a277c7
+    resource: repo://packages/decodex-runtime/src/account_service/deferred_switch.rs
+  - id: openwiki-source-c6ba540373e6645de7a56c7c
+    resource: repo://packages/decodex-runtime/src/account_service/tests/credential_identity.rs
+  - id: openwiki-source-19ebe537abb8a57fe49cf7f7
+    resource: repo://packages/decodex-runtime/src/application.rs
+  - id: openwiki-source-973364d9a37fc84f231cc623
+    resource: repo://packages/decodex-runtime/src/auth_projection.rs
+  - id: openwiki-source-f90f1100d3a4298852157117
+    resource: repo://packages/decodex-runtime/src/conversation.rs
+  - id: openwiki-source-16b41f5a82b1013da6e75392
+    resource: repo://packages/decodex-runtime/src/shared_auth_coordinator.rs
 generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
 ---
 

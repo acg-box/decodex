@@ -5,7 +5,7 @@ description: Behavior-first test ownership, useful architecture checks, and the 
 tags: [testing, maintenance]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T08:40:18.401Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-95772fa38252ded838ec3a2f
     resource: repo://.config/nextest.toml
@@ -47,16 +47,16 @@ sources:
     resource: repo://automations/upstream/prompts/maintainer.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
-  - id: openwiki-source-c740d34a4e6c4e581873e50e
-    resource: repo://crates/decodex-account-login/src/lib.rs
-  - id: openwiki-source-8b27f0ff96b57583d8d59731
-    resource: repo://crates/decodex-protocol/src/agent_timeline.rs
-  - id: openwiki-source-f60d5027a41206063e757b44
-    resource: repo://crates/decodex-runtime/src/account_login_native_tests.rs
-  - id: openwiki-source-f4724776aade804ebf838e2e
-    resource: repo://crates/decodex-runtime/src/account_service.rs
   - id: openwiki-source-c8b1a2a9f2113ec43d4066da
     resource: repo://Makefile.toml
+  - id: openwiki-source-36b9bb225c3af9a7120d61f6
+    resource: repo://packages/decodex-account-login/src/lib.rs
+  - id: openwiki-source-5b5c12f5e49444c412e574f8
+    resource: repo://packages/decodex-protocol/src/agent_timeline.rs
+  - id: openwiki-source-3811d27bf6b54d70adc28009
+    resource: repo://packages/decodex-runtime/src/account_login_native_tests.rs
+  - id: openwiki-source-fbc12350eba748bf2f78d224
+    resource: repo://packages/decodex-runtime/src/account_service.rs
   - id: openwiki-source-5b64299c5e2f5b3bebd5f240
     resource: repo://scripts/vnext/local_database_gate.py
   - id: openwiki-source-6f0b8e57f8e8c1fc0c86c9b5

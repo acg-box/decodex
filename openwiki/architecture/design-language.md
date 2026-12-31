@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T17:44:54.837Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -115,8 +115,8 @@ sources:
     resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-c6e0e4cd68ea12207ac54b8a
     resource: repo://apps/decodex-client/src/workspace/panes.rs
-  - id: openwiki-source-a490ea3fbcddb9c007caf196
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
+  - id: openwiki-source-ee0868332494b40c48ce44a0
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
 generated: { by: "codex", at: "2026-12-29T17:44:54.837Z" }

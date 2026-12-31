@@ -9,4 +9,4 @@ SQLite owns local Decodex product state. The service is the only writer.
 The app and service use the same current schema. Older schemas are not upgraded at
 startup. Change the schema directly during private development and convert the
 single local development database before installing the matching app and service.
-See [local database operations](../openwiki/operations/local-database.md).
+See [local database operations](../../openwiki/operations/local-database.md).

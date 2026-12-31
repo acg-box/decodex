@@ -5,7 +5,7 @@ description: "Set up optional native components and use the original design, ind
 tags: ["components", "egm", "plugins", "review"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T11:44:16.030Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-0065b7ba52ef388a466ae5a2
     resource: repo://apps/decodex-client/src/settings.rs
@@ -21,18 +21,18 @@ sources:
     resource: repo://apps/decodex-client/src/work/context.rs
   - id: openwiki-source-2c3d8796cca8357bf6d0be34
     resource: repo://apps/decodex-client/src/work/exchanges.rs
+  - id: openwiki-source-16adf8f7b3ae44096044d8eb
+    resource: repo://apps/decodex-components/src/archify.rs
+  - id: openwiki-source-997ac523507bcd988ef441d0
+    resource: repo://apps/decodex-components/src/lib.rs
+  - id: openwiki-source-cccf1ac7350dbcd1b60f9502
+    resource: repo://apps/decodex-components/src/plugins.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
-  - id: openwiki-source-391187cccb682abbbe41cf12
-    resource: repo://crates/decodex-components/src/archify.rs
-  - id: openwiki-source-fac913afc0144f630680095f
-    resource: repo://crates/decodex-components/src/lib.rs
-  - id: openwiki-source-e379b8a714d71f87371ae328
-    resource: repo://crates/decodex-components/src/plugins.rs
-  - id: openwiki-source-9976259de97569ef11093ba6
-    resource: repo://crates/decodex-runtime/src/account_launch/process_native_component_tests.rs
-  - id: openwiki-source-dbc533dc306a3f520c4241e0
-    resource: repo://crates/decodex-runtime/src/agent.rs
+  - id: openwiki-source-72552706a0cb9b2d25fa45d5
+    resource: repo://packages/decodex-runtime/src/account_launch/process_native_component_tests.rs
+  - id: openwiki-source-b6c7e1ff59c73b0e854405e3
+    resource: repo://packages/decodex-runtime/src/agent.rs
 generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
 ---
 

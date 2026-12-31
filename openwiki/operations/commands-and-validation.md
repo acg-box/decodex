@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-31T16:59:22.038Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-4d1d392666be6dfdd7a91a2e
     resource: repo://.github/workflows/release.yml
@@ -67,6 +67,12 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/benchmark/refresh.rs
   - id: openwiki-source-efbd36cf173e77c20577450e
     resource: repo://apps/decodex-client/src/workspace/benchmark/scenario.rs
+  - id: openwiki-source-3da233401a69fd828c4fb012
+    resource: repo://apps/decodex-components/src/install.rs
+  - id: openwiki-source-e87de5a434109fa766d1a2b4
+    resource: repo://apps/decodex-components/src/main.rs
+  - id: openwiki-source-735535949a661f8ed298f8cb
+    resource: repo://apps/decodex-components/tests/official_release.rs
   - id: openwiki-source-f7ecbc6c02d8c1b7873858d6
     resource: repo://automations/upstream/checkpoint.test.mts
   - id: openwiki-source-ac3a52e89a6632ea457c56b7
@@ -79,120 +85,112 @@ sources:
     resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-651d1fb6c9e49916a916ab51
     resource: repo://Cargo.toml
-  - id: openwiki-source-0d4c68456f2e50c6fc7ad5eb
-    resource: repo://crates/decodex-components/src/install.rs
-  - id: openwiki-source-0f809c9d567103c8c1cda6b4
-    resource: repo://crates/decodex-components/src/main.rs
-  - id: openwiki-source-08dbb31668b58707418687d2
-    resource: repo://crates/decodex-components/tests/official_release.rs
-  - id: openwiki-source-b07ecdcdf742d9917cba472c
-    resource: repo://crates/decodex-core/src/agent_schedule.rs
-  - id: openwiki-source-62c1273bf1b2ac5041d1e920
-    resource: repo://crates/decodex-core/src/assistant.rs
-  - id: openwiki-source-991553c8d747a54ecf5a9376
-    resource: repo://crates/decodex-core/src/work.rs
-  - id: openwiki-source-700f9ad300afba85d33d6b28
-    resource: repo://crates/decodex-protocol/src/doctor.rs
-  - id: openwiki-source-eac747e105c1c8d9e7e3c811
-    resource: repo://crates/decodex-runtime/examples/clear_development_data.rs
-  - id: openwiki-source-95a7168e447de14b4b758f16
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs
-  - id: openwiki-source-1a964823f348372d89aa1920
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_code_mode_tests.rs
-  - id: openwiki-source-8fd14b27958d10f11e115032
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_desktop_acceptance.rs
-  - id: openwiki-source-9145039d5c88ff2144ae6a60
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_discovery_tests.rs
-  - id: openwiki-source-053611cb863c8c6865cef2ca
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_hook_settings_tests.rs
-  - id: openwiki-source-8deed3df92ee012fa13bfea8
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_permission_tests.rs
-  - id: openwiki-source-e9220e9774209aa209844eb8
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_plan_socket_tests.rs
-  - id: openwiki-source-68238f7343c9fc1bd11783f3
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
-  - id: openwiki-source-f6c343b03fd8c79caafffdd3
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_registration_tests.rs
-  - id: openwiki-source-9976259de97569ef11093ba6
-    resource: repo://crates/decodex-runtime/src/account_launch/process_native_component_tests.rs
-  - id: openwiki-source-b2869e6da778a74cb6afc667
-    resource: repo://crates/decodex-runtime/src/account_launch/process.rs
-  - id: openwiki-source-1a6e9328d4cd6c8e5904f167
-    resource: repo://crates/decodex-runtime/src/agent/tests.rs
-  - id: openwiki-source-5af40fd50adccf5d93ff82a0
-    resource: repo://crates/decodex-runtime/src/agent/tests/capacity.rs
-  - id: openwiki-source-24139c353e393a9759b0267a
-    resource: repo://crates/decodex-runtime/src/agent/tests/native_permissions.rs
-  - id: openwiki-source-1c25f1eb2ea8f33c9b46e78e
-    resource: repo://crates/decodex-runtime/src/agent/tests/work_contract.rs
-  - id: openwiki-source-a09c082db4ad1473c4d1e557
-    resource: repo://crates/decodex-runtime/src/application.rs
-  - id: openwiki-source-49d961f160d9b2b4d4d9a2a8
-    resource: repo://crates/decodex-runtime/src/native_capability_diagnostics.rs
-  - id: openwiki-source-659fb6024d140e33214d8a50
-    resource: repo://crates/decodex-runtime/src/native_diagnostics.rs
-  - id: openwiki-source-d1149e018fdb931f307f592a
-    resource: repo://crates/decodex-runtime/src/native_diagnostics/plugins.rs
-  - id: openwiki-source-98212dcfd1a30bdf21fc22f1
-    resource: repo://crates/decodex-runtime/src/native_diagnostics/simulations.rs
-  - id: openwiki-source-be1067dbad9ac216d4dd382b
-    resource: repo://crates/decodex-runtime/src/native_diagnostics/simulations/model.rs
-  - id: openwiki-source-3edc2f094826ee56ddec6b73
-    resource: repo://crates/decodex-runtime/src/ragflow.rs
-  - id: openwiki-source-275dc903aab820a109a196b4
-    resource: repo://crates/decodex-runtime/tests/fixtures/project_work_acceptance.json
-  - id: openwiki-source-ba12412e93bca80301ac28a3
-    resource: repo://crates/decodex-runtime/tests/native_qualification/apps_recovery.py
-  - id: openwiki-source-30f880169ba4c3067a852d8f
-    resource: repo://crates/decodex-runtime/tests/native_qualification/command_hooks.py
-  - id: openwiki-source-b1a8e98eb39febad19f64bda
-    resource: repo://crates/decodex-runtime/tests/native_qualification/dotenv_startup.py
-  - id: openwiki-source-88b81a215b1bac061dad80ec
-    resource: repo://crates/decodex-runtime/tests/native_qualification/model_errors.py
-  - id: openwiki-source-e7a53f398340c29957bd81d3
-    resource: repo://crates/decodex-runtime/tests/native_qualification/native_session.py
-  - id: openwiki-source-6cd65761e9a87b1e53c53373
-    resource: repo://crates/decodex-runtime/tests/native_qualification/pending_mail.py
-  - id: openwiki-source-8e6f29de9ed0d4825985ec62
-    resource: repo://crates/decodex-runtime/tests/native_qualification/project_guardian.py
-  - id: openwiki-source-2fee1dea7ba19d72acce7a3c
-    resource: repo://crates/decodex-runtime/tests/native_qualification/proxy_headers.py
-  - id: openwiki-source-aac8f76a32012d4a3e5a445d
-    resource: repo://crates/decodex-runtime/tests/native_qualification/terminal_controls.py
-  - id: openwiki-source-b30d382781a313611ecd221f
-    resource: repo://crates/decodex-runtime/tests/native_qualification/thread_settings.py
-  - id: openwiki-source-157a50123cd9da439c18985d
-    resource: repo://crates/decodex-runtime/tests/native_qualification/usage.py
-  - id: openwiki-source-042bf1b2b00d2d0ac4dced71
-    resource: repo://crates/decodex-webrtc-build/src/archive.rs
-  - id: openwiki-source-87ec62f51f8e5d9a99b4bb6e
-    resource: repo://crates/decodex-webrtc-build/tests/qualify_trust_roots.py
-  - id: openwiki-source-b7b32ffdb5400494a6a36b80
-    resource: repo://crates/decodex-webrtc-build/tests/trust_roots.json
-  - id: openwiki-source-605dc8d044212b397f13e8d7
-    resource: repo://database/src/agent_schedule.rs
-  - id: openwiki-source-6197a876b2effbe992b1e2ec
-    resource: repo://database/src/agent.rs
-  - id: openwiki-source-c9f290c212ee80724ccf643a
-    resource: repo://database/src/agent/drafts.rs
-  - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
-    resource: repo://database/src/assistant.rs
-  - id: openwiki-source-7c3b932da49e58b50b150e50
-    resource: repo://database/src/development_reset.rs
-  - id: openwiki-source-a81d734fe9cb41496b391d70
-    resource: repo://database/src/works/feedback.rs
-  - id: openwiki-source-e66b948862932de268e5c57b
-    resource: repo://database/src/works/tests/inputs.rs
-  - id: openwiki-source-9bcea18744139e8ccc07732f
-    resource: repo://database/src/works/tests/method_checks.rs
-  - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
-    resource: repo://database/src/works/tests/wakes.rs
   - id: openwiki-source-c8b1a2a9f2113ec43d4066da
     resource: repo://Makefile.toml
+  - id: openwiki-source-b8c1aefafe6382d8e45f3462
+    resource: repo://packages/decodex-core/src/agent_schedule.rs
+  - id: openwiki-source-47730245223cca23a023f914
+    resource: repo://packages/decodex-core/src/assistant.rs
+  - id: openwiki-source-fd88af758be46f03903305e7
+    resource: repo://packages/decodex-core/src/work.rs
+  - id: openwiki-source-fb0a0503d1cd11148495c687
+    resource: repo://packages/decodex-database/src/agent_schedule.rs
+  - id: openwiki-source-9719f8a03697b4871fbfb430
+    resource: repo://packages/decodex-database/src/agent.rs
+  - id: openwiki-source-cbb3e4a3602e3140da6e2285
+    resource: repo://packages/decodex-database/src/agent/drafts.rs
+  - id: openwiki-source-f481660441a21bcc4441f1b8
+    resource: repo://packages/decodex-database/src/assistant.rs
+  - id: openwiki-source-e72e44330768767bc5464654
+    resource: repo://packages/decodex-database/src/development_reset.rs
+  - id: openwiki-source-8a0bc9c1569ac197b9fecb53
+    resource: repo://packages/decodex-database/src/works/feedback.rs
+  - id: openwiki-source-91575f3df1fd218c8a034d4b
+    resource: repo://packages/decodex-database/src/works/tests/inputs.rs
+  - id: openwiki-source-4a4db13475f3c1544b63c025
+    resource: repo://packages/decodex-database/src/works/tests/method_checks.rs
+  - id: openwiki-source-2bf3ae5406cb0c51c99a0184
+    resource: repo://packages/decodex-database/src/works/tests/wakes.rs
+  - id: openwiki-source-11a3f1ff09bd243a6b25f7e7
+    resource: repo://packages/decodex-protocol/src/doctor.rs
+  - id: openwiki-source-52537b1b292fd9b133e00fd3
+    resource: repo://packages/decodex-runtime/examples/clear_development_data.rs
+  - id: openwiki-source-92db82d67ba8a2a572a6ca0d
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs
+  - id: openwiki-source-b4664859262f16a5be959832
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_code_mode_tests.rs
+  - id: openwiki-source-0f9c6ae7bfa410f23d6596d1
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_desktop_acceptance.rs
+  - id: openwiki-source-fe8a3c70944295ec7742d16d
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_discovery_tests.rs
+  - id: openwiki-source-e69bf8f27f78970f2578226b
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_hook_settings_tests.rs
+  - id: openwiki-source-ced0bad92c03f4137e826be9
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_permission_tests.rs
+  - id: openwiki-source-7957c782b19c0074e0989e27
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_plan_socket_tests.rs
+  - id: openwiki-source-902f6eae15f09da01e66b067
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
+  - id: openwiki-source-787aa57812be7bea7fbaa11b
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_registration_tests.rs
+  - id: openwiki-source-72552706a0cb9b2d25fa45d5
+    resource: repo://packages/decodex-runtime/src/account_launch/process_native_component_tests.rs
+  - id: openwiki-source-a0ce3a835c15c1381f204d11
+    resource: repo://packages/decodex-runtime/src/account_launch/process.rs
+  - id: openwiki-source-2f40077fa28c185c2b3fb95b
+    resource: repo://packages/decodex-runtime/src/agent/tests.rs
+  - id: openwiki-source-77475126a393d511c232c2ba
+    resource: repo://packages/decodex-runtime/src/agent/tests/capacity.rs
+  - id: openwiki-source-c1618bd4df9bdf0ebcfed054
+    resource: repo://packages/decodex-runtime/src/agent/tests/native_permissions.rs
+  - id: openwiki-source-85392b9524316c004d35e68f
+    resource: repo://packages/decodex-runtime/src/agent/tests/work_contract.rs
+  - id: openwiki-source-19ebe537abb8a57fe49cf7f7
+    resource: repo://packages/decodex-runtime/src/application.rs
+  - id: openwiki-source-9c7c98a123a2279589b58670
+    resource: repo://packages/decodex-runtime/src/native_capability_diagnostics.rs
+  - id: openwiki-source-d81f2fb660a6722d97626714
+    resource: repo://packages/decodex-runtime/src/native_diagnostics.rs
+  - id: openwiki-source-70b22cbfe9527967d50157fb
+    resource: repo://packages/decodex-runtime/src/native_diagnostics/plugins.rs
+  - id: openwiki-source-8feef77f964fa034865ea27c
+    resource: repo://packages/decodex-runtime/src/native_diagnostics/simulations.rs
+  - id: openwiki-source-6c7660c7cb43bf173cff1f15
+    resource: repo://packages/decodex-runtime/src/native_diagnostics/simulations/model.rs
+  - id: openwiki-source-af59331de188e4c4b526e374
+    resource: repo://packages/decodex-runtime/src/ragflow.rs
+  - id: openwiki-source-20833a8b03c0eb49236467c0
+    resource: repo://packages/decodex-runtime/tests/fixtures/project_work_acceptance.json
+  - id: openwiki-source-206a1ccf74c540bb3f3ee984
+    resource: repo://packages/decodex-runtime/tests/native_qualification/apps_recovery.py
+  - id: openwiki-source-3ab4d576375a6dafb8486d12
+    resource: repo://packages/decodex-runtime/tests/native_qualification/command_hooks.py
+  - id: openwiki-source-c35deea0d1501a122d7dd7a0
+    resource: repo://packages/decodex-runtime/tests/native_qualification/dotenv_startup.py
+  - id: openwiki-source-b8b7d2511761be36a200bebd
+    resource: repo://packages/decodex-runtime/tests/native_qualification/model_errors.py
+  - id: openwiki-source-cca45e694923f9f1e37b8ca7
+    resource: repo://packages/decodex-runtime/tests/native_qualification/native_session.py
+  - id: openwiki-source-c5f77d2ce3c5457ea22bdc80
+    resource: repo://packages/decodex-runtime/tests/native_qualification/pending_mail.py
+  - id: openwiki-source-7dd1285920f04b3728abbc25
+    resource: repo://packages/decodex-runtime/tests/native_qualification/project_guardian.py
+  - id: openwiki-source-7b8ac5d27715549bb5c46ce5
+    resource: repo://packages/decodex-runtime/tests/native_qualification/proxy_headers.py
+  - id: openwiki-source-a05fd961ade72c1444641386
+    resource: repo://packages/decodex-runtime/tests/native_qualification/terminal_controls.py
+  - id: openwiki-source-fe780f25520bca49b8c47a09
+    resource: repo://packages/decodex-runtime/tests/native_qualification/thread_settings.py
+  - id: openwiki-source-8aadba80d64edd16120643e6
+    resource: repo://packages/decodex-runtime/tests/native_qualification/usage.py
+  - id: openwiki-source-d2bd31743567ce7e1676887c
+    resource: repo://packages/decodex-webrtc-build/src/archive.rs
+  - id: openwiki-source-b1407565f08287b528008213
+    resource: repo://packages/decodex-webrtc-build/tests/qualify_trust_roots.py
+  - id: openwiki-source-903035934d89eee4b4e697c7
+    resource: repo://packages/decodex-webrtc-build/tests/trust_roots.json
   - id: openwiki-source-b7793decf9d7c9ba48e57e0f
     resource: repo://rust-toolchain.toml
-  - id: openwiki-source-71e5c6c8f7942137cf8d519e
-    resource: repo://scripts/lint_rust_workspace.py
   - id: openwiki-source-b0e93f56a96a9f0d754e4047
     resource: repo://scripts/macos/benchmark_motion.swift
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
@@ -225,7 +223,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-31T16:59:22.038Z" }
+generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
 ---
 
 # Commands and validation
@@ -236,7 +234,7 @@ Choose the smallest check that covers the change. Include related tests for shar
 
 | Owner | Responsibility |
 | --- | --- |
-| `database/` | Current SQLite schema, transactions and restart fixtures |
+| `packages/decodex-database/` | Current SQLite schema, transactions and restart fixtures |
 | `decodex-core` | Domain types, bounded identities, paths and pure policies |
 | `decodex-codex` | Native app-server transport and adapters |
 | `decodex-components` | Runtime requirements, verified acquisition, component cache repair and managed RAGFlow lifecycle |
@@ -398,11 +396,11 @@ test:
 
 ```sh
 cargo +stable test --locked -p decodex-webrtc-build archive::tests::official_macos_archives_pass_digest_and_strict_header_validation -- --exact --ignored --nocapture
-python3 crates/decodex-webrtc-build/tests/qualify_trust_roots.py --archive "$DECODEX_WEBRTC_ARM64_ARCHIVE" --sha256 60a360bf5789ba95d3291b5f6686c4356cf64592f4bd41373ee59c6f45044546
-python3 crates/decodex-webrtc-build/tests/qualify_trust_roots.py --archive "$DECODEX_WEBRTC_X64_ARCHIVE" --sha256 201fcf2792e0a76bb8a33d3d64f455fbb1984b1da48dadb3ae812352966f229a
+python3 packages/decodex-webrtc-build/tests/qualify_trust_roots.py --archive "$DECODEX_WEBRTC_ARM64_ARCHIVE" --sha256 60a360bf5789ba95d3291b5f6686c4356cf64592f4bd41373ee59c6f45044546
+python3 packages/decodex-webrtc-build/tests/qualify_trust_roots.py --archive "$DECODEX_WEBRTC_X64_ARCHIVE" --sha256 201fcf2792e0a76bb8a33d3d64f455fbb1984b1da48dadb3ae812352966f229a
 ```
 
-Use the hashes for the selected release in `crates/decodex-webrtc-build/src/lib.rs`
+Use the hashes for the selected release in `packages/decodex-webrtc-build/src/lib.rs`
 when that selection changes. The retained dependency receipt is historical; the
 [current runtime qualification](../../automations/upstream/qualification.json)
 has a narrower CLI and helper scope. The probe checks certificate DER bytes in the actual
@@ -452,22 +450,22 @@ The client regression checks that archive and disappearance prune navigation his
 
 Use [the stable contract catalog](../../automations/upstream/retained-contracts.json) for retained requirements, exact test names and original limits. The [current evidence router](../../automations/upstream/retained-evidence.json) links the selected runtime qualification. Choose only probes affected by the changed consumer; the command list below is not a daily test cohort. Use its command and environment with the candidate CLI and its packaged helpers. Register the selected tests first and include ignored native fixtures explicitly. Require every listed test to execute. Keep source tests, local projection tests and actual CLI tests in separate receipts. Set `DECODEX_TEST_CODEX_BINARY` and `DECODEX_NATIVE_BINARY` to the same verified CLI. A named-permission fixture must declare an explicit `default_permissions` before selecting its profile; the retained fixtures use `:read-only` as that default. Keep profile, directory and restart assertions unchanged. The current router excludes the retired Codex startup-configuration diagnostic; an old selector does not authorize restoring it.
 
-The artifact probes are in `crates/decodex-runtime/tests/native_qualification/`. Set `QUALIFIED_CODEX_BINARY` to the absolute path to the verified CLI and `QUALIFIED_CODEX_SOURCE_COMMIT` to the exact release commit (`upstreamCommit`). Use a private output directory for `DECODEX_QUALIFICATION_OUTPUT`. Keep the original package layout so Codex can find its helpers.
+The artifact probes are in `packages/decodex-runtime/tests/native_qualification/`. Set `QUALIFIED_CODEX_BINARY` to the absolute path to the verified CLI and `QUALIFIED_CODEX_SOURCE_COMMIT` to the exact release commit (`upstreamCommit`). Use a private output directory for `DECODEX_QUALIFICATION_OUTPUT`. Keep the original package layout so Codex can find its helpers.
 
 ```sh
-python3 crates/decodex-runtime/tests/native_qualification/usage.py
-python3 crates/decodex-runtime/tests/native_qualification/terminal_controls.py
-python3 crates/decodex-runtime/tests/native_qualification/apps_recovery.py
-python3 crates/decodex-runtime/tests/native_qualification/proxy_headers.py
-python3 crates/decodex-runtime/tests/native_qualification/thread_settings.py
-python3 crates/decodex-runtime/tests/native_qualification/log_storage.py
-python3 crates/decodex-runtime/tests/native_qualification/model_errors.py
-python3 crates/decodex-runtime/tests/native_qualification/large_catalog.py
-python3 crates/decodex-runtime/tests/native_qualification/response_identity.py
-python3 crates/decodex-runtime/tests/native_qualification/pending_mail.py
-python3 crates/decodex-runtime/tests/native_qualification/project_guardian.py
-python3 crates/decodex-runtime/tests/native_qualification/command_hooks.py
-python3 crates/decodex-runtime/tests/native_qualification/dotenv_startup.py
+python3 packages/decodex-runtime/tests/native_qualification/usage.py
+python3 packages/decodex-runtime/tests/native_qualification/terminal_controls.py
+python3 packages/decodex-runtime/tests/native_qualification/apps_recovery.py
+python3 packages/decodex-runtime/tests/native_qualification/proxy_headers.py
+python3 packages/decodex-runtime/tests/native_qualification/thread_settings.py
+python3 packages/decodex-runtime/tests/native_qualification/log_storage.py
+python3 packages/decodex-runtime/tests/native_qualification/model_errors.py
+python3 packages/decodex-runtime/tests/native_qualification/large_catalog.py
+python3 packages/decodex-runtime/tests/native_qualification/response_identity.py
+python3 packages/decodex-runtime/tests/native_qualification/pending_mail.py
+python3 packages/decodex-runtime/tests/native_qualification/project_guardian.py
+python3 packages/decodex-runtime/tests/native_qualification/command_hooks.py
+python3 packages/decodex-runtime/tests/native_qualification/dotenv_startup.py
 ```
 
 These probes use loopback providers, synthetic account data and system-temporary homes. They close their own child processes and servers. They do not establish installed-app or live-provider acceptance. Keep raw output in the native run directory; keep current requirements, fixture implementations, hashes and limits in the repository.
@@ -579,7 +577,7 @@ These checks do not install or start the product, spend real account capacity or
 
 `retained_project_agent_work.live_acceptance` records the later lifecycle repairs and their exact selectors. The historical workspace run passed 2924 tests with 1159 skipped and no LEAK. Nine exact-artifact native tests, strict lint for 13 packages, formatting and the schema59 integrity checks passed. The two earlier leaky passes were unchanged tests; both passed in isolation. Their original marker cause remains unknown.
 
-Use `crates/decodex-runtime/tests/fixtures/project_work_acceptance.json` for the reusable live scenario. It supplies material data, discussion and assignment prompts, the requirement change and expected arithmetic. Use an isolated app data root, a model returned by the selected runtime's catalog, and caller-owned permitted material directories. Keep authentication and detailed receipts outside Git. The source-built scenario used two Projects, two Agents and four Works, including same-request repair, restart and global Guardian.
+Use `packages/decodex-runtime/tests/fixtures/project_work_acceptance.json` for the reusable live scenario. It supplies material data, discussion and assignment prompts, the requirement change and expected arithmetic. Use an isolated app data root, a model returned by the selected runtime's catalog, and caller-owned permitted material directories. Keep authentication and detailed receipts outside Git. The source-built scenario used two Projects, two Agents and four Works, including same-request repair, restart and global Guardian.
 
 Build the source app with the repository staging command. This creates a signed test bundle; it does not install or publish the app:
 
@@ -607,7 +605,7 @@ The later `installed_acceptance` entry records authorized local development inst
 
 These ignored tests require explicit authority to send synthetic audio through an existing subscription connection. Use a signed service and the verified selected CLI and helpers. Prepare the runtime explicitly in a fresh system-temporary native home. Isolate both the product root and native home; setting only the product root leaves native history shared.
 
-Use the existing local bootstrap owners for the private configuration, server identity and task-scoped [execution authorization](../../crates/decodex-core/src/process_generation.rs). Enroll the existing login through the account CLI without copying the user's business database. Remove temporary authentication copies after enrollment. Start exactly one read-only Agent named `voice-acceptance`, with the instruction to reply only `VOICE_READY` and use no tools. Wait until it is idle. Keep the service's native HOME separate from the host tools' home and configuration.
+Use the existing local bootstrap owners for the private configuration, server identity and task-scoped [execution authorization](../../packages/decodex-core/src/process_generation.rs). Enroll the existing login through the account CLI without copying the user's business database. Remove temporary authentication copies after enrollment. Start exactly one read-only Agent named `voice-acceptance`, with the instruction to reply only `VOICE_READY` and use no tools. Wait until it is idle. Keep the service's native HOME separate from the host tools' home and configuration.
 
 Set `DECODEX_VOICE_ACCEPTANCE_ROOT` to that isolated product root. Set `VOICE_FIXTURE_INPUT` to a system-temporary input directory. The prepared-root marker is a deliberate fixture guard, not a product permission override:
 
@@ -776,6 +774,8 @@ For the longest update gap, check the launch, component and start time. The runn
 
 ## Repository and auxiliary checks
 
+Use `cargo make prepare-node` after checkout or a site lockfile change. Both the site build and type check validate the lockfile. Keep installation and online audits separate from repeated local checks. Use `cargo make check-full` to run the Node audit and all local checks. The automation task `check-automations` keeps the Node audit.
+
 ```sh
 cargo make check
 cargo make test-automations
@@ -784,7 +784,7 @@ cargo +stable test -p radar
 cargo +stable test -p decodex-publisher
 ```
 
-Run `cargo make lint` to apply Clippy fixes package by package and run strict `vstyle tune`. Run `cargo make fmt` to format files. Run `cargo make test` for repository tests. `cargo make check` also runs the Node audit, build, site type check and Rust compilation check before these three tasks. Review the diff before you commit. Use `cargo make check-deps` for a separate dependency review. Use the repository lockfiles and managed tools. A missing prerequisite does not authorize a toolchain change.
+Run `cargo make lint` to apply Clippy fixes package by package and run strict `vstyle tune`. Run `cargo make fmt` to format files. Run `cargo make test` for repository tests. `cargo make check` builds and checks the site and runs the Rust compilation check before these three tasks. Review the diff before you commit. Use `cargo make check-deps` for a separate dependency review. Use the repository lockfiles and managed tools. A missing prerequisite does not authorize a toolchain change.
 
 The automation test task uses the managed Node version from `site/.nvmrc` and runs checkpoint regressions before the portfolio tests. It checks contiguous publication, stale input, exact replay, explicit archival and read-only inspection. Use the [checkpoint publisher](codex-upstream-autopilot.md#publish-a-checkpoint) for native state changes. Automation-control changes need these affected checks, not a Codex build or app/provider suite.
 

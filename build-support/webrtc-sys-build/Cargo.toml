@@ -6,4 +6,4 @@ publish = false
 version = "0.3.22"
 
 [dependencies]
-decodex-webrtc-build = { version = "~0.2", path = "../../crates/decodex-webrtc-build" }
+decodex-webrtc-build = { version = "~0.2", path = "../../packages/decodex-webrtc-build" }

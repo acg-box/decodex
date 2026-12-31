@@ -5,7 +5,7 @@ description: "Current-only SQLite initialization, account routing and durable cr
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T14:33:41.867Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -19,82 +19,82 @@ sources:
     resource: repo://apps/decodex-client/src/work/overview/flow.rs
   - id: openwiki-source-86484951f673922b6bf72d8a
     resource: repo://apps/decodex-client/src/work/overview/inspector.rs
-  - id: openwiki-source-69e9fd7efd8c3cd616184e27
-    resource: repo://crates/decodex-components/src/ragflow_service.rs
-  - id: openwiki-source-9ecfe8c96199e765ca2b4e1b
-    resource: repo://crates/decodex-components/src/ragflow.rs
-  - id: openwiki-source-62c1273bf1b2ac5041d1e920
-    resource: repo://crates/decodex-core/src/assistant.rs
-  - id: openwiki-source-6230c010baca677fa60c32c1
-    resource: repo://crates/decodex-protocol/src/client.rs
-  - id: openwiki-source-caeefdea0805519b59a469aa
-    resource: repo://crates/decodex-protocol/src/desktop_drafts.rs
-  - id: openwiki-source-cc0439b23243c3697ba49199
-    resource: repo://crates/decodex-protocol/src/lib.rs
-  - id: openwiki-source-268229e2b9f21dae93c32513
-    resource: repo://crates/decodex-protocol/src/wire.rs
-  - id: openwiki-source-eac747e105c1c8d9e7e3c811
-    resource: repo://crates/decodex-runtime/examples/clear_development_data.rs
-  - id: openwiki-source-f4724776aade804ebf838e2e
-    resource: repo://crates/decodex-runtime/src/account_service.rs
-  - id: openwiki-source-6834db450bf046fc2280bad7
-    resource: repo://crates/decodex-runtime/src/account_service/deferred_switch.rs
-  - id: openwiki-source-dbc533dc306a3f520c4241e0
-    resource: repo://crates/decodex-runtime/src/agent.rs
-  - id: openwiki-source-2da6601c3f30e806c504e991
-    resource: repo://crates/decodex-runtime/src/host_credentials.rs
-  - id: openwiki-source-a67672a943dfe221574b2501
-    resource: repo://crates/decodex-runtime/src/shared_auth_coordinator.rs
-  - id: openwiki-source-003f00974f49a9f106bbcbea
-    resource: repo://database/schema.sql
-  - id: openwiki-source-58c0167d31c3e40dc89591ab
-    resource: repo://database/src/agent_fork.rs
-  - id: openwiki-source-fc5ad70343bb20c4e9d12540
-    resource: repo://database/src/agent_process/attachments.rs
-  - id: openwiki-source-d31590aa1b62ee057094fb38
-    resource: repo://database/src/agent_process/tests/attachments.rs
-  - id: openwiki-source-605dc8d044212b397f13e8d7
-    resource: repo://database/src/agent_schedule.rs
-  - id: openwiki-source-82bb214209944301d2efacfb
-    resource: repo://database/src/agent_titles.rs
-  - id: openwiki-source-6197a876b2effbe992b1e2ec
-    resource: repo://database/src/agent.rs
-  - id: openwiki-source-86596187dc9df4e756031ef3
-    resource: repo://database/src/agent/deletion.rs
-  - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
-    resource: repo://database/src/assistant.rs
-  - id: openwiki-source-7c3b932da49e58b50b150e50
-    resource: repo://database/src/development_reset.rs
-  - id: openwiki-source-d1279ad243eb550afec4d0e6
-    resource: repo://database/src/guardian_settings.rs
-  - id: openwiki-source-dc8958560b1230967470835f
-    resource: repo://database/src/schema.rs
-  - id: openwiki-source-28af4781ad8d9558410630da
-    resource: repo://database/src/works.rs
-  - id: openwiki-source-c0eb738b42368debe7ef7545
-    resource: repo://database/src/works/commands.rs
-  - id: openwiki-source-a81d734fe9cb41496b391d70
-    resource: repo://database/src/works/feedback.rs
-  - id: openwiki-source-993fc7fa9d6870e54b748c0b
-    resource: repo://database/src/works/overview.rs
-  - id: openwiki-source-ef655db470795fec43774e80
-    resource: repo://database/src/works/plans.rs
-  - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
-    resource: repo://database/src/works/tests/wakes.rs
+  - id: openwiki-source-dd3d9c6f06aeda0d6934e766
+    resource: repo://apps/decodex-components/src/ragflow_service.rs
+  - id: openwiki-source-1d1c01727a830482c7c92664
+    resource: repo://apps/decodex-components/src/ragflow.rs
+  - id: openwiki-source-47730245223cca23a023f914
+    resource: repo://packages/decodex-core/src/assistant.rs
+  - id: openwiki-source-14c689e3eea99a411cf50ccb
+    resource: repo://packages/decodex-database/schema.sql
+  - id: openwiki-source-914b5ea78c3133e2eabb3890
+    resource: repo://packages/decodex-database/src/agent_fork.rs
+  - id: openwiki-source-f083d7f80f0eb23b0a329078
+    resource: repo://packages/decodex-database/src/agent_process/attachments.rs
+  - id: openwiki-source-377eb4c06a53b3ab604bd36a
+    resource: repo://packages/decodex-database/src/agent_process/tests/attachments.rs
+  - id: openwiki-source-fb0a0503d1cd11148495c687
+    resource: repo://packages/decodex-database/src/agent_schedule.rs
+  - id: openwiki-source-c93d8c85a4323a8b73481f6f
+    resource: repo://packages/decodex-database/src/agent_titles.rs
+  - id: openwiki-source-9719f8a03697b4871fbfb430
+    resource: repo://packages/decodex-database/src/agent.rs
+  - id: openwiki-source-e0054fea7393cfe9b537ab46
+    resource: repo://packages/decodex-database/src/agent/deletion.rs
+  - id: openwiki-source-f481660441a21bcc4441f1b8
+    resource: repo://packages/decodex-database/src/assistant.rs
+  - id: openwiki-source-e72e44330768767bc5464654
+    resource: repo://packages/decodex-database/src/development_reset.rs
+  - id: openwiki-source-1b68d2cf70725f1bf4dc6289
+    resource: repo://packages/decodex-database/src/guardian_settings.rs
+  - id: openwiki-source-ec527a8554955e883d78f3f0
+    resource: repo://packages/decodex-database/src/schema.rs
+  - id: openwiki-source-244559324f893bf10a1de9e1
+    resource: repo://packages/decodex-database/src/works.rs
+  - id: openwiki-source-cce5786f75d7c9c9ff2880cc
+    resource: repo://packages/decodex-database/src/works/commands.rs
+  - id: openwiki-source-8a0bc9c1569ac197b9fecb53
+    resource: repo://packages/decodex-database/src/works/feedback.rs
+  - id: openwiki-source-061a00e3fbb260b9270b31b9
+    resource: repo://packages/decodex-database/src/works/overview.rs
+  - id: openwiki-source-f2176c75bacf099dc4be3702
+    resource: repo://packages/decodex-database/src/works/plans.rs
+  - id: openwiki-source-2bf3ae5406cb0c51c99a0184
+    resource: repo://packages/decodex-database/src/works/tests/wakes.rs
+  - id: openwiki-source-c1b666f83406859faaeb3ba7
+    resource: repo://packages/decodex-protocol/src/client.rs
+  - id: openwiki-source-a90280daff1d04ccd5025fd5
+    resource: repo://packages/decodex-protocol/src/desktop_drafts.rs
+  - id: openwiki-source-bcf19d10fe9512b006a1ba7a
+    resource: repo://packages/decodex-protocol/src/lib.rs
+  - id: openwiki-source-5bf626b6c0ea6d600f479b57
+    resource: repo://packages/decodex-protocol/src/wire.rs
+  - id: openwiki-source-52537b1b292fd9b133e00fd3
+    resource: repo://packages/decodex-runtime/examples/clear_development_data.rs
+  - id: openwiki-source-fbc12350eba748bf2f78d224
+    resource: repo://packages/decodex-runtime/src/account_service.rs
+  - id: openwiki-source-a70432b2af3bceedf0a277c7
+    resource: repo://packages/decodex-runtime/src/account_service/deferred_switch.rs
+  - id: openwiki-source-b6c7e1ff59c73b0e854405e3
+    resource: repo://packages/decodex-runtime/src/agent.rs
+  - id: openwiki-source-3092d1c21706c0d3f2b94802
+    resource: repo://packages/decodex-runtime/src/host_credentials.rs
+  - id: openwiki-source-16b41f5a82b1013da6e75392
+    resource: repo://packages/decodex-runtime/src/shared_auth_coordinator.rs
   - id: openwiki-source-960cb6b925f1fa45c737a735
     resource: repo://scripts/macos/verify_decodex_bundle_contracts.py
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
   - id: openwiki-source-28becc536beea9fc004582e0
     resource: repo://tests/scripts/test_prepare_work_store.py
-generated: { by: "codex", at: "2026-12-28T14:33:41.867Z" }
+generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
 ---
 
 # Local database operations
 
 ## Current schema and ownership
 
-`database/schema.sql` defines the current product schema, version 66. `database/src/schema.rs` initializes empty databases directly and verifies existing databases against that exact application ID, version and structure. There is no migration ledger or historical account-transfer tool. An older database is refused without resetting its contents.
+`packages/decodex-database/schema.sql` defines the current product schema, version 66. `packages/decodex-database/src/schema.rs` initializes empty databases directly and verifies existing databases against that exact application ID, version and structure. There is no migration ledger or historical account-transfer tool. An older database is refused without resetting its contents.
 
 Project membership, persistent Agent responsibilities, Work, requirements, Materials, Results, Collaboration Requests, Guardian settings and execution receipts are current records in that schema. Native history and current editable input retain separate owners. Program and Domain Pack storage is retired.
 

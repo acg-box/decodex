@@ -22,7 +22,7 @@
       "upstream_pr": "https://github.com/openai/codex/pull/71323",
       "classification": "not_applicable",
       "behavior": "Apply a matching late /rename suggestion only when the field is unedited and the cursor is at the end. Clear the loading label without moving an interior cursor. Returning to the end before the suggestion arrives still permits prefill.",
-      "decodex_consumer": "Decodex shows automatic conversation topics after completed exchanges. crates/decodex-runtime/src/agent_titles/host.rs#review_title and publish_title preserve changed names and recheck ownership around crates/decodex-codex/src/app_server_client/projects.rs#name_thread_guarded. No TUI /rename field or suggestion insertion runs in the desktop.",
+      "decodex_consumer": "Decodex shows automatic conversation topics after completed exchanges. packages/decodex-runtime/src/agent_titles/host.rs#review_title and publish_title preserve changed names and recheck ownership around packages/decodex-codex/src/app_server_client/projects.rs#name_thread_guarded. No TUI /rename field or suggestion insertion runs in the desktop.",
       "implementation_symbols": [
         "codex-rs/tui/src/bottom_pane/custom_prompt_view.rs#CustomPromptView::apply_text_suggestion"
       ],

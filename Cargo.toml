@@ -1,6 +1,6 @@
 [workspace]
 exclude  = ["build-support/crossbeam-channel", "build-support/webrtc-sys-build"]
-members  = ["apps/*", "crates/*", "database"]
+members  = ["apps/*", "packages/*"]
 resolver = "3"
 
 [workspace.package]
@@ -25,14 +25,14 @@ wildcard_imports = "warn"
 [workspace.dependencies]
 axum                  = { version = "~0.8", default-features = false, features = ["http1", "tokio"] }
 crossbeam-channel     = { version = "~0.5" }
-decodex-account-login = { version = "~0.2", path = "crates/decodex-account-login" }
-decodex-codex         = { version = "~0.2", path = "crates/decodex-codex" }
-decodex-components    = { version = "~0.2", path = "crates/decodex-components" }
-decodex-core          = { version = "~0.2", path = "crates/decodex-core" }
-decodex-database      = { version = "~0.2", path = "database" }
-decodex-pro-bridge    = { version = "~0.2", path = "crates/decodex-pro-bridge" }
-decodex-protocol      = { version = "~0.2", path = "crates/decodex-protocol" }
-decodex-runtime       = { version = "~0.2", path = "crates/decodex-runtime" }
+decodex-account-login = { version = "~0.2", path = "packages/decodex-account-login" }
+decodex-codex         = { version = "~0.2", path = "packages/decodex-codex" }
+decodex-components    = { version = "~0.2", path = "apps/decodex-components" }
+decodex-core          = { version = "~0.2", path = "packages/decodex-core" }
+decodex-database      = { version = "~0.2", path = "packages/decodex-database" }
+decodex-pro-bridge    = { version = "~0.2", path = "apps/decodex-pro-bridge" }
+decodex-protocol      = { version = "~0.2", path = "packages/decodex-protocol" }
+decodex-runtime       = { version = "~0.2", path = "packages/decodex-runtime" }
 pulldown-cmark        = { version = "~0.13", default-features = false }
 rmcp                  = { version = "~3.14", default-features = false, features = ["server", "transport-streamable-http-server"] }
 

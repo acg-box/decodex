@@ -1,20 +1,24 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:84742f5a3058c7e87e5a665f86fe7c2726bd9e0b2ce2e25e2b6593318aa33477",
+  "pageVersion": "sha256:acd2707c59284094b9bc3524b78c162e0ddc2d8b6b4aca33f8e7726aebeb29f3",
   "claims": [
     {
       "id": "claim_79c842ad33614f3197ab19742e285944",
       "statement": "Process supervision is a service-owned positive-only authority that does not adopt or signal restored processes.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-runtime/src/process_supervisor.rs",
-          "version": "repo-file-v1:sha256:1f54e67b4b627a1acfc765d5d082ec70aaf7ca5cf7beff0e39b5ead88acff322"
+          "resource": "repo://packages/decodex-runtime/src/process_supervisor.rs#L1-L40",
+          "version": "repo-lines-v1:sha256:1d929cd5a4f89ff751596e7abcf89dc51b6c24fe431f5961528327a5dbd9502e:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjMTQzODc2NDNjZmVkMzNmZGQ4MTZhNTYyYTM5NzZlODk1ODkzMDRiMmE5ZTRkMzgxYzliZDZjOTkzMTk1YjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg3ZjRiMjQwZmNhMjAwOGEwNTQzNjYyN2ZkMDQ3NTg1ZWJjMmMwOTkxNWQ2ZGE0MmY1ZTUzMWExZDcyMDFiYjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY3ZDBiNWU3ZjVjOWU0NzEzMjNhZTUxYzE2OWEyZTAzMmE2YTg0NmJkODczMzZjNWJhOTIxOTllZWQ5Y2RmMjQifQ"
+        },
+        {
+          "resource": "repo://packages/decodex-runtime/src/process_supervisor.rs#L1591-L1630",
+          "version": "repo-lines-v1:sha256:dcd54f5df894a0ef9eb7b275946c57b1e8edb7db7e9eecc7a6ec7e05b729899e:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg2NzlhYzYzZjUyMzY2NGMxZjY2MzUwNGU2NWQxNGI2OGNmNDExNDJjMzBjMTU4YmRkNzA3NjE1OTZkOGNjZWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRmNTU5Yzc5YmZjOWFkMGU3YzEwOTA2NjNkYjQzODJjOTY2ZGU0ZGE4YWUzZjhkYmRmM2NiNGU3YzlkMGMwMGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUzYzRhNWRhYmQxNjQ4MzRlZjkzMTZhMDUyZDg2MjAzY2E5YjVkZTJhYmNhYzBmYWM4YzQwMmFhYmEwZTFmM2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQyZTAyZDEwYTA4OGE2NmZjYzUwY2VlMWE3NmVkMzhiMmFmZTZmZjY3OGU0MjFiZWIxOWIzN2UyMmY1N2Y4ZDEifQ"
         }
       ]
     }
   ],
   "verification": {
-    "by": "openwiki/0.7.3",
-    "at": "2026-11-03T18:23:39.894Z"
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-31T19:49:43.277Z"
   }
 }

@@ -276,7 +276,7 @@
           ],
           "behavior": "Native V3 voice starts opt into backendReasoningStatus. The call destination applies the connected account voice. Codex owns public-summary filtering and quiet context delivery.",
           "source_symbols": [
-            "crates/decodex-runtime/src/agent/voice.rs#start_voice"
+            "packages/decodex-runtime/src/agent/voice.rs#start_voice"
           ],
           "test_identities_or_selectors": [
             "voice_start_uses_native_account_selection_and_honors_managed_policy"
@@ -306,7 +306,7 @@
           ],
           "behavior": "Exact completed, interrupted or failed native turn receipts retire question cards. Expired live question identities let the desktop append nonblank unsent custom answers in question order, with one undo group and no automatic send.",
           "source_symbols": [
-            "database/src/agent_questions.rs#expired_agent_async_question_ids"
+            "packages/decodex-database/src/agent_questions.rs#expired_agent_async_question_ids"
           ],
           "test_identities_or_selectors": [
             "exact_terminal_turn_expires_questions_without_replaying_or_answering_them",
@@ -348,7 +348,7 @@
         "Place local field and operation failures beside their owning control and app-wide events in the notification center. Reuse the shared status row for startup failure; keep the native Menu Bar feedback compact."
       ],
       "source_symbols": {
-        "database/src/agent_fork.rs": [
+        "packages/decodex-database/src/agent_fork.rs": [
           "SqliteStore::reserve_agent_fork"
         ],
         "scripts/macos/generate_workspace_symbols.swift": [
@@ -365,8 +365,8 @@
       "viewers": "Read Markdown and plain text in Decodex. On macOS use Preview for eligible images and PDFs. Offer Play for audio and video, and Open for supported documents. Use a recognized default app for the file category. Reveal the file in Finder when the external viewer is unsupported or the request fails.",
       "checks": "Inspect the local file in the background. Reject executables, symbolic links, Finder aliases and nonlocal volumes for external opening. Validate images up to 50 MiB. Recheck the file identity against its file reference before requesting the selected app.",
       "source_symbols": [
-        "crates/decodex-protocol/src/agent_deliveries.rs#local_markdown_path",
-        "crates/decodex-runtime/src/application_deliveries.rs#reported_result"
+        "packages/decodex-protocol/src/agent_deliveries.rs#local_markdown_path",
+        "packages/decodex-runtime/src/application_deliveries.rs#reported_result"
       ],
       "upstream_reference": {
         "commit": "23c81d22fd95ea44e9ec608f60341d9668b34101",
@@ -393,15 +393,15 @@
     "idle_root_agent_message_wake": {
       "upstream_commit": "8c076942cb70fba8e5c4732c23f1faabc4aed484",
       "source_symbols": [
-        "crates/decodex-runtime/src/account_launch/process.rs#APP_SERVER_ARGS",
-        "crates/decodex-runtime/src/agent_host.rs#AgentHost::serve,#AgentHost::handle_native_event,#receive",
-        "crates/decodex-runtime/src/agent.rs#AgentCoordinator::handle_event,#handle_completed_turn",
-        "crates/decodex-runtime/src/agent/native_turns.rs#AgentCoordinator::observe_native_turn,#recover_native_turns",
-        "database/src/agent_native_turns.rs#SqliteStore::observe_agent_native_turn"
+        "packages/decodex-runtime/src/account_launch/process.rs#APP_SERVER_ARGS",
+        "packages/decodex-runtime/src/agent_host.rs#AgentHost::serve,#AgentHost::handle_native_event,#receive",
+        "packages/decodex-runtime/src/agent.rs#AgentCoordinator::handle_event,#handle_completed_turn",
+        "packages/decodex-runtime/src/agent/native_turns.rs#AgentCoordinator::observe_native_turn,#recover_native_turns",
+        "packages/decodex-database/src/agent_native_turns.rs#SqliteStore::observe_agent_native_turn"
       ],
       "contract": "Queue-only late child results or host mailbox messages can start a new completed idle root turn. Native admission excludes an interrupted session, Plan mode and non-root sources. It reserves one active turn and inherits prior start options. Existing active-turn preemption and local external-evidence delivery keep their owners.",
       "qualification": "automations/upstream/qualification.json#native_agent_message_wake",
-      "test_source": "crates/decodex-runtime/src/agent/tests/native_agent_wake.rs",
+      "test_source": "packages/decodex-runtime/src/agent/tests/native_agent_wake.rs",
       "test": "native_child_completion_wakes_idle_root_once",
       "fixture_sha256": "9fcb7d44d6ab13134c67a108fdbaeb87548a16b63fabd8bbd27e33dd443bde01",
       "delivery_reference": "https://github.com/acg-box/decodex/pull/2463",
@@ -412,12 +412,12 @@
       "qualified_runtime_source": "40db507eeca2ff778c040c325449eb72e90c0590",
       "contract": "An explicit root-only question sends one inherited native thread/sample request. Native owns tool suppression, the private child, deadline and cleanup. The parent transcript, model settings and ordinary composer draft stay unchanged. A lost acknowledgement only triggers readback; generation is never replayed. Close stops display polling and leaves native inference running. Results expire after account, revision, process, thread, history, settings or voice-source changes. The explicit Cancel answer action signals only the displayed generation on its original native connection. Cancelling retains ownership until the original reply confirms cleanup; completed answers survive a cancellation race. Parent agents do not receive a new sampling tool.",
       "source_symbols": [
-        "crates/decodex-codex/src/app_server_client/sample.rs#AppServerClient::sample_thread,#is_thread_sample",
-        "crates/decodex-runtime/src/agent_sample_host.rs#AgentHost::start_sample,#run_sample,#sample_status",
-        "crates/decodex-runtime/src/agent_sample.rs#Samples::start,#finish,#status",
-        "crates/decodex-runtime/src/account_launch/agent_process.rs#validate_inherited_request",
-        "crates/decodex-codex/src/app_server_client/sample.rs#AppServerClient::sample_thread_cancellable,#sample_response,#is_request_cancel",
-        "crates/decodex-runtime/src/agent_sample.rs#Samples::cancel_request"
+        "packages/decodex-codex/src/app_server_client/sample.rs#AppServerClient::sample_thread,#is_thread_sample",
+        "packages/decodex-runtime/src/agent_sample_host.rs#AgentHost::start_sample,#run_sample,#sample_status",
+        "packages/decodex-runtime/src/agent_sample.rs#Samples::start,#finish,#status",
+        "packages/decodex-runtime/src/account_launch/agent_process.rs#validate_inherited_request",
+        "packages/decodex-codex/src/app_server_client/sample.rs#AppServerClient::sample_thread_cancellable,#sample_response,#is_request_cancel",
+        "packages/decodex-runtime/src/agent_sample.rs#Samples::cancel_request"
       ],
       "tests_read": {
         "local_tests": [
@@ -526,17 +526,17 @@
       "native_boundary": "At the fixed source, synchronous request_user_input rejects non-root sessions; async question registration excludes non-root sessions. Children use native messaging to their responsible parent. Decodex compatibility code that can receive a child server request does not prove native user-question tools are exposed to children. A Decodex-managed work thread can be an independent native root rather than a native subagent. Use the existing managed-work result/inbox path for those children; do not assume every UI parent relation is a native messaging target.",
       "delivery_scope": "AgentCoordinator::thread_params sends shared COORDINATION developer instructions to every new managed worker and full INSTRUCTIONS to new managers. Manager tools remain manager-only. Work wake messages reuse the guidance. The default native child inherits the policy in the tested fork-without-history path. Native role/subagent instruction overrides can change inheritance. Resume preserves existing native thread identity and instructions; no rewrite of every running conversation is claimed.",
       "source_symbols": [
-        "crates/decodex-runtime/src/agent/coordination.md",
-        "crates/decodex-runtime/src/agent.rs#INSTRUCTIONS,#COORDINATION,#thread_params,#work_thread_params,#wake_message",
-        "crates/decodex-runtime/src/agent/instructions.md#L11",
-        "crates/decodex-runtime/src/agent/tests.rs#nested_managers_own_their_inbox_tools_and_workspace_directory",
-        "crates/decodex-runtime/src/agent/tests/native_subagent_live.rs#native_child_approval_round_trip",
-        "crates/decodex-runtime/src/agent.rs#tool,#resolve_goal,#tools",
-        "crates/decodex-runtime/src/agent/observations.rs#observe_completed_input,#retires_async_questions",
-        "crates/decodex-runtime/src/agent/async_projection.rs#Projection::observe",
-        "crates/decodex-codex/src/app_server_client/server_requests.rs#invalidates_question_state",
-        "database/src/agent.rs#list_agent_events_for_turn,#complete_agent_turn_with_event,#resolve_agent_goal",
-        "database/src/agent_questions.rs#read_agent_async_questions"
+        "packages/decodex-runtime/src/agent/coordination.md",
+        "packages/decodex-runtime/src/agent.rs#INSTRUCTIONS,#COORDINATION,#thread_params,#work_thread_params,#wake_message",
+        "packages/decodex-runtime/src/agent/instructions.md#L11",
+        "packages/decodex-runtime/src/agent/tests.rs#nested_managers_own_their_inbox_tools_and_workspace_directory",
+        "packages/decodex-runtime/src/agent/tests/native_subagent_live.rs#native_child_approval_round_trip",
+        "packages/decodex-runtime/src/agent.rs#tool,#resolve_goal,#tools",
+        "packages/decodex-runtime/src/agent/observations.rs#observe_completed_input,#retires_async_questions",
+        "packages/decodex-runtime/src/agent/async_projection.rs#Projection::observe",
+        "packages/decodex-codex/src/app_server_client/server_requests.rs#invalidates_question_state",
+        "packages/decodex-database/src/agent.rs#list_agent_events_for_turn,#complete_agent_turn_with_event,#resolve_agent_goal",
+        "packages/decodex-database/src/agent_questions.rs#read_agent_async_questions"
       ],
       "source_sha256": {
         "crates/decodex-runtime/src/agent/coordination.md": "b2a0ac34f607374303d0e0f31bdab68798d42789e48d51a1d59de0268e38eccc",
@@ -636,9 +636,9 @@
         "status": "qualified_for_bounded_busy_refusal_recovery",
         "contract": "For an agent_continue_worker tool reply, explain that the work is still running and this instruction was not sent or queued. Wait for the current turn to finish, inspect agent_list_work for idle state, then retry the original worker. The tool description tells the manager to finish its turn and wait for the completion receipt. Dispatch behavior and the shared Busy error stay unchanged.",
         "source_symbols": [
-          "crates/decodex-runtime/src/agent.rs#AgentCoordinator::handle_request,#tools,#continue_worker,#validate_dispatch_prerequisites",
-          "crates/decodex-runtime/src/agent/tests/completion_contract.rs#busy_worker_refuses_unsent_input_then_continues_once_idle",
-          "crates/decodex-runtime/src/agent/tests/live_question_resolution.rs#SCENARIOS,#real_model_question_resolution,#evaluate,#observe"
+          "packages/decodex-runtime/src/agent.rs#AgentCoordinator::handle_request,#tools,#continue_worker,#validate_dispatch_prerequisites",
+          "packages/decodex-runtime/src/agent/tests/completion_contract.rs#busy_worker_refuses_unsent_input_then_continues_once_idle",
+          "packages/decodex-runtime/src/agent/tests/live_question_resolution.rs#SCENARIOS,#real_model_question_resolution,#evaluate,#observe"
         ],
         "limits": [
           "Four controlled samples on gpt-6-astra at medium effort with one existing native login. The concurrency case explicitly requests one early attempt. No statistical reliability, other-model, account-plan, production-load, latency or cost claim.",
@@ -653,7 +653,7 @@
         "evidence": "automations/upstream/qualification.json",
         "consumer_baseline": "f6640838f0997493704ff87e46205b46a700eef2",
         "native_child_approval_test": "agent::tests::native_subagent_live::native_child_approval_round_trip",
-        "native_child_approval_source": "crates/decodex-runtime/src/agent/tests/native_subagent_live.rs",
+        "native_child_approval_source": "packages/decodex-runtime/src/agent/tests/native_subagent_live.rs",
         "native_child_approval_source_sha256": "353e1dda82138e941fd3ed51bc6a23ae2db8c718a4d6d59d8c7288834b9b01a2",
         "native_child_approval_result": "One test passed: shared child coordination instructions, exact approval routing/decline, inherited model/effort and root tier clear on the continued child.",
         "local_result": "Current main and branch each passed 1265 library tests, including parent-question, completion and busy-refusal regressions.",
@@ -664,15 +664,15 @@
     "local_message_board": {
       "contract": "Native Codex owns the disk-backed Board, posts and replies for each agent tree. Decodex reads the local Board in sequence order to display the topic, reply and author. A cold resume preserves the original topic. Explicit native configuration remains authoritative.",
       "source_symbols": [
-        "crates/decodex-runtime/src/account_launch/process.rs#APP_SERVER_ARGS",
-        "crates/decodex-runtime/src/agent/native_settings.rs#use_board_default",
-        "crates/decodex-runtime/src/native_board.rs#read",
-        "crates/decodex-runtime/src/native_board.rs#page"
+        "packages/decodex-runtime/src/account_launch/process.rs#APP_SERVER_ARGS",
+        "packages/decodex-runtime/src/agent/native_settings.rs#use_board_default",
+        "packages/decodex-runtime/src/native_board.rs#read",
+        "packages/decodex-runtime/src/native_board.rs#page"
       ],
       "qualification_checks": [
-        "crates/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs#installed_board_reply_uses_original_topic_after_restart",
-        "crates/decodex-runtime/src/agent/tests/native_settings.rs#board_default_respects_native_selection_at_start_and_cold_resume",
-        "crates/decodex-runtime/src/native_board.rs#board_cursor_survives_a_reopen_and_excludes_other_trees"
+        "packages/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs#installed_board_reply_uses_original_topic_after_restart",
+        "packages/decodex-runtime/src/agent/tests/native_settings.rs#board_default_respects_native_selection_at_start_and_cold_resume",
+        "packages/decodex-runtime/src/native_board.rs#board_cursor_survives_a_reopen_and_excludes_other_trees"
       ],
       "delivery_reference": "https://github.com/acg-box/decodex/commit/fef60f2e92bf4fc2c091e3307f4413f3edb75d62",
       "behavior_limits": "The isolated lifecycle fixture uses one author and a loopback provider. The original two-agent desktop evidence belongs to the linked delivery."
@@ -932,10 +932,10 @@
       "id": "exact-native-history",
       "contract": "Use exact native thread, turn and item identities; preserve complete large patch pages through cold restart, expire old process continuations and never replay inference to read history. Compaction checkpoints retain complete history and reject partial output. Accept the native turn-boundary field spellings before matching turns and timestamps in the mixed timeline. A declined command remains readable under its original item ID after restart. After a paginated cold resume, Codex reports the compacted turn’s known usage under its original turn ID before new input. Show the move destination once in file approval and activity details. Remove a legacy diff trailer only if its destination exactly matches the structured field.",
       "source_symbols": [
-        "crates/decodex-codex/src/app_server_client/history.rs#thread_read_turn",
-        "crates/decodex-codex/src/app_server_client/history.rs#thread_read_turn_items",
-        "crates/decodex-runtime/src/agent_detail.rs#read_bound",
-        "crates/decodex-runtime/src/agent_detail.rs#project_text"
+        "packages/decodex-codex/src/app_server_client/history.rs#thread_read_turn",
+        "packages/decodex-codex/src/app_server_client/history.rs#thread_read_turn_items",
+        "packages/decodex-runtime/src/agent_detail.rs#read_bound",
+        "packages/decodex-runtime/src/agent_detail.rs#project_text"
       ],
       "tests": [
         "account_launch::agent_process::native_tests::detail::installed_native_patch_pages_survive_cold_restart_without_replay",
@@ -953,10 +953,10 @@
       "id": "native-skills",
       "contract": "Read enabled skills for the current thread directory. Keep exact paths for explicit input. Skip an entry that cannot cross the local protocol without changing other entries. In an asynchronous reply, keep the question and its ID literal. Only the answer can mention a skill or plugin. Native Codex owns the captured catalog, installation and mention resolution.",
       "source_symbols": [
-        "crates/decodex-runtime/src/agent_skills.rs#read",
-        "crates/decodex-runtime/src/agent_skills.rs#project",
-        "crates/decodex-runtime/src/conversation/skill_catalog.rs#ConversationRuntime::initial_skills",
-        "crates/decodex-protocol/src/agent_questions.rs#agent_async_question_reply"
+        "packages/decodex-runtime/src/agent_skills.rs#read",
+        "packages/decodex-runtime/src/agent_skills.rs#project",
+        "packages/decodex-runtime/src/conversation/skill_catalog.rs#ConversationRuntime::initial_skills",
+        "packages/decodex-protocol/src/agent_questions.rs#agent_async_question_reply"
       ],
       "tests": [
         "account_launch::agent_process::native_tests::skills::installed_skill_picker_inventory_and_exact_input_use_native_skill_owner",
@@ -971,9 +971,9 @@
       "id": "direct-mcp-mixed-output",
       "contract": "Enable native mixed output for direct MCP calls. Preserve structured data, images and distinct text in the model request. Omit equivalent unannotated JSON fallback text on success. Keep the result-level _meta field out of the model input. Let Codex select the tool path.",
       "source_symbols": [
-        "crates/decodex-runtime/src/account_launch/process.rs#APP_SERVER_ARGS",
-        "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_output_tests.rs#direct_mcp_preserves_the_image_and_one_copy_of_structured_content",
-        "crates/decodex-pro-bridge/src/mcp.rs#serve"
+        "packages/decodex-runtime/src/account_launch/process.rs#APP_SERVER_ARGS",
+        "packages/decodex-runtime/src/account_launch/agent_process_native_mcp_output_tests.rs#direct_mcp_preserves_the_image_and_one_copy_of_structured_content",
+        "apps/decodex-pro-bridge/src/mcp.rs#serve"
       ],
       "tests": [
         "account_launch::agent_process::native_tests::mcp_output::direct_mcp_preserves_the_image_and_one_copy_of_structured_content",
@@ -1004,7 +1004,7 @@
       "id": "native-mcp-boundary",
       "contract": "Read native MCP status per thread. Distinguish discovery failure from an empty inventory and preserve the environment ID for same-name servers. Retain the exact child request owner and native permission checks. Codex owns discovery, credentials, refresh and execution.",
       "source_symbols": [
-        "crates/decodex-codex/src/app_server_client/integrations.rs#mcp_server_statuses"
+        "packages/decodex-codex/src/app_server_client/integrations.rs#mcp_server_statuses"
       ],
       "tests": [
         "account_launch::agent_process::native_tests::discovery::installed_native_mcp_capabilities_survive_tool_discovery_failure",
@@ -1019,7 +1019,7 @@
       "id": "native-tool-history",
       "contract": "Execute with the exact packaged Code Mode helper. Keep yielded cells and delayed tool results associated with their originating identities; parallel dynamic tools preserve call identities and result order. Native incremental catalogs and context remain native-owned.",
       "source_symbols": [
-        "crates/decodex-runtime/src/account_launch/process.rs#APP_SERVER_ARGS"
+        "packages/decodex-runtime/src/account_launch/process.rs#APP_SERVER_ARGS"
       ],
       "tests": [
         "account_launch::agent_process::native_tests::code_mode::installed_native_code_mode_yielded_cells_keep_their_outputs",
@@ -1034,8 +1034,8 @@
       "id": "native-guardian-presentation",
       "contract": "Project native review identity and complete action details. Metrics and async routing remain native-owned; local presentation does not turn an assessment into proof of execution or add a policy control.",
       "source_symbols": [
-        "crates/decodex-runtime/src/agent_guardian.rs#project",
-        "crates/decodex-codex/src/guardian.rs#decode_review"
+        "packages/decodex-runtime/src/agent_guardian.rs#project",
+        "packages/decodex-codex/src/guardian.rs#decode_review"
       ],
       "tests": [
         "account_launch::agent_process::native_tests::reviewer::installed_native_guardian_preserves_large_action"
@@ -1047,10 +1047,10 @@
       "id": "temporary-recap-isolation",
       "contract": "Use a fresh ephemeral Codex thread with explicit instructions, no environments and no tools for each automatic title or task recap. Send conversation evidence only after Codex confirms isolatedDynamicTools, the ephemeral thread and the requested permissions. Preserve named title profiles and use read-only access for built-in profiles and recaps. Honor managed hooks and stop on rejection or missing confirmation.",
       "source_symbols": [
-        "crates/decodex-codex/src/app_server_client/temporary_structured.rs#start_temporary_structured",
-        "crates/decodex-runtime/src/agent_titles/host.rs#review_title",
-        "crates/decodex-runtime/src/agent_recap.rs#prepare",
-        "crates/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs#qualify"
+        "packages/decodex-codex/src/app_server_client/temporary_structured.rs#start_temporary_structured",
+        "packages/decodex-runtime/src/agent_titles/host.rs#review_title",
+        "packages/decodex-runtime/src/agent_recap.rs#prepare",
+        "packages/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs#qualify"
       ],
       "tests": [
         "account_launch::agent_process::native_tests::structured::installed_temporary_requests_isolate_environment_and_preserve_custom_permissions",
@@ -1068,9 +1068,9 @@
       "id": "ordinary-account-access",
       "contract": "Treat every authenticated account as an ordinary user. Plan metadata does not gate login, import, refresh, selection or switching. Respect native permissions, current provider quota and identity checks. Omit administrator controls, workspace purchases and owner notifications.",
       "source_symbols": [
-        "crates/decodex-runtime/src/account_service.rs#install_credentials_command,#reauthentication_material,#selection_candidate,#read_and_observe_exact_credential,#commit_refresh_command",
-        "crates/decodex-runtime/src/account_observation/recovery_actions.rs#destination",
-        "crates/decodex-codex/src/account_api_banner.rs#parse_banner"
+        "packages/decodex-runtime/src/account_service.rs#install_credentials_command,#reauthentication_material,#selection_candidate,#read_and_observe_exact_credential,#commit_refresh_command",
+        "packages/decodex-runtime/src/account_observation/recovery_actions.rs#destination",
+        "packages/decodex-codex/src/account_api_banner.rs#parse_banner"
       ],
       "tests": [
         "account_service::tests::plan_scope::oauth_and_pat_import_accept_all_plans_and_replay_the_receipt",
@@ -1086,12 +1086,12 @@
       "id": "persisted-native-thread-settings",
       "contract": "Native thread settings remain authoritative across cold resume. Later global preferences do not replace selected tier or reasoning summary; explicit overrides retain their native meaning. An unchanged cold resume does not append another settings checkpoint; changed or missing same-thread settings still persist without a later turn.",
       "source_symbols": [
-        "crates/decodex-codex/src/conversation.rs#ConversationThreadResumeRequest::inherit_native_settings",
-        "crates/decodex-codex/src/app_server_client/thread_model_selection.rs#queue_thread_model_selection",
-        "crates/decodex-codex/src/app_server_client/model_recovery.rs#queue_thread_model_recovery"
+        "packages/decodex-codex/src/conversation.rs#ConversationThreadResumeRequest::inherit_native_settings",
+        "packages/decodex-codex/src/app_server_client/thread_model_selection.rs#queue_thread_model_selection",
+        "packages/decodex-codex/src/app_server_client/model_recovery.rs#queue_thread_model_recovery"
       ],
       "tests": [
-        "crates/decodex-runtime/tests/native_qualification/thread_settings.py"
+        "packages/decodex-runtime/tests/native_qualification/thread_settings.py"
       ],
       "qualification": "automations/upstream/qualification.json#artifact_probes.thread_settings_before_after",
       "source_review_evidence": "Current source impact is in current-review.json; superseded review numbers/qualification remain in Git history."
@@ -1100,12 +1100,12 @@
       "id": "native-diagnostic-storage",
       "contract": "Native configured log_dir selects SQLite diagnostic storage without replacing state storage. Default paths stay compatible; unavailable diagnostics must not prevent unauthenticated login status. Managed sqlite_home precedence remains native-owned.",
       "source_symbols": [
-        "crates/decodex-runtime/src/account_launch/process.rs#AppServerCommand",
+        "packages/decodex-runtime/src/account_launch/process.rs#AppServerCommand",
         "codex-rs/core/src/config/mod.rs#load_config_with_layer_stack",
         "codex-rs/state/src/sqlite.rs#SqliteConfig"
       ],
       "tests": [
-        "crates/decodex-runtime/tests/native_qualification/log_storage.py"
+        "packages/decodex-runtime/tests/native_qualification/log_storage.py"
       ],
       "qualification": "automations/upstream/qualification.json#artifact_probes",
       "historical_defect_evidence": "https://github.com/acg-box/decodex/blob/fead52f5e3d37b7ffb09a9954c03160a5f3caee4/automations/upstream/qualification.json",
@@ -1115,12 +1115,12 @@
       "id": "finished-source-native-sampling",
       "contract": "Sample an idle persistent root using its exact latest finished turn, including failed or interrupted status. Native rejects active/stale sources, disables child tools, cleans up the child and leaves parent history/settings unchanged.",
       "source_symbols": [
-        "crates/decodex-codex/src/app_server_client/sample.rs#sample_thread_cancellable",
-        "crates/decodex-runtime/src/agent_sample_host.rs#run_sample",
+        "packages/decodex-codex/src/app_server_client/sample.rs#sample_thread_cancellable",
+        "packages/decodex-runtime/src/agent_sample_host.rs#run_sample",
         "codex-rs/app-server/src/thread_sample.rs#SampleTask::run"
       ],
       "tests": [
-        "crates/decodex-runtime/tests/native_qualification/finished_sample.py"
+        "packages/decodex-runtime/tests/native_qualification/finished_sample.py"
       ],
       "qualification": "automations/upstream/qualification.json#artifact_probes.finished_sample_before_after",
       "source_review_evidence": "Current source impact is in current-review.json; superseded review numbers/qualification remain in Git history."
@@ -1131,10 +1131,10 @@
       "source_symbols": [
         "codex-rs/rmcp-client/src/tool_request.rs#CancelOnDrop::drop",
         "codex-rs/rmcp-client/src/ordered_byte_transport.rs#send",
-        "crates/decodex-codex/src/app_server_client/server_requests.rs"
+        "packages/decodex-codex/src/app_server_client/server_requests.rs"
       ],
       "tests": [
-        "crates/decodex-runtime/tests/native_qualification/mcp_cancel.py"
+        "packages/decodex-runtime/tests/native_qualification/mcp_cancel.py"
       ],
       "qualification": "automations/upstream/qualification.json#artifact_probes.mcp_cancel_before_after",
       "source_review_evidence": "Current source impact is in current-review.json; superseded review numbers/qualification remain in Git history."
@@ -1143,7 +1143,7 @@
       "id": "terminal-model-errors",
       "contract": "A terminal model_not_found error does not enter native model retry or Decodex capacity retry. Preserve its typed classification and message across live, stored and cold history.",
       "source_symbols": [
-        "crates/decodex-runtime/src/account_launch/agent_process_native_capacity_tests.rs#installed_model_not_found_does_not_schedule_capacity_retries",
+        "packages/decodex-runtime/src/account_launch/agent_process_native_capacity_tests.rs#installed_model_not_found_does_not_schedule_capacity_retries",
         "codex-rs/codex-api/src/api_bridge.rs#map_api_error_details",
         "codex-rs/codex-api/src/error.rs#parse_terminal_provider_error"
       ],
@@ -1163,9 +1163,9 @@
         "codex-rs/models-manager/src/manager.rs#DEFAULT_MODEL_CACHE_TTL",
         "codex-rs/app-server/src/model_catalog.rs#notify_if_changed",
         "codex-rs/app-server/src/request_processors/catalog_processor.rs#model_list",
-        "crates/decodex-runtime/src/account_observation.rs#refresh_interval",
-        "crates/decodex-runtime/src/account_service.rs#active_observation_accounts",
-        "crates/decodex-codex/src/app_server_client/server_requests.rs",
+        "packages/decodex-runtime/src/account_observation.rs#refresh_interval",
+        "packages/decodex-runtime/src/account_service.rs#active_observation_accounts",
+        "packages/decodex-codex/src/app_server_client/server_requests.rs",
         "apps/decodex-client/src/composer/options.rs#observe"
       ],
       "tests": [
@@ -1187,7 +1187,7 @@
       "source_symbols": [
         "codex-rs/codex-api/src/endpoint/models.rs#list_models_raw",
         "codex-rs/model-provider/src/models_endpoint.rs#list_models",
-        "crates/decodex-codex/src/app_server_client.rs#AppServerClient"
+        "packages/decodex-codex/src/app_server_client.rs#AppServerClient"
       ],
       "tests": [
         "large_catalog.py"
@@ -1200,7 +1200,7 @@
       "contract": "A provider assistant message without an item ID retains one native item identity through streaming, storage and cold read.",
       "source_symbols": [
         "codex-rs/core/src/client.rs#map_response_events",
-        "crates/decodex-codex/src/app_server_client/history_item.rs"
+        "packages/decodex-codex/src/app_server_client/history_item.rs"
       ],
       "tests": [
         "response_identity.py"
@@ -1212,7 +1212,7 @@
       "id": "native-command-hook-cwd",
       "contract": "Native local hook stdin identifies actual command execution cwd. Hook process cwd remains project root. Native owns rewritten input and remote path conventions.",
       "source_symbols": [
-        "crates/decodex-runtime/tests/native_qualification/command_hooks.py#main"
+        "packages/decodex-runtime/tests/native_qualification/command_hooks.py#main"
       ],
       "tests": [
         "command_hooks.py"
@@ -1228,12 +1228,12 @@
       "id": "observed-native-turn-activity-timings",
       "contract": "Observe complete native item, review and blocking-request intervals on the transport with a monotonic clock. Union overlaps within each category, keep categories separate, and save only against the exact work, thread and terminal turn. A missing turn start, unmatched boundary, overflow or missing measurement remains unknown. A native historical activity may use a valid recorded item start and end when its own provider duration is absent.",
       "source_symbols": [
-        "crates/decodex-codex/src/app_server_client/observed_timing.rs#ObservedTimings",
-        "crates/decodex-codex/src/app_server_client/server_requests.rs#ServerRequests",
-        "crates/decodex-runtime/src/agent.rs#AgentCoordinator::record_terminal",
-        "database/src/agent.rs#SqliteStore::read_agent_turn_metrics",
-        "crates/decodex-runtime/src/agent/timeline.rs#ordinary",
-        "crates/decodex-runtime/src/agent/timeline/metrics.rs#enrich"
+        "packages/decodex-codex/src/app_server_client/observed_timing.rs#ObservedTimings",
+        "packages/decodex-codex/src/app_server_client/server_requests.rs#ServerRequests",
+        "packages/decodex-runtime/src/agent.rs#AgentCoordinator::record_terminal",
+        "packages/decodex-database/src/agent.rs#SqliteStore::read_agent_turn_metrics",
+        "packages/decodex-runtime/src/agent/timeline.rs#ordinary",
+        "packages/decodex-runtime/src/agent/timeline/metrics.rs#enrich"
       ],
       "selected_source_sha256": {
         "crates/decodex-codex/src/app_server_client/observed_timing.rs": "90d496e1b0d1b7f9b13e7c10161f5559488328e03f70aa51b803fb55dd2ee109",
@@ -1360,12 +1360,12 @@
       "contract": "Qualify same-process MCP sharing on the exact signed runtime. Verify private legacy fallback alongside a modern shared server, separate-process isolation, per-chat helper leases and actual tool calls. Preserve exact native child input and authority after immediate and late empty legacy discovery responses. The native runtime owns its default and reads the explicit native setting. Keep an explicit private control in the fixtures.",
       "current_qualification": "automations/upstream/qualification.json#local_mcp_sharing",
       "source_symbols": [
-        "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_sharing_tests.rs#explicit_sharing_candidate_uses_compatible_same_process_mcp_connections",
-        "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_sharing_tests.rs#explicit_sharing_keeps_unmarked_legacy_connection_private",
-        "crates/decodex-runtime/src/agent/tests/native_subagent_mcp.rs#native_child_mcp_input_preserves_policy_and_exact_request",
-        "crates/decodex-runtime/src/agent/tests/native_subagent_mcp.rs#native_shared_child_mcp_input_preserves_policy_and_exact_request",
-        "crates/decodex-runtime/src/agent/tests/native_subagent_mcp.rs#native_shared_child_mcp_input_survives_late_empty_discovery",
-        "crates/decodex-runtime/src/account_launch/process.rs#APP_SERVER_ARGS"
+        "packages/decodex-runtime/src/account_launch/agent_process_native_mcp_sharing_tests.rs#explicit_sharing_candidate_uses_compatible_same_process_mcp_connections",
+        "packages/decodex-runtime/src/account_launch/agent_process_native_mcp_sharing_tests.rs#explicit_sharing_keeps_unmarked_legacy_connection_private",
+        "packages/decodex-runtime/src/agent/tests/native_subagent_mcp.rs#native_child_mcp_input_preserves_policy_and_exact_request",
+        "packages/decodex-runtime/src/agent/tests/native_subagent_mcp.rs#native_shared_child_mcp_input_preserves_policy_and_exact_request",
+        "packages/decodex-runtime/src/agent/tests/native_subagent_mcp.rs#native_shared_child_mcp_input_survives_late_empty_discovery",
+        "packages/decodex-runtime/src/account_launch/process.rs#APP_SERVER_ARGS"
       ],
       "selected_source_sha256": {
         "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_sharing_tests.rs": "750d74e679480c9b19b1a6632c2bca8e3a18e51a2ba8d3c775e6f4518fdfb4fe",
@@ -1724,11 +1724,11 @@
       "id": "native-mcp-multi-client-socket-research",
       "contract": "Separate native proxy clients can share a compatible modern MCP helper through one app-server. Concurrent input must return to its calling thread. A legacy helper remains private, including when explicitly marked; the remaining client keeps the modern helper after the first client exits.",
       "source_symbols": [
-        "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_socket_tests.rs#separate_clients_share_a_compatible_native_mcp_helper",
-        "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_socket_tests.rs#separate_clients_keep_unmarked_legacy_helpers_private",
-        "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_socket_tests.rs#shared_modern_input_returns_to_each_calling_client",
-        "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_socket_tests.rs#separate_clients_keep_marked_legacy_helpers_private",
-        "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_socket_tests.rs#separate_clients_keep_marked_legacy_private_with_modern_protocol_enabled"
+        "packages/decodex-runtime/src/account_launch/agent_process_native_mcp_socket_tests.rs#separate_clients_share_a_compatible_native_mcp_helper",
+        "packages/decodex-runtime/src/account_launch/agent_process_native_mcp_socket_tests.rs#separate_clients_keep_unmarked_legacy_helpers_private",
+        "packages/decodex-runtime/src/account_launch/agent_process_native_mcp_socket_tests.rs#shared_modern_input_returns_to_each_calling_client",
+        "packages/decodex-runtime/src/account_launch/agent_process_native_mcp_socket_tests.rs#separate_clients_keep_marked_legacy_helpers_private",
+        "packages/decodex-runtime/src/account_launch/agent_process_native_mcp_socket_tests.rs#separate_clients_keep_marked_legacy_private_with_modern_protocol_enabled"
       ],
       "selected_source_sha256": {
         "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_socket_tests.rs": "afb9f3033336af7b6b0ef291bb8ec0c9392caec1f4bafe034cc4ebf1c4bebdc1",
@@ -2005,7 +2005,7 @@
         "coverage": "Explicit legacy discovery exclusion, exact pending-request routing, startup callback isolation, stateless sharing negotiation, and cancellation and lease release."
       },
       "local_source_read": [
-        "crates/decodex-runtime/src/account_launch/process.rs#AttestedAppServerLaunch"
+        "packages/decodex-runtime/src/account_launch/process.rs#AttestedAppServerLaunch"
       ],
       "combined_compatibility_research": {
         "source_commit": "6a6e2fb1f0e9122464a75929c58356cb7af9e0cc",
@@ -2163,8 +2163,8 @@
       "id": "tls-dependency-certificate-security",
       "contract": "Keep account refresh and component-download HTTPS clients on the locked TLS graph that rejects distrusted certificate paths. Preserve the native voice loopback and cancellation behaviors while qualifying local dependency changes.",
       "source_symbols": [
-        "crates/decodex-account-login/src/system_proxy.rs#RefreshTransport::client",
-        "crates/decodex-components/src/install.rs#download_with"
+        "packages/decodex-account-login/src/system_proxy.rs#RefreshTransport::client",
+        "apps/decodex-components/src/install.rs#download_with"
       ],
       "selected_source_sha256": {
         "Cargo.lock": "97851c9cf131a70c7ca6c0d08e12c3e7e0ce420e2a04d9a75e1d44a13faf69bf",
@@ -2430,15 +2430,15 @@
       "id": "native-account-voice-selection",
       "contract": "Use the connected ChatGPT account's selected voice for new calls across projects. The picker reads available IDs and display names. An explicit selection sends one account write and refreshes the picker. Starting a call leaves voice selection to the server.",
       "source_symbols": [
-        "crates/decodex-runtime/src/agent/voice.rs#start_voice",
-        "crates/decodex-codex/src/app_server_client/realtime_preferences.rs#realtime_voice_settings",
-        "crates/decodex-codex/src/app_server_client/realtime_preferences.rs#write_realtime_voice"
+        "packages/decodex-runtime/src/agent/voice.rs#start_voice",
+        "packages/decodex-codex/src/app_server_client/realtime_preferences.rs#realtime_voice_settings",
+        "packages/decodex-codex/src/app_server_client/realtime_preferences.rs#write_realtime_voice"
       ],
       "qualification_checks": [
-        "crates/decodex-runtime/src/account_launch/agent_process_voice_settings_start_tests.rs#installed_account_voice_is_shared_between_projects_after_explicit_save",
-        "crates/decodex-runtime/src/account_launch/agent_process_voice_settings_start_tests.rs#installed_account_voice_requires_chatgpt_even_with_local_preference",
-        "crates/decodex-runtime/src/account_launch/agent_process_native_upgrade_tests.rs#installed_runtime_upgrade_preserves_history_and_paused_goal_with_legacy_voice",
-        "crates/decodex-codex/src/schema.rs#official_schema_supports_current_consumers"
+        "packages/decodex-runtime/src/account_launch/agent_process_voice_settings_start_tests.rs#installed_account_voice_is_shared_between_projects_after_explicit_save",
+        "packages/decodex-runtime/src/account_launch/agent_process_voice_settings_start_tests.rs#installed_account_voice_requires_chatgpt_even_with_local_preference",
+        "packages/decodex-runtime/src/account_launch/agent_process_native_upgrade_tests.rs#installed_runtime_upgrade_preserves_history_and_paused_goal_with_legacy_voice",
+        "packages/decodex-codex/src/schema.rs#official_schema_supports_current_consumers"
       ],
       "behavior_limits": "Legacy project and local preferences are ignored. The backend owns account-wide persistence. Playback quality requires separate evidence.",
       "delivery_reference": "https://github.com/acg-box/decodex/commit/8d538a0b366c9b9c08727b66ed030286b67e0ff6"
@@ -2447,12 +2447,12 @@
       "id": "native-mcp-form-integers",
       "contract": "Preserve the exact integer minimum, maximum and default when an MCP form reaches the Agent. Compare integer answers with the original bounds.",
       "source_symbols": [
-        "crates/decodex-runtime/src/agent.rs#respond_pending_event",
-        "crates/decodex-protocol/src/mcp_elicitation.rs#compare_numbers"
+        "packages/decodex-runtime/src/agent.rs#respond_pending_event",
+        "packages/decodex-protocol/src/mcp_elicitation.rs#compare_numbers"
       ],
       "qualification_checks": [
-        "crates/decodex-runtime/src/agent/tests/native_mcp_forms.rs#native_user_review_preserves_standard_form_and_url_requests",
-        "crates/decodex-protocol/src/mcp_elicitation.rs#integer_bounds_preserve_precision_above_the_float_integer_range"
+        "packages/decodex-runtime/src/agent/tests/native_mcp_forms.rs#native_user_review_preserves_standard_form_and_url_requests",
+        "packages/decodex-protocol/src/mcp_elicitation.rs#integer_bounds_preserve_precision_above_the_float_integer_range"
       ],
       "behavior_limits": "The native fixture receives and declines the form. The protocol test checks integer bounds locally.",
       "delivery_reference": "https://github.com/acg-box/decodex/commit/459afc2799307d4d9347fbbd5aec30ac54835207"
@@ -2468,18 +2468,18 @@
       "contract": "Mark eligible opening decodex/work_instruction text as delegation without changing the tool authority, text or trigger. Display it as Task input when native summary recovery is necessary. Keep wakes, retries, steers, mixed batches and other tool output out of this path. Use confirmed local deliveries for task previews and search. Keep titles, status and Agent identity separate.",
       "upstream_reference": "https://github.com/openai/codex/commit/bdf9511ddee7a8c9eeaa70f4510b1773ad9f33bd",
       "source_symbols": [
-        "crates/decodex-runtime/src/agent.rs#AgentCoordinator::dispatch_input",
-        "crates/decodex-runtime/src/agent/timeline/summary.rs#project",
-        "database/src/agent/collaboration.rs#assignment_previews",
-        "crates/decodex-protocol/src/agent.rs#AgentSnapshotDto"
+        "packages/decodex-runtime/src/agent.rs#AgentCoordinator::dispatch_input",
+        "packages/decodex-runtime/src/agent/timeline/summary.rs#project",
+        "packages/decodex-database/src/agent/collaboration.rs#assignment_previews",
+        "packages/decodex-protocol/src/agent.rs#AgentSnapshotDto"
       ],
       "qualification_checks": [
-        "crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs#installed_native_tool_context_survives_restart_without_replay",
-        "crates/decodex-runtime/src/agent/tests/external_context.rs#delegated_instructions_keep_tool_authority_on_creation_and_followup",
-        "crates/decodex-runtime/src/agent/timeline/summary.rs#summary_recovery_is_read_only_bounded_and_source_checked",
-        "crates/decodex-runtime/src/agent/timeline/summary.rs#summary_accepts_only_typed_opening_instructions_and_protects_sensitive_text",
-        "database/src/agent.rs#assignment_preview_requires_a_current_ack_and_never_falls_back_to_stale_text",
-        "database/src/works/tests.rs#collaboration_history_keeps_repair_cycles_and_exact_native_delivery_sources"
+        "packages/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs#installed_native_tool_context_survives_restart_without_replay",
+        "packages/decodex-runtime/src/agent/tests/external_context.rs#delegated_instructions_keep_tool_authority_on_creation_and_followup",
+        "packages/decodex-runtime/src/agent/timeline/summary.rs#summary_recovery_is_read_only_bounded_and_source_checked",
+        "packages/decodex-runtime/src/agent/timeline/summary.rs#summary_accepts_only_typed_opening_instructions_and_protects_sensitive_text",
+        "packages/decodex-database/src/agent.rs#assignment_preview_requires_a_current_ack_and_never_falls_back_to_stale_text",
+        "packages/decodex-database/src/works/tests.rs#collaboration_history_keeps_repair_cycles_and_exact_native_delivery_sources"
       ],
       "behavior_limits": "Codex can show the first delegated prompt in its thread preview. The local list uses the latest eligible delivery for the current thread. A peer request needs its own delivery receipt and current instruction. A preview proves neither completion nor acceptance. Omit recognized credentials, unconfirmed input and CLI status excerpts. Never replay a task to fill missing history.",
       "delivery_reference": "https://github.com/acg-box/decodex/commit/2c631085ff70e618be03457581cab4c3e87c7150"
@@ -2489,28 +2489,28 @@
       "contract": "For Work, restrict manager searches to owned threads, assigned conversations and exact references in delivered user messages. For an exact read, trace the task to its first manager. Check access again before returning evidence. Preserve recency order and skip previously checked threads when a reply moves a conversation. For cross-conversation content search, use thread/search/stream. Treat partial matches as progress only. Use the final native page and cursor for results. When the caller leaves or the search times out, send thread/search/stream/cancel with the original request ID on the same connection.",
       "behavior_limits": "Use thread/searchOccurrences for authorized conversations with paginated history. The stream has no filter for a set of thread IDs. For mixed or legacy history and existing native cursors, filter native results by scope. A large search can still time out. A timeout alone does not establish that a conversation was lost.",
       "source_symbols": [
-        "database/src/agent_task_references.rs#SqliteStore::agent_history_scope",
-        "database/src/agent_task_references.rs#SqliteStore::agent_history_binding",
-        "crates/decodex-runtime/src/agent/task_history.rs#WorkSearch::run",
-        "crates/decodex-runtime/src/agent/managed_tools.rs#Catalog::search",
-        "crates/decodex-codex/src/app_server_client/search.rs#AppServerClient::search_threads",
-        "crates/decodex-runtime/src/agent/task_history/scoped.rs#page",
-        "crates/decodex-runtime/src/native_capability_diagnostics.rs#Capabilities::check",
-        "crates/decodex-runtime/src/native_capability_diagnostics.rs#Capabilities::check_saved_history"
+        "packages/decodex-database/src/agent_task_references.rs#SqliteStore::agent_history_scope",
+        "packages/decodex-database/src/agent_task_references.rs#SqliteStore::agent_history_binding",
+        "packages/decodex-runtime/src/agent/task_history.rs#WorkSearch::run",
+        "packages/decodex-runtime/src/agent/managed_tools.rs#Catalog::search",
+        "packages/decodex-codex/src/app_server_client/search.rs#AppServerClient::search_threads",
+        "packages/decodex-runtime/src/agent/task_history/scoped.rs#page",
+        "packages/decodex-runtime/src/native_capability_diagnostics.rs#Capabilities::check",
+        "packages/decodex-runtime/src/native_capability_diagnostics.rs#Capabilities::check_saved_history"
       ],
       "qualification_checks": [
-        "crates/decodex-runtime/src/agent/tests/task_history.rs#manager_search_checks_only_its_own_threads_before_reading_messages",
-        "crates/decodex-runtime/src/agent/tests/task_history.rs#bulk_history_scope_stops_at_managers_and_keeps_exact_grants",
-        "crates/decodex-runtime/src/agent/tests/task_history.rs#scoped_pages_keep_recency_and_bound_concurrent_reads_across_100_ids",
-        "crates/decodex-runtime/src/agent/tests/task_history.rs#recheck_scope_if_the_thread_binding_changes_during_search",
-        "crates/decodex-runtime/src/agent/tests/task_history.rs#exact_search_rechecks_the_delivered_reference_before_returning_evidence",
-        "crates/decodex-runtime/src/agent/tests/task_history.rs#native_search_filters_foreign_work_and_preserves_cursor_and_exact_sources",
-        "crates/decodex-runtime/src/agent/tests/native_task_references.rs#native_task_reference_round_trip",
-        "crates/decodex-runtime/src/agent/tests/task_history.rs#only_scoped_progress_and_still_authorized_final_results_reach_work",
-        "crates/decodex-runtime/src/agent/managed_tools_tests.rs#an_ended_tool_or_cancelled_mcp_request_stops_its_own_native_search",
-        "crates/decodex-codex/src/app_server_client/search.rs#cancellation_and_progress_belong_only_to_their_search",
-        "crates/decodex-runtime/src/native_diagnostics.rs#live_diagnostics_read_one_saved_turn_without_a_content_search",
-        "crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs#installed_diagnostics_with_saved_history_checks_read_only_capabilities"
+        "packages/decodex-runtime/src/agent/tests/task_history.rs#manager_search_checks_only_its_own_threads_before_reading_messages",
+        "packages/decodex-runtime/src/agent/tests/task_history.rs#bulk_history_scope_stops_at_managers_and_keeps_exact_grants",
+        "packages/decodex-runtime/src/agent/tests/task_history.rs#scoped_pages_keep_recency_and_bound_concurrent_reads_across_100_ids",
+        "packages/decodex-runtime/src/agent/tests/task_history.rs#recheck_scope_if_the_thread_binding_changes_during_search",
+        "packages/decodex-runtime/src/agent/tests/task_history.rs#exact_search_rechecks_the_delivered_reference_before_returning_evidence",
+        "packages/decodex-runtime/src/agent/tests/task_history.rs#native_search_filters_foreign_work_and_preserves_cursor_and_exact_sources",
+        "packages/decodex-runtime/src/agent/tests/native_task_references.rs#native_task_reference_round_trip",
+        "packages/decodex-runtime/src/agent/tests/task_history.rs#only_scoped_progress_and_still_authorized_final_results_reach_work",
+        "packages/decodex-runtime/src/agent/managed_tools_tests.rs#an_ended_tool_or_cancelled_mcp_request_stops_its_own_native_search",
+        "packages/decodex-codex/src/app_server_client/search.rs#cancellation_and_progress_belong_only_to_their_search",
+        "packages/decodex-runtime/src/native_diagnostics.rs#live_diagnostics_read_one_saved_turn_without_a_content_search",
+        "packages/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs#installed_diagnostics_with_saved_history_checks_read_only_capabilities"
       ],
       "upstream_reference": "https://github.com/openai/codex/commit/f8cc658d4616a071489aa0d2d67a04b57cb20412",
       "delivery_reference": "https://github.com/acg-box/decodex/commit/ffb92331397dfd8826a7768ca129048f02f02fb9"
@@ -2520,30 +2520,30 @@
       "contract": "Read plugin/installed from the active Codex process. Report EGM status and aggregate counts without disclosing optional plugin names. Keep incomplete catalogs and missing installations distinct. Label storage integrity, conversation search, archiving and native collaboration as simulations. Search the temporary conversation before archiving it. Require its ID and sample text on the final native page. Read saved history separately without a full content search. Use disposable data and a local model fixture. Select fixed replies by a per-run route and test step. Do not deserialize model request bodies. Share the running simulations across concurrent reports from the same prepared service. Check the live session for each report.",
       "behavior_limits": "The catalog reports installation and enablement. The simulations do not audit existing files, change user conversations or call a paid model. A search of the sample does not measure the speed of a full history search. Only a supported, completed test can pass. Keep live session failures independent of the simulations. Start fresh simulations after completion. Keep the run alive until the last reader leaves or the run finishes.",
       "source_symbols": [
-        "crates/decodex-runtime/src/application.rs#ServiceApplication::refreshed_doctor",
-        "crates/decodex-runtime/src/native_diagnostics/plugins.rs#read",
-        "crates/decodex-runtime/src/native_diagnostics/simulations.rs#Simulations::share",
-        "crates/decodex-runtime/src/native_diagnostics/simulations.rs#check_bytes",
-        "crates/decodex-runtime/src/native_diagnostics/simulations.rs#search_sample",
-        "crates/decodex-runtime/src/native_diagnostics/simulations.rs#archive_round_trip",
-        "crates/decodex-runtime/src/native_diagnostics/simulations.rs#delegated_reply",
-        "crates/decodex-runtime/src/account_launch/process.rs#AttestedAppServerProfile::diagnostic_command",
+        "packages/decodex-runtime/src/application.rs#ServiceApplication::refreshed_doctor",
+        "packages/decodex-runtime/src/native_diagnostics/plugins.rs#read",
+        "packages/decodex-runtime/src/native_diagnostics/simulations.rs#Simulations::share",
+        "packages/decodex-runtime/src/native_diagnostics/simulations.rs#check_bytes",
+        "packages/decodex-runtime/src/native_diagnostics/simulations.rs#search_sample",
+        "packages/decodex-runtime/src/native_diagnostics/simulations.rs#archive_round_trip",
+        "packages/decodex-runtime/src/native_diagnostics/simulations.rs#delegated_reply",
+        "packages/decodex-runtime/src/account_launch/process.rs#AttestedAppServerProfile::diagnostic_command",
         "apps/decodex-cli/src/lib.rs#status_name",
-        "crates/decodex-runtime/src/native_diagnostics/simulations/model.rs#response"
+        "packages/decodex-runtime/src/native_diagnostics/simulations/model.rs#response"
       ],
       "qualification_checks": [
-        "crates/decodex-runtime/src/native_diagnostics/plugins.rs#plugin_check_counts_installations_and_requires_the_exact_egm_entry",
-        "crates/decodex-runtime/src/native_diagnostics/plugins.rs#incomplete_inventory_does_not_imply_a_missing_plugin",
-        "crates/decodex-runtime/src/native_diagnostics/simulations.rs#storage_sample_does_not_override_an_unavailable_store",
-        "crates/decodex-runtime/src/native_diagnostics/simulations.rs#only_a_thread_in_the_test_home_on_the_local_provider_can_receive_input",
-        "crates/decodex-runtime/src/native_diagnostics/simulations.rs#search_needs_the_sample_in_the_final_page_of_the_exact_conversation",
-        "crates/decodex-runtime/src/native_diagnostics/simulations.rs#collaboration_needs_the_matching_successful_child_turn_and_parent",
-        "crates/decodex-runtime/src/native_diagnostics/simulations.rs#a_failed_test_leaves_other_results_and_missing_capabilities_intact",
-        "crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs#installed_diagnostics_with_saved_history_checks_read_only_capabilities",
+        "packages/decodex-runtime/src/native_diagnostics/plugins.rs#plugin_check_counts_installations_and_requires_the_exact_egm_entry",
+        "packages/decodex-runtime/src/native_diagnostics/plugins.rs#incomplete_inventory_does_not_imply_a_missing_plugin",
+        "packages/decodex-runtime/src/native_diagnostics/simulations.rs#storage_sample_does_not_override_an_unavailable_store",
+        "packages/decodex-runtime/src/native_diagnostics/simulations.rs#only_a_thread_in_the_test_home_on_the_local_provider_can_receive_input",
+        "packages/decodex-runtime/src/native_diagnostics/simulations.rs#search_needs_the_sample_in_the_final_page_of_the_exact_conversation",
+        "packages/decodex-runtime/src/native_diagnostics/simulations.rs#collaboration_needs_the_matching_successful_child_turn_and_parent",
+        "packages/decodex-runtime/src/native_diagnostics/simulations.rs#a_failed_test_leaves_other_results_and_missing_capabilities_intact",
+        "packages/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs#installed_diagnostics_with_saved_history_checks_read_only_capabilities",
         "apps/decodex-cli/src/lib.rs#doctor_human_keeps_simulations_and_codex_catalog_results_distinct",
-        "crates/decodex-runtime/src/native_diagnostics/simulations/model.rs#only_the_private_delegation_route_can_request_one_child",
-        "crates/decodex-runtime/src/native_diagnostics/simulations.rs#overlapping_reports_share_one_run_but_a_refresh_skips_completed_results",
-        "crates/decodex-runtime/src/native_diagnostics/simulations.rs#dropping_one_reader_preserves_the_run_until_the_last_reader_leaves"
+        "packages/decodex-runtime/src/native_diagnostics/simulations/model.rs#only_the_private_delegation_route_can_request_one_child",
+        "packages/decodex-runtime/src/native_diagnostics/simulations.rs#overlapping_reports_share_one_run_but_a_refresh_skips_completed_results",
+        "packages/decodex-runtime/src/native_diagnostics/simulations.rs#dropping_one_reader_preserves_the_run_until_the_last_reader_leaves"
       ],
       "upstream_reference": "https://github.com/openai/codex/commit/f8cc658d4616a071489aa0d2d67a04b57cb20412",
       "delivery_reference": "https://github.com/acg-box/decodex/commit/ffb92331397dfd8826a7768ca129048f02f02fb9"
@@ -2553,15 +2553,15 @@
       "contract": "Keep the latest bounded single-line public message for the exact connection, thread, turn and active MCP item. Discard progress at item completion, turn changes and disconnect. Project it on live timeline reads after native and observed rows are reconciled. Reserve queue capacity for required frames.",
       "behavior_limits": "Progress can be skipped. It cannot complete a call, change history or wake an Agent. Only the isolated fixture opts into MCP 2026-07-28. Server support varies.",
       "source_symbols": [
-        "crates/decodex-codex/src/app_server_client/mcp_progress.rs#McpProgress",
-        "crates/decodex-runtime/src/account_launch/process.rs#pump_stdout",
-        "crates/decodex-runtime/src/agent/timeline.rs#apply_mcp_progress"
+        "packages/decodex-codex/src/app_server_client/mcp_progress.rs#McpProgress",
+        "packages/decodex-runtime/src/account_launch/process.rs#pump_stdout",
+        "packages/decodex-runtime/src/agent/timeline.rs#apply_mcp_progress"
       ],
       "qualification_checks": [
-        "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_progress_tests.rs#native_task_progress_updates_the_original_row_until_completion",
-        "crates/decodex-codex/src/app_server_client/mcp_progress_tests.rs#progress_is_public_single_line_and_bounded_before_display",
-        "crates/decodex-codex/src/app_server_client/mcp_progress_tests.rs#bursts_update_only_the_started_call_and_never_displace_completion",
-        "crates/decodex-runtime/src/account_launch/process.rs#stdout_progress_bursts_leave_room_for_requests_and_completion"
+        "packages/decodex-runtime/src/account_launch/agent_process_native_mcp_progress_tests.rs#native_task_progress_updates_the_original_row_until_completion",
+        "packages/decodex-codex/src/app_server_client/mcp_progress_tests.rs#progress_is_public_single_line_and_bounded_before_display",
+        "packages/decodex-codex/src/app_server_client/mcp_progress_tests.rs#bursts_update_only_the_started_call_and_never_displace_completion",
+        "packages/decodex-runtime/src/account_launch/process.rs#stdout_progress_bursts_leave_room_for_requests_and_completion"
       ],
       "upstream_reference": "https://github.com/openai/codex/commit/fb14bc4c0c2b1efced20db43222b42a312b6ad16",
       "delivery_reference": "https://github.com/acg-box/decodex/commit/629e8a4e46e2ab600a8292ab30310d279f699449"
@@ -2571,20 +2571,20 @@
       "contract": "Codex owns skill selection and image delivery. Keep its storage setting out of Decodex preferences and configuration edits. Do not inject skill instructions. Keep executor paths for display only.",
       "behavior_limits": "The Agent selects final assets and uses existing filesystem permissions. The desktop does not copy every candidate or infer a local file from an executor path. With no override the native default remains Codex home. A denied workspace save can still return inline bytes.",
       "source_symbols": [
-        "crates/decodex-runtime/src/agent.rs#AgentCoordinator::turn_application_context",
-        "crates/decodex-codex/src/app_server_client/context_preferences.rs#valid_preference_edit",
-        "crates/decodex-runtime/src/agent/image_generation.rs#inline_only",
-        "crates/decodex-runtime/src/agent_detail.rs#project_text"
+        "packages/decodex-runtime/src/agent.rs#AgentCoordinator::turn_application_context",
+        "packages/decodex-codex/src/app_server_client/context_preferences.rs#valid_preference_edit",
+        "packages/decodex-runtime/src/agent/image_generation.rs#inline_only",
+        "packages/decodex-runtime/src/agent_detail.rs#project_text"
       ],
       "qualification_checks": [
-        "crates/decodex-runtime/src/account_launch/agent_process_native_image_storage_tests.rs#native_image_storage_follows_codex_defaults_and_existing_configuration",
-        "crates/decodex-runtime/src/agent/tests.rs#personal_assistant_tools_and_instructions_are_not_given_to_project_agents",
-        "crates/decodex-runtime/src/account_launch/agent_process.rs#context_controls_cannot_change_native_image_storage",
-        "crates/decodex-runtime/src/agent_context_settings_native_tests.rs#installed_native_context_preferences_share_config_and_preserve_thresholds",
-        "crates/decodex-runtime/src/account_launch/agent_process_native_skills_tests.rs#installed_skill_picker_inventory_and_exact_input_use_native_skill_owner",
-        "crates/decodex-runtime/src/agent_detail.rs#generated_image_details_distinguish_executor_paths_from_inline_results",
-        "crates/decodex-runtime/src/agent/timeline/media_tests.rs#generated_image_uses_native_bytes_even_when_saved_path_exists",
-        "crates/decodex-runtime/src/agent/timeline/media_tests.rs#executor_image_path_cannot_read_a_same_named_host_file"
+        "packages/decodex-runtime/src/account_launch/agent_process_native_image_storage_tests.rs#native_image_storage_follows_codex_defaults_and_existing_configuration",
+        "packages/decodex-runtime/src/agent/tests.rs#personal_assistant_tools_and_instructions_are_not_given_to_project_agents",
+        "packages/decodex-runtime/src/account_launch/agent_process.rs#context_controls_cannot_change_native_image_storage",
+        "packages/decodex-runtime/src/agent_context_settings_native_tests.rs#installed_native_context_preferences_share_config_and_preserve_thresholds",
+        "packages/decodex-runtime/src/account_launch/agent_process_native_skills_tests.rs#installed_skill_picker_inventory_and_exact_input_use_native_skill_owner",
+        "packages/decodex-runtime/src/agent_detail.rs#generated_image_details_distinguish_executor_paths_from_inline_results",
+        "packages/decodex-runtime/src/agent/timeline/media_tests.rs#generated_image_uses_native_bytes_even_when_saved_path_exists",
+        "packages/decodex-runtime/src/agent/timeline/media_tests.rs#executor_image_path_cannot_read_a_same_named_host_file"
       ],
       "upstream_reference": "https://github.com/openai/codex/commit/8e8df1473edf8e0f519aeb9bbea4176cd552a1b2",
       "delivery_reference": "https://github.com/acg-box/decodex/commit/6ee57a659248f46de5255e0a1eb1d577e5f354da"
@@ -2618,18 +2618,18 @@
       "The selectors identify regression coverage. They do not certify a live sign-in for every provider plan or an installed desktop build."
     ],
     "source_symbols": [
-      "crates/decodex-runtime/src/account_import.rs#parse_shared_codex,#parse_pat_source",
-      "crates/decodex-runtime/src/account_service/personal_access_token.rs#resolve_import,#hydrate",
-      "crates/decodex-runtime/src/account_service.rs#install_credentials_command,#reauthentication_material,#selection_candidate,#read_and_observe_exact_credential,#commit_refresh_command",
-      "crates/decodex-runtime/src/account_observation/recovery_actions.rs#destination",
-      "crates/decodex-codex/src/account_api_banner.rs#parse_banner",
-      "crates/decodex-codex/src/account_api.rs#decode_usage_conditions,#recovery_context_for",
-      "crates/decodex-protocol/src/account_recovery.rs#AccountRecoveryPreparation::valid_for",
-      "crates/decodex-protocol/src/wire.rs#AccountCommandRejectionDto",
-      "crates/decodex-runtime/src/account_launch/agent_process.rs#validate_outbound",
-      "crates/decodex-runtime/src/account_service.rs#require_active_callback_generation,#refresh_for_process",
-      "crates/decodex-runtime/src/conversation.rs#ConversationRefreshCallback",
-      "crates/decodex-runtime/src/account_launch/process_refresh_native_tests.rs#installed_native_refresh_withholds_the_successor_from_a_stopping_generation"
+      "packages/decodex-runtime/src/account_import.rs#parse_shared_codex,#parse_pat_source",
+      "packages/decodex-runtime/src/account_service/personal_access_token.rs#resolve_import,#hydrate",
+      "packages/decodex-runtime/src/account_service.rs#install_credentials_command,#reauthentication_material,#selection_candidate,#read_and_observe_exact_credential,#commit_refresh_command",
+      "packages/decodex-runtime/src/account_observation/recovery_actions.rs#destination",
+      "packages/decodex-codex/src/account_api_banner.rs#parse_banner",
+      "packages/decodex-codex/src/account_api.rs#decode_usage_conditions,#recovery_context_for",
+      "packages/decodex-protocol/src/account_recovery.rs#AccountRecoveryPreparation::valid_for",
+      "packages/decodex-protocol/src/wire.rs#AccountCommandRejectionDto",
+      "packages/decodex-runtime/src/account_launch/agent_process.rs#validate_outbound",
+      "packages/decodex-runtime/src/account_service.rs#require_active_callback_generation,#refresh_for_process",
+      "packages/decodex-runtime/src/conversation.rs#ConversationRefreshCallback",
+      "packages/decodex-runtime/src/account_launch/process_refresh_native_tests.rs#installed_native_refresh_withholds_the_successor_from_a_stopping_generation"
     ],
     "upstream_reference": {
       "commit": "23c81d22fd95ea44e9ec608f60341d9668b34101",
@@ -2693,14 +2693,14 @@
       "Apply Agent and Material scope before page limits; prefer open and blocked Work over completed history. Unrelated records cannot consume the Agent evidence page."
     ],
     "source_symbols": [
-      "database/src/works.rs#apply_work_command,#work_command_applied,#agent_work_portfolio",
-      "database/src/works/commands.rs#complete,#revise",
-      "database/src/works/collaboration.rs#instruction,#returned,#apply",
-      "crates/decodex-runtime/src/agent/work.rs#verify_work_command,#verify_work_result,#recover_native_contribution,#observe_native_work_dispatch",
-      "crates/decodex-runtime/src/agent/global_guardian.rs#sync_global_guardian,#global_guardian_notification",
-      "crates/decodex-runtime/src/work_portfolio.rs#read",
-      "database/src/works.rs#scoped_work_portfolio",
-      "crates/decodex-runtime/src/websocket.rs#supports_publication_instance"
+      "packages/decodex-database/src/works.rs#apply_work_command,#work_command_applied,#agent_work_portfolio",
+      "packages/decodex-database/src/works/commands.rs#complete,#revise",
+      "packages/decodex-database/src/works/collaboration.rs#instruction,#returned,#apply",
+      "packages/decodex-runtime/src/agent/work.rs#verify_work_command,#verify_work_result,#recover_native_contribution,#observe_native_work_dispatch",
+      "packages/decodex-runtime/src/agent/global_guardian.rs#sync_global_guardian,#global_guardian_notification",
+      "packages/decodex-runtime/src/work_portfolio.rs#read",
+      "packages/decodex-database/src/works.rs#scoped_work_portfolio",
+      "packages/decodex-runtime/src/websocket.rs#supports_publication_instance"
     ],
     "source_sha256": {
       "crates/decodex-core/src/work.rs": "e1045f29d21d012c893bf4f9f0668c745c1a0752e27f500a47454cfe1aed7f47",
@@ -2723,7 +2723,7 @@
     },
     "tests_read": [
       {
-        "source": "database/src/works/tests.rs",
+        "source": "packages/decodex-database/src/works/tests.rs",
         "tests": [
           "agent_scope_precedes_work_and_material_page_limits",
           "results_cannot_complete_another_work_or_stale_requirements",
@@ -2735,21 +2735,21 @@
         "sha256": "7995d3e2ab0c9c1b2bcb8e67141fe4db3c9621326bbdda85b488e0b06c0f4b43"
       },
       {
-        "source": "crates/decodex-runtime/src/agent/tests/work_contract.rs",
+        "source": "packages/decodex-runtime/src/agent/tests/work_contract.rs",
         "tests": [
           "four_works_in_two_projects_share_an_agent_without_sharing_results"
         ],
         "sha256": "047e633c397341c31db242a9129ae53566a6cdd29886a1a01b2d8bdc751611fc"
       },
       {
-        "source": "crates/decodex-runtime/src/work_portfolio.rs",
+        "source": "packages/decodex-runtime/src/work_portfolio.rs",
         "tests": [
           "selected_work_pages_keep_unicode_and_reject_a_changed_view"
         ],
         "sha256": "fd24557ef9583bda2f5781f4ad15afa19ae006533728ccc087fc47a38209b7a2"
       },
       {
-        "source": "crates/decodex-runtime/src/agent/tests/native_agent_wake.rs",
+        "source": "packages/decodex-runtime/src/agent/tests/native_agent_wake.rs",
         "tests": [
           "native_child_completion_wakes_idle_root_once",
           "native_v1_work_attribution_uses_the_native_executor"
@@ -2757,7 +2757,7 @@
         "sha256": "c7f9b1441a89892d12c549b5c15571496111ea4b911e9fa699af5f86e726db9d"
       },
       {
-        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs",
+        "source": "packages/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs",
         "tests": [
           "native_project_global_review_and_private_records_cross_retained_bridge",
           "native_legacy_tools_migrate_once_and_retire_the_old_context"
@@ -2855,7 +2855,7 @@
       "cargo +stable make test-local-database",
       "cargo +stable nextest run --locked --workspace --all-targets --all-features --no-fail-fast",
       "DECODEX_TEST_CODEX_BINARY=\"$QUALIFIED_CODEX_BINARY\" DECODEX_NATIVE_BINARY=\"$QUALIFIED_CODEX_BINARY\" cargo +stable nextest run --locked -p decodex-runtime --all-features --run-ignored only -E \"test(project_work::) or test(native_child_completion_wakes_idle_root_once) or test(native_v1_work_attribution_uses_the_native_executor) or test(native_child_approval_round_trip) or test(native_child_mcp_input_preserves_policy_and_exact_request) or test(permissions::installed_) or test(installed_native_discards_partial_compaction_output_after_restart) or test(installed_native_preserves_prompt_before_compaction_error_and_after_restart) or test(installed_native_guardian_preserves_large_action) or test(installed_native_parallel_dynamic_tools_preserve_ids_and_result_order) or test(installed_native_code_mode_yielded_cells_keep_their_outputs)\" --test-threads 1 --no-fail-fast",
-      "QUALIFIED_CODEX_BINARY=\"$QUALIFIED_CODEX_BINARY\" DECODEX_QUALIFICATION_OUTPUT=\"$QUALIFICATION_OUTPUT\" python3 crates/decodex-runtime/tests/native_qualification/project_guardian.py"
+      "QUALIFIED_CODEX_BINARY=\"$QUALIFIED_CODEX_BINARY\" DECODEX_QUALIFICATION_OUTPUT=\"$QUALIFICATION_OUTPUT\" python3 packages/decodex-runtime/tests/native_qualification/project_guardian.py"
     ],
     "limits": [
       "Synthetic temporary homes and loopback provider. No real-account, live-provider reasoning-quality or installed-app acceptance. No installation or release.",
@@ -2993,12 +2993,12 @@
         "Reserve the runner for two existing UI frame samples; retain their assertions and execute the complete default test selection."
       ],
       "source_symbols": [
-        "crates/decodex-runtime/src/agent/project.rs#sync_native_project",
-        "crates/decodex-codex/src/app_server_client/projects.rs#assign_thread_project",
-        "crates/decodex-runtime/src/agent/work_delivery.rs#observe_native_work_delivery,#native_delivery_activity",
-        "crates/decodex-runtime/src/agent/work.rs#recover_native_contribution,#native_contribution_outputs,#verify_work_result",
-        "database/src/works.rs#record_native_work_delivery,#native_work_delivery",
-        "crates/decodex-core/src/work.rs#NativeWorkDelivery"
+        "packages/decodex-runtime/src/agent/project.rs#sync_native_project",
+        "packages/decodex-codex/src/app_server_client/projects.rs#assign_thread_project",
+        "packages/decodex-runtime/src/agent/work_delivery.rs#observe_native_work_delivery,#native_delivery_activity",
+        "packages/decodex-runtime/src/agent/work.rs#recover_native_contribution,#native_contribution_outputs,#verify_work_result",
+        "packages/decodex-database/src/works.rs#record_native_work_delivery,#native_work_delivery",
+        "packages/decodex-core/src/work.rs#NativeWorkDelivery"
       ],
       "source_sha256": {
         "crates/decodex-codex/src/app_server_client/projects.rs": "2748cbf6212aeb467371055b0a008a41d851431060f55931c6c6675ad8d14d83",
@@ -3029,14 +3029,14 @@
       "upstream_tests_executed": 0,
       "tests_read": [
         {
-          "source": "crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs",
+          "source": "packages/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs",
           "tests": [
             "native_project_reconciles_retained_conversation_and_survives_restart"
           ],
           "sha256": "ad776a946d9c78aa7d837a0de35f163ab9ea6856286cf83ccbd863734bc941a9"
         },
         {
-          "source": "crates/decodex-runtime/src/agent/tests/native_agent_wake.rs",
+          "source": "packages/decodex-runtime/src/agent/tests/native_agent_wake.rs",
           "tests": [
             "native_nested_code_mode_work_attribution_survives_store_reopen",
             "native_v1_nested_code_mode_keeps_exact_work_attribution",
@@ -3046,14 +3046,14 @@
           "sha256": "5af0ba367f8bbb0a454304baf4b846a1fa87e83dbfe4aaf84c863848a37feb2f"
         },
         {
-          "source": "crates/decodex-runtime/src/agent/work_delivery.rs",
+          "source": "packages/decodex-runtime/src/agent/work_delivery.rs",
           "tests": [
             "native_assignment_requires_exact_input_identity_and_one_activity"
           ],
           "sha256": "e9a6d3dedd804b8f7b55f795755ad529daadd172ae1549a3bcd9777f1592b30c"
         },
         {
-          "source": "crates/decodex-runtime/src/account_launch/agent_process.rs",
+          "source": "packages/decodex-runtime/src/account_launch/agent_process.rs",
           "tests": [
             "project_assignment_does_not_admit_other_metadata_edits_or_membership_clear"
           ],
@@ -3067,7 +3067,7 @@
           "sha256": "8a34171cf21f6b83191045ee5d6a7ee1335acde1fbaec525cc7c931d5c2b001a"
         },
         {
-          "source": "database/src/works/tests.rs",
+          "source": "packages/decodex-database/src/works/tests.rs",
           "tests": [
             "native_binding_and_completion_intents_stay_separate_after_restart"
           ],
@@ -3353,30 +3353,30 @@
         "Keep current requirements, immutable evidence and owner assessment separate from native completion. A user hold requires an explicit user release."
       ],
       "source_symbols": {
-        "crates/decodex-runtime/src/agent_initial_settings.rs": [
+        "packages/decodex-runtime/src/agent_initial_settings.rs": [
           "initial_agent_settings",
           "pending_creation_input"
         ],
-        "crates/decodex-runtime/src/agent/native_settings.rs": [
+        "packages/decodex-runtime/src/agent/native_settings.rs": [
           "attach_native_thread_owner",
           "resume_observer_params"
         ],
-        "crates/decodex-runtime/src/agent/work_delivery.rs": [
+        "packages/decodex-runtime/src/agent/work_delivery.rs": [
           "named_native_dispatch",
           "observe_native_work_delivery"
         ],
-        "crates/decodex-runtime/src/agent/work.rs": [
+        "packages/decodex-runtime/src/agent/work.rs": [
           "recover_native_contribution",
           "native_contribution_outputs"
         ],
-        "crates/decodex-runtime/src/agent/guardian_details.rs": [
+        "packages/decodex-runtime/src/agent/guardian_details.rs": [
           "observe_guardian_details",
           "recover_guardian_details"
         ],
-        "database/src/agent_process/attachments.rs": [
+        "packages/decodex-database/src/agent_process/attachments.rs": [
           "attach_independent_agent_process"
         ],
-        "crates/decodex-core/src/work.rs": [
+        "packages/decodex-core/src/work.rs": [
           "NativeAssignmentProof",
           "native_task_name"
         ]
@@ -3393,7 +3393,7 @@
         "crates/decodex-core/src/work.rs": "d994b338e239716b86c6f772a5dc79d7d93d4a04530b66ae47d2bea4fa06431f",
         "crates/decodex-runtime/tests/fixtures/project_work_acceptance.json": "4a47beb3af95e0d64e3882d9cc10a5c6999eb38328c59516d3029a8885d9b615"
       },
-      "fixture": "crates/decodex-runtime/tests/fixtures/project_work_acceptance.json",
+      "fixture": "packages/decodex-runtime/tests/fixtures/project_work_acceptance.json",
       "artifact": {
         "source": "970111f6cb62cc02fe36a82ea7d71b37a2889c97",
         "binary_sha256": "cbaaabb9381ce36f13c8605def36cede35826fa11b404b8ad4d81a0f648826cd",
@@ -3465,28 +3465,28 @@
       },
       "tests_read": [
         {
-          "source": "crates/decodex-runtime/src/agent_initial_settings.rs",
+          "source": "packages/decodex-runtime/src/agent_initial_settings.rs",
           "tests": [
             "first_project_input_restores_without_an_assistant_or_native_replay"
           ],
           "sha256": "4948d81459853a96d2cf80afb78884aa74e702679089639928cbb209ec2bfe51"
         },
         {
-          "source": "database/src/agent_process/tests/attachments.rs",
+          "source": "packages/decodex-database/src/agent_process/tests/attachments.rs",
           "tests": [
             "independent_native_attachment_requires_exact_thread_and_live_uncontested_process"
           ],
           "sha256": "e4cf35daee11cc89412b581f2779ca970145d613af82113268ba23aebe3d9c6c"
         },
         {
-          "source": "crates/decodex-runtime/src/agent/work_delivery.rs",
+          "source": "packages/decodex-runtime/src/agent/work_delivery.rs",
           "tests": [
             "encrypted_assignment_retains_only_native_routing_proof"
           ],
           "sha256": "735c681f9d34e6fe08eb485c9055cd46347f31f53d1df09f7f8b17831d655fc9"
         },
         {
-          "source": "crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs",
+          "source": "packages/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs",
           "tests": [
             "native_new_project_conversations_materialize_before_first_input",
             "native_project_reconciles_retained_conversation_and_survives_restart"
@@ -3494,7 +3494,7 @@
           "sha256": "d80e928d1b7dd22d2b098e1a60de789cfe8093ce6776683598faaf28651611a9"
         },
         {
-          "source": "crates/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs",
+          "source": "packages/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs",
           "tests": [
             "native_guardian_details_survive_cold_resume_without_raw_subscription",
             "native_project_global_review_and_private_records_cross_retained_bridge"
@@ -3502,7 +3502,7 @@
           "sha256": "6168a37c2b9b7d7e0a5dac6f0243f11321e14ed8dbfc25d6c54ff39cd2f832bc"
         },
         {
-          "source": "crates/decodex-runtime/src/agent/tests/native_agent_wake.rs",
+          "source": "packages/decodex-runtime/src/agent/tests/native_agent_wake.rs",
           "tests": [
             "native_nested_code_mode_work_attribution_survives_store_reopen",
             "native_v1_nested_code_mode_keeps_exact_work_attribution"
@@ -3619,19 +3619,19 @@
       "test_and_fixture_revision": "b0ed1cbb7a3a21a98c04fa5a3d81c371322870a4",
       "delivery_reference": "https://github.com/acg-box/decodex/commit/b0ed1cbb7a3a21a98c04fa5a3d81c371322870a4",
       "product_source_changes": false,
-      "fixture": "crates/decodex-runtime/tests/fixtures/project_work_acceptance.json#controls_followup",
+      "fixture": "packages/decodex-runtime/tests/fixtures/project_work_acceptance.json#controls_followup",
       "artifact_reference": "retained_project_agent_work.live_acceptance.artifact",
       "source_bundle_reference": "retained_project_agent_work.live_acceptance.source_bundle",
       "source_symbols": {
-        "crates/decodex-runtime/src/agent_permissions.rs": [
+        "packages/decodex-runtime/src/agent_permissions.rs": [
           "read",
           "write",
           "persist_current"
         ],
-        "crates/decodex-runtime/src/agent/global_guardian.rs": [
+        "packages/decodex-runtime/src/agent/global_guardian.rs": [
           "AgentCoordinator::sync_global_guardian"
         ],
-        "database/src/works/commands.rs": [
+        "packages/decodex-database/src/works/commands.rs": [
           "set_state",
           "prepare_subagent",
           "complete"
@@ -3847,7 +3847,7 @@
         "Installed replacement and restart preserve saved identities, Work and Result records, held input dispositions, draft bytes and configuration within the observed data set."
       ],
       "fixture": {
-        "path": "crates/decodex-runtime/tests/fixtures/project_work_acceptance.json",
+        "path": "packages/decodex-runtime/tests/fixtures/project_work_acceptance.json",
         "sha256": "3cbef7954bd56baca4a913af067c020dbc894fe81fe1804745d7a35e5e58af5a",
         "model": "gpt-6-astra",
         "effort": "medium",
@@ -3865,7 +3865,7 @@
         "cleanup": "Exact-owned test processes ended normally. Temporary data, authentication copy, staged bundles and Materials were removed after private business/history evidence and digests were durable. Recoverable app/data backups remain private."
       },
       "tests_read": [
-        "crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs#native_new_project_conversations_materialize_before_first_input,#native_project_reconciles_retained_conversation_and_survives_restart"
+        "packages/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs#native_new_project_conversations_materialize_before_first_input,#native_project_reconciles_retained_conversation_and_survives_restart"
       ],
       "executed": {
         "before_repair": "Each new regression failed individually on its original symptom before its repair; those failed receipts remain separate.",
@@ -4042,19 +4042,19 @@
       "installation": false,
       "release": false
     },
-    "current_scope": "The historical delivery hashes and counts below refer to PR 2494. The current schema is database/schema.sql. Historical SQL migrations and native tool-context replacement are retired; they are not reusable requirements.",
+    "current_scope": "The historical delivery hashes and counts below refer to PR 2494. The current schema is packages/decodex-database/schema.sql. Historical SQL migrations and native tool-context replacement are retired; they are not reusable requirements.",
     "native_conversation_registration": {
       "contract": "Registration keeps the original visible native thread ID when a conversation joins the workspace, is assigned to an Agent, or becomes an independent Agent. Existing Work authority follows the registered role after cold resume.",
       "delivery_reference": "https://github.com/acg-box/decodex/commit/59901da43fc11b2203ae9d66a42010aa39b60858",
       "source": [
-        "crates/decodex-runtime/src/agent/registration.rs#register_native_thread",
-        "crates/decodex-runtime/src/agent/registration.rs#validate",
-        "crates/decodex-runtime/src/agent/registration_commands.rs",
-        "database/src/agent/registration.rs"
+        "packages/decodex-runtime/src/agent/registration.rs#register_native_thread",
+        "packages/decodex-runtime/src/agent/registration.rs#validate",
+        "packages/decodex-runtime/src/agent/registration_commands.rs",
+        "packages/decodex-database/src/agent/registration.rs"
       ],
       "regressions": [
-        "crates/decodex-runtime/src/account_launch/agent_process_native_registration_tests.rs#registered_and_created_agents_create_work_after_cold_resume",
-        "crates/decodex-runtime/src/account_launch/agent_process_native_registration_tests.rs#promoted_exec_discovers_and_uses_work_in_code_mode"
+        "packages/decodex-runtime/src/account_launch/agent_process_native_registration_tests.rs#registered_and_created_agents_create_work_after_cold_resume",
+        "packages/decodex-runtime/src/account_launch/agent_process_native_registration_tests.rs#promoted_exec_discovers_and_uses_work_in_code_mode"
       ],
       "original_limits": "The original delivery reported three registration paths on a signed desktop. A promoted Agent completed Work, and the result survived restart. Subsequent CLI qualification uses isolated accounts and a loopback provider."
     }
@@ -4175,7 +4175,7 @@
       "regressions": [
         {
           "package": "decodex-runtime",
-          "source": "crates/decodex-runtime/src/agent_memory_tests.rs",
+          "source": "packages/decodex-runtime/src/agent_memory_tests.rs",
           "tests": [
             "agent_memory::tests::native_memory_reads_only_once_and_discards_a_changed_owner",
             "agent_memory::tests::memory_pages_keep_unicode_and_reject_content_or_source_changes"
@@ -4183,21 +4183,21 @@
         },
         {
           "package": "decodex-database",
-          "source": "database/src/agent/tests/collaboration_history.rs",
+          "source": "packages/decodex-database/src/agent/tests/collaboration_history.rs",
           "tests": [
             "agent::tests::collaboration_history::question_history_keeps_exact_answers_and_unknown_external_dispositions_after_reopen"
           ]
         },
         {
           "package": "decodex-database",
-          "source": "database/src/works/tests.rs",
+          "source": "packages/decodex-database/src/works/tests.rs",
           "tests": [
             "works::tests::collaboration_history_keeps_repair_cycles_and_exact_native_delivery_sources"
           ]
         },
         {
           "package": "decodex-database",
-          "source": "database/src/usage_evidence_tests.rs",
+          "source": "packages/decodex-database/src/usage_evidence_tests.rs",
           "tests": [
             "usage_evidence::tests::usage_totals_deduplicate_shared_turns_and_preserve_missing_proof_after_reopen",
             "usage_evidence::tests::usage_preview_limit_does_not_limit_totals_or_turn_identity"
@@ -4205,7 +4205,7 @@
         },
         {
           "package": "decodex-runtime",
-          "source": "crates/decodex-runtime/src/account_launch/agent_process_native_memory_tests.rs",
+          "source": "packages/decodex-runtime/src/account_launch/agent_process_native_memory_tests.rs",
           "native": true,
           "tests": [
             "account_launch::agent_process::native_tests::memory::installed_native_memory_view_selects_versions_without_model_calls_or_fallback"
@@ -4213,7 +4213,7 @@
         },
         {
           "package": "decodex-runtime",
-          "source": "crates/decodex-runtime/src/account_launch/agent_process_native_usage_tests.rs",
+          "source": "packages/decodex-runtime/src/account_launch/agent_process_native_usage_tests.rs",
           "native": true,
           "tests": [
             "account_launch::agent_process::native_tests::usage::installed_native_usage_restores_agent_baseline_after_cold_resume"
@@ -4297,17 +4297,17 @@
       {
         "control": "Speed instruction for one new Subagent",
         "contract": "Codex receives the optional tier for one spawn. The parent and a sibling without an explicit tier keep their existing speeds.",
-        "fixture": "crates/decodex-runtime/src/account_launch/agent_process_native_child_model_tests.rs#installed_native_spawn_agent_scopes_service_tier_to_one_child"
+        "fixture": "packages/decodex-runtime/src/account_launch/agent_process_native_child_model_tests.rs#installed_native_spawn_agent_scopes_service_tier_to_one_child"
       },
       {
         "control": "Session settings confirmation",
         "contract": "Apply the reviewed Reasoning effort and Subagent limit only to the current native session. Route the decision to the exact pending Codex request and preserve the saved configuration.",
-        "fixture": "crates/decodex-runtime/src/agent/tests/native_session_settings.rs#native_settings_approval_changes_only_the_current_session"
+        "fixture": "packages/decodex-runtime/src/agent/tests/native_session_settings.rs#native_settings_approval_changes_only_the_current_session"
       },
       {
         "control": "Assistant speed access",
         "contract": "A user grant applies a bounded choice to future ordinary turns in eligible saved conversations. Scope and manual conversation locks take effect at admission. The user can undo or revoke the choice.",
-        "fixture": "crates/decodex-runtime/src/account_launch/agent_process_native_assistant_speed_tests.rs#installed_assistant_speed_changes_only_eligible_future_turns"
+        "fixture": "packages/decodex-runtime/src/account_launch/agent_process_native_assistant_speed_tests.rs#installed_assistant_speed_changes_only_eligible_future_turns"
       }
     ],
     "evidence": "automations/upstream/qualification.json",
@@ -4420,10 +4420,10 @@
         ]
       },
       "native_entrypoints": [
-        "crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs",
-        "crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs",
-        "crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs",
-        "crates/decodex-runtime/src/account_launch/agent_process_native_code_mode_tests.rs",
+        "packages/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs",
+        "packages/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs",
+        "packages/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs",
+        "packages/decodex-runtime/src/account_launch/agent_process_native_code_mode_tests.rs",
         "crates/decodex-runtime/src/account_launch/process_startup_config_tests.rs",
         "scripts/vnext/run_native_regression.py"
       ],
@@ -4435,11 +4435,11 @@
         "unmatched_selectors": []
       },
       "backend_entrypoints": [
-        "crates/decodex-codex/src/app_server_client/archive.rs",
-        "crates/decodex-codex/src/app_server_client/thread_fork.rs",
-        "database/src/agent_fork/tests.rs",
-        "crates/decodex-runtime/src/agent/tests/prompt_edit.rs",
-        "crates/decodex-runtime/src/account_launch/agent_process.rs"
+        "packages/decodex-codex/src/app_server_client/archive.rs",
+        "packages/decodex-codex/src/app_server_client/thread_fork.rs",
+        "packages/decodex-database/src/agent_fork/tests.rs",
+        "packages/decodex-runtime/src/agent/tests/prompt_edit.rs",
+        "packages/decodex-runtime/src/account_launch/agent_process.rs"
       ],
       "ui_result": {
         "passed": 6,
@@ -4530,7 +4530,7 @@
       "source": "33d306d457a4632b22bebf214e0c25d91f90f6e8",
       "native_constraint": "Attached forks require paginated history. The retained public workflow already enforces this. Legacy attachment is explicitly rejected by native; ordinary legacy forks remain qualified.",
       "local_source_symbols": [
-        "database/src/agent_fork.rs::expected_turns",
+        "packages/decodex-database/src/agent_fork.rs::expected_turns",
         "AgentCoordinator::recover_prompt_fork"
       ],
       "tests": [
@@ -4575,27 +4575,27 @@
       "Desktop model and effort cycling requires a current native catalog; it does not fall back to a fixed list. Restored unsent drafts are not sent by this change."
     ],
     "source_symbols": {
-      "crates/decodex-protocol/src/model_catalog.rs": [
+      "packages/decodex-protocol/src/model_catalog.rs": [
         "AgentModelDto::retired_default"
       ],
-      "crates/decodex-runtime/src/agent_capabilities.rs": [
+      "packages/decodex-runtime/src/agent_capabilities.rs": [
         "ModelCatalogPages::push",
         "read_catalog"
       ],
-      "crates/decodex-runtime/src/agent_model_recovery.rs": [
+      "packages/decodex-runtime/src/agent_model_recovery.rs": [
         "recover_ordinary_model",
         "prepare_recovery"
       ],
-      "crates/decodex-runtime/src/agent_initial_settings.rs": [
+      "packages/decodex-runtime/src/agent_initial_settings.rs": [
         "AgentHost::initial_agent_settings"
       ],
-      "crates/decodex-runtime/src/agent.rs": [
+      "packages/decodex-runtime/src/agent.rs": [
         "AgentCoordinator::ensure_thread"
       ]
     },
     "regression_groups": [
       {
-        "entrypoint": "crates/decodex-runtime/src/lib.rs",
+        "entrypoint": "packages/decodex-runtime/src/lib.rs",
         "selectors": [
           "agent_capabilities::",
           "model_fallback_service::",
@@ -4722,9 +4722,9 @@
       }
     ],
     "source_symbols": [
-      "crates/decodex-codex/src/app_server_client/context_preferences.rs#AppServerClient::write_mcp_startup_preference",
-      "crates/decodex-codex/src/app_server_client/context_preferences.rs#AppServerClient::context_settings",
-      "crates/decodex-runtime/src/agent_context_settings.rs#write"
+      "packages/decodex-codex/src/app_server_client/context_preferences.rs#AppServerClient::write_mcp_startup_preference",
+      "packages/decodex-codex/src/app_server_client/context_preferences.rs#AppServerClient::context_settings",
+      "packages/decodex-runtime/src/agent_context_settings.rs#write"
     ],
     "tests": [
       "app_server_client::context_preferences::tests::omitted_context_preferences_use_native_defaults_and_preserve_overrides",
@@ -4767,7 +4767,7 @@
       "item": 50,
       "contract": "Resume only the same live, durably saved write-ahead follow-up slot before any dispatch. Keep its command key, original input and execution choices. Require the same profile epoch, runtime and conversation/thread; pause on unavailable execution, requests and compaction. A changed target/source refuses the old intent. Cancel send removes its preview. Preserve later editor changes. Restored journals, ordinary offline drafts, steers, new conversations, and uncertain/attempted delivery do not gain automatic replay authority.",
       "source_symbols": [
-        "crates/decodex-protocol/src/client.rs#AgentClient::execute"
+        "packages/decodex-protocol/src/client.rs#AgentClient::execute"
       ]
     },
     "find": {
@@ -4778,10 +4778,10 @@
       "item": 78,
       "contract": "Present nullable native child model and effort without parent fallback. SubAgentActivity carries resolved creation settings; legacy collaboration records carry requested settings and say Spawn requested. Child thread detail and inventory carry current configured or latest persisted settings, not per-turn execution telemetry. Preserve exact source identities and existing permission/speed ownership. Missing fields stay unknown.",
       "source_symbols": [
-        "crates/decodex-runtime/src/agent/timeline.rs#subagent_activity,#collaboration,#creation_setting",
-        "crates/decodex-runtime/src/native_agents.rs#observation,#conversation,#native_setting",
-        "crates/decodex-protocol/src/agent_timeline.rs#AgentCollaborationDto",
-        "crates/decodex-protocol/src/native_agents.rs#NativeAgentDto,#NativeAgentsResult"
+        "packages/decodex-runtime/src/agent/timeline.rs#subagent_activity,#collaboration,#creation_setting",
+        "packages/decodex-runtime/src/native_agents.rs#observation,#conversation,#native_setting",
+        "packages/decodex-protocol/src/agent_timeline.rs#AgentCollaborationDto",
+        "packages/decodex-protocol/src/native_agents.rs#NativeAgentDto,#NativeAgentsResult"
       ]
     },
     "existing_warning_system": {
@@ -4793,8 +4793,8 @@
       "manual_item": 35,
       "behavior": "Use Show in conversation from an existing tool/evidence detail. Locate and reveal an already loaded exact native item without a query. Otherwise read its same-turn native anchor window in the main transcript with Earlier messages and Later messages cursors. Keep a fixed Return to conversation action and restore the prior reading offset and composer draft. Do not add an action under every message or nest a second transcript.",
       "source_symbols": [
-        "crates/decodex-codex/src/app_server_client/item_context.rs#AppServerClient::thread_item_context",
-        "crates/decodex-runtime/src/agent_item_context.rs#read"
+        "packages/decodex-codex/src/app_server_client/item_context.rs#AppServerClient::thread_item_context",
+        "packages/decodex-runtime/src/agent_item_context.rs#read"
       ],
       "limits": "A source-bound same-turn item window, not whole-conversation or cross-turn search. Native item windows do not provide timeline ordinals and remain separate from the cached canonical page. Directional paging replaces the bounded item window. Failed reads keep the current page. Child views use their exact native thread. Find and Latest return to the ordinary conversation; source changes discard stale results. No inference, history store, fabricated position or runtime migration."
     },
@@ -4802,7 +4802,7 @@
       "manual_item": 43,
       "behavior": "Show the count of native-retained command output lines while its disclosure is closed. Remove the label when opened. Do not count command text or discarded output.",
       "source_symbols": [
-        "crates/decodex-runtime/src/agent/activity.rs#project"
+        "packages/decodex-runtime/src/agent/activity.rs#project"
       ],
       "limits": "Available only when native aggregatedOutput is retained and safe to display; no reconstruction of discarded output or terminal width wrapping."
     },
@@ -4810,9 +4810,9 @@
       "manual_item": 67,
       "behavior": "Find persisted native associations by the existing exact resource type and identity key, with native archive filtering and paging. Open only exact current local conversation bindings; copy native references for other owners.",
       "source_symbols": [
-        "crates/decodex-codex/src/app_server_client/attachment_owners.rs#AppServerClient::thread_attachment_owners",
-        "crates/decodex-runtime/src/agent_resources.rs#owners",
-        "crates/decodex-runtime/src/account_launch/process.rs#AccountBinding::shared_home"
+        "packages/decodex-codex/src/app_server_client/attachment_owners.rs#AppServerClient::thread_attachment_owners",
+        "packages/decodex-runtime/src/agent_resources.rs#owners",
+        "packages/decodex-runtime/src/account_launch/process.rs#AccountBinding::shared_home"
       ],
       "limits": "Current account processes share one native store, so one admitted catalog query covers it. Account labels come only from retained local bindings and can be unknown. No upload/PDF scan, file equivalence, retrospective association index, adoption of unmanaged threads, cross-store discovery or cleanup authorization. Archived or replaced owners absent from the current local snapshot provide a native reference instead of an unavailable navigation action."
     },
@@ -4825,7 +4825,7 @@
       "manual_item": 47,
       "behavior": "Show a pointing hand only over actionable glyphs in selectable transcript text. Use the click handler's HTTP, HTTPS, native-thread and local file rules. Recompute after each paint and preserve text selection, copying and paragraph rendering.",
       "source_symbols": [
-        "crates/decodex-protocol/src/agent_deliveries.rs#local_markdown_path"
+        "packages/decodex-protocol/src/agent_deliveries.rs#local_markdown_path"
       ],
       "limits": "Hover does not open links. The tests cover shaped glyph targets and layout changes. The local file contract covers explicit navigation."
     },
@@ -5038,37 +5038,37 @@
       "Ordinary branches and Side chats preserve the source provider and its current native model, reasoning effort and service tier when reported. Explicit provider-recovery forks use the target provider defaults. No automatic provider switch, input replay, configuration mutation or policy bypass."
     ],
     "source_symbols": {
-      "crates/decodex-codex/src/app_server_client/provider_recovery.rs": [
+      "packages/decodex-codex/src/app_server_client/provider_recovery.rs": [
         "NativeProviderMismatch::from_error",
         "AppServerClient::refresh_provider_mismatch",
         "AppServerClient::provider_matches_configuration"
       ],
-      "crates/decodex-codex/src/app_server_client/thread_fork.rs": [
+      "packages/decodex-codex/src/app_server_client/thread_fork.rs": [
         "AppServerClient::fork_thread_with_provider"
       ],
-      "crates/decodex-runtime/src/agent.rs": [
+      "packages/decodex-runtime/src/agent.rs": [
         "AgentCoordinator::wake_pending"
       ],
-      "crates/decodex-runtime/src/agent/prompt_edit.rs": [
+      "packages/decodex-runtime/src/agent/prompt_edit.rs": [
         "AgentCoordinator::fork_prompt_edit_with_provider"
       ],
-      "crates/decodex-runtime/src/agent_model_settings.rs": [
+      "packages/decodex-runtime/src/agent_model_settings.rs": [
         "read"
       ],
-      "database/src/agent_fork.rs": [
+      "packages/decodex-database/src/agent_fork.rs": [
         "AgentForkAttempt"
       ]
     },
     "regressions": {
-      "native_entrypoint": "crates/decodex-runtime/src/lib.rs",
+      "native_entrypoint": "packages/decodex-runtime/src/lib.rs",
       "native_tests": [
         "account_launch::agent_process::native_tests::cold_settings::recap_socket::fork::installed_fork_preserves_source_provider_after_default_changes",
         "account_launch::agent_process::native_tests::cold_settings::recap_socket::fork::installed_saved_provider_continuation_and_fork_survive_default_changes"
       ],
       "local_entrypoints": [
-        "crates/decodex-codex/src/lib.rs",
-        "crates/decodex-runtime/src/lib.rs",
-        "database/src/lib.rs"
+        "packages/decodex-codex/src/lib.rs",
+        "packages/decodex-runtime/src/lib.rs",
+        "packages/decodex-database/src/lib.rs"
       ],
       "evidence": "https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#saved_provider_admission"
     },
@@ -5103,10 +5103,10 @@
       "Keep plan text and non-text native items under their existing contracts."
     ],
     "source_symbols": [
-      "crates/decodex-runtime/src/agent_message_history.rs::assistant_text",
-      "crates/decodex-runtime/src/agent.rs::observe_live_text",
-      "crates/decodex-runtime/src/agent/timeline.rs::ordinary",
-      "crates/decodex-runtime/src/agent/result_messages.rs::displayed_message"
+      "packages/decodex-runtime/src/agent_message_history.rs::assistant_text",
+      "packages/decodex-runtime/src/agent.rs::observe_live_text",
+      "packages/decodex-runtime/src/agent/timeline.rs::ordinary",
+      "packages/decodex-runtime/src/agent/result_messages.rs::displayed_message"
     ],
     "upstream_contract": "https://github.com/openai/codex/blob/8a4b226ad5d69978d62cf0c5a20c41420431a93e/codex-rs/protocol/src/items/display.rs",
     "source_commit_reference": "https://github.com/acg-box/decodex/commit/7308c757f7455d85fb4a4c0845d369a53b9d5676",
@@ -5120,7 +5120,7 @@
       ],
       "baseline": "Both new regressions failed on the original retained-text symptom before the repair.",
       "affected_gate": "65 current projection, result and Recap cases passed after the final source and runtime pin settled.",
-      "native_fixture": "crates/decodex-runtime/tests/native_qualification/answer_display.py",
+      "native_fixture": "packages/decodex-runtime/tests/native_qualification/answer_display.py",
       "native_scenarios": [
         "show",
         "hide",

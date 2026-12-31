@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T17:02:28.078Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -123,169 +123,169 @@ sources:
     resource: repo://apps/decodex-client/src/work/saved.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
-  - id: openwiki-source-b1948e1beb6e361503aa2db1
-    resource: repo://crates/decodex-codex/src/app_server_client.rs
-  - id: openwiki-source-d0b9aaf952250307abc4342e
-    resource: repo://crates/decodex-codex/src/app_server_client/archive.rs
-  - id: openwiki-source-287986f96665747974c1de26
-    resource: repo://crates/decodex-codex/src/app_server_client/history.rs
-  - id: openwiki-source-5e5574d1e537eea39ad3b494
-    resource: repo://crates/decodex-codex/src/app_server_client/mcp_progress.rs
-  - id: openwiki-source-830a575f82404942511da59b
-    resource: repo://crates/decodex-codex/src/app_server_client/prediction.rs
-  - id: openwiki-source-05eed4188305f36a07538b31
-    resource: repo://crates/decodex-codex/src/app_server_client/provider_recovery.rs
-  - id: openwiki-source-87a9eb554f6bd4b9a3431415
-    resource: repo://crates/decodex-codex/src/app_server_client/read_state.rs
-  - id: openwiki-source-b98cb6687dd82a0339ef2aa6
-    resource: repo://crates/decodex-codex/src/app_server_client/search.rs
-  - id: openwiki-source-f13eb50e9ef32ef30a001558
-    resource: repo://crates/decodex-codex/src/app_server_client/server_requests.rs
-  - id: openwiki-source-70cef05a60580eb56e0ed4e5
-    resource: repo://crates/decodex-codex/src/app_server_client/temporary_events.rs
-  - id: openwiki-source-dc292a3cdb3064363ab29907
-    resource: repo://crates/decodex-codex/src/app_server_client/temporary_structured.rs
-  - id: openwiki-source-787f8ad27b8519fbed2bd039
-    resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
-  - id: openwiki-source-c74a36002c9586e6dbafa9b9
-    resource: repo://crates/decodex-codex/src/app_server_client/transcript.rs
-  - id: openwiki-source-94ab358e26530c95b1eff0d1
-    resource: repo://crates/decodex-codex/src/capability.rs
-  - id: openwiki-source-3f3906c6a18399735bd2c213
-    resource: repo://crates/decodex-core/src/conversation.rs
-  - id: openwiki-source-67a8dd518ed404cf3556afd6
-    resource: repo://crates/decodex-protocol/src/agent_questions.rs
-  - id: openwiki-source-eccf08613126ff810078b520
-    resource: repo://crates/decodex-protocol/src/agent.rs
-  - id: openwiki-source-6230c010baca677fa60c32c1
-    resource: repo://crates/decodex-protocol/src/client.rs
-  - id: openwiki-source-caeefdea0805519b59a469aa
-    resource: repo://crates/decodex-protocol/src/desktop_drafts.rs
-  - id: openwiki-source-0e388e008b549ea179c5abe6
-    resource: repo://crates/decodex-protocol/src/native_agents.rs
-  - id: openwiki-source-95a7168e447de14b4b758f16
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs
-  - id: openwiki-source-9e21e877b2d7ad96b0a4d637
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_capacity_tests.rs
-  - id: openwiki-source-4a57fba4bea69171318c6323
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
-  - id: openwiki-source-91efd9e9ab4e2fe0d122e2e3
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_misalignment_tests.rs
-  - id: openwiki-source-21c0991a686dae637a3616cd
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_read_state_tests.rs
-  - id: openwiki-source-ddbcad5474bc4311e2556223
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_service_tests.rs
-  - id: openwiki-source-4474c7ac8350396b75f4752c
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_skills_tests.rs
-  - id: openwiki-source-3a1759d9e35679143260ea0f
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs
-  - id: openwiki-source-e0466f2ae5f26ee2e692aa61
-    resource: repo://crates/decodex-runtime/src/agent_collaboration_detail.rs
-  - id: openwiki-source-720a745d503e0e60ebcad0c5
-    resource: repo://crates/decodex-runtime/src/agent_detail.rs
-  - id: openwiki-source-c75093d19a3bc72db5836102
-    resource: repo://crates/decodex-runtime/src/agent_host.rs
-  - id: openwiki-source-c3df87a54ef9d43795de5124
-    resource: repo://crates/decodex-runtime/src/agent_message_history.rs
-  - id: openwiki-source-c523cb6649419ff1abe62e7d
-    resource: repo://crates/decodex-runtime/src/agent_prompt_upload_host.rs
-  - id: openwiki-source-3d25cb6558fde84d70520ac2
-    resource: repo://crates/decodex-runtime/src/agent_read_state.rs
-  - id: openwiki-source-adc5eb7bfe6eb3c7c00d1ff1
-    resource: repo://crates/decodex-runtime/src/agent_recap.rs
-  - id: openwiki-source-0fd8aafba525326a72dee733
-    resource: repo://crates/decodex-runtime/src/agent_recap/host.rs
-  - id: openwiki-source-c6a513f4a72008998a474ca0
-    resource: repo://crates/decodex-runtime/src/agent_titles.rs
-  - id: openwiki-source-7111b71a47931c3e55d3ff6f
-    resource: repo://crates/decodex-runtime/src/agent_titles/host.rs
-  - id: openwiki-source-d4177685e5464828d053fb42
-    resource: repo://crates/decodex-runtime/src/agent_titles/tests.rs
-  - id: openwiki-source-5a9a9e8bb72a23939f23f6f6
-    resource: repo://crates/decodex-runtime/src/agent_transcript.rs
-  - id: openwiki-source-f4bc7020783c49a911b7fb29
-    resource: repo://crates/decodex-runtime/src/agent_visibility.rs
-  - id: openwiki-source-dbc533dc306a3f520c4241e0
-    resource: repo://crates/decodex-runtime/src/agent.rs
-  - id: openwiki-source-4a97944ff4c701a054e27291
-    resource: repo://crates/decodex-runtime/src/agent/activity.rs
-  - id: openwiki-source-13f64682e8d77fd2c031de39
-    resource: repo://crates/decodex-runtime/src/agent/assistant.rs
-  - id: openwiki-source-6e91ea695daa42f5ed1edb74
-    resource: repo://crates/decodex-runtime/src/agent/async_projection.rs
-  - id: openwiki-source-25b711b5c98f4b49235a9888
-    resource: repo://crates/decodex-runtime/src/agent/image_generation.rs
-  - id: openwiki-source-9362fc658f5d65c2d3384d29
-    resource: repo://crates/decodex-runtime/src/agent/managed_tools_tests.rs
-  - id: openwiki-source-94cfe9c7e1f35b609966fca3
-    resource: repo://crates/decodex-runtime/src/agent/managed_tools.rs
-  - id: openwiki-source-c128f93c524a45d623373bc4
-    resource: repo://crates/decodex-runtime/src/agent/observations.rs
-  - id: openwiki-source-2a0e86d8a9789b05a13deccc
-    resource: repo://crates/decodex-runtime/src/agent/prompt_edit.rs
-  - id: openwiki-source-631e27120327368f732ba4b7
-    resource: repo://crates/decodex-runtime/src/agent/task_history.rs
-  - id: openwiki-source-e464ca0bbad9eaab6ec7a754
-    resource: repo://crates/decodex-runtime/src/agent/task_history/scoped.rs
-  - id: openwiki-source-1a6e9328d4cd6c8e5904f167
-    resource: repo://crates/decodex-runtime/src/agent/tests.rs
-  - id: openwiki-source-5af40fd50adccf5d93ff82a0
-    resource: repo://crates/decodex-runtime/src/agent/tests/capacity.rs
-  - id: openwiki-source-daa6d2b734110b9df8313b66
-    resource: repo://crates/decodex-runtime/src/agent/tests/native_task_references.rs
-  - id: openwiki-source-0ad5e6eeeae98284e8f85f56
-    resource: repo://crates/decodex-runtime/src/agent/tests/prompt_edit.rs
-  - id: openwiki-source-2e224a468b9f4baeca984e09
-    resource: repo://crates/decodex-runtime/src/agent/tests/task_history.rs
-  - id: openwiki-source-1c25f1eb2ea8f33c9b46e78e
-    resource: repo://crates/decodex-runtime/src/agent/tests/work_contract.rs
-  - id: openwiki-source-64d7588c1af50398568a792e
-    resource: repo://crates/decodex-runtime/src/agent/timeline.rs
-  - id: openwiki-source-8d3e8e016f038e821f68dd0c
-    resource: repo://crates/decodex-runtime/src/agent/timeline/media.rs
-  - id: openwiki-source-88f0c8f25b91c6fdaa9933ae
-    resource: repo://crates/decodex-runtime/src/agent/timeline/summary.rs
-  - id: openwiki-source-b1dd4c8ab85f342314daa6f1
-    resource: repo://crates/decodex-runtime/src/agent/work.rs
-  - id: openwiki-source-b64b52a38baae4a78d1f841f
-    resource: repo://crates/decodex-runtime/src/agent/work/delivery.rs
-  - id: openwiki-source-1c07102453cc988039a8b045
-    resource: repo://crates/decodex-runtime/src/application_workspace.rs
-  - id: openwiki-source-a09c082db4ad1473c4d1e557
-    resource: repo://crates/decodex-runtime/src/application.rs
-  - id: openwiki-source-c29d70b5569f29b7122f2f6b
-    resource: repo://crates/decodex-runtime/src/native_agents.rs
-  - id: openwiki-source-3edc2f094826ee56ddec6b73
-    resource: repo://crates/decodex-runtime/src/ragflow.rs
-  - id: openwiki-source-88b81a215b1bac061dad80ec
-    resource: repo://crates/decodex-runtime/tests/native_qualification/model_errors.py
-  - id: openwiki-source-c6bea677adcde563202b65b9
-    resource: repo://crates/decodex-runtime/tests/native_qualification/response_identity.py
-  - id: openwiki-source-2fb091a8aa1be0f5c8b61e3f
-    resource: repo://database/src/agent_misalignment.rs
-  - id: openwiki-source-19db8626100a957faa6818d2
-    resource: repo://database/src/agent_questions.rs
-  - id: openwiki-source-8df40b7eae979cd40a1dfa84
-    resource: repo://database/src/agent_task_references.rs
-  - id: openwiki-source-82bb214209944301d2efacfb
-    resource: repo://database/src/agent_titles.rs
-  - id: openwiki-source-3180274108b0da8720118132
-    resource: repo://database/src/agent_titles/tests.rs
-  - id: openwiki-source-6197a876b2effbe992b1e2ec
-    resource: repo://database/src/agent.rs
-  - id: openwiki-source-dd880acfb699314e78cc9985
-    resource: repo://database/src/agent/archive.rs
-  - id: openwiki-source-7c1fe4a0f054521cb1d94e08
-    resource: repo://database/src/agent/collaboration.rs
-  - id: openwiki-source-86596187dc9df4e756031ef3
-    resource: repo://database/src/agent/deletion.rs
-  - id: openwiki-source-97b2848624031e00319e7e3c
-    resource: repo://database/src/agent/tests/async_turn_end.rs
-  - id: openwiki-source-7cbe85f6b9884923ffd5cbfa
-    resource: repo://database/src/agent/tests/input_retry.rs
-  - id: openwiki-source-28af4781ad8d9558410630da
-    resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-29T17:02:28.078Z" }
+  - id: openwiki-source-f8d62dec0441d34fc62844d6
+    resource: repo://packages/decodex-codex/src/app_server_client.rs
+  - id: openwiki-source-7fd09b8381c77167be15c501
+    resource: repo://packages/decodex-codex/src/app_server_client/archive.rs
+  - id: openwiki-source-4df6311677bb089649fd918e
+    resource: repo://packages/decodex-codex/src/app_server_client/history.rs
+  - id: openwiki-source-8af328bf6ed82e3f2e90cc5d
+    resource: repo://packages/decodex-codex/src/app_server_client/mcp_progress.rs
+  - id: openwiki-source-eee4503b4d05bb92cd896323
+    resource: repo://packages/decodex-codex/src/app_server_client/prediction.rs
+  - id: openwiki-source-02891e5cb8fe59bcce91b6c5
+    resource: repo://packages/decodex-codex/src/app_server_client/provider_recovery.rs
+  - id: openwiki-source-c872d5bec163a028360d277a
+    resource: repo://packages/decodex-codex/src/app_server_client/read_state.rs
+  - id: openwiki-source-b222a3d158c2a2ffb66fd870
+    resource: repo://packages/decodex-codex/src/app_server_client/search.rs
+  - id: openwiki-source-61cfdb6890a10e982b751b98
+    resource: repo://packages/decodex-codex/src/app_server_client/server_requests.rs
+  - id: openwiki-source-3fea7ff00b34561ada2ea98e
+    resource: repo://packages/decodex-codex/src/app_server_client/temporary_events.rs
+  - id: openwiki-source-eb659c60e43fcba494df6425
+    resource: repo://packages/decodex-codex/src/app_server_client/temporary_structured.rs
+  - id: openwiki-source-b5bcd4929a8d240e90c88624
+    resource: repo://packages/decodex-codex/src/app_server_client/thread_fork.rs
+  - id: openwiki-source-6af9c5ba48e1d77f585e2d57
+    resource: repo://packages/decodex-codex/src/app_server_client/transcript.rs
+  - id: openwiki-source-fe4494cd0891284dc1011c24
+    resource: repo://packages/decodex-codex/src/capability.rs
+  - id: openwiki-source-1a9778c49490d97726509b50
+    resource: repo://packages/decodex-core/src/conversation.rs
+  - id: openwiki-source-8d204639a1f4d9371cab418e
+    resource: repo://packages/decodex-database/src/agent_misalignment.rs
+  - id: openwiki-source-bc6aad3f328fae3c88405138
+    resource: repo://packages/decodex-database/src/agent_questions.rs
+  - id: openwiki-source-89883683dc85b2c02d8fcd61
+    resource: repo://packages/decodex-database/src/agent_task_references.rs
+  - id: openwiki-source-c93d8c85a4323a8b73481f6f
+    resource: repo://packages/decodex-database/src/agent_titles.rs
+  - id: openwiki-source-4304d15536dcebb2dae21ad5
+    resource: repo://packages/decodex-database/src/agent_titles/tests.rs
+  - id: openwiki-source-9719f8a03697b4871fbfb430
+    resource: repo://packages/decodex-database/src/agent.rs
+  - id: openwiki-source-daf7edf6f82b3a3e5e95fab1
+    resource: repo://packages/decodex-database/src/agent/archive.rs
+  - id: openwiki-source-292c8546dcac70b1b1eff377
+    resource: repo://packages/decodex-database/src/agent/collaboration.rs
+  - id: openwiki-source-e0054fea7393cfe9b537ab46
+    resource: repo://packages/decodex-database/src/agent/deletion.rs
+  - id: openwiki-source-2e1bfff8980f4a7dba9730d4
+    resource: repo://packages/decodex-database/src/agent/tests/async_turn_end.rs
+  - id: openwiki-source-1ab492a90a43cf5ea48d5ea8
+    resource: repo://packages/decodex-database/src/agent/tests/input_retry.rs
+  - id: openwiki-source-244559324f893bf10a1de9e1
+    resource: repo://packages/decodex-database/src/works.rs
+  - id: openwiki-source-a9bbd2a303960f2c3b381540
+    resource: repo://packages/decodex-protocol/src/agent_questions.rs
+  - id: openwiki-source-c24db80946db14c424cf3bb5
+    resource: repo://packages/decodex-protocol/src/agent.rs
+  - id: openwiki-source-c1b666f83406859faaeb3ba7
+    resource: repo://packages/decodex-protocol/src/client.rs
+  - id: openwiki-source-a90280daff1d04ccd5025fd5
+    resource: repo://packages/decodex-protocol/src/desktop_drafts.rs
+  - id: openwiki-source-cce2a1276a4dc46d6b513802
+    resource: repo://packages/decodex-protocol/src/native_agents.rs
+  - id: openwiki-source-92db82d67ba8a2a572a6ca0d
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs
+  - id: openwiki-source-7a3d2f1c48381517e1d78413
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_capacity_tests.rs
+  - id: openwiki-source-52ba125d438b8fd5dbd05320
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
+  - id: openwiki-source-846b5ef7918f6774295dcdf1
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_misalignment_tests.rs
+  - id: openwiki-source-a39781b690f9e947a7409b8d
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_read_state_tests.rs
+  - id: openwiki-source-09b33b18ef28bab3f4d38ba1
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_recap_service_tests.rs
+  - id: openwiki-source-6a15430927b3c88c788c4a91
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_skills_tests.rs
+  - id: openwiki-source-370294b514dce12d0dc0fa80
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs
+  - id: openwiki-source-32abaefed7234dccfae76625
+    resource: repo://packages/decodex-runtime/src/agent_collaboration_detail.rs
+  - id: openwiki-source-43efce6c4d81969225e74bcc
+    resource: repo://packages/decodex-runtime/src/agent_detail.rs
+  - id: openwiki-source-bb5257de7915f0d5811a3668
+    resource: repo://packages/decodex-runtime/src/agent_host.rs
+  - id: openwiki-source-a970f0f399df52a07be4b3ce
+    resource: repo://packages/decodex-runtime/src/agent_message_history.rs
+  - id: openwiki-source-85f04c6cef7bfca77198e16c
+    resource: repo://packages/decodex-runtime/src/agent_prompt_upload_host.rs
+  - id: openwiki-source-704559b70930684b45e1e3e3
+    resource: repo://packages/decodex-runtime/src/agent_read_state.rs
+  - id: openwiki-source-2b8d05444ebe5329c686ba6c
+    resource: repo://packages/decodex-runtime/src/agent_recap.rs
+  - id: openwiki-source-67321e4bfc644ae02dd297b1
+    resource: repo://packages/decodex-runtime/src/agent_recap/host.rs
+  - id: openwiki-source-8f9d4418860499e35f465618
+    resource: repo://packages/decodex-runtime/src/agent_titles.rs
+  - id: openwiki-source-40705b8cefebf7b5912bbb64
+    resource: repo://packages/decodex-runtime/src/agent_titles/host.rs
+  - id: openwiki-source-5a73b441f3c369949b518b8c
+    resource: repo://packages/decodex-runtime/src/agent_titles/tests.rs
+  - id: openwiki-source-ec94e558f2653385f2f092b7
+    resource: repo://packages/decodex-runtime/src/agent_transcript.rs
+  - id: openwiki-source-9c1e71cd960343076d3103eb
+    resource: repo://packages/decodex-runtime/src/agent_visibility.rs
+  - id: openwiki-source-b6c7e1ff59c73b0e854405e3
+    resource: repo://packages/decodex-runtime/src/agent.rs
+  - id: openwiki-source-2e2dec590734f20d8d94ced4
+    resource: repo://packages/decodex-runtime/src/agent/activity.rs
+  - id: openwiki-source-1980c27cade944e9e6241eea
+    resource: repo://packages/decodex-runtime/src/agent/assistant.rs
+  - id: openwiki-source-26ab8ed53baad1a25bfd67c2
+    resource: repo://packages/decodex-runtime/src/agent/async_projection.rs
+  - id: openwiki-source-92e8cf8eace18b82cd2a9f4f
+    resource: repo://packages/decodex-runtime/src/agent/image_generation.rs
+  - id: openwiki-source-39ba26066619058a9fb44941
+    resource: repo://packages/decodex-runtime/src/agent/managed_tools_tests.rs
+  - id: openwiki-source-1c3e78f5cdba8ad344e3d4da
+    resource: repo://packages/decodex-runtime/src/agent/managed_tools.rs
+  - id: openwiki-source-0845be907e4a64c3c0be5491
+    resource: repo://packages/decodex-runtime/src/agent/observations.rs
+  - id: openwiki-source-f2b17a23722d01afcad27a24
+    resource: repo://packages/decodex-runtime/src/agent/prompt_edit.rs
+  - id: openwiki-source-1cf8258ae86c5ba5d40650d5
+    resource: repo://packages/decodex-runtime/src/agent/task_history.rs
+  - id: openwiki-source-7852069507c4eade9b0cfc0b
+    resource: repo://packages/decodex-runtime/src/agent/task_history/scoped.rs
+  - id: openwiki-source-2f40077fa28c185c2b3fb95b
+    resource: repo://packages/decodex-runtime/src/agent/tests.rs
+  - id: openwiki-source-77475126a393d511c232c2ba
+    resource: repo://packages/decodex-runtime/src/agent/tests/capacity.rs
+  - id: openwiki-source-a6e859a5fb586b9c6b3181cb
+    resource: repo://packages/decodex-runtime/src/agent/tests/native_task_references.rs
+  - id: openwiki-source-523debe8ca17895c83156a85
+    resource: repo://packages/decodex-runtime/src/agent/tests/prompt_edit.rs
+  - id: openwiki-source-b9ac4c4832661a9ff874d9a7
+    resource: repo://packages/decodex-runtime/src/agent/tests/task_history.rs
+  - id: openwiki-source-85392b9524316c004d35e68f
+    resource: repo://packages/decodex-runtime/src/agent/tests/work_contract.rs
+  - id: openwiki-source-d5fde31a3c7a05d0a48b3efc
+    resource: repo://packages/decodex-runtime/src/agent/timeline.rs
+  - id: openwiki-source-9d8e3a4b92c7187a0e16eed8
+    resource: repo://packages/decodex-runtime/src/agent/timeline/media.rs
+  - id: openwiki-source-d9eac90408f9aaa787d812fd
+    resource: repo://packages/decodex-runtime/src/agent/timeline/summary.rs
+  - id: openwiki-source-f3a862f75e057947c429664e
+    resource: repo://packages/decodex-runtime/src/agent/work.rs
+  - id: openwiki-source-72909210ef624ec1dd6d5a43
+    resource: repo://packages/decodex-runtime/src/agent/work/delivery.rs
+  - id: openwiki-source-0b3b2cc522405a962522ba64
+    resource: repo://packages/decodex-runtime/src/application_workspace.rs
+  - id: openwiki-source-19ebe537abb8a57fe49cf7f7
+    resource: repo://packages/decodex-runtime/src/application.rs
+  - id: openwiki-source-cb8b151652924907f2965b62
+    resource: repo://packages/decodex-runtime/src/native_agents.rs
+  - id: openwiki-source-af59331de188e4c4b526e374
+    resource: repo://packages/decodex-runtime/src/ragflow.rs
+  - id: openwiki-source-b8b7d2511761be36a200bebd
+    resource: repo://packages/decodex-runtime/tests/native_qualification/model_errors.py
+  - id: openwiki-source-f25f29106711c7be79bedbff
+    resource: repo://packages/decodex-runtime/tests/native_qualification/response_identity.py
+generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
 ---
 
 # Conversation input, history and recovery
@@ -545,7 +545,7 @@ The implementation reference is the official [TUI title owner at the original re
 
 Manual recap is available. Automatic recap is a separate preference and defaults off; it is unrelated to scheduled upstream maintenance. Recap generation uses the native task and exact publication identity. A foreground result does not qualify a long background eligibility timer.
 
-Each automatic title and task recap uses a fresh [temporary Codex thread](../../crates/decodex-codex/src/app_server_client/temporary_structured.rs). Decodex supplies the instructions, conversation excerpts and output format. The model receives no tools or execution environment. It does not inherit instructions from project or home `AGENTS.md` files or configured prompt files. Managed hooks still apply. Ordinary conversations keep their own instructions.
+Each automatic title and task recap uses a fresh [temporary Codex thread](../../packages/decodex-codex/src/app_server_client/temporary_structured.rs). Decodex supplies the instructions, conversation excerpts and output format. The model receives no tools or execution environment. It does not inherit instructions from project or home `AGENTS.md` files or configured prompt files. Managed hooks still apply. Ordinary conversations keep their own instructions.
 
 Recaps use read-only access, even when the source conversation is closed. Titles preserve a named custom permission profile and use read-only access for built-in profiles. Before sending excerpts, Decodex checks the permissions and temporary status and requires `isolatedDynamicTools: true` in the native response. If Codex rejects the request or cannot confirm isolation, Decodex keeps the existing title or reports that it could not generate the recap. It does not retry with less restrictive settings.
 
@@ -553,7 +553,7 @@ For one asynchronous question, select an option to send it immediately. You can 
 
 If Codex asks several questions in one request, the composer shows one at a time. Select an option or type an answer and press **Enter** to go to the next question. Use the arrows to check earlier answers and change them. Each question keeps its own draft. On the last question, check your selection and use **Send answers**. The composer returns to any question that still needs an answer or an explicit skip. If you skip every question, the request closes without a message. Your regular draft returns when the request closes. A question from another task can then appear with **Answer**.
 
-Decodex sends one [ordered reply](../../crates/decodex-protocol/src/agent_questions.rs) for the request. It omits skipped questions and keeps separate requests apart. Each entry includes the question, its original ID and the answer. If all IDs exceed 512 bytes, the reply uses plain text. In a mixed group, an oversized ID is empty. The separate nonblocking timeout policy can produce an empty answer after its grace period and countdown.
+Decodex sends one [ordered reply](../../packages/decodex-protocol/src/agent_questions.rs) for the request. It omits skipped questions and keeps separate requests apart. Each entry includes the question, its original ID and the answer. If all IDs exceed 512 bytes, the reply uses plain text. In a mixed group, an oversized ID is empty. The separate nonblocking timeout policy can produce an empty answer after its grace period and countdown.
 
 In the conversation and archive preview, each question appears above its answer. The client groups only complete public reply data. A quotation in an ordinary message stays as written.
 

@@ -53,6 +53,21 @@ class NodeAuditInputTests(unittest.TestCase):
         packages = json.loads((self.site / "package-lock.json").read_text())["packages"]
         self.assertEqual(receipt["audited_packages"], len(packages) - 1)
 
+    def test_site_license_must_match_the_manifest_and_lock(self) -> None:
+        for name in ("package.json", "package-lock.json"):
+            with self.subTest(name=name):
+                path = self.site / name
+                original = path.read_text()
+                data = json.loads(original)
+                root = data if name == "package.json" else data["packages"][""]
+                root["license"] = "MIT"
+                path.write_text(json.dumps(data))
+                self.assertEqual(
+                    self.run_audit(self.site),
+                    (1, {"status": "failed", "error_code": "node_toolchain_contract_invalid"}),
+                )
+                path.write_text(original)
+
     def test_cli_rejects_symlink_site(self) -> None:
         link = self.site.parent / "linked-site"
         link.symlink_to(self.site, target_is_directory=True)

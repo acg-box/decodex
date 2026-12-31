@@ -5,7 +5,7 @@ description: "Source, native fixture, signed desktop, installation and physical 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T10:03:42.430Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -41,6 +41,12 @@ sources:
     resource: repo://apps/decodex-client/src/work/list.rs
   - id: openwiki-source-6de6a0e6f206034e40aaa90f
     resource: repo://apps/decodex-client/src/work/overview/tests.rs
+  - id: openwiki-source-3da233401a69fd828c4fb012
+    resource: repo://apps/decodex-components/src/install.rs
+  - id: openwiki-source-ea0ea3f37cd11640f21c3ed1
+    resource: repo://apps/decodex-components/src/pin.rs
+  - id: openwiki-source-735535949a661f8ed298f8cb
+    resource: repo://apps/decodex-components/tests/official_release.rs
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
     resource: repo://automations/upstream/prompts/maintainer.md
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
@@ -51,262 +57,256 @@ sources:
     resource: repo://automations/upstream/retained-evidence.json
   - id: openwiki-source-16e6e7418602542c69565bde
     resource: repo://Cargo.lock
-  - id: openwiki-source-091210eb4586f0ba4c9d751d
-    resource: repo://crates/decodex-account-login/src/system_proxy.rs
-  - id: openwiki-source-b1948e1beb6e361503aa2db1
-    resource: repo://crates/decodex-codex/src/app_server_client.rs
-  - id: openwiki-source-d0b9aaf952250307abc4342e
-    resource: repo://crates/decodex-codex/src/app_server_client/archive.rs
-  - id: openwiki-source-02bd3cfc9d4db9d1d1d8fd59
-    resource: repo://crates/decodex-codex/src/app_server_client/context_preferences_tests.rs
-  - id: openwiki-source-b689de6a43a5f376dde050e5
-    resource: repo://crates/decodex-codex/src/app_server_client/history_summary.rs
-  - id: openwiki-source-464d033c9eccea7feb8e422f
-    resource: repo://crates/decodex-codex/src/app_server_client/integrations.rs
-  - id: openwiki-source-e3a073e3cde9638037d0df75
-    resource: repo://crates/decodex-codex/src/app_server_client/projects.rs
-  - id: openwiki-source-3c78560ba13e524a7178c600
-    resource: repo://crates/decodex-codex/src/app_server_client/provider_wait.rs
-  - id: openwiki-source-f13eb50e9ef32ef30a001558
-    resource: repo://crates/decodex-codex/src/app_server_client/server_requests.rs
-  - id: openwiki-source-3532fc064ea22bda5b58a8c3
-    resource: repo://crates/decodex-codex/src/app_server_client/temporary_structured_tests.rs
-  - id: openwiki-source-787f8ad27b8519fbed2bd039
-    resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
-  - id: openwiki-source-c74a36002c9586e6dbafa9b9
-    resource: repo://crates/decodex-codex/src/app_server_client/transcript.rs
-  - id: openwiki-source-7a438b090d3a7042aebaf269
-    resource: repo://crates/decodex-codex/src/conversation.rs
-  - id: openwiki-source-11d9718a60bfd0f74ea7de22
-    resource: repo://crates/decodex-codex/src/guardian/approval.rs
-  - id: openwiki-source-23e81f90701c27957ebceff2
-    resource: repo://crates/decodex-codex/src/schema.rs
-  - id: openwiki-source-0d4c68456f2e50c6fc7ad5eb
-    resource: repo://crates/decodex-components/src/install.rs
-  - id: openwiki-source-2d990e4e2bc233a95b4894b9
-    resource: repo://crates/decodex-components/src/pin.rs
-  - id: openwiki-source-08dbb31668b58707418687d2
-    resource: repo://crates/decodex-components/tests/official_release.rs
-  - id: openwiki-source-2c430be4c0b9757cb1299437
-    resource: repo://crates/decodex-protocol/src/mcp_elicitation.rs
-  - id: openwiki-source-84719462dc44acb0bf71023b
-    resource: repo://crates/decodex-runtime/src/account_api.rs
-  - id: openwiki-source-95a7168e447de14b4b758f16
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs
-  - id: openwiki-source-9e21e877b2d7ad96b0a4d637
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_capacity_tests.rs
-  - id: openwiki-source-1b07e02301d1c78676b0a947
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_catalog_tests.rs
-  - id: openwiki-source-e18c489d56f597683c242bb1
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_cold_settings_tests.rs
-  - id: openwiki-source-aee901c2feaee74f17637372
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_compaction_tests.rs
-  - id: openwiki-source-a490ea3fbcddb9c007caf196
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-  - id: openwiki-source-9145039d5c88ff2144ae6a60
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_discovery_tests.rs
-  - id: openwiki-source-4a57fba4bea69171318c6323
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
-  - id: openwiki-source-88639e00ad23210f516d9c07
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_goal_tests.rs
-  - id: openwiki-source-429e17e9729dc548af51595e
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_guardian_evidence_tests.rs
-  - id: openwiki-source-053611cb863c8c6865cef2ca
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_hook_settings_tests.rs
-  - id: openwiki-source-09ac6c98b6f09556484690ac
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_live_model_tests.rs
-  - id: openwiki-source-8d32d49a0bc31600300d9335
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_lookup_tests.rs
-  - id: openwiki-source-1146df4fb3e10ed1c98ee6e1
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_mcp_output_tests.rs
-  - id: openwiki-source-ead7f3ba21ec266ad1e56243
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_mcp_sharing_tests.rs
-  - id: openwiki-source-19796bbb5939eefbc15bb222
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_mcp_socket_tests.rs
-  - id: openwiki-source-e5be8be8499e6ccee0cf7ad0
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_memory_tests.rs
-  - id: openwiki-source-12b086995c0f732f072ade2d
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_model_access_tests.rs
-  - id: openwiki-source-32afc8038b2c3b7df030c573
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_prediction_tests.rs
-  - id: openwiki-source-1b314e86ab2f1adbc0ede4c8
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs
-  - id: openwiki-source-725813d500ec103482924456
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs
-  - id: openwiki-source-3a78881838b105b08d85c40f
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_quota_tests.rs
-  - id: openwiki-source-21c0991a686dae637a3616cd
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_read_state_tests.rs
-  - id: openwiki-source-6679c12e96a1c58567fe0162
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_realtime_tests.rs
-  - id: openwiki-source-608d1b60a8c7a9cd37e8dda4
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_reasoning_tests.rs
-  - id: openwiki-source-ddbcad5474bc4311e2556223
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_service_tests.rs
-  - id: openwiki-source-68238f7343c9fc1bd11783f3
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
-  - id: openwiki-source-2a6e477ef92f657376cbf051
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_reviewer_tests.rs
-  - id: openwiki-source-1e1e3397756e63672a9c1f2d
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_runtime_submit_tests.rs
-  - id: openwiki-source-d7479f7dde97e01aec5f6aec
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_steer_tests.rs
-  - id: openwiki-source-3a1759d9e35679143260ea0f
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs
-  - id: openwiki-source-646c9812046d2fa71cdb9ac4
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_summary_tests.rs
-  - id: openwiki-source-b47038454f9e54fa5a6a5c8a
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_tests.rs
-  - id: openwiki-source-3d7045bfa872a564d938d3e2
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_unreported_usage_tests.rs
-  - id: openwiki-source-ea794ca791dfc854f2ec0a89
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_usage_tests.rs
-  - id: openwiki-source-c7bb31bfeb94bc4ee1a68e03
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_permission_tests.rs
-  - id: openwiki-source-a9a90ca34e6ca9f516d3d482
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_voice_settings_start_tests.rs
-  - id: openwiki-source-a0063c7b07a1bc990ee9af6c
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process.rs
-  - id: openwiki-source-f5d073da07bcb17ee416f3b5
-    resource: repo://crates/decodex-runtime/src/account_launch/process_native_control_tests.rs
-  - id: openwiki-source-322084ad97a65cdd5246cbad
-    resource: repo://crates/decodex-runtime/src/account_launch/process_refresh_native_tests.rs
-  - id: openwiki-source-b2869e6da778a74cb6afc667
-    resource: repo://crates/decodex-runtime/src/account_launch/process.rs
-  - id: openwiki-source-f60d5027a41206063e757b44
-    resource: repo://crates/decodex-runtime/src/account_login_native_tests.rs
-  - id: openwiki-source-19d400e67117ac5e308b05f3
-    resource: repo://crates/decodex-runtime/src/agent_api_pricing/speed.rs
-  - id: openwiki-source-ba9677fef0b3a23f71d07771
-    resource: repo://crates/decodex-runtime/src/agent_capabilities.rs
-  - id: openwiki-source-e0466f2ae5f26ee2e692aa61
-    resource: repo://crates/decodex-runtime/src/agent_collaboration_detail.rs
-  - id: openwiki-source-4e8482c0f2dbe370858a1b11
-    resource: repo://crates/decodex-runtime/src/agent_context_settings_native_tests.rs
-  - id: openwiki-source-e9d609e612bb7e44111ec4b1
-    resource: repo://crates/decodex-runtime/src/agent_integrations.rs
-  - id: openwiki-source-8a155c93f55f20176452e149
-    resource: repo://crates/decodex-runtime/src/agent_message_history/tests.rs
-  - id: openwiki-source-5bc08ad67fcdb104dfcde7bf
-    resource: repo://crates/decodex-runtime/src/agent_permissions.rs
-  - id: openwiki-source-3d25cb6558fde84d70520ac2
-    resource: repo://crates/decodex-runtime/src/agent_read_state.rs
-  - id: openwiki-source-d4177685e5464828d053fb42
-    resource: repo://crates/decodex-runtime/src/agent_titles/tests.rs
-  - id: openwiki-source-dbc533dc306a3f520c4241e0
-    resource: repo://crates/decodex-runtime/src/agent.rs
-  - id: openwiki-source-a4a2658e06fa2cf48ff4589e
-    resource: repo://crates/decodex-runtime/src/agent/global_guardian.rs
-  - id: openwiki-source-a7886792ad3e47b8e1afb7fa
-    resource: repo://crates/decodex-runtime/src/agent/guardian_details.rs
-  - id: openwiki-source-c128f93c524a45d623373bc4
-    resource: repo://crates/decodex-runtime/src/agent/observations.rs
-  - id: openwiki-source-283a40a004fda23504fad7e1
-    resource: repo://crates/decodex-runtime/src/agent/result_messages.rs
-  - id: openwiki-source-631e27120327368f732ba4b7
-    resource: repo://crates/decodex-runtime/src/agent/task_history.rs
-  - id: openwiki-source-1a6e9328d4cd6c8e5904f167
-    resource: repo://crates/decodex-runtime/src/agent/tests.rs
-  - id: openwiki-source-5af40fd50adccf5d93ff82a0
-    resource: repo://crates/decodex-runtime/src/agent/tests/capacity.rs
-  - id: openwiki-source-30c7edf894a639091ecbafc6
-    resource: repo://crates/decodex-runtime/src/agent/tests/external_context.rs
-  - id: openwiki-source-a7b97dd347fbe2f630692d12
-    resource: repo://crates/decodex-runtime/src/agent/tests/native_agent_wake.rs
-  - id: openwiki-source-68c0cea9607a3a9d21f616f0
-    resource: repo://crates/decodex-runtime/src/agent/tests/native_form_server.py
-  - id: openwiki-source-50ac7fac56ec27bd7e8f03db
-    resource: repo://crates/decodex-runtime/src/agent/tests/native_mcp_forms.rs
-  - id: openwiki-source-24139c353e393a9759b0267a
-    resource: repo://crates/decodex-runtime/src/agent/tests/native_permissions.rs
-  - id: openwiki-source-a971234e5ca5a4b35baa852d
-    resource: repo://crates/decodex-runtime/src/agent/tests/native_subagent_live.rs
-  - id: openwiki-source-4580224fd9e0f9155a53b60f
-    resource: repo://crates/decodex-runtime/src/agent/tests/native_subagent_mcp.rs
-  - id: openwiki-source-0bdc548eba96b09c39e22383
-    resource: repo://crates/decodex-runtime/src/agent/tests/result_integrity.rs
-  - id: openwiki-source-1c25f1eb2ea8f33c9b46e78e
-    resource: repo://crates/decodex-runtime/src/agent/tests/work_contract.rs
-  - id: openwiki-source-64d7588c1af50398568a792e
-    resource: repo://crates/decodex-runtime/src/agent/timeline.rs
-  - id: openwiki-source-74145d84eb83d80ec3062595
-    resource: repo://crates/decodex-runtime/src/agent/timeline/metrics.rs
-  - id: openwiki-source-88f0c8f25b91c6fdaa9933ae
-    resource: repo://crates/decodex-runtime/src/agent/timeline/summary.rs
-  - id: openwiki-source-4f59431f3f6264a65208bdcb
-    resource: repo://crates/decodex-runtime/src/agent/work_delivery.rs
-  - id: openwiki-source-b1dd4c8ab85f342314daa6f1
-    resource: repo://crates/decodex-runtime/src/agent/work.rs
-  - id: openwiki-source-b64b52a38baae4a78d1f841f
-    resource: repo://crates/decodex-runtime/src/agent/work/delivery.rs
-  - id: openwiki-source-eefcc1937d138170352d73d0
-    resource: repo://crates/decodex-runtime/src/agent/workspace.rs
-  - id: openwiki-source-ec5c9f32d2135154f4297a49
-    resource: repo://crates/decodex-runtime/src/conversation.rs
-  - id: openwiki-source-3edc2f094826ee56ddec6b73
-    resource: repo://crates/decodex-runtime/src/ragflow.rs
-  - id: openwiki-source-6085af9603cb7ac0ff3ef1cf
-    resource: repo://crates/decodex-runtime/src/work_portfolio.rs
-  - id: openwiki-source-275dc903aab820a109a196b4
-    resource: repo://crates/decodex-runtime/tests/fixtures/project_work_acceptance.json
-  - id: openwiki-source-e09ec698c2e4d73878b3aa45
-    resource: repo://crates/decodex-runtime/tests/native_qualification/answer_display.py
-  - id: openwiki-source-b884ec6f244f732e47d7a5af
-    resource: repo://crates/decodex-runtime/tests/native_qualification/async_compaction.py
-  - id: openwiki-source-30f880169ba4c3067a852d8f
-    resource: repo://crates/decodex-runtime/tests/native_qualification/command_hooks.py
-  - id: openwiki-source-b1a8e98eb39febad19f64bda
-    resource: repo://crates/decodex-runtime/tests/native_qualification/dotenv_startup.py
-  - id: openwiki-source-c7ceb3687a29610444f41d8d
-    resource: repo://crates/decodex-runtime/tests/native_qualification/goal_hooks.py
-  - id: openwiki-source-ab5a496884cadd74846b3ae1
-    resource: repo://crates/decodex-runtime/tests/native_qualification/interrupted_mail.py
-  - id: openwiki-source-07c9cc033899826079f8efb5
-    resource: repo://crates/decodex-runtime/tests/native_qualification/large_catalog.py
-  - id: openwiki-source-c772fc057f500f765d09a3c7
-    resource: repo://crates/decodex-runtime/tests/native_qualification/log_storage.py
-  - id: openwiki-source-88b81a215b1bac061dad80ec
-    resource: repo://crates/decodex-runtime/tests/native_qualification/model_errors.py
-  - id: openwiki-source-6cd65761e9a87b1e53c53373
-    resource: repo://crates/decodex-runtime/tests/native_qualification/pending_mail.py
-  - id: openwiki-source-a8200d606be548ed58cdf15f
-    resource: repo://crates/decodex-runtime/tests/native_qualification/prediction_compaction.py
-  - id: openwiki-source-8e6f29de9ed0d4825985ec62
-    resource: repo://crates/decodex-runtime/tests/native_qualification/project_guardian.py
-  - id: openwiki-source-11148f11e28a92ac38386bc1
-    resource: repo://crates/decodex-runtime/tests/native_qualification/prompt_routing.py
-  - id: openwiki-source-c6bea677adcde563202b65b9
-    resource: repo://crates/decodex-runtime/tests/native_qualification/response_identity.py
-  - id: openwiki-source-3fc549e8d4a2f1823e2431e9
-    resource: repo://crates/decodex-runtime/tests/native_qualification/running_resume.py
-  - id: openwiki-source-eea63f130078da0ef8a77f9e
-    resource: repo://crates/decodex-runtime/tests/native_qualification/safety_buffering.py
-  - id: openwiki-source-12467dcbd472f383d8918add
-    resource: repo://crates/decodex-runtime/tests/native_qualification/seatbelt_launch.py
-  - id: openwiki-source-b30d382781a313611ecd221f
-    resource: repo://crates/decodex-runtime/tests/native_qualification/thread_settings.py
-  - id: openwiki-source-042bf1b2b00d2d0ac4dced71
-    resource: repo://crates/decodex-webrtc-build/src/archive.rs
-  - id: openwiki-source-9d02660394edc50f69d35816
-    resource: repo://crates/decodex-webrtc-build/src/lib.rs
-  - id: openwiki-source-87ec62f51f8e5d9a99b4bb6e
-    resource: repo://crates/decodex-webrtc-build/tests/qualify_trust_roots.py
-  - id: openwiki-source-b7b32ffdb5400494a6a36b80
-    resource: repo://crates/decodex-webrtc-build/tests/trust_roots.json
-  - id: openwiki-source-a6440a3d3a3c3121fd4c553f
-    resource: repo://database/src/agent_output.rs
-  - id: openwiki-source-3180274108b0da8720118132
-    resource: repo://database/src/agent_titles/tests.rs
-  - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
-    resource: repo://database/src/assistant.rs
-  - id: openwiki-source-2b705b409434252a7417e708
-    resource: repo://database/src/usage_evidence_tests.rs
-  - id: openwiki-source-d09dfdea9b65815f3a76b46c
-    resource: repo://database/src/works/tests.rs
-  - id: openwiki-source-437220c9467face2bf9227d4
-    resource: repo://database/src/works/tests/reply.rs
   - id: openwiki-source-c8b1a2a9f2113ec43d4066da
     resource: repo://Makefile.toml
+  - id: openwiki-source-0b07a926dc3437c0bede428a
+    resource: repo://packages/decodex-account-login/src/system_proxy.rs
+  - id: openwiki-source-f8d62dec0441d34fc62844d6
+    resource: repo://packages/decodex-codex/src/app_server_client.rs
+  - id: openwiki-source-7fd09b8381c77167be15c501
+    resource: repo://packages/decodex-codex/src/app_server_client/archive.rs
+  - id: openwiki-source-4cb19f5f9cb66b7832add83b
+    resource: repo://packages/decodex-codex/src/app_server_client/context_preferences_tests.rs
+  - id: openwiki-source-b2ad5e81df1baaff2ce22659
+    resource: repo://packages/decodex-codex/src/app_server_client/history_summary.rs
+  - id: openwiki-source-2d9929bf52a25767e4ec904a
+    resource: repo://packages/decodex-codex/src/app_server_client/integrations.rs
+  - id: openwiki-source-1c2ecfac0f433f6e46166af8
+    resource: repo://packages/decodex-codex/src/app_server_client/projects.rs
+  - id: openwiki-source-a807a130086dd1ea48cf2557
+    resource: repo://packages/decodex-codex/src/app_server_client/provider_wait.rs
+  - id: openwiki-source-61cfdb6890a10e982b751b98
+    resource: repo://packages/decodex-codex/src/app_server_client/server_requests.rs
+  - id: openwiki-source-7cb0b89dd73b007d1413b1f9
+    resource: repo://packages/decodex-codex/src/app_server_client/temporary_structured_tests.rs
+  - id: openwiki-source-b5bcd4929a8d240e90c88624
+    resource: repo://packages/decodex-codex/src/app_server_client/thread_fork.rs
+  - id: openwiki-source-6af9c5ba48e1d77f585e2d57
+    resource: repo://packages/decodex-codex/src/app_server_client/transcript.rs
+  - id: openwiki-source-6d0adcb5a8e9c47aa0755b5a
+    resource: repo://packages/decodex-codex/src/conversation.rs
+  - id: openwiki-source-e60ba4fc0b539e20ba4e7d3b
+    resource: repo://packages/decodex-codex/src/guardian/approval.rs
+  - id: openwiki-source-2d6da91b7e0d11ac76b5121b
+    resource: repo://packages/decodex-codex/src/schema.rs
+  - id: openwiki-source-5a08e742019d2186c5147313
+    resource: repo://packages/decodex-database/src/agent_output.rs
+  - id: openwiki-source-4304d15536dcebb2dae21ad5
+    resource: repo://packages/decodex-database/src/agent_titles/tests.rs
+  - id: openwiki-source-f481660441a21bcc4441f1b8
+    resource: repo://packages/decodex-database/src/assistant.rs
+  - id: openwiki-source-2efd99eda3855204e5b7fdc5
+    resource: repo://packages/decodex-database/src/usage_evidence_tests.rs
+  - id: openwiki-source-e62e92136873fcb7705ebcaf
+    resource: repo://packages/decodex-database/src/works/tests.rs
+  - id: openwiki-source-bdb1bc6a60130d64f5d13dfb
+    resource: repo://packages/decodex-database/src/works/tests/reply.rs
+  - id: openwiki-source-d7e2b7d13f0d430136988121
+    resource: repo://packages/decodex-protocol/src/mcp_elicitation.rs
+  - id: openwiki-source-bd265a6114a4e652895641df
+    resource: repo://packages/decodex-runtime/src/account_api.rs
+  - id: openwiki-source-92db82d67ba8a2a572a6ca0d
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs
+  - id: openwiki-source-7a3d2f1c48381517e1d78413
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_capacity_tests.rs
+  - id: openwiki-source-21148c4360281a670c01705d
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_catalog_tests.rs
+  - id: openwiki-source-4f3676b4e34c71ed3605adac
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_cold_settings_tests.rs
+  - id: openwiki-source-fe5cdbe6fe29c18059ec0f63
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_compaction_tests.rs
+  - id: openwiki-source-ee0868332494b40c48ce44a0
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
+  - id: openwiki-source-fe8a3c70944295ec7742d16d
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_discovery_tests.rs
+  - id: openwiki-source-52ba125d438b8fd5dbd05320
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
+  - id: openwiki-source-328954470289376768d231ad
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_goal_tests.rs
+  - id: openwiki-source-359885e871eccc6ef2a7ae72
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_guardian_evidence_tests.rs
+  - id: openwiki-source-e69bf8f27f78970f2578226b
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_hook_settings_tests.rs
+  - id: openwiki-source-6e8e667256ce102632fb0931
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_live_model_tests.rs
+  - id: openwiki-source-6ea30430998de0902fcdee6e
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_lookup_tests.rs
+  - id: openwiki-source-c2b5993e1b677ad7da9e33f4
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_mcp_output_tests.rs
+  - id: openwiki-source-f84e7ddff3e947fcd7b09758
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_mcp_sharing_tests.rs
+  - id: openwiki-source-8276c0aec499eeb3ef9458a8
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_mcp_socket_tests.rs
+  - id: openwiki-source-8701af752db30c90dfcbe5ba
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_memory_tests.rs
+  - id: openwiki-source-86bcb74ce2ac9495a05e6de9
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_model_access_tests.rs
+  - id: openwiki-source-1220153030af59dfc92a7fbe
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_prediction_tests.rs
+  - id: openwiki-source-c287970e1175d9246e0e1394
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs
+  - id: openwiki-source-091d1200454187567e826832
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs
+  - id: openwiki-source-eb20e8c63394f3df6c96cfb3
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_quota_tests.rs
+  - id: openwiki-source-a39781b690f9e947a7409b8d
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_read_state_tests.rs
+  - id: openwiki-source-659e46f8b08c713cf643a1df
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_realtime_tests.rs
+  - id: openwiki-source-fd6a29a82094a0b070addf7e
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_reasoning_tests.rs
+  - id: openwiki-source-09b33b18ef28bab3f4d38ba1
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_recap_service_tests.rs
+  - id: openwiki-source-902f6eae15f09da01e66b067
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
+  - id: openwiki-source-1f434334fc03092acbc1c385
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_reviewer_tests.rs
+  - id: openwiki-source-7891c17fd7b234c92fd39057
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_runtime_submit_tests.rs
+  - id: openwiki-source-6a8a74a6d0376f393138a78e
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_steer_tests.rs
+  - id: openwiki-source-370294b514dce12d0dc0fa80
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs
+  - id: openwiki-source-ac6a6822981bd69c0297be24
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_summary_tests.rs
+  - id: openwiki-source-ad61c1d5ce13384754cc5c71
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_tests.rs
+  - id: openwiki-source-bdb58d620692bc1a31659c2a
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_unreported_usage_tests.rs
+  - id: openwiki-source-409a1ff5e03bce227c771767
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_usage_tests.rs
+  - id: openwiki-source-d3d49a4f576e6b73d4665690
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_permission_tests.rs
+  - id: openwiki-source-7189f221dc0b929a97076814
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_voice_settings_start_tests.rs
+  - id: openwiki-source-cfda33d9352074a99f6b8a99
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process.rs
+  - id: openwiki-source-3961236414810425de5a7e71
+    resource: repo://packages/decodex-runtime/src/account_launch/process_native_control_tests.rs
+  - id: openwiki-source-ffda95a6f9f235745a78f003
+    resource: repo://packages/decodex-runtime/src/account_launch/process_refresh_native_tests.rs
+  - id: openwiki-source-a0ce3a835c15c1381f204d11
+    resource: repo://packages/decodex-runtime/src/account_launch/process.rs
+  - id: openwiki-source-3811d27bf6b54d70adc28009
+    resource: repo://packages/decodex-runtime/src/account_login_native_tests.rs
+  - id: openwiki-source-d4bcfe4f37f757fdc6761e7e
+    resource: repo://packages/decodex-runtime/src/agent_api_pricing/speed.rs
+  - id: openwiki-source-3ff397c13138a34bc6da3b3c
+    resource: repo://packages/decodex-runtime/src/agent_capabilities.rs
+  - id: openwiki-source-32abaefed7234dccfae76625
+    resource: repo://packages/decodex-runtime/src/agent_collaboration_detail.rs
+  - id: openwiki-source-afbcd30bdb17f80035d89784
+    resource: repo://packages/decodex-runtime/src/agent_context_settings_native_tests.rs
+  - id: openwiki-source-e699cc794d0f64ef49433a6b
+    resource: repo://packages/decodex-runtime/src/agent_integrations.rs
+  - id: openwiki-source-0f4b64412a1cef5d7d8be3ce
+    resource: repo://packages/decodex-runtime/src/agent_message_history/tests.rs
+  - id: openwiki-source-28588acfd35271f8c19f51eb
+    resource: repo://packages/decodex-runtime/src/agent_permissions.rs
+  - id: openwiki-source-704559b70930684b45e1e3e3
+    resource: repo://packages/decodex-runtime/src/agent_read_state.rs
+  - id: openwiki-source-5a73b441f3c369949b518b8c
+    resource: repo://packages/decodex-runtime/src/agent_titles/tests.rs
+  - id: openwiki-source-b6c7e1ff59c73b0e854405e3
+    resource: repo://packages/decodex-runtime/src/agent.rs
+  - id: openwiki-source-0459cac06ba03e8f53d6dfac
+    resource: repo://packages/decodex-runtime/src/agent/global_guardian.rs
+  - id: openwiki-source-04b97d5dba0e5fdfd028ddee
+    resource: repo://packages/decodex-runtime/src/agent/guardian_details.rs
+  - id: openwiki-source-0845be907e4a64c3c0be5491
+    resource: repo://packages/decodex-runtime/src/agent/observations.rs
+  - id: openwiki-source-a986a3eaf868f745b936b1df
+    resource: repo://packages/decodex-runtime/src/agent/result_messages.rs
+  - id: openwiki-source-1cf8258ae86c5ba5d40650d5
+    resource: repo://packages/decodex-runtime/src/agent/task_history.rs
+  - id: openwiki-source-2f40077fa28c185c2b3fb95b
+    resource: repo://packages/decodex-runtime/src/agent/tests.rs
+  - id: openwiki-source-77475126a393d511c232c2ba
+    resource: repo://packages/decodex-runtime/src/agent/tests/capacity.rs
+  - id: openwiki-source-de93048e9c81c4c2db07f473
+    resource: repo://packages/decodex-runtime/src/agent/tests/external_context.rs
+  - id: openwiki-source-27d68226c8a805dd08e87d34
+    resource: repo://packages/decodex-runtime/src/agent/tests/native_agent_wake.rs
+  - id: openwiki-source-96bdc6244b90762cda0b2a6d
+    resource: repo://packages/decodex-runtime/src/agent/tests/native_form_server.py
+  - id: openwiki-source-86642445a6b8baac2fa9b87d
+    resource: repo://packages/decodex-runtime/src/agent/tests/native_mcp_forms.rs
+  - id: openwiki-source-c1618bd4df9bdf0ebcfed054
+    resource: repo://packages/decodex-runtime/src/agent/tests/native_permissions.rs
+  - id: openwiki-source-610e54d1fe739ea0cd2a1dcb
+    resource: repo://packages/decodex-runtime/src/agent/tests/native_subagent_live.rs
+  - id: openwiki-source-e14a50b68a345a7fa400b155
+    resource: repo://packages/decodex-runtime/src/agent/tests/native_subagent_mcp.rs
+  - id: openwiki-source-3aedb1c790c10e2312cee631
+    resource: repo://packages/decodex-runtime/src/agent/tests/result_integrity.rs
+  - id: openwiki-source-85392b9524316c004d35e68f
+    resource: repo://packages/decodex-runtime/src/agent/tests/work_contract.rs
+  - id: openwiki-source-d5fde31a3c7a05d0a48b3efc
+    resource: repo://packages/decodex-runtime/src/agent/timeline.rs
+  - id: openwiki-source-c46c9e00a5d9533e597426ac
+    resource: repo://packages/decodex-runtime/src/agent/timeline/metrics.rs
+  - id: openwiki-source-d9eac90408f9aaa787d812fd
+    resource: repo://packages/decodex-runtime/src/agent/timeline/summary.rs
+  - id: openwiki-source-da695a60fde221eed7f598c1
+    resource: repo://packages/decodex-runtime/src/agent/work_delivery.rs
+  - id: openwiki-source-f3a862f75e057947c429664e
+    resource: repo://packages/decodex-runtime/src/agent/work.rs
+  - id: openwiki-source-72909210ef624ec1dd6d5a43
+    resource: repo://packages/decodex-runtime/src/agent/work/delivery.rs
+  - id: openwiki-source-6d1405e4aa66929754eae1b1
+    resource: repo://packages/decodex-runtime/src/agent/workspace.rs
+  - id: openwiki-source-f90f1100d3a4298852157117
+    resource: repo://packages/decodex-runtime/src/conversation.rs
+  - id: openwiki-source-af59331de188e4c4b526e374
+    resource: repo://packages/decodex-runtime/src/ragflow.rs
+  - id: openwiki-source-fb40cb974208d69dfb1297e1
+    resource: repo://packages/decodex-runtime/src/work_portfolio.rs
+  - id: openwiki-source-20833a8b03c0eb49236467c0
+    resource: repo://packages/decodex-runtime/tests/fixtures/project_work_acceptance.json
+  - id: openwiki-source-9129221f4780a56670566631
+    resource: repo://packages/decodex-runtime/tests/native_qualification/answer_display.py
+  - id: openwiki-source-39acc1ecd0c76ff404307657
+    resource: repo://packages/decodex-runtime/tests/native_qualification/async_compaction.py
+  - id: openwiki-source-3ab4d576375a6dafb8486d12
+    resource: repo://packages/decodex-runtime/tests/native_qualification/command_hooks.py
+  - id: openwiki-source-c35deea0d1501a122d7dd7a0
+    resource: repo://packages/decodex-runtime/tests/native_qualification/dotenv_startup.py
+  - id: openwiki-source-acebeb54b5d962de536bc6f9
+    resource: repo://packages/decodex-runtime/tests/native_qualification/goal_hooks.py
+  - id: openwiki-source-84670e120579119d113c7aef
+    resource: repo://packages/decodex-runtime/tests/native_qualification/interrupted_mail.py
+  - id: openwiki-source-c327078424ec62e8ce675c00
+    resource: repo://packages/decodex-runtime/tests/native_qualification/large_catalog.py
+  - id: openwiki-source-08da2d8f5007481a4bc59a28
+    resource: repo://packages/decodex-runtime/tests/native_qualification/log_storage.py
+  - id: openwiki-source-b8b7d2511761be36a200bebd
+    resource: repo://packages/decodex-runtime/tests/native_qualification/model_errors.py
+  - id: openwiki-source-c5f77d2ce3c5457ea22bdc80
+    resource: repo://packages/decodex-runtime/tests/native_qualification/pending_mail.py
+  - id: openwiki-source-abb34130e7b88faecf2558d5
+    resource: repo://packages/decodex-runtime/tests/native_qualification/prediction_compaction.py
+  - id: openwiki-source-7dd1285920f04b3728abbc25
+    resource: repo://packages/decodex-runtime/tests/native_qualification/project_guardian.py
+  - id: openwiki-source-83f3a01d1e0dc133e8813e83
+    resource: repo://packages/decodex-runtime/tests/native_qualification/prompt_routing.py
+  - id: openwiki-source-f25f29106711c7be79bedbff
+    resource: repo://packages/decodex-runtime/tests/native_qualification/response_identity.py
+  - id: openwiki-source-b57658d41b65e5e4145aa5eb
+    resource: repo://packages/decodex-runtime/tests/native_qualification/running_resume.py
+  - id: openwiki-source-ed2462412175aa14d787a769
+    resource: repo://packages/decodex-runtime/tests/native_qualification/safety_buffering.py
+  - id: openwiki-source-6ed4a7ce73df66c7f3f53c16
+    resource: repo://packages/decodex-runtime/tests/native_qualification/seatbelt_launch.py
+  - id: openwiki-source-fe780f25520bca49b8c47a09
+    resource: repo://packages/decodex-runtime/tests/native_qualification/thread_settings.py
+  - id: openwiki-source-d2bd31743567ce7e1676887c
+    resource: repo://packages/decodex-webrtc-build/src/archive.rs
+  - id: openwiki-source-0a8a62f3c379d75068a01e82
+    resource: repo://packages/decodex-webrtc-build/src/lib.rs
+  - id: openwiki-source-b1407565f08287b528008213
+    resource: repo://packages/decodex-webrtc-build/tests/qualify_trust_roots.py
+  - id: openwiki-source-903035934d89eee4b4e697c7
+    resource: repo://packages/decodex-webrtc-build/tests/trust_roots.json
   - id: openwiki-source-90e2e66c4c17531650b4f54e
     resource: repo://scripts/macos/prepare_voice_acceptance.py
   - id: openwiki-source-2fc96071d03c8f12c8c6fb3a
@@ -315,7 +315,7 @@ sources:
     resource: repo://scripts/macos/test_decodex_app_stage.sh
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
+generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
 ---
 
 # Upstream integration acceptance boundaries
@@ -352,7 +352,7 @@ When an upstream change affects refresh behavior, use the `usage-and-model-refre
 - For [usage](../operations/accounts-and-routing.md#usage-refresh), compare the Codex TUI thresholds and when it starts the next wait. Check both quota windows, expiry, a change of active account and a slow request. Keep the lower background rate for inactive accounts.
 - For the [model menu](../workflows/models-and-settings.md#model-catalog-and-startup), compare the native cache lifetime, notification triggers and list filters. Generate the schema from the selected CLI. Check the fallback for clients without the event. Verify that focus and timer expiry cause only one read.
 
-Run `native_catalog_change_invalidates_the_picker_without_a_turn` with `DECODEX_TEST_CODEX_BINARY` set to the selected CLI. The [fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_model_access_tests.rs) changes the reasoning options in a shared cache. A native read loads the change. The test waits for the notification and reads the new options without another HTTP catalog request or a model turn. This checks the native connection. Desktop tests cover the menu policy separately.
+Run `native_catalog_change_invalidates_the_picker_without_a_turn` with `DECODEX_TEST_CODEX_BINARY` set to the selected CLI. The [fixture](../../packages/decodex-runtime/src/account_launch/agent_process_native_model_access_tests.rs) changes the reasoning options in a shared cache. A native read loads the change. The test waits for the notification and reads the new options without another HTTP catalog request or a model turn. This checks the native connection. Desktop tests cover the menu policy separately.
 
 ## Current fixed development qualification
 
@@ -366,71 +366,71 @@ Check the release-only changes between the included main revision and the tag. T
 
 Generate the schemas needed by the consumer with the selected executable. Compare native `model/list` with the previous package and the official Stable CLI. Use the same account, provider and directory. Check visible models, reasoning levels, defaults and service tiers. The client sends the numeric version without the Alpha suffix. A version gap can change the available levels. See the [catalog evidence](../../automations/upstream/qualification.json#model_catalog).
 
-The selected stable schema exposes `thread/list.includedThreadIds` and `turn/start.clientUserMessageId`. Its experimental schema includes the `readStates` result, deferred item images and `thread/images/read`. The main timeline request has no `deferImages` field. Check the [read receipts](../../crates/decodex-runtime/src/account_launch/agent_process_native_read_state_tests.rs) and the [selected image](../../crates/decodex-runtime/src/account_launch/agent_process_native_tests.rs) after a cold restart. Neither read should start a model turn.
+The selected stable schema exposes `thread/list.includedThreadIds` and `turn/start.clientUserMessageId`. Its experimental schema includes the `readStates` result, deferred item images and `thread/images/read`. The main timeline request has no `deferImages` field. Check the [read receipts](../../packages/decodex-runtime/src/account_launch/agent_process_native_read_state_tests.rs) and the [selected image](../../packages/decodex-runtime/src/account_launch/agent_process_native_tests.rs) after a cold restart. Neither read should start a model turn.
 
-Test [native quota reads](../../crates/decodex-runtime/src/account_launch/agent_process_native_quota_tests.rs) with a loopback provider and distinct counts in the summary and detail responses. The quota fixture disables `statsig_gates` to isolate the startup evaluation request. It rejects every method except GET. Verify the [private sign-in home](../../crates/decodex-runtime/src/account_login_native_tests.rs) with an isolated temporary directory. These checks do not spend a credit or establish a live provider sign-in. Check the named selectors in the qualification record to see which fixtures ran for a package.
+Test [native quota reads](../../packages/decodex-runtime/src/account_launch/agent_process_native_quota_tests.rs) with a loopback provider and distinct counts in the summary and detail responses. The quota fixture disables `statsig_gates` to isolate the startup evaluation request. It rejects every method except GET. Verify the [private sign-in home](../../packages/decodex-runtime/src/account_login_native_tests.rs) with an isolated temporary directory. These checks do not spend a credit or establish a live provider sign-in. Check the named selectors in the qualification record to see which fixtures ran for a package.
 
 Before adopting a native write, check the effect of retries and redirects. The pinned queue can submit the next message after a turn stops for confirmation. The reset client can repeat a POST on HTTP 307 or 308. Keep [pending input](../architecture/chief-coordination.md#inbox-and-native-queues) and [redemption](../operations/reset-cards.md#ownership-and-safety) under their existing owners until these behaviors change.
 
-The [Project restart fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs) names a persistent conversation before its first turn. After a restart, it checks the thread, Project, working directory and permission settings. To check file access on Unix, inspect the new session log, its directories and the title index in the disposable home while the fixture runs. Record the process creation mask and [observed file modes](https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#session_file_modes) separately. This check cannot establish the permissions of older files.
+The [Project restart fixture](../../packages/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs) names a persistent conversation before its first turn. After a restart, it checks the thread, Project, working directory and permission settings. To check file access on Unix, inspect the new session log, its directories and the title index in the disposable home while the fixture runs. Record the process creation mask and [observed file modes](https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#session_file_modes) separately. This check cannot establish the permissions of older files.
 
-The [official package test](../../crates/decodex-components/tests/official_release.rs) verifies the Code Mode host with the rest of the package. A different executable from the same publisher must fail that check. Exercise the selected host in native tests after a package change.
+The [official package test](../../apps/decodex-components/tests/official_release.rs) verifies the Code Mode host with the rest of the package. A different executable from the same publisher must fail that check. Exercise the selected host in native tests after a package change.
 
-When a loaded conversation reports local workspace roots, the [fork client](../../crates/decodex-codex/src/app_server_client/thread_fork.rs) sends the exact list, including an empty list. It does not use remote roots or start an inactive parent to discover roots. The [native fork test](../../crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs) checks two local roots and the sandbox on ordinary forks and attached branches. It checks the roots again when it resumes the child after a restart. This test cannot establish which roots an unloaded parent would report.
+When a loaded conversation reports local workspace roots, the [fork client](../../packages/decodex-codex/src/app_server_client/thread_fork.rs) sends the exact list, including an empty list. It does not use remote roots or start an inactive parent to discover roots. The [native fork test](../../packages/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs) checks two local roots and the sandbox on ordinary forks and attached branches. It checks the roots again when it resumes the child after a restart. This test cannot establish which roots an unloaded parent would report.
 
-The [running resume test](../../crates/decodex-runtime/tests/native_qualification/running_resume.py) resumes a turn after the first text fragment with `excludeTurns` enabled. It checks for one replay of the partial answer, one final answer and one provider request. This protocol check does not establish when the desktop displays the partial answer.
+The [running resume test](../../packages/decodex-runtime/tests/native_qualification/running_resume.py) resumes a turn after the first text fragment with `excludeTurns` enabled. It checks for one replay of the partial answer, one final answer and one provider request. This protocol check does not establish when the desktop displays the partial answer.
 
-The [thread decoder](../../crates/decodex-codex/src/conversation.rs) accepts optional Git metadata. It checks the native thread ID on resume. The [history test](../../crates/decodex-runtime/src/account_launch/agent_process_native_tests.rs) reads two turns one entry at a time and compares the results before and after a restart. The reads must cause no additional model requests. To verify which branch Codex records when the branch changes during startup, inspect the native rollout header separately.
+The [thread decoder](../../packages/decodex-codex/src/conversation.rs) accepts optional Git metadata. It checks the native thread ID on resume. The [history test](../../packages/decodex-runtime/src/account_launch/agent_process_native_tests.rs) reads two turns one entry at a time and compares the results before and after a restart. The reads must cause no additional model requests. To verify which branch Codex records when the branch changes during startup, inspect the native rollout header separately.
 
-The [reviewer tests](../../crates/decodex-runtime/src/account_launch/agent_process_native_reviewer_tests.rs) switch between user approval and Guardian during a turn. The switch must leave a pending request open and preserve the default for the next turn. The tests use a local provider. They cannot verify a live enterprise account’s reviewer assignment or policy template.
+The [reviewer tests](../../packages/decodex-runtime/src/account_launch/agent_process_native_reviewer_tests.rs) switch between user approval and Guardian during a turn. The switch must leave a pending request open and preserve the default for the next turn. The tests use a local provider. They cannot verify a live enterprise account’s reviewer assignment or policy template.
 
-The [cold restart test](../../crates/decodex-runtime/src/account_launch/agent_process_native_model_access_tests.rs) restarts Codex after each catalog change. It waits for a new fetch and checks the [model list](../../crates/decodex-runtime/src/agent_capabilities.rs) and the native cache. Both must distinguish a list of known access programs, an empty list and missing metadata. An extra field beside the list does not change this check. A catalog entry does not grant access.
+The [cold restart test](../../packages/decodex-runtime/src/account_launch/agent_process_native_model_access_tests.rs) restarts Codex after each catalog change. It waits for a new fetch and checks the [model list](../../packages/decodex-runtime/src/agent_capabilities.rs) and the native cache. Both must distinguish a list of known access programs, an empty list and missing metadata. An extra field beside the list does not change this check. A catalog entry does not grant access.
 
-The Agent integrations view requests full MCP status for the loaded thread. It follows each page cursor and identifies each server by its name and environment. A connector filter would hide tools from this inventory. [MCP status reader](../../crates/decodex-codex/src/app_server_client/integrations.rs)
+The Agent integrations view requests full MCP status for the loaded thread. It follows each page cursor and identifies each server by its name and environment. A connector filter would hide tools from this inventory. [MCP status reader](../../packages/decodex-codex/src/app_server_client/integrations.rs)
 
-The [MCP discovery fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_discovery_tests.rs) starts two environments with the signed CLI and executor. Both register a server named `notes`. The test checks that each row reports the correct environment and server identity. Both environments keep their original file systems. This test cannot verify that Codex discards cached plugin data when an executor changes under the same environment ID.
+The [MCP discovery fixture](../../packages/decodex-runtime/src/account_launch/agent_process_native_discovery_tests.rs) starts two environments with the signed CLI and executor. Both register a server named `notes`. The test checks that each row reports the correct environment and server identity. Both environments keep their original file systems. This test cannot verify that Codex discards cached plugin data when an executor changes under the same environment ID.
 
 The voice start fixture checks that V3 calls defer voice selection to the backend and honor managed policy. The cold history fixture reads native turn boundaries and retained tool context before continuing the conversation. The [current qualification](../../automations/upstream/qualification.json) identifies the executions for the selected artifact.
 
-The [fork history fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_history_recovery_tests.rs) keeps an intact archive copy of the parent record and shortens the active copy. After restart, an ordinary fork must show the same inherited turns. An attached branch must keep its empty visible history. Neither read can start inference. Only an explicit continuation sends the recovered parent context to the model. This fixture does not damage the SQLite index or test its reconstruction.
+The [fork history fixture](../../packages/decodex-runtime/src/account_launch/agent_process_native_history_recovery_tests.rs) keeps an intact archive copy of the parent record and shortens the active copy. After restart, an ordinary fork must show the same inherited turns. An attached branch must keep its empty visible history. Neither read can start inference. Only an explicit continuation sends the recovered parent context to the model. This fixture does not damage the SQLite index or test its reconstruction.
 
-The Summary reader requests paginated display content for the selected conversation. The Decodex timeline shows the saved user and assistant messages from those pages. Exact history reads supply execution receipts. The signed Summary fixture checks that the same saved messages are available after a cold restart and that reading creates no inference request. [Summary reader](../../crates/decodex-codex/src/app_server_client/history_summary.rs), [timeline projection](../../crates/decodex-runtime/src/agent/timeline/summary.rs) and [native fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_summary_tests.rs).
+The Summary reader requests paginated display content for the selected conversation. The Decodex timeline shows the saved user and assistant messages from those pages. Exact history reads supply execution receipts. The signed Summary fixture checks that the same saved messages are available after a cold restart and that reading creates no inference request. [Summary reader](../../packages/decodex-codex/src/app_server_client/history_summary.rs), [timeline projection](../../packages/decodex-runtime/src/agent/timeline/summary.rs) and [native fixture](../../packages/decodex-runtime/src/account_launch/agent_process_native_summary_tests.rs).
 
-Decodex accepts safety buffering updates for the matching live thread and turn. It clears the indicator when Codex sends a release and removes state when the turn ends. The signed CLI fixture uses one loopback provider request and checks that buffering starts and clears before successful turn completion. The adapter test also checks that saved history cannot restore the indicator. [Live state adapter](../../crates/decodex-codex/src/app_server_client/provider_wait.rs) and [signed CLI fixture](../../crates/decodex-runtime/tests/native_qualification/safety_buffering.py).
+Decodex accepts safety buffering updates for the matching live thread and turn. It clears the indicator when Codex sends a release and removes state when the turn ends. The signed CLI fixture uses one loopback provider request and checks that buffering starts and clears before successful turn completion. The adapter test also checks that saved history cannot restore the indicator. [Live state adapter](../../packages/decodex-codex/src/app_server_client/provider_wait.rs) and [signed CLI fixture](../../packages/decodex-runtime/tests/native_qualification/safety_buffering.py).
 
-The [MCP server fixture](../../crates/decodex-runtime/src/agent/tests/native_form_server.py) sets the minimum, maximum and default of an integer field to `9007199254740993` (2⁵³ + 1). The [native form test](../../crates/decodex-runtime/src/agent/tests/native_mcp_forms.rs) checks all three values when the Agent receives the request, then declines the form. The [protocol test](../../crates/decodex-protocol/src/mcp_elicitation.rs) checks which integer answers Decodex accepts at each bound.
+The [MCP server fixture](../../packages/decodex-runtime/src/agent/tests/native_form_server.py) sets the minimum, maximum and default of an integer field to `9007199254740993` (2⁵³ + 1). The [native form test](../../packages/decodex-runtime/src/agent/tests/native_mcp_forms.rs) checks all three values when the Agent receives the request, then declines the form. The [protocol test](../../packages/decodex-protocol/src/mcp_elicitation.rs) checks which integer answers Decodex accepts at each bound.
 
-Typed responses validate the fields in ordinary native thread start and resume. Resume accepts `itemsRevision` as an optional opaque string. Both methods require JSON objects for the response and its thread. The decoder checks thread ownership and rejects an attached thread. The turn start response uses the native turn ID even when Codex returns a caller correlation ID. The saved-settings fixture checks the exact thread and directory before and after a native process restart. The cold runtime fixture also creates a conversation, submits a turn and reads the result through the signed component. [Conversation decoder](../../crates/decodex-codex/src/conversation.rs), [saved-settings fixture](../../crates/decodex-runtime/src/account_launch/agent_process_permission_tests.rs), and [cold runtime fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_cold_settings_tests.rs).
+Typed responses validate the fields in ordinary native thread start and resume. Resume accepts `itemsRevision` as an optional opaque string. Both methods require JSON objects for the response and its thread. The decoder checks thread ownership and rejects an attached thread. The turn start response uses the native turn ID even when Codex returns a caller correlation ID. The saved-settings fixture checks the exact thread and directory before and after a native process restart. The cold runtime fixture also creates a conversation, submits a turn and reads the result through the signed component. [Conversation decoder](../../packages/decodex-codex/src/conversation.rs), [saved-settings fixture](../../packages/decodex-runtime/src/account_launch/agent_process_permission_tests.rs), and [cold runtime fixture](../../packages/decodex-runtime/src/account_launch/agent_process_native_cold_settings_tests.rs).
 
-The Guardian adapter converts the native terminal-input approval's working directory to a file URI. It preserves literal tab and line-break characters so the native review keeps the same path. [Guardian approval adapter and tests](../../crates/decodex-codex/src/guardian/approval.rs).
+The Guardian adapter converts the native terminal-input approval's working directory to a file URI. It preserves literal tab and line-break characters so the native review keeps the same path. [Guardian approval adapter and tests](../../packages/decodex-codex/src/guardian/approval.rs).
 
-The command approval fixture keeps the item ID from the original request. After the user declines the command and the native process restarts, the Decodex history reader must return that item with the status `declined`. This check uses the saved thread and turn IDs. [Reviewer fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_reviewer_tests.rs)
+The command approval fixture keeps the item ID from the original request. After the user declines the command and the native process restarts, the Decodex history reader must return that item with the status `declined`. This check uses the saved thread and turn IDs. [Reviewer fixture](../../packages/decodex-runtime/src/account_launch/agent_process_native_reviewer_tests.rs)
 
-Two approval requests can refer to the same command item. The [request identity test](../../crates/decodex-runtime/src/agent/tests.rs) checks that resolving one request leaves the other pending. The [Agent](../../crates/decodex-runtime/src/agent.rs) matches the thread and the exact request ID. The test uses simulated requests. It does not run a command that needs broader permissions after a sandbox denial.
+Two approval requests can refer to the same command item. The [request identity test](../../packages/decodex-runtime/src/agent/tests.rs) checks that resolving one request leaves the other pending. The [Agent](../../packages/decodex-runtime/src/agent.rs) matches the thread and the exact request ID. The test uses simulated requests. It does not run a command that needs broader permissions after a sandbox denial.
 
-The Board fixture opens a topic, restarts the native process with the production arguments, and posts a reply from the same agent. The Decodex Board reader must return the reply after the saved cursor with the original topic ID and author thread ID. The fixture uses a loopback provider. The earlier two-agent desktop check has its own delivery record. [Board fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs) and [two-agent delivery](https://github.com/acg-box/decodex/commit/fef60f2e92bf4fc2c091e3307f4413f3edb75d62).
+The Board fixture opens a topic, restarts the native process with the production arguments, and posts a reply from the same agent. The Decodex Board reader must return the reply after the saved cursor with the original topic ID and author thread ID. The fixture uses a loopback provider. The earlier two-agent desktop check has its own delivery record. [Board fixture](../../packages/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs) and [two-agent delivery](https://github.com/acg-box/decodex/commit/fef60f2e92bf4fc2c091e3307f4413f3edb75d62).
 
-The desktop sends only the root thread ID when it requests native deletion. The [fork fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs) checks that Codex refuses to delete a parent with a retained attachment. The [deletion fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs) checks that deleting an eligible conversation removes its local history and preserves an independent conversation after restart. Both fixtures use disposable native homes.
+The desktop sends only the root thread ID when it requests native deletion. The [fork fixture](../../packages/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs) checks that Codex refuses to delete a parent with a retained attachment. The [deletion fixture](../../packages/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs) checks that deleting an eligible conversation removes its local history and preserves an independent conversation after restart. Both fixtures use disposable native homes.
 
-The compressed archive fixture lets native startup maintenance compress saved conversations. It compares transcripts before and after restoration and verifies deletion in both legacy and paginated history modes. The paginated check also reads the saved item's turn header and verifies its completed status while the conversation is still archived. [Compressed archive fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs)
+The compressed archive fixture lets native startup maintenance compress saved conversations. It compares transcripts before and after restoration and verifies deletion in both legacy and paginated history modes. The paginated check also reads the saved item's turn header and verifies its completed status while the conversation is still archived. [Compressed archive fixture](../../packages/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs)
 
 The compaction failure fixture checks that the accepted prompt appears once after a cold read and that the read sends no new inference request. The Goal fixture reopens the native session, reads the persisted Goal and checks that the provider received no inference request.
 
-Codex keeps `get_goal` as the hook name for a model call in the `goals` namespace. The isolated Goal hook fixture checks that trusted exact-match `PreToolUse` and `PostToolUse` hooks each receive `get_goal`. It also checks that the model receives the result for the saved Goal. [Goal hook fixture](../../crates/decodex-runtime/tests/native_qualification/goal_hooks.py)
+Codex keeps `get_goal` as the hook name for a model call in the `goals` namespace. The isolated Goal hook fixture checks that trusted exact-match `PreToolUse` and `PostToolUse` hooks each receive `get_goal`. It also checks that the model receives the result for the saved Goal. [Goal hook fixture](../../packages/decodex-runtime/tests/native_qualification/goal_hooks.py)
 
-Native deferred questions discovered through Code Mode use the same app-server callback as legacy questions. The Guardian fixture rejoins the native thread while a deferred question is pending. It checks that the original request stays live, that its answer returns to the originating call and that Guardian can recover the answer after compaction and a cold restart. [Guardian fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_guardian_evidence_tests.rs)
+Native deferred questions discovered through Code Mode use the same app-server callback as legacy questions. The Guardian fixture rejoins the native thread while a deferred question is pending. It checks that the original request stays live, that its answer returns to the originating call and that Guardian can recover the answer after compaction and a cold restart. [Guardian fixture](../../packages/decodex-runtime/src/account_launch/agent_process_native_guardian_evidence_tests.rs)
 
-The app-server client admits replies for observed native requests on the same connection. Rejoining a thread can replay an identical pending request. The client delivers it once and rejects changed content under a live request ID. The loopback prompt fixture answers two tool approvals in reverse order. It also checks an empty turn-scoped grant after a decline, exact resolution after interruption, and continuation in the next turn. [Request admission](../../crates/decodex-codex/src/app_server_client/server_requests.rs) and [prompt routing fixture](../../crates/decodex-runtime/tests/native_qualification/prompt_routing.py).
+The app-server client admits replies for observed native requests on the same connection. Rejoining a thread can replay an identical pending request. The client delivers it once and rejects changed content under a live request ID. The loopback prompt fixture answers two tool approvals in reverse order. It also checks an empty turn-scoped grant after a decline, exact resolution after interruption, and continuation in the next turn. [Request admission](../../packages/decodex-codex/src/app_server_client/server_requests.rs) and [prompt routing fixture](../../packages/decodex-runtime/tests/native_qualification/prompt_routing.py).
 
-The [temporary request fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs) uses a local provider to inspect a read-only recap and a title with a custom permission profile. Both requests must contain the supplied instructions, input and output schema. Neither request can contain tools or instructions from the home directory, project, configuration or model prompt file. The test also checks that the native configuration stays unchanged.
+The [temporary request fixture](../../packages/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs) uses a local provider to inspect a read-only recap and a title with a custom permission profile. Both requests must contain the supplied instructions, input and output schema. Neither request can contain tools or instructions from the home directory, project, configuration or model prompt file. The test also checks that the native configuration stays unchanged.
 
-The [client tests](../../crates/decodex-codex/src/app_server_client/temporary_structured_tests.rs) verify that a missing or negative isolation response, a persistent thread or incorrect permissions stop the request before inference. They simulate a managed policy refusal. Use separate checks for a live enterprise policy and the quality of generated text.
+The [client tests](../../packages/decodex-codex/src/app_server_client/temporary_structured_tests.rs) verify that a missing or negative isolation response, a persistent thread or incorrect permissions stop the request before inference. They simulate a managed policy refusal. Use separate checks for a live enterprise policy and the quality of generated text.
 
 Check the signed CLI schema for both account voice methods and the current realtime start shape. The isolated account fixture reads the native catalog, saves an advertised ID once, and checks that another native home connected to that account sees the change. A signed-out fixture with a legacy local voice must report settings as unavailable. The picker test exercises a lost save reply. These checks cover preference routing and confirmation. Audible output requires separate evidence. See the [voice preference contract](../integrations/subscription-voice.md#retained-voice-preferences-and-limitations).
 
 The public reasoning fixture projects a summary from a loopback provider through the signed CLI. It reads the same summary after a cold restart and verifies that the provider received one inference request.
 
-Use the [Seatbelt launch fixture](../../crates/decodex-runtime/tests/native_qualification/seatbelt_launch.py) to check local command permissions in a disposable macOS home. It checks denial under read-only permissions and a successful write to the subtree granted by a named command-directory profile. The native command hook fixture checks the working directory and one execution of the approved command.
+Use the [Seatbelt launch fixture](../../packages/decodex-runtime/tests/native_qualification/seatbelt_launch.py) to check local command permissions in a disposable macOS home. It checks denial under read-only permissions and a successful write to the subtree granted by a named command-directory profile. The native command hook fixture checks the working directory and one execution of the approved command.
 
 The `installed_hook_settings_read_inherited_hooks_in_linked_worktree` fixture uses the retained Hook settings client with an exact signed CLI and a temporary Codex home. It creates a linked Git worktree and a regular `.codex` file at the primary checkout root. The native readback must include the inherited nested declaration with its exact source path and untrusted status. See [historical qualification](https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#linked_worktree_hook_inventory).
 
@@ -487,7 +487,7 @@ Four synthetic voice tests passed after the user handled the firewall prompt for
 
 ## WebRTC build archive
 
-The default macOS build routes `webrtc-sys-build` 0.3.22 through the [Decodex archive guard](../../crates/decodex-webrtc-build/src/lib.rs) and selects the `webrtc-a6e4448` native release. Before extraction, the guard checks the complete ZIP against the pinned official SHA-256 and checks the local and central ZIP headers for consistency. A digest or header failure stops preparation before it replaces the existing build cache. The guard compares cached regular files with the verified archive, stages repairs and preserves the upstream owner-access behavior. An existing `LK_CUSTOM_WEBRTC` directory remains a developer-provided input; the official archive checks do not qualify it.
+The default macOS build routes `webrtc-sys-build` 0.3.22 through the [Decodex archive guard](../../packages/decodex-webrtc-build/src/lib.rs) and selects the `webrtc-a6e4448` native release. Before extraction, the guard checks the complete ZIP against the pinned official SHA-256 and checks the local and central ZIP headers for consistency. A digest or header failure stops preparation before it replaces the existing build cache. The guard compares cached regular files with the verified archive, stages repairs and preserves the upstream owner-access behavior. An existing `LK_CUSTOM_WEBRTC` directory remains a developer-provided input; the official archive checks do not qualify it.
 
 In the original guard qualification on macOS arm64, the default build retained the actual downloaded ZIP and checked its pinned digest. Its 38,722 extracted files matched that verified archive, and the static library matched the earlier qualified library. Both official macOS arm64 and x64 ZIPs passed their pinned digest and strict-header checks; native x64 execution was not tested. Six local guard tests passed, including incorrect digest, inconsistent headers, cache repair and file permissions. The full workspace check, strict lint for 13 packages and four synthetic voice tests passed. Two voice tests each passed 20 repeated executions. Every iteration and the final summary were inspected because the observed Nextest 0.9.143 can return zero after an earlier failure with fail-fast disabled.
 
@@ -634,13 +634,13 @@ Choose the smallest test that can fail for the changed behavior. Preserve comple
 
 ## Official package selection
 
-The [selector tests](../../crates/decodex-components/src/pin.rs) separate Alpha and Stable, reject malformed or older candidates and check incomplete assets. Release tags can have different version commits. Check their common main history against the installed source and review cursor. Check any tag-only changes separately.
+The [selector tests](../../apps/decodex-components/src/pin.rs) separate Alpha and Stable, reject malformed or older candidates and check incomplete assets. Release tags can have different version commits. Check their common main history against the installed source and review cursor. Check any tag-only changes separately.
 
 Verify both outcomes on a real package. A new eligible package must produce a complete lock. With no eligible upgrade, the output must equal the approved daily lock. An invalid explicit request must fail and preserve the previous output. Never promote a stale candidate after a failed command.
 
 ## Component migration
 
-The [component tests](../../crates/decodex-components/src/install.rs) cover interrupted downloads, invalid hashes, publication, replacement and cache damage. The ignored [official package test](../../crates/decodex-components/tests/official_release.rs) fetches a real signed package in an isolated store. It checks failed first access, retry, offline reuse, signature rejection, damaged schemas and explicit reinstallation. It leaves the installed application and other versions alone.
+The [component tests](../../apps/decodex-components/src/install.rs) cover interrupted downloads, invalid hashes, publication, replacement and cache damage. The ignored [official package test](../../apps/decodex-components/tests/official_release.rs) fetches a real signed package in an isolated store. It checks failed first access, retry, offline reuse, signature rejection, damaged schemas and explicit reinstallation. It leaves the installed application and other versions alone.
 
 Run the affected consumer fixtures against the verified executable and matching helpers. Record the source, release, component and schema identities. The same version string or schema cannot establish behavior on a different artifact.
 
@@ -678,9 +678,9 @@ Keep reported spending and current context separate. The Agent stores cumulative
 
 ## Token usage and compaction progress
 
-A token count can change when Codex trims audio history. The [runtime](../../crates/decodex-runtime/src/agent/observations.rs) records token usage separately from the completion of a `contextCompaction` item. Use the item events to verify a compaction. A token update alone cannot confirm it.
+A token count can change when Codex trims audio history. The [runtime](../../packages/decodex-runtime/src/agent/observations.rs) records token usage separately from the completion of a `contextCompaction` item. Use the item events to verify a compaction. A token update alone cannot confirm it.
 
-The [automatic compaction fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_compaction_tests.rs) checks that the start and completion events have the same turn and item IDs. It restarts the server, checks the replayed usage and continues from the checkpoint. This scenario uses text. For audio trimming, check the separate [source review](../../automations/upstream/current-review.json).
+The [automatic compaction fixture](../../packages/decodex-runtime/src/account_launch/agent_process_native_compaction_tests.rs) checks that the start and completion events have the same turn and item IDs. It restarts the server, checks the replayed usage and continues from the checkpoint. This scenario uses text. For audio trimming, check the separate [source review](../../automations/upstream/current-review.json).
 
 ## Failed compaction and cold resume
 
@@ -698,13 +698,13 @@ The fixture is ignored by default. It checks the named CLI with synthetic input 
 
 After successful automatic compaction, restart the selected app-server and resume the paginated thread with `excludeTurns`. Before sending new input, the compaction fixture checks that the returned turn list is empty and that `thread/tokenUsage/updated` identifies the compacted turn and reports its last token count. The fixture then sends the next turn and checks that the model receives the saved checkpoint. See the [current qualification](../../automations/upstream/qualification.json#retained_consumers).
 
-To check a long message near the compaction threshold, run [`installed_native_compacts_before_sending_pending_work_input`](../../crates/decodex-runtime/src/account_launch/agent_process_native_compaction_tests.rs). The loopback provider reports usage below the limit. The next user message is large enough to cross it. Check that Codex summarizes the earlier history first. The summary request must exclude the pending message, Work identity and application instruction. The next model request must contain each of them once. This test uses synthetic token counts. See the [comparison with the previous CLI](https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#baseline_comparison).
+To check a long message near the compaction threshold, run [`installed_native_compacts_before_sending_pending_work_input`](../../packages/decodex-runtime/src/account_launch/agent_process_native_compaction_tests.rs). The loopback provider reports usage below the limit. The next user message is large enough to cross it. Check that Codex summarizes the earlier history first. The summary request must exclude the pending message, Work identity and application instruction. The next model request must contain each of them once. This test uses synthetic token counts. See the [comparison with the previous CLI](https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#baseline_comparison).
 
-The background compaction fixture also checks the order of an automated Work wake. After a user receives an answer, the fixture sends the Work identity and application instructions with the next wake. It captures the model input before and after foreground compaction. Both context entries must follow the answered user input and retain their order. The transient wake output has its normal native retention policy. See the [fixture](../../crates/decodex-runtime/tests/native_qualification/async_compaction.py) and the [protocol checks](../../automations/upstream/qualification.json#direct_protocol_regressions).
+The background compaction fixture also checks the order of an automated Work wake. After a user receives an answer, the fixture sends the Work identity and application instructions with the next wake. It captures the model input before and after foreground compaction. Both context entries must follow the answered user input and retain their order. The transient wake output has its normal native retention policy. See the [fixture](../../packages/decodex-runtime/tests/native_qualification/async_compaction.py) and the [protocol checks](../../automations/upstream/qualification.json#direct_protocol_regressions).
 
 ### Steering receipts
 
-An Agent can send a follow-up to its current native turn. The steering fixture sends the same text as the initial prompt with a distinct client message ID. It checks that a live notification or a cold history read resolves the saved attempt exactly once, with no second turn or replay. The compaction fixture separately checks checkpoint recovery and token usage. Use the [component qualification](../../automations/upstream/qualification.json) to identify the fixtures that ran on the selected CLI. The [source review](../../automations/upstream/current-review.json) lists upstream tests read separately from executed checks. [Steering fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_steer_tests.rs).
+An Agent can send a follow-up to its current native turn. The steering fixture sends the same text as the initial prompt with a distinct client message ID. It checks that a live notification or a cold history read resolves the saved attempt exactly once, with no second turn or replay. The compaction fixture separately checks checkpoint recovery and token usage. Use the [component qualification](../../automations/upstream/qualification.json) to identify the fixtures that ran on the selected CLI. The [source review](../../automations/upstream/current-review.json) lists upstream tests read separately from executed checks. [Steering fixture](../../packages/decodex-runtime/src/account_launch/agent_process_native_steer_tests.rs).
 
 ### Pending native completion messages
 
@@ -725,9 +725,9 @@ The `log_storage.py` probe checks the default diagnostic database, an explicit `
 Set `QUALIFIED_CODEX_BINARY`, `QUALIFIED_CODEX_SOURCE_COMMIT` and `DECODEX_QUALIFICATION_OUTPUT` as described in [Commands and validation](../operations/commands-and-validation.md#qualify-retained-native-behavior), then run:
 
 ```sh
-python3 crates/decodex-runtime/tests/native_qualification/thread_settings.py
-python3 crates/decodex-runtime/tests/native_qualification/log_storage.py
-python3 crates/decodex-runtime/tests/native_qualification/dotenv_startup.py
+python3 packages/decodex-runtime/tests/native_qualification/thread_settings.py
+python3 packages/decodex-runtime/tests/native_qualification/log_storage.py
+python3 packages/decodex-runtime/tests/native_qualification/dotenv_startup.py
 ```
 
 The retained historical receipts bind executed probes to their exact CLI and packaged helpers. Consult the current qualification for later named executions. The [earlier storage before/after receipt](https://github.com/acg-box/decodex/blob/f6640838f0997493704ff87e46205b46a700eef2/automations/upstream/qualification.json) retains its original artifact scope; later artifact results must be read from their own named qualification. The checked-in probe implementations remain available after local build products are removed. A rebuilt artifact requires its own identity and qualification; these results do not establish installed-app or real-provider acceptance.
@@ -761,13 +761,13 @@ PAT tests separately cover versioned import, native identity hydration, optional
 
 ## Native additions and limits
 
-The [native read-state tests](../../crates/decodex-runtime/src/account_launch/agent_process_native_read_state_tests.rs) use the same checks for durable user conversations and standalone chats that an Agent creates (`agent_created_thread`). For each source, the tests require a receipt notification before the turn completes. They check that a new result changes the revision, a stale mark fails, and an explicit unread mark survives a cold restart. Reading the receipt leaves it unchanged and sends no model request. An ephemeral thread has no receipt.
+The [native read-state tests](../../packages/decodex-runtime/src/account_launch/agent_process_native_read_state_tests.rs) use the same checks for durable user conversations and standalone chats that an Agent creates (`agent_created_thread`). For each source, the tests require a receipt notification before the turn completes. They check that a new result changes the revision, a stale mark fails, and an explicit unread mark survives a cold restart. Reading the receipt leaves it unchanged and sends no model request. An ephemeral thread has no receipt.
 
-The [read status panel](../../apps/decodex-client/src/tabs/options.rs) offers **Mark as read** or **Mark as unread** only when the connected root conversation has a native receipt. A native Subagent does not qualify. The [runtime](../../crates/decodex-runtime/src/agent_read_state.rs) checks the conversation source and revision before it sends the mark. The isolated tests cover the bridge. They do not exercise the installed desktop controls.
+The [read status panel](../../apps/decodex-client/src/tabs/options.rs) offers **Mark as read** or **Mark as unread** only when the connected root conversation has a native receipt. A native Subagent does not qualify. The [runtime](../../packages/decodex-runtime/src/agent_read_state.rs) checks the conversation source and revision before it sends the mark. The isolated tests cover the bridge. They do not exercise the installed desktop controls.
 
 The ignored prediction fixture checks parent context and tool-catalog inheritance, cancellation before inference, cleanup, absence from durable history and unchanged parent metadata. Prediction inherits tools and permissions; it is not the isolated recap path. This capability does not add automatic suggestions or a new product entrypoint.
 
-Run the prediction compaction fixture against the selected CLI when the native compaction policy changes. Its local provider reports token use above the background threshold for a sample, a prediction fork and the ordinary source thread. The prediction continues after a tool call and starts another turn with its inherited context. In legacy and paginated history, only the source must send a background compaction request. Provider context-limit errors and explicit model-requested resets need separate checks. See the [fixture](../../crates/decodex-runtime/tests/native_qualification/prediction_compaction.py) and the [current qualification](../../automations/upstream/qualification.json#direct_protocol_regressions).
+Run the prediction compaction fixture against the selected CLI when the native compaction policy changes. Its local provider reports token use above the background threshold for a sample, a prediction fork and the ordinary source thread. The prediction continues after a tool call and starts another turn with its inherited context. In legacy and paginated history, only the source must send a background compaction request. Provider context-limit errors and explicit model-requested resets need separate checks. See the [fixture](../../packages/decodex-runtime/tests/native_qualification/prediction_compaction.py) and the [current qualification](../../automations/upstream/qualification.json#direct_protocol_regressions).
 
 The native launch fixture checks boolean and table forms of the user’s multi-agent selection. It tests explicit opt-in, opt-out and unset values for context limits, settings tools and fork prefixes. It also checks the [launch exceptions](../workflows/models-and-settings.md#native-launch-defaults). Test the effects separately. Check that a model change reaches the next step of the same turn, a mixed MCP result retains its image and caption, an idle parent wakes once and a Board reply keeps its original topic after restart. Semantic prefix preservation does not prove provider cache savings. Synthetic context-limit and compaction probes do not prove real-provider latency or cost improvements. The pinned CLI uses gRPC over standard input and output for the packaged Code Mode host. Check the [native Code Mode qualification](https://github.com/acg-box/decodex/blob/a623cb0abfdad0df2157d37588f098d3194535eb/automations/upstream/qualification.json#code_mode_host) for the exact helper and exercised paths.
 
@@ -803,7 +803,7 @@ Counts overlap. The original two full-suite failures are `native_call_exchanges_
 
 The native matrix covers production-bridge Project idempotency, reviewer routing and private observations; V1 helper attribution; V2 idle-owner wake with both feature settings; child approval and MCP identity/policy; saved/live native permissions; failed compaction and restart; large Guardian actions; Code Mode yields and parallel dynamic-tool order. The reusable Python `project_guardian.py` adds a synthetic exact-CLI Project/private-review probe. It uses `QUALIFIED_CODEX_BINARY` and `DECODEX_QUALIFICATION_OUTPUT` as described in the [command guide](../operations/commands-and-validation.md#qualify-retained-native-behavior).
 
-The [Guardian probe](../../crates/decodex-runtime/tests/native_qualification/project_guardian.py) requires the private reviewer response to contain the test verdict. The parent history must contain the public reply and exclude the verdict, both as text and as an object. An empty history fails this check. The original probe searched serialized JSON, where escaped quotation marks could hide the verdict. Its historical pass cannot establish that the verdict stayed private.
+The [Guardian probe](../../packages/decodex-runtime/tests/native_qualification/project_guardian.py) requires the private reviewer response to contain the test verdict. The parent history must contain the public reply and exclude the verdict, both as text and as an object. An empty history fails this check. The original probe searched serialized JSON, where escaped quotation marks could hide the verdict. Its historical pass cannot establish that the verdict stayed private.
 
 The retained large-action Guardian fixture supplies its policy through `auto_review.policy` and uses the native template. It checks the complete action in both review events and model input, including payloads larger than 256 KiB. It also checks the policy text, absence of the raw policy placeholder, denial, request count and separation from parent dynamic tools. This fixture does not depend on a custom experimental template. Read the current qualification for its executed artifact and before/after evidence; the loopback result does not establish live-provider or installed desktop acceptance.
 
@@ -855,7 +855,7 @@ The `live_acceptance` entry under `retained_project_agent_work` records the late
 
 Counts overlap. An earlier complete run passed its assertions with two LEAK markers in unchanged tests; both passed isolated controls. The later clean run does not establish the cause of those earlier markers.
 
-The [reusable scenario](../../crates/decodex-runtime/tests/fixtures/project_work_acceptance.json) retains input tables, discussion and assignment prompts, the change request and expected arithmetic. Detailed receipts stay in the native automation directory. Rebuilds need their own component identity and qualification; they are not the original artifact.
+The [reusable scenario](../../packages/decodex-runtime/tests/fixtures/project_work_acceptance.json) retains input tables, discussion and assignment prompts, the change request and expected arithmetic. Detailed receipts stay in the native automation directory. Rebuilds need their own component identity and qualification; they are not the original artifact.
 
 This was one controlled real-provider scenario, not general model-quality acceptance. Native Project API identity and membership passed separately. Official Codex Project presentation remains unobserved: the available UI tool denies access, and the user saw the isolated official app at onboarding. No installation, release, controlled lock-screen test or audible acceptance was performed.
 

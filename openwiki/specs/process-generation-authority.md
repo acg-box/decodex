@@ -5,16 +5,16 @@ description: "ProcessGeneration authority"
 tags: ["decodex", "architecture"]
 openwiki_generated: true
 sources:
-  - id: openwiki-source-96d8b5b0b0f9c7e15da20cda
-    resource: repo://crates/decodex-runtime/src/process_supervisor.rs
-  - id: openwiki-source-e1fc2e0e81623c7dd7ff5417
-    resource: repo://database/src/agent_process.rs
-  - id: openwiki-source-f2137915c6cf8c70697a023f
-    resource: repo://database/src/process_generations.rs
-generated: { by: "codex", at: "2026-09-28T02:19:36.307Z" }
+  - id: openwiki-source-27c380ffa96297c997395f7f
+    resource: repo://packages/decodex-database/src/agent_process.rs
+  - id: openwiki-source-8e108148e26c2ca816e74c67
+    resource: repo://packages/decodex-database/src/process_generations.rs
+  - id: openwiki-source-8482fe8b9bd5a7bb57625e44
+    resource: repo://packages/decodex-runtime/src/process_supervisor.rs
+generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T06:17:47.811Z
+    at: 2026-12-31T19:49:43.277Z
 ---
 
 
@@ -24,7 +24,7 @@ verified:
 
 ProcessGeneration is durable authority for a provider process: account binding, attested launch identity, execution epoch, exact process identity, revision and positive death evidence. It does not select accounts, create provider turns, or grant UI effects.
 
-`ProcessSupervisor` owns runtime mutation and positive-only reconciliation. `database/src/process_generations.rs` owns SQLite transitions and fences; `decodex-core` owns typed domain values. The former server-store ACL/function design is superseded by this SQLite implementation.
+`ProcessSupervisor` owns runtime mutation and positive-only reconciliation. `packages/decodex-database/src/process_generations.rs` owns SQLite transitions and fences; `decodex-core` owns typed domain values. The former server-store ACL/function design is superseded by this SQLite implementation.
 
 ## Launch and recovery
 
@@ -36,6 +36,6 @@ Prior-boot death is valid only with the correct positive kernel evidence. Agent 
 
 ## Tests and related owners
 
-Tests in `database/src/process_generations.rs`, `database/src/agent_process.rs`, `process_supervisor.rs` and the account-launch modules cover fresh fencing, restart and exact identity. Live spawn acceptance additionally needs the platform signing and process-lifetime conditions.
+Tests in `packages/decodex-database/src/process_generations.rs`, `packages/decodex-database/src/agent_process.rs`, `process_supervisor.rs` and the account-launch modules cover fresh fencing, restart and exact identity. Live spawn acceptance additionally needs the platform signing and process-lifetime conditions.
 
 See [ProviderAttempt](provider-attempt-authority.md), [Agent coordination](../architecture/chief-coordination.md), and [Runtime architecture](../architecture/runtime-architecture.md). A dead process is not proof that its last provider effect did not occur.

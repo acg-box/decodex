@@ -5,7 +5,7 @@ description: "Native subscription audio ownership, per-call voice settings and o
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T20:09:52.047Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-95772fa38252ded838ec3a2f
     resource: repo://.config/nextest.toml
@@ -55,45 +55,45 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/metrics.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
-  - id: openwiki-source-c990afbb3dfa828de42edbc3
-    resource: repo://crates/decodex-codex/src/app_server_client/realtime_preferences.rs
-  - id: openwiki-source-2446905cd66169ccfd107760
-    resource: repo://crates/decodex-runtime/src/agent_voice_presentation.rs
-  - id: openwiki-source-a11095ee2d127564345b4574
-    resource: repo://crates/decodex-runtime/src/agent/conversation_drafts.rs
-  - id: openwiki-source-1a6e9328d4cd6c8e5904f167
-    resource: repo://crates/decodex-runtime/src/agent/tests.rs
-  - id: openwiki-source-91dfc90839432583cfb2a467
-    resource: repo://crates/decodex-runtime/src/agent/voice_persistence_tests.rs
-  - id: openwiki-source-b415683824e98dc4ed730738
-    resource: repo://crates/decodex-runtime/src/agent/voice.rs
-  - id: openwiki-source-2465dd41e7771bea4f7b9c61
-    resource: repo://crates/decodex-runtime/src/dictation_native.rs
-  - id: openwiki-source-58b9baa7130e82ec8b830513
-    resource: repo://crates/decodex-runtime/src/dictation_transcript.rs
-  - id: openwiki-source-7b941e7c2c91cb7415f05243
-    resource: repo://crates/decodex-runtime/src/dictation.rs
-  - id: openwiki-source-042bf1b2b00d2d0ac4dced71
-    resource: repo://crates/decodex-webrtc-build/src/archive.rs
-  - id: openwiki-source-9d02660394edc50f69d35816
-    resource: repo://crates/decodex-webrtc-build/src/lib.rs
-  - id: openwiki-source-87ec62f51f8e5d9a99b4bb6e
-    resource: repo://crates/decodex-webrtc-build/tests/qualify_trust_roots.py
-  - id: openwiki-source-b7b32ffdb5400494a6a36b80
-    resource: repo://crates/decodex-webrtc-build/tests/trust_roots.json
-  - id: openwiki-source-e1fc2e0e81623c7dd7ff5417
-    resource: repo://database/src/agent_process.rs
-  - id: openwiki-source-bffc76f9844e337b0c8df764
-    resource: repo://database/src/agent_voice.rs
-  - id: openwiki-source-c9f290c212ee80724ccf643a
-    resource: repo://database/src/agent/drafts.rs
   - id: openwiki-source-c8b1a2a9f2113ec43d4066da
     resource: repo://Makefile.toml
+  - id: openwiki-source-57dbf81f919d44586ca159ae
+    resource: repo://packages/decodex-codex/src/app_server_client/realtime_preferences.rs
+  - id: openwiki-source-27c380ffa96297c997395f7f
+    resource: repo://packages/decodex-database/src/agent_process.rs
+  - id: openwiki-source-50f299d6e41f5446d6fa921b
+    resource: repo://packages/decodex-database/src/agent_voice.rs
+  - id: openwiki-source-cbb3e4a3602e3140da6e2285
+    resource: repo://packages/decodex-database/src/agent/drafts.rs
+  - id: openwiki-source-158d4365d19d96b54e745f1d
+    resource: repo://packages/decodex-runtime/src/agent_voice_presentation.rs
+  - id: openwiki-source-bfcb6feeda578041d0e3baae
+    resource: repo://packages/decodex-runtime/src/agent/conversation_drafts.rs
+  - id: openwiki-source-2f40077fa28c185c2b3fb95b
+    resource: repo://packages/decodex-runtime/src/agent/tests.rs
+  - id: openwiki-source-12e35f66635c7f590397519f
+    resource: repo://packages/decodex-runtime/src/agent/voice_persistence_tests.rs
+  - id: openwiki-source-9bbce6fa24a853b9fb08c7f6
+    resource: repo://packages/decodex-runtime/src/agent/voice.rs
+  - id: openwiki-source-9cd3cdbd01da013b1a1c664a
+    resource: repo://packages/decodex-runtime/src/dictation_native.rs
+  - id: openwiki-source-1967273302053615ad1c9e30
+    resource: repo://packages/decodex-runtime/src/dictation_transcript.rs
+  - id: openwiki-source-a8b330fbdf0a1c753bf745c7
+    resource: repo://packages/decodex-runtime/src/dictation.rs
+  - id: openwiki-source-d2bd31743567ce7e1676887c
+    resource: repo://packages/decodex-webrtc-build/src/archive.rs
+  - id: openwiki-source-0a8a62f3c379d75068a01e82
+    resource: repo://packages/decodex-webrtc-build/src/lib.rs
+  - id: openwiki-source-b1407565f08287b528008213
+    resource: repo://packages/decodex-webrtc-build/tests/qualify_trust_roots.py
+  - id: openwiki-source-903035934d89eee4b4e697c7
+    resource: repo://packages/decodex-webrtc-build/tests/trust_roots.json
   - id: openwiki-source-2fc96071d03c8f12c8c6fb3a
     resource: repo://scripts/macos/run_native_voice_tests.py
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
-generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
+generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
 ---
 
 # Subscription dictation and live voice
@@ -146,7 +146,7 @@ The native media ABI is version 4. The static libwebrtc archive needs the Object
 Default macOS acquisition uses the Decodex archive guard with the selected official
 WebRTC release. The guard checks the complete ZIP digest and strict header layout
 before it extracts or repairs the cache. The selected release and archive digests
-are owned by `crates/decodex-webrtc-build/src/lib.rs`. Historical artifact and
+are owned by `packages/decodex-webrtc-build/src/lib.rs`. Historical artifact and
 transport qualifications retain their original scope in the
 [contract catalog](../../automations/upstream/retained-contracts.json).
 

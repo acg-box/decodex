@@ -118,7 +118,7 @@ if __name__ == "__main__":
         {"method": COMPLETE, "status": "completed"},
     ]
     result = {
-        "entrypoint": "crates/decodex-runtime/tests/native_qualification/native_session.py::Session",
+        "entrypoint": "packages/decodex-runtime/tests/native_qualification/native_session.py::Session",
         "source_commit": os.environ["QUALIFIED_CODEX_SOURCE_COMMIT"],
         "launcher_sha256": digest(binary),
         "cli_sha256": digest(binary.parent.parent / "CodexCLI.app/Contents/MacOS/codex"),

@@ -5,25 +5,25 @@ description: "Weekly quota activation"
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T16:38:29.001Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs
-  - id: openwiki-source-b52eea0658a5f27f944ae338
-    resource: repo://crates/decodex-runtime/src/account_api/activation.rs
-  - id: openwiki-source-1388029ac41352702c07469f
-    resource: repo://crates/decodex-runtime/src/account_launch/activation_policy_native_tests.rs
-  - id: openwiki-source-6c8d2efdbf89ccf02451df41
-    resource: repo://crates/decodex-runtime/src/account_launch/activation_policy.rs
-  - id: openwiki-source-30e52b0ee83f8ef6ee2ae7ef
-    resource: repo://crates/decodex-runtime/src/conversation/model_catalog.rs
-  - id: openwiki-source-003f00974f49a9f106bbcbea
-    resource: repo://database/schema.sql
-  - id: openwiki-source-9b561c5dd3054cdff0599fb9
-    resource: repo://database/src/quota_activation.rs
-  - id: openwiki-source-dc8958560b1230967470835f
-    resource: repo://database/src/schema.rs
-generated: { by: "codex", at: "2026-12-29T16:38:29.001Z" }
+  - id: openwiki-source-14c689e3eea99a411cf50ccb
+    resource: repo://packages/decodex-database/schema.sql
+  - id: openwiki-source-5130c93288c7e1d10efc112f
+    resource: repo://packages/decodex-database/src/quota_activation.rs
+  - id: openwiki-source-ec527a8554955e883d78f3f0
+    resource: repo://packages/decodex-database/src/schema.rs
+  - id: openwiki-source-2069ad729d135377ded7d4d3
+    resource: repo://packages/decodex-runtime/src/account_api/activation.rs
+  - id: openwiki-source-1c19706761b5f3b3a0ceb30f
+    resource: repo://packages/decodex-runtime/src/account_launch/activation_policy_native_tests.rs
+  - id: openwiki-source-57a242237f457e1201721c6b
+    resource: repo://packages/decodex-runtime/src/account_launch/activation_policy.rs
+  - id: openwiki-source-215e2b7e6126154674386b68
+    resource: repo://packages/decodex-runtime/src/conversation/model_catalog.rs
+generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
 ---
 
 # Weekly quota activation
@@ -42,6 +42,6 @@ The request is intentionally minimal and non-persistent. It uses subscription qu
 
 ## Controls and tests
 
-Use **Settings > Accounts > Auto-activate weekly quota** to change the preference. Changes remain revision-guarded service state. `database/schema.sql` defines `account_quota_activation`. Startup verifies the current schema. Tests in `database/src/quota_activation.rs` cover reset progression, duplicate suppression and preference fences. Runtime tests cover the minimal request and outcome classification without spending a real account's quota. The signed Codex 0.181.0-alpha.34 check at `ca3330cf1adbff537f9e28969c3708981d73b88f` covers the account-bound policy and native catalog. Discovery alone does not prove that the next weekly activation will succeed.
+Use **Settings > Accounts > Auto-activate weekly quota** to change the preference. Changes remain revision-guarded service state. `packages/decodex-database/schema.sql` defines `account_quota_activation`. Startup verifies the current schema. Tests in `packages/decodex-database/src/quota_activation.rs` cover reset progression, duplicate suppression and preference fences. Runtime tests cover the minimal request and outcome classification without spending a real account's quota. The signed Codex 0.181.0-alpha.34 check at `ca3330cf1adbff537f9e28969c3708981d73b88f` covers the account-bound policy and native catalog. Discovery alone does not prove that the next weekly activation will succeed.
 
 See [Reset Cards](reset-cards.md) and [Local database operations](local-database.md).

@@ -5,7 +5,7 @@ title: "Approvals and native request ownership"
 description: "Complete request evidence, native child ownership, Guardian observations and explicit decisions."
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T10:03:42.430Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -27,28 +27,28 @@ sources:
     resource: repo://apps/decodex-client/src/work/guardian.rs
   - id: openwiki-source-49b48f654b16080350348cbe
     resource: repo://apps/decodex-client/src/work/reply.rs
-  - id: openwiki-source-40db4dc21bafde1429326458
-    resource: repo://crates/decodex-core/src/permissions.rs
-  - id: openwiki-source-5bc08ad67fcdb104dfcde7bf
-    resource: repo://crates/decodex-runtime/src/agent_permissions.rs
-  - id: openwiki-source-dbc533dc306a3f520c4241e0
-    resource: repo://crates/decodex-runtime/src/agent.rs
-  - id: openwiki-source-13f64682e8d77fd2c031de39
-    resource: repo://crates/decodex-runtime/src/agent/assistant.rs
-  - id: openwiki-source-a4a2658e06fa2cf48ff4589e
-    resource: repo://crates/decodex-runtime/src/agent/global_guardian.rs
-  - id: openwiki-source-a7886792ad3e47b8e1afb7fa
-    resource: repo://crates/decodex-runtime/src/agent/guardian_details.rs
-  - id: openwiki-source-1bebc823fa8b6426acb4d5e2
-    resource: repo://crates/decodex-runtime/src/agent/native_settings.rs
-  - id: openwiki-source-52d3ef4824079f66e9063566
-    resource: repo://crates/decodex-runtime/src/agent/native_subagents.rs
-  - id: openwiki-source-51332b5dcd4b194b62fec905
-    resource: repo://database/src/agent_guardian.rs
-  - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
-    resource: repo://database/src/assistant.rs
-  - id: openwiki-source-d1279ad243eb550afec4d0e6
-    resource: repo://database/src/guardian_settings.rs
+  - id: openwiki-source-95fea1bcf35b7fb00febe531
+    resource: repo://packages/decodex-core/src/permissions.rs
+  - id: openwiki-source-0fe4a093d2535e867a220932
+    resource: repo://packages/decodex-database/src/agent_guardian.rs
+  - id: openwiki-source-f481660441a21bcc4441f1b8
+    resource: repo://packages/decodex-database/src/assistant.rs
+  - id: openwiki-source-1b68d2cf70725f1bf4dc6289
+    resource: repo://packages/decodex-database/src/guardian_settings.rs
+  - id: openwiki-source-28588acfd35271f8c19f51eb
+    resource: repo://packages/decodex-runtime/src/agent_permissions.rs
+  - id: openwiki-source-b6c7e1ff59c73b0e854405e3
+    resource: repo://packages/decodex-runtime/src/agent.rs
+  - id: openwiki-source-1980c27cade944e9e6241eea
+    resource: repo://packages/decodex-runtime/src/agent/assistant.rs
+  - id: openwiki-source-0459cac06ba03e8f53d6dfac
+    resource: repo://packages/decodex-runtime/src/agent/global_guardian.rs
+  - id: openwiki-source-04b97d5dba0e5fdfd028ddee
+    resource: repo://packages/decodex-runtime/src/agent/guardian_details.rs
+  - id: openwiki-source-63ff4388fc5243c0dc54561c
+    resource: repo://packages/decodex-runtime/src/agent/native_settings.rs
+  - id: openwiki-source-0bb19c6e2188edbd42bcf944
+    resource: repo://packages/decodex-runtime/src/agent/native_subagents.rs
 generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
 ---
 

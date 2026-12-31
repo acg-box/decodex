@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T09:43:50.421Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -177,26 +177,26 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-73f595b823cac4a4e385d430
     resource: repo://apps/decodex-client/tests/display_channel.rs
+  - id: openwiki-source-dd3d9c6f06aeda0d6934e766
+    resource: repo://apps/decodex-components/src/ragflow_service.rs
   - id: openwiki-source-090c30130d4bfcb9a9ac4da2
     resource: repo://build-support/crossbeam-channel/src/lib.rs
   - id: openwiki-source-651d1fb6c9e49916a916ab51
     resource: repo://Cargo.toml
-  - id: openwiki-source-e3a073e3cde9638037d0df75
-    resource: repo://crates/decodex-codex/src/app_server_client/projects.rs
-  - id: openwiki-source-69e9fd7efd8c3cd616184e27
-    resource: repo://crates/decodex-components/src/ragflow_service.rs
-  - id: openwiki-source-f7f97e67288b00b697ac053c
-    resource: repo://crates/decodex-core/src/work/overview.rs
-  - id: openwiki-source-052a4071b057633df77b1e21
-    resource: repo://crates/decodex-runtime/src/agent/archive.rs
-  - id: openwiki-source-6562720c98c2ba4130b0d2af
-    resource: repo://crates/decodex-runtime/src/application_deliveries.rs
-  - id: openwiki-source-e1fc2e0e81623c7dd7ff5417
-    resource: repo://database/src/agent_process.rs
-  - id: openwiki-source-59d8302bab88a9f804d7d4ce
-    resource: repo://database/src/agent_process/tests/restoration.rs
-  - id: openwiki-source-49a8a05d0b5e9139b2c52469
-    resource: repo://database/src/works/tests/plans.rs
+  - id: openwiki-source-1c2ecfac0f433f6e46166af8
+    resource: repo://packages/decodex-codex/src/app_server_client/projects.rs
+  - id: openwiki-source-754d0a08f4f12589ecd28830
+    resource: repo://packages/decodex-core/src/work/overview.rs
+  - id: openwiki-source-27c380ffa96297c997395f7f
+    resource: repo://packages/decodex-database/src/agent_process.rs
+  - id: openwiki-source-acb133cd8b5926d77e886f41
+    resource: repo://packages/decodex-database/src/agent_process/tests/restoration.rs
+  - id: openwiki-source-f972ffa27e4fac2eb6855b7b
+    resource: repo://packages/decodex-database/src/works/tests/plans.rs
+  - id: openwiki-source-907d15be833b4734e666df7b
+    resource: repo://packages/decodex-runtime/src/agent/archive.rs
+  - id: openwiki-source-af469946de62b479b7907c3f
+    resource: repo://packages/decodex-runtime/src/application_deliveries.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
 generated: { by: "codex", at: "2026-12-29T09:43:50.421Z" }
