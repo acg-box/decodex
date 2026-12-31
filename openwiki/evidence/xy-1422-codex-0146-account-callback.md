@@ -4,14 +4,14 @@ title: "Historical Codex 0.146 callback receipt"
 description: "Version-bound account callback proof and the current service-owned callback boundary."
 tags: ["decodex", "architecture"]
 sources:
-  - id: openwiki-source-a0063c7b07a1bc990ee9af6c
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process.rs
-  - id: openwiki-source-893c832a870570c6aae3b312
-    resource: repo://crates/decodex-runtime/src/account_launch/protocol.rs
+  - id: openwiki-source-cfda33d9352074a99f6b8a99
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process.rs
+  - id: openwiki-source-afaafc6173fde4dd78def2cd
+    resource: repo://packages/decodex-runtime/src/account_launch/protocol.rs
 generated: { by: "codex", at: "2026-10-21T09:01:22.045Z" }
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-26T16:10:57.425Z
+    at: 2026-12-31T19:49:43.277Z
 ---
 
 # Current scope

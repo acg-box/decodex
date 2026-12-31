@@ -5,7 +5,7 @@ description: "Codex-owned plugin setup, enabled skill selection, host skill root
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T09:16:17.888Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs
@@ -21,68 +21,68 @@ sources:
     resource: repo://apps/decodex-client/src/startup.rs
   - id: openwiki-source-b612240c578d83d4a35efbc3
     resource: repo://apps/decodex-client/src/tabs/edits.rs
+  - id: openwiki-source-3da233401a69fd828c4fb012
+    resource: repo://apps/decodex-components/src/install.rs
+  - id: openwiki-source-cccf1ac7350dbcd1b60f9502
+    resource: repo://apps/decodex-components/src/plugins.rs
+  - id: openwiki-source-dd3d9c6f06aeda0d6934e766
+    resource: repo://apps/decodex-components/src/ragflow_service.rs
+  - id: openwiki-source-e201f6a6f81dc24f131b1e5d
+    resource: repo://apps/decodex-components/src/ragflow_update.rs
+  - id: openwiki-source-1d1c01727a830482c7c92664
+    resource: repo://apps/decodex-components/src/ragflow.rs
+  - id: openwiki-source-c75020b3e0edcd79bfb92281
+    resource: repo://apps/decodex-pro-bridge/assets/answer-images.js
+  - id: openwiki-source-84a4b0215480cec9a827ce60
+    resource: repo://apps/decodex-pro-bridge/src/answer_images.rs
+  - id: openwiki-source-9975fc5f5db6093ebb82a330
+    resource: repo://apps/decodex-pro-bridge/src/lib.rs
+  - id: openwiki-source-116d848d6879f81f241208e6
+    resource: repo://apps/decodex-pro-bridge/src/mcp.rs
+  - id: openwiki-source-d3f7bd828968b20007067a06
+    resource: repo://apps/decodex-pro-bridge/src/workflow.rs
+  - id: openwiki-source-9057acfb29a2631b640c450d
+    resource: repo://apps/decodex-pro-bridge/tests/answer_images.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
-  - id: openwiki-source-434b5ae919e8291800ff43f2
-    resource: repo://crates/decodex-codex/src/app_server_client/hooks.rs
-  - id: openwiki-source-464d033c9eccea7feb8e422f
-    resource: repo://crates/decodex-codex/src/app_server_client/integrations.rs
-  - id: openwiki-source-38991dd5f5687970bfc48ba1
-    resource: repo://crates/decodex-codex/src/app_server_client/sample.rs
-  - id: openwiki-source-0d4c68456f2e50c6fc7ad5eb
-    resource: repo://crates/decodex-components/src/install.rs
-  - id: openwiki-source-e379b8a714d71f87371ae328
-    resource: repo://crates/decodex-components/src/plugins.rs
-  - id: openwiki-source-69e9fd7efd8c3cd616184e27
-    resource: repo://crates/decodex-components/src/ragflow_service.rs
-  - id: openwiki-source-1449c66bbc547b58d97576d5
-    resource: repo://crates/decodex-components/src/ragflow_update.rs
-  - id: openwiki-source-9ecfe8c96199e765ca2b4e1b
-    resource: repo://crates/decodex-components/src/ragflow.rs
-  - id: openwiki-source-a98e2f75ec8244ebd208b268
-    resource: repo://crates/decodex-pro-bridge/assets/answer-images.js
-  - id: openwiki-source-fcd2ec0292ff78568021bd1e
-    resource: repo://crates/decodex-pro-bridge/src/answer_images.rs
-  - id: openwiki-source-e3c81936641ddff1a8714ac6
-    resource: repo://crates/decodex-pro-bridge/src/lib.rs
-  - id: openwiki-source-d39eaf90c0ed17306f97f9f4
-    resource: repo://crates/decodex-pro-bridge/src/mcp.rs
-  - id: openwiki-source-0b77c85c535ca024c896e7a2
-    resource: repo://crates/decodex-pro-bridge/src/workflow.rs
-  - id: openwiki-source-2d9170e641b44b929a7656f4
-    resource: repo://crates/decodex-pro-bridge/tests/answer_images.rs
-  - id: openwiki-source-eccf08613126ff810078b520
-    resource: repo://crates/decodex-protocol/src/agent.rs
-  - id: openwiki-source-053611cb863c8c6865cef2ca
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_hook_settings_tests.rs
-  - id: openwiki-source-1146df4fb3e10ed1c98ee6e1
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_mcp_output_tests.rs
-  - id: openwiki-source-4474c7ac8350396b75f4752c
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_skills_tests.rs
-  - id: openwiki-source-a0063c7b07a1bc990ee9af6c
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process.rs
-  - id: openwiki-source-b2869e6da778a74cb6afc667
-    resource: repo://crates/decodex-runtime/src/account_launch/process.rs
-  - id: openwiki-source-c75093d19a3bc72db5836102
-    resource: repo://crates/decodex-runtime/src/agent_host.rs
-  - id: openwiki-source-e9d609e612bb7e44111ec4b1
-    resource: repo://crates/decodex-runtime/src/agent_integrations.rs
-  - id: openwiki-source-5c092afccd8c16040c6d9db2
-    resource: repo://crates/decodex-runtime/src/agent_skill_roots.rs
-  - id: openwiki-source-8b32cad13ab2428dd54bd986
-    resource: repo://crates/decodex-runtime/src/agent_skills.rs
-  - id: openwiki-source-dbc533dc306a3f520c4241e0
-    resource: repo://crates/decodex-runtime/src/agent.rs
-  - id: openwiki-source-13f64682e8d77fd2c031de39
-    resource: repo://crates/decodex-runtime/src/agent/assistant.rs
-  - id: openwiki-source-94cfe9c7e1f35b609966fca3
-    resource: repo://crates/decodex-runtime/src/agent/managed_tools.rs
-  - id: openwiki-source-1bebc823fa8b6426acb4d5e2
-    resource: repo://crates/decodex-runtime/src/agent/native_settings.rs
-  - id: openwiki-source-1a6e9328d4cd6c8e5904f167
-    resource: repo://crates/decodex-runtime/src/agent/tests.rs
-  - id: openwiki-source-3edc2f094826ee56ddec6b73
-    resource: repo://crates/decodex-runtime/src/ragflow.rs
+  - id: openwiki-source-199515c2355364e3c7d69252
+    resource: repo://packages/decodex-codex/src/app_server_client/hooks.rs
+  - id: openwiki-source-2d9929bf52a25767e4ec904a
+    resource: repo://packages/decodex-codex/src/app_server_client/integrations.rs
+  - id: openwiki-source-a6905a2917fa4a10eb60c37a
+    resource: repo://packages/decodex-codex/src/app_server_client/sample.rs
+  - id: openwiki-source-c24db80946db14c424cf3bb5
+    resource: repo://packages/decodex-protocol/src/agent.rs
+  - id: openwiki-source-e69bf8f27f78970f2578226b
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_hook_settings_tests.rs
+  - id: openwiki-source-c2b5993e1b677ad7da9e33f4
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_mcp_output_tests.rs
+  - id: openwiki-source-6a15430927b3c88c788c4a91
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_skills_tests.rs
+  - id: openwiki-source-cfda33d9352074a99f6b8a99
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process.rs
+  - id: openwiki-source-a0ce3a835c15c1381f204d11
+    resource: repo://packages/decodex-runtime/src/account_launch/process.rs
+  - id: openwiki-source-bb5257de7915f0d5811a3668
+    resource: repo://packages/decodex-runtime/src/agent_host.rs
+  - id: openwiki-source-e699cc794d0f64ef49433a6b
+    resource: repo://packages/decodex-runtime/src/agent_integrations.rs
+  - id: openwiki-source-885ad3f9b03ac3f784727320
+    resource: repo://packages/decodex-runtime/src/agent_skill_roots.rs
+  - id: openwiki-source-4a035c89991a37bbaf1e3381
+    resource: repo://packages/decodex-runtime/src/agent_skills.rs
+  - id: openwiki-source-b6c7e1ff59c73b0e854405e3
+    resource: repo://packages/decodex-runtime/src/agent.rs
+  - id: openwiki-source-1980c27cade944e9e6241eea
+    resource: repo://packages/decodex-runtime/src/agent/assistant.rs
+  - id: openwiki-source-1c3e78f5cdba8ad344e3d4da
+    resource: repo://packages/decodex-runtime/src/agent/managed_tools.rs
+  - id: openwiki-source-63ff4388fc5243c0dc54561c
+    resource: repo://packages/decodex-runtime/src/agent/native_settings.rs
+  - id: openwiki-source-2f40077fa28c185c2b3fb95b
+    resource: repo://packages/decodex-runtime/src/agent/tests.rs
+  - id: openwiki-source-af59331de188e4c4b526e374
+    resource: repo://packages/decodex-runtime/src/ragflow.rs
 generated: { by: "codex", at: "2026-12-27T14:32:40.869Z" }
 ---
 

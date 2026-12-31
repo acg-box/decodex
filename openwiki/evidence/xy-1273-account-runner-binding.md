@@ -5,12 +5,12 @@ description: "Historical account and runner evidence"
 tags: ["decodex", "architecture"]
 openwiki_generated: true
 sources:
-  - id: openwiki-source-96d8b5b0b0f9c7e15da20cda
-    resource: repo://crates/decodex-runtime/src/process_supervisor.rs
+  - id: openwiki-source-8482fe8b9bd5a7bb57625e44
+    resource: repo://packages/decodex-runtime/src/process_supervisor.rs
 generated: { by: "codex", at: "2026-09-28T02:19:36.307Z" }
 verified:
-  - by: openwiki/0.7.3
-    at: 2026-11-03T18:23:39.894Z
+  - by: openwiki/0.11.0
+    at: 2026-12-31T19:49:43.277Z
 ---
 
 

@@ -10,7 +10,7 @@ import sqlite3
 import tempfile
 
 
-SCHEMA = Path(__file__).resolve().parents[2] / "database" / "schema.sql"
+SCHEMA = Path(__file__).resolve().parents[2] / "packages/decodex-database" / "schema.sql"
 APPLICATION_ID = 0x44435831
 SOURCE_VERSION = 65
 CURRENT_VERSION = 66

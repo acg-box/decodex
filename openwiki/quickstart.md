@@ -5,7 +5,7 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T14:45:13.990Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -95,46 +95,46 @@ sources:
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
-  - id: openwiki-source-caeefdea0805519b59a469aa
-    resource: repo://crates/decodex-protocol/src/desktop_drafts.rs
-  - id: openwiki-source-cc0439b23243c3697ba49199
-    resource: repo://crates/decodex-protocol/src/lib.rs
-  - id: openwiki-source-268229e2b9f21dae93c32513
-    resource: repo://crates/decodex-protocol/src/wire.rs
-  - id: openwiki-source-4a57fba4bea69171318c6323
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
-  - id: openwiki-source-f73a01ae43d41991f32d2165
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs
-  - id: openwiki-source-b47038454f9e54fa5a6a5c8a
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_tests.rs
-  - id: openwiki-source-f4724776aade804ebf838e2e
-    resource: repo://crates/decodex-runtime/src/account_service.rs
-  - id: openwiki-source-6834db450bf046fc2280bad7
-    resource: repo://crates/decodex-runtime/src/account_service/deferred_switch.rs
-  - id: openwiki-source-ff8abff5a675874c627f1969
-    resource: repo://crates/decodex-runtime/src/account_service/tests/plan_scope.rs
-  - id: openwiki-source-dbc533dc306a3f520c4241e0
-    resource: repo://crates/decodex-runtime/src/agent.rs
-  - id: openwiki-source-1c25f1eb2ea8f33c9b46e78e
-    resource: repo://crates/decodex-runtime/src/agent/tests/work_contract.rs
-  - id: openwiki-source-d579f242643c5637afa274fa
-    resource: repo://crates/decodex-runtime/src/agent/work_manage.md
-  - id: openwiki-source-b1dd4c8ab85f342314daa6f1
-    resource: repo://crates/decodex-runtime/src/agent/work.rs
-  - id: openwiki-source-a67672a943dfe221574b2501
-    resource: repo://crates/decodex-runtime/src/shared_auth_coordinator.rs
-  - id: openwiki-source-dc8958560b1230967470835f
-    resource: repo://database/src/schema.rs
-  - id: openwiki-source-28af4781ad8d9558410630da
-    resource: repo://database/src/works.rs
-  - id: openwiki-source-a81d734fe9cb41496b391d70
-    resource: repo://database/src/works/feedback.rs
-  - id: openwiki-source-ef655db470795fec43774e80
-    resource: repo://database/src/works/plans.rs
-  - id: openwiki-source-9bcea18744139e8ccc07732f
-    resource: repo://database/src/works/tests/method_checks.rs
-  - id: openwiki-source-49a8a05d0b5e9139b2c52469
-    resource: repo://database/src/works/tests/plans.rs
+  - id: openwiki-source-ec527a8554955e883d78f3f0
+    resource: repo://packages/decodex-database/src/schema.rs
+  - id: openwiki-source-244559324f893bf10a1de9e1
+    resource: repo://packages/decodex-database/src/works.rs
+  - id: openwiki-source-8a0bc9c1569ac197b9fecb53
+    resource: repo://packages/decodex-database/src/works/feedback.rs
+  - id: openwiki-source-f2176c75bacf099dc4be3702
+    resource: repo://packages/decodex-database/src/works/plans.rs
+  - id: openwiki-source-4a4db13475f3c1544b63c025
+    resource: repo://packages/decodex-database/src/works/tests/method_checks.rs
+  - id: openwiki-source-f972ffa27e4fac2eb6855b7b
+    resource: repo://packages/decodex-database/src/works/tests/plans.rs
+  - id: openwiki-source-a90280daff1d04ccd5025fd5
+    resource: repo://packages/decodex-protocol/src/desktop_drafts.rs
+  - id: openwiki-source-bcf19d10fe9512b006a1ba7a
+    resource: repo://packages/decodex-protocol/src/lib.rs
+  - id: openwiki-source-5bf626b6c0ea6d600f479b57
+    resource: repo://packages/decodex-protocol/src/wire.rs
+  - id: openwiki-source-52ba125d438b8fd5dbd05320
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
+  - id: openwiki-source-d8f30c11a71d57933e26e530
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs
+  - id: openwiki-source-ad61c1d5ce13384754cc5c71
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_tests.rs
+  - id: openwiki-source-fbc12350eba748bf2f78d224
+    resource: repo://packages/decodex-runtime/src/account_service.rs
+  - id: openwiki-source-a70432b2af3bceedf0a277c7
+    resource: repo://packages/decodex-runtime/src/account_service/deferred_switch.rs
+  - id: openwiki-source-0842c807492dcc4cacd19138
+    resource: repo://packages/decodex-runtime/src/account_service/tests/plan_scope.rs
+  - id: openwiki-source-b6c7e1ff59c73b0e854405e3
+    resource: repo://packages/decodex-runtime/src/agent.rs
+  - id: openwiki-source-85392b9524316c004d35e68f
+    resource: repo://packages/decodex-runtime/src/agent/tests/work_contract.rs
+  - id: openwiki-source-50cd04e75e6f27447f404279
+    resource: repo://packages/decodex-runtime/src/agent/work_manage.md
+  - id: openwiki-source-f3a862f75e057947c429664e
+    resource: repo://packages/decodex-runtime/src/agent/work.rs
+  - id: openwiki-source-16b41f5a82b1013da6e75392
+    resource: repo://packages/decodex-runtime/src/shared_auth_coordinator.rs
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd

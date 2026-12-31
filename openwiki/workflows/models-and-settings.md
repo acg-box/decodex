@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T11:44:16.030Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -73,117 +73,117 @@ sources:
     resource: repo://apps/decodex-client/src/work/usage.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
+  - id: openwiki-source-dd3d9c6f06aeda0d6934e766
+    resource: repo://apps/decodex-components/src/ragflow_service.rs
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
     resource: repo://automations/upstream/prompts/maintainer.md
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
-  - id: openwiki-source-2b08587e9b26e203156110c8
-    resource: repo://crates/decodex-codex/src/app_server_client/context_preferences.rs
-  - id: openwiki-source-f2483b817a8847254a871b51
-    resource: repo://crates/decodex-codex/src/app_server_client/goals.rs
-  - id: openwiki-source-05eed4188305f36a07538b31
-    resource: repo://crates/decodex-codex/src/app_server_client/provider_recovery.rs
-  - id: openwiki-source-3515e2ff1d1ef96caaa97617
-    resource: repo://crates/decodex-codex/src/app_server_client/search_preferences.rs
-  - id: openwiki-source-f13eb50e9ef32ef30a001558
-    resource: repo://crates/decodex-codex/src/app_server_client/server_requests.rs
-  - id: openwiki-source-787f8ad27b8519fbed2bd039
-    resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
-  - id: openwiki-source-5186d5aa506036d23eae1396
-    resource: repo://crates/decodex-codex/src/app_server_client/thread_model_selection.rs
-  - id: openwiki-source-7a438b090d3a7042aebaf269
-    resource: repo://crates/decodex-codex/src/conversation.rs
-  - id: openwiki-source-69e9fd7efd8c3cd616184e27
-    resource: repo://crates/decodex-components/src/ragflow_service.rs
-  - id: openwiki-source-62c1273bf1b2ac5041d1e920
-    resource: repo://crates/decodex-core/src/assistant.rs
-  - id: openwiki-source-caeefdea0805519b59a469aa
-    resource: repo://crates/decodex-protocol/src/desktop_drafts.rs
-  - id: openwiki-source-0d29990b5fd295fa89a495ad
-    resource: repo://crates/decodex-protocol/src/model_catalog.rs
-  - id: openwiki-source-5ec5f51533e87dbd0793dba9
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_child_model_tests.rs
-  - id: openwiki-source-4a57fba4bea69171318c6323
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
-  - id: openwiki-source-0e358270c96d169f6749e8c8
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_image_storage_tests.rs
-  - id: openwiki-source-09ac6c98b6f09556484690ac
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_live_model_tests.rs
-  - id: openwiki-source-1146df4fb3e10ed1c98ee6e1
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_mcp_output_tests.rs
-  - id: openwiki-source-725813d500ec103482924456
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs
-  - id: openwiki-source-f5d073da07bcb17ee416f3b5
-    resource: repo://crates/decodex-runtime/src/account_launch/process_native_control_tests.rs
-  - id: openwiki-source-b2869e6da778a74cb6afc667
-    resource: repo://crates/decodex-runtime/src/account_launch/process.rs
-  - id: openwiki-source-f4a9f4bcee102e076f5c5398
-    resource: repo://crates/decodex-runtime/src/agent_api_pricing.rs
-  - id: openwiki-source-beb7bbfa35b3158fddebcabc
-    resource: repo://crates/decodex-runtime/src/agent_api_pricing/estimate.rs
-  - id: openwiki-source-f8a12b245e7f29285b47055b
-    resource: repo://crates/decodex-runtime/src/agent_api_pricing/official-prices.json
-  - id: openwiki-source-fc5116210eb2191828c63d53
-    resource: repo://crates/decodex-runtime/src/agent_api_pricing/official-rates.json
-  - id: openwiki-source-19d400e67117ac5e308b05f3
-    resource: repo://crates/decodex-runtime/src/agent_api_pricing/speed.rs
-  - id: openwiki-source-ba9677fef0b3a23f71d07771
-    resource: repo://crates/decodex-runtime/src/agent_capabilities.rs
-  - id: openwiki-source-c75093d19a3bc72db5836102
-    resource: repo://crates/decodex-runtime/src/agent_host.rs
-  - id: openwiki-source-1477615a268800361379ce21
-    resource: repo://crates/decodex-runtime/src/agent_initial_settings.rs
-  - id: openwiki-source-098c6a9588eb0a1e1188f475
-    resource: repo://crates/decodex-runtime/src/agent_live_settings.rs
-  - id: openwiki-source-dc51b38db429ec5fe466c5f2
-    resource: repo://crates/decodex-runtime/src/agent_memory.rs
-  - id: openwiki-source-81ce54e50da763fa2a1f8813
-    resource: repo://crates/decodex-runtime/src/agent_model_recovery.rs
-  - id: openwiki-source-a2c2a5ced9dfa1aee02eedc2
-    resource: repo://crates/decodex-runtime/src/agent_model_settings.rs
-  - id: openwiki-source-f251e17a7693193da84b2f7a
-    resource: repo://crates/decodex-runtime/src/agent_native_goal.rs
-  - id: openwiki-source-5bc08ad67fcdb104dfcde7bf
-    resource: repo://crates/decodex-runtime/src/agent_permissions.rs
-  - id: openwiki-source-fb8e9534b800a62196a50d2b
-    resource: repo://crates/decodex-runtime/src/agent_sample_host.rs
-  - id: openwiki-source-02671e6a2afc71683cf12cd0
-    resource: repo://crates/decodex-runtime/src/agent_sample_loading_tests.rs
-  - id: openwiki-source-d28152527a1218d5afb307f7
-    resource: repo://crates/decodex-runtime/src/agent_search_settings.rs
-  - id: openwiki-source-2446905cd66169ccfd107760
-    resource: repo://crates/decodex-runtime/src/agent_voice_presentation.rs
-  - id: openwiki-source-dbc533dc306a3f520c4241e0
-    resource: repo://crates/decodex-runtime/src/agent.rs
-  - id: openwiki-source-13f64682e8d77fd2c031de39
-    resource: repo://crates/decodex-runtime/src/agent/assistant.rs
-  - id: openwiki-source-25b711b5c98f4b49235a9888
-    resource: repo://crates/decodex-runtime/src/agent/image_generation.rs
-  - id: openwiki-source-a7b97dd347fbe2f630692d12
-    resource: repo://crates/decodex-runtime/src/agent/tests/native_agent_wake.rs
-  - id: openwiki-source-76493de361f2a5f8a7730deb
-    resource: repo://crates/decodex-runtime/src/agent/tests/native_session_settings.rs
-  - id: openwiki-source-2d6de0f454e69bbff3bf6e5b
-    resource: repo://crates/decodex-runtime/src/agent/turn_execution.rs
-  - id: openwiki-source-a09c082db4ad1473c4d1e557
-    resource: repo://crates/decodex-runtime/src/application.rs
-  - id: openwiki-source-30e52b0ee83f8ef6ee2ae7ef
-    resource: repo://crates/decodex-runtime/src/conversation/model_catalog.rs
-  - id: openwiki-source-3edc2f094826ee56ddec6b73
-    resource: repo://crates/decodex-runtime/src/ragflow.rs
-  - id: openwiki-source-07c9cc033899826079f8efb5
-    resource: repo://crates/decodex-runtime/tests/native_qualification/large_catalog.py
-  - id: openwiki-source-b30d382781a313611ecd221f
-    resource: repo://crates/decodex-runtime/tests/native_qualification/thread_settings.py
-  - id: openwiki-source-003f00974f49a9f106bbcbea
-    resource: repo://database/schema.sql
-  - id: openwiki-source-1095606bf12a2569abd1159f
-    resource: repo://database/src/agent_cost_observations.rs
+  - id: openwiki-source-ce544b0e849ab01b45307c54
+    resource: repo://packages/decodex-codex/src/app_server_client/context_preferences.rs
+  - id: openwiki-source-8bd4795ab2a9a60d85c8d4e2
+    resource: repo://packages/decodex-codex/src/app_server_client/goals.rs
+  - id: openwiki-source-02891e5cb8fe59bcce91b6c5
+    resource: repo://packages/decodex-codex/src/app_server_client/provider_recovery.rs
+  - id: openwiki-source-50340b12298a2d68e835490a
+    resource: repo://packages/decodex-codex/src/app_server_client/search_preferences.rs
+  - id: openwiki-source-61cfdb6890a10e982b751b98
+    resource: repo://packages/decodex-codex/src/app_server_client/server_requests.rs
+  - id: openwiki-source-b5bcd4929a8d240e90c88624
+    resource: repo://packages/decodex-codex/src/app_server_client/thread_fork.rs
+  - id: openwiki-source-ab4a99d8a6394b8ff5ecebae
+    resource: repo://packages/decodex-codex/src/app_server_client/thread_model_selection.rs
+  - id: openwiki-source-6d0adcb5a8e9c47aa0755b5a
+    resource: repo://packages/decodex-codex/src/conversation.rs
+  - id: openwiki-source-47730245223cca23a023f914
+    resource: repo://packages/decodex-core/src/assistant.rs
+  - id: openwiki-source-14c689e3eea99a411cf50ccb
+    resource: repo://packages/decodex-database/schema.sql
+  - id: openwiki-source-311302706dd3a6eca6d513a0
+    resource: repo://packages/decodex-database/src/agent_cost_observations.rs
+  - id: openwiki-source-a90280daff1d04ccd5025fd5
+    resource: repo://packages/decodex-protocol/src/desktop_drafts.rs
+  - id: openwiki-source-fcaf16fe3cd805fbbe7247ae
+    resource: repo://packages/decodex-protocol/src/model_catalog.rs
+  - id: openwiki-source-f13f12365e46286a9e5c1363
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_child_model_tests.rs
+  - id: openwiki-source-52ba125d438b8fd5dbd05320
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
+  - id: openwiki-source-dabe8a049976ccbcacf7a508
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_image_storage_tests.rs
+  - id: openwiki-source-6e8e667256ce102632fb0931
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_live_model_tests.rs
+  - id: openwiki-source-c2b5993e1b677ad7da9e33f4
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_mcp_output_tests.rs
+  - id: openwiki-source-091d1200454187567e826832
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs
+  - id: openwiki-source-3961236414810425de5a7e71
+    resource: repo://packages/decodex-runtime/src/account_launch/process_native_control_tests.rs
+  - id: openwiki-source-a0ce3a835c15c1381f204d11
+    resource: repo://packages/decodex-runtime/src/account_launch/process.rs
+  - id: openwiki-source-071d849ca8dd0d63b373cfd9
+    resource: repo://packages/decodex-runtime/src/agent_api_pricing.rs
+  - id: openwiki-source-373036e4418ed496f58f297e
+    resource: repo://packages/decodex-runtime/src/agent_api_pricing/estimate.rs
+  - id: openwiki-source-44315856c019a5439d4b7dca
+    resource: repo://packages/decodex-runtime/src/agent_api_pricing/official-prices.json
+  - id: openwiki-source-b603fb7b089efb3f6e1dda6c
+    resource: repo://packages/decodex-runtime/src/agent_api_pricing/official-rates.json
+  - id: openwiki-source-d4bcfe4f37f757fdc6761e7e
+    resource: repo://packages/decodex-runtime/src/agent_api_pricing/speed.rs
+  - id: openwiki-source-3ff397c13138a34bc6da3b3c
+    resource: repo://packages/decodex-runtime/src/agent_capabilities.rs
+  - id: openwiki-source-bb5257de7915f0d5811a3668
+    resource: repo://packages/decodex-runtime/src/agent_host.rs
+  - id: openwiki-source-7630716de9053aae8a2a29b7
+    resource: repo://packages/decodex-runtime/src/agent_initial_settings.rs
+  - id: openwiki-source-e8894cfbeb0cc8a842f17fa5
+    resource: repo://packages/decodex-runtime/src/agent_live_settings.rs
+  - id: openwiki-source-9b243acd594248d973573b79
+    resource: repo://packages/decodex-runtime/src/agent_memory.rs
+  - id: openwiki-source-94593192567fd048e5c7be59
+    resource: repo://packages/decodex-runtime/src/agent_model_recovery.rs
+  - id: openwiki-source-0d586eb99dcdda47c7c8f4bc
+    resource: repo://packages/decodex-runtime/src/agent_model_settings.rs
+  - id: openwiki-source-99b981af7fe94ee35f672152
+    resource: repo://packages/decodex-runtime/src/agent_native_goal.rs
+  - id: openwiki-source-28588acfd35271f8c19f51eb
+    resource: repo://packages/decodex-runtime/src/agent_permissions.rs
+  - id: openwiki-source-b2aff0b14e3ad34177874a56
+    resource: repo://packages/decodex-runtime/src/agent_sample_host.rs
+  - id: openwiki-source-5b404d92c894a70bca120901
+    resource: repo://packages/decodex-runtime/src/agent_sample_loading_tests.rs
+  - id: openwiki-source-e98755bd6feb0f5143b29272
+    resource: repo://packages/decodex-runtime/src/agent_search_settings.rs
+  - id: openwiki-source-158d4365d19d96b54e745f1d
+    resource: repo://packages/decodex-runtime/src/agent_voice_presentation.rs
+  - id: openwiki-source-b6c7e1ff59c73b0e854405e3
+    resource: repo://packages/decodex-runtime/src/agent.rs
+  - id: openwiki-source-1980c27cade944e9e6241eea
+    resource: repo://packages/decodex-runtime/src/agent/assistant.rs
+  - id: openwiki-source-92e8cf8eace18b82cd2a9f4f
+    resource: repo://packages/decodex-runtime/src/agent/image_generation.rs
+  - id: openwiki-source-27d68226c8a805dd08e87d34
+    resource: repo://packages/decodex-runtime/src/agent/tests/native_agent_wake.rs
+  - id: openwiki-source-e11acbcf82a1b8651941e4e3
+    resource: repo://packages/decodex-runtime/src/agent/tests/native_session_settings.rs
+  - id: openwiki-source-28e68552fc66a6be42fce693
+    resource: repo://packages/decodex-runtime/src/agent/turn_execution.rs
+  - id: openwiki-source-19ebe537abb8a57fe49cf7f7
+    resource: repo://packages/decodex-runtime/src/application.rs
+  - id: openwiki-source-215e2b7e6126154674386b68
+    resource: repo://packages/decodex-runtime/src/conversation/model_catalog.rs
+  - id: openwiki-source-af59331de188e4c4b526e374
+    resource: repo://packages/decodex-runtime/src/ragflow.rs
+  - id: openwiki-source-c327078424ec62e8ce675c00
+    resource: repo://packages/decodex-runtime/tests/native_qualification/large_catalog.py
+  - id: openwiki-source-fe780f25520bca49b8c47a09
+    resource: repo://packages/decodex-runtime/tests/native_qualification/thread_settings.py
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-28T11:44:16.030Z" }
+generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
 ---
 
 # Model selection and settings ownership
@@ -359,7 +359,7 @@ Read **Speed** and **Usage** together above the speed choices. Both compare the 
 
 Use an explicit speed ratio from the selected tier description in `model/list`. The [Codex protocol](https://github.com/openai/codex/blob/966b4b198f0ab6743ef3b98460abec5cd198d910/codex-rs/app-server-protocol/src/protocol/v2/model.rs#L110-L114) supplies a description but no numeric speed field. For a documented [Ultrafast limit](https://learn.chatgpt.com/docs/agent-configuration/speed), keep the words **up to**. Read the [usage multipliers](https://learn.chatgpt.com/docs/pricing#speed-multipliers) separately. Keep the native qualifier when a description gives a limit. An unrecognized numeric description suppresses the fallback speed because it might contradict the published limit. Omit a value if the available data cannot establish it.
 
-On a successful model catalog read, the service adds display values only to tiers that Codex returned. It uses the last valid cache or the [bundled table](../../crates/decodex-runtime/src/agent_api_pricing/official-rates.json). When the data is six hours old, the shared price cache requests both official pages in the background. The next catalog read can use the result. This keeps display rates current without a client release or a CI relay. API token prices keep their separate daily interval.
+On a successful model catalog read, the service adds display values only to tiers that Codex returned. It uses the last valid cache or the [bundled table](../../packages/decodex-runtime/src/agent_api_pricing/official-rates.json). When the data is six hours old, the shared price cache requests both official pages in the background. The next catalog read can use the result. This keeps display rates current without a client release or a CI relay. API token prices keep their separate daily interval.
 
 Accept numeric changes only in the reviewed rows and conditions. If either page fails or the terms change, retain the last valid values and retry on demand after one hour. The [upstream maintainer](../operations/codex-upstream-autopilot.md#qualify-the-daily-alpha) checks the same parser and reviews changes to models, base credit rates and speed limits.
 

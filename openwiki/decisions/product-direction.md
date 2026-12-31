@@ -5,7 +5,7 @@ description: "The Mac client, the policy for pending actions and delivery, and h
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T12:16:13.022Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -67,80 +67,80 @@ sources:
     resource: repo://apps/decodex-client/src/work/saved.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
-  - id: openwiki-source-f2483b817a8847254a871b51
-    resource: repo://crates/decodex-codex/src/app_server_client/goals.rs
-  - id: openwiki-source-ecdf4586908bb6226955607a
-    resource: repo://crates/decodex-codex/src/app_server_client/history_item.rs
-  - id: openwiki-source-991553c8d747a54ecf5a9376
-    resource: repo://crates/decodex-core/src/work.rs
-  - id: openwiki-source-64d84463cde7a8aa5ba1bdfd
-    resource: repo://crates/decodex-core/src/work/feedback.rs
-  - id: openwiki-source-6230c010baca677fa60c32c1
-    resource: repo://crates/decodex-protocol/src/client.rs
-  - id: openwiki-source-f73a01ae43d41991f32d2165
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs
-  - id: openwiki-source-dbc533dc306a3f520c4241e0
-    resource: repo://crates/decodex-runtime/src/agent.rs
-  - id: openwiki-source-13f64682e8d77fd2c031de39
-    resource: repo://crates/decodex-runtime/src/agent/assistant.rs
-  - id: openwiki-source-d579f242643c5637afa274fa
-    resource: repo://crates/decodex-runtime/src/agent/work_manage.md
-  - id: openwiki-source-b1dd4c8ab85f342314daa6f1
-    resource: repo://crates/decodex-runtime/src/agent/work.rs
-  - id: openwiki-source-b64b52a38baae4a78d1f841f
-    resource: repo://crates/decodex-runtime/src/agent/work/delivery.rs
-  - id: openwiki-source-32cd07f06775cbc479b346bd
-    resource: repo://crates/decodex-runtime/src/agent/work/layerfs.rs
-  - id: openwiki-source-b9f76645f95a6118b377881e
-    resource: repo://crates/decodex-runtime/src/agent/work/layerfs/writer.rs
-  - id: openwiki-source-1c07102453cc988039a8b045
-    resource: repo://crates/decodex-runtime/src/application_workspace.rs
-  - id: openwiki-source-a09c082db4ad1473c4d1e557
-    resource: repo://crates/decodex-runtime/src/application.rs
-  - id: openwiki-source-82e4f987f46e34e31621081e
-    resource: repo://crates/decodex-runtime/src/auth_projection.rs
-  - id: openwiki-source-e159160ccb74d828d08c541f
-    resource: repo://crates/decodex-runtime/src/native_board.rs
-  - id: openwiki-source-6085af9603cb7ac0ff3ef1cf
-    resource: repo://crates/decodex-runtime/src/work_portfolio.rs
-  - id: openwiki-source-003f00974f49a9f106bbcbea
-    resource: repo://database/schema.sql
-  - id: openwiki-source-605dc8d044212b397f13e8d7
-    resource: repo://database/src/agent_schedule.rs
-  - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
-    resource: repo://database/src/assistant.rs
-  - id: openwiki-source-7c3b932da49e58b50b150e50
-    resource: repo://database/src/development_reset.rs
-  - id: openwiki-source-dc8958560b1230967470835f
-    resource: repo://database/src/schema.rs
-  - id: openwiki-source-c0eb738b42368debe7ef7545
-    resource: repo://database/src/works/commands.rs
-  - id: openwiki-source-a81d734fe9cb41496b391d70
-    resource: repo://database/src/works/feedback.rs
-  - id: openwiki-source-0e690ee673d43111221d6483
-    resource: repo://database/src/works/inputs.rs
-  - id: openwiki-source-267fb03822694db484175ed8
-    resource: repo://database/src/works/methods.rs
-  - id: openwiki-source-993fc7fa9d6870e54b748c0b
-    resource: repo://database/src/works/overview.rs
-  - id: openwiki-source-ef655db470795fec43774e80
-    resource: repo://database/src/works/plans.rs
-  - id: openwiki-source-5305916cc4b61ac75840ba25
-    resource: repo://database/src/works/review.rs
-  - id: openwiki-source-d09dfdea9b65815f3a76b46c
-    resource: repo://database/src/works/tests.rs
-  - id: openwiki-source-a62707ee597411e930158c97
-    resource: repo://database/src/works/tests/inputs/observations.rs
-  - id: openwiki-source-9bcea18744139e8ccc07732f
-    resource: repo://database/src/works/tests/method_checks.rs
-  - id: openwiki-source-49a8a05d0b5e9139b2c52469
-    resource: repo://database/src/works/tests/plans.rs
-  - id: openwiki-source-437220c9467face2bf9227d4
-    resource: repo://database/src/works/tests/reply.rs
-  - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
-    resource: repo://database/src/works/tests/review.rs
-  - id: openwiki-source-a0ea7fa8e0a6b94714d895fa
-    resource: repo://database/src/works/tests/wakes.rs
+  - id: openwiki-source-8bd4795ab2a9a60d85c8d4e2
+    resource: repo://packages/decodex-codex/src/app_server_client/goals.rs
+  - id: openwiki-source-1caab64b7bb5f4503343ffc3
+    resource: repo://packages/decodex-codex/src/app_server_client/history_item.rs
+  - id: openwiki-source-fd88af758be46f03903305e7
+    resource: repo://packages/decodex-core/src/work.rs
+  - id: openwiki-source-2f053c0df9d0cc6283e844f6
+    resource: repo://packages/decodex-core/src/work/feedback.rs
+  - id: openwiki-source-14c689e3eea99a411cf50ccb
+    resource: repo://packages/decodex-database/schema.sql
+  - id: openwiki-source-fb0a0503d1cd11148495c687
+    resource: repo://packages/decodex-database/src/agent_schedule.rs
+  - id: openwiki-source-f481660441a21bcc4441f1b8
+    resource: repo://packages/decodex-database/src/assistant.rs
+  - id: openwiki-source-e72e44330768767bc5464654
+    resource: repo://packages/decodex-database/src/development_reset.rs
+  - id: openwiki-source-ec527a8554955e883d78f3f0
+    resource: repo://packages/decodex-database/src/schema.rs
+  - id: openwiki-source-cce5786f75d7c9c9ff2880cc
+    resource: repo://packages/decodex-database/src/works/commands.rs
+  - id: openwiki-source-8a0bc9c1569ac197b9fecb53
+    resource: repo://packages/decodex-database/src/works/feedback.rs
+  - id: openwiki-source-ee9ace0804c8e7e465fad2cc
+    resource: repo://packages/decodex-database/src/works/inputs.rs
+  - id: openwiki-source-6250185bfe582198f5b591a1
+    resource: repo://packages/decodex-database/src/works/methods.rs
+  - id: openwiki-source-061a00e3fbb260b9270b31b9
+    resource: repo://packages/decodex-database/src/works/overview.rs
+  - id: openwiki-source-f2176c75bacf099dc4be3702
+    resource: repo://packages/decodex-database/src/works/plans.rs
+  - id: openwiki-source-2fd3dbba1e13cafa7db478c9
+    resource: repo://packages/decodex-database/src/works/review.rs
+  - id: openwiki-source-e62e92136873fcb7705ebcaf
+    resource: repo://packages/decodex-database/src/works/tests.rs
+  - id: openwiki-source-868833d5e4f79d9c4151db3a
+    resource: repo://packages/decodex-database/src/works/tests/inputs/observations.rs
+  - id: openwiki-source-4a4db13475f3c1544b63c025
+    resource: repo://packages/decodex-database/src/works/tests/method_checks.rs
+  - id: openwiki-source-f972ffa27e4fac2eb6855b7b
+    resource: repo://packages/decodex-database/src/works/tests/plans.rs
+  - id: openwiki-source-bdb1bc6a60130d64f5d13dfb
+    resource: repo://packages/decodex-database/src/works/tests/reply.rs
+  - id: openwiki-source-f161fa7b52a6580ab58da5d9
+    resource: repo://packages/decodex-database/src/works/tests/review.rs
+  - id: openwiki-source-2bf3ae5406cb0c51c99a0184
+    resource: repo://packages/decodex-database/src/works/tests/wakes.rs
+  - id: openwiki-source-c1b666f83406859faaeb3ba7
+    resource: repo://packages/decodex-protocol/src/client.rs
+  - id: openwiki-source-d8f30c11a71d57933e26e530
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs
+  - id: openwiki-source-b6c7e1ff59c73b0e854405e3
+    resource: repo://packages/decodex-runtime/src/agent.rs
+  - id: openwiki-source-1980c27cade944e9e6241eea
+    resource: repo://packages/decodex-runtime/src/agent/assistant.rs
+  - id: openwiki-source-50cd04e75e6f27447f404279
+    resource: repo://packages/decodex-runtime/src/agent/work_manage.md
+  - id: openwiki-source-f3a862f75e057947c429664e
+    resource: repo://packages/decodex-runtime/src/agent/work.rs
+  - id: openwiki-source-72909210ef624ec1dd6d5a43
+    resource: repo://packages/decodex-runtime/src/agent/work/delivery.rs
+  - id: openwiki-source-b5466c875abe974c334a30ad
+    resource: repo://packages/decodex-runtime/src/agent/work/layerfs.rs
+  - id: openwiki-source-338a8cbb74474ac05ddf3337
+    resource: repo://packages/decodex-runtime/src/agent/work/layerfs/writer.rs
+  - id: openwiki-source-0b3b2cc522405a962522ba64
+    resource: repo://packages/decodex-runtime/src/application_workspace.rs
+  - id: openwiki-source-19ebe537abb8a57fe49cf7f7
+    resource: repo://packages/decodex-runtime/src/application.rs
+  - id: openwiki-source-973364d9a37fc84f231cc623
+    resource: repo://packages/decodex-runtime/src/auth_projection.rs
+  - id: openwiki-source-39676d026258c7d0caa17795
+    resource: repo://packages/decodex-runtime/src/native_board.rs
+  - id: openwiki-source-fb40cb974208d69dfb1297e1
+    resource: repo://packages/decodex-runtime/src/work_portfolio.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
 generated: { by: "codex", at: "2026-12-28T12:16:13.022Z" }

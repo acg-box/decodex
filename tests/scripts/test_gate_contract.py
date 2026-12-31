@@ -80,6 +80,13 @@ class GateContractTests(unittest.TestCase):
                 with self.subTest(path=name):
                     self.assertEqual((root / name).read_text(), original)
 
+    def test_local_checks_keep_the_lock_check_and_separate_installation(self) -> None:
+        self.assertNotIn("audit-node", self.tasks["check"]["dependencies"])
+        for task in ("build-node", "typecheck", "prepare-node"):
+            self.assertIn("audit-node-lock", self.tasks[task]["dependencies"])
+        self.assertEqual(self.tasks["check-full"]["dependencies"], ["audit-node", "check"])
+        self.assertIn("audit-node", self.tasks["check-automations"]["dependencies"])
+
     def test_active_rust_toolchain_remains_stable(self) -> None:
         with (REPO_ROOT / "rust-toolchain.toml").open("rb") as source:
             toolchain = tomllib.load(source)["toolchain"]
@@ -134,13 +141,13 @@ class GateContractTests(unittest.TestCase):
         self.assertIn("account_credentials", self.database_gate.REQUIRED_TABLES)
 
     def test_database_gate_uses_the_current_schema_owner(self) -> None:
-        source = (REPO_ROOT / "database/src/schema.rs").read_text()
+        source = (REPO_ROOT / "packages/decodex-database/src/schema.rs").read_text()
         version = re.search(r"CURRENT_SCHEMA_VERSION: i64 = (\d+)", source)
         self.assertIsNotNone(version)
         self.assertEqual(self.database_gate.SCHEMA_VERSION, int(version[1]))
         self.assertIn('include_str!("../schema.sql")', source)
-        self.assertEqual(self.database_gate.SCHEMA_PATH, REPO_ROOT / "database/schema.sql")
-        self.assertFalse((REPO_ROOT / "database/migrations").exists())
+        self.assertEqual(self.database_gate.SCHEMA_PATH, REPO_ROOT / "packages/decodex-database/schema.sql")
+        self.assertFalse((REPO_ROOT / "packages/decodex-database/migrations").exists())
 
 
 if __name__ == "__main__":

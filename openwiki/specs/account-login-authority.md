@@ -5,28 +5,28 @@ description: "Transient login sessions, exact protocol compatibility and service
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T02:31:22.827Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-82b21b1ee61c8eb3377d290e
     resource: repo://apps/decodex-client/src/accounts/login.rs
-  - id: openwiki-source-c740d34a4e6c4e581873e50e
-    resource: repo://crates/decodex-account-login/src/lib.rs
-  - id: openwiki-source-6230c010baca677fa60c32c1
-    resource: repo://crates/decodex-protocol/src/client.rs
-  - id: openwiki-source-cc0439b23243c3697ba49199
-    resource: repo://crates/decodex-protocol/src/lib.rs
-  - id: openwiki-source-7415e92f61bcf0ca4195142c
-    resource: repo://crates/decodex-runtime/src/account_import.rs
-  - id: openwiki-source-d0958dd7b83e967738f196af
-    resource: repo://crates/decodex-runtime/src/account_launch/process_login.rs
-  - id: openwiki-source-f60d5027a41206063e757b44
-    resource: repo://crates/decodex-runtime/src/account_login_native_tests.rs
-  - id: openwiki-source-4b444116ec5607a4669746f5
-    resource: repo://crates/decodex-runtime/src/account_login_native.rs
-  - id: openwiki-source-f803d54b7400ecfa8c7f5247
-    resource: repo://crates/decodex-runtime/src/account_login.rs
-  - id: openwiki-source-8f2097b5cf560d992ed89670
-    resource: repo://crates/decodex-runtime/src/account_service/tests/credential_identity.rs
+  - id: openwiki-source-36b9bb225c3af9a7120d61f6
+    resource: repo://packages/decodex-account-login/src/lib.rs
+  - id: openwiki-source-c1b666f83406859faaeb3ba7
+    resource: repo://packages/decodex-protocol/src/client.rs
+  - id: openwiki-source-bcf19d10fe9512b006a1ba7a
+    resource: repo://packages/decodex-protocol/src/lib.rs
+  - id: openwiki-source-a4b30099bab60f22d8c49dc7
+    resource: repo://packages/decodex-runtime/src/account_import.rs
+  - id: openwiki-source-1909475811f1a2a2676ebe80
+    resource: repo://packages/decodex-runtime/src/account_launch/process_login.rs
+  - id: openwiki-source-3811d27bf6b54d70adc28009
+    resource: repo://packages/decodex-runtime/src/account_login_native_tests.rs
+  - id: openwiki-source-a5948ca964c4dfdcb17867ac
+    resource: repo://packages/decodex-runtime/src/account_login_native.rs
+  - id: openwiki-source-668893e0c0b2619dde7b0801
+    resource: repo://packages/decodex-runtime/src/account_login.rs
+  - id: openwiki-source-c6ba540373e6645de7a56c7c
+    resource: repo://packages/decodex-runtime/src/account_service/tests/credential_identity.rs
 generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
 ---
 

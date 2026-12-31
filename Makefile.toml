@@ -39,7 +39,7 @@ args    = ["scripts/audit_node_lock.py", "--runtime-only"]
 command = "python3"
 
 [tasks.prepare-node]
-args         = ["ci", "--ignore-scripts"]
+args         = ["ci", "--ignore-scripts", "--no-audit", "--no-fund"]
 command      = "npm"
 cwd          = "site"
 dependencies = ["audit-node-lock"]
@@ -48,7 +48,10 @@ dependencies = ["audit-node-lock"]
 
 [tasks.check]
 clear        = true
-dependencies = ["audit-node", "build", "typecheck", "check-rust", "lint", "fmt", "test"]
+dependencies = ["build", "typecheck", "check-rust", "lint", "fmt", "test"]
+
+[tasks.check-full]
+dependencies = ["audit-node", "check"]
 
 [tasks.check-automations]
 clear = true

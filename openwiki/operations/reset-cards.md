@@ -5,7 +5,7 @@ description: "Account details disclosure, explicit card confirmation, and durabl
 tags: [decodex, accounts, operations, reset-cards]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T06:01:28.766Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-1c26d6a6c6ca0bf8e6f81960
     resource: repo://apps/decodex-client/examples/workspace.rs
@@ -31,22 +31,22 @@ sources:
     resource: repo://apps/decodex-client/src/menu.rs
   - id: openwiki-source-0065b7ba52ef388a466ae5a2
     resource: repo://apps/decodex-client/src/settings.rs
-  - id: openwiki-source-6230c010baca677fa60c32c1
-    resource: repo://crates/decodex-protocol/src/client.rs
-  - id: openwiki-source-84719462dc44acb0bf71023b
-    resource: repo://crates/decodex-runtime/src/account_api.rs
-  - id: openwiki-source-b52eea0658a5f27f944ae338
-    resource: repo://crates/decodex-runtime/src/account_api/activation.rs
-  - id: openwiki-source-1f5a631bc18a2ba4f49b83d1
-    resource: repo://crates/decodex-runtime/src/account_api/connected.rs
-  - id: openwiki-source-3a78881838b105b08d85c40f
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_quota_tests.rs
-  - id: openwiki-source-d99870a603f95fac1e865fb2
-    resource: repo://crates/decodex-runtime/src/account_launch/api_reset_card.rs
-  - id: openwiki-source-5adf0ec82b5e2c2f06b583cb
-    resource: repo://crates/decodex-runtime/src/account_observation.rs
-  - id: openwiki-source-b931569075c8af059aefa4d2
-    resource: repo://database/src/reset_cards.rs
+  - id: openwiki-source-e15829c84ad282e669ea53fe
+    resource: repo://packages/decodex-database/src/reset_cards.rs
+  - id: openwiki-source-c1b666f83406859faaeb3ba7
+    resource: repo://packages/decodex-protocol/src/client.rs
+  - id: openwiki-source-bd265a6114a4e652895641df
+    resource: repo://packages/decodex-runtime/src/account_api.rs
+  - id: openwiki-source-2069ad729d135377ded7d4d3
+    resource: repo://packages/decodex-runtime/src/account_api/activation.rs
+  - id: openwiki-source-39f06ed8128df904a8a84a2e
+    resource: repo://packages/decodex-runtime/src/account_api/connected.rs
+  - id: openwiki-source-eb20e8c63394f3df6c96cfb3
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_quota_tests.rs
+  - id: openwiki-source-cb469bf62a924eff4e5b46d8
+    resource: repo://packages/decodex-runtime/src/account_launch/api_reset_card.rs
+  - id: openwiki-source-e523cd94da9cdd802a8736fa
+    resource: repo://packages/decodex-runtime/src/account_observation.rs
 generated: { by: "codex", at: "2026-12-26T20:09:52.047Z" }
 ---
 

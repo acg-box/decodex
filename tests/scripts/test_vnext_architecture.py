@@ -25,12 +25,15 @@ class LocalSqliteArchitectureTests(unittest.TestCase):
         workspace = toml("Cargo.toml")["workspace"]
         members = set(workspace["members"])
         dependencies = workspace["dependencies"]
-        self.assertIn("database", members)
-        self.assertNotIn("database/transfer", members)
+        self.assertEqual(members, {"apps/*", "packages/*"})
+        owner = dependencies["decodex-database"]["path"]
+        self.assertEqual(owner, "packages/decodex-database")
+        self.assertEqual(toml(f"{owner}/Cargo.toml")["package"]["name"], "decodex-database")
+        self.assertFalse((ROOT / owner / "transfer/Cargo.toml").exists())
         self.assertIn("bundled", dependencies["rusqlite"]["features"])
 
     def test_current_store_has_no_retired_storage_dependency(self) -> None:
-        runtime = toml("crates/decodex-runtime/Cargo.toml")
+        runtime = toml("packages/decodex-runtime/Cargo.toml")
         dependencies = runtime["dependencies"]
         self.assertIn("decodex-database", dependencies)
         self.assertNotIn("redb", dependencies)
@@ -63,7 +66,7 @@ class LocalSqliteArchitectureTests(unittest.TestCase):
         self.assertFalse(info.get("LSUIElement", False))
 
     def test_shared_auth_observation_must_not_terminate_other_apps(self) -> None:
-        coordinator = read("crates/decodex-runtime/src/shared_auth_coordinator.rs")
+        coordinator = read("packages/decodex-runtime/src/shared_auth_coordinator.rs")
         for forbidden in ("std::process::Command", "libc::kill", "SIGTERM", "SIGKILL"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, coordinator)

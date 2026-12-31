@@ -5,7 +5,7 @@ description: "Keep an answer, check what other decisions depend on it and compar
 tags: [decodex, work, feedback]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T16:45:21.302Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -69,36 +69,36 @@ sources:
     resource: repo://apps/decodex-client/src/work/saved.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
-  - id: openwiki-source-64d84463cde7a8aa5ba1bdfd
-    resource: repo://crates/decodex-core/src/work/feedback.rs
-  - id: openwiki-source-f7f97e67288b00b697ac053c
-    resource: repo://crates/decodex-core/src/work/overview.rs
-  - id: openwiki-source-d579f242643c5637afa274fa
-    resource: repo://crates/decodex-runtime/src/agent/work_manage.md
-  - id: openwiki-source-6085af9603cb7ac0ff3ef1cf
-    resource: repo://crates/decodex-runtime/src/work_portfolio.rs
-  - id: openwiki-source-c0eb738b42368debe7ef7545
-    resource: repo://database/src/works/commands.rs
-  - id: openwiki-source-a81d734fe9cb41496b391d70
-    resource: repo://database/src/works/feedback.rs
-  - id: openwiki-source-0e690ee673d43111221d6483
-    resource: repo://database/src/works/inputs.rs
-  - id: openwiki-source-267fb03822694db484175ed8
-    resource: repo://database/src/works/methods.rs
-  - id: openwiki-source-993fc7fa9d6870e54b748c0b
-    resource: repo://database/src/works/overview.rs
-  - id: openwiki-source-d09dfdea9b65815f3a76b46c
-    resource: repo://database/src/works/tests.rs
-  - id: openwiki-source-e66b948862932de268e5c57b
-    resource: repo://database/src/works/tests/inputs.rs
-  - id: openwiki-source-a62707ee597411e930158c97
-    resource: repo://database/src/works/tests/inputs/observations.rs
-  - id: openwiki-source-9bcea18744139e8ccc07732f
-    resource: repo://database/src/works/tests/method_checks.rs
-  - id: openwiki-source-437220c9467face2bf9227d4
-    resource: repo://database/src/works/tests/reply.rs
-  - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
-    resource: repo://database/src/works/tests/review.rs
+  - id: openwiki-source-2f053c0df9d0cc6283e844f6
+    resource: repo://packages/decodex-core/src/work/feedback.rs
+  - id: openwiki-source-754d0a08f4f12589ecd28830
+    resource: repo://packages/decodex-core/src/work/overview.rs
+  - id: openwiki-source-cce5786f75d7c9c9ff2880cc
+    resource: repo://packages/decodex-database/src/works/commands.rs
+  - id: openwiki-source-8a0bc9c1569ac197b9fecb53
+    resource: repo://packages/decodex-database/src/works/feedback.rs
+  - id: openwiki-source-ee9ace0804c8e7e465fad2cc
+    resource: repo://packages/decodex-database/src/works/inputs.rs
+  - id: openwiki-source-6250185bfe582198f5b591a1
+    resource: repo://packages/decodex-database/src/works/methods.rs
+  - id: openwiki-source-061a00e3fbb260b9270b31b9
+    resource: repo://packages/decodex-database/src/works/overview.rs
+  - id: openwiki-source-e62e92136873fcb7705ebcaf
+    resource: repo://packages/decodex-database/src/works/tests.rs
+  - id: openwiki-source-91575f3df1fd218c8a034d4b
+    resource: repo://packages/decodex-database/src/works/tests/inputs.rs
+  - id: openwiki-source-868833d5e4f79d9c4151db3a
+    resource: repo://packages/decodex-database/src/works/tests/inputs/observations.rs
+  - id: openwiki-source-4a4db13475f3c1544b63c025
+    resource: repo://packages/decodex-database/src/works/tests/method_checks.rs
+  - id: openwiki-source-bdb1bc6a60130d64f5d13dfb
+    resource: repo://packages/decodex-database/src/works/tests/reply.rs
+  - id: openwiki-source-f161fa7b52a6580ab58da5d9
+    resource: repo://packages/decodex-database/src/works/tests/review.rs
+  - id: openwiki-source-50cd04e75e6f27447f404279
+    resource: repo://packages/decodex-runtime/src/agent/work_manage.md
+  - id: openwiki-source-fb40cb974208d69dfb1297e1
+    resource: repo://packages/decodex-runtime/src/work_portfolio.rs
 generated: { by: "codex", at: "2026-12-29T16:45:21.302Z" }
 ---
 

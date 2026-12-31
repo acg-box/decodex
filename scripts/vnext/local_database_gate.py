@@ -16,7 +16,7 @@ import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SCHEMA_PATH = ROOT / "database/schema.sql"
+SCHEMA_PATH = ROOT / "packages/decodex-database/schema.sql"
 SCHEMA_VERSION = 66
 
 DATABASE_RELATIVE_PATH = Path("server/decodex.sqlite3")
@@ -138,14 +138,17 @@ def validate_repository_contract() -> None:
     workspace = read_toml(ROOT / "Cargo.toml")
     members = set(workspace["workspace"]["members"])
     dependencies = workspace["workspace"]["dependencies"]
-    if "database" not in members:
-        raise GateFailure("database workspace owners are missing")
+    owner = dependencies.get("decodex-database", {}).get("path")
+    if owner != "packages/decodex-database" or "packages/*" not in members:
+        raise GateFailure("database workspace owner is missing")
+    if read_toml(ROOT / owner / "Cargo.toml")["package"]["name"] != "decodex-database":
+        raise GateFailure("unexpected database workspace owner")
 
     rusqlite = dependencies.get("rusqlite")
     if not isinstance(rusqlite, dict) or "bundled" not in rusqlite.get("features", []):
         raise GateFailure("SQLite is not bundled")
 
-    runtime = read_toml(ROOT / "crates/decodex-runtime/Cargo.toml")["dependencies"]
+    runtime = read_toml(ROOT / "packages/decodex-runtime/Cargo.toml")["dependencies"]
     if "decodex-database" not in runtime:
         raise GateFailure("runtime does not own the SQLite adapter")
     if "redb" in dependencies or "redb" in runtime:

@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-29T17:44:54.837Z
+    at: 2026-12-31T19:49:43.277Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -107,75 +107,75 @@ sources:
     resource: repo://apps/decodex-client/src/work/overview/inspector.rs
   - id: openwiki-source-b59e4a51bfdde4d4c126a55a
     resource: repo://apps/decodex-client/src/work/viewer.rs
-  - id: openwiki-source-b1948e1beb6e361503aa2db1
-    resource: repo://crates/decodex-codex/src/app_server_client.rs
-  - id: openwiki-source-ecdf4586908bb6226955607a
-    resource: repo://crates/decodex-codex/src/app_server_client/history_item.rs
-  - id: openwiki-source-0a216bf5d987044be8ce171d
-    resource: repo://crates/decodex-codex/src/app_server_client/output_rate.rs
-  - id: openwiki-source-05eed4188305f36a07538b31
-    resource: repo://crates/decodex-codex/src/app_server_client/provider_recovery.rs
-  - id: openwiki-source-787f8ad27b8519fbed2bd039
-    resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
-  - id: openwiki-source-991553c8d747a54ecf5a9376
-    resource: repo://crates/decodex-core/src/work.rs
-  - id: openwiki-source-8b27f0ff96b57583d8d59731
-    resource: repo://crates/decodex-protocol/src/agent_timeline.rs
-  - id: openwiki-source-f73a01ae43d41991f32d2165
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs
-  - id: openwiki-source-a0063c7b07a1bc990ee9af6c
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process.rs
-  - id: openwiki-source-b2869e6da778a74cb6afc667
-    resource: repo://crates/decodex-runtime/src/account_launch/process.rs
-  - id: openwiki-source-720a745d503e0e60ebcad0c5
-    resource: repo://crates/decodex-runtime/src/agent_detail.rs
-  - id: openwiki-source-c3df87a54ef9d43795de5124
-    resource: repo://crates/decodex-runtime/src/agent_message_history.rs
-  - id: openwiki-source-8a155c93f55f20176452e149
-    resource: repo://crates/decodex-runtime/src/agent_message_history/tests.rs
-  - id: openwiki-source-98241e88a283d90105e672a7
-    resource: repo://crates/decodex-runtime/src/agent_spend.rs
-  - id: openwiki-source-c6a513f4a72008998a474ca0
-    resource: repo://crates/decodex-runtime/src/agent_titles.rs
-  - id: openwiki-source-7111b71a47931c3e55d3ff6f
-    resource: repo://crates/decodex-runtime/src/agent_titles/host.rs
-  - id: openwiki-source-2446905cd66169ccfd107760
-    resource: repo://crates/decodex-runtime/src/agent_voice_presentation.rs
-  - id: openwiki-source-dbc533dc306a3f520c4241e0
-    resource: repo://crates/decodex-runtime/src/agent.rs
-  - id: openwiki-source-a11095ee2d127564345b4574
-    resource: repo://crates/decodex-runtime/src/agent/conversation_drafts.rs
-  - id: openwiki-source-deaf00afb3b01f66706578c1
-    resource: repo://crates/decodex-runtime/src/agent/reasoning.rs
-  - id: openwiki-source-f9fa675d8069996d0fe72c8d
-    resource: repo://crates/decodex-runtime/src/agent/selected_input.rs
-  - id: openwiki-source-6b78c4fcf18e4d7a81d69679
-    resource: repo://crates/decodex-runtime/src/agent/timeline/attachments.rs
-  - id: openwiki-source-cb57a61e719abcde2e5a7754
-    resource: repo://crates/decodex-runtime/src/agent/timeline/media_tests.rs
-  - id: openwiki-source-8d3e8e016f038e821f68dd0c
-    resource: repo://crates/decodex-runtime/src/agent/timeline/media.rs
-  - id: openwiki-source-74145d84eb83d80ec3062595
-    resource: repo://crates/decodex-runtime/src/agent/timeline/metrics.rs
-  - id: openwiki-source-4e34ff19d29a629ff2103943
-    resource: repo://crates/decodex-runtime/src/agent/timeline/statistics.rs
-  - id: openwiki-source-d579f242643c5637afa274fa
-    resource: repo://crates/decodex-runtime/src/agent/work_manage.md
-  - id: openwiki-source-b9f76645f95a6118b377881e
-    resource: repo://crates/decodex-runtime/src/agent/work/layerfs/writer.rs
-  - id: openwiki-source-a6440a3d3a3c3121fd4c553f
-    resource: repo://database/src/agent_output.rs
-  - id: openwiki-source-82bb214209944301d2efacfb
-    resource: repo://database/src/agent_titles.rs
-  - id: openwiki-source-6197a876b2effbe992b1e2ec
-    resource: repo://database/src/agent.rs
-  - id: openwiki-source-2e417eebd4f4e41ea0a42a84
-    resource: repo://database/src/agent/tests/partial_output.rs
-  - id: openwiki-source-a3de5873132a0cb3fa99778c
-    resource: repo://database/src/works/chat.rs
-  - id: openwiki-source-437220c9467face2bf9227d4
-    resource: repo://database/src/works/tests/reply.rs
-generated: { by: "codex", at: "2026-12-29T17:27:46.786Z" }
+  - id: openwiki-source-f8d62dec0441d34fc62844d6
+    resource: repo://packages/decodex-codex/src/app_server_client.rs
+  - id: openwiki-source-1caab64b7bb5f4503343ffc3
+    resource: repo://packages/decodex-codex/src/app_server_client/history_item.rs
+  - id: openwiki-source-9054f726b0e02398807ead84
+    resource: repo://packages/decodex-codex/src/app_server_client/output_rate.rs
+  - id: openwiki-source-02891e5cb8fe59bcce91b6c5
+    resource: repo://packages/decodex-codex/src/app_server_client/provider_recovery.rs
+  - id: openwiki-source-b5bcd4929a8d240e90c88624
+    resource: repo://packages/decodex-codex/src/app_server_client/thread_fork.rs
+  - id: openwiki-source-fd88af758be46f03903305e7
+    resource: repo://packages/decodex-core/src/work.rs
+  - id: openwiki-source-5a08e742019d2186c5147313
+    resource: repo://packages/decodex-database/src/agent_output.rs
+  - id: openwiki-source-c93d8c85a4323a8b73481f6f
+    resource: repo://packages/decodex-database/src/agent_titles.rs
+  - id: openwiki-source-9719f8a03697b4871fbfb430
+    resource: repo://packages/decodex-database/src/agent.rs
+  - id: openwiki-source-c717ec96e3ca2e0a0807bd88
+    resource: repo://packages/decodex-database/src/agent/tests/partial_output.rs
+  - id: openwiki-source-434251e5d3026b2b048e5c1a
+    resource: repo://packages/decodex-database/src/works/chat.rs
+  - id: openwiki-source-bdb1bc6a60130d64f5d13dfb
+    resource: repo://packages/decodex-database/src/works/tests/reply.rs
+  - id: openwiki-source-5b5c12f5e49444c412e574f8
+    resource: repo://packages/decodex-protocol/src/agent_timeline.rs
+  - id: openwiki-source-d8f30c11a71d57933e26e530
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_layerfs_tests.rs
+  - id: openwiki-source-cfda33d9352074a99f6b8a99
+    resource: repo://packages/decodex-runtime/src/account_launch/agent_process.rs
+  - id: openwiki-source-a0ce3a835c15c1381f204d11
+    resource: repo://packages/decodex-runtime/src/account_launch/process.rs
+  - id: openwiki-source-43efce6c4d81969225e74bcc
+    resource: repo://packages/decodex-runtime/src/agent_detail.rs
+  - id: openwiki-source-a970f0f399df52a07be4b3ce
+    resource: repo://packages/decodex-runtime/src/agent_message_history.rs
+  - id: openwiki-source-0f4b64412a1cef5d7d8be3ce
+    resource: repo://packages/decodex-runtime/src/agent_message_history/tests.rs
+  - id: openwiki-source-f96fe6959e5d0434e5c25c24
+    resource: repo://packages/decodex-runtime/src/agent_spend.rs
+  - id: openwiki-source-8f9d4418860499e35f465618
+    resource: repo://packages/decodex-runtime/src/agent_titles.rs
+  - id: openwiki-source-40705b8cefebf7b5912bbb64
+    resource: repo://packages/decodex-runtime/src/agent_titles/host.rs
+  - id: openwiki-source-158d4365d19d96b54e745f1d
+    resource: repo://packages/decodex-runtime/src/agent_voice_presentation.rs
+  - id: openwiki-source-b6c7e1ff59c73b0e854405e3
+    resource: repo://packages/decodex-runtime/src/agent.rs
+  - id: openwiki-source-bfcb6feeda578041d0e3baae
+    resource: repo://packages/decodex-runtime/src/agent/conversation_drafts.rs
+  - id: openwiki-source-09a1a1ae4ef23d54d3917a50
+    resource: repo://packages/decodex-runtime/src/agent/reasoning.rs
+  - id: openwiki-source-35007e2a510262af5f231787
+    resource: repo://packages/decodex-runtime/src/agent/selected_input.rs
+  - id: openwiki-source-c8982efb686990c38b8c6b31
+    resource: repo://packages/decodex-runtime/src/agent/timeline/attachments.rs
+  - id: openwiki-source-6acfb9131d5b15afd7497f0b
+    resource: repo://packages/decodex-runtime/src/agent/timeline/media_tests.rs
+  - id: openwiki-source-9d8e3a4b92c7187a0e16eed8
+    resource: repo://packages/decodex-runtime/src/agent/timeline/media.rs
+  - id: openwiki-source-c46c9e00a5d9533e597426ac
+    resource: repo://packages/decodex-runtime/src/agent/timeline/metrics.rs
+  - id: openwiki-source-694c422af84168fd7fe85113
+    resource: repo://packages/decodex-runtime/src/agent/timeline/statistics.rs
+  - id: openwiki-source-50cd04e75e6f27447f404279
+    resource: repo://packages/decodex-runtime/src/agent/work_manage.md
+  - id: openwiki-source-338a8cbb74474ac05ddf3337
+    resource: repo://packages/decodex-runtime/src/agent/work/layerfs/writer.rs
+generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
 ---
 
 # Conversation presentation and motion
@@ -186,9 +186,9 @@ Use the same conversation to check live output and saved history. The macOS clie
 
 A native item belongs to a thread and turn. The client uses its identity to reconcile partial and saved items. The runtime collects public reasoning summary parts per item. A completed summary replaces its partial parts. The answer stays in the same selectable view while Markdown arrives. The reveal follows frame time and adapts to irregular output. Corrections replace the affected text without replaying the full answer.
 
-A slow reader must not cancel a reply. The [stdio reader](../../crates/decodex-runtime/src/account_launch/process.rs) and [account bridge](../../crates/decodex-runtime/src/account_launch/agent_process.rs) wait for space. The [client](../../crates/decodex-codex/src/app_server_client.rs) can join adjacent text updates for one thread, turn and item while it continues to process RPC replies. It keeps requests, completions and different items in order. This limits pending work without a timer or a second model request. The final native item takes precedence. When the connection closes, release both ends of the transport before waiting for a reader to collect pending events. Otherwise a peer that waits for end of input can block shutdown.
+A slow reader must not cancel a reply. The [stdio reader](../../packages/decodex-runtime/src/account_launch/process.rs) and [account bridge](../../packages/decodex-runtime/src/account_launch/agent_process.rs) wait for space. The [client](../../packages/decodex-codex/src/app_server_client.rs) can join adjacent text updates for one thread, turn and item while it continues to process RPC replies. It keeps requests, completions and different items in order. This limits pending work without a timer or a second model request. The final native item takes precedence. When the connection closes, release both ends of the transport before waiting for a reader to collect pending events. Otherwise a peer that waits for end of input can block shutdown.
 
-The [signed Alpha 0.181.0-alpha.34](https://github.com/openai/codex/blob/ca3330cf1adbff537f9e28969c3708981d73b88f/codex-rs/app-server/src/bespoke_event_handling.rs#L1646-L1663) and [upstream main at cfbdbdcc](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/app-server/src/bespoke_event_handling.rs#L1646-L1663) report an interrupted turn separately from a failure. An interruption alone cannot identify who stopped the response. Show **Response stopped** in the secondary text color. Show an explicit provider error or a failed turn as an error. Replace the stream with the saved items in the same NSH update. If a saved fragment lacks a final native item, show the fragment before the notice. Match the thread, turn and item. Read saved text with the [turn receipt](../../database/src/agent.rs) for the requested history page. The separate local event list may only include newer work. Use the same item text limit for the saved preview and indicate any truncation. Keep the fragment separate from completed answers so it cannot imply success.
+The [signed Alpha 0.181.0-alpha.34](https://github.com/openai/codex/blob/ca3330cf1adbff537f9e28969c3708981d73b88f/codex-rs/app-server/src/bespoke_event_handling.rs#L1646-L1663) and [upstream main at cfbdbdcc](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/app-server/src/bespoke_event_handling.rs#L1646-L1663) report an interrupted turn separately from a failure. An interruption alone cannot identify who stopped the response. Show **Response stopped** in the secondary text color. Show an explicit provider error or a failed turn as an error. Replace the stream with the saved items in the same NSH update. If a saved fragment lacks a final native item, show the fragment before the notice. Match the thread, turn and item. Read saved text with the [turn receipt](../../packages/decodex-database/src/agent.rs) for the requested history page. The separate local event list may only include newer work. Use the same item text limit for the saved preview and indicate any truncation. Keep the fragment separate from completed answers so it cannot imply success.
 
 A change to the selected conversation or its live output requests a fresh read. Use the service's active and idle checks to recover from missed events. Loading an earlier page still uses the native cursor.
 
@@ -200,7 +200,7 @@ A background result can arrive without a new user message. Keep each completed r
 
 Read a short visitor guide directly in the conversation. Expand [Files](../../apps/decodex-client/src/work/delivery.rs) under the answer to check the saved text. One file uses its name. A file with the same relative path and digest as a contribution shows the original author. Changed inputs remain under **Originals**. This lets an editor compare several contributions without opening a window for each one.
 
-The service [links each file version](../../database/src/works/chat.rs) to the original thread and turn. A late writer cannot move it to a later answer. If the reply stops after files are ready, the interrupted turn still shows those files. Opening a file does not confirm it. The conversation keeps the files open when a confirmation arrives. After a revision, an earlier reply can still show a complete file group if all its results match the saved records. Use **Earlier files** for a previous group and add **(earlier version)** to a single filename or named alternative. This distinguishes the old version before the reader opens it. A check mark identifies the confirmed version for the current requirements. Ask for a change or confirm a specific version in the conversation. The [review rules](../decisions/project-agent-work.md) still apply.
+The service [links each file version](../../packages/decodex-database/src/works/chat.rs) to the original thread and turn. A late writer cannot move it to a later answer. If the reply stops after files are ready, the interrupted turn still shows those files. Opening a file does not confirm it. The conversation keeps the files open when a confirmation arrives. After a revision, an earlier reply can still show a complete file group if all its results match the saved records. Use **Earlier files** for a previous group and add **(earlier version)** to a single filename or named alternative. This distinguishes the old version before the reader opens it. A check mark identifies the confirmed version for the current requirements. Ask for a change or confirm a specific version in the conversation. The [review rules](../decisions/project-agent-work.md) still apply.
 
 ## Progressive disclosure
 
