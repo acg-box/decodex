@@ -5,8 +5,10 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-28T10:03:42.430Z
+    at: 2026-12-31T16:59:22.038Z
 sources:
+  - id: openwiki-source-4d1d392666be6dfdd7a91a2e
+    resource: repo://.github/workflows/release.yml
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
   - id: openwiki-source-d700ef551f46158044378d8f
@@ -33,8 +35,6 @@ sources:
     resource: repo://apps/decodex-client/src/prompt/jobs.rs
   - id: openwiki-source-a3724d960bbabd58038454ae
     resource: repo://apps/decodex-client/src/prompt/recovery.rs
-  - id: openwiki-source-6b9f815602ec204b34e0bf05
-    resource: repo://apps/decodex-client/src/prompt/view.rs
   - id: openwiki-source-0065b7ba52ef388a466ae5a2
     resource: repo://apps/decodex-client/src/settings.rs
   - id: openwiki-source-a1a8ee0986fb229c02750b56
@@ -213,13 +213,19 @@ sources:
     resource: repo://scripts/macos/test_decodex_app_stage.sh
   - id: openwiki-source-e0e48fb115095577a43dbc91
     resource: repo://scripts/macos/test_native_app.sh
+  - id: openwiki-source-582d67990675278df76335e2
+    resource: repo://scripts/release/assets.py
+  - id: openwiki-source-d4c220fd260b01c2b1c5776c
+    resource: repo://scripts/release/release.py
+  - id: openwiki-source-dd4232beceea882206db74f1
+    resource: repo://scripts/release/source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
   - id: openwiki-source-25d5b9141da2516636b7e18a
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-28T10:03:42.430Z" }
+generated: { by: "codex", at: "2026-12-31T16:59:22.038Z" }
 ---
 
 # Commands and validation
@@ -706,7 +712,11 @@ To check this behavior, run `installed_diagnostics_with_saved_history_checks_rea
 
 In the JSON report, `evidence.source` identifies the plugin inventory as `codex_plugins` and the four temporary checks as `simulation`. Check `status` for the outcome. A simulation failure alone gives no evidence of damage to user data.
 
-The macOS stage script uses the selected Xcode toolchain unless `DEVELOPER_DIR` is set. It rejects ad hoc signing. The bundle contains the client, service, Pro bridge, Swift native library, Sparkle and the selected runtime lock. The official CLI and schemas stay in the component store. Daily staging uses `codex-runtime.lock.json`. Use `DECODEX_BUILD_CHANNEL=release` for formal staging with `codex-runtime.release.lock.json`. `DECODEX_RUNTIME_LOCK_PATH` selects an explicit lock. Formal staging always checks it against the daily baseline. `DECODEX_SPARKLE_PUBLIC_KEY` supplies the public update key. Keep the private signing key outside the app.
+The macOS stage script uses the selected Xcode toolchain unless `DEVELOPER_DIR` is set. Local installation requires a stable signing identity. The bundle contains the client, service, Pro bridge, Swift native library, Sparkle and the selected runtime lock. The official CLI and schemas stay in the component store. Daily staging uses `codex-runtime.lock.json`. Use `DECODEX_BUILD_CHANNEL=release` for formal staging with `codex-runtime.release.lock.json`. `DECODEX_RUNTIME_LOCK_PATH` selects an explicit lock. Formal staging always checks it against the daily baseline. `DECODEX_SPARKLE_PUBLIC_KEY` supplies the public update key. Keep the private signing key outside the app.
+
+The [Release workflow](../../.github/workflows/release.yml) accepts a new annotated `vX.Y.Z` tag on a commit from `main`. It checks the versions, the Rust dependencies and the bundle contracts. It uses the exact `codex-runtime.lock.json` from that commit. The `--release-input` step prepares the app before signing credentials are available. Never install or distribute that intermediate bundle.
+
+Download the Developer ID signed and notarized Apple Silicon ZIP and its SHA-256 checksum from GitHub Releases. The ZIP includes the Decodex CLI. This release path does not publish a Sparkle feed. Run `python3 -B -m unittest discover -s scripts/release` to test tag verification, archive checks, signing cleanup, notarization recovery and publication offline.
 
 The staging test verifies payload counts, Info.plist, signatures, team identity, native ABI and a deliberately mismatched ABI fixture. Python reads piped entitlement bytes explicitly for compatibility. A passing package test is not live UI, speech, release notarization or installation acceptance.
 

@@ -1,0 +1,140 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  source:
+    if: github.repository == 'acg-box/decodex' && github.event.created && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.check.outputs.commit }}
+      tag_oid: ${{ steps.check.outputs.tag_oid }}
+      published: ${{ steps.check.outputs.published }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Test the release tools offline
+        run: python3 -B -m unittest discover -s scripts/release
+
+      - name: Verify the tag, versions and release state
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/release/release.py --source
+
+  dependencies:
+    needs: source
+    if: needs.source.outputs.published == 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache: false
+
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-deny,cargo-machete
+          fallback: none
+
+      - name: Check the locked Rust dependencies of the app
+        run: |
+          cargo deny --locked --workspace --all-features check
+          cargo machete
+
+  macos:
+    needs: [source, dependencies]
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      MACOSX_DEPLOYMENT_TARGET: "27.0"
+      DECODEX_COMMIT: ${{ needs.source.outputs.commit }}
+      DECODEX_TAG_OID: ${{ needs.source.outputs.tag_oid }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache: false
+          rustflags: ""
+
+      - name: Test and build Decodex without release credentials
+        run: |
+          test "$(uname -m)" = arm64
+          cargo test --locked -p decodex-components --lib
+          python3 -B -m unittest discover -s scripts/macos -p 'test_verify_decodex_bundle_contracts.py'
+          DECODEX_BUILD_CHANNEL=release DECODEX_RUNTIME_LOCK_PATH="$PWD/codex-runtime.lock.json" \
+            ./scripts/macos/stage_decodex_app.sh --release-input
+          python3 -B scripts/release/source.py
+
+      - name: Sign Decodex with Developer ID
+        env:
+          ACG_MACOS_DEVELOPER_ID_APPLICATION_P12_BASE64: ${{ secrets.ACG_MACOS_DEVELOPER_ID_APPLICATION_P12_BASE64 }}
+          ACG_MACOS_DEVELOPER_ID_APPLICATION_P12_PASSWORD: ${{ secrets.ACG_MACOS_DEVELOPER_ID_APPLICATION_P12_PASSWORD }}
+        run: python3 -B scripts/release/sign.py
+
+      - name: Notarize, staple and verify the public ZIP
+        env:
+          ACG_MACOS_NOTARY_API_KEY_ID: ${{ secrets.ACG_MACOS_NOTARY_API_KEY_ID }}
+          ACG_MACOS_NOTARY_API_ISSUER_ID: ${{ secrets.ACG_MACOS_NOTARY_API_ISSUER_ID }}
+          ACG_MACOS_NOTARY_API_PRIVATE_KEY_P8: ${{ secrets.ACG_MACOS_NOTARY_API_PRIVATE_KEY_P8 }}
+        run: python3 -B scripts/release/notarize.py
+
+      - name: Check the final archive and write its SHA-256 checksum
+        run: python3 -B scripts/release/assets.py
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: decodex-aarch64-apple-darwin
+          path: |
+            dist/decodex-aarch64-apple-darwin.zip
+            dist/decodex-aarch64-apple-darwin.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [source, dependencies, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: decodex-aarch64-apple-darwin
+          path: dist
+          digest-mismatch: error
+
+      - name: Verify draft downloads and publish the release
+        env:
+          DECODEX_COMMIT: ${{ needs.source.outputs.commit }}
+          DECODEX_TAG_OID: ${{ needs.source.outputs.tag_oid }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/release/release.py --publish

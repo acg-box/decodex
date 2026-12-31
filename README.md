@@ -95,8 +95,12 @@ DECODEX_APP_SIGN_TEAM_IDENTIFIER="4N949UKQ55" \
 cargo make check
 ```
 
-These checks run locally. This repository does not keep a tracked GitHub Actions CI
-workflow; future Actions are limited to tag/release publication. The active vNext CLI
+Run these checks locally. Only an annotated `vX.Y.Z` tag on a commit from
+`main` starts the [Release workflow](.github/workflows/release.yml). It publishes
+a signed and notarized Apple Silicon ZIP with the CLI inside the app and a
+SHA-256 checksum. Download updates from GitHub Releases.
+
+The active vNext CLI
 does not provide repository commit, landing, or Git-hook commands. Use the reviewed
 Git/GitHub workflow for those actions, with exact base/head object IDs and authoritative
 merge readback where required.
