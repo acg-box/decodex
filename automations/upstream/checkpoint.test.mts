@@ -212,12 +212,13 @@ test("a pending-only save cannot write a caller-supplied cursor or counter", () 
 
 test("CLI inspection is read-only and rejects unknown options", () => fixture((directory) => {
   const before = readFileSync(join(directory, "state.json"), "utf8");
-  const script = new URL("./checkpoint.mts", import.meta.url);
-  const shown = spawnSync(process.execPath, ["--experimental-strip-types", script.pathname, "--automation-dir", directory], { encoding: "utf8", env: { ...process.env, PATH: directory } });
+  const script = join(import.meta.dirname, "checkpoint.mts");
+  const shown = spawnSync(process.execPath, ["--experimental-strip-types", script, "--automation-dir", directory], { encoding: "utf8", env: { ...process.env, PATH: directory } });
   assert.equal(shown.status, 0, shown.stderr);
   assert.equal(JSON.parse(shown.stdout).cursor, sha("a"));
   assert.equal(JSON.parse(shown.stdout).catalog_baseline.status, "unverified");
   assert.equal(readFileSync(join(directory, "state.json"), "utf8"), before);
-  const invalid = spawnSync(process.execPath, [script.pathname, "--unknown"], { encoding: "utf8" });
+  const invalid = spawnSync(process.execPath, ["--experimental-strip-types", script, "--unknown"], { encoding: "utf8" });
   assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /--unknown/);
 }));
