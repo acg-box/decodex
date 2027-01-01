@@ -5,7 +5,7 @@ description: "Source, native fixture, signed desktop, installation and physical 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-01T06:41:39.431Z
+    at: 2027-01-01T08:54:53.877Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs

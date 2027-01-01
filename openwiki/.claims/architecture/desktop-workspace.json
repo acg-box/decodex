@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:bc533856841796a01aab4055bcbb650b4408b006f9c6279f26e47de106f1c97c",
+  "pageVersion": "sha256:2e0dad36ae2eae60d417268ecc26e1bc879e902e2349a4a1f88188eaa0ae82af",
   "claims": [
     {
       "id": "claim_41c9eba720934771bd6b671a7aeb8b6e",
@@ -1052,7 +1052,7 @@
       "evidence": [
         {
           "resource": "repo://Cargo.toml#L50-L52",
-          "version": "repo-lines-v1:sha256:ae90bb642e4fe080980b45347a8d86a54ef71cebddb6f616d6a28e9d0e395ce2:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjk5YzkwZjMxYWI4MjczYTBmZTA1YjkyMTNlNzFlNWM5ODNhMTk0OWJjM2E0NWY3N2E3ODFiMDBlODkyMmU3ZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTQyYWJiOTQ0ZDVmZTY2ZTcwY2IzNTNlYmQ3MGVlZTIwNmYwMjFlNWE0MDRlOTdhY2E0NDk1NzUxYTdhN2Y0OSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjdhYzhlNWI3YjM3MDQwYmUxYzE2NTA5MmVkOWY5YWNmZDhiNGU5YWNmYzU0ODJmYTcwODFlNTY5Y2Q5ZmIzNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmY3NDk4NGM1YjU2ODQyZDMzNWY3MGQ5M2JjODU5ZGQ2ZGYxYzgyYTJhMmRkZTY4M2ZhOWNhMzM3NmM5NDI3OCJ9"
+          "version": "repo-lines-v1:sha256:d3d976dea6c007c9ba3e52c636ed6c8c711c229718a228668894546213c17150:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMWRhMTliY2Q3NGMzNzdhNDVhOTAyMDg5NTI4YmNjZWZkZmExZjYwMTZhMjU1MjllNWMyZDc3MWMyNGEyODhjMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYjkxY2NlODc4NzA4NjdiNmJlYWQ1ZDYyNjA0OGQ0MGE1YTM1YjI1YjRhM2M1OGRhMmM2MzAyYTlhM2QyODcxMSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjdhYzhlNWI3YjM3MDQwYmUxYzE2NTA5MmVkOWY5YWNmZDhiNGU5YWNmYzU0ODJmYTcwODFlNTY5Y2Q5ZmIzNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmY3NDk4NGM1YjU2ODQyZDMzNWY3MGQ5M2JjODU5ZGQ2ZGYxYzgyYTJhMmRkZTY4M2ZhOWNhMzM3NmM5NDI3OCJ9"
         },
         {
           "resource": "repo://apps/decodex-client/src/composer/attachments.rs#L55-L113",
@@ -1205,8 +1205,8 @@
       "statement": "On macOS the workspace uses Crossbeam Select for the NSH channel's blocking and deadline waits while preserving its native display clock.",
       "evidence": [
         {
-          "resource": "repo://Cargo.toml#L96-L103",
-          "version": "repo-lines-v1:sha256:ae8a79c5ec8c2370457f56a574f60ff459da442c58f8d82659fd5b915cba17a1:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNmI2MmExODVhZTk0MGEyYWJmNDc0MjM0ZDU1MmJlMTI3MmU3M2I5ZmJmOGQyMWM5N2JmNmRkNGEyNWM0YjE1OCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiN2QxNjVjNjI2ODQ4YWI3NDc5OTQ1MGUwYTAzYzM5NWM3Mjc3MGJjM2JmNWFjNmMzODQyY2IzNWIyZDU0YTFjMSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDQwODNkN2NkMjFlZjg0Y2VhNDgyODlmMzI1ODA0MWI0MWE5NTdkMWM5Nzk1N2Q3YmJiM2NhZDVhMzg5MGZjZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
+          "resource": "repo://Cargo.toml#L96-L104",
+          "version": "repo-lines-v1:sha256:afea203a2d2fe00582b7451a616c7f4d66f7144fc676acd5534aa8f0dcdf5efd:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNmI2MmExODVhZTk0MGEyYWJmNDc0MjM0ZDU1MmJlMTI3MmU3M2I5ZmJmOGQyMWM5N2JmNmRkNGEyNWM0YjE1OCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODA2NzQzYjYyZWMyZThiNzczOTI0ZTI2ZDYzZDlmYTNkNWYwMTMwN2NhZGVlY2E0OTA4Y2IwY2VhYTc5OTUxOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDQwODNkN2NkMjFlZjg0Y2VhNDgyODlmMzI1ODA0MWI0MWE5NTdkMWM5Nzk1N2Q3YmJiM2NhZDVhMzg5MGZjZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
         },
         {
           "resource": "repo://apps/decodex-client/src/work/relations/paint/animation.rs#L166-L203",
@@ -1507,8 +1507,8 @@
       "statement": "The macOS desktop uses NSH 0.11.1 or a compatible patch release for window reopen and suppresses the transparent status popup's own shadow while keeping the card shadows.",
       "evidence": [
         {
-          "resource": "repo://Cargo.toml#L50-L52",
-          "version": "repo-lines-v1:sha256:ae90bb642e4fe080980b45347a8d86a54ef71cebddb6f616d6a28e9d0e395ce2:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjk5YzkwZjMxYWI4MjczYTBmZTA1YjkyMTNlNzFlNWM5ODNhMTk0OWJjM2E0NWY3N2E3ODFiMDBlODkyMmU3ZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTQyYWJiOTQ0ZDVmZTY2ZTcwY2IzNTNlYmQ3MGVlZTIwNmYwMjFlNWE0MDRlOTdhY2E0NDk1NzUxYTdhN2Y0OSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTI5ZDEyZjdlYzJhYWYwZjQ3MTY3NmRhNjQ4N2U0YTA2YzlmNzNlYzEwOTRiMGFjM2FkNzQ4YzVmMTE5ZDBjOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmY3NDk4NGM1YjU2ODQyZDMzNWY3MGQ5M2JjODU5ZGQ2ZGYxYzgyYTJhMmRkZTY4M2ZhOWNhMzM3NmM5NDI3OCJ9"
+          "resource": "repo://Cargo.lock#L2401-L2404",
+          "version": "repo-lines-v1:sha256:662248beeb5e5644ce0efdb6ca77f75eff9d43c3a328f9a4ca3b7da53315d248:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjE1M2E1MGIxMzFjOGMzMzc2NmY5YTY2NTg2MTBlNjhhZjU1Mzk5ZjhjNmI2OTgxOGYxYjYyY2NkMGE3ZDgwZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDQ0ZTIwOTY3M2U5M2FiNWI5OGU0YWQ1MTY4MWNmYTJlODhkZTIzNjE0YTFhZTNhNDM0NWRkNzJmNmQ2YTRiMiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTA0MDMxMmVhNGI2NTkzNDQ1NmFmZDE4NDBjZGI1M2ZhNmYyMTJjZDFjMWI5Y2NjYzgzMTdmNjQ1Y2RjNjQxYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzYzNzQ2NzRkNzdhMTliNTIwMjM4NzdhNWYyYjdlNzdiNzNmODA5Nzg4NTBkNzU3YWU1N2NjN2JjMTdhNGE5MiJ9"
         },
         {
           "resource": "repo://apps/decodex-client/src/main.rs#L93-L112",
@@ -1751,10 +1751,24 @@
           "version": "repo-lines-v1:sha256:1d7bd9ad069eaed04cb7d4d0f2f1e185f24cab7fd87d9af8460582e5c967c6b7:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNjZGU0ZTNjNmI1NjUzMzFhNDE0YmMzMTE5MTQ2YTEwODcxNmFiY2Q1NjIxZjY2OGIwMjg5OGE1MWJjNWQ4NzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5YjY1ZWExNzRjMTgwZDk0ZDM5M2Q3N2VkMWQzMmIwYjE3NmVjZDk1ZmZkMDJmYmQ3MDMwYjNkZWQ4NzFjOGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdmOWFkNDYzYmU3MWM1ZjQyMDk0NmFmYmYwN2QwZmU5ZjVmMTFkYTgyZjFlOTQ5MDNjYzMzOTVkOGMxYTBiMzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVlNDg4Y2NjNzA3MWZkYzk3Y2Y1YWEzZjVhN2YyMGJjMGZhNWY2YTIxOTNhNjIwOTA0OWZmYmE3YzIzYWMwMWIifQ"
         }
       ]
+    },
+    {
+      "id": "claim_8d4e7d427555447c917003ab2883a384",
+      "statement": "The Crossbeam Git source shares one exact registry version of crossbeam-utils because Cargo cannot select a patch from multiple matching versions.",
+      "evidence": [
+        {
+          "resource": "repo://Cargo.lock#L699-L702",
+          "version": "repo-lines-v1:sha256:79a507c004f29522b2bc5c7c3b459c661a7748be36d28858ea1668cf41ea68a4:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjE1M2E1MGIxMzFjOGMzMzc2NmY5YTY2NTg2MTBlNjhhZjU1Mzk5ZjhjNmI2OTgxOGYxYjYyY2NkMGE3ZDgwZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDQ0ZTIwOTY3M2U5M2FiNWI5OGU0YWQ1MTY4MWNmYTJlODhkZTIzNjE0YTFhZTNhNDM0NWRkNzJmNmQ2YTRiMiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOWY0MzIyYTI1Yzc3ZGEwM2E4ZmZlZTgyYmU4NmQ1OTA2ZjRkM2U4NzQ5ZjQ2ZmY0YzY0MDc3YTY0MTkxZTYxMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmI3YWUwYjE1N2ViYzU5Njk1Yjc3ZGNmYjNkZDQ1YjcyNDlhMDdlYmQwODEwOGZmMDUzZDgwNTY3ZGEzYWE3YyJ9"
+        },
+        {
+          "resource": "repo://Cargo.toml#L101-L104",
+          "version": "repo-lines-v1:sha256:d1ff5540f43b814875511cde8e23c604398ae558a829f805a5793e5462ab0e92:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGNkYmE5OTEzZGMzZjUyODNjYzE0MjU3MGQ3MzRhMDkwYzhlNjcwMjFhM2ExZDEyZjBkNjhhYzk2Yjk1YWVmZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODA2NzQzYjYyZWMyZThiNzczOTI0ZTI2ZDYzZDlmYTNkNWYwMTMwN2NhZGVlY2E0OTA4Y2IwY2VhYTc5OTUxOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiN2UzZmU1YThhNzJkMzVkNGQyNDc1MGM3MDg5OWY3OTRkNTVhM2ZkNzVhZWFkMzRlYjM0N2JjNjNjOTBhZjA0YiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-31T19:49:43.277Z"
+    "at": "2027-01-01T08:54:53.877Z"
   }
 }

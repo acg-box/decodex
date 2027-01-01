@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-31T19:49:43.277Z
+    at: 2027-01-01T08:54:53.877Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -181,6 +181,8 @@ sources:
     resource: repo://apps/decodex-components/src/ragflow_service.rs
   - id: openwiki-source-090c30130d4bfcb9a9ac4da2
     resource: repo://build-support/crossbeam-channel/src/lib.rs
+  - id: openwiki-source-16e6e7418602542c69565bde
+    resource: repo://Cargo.lock
   - id: openwiki-source-651d1fb6c9e49916a916ab51
     resource: repo://Cargo.toml
   - id: openwiki-source-1c2ecfac0f433f6e46166af8
@@ -199,7 +201,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/application_deliveries.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-generated: { by: "codex", at: "2026-12-29T09:43:50.421Z" }
+generated: { by: "codex", at: "2027-01-01T08:54:53.877Z" }
 ---
 
 # Desktop workspace and native glass
@@ -270,7 +272,7 @@ Panning translates a retained view. The client adds a 128-point drawing margin o
 
 NSH requests the next display frame for active motion. The engine can receive a frame late if its message queue yields the CPU before it waits. On macOS, the [channel adapter](../../build-support/crossbeam-channel/src/lib.rs) uses Crossbeam `Select` on the same unbounded receiver for blocking waits, including waits with a deadline. NSH still owns the display clock and the animation curves.
 
-The [Cargo patch](../../Cargo.toml) applies to the workspace. Check its consumers when dependencies change. Remove it when the upstream wait no longer yields under load. Run the [channel tests](../../apps/decodex-client/tests/display_channel.rs) and compare callback delays under the same CPU load before removal.
+The [Cargo patch](../../Cargo.toml) applies to the workspace. Keep the registry patch for `crossbeam-utils` at one exact version. A range can match several registry releases and stop `cargo update` before it resolves other dependencies. Check its consumers when dependencies change. Remove it when the upstream wait no longer yields under load. Run the [channel tests](../../apps/decodex-client/tests/display_channel.rs) and compare callback delays under the same CPU load before removal.
 
 ## Material and focus ownership
 
