@@ -36,7 +36,9 @@ async fn fixture() -> (TempDir, SqliteStore, i64, String) {
 #[tokio::test]
 async fn interrupted_creation_only_releases_the_exact_unclaimed_queue_on_request() {
 	let (directory, store, other, payload) = fixture().await;
+
 	store.create_agent_manager(tests::item("new", None)).await.unwrap();
+
 	let event = store
 		.enqueue_agent_event(EnqueueAgentEvent {
 			source_event_id: "first-input".into(),
@@ -47,29 +49,42 @@ async fn interrupted_creation_only_releases_the_exact_unclaimed_queue_on_request
 		.await
 		.unwrap()
 		.id;
+
 	store.begin_agent_thread_creation("new".into()).await.unwrap();
+
 	assert!(store.retry_agent_input("new".into(), None, event).await.is_err());
+
 	store.mark_agent_dispatch_unknown("new".into()).await.unwrap();
+
 	drop(store);
+
 	let store = SqliteStore::open_test(&directory.path().join("retry.sqlite3")).unwrap();
+
 	assert!(store.retry_agent_input("new".into(), None, other).await.is_err());
 	assert!(store.retry_agent_input("new".into(), Some("stale".into()), event).await.is_err());
 	assert_eq!(
 		store.get_agent_work_item("new".into()).await.unwrap().dispatch_state,
 		AgentDispatchState::Unknown
 	);
+
 	store.retry_agent_input("new".into(), None, event).await.unwrap();
+
 	assert!(store.retry_agent_input("new".into(), None, event).await.is_err());
+
 	let pending = store.list_pending_agent_events(100).await.unwrap();
+
 	assert_eq!(pending.len(), 1);
 	assert_eq!((pending[0].id, &pending[0].payload), (event, &payload));
+
 	store.begin_agent_thread_creation("new".into()).await.unwrap();
 	store.acknowledge_agent_thread_creation("new".into(), "bound".into()).await.unwrap();
 	store.begin_agent_dispatch_with_events("new".into(), vec![event]).await.unwrap();
 	store.mark_agent_dispatch_unknown("new".into()).await.unwrap();
+
 	for thread in [None, Some("bound".into())] {
 		assert!(store.retry_agent_input("new".into(), thread, event).await.is_err());
 	}
+
 	assert_eq!(
 		store.get_agent_work_item("new".into()).await.unwrap().dispatch_state,
 		AgentDispatchState::Unknown
@@ -80,6 +95,7 @@ async fn interrupted_creation_only_releases_the_exact_unclaimed_queue_on_request
 async fn explicit_input_retry_preserves_one_complete_record_across_restart() {
 	let (directory, store, event, payload) = fixture().await;
 	let unsent = store.get_agent_inbox_event(event).await.unwrap();
+
 	assert_eq!(
 		unsent.disposition_note.as_deref(),
 		Some("Not sent. Another app was using this chat.")

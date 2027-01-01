@@ -153,12 +153,15 @@ async fn a_public_final_result_can_follow_a_withheld_intermediate_message() {
 	let (tx, mut rx) = mpsc::channel(3);
 	let mut hidden = message("thread", "turn", "withheld");
 	let ServerEvent::Notification { params, .. } = &mut hidden else { unreachable!() };
+
 	params["item"]["moderation"] = serde_json::json!({"moderated":true});
+
 	for event in
 		[hidden, message("thread", "turn", "final"), completed("thread", "turn", "completed")]
 	{
 		tx.send(event).await.unwrap();
 	}
+
 	assert_eq!(temporary_structured::collect(&mut rx, "thread", "turn").await.unwrap(), "final");
 }
 

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{HistoryText, MAX_HISTORY_INLINE_BYTES};
+use crate::{HistoryText, MAX_HISTORY_INLINE_BYTES, WireText};
 
 const OPEN: &str = "<send_user_message_question_reply>";
 const CLOSE: &str = "</send_user_message_question_reply>";
@@ -22,23 +22,23 @@ pub struct AgentAsyncQuestionDto {
 	/// Suggested answers. The user can always enter another answer.
 	pub options: Vec<String>,
 }
-
-/// A user decision on one page of a native request. None is an explicit local skip.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentQuestionAnswer {
-	/// Native source and question index.
-	pub question_id: crate::WireText,
-	/// Final answer, without any draft alternatives.
-	pub answer: Option<HistoryText>,
-}
-
 impl AgentAsyncQuestionDto {
 	/// Group only questions from the same native request, even when titles match.
 	pub fn request_id(&self) -> Option<String> {
 		let (tool, item, _): (String, String, usize) = serde_json::from_str(&self.id).ok()?;
+
 		(tool == "request_user_input_async" && !item.is_empty()).then_some(item)
 	}
+}
+
+/// A user decision on one page of a native request. None is an explicit local skip.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentQuestionAnswer {
+	/// Native source and question index.
+	pub question_id: WireText,
+	/// Final answer, without any draft alternatives.
+	pub answer: Option<HistoryText>,
 }
 
 /// A committed native reply, used for readable history and exact dismissal.
@@ -50,6 +50,15 @@ pub struct AgentAsyncQuestionReply {
 	/// Human-readable question, not its identity.
 	pub question: String,
 	/// User-authored answer.
+	pub answer: String,
+}
+
+/// Public display values from one submitted question. Omit native routing IDs.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub struct AgentAnswerPair {
+	/// Public prompt, as shown to the user.
+	pub question: String,
+	/// Literal user text or selected option.
 	pub answer: String,
 }
 
@@ -133,34 +142,43 @@ pub fn agent_async_question_replies(
 	if answers.is_empty() || answers.len() > 32 {
 		return Err("Select up to 32 answers.".into());
 	}
+
 	let tagged = answers.iter().any(|(q, _)| q.id.len() <= 512);
 	let literal = |value: &str| {
 		serde_json::json!(value).to_string().replace('$', r"\u0024").replace('@', r"\u0040")
 	};
 	let mut entries = Vec::with_capacity(answers.len());
+
 	for (question, answer) in answers {
 		let answer = answer.trim();
+
 		if answer.is_empty() {
 			return Err("Enter an answer before sending.".into());
 		}
+
 		let title = question.title[..question.title.floor_char_boundary(512)].replace('\r', " ");
+
 		if tagged {
 			let id = literal(if question.id.len() <= 512 { &question.id } else { "" });
 			let title = literal(&title);
 			let answer = serde_json::json!(answer);
+
 			entries
 				.push(format!(r#"{{"answer":{answer},"question":{title},"questionItemId":{id}}}"#));
 		} else {
 			let title = title.replace('\n', " ");
 			let quote = if title.contains(['$', '@']) { "> Re: " } else { "> " };
+
 			entries.push(format!("{quote}{title}\n\n{answer}"));
 		}
 	}
+
 	let text = if tagged {
 		format!("{OPEN}\n[{}]\n{CLOSE}", entries.join(","))
 	} else {
 		entries.join("\n\n")
 	};
+
 	HistoryText::new(text).map_err(|_| "Shorten your answers before sending.".into())
 }
 
@@ -187,24 +205,17 @@ pub fn parse_agent_async_question_replies(text: &str) -> Option<Vec<AgentAsyncQu
 	(!replies.is_empty()).then_some(replies)
 }
 
-/// Public display values from one submitted question. Omit native routing IDs.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-pub struct AgentAnswerPair {
-	/// Public prompt, as shown to the user.
-	pub question: String,
-	/// Literal user text or selected option.
-	pub answer: String,
-}
-
 /// Keep the text projection for search and export. Never reintroduce content
 /// that the history reader shortened, redacted or replaced.
 pub fn agent_answer_pairs(raw: &str, visible: &str) -> Vec<AgentAnswerPair> {
 	let Some(replies) = parse_agent_async_question_replies(raw) else {
 		return vec![];
 	};
+
 	if replies.len() > 32 || quoted_replies(&replies) != visible {
 		return vec![];
 	}
+
 	replies
 		.into_iter()
 		.map(|r| AgentAnswerPair { question: r.question, answer: r.answer })
@@ -228,6 +239,7 @@ fn quoted_replies(replies: &[AgentAsyncQuestionReply]) -> String {
 				.map(|line| format!("> {line}"))
 				.collect::<Vec<_>>()
 				.join("\n");
+
 			format!("{question}\n\n{}", reply.answer)
 		})
 		.collect::<Vec<_>>()
@@ -274,13 +286,16 @@ mod tests {
 	fn desktop_batch_preserves_order_multiline_questions_and_escapes_only_model_mentions() {
 		let mut a = question(0);
 		let b = question(1);
+
 		a.title = "A $skill?\n@team".into();
+
 		let text = agent_questions::agent_async_question_replies(&[
 			(&a, "  East  "),
 			(&b, "$typed\n@chosen"),
 		])
 		.unwrap();
 		let raw = text.as_str();
+
 		assert!(!raw.contains("$skill") && !raw.contains("@team"));
 		assert!(raw.contains("$typed") && raw.contains("@chosen"));
 		assert_eq!(raw.matches("<send_user_message_question_reply>").count(), 1);
@@ -289,11 +304,15 @@ mod tests {
 			"> A $skill?\n> @team\n\nEast\n\n> Same title\n\n$typed\n@chosen"
 		);
 		assert!(agent_questions::agent_async_question_replies(&[(&a, "A"), (&b, "  ")]).is_err());
+
 		let long = "x".repeat(MAX_HISTORY_INLINE_BYTES / 2);
+
 		assert!(
 			agent_questions::agent_async_question_replies(&[(&a, &long), (&b, &long)]).is_err()
 		);
+
 		let single = r#"<send_user_message_question_reply>{"questionItemId":"id","question":"Day?","answer":"Tue"}</send_user_message_question_reply>"#;
+
 		assert_eq!(agent_questions::render_agent_async_question_history(single), "> Day?\n\nTue");
 	}
 
@@ -309,6 +328,7 @@ mod tests {
 		let raw = raw.as_str();
 		let visible = agent_questions::render_agent_async_question_history(raw);
 		let pairs = agent_questions::agent_answer_pairs(raw, &visible);
+
 		assert_eq!(pairs.len(), 2);
 		assert_eq!(pairs[0].answer, "> first\nline two");
 		assert_eq!(pairs[1].answer, "[literal](url)");

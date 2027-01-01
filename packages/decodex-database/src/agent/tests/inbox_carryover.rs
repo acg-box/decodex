@@ -150,16 +150,20 @@ async fn event_reclaim_rejects_foreign_owners_provider_requests_and_unknown_disp
 async fn a_repeated_turn_identifier_does_not_mix_receivers_or_consume_the_page() {
 	let directory = tempfile::tempdir().unwrap();
 	let store = SqliteStore::open_test(&directory.path().join("inbox.sqlite3")).unwrap();
+
 	for id in ["sage", "iris"] {
 		store.create_agent_work_item(tests::item(id, None)).await.unwrap();
 		store.bind_agent_thread(id.into(), format!("{id}-thread")).await.unwrap();
+
 		let e = enqueue(&store, id, id, "user_message").await;
+
 		store.begin_agent_dispatch_with_events(id.into(), vec![e.id]).await.unwrap();
 		store.acknowledge_agent_dispatch(id.into(), "same-turn".into()).await.unwrap();
 	}
 	for id in ["iris", "sage"] {
 		let events =
 			store.list_agent_events_for_turn(id.into(), "same-turn".into(), 1).await.unwrap();
+
 		assert_eq!(events.len(), 1);
 		assert_eq!(events[0].source_event_id, id);
 	}

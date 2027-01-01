@@ -1,14 +1,15 @@
 use crate::{
-	SqliteStore,
+	AgentStoreSnapshot, AgentWorkStatus, SqliteStore,
 	agent::{EnqueueAgentEvent, tests},
 };
 
 async fn head(store: &SqliteStore) -> Option<(String, bool)> {
-	let crate::AgentStoreSnapshot::Complete { mut pending_questions, .. } =
+	let AgentStoreSnapshot::Complete { mut pending_questions, .. } =
 		store.read_agent_snapshot(20, 100).await.unwrap()
 	else {
 		panic!("small test snapshot")
 	};
+
 	pending_questions.remove("agent")
 }
 
@@ -23,39 +24,7 @@ async fn only_failed_or_interrupted_turns_expire_questions_without_an_answer() {
 		store.begin_agent_dispatch("agent".into()).await.unwrap();
 		store.acknowledge_agent_dispatch("agent".into(), "turn".into()).await.unwrap();
 
-		for (turn, id, live) in [
-			("turn", "q1", true),
-			("turn", "q2", true),
-			("turn", "replay", false),
-			("next", "later", true),
-		] {
-			let questions = vec![(
-				id.into(),
-				serde_json::json!({"id":id,"title":"Question","options":[]}).to_string(),
-			)];
-
-			if live {
-				store
-					.record_live_agent_async_questions(
-						"thread".into(),
-						turn.into(),
-						id.into(),
-						questions,
-					)
-					.await
-					.unwrap();
-			} else {
-				store
-					.record_agent_async_questions(
-						"thread".into(),
-						turn.into(),
-						id.into(),
-						questions,
-					)
-					.await
-					.unwrap();
-			}
-		}
+		queue_questions(&store).await;
 
 		assert_eq!(head(&store).await, Some(("q1".into(), true)));
 		assert!(store.expired_agent_async_question_ids("agent".into()).await.unwrap().is_empty());
@@ -70,8 +39,11 @@ async fn only_failed_or_interrupted_turns_expire_questions_without_an_answer() {
 			assert!(
 				store.expired_agent_async_question_ids("agent".into()).await.unwrap().is_empty()
 			);
+
 			store.resolve_agent_async_questions("thread".into(), vec!["q1".into()]).await.unwrap();
+
 			assert_eq!(head(&store).await, Some(("q2".into(), true)));
+
 			continue;
 		}
 
@@ -89,10 +61,11 @@ async fn only_failed_or_interrupted_turns_expire_questions_without_an_answer() {
 			store.expired_agent_async_question_ids("agent".into()).await.unwrap(),
 			["q1", "q2"]
 		);
-
 		assert_eq!(head(&store).await, Some(("later".into(), true)));
+
 		let questions =
 			store.read_agent_collaboration_questions(vec!["agent".into()]).await.unwrap();
+
 		assert_eq!(
 			questions
 				.into_iter()
@@ -101,35 +74,67 @@ async fn only_failed_or_interrupted_turns_expire_questions_without_an_answer() {
 				.collect::<Vec<_>>(),
 			["later"]
 		);
+
 		// Closing the conversation retires every action, but preserves the
 		// questions as evidence in the message history.
-		store
-			.set_agent_work_status("agent".into(), crate::AgentWorkStatus::Resolved, None)
-			.await
-			.unwrap();
+		store.set_agent_work_status("agent".into(), AgentWorkStatus::Resolved, None).await.unwrap();
+
 		assert!(head(&store).await.is_none());
 		assert!(store.read_agent_async_questions("agent".into()).await.unwrap().is_empty());
+
 		let messages =
 			store.read_agent_collaboration_questions(vec!["agent".into()]).await.unwrap();
+
 		assert!(messages.iter().any(|m| m.question.question_id == "later"));
 		assert!(messages.iter().all(|m| !m.pending));
-		store
-			.set_agent_work_status("agent".into(), crate::AgentWorkStatus::Open, None)
-			.await
-			.unwrap();
+
+		store.set_agent_work_status("agent".into(), AgentWorkStatus::Open, None).await.unwrap();
 		store.resolve_agent_async_questions("thread".into(), vec!["q1".into()]).await.unwrap();
+
 		assert_eq!(head(&store).await, Some(("later".into(), true)));
+
 		store
 			.skip_agent_async_questions("agent".into(), "thread".into(), vec!["later".into()])
 			.await
 			.unwrap();
-		assert!(head(&store).await.is_none());
 
+		assert!(head(&store).await.is_none());
 		assert_eq!(store.expired_agent_async_question_ids("agent".into()).await.unwrap(), ["q2"]);
 
 		store.create_agent_work_item(tests::item("other", None)).await.unwrap();
 		store.bind_agent_thread("other".into(), "other-thread".into()).await.unwrap();
 
 		assert!(store.expired_agent_async_question_ids("other".into()).await.unwrap().is_empty());
+	}
+}
+
+async fn queue_questions(store: &SqliteStore) {
+	for (turn, id, live) in [
+		("turn", "q1", true),
+		("turn", "q2", true),
+		("turn", "replay", false),
+		("next", "later", true),
+	] {
+		let questions = vec![(
+			id.into(),
+			serde_json::json!({"id":id,"title":"Question","options":[]}).to_string(),
+		)];
+
+		if live {
+			store
+				.record_live_agent_async_questions(
+					"thread".into(),
+					turn.into(),
+					id.into(),
+					questions,
+				)
+				.await
+				.unwrap();
+		} else {
+			store
+				.record_agent_async_questions("thread".into(), turn.into(), id.into(), questions)
+				.await
+				.unwrap();
+		}
 	}
 }

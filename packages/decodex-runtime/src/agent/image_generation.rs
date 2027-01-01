@@ -12,13 +12,6 @@ pub(crate) fn inline_only(item: &Value) -> bool {
 			.all(|key| item[key].is_null())
 }
 
-pub(super) fn is_quota_failure(item: &Value) -> bool {
-	item["type"] == "imageGeneration"
-		&& item["status"] == "failed"
-		&& item["failure"]["type"] == "usageLimitExceeded"
-		&& item["failure"]["limitId"] == "image_gen"
-}
-
 pub(crate) fn quota_detail(item: &Value) -> Option<String> {
 	if !is_quota_failure(item) {
 		return None;
@@ -34,6 +27,13 @@ pub(crate) fn quota_detail(item: &Value) -> Option<String> {
 			format!("Image generation usage limit reached. Native reset time: {reset} (UTC)."),
 		None => "Image generation usage limit reached. Reset time not reported.".into(),
 	})
+}
+
+pub(super) fn is_quota_failure(item: &Value) -> bool {
+	item["type"] == "imageGeneration"
+		&& item["status"] == "failed"
+		&& item["failure"]["type"] == "usageLimitExceeded"
+		&& item["failure"]["limitId"] == "image_gen"
 }
 
 #[cfg(test)]

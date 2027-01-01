@@ -134,7 +134,6 @@ pub enum FeedbackKind {
 	/// A user preference, scoped to the selected Result.
 	Preference,
 }
-
 impl FeedbackKind {
 	/// Recheck only downstream choices that relied on this particular delivery.
 	pub fn requires_input_review(&self) -> bool {
@@ -229,7 +228,6 @@ pub struct RetainedMethod {
 	/// Source of the later observation.
 	pub source: String,
 }
-
 impl RetainedMethod {
 	/// Preserve the exact link in the existing requirements record.
 	pub fn reference(&self) -> String {

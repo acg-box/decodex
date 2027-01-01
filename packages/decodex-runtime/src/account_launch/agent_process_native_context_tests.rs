@@ -460,18 +460,7 @@ async fn installed_assistant_renews_fresh_contexts_with_original_dialogue_and_is
 	)
 	.unwrap();
 
-	let root = DecodexRoot::new(home.path().canonicalize().unwrap().join("state")).unwrap();
-
-	root.paths().ensure_layout().unwrap();
-
-	let store = SqliteStore::open(&root.paths()).unwrap();
-	let mut session = NativeSession::start(&binary, home.path());
-	let mut config =
-		AgentConfig::new("gpt-5.6-sol".into(), "medium".into(), home.path().display().to_string());
-
-	config.sandbox = "read-only".into();
-	config.approval_policy = serde_json::json!("never");
-
+	let (store, mut session, config) = native_tests::start_read_only_agent(&binary, home.path());
 	let mut agent = AgentCoordinator::new(store.clone(), session.client.clone(), config).unwrap();
 	let result = AssertUnwindSafe(time::timeout(Duration::from_secs(90), async {
 		let original = create_renewable_assistant_conversation(&store, &mut session, &mut agent).await;
@@ -493,10 +482,12 @@ async fn installed_assistant_renews_fresh_contexts_with_original_dialogue_and_is
 			if n == 0 {
 				let (events, _) = store.read_agent_transcript("assistant".into(), None, 20).await.unwrap();
 				let decision = events.iter().find(|e| e.event_kind == "user_message" && e.payload.contains("Original correction 0")).unwrap();
+
 				agent.manage_assistant("assistant", "exhibit-style", AssistantCommand::SetMandate {
 					text: "Use blue for exhibit labels.".into(), replaces: None, authority_event_id: decision.id,
 				}, false).await.unwrap();
 			}
+
 			let current = store.get_agent_work_item("assistant".into()).await.unwrap();
 			let thread = current.codex_thread_id.unwrap();
 
@@ -519,9 +510,12 @@ async fn installed_assistant_renews_fresh_contexts_with_original_dialogue_and_is
 		let current = store.get_agent_work_item("assistant".into()).await.unwrap();
 		let recent = agent.read_work_history(&current, &serde_json::json!({"recent":true})).await.unwrap();
 		let rows = recent["matches"].as_array().unwrap();
+
 		assert!(rows.iter().any(|row| row["threadId"] == original), "original context missing from scoped native history");
 		assert!(rows.iter().all(|row| seen.contains(row["threadId"].as_str().unwrap())));
+
 		let source = agent.read_work_history(&current, &serde_json::json!({"id":"assistant", "threadId":original})).await.unwrap();
+
 		assert!(source.to_string().contains("Original user decision"));
 		assert!(source["turns"][0]["localStart"].is_string());
 
@@ -648,21 +642,27 @@ async fn qualify_independent_chat(
 		.codex_thread_id
 		.expect("the independent chat has a native thread");
 	let followup = "What would you suggest for a day trip?";
+
 	agent
 		.enqueue_user_message(id, "ordinary-followup", followup)
 		.await
 		.expect("queue a new ordinary message");
 	agent.wake_pending().await.expect("start the follow-up");
+
 	terminal(agent, &mut session.events, store).await;
+
 	let captured = bodies.lock().expect("read captured model requests");
 	let requests = captured
 		.iter()
 		.filter(|b| b["client_metadata"]["thread_id"].as_str() == Some(&thread))
 		.collect::<Vec<_>>();
+
 	assert_eq!(requests.len(), 2, "one request per user message");
 	assert!(requests[1].to_string().contains(followup));
+
 	for request in requests {
 		let body = request.to_string();
+
 		assert!(!body.contains("decodex_current_work"));
 		assert!(!body.contains("assistant_memory"));
 		assert!(!body.contains("do not publish"));

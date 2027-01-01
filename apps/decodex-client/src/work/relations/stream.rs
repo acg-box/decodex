@@ -3,24 +3,16 @@ use std::time::{Duration, Instant};
 
 pub(super) const LINE: f32 = 14.;
 pub(super) const MAX_RECENT: usize = 5;
+
+const FADE: Duration = Duration::from_millis(280);
+const RESIZE: Duration = Duration::from_millis(140);
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Operation {
 	pub id: String,
 	pub text: String,
 	pub kind: OperationKind,
 }
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(super) enum OperationKind {
-	#[default]
-	Action,
-	Message,
-	Result,
-	Question,
-}
-
-const FADE: Duration = Duration::from_millis(280);
-const RESIZE: Duration = Duration::from_millis(140);
 
 pub(super) struct Stream {
 	scope: String,
@@ -111,11 +103,15 @@ impl Stream {
 			self.previous = None;
 			self.arriving = false;
 			self.measured_text = None;
+
 			let Some(height) = &mut self.height else { return Frame::default() };
+
 			height.target(0., now, now);
+
 			if reduced {
 				*height = Extent::fixed(0., now);
 			}
+
 			return Frame {
 				height: height.sample(now),
 				moving: height.moving(now),
@@ -243,6 +239,15 @@ impl Extent {
 	}
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) enum OperationKind {
+	#[default]
+	Action,
+	Message,
+	Result,
+	Question,
+}
+
 #[cfg(test)]
 mod tests {
 	use crate::work::relations::stream::{
@@ -319,10 +324,14 @@ mod tests {
 
 		assert!(result.lines.is_empty());
 		assert!(result.moving);
+
 		let settled = frame(&mut stream, now + FADE + super::RESIZE, false);
+
 		assert!(settled.lines.is_empty() && !settled.moving);
 		assert_eq!(settled.height, 0.);
+
 		let mut replay = Stream::new("turn", &update, now);
+
 		assert!(frame(&mut replay, now, false).lines.is_empty());
 	}
 

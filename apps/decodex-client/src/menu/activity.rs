@@ -1,43 +1,29 @@
 //! Saved activity for the account cards and the status item's account pool.
 use std::collections::{BTreeMap, HashSet};
 
-use decodex_protocol::{AccountProfileDto, AccountProfileResult, EntityId};
 use nsh_core::prelude::{
-	AccessibilityRole, Accessible, FontWeight, Interactive, ParentElement, Styled, View, px, rgb,
-	rgba, text, view,
+	self, AccessibilityRole, Accessible as _, FontWeight, Interactive as _, ParentElement as _,
+	Styled as _, View,
 };
 use time::{Date, Duration, format_description::well_known::Iso8601};
 
-use crate::accounts::service::{Load, State};
+use crate::{
+	accounts::service::{Load, State},
+	overlay,
+};
+use decodex_protocol::{AccountProfileDto, AccountProfileResult, EntityId};
 
 const DAYS: usize = 36;
 const HEIGHT: f32 = 16.;
-
-#[derive(Default)]
-struct Activity {
-	total: Option<u64>,
-	peak: Option<u64>,
-	longest: Option<u64>,
-	streak: Option<u32>,
-	best: Option<u32>,
-	daily: BTreeMap<Date, u64>,
-}
-
-pub(crate) fn metrics(profile: &AccountProfileDto) -> Option<View> {
-	let mut activity = Activity::default();
-
-	activity.add(profile);
-	(!activity.empty()).then(|| activity.render(false))
-}
 
 pub(super) struct Overview {
 	roster: HashSet<EntityId>,
 	activity: Activity,
 }
-
 impl Overview {
 	pub(super) fn at_open(state: &State) -> Option<Self> {
 		let activity = overview(state)?;
+
 		Some(Self {
 			roster: state.accounts.iter().map(|a| a.account_id.clone()).collect(),
 			activity,
@@ -59,32 +45,20 @@ impl Overview {
 
 	pub(super) fn render(&mut self, state: &State) -> View {
 		self.refresh(state);
+
 		self.activity.render(true)
 	}
 }
 
-fn overview(state: &State) -> Option<Activity> {
-	if state.load != Load::Ready || state.accounts.is_empty() {
-		return None;
-	}
-	let mut activity = Activity::default();
-
-	for row in &state.accounts {
-		// Wait for all reads to settle. A cached profile can still contain usable history.
-		let details = state.details.get(&row.account_id)?;
-
-		if let Some(
-			AccountProfileResult::Cached { profile, .. } | AccountProfileResult::Current(profile),
-		) = details.profile.as_ref()
-			&& profile.account_revision == row.account_revision
-			&& profile.account_id == row.account_id
-		{
-			activity.add(profile);
-		}
-	}
-	(!activity.empty()).then_some(activity)
+#[derive(Default)]
+struct Activity {
+	total: Option<u64>,
+	peak: Option<u64>,
+	longest: Option<u64>,
+	streak: Option<u32>,
+	best: Option<u32>,
+	daily: BTreeMap<Date, u64>,
 }
-
 impl Activity {
 	fn empty(&self) -> bool {
 		self.total.is_none()
@@ -99,6 +73,7 @@ impl Activity {
 		if let Some(value) = profile.lifetime_tokens {
 			self.total = Some(self.total.unwrap_or(0).saturating_add(value));
 		}
+
 		// These are records for one account, whereas daily bars are totals across accounts.
 		self.peak = self.peak.max(profile.peak_daily_tokens);
 		self.longest = self.longest.max(profile.longest_task_seconds);
@@ -149,40 +124,53 @@ impl Activity {
 			fields
 		};
 		let (ink, muted) = if crate::dark() { (0xdee2ea, 0xa7b1c0) } else { (0x252c39, 0x556378) };
-		let mut grid =
-			view().w_full().flex_row().flex_wrap().justify_between().gap_x(px(12.)).gap_y(px(4.));
+		let mut grid = prelude::view()
+			.w_full()
+			.flex_row()
+			.flex_wrap()
+			.justify_between()
+			.gap_x(prelude::px(12.))
+			.gap_y(prelude::px(4.));
+
 		for offset in 0..fields.len().min(2) {
 			let cells = fields.iter().skip(offset).step_by(2).map(|(label, value)| {
-				view()
+				prelude::view()
 					.flex_row()
 					.items_center()
 					.justify_between()
-					.gap(px(2.))
+					.gap(prelude::px(2.))
 					.label(format!("{label} ({value})"))
 					.child(
-						text(*label)
+						prelude::text(*label)
 							.flex_none()
-							.text_size(px(9.8))
-							.line_height(px(13.))
-							.text_color(rgb(muted)),
+							.text_size(prelude::px(9.8))
+							.line_height(prelude::px(13.))
+							.text_color(prelude::rgb(muted)),
 					)
 					.child(
-						text(value.clone())
+						prelude::text(value.clone())
 							.flex_none()
-							.text_size(px(10.4))
-							.line_height(px(13.))
+							.text_size(prelude::px(10.4))
+							.line_height(prelude::px(13.))
 							.font_weight(FontWeight::MEDIUM)
 							.tabular_nums()
-							.text_color(rgb(ink)),
+							.text_color(prelude::rgb(ink)),
 					)
 			});
-			grid = grid.child(view().flex_none().gap(px(4.)).children(cells));
+
+			grid = grid.child(prelude::view().flex_none().gap(prelude::px(4.)).children(cells));
 		}
-		let mut content =
-			view().w_full().px(px(if overview { 2. } else { 0. })).gap(px(4.)).child(grid);
+
+		let mut content = prelude::view()
+			.w_full()
+			.px(prelude::px(if overview { 2. } else { 0. }))
+			.gap(prelude::px(4.))
+			.child(grid);
+
 		if let Some((first, bars)) = self.bars() {
 			content = content.child(chart(first, bars));
 		}
+
 		content
 	}
 
@@ -194,14 +182,50 @@ impl Activity {
 		for (&date, &value) in self.daily.range(first..) {
 			buckets[(date - first).whole_days() as usize] = value;
 		}
+
 		Some((first, buckets))
 	}
 }
 
+pub(crate) fn metrics(profile: &AccountProfileDto) -> Option<View> {
+	let mut activity = Activity::default();
+
+	activity.add(profile);
+
+	(!activity.empty()).then(|| activity.render(false))
+}
+
 pub(crate) fn empty_overview() -> View {
 	Activity::default().render(true).child(
-		view().h(px(0.5)).mt(px(2.)).bg(rgba(if crate::dark() { 0xffffff1f } else { 0x0000001f })),
+		prelude::view()
+			.h(prelude::px(0.5))
+			.mt(prelude::px(2.))
+			.bg(prelude::rgba(if crate::dark() { 0xffffff1f } else { 0x0000001f })),
 	)
+}
+
+fn overview(state: &State) -> Option<Activity> {
+	if state.load != Load::Ready || state.accounts.is_empty() {
+		return None;
+	}
+
+	let mut activity = Activity::default();
+
+	for row in &state.accounts {
+		// Wait for all reads to settle. A cached profile can still contain usable history.
+		let details = state.details.get(&row.account_id)?;
+
+		if let Some(
+			AccountProfileResult::Cached { profile, .. } | AccountProfileResult::Current(profile),
+		) = details.profile.as_ref()
+			&& profile.account_revision == row.account_revision
+			&& profile.account_id == row.account_id
+		{
+			activity.add(profile);
+		}
+	}
+
+	(!activity.empty()).then_some(activity)
 }
 
 fn chart(first: Date, bars: [u64; DAYS]) -> View {
@@ -211,23 +235,23 @@ fn chart(first: Date, bars: [u64; DAYS]) -> View {
 	let color = super::menu_accent();
 	let (low, high) = if crate::dark() { (0.30, 0.65) } else { (0.36, 0.86) };
 
-	view()
+	prelude::view()
 		.w_full()
-		.h(px(HEIGHT))
+		.h(prelude::px(HEIGHT))
 		.flex_none()
 		.relative()
 		.child(
-			view()
+			prelude::view()
 				.absolute()
-				.left(px(0.))
-				.bottom(px(0.))
+				.left(prelude::px(0.))
+				.bottom(prelude::px(0.))
 				.w_full()
-				.h(px(0.5))
-				.bg(rgba(if crate::dark() { 0xffffff16 } else { 0x0000001c })),
+				.h(prelude::px(0.5))
+				.bg(prelude::rgba(if crate::dark() { 0xffffff16 } else { 0x0000001c })),
 		)
 		.flex_row()
 		.items_end()
-		.gap(px(1.5))
+		.gap(prelude::px(1.5))
 		.role(AccessibilityRole::Image)
 		.label(format!(
 			"Daily token usage from {first} through {last}, {} tokens total, {} tokens peak",
@@ -239,16 +263,16 @@ fn chart(first: Date, bars: [u64; DAYS]) -> View {
 			let intensity = (value as f32 / peak.max(1) as f32).sqrt();
 			let height = if value == 0 { 1. } else { (HEIGHT * intensity).max(2.) };
 
-			view()
+			prelude::view()
 				.flex_1()
-				.h(px(HEIGHT))
+				.h(prelude::px(HEIGHT))
 				.justify_end()
-				.tooltip(crate::overlay::hint(format!("{date} ({} tokens)", grouped(value))))
+				.tooltip(overlay::hint(format!("{date} ({} tokens)", grouped(value))))
 				.child(
-					view()
-						.h(px(height))
-						.rounded(px(1.5))
-						.bg(rgb(color))
+					prelude::view()
+						.h(prelude::px(height))
+						.rounded(prelude::px(1.5))
+						.bg(prelude::rgb(color))
 						.opacity(low + (high - low) * intensity),
 				)
 		}))
@@ -277,11 +301,12 @@ fn grouped(value: u64) -> String {
 
 		label.push(digit);
 	}
+
 	label
 }
 
 fn duration(seconds: u64) -> String {
-	let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+	let (hours, minutes, seconds) = (seconds / 3_600, seconds / 60 % 60, seconds % 60);
 
 	match (hours, minutes, seconds) {
 		(0, 0, s) => format!("{s}s"),
@@ -294,9 +319,16 @@ fn duration(seconds: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use crate::{
+		accounts::service::Details,
+		menu::activity::{
+			AccountProfileDto, AccountProfileResult, Activity, Load, Overview, State,
+		},
+	};
 	use decodex_protocol::{
-		AccountProfileDailyUsageDto, AccountProfileEmailDto, EntityId, EntityRevision, WireText,
+		AccountDto, AccountLifecycleReadinessDto, AccountObservedStateDto,
+		AccountProfileDailyUsageDto, AccountProfileEmailDto, AccountQuotaStateDto,
+		AccountQuotaWindowDto, EntityId, EntityRevision, WireText,
 	};
 
 	fn profile(id: &str, total: u64, records: &[(&str, u64)]) -> AccountProfileDto {
@@ -325,18 +357,12 @@ mod tests {
 
 	#[test]
 	fn a_refresh_preserves_the_total_only_for_the_same_pool() {
-		use crate::accounts::service::Details;
-		use decodex_protocol::{
-			AccountDto, AccountLifecycleReadinessDto, AccountObservedStateDto,
-			AccountQuotaStateDto, AccountQuotaWindowDto,
-		};
-
 		let quota = |duration_minutes| AccountQuotaWindowDto {
 			duration_minutes,
 			observed_at_unix_micros: None,
 			result: AccountQuotaStateDto::Unknown,
 		};
-		let snapshot = profile("a", 1000, &[]);
+		let snapshot = profile("a", 1_000, &[]);
 		let row = AccountDto {
 			account_id: snapshot.account_id.clone(),
 			alias: WireText::new("A").unwrap(),
@@ -353,6 +379,7 @@ mod tests {
 		let mut state = State { load: Load::Ready, accounts: vec![row], ..State::default() };
 
 		assert!(Overview::at_open(&state).is_none());
+
 		state.details.insert(
 			snapshot.account_id.clone(),
 			Details {
@@ -360,18 +387,27 @@ mod tests {
 				..Details::default()
 			},
 		);
+
 		let mut summary = Overview::at_open(&state).unwrap();
+
 		state.load = Load::Failed(crate::accounts::service::ListError::Stale);
+
 		assert!(Overview::at_open(&state).is_none());
+
 		state.load = Load::Ready;
 
 		state.details.clear();
+
 		state.accounts[0].account_revision = EntityRevision(2);
+
 		summary.refresh(&state);
+
 		assert_eq!(summary.activity.total, Some(1_000));
 
 		state.accounts[0].account_id = EntityId::new("b").unwrap();
+
 		summary.refresh(&state);
+
 		assert!(summary.activity.empty());
 	}
 
@@ -381,6 +417,7 @@ mod tests {
 
 		activity.add(&profile("a", 5_000, &[("2024-01-01", 100), ("2024-02-29", 400)]));
 		activity.add(&profile("b", 6_000, &[("2024-02-29", 800), ("2024-03-03", 200)]));
+
 		let (start, bars) = activity.bars().unwrap();
 
 		assert_eq!(start.to_string(), "2024-01-28");
@@ -394,11 +431,13 @@ mod tests {
 		let mut activity = Activity::default();
 		let mut a = profile("a", u64::MAX, &[]);
 		let mut b = profile("b", 1, &[]);
+
 		a.peak_daily_tokens = Some(140);
-		a.longest_task_seconds = Some(3661);
+		a.longest_task_seconds = Some(3_661);
 		a.longest_streak_days = Some(12);
 		b.current_streak_days = Some(2);
 		b.peak_daily_tokens = Some(120);
+
 		activity.add(&a);
 		activity.add(&b);
 

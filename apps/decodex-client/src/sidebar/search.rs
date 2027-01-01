@@ -1,20 +1,24 @@
 //! Keyboard navigation stays in the native command palette and leaves drafts intact.
 mod messages;
 
-use nsh_base::{CommandElement, CommandEntry, CommandItem, command};
-use nsh_core::prelude::{
-	AnyElement, ComponentBuilder, FluentBuilder, FontWeight, IntoElement, Owner, ParentElement,
-	SharedString, Signal, Styled, computed, dynamic, px, relative, signal, view,
+use nsh_base::{Command, CommandApi, CommandElement, CommandEntry, CommandGroup, CommandItem};
+use nsh_core::{
+	EllipsizeMode, element,
+	prelude::{
+		self, AnyElement, ComponentBuilder, FluentBuilder, FontWeight, IntoElement, Owner,
+		ParentElement, SharedString, Signal, Styled,
+	},
 };
 
-use super::{
-	Browser, Chat, Origin, actions, caption, catalog, icon, ink, label, model, muted, settings,
-};
 use crate::{
-	Client, Section,
-	overlay::Overlay,
-	workspace::{Dialog, SEARCH_HEIGHT},
+	Client, Section, composer,
+	overlay::{self, Overlay},
+	sidebar::{self, Browser, Chat, Origin, actions, catalog, model, settings},
+	work::{self, keep, overview, saved},
+	workspace::{self, Dialog, SEARCH_HEIGHT},
 };
+use decodex_protocol::work::{WorkPage, WorkQuery};
+use messages::Search;
 
 // The bottom result and the glass share a corner center, even with a single match.
 const RESULT_INSET: f32 = 8.;
@@ -26,9 +30,11 @@ const _: () = assert!(RESULT_RADIUS > 0. && RESULT_RADIUS <= 18.);
 pub(crate) fn search(client: Client) -> impl IntoElement {
 	let catalog = client.browser.selection;
 	let owner = Owner::current();
-	dynamic(move || {
+
+	prelude::dynamic(move || {
 		if client.search.get() {
 			catalog.set(None);
+
 			palette(client, owner, catalog)
 		} else {
 			catalog::browser(client, catalog)
@@ -36,29 +42,122 @@ pub(crate) fn search(client: Client) -> impl IntoElement {
 	})
 }
 
+pub(crate) fn chooser(placeholder: &'static str, close: impl Fn() + 'static) -> CommandElement {
+	let colors = format!(
+		"text-[#{:06x}] placeholder:text-[#{:06x}] text-[14px] h-[36px] flex-1",
+		crate::settings::ink(),
+		crate::settings::muted()
+	);
+
+	nsh_base::command()
+		.flex_1()
+		.min_h(prelude::px(0.))
+		.auto_focus(true)
+		.placeholder(placeholder)
+		.accessibility_label(placeholder)
+		.search_bar_class("flex-row items-center px-[8px] gap-[8px] h-[40px]")
+		.search_prefix(crate::icon("activity-search", 16., crate::settings::muted))
+		.search_class(colors)
+		.list_class("mt-[4px] flex-1")
+		.item_class(format!(
+			"cursor-pointer justify-center rounded-[6px] px-[10px] h-[44px] {}",
+			overlay::choice_class()
+		))
+		.render_item(|item: &CommandEntry| {
+			let content = prelude::view()
+				.h_full()
+				.min_w(prelude::px(0.))
+				.justify_center()
+				.child(sidebar::label(item.label.to_string(), crate::settings::ink()))
+				.when_some(item.keywords.first(), |v, detail| {
+					v.child(sidebar::caption(detail.to_string()))
+				});
+
+			if item.checked {
+				prelude::view()
+					.flex_row()
+					.h_full()
+					.items_center()
+					.gap(prelude::px(8.))
+					.child(content.flex_1())
+					.child(sidebar::label("✓", settings::accent()))
+			} else {
+				content
+			}
+		})
+		.empty(
+			prelude::view()
+				.p(prelude::px(12.))
+				.child(sidebar::label("No matches.", crate::settings::muted())),
+		)
+		.on_cancel(close)
+}
+
+pub(super) fn entry(
+	id: impl Into<SharedString>,
+	title: impl Into<SharedString>,
+	detail: impl Into<SharedString>,
+) -> CommandItem {
+	CommandItem::new(id, title).keywords([detail.into()])
+}
+
+pub(super) fn sheet(
+	title: &'static str,
+	content: impl IntoElement,
+	close: impl Fn() + Copy + 'static,
+) -> AnyElement {
+	workspace::dialog(
+		title,
+		Dialog::Form,
+		close,
+		prelude::view()
+			.size_full()
+			.p(prelude::px(10.))
+			.child(
+				prelude::view()
+					.flex_row()
+					.items_center()
+					.pl(prelude::px(8.))
+					.child(
+						sidebar::label(title, crate::settings::ink())
+							.font_weight(FontWeight::MEDIUM)
+							.flex_1(),
+					)
+					.child(actions::button("Close", "close", crate::settings::muted(), close)),
+			)
+			.child(content),
+	)
+	.into_element()
+}
+
 fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> AnyElement {
 	let query = client.search_query;
-	nsh_core::prelude::cleanup(move || {
+
+	prelude::cleanup(move || {
 		query.try_set(String::new());
 	});
+
 	let archived = catalog::searchable_archive(client);
-	let messages = messages::Search::new(client);
-	let work = crate::work::work_pages(client, move || {
+	let messages = Search::new(client);
+	let work = work::work_pages(client, move || {
 		let search = query.get().trim().to_owned();
-		(!search.is_empty())
-			.then_some(decodex_protocol::work::WorkQuery { search, ..Default::default() })
+
+		(!search.is_empty()).then_some(WorkQuery { search, ..Default::default() })
 	});
 	let close = move || client.search.set(false);
-	crate::overlay::dismiss_on_window_blur(close);
-	let palette = nsh_core::prelude::component_ref::<nsh_base::Command>();
-	nsh_core::element::after_render(move || {
-		if let Some(api) = palette.api::<nsh_base::CommandApi>() {
+
+	overlay::dismiss_on_window_blur(close);
+
+	let palette = prelude::component_ref::<Command>();
+
+	element::after_render(move || {
+		if let Some(api) = palette.api::<CommandApi>() {
 			api.focus();
 		}
 	});
 
-	let follow_up = computed(move || crate::work::saved::Target::focused(client));
-	let local = computed(move || {
+	let follow_up = prelude::computed(move || crate::work::saved::Target::focused(client));
+	let local = prelude::computed(move || {
 		let query = query.get().trim().to_lowercase();
 
 		work.with(|page| {
@@ -73,9 +172,9 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 			)
 		})
 	});
-	let choices = computed(move || messages.choices(local.get()));
-	let height = computed(move || choices.with(|items| search_height(items)));
-	let highlighted = signal(None::<SharedString>);
+	let choices = prelude::computed(move || messages.choices(local.get()));
+	let height = prelude::computed(move || choices.with(|items| search_height(items)));
+	let highlighted = prelude::signal(None::<SharedString>);
 	let commands = quick_search(close)
 		.component_ref(&palette)
 		.items(move || choices.get())
@@ -92,83 +191,98 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 			if messages.select(owner, id) {
 				return;
 			}
+
 			let term = query.get_untracked().trim().to_owned();
 			let reply = follow_up.get_untracked();
 			let preview = id.strip_prefix("archived:").filter(|id| {
 				archived.with_untracked(|rows| rows.iter().any(|chat| chat.id == *id))
 			});
+
 			owner.run(|| {
 				close();
+
 				if let Some(id) = preview {
 					super::preview_archived(client, id.to_owned());
+
 					return;
 				}
-				match id.as_ref() {
-					"assistant" => client.assistant(),
-					"new" => client.new_chat_here(),
-					"project-chat" => catalog.set(Some(Browser::Project)),
-					"reference-chat" => super::reference_chat(client),
-					"add-project" => crate::work::add_project(client),
-					"native-search" => catalog.set(Some(Browser::SearchTitles(term))),
-					"native" => catalog.set(Some(Browser::List(Origin::Native))),
-					"archive" => catalog.set(Some(Browser::List(Origin::Archive))),
-					"settings" => client.section.set(Section::Settings),
-					"accounts" => client.section.set(Section::Accounts),
-					"projects" => client.section.set(Section::Projects),
-					"work" => crate::work::open_all(client),
-					"work-map" => crate::work::overview::show_map(client),
-					"new-work" => crate::work::keep::create(client),
-					"save-reply" | "remove-reply" => {
-						if let Some(target) =
-							reply.filter(|r| r.saved == (id.as_ref() == "remove-reply"))
-						{
-							target.toggle(client);
-						}
-					},
-					"quote-response" =>
-						if let Some(target) = reply {
-							target.quote(client);
-						},
-					"saved-replies" => {
-						crate::work::reset_inspector();
-						crate::workspace::examine_graph();
-					},
-					"automations" => client.section.set(Section::Automations),
-					"graph" => crate::workspace::show_graph(client),
-					"overview" => crate::workspace::toggle_overview(client),
-					"dock" => crate::workspace::toggle_dock(client),
-					_ =>
-						if let Some(id) =
-							id.strip_prefix("chat:").or_else(|| id.strip_prefix("assistant:"))
-						{
-							client.open(id.to_owned());
-						} else if let Some(id) = id.strip_prefix("work:") {
-							crate::work::open_work(client, id.to_owned());
-						} else if let Some(id) = id.strip_prefix("project:") {
-							client.browser.reveal_project.set(Some(id.to_owned()));
-						},
-				}
+
+				run_command(client, catalog, id, term, reply);
 			});
 		});
-	crate::workspace::dialog(
+
+	workspace::dialog(
 		"Search and commands",
 		Dialog::Search(height),
 		close,
-		view().size_full().font_family(settings::font_family).child(commands),
+		prelude::view().size_full().font_family(settings::font_family).child(commands),
 	)
 	.into_element()
+}
+
+fn run_command(
+	client: Client,
+	catalog: Signal<Option<Browser>>,
+	id: &str,
+	term: String,
+	reply: Option<crate::work::saved::Target>,
+) {
+	match id {
+		"assistant" => client.assistant(),
+		"new" => client.new_chat_here(),
+		"project-chat" => catalog.set(Some(Browser::Project)),
+		"reference-chat" => super::reference_chat(client),
+		"add-project" => work::add_project(client),
+		"native-search" => catalog.set(Some(Browser::SearchTitles(term))),
+		"native" => catalog.set(Some(Browser::List(Origin::Native))),
+		"archive" => catalog.set(Some(Browser::List(Origin::Archive))),
+		"settings" => client.section.set(Section::Settings),
+		"accounts" => client.section.set(Section::Accounts),
+		"projects" => client.section.set(Section::Projects),
+		"work" => work::open_all(client),
+		"work-map" => overview::show_map(client),
+		"new-work" => keep::create(client),
+		"save-reply" | "remove-reply" => {
+			if let Some(target) = reply.filter(|r| r.saved == (id == "remove-reply")) {
+				target.toggle(client);
+			}
+		},
+		"quote-response" =>
+			if let Some(target) = reply {
+				target.quote(client);
+			},
+		"saved-replies" => {
+			work::reset_inspector();
+			workspace::examine_graph();
+		},
+		"automations" => client.section.set(Section::Automations),
+		"graph" => workspace::show_graph(client),
+		"overview" => workspace::toggle_overview(client),
+		"dock" => workspace::toggle_dock(client),
+		_ =>
+			if let Some(id) = id.strip_prefix("chat:").or_else(|| id.strip_prefix("assistant:")) {
+				client.open(id.to_owned());
+			} else if let Some(id) = id.strip_prefix("work:") {
+				work::open_work(client, id.to_owned());
+			} else if let Some(id) = id.strip_prefix("project:") {
+				client.browser.reveal_project.set(Some(id.to_owned()));
+			},
+	}
 }
 
 fn search_height(items: &[CommandItem]) -> f32 {
 	// Command inserts one heading per contiguous named section and no separators.
 	let rows = 52. + 2. * RESULT_INSET + RESULT_HEIGHT * items.len().max(1) as f32;
+
 	if rows >= SEARCH_HEIGHT {
 		return SEARCH_HEIGHT;
 	}
+
 	let headings = items
 		.chunk_by(|a, b| a.group == b.group)
 		.filter(|section| section[0].group.is_some())
 		.count();
+
 	(rows + HEADING_HEIGHT * headings as f32).min(SEARCH_HEIGHT)
 }
 
@@ -192,14 +306,15 @@ fn results_label(items: &[CommandItem], highlighted: Option<&str>) -> SharedStri
 	} else {
 		String::new()
 	};
+
 	format!("Search results. {}, {kind}{source} ({} of {})", item.label, index + 1, items.len())
 		.into()
 }
 
 fn quick_search(close: impl Fn() + Copy + 'static) -> CommandElement {
-	command()
+	nsh_base::command()
 		.flex_1()
-		.min_h(px(0.))
+		.min_h(prelude::px(0.))
 		.auto_focus(false)
 		.placeholder("Search chats and commands…")
 		.search_accessibility_label("Search chats and commands")
@@ -207,25 +322,25 @@ fn quick_search(close: impl Fn() + Copy + 'static) -> CommandElement {
 			"flex-row items-center px-[18px] gap-[12px] h-[52px] border-b border-[#{:08x}]",
 			settings::tint()
 		))
-		.search_prefix(icon("activity-search", 18., muted))
+		.search_prefix(crate::icon("activity-search", 18., crate::settings::muted))
 		.search_class(format!(
 			"text-[#{:06x}] placeholder:text-[#{:06x}] text-[15px] h-[38px] flex-1",
-			ink(),
-			muted()
+			crate::settings::ink(),
+			crate::settings::muted()
 		))
 		.list_class(format!("m-[{RESULT_INSET}px] flex-1"))
 		.separator(false)
 		.group_class(format!("justify-center h-[{HEADING_HEIGHT}px] px-[10px]"))
-		.render_group(|section: &nsh_base::CommandGroup| {
-			view().h_full().justify_center().child(
-				caption(section.heading.to_string())
-					.text_size(px(11.))
+		.render_group(|section: &CommandGroup| {
+			prelude::view().h_full().justify_center().child(
+				sidebar::caption(section.heading.to_string())
+					.text_size(prelude::px(11.))
 					.font_weight(FontWeight::MEDIUM),
 			)
 		})
 		.item_class(format!(
 			"cursor-pointer justify-center rounded-[{RESULT_RADIUS}px] px-[10px] h-[{RESULT_HEIGHT}px] {}",
-			crate::overlay::choice_class()
+			overlay::choice_class()
 		))
 		.render_item(|item: &CommandEntry| {
 			let id = item.id.as_ref();
@@ -254,21 +369,29 @@ fn quick_search(close: impl Fn() + Copy + 'static) -> CommandElement {
 				_ if id.starts_with("archived:") => "archive",
 				_ => "navigation-chats",
 			};
-			view()
+
+			prelude::view()
 				.h_full()
 				.flex_row()
 				.items_center()
 				.min_w_0()
-				.gap(px(12.))
-				.child(icon(symbol, 16., muted))
+				.gap(prelude::px(12.))
+				.child(crate::icon(symbol, 16., crate::settings::muted))
 				.child(
-					label(item.label.to_string(), if item.disabled { muted() } else { ink() })
-						.text_size(px(13.))
-						.min_w_0()
-						.flex_1(),
+					sidebar::label(
+						item.label.to_string(),
+						if item.disabled {
+							crate::settings::muted()
+						} else {
+							crate::settings::ink()
+						},
+					)
+					.text_size(prelude::px(13.))
+					.min_w_0()
+					.flex_1(),
 				)
 				.when_some(item.shortcut_label.as_ref(), |row, key| {
-					row.child(caption(key.to_string()).text_size(px(12.)))
+					row.child(sidebar::caption(key.to_string()).text_size(prelude::px(12.)))
 				})
 				.when_some(
 					item.keywords
@@ -276,15 +399,19 @@ fn quick_search(close: impl Fn() + Copy + 'static) -> CommandElement {
 						.filter(|detail| id.contains(':') && item.group.as_ref() != Some(*detail)),
 					|row, detail| {
 						row.child(
-							caption(detail.to_string())
-								.text_size(px(11.5))
-								.max_w(relative(0.36))
-								.text_overflow(nsh_core::EllipsizeMode::Middle),
+							sidebar::caption(detail.to_string())
+								.text_size(prelude::px(11.5))
+								.max_w(prelude::relative(0.36))
+								.text_overflow(EllipsizeMode::Middle),
 						)
 					},
 				)
 		})
-		.empty(view().p(px(12.)).child(label("No matches.", muted())))
+		.empty(
+			prelude::view()
+				.p(prelude::px(12.))
+				.child(sidebar::label("No matches.", crate::settings::muted())),
+		)
 		.on_cancel(close)
 }
 
@@ -293,13 +420,16 @@ fn commands(
 	query: &str,
 	archived: Signal<Vec<Chat>>,
 	follow_up: Option<crate::work::saved::Target>,
-	work: Option<&decodex_protocol::work::WorkPage>,
+	work: Option<&WorkPage>,
 ) -> Vec<CommandItem> {
 	let mut choices = Vec::new();
 	let snapshot = client.snapshot.get();
+
 	if let Some(s) = snapshot.as_ref() {
 		let mut rows = model::conversations(s);
+
 		Chat::sort(&mut rows, false);
+
 		for chat in rows.into_iter().take(if query.is_empty() { 6 } else { usize::MAX }) {
 			let project = s.projects.iter().find(|p| Some(&p.id) == chat.project.as_ref());
 			let (kind, location) = if s.assistant.is_conversation(&chat.id) {
@@ -312,9 +442,11 @@ fn commands(
 				.map_or_else(|| location.to_string(), |v| format!("{v} ({location})"));
 			let detail = chat_detail(query, &chat.title, detail, chat.status);
 			let heading = if query.is_empty() { "Recent" } else { "Chats" };
+
 			choices.push(entry(format!("{kind}:{}", chat.id), chat.title, detail).group(heading));
 		}
 	}
+
 	for (id, title, detail) in [
 		("assistant", "Open Assistant", "Personal Assistant"),
 		("new", "New chat", "Chats"),
@@ -335,8 +467,8 @@ fn commands(
 		("graph", "Graph", "Agent relationships"),
 	] {
 		if query.is_empty() && matches!(id, "new-work" | "work-map" | "reference-chat")
-			|| id == "reference-chat" && !crate::composer::can_reference(client)
-			|| id == "new-work" && !crate::work::keep::can_create(client)
+			|| id == "reference-chat" && !composer::can_reference(client)
+			|| id == "new-work" && !keep::can_create(client)
 		{
 			continue;
 		}
@@ -354,15 +486,18 @@ fn commands(
 
 	if let Some(next) = follow_up {
 		let id = if next.saved { "remove-reply" } else { "save-reply" };
+
 		choices.push(entry(id, next.label(), "Current chat response").group("Commands"));
-		if crate::composer::can_add_context(client) {
+
+		if composer::can_add_context(client) {
 			choices.push(
 				entry("quote-response", "Quote this reply in draft", "Current chat response")
 					.group("Commands"),
 			);
 		}
 	}
-	if crate::work::saved::available(client) {
+
+	if saved::available(client) {
 		choices.push(
 			entry("saved-replies", "Show saved replies", "Current chat overview").group("Commands"),
 		);
@@ -374,6 +509,7 @@ fn commands(
 					.group("Archived")
 			}))
 		});
+
 		if let Some(s) = snapshot.as_ref() {
 			for work in work.into_iter().flat_map(|page| &page.works) {
 				choices.push(
@@ -387,8 +523,10 @@ fn commands(
 				);
 			}
 		}
+
 		choices = filtered(query, choices);
 	}
+
 	choices
 }
 
@@ -399,11 +537,15 @@ fn filtered(query: &str, choices: Vec<CommandItem>) -> Vec<CommandItem> {
 		.into_iter()
 		.filter_map(|item| {
 			let rank = match_score(query, &item.label, &item.keywords[0])?;
+
 			Some((rank, item))
 		})
 		.collect();
+
 	matches.sort_by_key(|(rank, _)| *rank);
+
 	let mut sections: Vec<Vec<CommandItem>> = Vec::new();
+
 	for (_, item) in matches {
 		if let Some(section) = sections.iter_mut().find(|s| s[0].group == item.group) {
 			section.push(item);
@@ -411,11 +553,13 @@ fn filtered(query: &str, choices: Vec<CommandItem>) -> Vec<CommandItem> {
 			sections.push(vec![item]);
 		}
 	}
+
 	if let [only] = sections.as_mut_slice() {
 		for item in only {
 			item.group = None;
 		}
 	}
+
 	sections.into_iter().flatten().collect()
 }
 
@@ -431,6 +575,7 @@ fn chat_detail(query: &str, title: &str, detail: String, status: &str) -> String
 
 fn match_score(query: &str, title: &str, detail: &str) -> Option<u8> {
 	let title = title.to_lowercase();
+
 	if title == query {
 		Some(0)
 	} else if title.starts_with(query) {
@@ -441,6 +586,7 @@ fn match_score(query: &str, title: &str, detail: &str) -> Option<u8> {
 		Some(3)
 	} else {
 		let detail = detail.to_lowercase();
+
 		query
 			.split_whitespace()
 			.all(|word| title.contains(word) || detail.contains(word))
@@ -448,84 +594,15 @@ fn match_score(query: &str, title: &str, detail: &str) -> Option<u8> {
 	}
 }
 
-pub(super) fn entry(
-	id: impl Into<SharedString>,
-	title: impl Into<SharedString>,
-	detail: impl Into<SharedString>,
-) -> CommandItem {
-	CommandItem::new(id, title).keywords([detail.into()])
-}
-
-pub(crate) fn chooser(placeholder: &'static str, close: impl Fn() + 'static) -> CommandElement {
-	let colors = format!(
-		"text-[#{:06x}] placeholder:text-[#{:06x}] text-[14px] h-[36px] flex-1",
-		ink(),
-		muted()
-	);
-	command()
-		.flex_1()
-		.min_h(px(0.))
-		.auto_focus(true)
-		.placeholder(placeholder)
-		.accessibility_label(placeholder)
-		.search_bar_class("flex-row items-center px-[8px] gap-[8px] h-[40px]")
-		.search_prefix(icon("activity-search", 16., muted))
-		.search_class(colors)
-		.list_class("mt-[4px] flex-1")
-		.item_class(format!(
-			"cursor-pointer justify-center rounded-[6px] px-[10px] h-[44px] {}",
-			crate::overlay::choice_class()
-		))
-		.render_item(|item: &CommandEntry| {
-			let content = view()
-				.h_full()
-				.min_w(px(0.))
-				.justify_center()
-				.child(label(item.label.to_string(), ink()))
-				.when_some(item.keywords.first(), |v, detail| v.child(caption(detail.to_string())));
-			if item.checked {
-				view()
-					.flex_row()
-					.h_full()
-					.items_center()
-					.gap(px(8.))
-					.child(content.flex_1())
-					.child(label("✓", settings::accent()))
-			} else {
-				content
-			}
-		})
-		.empty(view().p(px(12.)).child(label("No matches.", muted())))
-		.on_cancel(close)
-}
-
-pub(super) fn sheet(
-	title: &'static str,
-	content: impl IntoElement,
-	close: impl Fn() + Copy + 'static,
-) -> AnyElement {
-	crate::workspace::dialog(
-		title,
-		Dialog::Form,
-		close,
-		view()
-			.size_full()
-			.p(px(10.))
-			.child(
-				view()
-					.flex_row()
-					.items_center()
-					.pl(px(8.))
-					.child(label(title, ink()).font_weight(FontWeight::MEDIUM).flex_1())
-					.child(actions::button("Close", "close", muted(), close)),
-			)
-			.child(content),
-	)
-	.into_element()
-}
-
 #[cfg(test)]
 mod tests {
+	use nsh_core::prelude;
+
+	use crate::{
+		client::tests,
+		sidebar::search::{self},
+	};
+
 	#[test]
 	fn filtered_results_fit_the_content_and_never_extend_the_search_sheet() {
 		let flat = || super::entry("settings", "Settings", "");
@@ -535,6 +612,7 @@ mod tests {
 		assert_eq!(super::search_height(&[flat(), flat()]), 140.);
 
 		let mixed = [flat().group("Commands"), flat().group("Commands"), flat().group("Chats")];
+
 		assert_eq!(super::search_height(&mixed), 228.);
 		assert_eq!(
 			super::search_height(&(0..40).map(|_| flat()).collect::<Vec<_>>()),
@@ -544,8 +622,8 @@ mod tests {
 
 	#[test]
 	fn task_tools_stay_searchable_without_crowding_the_default_commands() {
-		crate::client::tests::run(|client| {
-			let archived = nsh_core::prelude::signal(Vec::new());
+		tests::run(|client| {
+			let archived = prelude::signal(Vec::new());
 			let ids = |query| {
 				super::commands(client, query, archived, None, None)
 					.into_iter()
@@ -553,6 +631,7 @@ mod tests {
 					.collect::<Vec<_>>()
 			};
 			let initial = ids("");
+
 			assert!(initial.iter().any(|id| id == "work"));
 			assert!(!initial.iter().any(|id| matches!(id.as_str(), "work-map" | "new-work")));
 			assert!(ids("work").iter().any(|id| id == "work"));
@@ -562,18 +641,20 @@ mod tests {
 
 	#[test]
 	fn mixed_results_start_with_the_best_match_and_show_each_heading_once() {
-		use super::{entry, filtered};
 		let choices = vec![
-			entry("chat:1", "Workshop agenda", "Chats").group("Chats"),
-			entry("work-map", "Work map", "Dependencies").group("Commands"),
-			entry("work", "Work", "Outcomes").group("Commands"),
-			entry("project:1", "Fieldwork", "/Notes/Fieldwork").group("Projects"),
+			search::entry("chat:1", "Workshop agenda", "Chats").group("Chats"),
+			search::entry("work-map", "Work map", "Dependencies").group("Commands"),
+			search::entry("work", "Work", "Outcomes").group("Commands"),
+			search::entry("project:1", "Fieldwork", "/Notes/Fieldwork").group("Projects"),
 		];
-		let single = filtered("agenda", choices.clone());
+		let single = search::filtered("agenda", choices.clone());
+
 		assert_eq!(single.len(), 1);
 		assert!(single[0].group.is_none());
 		assert_eq!(super::search_height(&single), 104.);
-		let mixed = filtered("work", choices);
+
+		let mixed = search::filtered("work", choices);
+
 		assert_eq!(
 			mixed.iter().map(|item| (item.id.as_str(), item.group.as_deref())).collect::<Vec<_>>(),
 			[
@@ -587,37 +668,50 @@ mod tests {
 
 	#[test]
 	fn the_active_result_is_identified_by_its_id_even_when_titles_match() {
-		use super::{entry, results_label};
-		let items = [entry("work", "Work", "Outcomes"), entry("chat:1", "Work", "Chats")];
-		assert_eq!(results_label(&items, Some("work")), "Search results. Work, command (1 of 2)");
-		assert_eq!(results_label(&items, Some("chat:1")), "Search results. Work, chat (2 of 2)");
-		assert_eq!(results_label(&items[..1], Some("chat:1")), "Search results");
 		let items =
-			[entry("assistant:1", "Meeting", "Assistant"), entry("chat:2", "Meeting", "Chats")];
+			[search::entry("work", "Work", "Outcomes"), search::entry("chat:1", "Work", "Chats")];
+
 		assert_eq!(
-			results_label(&items, Some("assistant:1")),
+			search::results_label(&items, Some("work")),
+			"Search results. Work, command (1 of 2)"
+		);
+		assert_eq!(
+			search::results_label(&items, Some("chat:1")),
+			"Search results. Work, chat (2 of 2)"
+		);
+		assert_eq!(search::results_label(&items[..1], Some("chat:1")), "Search results");
+
+		let items = [
+			search::entry("assistant:1", "Meeting", "Assistant"),
+			search::entry("chat:2", "Meeting", "Chats"),
+		];
+
+		assert_eq!(
+			search::results_label(&items, Some("assistant:1")),
 			"Search results. Meeting, Assistant chat (1 of 2)"
 		);
-		assert_eq!(results_label(&[], None), "Search results");
+		assert_eq!(search::results_label(&[], None), "Search results");
 	}
 
 	#[test]
 	fn combine_status_with_topic_without_changing_the_default_preview() {
 		let details = |q| super::chat_detail(q, "Survey", "Project: Field Notes".into(), "Running");
+
 		assert_eq!(details(""), "Project: Field Notes");
 		assert_eq!(details("survey"), "Project: Field Notes");
 		assert_eq!(details("running"), "Running (Project: Field Notes)");
+
 		let q = "running survey field";
+
 		assert_eq!(super::match_score(q, "Survey", &details(q)), Some(4));
 		assert_eq!(super::match_score("waiting survey", "Survey", &details(q)), None);
 	}
 
 	#[test]
 	fn titles_rank_ahead_of_assignment_and_location_matches() {
-		use super::match_score;
-		assert_eq!(match_score("room", "Room", "Chats"), Some(0));
-		assert_eq!(match_score("room", "Room options", "Chats"), Some(1));
-		assert_eq!(match_score("room venue", "Venue", "Find room for 80 people"), Some(4));
-		assert_eq!(match_score("room venue", "Venue", "Schedule visit"), None);
+		assert_eq!(search::match_score("room", "Room", "Chats"), Some(0));
+		assert_eq!(search::match_score("room", "Room options", "Chats"), Some(1));
+		assert_eq!(search::match_score("room venue", "Venue", "Find room for 80 people"), Some(4));
+		assert_eq!(search::match_score("room venue", "Venue", "Schedule visit"), None);
 	}
 }

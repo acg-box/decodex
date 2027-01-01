@@ -1,6 +1,9 @@
 //! Keep the desktop creation preference while the current account still supports it.
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use nsh_core::prelude;
+
+use crate::settings;
 use decodex_protocol::{
 	AgentModelDto, DesktopCreationIntent, InitialExecutionDefaults, InitialModelDefaults,
 	PermissionMode, ServiceTier,
@@ -8,16 +11,8 @@ use decodex_protocol::{
 
 const KEY: &str = "DecodexSessionDefaults";
 
-fn document() -> serde_json::Value {
-	crate::settings::preference(KEY, None)
-		.and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-		.filter(serde_json::Value::is_object)
-		.unwrap_or_else(|| serde_json::json!({}))
-}
-
 #[derive(Clone, Copy)]
 struct DefaultPermissions(PermissionMode);
-
 impl Default for DefaultPermissions {
 	fn default() -> Self {
 		Self(serde_json::from_value(document()["permissions"].clone()).unwrap_or_default())
@@ -25,18 +20,21 @@ impl Default for DefaultPermissions {
 }
 
 pub(crate) fn permissions() -> PermissionMode {
-	nsh_core::prelude::global::<DefaultPermissions>().get().0
+	prelude::global::<DefaultPermissions>().get().0
 }
 
 pub(crate) fn save_permission(value: PermissionMode) {
 	let mut saved = document();
+
 	saved["permissions"] = serde_json::json!(value);
-	crate::settings::preference(KEY, Some(&saved.to_string()));
-	nsh_core::prelude::global::<DefaultPermissions>().set(DefaultPermissions(value));
+
+	settings::preference(KEY, Some(&saved.to_string()));
+	prelude::global::<DefaultPermissions>().set(DefaultPermissions(value));
 }
 
 pub(super) fn recent() -> InitialExecutionDefaults {
 	let saved = document();
+
 	InitialExecutionDefaults {
 		model: serde_json::from_value(saved["last_model"].clone()).ok(),
 		reasoning_effort: serde_json::from_value(saved["last_reasoning_effort"].clone()).ok(),
@@ -48,11 +46,14 @@ pub(super) fn remember(value: InitialExecutionDefaults) {
 	if value.model.is_none() || recent() == value {
 		return;
 	}
+
 	let mut saved = document();
+
 	saved["last_model"] = serde_json::json!(value.model);
 	saved["last_reasoning_effort"] = serde_json::json!(value.reasoning_effort);
 	saved["last_service_tier"] = serde_json::json!(value.service_tier);
-	crate::settings::preference(KEY, Some(&saved.to_string()));
+
+	settings::preference(KEY, Some(&saved.to_string()));
 }
 
 pub(super) fn resolve(
@@ -143,47 +144,97 @@ pub(super) fn resolve(
 	selected
 }
 
+fn document() -> serde_json::Value {
+	settings::preference(KEY, None)
+		.and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+		.filter(serde_json::Value::is_object)
+		.unwrap_or_else(|| serde_json::json!({}))
+}
+
 #[cfg(test)]
 pub(super) mod tests {
-	use crate::composer::creation_defaults::{
-		self, DesktopCreationIntent, InitialExecutionDefaults, InitialModelDefaults,
+	use nsh_core::{element, prelude};
+
+	use crate::{
+		composer::creation_defaults::{
+			self, DesktopCreationIntent, InitialExecutionDefaults, InitialModelDefaults, KEY,
+			PermissionMode, permissions,
+		},
+		settings,
 	};
 	use decodex_protocol::ConversationModel;
 	#[cfg(test)] use decodex_protocol::{ConversationReasoningEffort, ServiceTier};
 
+	pub(in crate::composer) fn catalog_model(id: &str) -> decodex_protocol::AgentModelDto {
+		decodex_protocol::AgentModelDto {
+			model: ConversationModel::new(id).unwrap(),
+			name: id.into(),
+			efforts: vec![
+				decodex_protocol::ConversationReasoningEffort::Medium,
+				decodex_protocol::ConversationReasoningEffort::High,
+			],
+			default_effort: Some(decodex_protocol::ConversationReasoningEffort::Medium),
+			service_tiers: vec![decodex_protocol::AgentServiceTierDto {
+				published: None,
+				id: decodex_protocol::ServiceTier::priority(),
+				name: "Fast".into(),
+				description: String::new(),
+			}],
+			default_service_tier: None,
+			supports_fast: true,
+			supports_images: true,
+			available_cyber_programs: None,
+			specialty: None,
+			availability: None,
+			upgrade: None,
+		}
+	}
+
 	#[test]
 	fn permissions_keep_other_saved_defaults() {
-		use super::{KEY, PermissionMode, document, permissions, save_permission};
-		use crate::settings::preference;
-		preference(KEY, Some(r#"{"permissions":"obsolete","model":"current"}"#));
+		settings::preference(KEY, Some(r#"{"permissions":"obsolete","model":"current"}"#));
+
 		let runtime = nsh_core::element::Runtime::default();
 		let _entered = runtime.enter();
-		let (owner, ()) = nsh_core::element::create_root(|| {
-			let shown = nsh_core::prelude::computed(permissions);
+		let (owner, ()) = element::create_root(|| {
+			let shown = prelude::computed(permissions);
+
 			assert_eq!(shown.get(), PermissionMode::AskForApproval);
-			save_permission(PermissionMode::ReadOnly);
+
+			creation_defaults::save_permission(PermissionMode::ReadOnly);
+
 			assert_eq!(shown.get(), PermissionMode::ReadOnly);
-			save_permission(PermissionMode::AskForApproval);
+
+			creation_defaults::save_permission(PermissionMode::AskForApproval);
+
 			assert_eq!(shown.get(), PermissionMode::AskForApproval);
 		});
+
 		owner.dispose();
-		assert_eq!(document()["model"], "current");
-		preference(KEY, Some("{}"));
+
+		assert_eq!(creation_defaults::document()["model"], "current");
+
+		settings::preference(KEY, Some("{}"));
 	}
 
 	#[test]
 	fn remembering_the_model_preserves_the_permission_setting() {
 		let key = creation_defaults::KEY;
-		crate::settings::preference(key, Some(r#"{"permissions":"read_only"}"#));
+
+		settings::preference(key, Some(r#"{"permissions":"read_only"}"#));
+
 		let execution = InitialExecutionDefaults {
 			model: Some(ConversationModel::new("supported").expect("fixture")),
 			reasoning_effort: Some(ConversationReasoningEffort::High),
 			service_tier: Some(ServiceTier::priority()),
 		};
+
 		creation_defaults::remember(execution.clone());
+
 		assert_eq!(creation_defaults::recent(), execution);
 		assert_eq!(creation_defaults::document()["permissions"], "read_only");
-		crate::settings::preference(key, Some("{}"));
+
+		settings::preference(key, Some("{}"));
 	}
 
 	#[test]
@@ -226,31 +277,6 @@ pub(super) mod tests {
 		);
 
 		assert_eq!(explicit.model.unwrap().as_str(), "explicit-choice");
-	}
-
-	pub(in crate::composer) fn catalog_model(id: &str) -> decodex_protocol::AgentModelDto {
-		decodex_protocol::AgentModelDto {
-			model: ConversationModel::new(id).unwrap(),
-			name: id.into(),
-			efforts: vec![
-				decodex_protocol::ConversationReasoningEffort::Medium,
-				decodex_protocol::ConversationReasoningEffort::High,
-			],
-			default_effort: Some(decodex_protocol::ConversationReasoningEffort::Medium),
-			service_tiers: vec![decodex_protocol::AgentServiceTierDto {
-				published: None,
-				id: decodex_protocol::ServiceTier::priority(),
-				name: "Fast".into(),
-				description: String::new(),
-			}],
-			default_service_tier: None,
-			supports_fast: true,
-			supports_images: true,
-			available_cyber_programs: None,
-			specialty: None,
-			availability: None,
-			upgrade: None,
-		}
 	}
 
 	#[test]

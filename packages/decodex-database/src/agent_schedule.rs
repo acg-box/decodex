@@ -1,11 +1,14 @@
 //! Independent Agent duties share the Assistant's durable journal and due-check tick.
 use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior};
+use serde_json::Value;
 
 use crate::{
-	EnqueueAgentEvent, SqliteStore, StoreError, agent, assistant, error, works::delivery::evidence,
+	EnqueueAgentEvent, SqliteStore, StoreError, agent, agent_deliveries,
+	assistant::{self, chats, review, review::Review},
+	error,
+	works::delivery,
 };
 use decodex_core::agent_schedule::AgentWake;
-use serde_json::{Value, json};
 
 pub(crate) const ASSISTANT_KIND: &str = "assistant_internal_wake";
 
@@ -27,7 +30,8 @@ impl SqliteStore {
 			require_agent(&tx, &owner)?;
 
 			let receipt = serde_json::json!([KIND, "schedule", owner, key]).to_string();
-			save(&tx, &owner, &receipt, KIND, &wake.id, json!(wake))?;
+
+			save(&tx, &owner, &receipt, KIND, &wake.id, serde_json::json!(wake))?;
 
 			tx.commit().map_err(error::sqlite_error)?;
 
@@ -50,7 +54,8 @@ impl SqliteStore {
 
 			require_agent(&tx, &owner)?;
 
-			let receipt = json!([KIND, "cancel", owner, key]).to_string();
+			let receipt = serde_json::json!([KIND, "cancel", owner, key]).to_string();
+
 			save(&tx, &owner, &receipt, KIND, &wake_id, Value::Null)?;
 
 			tx.commit().map_err(error::sqlite_error)?;
@@ -82,8 +87,10 @@ pub(crate) fn save(
 		)
 		.optional()
 		.map_err(error::sqlite_error)?;
+
 	if let Some(previous) = previous {
 		let recorded: Value = serde_json::from_str(&previous).map_err(|_| invalid())?;
+
 		return if recorded["id"] == id && recorded["value"] == value {
 			Ok(())
 		} else {
@@ -91,10 +98,12 @@ pub(crate) fn save(
 		};
 	}
 
-	let mut entry = json!({"id":id, "value":value});
+	let mut entry = serde_json::json!({"id":id, "value":value});
+
 	if !value.is_null() {
 		let now = crate::unix_micros()?;
 		let wake: AgentWake = serde_json::from_value(value).map_err(|_| invalid())?;
+
 		if wake.id.trim().is_empty()
 			|| wake.id.len() > 128
 			|| wake.instruction.trim().is_empty()
@@ -112,32 +121,39 @@ pub(crate) fn save(
 			{
 				return Err(invalid());
 			}
-			let bindings = assistant::chats::watch_bindings(tx, owner, &wake)?;
+
+			let bindings = chats::watch_bindings(tx, owner, &wake)?;
+
 			if let Some(criteria) = &wake.review_criteria {
-				assistant::review::Review::new(criteria.clone(), wake.authority_event_id)?;
-				entry["watchKey"] = json!(key);
+				Review::new(criteria.clone(), wake.authority_event_id)?;
+
+				entry["watchKey"] = serde_json::json!(key);
 			}
+
 			entry["baseline"] = chat_changes(tx, &bindings)?;
 			entry["watchThreads"] = bindings;
 		} else if wake.review_criteria.is_some() {
 			return Err(invalid());
 		}
+
 		if let Some(work) = wake.watch_work_id.as_deref() {
 			let Some((baseline, _)) =
-				evidence(tx, owner, work)?.filter(|_| wake.interval_seconds.is_some())
+				delivery::evidence(tx, owner, work)?.filter(|_| wake.interval_seconds.is_some())
 			else {
 				return Err(StoreError::InvalidInput(
 					"a change check needs a recurring schedule and a Work owned by this Agent",
 				));
 			};
+
 			entry["baseline"] = Value::String(baseline);
 		}
 	}
+
 	// A replacement or cancellation must not leak an old check out of a busy inbox.
 	if let Some(entry) = assistant::current(tx, owner, kind, id)?
 		&& let Some(previous) = entry["watchKey"].as_str()
 	{
-		assistant::review::cancel_watch(tx, owner, previous)?;
+		review::cancel_watch(tx, owner, previous)?;
 	}
 	if let Some(event) = pending_check(tx, owner, kind, id)? {
 		tx.execute(
@@ -148,8 +164,52 @@ pub(crate) fn save(
 		)
 		.map_err(error::sqlite_error)?;
 	}
+
 	clear_cursor(tx, owner, kind, id)?;
+
 	assistant::record(tx, owner, key, kind, entry)
+}
+
+pub(crate) fn enqueue_due(tx: &Transaction<'_>, now: i64) -> Result<(), StoreError> {
+	for kind in [KIND, ASSISTANT_KIND] {
+		for owner in owners(tx, kind)? {
+			if kind == KIND || assistant::identity(tx, &owner)?.is_some() {
+				check_due(tx, &owner, kind, now)?;
+			}
+		}
+	}
+
+	Ok(())
+}
+
+pub(crate) fn cancel_matching(
+	tx: &Transaction<'_>,
+	owner: &str,
+	work: Option<&str>,
+	receipt: &str,
+) -> Result<(), StoreError> {
+	for kind in [KIND, ASSISTANT_KIND] {
+		for wake in assistant::records::<AgentWake>(tx, owner, kind)? {
+			if wake.due_at_micros.is_none()
+				|| work.is_some() && wake.watch_work_id.as_deref() != work
+			{
+				continue;
+			}
+
+			let key = serde_json::json!([kind, "end", owner, receipt, wake.id, wake.due_at_micros])
+				.to_string();
+
+			save(tx, owner, &key, kind, &wake.id, Value::Null)?;
+		}
+	}
+
+	Ok(())
+}
+
+pub(crate) fn owners(c: &Connection, kind: &str) -> Result<Vec<String>, StoreError> {
+	c.prepare("SELECT a.id FROM agents a WHERE EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=a.id AND e.event_kind=?1) ORDER BY a.id")
+		.map_err(error::sqlite_error)?.query_map([kind], |r|r.get(0)).map_err(error::sqlite_error)?
+		.collect::<Result<Vec<_>,_>>().map_err(|e|error::sqlite_error(e).into())
 }
 
 /// A check with no delivery is a cursor, not a receipt. Replace only this private
@@ -160,13 +220,15 @@ fn clear_cursor(
 	kind: &str,
 	id: &str,
 ) -> Result<String, StoreError> {
-	let key = json!([kind, "cursor", owner, id]).to_string();
+	let key = serde_json::json!([kind, "cursor", owner, id]).to_string();
+
 	tx.execute(
 		"DELETE FROM agent_inbox_events WHERE source_event_id=?1 AND work_item_id=?2
 		AND event_kind=?3 AND disposition='resolved' AND delivered_turn_id IS NULL",
 		[&key, owner, kind],
 	)
 	.map_err(error::sqlite_error)?;
+
 	Ok(key)
 }
 
@@ -193,17 +255,6 @@ fn pending_check(
 	.map_err(|e| error::sqlite_error(e).into())
 }
 
-pub(crate) fn enqueue_due(tx: &Transaction<'_>, now: i64) -> Result<(), StoreError> {
-	for kind in [KIND, ASSISTANT_KIND] {
-		for owner in owners(tx, kind)? {
-			if kind == KIND || assistant::identity(tx, &owner)?.is_some() {
-				check_due(tx, &owner, kind, now)?;
-			}
-		}
-	}
-	Ok(())
-}
-
 // A change to usage, a title, a progress event or a read receipt is quiet.
 // Use delivery state for decisions, including approvals on child threads.
 fn chat_changes(tx: &Transaction<'_>, bindings: &Value) -> Result<Value, StoreError> {
@@ -218,19 +269,22 @@ fn chat_changes(tx: &Transaction<'_>, bindings: &Value) -> Result<Value, StoreEr
 		 AND json_extract(b.value,'$[1]') IS p.native_project_id
 		WHERE NOT EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=w.id
 		 AND e.event_kind='thread_delete_requested')",
-		crate::agent_deliveries::deliveries()
+		agent_deliveries::deliveries()
 	);
 	let mut statement = tx.prepare_cached(&sql).map_err(error::sqlite_error)?;
 	let mut rows = statement
 		.query(rusqlite::params![None::<String>, 0, 0, 0, None::<String>, bindings.to_string()])
 		.map_err(error::sqlite_error)?;
-	let mut result = json!({});
+	let mut result = serde_json::json!({});
+
 	while let Some(row) = rows.next().map_err(error::sqlite_error)? {
 		let thread: String = row.get(0).map_err(error::sqlite_error)?;
 		let terminal: Option<i64> = row.get(1).map_err(error::sqlite_error)?;
 		let pending: bool = row.get(2).map_err(error::sqlite_error)?;
-		result[thread] = json!([terminal, pending]);
+
+		result[thread] = serde_json::json!([terminal, pending]);
 	}
+
 	Ok(result)
 }
 
@@ -241,19 +295,24 @@ fn check_due(tx: &Transaction<'_>, owner: &str, kind: &str, now: i64) -> Result<
 		let Some(due) = wake.due_at_micros.filter(|due| *due <= now) else {
 			continue;
 		};
-		let key = json!([source(kind), owner, wake.id, due]).to_string();
-
+		let key = serde_json::json!([source(kind), owner, wake.id, due]).to_string();
 		let mut send = true;
+
 		if !wake.watch_thread_ids.is_empty() {
 			let changes = chat_changes(tx, &entry["watchThreads"])?;
 			let active = changes.as_object().expect("chat observations");
+
 			if active.is_empty() {
 				save(tx, owner, &format!("{key}:cancel"), kind, &wake.id, Value::Null)?;
+
 				continue;
 			}
+
 			send = false;
+
 			for (id, state) in active {
 				let old = &entry["baseline"][id];
+
 				if state[1] == true {
 					send |= old[1] != true || state[0] != old[0];
 				} else if let Some(result) = state[0].as_i64()
@@ -266,22 +325,26 @@ fn check_due(tx: &Transaction<'_>, owner: &str, kind: &str, now: i64) -> Result<
 						 AND event_kind='assistant_result' AND json_extract(payload,'$.resultId')=?2)",
 						rusqlite::params![owner,result], |r|r.get::<_,bool>(0)
 					).map_err(error::sqlite_error)?;
+
 					if !returned {
 						if let Some(watch) = entry["watchKey"].as_str() {
-							assistant::review::watch_result(tx, owner, watch, id, result)?;
+							review::watch_result(tx, owner, watch, id, result)?;
 						} else {
 							send = true;
 						}
 					}
 				}
 			}
+
 			send &= pending_check(tx, owner, kind, &wake.id)?.is_none();
 			entry["baseline"] = changes;
 		}
+
 		if let Some(work) = wake.watch_work_id.as_deref() {
-			match evidence(tx, owner, work)? {
+			match delivery::evidence(tx, owner, work)? {
 				None => {
 					save(tx, owner, &format!("{key}:cancel"), kind, &wake.id, Value::Null)?;
+
 					continue;
 				},
 				Some((baseline, false)) if entry["baseline"] != baseline => {
@@ -292,16 +355,20 @@ fn check_due(tx: &Transaction<'_>, owner: &str, kind: &str, now: i64) -> Result<
 				_ => send = false,
 			}
 		}
+
 		if send {
-			let mut payload = json!({"wakeId":wake.id,"instruction":wake.instruction,
+			let mut payload = serde_json::json!({"wakeId":wake.id,"instruction":wake.instruction,
 				"authorityEventId":wake.authority_event_id,"dueAtMicros":due,
 				"notificationPolicy":"Notify only on a meaningful change, result, failure or required user action."});
+
 			if !wake.watch_thread_ids.is_empty() {
 				payload["watchThreads"] = entry["watchThreads"].clone();
 			}
+
 			if let Some(work) = &wake.watch_work_id {
-				payload["watchWorkId"] = json!(work);
+				payload["watchWorkId"] = serde_json::json!(work);
 			}
+
 			agent::insert_event(
 				tx,
 				EnqueueAgentEvent {
@@ -313,14 +380,18 @@ fn check_due(tx: &Transaction<'_>, owner: &str, kind: &str, now: i64) -> Result<
 				false,
 			)?;
 		}
+
 		wake.due_at_micros = wake.interval_seconds.and_then(|s| {
 			let period = i64::from(s) * 1_000_000;
+
 			if kind == ASSISTANT_KIND {
 				return now.checked_add(period);
 			}
+
 			// Preserve the Agent's UTC cadence when occurrences are missed.
 			due.checked_add(((now - due) / period).checked_add(1)?.checked_mul(period)?)
 		});
+
 		let cursor = if wake.watch_work_id.is_some() || !wake.watch_thread_ids.is_empty() {
 			Some(clear_cursor(tx, owner, kind, &wake.id)?)
 		} else {
@@ -328,29 +399,12 @@ fn check_due(tx: &Transaction<'_>, owner: &str, kind: &str, now: i64) -> Result<
 		};
 		// The history query joins an actual delivery to its exact :advance record.
 		let next = cursor.filter(|_| !send).unwrap_or_else(|| format!("{key}:advance"));
-		entry["value"] = json!(wake);
+
+		entry["value"] = serde_json::json!(wake);
+
 		assistant::record(tx, owner, &next, kind, entry)?;
 	}
-	Ok(())
-}
 
-pub(crate) fn cancel_matching(
-	tx: &Transaction<'_>,
-	owner: &str,
-	work: Option<&str>,
-	receipt: &str,
-) -> Result<(), StoreError> {
-	for kind in [KIND, ASSISTANT_KIND] {
-		for wake in assistant::records::<AgentWake>(tx, owner, kind)? {
-			if wake.due_at_micros.is_none()
-				|| work.is_some() && wake.watch_work_id.as_deref() != work
-			{
-				continue;
-			}
-			let key = json!([kind, "end", owner, receipt, wake.id, wake.due_at_micros]).to_string();
-			save(tx, owner, &key, kind, &wake.id, Value::Null)?;
-		}
-	}
 	Ok(())
 }
 
@@ -368,10 +422,4 @@ fn require_agent(c: &Connection, owner: &str) -> Result<(), StoreError> {
 	} else {
 		Err(invalid())
 	}
-}
-
-pub(crate) fn owners(c: &Connection, kind: &str) -> Result<Vec<String>, StoreError> {
-	c.prepare("SELECT a.id FROM agents a WHERE EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=a.id AND e.event_kind=?1) ORDER BY a.id")
-		.map_err(error::sqlite_error)?.query_map([kind], |r|r.get(0)).map_err(error::sqlite_error)?
-		.collect::<Result<Vec<_>,_>>().map_err(|e|error::sqlite_error(e).into())
 }

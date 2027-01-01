@@ -2,18 +2,14 @@
 //! the graph inside the same transaction and uses normal assignment admission.
 use std::collections::HashMap;
 
-use super::{StoreError, authority, commands, conflict, decode, error, inputs, invalid};
-use decodex_core::work::{
-	PlanAssignment, PlanChoice, PlanProposal, PlanStart, PlanSummary, WORK_PAGE_SIZE, Work,
-	WorkCommand, WorkMapQuery, WorkPlan, WorkRequirements, WorkScope, WorkState,
-};
-use rusqlite::{Connection, OptionalExtension as _, params};
+use rusqlite::{Connection, OptionalExtension as _, Transaction};
 use sha2::{Digest as _, Sha256};
 
-fn check_scope(c: &Connection, actor: &str, plan: &WorkPlan) -> Result<(), StoreError> {
-	plan.validate().map_err(invalid)?;
-	check_project(c, actor, plan.project_id.as_deref())
-}
+use crate::works::{self, StoreError, chat, commands, error, inputs};
+use decodex_core::work::{
+	PlanAssignment, PlanChoice, PlanProposal, PlanStart, PlanSummary, WORK_PAGE_SIZE, Work,
+	WorkCommand, WorkMapQuery, WorkPlan, WorkRequirements, WorkScope, WorkState, WorkTurnLink,
+};
 
 pub(super) fn check_project(
 	c: &Connection,
@@ -26,14 +22,16 @@ pub(super) fn check_project(
 				"SELECT EXISTS(SELECT 1 FROM projects p WHERE p.id=?1 AND
                 (p.lead_agent_id=?2 OR EXISTS(SELECT 1 FROM project_agents a
                   WHERE a.project_id=p.id AND a.agent_id=?2)))",
-				params![project, actor],
+				rusqlite::params![project, actor],
 				|r| r.get(0),
 			)
 			.map_err(error::sqlite_error)?;
+
 		if !member {
-			return Err(invalid("The owner does not belong to this project."));
+			return Err(works::invalid("The owner does not belong to this project."));
 		}
 	}
+
 	Ok(())
 }
 
@@ -44,26 +42,26 @@ pub(super) fn propose(
 	plan: &WorkPlan,
 	user: bool,
 ) -> Result<(), StoreError> {
-	authority(c, actor, &plan.source, user)?;
+	works::authority(c, actor, &plan.source, user)?;
+
 	check_scope(c, actor, plan)?;
+
 	c.execute(
 		"INSERT INTO work_plans(command_id,project_id,title,state) VALUES(?1,?2,?3,'draft')",
-		params![id, plan.project_id, plan.title],
+		rusqlite::params![id, plan.project_id, plan.title],
 	)
 	.map_err(error::sqlite_error)?;
+
 	if !user {
-		super::chat::attach(
+		chat::attach(
 			c,
 			actor,
 			id,
-			decodex_core::work::WorkTurnLink::Plan {
-				saved: false,
-				plan_id: id.to_owned(),
-				title: plan.title.clone(),
-			},
+			WorkTurnLink::Plan { saved: false, plan_id: id.to_owned(), title: plan.title.clone() },
 			None,
 		)?;
 	}
+
 	Ok(())
 }
 
@@ -74,6 +72,7 @@ pub(super) fn pending(
 	if query.after.is_some() || matches!(query.scope, WorkScope::Plan(_)) {
 		return Ok(Vec::new());
 	}
+
 	let owner = match &query.scope {
 		WorkScope::Owner(id) => Some(id),
 		_ => None,
@@ -84,16 +83,20 @@ pub(super) fn pending(
 		 WHERE p.state='draft' AND (?1 IS NULL OR p.project_id=?1) AND (?2 IS NULL OR cmd.agent_id=?2)
 		 ORDER BY cmd.rowid LIMIT ?3"
 	).map_err(error::sqlite_error)?;
+
 	statement
-		.query_map(params![query.scope.project_id(), owner, WORK_PAGE_SIZE as i64], |row| {
-			Ok(PlanSummary {
-				id: row.get(0)?,
-				owner_agent_id: row.get(1)?,
-				project_id: row.get(2)?,
-				title: row.get(3)?,
-				outcomes: usize::from(row.get::<_, u8>(4)?),
-			})
-		})
+		.query_map(
+			rusqlite::params![query.scope.project_id(), owner, WORK_PAGE_SIZE as i64],
+			|row| {
+				Ok(PlanSummary {
+					id: row.get(0)?,
+					owner_agent_id: row.get(1)?,
+					project_id: row.get(2)?,
+					title: row.get(3)?,
+					outcomes: usize::from(row.get::<_, u8>(4)?),
+				})
+			},
+		)
 		.map_err(error::sqlite_error)?
 		.collect::<Result<_, _>>()
 		.map_err(|e| error::sqlite_error(e).into())
@@ -110,36 +113,14 @@ pub(super) fn draft(c: &Connection, id: &str) -> Result<Option<Box<PlanProposal>
 		.optional()
 		.map_err(error::sqlite_error)?;
 	let Some((owner_agent_id, json, project)) = selected else { return Ok(None) };
-	let WorkCommand::ProposePlan { mut plan } = decode(json)? else { return Err(conflict()) };
+	let WorkCommand::ProposePlan { mut plan } = works::decode(json)? else {
+		return Err(works::conflict());
+	};
+
 	// The immutable receipt keeps the original project. The current plan can be detached.
 	plan.project_id = project;
+
 	Ok(Some(Box::new(PlanProposal { id: id.into(), owner_agent_id, plan })))
-}
-
-fn authorized(
-	c: &Connection,
-	actor: &str,
-	id: &str,
-	state: &str,
-	project: Option<&str>,
-	user: bool,
-) -> Result<WorkPlan, StoreError> {
-	if !user {
-		return Err(invalid("Only the user can resolve a plan."));
-	}
-	let json: String = c.query_row(
-        "SELECT cmd.command_json FROM work_plans p JOIN work_commands cmd ON cmd.id=p.command_id
-          WHERE p.command_id=?1 AND cmd.agent_id=?2 AND p.state=?3 AND p.project_id IS ?4",
-        params![id, actor, state, project], |r|r.get(0),
-    ).optional().map_err(error::sqlite_error)?.ok_or_else(conflict)?;
-	let WorkCommand::ProposePlan { mut plan } = decode(json)? else { return Err(conflict()) };
-	plan.project_id = project.map(str::to_owned);
-	Ok(plan)
-}
-
-fn revision(c: &Connection) -> Result<i64, StoreError> {
-	Ok(c.query_row("SELECT coalesce(max(rowid),0) FROM work_commands", [], |r| r.get(0))
-		.map_err(error::sqlite_error)?)
 }
 
 pub(super) fn preview(c: &Connection, id: &str) -> Result<PlanStart, StoreError> {
@@ -149,13 +130,14 @@ pub(super) fn preview(c: &Connection, id: &str) -> Result<PlanStart, StoreError>
          FROM works w JOIN work_requirements r ON r.work_id=w.id AND r.id=w.requirements_id
          JOIN work_plan_items m ON m.work_id=w.id
          WHERE m.plan_id=?1 AND w.state IN ('open','blocked') ORDER BY m.position",
-		params![id],
+		rusqlite::params![id],
 	)?;
+
 	Ok(PlanStart { revision: revision(c)?, assignments })
 }
 
 pub(super) fn start(
-	c: &rusqlite::Transaction<'_>,
+	c: &Transaction<'_>,
 	actor: &str,
 	id: &str,
 	project: Option<&str>,
@@ -163,25 +145,33 @@ pub(super) fn start(
 	user: bool,
 ) -> Result<(), StoreError> {
 	let plan = authorized(c, actor, id, "saved", project, user)?;
+
 	check_scope(c, actor, &plan)?;
+
 	let current = preview(c, id)?;
+
 	if expected != current.revision || current.assignments.is_empty() {
-		return Err(conflict());
+		return Err(works::conflict());
 	}
+
 	for a in current.assignments {
 		let work = super::read_work(c, &a.work_id)?;
+
 		if work.owner_agent_id != actor || work.project_id != plan.project_id {
-			return Err(conflict());
+			return Err(works::conflict());
 		}
+
 		commands::queue(c, &work)?;
 	}
+
 	c.execute("UPDATE work_plans SET state='started' WHERE command_id=?1", [id])
 		.map_err(error::sqlite_error)?;
+
 	Ok(())
 }
 
 pub(super) fn resolve(
-	c: &rusqlite::Transaction<'_>,
+	c: &Transaction<'_>,
 	actor: &str,
 	proposal_id: &str,
 	project: Option<&str>,
@@ -189,18 +179,24 @@ pub(super) fn resolve(
 	user: bool,
 ) -> Result<(), StoreError> {
 	let plan = authorized(c, actor, proposal_id, "draft", project, user)?;
+
 	if choice == PlanChoice::Dismiss {
 		c.execute("DELETE FROM work_plans WHERE command_id=?1", [proposal_id])
 			.map_err(error::sqlite_error)?;
+
 		return Ok(());
 	}
+
 	check_scope(c, actor, &plan)?;
+
 	c.execute("UPDATE work_plans SET state='saved' WHERE command_id=?1", [proposal_id])
 		.map_err(error::sqlite_error)?;
+
 	let digest: String =
 		Sha256::digest(proposal_id.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
 	let prefix = format!("plan-{digest}");
 	let mut previous = HashMap::<String, String>::new();
+
 	for (n, step) in plan.steps.into_iter().enumerate() {
 		let id = format!("{prefix}-{n}");
 		let work = Work {
@@ -220,14 +216,18 @@ pub(super) fn resolve(
 			user_hold: false,
 			assessment: None,
 		};
+
 		commands::create(c, actor, &work, true)?;
+
 		c.execute(
 			"INSERT INTO work_plan_items(work_id,plan_id,position) VALUES(?1,?2,?3)",
-			params![id, proposal_id, n as i64],
+			rusqlite::params![id, proposal_id, n as i64],
 		)
 		.map_err(error::sqlite_error)?;
+
 		for (i, key) in step.depends_on.iter().enumerate() {
-			let provider = previous.get(key).ok_or_else(conflict)?;
+			let provider = previous.get(key).ok_or_else(crate::works::conflict)?;
+
 			inputs::apply(
 				c,
 				actor,
@@ -242,10 +242,50 @@ pub(super) fn resolve(
 				true,
 			)?;
 		}
+
 		previous.insert(step.key, id);
 	}
+
 	if choice == PlanChoice::Start {
 		start(c, actor, proposal_id, project, revision(c)?, user)?;
 	}
+
 	Ok(())
+}
+
+fn check_scope(c: &Connection, actor: &str, plan: &WorkPlan) -> Result<(), StoreError> {
+	plan.validate().map_err(crate::works::invalid)?;
+
+	check_project(c, actor, plan.project_id.as_deref())
+}
+
+fn authorized(
+	c: &Connection,
+	actor: &str,
+	id: &str,
+	state: &str,
+	project: Option<&str>,
+	user: bool,
+) -> Result<WorkPlan, StoreError> {
+	if !user {
+		return Err(works::invalid("Only the user can resolve a plan."));
+	}
+
+	let json: String = c.query_row(
+        "SELECT cmd.command_json FROM work_plans p JOIN work_commands cmd ON cmd.id=p.command_id
+          WHERE p.command_id=?1 AND cmd.agent_id=?2 AND p.state=?3 AND p.project_id IS ?4",
+        rusqlite::params![id, actor, state, project], |r|r.get(0),
+    ).optional().map_err(error::sqlite_error)?.ok_or_else(crate::works::conflict)?;
+	let WorkCommand::ProposePlan { mut plan } = works::decode(json)? else {
+		return Err(works::conflict());
+	};
+
+	plan.project_id = project.map(str::to_owned);
+
+	Ok(plan)
+}
+
+fn revision(c: &Connection) -> Result<i64, StoreError> {
+	Ok(c.query_row("SELECT coalesce(max(rowid),0) FROM work_commands", [], |r| r.get(0))
+		.map_err(error::sqlite_error)?)
 }

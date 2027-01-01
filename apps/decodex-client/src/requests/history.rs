@@ -1,17 +1,27 @@
 //! History questions have native question IDs and do not own inbox events.
 mod drafts;
-use decodex_protocol::{
-	AgentActionDto, AgentAsyncQuestionDto, AgentHistoryResult, AgentQuestionAnswer, ClientProfile,
-	EntityId, HistoryText, WireText, agent_async_question_replies,
-};
+
 pub(crate) use drafts::reconcile_answers;
-use nsh_core::prelude::{
-	Accessible, Element, Interactive, ParentElement, Signal, Stored, Styled, View, element_ref, px,
-	rgba, signal, spawn, stored, view, when,
+
+use nsh_core::{
+	AccessibilityState,
+	prelude::{
+		self, AccessibilityRole, Accessible, Element, Interactive, ParentElement, Signal, Stored,
+		Styled, View,
+	},
 };
 
-use super::{copy, heading, note, selected_request, tint};
-use crate::{Client, composer::TEXT_INSET};
+use crate::{
+	Client,
+	composer::{self, TEXT_INSET},
+	motion,
+	requests::{self},
+	settings,
+};
+use decodex_protocol::{
+	AgentActionDto, AgentAsyncQuestionDto, AgentHistoryResult, AgentQuestionAnswer,
+	AgentWorkItemDto, AgentWorkStatusDto, ClientProfile, EntityId, HistoryText, WireText,
+};
 
 #[derive(Clone, PartialEq)]
 pub(crate) struct Question {
@@ -21,87 +31,10 @@ pub(crate) struct Question {
 	thread: WireText,
 	prompts: Vec<AgentAsyncQuestionDto>,
 }
-
-pub(crate) fn pending_question<'a>(
-	client: Client,
-	history: &'a AgentHistoryResult,
-	item: &decodex_protocol::AgentWorkItemDto,
-) -> Option<&'a AgentAsyncQuestionDto> {
-	pending(client, history, item).into_iter().next()
-}
-
-fn pending<'a>(
-	client: Client,
-	history: &'a AgentHistoryResult,
-	item: &decodex_protocol::AgentWorkItemDto,
-) -> Vec<&'a AgentAsyncQuestionDto> {
-	let Some(thread) = item.codex_thread_id.as_ref() else {
-		return vec![];
-	};
-	let AgentHistoryResult::Available {
-		questions,
-		questions_recovering: false,
-		expired_question_ids,
-		misalignment: None,
-		..
-	} = history
-	else {
-		return vec![];
-	};
-	if item.status == decodex_protocol::AgentWorkStatusDto::Resolved {
-		return vec![];
-	}
-	client.book.submitted.with(|submitted| {
-		questions
-			.iter()
-			.filter(|question| {
-				!expired_question_ids.contains(&question.id)
-					&& !submitted.contains(&(item.id.clone(), thread.clone(), question.id.clone()))
-			})
-			.collect()
-	})
-}
-
-fn group(questions: Vec<&AgentAsyncQuestionDto>) -> Option<Vec<AgentAsyncQuestionDto>> {
-	let first = *questions.first()?;
-	let Some(request) = first.request_id() else {
-		return Some(vec![first.clone()]);
-	};
-	Some(
-		questions
-			.into_iter()
-			.filter(|q| q.request_id().as_ref() == Some(&request))
-			.cloned()
-			.collect(),
-	)
-}
-
 impl Question {
 	pub(crate) fn source_item(&self) -> Option<(String, String)> {
 		Some((self.thread.as_str().into(), self.prompts.first()?.request_id()?))
 	}
-}
-
-pub(crate) fn selected(client: Client) -> Option<Question> {
-	if !client.connected.get() || selected_request(client).is_some() {
-		return None;
-	}
-	let history = client.history.get()?;
-	let selected = client.selected.get()?;
-	let snapshot = client.snapshot.get()?;
-	if snapshot.connection_initializing || snapshot.archived_work_ids.contains(&selected) {
-		return None;
-	}
-	let item = snapshot.work_items.iter().find(|item| item.id == selected)?;
-	let thread = item.codex_thread_id.as_deref()?;
-	let prompts = group(pending(client, &history, item))?;
-	Some(Question {
-		profile: client.profile.get()?,
-		source: snapshot.runtime_source.clone(),
-		work: EntityId::new(selected).ok()?,
-		thread: WireText::new(thread).ok()?,
-		prompts,
-	})
 }
 
 /// A mounted answer uses the same keyboard and smooth input as a normal message.
@@ -117,7 +50,6 @@ pub(crate) struct Answer {
 	choice: Signal<Option<String>>,
 	skipped: Signal<bool>,
 }
-
 impl Answer {
 	pub(crate) fn new(
 		client: Client,
@@ -139,15 +71,16 @@ impl Answer {
 		let choice = entry.as_ref().and_then(|x| x.selected.clone());
 		let skipped = entry.as_ref().is_some_and(|x| x.text.is_empty());
 		let text = entry.filter(|_| choice.is_none()).map(|x| x.text).unwrap_or_default();
+
 		Self {
 			client,
-			target: stored(question),
+			target: prelude::stored(question),
 			page,
 			index,
 			next,
-			text: signal(text),
-			choice: signal(choice),
-			skipped: signal(skipped),
+			text: prelude::signal(text),
+			choice: prelude::signal(choice),
+			skipped: prelude::signal(skipped),
 		}
 	}
 
@@ -155,7 +88,7 @@ impl Answer {
 		self.page.get_untracked() == self.index
 			&& !self.client.busy.get_untracked()
 			&& !self.client.composer.is_composing()
-			&& selected(self.client).as_ref() == Some(&self.target.get())
+			&& question(self.client).as_ref() == Some(&self.target.get())
 	}
 
 	fn go(self, index: usize) {
@@ -166,8 +99,9 @@ impl Answer {
 
 	pub(crate) fn change(self, value: &str) {
 		let target = self.target.get();
+
 		if self.page.get_untracked() == self.index
-			&& selected(self.client).as_ref() == Some(&target)
+			&& question(self.client).as_ref() == Some(&target)
 		{
 			self.text.set(value.into());
 			self.choice.set(None);
@@ -200,6 +134,7 @@ impl Answer {
 		if !self.active() || !self.ready() {
 			return;
 		}
+
 		if let Some(index) = self.next {
 			self.page.set(index);
 		} else {
@@ -211,17 +146,23 @@ impl Answer {
 		if !self.active() {
 			return;
 		}
+
 		let target = self.target.get();
+
 		if self.choice.get_untracked().as_deref() == Some(option) {
 			let custom =
 				target.load(self.client, self.index).and_then(|d| d.custom).unwrap_or_default();
+
 			self.change(&custom);
+
 			return;
 		}
+
 		target.save(self.client, self.index, option, Some(option), false);
 		self.choice.set(Some(option.to_owned()));
 		self.skipped.set(false);
 		self.text.set(String::new());
+
 		if target.prompts.len() == 1 {
 			self.respond();
 		} else if self.index + 1 < target.prompts.len() {
@@ -233,17 +174,23 @@ impl Answer {
 		if !self.active() {
 			return;
 		}
+
 		let target = self.target.get();
+
 		if self.skipped.get_untracked() {
 			let custom =
 				target.load(self.client, self.index).and_then(|d| d.custom).unwrap_or_default();
+
 			self.change(&custom);
+
 			return;
 		}
+
 		target.save(self.client, self.index, "", None, true);
 		self.choice.set(None);
 		self.skipped.set(true);
 		self.text.set(String::new());
+
 		if let Some(next) = self.next {
 			self.page.set(next);
 		} else if (0..target.prompts.len())
@@ -262,11 +209,14 @@ impl Answer {
 			Ok(reply) => reply,
 			Err(message) => {
 				client.chat_error(message);
+
 				return;
 			},
 		};
 		let identities = target.prompts.iter().map(|q| target.identity(&q.id)).collect::<Vec<_>>();
+
 		client.book.submitted.update(|items| items.extend(identities.iter().cloned()));
+
 		let clear = move || {
 			client.book.submitted.update(|items| {
 				for identity in &identities {
@@ -275,11 +225,13 @@ impl Answer {
 			})
 		};
 		let rejected = clear.clone();
+
 		client.track(reply, move |result| {
 			if matches!(result, crate::client::ActionResult::Rejected) {
 				rejected();
 			}
 		});
+
 		if !client.busy.get_untracked() {
 			clear();
 		}
@@ -292,9 +244,10 @@ impl Answer {
 			("chevron-left", "Previous question", self.index.saturating_sub(1))
 		};
 		let disabled = index == self.index || index >= total;
-		crate::composer::button(label)
-			.w(px(20.))
-			.h(px(24.))
+
+		composer::button(label)
+			.w(prelude::px(20.))
+			.h(prelude::px(24.))
 			.disabled(move || disabled || self.client.busy.get())
 			.opacity(if disabled { 0.3 } else { 1. })
 			.on_press(move || self.go(index))
@@ -305,93 +258,69 @@ impl Answer {
 		let target = self.target.get();
 		let total = target.prompts.len();
 		let prompt = target.prompts[self.index].clone();
-		let viewport = element_ref();
-		let mut header =
-			view().flex_row().items_center().gap(px(6.)).pl(px(TEXT_INSET)).child(
-				heading(&prompt.title).text_size(px(12.5)).selectable(true).flex_1().min_w_0(),
-			);
-		if total > 1 {
-			header = header.child(
-				view()
-					.flex_row()
-					.items_center()
-					.flex_none()
-					.child(self.arrow(false, total))
-					.child(note(format!("{} of {}", self.index + 1, total)).px(px(2.)))
-					.child(self.arrow(true, total)),
-			);
-		}
-		header = header.child(
-			crate::composer::button("Skip question")
-				.flex_none()
-				.label(move || if self.skipped.get() { "Undo skip" } else { "Skip question" })
-				.min_h(px(24.))
-				.px(px(TEXT_INSET))
-				.disabled(move || self.client.busy.get())
-				.on_press(move || self.skip())
-				.child(
-					when(move || self.skipped.get(), || note("Undo skip"))
-						.otherwise(|| note("Skip")),
-				),
-		);
-		let mut content = view().w_full().gap(px(2.)).child(header);
+		let viewport = prelude::element_ref();
+		let header = self.question_header(&prompt.title, total);
+		let mut content = prelude::view().w_full().gap(prelude::px(2.)).child(header);
+
 		for (i, option) in prompt.options.into_iter().enumerate() {
-			let item = element_ref();
+			let item = prelude::element_ref();
 			let label =
 				if total == 1 { format!("Send: {option}") } else { format!("Select: {option}") };
 			let value = option.clone();
 			let chosen = move || self.choice.with(|v| v.as_ref() == Some(&value));
 			let selected = chosen.clone();
 			let mark = chosen.clone();
-			let mut row = view()
+			let mut row = prelude::view()
 				.group_named("question-option")
 				.flex_row()
-				.gap(px(6.))
-				.py(px(4.5))
-				.px(px(TEXT_INSET))
-				.min_h(px(28.))
+				.gap(prelude::px(6.))
+				.py(prelude::px(4.5))
+				.px(prelude::px(TEXT_INSET))
+				.min_h(prelude::px(28.))
 				.items_start()
-				.rounded(px(8.))
-				.bg(move || rgba(if chosen() { crate::settings::accent_fill(36) } else { 0 }))
-				.hover(|s| s.bg(rgba(tint())))
-				.focus_visible(|s| s.bg(rgba(tint())))
+				.rounded(prelude::px(8.))
+				.bg(move || prelude::rgba(if chosen() { settings::accent_fill(36) } else { 0 }))
+				.hover(|s| s.bg(prelude::rgba(settings::tint())))
+				.focus_visible(|s| s.bg(prelude::rgba(settings::tint())))
 				.transition_colors()
 				.duration(150.)
 				.ease_out()
-				.role(nsh_core::prelude::AccessibilityRole::Button)
+				.role(AccessibilityRole::Button)
 				.cursor_pointer()
 				.focusable(true)
 				.label(label)
-				.accessibility_state(move || nsh_core::AccessibilityState {
+				.accessibility_state(move || AccessibilityState {
 					selected: selected(),
 					..Default::default()
 				})
 				.element_ref(&item)
-				.child(note((i + 1).to_string()).w(px(14.)))
-				.child(copy(&option).text_size(px(12.5)).min_w_0().flex_1())
+				.child(requests::note((i + 1).to_string()).w(prelude::px(14.)))
+				.child(requests::copy(&option).text_size(prelude::px(12.5)).min_w_0().flex_1())
 				.child(
-					when(mark, || crate::icon("confirm", 14., crate::settings::accent)).otherwise(
-						move || {
-							view()
+					prelude::when(mark, || crate::icon("confirm", 14., crate::settings::accent))
+						.otherwise(move || {
+							prelude::view()
 								.flex_none()
 								.opacity(0.)
 								.group_hover_named("question-option", |s| s.opacity(1.))
-								.child(note(if total == 1 {
+								.child(requests::note(if total == 1 {
 									"Send"
 								} else if self.index + 1 < total {
 									"Next"
 								} else {
 									"Select"
 								}))
-						},
-					),
+						}),
 				);
+
 			row = row.on_press(move || {
 				let option = option.clone();
-				spawn(async move {
+
+				prelude::spawn(async move {
 					let bounds = viewport.measure();
 					let frame = item.measure();
 					let (Some(visible), Some(row)) = (bounds.await, frame.await) else { return };
+
 					if self.page.try_get() != Some(self.index) {
 						return;
 					}
@@ -400,17 +329,98 @@ impl Answer {
 							> visible.page.y.0 + visible.frame.size.height.0 + 0.5
 					{
 						self.client.chat_error("Review the full answer before sending.".into());
+
 						return;
 					}
+
 					self.choose(&option);
 				});
 			});
 			content = content.child(row);
 		}
-		view()
+
+		prelude::view()
 			.w_full()
-			.child(crate::motion::scroll().element_ref(&viewport).max_h(px(240.)).child(content))
+			.child(motion::scroll().element_ref(&viewport).max_h(prelude::px(240.)).child(content))
 	}
+
+	fn question_header(self, title: &str, total: usize) -> View {
+		let mut header = prelude::view()
+			.flex_row()
+			.items_center()
+			.gap(prelude::px(6.))
+			.pl(prelude::px(TEXT_INSET))
+			.child(
+				requests::heading(title)
+					.text_size(prelude::px(12.5))
+					.selectable(true)
+					.flex_1()
+					.min_w_0(),
+			);
+
+		if total > 1 {
+			header = header.child(
+				prelude::view()
+					.flex_row()
+					.items_center()
+					.flex_none()
+					.child(self.arrow(false, total))
+					.child(
+						requests::note(format!("{} of {}", self.index + 1, total))
+							.px(prelude::px(2.)),
+					)
+					.child(self.arrow(true, total)),
+			);
+		}
+
+		header.child(
+			composer::button("Skip question")
+				.flex_none()
+				.label(move || if self.skipped.get() { "Undo skip" } else { "Skip question" })
+				.min_h(prelude::px(24.))
+				.px(prelude::px(TEXT_INSET))
+				.disabled(move || self.client.busy.get())
+				.on_press(move || self.skip())
+				.child(
+					prelude::when(move || self.skipped.get(), || requests::note("Undo skip"))
+						.otherwise(|| requests::note("Skip")),
+				),
+		)
+	}
+}
+
+pub(crate) fn pending_question<'a>(
+	client: Client,
+	history: &'a AgentHistoryResult,
+	item: &AgentWorkItemDto,
+) -> Option<&'a AgentAsyncQuestionDto> {
+	pending(client, history, item).into_iter().next()
+}
+
+pub(crate) fn question(client: Client) -> Option<Question> {
+	if !client.connected.get() || requests::selected_request(client).is_some() {
+		return None;
+	}
+
+	let history = client.history.get()?;
+	let selected = client.selected.get()?;
+	let snapshot = client.snapshot.get()?;
+
+	if snapshot.connection_initializing || snapshot.archived_work_ids.contains(&selected) {
+		return None;
+	}
+
+	let item = snapshot.work_items.iter().find(|item| item.id == selected)?;
+	let thread = item.codex_thread_id.as_deref()?;
+	let prompts = group(pending(client, &history, item))?;
+
+	Some(Question {
+		profile: client.profile.get()?,
+		source: snapshot.runtime_source.clone(),
+		work: EntityId::new(selected).ok()?,
+		thread: WireText::new(thread).ok()?,
+		prompts,
+	})
 }
 
 pub(super) fn response(
@@ -422,8 +432,10 @@ pub(super) fn response(
 	if prompts.is_empty() || prompts.len() != values.len() {
 		return Err("Refresh the questions.".into());
 	}
+
 	let mut answers = Vec::new();
 	let mut entries = Vec::new();
+
 	for (prompt, value) in prompts.iter().zip(values) {
 		let question_id = WireText::new(&prompt.id).map_err(|_| "This question is unavailable.")?;
 		let text = value.as_deref().ok_or("Answer or skip each question.")?;
@@ -431,13 +443,17 @@ pub(super) fn response(
 			None
 		} else {
 			entries.push((prompt, text));
+
 			Some(HistoryText::new(text.trim()).map_err(|_| "Shorten your answers and try again.")?)
 		};
+
 		answers.push(AgentQuestionAnswer { question_id, answer });
 	}
+
 	if !entries.is_empty() {
-		agent_async_question_replies(&entries)?;
+		decodex_protocol::agent_async_question_replies(&entries)?;
 	}
+
 	Ok(AgentActionDto::AnswerQuestions {
 		work_id: work.clone(),
 		thread_id: thread.clone(),
@@ -445,9 +461,60 @@ pub(super) fn response(
 	})
 }
 
+fn pending<'a>(
+	client: Client,
+	history: &'a AgentHistoryResult,
+	item: &AgentWorkItemDto,
+) -> Vec<&'a AgentAsyncQuestionDto> {
+	let Some(thread) = item.codex_thread_id.as_ref() else {
+		return vec![];
+	};
+	let AgentHistoryResult::Available {
+		questions,
+		questions_recovering: false,
+		expired_question_ids,
+		misalignment: None,
+		..
+	} = history
+	else {
+		return vec![];
+	};
+
+	if item.status == AgentWorkStatusDto::Resolved {
+		return vec![];
+	}
+
+	client.book.submitted.with(|submitted| {
+		questions
+			.iter()
+			.filter(|question| {
+				!expired_question_ids.contains(&question.id)
+					&& !submitted.contains(&(item.id.clone(), thread.clone(), question.id.clone()))
+			})
+			.collect()
+	})
+}
+
+fn group(questions: Vec<&AgentAsyncQuestionDto>) -> Option<Vec<AgentAsyncQuestionDto>> {
+	let first = *questions.first()?;
+	let Some(request) = first.request_id() else {
+		return Some(vec![first.clone()]);
+	};
+
+	Some(
+		questions
+			.into_iter()
+			.filter(|q| q.request_id().as_ref() == Some(&request))
+			.cloned()
+			.collect(),
+	)
+}
+
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use crate::requests::history::{
+		self, AgentActionDto, AgentAsyncQuestionDto, EntityId, WireText,
+	};
 
 	#[test]
 	fn async_batch_keeps_edited_answers_and_does_not_include_a_later_request() {
@@ -458,19 +525,24 @@ mod tests {
 				options: vec!["Pier".into()],
 				arrived_live: true,
 			});
-		let grouped = group(prompts.iter().collect()).unwrap();
+		let grouped = history::group(prompts.iter().collect()).unwrap();
+
 		assert_eq!(grouped, &prompts[..2]);
+
 		let work = EntityId::new("tour").unwrap();
 		let thread = WireText::new("current").unwrap();
 		let action = |first: Option<String>| {
-			response(&work, &thread, &grouped, &[first, Some("Pier".into())])
+			history::response(&work, &thread, &grouped, &[first, Some("Pier".into())])
 		};
+
 		assert!(action(None).is_err());
+
 		let AgentActionDto::AnswerQuestions { answers, .. } =
 			action(Some("North gate".into())).unwrap()
 		else {
 			panic!()
 		};
+
 		assert_eq!(answers.len(), 2);
 		assert_eq!(answers[0].question_id.as_str(), prompts[0].id);
 		assert_eq!(answers[0].answer.as_ref().unwrap().as_str(), "North gate");

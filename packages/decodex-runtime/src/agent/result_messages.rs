@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 
 use serde_json::Value;
 
-use decodex_codex::app_server_client::answer_is_visible;
+use decodex_codex::app_server_client;
 
 const MAX_BYTES: usize = 48_000;
 
@@ -111,7 +111,7 @@ pub(super) fn collect(turn: Option<&Value>) -> (Vec<Value>, bool) {
 }
 
 /// Select numeric provider facts without retaining unrelated notification content.
-pub(crate) fn usage(params: &Value) -> Option<Value> {
+pub(crate) fn observed_usage(params: &Value) -> Option<Value> {
 	let usage = &params["tokenUsage"];
 	let count = |path: &str| usage.pointer(path)?.as_i64().filter(|value| *value >= 0);
 
@@ -126,8 +126,9 @@ pub(crate) fn usage(params: &Value) -> Option<Value> {
 fn displayed_message(item: &Value) -> Value {
 	let mut message = item.clone();
 
-	if !answer_is_visible(&item["moderation"]) {
+	if !app_server_client::answer_is_visible(&item["moderation"]) {
 		message["text"] = "".into();
+
 		if let Some(fields) = message.as_object_mut() {
 			fields.remove("questions");
 		}

@@ -1,12 +1,150 @@
 //! Render the complete request and only the decisions offered for its method.
 use nsh_core::prelude::{
-	ComponentBuilder, Element, ParentElement, Styled, View, computed, dynamic, px, rgba, signal,
-	view, when,
+	self, ComponentBuilder as _, Element as _, ParentElement as _, Styled as _, View,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use super::{COMMAND, FILE, PERMISSIONS, Request, control, copy, heading, note, row, tint};
-use crate::{icon, settings};
+use crate::{
+	motion,
+	requests::{self, COMMAND, FILE, PERMISSIONS, Request},
+	settings, timeline,
+};
+
+pub(super) fn command(request: Request) -> View {
+	let params = &*request.params;
+	let stdin = params["kind"] == "writeStdin";
+	let reason = compact_reason(params);
+	let title = if stdin { "Send input to the running terminal?" } else { "Run this command?" };
+	let expanded = prelude::signal(reason.is_none());
+	let open = prelude::computed(move || expanded.get());
+	let toggle = nsh_base::button()
+		.accessibility_label(if stdin { "Terminal input" } else { "Command" })
+		.expanded(move || Some(open.get()))
+		.cursor_pointer()
+		.flex_row()
+		.items_center()
+		.min_h(prelude::px(30.))
+		.gap(prelude::px(7.))
+		.px(prelude::px(4.))
+		.rounded(prelude::px(6.))
+		.hover(|s| s.bg(|| prelude::rgba(settings::palette().hover_fill())))
+		.focus_visible(|s| s.bg(|| prelude::rgba(settings::accent_fill(0x38))))
+		.on_press(move || expanded.update(|v| *v = !*v))
+		.child(crate::icon("activity-command", 14., settings::muted))
+		.child(
+			requests::note(if stdin { "Terminal input" } else { "Command" })
+				.text_size(prelude::px(12.5)),
+		)
+		.child(timeline::arrow(open));
+	let mut controls = requests::row().child(toggle);
+
+	if params["command"].is_string() {
+		let label = if stdin { "Copy terminal input" } else { "Copy command" };
+		let value = request.params.clone();
+
+		controls = controls.child(prelude::when(open, move || {
+			let value = value.clone();
+
+			timeline::copy_action(request.client, label, move || {
+				value["command"].as_str().unwrap_or_default().to_owned()
+			})
+		}));
+	}
+
+	let actions = actions(&request, COMMAND);
+
+	prelude::view()
+		.min_w_0()
+		.pl(prelude::px(5.))
+		.pr(prelude::px(7.))
+		.pt(prelude::px(6.))
+		.pb(prelude::px(7.))
+		.child(
+			prelude::view().px(prelude::px(4.)).pb(prelude::px(13.)).child(
+				motion::scroll().max_h(prelude::px(84.)).child(
+					prelude::view().selectable(true).child(
+						requests::copy(reason.unwrap_or(title))
+							.text_size(prelude::px(13.5))
+							.line_height(prelude::px(21.)),
+					),
+				),
+			),
+		)
+		.child(motion::disclosure(open, None, move || {
+			prelude::view()
+				.py(prelude::px(6.))
+				.mb(prelude::px(12.))
+				.rounded(prelude::px(8.))
+				.bg(|| prelude::rgba(settings::tint()))
+				.child(
+					motion::scroll()
+						.max_h(|| prelude::px((prelude::window().height.0 * 0.32).clamp(72., 190.)))
+						.child(details(&request, COMMAND).px(prelude::px(10.)).py(prelude::px(4.))),
+				)
+		}))
+		.child(requests::row().justify_between().child(controls).child(actions))
+}
+
+pub(super) fn panel(request: &Request, method: &str) -> (View, View) {
+	(details(request, method), actions(request, method))
+}
+
+pub(super) fn decisions(method: &str, params: &Value) -> Vec<(&'static str, Value)> {
+	match method {
+		PERMISSIONS => {
+			let mut result =
+				vec![("Decline", serde_json::json!({"permissions": {}, "scope":"turn"}))];
+
+			if params["permissions"].is_object() {
+				result.push((
+					"Allow for this turn",
+					serde_json::json!({"permissions":params["permissions"],"scope":"turn"}),
+				));
+			}
+
+			result
+		},
+		FILE | COMMAND if method == FILE || params["availableDecisions"].is_null() => vec![
+			("Decline", serde_json::json!({"decision":"decline"})),
+			("Allow once", serde_json::json!({"decision":"accept"})),
+		],
+		COMMAND => params["availableDecisions"]
+			.as_array()
+			.into_iter()
+			.flatten()
+			.filter_map(|option| {
+				let label = match option.as_str() {
+					Some("decline") => "Decline",
+					Some("cancel") => "Stop this turn",
+					Some("accept") => "Allow once",
+					Some("acceptForSession") => "Allow for this session",
+					None => rule_label(option)?,
+					_ => return None,
+				};
+
+				Some((label, serde_json::json!({"decision":option})))
+			})
+			.collect(),
+		_ => Vec::new(),
+	}
+}
+
+pub(super) fn detail(label: &'static str, value: &Value) -> View {
+	value_block(label, value, false)
+}
+
+pub(super) fn sections(contents: &str) -> Vec<usize> {
+	let mut offsets = vec![0];
+	let mut offset = 0;
+
+	while offset < contents.len() {
+		offset = contents.floor_char_boundary(offset + 8_192);
+
+		offsets.push(offset);
+	}
+
+	offsets
+}
 
 fn line_height() -> f32 {
 	(settings::code_font_size() * 1.5).ceil().max(18.)
@@ -25,6 +163,7 @@ fn compact_reason(params: &Value) -> Option<&str> {
 						|| rule_label(c).is_some()
 				})
 		});
+
 	(local
 		&& simple
 		&& (params["kind"].is_null() || params["kind"] == "command")
@@ -40,91 +179,31 @@ fn compact_reason(params: &Value) -> Option<&str> {
 #[cfg(test)]
 #[test]
 fn only_a_named_local_command_without_extra_access_starts_collapsed() {
-	let local = json!({
+	let local = serde_json::json!({
 		"kind":"command", "command":"cat report.md", "reason":"Read the local report?",
 		"environmentId":"local", "availableDecisions":["accept","cancel",
 			{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["cat","report.md"]}}]
 	});
+
 	assert_eq!(compact_reason(&local), Some("Read the local report?"));
+
 	for (key, value) in [
-		("reason", json!(" ")),
-		("reason", json!("Title\nDetails")),
-		("kind", json!("writeStdin")),
-		("kind", json!("humanCommand")),
-		("environmentId", json!("remote")),
-		("additionalPermissions", json!({})),
-		("networkApprovalContext", json!({"host":"example.org"})),
-		("availableDecisions", json!(["accept", "acceptForSession"])),
+		("reason", serde_json::json!(" ")),
+		("reason", serde_json::json!("Title\nDetails")),
+		("kind", serde_json::json!("writeStdin")),
+		("kind", serde_json::json!("humanCommand")),
+		("environmentId", serde_json::json!("remote")),
+		("additionalPermissions", serde_json::json!({})),
+		("networkApprovalContext", serde_json::json!({"host":"example.org"})),
+		("availableDecisions", serde_json::json!(["accept", "acceptForSession"])),
 		("command", Value::Null),
 	] {
 		let mut changed = local.clone();
+
 		changed[key] = value;
+
 		assert!(compact_reason(&changed).is_none(), "{key}");
 	}
-}
-
-pub(super) fn command(request: Request) -> View {
-	let params = &*request.params;
-	let stdin = params["kind"] == "writeStdin";
-	let reason = compact_reason(params);
-	let title = if stdin { "Send input to the running terminal?" } else { "Run this command?" };
-	let expanded = signal(reason.is_none());
-	let open = computed(move || expanded.get());
-	let toggle = nsh_base::button()
-		.accessibility_label(if stdin { "Terminal input" } else { "Command" })
-		.expanded(move || Some(open.get()))
-		.cursor_pointer()
-		.flex_row()
-		.items_center()
-		.min_h(px(30.))
-		.gap(px(7.))
-		.px(px(4.))
-		.rounded(px(6.))
-		.hover(|s| s.bg(|| rgba(settings::palette().hover_fill())))
-		.focus_visible(|s| s.bg(|| rgba(settings::accent_fill(0x38))))
-		.on_press(move || expanded.update(|v| *v = !*v))
-		.child(icon("activity-command", 14., settings::muted))
-		.child(note(if stdin { "Terminal input" } else { "Command" }).text_size(px(12.5)))
-		.child(crate::timeline::arrow(open));
-	let mut controls = row().child(toggle);
-	if params["command"].is_string() {
-		let label = if stdin { "Copy terminal input" } else { "Copy command" };
-		let value = request.params.clone();
-		controls = controls.child(when(open, move || {
-			let value = value.clone();
-			crate::timeline::copy_action(request.client, label, move || {
-				value["command"].as_str().unwrap_or_default().to_owned()
-			})
-		}));
-	}
-	let actions = actions(&request, COMMAND);
-	view()
-		.min_w_0()
-		.pl(px(5.))
-		.pr(px(7.))
-		.pt(px(6.))
-		.pb(px(7.))
-		.child(
-			view().px(px(4.)).pb(px(13.)).child(
-				crate::motion::scroll().max_h(px(84.)).child(
-					view().selectable(true).child(
-						copy(reason.unwrap_or(title)).text_size(px(13.5)).line_height(px(21.)),
-					),
-				),
-			),
-		)
-		.child(crate::motion::disclosure(open, None, move || {
-			view().py(px(6.)).mb(px(12.)).rounded(px(8.)).bg(|| rgba(tint())).child(
-				crate::motion::scroll()
-					.max_h(|| px((nsh_core::prelude::window().height.0 * 0.32).clamp(72., 190.)))
-					.child(details(&request, COMMAND).px(px(10.)).py(px(4.))),
-			)
-		}))
-		.child(row().justify_between().child(controls).child(actions))
-}
-
-pub(super) fn panel(request: &Request, method: &str) -> (View, View) {
-	(details(request, method), actions(request, method))
 }
 
 fn details(request: &Request, method: &str) -> View {
@@ -133,12 +212,14 @@ fn details(request: &Request, method: &str) -> View {
 		FILE => "Allow file changes?",
 		PERMISSIONS => "Allow access for this turn?",
 		COMMAND => "",
-		_ => return view().child(note("This request is unsupported.")),
+		_ => return prelude::view().child(requests::note("This request is unsupported.")),
 	};
-	let mut body = view().gap(px(7.)).min_w_0().w_full();
+	let mut body = prelude::view().gap(prelude::px(7.)).min_w_0().w_full();
+
 	if !title.is_empty() {
-		body = body.child(heading(title));
+		body = body.child(requests::heading(title));
 	}
+
 	for (key, label) in [
 		("reason", ""),
 		("command", if params["kind"] == "writeStdin" { "Terminal input" } else { "Command" }),
@@ -169,16 +250,20 @@ fn details(request: &Request, method: &str) -> View {
 			body = body.child(detail(label, &params[key]));
 		}
 	}
+
 	if method == FILE {
 		if params["changeDetailsTruncated"] == true {
-			body = body.child(note("The service shortened the file changes."));
+			body = body.child(requests::note("The service shortened the file changes."));
 		} else if params["changeDetails"].is_null() {
-			body = body.child(note("File paths and patch details are unavailable."));
+			body = body.child(requests::note("File paths and patch details are unavailable."));
 		}
 	}
+
 	let mut offered = false;
+
 	for (label, response) in decisions(method, params) {
 		offered = true;
+
 		if response["decision"].is_object() {
 			let decision = &response["decision"];
 			let rule = if let Some(arguments) =
@@ -192,77 +277,57 @@ fn details(request: &Request, method: &str) -> View {
 			} else {
 				detail("Future requests", decision)
 			};
-			body = body.child(rule).child(row().child(request.choice(label, response)));
+
+			body = body.child(rule).child(requests::row().child(request.choice(label, response)));
 		}
 	}
+
 	if !offered {
-		body = body.child(note("The service offered no supported decisions."));
+		body = body.child(requests::note("The service offered no supported decisions."));
 	}
+
 	body
 }
 
 fn actions(request: &Request, method: &str) -> View {
 	let mut choices = decisions(method, &request.params);
+
 	choices.sort_by_key(|(_, response)| response["decision"] == "accept");
-	let mut actions = row().justify_end().gap(px(9.));
+
+	let mut actions = requests::row().justify_end().gap(prelude::px(9.));
+
 	for (label, response) in choices {
 		if !response["decision"].is_object() {
 			let once = response["decision"] == "accept";
 			let button = request.respond(label, once, move || Ok(response.clone()));
-			actions =
-				actions.child(if method == COMMAND && !once { button.bg(rgba(0)) } else { button });
+
+			actions = actions.child(if method == COMMAND && !once {
+				button.bg(prelude::rgba(0))
+			} else {
+				button
+			});
 		}
 	}
-	actions
-}
 
-pub(super) fn decisions(method: &str, params: &Value) -> Vec<(&'static str, Value)> {
-	match method {
-		PERMISSIONS => {
-			let mut result = vec![("Decline", json!({"permissions": {}, "scope":"turn"}))];
-			if params["permissions"].is_object() {
-				result.push((
-					"Allow for this turn",
-					json!({"permissions":params["permissions"],"scope":"turn"}),
-				));
-			}
-			result
-		},
-		FILE | COMMAND if method == FILE || params["availableDecisions"].is_null() => vec![
-			("Decline", json!({"decision":"decline"})),
-			("Allow once", json!({"decision":"accept"})),
-		],
-		COMMAND => params["availableDecisions"]
-			.as_array()
-			.into_iter()
-			.flatten()
-			.filter_map(|option| {
-				let label = match option.as_str() {
-					Some("decline") => "Decline",
-					Some("cancel") => "Stop this turn",
-					Some("accept") => "Allow once",
-					Some("acceptForSession") => "Allow for this session",
-					None => rule_label(option)?,
-					_ => return None,
-				};
-				Some((label, json!({"decision":option})))
-			})
-			.collect(),
-		_ => Vec::new(),
-	}
+	actions
 }
 
 fn rule_label(option: &Value) -> Option<&'static str> {
 	if option.as_object()?.len() != 1 {
 		return None;
 	}
+
 	if let Some(policy) = option.get("acceptWithExecpolicyAmendment") {
 		let tokens = policy["execpolicy_amendment"].as_array()?;
+
 		return (!tokens.is_empty() && tokens.iter().all(Value::is_string))
 			.then_some("Allow and save rule");
 	}
+
 	let rule = option.pointer("/applyNetworkPolicyAmendment/network_policy_amendment")?;
+
 	rule["host"].as_str().filter(|s| !s.is_empty())?;
+
 	match rule["action"].as_str()? {
 		"allow" => Some("Save allow rule"),
 		"deny" => Some("Save deny rule"),
@@ -270,18 +335,15 @@ fn rule_label(option: &Value) -> Option<&'static str> {
 	}
 }
 
-pub(super) fn detail(label: &'static str, value: &Value) -> View {
-	value_block(label, value, false)
-}
-
 fn value_block(label: &str, value: &Value, code: bool) -> View {
 	let render = move |value: &str| {
-		let text = copy(value);
+		let text = requests::copy(value);
+
 		if code {
 			text.font_family(settings::code_font_family)
 				.allow_font_scaling(false)
-				.text_size(|| px(settings::code_font_size()))
-				.line_height(|| px(line_height()))
+				.text_size(|| prelude::px(settings::code_font_size()))
+				.line_height(|| prelude::px(line_height()))
 		} else {
 			text
 		}
@@ -290,50 +352,44 @@ fn value_block(label: &str, value: &Value, code: bool) -> View {
 		Value::String(s) => s.clone(),
 		_ => serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string()),
 	};
-	let mut group = view().gap(px(3.));
+	let mut group = prelude::view().gap(prelude::px(3.));
+
 	if !label.is_empty() {
-		group = group.child(note(label));
+		group = group.child(requests::note(label));
 	}
 	if contents.len() <= 8_192 {
-		return group.child(view().selectable(true).child(render(&contents)));
+		return group.child(prelude::view().selectable(true).child(render(&contents)));
 	}
+
 	let offsets = sections(&contents);
-	let page = signal(0_usize);
-	group.child(dynamic(move || {
+	let page = prelude::signal(0_usize);
+
+	group.child(prelude::dynamic(move || {
 		let index = page.get();
 		let last = offsets.len() - 2;
 		let section = &contents[offsets[index]..offsets[index + 1]];
-		view()
-			.gap(px(4.))
+
+		prelude::view()
+			.gap(prelude::px(4.))
 			.child(
-				row()
-					.child(note(format!("Section {} of {}", index + 1, last + 1)))
+				requests::row()
+					.child(requests::note(format!("Section {} of {}", index + 1, last + 1)))
 					.child(
-						control("Previous", move || page.set(index.saturating_sub(1)))
+						requests::control("Previous", move || page.set(index.saturating_sub(1)))
 							.disabled(index == 0),
 					)
 					.child(
-						control("Next", move || page.set((index + 1).min(last)))
+						requests::control("Next", move || page.set((index + 1).min(last)))
 							.disabled(index == last),
 					),
 			)
 			.child(
-				view()
+				prelude::view()
 					.selectable(true)
-					.bg(rgba(tint()))
-					.p(px(6.))
-					.rounded(px(6.))
+					.bg(prelude::rgba(settings::tint()))
+					.p(prelude::px(6.))
+					.rounded(prelude::px(6.))
 					.child(render(section)),
 			)
 	}))
-}
-
-pub(super) fn sections(contents: &str) -> Vec<usize> {
-	let mut offsets = vec![0];
-	let mut offset = 0;
-	while offset < contents.len() {
-		offset = contents.floor_char_boundary(offset + 8_192);
-		offsets.push(offset);
-	}
-	offsets
 }

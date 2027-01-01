@@ -3,7 +3,7 @@ use std::slice;
 use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::{
-	agent::timeline,
+	agent::{self, timeline},
 	agent_message_history::{
 		self, AppServerClient, Exchange, MAX_FRAME_BYTES, Purpose, Recent, Value, excerpts,
 	},
@@ -109,21 +109,28 @@ fn titles_exclude_only_verified_context_and_keep_the_original_question() {
 	let payload = serde_json::json!({"options":{"attachments":[],"taskReferences":[
 		{"workId":"parent","threadId":"thread","title":"A different trip"}
 	]}});
-	crate::agent::apply_message_options(&mut question, &payload.to_string())
-		.expect("valid reference");
+
+	agent::apply_message_options(&mut question, &payload.to_string()).expect("valid reference");
+
 	let mut question = serde_json::json!({"type":"userMessage","content":question["input"]});
 	let context = question["content"][1]["text"].as_str().expect("reference text").to_owned();
 	let read = |q: &Value, purpose| {
 		agent_message_history::visible([q], purpose).expect("valid user message").remove(0).text
 	};
+
 	assert_eq!(read(&question, Purpose::Title), "Compare the hotels.\n[Attachment]");
+
 	for purpose in [Purpose::History, Purpose::Voice, Purpose::Assistant] {
 		assert_eq!(read(&question, purpose), format!("Compare the hotels.\n{context}"));
 	}
+
 	question["content"][1]["text"] =
 		serde_json::json!("User-selected task references: my own note");
+
 	assert!(read(&question, Purpose::Title).ends_with("my own note"));
+
 	question["content"] = serde_json::json!([{"type":"text","text":context}]);
+
 	assert_eq!(read(&question, Purpose::Title), context);
 }
 

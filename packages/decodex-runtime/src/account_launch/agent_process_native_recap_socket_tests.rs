@@ -1,12 +1,12 @@
 //! Real local socket, Agent host and installed Codex; only the model provider is synthetic.
 #[path = "agent_process_native_desktop_controls.rs"] pub(super) mod desktop_controls;
+#[path = "agent_process_native_plan_socket_tests.rs"] pub(super) mod plans;
 
 #[path = "agent_process_native_account_rotation_tests.rs"] mod account_rotation;
 #[path = "agent_process_native_active_shutdown_tests.rs"] mod active_shutdown;
 #[path = "agent_process_native_desktop_acceptance.rs"] mod desktop;
 #[path = "agent_process_native_fork_tests.rs"] mod fork;
 #[path = "agent_process_native_media_socket_tests.rs"] mod media;
-#[path = "agent_process_native_plan_socket_tests.rs"] pub(super) mod plans;
 #[path = "agent_process_native_recap_reply_proxy.rs"] mod reply_proxy;
 #[path = "agent_process_native_sampling_socket_tests.rs"] mod sampling;
 
@@ -46,7 +46,14 @@ use crate::{
 	},
 };
 use decodex_codex::app_server_client::{AppServerClient, ThreadArchiveState};
-use decodex_core::{AccountQuotaWindow, LocalTrustPolicy, work::ThreadRegistration};
+use decodex_core::{
+	AccountQuotaWindow, LocalTrustPolicy,
+	work::{
+		FeedbackKind, InputEvidence, InputState, ResultSource, ThreadRegistration, Work,
+		WorkAssessment, WorkCommand, WorkFeedback, WorkFilter, WorkMapQuery, WorkQuery,
+		WorkRequirements, WorkResult, WorkScope, WorkState,
+	},
+};
 use decodex_database::{AgentVoiceCall, EnqueueAgentEvent};
 use decodex_protocol::{
 	AgentAccountQuotaRecovery, AgentActionDto, AgentClient, AgentCommandResponse,
@@ -54,9 +61,10 @@ use decodex_protocol::{
 	AgentTimelineContent, AgentTimelineResult, AppServerCapability, ClientProfile,
 	CodexDiagnosticIssue, CommandError, ConversationModel, ConversationReasoningEffort,
 	ConversationWorkingDirectory, DoctorClient, DoctorComponent, DoctorEvidence, DoctorStatus,
-	EgmStatus, EntityId, HistoryText, IdempotencyKey, LocalTransportAuthority,
-	NativeProcessDiagnostics, PermissionMode, PromptDraft, PromptEditStatus, PromptInputSend,
-	PromptInputSendIdentity, PromptInputUpload, ServerId, TaskRecapPhase, WireText,
+	EgmStatus, EntityId, HistoryText, IdempotencyKey, ItemContextRequest, ItemContextResult,
+	LocalTransportAuthority, NativeProcessDiagnostics, PermissionMode, PromptDraft,
+	PromptEditStatus, PromptInputSend, PromptInputSendIdentity, PromptInputUpload, ServerId,
+	TaskRecapPhase, WireText,
 };
 use reply_proxy::Proxy;
 
@@ -200,6 +208,39 @@ fn local_authority(root: &DecodexRoot) -> LocalTransportAuthority {
 		Some(unsafe { libc::geteuid() }),
 	)
 	.expect("same-UID authority")
+}
+
+fn trip_work(agent: &EntityId, project_id: Option<String>, work_id: &str, title: &str) -> Work {
+	Work {
+		id: work_id.into(),
+		project_id,
+		owner_agent_id: agent.as_str().into(),
+		title: title.into(),
+		requirements: WorkRequirements {
+			id: "r1".into(),
+			goal: title.into(),
+			criteria: "Check the source response".into(),
+			source: "user".into(),
+		},
+		state: WorkState::Open,
+		reason: None,
+		resume_condition: None,
+		user_hold: false,
+		assessment: None,
+	}
+}
+
+fn timetable_correction() -> WorkFeedback {
+	WorkFeedback {
+		id: "new-timetable".into(),
+		work_id: "check-source".into(),
+		requirements_id: "r1".into(),
+		result_id: "check-source".into(),
+		observed_on: "2024-07-10".into(),
+		finding: "The last departure is at 18:00.".into(),
+		source: Some("Revised timetable".into()),
+		feedback: FeedbackKind::Correction,
+	}
 }
 
 #[tokio::test]
@@ -1075,6 +1116,7 @@ async fn last_public_reply(
 			_ => None,
 		})
 		.expect("public completed response");
+
 	(turn_id, item_id, excerpt)
 }
 
@@ -1084,11 +1126,6 @@ async fn qualify_native_input_evidence(
 	thread: &str,
 	requests: &std::sync::atomic::AtomicUsize,
 ) {
-	use decodex_core::work::{
-		ResultSource, Work, WorkCommand, WorkFilter, WorkQuery, WorkRequirements, WorkResult,
-		WorkState,
-	};
-	use decodex_protocol::{ItemContextRequest, ItemContextResult};
 	let count = requests.load(Ordering::Acquire);
 	let AgentSnapshotResult::Available(snapshot) = client.query().await.expect("snapshot") else {
 		panic!("workspace unavailable")
@@ -1102,27 +1139,14 @@ async fn qualify_native_input_evidence(
 	let (turn_id, item_id, excerpt) = last_public_reply(client, agent, &thread_id).await;
 	let id = EntityId::new("review-trip").expect("outcome");
 	let manage = |command| AgentActionDto::ManageWork { agent_id: agent.clone(), command };
+
 	for (work_id, title) in
 		[("review-trip", "Review trip options"), ("check-source", "Verify trip source")]
 	{
-		let work = Work {
-			id: work_id.into(),
-			project_id: project.clone(),
-			owner_agent_id: agent.as_str().into(),
-			title: title.into(),
-			requirements: WorkRequirements {
-				id: "r1".into(),
-				goal: title.into(),
-				criteria: "Check the source response".into(),
-				source: "user".into(),
-			},
-			state: WorkState::Open,
-			reason: None,
-			resume_condition: None,
-			user_hold: false,
-			assessment: None,
-		};
+		let work = trip_work(agent, project.clone(), work_id, title);
+
 		accepted(client, manage(WorkCommand::Create { work }), &format!("create-{work_id}")).await;
+
 		let result = WorkResult {
 			id: work_id.into(),
 			work_id: work_id.into(),
@@ -1138,6 +1162,7 @@ async fn qualify_native_input_evidence(
 				item_id: item_id.clone(),
 			},
 		};
+
 		accepted(
 			client,
 			manage(WorkCommand::RecordResult { result }),
@@ -1145,6 +1170,7 @@ async fn qualify_native_input_evidence(
 		)
 		.await;
 	}
+
 	let view = client
 		.work_page(WorkQuery {
 			search: "Review trip options".into(),
@@ -1154,18 +1180,20 @@ async fn qualify_native_input_evidence(
 		.await
 		.expect("read Work")
 		.expect("authorized page");
+
 	assert_eq!(view.works.len(), 1);
 	assert_eq!(view.works[0].id, id.as_str());
+
 	let map = client
-		.work_map(decodex_core::work::WorkMapQuery {
-			scope: decodex_core::work::WorkScope::Owner(agent.as_str().to_owned()),
-			after: None,
-		})
+		.work_map(WorkMapQuery { scope: WorkScope::Owner(agent.as_str().to_owned()), after: None })
 		.await
 		.expect("read the local Work map")
 		.expect("available map");
+
 	assert!(map.page.works.contains(&view.works[0]));
+
 	let detail = client.work_detail(id).await.expect("selected Work");
+
 	assert_eq!(detail.results.len(), 1);
 	assert_eq!(detail.works[0].state, WorkState::Open);
 	assert_eq!(detail.results[0].summary, excerpt);
@@ -1177,6 +1205,7 @@ async fn qualify_native_input_evidence(
 			item_id: item_id.clone()
 		}
 	);
+
 	let source = ItemContextRequest {
 		work_id: agent.clone(),
 		thread_id,
@@ -1190,8 +1219,11 @@ async fn qualify_native_input_evidence(
 	else {
 		panic!("original item window is unavailable")
 	};
+
 	assert!(items.iter().any(|i|matches!(i,AgentTimelineContent::Item{turn_id:t,item_id:id,text,..} if t==&turn_id && id==&item_id && text==&excerpt)));
+
 	qualify_input_check(client, agent).await;
+
 	assert_eq!(
 		requests.load(Ordering::Acquire),
 		count,
@@ -1200,7 +1232,6 @@ async fn qualify_native_input_evidence(
 }
 
 async fn qualify_input_check(client: &AgentClient, agent: &EntityId) {
-	use decodex_core::work::{InputEvidence, InputState, WorkAssessment, WorkCommand, WorkState};
 	let manage = |command| AgentActionDto::ManageWork { agent_id: agent.clone(), command };
 	let finish = |work: &str, input_check_ids: Vec<String>| {
 		manage(WorkCommand::Complete {
@@ -1215,6 +1246,7 @@ async fn qualify_input_check(client: &AgentClient, agent: &EntityId) {
 			},
 		})
 	};
+
 	accepted(
 		client,
 		manage(WorkCommand::LinkInput {
@@ -1229,10 +1261,13 @@ async fn qualify_input_check(client: &AgentClient, agent: &EntityId) {
 	)
 	.await;
 	accepted(client, finish("check-source", vec![]), "accept-source").await;
+
 	let id = EntityId::new("review-trip").expect("consumer id");
 	let detail = client.work_detail(id.clone()).await.expect("pending input");
+
 	assert_eq!(detail.links[0].state, InputState::Review);
 	assert!(detail.input_gates[0].check_id.is_none());
+
 	let command = |feedback_id: Option<&str>| {
 		manage(WorkCommand::CheckInput {
 			work_id: "review-trip".into(),
@@ -1246,12 +1281,17 @@ async fn qualify_input_check(client: &AgentClient, agent: &EntityId) {
 			assessment: "I checked the original trip source.".into(),
 		})
 	};
+
 	accepted(client, command(None), "use-source").await;
 	accepted(client, command(None), "use-source").await;
+
 	let detail = client.work_detail(id.clone()).await.expect("checked input");
+
 	assert_eq!(detail.input_checks.len(), 1);
 	assert_eq!(detail.links[0].state, InputState::Checked);
+
 	let check = detail.input_checks[0].id.clone();
+
 	assert!(matches!(
 		client
 			.execute(
@@ -1262,28 +1302,25 @@ async fn qualify_input_check(client: &AgentClient, agent: &EntityId) {
 			.expect("stale form"),
 		AgentCommandResponse::Rejected { .. }
 	));
+
 	accepted(client, finish("review-trip", vec![check.clone()]), "accept-trip").await;
+
 	let detail = client.work_detail(id.clone()).await.expect("accepted outcome");
+
 	assert_eq!(detail.works[0].state, WorkState::Completed);
 	assert_eq!(detail.acceptances[0].assessment.input_check_ids, vec![check.clone()]);
-	use decodex_core::work::{FeedbackKind, WorkFeedback};
-	let correction = WorkFeedback {
-		id: "new-timetable".into(),
-		work_id: "check-source".into(),
-		requirements_id: "r1".into(),
-		result_id: "check-source".into(),
-		observed_on: "2024-07-10".into(),
-		finding: "The last departure is at 18:00.".into(),
-		source: Some("Revised timetable".into()),
-		feedback: FeedbackKind::Correction,
-	};
+
+	let correction = timetable_correction();
+
 	accepted(
 		client,
 		manage(WorkCommand::RecordFeedback { entry: correction }),
 		"correct-timetable",
 	)
 	.await;
+
 	let pending = client.work_detail(id.clone()).await.expect("corrected input");
+
 	assert_eq!(pending.links[0].state, InputState::Review);
 	assert_eq!(pending.links[0].changed_feedback_id.as_deref(), Some("new-timetable"));
 	assert_eq!(pending.acceptances, detail.acceptances);
@@ -1294,8 +1331,11 @@ async fn qualify_input_check(client: &AgentClient, agent: &EntityId) {
 			.expect("unchecked correction"),
 		AgentCommandResponse::Rejected { .. }
 	));
+
 	accepted(client, command(Some("new-timetable")), "recheck-source").await;
+
 	let updated = client.work_detail(id).await.expect("confirmed correction");
+
 	assert_eq!(updated.works[0].state, WorkState::Completed);
 	assert_eq!(updated.acceptances, detail.acceptances);
 	assert_eq!(updated.links[0].state, InputState::Checked);

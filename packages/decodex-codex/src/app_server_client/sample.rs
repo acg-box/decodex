@@ -212,8 +212,8 @@ mod tests {
 	use tokio::io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
 	use crate::app_server_client::sample::{
-		AppServerClient, ClientError, Duration, NativeThreadSampleOutcome, Value, is_thread_sample,
-		oneshot, time,
+		self, AppServerClient, ClientError, Duration, NativeThreadSampleOutcome, Value, oneshot,
+		time,
 	};
 
 	#[test]
@@ -221,21 +221,21 @@ mod tests {
 		let mut params =
 			serde_json::json!({"threadId":"parent","expectedTurnId":"done","prompt":"Ask"});
 
-		assert!(!is_thread_sample(&params));
+		assert!(!sample::is_thread_sample(&params));
 
 		for value in [Value::Bool(false), Value::Null, serde_json::json!("true")] {
 			params["disableMcp"] = value;
 
-			assert!(!is_thread_sample(&params));
+			assert!(!sample::is_thread_sample(&params));
 		}
 
 		params["disableMcp"] = Value::Bool(true);
 
-		assert!(is_thread_sample(&params));
+		assert!(sample::is_thread_sample(&params));
 
 		params["allowInProgressTurn"] = Value::Bool(true);
 
-		assert!(!is_thread_sample(&params));
+		assert!(!sample::is_thread_sample(&params));
 	}
 
 	#[tokio::test]

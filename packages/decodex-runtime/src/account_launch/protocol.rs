@@ -1,20 +1,22 @@
 pub use decodex_codex::app_server_client::InitializeCapabilities;
-#[doc(hidden)]
-pub use decodex_codex::app_server_client::MAX_FRAME_BYTES as MAX_APP_SERVER_FRAME_BYTES;
 
 use std::{
 	fmt::{Debug, Formatter},
 	ops::Deref,
 };
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use zeroize::{Zeroize as _, Zeroizing};
 
 use decodex_codex::{
 	ConversationTurnStatus, DecodexThreadSearchTerm, ExactThreadFacts, ExactThreadId,
 	ThreadCreatedAt, ThreadCwd, ThreadId, ThreadProvenance, ThreadSummary, ThreadTitle,
+	app_server_client::{self, MAX_FRAME_BYTES},
 };
+
+#[doc(hidden)]
+pub const MAX_APP_SERVER_FRAME_BYTES: usize = MAX_FRAME_BYTES;
 
 impl From<&ProtocolThread> for ThreadSummary {
 	fn from(value: &ProtocolThread) -> Self {
@@ -204,11 +206,6 @@ pub struct ProtocolThreadItem {
 	pub answer_hidden: bool,
 }
 
-// Keep the display decision only. Recovery does not need the moderation details.
-fn answer_hidden<'de, D: serde::Deserializer<'de>>(de: D) -> Result<bool, D::Error> {
-	Ok(!decodex_codex::app_server_client::answer_is_visible(&Value::deserialize(de)?))
-}
-
 #[derive(Deserialize)]
 pub struct JsonRpcError {
 	pub code: i64,
@@ -235,6 +232,7 @@ pub struct JsonRpcResponse<T> {
 	pub result: Option<T>,
 	pub error: Option<JsonRpcError>,
 }
+
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ProtocolTurnStatus {
@@ -282,6 +280,14 @@ pub(crate) fn reset_sensitive_string_drops() {
 #[cfg(test)]
 pub(crate) fn sensitive_string_drops() -> usize {
 	sensitive_string_test_counter::count()
+}
+
+// Keep the display decision only. Recovery does not need the moderation details.
+fn answer_hidden<'de, D>(de: D) -> Result<bool, D::Error>
+where
+	D: Deserializer<'de>,
+{
+	Ok(!app_server_client::answer_is_visible(&Value::deserialize(de)?))
 }
 
 #[cfg(test)]

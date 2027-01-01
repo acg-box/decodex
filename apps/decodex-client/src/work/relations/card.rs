@@ -46,6 +46,7 @@ impl Layout {
 
 	pub(super) fn with_metric(mut self, visible: bool) -> Self {
 		self.metric = visible;
+
 		self
 	}
 
@@ -88,6 +89,7 @@ impl Layout {
 
 	pub(super) fn with_text_scale(mut self, scale: f32) -> Self {
 		self.text_scale = scale;
+
 		self
 	}
 
@@ -227,8 +229,10 @@ impl Layout {
 			let dot = self.point_size();
 			let top = dot + 2. / self.zoom;
 			let bottom = top + self.title_line() / self.zoom;
+
 			return (bottom <= OVERVIEW_HEIGHT).then_some([0., top, dot, bottom]);
 		}
+
 		self.labels().then(|| {
 			let (left, top) = self.header_origin(actions);
 			let top = top
@@ -386,15 +390,19 @@ impl Rect {
 
 #[cfg(test)]
 mod tests {
-	use super::Layout;
+	use crate::work::relations::card::Layout;
+
 	#[test]
 	fn the_compact_name_follows_the_portrait_and_only_real_usage_moves_it() {
 		let l = Layout::new(0.44);
+
 		assert!(l.caption_visible());
 		assert!(!l.activity_visible());
 		assert_eq!(l.with_metric(true).identity_bounds(0., 1), l.identity_bounds(0., 1));
+
 		let l = Layout::new(0.67);
 		let y = |l: Layout| l.identity_bounds(0., 1).unwrap()[1] * l.zoom;
+
 		assert!((y(l.with_metric(true)) - y(l) - l.metric_line() - l.gap()).abs() < 0.01);
 		assert!(l.with_metric(true).world_height(0.) > l.world_height(0.));
 	}
@@ -402,9 +410,13 @@ mod tests {
 	#[test]
 	fn point_labels_follow_the_available_row_height() {
 		assert!(Layout::new(0.10).identity_bounds(0., 0).is_none());
+
 		let compact = Layout::new(0.24);
+
 		assert!(compact.points());
+
 		let [_, top, _, bottom] = compact.identity_bounds(0., 0).expect("a readable slot number");
+
 		assert!(top > compact.point_size() && bottom <= super::OVERVIEW_HEIGHT);
 		assert!(compact.with_text_scale(3.).identity_bounds(0., 0).is_none());
 	}
@@ -414,6 +426,7 @@ mod tests {
 		for zoom in [0.26, 0.30, 0.301, 0.31, 0.32, 0.34, 0.36, 0.40] {
 			let layout = Layout::new(zoom);
 			let [_, top, _, bottom] = layout.identity_bounds(0., 0).expect("agent number");
+
 			assert!(((bottom - top) * zoom - layout.title_line()).abs() < 0.001);
 			assert!(layout.title_size() >= 10.);
 		}
@@ -422,11 +435,15 @@ mod tests {
 	#[test]
 	fn overview_and_label_share_one_status_marker_through_the_fade() {
 		assert_eq!(Layout::new(0.30).point_opacity(), 1.);
+
 		let fading = Layout::new(0.31);
+
 		assert!(fading.point_opacity() > 0. && fading.marker_opacity() > 0.);
 		assert_eq!(fading.point_opacity() + fading.marker_opacity(), 1.);
+
 		for zoom in [0.32, 0.33, 0.34, 0.35, 0.37, 0.4, 1.] {
 			let layout = Layout::new(zoom);
+
 			assert_eq!(layout.point_opacity(), 0.);
 			assert!(layout.content_opacity() > 0.);
 		}

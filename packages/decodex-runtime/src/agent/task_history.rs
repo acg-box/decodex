@@ -9,9 +9,9 @@ use reqwest::Url;
 use serde_json::Value;
 use tokio::time;
 
-use crate::agent::{self, AgentCoordinator, AgentError, AgentWorkItem};
-use decodex_codex::app_server_client::{AppServerClient, answer_is_visible};
-use decodex_database::{AssistantChat, SqliteStore};
+use crate::agent::{self, AgentCoordinator, AgentError, AgentWorkItem, timeline};
+use decodex_codex::app_server_client::{self, AppServerClient};
+use decodex_database::{AssistantChat, AssistantReply, SqliteStore};
 use decodex_protocol::AgentTimelineContent;
 
 const PAGE_SIZE: usize = 20;
@@ -28,21 +28,6 @@ const SOURCE_KINDS: &[&str] = &[
 	"unknown",
 ];
 
-pub(super) fn is_work_search(args: &Value) -> bool {
-	args.get("recent").is_some()
-		|| (args.get("searchTerm").is_some()
-			&& args.get("id").is_none()
-			&& args.get("threadId").is_none())
-}
-
-// Resolve the offset at the event, including across daylight saving transitions.
-fn local_time(seconds: i64) -> Option<String> {
-	let time = OffsetDateTime::from_unix_timestamp(seconds).ok()?;
-	let offset = UtcOffset::local_offset_at(time).ok()?;
-
-	time.checked_to_offset(offset)?.format(&Rfc3339).ok()
-}
-
 impl AgentCoordinator {
 	/// Only offer an assessment for an exact, current public answer. The target
 	/// comes from the receipt. No history access is added to the wake.
@@ -51,6 +36,7 @@ impl AgentCoordinator {
 		let Ok(Some(reply)) = self.store.assistant_reply(owner.to_owned(), event).await else {
 			return unavailable();
 		};
+
 		self.public_result(reply, event).await.unwrap_or_else(|_| unavailable())
 	}
 
@@ -73,11 +59,13 @@ impl AgentCoordinator {
 			.ok_or_else(stale)?;
 		let target = (reply.work.clone(), reply.thread_id.clone());
 		let receipt = self.public_result(reply, event).await?;
+
 		if receipt["review"]["receiptId"] != event
 			|| repair && receipt["review"]["remainingRepairs"].as_u64().unwrap_or(0) == 0
 		{
 			return Err(stale());
 		}
+
 		Ok(target)
 	}
 
@@ -87,41 +75,44 @@ impl AgentCoordinator {
 		self.store.agent_conversation_title(work, thread).await.ok()??.name
 	}
 
-	async fn public_result(
-		&self,
-		reply: decodex_database::AssistantReply,
-		event: i64,
-	) -> Result<Value, AgentError> {
+	async fn public_result(&self, reply: AssistantReply, event: i64) -> Result<Value, AgentError> {
 		let thread = &reply.thread_id;
 		let status =
 			scoped::active_status(&self.client, thread, reply.project_id.as_deref()).await?;
 		let superseded = || serde_json::json!({"status":"superseded","evidenceOnly":true,"sourceUrl":source_url(thread)});
+
 		if reply.superseded {
 			return Ok(superseded());
 		}
+
 		let Some(mut receipt) = followup_receipt(thread, &reply.terminal) else {
 			return Ok(
 				serde_json::json!({"status":"unverified","evidenceOnly":true,"sourceUrl":source_url(thread)}),
 			);
 		};
+
 		if let Some(review) = reply.review
 			&& receipt["finalAnswer"].is_string()
 		{
 			if !matches!(status.as_str(), "idle" | "notLoaded") {
 				return Ok(superseded());
 			}
+
 			// An external Codex client can advance a thread without changing the local inbox.
 			let page = self.client.thread_history_page(thread, None, 1).await?;
 			let latest = &page["turns"][0];
+
 			if latest["id"] != reply.terminal["terminal"]["turn"]["id"]
 				|| latest["status"] != "completed"
 			{
 				return Ok(superseded());
 			}
+
 			receipt["review"] = serde_json::json!({
 				"receiptId":event,"criteria":review.criteria,"remainingRepairs":review.remaining_repairs
 			});
 		}
+
 		Ok(receipt)
 	}
 
@@ -143,17 +134,22 @@ impl AgentCoordinator {
 			.remove(thread)
 			.filter(|chat| read_for.is_none_or(|id| chat.work_id == id))
 			.ok_or_else(invalid)?;
+
 		verify_reader(&self.client, &chat).await?;
+
 		let status =
 			scoped::active_status(&self.client, thread, chat.project_id.as_deref()).await?;
+
 		if !matches!(status.as_str(), "idle" | "notLoaded") {
 			if read_for.is_none() {
 				return Err(AgentError::Invalid(
 					"Chat is busy or unavailable. Check recent conversations.".into(),
 				));
 			}
+
 			chat.revision = None;
 		}
+
 		Ok(chat)
 	}
 
@@ -164,17 +160,23 @@ impl AgentCoordinator {
 	) -> Result<(), AgentError> {
 		let unavailable =
 			|| AgentError::Invalid("Check current chats before scheduling follow-up.".into());
+
 		if threads.len() > PAGE_SIZE {
 			return Err(unavailable());
 		}
+
 		let turn = agent.active_turn_id.clone().ok_or_else(unavailable)?;
 		let mut chats = self.store.assistant_chats(agent.id.clone(), turn, None).await?;
 		let mut selected = BTreeMap::new();
+
 		for thread in threads {
 			let chat = chats.remove(thread).filter(|c| !c.read_only).ok_or_else(unavailable)?;
+
 			selected.insert(thread.clone(), chat.project_id);
 		}
+
 		scoped::verify_projects(&self.client, &selected).await?;
+
 		Ok(())
 	}
 
@@ -210,6 +212,7 @@ impl AgentCoordinator {
 				// References and assignments belong to other requests.
 				return Ok(None);
 			}
+
 			self.store.agent_history_binding(agent.id.clone(), id.clone(), expected.clone()).await
 		};
 		let original = binding().await?;
@@ -218,28 +221,15 @@ impl AgentCoordinator {
 		} else {
 			None
 		};
-		let limit = args.get("turnLimit").map_or(Ok(3), |v| {
-			v.as_u64()
-				.filter(|v| (1..=5).contains(v))
-				.map(|v| v as u32)
-				.ok_or_else(|| AgentError::Invalid("turnLimit must be between 1 and 5".into()))
-		})?;
-		let cursor = match args.get("cursor") {
-			None | Some(Value::Null) => None,
-			Some(Value::String(value)) => Some(value.as_str()),
-			_ => return Err(AgentError::Invalid("cursor must be a string".into())),
-		};
-		let outputs = match args.get("includeOutputs") {
-			None => false,
-			Some(Value::Bool(value)) => *value,
-			_ => return Err(AgentError::Invalid("includeOutputs must be boolean".into())),
-		};
+		let (limit, cursor, outputs) = Self::history_options(args)?;
 		let search = args.get("searchTerm").is_some();
+
 		if chat.is_some() && (outputs || search) {
 			return Err(AgentError::Invalid(
 				"Read visible chat messages with turnLimit and cursor. Omit searchTerm and includeOutputs.".into(),
 			));
 		}
+
 		let previous = if !search && original.as_ref().is_some_and(|b| b.owned) {
 			self.store.agent_previous_threads(id.clone()).await?
 		} else {
@@ -275,8 +265,10 @@ impl AgentCoordinator {
 		let mut result = serde_json::json!({"workId":id,"threadId":expected,"turns":turns,
 			"order":"newest_first","nextCursor":native["nextCursor"],
 			"evidenceOnly":true,"previousThreadIds":previous});
+
 		if let Some(chat) = chat {
 			let mut latest = self.assistant_chat(agent, &expected, Some(&id)).await?;
+
 			if chat.project_id != latest.project_id || chat.project_reader != latest.project_reader
 			{
 				return Err(AgentError::Invalid(
@@ -302,13 +294,16 @@ impl AgentCoordinator {
 						ids,
 					)
 					.await?;
+
 				if !notes.is_empty() {
 					result["reviewNotes"] = Value::Array(notes);
 				}
 			}
+
 			if let Some(title) = self.chat_title(id, expected.clone()).await {
 				result["referenceTitle"] = Value::String(title);
 			}
+
 			result["chat"] = serde_json::json!(latest);
 			result["sourceUrl"] = Value::String(source_url(&expected));
 		}
@@ -324,6 +319,27 @@ impl AgentCoordinator {
 
 		Ok(result)
 	}
+
+	fn history_options(args: &Value) -> Result<(u32, Option<&str>, bool), AgentError> {
+		let limit = args.get("turnLimit").map_or(Ok(3), |v| {
+			v.as_u64()
+				.filter(|v| (1..=5).contains(v))
+				.map(|v| v as u32)
+				.ok_or_else(|| AgentError::Invalid("turnLimit must be between 1 and 5".into()))
+		})?;
+		let cursor = match args.get("cursor") {
+			None | Some(Value::Null) => None,
+			Some(Value::String(value)) => Some(value.as_str()),
+			_ => return Err(AgentError::Invalid("cursor must be a string".into())),
+		};
+		let outputs = match args.get("includeOutputs") {
+			None => false,
+			Some(Value::Bool(value)) => *value,
+			_ => return Err(AgentError::Invalid("includeOutputs must be boolean".into())),
+		};
+
+		Ok((limit, cursor, outputs))
+	}
 }
 
 /// Read-only work can run outside the coordinator so it can receive interrupts.
@@ -336,7 +352,6 @@ pub(super) struct WorkSearch {
 	watched_only: bool,
 	args: Value,
 }
-
 impl WorkSearch {
 	pub(super) fn new(owner: &AgentCoordinator, agent: &AgentWorkItem, args: &Value) -> Self {
 		Self {
@@ -351,6 +366,7 @@ impl WorkSearch {
 
 	pub(super) fn watched_only(mut self) -> Self {
 		self.watched_only = true;
+
 		self
 	}
 
@@ -364,45 +380,28 @@ impl WorkSearch {
 			self.store.agent_history_scope(self.manager.clone()).await?
 		};
 		let mut chats = BTreeMap::new();
+
 		if recent && let Some(turn) = &self.turn {
 			chats = self.store.assistant_chats(self.manager.clone(), turn.clone(), None).await?;
+
 			// Preserve existing management and read-only reference contracts.
 			chats.retain(|thread, _| !scope.contains_key(thread));
+
 			for (thread, chat) in &mut chats {
 				scope.insert(thread.clone(), chat.work_id.clone());
+
 				chat.revision = None;
 			}
 		}
+
 		Ok((scope, chats))
 	}
 
-	pub(super) async fn run<F: Future<Output = ()>>(
-		self,
-		on_match: impl FnOnce() -> F,
-	) -> Result<Value, AgentError> {
-		let (term, cursor) = if let Some(recent) = self.args.get("recent") {
-			if recent != true
-				|| self
-					.args
-					.as_object()
-					.expect("recent field")
-					.keys()
-					.any(|key| !matches!(key.as_str(), "recent" | "archived" | "cursor"))
-			{
-				return Err(AgentError::Invalid(
-					"Use recent=true with only an optional archived flag and cursor.".into(),
-				));
-			}
-			(None, search_cursor(&self.args)?)
-		} else {
-			let (term, cursor) = search_input(&self.args)?;
-			(Some(term.trim()), cursor)
-		};
-		let archived = match self.args.get("archived") {
-			None => false,
-			Some(Value::Bool(value)) => *value,
-			_ => return Err(AgentError::Invalid("archived must be boolean".into())),
-		};
+	pub(super) async fn run<F>(self, on_match: impl FnOnce() -> F) -> Result<Value, AgentError>
+	where
+		F: Future<Output = ()>,
+	{
+		let (term, cursor, archived) = self.search_options()?;
 		let recent = term.is_none() && !archived;
 		let (scope, initial) = self.scope(recent).await?;
 		let timed_out =
@@ -436,6 +435,7 @@ impl WorkSearch {
 				} else {
 					None
 				};
+
 				async move {
 					if let Some(report) = progress {
 						report().await;
@@ -444,14 +444,17 @@ impl WorkSearch {
 			});
 			let result =
 				time::timeout(Duration::from_secs(60), search).await.map_err(timed_out)??;
+
 			project_page(&result, cursor, None, PAGE_SIZE)?
 		};
 		// A native hit grants no access. A transfer during the search cannot change
 		// the owner or grant a result outside the original set.
 		let (current, chats) = self.scope(recent).await?;
+
 		if let Some(chat) = chats.values().next() {
 			verify_reader(&self.client, chat).await?;
 		}
+
 		let mut changed = false;
 		let mut matches = Vec::new();
 
@@ -462,20 +465,26 @@ impl WorkSearch {
 			{
 				// Both catalog and search pages have already projected their public fields.
 				let mut entry = row.clone();
+
 				if initial.contains_key(thread) != chats.contains_key(thread) {
 					continue;
 				}
+
 				if let Some(chat) = chats.get(thread) {
 					if chat.project_id.as_deref() != row["projectId"].as_str()
 						|| initial[thread].project_id != chat.project_id
 					{
 						changed = true;
+
 						continue;
 					}
+
 					entry["chat"] = serde_json::json!(chat);
 				}
+
 				entry["workId"] = serde_json::json!(work);
 				entry["sourceUrl"] = serde_json::json!(source_url(thread));
+
 				matches.push(entry);
 			}
 		}
@@ -504,6 +513,43 @@ impl WorkSearch {
 
 		Ok(result)
 	}
+
+	fn search_options(&self) -> Result<(Option<&str>, Option<&str>, bool), AgentError> {
+		let (term, cursor) = if let Some(recent) = self.args.get("recent") {
+			if recent != true
+				|| self
+					.args
+					.as_object()
+					.expect("recent field")
+					.keys()
+					.any(|key| !matches!(key.as_str(), "recent" | "archived" | "cursor"))
+			{
+				return Err(AgentError::Invalid(
+					"Use recent=true with only an optional archived flag and cursor.".into(),
+				));
+			}
+
+			(None, search_cursor(&self.args)?)
+		} else {
+			let (term, cursor) = search_input(&self.args)?;
+
+			(Some(term.trim()), cursor)
+		};
+		let archived = match self.args.get("archived") {
+			None => false,
+			Some(Value::Bool(value)) => *value,
+			_ => return Err(AgentError::Invalid("archived must be boolean".into())),
+		};
+
+		Ok((term, cursor, archived))
+	}
+}
+
+pub(super) fn is_work_search(args: &Value) -> bool {
+	args.get("recent").is_some()
+		|| (args.get("searchTerm").is_some()
+			&& args.get("id").is_none()
+			&& args.get("threadId").is_none())
 }
 
 pub(crate) async fn native_history_search(
@@ -518,11 +564,20 @@ pub(crate) async fn native_history_search(
 		.map_err(|_| AgentError::Invalid("native search timed out".into()))?
 }
 
+// Resolve the offset at the event, including across daylight saving transitions.
+fn local_time(seconds: i64) -> Option<String> {
+	let time = OffsetDateTime::from_unix_timestamp(seconds).ok()?;
+	let offset = UtcOffset::local_offset_at(time).ok()?;
+
+	time.checked_to_offset(offset)?.format(&Rfc3339).ok()
+}
+
 fn search_input(args: &Value) -> Result<(&str, Option<&str>), AgentError> {
 	let query = args["searchTerm"]
 		.as_str()
 		.filter(|s| !s.trim().is_empty() && s.len() <= 512)
 		.ok_or_else(|| AgentError::Invalid("searchTerm must contain 1 to 512 bytes".into()))?;
+
 	Ok((query, search_cursor(args)?))
 }
 
@@ -534,22 +589,19 @@ fn search_cursor(args: &Value) -> Result<Option<&str>, AgentError> {
 	}
 }
 
-async fn verify_reader(client: &AppServerClient, chat: &AssistantChat) -> Result<(), AgentError> {
-	if let Some(reader) = &chat.project_reader {
-		scoped::active_status(client, reader, chat.project_id.as_deref()).await?;
-	}
-	Ok(())
-}
-
 fn followup_receipt(thread: &str, reply: &Value) -> Option<Value> {
 	let mut receipt =
 		serde_json::json!({"recorded":true,"sourceUrl":source_url(thread),"evidenceOnly":true});
 	let turn = &reply["terminal"]["turn"];
+
 	if !matches!(turn["status"].as_str()?, "completed" | "failed" | "interrupted") {
 		return None;
 	}
+
 	receipt["status"] = turn["status"].clone();
+
 	let source = &reply["threadReadback"];
+
 	if turn["status"] == "completed" {
 		if source["exactTurnReadback"] != true
 			|| source["threadId"] != thread
@@ -557,20 +609,23 @@ fn followup_receipt(thread: &str, reply: &Value) -> Option<Value> {
 		{
 			return None;
 		}
+
 		let item = source["assistantMessages"].as_array()?.iter().rev().find(|item| {
 			item["type"] == "agentMessage"
 				&& (item["phase"].is_null() || item["phase"] == "final_answer")
 		})?;
 		let row = serde_json::json!({"turnId":turn["id"],"item":item});
-		let AgentTimelineContent::Item { text, truncated, .. } = agent::timeline::ordinary(&row)?
-		else {
+		let AgentTimelineContent::Item { text, truncated, .. } = timeline::ordinary(&row)? else {
 			return None;
 		};
+
 		if truncated || item["truncated"] == true || text.trim().is_empty() {
 			return None;
 		}
+
 		receipt["finalAnswer"] = Value::String(text);
 	}
+
 	Some(receipt)
 }
 
@@ -593,22 +648,26 @@ fn chat_messages(turn: &Value) -> Value {
 		.iter()
 		.filter_map(|item| {
 			if !matches!(item["type"].as_str(), Some("agentMessage" | "userMessage"))
-				&& !agent::timeline::is_work_instruction(item)
+				&& !timeline::is_work_instruction(item)
 			{
 				return None;
 			}
+
 			let row = serde_json::json!({"turnId":turn["id"],"item":item});
 			let AgentTimelineContent::Item { kind, text, truncated, .. } =
-				agent::timeline::ordinary(&row)?
+				timeline::ordinary(&row)?
 			else {
 				return None;
 			};
+
 			Some(
 				serde_json::json!({"type":kind,"text":text,"truncated":truncated,"phase":item["phase"]}),
 			)
 		})
 		.collect();
+
 	public["items"] = Value::Array(messages);
+
 	summarize_turn(&public, false)
 }
 
@@ -619,17 +678,22 @@ fn summarize_turn(turn: &Value, outputs: bool) -> Value {
 	let user_input = |item: &Value| item["type"] == "userMessage";
 	let mut start = items.len().saturating_sub(20);
 	let mut summarized = Vec::with_capacity(items.len().min(20));
+
 	if let Some(first) = items[..start].iter().position(user_input) {
 		summarized.push(summarize_item(&items[first], outputs));
+
 		start += 1;
+
 		if let Some(last) = items.iter().rposition(user_input)
 			&& last > first
 			&& last < start
 		{
 			summarized.push(summarize_item(&items[last], outputs));
+
 			start += 1;
 		}
 	}
+
 	summarized.extend(items[start..].iter().map(|item| summarize_item(item, outputs)));
 
 	serde_json::json!({"id":turn["id"],"status":turn["status"],"items":summarized,
@@ -642,7 +706,8 @@ fn summarize_turn(turn: &Value, outputs: bool) -> Value {
 fn summarize_item(item: &Value, outputs: bool) -> Value {
 	let mut result = serde_json::json!({});
 	let mut truncated = item["truncated"] == true;
-	let withheld = item["type"] == "agentMessage" && !answer_is_visible(&item["moderation"]);
+	let withheld = item["type"] == "agentMessage"
+		&& !app_server_client::answer_is_visible(&item["moderation"]);
 
 	for field in [
 		"id",
@@ -671,6 +736,7 @@ fn summarize_item(item: &Value, outputs: bool) -> Value {
 		if (withheld && field == "text") || (item["type"] == "reasoning" && field == "content") {
 			continue;
 		}
+
 		if let Some(value) = item.get(field) {
 			// User content contains attachment references; never inline media bytes.
 			result[field] = bounded(value, 0, &mut truncated);
@@ -732,19 +798,6 @@ fn bounded(value: &Value, depth: usize, truncated: &mut bool) -> Value {
 	}
 }
 
-async fn occurrences(
-	client: &AppServerClient,
-	query: &str,
-	cursor: Option<&str>,
-	thread: &str,
-	limit: usize,
-) -> Result<Value, AgentError> {
-	let params =
-		serde_json::json!({"searchTerm":query,"cursor":cursor,"limit":limit,"threadId":thread});
-	let page = client.request("thread/searchOccurrences", params).await?;
-	project_page(&page, cursor, Some(thread), limit)
-}
-
 fn project_page(
 	page: &Value,
 	cursor: Option<&str>,
@@ -793,27 +846,57 @@ fn project_page(
 	Ok(result)
 }
 
+async fn verify_reader(client: &AppServerClient, chat: &AssistantChat) -> Result<(), AgentError> {
+	if let Some(reader) = &chat.project_reader {
+		scoped::active_status(client, reader, chat.project_id.as_deref()).await?;
+	}
+
+	Ok(())
+}
+
+async fn occurrences(
+	client: &AppServerClient,
+	query: &str,
+	cursor: Option<&str>,
+	thread: &str,
+	limit: usize,
+) -> Result<Value, AgentError> {
+	let params =
+		serde_json::json!({"searchTerm":query,"cursor":cursor,"limit":limit,"threadId":thread});
+	let page = client.request("thread/searchOccurrences", params).await?;
+
+	project_page(&page, cursor, Some(thread), limit)
+}
+
 #[cfg(test)]
 mod tests {
 	use crate::agent::task_history::{self};
 
 	#[test]
 	fn only_the_exact_visible_final_answer_can_confirm_delivery() {
-		use serde_json::json;
-		let mut reply = json!({"terminal":{"turn":{"status":"completed","id":"current"}},
+		let mut reply = serde_json::json!({"terminal":{"turn":{"status":"completed","id":"current"}},
 		"threadReadback":{"threadId":"north","turnId":"previous","exactTurnReadback":true,"assistantMessages":[
 			{"id":"message","type":"agentMessage","text":"Three at the north pier.","phase":"final_answer"},
 			{"id":"progress","type":"agentMessage","text":"Drafting","phase":"commentary"}
 		]}});
+
 		assert!(task_history::followup_receipt("north", &reply).is_none());
-		reply["threadReadback"]["turnId"] = json!("current");
+
+		reply["threadReadback"]["turnId"] = serde_json::json!("current");
+
 		assert!(task_history::followup_receipt("south", &reply).is_none());
+
 		let result = task_history::followup_receipt("north", &reply).unwrap();
+
 		assert_eq!(result["finalAnswer"], "Three at the north pier.");
 		assert!(!result.to_string().contains("Drafting"));
-		reply["threadReadback"]["assistantMessages"][0]["truncated"] = json!(true);
+
+		reply["threadReadback"]["assistantMessages"][0]["truncated"] = serde_json::json!(true);
+
 		assert!(task_history::followup_receipt("north", &reply).is_none());
-		reply["terminal"]["turn"]["status"] = json!("interrupted");
+
+		reply["terminal"]["turn"]["status"] = serde_json::json!("interrupted");
+
 		assert!(task_history::followup_receipt("north", &reply).unwrap()["finalAnswer"].is_null());
 	}
 
@@ -824,8 +907,10 @@ mod tests {
 			{"id":"summary","type":"reasoning","content":["private reasoning"],"summary":["Reviewing sources"]},
 			{"id":"public","type":"agentMessage","text":"Public reply"}
 		]});
+
 		for outputs in [false, true] {
 			let result = task_history::summarize_turn(&turn, outputs);
+
 			assert_eq!(result["items"][0]["id"], "hidden");
 			assert!(!result.to_string().contains("hidden body"));
 			assert!(!result.to_string().contains("private reasoning"));
@@ -837,14 +922,17 @@ mod tests {
 	#[test]
 	fn a_long_turn_keeps_the_request_correction_and_result_within_the_same_limit() {
 		let mut items = vec![serde_json::json!({"type":"commandExecution"}); 30];
+
 		items[0] = serde_json::json!({"type":"userMessage","content":[{"text":"Write the exhibit labels."}]});
 		items[10] = serde_json::json!({"type":"userMessage","content":[{"text":"Use meters for this exhibit."}]});
 		items[29] =
 			serde_json::json!({"type":"agentMessage","text":"The whale is 12 meters long."});
+
 		let result = task_history::summarize_turn(
-			&serde_json::json!({"items":items,"startedAt":1700000000}),
+			&serde_json::json!({"items":items,"startedAt":1_700_000_000}),
 			false,
 		);
+
 		assert_eq!(result["items"].as_array().unwrap().len(), 20);
 		assert_eq!(result["omittedEarlierItems"], 10);
 		assert_eq!(result["items"][0]["content"], items[0]["content"]);

@@ -58,6 +58,7 @@ pub(super) async fn read(
 		} else {
 			vec![]
 		};
+
 		super::apply_mcp_progress(
 			&source.client,
 			&source.key.thread,
@@ -131,6 +132,7 @@ fn project(value: &Value) -> Result<Vec<AgentTimelineContent>, ProjectionError> 
 
 			continue;
 		}
+
 		let boundary =
 			super::turn_boundary(&serde_json::json!({"type":"turnCompleted", "turn_id":turn,
 			"started_at":header["startedAt"],"completed_at":header["completedAt"],

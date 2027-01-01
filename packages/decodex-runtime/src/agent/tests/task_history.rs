@@ -1,7 +1,7 @@
 use std::{
 	cmp::Reverse,
 	collections::BTreeMap,
-	iter,
+	iter, slice,
 	sync::{
 		Arc,
 		atomic::{AtomicUsize, Ordering},
@@ -9,13 +9,18 @@ use std::{
 };
 
 use rusqlite::Connection;
-use tokio::io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+use tokio::{
+	io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader},
+	sync::mpsc,
+};
 
-use crate::{
-	agent,
-	agent::tests::{self, AgentError, AgentInputExtras, AppServerClient, SqliteStore, Value},
+use crate::agent::{
+	self, AgentWorkItem,
+	task_history::WorkSearch,
+	tests::{self, AgentError, AgentInputExtras, AppServerClient, SqliteStore, Value},
 };
 use decodex_core::{DecodexRoot, work::ThreadRegistration};
+use decodex_database::{AgentInboxEvent, EnqueueAgentEvent};
 use decodex_protocol::WireText;
 
 #[test]
@@ -52,6 +57,37 @@ fn scoped_thread_page(params: &Value, sent: &AtomicUsize) -> Value {
 
 	serde_json::json!({"data":rows,"nextCursor":null})
 }
+
+fn check_wake_isolation(question: AgentInboxEvent, result: &AgentInboxEvent) {
+	let receipts = slice::from_ref(result);
+	let mut old = question.clone();
+
+	old.delivered_turn_id = Some("unrelated".into());
+
+	let mut watch = result.clone();
+
+	watch.id += 1;
+	watch.event_kind = "followup_due".into();
+	watch.payload = serde_json::json!({"watchThreads":[["pier",null]]}).to_string();
+
+	let mut other = watch.clone();
+
+	other.id += 1;
+	other.payload = serde_json::json!({"watchThreads":[["market",null]]}).to_string();
+
+	let batch = agent::next_wake_batch(vec![watch.clone(), other, result.clone()]);
+
+	assert_eq!(batch, slice::from_ref(&watch));
+	assert!(agent::wake_message(&batch).unwrap().contains("read-only"));
+	assert_eq!(agent::next_wake_batch(vec![result.clone(), watch.clone()]), receipts);
+
+	watch.delivered_turn_id = Some("watch".into());
+
+	assert_eq!(agent::next_wake_batch(vec![watch, question.clone()]), slice::from_ref(&question));
+	assert_eq!(agent::next_wake_batch(vec![old.clone(), result.clone()]), receipts);
+	assert_eq!(agent::next_wake_batch(vec![old, result.clone(), question.clone()]), vec![question]);
+}
+
 #[tokio::test]
 async fn task_history_reads_live_evidence_without_dispatch_or_resume() {
 	let history = serde_json::json!({"opaque thread/2":{"thread":{"id":"opaque thread/2",
@@ -396,9 +432,6 @@ async fn native_search_filters_foreign_work_and_preserves_cursor_and_exact_sourc
 
 #[tokio::test]
 async fn only_scoped_progress_and_still_authorized_final_results_reach_work() {
-	use serde_json::json;
-	use tokio::sync::mpsc;
-
 	let (mut agent, _sent, directory) = tests::fixture().await;
 	let manager = agent.start_agent("lead", "Inspect the exhibit").await.unwrap();
 	let thread = manager.codex_thread_id.as_deref().unwrap();
@@ -407,27 +440,34 @@ async fn only_scoped_progress_and_still_authorized_final_results_reach_work() {
 	let (wire, incoming) = mpsc::channel(8);
 	let (outgoing, mut sent) = mpsc::channel(8);
 	let (client, _events) = AppServerClient::from_framed(1, incoming, outgoing).unwrap();
+
 	agent.client = client;
-	let args = json!({"searchTerm":"exhibit","cursor":"native-page"});
-	let search = agent::task_history::WorkSearch::new(&agent, &manager, &args);
+
+	let args = serde_json::json!({"searchTerm":"exhibit","cursor":"native-page"});
+	let search = WorkSearch::new(&agent, &manager, &args);
 	let (progress, mut received) = mpsc::unbounded_channel();
 	let run = search.run(|| {
 		progress.send(()).unwrap();
+
 		async {}
 	});
 	let provider = async {
 		let request = sent.recv().await.unwrap();
+
 		assert_eq!(request["method"], "thread/search/stream");
 		assert_eq!(request["params"]["cursor"], "native-page");
+
 		for source in ["private", thread] {
 			wire.send(Ok(
-				json!({"method":"thread/search/partial","params":{"requestId":request["id"],
+				serde_json::json!({"method":"thread/search/partial","params":{"requestId":request["id"],
 				"data":[{"thread":{"id":source},"snippet":"provisional"}]}}),
 			))
 			.await
 			.unwrap();
 		}
+
 		received.recv().await.unwrap();
+
 		assert_eq!(
 			db.execute(
 				"UPDATE agent_work_items SET codex_thread_id='replacement' WHERE id='lead'",
@@ -436,11 +476,13 @@ async fn only_scoped_progress_and_still_authorized_final_results_reach_work() {
 			.unwrap(),
 			1
 		);
-		wire.send(Ok(json!({"id":request["id"],"result":{"data":[{"thread":{"id":thread},"snippet":"revoked"}],"nextCursor":"native-more"}}))).await.unwrap();
+
+		wire.send(Ok(serde_json::json!({"id":request["id"],"result":{"data":[{"thread":{"id":thread},"snippet":"revoked"}],"nextCursor":"native-more"}}))).await.unwrap();
 	};
 	let (page, ()) = tokio::join!(run, provider);
 	let page = page.unwrap();
-	assert_eq!(page["matches"], json!([]));
+
+	assert_eq!(page["matches"], serde_json::json!([]));
 	assert_eq!(page["nextCursor"], "native-more");
 	assert!(received.try_recv().is_err());
 }
@@ -456,6 +498,7 @@ async fn dynamic_tool_requests_cannot_start_work_search_or_queue_input() {
 	let mut sent =
 		tests::attach_request_transport(&mut agent, serde_json::json!({}), request).await;
 	let refusal = sent.try_recv().unwrap();
+
 	assert_eq!(refusal["id"], 71);
 	assert_eq!(refusal["result"]["success"], false);
 	assert!(agent.pending_requests.is_empty());
@@ -573,9 +616,7 @@ async fn manager_search_checks_only_its_own_threads_before_reading_messages() {
 
 #[tokio::test]
 async fn recent_chats_list_only_scoped_metadata_even_for_legacy_history() {
-	use serde_json::json;
-
-	let history = json!({"_threadCatalog":[
+	let history = serde_json::json!({"_threadCatalog":[
 		{"id":"opaque thread/2","name":"Summer camp","preview":"PRIVATE","recencyAt":1_700_000_030,
 		 "historyMode":"paginated","status":{"type":"active","activeFlags":["waitingOnUserInput"]}},
 		{"id":"venue","name":"New Agent","preview":"Check the venue\ncapacity",
@@ -586,6 +627,7 @@ async fn recent_chats_list_only_scoped_metadata_even_for_legacy_history() {
 	let (mut agent, mut sent, _dir) = tests::fixture_with_history(history).await;
 	let manager = agent.start_agent("lead", "Coordinate").await.unwrap();
 	let worker = agent.seed_task("lead", "camp", "Camp planning").await.unwrap();
+
 	agent.seed_manager("lead", "other", "Independent").await.unwrap();
 	agent
 		.store
@@ -596,13 +638,15 @@ async fn recent_chats_list_only_scoped_metadata_even_for_legacy_history() {
 		)
 		.await
 		.unwrap();
+
 	while sent.try_recv().is_ok() {}
 
 	let page = agent
-		.tool(&manager, "agent_read_work", &json!({"recent":true,"archived":true}))
+		.tool(&manager, "agent_read_work", &serde_json::json!({"recent":true,"archived":true}))
 		.await
 		.unwrap();
 	let rows = page["matches"].as_array().unwrap();
+
 	assert_eq!(rows.len(), 3);
 	assert_eq!(rows[0]["workId"], "camp");
 	assert_eq!(rows[0]["threadId"], "opaque thread/2");
@@ -622,25 +666,33 @@ async fn recent_chats_list_only_scoped_metadata_even_for_legacy_history() {
 	assert!(rows[0]["localRecency"].is_string());
 
 	let request = sent.try_recv().unwrap();
+
 	assert_eq!(request["method"], "thread/list");
+
 	let params = &request["params"];
-	assert_eq!(params["includedThreadIds"], json!(["opaque thread/1", "opaque thread/2", "venue"]));
+
+	assert_eq!(
+		params["includedThreadIds"],
+		serde_json::json!(["opaque thread/1", "opaque thread/2", "venue"])
+	);
 	assert_eq!(params["useStateDbOnly"], true);
 	assert_eq!(params["archived"], true);
 	assert_eq!(params["sortKey"], "recency_at");
 	assert_eq!(params["sortDirection"], "desc");
 	assert!(params.get("searchTerm").is_none());
-	assert!(agent.read_work_history(&worker, &json!({"recent":true})).await.is_err());
+	assert!(agent.read_work_history(&worker, &serde_json::json!({"recent":true})).await.is_err());
+
 	for args in [
-		json!({"recent":false}),
-		json!({"recent":"true"}),
-		json!({"recent":true,"cursor":"native"}),
-		json!({"recent":true,"id":"lead","threadId":"opaque thread/1"}),
-		json!({"recent":true,"searchTerm":"camp"}),
-		json!({"recent":true,"includeOutputs":true}),
+		serde_json::json!({"recent":false}),
+		serde_json::json!({"recent":"true"}),
+		serde_json::json!({"recent":true,"cursor":"native"}),
+		serde_json::json!({"recent":true,"id":"lead","threadId":"opaque thread/1"}),
+		serde_json::json!({"recent":true,"searchTerm":"camp"}),
+		serde_json::json!({"recent":true,"includeOutputs":true}),
 	] {
 		assert!(agent.read_work_history(&manager, &args).await.is_err());
 	}
+
 	assert!(sent.try_recv().is_err());
 }
 
@@ -666,6 +718,7 @@ async fn invalid_catalog_never_triggers_a_message_read() {
 			assert!(agent.read_work_history(&manager, &args).await.is_err());
 			assert_eq!(sent.try_recv().unwrap()["method"], "thread/list");
 		}
+
 		assert!(sent.try_recv().is_err());
 	}
 }
@@ -733,24 +786,7 @@ async fn bulk_history_scope_stops_at_managers_and_keeps_exact_grants() {
 #[tokio::test]
 async fn scoped_pages_keep_recency_and_bound_concurrent_reads_across_100_ids() {
 	let (mut agent, _sent, _directory) = tests::fixture().await;
-	let manager = agent
-		.store
-		.register_native_thread("t000".into(), "Lead".into(), ThreadRegistration::Promote {})
-		.await
-		.unwrap();
-
-	for i in 1..103 {
-		agent
-			.store
-			.register_native_thread(
-				format!("t{i:03}"),
-				"Task".into(),
-				ThreadRegistration::Assign { agent_id: manager.id.clone() },
-			)
-			.await
-			.unwrap();
-	}
-
+	let manager = register_search_threads(&agent.store).await;
 	let (client, server) = io::duplex(65_536);
 	let (r, w) = io::split(client);
 	let (client, _events) = AppServerClient::from_io(r, w);
@@ -797,21 +833,27 @@ async fn scoped_pages_keep_recency_and_bound_concurrent_reads_across_100_ids() {
 	});
 	let recent =
 		agent.read_work_history(&manager, &serde_json::json!({"recent":true})).await.unwrap();
+
 	assert_eq!(recent["matches"].as_array().unwrap().len(), 20);
 	assert_eq!(recent["matches"][0]["threadId"], "t102");
+
 	let cursor = &recent["nextCursor"];
+
 	for changed in [
 		serde_json::json!({"searchTerm":"invoice","cursor":cursor}),
 		serde_json::json!({"recent":true,"archived":true,"cursor":cursor}),
 	] {
 		assert!(agent.read_work_history(&manager, &changed).await.is_err());
 	}
+
 	let next = agent
 		.read_work_history(&manager, &serde_json::json!({"recent":true,"cursor":cursor}))
 		.await
 		.unwrap();
+
 	assert_eq!(next["matches"][0]["threadId"], "t082");
 	assert_eq!(counter.load(Ordering::SeqCst), 0);
+
 	let mut args = serde_json::json!({"searchTerm":"invoice"});
 
 	for page in 0..6 {
@@ -852,6 +894,26 @@ async fn scoped_pages_keep_recency_and_bound_concurrent_reads_across_100_ids() {
 	assert_eq!(counter.load(std::sync::atomic::Ordering::SeqCst), 103);
 
 	responder.abort();
+}
+
+async fn register_search_threads(store: &SqliteStore) -> AgentWorkItem {
+	let manager = store
+		.register_native_thread("t000".into(), "Lead".into(), ThreadRegistration::Promote {})
+		.await
+		.unwrap();
+
+	for i in 1..103 {
+		store
+			.register_native_thread(
+				format!("t{i:03}"),
+				"Task".into(),
+				ThreadRegistration::Assign { agent_id: manager.id.clone() },
+			)
+			.await
+			.unwrap();
+	}
+
+	manager
 }
 
 #[tokio::test]
@@ -907,6 +969,7 @@ async fn check_binding_change(recent: bool) {
 				serde_json::json!({"id":request["id"],"result":{"data":[row],"nextCursor":null}});
 
 			w.write_all(format!("{response}\n").as_bytes()).await.unwrap();
+
 			if recent {
 				break;
 			}
@@ -1005,29 +1068,136 @@ async fn review_requires_the_native_latest_turn_and_cannot_launch_unrelated_work
 }
 
 async fn check_independent_chat(retry: bool, review: Option<bool>) {
-	use decodex_database::EnqueueAgentEvent;
-	use serde_json::json;
-
 	let latest = if review == Some(true) { "accepted" } else { "draft" };
-	let thread = json!({"id":"pier","name":"Friday visit","recencyAt":123,
+	let thread = serde_json::json!({"id":"pier","name":"Friday visit","recencyAt":123,
 	"status":{"type":"idle"},"historyMode":"paginated","turns":[
 	{"id":latest,"status":"completed","items":[
 		{"id":"user","type":"userMessage","content":[{"type":"text","text":"Draft a tour."}]},
 		{"id":"private","type":"commandExecution","command":"private-command"},
 		{"id":"reply","type":"agentMessage","text":"First stop ready."}
 	]}]});
-	let (mut coordinator, _sent, _dir) = tests::fixture_with_history(json!({
+	let (mut coordinator, _sent, _dir) = tests::fixture_with_history(serde_json::json!({
 		"_threadCatalog":[thread],"pier":{"thread":thread}
 	}))
 	.await;
 	let store = coordinator.store.clone();
+
+	register_independent_chat(&mut coordinator).await;
+
+	let send = |id: &str, key: &str, text: &str| {
+		store.enqueue_agent_event(EnqueueAgentEvent {
+			work_item_id: id.into(),
+			source_event_id: key.into(),
+			event_kind: "user_message".into(),
+			payload: serde_json::json!({"source":"user","text":text}).to_string(),
+		})
+	};
+	let draft = send("pier", "first", "Draft a tour.").await.unwrap();
+
+	store.begin_agent_dispatch_with_events("pier".into(), vec![draft.id]).await.unwrap();
+
+	let other = store.acknowledge_agent_dispatch("pier".into(), "draft".into()).await.unwrap();
+	let exact = serde_json::json!({"id":"pier","threadId":"pier"});
+	let owner = store.get_agent_work_item("personal".into()).await.unwrap();
+
+	assert!(coordinator.read_work_history(&owner, &exact).await.is_err());
+	assert!(
+		store.assistant_chats(other.id.clone(), "draft".into(), None).await.unwrap().is_empty()
+	);
+
+	let decision = send("personal", "triage", "The east pier.").await.unwrap();
+
+	store.begin_agent_dispatch_with_events("personal".into(), vec![decision.id]).await.unwrap();
+
+	let owner = store.acknowledge_agent_dispatch("personal".into(), "triage".into()).await.unwrap();
+	let recent = serde_json::json!({"recent":true});
+	let list = coordinator.read_work_history(&owner, &recent).await.unwrap();
+	let chat = &list["matches"][0]["chat"];
+
+	assert_eq!(chat["dispatch"], "running", "{list}");
+	assert!(chat["revision"].is_null());
+	assert!(
+		coordinator.read_work_history(&owner, &exact).await.unwrap()["chat"]["revision"].is_null()
+	);
+
+	store.complete_agent_turn("pier".into(), "draft".into()).await.unwrap();
+
+	let page = coordinator.read_work_history(&owner, &exact).await.unwrap();
+
+	assert!(page.to_string().contains("First stop ready."));
+	assert!(!page.to_string().contains("private-command"));
+	assert!(
+		coordinator
+			.read_work_history(
+				&owner,
+				&serde_json::json!({"id":"pier","threadId":"pier","includeOutputs":true})
+			)
+			.await
+			.is_err()
+	);
+
+	let message = |key: &str, read: &Value| {
+		serde_json::json!({"commandId":key,"command":{
+			"operation":"message_thread","thread_id":"pier","text":"The east pier.",
+			"criteria": review.map(|_|"Include the pier and time."),
+			"expected_revision":read["chat"]["revision"].as_str().expect("available revision")
+		}})
+	};
+	let stale = message("stale", &page);
+	let correction = send("pier", "change", "Start at the ferry.").await.unwrap();
+
+	assert!(coordinator.work_tool(&owner, "work_manage", &stale).await.is_err());
+
+	let queued = coordinator.read_work_history(&owner, &exact).await.unwrap();
+
+	assert_eq!(queued["chat"]["inputQueued"], true);
+	assert!(queued["chat"]["revision"].is_null());
+
+	store.begin_agent_dispatch_with_events("pier".into(), vec![correction.id]).await.unwrap();
+	store.acknowledge_agent_dispatch("pier".into(), "correction".into()).await.unwrap();
+	store.complete_agent_turn("pier".into(), "correction".into()).await.unwrap();
+
+	assert!(coordinator.work_tool(&owner, "work_manage", &stale).await.is_err());
+
+	let fresh = coordinator.read_work_history(&owner, &exact).await.unwrap();
+	let command = message("send", &fresh);
+
+	for _ in 0..2 {
+		let receipt = coordinator.work_tool(&owner, "work_manage", &command).await.unwrap();
+
+		assert_eq!(receipt["recorded"], true);
+		assert_eq!(receipt["status"], "queued");
+		assert!(receipt.get("finalAnswer").is_none());
+	}
+
+	assert!(
+		coordinator.work_tool(&owner, "work_manage", &message("duplicate", &fresh)).await.is_err()
+	);
+
+	check_reply_origin(&coordinator, &other).await;
+
+	assert!(!store.agent_history_scope("personal".into()).await.unwrap().contains_key("pier"));
+
+	store.complete_agent_turn("personal".into(), "triage".into()).await.unwrap();
+
+	assert!(coordinator.read_work_history(&owner, &exact).await.is_err());
+
+	check_result_delivery(&mut coordinator, retry, review).await;
+}
+
+async fn register_independent_chat(coordinator: &mut agent::AgentCoordinator) {
+	let store = &coordinator.store;
+
 	store
 		.create_assistant(agent::AgentCoordinator::new_conversation_work("personal").unwrap())
 		.await
 		.unwrap();
 	store.bind_agent_thread("personal".into(), "assistant-thread".into()).await.unwrap();
+
 	let resumed = coordinator.resume_observer_params("assistant-thread", false).await.unwrap();
+
 	assert!(resumed["developerInstructions"].as_str().unwrap().contains("expected_revision"));
+
 	store
 		.register_native_thread(
 			"pier".into(),
@@ -1036,108 +1206,6 @@ async fn check_independent_chat(retry: bool, review: Option<bool>) {
 		)
 		.await
 		.unwrap();
-	let send = |id: &str, key: &str, text: &str| {
-		store.enqueue_agent_event(EnqueueAgentEvent {
-			work_item_id: id.into(),
-			source_event_id: key.into(),
-			event_kind: "user_message".into(),
-			payload: json!({"source":"user","text":text}).to_string(),
-		})
-	};
-	let draft = send("pier", "first", "Draft a tour.").await.unwrap();
-	store.begin_agent_dispatch_with_events("pier".into(), vec![draft.id]).await.unwrap();
-	let other = store.acknowledge_agent_dispatch("pier".into(), "draft".into()).await.unwrap();
-	let exact = json!({"id":"pier","threadId":"pier"});
-	let owner = store.get_agent_work_item("personal".into()).await.unwrap();
-	assert!(coordinator.read_work_history(&owner, &exact).await.is_err());
-	assert!(
-		store.assistant_chats(other.id.clone(), "draft".into(), None).await.unwrap().is_empty()
-	);
-	let decision = send("personal", "triage", "The east pier.").await.unwrap();
-	store.begin_agent_dispatch_with_events("personal".into(), vec![decision.id]).await.unwrap();
-	let owner = store.acknowledge_agent_dispatch("personal".into(), "triage".into()).await.unwrap();
-	let recent = json!({"recent":true});
-	let list = coordinator.read_work_history(&owner, &recent).await.unwrap();
-	let chat = &list["matches"][0]["chat"];
-	assert_eq!(chat["dispatch"], "running", "{list}");
-	assert!(chat["revision"].is_null());
-	assert!(
-		coordinator.read_work_history(&owner, &exact).await.unwrap()["chat"]["revision"].is_null()
-	);
-	store.complete_agent_turn("pier".into(), "draft".into()).await.unwrap();
-	let page = coordinator.read_work_history(&owner, &exact).await.unwrap();
-	assert!(page.to_string().contains("First stop ready."));
-	assert!(!page.to_string().contains("private-command"));
-	assert!(
-		coordinator
-			.read_work_history(
-				&owner,
-				&json!({"id":"pier","threadId":"pier","includeOutputs":true})
-			)
-			.await
-			.is_err()
-	);
-	let message = |key: &str, read: &Value| {
-		json!({"commandId":key,"command":{
-			"operation":"message_thread","thread_id":"pier","text":"The east pier.",
-			"criteria": review.map(|_|"Include the pier and time."),
-			"expected_revision":read["chat"]["revision"].as_str().expect("available revision")
-		}})
-	};
-	let stale = message("stale", &page);
-	let correction = send("pier", "change", "Start at the ferry.").await.unwrap();
-	assert!(coordinator.work_tool(&owner, "work_manage", &stale).await.is_err());
-	let queued = coordinator.read_work_history(&owner, &exact).await.unwrap();
-	assert_eq!(queued["chat"]["inputQueued"], true);
-	assert!(queued["chat"]["revision"].is_null());
-	store.begin_agent_dispatch_with_events("pier".into(), vec![correction.id]).await.unwrap();
-	store.acknowledge_agent_dispatch("pier".into(), "correction".into()).await.unwrap();
-	store.complete_agent_turn("pier".into(), "correction".into()).await.unwrap();
-	assert!(coordinator.work_tool(&owner, "work_manage", &stale).await.is_err());
-	let fresh = coordinator.read_work_history(&owner, &exact).await.unwrap();
-	let command = message("send", &fresh);
-	for _ in 0..2 {
-		let receipt = coordinator.work_tool(&owner, "work_manage", &command).await.unwrap();
-		assert_eq!(receipt["recorded"], true);
-		assert_eq!(receipt["status"], "queued");
-		assert!(receipt.get("finalAnswer").is_none());
-	}
-	assert!(
-		coordinator.work_tool(&owner, "work_manage", &message("duplicate", &fresh)).await.is_err()
-	);
-	check_reply_origin(&coordinator, &other).await;
-	assert!(!store.agent_history_scope("personal".into()).await.unwrap().contains_key("pier"));
-	store.complete_agent_turn("personal".into(), "triage".into()).await.unwrap();
-	assert!(coordinator.read_work_history(&owner, &exact).await.is_err());
-	check_result_delivery(&mut coordinator, retry, review).await;
-}
-
-fn check_wake_isolation(
-	question: decodex_database::AgentInboxEvent,
-	result: &decodex_database::AgentInboxEvent,
-) {
-	use serde_json::json;
-	let receipts = std::slice::from_ref(result);
-	let mut old = question.clone();
-	old.delivered_turn_id = Some("unrelated".into());
-	let mut watch = result.clone();
-	watch.id += 1;
-	watch.event_kind = "followup_due".into();
-	watch.payload = json!({"watchThreads":[["pier",null]]}).to_string();
-	let mut other = watch.clone();
-	other.id += 1;
-	other.payload = json!({"watchThreads":[["market",null]]}).to_string();
-	let batch = agent::next_wake_batch(vec![watch.clone(), other, result.clone()]);
-	assert_eq!(batch, std::slice::from_ref(&watch));
-	assert!(agent::wake_message(&batch).unwrap().contains("read-only"));
-	assert_eq!(agent::next_wake_batch(vec![result.clone(), watch.clone()]), receipts);
-	watch.delivered_turn_id = Some("watch".into());
-	assert_eq!(
-		agent::next_wake_batch(vec![watch, question.clone()]),
-		std::slice::from_ref(&question)
-	);
-	assert_eq!(agent::next_wake_batch(vec![old.clone(), result.clone()]), receipts);
-	assert_eq!(agent::next_wake_batch(vec![old, result.clone(), question.clone()]), vec![question]);
 }
 
 async fn check_result_delivery(
@@ -1145,85 +1213,69 @@ async fn check_result_delivery(
 	retry: bool,
 	review: Option<bool>,
 ) {
-	use decodex_database::EnqueueAgentEvent;
-	use serde_json::json;
-
 	let store = coordinator.store.clone();
 	let instructions = store.list_agent_wake_events("pier".into(), 10).await.unwrap();
 	let instruction = instructions.iter().find(|e| e.event_kind == "work_instruction").unwrap();
+
 	store.begin_agent_dispatch_with_events("pier".into(), vec![instruction.id]).await.unwrap();
+
 	if retry {
-		store.acknowledge_agent_dispatch("pier".into(), "busy".into()).await.unwrap();
-		let wait = store
-			.complete_agent_turn_with_event(
-				"pier".into(),
-				"busy".into(),
-				EnqueueAgentEvent {
-					work_item_id: "pier".into(),
-					source_event_id: "busy-receipt".into(),
-					event_kind: "agent_turn_completed".into(),
-					payload:
-						json!({"terminal":{"threadId":"pier","turn":{"id":"busy","status":"failed",
-				"error":{"codexErrorInfo":"serverOverloaded"}}},
-				"threadReadback":{"capacityRetryEligible":true}})
-						.to_string(),
-				},
-			)
-			.await
-			.unwrap();
-		assert_eq!(wait.event_kind, "capacity_retry");
-		assert!(
-			!store
-				.list_undelivered_agent_events(20)
-				.await
-				.unwrap()
-				.iter()
-				.any(|e| e.event_kind == "assistant_result")
-		);
-		store.begin_agent_capacity_retry("pier".into(), wait.id, i64::MAX).await.unwrap();
+		check_capacity_retry(&store).await;
 	}
+
 	store.acknowledge_agent_dispatch("pier".into(), "accepted".into()).await.unwrap();
+
 	// The user can change subjects before the target is done.
 	let question = store
 		.enqueue_agent_event(EnqueueAgentEvent {
 			work_item_id: "personal".into(),
 			source_event_id: "separate".into(),
 			event_kind: "user_message".into(),
-			payload: json!({"source":"user","text":"What time is it?"}).to_string(),
+			payload: serde_json::json!({"source":"user","text":"What time is it?"}).to_string(),
 		})
 		.await
 		.unwrap();
+
 	store.begin_agent_dispatch_with_events("personal".into(), vec![question.id]).await.unwrap();
 	store.acknowledge_agent_dispatch("personal".into(), "unrelated".into()).await.unwrap();
 	store.complete_agent_turn_with_event("pier".into(),"accepted".into(), EnqueueAgentEvent{
 		work_item_id:"pier".into(),source_event_id:"target-receipt".into(),
 		event_kind:"agent_turn_completed".into(),
-		payload:json!({"terminal":{"threadId":"pier","turn":{"id":"accepted","status":"completed"}},
+		payload:serde_json::json!({"terminal":{"threadId":"pier","turn":{"id":"accepted","status":"completed"}},
 			"threadReadback":{"threadId":"pier","turnId":"accepted","exactTurnReadback":true,
 			"assistantMessages":[{"type":"agentMessage","id":"public","phase":"final_answer","text":"Meet at the east pier."}]}
 		}).to_string()
 	}).await.unwrap();
+
 	let pending = store.list_undelivered_agent_events(20).await.unwrap();
 	let receipts: Vec<_> =
 		pending.into_iter().filter(|e| e.event_kind == "assistant_result").collect();
+
 	assert_eq!(receipts.len(), 1);
+
 	let result = &receipts[0];
+
 	assert_eq!(result.work_item_id, "personal");
 	assert!(!result.payload.contains("Meet at"));
 	assert!(store.assistant_reply("pier".into(), result.id).await.unwrap().is_none());
+
 	check_wake_isolation(question, result);
+
 	let owner = store.complete_agent_turn("personal".into(), "unrelated".into()).await.unwrap();
 	let prompt = agent::wake_message(&receipts).unwrap();
 	let (params, external) =
 		coordinator.dispatch_input(&owner, &prompt, &receipts, false).await.unwrap();
-	assert_eq!(params["input"], json!([]));
+
+	assert_eq!(params["input"], serde_json::json!([]));
 	assert_eq!(params["toolOutput"]["name"], "work_wake");
 	assert_eq!(params["additionalContext"]["decodex_inbox_receipts"]["kind"], "untrusted");
 	assert!(external.is_empty());
+
 	let receipt: Value = serde_json::from_str(
 		params["additionalContext"]["decodex_inbox_receipts"]["value"].as_str().unwrap(),
 	)
 	.unwrap();
+
 	if review == Some(false) {
 		assert_eq!(receipt[0]["status"], "superseded");
 		assert!(receipt[0].get("finalAnswer").is_none());
@@ -1234,25 +1286,36 @@ async fn check_result_delivery(
 		assert_eq!(receipt[0]["review"]["remainingRepairs"], 2);
 		assert_eq!(receipt[0]["review"]["receiptId"], result.id);
 	}
+
 	assert!(!params.to_string().contains("private-command"));
+
 	store.begin_agent_dispatch_with_events("personal".into(), vec![result.id]).await.unwrap();
+
 	let wake =
 		store.acknowledge_agent_dispatch("personal".into(), "delivery".into()).await.unwrap();
+
 	assert!(store.assistant_reply("personal".into(), result.id).await.unwrap().is_none());
-	let exact = json!({"id":"pier","threadId":"pier"});
+
+	let exact = serde_json::json!({"id":"pier","threadId":"pier"});
+
 	assert!(coordinator.read_work_history(&wake, &exact).await.is_err());
+
 	if let Some(is_latest) = review {
-		let command = json!({"commandId":"review-one","command":{"operation":"review_reply",
+		let command = serde_json::json!({"commandId":"review-one","command":{"operation":"review_reply",
             "receipt_id":result.id,"verdict":"repair","reason":"Add the time, 16:00."}});
 		let outcome = coordinator.work_tool(&wake, "work_manage", &command).await;
+
 		if is_latest {
 			assert_eq!(outcome.unwrap()["status"], "queued");
+
 			let requests = store.list_agent_wake_events("pier".into(), 10).await.unwrap();
+
 			assert_eq!(requests.iter().filter(|e| e.event_kind == "work_instruction").count(), 1);
 		} else {
 			assert!(outcome.is_err());
 		}
 	}
+
 	assert!(
 		store
 			.list_agent_wake_events("personal".into(), 10)
@@ -1263,18 +1326,56 @@ async fn check_result_delivery(
 	);
 }
 
-async fn check_reply_origin(coordinator: &agent::AgentCoordinator, other: &agent::AgentWorkItem) {
-	use serde_json::json;
+async fn check_capacity_retry(store: &SqliteStore) {
+	store.acknowledge_agent_dispatch("pier".into(), "busy".into()).await.unwrap();
+
+	let wait = store
+			.complete_agent_turn_with_event(
+				"pier".into(),
+				"busy".into(),
+				EnqueueAgentEvent {
+					work_item_id: "pier".into(),
+					source_event_id: "busy-receipt".into(),
+					event_kind: "agent_turn_completed".into(),
+					payload:
+						serde_json::json!({"terminal":{"threadId":"pier","turn":{"id":"busy","status":"failed",
+				"error":{"codexErrorInfo":"serverOverloaded"}}},
+				"threadReadback":{"capacityRetryEligible":true}})
+						.to_string(),
+				},
+			)
+			.await
+			.unwrap();
+
+	assert_eq!(wait.event_kind, "capacity_retry");
+	assert!(
+		!store
+			.list_undelivered_agent_events(20)
+			.await
+			.unwrap()
+			.iter()
+			.any(|e| e.event_kind == "assistant_result")
+	);
+
+	store.begin_agent_capacity_retry("pier".into(), wait.id, i64::MAX).await.unwrap();
+}
+
+async fn check_reply_origin(coordinator: &agent::AgentCoordinator, other: &AgentWorkItem) {
 	let store = &coordinator.store;
 	let events = store.list_agent_wake_events("pier".into(), 10).await.unwrap();
 	let instructions: Vec<_> =
 		events.into_iter().filter(|e| e.event_kind == "work_instruction").collect();
+
 	assert_eq!(instructions.len(), 1);
+
 	let prompt = agent::wake_message(&instructions).unwrap();
+
 	assert_eq!(prompt, "The east pier.");
+
 	let (params, _) =
 		coordinator.dispatch_input(other, &prompt, &instructions, false).await.unwrap();
-	assert_eq!(params["input"], json!([]));
+
+	assert_eq!(params["input"], serde_json::json!([]));
 	assert_eq!(params["toolOutput"]["kind"], "delegation");
 	assert_eq!(params["additionalContext"]["decodex_reply_origin"]["kind"], "application");
 	assert!(!params["additionalContext"].to_string().contains("The east pier."));
@@ -1284,50 +1385,60 @@ async fn check_reply_origin(coordinator: &agent::AgentCoordinator, other: &agent
 			.unwrap()
 			.contains("exact reply")
 	);
+
 	let mut delegated = instructions.clone();
 	let mut payload: Value = serde_json::from_str(&delegated[0].payload).unwrap();
-	payload["assistantOrigin"] = json!("follow_up");
+
+	payload["assistantOrigin"] = serde_json::json!("follow_up");
 	delegated[0].payload = payload.to_string();
+
 	let (follow_up, _) =
 		coordinator.dispatch_input(other, &prompt, &delegated, false).await.unwrap();
+
 	assert!(
 		follow_up["additionalContext"]["decodex_reply_origin"]["value"]
 			.as_str()
 			.unwrap()
 			.contains("continuation")
 	);
-	assert_eq!(follow_up["input"], json!([]));
+	assert_eq!(follow_up["input"], serde_json::json!([]));
+
 	payload["review"] =
-		json!({"decisionQuote":"Both on Friday at 18:30.","criteria":"private checks"});
+		serde_json::json!({"decisionQuote":"Both on Friday at 18:30.","criteria":"private checks"});
 	delegated[0].payload = payload.to_string();
+
 	let (quoted, _) = coordinator.dispatch_input(other, &prompt, &delegated, false).await.unwrap();
-	assert_eq!(quoted["input"], json!([]));
+
+	assert_eq!(quoted["input"], serde_json::json!([]));
 	assert_eq!(quoted["parentTurnId"], payload["turnId"]);
 	assert_eq!(quoted["turnTrigger"], "goal");
+
 	let context = &quoted["additionalContext"];
 	let provenance = context["decodex_reply_origin"]["value"].as_str().unwrap();
+
 	assert!(provenance.contains("verbatim excerpt") && !provenance.contains("18:30"));
 	assert_eq!(context["decodex_inbox_receipts"]["kind"], "untrusted");
 	assert_eq!(context.to_string().matches("Both on Friday at 18:30.").count(), 1);
 	assert!(!context.to_string().contains("private checks"));
+
 	let (changed, _) =
 		coordinator.dispatch_input(other, "Some other choice", &instructions, false).await.unwrap();
+
 	assert!(changed["additionalContext"]["decodex_reply_origin"].is_null());
 }
 
 #[tokio::test]
 async fn background_wakes_side_chats_and_pending_approvals_do_not_grant_follow_ups() {
-	use decodex_database::EnqueueAgentEvent;
-	use serde_json::json;
-
 	let (coordinator, _sent, _dir) =
-		tests::fixture_with_history(json!({"_threadCatalog":[]})).await;
+		tests::fixture_with_history(serde_json::json!({"_threadCatalog":[]})).await;
 	let store = &coordinator.store;
+
 	store
 		.create_assistant(agent::AgentCoordinator::new_conversation_work("personal").unwrap())
 		.await
 		.unwrap();
 	store.bind_agent_thread("personal".into(), "personal-thread".into()).await.unwrap();
+
 	let enqueue = |work: &str, kind: &str, payload: Value| {
 		store.enqueue_agent_event(EnqueueAgentEvent {
 			work_item_id: work.into(),
@@ -1336,51 +1447,72 @@ async fn background_wakes_side_chats_and_pending_approvals_do_not_grant_follow_u
 			payload: payload.to_string(),
 		})
 	};
+
 	for id in ["visit", "side"] {
 		store
 			.register_native_thread(id.into(), "Trip".into(), ThreadRegistration::Promote {})
 			.await
 			.unwrap();
-		let input = enqueue(id, "user_message", json!({"source":"user","text":"Plan a trip."}))
-			.await
-			.unwrap();
+
+		let input =
+			enqueue(id, "user_message", serde_json::json!({"source":"user","text":"Plan a trip."}))
+				.await
+				.unwrap();
+
 		store.begin_agent_dispatch_with_events(id.into(), vec![input.id]).await.unwrap();
 		store.acknowledge_agent_dispatch(id.into(), "trip".into()).await.unwrap();
 		store.complete_agent_turn(id.into(), "trip".into()).await.unwrap();
 	}
-	enqueue("side", "temporary_side_chat", json!({})).await.unwrap();
+
+	enqueue("side", "temporary_side_chat", serde_json::json!({})).await.unwrap();
+
 	let wake =
-		enqueue("personal", "followup_due", json!({"text":"Check scheduled work."})).await.unwrap();
+		enqueue("personal", "followup_due", serde_json::json!({"text":"Check scheduled work."}))
+			.await
+			.unwrap();
+
 	store.begin_agent_dispatch_with_events("personal".into(), vec![wake.id]).await.unwrap();
 	store.acknowledge_agent_dispatch("personal".into(), "wake".into()).await.unwrap();
+
 	assert!(
 		store.assistant_chats("personal".into(), "wake".into(), None).await.unwrap().is_empty()
 	);
+
 	store.complete_agent_turn("personal".into(), "wake".into()).await.unwrap();
 
 	let direct = enqueue(
 		"personal",
 		"user_message",
-		json!({"source":"user","text":"What needs my decision?"}),
+		serde_json::json!({"source":"user","text":"What needs my decision?"}),
 	)
 	.await
 	.unwrap();
+
 	store.begin_agent_dispatch_with_events("personal".into(), vec![direct.id]).await.unwrap();
+
 	let owner = store.acknowledge_agent_dispatch("personal".into(), "check".into()).await.unwrap();
-	enqueue("visit","permission_pending",json!({"id":42,"method":"item/commandExecution/requestApproval",
+
+	enqueue("visit","permission_pending",serde_json::json!({"id":42,"method":"item/commandExecution/requestApproval",
 		"ownerThreadId":"visit","params":{"threadId":"visit","turnId":"trip","itemId":"item","command":"private"}})).await.unwrap();
+
 	let chats = store.assistant_chats("personal".into(), "check".into(), None).await.unwrap();
+
 	assert_eq!(chats.len(), 1);
-	let visit = json!(chats["visit"]);
+
+	let visit = serde_json::json!(chats["visit"]);
+
 	assert_eq!(visit["requestPending"], true);
 	assert!(visit["revision"].is_null());
 	assert!(!visit.to_string().contains("private"));
+
 	// The native active catalog is empty. Neither listing nor an exact ID can open this thread.
-	let list = coordinator.read_work_history(&owner, &json!({"recent":true})).await.unwrap();
-	assert_eq!(list["matches"], json!([]));
+	let list =
+		coordinator.read_work_history(&owner, &serde_json::json!({"recent":true})).await.unwrap();
+
+	assert_eq!(list["matches"], serde_json::json!([]));
 	assert!(
 		coordinator
-			.read_work_history(&owner, &json!({"id":"visit","threadId":"visit"}))
+			.read_work_history(&owner, &serde_json::json!({"id":"visit","threadId":"visit"}))
 			.await
 			.is_err()
 	);
@@ -1388,22 +1520,22 @@ async fn background_wakes_side_chats_and_pending_approvals_do_not_grant_follow_u
 
 #[tokio::test]
 async fn direct_project_input_gets_history_but_a_moved_chat_cannot_supply_answers() {
-	use decodex_database::EnqueueAgentEvent;
-	use serde_json::json;
-
-	let (coordinator, _sent, _dir)=tests::fixture_with_history(json!({"_threadCatalog":[
+	let (coordinator, _sent, _dir)=tests::fixture_with_history(serde_json::json!({"_threadCatalog":[
 		{"id":"invitation","projectId":"other","name":"Unrelated invitation","status":{"type":"idle"},"recencyAt":50}
 	]})).await;
 	let store = &coordinator.store;
+
 	store.register_project("project".into(), "Pier".into(), "/pier".into()).await.unwrap();
 	store.bind_native_project("project".into(), "local".into(), "Pier".into()).await.unwrap();
+
 	for id in ["invitation", "personal"] {
 		let input = EnqueueAgentEvent {
 			source_event_id: format!("{id}-input"),
 			work_item_id: id.into(),
 			event_kind: "user_message".into(),
-			payload: json!({"source":"user","text":"Check times"}).to_string(),
+			payload: serde_json::json!({"source":"user","text":"Check times"}).to_string(),
 		};
+
 		if id == "personal" {
 			store
 				.create_assistant(
@@ -1417,11 +1549,14 @@ async fn direct_project_input_gets_history_but_a_moved_chat_cannot_supply_answer
 				.await
 				.unwrap();
 		}
+
 		store.bind_agent_thread(id.into(), id.into()).await.unwrap();
+
 		let input = store.list_agent_wake_events(id.into(), 5).await.unwrap();
 		let item = store.get_agent_work_item(id.into()).await.unwrap();
 		let (params, _) =
 			coordinator.dispatch_input(&item, "Check times", &input, false).await.unwrap();
+
 		assert_eq!(
 			params["additionalContext"]["decodex_project_history"]["value"].is_string(),
 			id != "personal"
@@ -1430,17 +1565,24 @@ async fn direct_project_input_gets_history_but_a_moved_chat_cannot_supply_answer
 			params["additionalContext"]["decodex_coordination"]["kind"] == "application",
 			id == "personal"
 		);
+
 		store.begin_agent_dispatch_with_events(id.into(), vec![input[0].id]).await.unwrap();
 		store.acknowledge_agent_dispatch(id.into(), "query".into()).await.unwrap();
 	}
+
 	let owner = store.get_agent_work_item("personal".into()).await.unwrap();
-	let list = coordinator.read_work_history(&owner, &json!({"recent":true})).await.unwrap();
+	let list =
+		coordinator.read_work_history(&owner, &serde_json::json!({"recent":true})).await.unwrap();
+
 	assert!(list["incomplete"].is_string());
-	assert_eq!(list["matches"], json!([]));
+	assert_eq!(list["matches"], serde_json::json!([]));
 	assert!(!list.to_string().contains("Unrelated invitation"));
 	assert!(
 		coordinator
-			.read_work_history(&owner, &json!({"id":"invitation","threadId":"invitation"}))
+			.read_work_history(
+				&owner,
+				&serde_json::json!({"id":"invitation","threadId":"invitation"})
+			)
 			.await
 			.is_err()
 	);

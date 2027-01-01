@@ -1,6 +1,6 @@
 use crate::{
 	SqliteStore,
-	agent::{AgentDisposition, AgentInboxEvent, EnqueueAgentEvent, tests},
+	agent::{AgentDisposition, AgentInboxEvent, EnqueueAgentEvent, delegation, tests},
 };
 
 async fn finish(store: &SqliteStore, turn: &str, instruction: Option<&str>) -> AgentInboxEvent {
@@ -112,7 +112,7 @@ async fn reconciliation_routes_only_the_admitted_assignment_for_this_thread() {
 			})
 			.await
 			.unwrap();
-		let pending = || store.run(|c| crate::agent::delegation::awaiting_result(c, "chat"));
+		let pending = || store.run(|c| delegation::awaiting_result(c, "chat"));
 
 		store.begin_agent_dispatch_with_events("chat".into(), vec![event.id]).await.unwrap();
 

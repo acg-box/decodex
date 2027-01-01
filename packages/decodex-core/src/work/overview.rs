@@ -1,6 +1,9 @@
 //! A Work list is a query about outcomes, independent of native thread activity.
-use super::WorkState;
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
+
+use crate::work::{PlanLabel, WorkState};
 
 /// Maximum number of Work headers in a list response.
 pub const WORK_PAGE_SIZE: usize = 100;
@@ -19,7 +22,6 @@ pub struct WorkQuery {
 	/// Last visible Work on the previous page. Restart the query if it disappears.
 	pub after: Option<String>,
 }
-
 impl WorkQuery {
 	/// Check limits at the transport and storage boundaries.
 	pub fn is_valid(&self) -> bool {
@@ -49,6 +51,35 @@ pub struct WorkStatus {
 	/// Refresh the open list at the start of each local day, even without a mutation.
 	#[serde(default, skip_serializing_if = "String::is_empty")]
 	pub local_day: String,
+}
+impl WorkStatus {
+	/// A destination appears once even if more than one action is possible there.
+	pub fn is_valid(&self) -> bool {
+		let mut seen = HashSet::new();
+
+		self.revision >= 0
+			&& self.notices.len() <= WORK_PAGE_SIZE
+			&& self.notices.iter().all(|n| {
+				n.sequence > 0
+					&& !n.target.is_empty()
+					&& n.target.len() <= 512
+					&& n.question_owner.as_ref().is_none_or(|owner| {
+						n.kind == WorkNoticeKind::Decision
+							&& !owner.is_empty()
+							&& owner.len() <= 512
+					})
+					&& n.input_version.len() <= 80
+					&& (n.kind == WorkNoticeKind::Input || n.input_version.is_empty())
+					&& (!matches!(n.kind, WorkNoticeKind::Plan | WorkNoticeKind::Delivery)
+						|| n.sequence <= self.revision)
+					&& seen.insert((n.kind == WorkNoticeKind::Plan, &n.target))
+			})
+	}
+
+	/// First target of this kind, in presentation order.
+	pub fn first(&self, kind: WorkNoticeKind) -> Option<&WorkNotice> {
+		self.notices.iter().find(|n| n.kind == kind)
+	}
 }
 
 /// The owning detail view determines what the user may actually do.
@@ -85,35 +116,6 @@ pub struct WorkNotice {
 	pub input_version: String,
 }
 
-impl WorkStatus {
-	/// A destination appears once even if more than one action is possible there.
-	pub fn is_valid(&self) -> bool {
-		let mut seen = std::collections::HashSet::new();
-		self.revision >= 0
-			&& self.notices.len() <= WORK_PAGE_SIZE
-			&& self.notices.iter().all(|n| {
-				n.sequence > 0
-					&& !n.target.is_empty()
-					&& n.target.len() <= 512
-					&& n.question_owner.as_ref().is_none_or(|owner| {
-						n.kind == WorkNoticeKind::Decision
-							&& !owner.is_empty()
-							&& owner.len() <= 512
-					})
-					&& n.input_version.len() <= 80
-					&& (n.kind == WorkNoticeKind::Input || n.input_version.is_empty())
-					&& (!matches!(n.kind, WorkNoticeKind::Plan | WorkNoticeKind::Delivery)
-						|| n.sequence <= self.revision)
-					&& seen.insert((n.kind == WorkNoticeKind::Plan, &n.target))
-			})
-	}
-
-	/// First target of this kind, in presentation order.
-	pub fn first(&self, kind: WorkNoticeKind) -> Option<&WorkNotice> {
-		self.notices.iter().find(|n| n.kind == kind)
-	}
-}
-
 /// Status and next-action choices available to list readers.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -143,6 +145,30 @@ pub enum WorkFilter {
 	Ready,
 	/// Waiting for a prerequisite or another contributor.
 	Waiting,
+}
+impl WorkFilter {
+	/// Apply the same status rules to service rows and incoming client responses.
+	pub fn matches(self, row: &WorkCard) -> bool {
+		match self {
+			Self::All => true,
+			Self::Due => row.review_due_on.is_some(),
+			// A changed prerequisite still affects a prior outcome while
+			// there is nothing available for the user to check.
+			Self::Inputs =>
+				row.next == WorkNext::Inputs
+					|| (row.next == WorkNext::Waiting && row.state == WorkState::Completed),
+			Self::Decision => row.next == WorkNext::Decision,
+			Self::Open => row.state == WorkState::Open && row.next != WorkNext::Paused,
+			Self::Blocked => row.next == WorkNext::Blocked,
+			Self::Paused => row.next == WorkNext::Paused,
+			Self::Completed => row.state == WorkState::Completed,
+			Self::Cancelled => row.state == WorkState::Cancelled,
+			Self::Review => row.next == WorkNext::Review,
+			Self::Ready =>
+				matches!(row.next, WorkNext::Ready | WorkNext::Saved | WorkNext::Assigned),
+			Self::Waiting => row.next == WorkNext::Waiting,
+		}
+	}
 }
 
 /// What a returning viewer can do next. This never initiates execution.
@@ -189,7 +215,7 @@ pub struct WorkCard {
 	pub search_excerpt: Option<String>,
 	/// Plan membership is private to the local overview.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub plan: Option<super::PlanLabel>,
+	pub plan: Option<PlanLabel>,
 	/// Earliest outstanding comparison date that has arrived. Only for the user and owner.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub review_due_on: Option<String>,
@@ -217,7 +243,6 @@ pub struct WorkCard {
 	/// Most recent eligible Result. This reference grants no access by itself.
 	pub result_id: Option<String>,
 }
-
 impl WorkCard {
 	/// The caller trims and folds the query once for the whole page.
 	pub fn matches_search(&self, folded: &str) -> bool {
@@ -225,31 +250,6 @@ impl WorkCard {
 			|| self.title.to_lowercase().contains(folded)
 			|| self.search_excerpt.as_ref().is_some_and(|s| s.to_lowercase().contains(folded))
 			|| self.plan.as_ref().is_some_and(|p| p.title.to_lowercase().contains(folded))
-	}
-}
-
-impl WorkFilter {
-	/// Apply the same status rules to service rows and incoming client responses.
-	pub fn matches(self, row: &WorkCard) -> bool {
-		match self {
-			Self::All => true,
-			Self::Due => row.review_due_on.is_some(),
-			// A changed prerequisite still affects a prior outcome while
-			// there is nothing available for the user to check.
-			Self::Inputs =>
-				row.next == WorkNext::Inputs
-					|| (row.next == WorkNext::Waiting && row.state == WorkState::Completed),
-			Self::Decision => row.next == WorkNext::Decision,
-			Self::Open => row.state == WorkState::Open && row.next != WorkNext::Paused,
-			Self::Blocked => row.next == WorkNext::Blocked,
-			Self::Paused => row.next == WorkNext::Paused,
-			Self::Completed => row.state == WorkState::Completed,
-			Self::Cancelled => row.state == WorkState::Cancelled,
-			Self::Review => row.next == WorkNext::Review,
-			Self::Ready =>
-				matches!(row.next, WorkNext::Ready | WorkNext::Saved | WorkNext::Assigned),
-			Self::Waiting => row.next == WorkNext::Waiting,
-		}
 	}
 }
 
@@ -262,12 +262,12 @@ pub struct WorkPage {
 	/// Pass this last visible ID as the next query's after field.
 	pub next_after: Option<String>,
 }
-
 impl WorkPage {
 	/// Reject a response for another filter, a repeated cursor or an invalid page.
 	pub fn matches_query(&self, query: &WorkQuery) -> bool {
-		let mut ids = std::collections::HashSet::new();
+		let mut ids = HashSet::new();
 		let search = query.search.trim().to_lowercase();
+
 		self.works.len() <= WORK_PAGE_SIZE
 			&& self.works.iter().all(|row| {
 				!row.id.is_empty()
@@ -286,12 +286,12 @@ impl WorkPage {
 					&& row
 						.accepted_at_micros
 						.is_none_or(|time| row.state == WorkState::Completed && time > 0)
-					&& row.delivery_preview.as_ref().is_none_or(|s| s.len() <= 1024)
-					&& row.draft_preview.as_ref().is_none_or(|s| s.len() <= 1024)
+					&& row.delivery_preview.as_ref().is_none_or(|s| s.len() <= 1_024)
+					&& row.draft_preview.as_ref().is_none_or(|s| s.len() <= 1_024)
 					&& row
 						.search_excerpt
 						.as_ref()
-						.is_none_or(|s| !search.is_empty() && s.len() <= 1024)
+						.is_none_or(|s| !search.is_empty() && s.len() <= 1_024)
 					&& row.matches_search(&search)
 					&& row.plan.as_ref().is_none_or(|p| {
 						!p.title.trim().is_empty()

@@ -8,7 +8,8 @@ use tokio::{
 };
 
 use crate::app_server_client::{
-	self, EventRouter, PendingReply, PermissionHydration, RequestId, ServerEvent, ServerRequests,
+	self, EventQueue, EventRouter, PendingReply, PermissionHydration, RequestId, ServerEvent,
+	ServerRequests,
 	permissions::{
 		self, AppServerClient, ClientError, NativeTaskPermissions, ThreadPermissionSelection, Value,
 	},
@@ -24,7 +25,7 @@ fn dispatch(
 	app_server_client::dispatch(
 		frame,
 		pending,
-		&mut app_server_client::EventQueue { sender: events.clone(), waiting: Default::default() },
+		&mut EventQueue { sender: events.clone(), waiting: Default::default() },
 		&EventRouter { requests: requests.clone(), temporary: Default::default() },
 	)
 }

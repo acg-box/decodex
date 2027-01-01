@@ -78,9 +78,11 @@ impl AgentHost {
 
 			return Some(());
 		}
+
 		// A replacement can invalidate a date or name in the old title without
 		// changing the topic. Title the surviving history as a fresh conversation.
 		let keep_title = state.generated && !review.history_replaced;
+
 		if state.reviewed_through >= review.completed_event
 			|| (keep_title && review.new_exchanges < 7)
 		{

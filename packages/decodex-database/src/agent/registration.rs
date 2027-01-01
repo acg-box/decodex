@@ -1,15 +1,15 @@
 //! Adopt a native conversation and retain its original Agent for its lifetime.
 use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior};
+use serde_json::Value;
 
 use crate::{
 	DatabaseError, EnqueueAgentEvent, SqliteStore, StoreError,
 	agent::{self, AgentWorkItem, deletion},
 	agent_process,
-	assistant::review,
+	assistant::{chats, review, review::Review},
 	error, works,
 };
 use decodex_core::work::{AgentThreadCommand, ReplyVerdict, ThreadRegistration};
-use serde_json::{Value, json};
 
 const STALE_INSTRUCTION: &str =
 	"Work assignment changed before delivery. A current instruction is required.";
@@ -24,13 +24,13 @@ impl SqliteStore {
 		command: AgentThreadCommand,
 	) -> Result<(), StoreError> {
 		agent::bounded(&command_id, 512)?;
+
 		// A different client command ID must not permit a second verdict or send.
 		let command_id = match &command {
 			AgentThreadCommand::ReviewReply { receipt_id, .. } =>
-				json!(["assistant_review", receipt_id]).to_string(),
+				serde_json::json!(["assistant_review", receipt_id]).to_string(),
 			_ => command_id,
 		};
-
 		let json = serde_json::to_string(&command)
 			.map_err(|_| StoreError::InvalidInput("invalid conversation command"))?;
 
@@ -46,68 +46,84 @@ impl SqliteStore {
 			let message = match command {
 				AgentThreadCommand::MessageThread { thread_id, text, work, expected_revision, criteria, decision_quote } => {
 					agent::bounded(&text, 65_536)?;
-					let mut payload = json!({"threadId":thread_id,"work":work,"text":text});
+
+					let mut payload = serde_json::json!({"threadId":thread_id,"work":work,"text":text});
 					let target = if let Some(expected) = expected_revision {
-						let chat = crate::assistant::chats::current(&tx, &agent, &turn, Some(&thread_id))?
+						let chat = chats::current(&tx, &agent, &turn, Some(&thread_id))?
 							.remove(&thread_id)
 							.filter(|chat| work.is_none() && chat.revision.as_ref()==Some(&expected))
 							.ok_or(StoreError::InvalidInput("Chat changed or cannot accept a follow-up. Check recent chats again."))?;
 						// Only a complete verbatim reply can carry user_reply provenance.
 						let verbatim = tx.query_row("SELECT json_extract(payload,'$.text') IS ?2 FROM agent_inbox_events WHERE id=?1",
 							rusqlite::params![chat.request_id,text],|r|r.get::<_,bool>(0)).map_err(error::sqlite_error)?;
-						payload["assistantOrigin"] = json!(if verbatim { "user_reply" } else { "follow_up" });
-						payload["projectId"] = json!(chat.project_id);
+
+						payload["assistantOrigin"] = serde_json::json!(if verbatim { "user_reply" } else { "follow_up" });
+						payload["projectId"] = serde_json::json!(chat.project_id);
+
 						if let Some(quote) = &decision_quote {
 							review::verify_quote(&tx, &agent, chat.request_id, quote)?;
 						}
 						if let Some(criteria) = criteria {
-							let mut scope = review::Review::new(criteria, chat.request_id)?;
+							let mut scope = Review::new(criteria, chat.request_id)?;
+
 							scope.decision_quote = decision_quote;
-							payload["review"] = json!(scope);
+							payload["review"] = serde_json::json!(scope);
 						} else if let Some(quote) = decision_quote {
-							payload["decisionQuote"] = json!(quote);
+							payload["decisionQuote"] = serde_json::json!(quote);
 						}
+
 						chat.work_id
 					} else {
 						if criteria.is_some() || decision_quote.is_some() {
 							return Err(StoreError::InvalidInput("Review requires a direct request and the current chat revision."));
 						}
+
 						if let Some(scope) = &work {
 							let work = works::owner(&tx, &scope.work_id, &agent, &scope.requirements_id)?;
+
 							works::active(&work)?;
 						}
+
 						tx.query_row("SELECT w.id FROM agent_managed_conversations m JOIN agent_work_items w ON w.id=m.conversation_id WHERE m.agent_id=?1 AND w.codex_thread_id=?2",rusqlite::params![agent,thread_id],|r|r.get(0)).optional().map_err(error::sqlite_error)?.ok_or(DatabaseError::Conflict)?
 					};
+
 					Some((target,payload))
 				},
 				AgentThreadCommand::AmendReview { thread_id, instruction_id, criteria, decision_quote, cancel } => {
-					let chat = crate::assistant::chats::current(&tx, &agent, &turn, Some(&thread_id))?
+					let chat = chats::current(&tx, &agent, &turn, Some(&thread_id))?
 						.remove(&thread_id).ok_or(DatabaseError::Conflict)?;
+
 					review::amend(&tx, &agent, chat, instruction_id, criteria, decision_quote, cancel)?;
+
 					None
 				},
 				AgentThreadCommand::ReviewReply {receipt_id,verdict,reason} => {
-					agent::bounded(&reason,4096)?;
+					agent::bounded(&reason,4_096)?;
+
 					let reply = review::reply(&tx,&agent,receipt_id,Some(&turn))?.ok_or(DatabaseError::Conflict)?;
 					let review = reply.review.ok_or(StoreError::InvalidInput("The reply is no longer eligible for assessment."))?;
+
 					if verdict == ReplyVerdict::Repair {
 						if decodex_core::contains_credential_material(&reason) {
 							return Err(StoreError::InvalidInput("Omit credentials from the correction."));
 						}
-						Some((reply.work,json!({"threadId":reply.thread_id,"projectId":reply.project_id,"text":reason,
+
+						Some((reply.work,serde_json::json!({"threadId":reply.thread_id,"projectId":reply.project_id,"text":reason,
 							"assistantOrigin":"repair","reviewOf":receipt_id,"review":review.repair(reply.result)?})))
 					} else {
 						None
 					}
 				},
 			};
+
 			if let Some((target,mut payload)) = message {
 				payload["source"] = Value::String("agent".into());
-				payload["agentId"] = json!(agent);
-				payload["turnId"] = json!(turn);
-				payload["commandId"] = json!(command_id);
+				payload["agentId"] = serde_json::json!(agent);
+				payload["turnId"] = serde_json::json!(turn);
+				payload["commandId"] = serde_json::json!(command_id);
+
 				super::insert_event(&tx, EnqueueAgentEvent{
-					work_item_id:target, source_event_id:json!(["managed_thread_message",agent,command_id]).to_string(), event_kind:"work_instruction".into(),
+					work_item_id:target, source_event_id:serde_json::json!(["managed_thread_message",agent,command_id]).to_string(), event_kind:"work_instruction".into(),
 					payload:payload.to_string()
 				},false)?;
 			}
@@ -195,7 +211,7 @@ impl SqliteStore {
 	pub async fn managed_conversation_activity(
 		&self,
 		agent: String,
-	) -> Result<Vec<serde_json::Value>, StoreError> {
+	) -> Result<Vec<Value>, StoreError> {
 		self.run(move |c| {
 			let mut statement = c.prepare(
 				"SELECT w.id, w.codex_thread_id, w.title, w.status, w.dispatch_state,
@@ -208,6 +224,7 @@ impl SqliteStore {
 				FROM agent_managed_conversations m JOIN agent_work_items w ON w.id=m.conversation_id
 				WHERE m.agent_id=?1 ORDER BY w.updated_at_micros DESC,w.id"
 			).map_err(error::sqlite_error)?;
+
 			statement.query_map([agent], |r| Ok(serde_json::json!({
 				"id":r.get::<_,String>(0)?, "threadId":r.get::<_,Option<String>>(1)?,
 				"title":r.get::<_,String>(2)?, "status":r.get::<_,String>(3)?,
@@ -274,9 +291,11 @@ pub(super) fn batch_contains_stale_instruction(
                   AND p.native_project_id IS json_extract(e.payload,'$.projectId')))",
          rusqlite::params![ids,conversation,STALE_INSTRUCTION,crate::unix_micros()?],
     ).map_err(error::sqlite_error)?;
+
 	if retired > 0 {
 		return Ok(true);
 	}
+
 	// Ordinary user input and other event types do not need the managed Work check.
 	let scoped: bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM agent_inbox_events WHERE id IN (SELECT value FROM json_each(?1)) AND work_item_id=?2 AND event_kind='work_instruction' AND json_valid(payload) AND json_type(payload,'$.work')='object')", rusqlite::params![ids,conversation], |r| r.get(0)).map_err(crate::error::sqlite_error)?;
 

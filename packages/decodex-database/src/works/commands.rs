@@ -1,8 +1,11 @@
+use std::collections::HashSet;
+
 use rusqlite::{Connection, Transaction};
+use works::overview::Viewer;
 
 use crate::{
-	EnqueueAgentEvent, StoreError, agent, error,
-	works::{self, collaboration},
+	EnqueueAgentEvent, StoreError, agent, agent_schedule, error,
+	works::{self, collaboration, feedback, inputs, methods, overview, plans, review},
 };
 use decodex_core::work::{
 	DecisionReply, Material, NativeContribution, Work, WorkAssessment, WorkCommand, WorkNext,
@@ -17,19 +20,11 @@ pub(super) fn apply(
 	user: bool,
 ) -> Result<(), StoreError> {
 	match command {
-		WorkCommand::ProposePlan { plan } =>
-			works::plans::propose(c, actor, command_id, &plan, user),
+		WorkCommand::ProposePlan { plan } => plans::propose(c, actor, command_id, &plan, user),
 		WorkCommand::ResolvePlan { proposal_id, expected_project_id, choice } =>
-			works::plans::resolve(
-				c,
-				actor,
-				&proposal_id,
-				expected_project_id.as_deref(),
-				choice,
-				user,
-			),
+			plans::resolve(c, actor, &proposal_id, expected_project_id.as_deref(), choice, user),
 		WorkCommand::StartPlan { proposal_id, expected_project_id, expected_revision } =>
-			works::plans::start(
+			plans::start(
 				c,
 				actor,
 				&proposal_id,
@@ -39,21 +34,24 @@ pub(super) fn apply(
 			),
 		command @ (WorkCommand::PlanReview { .. }
 		| WorkCommand::CancelReview { .. }
-		| WorkCommand::RecordFeedback { .. }) => works::feedback::apply(c, actor, command, user),
+		| WorkCommand::RecordFeedback { .. }) => feedback::apply(c, actor, command, user),
 		command @ (WorkCommand::LinkInput { .. }
 		| WorkCommand::CheckInput { .. }
-		| WorkCommand::UnlinkInput { .. }) => works::inputs::apply(c, actor, command, user),
+		| WorkCommand::UnlinkInput { .. }) => inputs::apply(c, actor, command, user),
 		WorkCommand::ShareOverview { work_id, expected_requirements, assistant_id, shared } => {
 			let w = works::owner(c, &work_id, actor, &expected_requirements)?;
-			works::review::share(c, &w, &assistant_id, shared, user)
+
+			review::share(c, &w, &assistant_id, shared, user)
 		},
 		WorkCommand::AskDecision { id, work_id, expected_requirements, question } => {
 			let w = works::owner(c, &work_id, actor, &expected_requirements)?;
-			works::review::ask(c, &w, &id, &question)
+
+			review::ask(c, &w, &id, &question)
 		},
 		WorkCommand::AnswerDecision { id, work_id, expected_requirements, answer } => {
 			let w = works::owner(c, &work_id, actor, &expected_requirements)?;
-			works::review::answer(c, &w, &id, &answer, user)
+
+			review::answer(c, &w, &id, &answer, user)
 		},
 		WorkCommand::PrepareSubagent { contribution: b } => prepare_subagent(c, actor, b),
 		WorkCommand::BindSubagent {
@@ -74,30 +72,39 @@ pub(super) fn apply(
 			if !user {
 				return Err(works::invalid("assigning Work requires a user decision"));
 			}
-			works::plans::check_project(c, actor, work.project_id.as_deref())?;
+
+			plans::check_project(c, actor, work.project_id.as_deref())?;
+
 			create(c, actor, &work, true)?;
+
 			queue(c, &work)
 		},
 		WorkCommand::Start { work_id, expected_requirements, reply } => {
 			if !user {
 				return Err(works::invalid("assigning Work requires a user decision"));
 			}
+
 			let w = works::owner(c, &work_id, actor, &expected_requirements)?;
+
 			works::active(&w)?;
-			works::plans::check_project(c, actor, w.project_id.as_deref())?;
+			plans::check_project(c, actor, w.project_id.as_deref())?;
+
 			if let Some(id) = w.requirements.method_decision() {
-				works::methods::check(c, actor, w.project_id.as_deref(), id)?;
+				methods::check(c, actor, w.project_id.as_deref(), id)?;
 			}
 			if let Some(ref r) = reply {
-				works::review::answer(c, &w, &r.id, &r.answer, user)?;
+				review::answer(c, &w, &r.id, &r.answer, user)?;
 			}
+
 			// The preview is advisory. If any gate changed, roll back the answer too.
 			let next = startable(c, &w.id, None)?;
+
 			if next != Some(WorkNext::Ready)
 				&& !(reply.is_some() && next == Some(WorkNext::Assigned))
 			{
 				return Err(works::conflict());
 			}
+
 			enqueue(c, &w, reply.as_ref(), next == Some(WorkNext::Assigned))
 		},
 		WorkCommand::Revise { work_id, expected_requirements, requirements: r } =>
@@ -106,15 +113,19 @@ pub(super) fn apply(
 			if !user {
 				return Err(works::invalid("Only the user can pause or release Work"));
 			}
+
 			let w = works::owner(c, &work_id, actor, &expected_requirements)?;
+
 			if !matches!(w.state, WorkState::Open | WorkState::Blocked) || w.user_hold == held {
 				return Err(works::conflict());
 			}
+
 			c.execute(
 				"UPDATE works SET user_hold=?2 WHERE id=?1",
 				rusqlite::params![work_id, held],
 			)
 			.map_err(crate::error::sqlite_error)?;
+
 			Ok(())
 		},
 		command @ WorkCommand::SetState { .. } => set_state(c, actor, command, user),
@@ -126,6 +137,120 @@ pub(super) fn apply(
 			complete(c, actor, work_id, expected_requirements, assessment),
 		command => collaboration::apply(c, actor, command),
 	}
+}
+
+/// Only an explicit reply may resume a previously delivered assignment.
+/// Never stack another turn on a pending dispatch.
+pub(super) fn startable(
+	c: &Connection,
+	work: &str,
+	preview_answer: Option<&str>,
+) -> Result<Option<WorkNext>, StoreError> {
+	let viewer = preview_answer.map_or(Viewer::User, Viewer::AfterAnswer);
+	let page = overview::page(c, &Default::default(), viewer, Some(work))?;
+	let Some(card) = page.works.first().filter(|card| card.plan.is_none()) else { return Ok(None) };
+
+	if card.next == WorkNext::Assigned {
+		let pending: bool = c
+			.query_row(
+				"SELECT EXISTS(SELECT 1 FROM agent_inbox_events e
+			 WHERE e.work_item_id=?1 AND e.event_kind='followup_due'
+			 AND e.disposition IS NULL AND e.delivered_turn_id IS NULL
+			 AND instr(e.source_event_id,'[\"work_assigned\",')=1
+			 AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.workId')=?2
+			 AND json_extract(e.payload,'$.requirementsId')=?3 END)",
+				rusqlite::params![card.owner_agent_id, work, card.requirements_id],
+				|row| row.get(0),
+			)
+			.map_err(error::sqlite_error)?;
+
+		if pending {
+			return Ok(None);
+		}
+	}
+
+	Ok(matches!(card.next, WorkNext::Ready | WorkNext::Assigned).then_some(card.next))
+}
+
+pub(super) fn queue(c: &Transaction<'_>, work: &Work) -> Result<(), StoreError> {
+	enqueue(c, work, None, false)
+}
+
+pub(super) fn create(
+	c: &Connection,
+	actor: &str,
+	work: &Work,
+	user: bool,
+) -> Result<(), StoreError> {
+	works::text(&work.id, 512)?;
+	works::text(&work.title, 120)?;
+
+	if work.owner_agent_id != actor
+		|| work.state != WorkState::Open
+		|| work.assessment.is_some()
+		|| work.user_hold
+		|| work.reason.is_some()
+		|| work.resume_condition.is_some()
+	{
+		return Err(works::invalid("new Work must be open and owned by its creating Agent"));
+	}
+
+	works::authority(c, actor, &work.requirements.source, user)?;
+
+	if let Some(id) = work.requirements.method_decision() {
+		methods::check(c, actor, work.project_id.as_deref(), id)?;
+	}
+
+	c.execute("INSERT INTO works(id,project_id,owner_agent_id,title,requirements_id,state) VALUES(?1,?2,?3,?4,?5,'open')",rusqlite::params![work.id,work.project_id,actor,work.title,work.requirements.id]).map_err(error::sqlite_error)?;
+
+	works::requirements(c, &work.id, &work.requirements)?;
+
+	Ok(())
+}
+
+pub(super) fn check_delivery(
+	c: &Connection,
+	actor: &str,
+	work_id: &str,
+	expected_requirements: &str,
+	assessment: &WorkAssessment,
+) -> Result<Work, StoreError> {
+	let w = works::owner(c, work_id, actor, expected_requirements)?;
+
+	works::active(&w)?;
+	inputs::verify(c, &w, &assessment.input_check_ids)?;
+
+	if review::pending(c, &w)? {
+		return Err(works::invalid("A current decision still needs the user"));
+	}
+	if assessment.requirements_id != expected_requirements
+		|| assessment.result_ids.is_empty()
+		|| assessment.result_ids.len() > 100
+		|| assessment.result_ids.iter().collect::<HashSet<_>>().len() != assessment.result_ids.len()
+		|| assessment.limits.len() > 16_384
+	{
+		return Err(works::conflict());
+	}
+
+	works::text(&assessment.summary, 16_384)?;
+
+	for id in &assessment.result_ids {
+		let valid=c.query_row("SELECT EXISTS(SELECT 1 FROM work_results r WHERE r.id=?1 AND r.work_id=?2 AND (r.requirements_id=?3 OR EXISTS(SELECT 1 FROM work_result_reuse v WHERE v.result_id=r.id AND v.work_id=r.work_id AND v.requirements_id=?3)))",rusqlite::params![id,work_id,expected_requirements],|r|r.get::<_,bool>(0)).map_err(error::sqlite_error)?;
+
+		if !valid {
+			return Err(works::invalid(
+				"completion needs related Results checked against current requirements",
+			));
+		}
+	}
+
+	let waiting=c.query_row("SELECT EXISTS(SELECT 1 FROM collaboration_requests WHERE work_id=?1 AND required=1 AND state<>'closed')",[&work_id],|r|r.get::<_,bool>(0)).map_err(error::sqlite_error)?;
+
+	if waiting {
+		return Err(works::invalid("assess or cancel required contributions before completion"));
+	}
+
+	Ok(w)
 }
 
 fn prepare_subagent(c: &Connection, actor: &str, b: NativeContribution) -> Result<(), StoreError> {
@@ -171,41 +296,6 @@ fn bind_subagent(
 	Ok(())
 }
 
-/// Only an explicit reply may resume a previously delivered assignment.
-/// Never stack another turn on a pending dispatch.
-pub(super) fn startable(
-	c: &Connection,
-	work: &str,
-	preview_answer: Option<&str>,
-) -> Result<Option<WorkNext>, StoreError> {
-	use works::overview::Viewer;
-	let viewer = preview_answer.map_or(Viewer::User, Viewer::AfterAnswer);
-	let page = works::overview::page(c, &Default::default(), viewer, Some(work))?;
-	let Some(card) = page.works.first().filter(|card| card.plan.is_none()) else { return Ok(None) };
-	if card.next == WorkNext::Assigned {
-		let pending: bool = c
-			.query_row(
-				"SELECT EXISTS(SELECT 1 FROM agent_inbox_events e
-			 WHERE e.work_item_id=?1 AND e.event_kind='followup_due'
-			 AND e.disposition IS NULL AND e.delivered_turn_id IS NULL
-			 AND instr(e.source_event_id,'[\"work_assigned\",')=1
-			 AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.workId')=?2
-			 AND json_extract(e.payload,'$.requirementsId')=?3 END)",
-				rusqlite::params![card.owner_agent_id, work, card.requirements_id],
-				|row| row.get(0),
-			)
-			.map_err(error::sqlite_error)?;
-		if pending {
-			return Ok(None);
-		}
-	}
-	Ok(matches!(card.next, WorkNext::Ready | WorkNext::Assigned).then_some(card.next))
-}
-
-pub(super) fn queue(c: &Transaction<'_>, work: &Work) -> Result<(), StoreError> {
-	enqueue(c, work, None, false)
-}
-
 fn enqueue(
 	c: &Transaction<'_>,
 	work: &Work,
@@ -222,6 +312,7 @@ fn enqueue(
 		"instruction": work.requirements.goal, "criteria": work.requirements.criteria,
 		"source": work.requirements.source,
 	});
+
 	if let Some(reply) = reply {
 		let question: String = c
 			.query_row(
@@ -230,9 +321,11 @@ fn enqueue(
 				|row| row.get(0),
 			)
 			.map_err(error::sqlite_error)?;
+
 		payload["decision"] =
 			serde_json::json!({"id":reply.id,"question":question,"answer":reply.answer});
 	}
+
 	let event = EnqueueAgentEvent {
 		source_event_id: source.to_string(),
 		work_item_id: work.owner_agent_id.clone(),
@@ -241,36 +334,6 @@ fn enqueue(
 	};
 
 	agent::insert_event(c, event, false)?;
-
-	Ok(())
-}
-pub(super) fn create(
-	c: &Connection,
-	actor: &str,
-	work: &Work,
-	user: bool,
-) -> Result<(), StoreError> {
-	works::text(&work.id, 512)?;
-	works::text(&work.title, 120)?;
-
-	if work.owner_agent_id != actor
-		|| work.state != WorkState::Open
-		|| work.assessment.is_some()
-		|| work.user_hold
-		|| work.reason.is_some()
-		|| work.resume_condition.is_some()
-	{
-		return Err(works::invalid("new Work must be open and owned by its creating Agent"));
-	}
-
-	works::authority(c, actor, &work.requirements.source, user)?;
-	if let Some(id) = work.requirements.method_decision() {
-		works::methods::check(c, actor, work.project_id.as_deref(), id)?;
-	}
-
-	c.execute("INSERT INTO works(id,project_id,owner_agent_id,title,requirements_id,state) VALUES(?1,?2,?3,?4,?5,'open')",rusqlite::params![work.id,work.project_id,actor,work.title,work.requirements.id]).map_err(error::sqlite_error)?;
-
-	works::requirements(c, &work.id, &work.requirements)?;
 
 	Ok(())
 }
@@ -290,9 +353,11 @@ fn revise(
 	}
 
 	works::authority(c, actor, &r.source, user)?;
+
 	if let Some(id) = r.method_decision() {
-		works::methods::check(c, actor, w.project_id.as_deref(), id)?;
+		methods::check(c, actor, w.project_id.as_deref(), id)?;
 	}
+
 	works::requirements(c, &work_id, &r)?;
 
 	c.execute("UPDATE agent_inbox_events SET disposition='resolved',disposition_note='Requirements changed before admission; owner must issue a current instruction',disposed_at_micros=max(created_at_micros,?2) WHERE disposition IS NULL AND delivered_turn_id IS NULL AND id IN(SELECT i.event_id FROM collaboration_instructions i JOIN collaboration_requests q ON q.id=i.request_id WHERE q.work_id=?1)",rusqlite::params![work_id,crate::unix_micros()?]).map_err(error::sqlite_error)?;
@@ -335,7 +400,7 @@ fn set_state(
 	if state == WorkState::Cancelled {
 		works::text(reason.as_deref().unwrap_or_default(), 4_096)?;
 		collaboration::cancel_work(c, &work_id)?;
-		crate::agent_schedule::cancel_matching(c, actor, Some(&work_id), &work_id)?;
+		agent_schedule::cancel_matching(c, actor, Some(&work_id), &work_id)?;
 	}
 
 	c.execute(
@@ -441,52 +506,6 @@ fn reuse_result(
 	Ok(())
 }
 
-pub(super) fn check_delivery(
-	c: &Connection,
-	actor: &str,
-	work_id: &str,
-	expected_requirements: &str,
-	assessment: &WorkAssessment,
-) -> Result<Work, StoreError> {
-	let w = works::owner(c, work_id, actor, expected_requirements)?;
-
-	works::active(&w)?;
-
-	works::inputs::verify(c, &w, &assessment.input_check_ids)?;
-	if works::review::pending(c, &w)? {
-		return Err(works::invalid("A current decision still needs the user"));
-	}
-	if assessment.requirements_id != expected_requirements
-		|| assessment.result_ids.is_empty()
-		|| assessment.result_ids.len() > 100
-		|| assessment.result_ids.iter().collect::<std::collections::HashSet<_>>().len()
-			!= assessment.result_ids.len()
-		|| assessment.limits.len() > 16_384
-	{
-		return Err(works::conflict());
-	}
-
-	works::text(&assessment.summary, 16_384)?;
-
-	for id in &assessment.result_ids {
-		let valid=c.query_row("SELECT EXISTS(SELECT 1 FROM work_results r WHERE r.id=?1 AND r.work_id=?2 AND (r.requirements_id=?3 OR EXISTS(SELECT 1 FROM work_result_reuse v WHERE v.result_id=r.id AND v.work_id=r.work_id AND v.requirements_id=?3)))",rusqlite::params![id,work_id,expected_requirements],|r|r.get::<_,bool>(0)).map_err(error::sqlite_error)?;
-
-		if !valid {
-			return Err(works::invalid(
-				"completion needs related Results checked against current requirements",
-			));
-		}
-	}
-
-	let waiting=c.query_row("SELECT EXISTS(SELECT 1 FROM collaboration_requests WHERE work_id=?1 AND required=1 AND state<>'closed')",[&work_id],|r|r.get::<_,bool>(0)).map_err(error::sqlite_error)?;
-
-	if waiting {
-		return Err(works::invalid("assess or cancel required contributions before completion"));
-	}
-
-	Ok(w)
-}
-
 fn complete(
 	c: &Connection,
 	actor: &str,
@@ -495,6 +514,7 @@ fn complete(
 	assessment: WorkAssessment,
 ) -> Result<(), StoreError> {
 	check_delivery(c, actor, &work_id, &expected_requirements, &assessment)?;
+
 	c.execute("UPDATE works SET state='completed',reason=NULL,resume_condition=NULL,assessment_json=?2 WHERE id=?1",rusqlite::params![work_id,works::encode(&assessment)?]).map_err(error::sqlite_error)?;
 
 	Ok(())

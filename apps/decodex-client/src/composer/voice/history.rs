@@ -1,14 +1,16 @@
 //! Project saved native and local speech once per call. A stable closing
 //! boundary keeps the disclosure open when an older page is prepended.
-use decodex_protocol::{
-	AgentHistoryEntryDto, AgentHistoryResult, AgentTimelineContent, AgentTimelineEntry,
-	AgentTimelinePage, AgentVoicePresentation,
-};
-use nsh_base::text_view::Parser;
 use std::{
 	borrow::Borrow,
 	collections::{BTreeMap, HashMap, HashSet},
 	rc::Rc,
+};
+
+use nsh_base::text_view::Parser;
+
+use decodex_protocol::{
+	AgentHistoryEntryDto, AgentHistoryResult, AgentTimelineContent, AgentTimelineEntry,
+	AgentTimelinePage, AgentVoicePresentation,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -16,6 +18,12 @@ pub(crate) enum Disposition {
 	Normal,
 	Skip,
 	Show(Rc<Conversation>),
+}
+
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+enum Key<'a> {
+	Voice(&'a str, &'a str),
+	Message(&'a str, &'a str),
 }
 
 #[derive(Debug, PartialEq)]
@@ -26,29 +34,11 @@ pub(crate) struct Conversation {
 	pub(crate) failed: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Key<'a> {
-	Voice(&'a str, &'a str),
-	Message(&'a str, &'a str),
-}
-
 #[derive(Default)]
 pub(crate) struct History<'a> {
 	native: HashMap<(&'a str, Key<'a>), Disposition>,
 	saved: HashMap<i64, Disposition>,
 }
-
-fn key(entry: &AgentTimelineEntry) -> Option<Key<'_>> {
-	match &entry.content {
-		AgentTimelineContent::VoiceBoundary { session_id, item_id, .. }
-		| AgentTimelineContent::Speech { session_id, item_id, .. } =>
-			Some(Key::Voice(session_id, item_id)),
-		AgentTimelineContent::Item { turn_id, item_id, kind, .. } if kind == "userMessage" =>
-			Some(Key::Message(turn_id, item_id)),
-		_ => None,
-	}
-}
-
 impl<'a> History<'a> {
 	pub(crate) fn native(&self, thread: &str, entry: &AgentTimelineEntry) -> Disposition {
 		key(entry)
@@ -89,10 +79,12 @@ impl<'a> History<'a> {
 		let mut native = HashSet::new();
 		let mut sources = BTreeMap::<&str, Vec<&AgentTimelineEntry>>::new();
 		let mut seen = HashSet::new();
+
 		for page in pages {
 			for entry in &page.entries {
 				let thread =
 					page.source_threads.get(&entry.position).unwrap_or(&page.thread_id).as_str();
+
 				if let Some(id) = key(entry)
 					&& seen.insert((thread, id))
 				{
@@ -103,23 +95,29 @@ impl<'a> History<'a> {
 		for (thread, entries) in sources {
 			for group in groups(&entries) {
 				let rows = &mut index.native;
+
 				for &position in &group.indices {
 					rows.insert(
 						(thread, key(entries[position]).expect("voice item")),
 						Disposition::Skip,
 					);
 				}
+
 				if group.hidden() || active == Some(group.session.as_str()) {
 					continue;
 				}
+
 				let anchor = key(entries[group.anchor_index(&entries)]).expect("voice boundary");
+
 				native.insert(group.session.clone());
+
 				let call = Conversation {
 					presentation: presentation(&group.session),
 					session: group.session,
 					text: group.text,
 					failed: group.failed,
 				};
+
 				rows.insert((thread, anchor), Disposition::Show(Rc::new(call)));
 			}
 		}
@@ -129,18 +127,23 @@ impl<'a> History<'a> {
 			else {
 				continue;
 			};
+
 			for position in indices {
 				index.saved.insert(local[position].id, Disposition::Skip);
 			}
+
 			if native.contains(session) || active == Some(session) || text.trim().is_empty() {
 				continue;
 			}
+
 			let presentation = presentation(session);
+
 			if !pages.is_empty()
 				&& !presentation.as_ref().is_some_and(|voice| voice.duration_ms.is_some())
 			{
 				continue;
 			}
+
 			index.saved.insert(
 				first.id,
 				Disposition::Show(Rc::new(Conversation {
@@ -151,8 +154,15 @@ impl<'a> History<'a> {
 				})),
 			);
 		}
+
 		index
 	}
+}
+
+pub(crate) struct Delegation<'a> {
+	pub source: &'a str,
+	input: &'a str,
+	pub transcript: Option<&'a str>,
 }
 
 struct Group {
@@ -163,7 +173,10 @@ struct Group {
 	pub failed: bool,
 }
 impl Group {
-	pub fn anchor_index<T: Borrow<AgentTimelineEntry>>(&self, entries: &[T]) -> usize {
+	pub fn anchor_index<T>(&self, entries: &[T]) -> usize
+	where
+		T: Borrow<AgentTimelineEntry>,
+	{
 		// Keep the outer history anchor and disclosure state on the same stable boundary.
 		self.indices.iter().rev().copied().find(|i| {
             matches!(&entries[*i].borrow().content, AgentTimelineContent::VoiceBoundary { kind, .. } if kind == "realtimeSessionClosed")
@@ -174,7 +187,116 @@ impl Group {
 		self.ended && self.text.trim().is_empty()
 	}
 }
-fn groups<T: Borrow<AgentTimelineEntry>>(entries: &[T]) -> Vec<Group> {
+
+pub(crate) fn delegation(text: &str) -> Option<Delegation<'_>> {
+	let body = text
+		.trim()
+		.strip_prefix("<realtime_delegation>")?
+		.strip_suffix("</realtime_delegation>")?
+		.trim();
+	let (source, body) = if let Some(body) = body.strip_prefix("<source>") {
+		let (source, body) = body.split_once("</source>")?;
+
+		if !matches!(source.trim(), "handoff" | "transcript_tail_flush") {
+			return None;
+		}
+
+		(source.trim(), body.trim())
+	} else {
+		("handoff", body)
+	};
+	let (input, rest) = body.strip_prefix("<input>")?.split_once("</input>")?;
+	let rest = rest.trim();
+	let transcript = if rest.is_empty() {
+		None
+	} else {
+		Some(rest.strip_prefix("<transcript_delta>")?.strip_suffix("</transcript_delta>")?.trim())
+	};
+
+	Some(Delegation { source, input: input.trim(), transcript })
+}
+
+pub(crate) fn handoff(text: &str) -> Option<String> {
+	let Delegation { source, input, transcript } = delegation(text)?;
+	let text = if source == "transcript_tail_flush" {
+		transcript?.to_owned()
+	} else if let Some(transcript) = transcript.filter(|t| *t != input.trim()) {
+		format!("{}\n\n{}", input.trim(), transcript)
+	} else {
+		input.trim().to_owned()
+	};
+
+	Some(unescape(&text))
+}
+
+pub(crate) fn unescape(text: &str) -> String {
+	text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+}
+
+/// Preview the first user utterance, or the first available speech without user input.
+pub(crate) fn preview(text: &str) -> String {
+	let turns = transcript_turns(text);
+	let turn = turns
+		.iter()
+		.find(|(role, text)| *role == "user" && !text.trim().is_empty())
+		.or_else(|| turns.iter().find(|(_, text)| !text.trim().is_empty()));
+	let plain = turn
+		.map(|(_, text)| Parser::new().markdown(text).plain_text())
+		.unwrap_or_default()
+		.split_whitespace()
+		.collect::<Vec<_>>()
+		.join(" ");
+	let mut excerpt = plain.chars().take(160).collect::<String>();
+
+	if plain.chars().count() > 160 {
+		excerpt.push('…')
+	}
+
+	excerpt
+}
+
+pub(crate) fn transcript_turns(text: &str) -> Vec<(&str, String)> {
+	let mut turns: Vec<(&str, String)> = Vec::new();
+
+	for line in text.lines() {
+		let speech = line
+			.strip_prefix("user: ")
+			.map(|text| ("user", text))
+			.or_else(|| line.strip_prefix("assistant: ").map(|text| ("assistant", text)));
+
+		if let Some((role, text)) = speech {
+			if let Some(last) = turns.last_mut().filter(|last| last.0 == role) {
+				last.1.push_str("\n\n");
+				last.1.push_str(text);
+			} else {
+				turns.push((role, text.into()));
+			}
+		} else if let Some(last) = turns.last_mut() {
+			last.1.push('\n');
+			last.1.push_str(line);
+		} else {
+			turns.push(("assistant", line.into()));
+		}
+	}
+
+	turns
+}
+
+fn key(entry: &AgentTimelineEntry) -> Option<Key<'_>> {
+	match &entry.content {
+		AgentTimelineContent::VoiceBoundary { session_id, item_id, .. }
+		| AgentTimelineContent::Speech { session_id, item_id, .. } =>
+			Some(Key::Voice(session_id, item_id)),
+		AgentTimelineContent::Item { turn_id, item_id, kind, .. } if kind == "userMessage" =>
+			Some(Key::Message(turn_id, item_id)),
+		_ => None,
+	}
+}
+
+fn groups<T>(entries: &[T]) -> Vec<Group>
+where
+	T: Borrow<AgentTimelineEntry>,
+{
 	let mut result: Vec<Group> = Vec::new();
 	let mut latest: Option<usize> = None;
 
@@ -320,109 +442,9 @@ fn merge_tail(text: &mut String, tail: &str) {
 	text.push_str(&remainder);
 }
 
-pub(crate) struct Delegation<'a> {
-	pub source: &'a str,
-	input: &'a str,
-	pub transcript: Option<&'a str>,
-}
-
-pub(crate) fn delegation(text: &str) -> Option<Delegation<'_>> {
-	let body = text
-		.trim()
-		.strip_prefix("<realtime_delegation>")?
-		.strip_suffix("</realtime_delegation>")?
-		.trim();
-	let (source, body) = if let Some(body) = body.strip_prefix("<source>") {
-		let (source, body) = body.split_once("</source>")?;
-
-		if !matches!(source.trim(), "handoff" | "transcript_tail_flush") {
-			return None;
-		}
-
-		(source.trim(), body.trim())
-	} else {
-		("handoff", body)
-	};
-	let (input, rest) = body.strip_prefix("<input>")?.split_once("</input>")?;
-	let rest = rest.trim();
-	let transcript = if rest.is_empty() {
-		None
-	} else {
-		Some(rest.strip_prefix("<transcript_delta>")?.strip_suffix("</transcript_delta>")?.trim())
-	};
-
-	Some(Delegation { source, input: input.trim(), transcript })
-}
-
-pub(crate) fn handoff(text: &str) -> Option<String> {
-	let Delegation { source, input, transcript } = delegation(text)?;
-	let text = if source == "transcript_tail_flush" {
-		transcript?.to_owned()
-	} else if let Some(transcript) = transcript.filter(|t| *t != input.trim()) {
-		format!("{}\n\n{}", input.trim(), transcript)
-	} else {
-		input.trim().to_owned()
-	};
-
-	Some(unescape(&text))
-}
-
-pub(crate) fn unescape(text: &str) -> String {
-	text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
-}
-
-/// Preview the first user utterance, or the first available speech without user input.
-pub(crate) fn preview(text: &str) -> String {
-	let turns = transcript_turns(text);
-	let turn = turns
-		.iter()
-		.find(|(role, text)| *role == "user" && !text.trim().is_empty())
-		.or_else(|| turns.iter().find(|(_, text)| !text.trim().is_empty()));
-	let plain = turn
-		.map(|(_, text)| Parser::new().markdown(text).plain_text())
-		.unwrap_or_default()
-		.split_whitespace()
-		.collect::<Vec<_>>()
-		.join(" ");
-	let mut excerpt = plain.chars().take(160).collect::<String>();
-
-	if plain.chars().count() > 160 {
-		excerpt.push('…')
-	}
-
-	excerpt
-}
-
-pub(crate) fn transcript_turns(text: &str) -> Vec<(&str, String)> {
-	let mut turns: Vec<(&str, String)> = Vec::new();
-
-	for line in text.lines() {
-		let speech = line
-			.strip_prefix("user: ")
-			.map(|text| ("user", text))
-			.or_else(|| line.strip_prefix("assistant: ").map(|text| ("assistant", text)));
-
-		if let Some((role, text)) = speech {
-			if let Some(last) = turns.last_mut().filter(|last| last.0 == role) {
-				last.1.push_str("\n\n");
-				last.1.push_str(text);
-			} else {
-				turns.push((role, text.into()));
-			}
-		} else if let Some(last) = turns.last_mut() {
-			last.1.push('\n');
-			last.1.push_str(line);
-		} else {
-			turns.push(("assistant", line.into()));
-		}
-	}
-
-	turns
-}
-
 #[cfg(test)]
 mod tests {
-	use super::{self as history, AgentTimelineContent, AgentTimelineEntry};
+	use crate::composer::voice::history::{self, AgentTimelineContent, AgentTimelineEntry};
 	fn entry(content: AgentTimelineContent) -> AgentTimelineEntry {
 		AgentTimelineEntry { position: 0, content }
 	}
@@ -466,24 +488,31 @@ mod tests {
 		}))
 		.unwrap();
 		let mut last = first.clone();
+
 		first.entries = vec![boundary("opening", true), speech("user", "Hello")];
 		last.entries =
 			vec![speech("user", "Hello"), speech("assistant", "Hi"), boundary("closing", false)];
+
 		let pages = [first, last];
 		let index = history::History::new(&pages, None, None);
 		let disposition = |entry| index.native("thread", entry);
+
 		assert_eq!(disposition(&pages[0].entries[0]), history::Disposition::Skip);
 		assert_eq!(disposition(&pages[1].entries[0]), history::Disposition::Skip);
+
 		let history::Disposition::Show(call) = disposition(&pages[1].entries[2]) else {
 			panic!("missing group")
 		};
+
 		assert_eq!(call.text, "user: Hello\nassistant: Hi");
 		assert!(index.contains("call"));
 		assert_eq!(
 			index.native("another thread", &pages[1].entries[2]),
 			history::Disposition::Normal
 		);
+
 		let active = history::History::new(&pages, None, Some("call"));
+
 		assert!(!active.contains("call"));
 		assert_eq!(active.native("thread", &pages[1].entries[2]), history::Disposition::Skip);
 	}
@@ -699,6 +728,7 @@ mod tests {
 		else {
 			panic!("native voice anchor")
 		};
+
 		id
 	}
 	#[test]

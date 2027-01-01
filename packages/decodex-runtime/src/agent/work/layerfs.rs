@@ -2,75 +2,50 @@
 //! The published path embeds the immutable project and full Commit. Its leaf is a
 //! read-only export for the native file viewer. Acceptance reads the Commit again.
 mod writer;
+
+pub(crate) use writer::Drafts;
+
+use std::{
+	env,
+	fs::{self, DirBuilder, File},
+	io::{self, ErrorKind},
+	os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _},
+	path::{Path, PathBuf},
+	process::Stdio,
+	time::Duration,
+};
+
+use serde_json::Value;
+use tokio::{process::Command, task, time};
+
+use crate::agent::work::{AgentCoordinator, AgentError, Evidence};
 use decodex_core::{
 	BlobHash,
 	work::{ResultSource, WorkCommand, WorkPortfolio, WorkResult},
 };
 use decodex_database::SqliteStore;
-use serde_json::Value;
-use std::{
-	env,
-	fs::{self, File},
-	io,
-	path::{Path, PathBuf},
-	process::Stdio,
-	time::Duration,
-};
-use tokio::{process::Command, time::timeout};
-pub(crate) use writer::Drafts;
-
-use super::{AgentCoordinator, AgentError, Evidence};
 
 type Result<T> = std::result::Result<T, AgentError>;
-
-fn unavailable() -> AgentError {
-	AgentError::Rejected("LayerFS could not verify the file. Check the installation and available space, then retry.".into())
-}
-
-fn invalid() -> AgentError {
-	AgentError::Rejected(
-		"Select a regular file in this conversation’s folder and check its SHA-256.".into(),
-	)
-}
-
-fn text(path: &Path) -> Result<&str> {
-	path.to_str().ok_or_else(invalid)
-}
-
-fn commit(receipt: &Value) -> Result<&str> {
-	receipt["commit"].as_str().filter(|s| valid_commit(s)).ok_or_else(unavailable)
-}
-
-fn valid_commit(s: &str) -> bool {
-	s.len() == 66 && s.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
-fn binary() -> Result<PathBuf> {
-	#[cfg(test)]
-	if let Some(path) = env::var_os("DECODEX_TEST_LAYERFS_BINARY") {
-		return Ok(path.into());
-	}
-	let exe = env::current_exe().map_err(|_| unavailable())?;
-	Ok(exe.parent().ok_or_else(unavailable)?.join("layerfs/layerfs"))
-}
 
 struct Files {
 	root: PathBuf,
 	tool: PathBuf,
 }
-
 impl Files {
 	fn new(store: &SqliteStore) -> Result<Self> {
 		let root = store.path().parent().ok_or_else(unavailable)?.join("layerfs");
 		let tool = binary()?;
+
 		if !tool.is_absolute() || !tool.is_file() {
 			return Err(unavailable());
 		}
+
 		Ok(Self { root, tool })
 	}
 
 	async fn call(&self, args: &[&str], exists_ok: bool) -> Result<Value> {
 		let mut cmd = Command::new(&self.tool);
+
 		cmd.env_clear();
 		#[cfg(test)]
 		cmd.env("LAYERFS_TEST_HOST_IDLE_MS", "1000");
@@ -84,7 +59,8 @@ impl Files {
 			.arg("--json")
 			.arg("--detail")
 			.kill_on_drop(true);
-		let output = timeout(Duration::from_secs(30), cmd.output())
+
+		let output = time::timeout(Duration::from_secs(30), cmd.output())
 			.await
 			.map_err(|_| unavailable())?
 			.map_err(|_| unavailable())?;
@@ -94,6 +70,7 @@ impl Files {
 			&output.stdout
 		})
 		.map_err(|_| unavailable())?;
+
 		if (output.status.success() && reply.get("error").is_none())
 			|| (exists_ok && reply["error"] == "Exists")
 		{
@@ -107,6 +84,7 @@ impl Files {
 				.take(6)
 				.collect::<Vec<_>>()
 				.join(", ");
+
 			Err(AgentError::Rejected(if paths.is_empty() {
 				"The branch changed. Compare the saved versions again. Neither source was modified."
 					.into()
@@ -133,9 +111,11 @@ impl Files {
 		hash: &str,
 	) -> Result<String> {
 		directory(&self.root)?;
+
 		if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
 			return Err(invalid());
 		}
+
 		let stage = tempfile::tempdir_in(&self.root).map_err(|_| unavailable())?;
 		let file = stage.path().join("selected");
 		let leaf = source
@@ -143,25 +123,34 @@ impl Files {
 			.and_then(|s| s.to_str())
 			.filter(|n| !n.starts_with('.') && !n.chars().any(char::is_control))
 			.ok_or_else(invalid)?;
+
 		validate_leaf(leaf)?;
+
 		let (root, src, dest, sha) =
 			(cwd.to_owned(), source.to_owned(), file.clone(), hash.to_owned());
-		tokio::task::spawn_blocking(move || stage_input(&root, &src, &dest, &sha))
+
+		task::spawn_blocking(move || stage_input(&root, &src, &dest, &sha))
 			.await
 			.map_err(|_| unavailable())??;
+
 		self.call(&["home", "init"], false).await?;
 		self.call(&["store", "create", "local"], true).await?;
+
 		let empty = stage.path().join("empty");
+
 		fs::create_dir(&empty).map_err(|_| unavailable())?;
+
 		let project = Self::project(work);
 		let base = self.call(&["project", "init", &project, text(&empty)?], true).await?;
 		// Each pin has a fresh staging directory. LayerFS identifies the existing
 		// project by name, even when the import path no longer exists.
 		let base = if base["error"] == "Exists" {
 			let current = self.call(&["project", "get", &project], false).await?;
+
 			if current["state"] != "ready" {
 				return Err(unavailable());
 			}
+
 			current
 		} else {
 			base
@@ -200,16 +189,20 @@ impl Files {
 		let revision = commit(&receipt)?;
 		let output =
 			self.root.join("exports").join(&project).join(&branch).join(revision).join(leaf);
+
 		self.read(work, &output, hash).await?;
+
 		Ok(text(&output)?.to_owned())
 	}
 
 	async fn read(&self, work: &str, output: &Path, hash: &str) -> Result<Evidence> {
 		let project = Self::project(work);
 		let base = self.root.join("exports").join(&project);
+
 		if output.file_name().is_none_or(|name| name.to_string_lossy().starts_with('.')) {
 			return Err(invalid());
 		}
+
 		let dest = output.parent().ok_or_else(invalid)?;
 		let relative = text(output.strip_prefix(&base).map_err(|_| invalid())?)?;
 		let mut parts = relative.splitn(3, '/');
@@ -225,17 +218,22 @@ impl Files {
 		let name = parts.next().ok_or_else(invalid)?;
 		let (project, file) = if branch.starts_with('b') {
 			let draft = self.draft(work, branch)?;
+
 			if draft.revision.as_deref() != Some(revision)
 				|| !draft.spec.files.iter().any(|p| p == name)
 			{
 				return Err(invalid());
 			}
+
 			(draft.project, format!("/{name}"))
 		} else {
 			validate_leaf(name)?;
+
 			(project, "/file".to_owned())
 		};
+
 		directory(dest)?;
+
 		let stage = tempfile::tempdir_in(dest).map_err(|_| unavailable())?;
 		let path = stage.path().join("file");
 		let receipt = self
@@ -255,105 +253,41 @@ impl Files {
 				false,
 			)
 			.await?;
+
 		if commit(&receipt)? != revision || receipt["file_count"] != 1 {
 			return Err(unavailable());
 		}
+
 		let (output, expected) = (output.to_owned(), hash.to_owned());
-		tokio::task::spawn_blocking(move || {
+
+		task::spawn_blocking(move || {
 			let _stage = stage;
 			let file = File::open(&path).map_err(|_| unavailable())?;
 			let evidence = Evidence::artifact(file, &expected)?;
 			let mut permissions = fs::metadata(&path).map_err(|_| unavailable())?.permissions();
+
 			permissions.set_readonly(true);
+
 			fs::set_permissions(&path, permissions).map_err(|_| unavailable())?;
+
 			// Publish without replacing anything a user may have edited.
 			match fs::hard_link(&path, &output) {
 				Ok(()) => (),
-				Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+				Err(e) if e.kind() == ErrorKind::AlreadyExists => {
 					if !output.symlink_metadata().is_ok_and(|m| m.is_file()) {
 						return Err(invalid());
 					}
+
 					Evidence::artifact(File::open(&output).map_err(|_| unavailable())?, &expected)?;
 				},
 				_ => return Err(unavailable()),
 			}
+
 			Ok(evidence)
 		})
 		.await
 		.map_err(|_| unavailable())?
 	}
-}
-
-fn validate_leaf(leaf: &str) -> Result<()> {
-	if leaf.is_empty()
-		|| leaf.len() > 240
-		|| leaf.starts_with('.')
-		|| leaf.contains('/')
-		|| leaf.chars().any(char::is_control)
-	{
-		return Err(invalid());
-	}
-	let lower = leaf.to_ascii_lowercase();
-	if matches!(
-		lower.as_str(),
-		"auth.json"
-			| "credentials"
-			| "credentials.json"
-			| "id_ed25519"
-			| "id_rsa"
-			| "agents.md"
-			| "agents.override.md"
-	) || lower.ends_with(".pem")
-		|| lower.ends_with(".key")
-	{
-		return Err(invalid());
-	}
-	Ok(())
-}
-
-fn directory(path: &Path) -> Result<()> {
-	let parent = path.ancestors().find(|s| s.exists()).ok_or_else(unavailable)?;
-	if parent.canonicalize().map_err(|_| unavailable())? != parent {
-		return Err(unavailable());
-	}
-	let mut builder = fs::DirBuilder::new();
-	#[cfg(unix)]
-	{
-		use std::os::unix::fs::DirBuilderExt as _;
-		builder.mode(0o700);
-	}
-	builder.recursive(true).create(path).map_err(|_| unavailable())?;
-	if path.canonicalize().map_err(|_| unavailable())? != path {
-		return Err(unavailable());
-	}
-	Ok(())
-}
-
-fn stage_input(root: &Path, source: &Path, dest: &Path, hash: &str) -> Result<()> {
-	let root = root.canonicalize().map_err(|_| invalid())?;
-	let path = source.canonicalize().map_err(|_| invalid())?;
-	let relative = path.strip_prefix(&root).map_err(|_| invalid())?;
-	if !source.is_absolute()
-		|| !source.symlink_metadata().map_err(|_| invalid())?.is_file()
-		|| relative.components().any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
-	{
-		return Err(invalid());
-	}
-	let mut options = File::options();
-	options.read(true);
-	#[cfg(unix)]
-	{
-		use std::os::unix::fs::OpenOptionsExt as _;
-		options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-	}
-	let mut input = options.open(&path).map_err(|_| invalid())?;
-	if !input.metadata().is_ok_and(|m| m.is_file()) {
-		return Err(invalid());
-	}
-	let mut output = File::create_new(dest).map_err(|_| unavailable())?;
-	io::copy(&mut input, &mut output).map_err(|_| unavailable())?;
-	Evidence::artifact(File::open(dest).map_err(|_| unavailable())?, hash)?;
-	Ok(())
 }
 
 impl AgentCoordinator {
@@ -369,8 +303,10 @@ impl AgentCoordinator {
 		});
 		let Some(root) = store.path().parent() else { return };
 		let exports = root.join("layerfs/exports");
+
 		for (work, path, hash) in inputs.chain(outputs) {
 			let path = Path::new(path);
+
 			if path.starts_with(&exports) && !path.exists() {
 				let Ok(files) = Files::new(store) else { return };
 				// The viewer verifies the hash and shows an error if recovery failed.
@@ -394,8 +330,10 @@ impl AgentCoordinator {
 					{
 						return Err(invalid());
 					}
+
 					return Ok(false);
 				};
+
 				(&material.work_id, &material.reference, hash)
 			},
 			WorkCommand::RecordResult {
@@ -410,12 +348,16 @@ impl AgentCoordinator {
 				if agent_id != actor {
 					return Err(invalid());
 				}
+
 				(work_id, path, sha256)
 			},
 			_ => return Ok(false),
 		};
+
 		self.store.check_file_command(actor.into(), key.into(), command.clone(), user).await?;
+
 		let files = Files::new(&self.store)?;
+
 		if matches!(command, WorkCommand::AddMaterial { .. })
 			&& Path::new(path).starts_with(files.root.join("exports"))
 		{
@@ -424,15 +366,19 @@ impl AgentCoordinator {
                 r.work_id==*work && matches!(&r.source, ResultSource::Artifact{path:original,sha256} if original==path && sha256==hash)
                     && current.acceptances.iter().any(|a|a.work_id==*work && a.assessment.result_ids.contains(&r.id))
             });
+
 			if !accepted {
 				return Err(invalid());
 			}
+
 			files.read(work, Path::new(path), hash).await?;
 			self.store
 				.apply_file_command(actor.into(), key.into(), command.clone(), user, path.clone())
 				.await?;
+
 			return Ok(true);
 		}
+
 		let thread = self
 			.store
 			.get_agent_work_item(actor.to_owned())
@@ -443,9 +389,11 @@ impl AgentCoordinator {
 		let identity = serde_json::json!([actor, thread, key, command]).to_string();
 		let export =
 			files.pin(work, &identity, Path::new(&directory), Path::new(path), hash).await?;
+
 		self.store
 			.apply_file_command(actor.into(), key.into(), command.clone(), user, export)
 			.await?;
+
 		Ok(true)
 	}
 
@@ -459,35 +407,167 @@ impl AgentCoordinator {
 	}
 }
 
+fn unavailable() -> AgentError {
+	AgentError::Rejected("LayerFS could not verify the file. Check the installation and available space, then retry.".into())
+}
+
+fn invalid() -> AgentError {
+	AgentError::Rejected(
+		"Select a regular file in this conversation’s folder and check its SHA-256.".into(),
+	)
+}
+
+fn text(path: &Path) -> Result<&str> {
+	path.to_str().ok_or_else(invalid)
+}
+
+fn commit(receipt: &Value) -> Result<&str> {
+	receipt["commit"].as_str().filter(|s| valid_commit(s)).ok_or_else(unavailable)
+}
+
+fn valid_commit(s: &str) -> bool {
+	s.len() == 66 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn binary() -> Result<PathBuf> {
+	#[cfg(test)]
+	if let Some(path) = env::var_os("DECODEX_TEST_LAYERFS_BINARY") {
+		return Ok(path.into());
+	}
+
+	let exe = env::current_exe().map_err(|_| unavailable())?;
+
+	Ok(exe.parent().ok_or_else(unavailable)?.join("layerfs/layerfs"))
+}
+
+fn validate_leaf(leaf: &str) -> Result<()> {
+	if leaf.is_empty()
+		|| leaf.len() > 240
+		|| leaf.starts_with('.')
+		|| leaf.contains('/')
+		|| leaf.chars().any(char::is_control)
+	{
+		return Err(invalid());
+	}
+
+	let lower = leaf.to_ascii_lowercase();
+
+	if matches!(
+		lower.as_str(),
+		"auth.json"
+			| "credentials"
+			| "credentials.json"
+			| "id_ed25519"
+			| "id_rsa"
+			| "agents.md"
+			| "agents.override.md"
+	) || lower.ends_with(".pem")
+		|| lower.ends_with(".key")
+	{
+		return Err(invalid());
+	}
+
+	Ok(())
+}
+
+fn directory(path: &Path) -> Result<()> {
+	let parent = path.ancestors().find(|s| s.exists()).ok_or_else(unavailable)?;
+
+	if parent.canonicalize().map_err(|_| unavailable())? != parent {
+		return Err(unavailable());
+	}
+
+	let mut builder = DirBuilder::new();
+
+	#[cfg(unix)]
+	{
+		builder.mode(0o700);
+	}
+	builder.recursive(true).create(path).map_err(|_| unavailable())?;
+
+	if path.canonicalize().map_err(|_| unavailable())? != path {
+		return Err(unavailable());
+	}
+
+	Ok(())
+}
+
+fn stage_input(root: &Path, source: &Path, dest: &Path, hash: &str) -> Result<()> {
+	let root = root.canonicalize().map_err(|_| invalid())?;
+	let path = source.canonicalize().map_err(|_| invalid())?;
+	let relative = path.strip_prefix(&root).map_err(|_| invalid())?;
+
+	if !source.is_absolute()
+		|| !source.symlink_metadata().map_err(|_| invalid())?.is_file()
+		|| relative.components().any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
+	{
+		return Err(invalid());
+	}
+
+	let mut options = File::options();
+
+	options.read(true);
+	#[cfg(unix)]
+	{
+		options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+	}
+
+	let mut input = options.open(&path).map_err(|_| invalid())?;
+
+	if !input.metadata().is_ok_and(|m| m.is_file()) {
+		return Err(invalid());
+	}
+
+	let mut output = File::create_new(dest).map_err(|_| unavailable())?;
+
+	io::copy(&mut input, &mut output).map_err(|_| unavailable())?;
+	Evidence::artifact(File::open(dest).map_err(|_| unavailable())?, hash)?;
+
+	Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-	use super::*;
 	use sha2::{Digest as _, Sha256};
+
+	use crate::agent::work::layerfs::{self, fs};
 
 	#[test]
 	fn layerfs_stages_only_the_selected_revision_inside_the_conversation() {
 		let parent = tempfile::tempdir().unwrap();
 		let root = parent.path().join("conversation");
 		let dest = parent.path().join("private-copy");
+
 		fs::create_dir_all(root.join(".hidden")).unwrap();
+
 		let hash: String = Sha256::digest(b"report").iter().map(|b| format!("{b:02x}")).collect();
 		let selected = root.join("report.txt");
+
 		for file in [parent.path().join("outside"), root.join(".hidden/auth")] {
 			fs::write(&file, b"report").unwrap();
-			assert!(stage_input(&root, &file, &dest, &hash).is_err());
+
+			assert!(layerfs::stage_input(&root, &file, &dest, &hash).is_err());
 			assert!(!dest.exists());
 		}
+
 		fs::write(&selected, b"report").unwrap();
+
 		#[cfg(unix)]
 		{
 			let link = root.join("alias");
+
 			std::os::unix::fs::symlink(&selected, &link).unwrap();
-			assert!(stage_input(&root, &link, &dest, &hash).is_err());
+
+			assert!(layerfs::stage_input(&root, &link, &dest, &hash).is_err());
 			assert!(!dest.exists());
 		}
-		stage_input(&root, &selected, &dest, &hash).unwrap();
+
+		layerfs::stage_input(&root, &selected, &dest, &hash).unwrap();
 		fs::write(&selected, b"changed").unwrap();
-		assert!(stage_input(&root, &selected, &parent.path().join("retry"), &hash).is_err());
+
+		assert!(
+			layerfs::stage_input(&root, &selected, &parent.path().join("retry"), &hash).is_err()
+		);
 		assert_eq!(fs::read(dest).unwrap(), b"report");
 	}
 }

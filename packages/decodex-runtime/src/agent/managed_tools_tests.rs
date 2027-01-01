@@ -1,15 +1,27 @@
 //! A native call can mutate Work only during its matching Agent turn and process generation.
+use std::time::Duration;
+
+use futures_util::FutureExt as _;
+use rmcp::{
+	ServerHandler as _,
+	model::{CallToolRequestParams, CallToolResponse, RequestId},
+	service::{self, RequestContext},
+};
 use rusqlite::Connection;
 use serde_json::Value;
 use tokio::{
 	io,
-	sync::{oneshot, oneshot::Receiver},
+	sync::{mpsc, oneshot, oneshot::Receiver},
+	time::{self, Instant},
 };
 
 use crate::{
 	agent::{
 		AgentConfig, AgentCoordinator, AppServerClient,
-		managed_tools::{Call, NativeCall, ToolResponse},
+		managed_tools::{
+			Call, DRAFT_WAIT, DraftBatch, ManagedTools, NativeCall, ToolOutput, ToolResponse,
+		},
+		tests,
 	},
 	agent_model_settings::tests::OwnedReviewer,
 };
@@ -21,81 +33,6 @@ use decodex_database::ProcessGenerationMutationOutcome;
 
 const THREAD: &str = "registered-thread";
 const CURRENT_TURN: &str = "current-turn";
-
-#[tokio::test]
-async fn an_ended_tool_or_cancelled_mcp_request_stops_its_own_native_search() {
-	use std::time::Duration;
-
-	use rmcp::{
-		ServerHandler as _,
-		model::{CallToolRequestParams, CallToolResponse, RequestId},
-		service::{RequestContext, serve_directly},
-	};
-	use serde_json::json;
-	use tokio::{sync::mpsc, time::timeout};
-
-	let (mut agent, _sent, _directory) = crate::agent::tests::fixture_with_history(json!({})).await;
-	let manager = agent.start_agent("lead", "Review a museum exhibit").await.unwrap();
-	let thread = manager.codex_thread_id.unwrap();
-	let turn = manager.active_turn_id.unwrap();
-	let (wire, incoming) = mpsc::channel(8);
-	let (outgoing, mut sent) = mpsc::channel(8);
-	let (client, _events) = AppServerClient::from_framed(1, incoming, outgoing).unwrap();
-	agent.client = client;
-	let catalog = agent.managed_tools.catalog.clone();
-	let (server, _peer) = io::duplex(4096);
-	let service = serve_directly(catalog.clone(), server, None);
-
-	for id in ["stop-mcp", "stop-turn"] {
-		let arguments = json!({"searchTerm":"exhibit"});
-		agent.managed_tools.observe("item/started",&json!({"threadId":thread,"turnId":turn,
-			"item":{"id":id,"type":"mcpToolCall","server":"decodex","tool":"agent_read_work","arguments":arguments}}));
-		let mut ctx = RequestContext::new(RequestId::Number(3), service.peer().clone());
-		ctx.meta.insert("threadId".into(), json!(thread));
-		ctx.meta.insert("callId".into(), json!(id));
-		let stop = ctx.ct.clone();
-		let req = CallToolRequestParams::new("agent_read_work")
-			.with_arguments(arguments.as_object().unwrap().clone());
-		let service_call = catalog.call_tool(req, ctx);
-		let execution = async {
-			let call = agent.managed_tools.rx.recv().await.unwrap();
-			agent.finish_managed_tool(call).await;
-
-			let list = sent.recv().await.unwrap();
-			assert_eq!(list["method"], "thread/list");
-			wire.send(Ok(
-				json!({"id":list["id"],"result":{"data":[{"id":thread,"historyMode":"legacy"}]}}),
-			))
-			.await
-			.unwrap();
-			let stream = sent.recv().await.unwrap();
-			assert_eq!(stream["method"], "thread/search/stream");
-			if id == "stop-mcp" {
-				stop.cancel();
-			} else {
-				agent
-					.managed_tools
-					.observe("turn/completed", &json!({"threadId":thread,"turn":{"id":turn}}));
-			}
-			let cancel = sent.recv().await.unwrap();
-			assert_eq!(cancel["method"], "thread/search/stream/cancel");
-			assert_eq!(cancel["params"]["requestId"], stream["id"]);
-			wire.send(Ok(json!({"id":cancel["id"],"result":{}}))).await.unwrap();
-			wire.send(Ok(json!({"id":stream["id"],"error":{"code":-32600,"message":"cancelled"}})))
-				.await
-				.unwrap();
-		};
-		let (response, ()) =
-			timeout(Duration::from_secs(3), async { tokio::join!(service_call, execution) })
-				.await
-				.unwrap();
-		let CallToolResponse::Complete(result) = response.unwrap() else {
-			panic!("expected a completed tool call")
-		};
-		assert_eq!(result.is_error, Some(true));
-	}
-	service.cancel().await.unwrap();
-}
 
 fn queued_call(
 	agent: &mut AgentCoordinator,
@@ -129,6 +66,102 @@ fn queued_call(
 	)
 }
 
+#[test]
+fn writer_progress_reports_the_first_finished_assignment_in_place() {
+	let titles = ["East".to_owned(), "West".to_owned()];
+	let rows = [
+		serde_json::json!({"state":"pending"}),
+		serde_json::json!({"state":"ready","resultId":"private-id"}),
+	];
+
+	assert_eq!(super::writer_progress(&titles, &rows), "East writing, West ready");
+}
+
+#[tokio::test]
+async fn an_ended_tool_or_cancelled_mcp_request_stops_its_own_native_search() {
+	let (mut agent, _sent, _directory) = tests::fixture_with_history(serde_json::json!({})).await;
+	let manager = agent.start_agent("lead", "Review a museum exhibit").await.unwrap();
+	let thread = manager.codex_thread_id.unwrap();
+	let turn = manager.active_turn_id.unwrap();
+	let (wire, incoming) = mpsc::channel(8);
+	let (outgoing, mut sent) = mpsc::channel(8);
+	let (client, _events) = AppServerClient::from_framed(1, incoming, outgoing).unwrap();
+
+	agent.client = client;
+
+	let catalog = agent.managed_tools.catalog.clone();
+	let (server, _peer) = io::duplex(4_096);
+	let service = service::serve_directly(catalog.clone(), server, None);
+
+	for id in ["stop-mcp", "stop-turn"] {
+		let arguments = serde_json::json!({"searchTerm":"exhibit"});
+
+		agent.managed_tools.observe("item/started",&serde_json::json!({"threadId":thread,"turnId":turn,
+			"item":{"id":id,"type":"mcpToolCall","server":"decodex","tool":"agent_read_work","arguments":arguments}}));
+
+		let mut ctx = RequestContext::new(RequestId::Number(3), service.peer().clone());
+
+		ctx.meta.insert("threadId".into(), serde_json::json!(thread));
+		ctx.meta.insert("callId".into(), serde_json::json!(id));
+
+		let stop = ctx.ct.clone();
+		let req = CallToolRequestParams::new("agent_read_work")
+			.with_arguments(arguments.as_object().unwrap().clone());
+		let service_call = catalog.call_tool(req, ctx);
+		let execution = async {
+			let call = agent.managed_tools.rx.recv().await.unwrap();
+
+			agent.finish_managed_tool(call).await;
+
+			let list = sent.recv().await.unwrap();
+
+			assert_eq!(list["method"], "thread/list");
+
+			wire.send(Ok(
+				serde_json::json!({"id":list["id"],"result":{"data":[{"id":thread,"historyMode":"legacy"}]}}),
+			))
+			.await
+			.unwrap();
+
+			let stream = sent.recv().await.unwrap();
+
+			assert_eq!(stream["method"], "thread/search/stream");
+
+			if id == "stop-mcp" {
+				stop.cancel();
+			} else {
+				agent.managed_tools.observe(
+					"turn/completed",
+					&serde_json::json!({"threadId":thread,"turn":{"id":turn}}),
+				);
+			}
+
+			let cancel = sent.recv().await.unwrap();
+
+			assert_eq!(cancel["method"], "thread/search/stream/cancel");
+			assert_eq!(cancel["params"]["requestId"], stream["id"]);
+
+			wire.send(Ok(serde_json::json!({"id":cancel["id"],"result":{}}))).await.unwrap();
+			wire.send(Ok(
+				serde_json::json!({"id":stream["id"],"error":{"code":-32_600,"message":"cancelled"}}),
+			))
+			.await
+			.unwrap();
+		};
+		let (response, ()) =
+			time::timeout(Duration::from_secs(3), async { tokio::join!(service_call, execution) })
+				.await
+				.unwrap();
+		let CallToolResponse::Complete(result) = response.unwrap() else {
+			panic!("expected a completed tool call")
+		};
+
+		assert_eq!(result.is_error, Some(true));
+	}
+
+	service.cancel().await.unwrap();
+}
+
 async fn call(
 	agent: &mut AgentCoordinator,
 	decision: i64,
@@ -141,7 +174,7 @@ async fn call(
 	agent.finish_managed_tool(call).await;
 
 	match admitted.await.unwrap().await.unwrap()? {
-		super::ToolOutput::Complete(value) => Ok(value),
+		ToolOutput::Complete(value) => Ok(value),
 		_ => panic!("unexpected deferred response"),
 	}
 }
@@ -253,70 +286,66 @@ async fn work_mutations_require_the_observed_thread_current_turn_and_ready_gener
 	assert_eq!(receipts, (1, "authorized".into()));
 }
 
-#[test]
-fn writer_progress_reports_the_first_finished_assignment_in_place() {
-	let titles = ["East".to_owned(), "West".to_owned()];
-	let rows = [
-		serde_json::json!({"state":"pending"}),
-		serde_json::json!({"state":"ready","resultId":"private-id"}),
-	];
-	assert_eq!(super::writer_progress(&titles, &rows), "East writing, West ready");
-}
-
 #[tokio::test(start_paused = true)]
 async fn slow_writers_finish_in_place_or_hand_off_the_same_receipt_to_work_read() {
-	use futures_util::{FutureExt as _, poll};
-	use rmcp::{
-		model::RequestId,
-		service::{RequestContext, serve_directly},
-	};
-	use serde_json::json;
-	use tokio::time::{Duration, Instant, advance};
-
-	let (transport, _server) = io::duplex(1024);
+	let (transport, _server) = io::duplex(1_024);
 	let (reader, writer) = io::split(transport);
 	let (client, _events) = AppServerClient::from_io(reader, writer);
-	let tools = super::ManagedTools::default();
-	let (server, _peer) = io::duplex(4096);
-	let service = serve_directly(tools.catalog.clone(), server, None);
+	let tools = ManagedTools::default();
+	let (server, _peer) = io::duplex(4_096);
+	let service = service::serve_directly(tools.catalog.clone(), server, None);
 	let ctx = RequestContext::new(RequestId::Number(3), service.peer().clone());
 	let key = (THREAD.into(), "files".into());
 	let (west, first) = oneshot::channel();
 	let (east, second) = oneshot::channel();
 	let first = first.shared();
-	let batch = super::DraftBatch {
+	let batch = DraftBatch {
 		work: "guide".into(),
 		replies: vec![first.clone(), second.shared()],
 		titles: vec!["West".into(), "East".into()],
 		client: client.clone(),
 		turn: CURRENT_TURN.into(),
 	};
-	let deadline = Instant::now() + super::DRAFT_WAIT;
+	let deadline = Instant::now() + DRAFT_WAIT;
 	let initial = super::collect_drafts(&ctx, &key, batch, deadline);
+
 	tokio::pin!(initial);
-	assert!(poll!(&mut initial).is_pending());
-	advance(Duration::from_secs(45)).await;
-	assert!(poll!(&mut initial).is_pending());
-	east.send(json!({"state":"ready","resultId":"east"})).unwrap();
-	assert!(poll!(&mut initial).is_pending());
+
+	assert!(futures_util::poll!(&mut initial).is_pending());
+
+	time::advance(Duration::from_secs(45)).await;
+
+	assert!(futures_util::poll!(&mut initial).is_pending());
+
+	east.send(serde_json::json!({"state":"ready","resultId":"east"})).unwrap();
+
+	assert!(futures_util::poll!(&mut initial).is_pending());
+
 	let receipt = initial.await;
+
 	assert_eq!(receipt["drafts"][1]["resultId"], "east");
 	assert_eq!(receipt["drafts"][0]["state"], "pending");
-	assert_eq!(receipt["work_read"], json!({"workId":"guide","waitForDrafts":true}));
+	assert_eq!(receipt["work_read"], serde_json::json!({"workId":"guide","waitForDrafts":true}));
 
-	let batch = super::DraftBatch {
+	let batch = DraftBatch {
 		work: "guide".into(),
 		replies: vec![first],
 		titles: vec!["West".into()],
 		client,
 		turn: CURRENT_TURN.into(),
 	};
-	let resumed = super::collect_drafts(&ctx, &key, batch, Instant::now() + super::DRAFT_WAIT);
+	let resumed = super::collect_drafts(&ctx, &key, batch, Instant::now() + DRAFT_WAIT);
+
 	tokio::pin!(resumed);
-	assert!(poll!(&mut resumed).is_pending());
-	west.send(json!({"state":"ready","resultId":"west"})).unwrap();
+
+	assert!(futures_util::poll!(&mut resumed).is_pending());
+
+	west.send(serde_json::json!({"state":"ready","resultId":"west"})).unwrap();
+
 	let final_receipt = resumed.await;
+
 	assert_eq!(final_receipt["drafts"][0]["resultId"], "west");
 	assert!(final_receipt.get("next").is_none());
+
 	service.cancel().await.unwrap();
 }

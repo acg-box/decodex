@@ -1,16 +1,16 @@
 //! Offer a new native branch while the original conversation is read-only.
+use nsh_core::prelude::{self, Element as _, ParentElement as _, Styled as _, View};
+
+use crate::{
+	prompt::{
+		self, Client, Message, Task,
+		view::{self},
+	},
+	settings, timeline,
+};
 use decodex_protocol::{AgentModelSettingsResult, EntityId, WireText};
-use nsh_core::prelude::{
-	Element, ParentElement, Styled, View, computed, dynamic, effect, px, signal,
-};
 
-use super::{
-	Client, Message, Task, run,
-	view::{action, label, row},
-};
-use crate::timeline;
-
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Eq, PartialEq)]
 pub(crate) struct ProviderChange {
 	pub work_id: EntityId,
 	pub thread_id: EntityId,
@@ -18,7 +18,6 @@ pub(crate) struct ProviderChange {
 	pub model_provider: WireText,
 	pub current_model_provider: WireText,
 }
-
 impl ProviderChange {
 	pub(super) fn matches(&self, current: Option<&AgentModelSettingsResult>) -> bool {
 		matches!(current, Some(AgentModelSettingsResult::ProviderMismatch {
@@ -28,38 +27,11 @@ impl ProviderChange {
 	}
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Eq, PartialEq)]
 enum Source {
 	Ready(Message),
 	Older(String),
 	Unavailable,
-}
-
-fn source(client: Client, provider: Option<&ProviderChange>) -> Option<Source> {
-	let snapshot = client.snapshot.get()?;
-	let work = client.selected.get()?;
-	let thread =
-		snapshot.work_items.iter().find(|item| item.id == work)?.codex_thread_id.as_deref()?;
-	let mode = client.timeline_mode.get();
-	if !matches!(mode, timeline::Mode::Timeline(_) | timeline::Mode::Saved(_))
-		|| provider.is_some_and(|change| {
-			change.work_id.as_str() != work
-				|| change.thread_id.as_str() != thread
-				|| mode.account() != Some(&change.account_id)
-		}) {
-		return None;
-	}
-	client.timeline.with(|pages| {
-		if let Some((turn, item)) = timeline::latest_input(pages, thread) {
-			return Some(Source::Ready(Message {
-				work: EntityId::new(work).ok()?,
-				thread: WireText::new(thread).ok()?,
-				turn: WireText::new(turn).ok()?,
-				item: WireText::new(item).ok()?,
-			}));
-		}
-		Some(Source::Older(pages.first()?.next_cursor.clone()?))
-	})
 }
 
 pub(crate) fn fork_notice(client: Client, change: Option<ProviderChange>) -> View {
@@ -75,20 +47,23 @@ pub(crate) fn fork_notice(client: Client, change: Option<ProviderChange>) -> Vie
 		},
 	);
 	let provider = change.clone();
-	let latest = computed(move || source(client, provider.as_ref()).unwrap_or(Source::Unavailable));
-	let reviewing = signal(false);
+	let latest =
+		prelude::computed(move || source(client, provider.as_ref()).unwrap_or(Source::Unavailable));
+	let reviewing = prelude::signal(false);
 	let blocked = move || client.busy.get() || client.prompt.busy.get() || !client.connected.get();
-	effect(move || {
+
+	prelude::effect(move || {
 		if reviewing.get()
 			&& let Source::Older(cursor) = latest.get()
 		{
 			client.older(&cursor);
 		}
 	});
-	let description = nsh_core::prelude::view()
+
+	let description = prelude::view()
 		.min_w_0()
 		.flex_1()
-		.child(dynamic(move || {
+		.child(prelude::dynamic(move || {
 			let heading = if reviewing.get() {
 				match latest.get() {
 					Source::Ready(_) => "Continue after the last completed turn?",
@@ -98,30 +73,37 @@ pub(crate) fn fork_notice(client: Client, change: Option<ProviderChange>) -> Vie
 			} else {
 				title
 			};
-			label(heading)
-				.text_color(|| nsh_core::prelude::rgb(crate::settings::ink()))
-				.selectable(true)
+
+			view::label(heading).text_color(|| prelude::rgb(settings::ink())).selectable(true)
 		}))
-		.child(label(detail).selectable(true));
-	row().w_full().px(px(8.)).child(description).child(dynamic(move || {
+		.child(view::label(detail).selectable(true));
+
+	view::row().w_full().px(prelude::px(8.)).child(description).child(prelude::dynamic(move || {
 		if !reviewing.get() {
-			return row().child(action("Fork", move || reviewing.set(true)).disabled(blocked));
+			return view::row()
+				.child(view::action("Fork", move || reviewing.set(true)).disabled(blocked));
 		}
-		let cancel = action("Cancel", move || reviewing.set(false)).disabled(client.prompt.busy);
+
+		let cancel =
+			view::action("Cancel", move || reviewing.set(false)).disabled(client.prompt.busy);
+
 		match latest.get() {
 			Source::Ready(message) => {
 				let provider = change.clone();
-				row().child(cancel).child(
-					action("Create fork", move || {
+
+				view::row().child(cancel).child(
+					view::action("Create fork", move || {
 						if latest.get() != Source::Ready(message.clone()) || blocked() {
 							return;
 						}
+
 						let saved = client.book.edits.with_untracked(|edits| {
 							edits
 								.values()
 								.find(|edit| Message::from(edit.as_ref()) == message)
 								.cloned()
 						});
+
 						if saved.as_ref().is_some_and(|d| {
 							d.pending_send.is_some()
 								|| d.handback_pending
@@ -132,20 +114,52 @@ pub(crate) fn fork_notice(client: Client, change: Option<ProviderChange>) -> Vie
 								"Check the unfinished edit before creating a fork.".into(),
 							);
 						}
-						run(
+
+						prompt::run(
 							client,
 							Task::Continue(message.clone(), provider.clone().map(Box::new)),
 							saved,
 						);
+
 						reviewing.set(false);
 					})
 					.disabled(blocked),
 				)
 			},
-			Source::Older(_) => row().child(cancel),
-			Source::Unavailable => row()
+			Source::Older(_) => view::row().child(cancel),
+			Source::Unavailable => view::row()
 				.child(cancel)
-				.child(action("Refresh", move || client.refresh()).disabled(blocked)),
+				.child(view::action("Refresh", move || client.refresh()).disabled(blocked)),
 		}
 	}))
+}
+
+fn source(client: Client, provider: Option<&ProviderChange>) -> Option<Source> {
+	let snapshot = client.snapshot.get()?;
+	let work = client.selected.get()?;
+	let thread =
+		snapshot.work_items.iter().find(|item| item.id == work)?.codex_thread_id.as_deref()?;
+	let mode = client.timeline_mode.get();
+
+	if !matches!(mode, timeline::Mode::Timeline(_) | timeline::Mode::Saved(_))
+		|| provider.is_some_and(|change| {
+			change.work_id.as_str() != work
+				|| change.thread_id.as_str() != thread
+				|| mode.account() != Some(&change.account_id)
+		}) {
+		return None;
+	}
+
+	client.timeline.with(|pages| {
+		if let Some((turn, item)) = timeline::latest_input(pages, thread) {
+			return Some(Source::Ready(Message {
+				work: EntityId::new(work).ok()?,
+				thread: WireText::new(thread).ok()?,
+				turn: WireText::new(turn).ok()?,
+				item: WireText::new(item).ok()?,
+			}));
+		}
+
+		Some(Source::Older(pages.first()?.next_cursor.clone()?))
+	})
 }

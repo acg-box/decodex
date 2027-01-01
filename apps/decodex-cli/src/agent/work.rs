@@ -1,9 +1,14 @@
 //! Explicit Work reads use the desktop service and never start a model.
-use super::{AgentClient, CommandOutput, EntityId, OutputFormat, Path, Value};
-use decodex_protocol::work::{FeedbackKind, WorkFilter, WorkPage, WorkPortfolio, WorkQuery};
 use std::fmt::Write as _;
 
-#[derive(Clone, Debug, Eq, PartialEq, clap::Args)]
+use clap::Args;
+
+use crate::agent::{AgentClient, CommandOutput, EntityId, OutputFormat, Path, Value};
+use decodex_protocol::work::{
+	FeedbackKind, MethodDecision, WorkFilter, WorkPage, WorkPortfolio, WorkQuery,
+};
+
+#[derive(Clone, Debug, Eq, PartialEq, Args)]
 pub struct Lookup {
 	/// Read one Work and its authorized evidence.
 	#[arg(long, conflicts_with_all=["search","project","filter","after"])]
@@ -23,6 +28,33 @@ pub struct Lookup {
 	after: Option<String>,
 }
 
+pub(super) async fn read(
+	lookup: Lookup,
+	output: OutputFormat,
+	root: Option<&Path>,
+	profile: Option<&str>,
+	server: Option<&str>,
+) -> CommandOutput {
+	let result = match crate::load_client_profile(root, profile, server) {
+		Ok(profile) => query(AgentClient::new(profile), lookup).await,
+		Err(error) => Err(error.to_string()),
+	};
+	let (data, text, exit_code) = match result {
+		Ok((data, text)) => (data, text, 0),
+		Err(message) => (serde_json::json!({"error":message}), message, 1),
+	};
+
+	CommandOutput {
+		text: if output == OutputFormat::Json {
+			serde_json::to_string_pretty(&data).expect("Work JSON")
+		} else {
+			text
+		},
+		exit_code,
+		error_stream: output == OutputFormat::Human && exit_code != 0,
+	}
+}
+
 fn parse_filter(raw: &str) -> Result<WorkFilter, String> {
 	serde_json::from_value(Value::String(raw.into())).map_err(|e| e.to_string())
 }
@@ -33,6 +65,7 @@ fn plain(s: &str) -> String {
 
 fn summary(page: &WorkPage) -> String {
 	let mut text = String::new();
+
 	for work in &page.works {
 		let _ = writeln!(text, "{}  {}  ({:?})", plain(&work.id), plain(&work.title), work.next);
 		let _ = writeln!(
@@ -41,6 +74,7 @@ fn summary(page: &WorkPage) -> String {
 			plain(&work.owner_agent_id),
 			plain(&work.requirements_id)
 		);
+
 		if let Some(due) = work.review_due_on.as_deref() {
 			let _ = writeln!(text, "  Review due  {}", plain(due));
 		}
@@ -54,12 +88,15 @@ fn summary(page: &WorkPage) -> String {
 			let _ = writeln!(text, "  Resume when {}", plain(condition));
 		}
 	}
+
 	if let Some(next) = page.next_after.as_deref() {
 		let _ = writeln!(text, "Next page (--after {})", plain(next));
 	}
+
 	if text.is_empty() {
 		return "No matching Work.".into();
 	}
+
 	text.trim_end().to_owned()
 }
 
@@ -74,6 +111,7 @@ fn detail(p: &WorkPortfolio) -> String {
 		plain(&work.owner_agent_id),
 		plain(&work.requirements.id)
 	);
+
 	for link in &p.links {
 		let direction = if link.downstream { "Used by" } else { "Input" };
 		let _ = write!(
@@ -84,6 +122,7 @@ fn detail(p: &WorkPortfolio) -> String {
 			link.state,
 			plain(&link.id)
 		);
+
 		if let Some(feedback_id) = &link.changed_feedback_id {
 			let _ = write!(text, "\nReview new evidence  {}", plain(feedback_id));
 		}
@@ -107,6 +146,7 @@ fn detail(p: &WorkPortfolio) -> String {
 			plain(&choice.requirements_id),
 			plain(&choice.question)
 		);
+
 		if let Some(answer) = &choice.answer {
 			let _ = write!(text, "\nAnswer  {}", plain(answer));
 		}
@@ -123,7 +163,9 @@ fn detail(p: &WorkPortfolio) -> String {
 			plain(&delivery.requirements.criteria)
 		);
 	}
+
 	write_reviews(&mut text, p);
+
 	for check in &p.reuses {
 		let _ = write!(
 			text,
@@ -135,11 +177,13 @@ fn detail(p: &WorkPortfolio) -> String {
 	for result in &p.results {
 		let _ = write!(text, "\nResult {}  {}", plain(&result.id), plain(&result.summary));
 	}
+
 	if let Some(assessment) = &work.assessment
 		&& !p.acceptances.iter().any(|a| a.requirements.id == work.requirements.id)
 	{
 		let _ = write!(text, "\nAssessment  {}", plain(&assessment.summary));
 	}
+
 	text
 }
 
@@ -163,6 +207,7 @@ fn write_reviews(text: &mut String, p: &WorkPortfolio) {
 			plain(&r.point.result_id),
 			plain(&r.point.expected)
 		);
+
 		if let Some(m) = &r.point.methods {
 			let _ = write!(
 				text,
@@ -180,13 +225,13 @@ fn write_reviews(text: &mut String, p: &WorkPortfolio) {
 			FeedbackKind::Outcome { review_id, comparison } =>
 				format!("Review {} ({comparison:?})", plain(review_id)),
 			FeedbackKind::Methods { review_id, result, decision } => {
-				use decodex_protocol::work::MethodDecision;
 				let decision = match decision {
 					MethodDecision::Undecided => "Undecided".to_string(),
 					MethodDecision::Keep => "Keep".into(),
 					MethodDecision::Narrow { scope } => format!("Narrow to {}", plain(scope)),
 					MethodDecision::Retire => "Retire".into(),
 				};
+
 				format!("Method comparison {} ({result:?})  {decision}", plain(review_id))
 			},
 			FeedbackKind::Preference => "Preference".into(),
@@ -202,6 +247,7 @@ fn write_reviews(text: &mut String, p: &WorkPortfolio) {
 			plain(&f.result_id),
 			plain(&f.finding)
 		);
+
 		if let Some(source) = &f.source {
 			let _ = write!(text, "\nSource  {}", plain(source));
 		}
@@ -215,6 +261,7 @@ async fn query(client: AgentClient, query: Lookup) -> Result<(Value, String), St
 			.work_detail(id)
 			.await
 			.map_err(|_| "Work changed or is unavailable. Read the list again.")?;
+
 		Ok((serde_json::json!(result), detail(&result)))
 	} else {
 		let filter = WorkQuery {
@@ -223,40 +270,17 @@ async fn query(client: AgentClient, query: Lookup) -> Result<(Value, String), St
 			filter: query.filter.unwrap_or_default(),
 			after: query.after,
 		};
+
 		if !filter.is_valid() {
 			return Err("Invalid Work query.".into());
 		}
+
 		let page = client
 			.work_page(filter)
 			.await
 			.map_err(|e| e.to_string())?
 			.ok_or("Work changed or is unavailable. Read the first page again.")?;
-		Ok((serde_json::json!(page), summary(&page)))
-	}
-}
 
-pub(super) async fn read(
-	lookup: Lookup,
-	output: OutputFormat,
-	root: Option<&Path>,
-	profile: Option<&str>,
-	server: Option<&str>,
-) -> CommandOutput {
-	let result = match crate::load_client_profile(root, profile, server) {
-		Ok(profile) => query(AgentClient::new(profile), lookup).await,
-		Err(error) => Err(error.to_string()),
-	};
-	let (data, text, exit_code) = match result {
-		Ok((data, text)) => (data, text, 0),
-		Err(message) => (serde_json::json!({"error":message}), message, 1),
-	};
-	CommandOutput {
-		text: if output == OutputFormat::Json {
-			serde_json::to_string_pretty(&data).expect("Work JSON")
-		} else {
-			text
-		},
-		exit_code,
-		error_stream: output == OutputFormat::Human && exit_code != 0,
+		Ok((serde_json::json!(page), summary(&page)))
 	}
 }

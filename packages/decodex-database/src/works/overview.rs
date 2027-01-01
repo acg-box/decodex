@@ -1,12 +1,37 @@
 //! Apply the viewer and the current assignment before ranking, searching or paging Work.
-use decodex_core::work::{
-	WORK_MAP_LINK_LIMIT, Work, WorkCard, WorkDependency, WorkMap, WorkMapQuery, WorkNext,
-	WorkNotice, WorkNoticeKind, WorkPage, WorkPortfolio, WorkQuery, WorkRequirements, WorkScope,
-	WorkStatus,
-};
-use rusqlite::{Connection, params};
+use std::{collections::HashSet, path::Path};
 
-use super::{PAGE_SIZE, SqliteStore, StoreError, error, invalid, parse_work_state};
+use rusqlite::{Connection, Row, Rows};
+
+use crate::{
+	assistant,
+	works::{
+		self, SqliteStore, StoreError, WORK_PAGE_SIZE, error, feedback, inputs, methods, plans,
+		review,
+	},
+};
+use decodex_core::work::{
+	NativeContribution, PlanLabel, WORK_MAP_LINK_LIMIT, Work, WorkCard, WorkDependency, WorkMap,
+	WorkMapQuery, WorkNext, WorkNotice, WorkNoticeKind, WorkPage, WorkPortfolio, WorkQuery,
+	WorkRequirements, WorkScope, WorkStatus,
+};
+
+// These parameters have the same meaning in each child query. A manual read may inspect a
+// pending request. A native turn sees it only after admission of its exact delivery event.
+pub(super) const GRANTS: &str = "WITH grants AS (
+	SELECT q.id, q.work_id, q.instruction_id, i.material_ids_json
+	FROM collaboration_requests q
+	JOIN works w ON w.id=q.work_id
+	JOIN collaboration_instructions i ON i.request_id=q.id AND i.id=q.instruction_id
+	JOIN agent_inbox_events e ON e.id=i.event_id
+	WHERE q.recipient_agent_id=?2 AND q.state<>'closed'
+	AND w.state IN ('open','blocked') AND i.requirements_id=w.requirements_id
+	AND (?3 IS NULL OR (q.state IN ('pending','accepted')
+		AND (e.delivered_turn_id<>'' OR e.id IN (SELECT value FROM json_each(?3)))))
+)";
+
+static PAGE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| page_sql(false));
+static SEARCH_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| page_sql(true));
 
 pub(super) enum Viewer<'a> {
 	User,
@@ -24,11 +49,14 @@ impl SqliteStore {
 		self.run(move |c| {
 			let tx = c.transaction().map_err(error::sqlite_error)?;
 			let mut list = page(&tx, &query, Viewer::User, None)?;
+
 			// A search already loaded the same previews before pagination.
 			if query.search.trim().is_empty() {
-				super::feedback::preview(&tx, &mut list.works)?;
+				feedback::preview(&tx, &mut list.works)?;
 			}
+
 			tx.commit().map_err(error::sqlite_error)?;
+
 			Ok(list)
 		})
 		.await
@@ -37,17 +65,19 @@ impl SqliteStore {
 	/// Read headers and dependency states together, without loading any Work evidence.
 	pub async fn work_map(&self, query: WorkMapQuery) -> Result<WorkMap, StoreError> {
 		if !query.is_valid() {
-			return Err(invalid("invalid Work map selection"));
+			return Err(works::invalid("invalid Work map selection"));
 		}
+
 		self.run(move |c| {
 			let tx = c.transaction().map_err(error::sqlite_error)?;
 			let page = page(&tx, &query.list(), Viewer::Map(&query.scope), None)?;
-			let proposals = super::plans::pending(&tx, &query)?;
+			let proposals = plans::pending(&tx, &query)?;
 			let mut map = WorkMap { page, proposals, ..WorkMap::default() };
+
 			if let WorkScope::Plan(id) = &query.scope
 				&& map.page.works.is_empty()
 			{
-				map.draft = super::plans::draft(&tx, id)?;
+				map.draft = plans::draft(&tx, id)?;
 			} else if let WorkScope::Plan(id) = &query.scope
 				&& map
 					.page
@@ -56,12 +86,13 @@ impl SqliteStore {
 					.and_then(|w| w.plan.as_ref())
 					.is_some_and(|plan| !plan.started)
 			{
-				map.start = Some(super::plans::preview(&tx, id)?);
+				map.start = Some(plans::preview(&tx, id)?);
 			}
+
 			if !map.page.works.is_empty() {
 				let ids = map.page.works.iter().map(|w| w.id.as_str()).collect::<Vec<_>>();
-				let selected =
-					serde_json::to_string(&ids).map_err(|_| invalid("invalid Work selection"))?;
+				let selected = serde_json::to_string(&ids)
+					.map_err(|_| works::invalid("invalid Work selection"))?;
 				// In-page requirements come first. A crossing link is reported as
 				// incomplete coverage without returning the other endpoint.
 				let links: Vec<WorkDependency> = super::json_rows(
@@ -73,20 +104,25 @@ impl SqliteStore {
 					 WHERE work_id IN visible OR input_work_id IN visible
 					 ORDER BY (work_id IN visible AND input_work_id IN visible) DESC,
 					          required DESC, work_id, input_work_id LIMIT ?2",
-					params![selected, WORK_MAP_LINK_LIMIT as i64 + 1],
+					rusqlite::params![selected, WORK_MAP_LINK_LIMIT as i64 + 1],
 				)?;
+
 				for edge in links {
 					if map.links.len() == WORK_MAP_LINK_LIMIT
 						|| !ids.contains(&edge.work_id.as_str())
 						|| !ids.contains(&edge.input_work_id.as_str())
 					{
 						map.more_links = true;
+
 						break;
 					}
+
 					map.links.push(edge);
 				}
 			}
+
 			tx.commit().map_err(error::sqlite_error)?;
+
 			Ok(map)
 		})
 		.await
@@ -108,7 +144,8 @@ impl SqliteStore {
 		query: WorkQuery,
 	) -> Result<WorkPage, StoreError> {
 		self.run(move |c| {
-			let identity = crate::assistant::identity(c, &actor)?.unwrap_or(actor);
+			let identity = assistant::identity(c, &actor)?.unwrap_or(actor);
+
 			page(c, &query, Viewer::Assistant(&identity), None)
 		})
 		.await
@@ -139,11 +176,217 @@ impl SqliteStore {
 				)
 				.map_err(error::sqlite_error)?;
 			let notices = if revision == 0 { Vec::new() } else { work_notices(&tx)? };
+
 			tx.commit().map_err(error::sqlite_error)?;
+
 			Ok(WorkStatus { revision, latest_reply_link, local_day, notices, draft_revision: 0 })
 		})
 		.await
 	}
+}
+
+pub(super) fn page(
+	c: &Connection,
+	query: &WorkQuery,
+	viewer: Viewer<'_>,
+	exact: Option<&str>,
+) -> Result<WorkPage, StoreError> {
+	let (actor, events, overview) = match viewer {
+		Viewer::User | Viewer::AfterAnswer(_) | Viewer::Map(_) => (None, None, false),
+		Viewer::Agent(a) => (Some(a), None, false),
+		Viewer::Turn(a, e) => (Some(a), Some(e), false),
+		Viewer::Assistant(a) => (Some(a), None, true),
+	};
+	let (owner, plan) = match viewer {
+		Viewer::Map(WorkScope::Owner(id)) => (Some(id), None),
+		Viewer::Map(WorkScope::Plan(id)) => (None, Some(id)),
+		_ => (None, None),
+	};
+
+	if !query.is_valid() {
+		return Err(works::invalid("invalid Work list query"));
+	}
+
+	let local_search = matches!(viewer, Viewer::User) && !query.search.trim().is_empty();
+	let sql = if local_search { &SEARCH_SQL } else { &PAGE_SQL };
+	let mut statement = c.prepare(sql).map_err(error::sqlite_error)?;
+	let mut rows = statement
+		.query(rusqlite::params![
+			exact,
+			actor,
+			events,
+			query.project_id,
+			overview,
+			owner,
+			matches!(viewer, Viewer::Map(_)),
+			plan,
+			match viewer {
+				Viewer::AfterAnswer(id) => Some(id),
+				_ => None,
+			}
+		])
+		.map_err(error::sqlite_error)?;
+
+	collect_page(&mut rows, query, local_search.then_some(c))
+}
+
+pub(super) fn headers(page: WorkPage) -> WorkPortfolio {
+	let mut result = WorkPortfolio {
+		plan: match page.works.as_slice() {
+			[row] => row.plan.clone(),
+			_ => None,
+		},
+		has_more: page.next_after.is_some(),
+		summary_only: true,
+		..Default::default()
+	};
+
+	for w in page.works {
+		if w.next == WorkNext::Review {
+			result.awaiting_assessment.push(w.id.clone());
+		}
+
+		result.works.push(Work {
+			id: w.id,
+			project_id: w.project_id,
+			owner_agent_id: w.owner_agent_id,
+			title: w.title,
+			requirements: WorkRequirements {
+				id: w.requirements_id,
+				goal: String::new(),
+				criteria: String::new(),
+				source: String::new(),
+			},
+			state: w.state,
+			user_hold: w.next == WorkNext::Paused,
+			assessment: None,
+			reason: None,
+			resume_condition: None,
+		});
+	}
+
+	result
+}
+
+pub(super) fn selected(p: &WorkPortfolio) -> Result<String, StoreError> {
+	serde_json::to_string(&p.works.iter().map(|w| &w.id).collect::<Vec<_>>())
+		.map_err(|_| works::invalid("invalid Work selection"))
+}
+
+pub(super) fn cap<T>(items: &mut Vec<T>, has_more: &mut bool) {
+	*has_more |= items.len() > WORK_PAGE_SIZE;
+
+	items.truncate(WORK_PAGE_SIZE);
+}
+
+pub(super) fn requests(
+	c: &Connection,
+	p: &mut WorkPortfolio,
+	actor: Option<&str>,
+	events: Option<&str>,
+) -> Result<(), StoreError> {
+	let selected = selected(p)?;
+	let sql = format!(
+		"{GRANTS}
+		SELECT q.id FROM collaboration_requests q JOIN works w ON w.id=q.work_id
+		WHERE q.work_id IN (SELECT value FROM json_each(?1))
+		  AND (?2 IS NULL OR w.owner_agent_id=?2 OR q.id IN (SELECT id FROM grants))
+		  AND (?3 IS NULL OR q.state<>'closed')
+		ORDER BY CASE q.state WHEN 'closed' THEN 1 ELSE 0 END,q.id LIMIT ?4"
+	);
+	let mut ids =
+		super::ids(c, &sql, rusqlite::params![selected, actor, events, WORK_PAGE_SIZE as i64 + 1])?;
+
+	cap(&mut ids, &mut p.has_more);
+
+	p.collaborations = ids.iter().map(|id| super::request(c, id)).collect::<Result<_, _>>()?;
+
+	Ok(())
+}
+
+pub(super) fn details(
+	c: &Connection,
+	p: &mut WorkPortfolio,
+	actor: Option<&str>,
+) -> Result<(), StoreError> {
+	let selected = selected(p)?;
+
+	review::read(c, p, actor, &selected)?;
+	feedback::read(c, p, actor, &selected)?;
+	inputs::read(c, p, actor, &selected)?;
+
+	for header in &mut p.works {
+		if actor.is_none_or(|agent| agent == header.owner_agent_id) {
+			*header = super::read_work(c, &header.id)?;
+		} else {
+			// A current instruction authorizes its requirements. The owner's assessment
+			// and reasons for blocking the Work are private.
+			let requirements = &mut header.requirements;
+
+			(requirements.goal, requirements.criteria, requirements.source) = c
+				.query_row(
+					"SELECT goal,criteria,source FROM work_requirements WHERE work_id=?1 AND id=?2",
+					rusqlite::params![header.id, requirements.id],
+					|r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+				)
+				.map_err(error::sqlite_error)?;
+
+			// The assignment grants the criteria, not the owner's earlier review.
+			if requirements.method_decision().is_some() {
+				requirements.source = "user".into();
+			}
+		}
+	}
+
+	if p.next.is_some() {
+		methods::read(c, p, actor)?;
+	}
+
+	requests(c, p, actor, None)?;
+
+	let bindings = rusqlite::params![selected, actor, None::<String>, WORK_PAGE_SIZE as i64 + 1];
+
+	p.results = super::json_rows(
+		c,
+		&format!(
+			"{GRANTS}
+		SELECT r.record_json FROM work_results r JOIN works w ON w.id=r.work_id
+		WHERE r.work_id IN (SELECT value FROM json_each(?1)) AND (
+			?2 IS NULL OR w.owner_agent_id=?2 OR (r.agent_id=?2 AND r.instruction_id IN (
+				SELECT instruction_id FROM grants WHERE work_id=r.work_id)))
+		ORDER BY r.rowid DESC LIMIT ?4"
+		),
+		bindings,
+	)?;
+	p.materials = super::json_rows(
+		c,
+		&format!(
+			"{GRANTS}
+		SELECT m.record_json FROM work_materials m JOIN works w ON w.id=m.work_id
+		WHERE m.work_id IN (SELECT value FROM json_each(?1)) AND (
+			?2 IS NULL OR w.owner_agent_id=?2 OR EXISTS(
+				SELECT 1 FROM grants g JOIN json_each(g.material_ids_json) ids
+				WHERE g.work_id=m.work_id AND ids.value=m.id))
+		ORDER BY m.rowid DESC LIMIT ?4"
+		),
+		bindings,
+	)?;
+
+	p.native_contributions=c.prepare(
+		"SELECT n.id,n.work_id,n.requirements_id,n.instruction,n.child_thread_id,n.parent_turn_id,n.parent_item_id
+		FROM native_work_contributions n JOIN works w ON w.id=n.work_id
+		WHERE n.work_id IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR w.owner_agent_id=?2)
+		ORDER BY n.rowid DESC LIMIT ?3").map_err(error::sqlite_error)?
+		.query_map(rusqlite::params![selected,actor,WORK_PAGE_SIZE as i64 + 1],|r|Ok(NativeContribution{
+			id:r.get(0)?,work_id:r.get(1)?,requirements_id:r.get(2)?,instruction:r.get(3)?,
+			child_thread_id:r.get(4)?,parent_turn_id:r.get(5)?,parent_item_id:r.get(6)?,
+		})).map_err(error::sqlite_error)?.collect::<Result<_,_>>().map_err(error::sqlite_error)?;
+
+	cap(&mut p.results, &mut p.has_more);
+	cap(&mut p.materials, &mut p.has_more);
+	cap(&mut p.native_contributions, &mut p.has_more);
+
+	Ok(())
 }
 
 // Keep one action per destination. A draft has its own namespace. Each
@@ -182,10 +425,12 @@ fn work_notices(c: &Connection) -> Result<Vec<WorkNotice>, StoreError> {
 	  FROM targets
 	ORDER BY CASE kind WHEN 'decision' THEN 0 WHEN 'plan' THEN 1 WHEN 'input' THEN 2
 		WHEN 'review' THEN 3 ELSE 4 END,ordering,receipt";
+
 	let mut stmt = c.prepare_cached(TARGETS).map_err(error::sqlite_error)?;
-	let mut rows = stmt.query([PAGE_SIZE as i64]).map_err(error::sqlite_error)?;
-	let mut seen = std::collections::HashSet::new();
+	let mut rows = stmt.query([WORK_PAGE_SIZE as i64]).map_err(error::sqlite_error)?;
+	let mut seen = HashSet::new();
 	let mut notices = Vec::new();
+
 	while let Some(row) = rows.next().map_err(error::sqlite_error)? {
 		let kind = match row.get::<_, String>(0).map_err(error::sqlite_error)?.as_str() {
 			"decision" => WorkNoticeKind::Decision,
@@ -193,12 +438,14 @@ fn work_notices(c: &Connection) -> Result<Vec<WorkNotice>, StoreError> {
 			"input" => WorkNoticeKind::Input,
 			"review" => WorkNoticeKind::Review,
 			"delivery" => WorkNoticeKind::Delivery,
-			_ => return Err(invalid("invalid Work notice")),
+			_ => return Err(works::invalid("invalid Work notice")),
 		};
 		let target: String = row.get(1).map_err(error::sqlite_error)?;
+
 		if !seen.insert((kind == WorkNoticeKind::Plan, target.clone())) {
 			continue;
 		}
+
 		notices.push(WorkNotice {
 			question_owner: row.get(4).map_err(error::sqlite_error)?,
 			kind,
@@ -206,71 +453,14 @@ fn work_notices(c: &Connection) -> Result<Vec<WorkNotice>, StoreError> {
 			sequence: row.get(2).map_err(error::sqlite_error)?,
 			input_version: row.get(3).map_err(error::sqlite_error)?,
 		});
-		if notices.len() == PAGE_SIZE {
+
+		if notices.len() == WORK_PAGE_SIZE {
 			break;
 		}
 	}
+
 	Ok(notices)
 }
-
-// These parameters have the same meaning in each child query. A manual read may inspect a
-// pending request. A native turn sees it only after admission of its exact delivery event.
-pub(super) const GRANTS: &str = "WITH grants AS (
-	SELECT q.id, q.work_id, q.instruction_id, i.material_ids_json
-	FROM collaboration_requests q
-	JOIN works w ON w.id=q.work_id
-	JOIN collaboration_instructions i ON i.request_id=q.id AND i.id=q.instruction_id
-	JOIN agent_inbox_events e ON e.id=i.event_id
-	WHERE q.recipient_agent_id=?2 AND q.state<>'closed'
-	AND w.state IN ('open','blocked') AND i.requirements_id=w.requirements_id
-	AND (?3 IS NULL OR (q.state IN ('pending','accepted')
-		AND (e.delivered_turn_id<>'' OR e.id IN (SELECT value FROM json_each(?3)))))
-)";
-
-pub(super) fn page(
-	c: &Connection,
-	query: &WorkQuery,
-	viewer: Viewer<'_>,
-	exact: Option<&str>,
-) -> Result<WorkPage, StoreError> {
-	let (actor, events, overview) = match viewer {
-		Viewer::User | Viewer::AfterAnswer(_) | Viewer::Map(_) => (None, None, false),
-		Viewer::Agent(a) => (Some(a), None, false),
-		Viewer::Turn(a, e) => (Some(a), Some(e), false),
-		Viewer::Assistant(a) => (Some(a), None, true),
-	};
-	let (owner, plan) = match viewer {
-		Viewer::Map(WorkScope::Owner(id)) => (Some(id), None),
-		Viewer::Map(WorkScope::Plan(id)) => (None, Some(id)),
-		_ => (None, None),
-	};
-	if !query.is_valid() {
-		return Err(invalid("invalid Work list query"));
-	}
-	let local_search = matches!(viewer, Viewer::User) && !query.search.trim().is_empty();
-	let sql = if local_search { &SEARCH_SQL } else { &PAGE_SQL };
-	let mut statement = c.prepare(sql).map_err(error::sqlite_error)?;
-	let mut rows = statement
-		.query(params![
-			exact,
-			actor,
-			events,
-			query.project_id,
-			overview,
-			owner,
-			matches!(viewer, Viewer::Map(_)),
-			plan,
-			match viewer {
-				Viewer::AfterAnswer(id) => Some(id),
-				_ => None,
-			}
-		])
-		.map_err(error::sqlite_error)?;
-	collect_page(&mut rows, query, local_search.then_some(c))
-}
-
-static PAGE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| page_sql(false));
-static SEARCH_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| page_sql(true));
 
 fn page_sql(local_search: bool) -> String {
 	// A local search reuses the authorized set for both the list and its previews.
@@ -278,14 +468,12 @@ fn page_sql(local_search: bool) -> String {
 		(
 			"MATERIALIZED",
 			"draft_preview,delivery_preview",
-			format!(
-				"LEFT JOIN ({}) ON preview_work_id=evidence.id",
-				super::feedback::previews_sql()
-			),
+			format!("LEFT JOIN ({}) ON preview_work_id=evidence.id", feedback::previews_sql()),
 		)
 	} else {
 		("", "NULL,NULL", String::new())
 	};
+
 	// Keep private reasons and evidence out of a contributor's projection. The
 	// same ordered stream supplies the Work list, detail IDs and turn context.
 	format!(
@@ -380,40 +568,49 @@ fn page_sql(local_search: bool) -> String {
 }
 
 fn collect_page(
-	rows: &mut rusqlite::Rows<'_>,
+	rows: &mut Rows<'_>,
 	query: &WorkQuery,
 	local: Option<&Connection>,
 ) -> Result<WorkPage, StoreError> {
 	let mut page = WorkPage::default();
 	let mut started = query.after.is_none();
 	let search = query.search.trim().to_lowercase();
+
 	// Fold Unicode titles in Rust. SQLite's built-in lower() covers ASCII only.
 	// Stop after one extra authorized match, before loading any evidence bodies.
 	while let Some(row) = rows.next().map_err(error::sqlite_error)? {
 		let mut card = card(row)?;
+
 		if !query.filter.matches(&card) {
 			continue;
 		}
 		if !card.matches_search(&search) {
 			let Some(c) = local else { continue };
+
 			card.search_excerpt = search_details(c, &card, &search)?;
+
 			if card.search_excerpt.is_none() {
 				continue;
 			}
 		}
 		if !started {
 			started = query.after.as_ref() == Some(&card.id);
+
 			continue;
 		}
-		if page.works.len() == PAGE_SIZE {
+		if page.works.len() == WORK_PAGE_SIZE {
 			page.next_after = page.works.last().map(|w| w.id.clone());
+
 			break;
 		}
+
 		page.works.push(card);
 	}
+
 	if !started {
-		return Err(invalid("Work list changed. Start with the first page."));
+		return Err(works::invalid("Work list changed. Start with the first page."));
 	}
+
 	Ok(page)
 }
 
@@ -438,6 +635,7 @@ fn search_details(
 			return Ok(Some(preview.clone()));
 		}
 	}
+
 	let mut stmt = c.prepare_cached(
 		"SELECT goal,criteria,NULL FROM work_requirements WHERE work_id=?1 AND id=?2
 		 UNION ALL SELECT NULL,NULL,json_extract(r.record_json,'$.source.path')
@@ -445,15 +643,17 @@ fn search_details(
 			SELECT 1 FROM work_result_reuse u WHERE u.work_id=?1 AND u.requirements_id=?2 AND u.result_id=r.id
 		 ))"
 	).map_err(error::sqlite_error)?;
-	let mut rows =
-		stmt.query(params![card.id, card.requirements_id]).map_err(error::sqlite_error)?;
+	let mut rows = stmt
+		.query(rusqlite::params![card.id, card.requirements_id])
+		.map_err(error::sqlite_error)?;
+
 	while let Some(row) = rows.next().map_err(error::sqlite_error)? {
 		for i in 0..3 {
 			let Some(raw) = row.get::<_, Option<String>>(i).map_err(error::sqlite_error)? else {
 				continue;
 			};
 			let text = if i == 2 {
-				std::path::Path::new(&raw).file_name().and_then(|s| s.to_str()).unwrap_or_default()
+				Path::new(&raw).file_name().and_then(|s| s.to_str()).unwrap_or_default()
 			} else {
 				&raw
 			};
@@ -464,6 +664,7 @@ fn search_details(
 			let hit = &lower[start..end];
 			// Unicode case folding can change byte offsets. Preserve the original where possible.
 			let shown = text.get(start..end).filter(|v| v.to_lowercase() == hit).unwrap_or(hit);
+
 			return Ok(Some(format!(
 				"{}{}{}",
 				if start == 0 { "" } else { "…" },
@@ -472,6 +673,7 @@ fn search_details(
 			)));
 		}
 	}
+
 	Ok(None)
 }
 
@@ -485,13 +687,14 @@ fn excerpt(text: Option<String>) -> Option<String> {
 	})
 }
 
-fn card(row: &rusqlite::Row<'_>) -> Result<WorkCard, StoreError> {
-	let plan: Option<decodex_core::work::PlanLabel> = row
+fn card(row: &Row<'_>) -> Result<WorkCard, StoreError> {
+	let plan: Option<PlanLabel> = row
 		.get::<_, Option<String>>(12)
 		.map_err(error::sqlite_error)?
 		.map(super::decode)
 		.transpose()?;
 	let saved = plan.as_ref().is_some_and(|p| !p.started);
+
 	Ok(WorkCard {
 		accepted_at_micros: row.get(14).map_err(error::sqlite_error)?,
 		delivery_preview: row.get(16).map_err(error::sqlite_error)?,
@@ -505,7 +708,7 @@ fn card(row: &rusqlite::Row<'_>) -> Result<WorkCard, StoreError> {
 		owner_agent_id: row.get(2).map_err(error::sqlite_error)?,
 		title: row.get(3).map_err(error::sqlite_error)?,
 		requirements_id: row.get(4).map_err(error::sqlite_error)?,
-		state: parse_work_state(&row.get::<_, String>(5).map_err(error::sqlite_error)?)?,
+		state: works::parse_work_state(&row.get::<_, String>(5).map_err(error::sqlite_error)?)?,
 		reason: excerpt(row.get(6).map_err(error::sqlite_error)?),
 		resume_condition: excerpt(row.get(7).map_err(error::sqlite_error)?),
 		result_id: row.get(8).map_err(error::sqlite_error)?,
@@ -523,144 +726,4 @@ fn card(row: &rusqlite::Row<'_>) -> Result<WorkCard, StoreError> {
 			_ => return Err(super::conflict()),
 		},
 	})
-}
-
-pub(super) fn headers(page: WorkPage) -> WorkPortfolio {
-	let mut result = WorkPortfolio {
-		plan: match page.works.as_slice() {
-			[row] => row.plan.clone(),
-			_ => None,
-		},
-		has_more: page.next_after.is_some(),
-		summary_only: true,
-		..Default::default()
-	};
-	for w in page.works {
-		if w.next == WorkNext::Review {
-			result.awaiting_assessment.push(w.id.clone());
-		}
-		result.works.push(Work {
-			id: w.id,
-			project_id: w.project_id,
-			owner_agent_id: w.owner_agent_id,
-			title: w.title,
-			requirements: WorkRequirements {
-				id: w.requirements_id,
-				goal: String::new(),
-				criteria: String::new(),
-				source: String::new(),
-			},
-			state: w.state,
-			user_hold: w.next == WorkNext::Paused,
-			assessment: None,
-			reason: None,
-			resume_condition: None,
-		});
-	}
-	result
-}
-
-pub(super) fn selected(p: &WorkPortfolio) -> Result<String, StoreError> {
-	serde_json::to_string(&p.works.iter().map(|w| &w.id).collect::<Vec<_>>())
-		.map_err(|_| invalid("invalid Work selection"))
-}
-
-pub(super) fn cap<T>(items: &mut Vec<T>, has_more: &mut bool) {
-	*has_more |= items.len() > PAGE_SIZE;
-	items.truncate(PAGE_SIZE);
-}
-
-pub(super) fn requests(
-	c: &Connection,
-	p: &mut WorkPortfolio,
-	actor: Option<&str>,
-	events: Option<&str>,
-) -> Result<(), StoreError> {
-	let selected = selected(p)?;
-	let sql = format!(
-		"{GRANTS}
-		SELECT q.id FROM collaboration_requests q JOIN works w ON w.id=q.work_id
-		WHERE q.work_id IN (SELECT value FROM json_each(?1))
-		  AND (?2 IS NULL OR w.owner_agent_id=?2 OR q.id IN (SELECT id FROM grants))
-		  AND (?3 IS NULL OR q.state<>'closed')
-		ORDER BY CASE q.state WHEN 'closed' THEN 1 ELSE 0 END,q.id LIMIT ?4"
-	);
-	let mut ids = super::ids(c, &sql, params![selected, actor, events, PAGE_SIZE as i64 + 1])?;
-	cap(&mut ids, &mut p.has_more);
-	p.collaborations = ids.iter().map(|id| super::request(c, id)).collect::<Result<_, _>>()?;
-	Ok(())
-}
-
-pub(super) fn details(
-	c: &Connection,
-	p: &mut WorkPortfolio,
-	actor: Option<&str>,
-) -> Result<(), StoreError> {
-	let selected = selected(p)?;
-	super::review::read(c, p, actor, &selected)?;
-	super::feedback::read(c, p, actor, &selected)?;
-	super::inputs::read(c, p, actor, &selected)?;
-	for header in &mut p.works {
-		if actor.is_none_or(|agent| agent == header.owner_agent_id) {
-			*header = super::read_work(c, &header.id)?;
-		} else {
-			// A current instruction authorizes its requirements. The owner's assessment
-			// and reasons for blocking the Work are private.
-			let requirements = &mut header.requirements;
-			(requirements.goal, requirements.criteria, requirements.source) = c
-				.query_row(
-					"SELECT goal,criteria,source FROM work_requirements WHERE work_id=?1 AND id=?2",
-					params![header.id, requirements.id],
-					|r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-				)
-				.map_err(error::sqlite_error)?;
-			// The assignment grants the criteria, not the owner's earlier review.
-			if requirements.method_decision().is_some() {
-				requirements.source = "user".into();
-			}
-		}
-	}
-	if p.next.is_some() {
-		super::methods::read(c, p, actor)?;
-	}
-	requests(c, p, actor, None)?;
-	let bindings = params![selected, actor, None::<String>, PAGE_SIZE as i64 + 1];
-	p.results = super::json_rows(
-		c,
-		&format!(
-			"{GRANTS}
-		SELECT r.record_json FROM work_results r JOIN works w ON w.id=r.work_id
-		WHERE r.work_id IN (SELECT value FROM json_each(?1)) AND (
-			?2 IS NULL OR w.owner_agent_id=?2 OR (r.agent_id=?2 AND r.instruction_id IN (
-				SELECT instruction_id FROM grants WHERE work_id=r.work_id)))
-		ORDER BY r.rowid DESC LIMIT ?4"
-		),
-		bindings,
-	)?;
-	p.materials = super::json_rows(
-		c,
-		&format!(
-			"{GRANTS}
-		SELECT m.record_json FROM work_materials m JOIN works w ON w.id=m.work_id
-		WHERE m.work_id IN (SELECT value FROM json_each(?1)) AND (
-			?2 IS NULL OR w.owner_agent_id=?2 OR EXISTS(
-				SELECT 1 FROM grants g JOIN json_each(g.material_ids_json) ids
-				WHERE g.work_id=m.work_id AND ids.value=m.id))
-		ORDER BY m.rowid DESC LIMIT ?4"
-		),
-		bindings,
-	)?;
-	p.native_contributions=c.prepare(
-		"SELECT n.id,n.work_id,n.requirements_id,n.instruction,n.child_thread_id,n.parent_turn_id,n.parent_item_id
-		FROM native_work_contributions n JOIN works w ON w.id=n.work_id
-		WHERE n.work_id IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR w.owner_agent_id=?2)
-		ORDER BY n.rowid DESC LIMIT ?3").map_err(error::sqlite_error)?
-		.query_map(params![selected,actor,PAGE_SIZE as i64 + 1],|r|Ok(decodex_core::work::NativeContribution{
-			id:r.get(0)?,work_id:r.get(1)?,requirements_id:r.get(2)?,instruction:r.get(3)?,
-			child_thread_id:r.get(4)?,parent_turn_id:r.get(5)?,parent_item_id:r.get(6)?,
-		})).map_err(error::sqlite_error)?.collect::<Result<_,_>>().map_err(error::sqlite_error)?;
-	cap(&mut p.results, &mut p.has_more);
-	cap(&mut p.materials, &mut p.has_more);
-	cap(&mut p.native_contributions, &mut p.has_more);
-	Ok(())
 }

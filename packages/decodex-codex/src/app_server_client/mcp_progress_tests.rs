@@ -14,6 +14,7 @@ fn progress_is_public_single_line_and_bounded_before_display() {
 		mcp_progress::public_message(&"图".repeat(180)).unwrap(),
 		format!("{}…", "图".repeat(120))
 	);
+
 	for unsafe_text in [
 		"  \n ",
 		"\u{202a}",
@@ -44,6 +45,7 @@ async fn bursts_update_only_the_started_call_and_never_displace_completion() {
 
 	client.report_local_mcp_progress("t", "u", "i", "West ready, East writing");
 	client.report_local_mcp_progress("t", "other", "i", "Wrong assignment");
+
 	assert_eq!(read().as_deref(), Some("West ready, East writing"));
 
 	for index in 0..=MAX_BUFFERED_EVENTS {
@@ -51,7 +53,9 @@ async fn bursts_update_only_the_started_call_and_never_displace_completion() {
 	}
 	for key in ["threadId", "turnId", "itemId"] {
 		let mut wrong = progress("wrong call");
+
 		wrong["params"][key] = "other".into();
+
 		tx.send(Ok(wrong)).await.unwrap();
 	}
 
@@ -70,8 +74,10 @@ async fn bursts_update_only_the_started_call_and_never_displace_completion() {
 	assert!(
 		matches!(events.recv().await, Some(ServerEvent::Notification {method,..}) if method == "item/completed")
 	);
+
 	events.recv().await.unwrap();
 	client.report_local_mcp_progress("t", "u", "i", "Already closed");
+
 	assert_eq!(read(), None);
 
 	for end in [Some("turn/completed"), Some("turn/started"), Some("thread/closed"), None] {
@@ -80,6 +86,7 @@ async fn bursts_update_only_the_started_call_and_never_displace_completion() {
 		tx.send(Ok(barrier.clone())).await.unwrap();
 		events.recv().await.unwrap();
 		events.recv().await.unwrap();
+
 		assert_eq!(read().as_deref(), Some("reading"));
 
 		if let Some(method) = end {
@@ -89,6 +96,7 @@ async fn bursts_update_only_the_started_call_and_never_displace_completion() {
 			.await
 			.unwrap();
 			events.recv().await.unwrap();
+
 			assert_eq!(read(), None);
 		}
 	}

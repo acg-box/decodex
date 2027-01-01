@@ -1,9 +1,17 @@
 //! One assessment per delivered answer. No permission to read the target's history.
-use rusqlite::{OptionalExtension as _, Transaction, params};
+use rusqlite::{OptionalExtension as _, Transaction};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use crate::{EnqueueAgentEvent, SqliteStore, StoreError, agent, agent_schedule, assistant, error};
+use crate::{
+	EnqueueAgentEvent, SqliteStore, StoreError, agent,
+	agent_schedule::ASSISTANT_KIND,
+	assistant::{self, chats, chats::AssistantChat},
+	error,
+};
+use decodex_core::agent_schedule::AgentWake;
+
+const CHANGE: &str = "assistant_internal_review";
 
 /// A public answer still needs native catalog and final-message verification.
 pub struct AssistantReply {
@@ -19,7 +27,7 @@ pub struct AssistantReply {
 
 /// Only the service carries this scope from the initial request to a correction.
 /// No returned text, title or tool argument can select another recipient.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Review {
 	pub criteria: String,
@@ -32,38 +40,34 @@ pub struct Review {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	watch: Option<Watch>,
 }
-
-#[derive(Clone, Serialize, Deserialize)]
-struct Watch {
-	id: String,
-	key: String,
-}
-
 impl Review {
 	fn from_watch(record: String) -> Result<Self, StoreError> {
 		let entry: Value = assistant::decode(record)?;
-		let wake: decodex_core::agent_schedule::AgentWake =
+		let wake: AgentWake =
 			serde_json::from_value(entry["value"].clone()).map_err(|_| assistant::invalid())?;
 		let mut review = Self::new(
 			wake.review_criteria.ok_or_else(assistant::invalid)?,
 			wake.authority_event_id,
 		)?;
+
 		review.watch = Some(Watch {
 			id: wake.id,
 			key: entry["watchKey"].as_str().ok_or_else(assistant::invalid)?.into(),
 		});
+
 		Ok(review)
 	}
 
 	pub(crate) fn new(criteria: String, request_id: i64) -> Result<Self, StoreError> {
 		if criteria.trim().is_empty()
-			|| criteria.len() > 4096
+			|| criteria.len() > 4_096
 			|| decodex_core::contains_credential_material(&criteria)
 		{
 			return Err(StoreError::InvalidInput(
 				"Use concise acceptance criteria without credentials.",
 			));
 		}
+
 		Ok(Self {
 			criteria,
 			request_id,
@@ -80,6 +84,7 @@ impl Review {
 			.checked_sub(1)
 			.ok_or(StoreError::InvalidInput("No further automatic correction is available."))?;
 		self.previous = Some(result);
+
 		Ok(self)
 	}
 }
@@ -94,125 +99,11 @@ pub(crate) struct PendingReview {
 	#[serde(skip)]
 	review: Review,
 }
-const CHANGE: &str = "assistant_internal_review";
 
-fn effective(
-	tx: &Transaction<'_>,
-	owner: &str,
-	id: i64,
-	original: Review,
-) -> Result<Option<Review>, StoreError> {
-	let Some(event) = assistant::current(tx, owner, CHANGE, &id.to_string())? else {
-		return Ok(Some(original));
-	};
-	serde_json::from_value(event["value"].clone()).map_err(|_| assistant::invalid())
-}
-
-pub(crate) fn pending(
-	tx: &Transaction<'_>,
-	owner: &str,
-	thread: &str,
-	chat: &super::chats::AssistantChat,
-) -> Result<Option<PendingReview>, StoreError> {
-	let sql = "SELECT i.id,json_extract(i.payload,'$.review') FROM agent_inbox_events i
-	   WHERE i.work_item_id=?1 AND i.event_kind='work_instruction'
-	    AND json_extract(i.payload,'$.agentId')=?2 AND json_extract(i.payload,'$.threadId')=?3
-	    AND json_extract(i.payload,'$.projectId') IS ?4
-	    AND json_type(i.payload,'$.review')='object' AND json_extract(i.payload,'$.review.watch') IS NULL
-	    AND (i.disposition IS NULL OR i.delivered_turn_id IS NOT NULL)
-	    AND NOT EXISTS (SELECT 1 FROM agent_inbox_events n WHERE n.work_item_id=?1
-	      AND n.id>i.id AND n.event_kind IN ('work_instruction','user_message','async_question_answer'))
-	    AND NOT EXISTS (SELECT 1 FROM agent_inbox_events r WHERE r.work_item_id=?2
-	      AND r.event_kind='assistant_result' AND json_extract(r.payload,'$.instructionId')=i.id
-	      AND r.disposition IS NOT NULL)
-	   ORDER BY i.id DESC LIMIT 1";
-	let row = tx
-		.query_row(sql, params![chat.work_id, owner, thread, chat.project_id], |r| {
-			Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
-		})
-		.optional()
-		.map_err(error::sqlite_error)?;
-	let Some((instruction_id, scope)) = row else { return Ok(None) };
-	Ok(effective(tx, owner, instruction_id, assistant::decode(scope)?)?
-		.map(|review| PendingReview { instruction_id, criteria: review.criteria.clone(), review }))
-}
-
-/// Authenticate the words, never a paraphrase or an approval. The caller has
-/// already selected the direct user event for this exact chat and turn.
-pub(crate) fn verify_quote(
-	tx: &Transaction<'_>,
-	owner: &str,
-	event: i64,
-	quote: &str,
-) -> Result<(), StoreError> {
-	let invalid = StoreError::InvalidInput(
-		"Copy only the relevant decision exactly from the current user message, including spaces. Omit decision_quote if there is no quote.",
-	);
-	if quote.trim().is_empty()
-		|| quote.len() > 1024
-		|| decodex_core::contains_credential_material(quote)
-	{
-		return Err(invalid);
-	}
-	let found: bool = tx
-		.query_row(
-			"SELECT EXISTS(SELECT 1 FROM agent_inbox_events WHERE id=?1 AND work_item_id=?2
-		 AND event_kind='user_message' AND json_extract(payload,'$.source')='user'
-		 AND instr(json_extract(payload,'$.text'),?3)>0)",
-			params![event, owner, quote],
-			|r| r.get(0),
-		)
-		.map_err(error::sqlite_error)?;
-	found.then_some(()).ok_or(invalid)
-}
-
-pub(crate) fn amend(
-	tx: &Transaction<'_>,
-	owner: &str,
-	chat: super::chats::AssistantChat,
-	instruction: i64,
-	criteria: Option<String>,
-	decision_quote: Option<String>,
-	cancel: bool,
-) -> Result<(), StoreError> {
-	let mut review = chat
-		.pending_review
-		.filter(|p| p.instruction_id == instruction)
-		.ok_or(StoreError::InvalidInput(
-			"This review has ended or changed. Check the latest reply.",
-		))?
-		.review;
-	if cancel == criteria.is_some()
-		|| cancel && decision_quote.is_some()
-		|| review.request_id >= chat.request_id
-	{
-		return Err(assistant::invalid());
-	}
-	assistant::authority(tx, owner, chat.request_id)?;
-	if let Some(text) = criteria {
-		if let Some(quote) = &decision_quote {
-			verify_quote(tx, owner, chat.request_id, quote)?;
-		}
-		review.decision_quote = decision_quote;
-		review.criteria = Review::new(text, chat.request_id)?.criteria;
-		review.request_id = chat.request_id;
-	} else {
-		// Leave dispatched native turns intact. Withdraw only unsent messages and returns.
-		tx.execute(
-           "UPDATE agent_inbox_events SET disposition='resolved',disposition_note='Review cancelled.',
-             disposed_at_micros=max(created_at_micros,?3)
-             WHERE delivered_turn_id IS NULL AND disposition IS NULL AND
-             (id=?1 OR (work_item_id=?2 AND event_kind='assistant_result' AND json_extract(payload,'$.instructionId')=?1))",
-           params![instruction,owner,crate::unix_micros()?]).map_err(error::sqlite_error)?;
-	}
-	let key = json!(["amend_review", owner, instruction, chat.request_id]).to_string();
-	assistant::record(
-		tx,
-		owner,
-		&key,
-		CHANGE,
-		json!({"id":instruction.to_string(),"value":(!cancel).then_some(review)}),
-	)
+#[derive(Clone, Deserialize, Serialize)]
+struct Watch {
+	id: String,
+	key: String,
 }
 
 impl SqliteStore {
@@ -235,8 +126,9 @@ impl SqliteStore {
 		    AND json_extract(other.payload,'$.review.requestId')=json_extract(i.payload,'$.review.requestId')
 		    AND json_extract(i.payload,'$.review.watch') IS NULL
 		 )";
+
 		self.run(move |c| {
-			c.query_row(sql, params![owner, event], |r| r.get(0))
+			c.query_row(sql, rusqlite::params![owner, event], |r| r.get(0))
 				.map_err(|e| error::sqlite_error(e).into())
 		})
 		.await
@@ -256,7 +148,7 @@ impl SqliteStore {
 				   AND (event_kind='assistant_result' OR (event_kind='followup_due'
 				   AND json_type(payload,'$.watchThreads')='array'))
 				 ORDER BY event_kind LIMIT 1",
-				params![owner, turn],
+				rusqlite::params![owner, turn],
 				|r| r.get(0),
 			)
 			.optional()
@@ -278,12 +170,13 @@ impl SqliteStore {
 		if turns.is_empty() || turns.len() > 5 {
 			return Ok(Vec::new());
 		}
+
 		self.run(move |c| {
 			let tx = c.transaction().map_err(error::sqlite_error)?;
 			let Some(identity) = assistant::identity(&tx, &owner)? else {
 				return Ok(Vec::new());
 			};
-			let Some(chat) = super::chats::current(&tx, &owner, &turn, Some(&thread))?
+			let Some(chat) = chats::current(&tx, &owner, &turn, Some(&thread))?
 				.remove(&thread)
 				.filter(|chat| !chat.read_only && chat.project_id == project)
 			else {
@@ -309,13 +202,14 @@ impl SqliteStore {
 			  ORDER BY t.id DESC LIMIT 5";
 			let mut statement = tx.prepare_cached(sql).map_err(error::sqlite_error)?;
 			let rows = statement.query_map(
-				params![chat.work_id, thread, json!(turns).to_string(), json!(readers).to_string(), project],
-				|r| Ok(json!({
+				rusqlite::params![chat.work_id, thread, serde_json::json!(turns).to_string(), serde_json::json!(readers).to_string(), project],
+				|r| Ok(serde_json::json!({
 					"turnId": r.get::<_, String>(0)?,
 					"verdict": r.get::<_, String>(1)?,
 					"reason": r.get::<_, String>(2)?
 				})),
 			).map_err(error::sqlite_error)?;
+
 			rows.collect::<Result<Vec<_>, _>>().map_err(|e| error::sqlite_error(e).into())
 		}).await
 	}
@@ -328,6 +222,7 @@ impl SqliteStore {
 	) -> Result<Option<AssistantReply>, StoreError> {
 		self.run(move |c| {
 			let tx = c.transaction().map_err(error::sqlite_error)?;
+
 			reply(&tx, &owner, event, None)
 		})
 		.await
@@ -342,10 +237,128 @@ impl SqliteStore {
 	) -> Result<Option<AssistantReply>, StoreError> {
 		self.run(move |c| {
 			let tx = c.transaction().map_err(error::sqlite_error)?;
+
 			reply(&tx, &owner, event, Some(&turn))
 		})
 		.await
 	}
+}
+
+pub(crate) fn pending(
+	tx: &Transaction<'_>,
+	owner: &str,
+	thread: &str,
+	chat: &AssistantChat,
+) -> Result<Option<PendingReview>, StoreError> {
+	let sql = "SELECT i.id,json_extract(i.payload,'$.review') FROM agent_inbox_events i
+	   WHERE i.work_item_id=?1 AND i.event_kind='work_instruction'
+	    AND json_extract(i.payload,'$.agentId')=?2 AND json_extract(i.payload,'$.threadId')=?3
+	    AND json_extract(i.payload,'$.projectId') IS ?4
+	    AND json_type(i.payload,'$.review')='object' AND json_extract(i.payload,'$.review.watch') IS NULL
+	    AND (i.disposition IS NULL OR i.delivered_turn_id IS NOT NULL)
+	    AND NOT EXISTS (SELECT 1 FROM agent_inbox_events n WHERE n.work_item_id=?1
+	      AND n.id>i.id AND n.event_kind IN ('work_instruction','user_message','async_question_answer'))
+	    AND NOT EXISTS (SELECT 1 FROM agent_inbox_events r WHERE r.work_item_id=?2
+	      AND r.event_kind='assistant_result' AND json_extract(r.payload,'$.instructionId')=i.id
+	      AND r.disposition IS NOT NULL)
+	   ORDER BY i.id DESC LIMIT 1";
+	let row = tx
+		.query_row(sql, rusqlite::params![chat.work_id, owner, thread, chat.project_id], |r| {
+			Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+		})
+		.optional()
+		.map_err(error::sqlite_error)?;
+	let Some((instruction_id, scope)) = row else { return Ok(None) };
+
+	Ok(effective(tx, owner, instruction_id, assistant::decode(scope)?)?
+		.map(|review| PendingReview { instruction_id, criteria: review.criteria.clone(), review }))
+}
+
+/// Authenticate the words, never a paraphrase or an approval. The caller has
+/// already selected the direct user event for this exact chat and turn.
+pub(crate) fn verify_quote(
+	tx: &Transaction<'_>,
+	owner: &str,
+	event: i64,
+	quote: &str,
+) -> Result<(), StoreError> {
+	let invalid = StoreError::InvalidInput(
+		"Copy only the relevant decision exactly from the current user message, including spaces. Omit decision_quote if there is no quote.",
+	);
+
+	if quote.trim().is_empty()
+		|| quote.len() > 1_024
+		|| decodex_core::contains_credential_material(quote)
+	{
+		return Err(invalid);
+	}
+
+	let found: bool = tx
+		.query_row(
+			"SELECT EXISTS(SELECT 1 FROM agent_inbox_events WHERE id=?1 AND work_item_id=?2
+		 AND event_kind='user_message' AND json_extract(payload,'$.source')='user'
+		 AND instr(json_extract(payload,'$.text'),?3)>0)",
+			rusqlite::params![event, owner, quote],
+			|r| r.get(0),
+		)
+		.map_err(error::sqlite_error)?;
+
+	found.then_some(()).ok_or(invalid)
+}
+
+pub(crate) fn amend(
+	tx: &Transaction<'_>,
+	owner: &str,
+	chat: AssistantChat,
+	instruction: i64,
+	criteria: Option<String>,
+	decision_quote: Option<String>,
+	cancel: bool,
+) -> Result<(), StoreError> {
+	let mut review = chat
+		.pending_review
+		.filter(|p| p.instruction_id == instruction)
+		.ok_or(StoreError::InvalidInput(
+			"This review has ended or changed. Check the latest reply.",
+		))?
+		.review;
+
+	if cancel == criteria.is_some()
+		|| cancel && decision_quote.is_some()
+		|| review.request_id >= chat.request_id
+	{
+		return Err(assistant::invalid());
+	}
+
+	assistant::authority(tx, owner, chat.request_id)?;
+
+	if let Some(text) = criteria {
+		if let Some(quote) = &decision_quote {
+			verify_quote(tx, owner, chat.request_id, quote)?;
+		}
+
+		review.decision_quote = decision_quote;
+		review.criteria = Review::new(text, chat.request_id)?.criteria;
+		review.request_id = chat.request_id;
+	} else {
+		// Leave dispatched native turns intact. Withdraw only unsent messages and returns.
+		tx.execute(
+           "UPDATE agent_inbox_events SET disposition='resolved',disposition_note='Review cancelled.',
+             disposed_at_micros=max(created_at_micros,?3)
+             WHERE delivered_turn_id IS NULL AND disposition IS NULL AND
+             (id=?1 OR (work_item_id=?2 AND event_kind='assistant_result' AND json_extract(payload,'$.instructionId')=?1))",
+           rusqlite::params![instruction,owner,crate::unix_micros()?]).map_err(error::sqlite_error)?;
+	}
+
+	let key = serde_json::json!(["amend_review", owner, instruction, chat.request_id]).to_string();
+
+	assistant::record(
+		tx,
+		owner,
+		&key,
+		CHANGE,
+		serde_json::json!({"id":instruction.to_string(),"value":(!cancel).then_some(review)}),
+	)
 }
 
 // A duty can only review an answer that belongs to one of its original
@@ -361,12 +374,14 @@ pub(crate) fn watch_result(
 		tx,
 		EnqueueAgentEvent {
 			work_item_id: owner.into(),
-			source_event_id: json!(["assistant_watch_result", key, result]).to_string(),
+			source_event_id: serde_json::json!(["assistant_watch_result", key, result]).to_string(),
 			event_kind: "assistant_result".into(),
-			payload: json!({"resultId":result,"watchKey":key,"threadId":thread}).to_string(),
+			payload: serde_json::json!({"resultId":result,"watchKey":key,"threadId":thread})
+				.to_string(),
 		},
 		false,
 	)?;
+
 	Ok(())
 }
 
@@ -379,9 +394,10 @@ pub(crate) fn cancel_watch(tx: &Transaction<'_>, owner: &str, key: &str) -> Resu
 		 ((work_item_id=?1 AND event_kind='assistant_result' AND coalesce(json_extract(payload,'$.watchKey'),json_extract(payload,'$.reviewWatchKey'))=?2)
 		  OR (event_kind='work_instruction' AND json_extract(payload,'$.agentId')=?1
 		  AND json_extract(payload,'$.review.watch.key')=?2))",
-		params![owner, key, crate::unix_micros()?],
+		rusqlite::params![owner, key, crate::unix_micros()?],
 	)
 	.map_err(error::sqlite_error)?;
+
 	Ok(())
 }
 
@@ -394,6 +410,7 @@ pub(crate) fn reply(
 	if assistant::identity(tx, owner)?.is_none() {
 		return Ok(None);
 	}
+
 	let row = tx.query_row(
 		"SELECT w.codex_thread_id,p.native_project_id,t.payload,w.id,t.id,
 		 json_extract(i.payload,'$.review'),registration.payload,i.id,
@@ -430,7 +447,7 @@ pub(crate) fn reply(
 		       AND json_extract(b.value,'$[1]') IS p.native_project_id)))
 		   AND NOT EXISTS(SELECT 1 FROM agent_inbox_events x WHERE x.work_item_id=w.id
 		     AND x.event_kind IN ('temporary_side_chat','thread_delete_requested'))",
-		params![event,owner,turn],
+		rusqlite::params![event,owner,turn],
 		|r| Ok((r.get(0)?, r.get(1)?, r.get::<_, String>(2)?, r.get(3)?, r.get(4)?,
 			r.get::<_,Option<String>>(5)?, r.get::<_,Option<String>>(6)?,r.get::<_,Option<i64>>(7)?,r.get(8)? )),
 	).optional().map_err(error::sqlite_error)?;
@@ -463,22 +480,27 @@ pub(crate) fn reply(
 			let Some(saved) = effective(tx, owner, id, assistant::decode(value)?)? else {
 				return Ok(None);
 			};
+
 			Some(saved)
 		},
 		_ => None,
 	};
+
 	if let Some(mut scope) = scope {
 		if let Some(watch) = &scope.watch
-			&& !assistant::current(tx, owner, agent_schedule::ASSISTANT_KIND, &watch.id)?
+			&& !assistant::current(tx, owner, ASSISTANT_KIND, &watch.id)?
 				.is_some_and(|row| row["watchKey"] == watch.key)
 		{
 			return Ok(None);
 		}
+
 		if answer.superseded || answer.terminal["terminal"]["turn"]["status"] != "completed" {
 			return Ok(Some(answer));
 		}
+
 		assistant::authority(tx, owner, scope.request_id)?;
-		if super::chats::can_review(
+
+		if chats::can_review(
 			tx,
 			owner,
 			&answer.thread_id,
@@ -486,19 +508,44 @@ pub(crate) fn reply(
 			turn.unwrap_or_default(),
 			event,
 		)? {
-			if let Some(previous) = scope.previous {
-				let unchanged = tx.query_row(
-					"SELECT json_extract(payload,'$.threadReadback.assistantMessages[#-1].text')
-					   IS json_extract(?3,'$.threadReadback.assistantMessages[#-1].text')
-					 FROM agent_inbox_events WHERE id=?1 AND work_item_id=?2 AND event_kind='agent_turn_completed'",
-					params![previous, answer.work, terminal], |r| r.get::<_, bool>(0),
-				).optional().map_err(error::sqlite_error)?.unwrap_or(true);
-				if unchanged {
-					scope.remaining_repairs = 0;
-				}
+			if let Some(previous) = scope.previous
+				&& reply_unchanged(tx, previous, &answer.work, &terminal)?
+			{
+				scope.remaining_repairs = 0;
 			}
+
 			answer.review = Some(scope);
 		}
 	}
+
 	Ok(Some(answer))
+}
+
+fn reply_unchanged(
+	tx: &Transaction<'_>,
+	previous: i64,
+	work: &str,
+	terminal: &str,
+) -> Result<bool, StoreError> {
+	let unchanged = tx.query_row(
+					"SELECT json_extract(payload,'$.threadReadback.assistantMessages[#-1].text')
+					   IS json_extract(?3,'$.threadReadback.assistantMessages[#-1].text')
+					 FROM agent_inbox_events WHERE id=?1 AND work_item_id=?2 AND event_kind='agent_turn_completed'",
+					rusqlite::params![previous, work, terminal], |r| r.get::<_, bool>(0),
+				).optional().map_err(error::sqlite_error)?.unwrap_or(true);
+
+	Ok(unchanged)
+}
+
+fn effective(
+	tx: &Transaction<'_>,
+	owner: &str,
+	id: i64,
+	original: Review,
+) -> Result<Option<Review>, StoreError> {
+	let Some(event) = assistant::current(tx, owner, CHANGE, &id.to_string())? else {
+		return Ok(Some(original));
+	};
+
+	serde_json::from_value(event["value"].clone()).map_err(|_| assistant::invalid())
 }

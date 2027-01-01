@@ -105,6 +105,7 @@ async fn qualify(explicit: bool, enabled: bool) {
 
 	if let Some(model) = model {
 		assert!(model.efforts.iter().any(|level| level.as_str() == "persistent"));
+
 		qualify_inference(&mut session, home.path(), &inference_calls, explicit_used).await;
 	}
 
@@ -164,8 +165,10 @@ async fn qualify_inference(
 	assert_eq!(bodies.len(), 1);
 	assert_eq!(bodies[0]["body"]["model"], "catalog-model");
 	assert_eq!(base_instructions(&bodies[0]["body"]), instructions(explicit));
+
 	// Standard Responses accepts content kinds but not per-content attribution.
 	let items = bodies[0]["body"]["input"].as_array().expect("native Responses input");
+
 	assert!(items.iter().all(|item| {
 		item["internal_chat_message_metadata_passthrough"].get("content_item_metadata").is_none()
 	}));
@@ -225,17 +228,21 @@ async fn serve(listener: tokio::net::TcpListener, calls: Arc<Mutex<Vec<Value>>>,
 
 		let (content_type, response) = if method == "GET" {
 			assert!(target.starts_with(if explicit { "/provider-catalog?" } else { "/models?" }));
+
 			let version = target
 				.split_once('?')
 				.and_then(|(_, query)| {
 					query.split('&').find_map(|part| part.strip_prefix("client_version="))
 				})
 				.expect("native model discovery reports its build version");
+
 			assert!(!version.is_empty());
+
 			// The catalog uses the numerical Cargo version, independent of the source SHA.
 			#[cfg(target_os = "macos")]
 			{
 				let pin = decodex_components::RuntimeLock::embedded().expect("reviewed runtime");
+
 				assert_eq!(Some(version), pin.version.split(['+', '-']).next());
 			}
 
@@ -244,6 +251,7 @@ async fn serve(listener: tokio::net::TcpListener, calls: Arc<Mutex<Vec<Value>>>,
 			}
 
 			let mut model = effort::fixture_model("catalog-model", "high");
+
 			model["supported_reasoning_levels"]
 				.as_array_mut()
 				.expect("fixture model reasoning levels")

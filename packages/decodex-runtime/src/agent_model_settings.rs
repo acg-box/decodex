@@ -45,6 +45,7 @@ where
 	) else {
 		return decodex_protocol::AgentModelSettingsResult::Unavailable;
 	};
+
 	match recovery {
 		Some(ProviderRecovery::Fork { model_provider, current_model_provider }) => {
 			let (Ok(model_provider), Ok(current_model_provider)) =
@@ -52,6 +53,7 @@ where
 			else {
 				return decodex_protocol::AgentModelSettingsResult::Unavailable;
 			};
+
 			return decodex_protocol::AgentModelSettingsResult::ProviderMismatch {
 				work_id,
 				thread_id,
@@ -67,6 +69,7 @@ where
 			) else {
 				return decodex_protocol::AgentModelSettingsResult::Unavailable;
 			};
+
 			return decodex_protocol::AgentModelSettingsResult::ProviderUnavailable {
 				work_id,
 				thread_id,

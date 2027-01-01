@@ -1,7 +1,7 @@
 //! Expand native collaboration evidence on demand. Compact events have no reply body.
 use serde_json::Value;
 
-use decodex_codex::app_server_client::{AppServerClient, ClientError, assistant_text};
+use decodex_codex::app_server_client::{self, AppServerClient, ClientError};
 
 pub(super) fn parts(item: &Value) -> Vec<String> {
 	let mut parts = Vec::new();
@@ -60,11 +60,10 @@ pub(super) async fn latest_reply(
 fn reply(turn: &Value) -> Option<&str> {
 	let items = turn["items"].as_array()?;
 	let messages = || items.iter().rev().filter(|item| item["type"] == "agentMessage");
-
 	let reply =
 		messages().find(|item| item["phase"] == "final_answer").or_else(|| messages().next())?;
 
-	assistant_text(reply).filter(|text| !text.is_empty())
+	app_server_client::assistant_text(reply).filter(|text| !text.is_empty())
 }
 
 #[cfg(test)]

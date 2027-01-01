@@ -133,6 +133,7 @@ required=true
 				_ => panic!("fixture: {error}"),
 			});
 		let id = thread.id().to_owned();
+
 		verify_native_permissions(&session, profile, &id);
 
 		// Dropping the sender cancels the request, so keep it through the await.

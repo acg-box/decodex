@@ -15,8 +15,8 @@ use serde::{Deserialize, Serialize};
 use crate::{
 	AgentAttachmentDto, AgentExecutionOverrides, AgentSteerIdentity, AgentTaskReferenceDto,
 	ConversationReasoningEffort, ConversationWorkingDirectory, DesktopOrdinaryDraft,
-	DesktopPromptEditDraft, EntityId, IdempotencyKey, MAX_CLIENT_DRAFT_BYTES, PermissionMode,
-	ServiceTier, WireText, desktop_ordinary_drafts,
+	DesktopPromptEditDraft, EntityId, IdempotencyKey, ItemContextRequest, MAX_CLIENT_DRAFT_BYTES,
+	PermissionMode, ServiceTier, WireText, desktop_ordinary_drafts,
 };
 
 /// Versioned local file payload, keyed by the exact client profile's opaque scope.
@@ -106,7 +106,7 @@ pub struct DesktopSavedReply {
 	/// Project at the time of capture, if any.
 	pub project_id: Option<EntityId>,
 	/// Original chat, native thread, turn and message.
-	pub source: crate::ItemContextRequest,
+	pub source: ItemContextRequest,
 	/// Short preview. Read the original item before quoting it.
 	pub label: String,
 }
@@ -243,6 +243,7 @@ impl DesktopProfileDraft {
 	fn validate_saved_replies(&self) -> Result<(), &'static str> {
 		for reply in &self.saved_replies {
 			let item = &reply.source;
+
 			if item.cursor.is_some()
 				|| item.before
 				|| reply.label.trim().is_empty()
@@ -261,11 +262,13 @@ impl DesktopProfileDraft {
 				return Err("Invalid saved reply source");
 			}
 		}
+
 		Ok(())
 	}
 
 	fn validate(&self) -> Result<(), &'static str> {
 		self.validate_saved_replies()?;
+
 		if self.messages.len() > 64 {
 			return Err("Too many unresolved messages");
 		}
@@ -275,9 +278,11 @@ impl DesktopProfileDraft {
 		}
 
 		self.composer.validate()?;
+
 		if self.new_chats.len() + self.parked.len() > 256 {
 			return Err("Too many draft editors");
 		}
+
 		for (project, chat) in &self.new_chats {
 			if !project.is_empty() {
 				EntityId::new(project).map_err(|_| "Invalid draft project")?;
@@ -285,8 +290,10 @@ impl DesktopProfileDraft {
 			if chat.composer.work_id.is_some() {
 				return Err("A new chat cannot own an existing conversation");
 			}
+
 			chat.composer.validate()?;
 		}
+
 		if self.prompt_edits.len() > 64 {
 			return Err("Too many prompt editors");
 		}
@@ -356,6 +363,10 @@ impl DesktopProfileDraft {
 			}
 		}
 
+		self.validate_pending()
+	}
+
+	fn validate_pending(&self) -> Result<(), &'static str> {
 		if let Some(pending) = &self.pending {
 			if !self.uncertain {
 				return Err("Unconfirmed input requires a delivery fence");

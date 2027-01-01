@@ -1,18 +1,18 @@
 use decodex_protocol::{
-	AgentDispatchStateDto as Dispatch, AgentSnapshotDto, AgentWorkItemDto,
-	AgentWorkKindDto as Kind, AgentWorkStatusDto as Status, NativeAgentDto,
+	AgentDispatchStateDto, AgentSnapshotDto, AgentWorkItemDto, AgentWorkKindDto,
+	AgentWorkStatusDto, NativeAgentDto,
 };
 
 pub(super) fn item(id: &str, parent: Option<&str>) -> AgentWorkItemDto {
 	AgentWorkItemDto {
 		id: id.into(),
 		parent_goal_id: parent.map(str::to_owned),
-		kind: Kind::Task,
+		kind: AgentWorkKindDto::Task,
 		title: id.into(),
 		codex_thread_id: Some(format!("{id}-thread")),
 		active_turn_id: None,
-		status: Status::Open,
-		dispatch_state: Dispatch::Idle,
+		status: AgentWorkStatusDto::Open,
+		dispatch_state: AgentDispatchStateDto::Idle,
 		next_check_at_micros: None,
 		created_at_micros: 1,
 		updated_at_micros: 1,

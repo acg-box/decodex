@@ -1,5 +1,5 @@
 //! Agent-initiated actions on an existing native conversation.
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::agent::{self, AgentCoordinator, AgentError, AgentWorkItem};
 use decodex_core::work::{AgentThreadCommand, ReplyVerdict};
@@ -19,9 +19,8 @@ impl AgentCoordinator {
 			.clone()
 			.ok_or_else(|| AgentError::Invalid("Agent has no active turn".into()))?;
 		let command_id = agent::exact(args, "/commandId")?;
-
 		let queued = || {
-			json!({
+			serde_json::json!({
 				"recorded":true, "status":"queued",
 				"receipt":"The result will return here after the receiving turn ends. Finish this turn without waiting, polling or sending again."
 			})
@@ -29,11 +28,12 @@ impl AgentCoordinator {
 		let (target, mut result) = match &command {
 			AgentThreadCommand::MessageThread { thread_id, expected_revision: Some(_), .. } => {
 				let chat = self.assistant_chat(agent, thread_id, None).await?;
+
 				(Some((chat.work_id, thread_id.clone())), queued())
 			},
 			AgentThreadCommand::MessageThread { .. } => (
 				None,
-				json!({
+				serde_json::json!({
 					"recorded":true,
 					"receipt":"Queued. The result is unconfirmed. Check agent_read_work. Do not invent a draft, claim completion or send again."
 				}),
@@ -45,27 +45,37 @@ impl AgentCoordinator {
 					.await?
 					.remove(thread_id)
 					.ok_or_else(|| AgentError::Invalid("No active review in this chat.".into()))?;
+
 				self.assistant_chat(agent, thread_id, Some(&chat.work_id)).await?;
+
 				let status = if *cancel { "review_cancelled" } else { "criteria_updated" };
+
 				(
 					Some((chat.work_id, thread_id.clone())),
-					json!({"recorded":true, "status":status, "interrupted":false}),
+					serde_json::json!({"recorded":true, "status":status, "interrupted":false}),
 				)
 			},
 			AgentThreadCommand::ReviewReply { receipt_id, verdict, .. } => {
 				let repair = *verdict == ReplyVerdict::Repair;
 				let target = self.check_assessment(&agent.id, &turn, *receipt_id, repair).await?;
-				let receipt =
-					if repair { queued() } else { json!({"recorded":true,"verdict":verdict}) };
+				let receipt = if repair {
+					queued()
+				} else {
+					serde_json::json!({"recorded":true,"verdict":verdict})
+				};
+
 				(Some(target), receipt)
 			},
 		};
+
 		self.store.apply_agent_thread_command(agent.id.clone(), turn, command_id, command).await?;
+
 		if let Some((work, thread)) = target
 			&& let Some(title) = self.chat_title(work, thread).await
 		{
 			result["referenceTitle"] = Value::String(title);
 		}
+
 		Ok(result)
 	}
 }
@@ -76,7 +86,7 @@ mod tests {
 
 	use crate::agent::tests;
 	use decodex_core::work::ThreadRegistration;
-	use decodex_database::EnqueueAgentEvent;
+	use decodex_database::{EnqueueAgentEvent, SqliteStore};
 
 	async fn deliver_work_instruction(coordinator: &mut super::AgentCoordinator) {
 		let store = coordinator.store.clone();
@@ -200,29 +210,18 @@ mod tests {
 		}
 
 		let pending = &coordinator.list_work(&agent).await.unwrap()["managedConversations"][0];
+
 		assert_eq!(pending["inputQueued"], true);
 		assert_eq!(pending["requestPending"], false);
 		assert!(!pending.to_string().contains("Check the failing test."));
+
 		deliver_work_instruction(&mut coordinator).await;
+
 		let delivered = &coordinator.list_work(&agent).await.unwrap()["managedConversations"][0];
+
 		assert_eq!(delivered["inputQueued"], false);
 
-		for (actor, work, revision) in
-			[("actor", "other", "r1"), ("actor", "fix", "r2"), ("other", "fix", "r1")]
-		{
-			assert!(
-				!store
-					.managed_work_turn(
-						actor.into(),
-						"conversation-1".into(),
-						"target-turn".into(),
-						work.into(),
-						revision.into()
-					)
-					.await
-					.unwrap()
-			);
-		}
+		reject_unrelated_turns(&store).await;
 
 		assert!(
 			coordinator
@@ -243,20 +242,42 @@ mod tests {
 			.unwrap();
 
 		let complete = serde_json::json!({"commandId":"complete","command":{"operation":"complete","work_id":"fix","expected_requirements":"r1","assessment":{"requirements_id":"r1","result_ids":["verified"],"summary":"The test now passes.","limits":"Single test"}}});
-
 		let review = coordinator.work_tool(&agent, "work_manage", &complete).await.unwrap();
+
 		assert_eq!(review["recorded"], false);
 		assert_eq!(review["results"][0]["excerpt"], "The test passed.");
 		assert!(review["reviewId"].is_string());
-		let mut confirmed = complete;
-		confirmed["reviewId"] = review["reviewId"].clone();
-		let saved = coordinator.work_tool(&agent, "work_manage", &confirmed).await.unwrap();
-		assert_eq!(saved["recorded"], true);
 
+		let mut confirmed = complete;
+
+		confirmed["reviewId"] = review["reviewId"].clone();
+
+		let saved = coordinator.work_tool(&agent, "work_manage", &confirmed).await.unwrap();
+
+		assert_eq!(saved["recorded"], true);
 		assert_eq!(
 			store.work_portfolio(Some("fix".into())).await.unwrap().works[0].state,
 			decodex_core::work::WorkState::Completed
 		);
+	}
+
+	async fn reject_unrelated_turns(store: &SqliteStore) {
+		for (actor, work, revision) in
+			[("actor", "other", "r1"), ("actor", "fix", "r2"), ("other", "fix", "r1")]
+		{
+			assert!(
+				!store
+					.managed_work_turn(
+						actor.into(),
+						"conversation-1".into(),
+						"target-turn".into(),
+						work.into(),
+						revision.into()
+					)
+					.await
+					.unwrap()
+			);
+		}
 	}
 
 	async fn verify_adopted_thread_access(
@@ -267,7 +288,6 @@ mod tests {
 
 		assert!(params.get("developerInstructions").is_none());
 		assert!(params["config"].get("mcp_servers.decodex").is_none());
-
 		assert_eq!(
 			coordinator.list_work(agent).await.unwrap()["managedConversations"][0]["threadId"],
 			"conversation-1"

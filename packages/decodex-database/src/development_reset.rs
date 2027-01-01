@@ -173,5 +173,4 @@ mod tests {
 		assert!(store.clear_development_data().await.unwrap().values().all(|n| *n == 0));
 	}
 }
-
 #[cfg(test)] mod account_preservation;

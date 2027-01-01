@@ -1,6 +1,8 @@
 //! Enrich reply history from ordered native token observations for the exact thread.
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::Deserialize;
+
 use crate::{agent_api_pricing, agent_host::AgentHost, agent_usage_estimate};
 use decodex_codex::ThreadTokenUsage;
 use decodex_database::AgentCostObservation;
@@ -8,13 +10,13 @@ use decodex_protocol::{
 	AgentHistoryResult, AgentSpendDto, AgentThreadTokenBreakdown, AgentTimelineContent,
 	AgentTimelineResult, AgentTurnUsageDto,
 };
-use serde::Deserialize;
 
 type Usage<'a> = (String, String, &'a mut AgentTurnUsageDto);
 
 impl AgentHost {
 	pub(crate) async fn enrich_timeline_spend(&self, work: &str, result: &mut AgentTimelineResult) {
 		self.enrich_spend(work, timeline_usages(result)).await;
+
 		// Optional details must not replace or shorten native conversation content.
 		if serde_json::to_vec(result).is_ok_and(|bytes| bytes.len() > 60 * 1_024) {
 			clear_enrichment(timeline_usages(result));
@@ -26,6 +28,7 @@ impl AgentHost {
 		let Some(thread) = owner.codex_thread_id else { return };
 
 		self.enrich_spend(work, history_usages(history, &thread)).await;
+
 		if serde_json::to_vec(history).is_ok_and(|bytes| bytes.len() > 60 * 1_024) {
 			clear_enrichment(history_usages(history, &thread));
 		}
@@ -48,6 +51,7 @@ impl AgentHost {
 			};
 			let estimates = agent_api_pricing::calculate_turns(&catalog, &thread, &rows, truncated);
 			let tokens = turn_breakdowns(&rows);
+
 			if self
 				.timeline_source(work, &thread)
 				.await
@@ -86,12 +90,14 @@ struct Observation {
 fn turn_breakdowns(rows: &[AgentCostObservation]) -> BTreeMap<String, AgentThreadTokenBreakdown> {
 	let mut previous = Some(AgentThreadTokenBreakdown::default());
 	let mut bounds = BTreeMap::new();
+
 	for row in rows.iter().filter(|row| row.kind == "token_usage") {
 		let Some(observation) = serde_json::from_str::<Observation>(&row.payload)
 			.ok()
 			.filter(|o| o.token_usage.is_valid())
 		else {
 			previous = None;
+
 			continue;
 		};
 		let total = observation.token_usage.total;
@@ -103,12 +109,15 @@ fn turn_breakdowns(rows: &[AgentCostObservation]) -> BTreeMap<String, AgentThrea
 		};
 		let before = previous.replace(current);
 		let (start, end) = bounds.entry(observation.turn_id).or_insert((before, before));
+
 		// A reset or a different turn inside the interval invalidates this turn only.
 		if *end != before || before.and_then(|prior| difference(current, prior)).is_none() {
 			*start = None;
 		}
+
 		*end = Some(current);
 	}
+
 	bounds
 		.into_iter()
 		.filter_map(|(id, (start, end))| Some((id, difference(end?, start?)?)))
@@ -138,7 +147,9 @@ fn add_turn_breakdown(usage: &mut AgentTurnUsageDto, delta: &AgentThreadTokenBre
 	{
 		return;
 	}
+
 	let details = usage.details.get_or_insert_default();
+
 	details.turn_cached_input = Some(delta.cached_input_tokens);
 	details.turn_reasoning_output = Some(delta.reasoning_output_tokens);
 }
@@ -197,8 +208,7 @@ fn clear_enrichment(usages: Vec<Usage<'_>>) {
 
 #[cfg(test)]
 mod tests {
-	use super::*;
-	use serde_json::json;
+	use crate::agent_host::spend::{self, AgentCostObservation, AgentTurnUsageDto};
 
 	fn sample(
 		turn: &str,
@@ -208,18 +218,19 @@ mod tests {
 		reasoning: u64,
 	) -> AgentCostObservation {
 		// The most recent response can remain unchanged across cumulative updates.
-		let payload = json!({"turnId":turn,"tokenUsage":{
+		let payload = serde_json::json!({"turnId":turn,"tokenUsage":{
 			"total":{"totalTokens":input + output,"inputTokens":input,"cachedInputTokens":cached,
 				"outputTokens":output,"reasoningOutputTokens":reasoning},
 			"last":{"totalTokens":12,"inputTokens":10,"cachedInputTokens":0,
 				"outputTokens":2,"reasoningOutputTokens":0}
 		}});
+
 		AgentCostObservation { kind: "token_usage".into(), payload: payload.to_string() }
 	}
 
 	#[test]
 	fn complete_turn_uses_native_deltas_without_prices_or_last_response_substitution() {
-		let deltas = turn_breakdowns(&[
+		let deltas = spend::turn_breakdowns(&[
 			sample("before", 1_000, 800, 200, 50),
 			sample("turn", 1_300, 1_000, 260, 80),
 			sample("turn", 1_300, 1_000, 260, 80),
@@ -227,8 +238,11 @@ mod tests {
 			sample("next", 1_510, 1_200, 302, 85),
 		]);
 		let mut usage = AgentTurnUsageDto { input_tokens: 500, output_tokens: 100, details: None };
-		add_turn_breakdown(&mut usage, &deltas["turn"]);
+
+		spend::add_turn_breakdown(&mut usage, &deltas["turn"]);
+
 		let details = usage.details.unwrap();
+
 		assert_eq!(details.turn_cached_input, Some(400));
 		assert_eq!(details.turn_reasoning_output, Some(35));
 		assert_eq!(deltas["before"].cached_input_tokens, 800);
@@ -237,7 +251,7 @@ mod tests {
 
 	#[test]
 	fn unknown_coverage_and_counter_resets_cannot_create_a_turn_breakdown() {
-		let deltas = turn_breakdowns(&[
+		let deltas = spend::turn_breakdowns(&[
 			sample("partial", 1_200, 920, 400, 300),
 			sample("reset", 1_300, 940, 450, 310),
 			sample("reset", 1_400, 910, 500, 320),
@@ -245,7 +259,9 @@ mod tests {
 			sample("next", 1_510, 950, 552, 330),
 		]);
 		let mut usage = AgentTurnUsageDto { input_tokens: 200, output_tokens: 100, details: None };
-		add_turn_breakdown(&mut usage, &deltas["partial"]);
+
+		spend::add_turn_breakdown(&mut usage, &deltas["partial"]);
+
 		assert!(usage.details.is_none());
 		assert!(!deltas.contains_key("reset"));
 		assert_eq!(deltas["next"].cached_input_tokens, 0);

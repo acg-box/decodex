@@ -2,16 +2,48 @@
 mod check;
 mod picker;
 
-use super::{accent, action, actions, body, control, group, heading, icon, muted, note, tint};
-use crate::Client;
+use nsh_core::prelude::{
+	self, Bounds, FluentBuilder, Interactive, Memo, ParentElement, Points, Signal, Styled, View,
+	view,
+};
+
+use crate::{
+	Client,
+	work::{self, muted},
+};
 use decodex_protocol::{
 	AgentActionDto, EntityId,
 	work::{InputState, Work, WorkCommand, WorkLink, WorkPortfolio, WorkState},
 };
-use nsh_core::prelude::{
-	Bounds, FluentBuilder, Interactive, ParentElement, Points, Signal, Styled, View, computed,
-	dynamic, px, rgba, signal, view, when,
-};
+
+#[derive(Clone, Copy)]
+pub(super) struct Disclosure {
+	expanded: Signal<Option<bool>>,
+	active: Signal<Option<String>>,
+}
+impl Disclosure {
+	pub(super) fn new(selection: impl Fn() + 'static) -> Self {
+		let expanded = prelude::signal(None);
+		let active = prelude::signal(None);
+
+		prelude::effect(move || {
+			selection();
+
+			expanded.set(None);
+			active.set(None);
+		});
+
+		Self { expanded, active }
+	}
+
+	fn selected(self, links: &[WorkLink]) -> Memo<Option<String>> {
+		let pending = pending(links);
+
+		prelude::computed(move || {
+			if self.expanded.get().is_none() { pending.clone() } else { self.active.get() }
+		})
+	}
+}
 
 #[derive(Clone)]
 struct Target {
@@ -41,6 +73,7 @@ impl Target {
 
 pub(super) fn review(client: Client, work: &Work, link: &WorkLink) -> Option<View> {
 	let target = Target::new(work)?;
+
 	(!link.downstream && link.state == InputState::Review && target.checkable)
 		.then(|| check::review(client, &target, link.clone(), None))
 }
@@ -60,33 +93,6 @@ pub(super) fn status(link: &WorkLink) -> &'static str {
 	}
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct Disclosure {
-	expanded: Signal<Option<bool>>,
-	active: Signal<Option<String>>,
-}
-impl Disclosure {
-	pub(super) fn new(selection: impl Fn() + 'static) -> Self {
-		let expanded = signal(None);
-		let active = signal(None);
-		nsh_core::prelude::effect(move || {
-			selection();
-			expanded.set(None);
-			active.set(None);
-		});
-		Self { expanded, active }
-	}
-
-	fn selected(self, links: &[WorkLink]) -> nsh_core::prelude::Memo<Option<String>> {
-		let pending = pending(links);
-		computed(
-			move || {
-				if self.expanded.get().is_none() { pending.clone() } else { self.active.get() }
-			},
-		)
-	}
-}
-
 pub(super) fn pending(links: &[WorkLink]) -> Option<String> {
 	links.iter().find(|l| !l.downstream && l.state == InputState::Review).map(|l| l.id.clone())
 }
@@ -98,11 +104,14 @@ pub(super) fn add_input(
 	close: impl Fn() + 'static,
 ) -> Option<View> {
 	let target = Target::new(work)?;
+
 	if !target.editable {
 		return None;
 	}
+
 	let used =
 		data.links.iter().filter(|l| !l.downstream).map(|l| l.related_work_id.clone()).collect();
+
 	Some(picker::panel(client, target, used, close))
 }
 
@@ -114,142 +123,176 @@ pub(super) fn panel(
 ) -> Option<View> {
 	let target = Target::new(work)?;
 	let links = p.links.clone();
+
 	if links.is_empty() {
 		return None;
 	}
+
 	let blocked = links
 		.iter()
 		.any(|l| !l.downstream && matches!(l.state, InputState::Waiting | InputState::Review));
-	let expanded = computed(move || disclosure.expanded.get().unwrap_or(blocked));
+	let expanded = prelude::computed(move || disclosure.expanded.get().unwrap_or(blocked));
 	let active = disclosure.selected(&links);
 	let title = work.title.clone();
 	let checks = p.input_checks.clone();
-	let row = actions().child(dynamic(move || {
-		action(if expanded.get() { "Hide dependencies" } else { "Show dependencies" }, move || {
-			disclosure.expanded.set(Some(!expanded.get_untracked()))
-		})
+	let row = work::actions().child(prelude::dynamic(move || {
+		work::action(
+			if expanded.get() { "Hide dependencies" } else { "Show dependencies" },
+			move || disclosure.expanded.set(Some(!expanded.get_untracked())),
+		)
 	}));
-	Some(view().gap(px(6.)).child(row).child(when(
+
+	Some(view().gap(prelude::px(6.)).child(row).child(prelude::when(
 		move || expanded.get(),
 		move || {
 			let related = links.clone();
 			let target = target.clone();
 			let checks = checks.clone();
-			group().child(diagram(title.clone(), links.clone(), disclosure)).child(dynamic(
-				move || {
+
+			work::group().child(diagram(title.clone(), links.clone(), disclosure)).child(
+				prelude::dynamic(move || {
 					let id = active.get()?;
 					let link = related.iter().find(|l| l.id == id)?.clone();
+
 					Some(check::panel(client, &target, link, &checks, disclosure))
-				},
-			))
+				}),
+			)
 		},
 	)))
 }
 
 fn diagram(title: String, links: Vec<WorkLink>, disclosure: Disclosure) -> View {
-	let wide = signal(false);
+	let wide = prelude::signal(false);
+
 	view()
 		.on_layout(move |b: &Bounds<Points>| {
 			let horizontal = b.size.width.0 >= 550.;
+
 			if horizontal != wide.get_untracked() {
 				wide.set(horizontal);
 			}
 		})
-		.child(dynamic(move || {
+		.child(prelude::dynamic(move || {
 			let horizontal = wide.get();
-			let mut map =
-				view().gap(px(8.)).min_w(px(0.)).when(horizontal, |v| v.flex_row().items_center());
+			let mut map = view()
+				.gap(prelude::px(8.))
+				.min_w(prelude::px(0.))
+				.when(horizontal, |v| v.flex_row().items_center());
 			let arrow = || {
-				view().items_center().child(icon(
+				view().items_center().child(crate::icon(
 					if horizontal { "chevron-right" } else { "chevron-down" },
 					13.,
 					muted,
 				))
 			};
+
 			if links.iter().any(|l| !l.downstream) {
 				map = map.child(column(&links, false, disclosure, horizontal)).child(arrow());
 			}
+
 			let center = view()
-				.min_w(px(0.))
-				.gap(px(3.))
-				.p(px(10.))
-				.rounded(px(9.))
-				.bg(rgba(tint()))
+				.min_w(prelude::px(0.))
+				.gap(prelude::px(3.))
+				.p(prelude::px(10.))
+				.rounded(prelude::px(9.))
+				.bg(prelude::rgba(work::tint()))
 				.when(horizontal, |v| v.flex_1())
-				.child(note("Selected task"))
-				.child(heading(&title));
+				.child(work::note("Selected task"))
+				.child(work::heading(&title));
+
 			map = map.child(center);
+
 			if links.iter().any(|l| l.downstream) {
 				map = map.child(arrow()).child(column(&links, true, disclosure, horizontal));
 			}
+
 			map
 		}))
 }
 
 fn column(links: &[WorkLink], downstream: bool, disclosure: Disclosure, horizontal: bool) -> View {
 	let mut column = view()
-		.min_w(px(0.))
-		.gap(px(5.))
+		.min_w(prelude::px(0.))
+		.gap(prelude::px(5.))
 		.when(horizontal, |v| v.flex_1())
-		.child(heading(if downstream { "Used by" } else { "Inputs" }));
+		.child(work::heading(if downstream { "Used by" } else { "Inputs" }));
 	let active = disclosure.selected(links);
+
 	for link in links.iter().filter(|l| l.downstream == downstream) {
 		let id = link.id.clone();
 		let key = id.clone();
-		let selected = computed(move || active.with(|s| s.as_ref() == Some(&key)));
+		let selected = prelude::computed(move || active.with(|s| s.as_ref() == Some(&key)));
 		let label = status(link);
-		let tile = control(format!("{} ({label})", link.related_title), move || {
+		let tile = work::control(format!("{} ({label})", link.related_title), move || {
 			// A reader opened this link, even when an outstanding check opened
 			// the diagram first. Keep the receipt visible after confirmation.
 			let open = selected.get_untracked();
+
 			disclosure.active.set(if open { None } else { Some(id.clone()) });
 			disclosure.expanded.set(Some(true));
 		})
-		.min_w(px(0.))
-		.gap(px(2.))
+		.min_w(prelude::px(0.))
+		.gap(prelude::px(2.))
 		.border_1()
-		.border_color(
-			move || if selected.get() { nsh_core::prelude::rgb(accent()) } else { rgba(tint()) },
-		)
-		.child(body(&link.related_title).number_of_lines(3))
-		.child(note(label));
+		.border_color(move || {
+			if selected.get() { prelude::rgb(work::accent()) } else { prelude::rgba(work::tint()) }
+		})
+		.child(work::body(&link.related_title).number_of_lines(3))
+		.child(work::note(label));
+
 		column = column.child(tile);
 	}
+
 	column
 }
 
 #[cfg(test)]
 mod tests {
-	use super::{Disclosure, InputState, WorkLink, diagram};
-	use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+	use nsh_core::{
+		ApproxTextEngine, Core, MountItem,
+		element::Root,
+		prelude::{
+			self, Accessible as _, Component, EventKind, EventPayload, IntoElement, NoEvent,
+			ParentElement as _, Scope, view,
+		},
+	};
+
+	use crate::work::inputs::{self, Disclosure, InputState, WorkLink};
+
+	struct ProbeFixture;
+	impl Component for ProbeFixture {
+		type Event = NoEvent;
+		type Props = ();
+
+		fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+			let disclosure = Disclosure::new(|| {});
+			let link = WorkLink {
+				work_id: "budget".into(),
+				id: "link".into(),
+				downstream: false,
+				related_work_id: "survey".into(),
+				related_title: "Survey".into(),
+				related_requirements_id: "r1".into(),
+				state: InputState::Review,
+				changed_feedback_id: Some("f1".into()),
+			};
+
+			view().child(inputs::diagram("Budget".into(), vec![link], disclosure)).child(
+				prelude::when(
+					move || disclosure.expanded.get().unwrap_or(false),
+					|| view().label("reader kept open"),
+				),
+			)
+		}
+	}
 
 	#[test]
 	fn inspecting_an_automatic_input_prompt_keeps_it_open_after_the_check() {
-		struct Probe;
-		impl Component for Probe {
-			type Event = NoEvent;
-			type Props = ();
+		let mut core =
+			Core::new(ApproxTextEngine, prelude::size(prelude::px(512.), prelude::px(510.)));
 
-			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
-				let disclosure = Disclosure::new(|| {});
-				let link = WorkLink {
-					work_id: "budget".into(),
-					id: "link".into(),
-					downstream: false,
-					related_work_id: "survey".into(),
-					related_title: "Survey".into(),
-					related_requirements_id: "r1".into(),
-					state: InputState::Review,
-					changed_feedback_id: Some("f1".into()),
-				};
-				view().child(diagram("Budget".into(), vec![link], disclosure)).child(when(
-					move || disclosure.expanded.get().unwrap_or(false),
-					|| view().label("reader kept open"),
-				))
-			}
-		}
-		let mut core = Core::new(ApproxTextEngine, size(px(512.), px(510.)));
-		core.mount_root(&Root::new::<Probe>(|| ()));
+		core.mount_root(&Root::new::<ProbeFixture>(|| ()));
+
 		let label = |batch: &nsh_core::MountBatch, name: &str| {
 			batch.items.iter().find_map(|item| match item {
 				MountItem::ViewProps { id, props }
@@ -259,8 +302,11 @@ mod tests {
 			})
 		};
 		let initial = core.commit().unwrap();
+
 		assert!(label(&initial, "reader kept open").is_none());
+
 		let tile = label(&initial, "Survey (Check new evidence)").unwrap();
+
 		assert!(core.component_event(tile, EventKind::Press, &EventPayload::None));
 		assert!(label(&core.commit().unwrap(), "reader kept open").is_some());
 	}

@@ -1,15 +1,14 @@
 //! Account rows, the status item and notifications share one classification at the source.
-use crate::service::WorkspaceIssue;
+use crate::{service::WorkspaceIssue, settings};
 use decodex_protocol::AgentAccountQuotaRecovery;
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Tone {
 	Error,
 	Warning,
 	Info,
 	Success,
 }
-
 impl Tone {
 	pub(crate) fn color(self) -> u32 {
 		match self {
@@ -25,8 +24,8 @@ impl Tone {
 				} else {
 					0x985307
 				},
-			Self::Info => crate::settings::accent(),
-			Self::Success => crate::settings::palette().status_success,
+			Self::Info => settings::accent(),
+			Self::Success => settings::palette().status_success,
 		}
 	}
 }
@@ -36,7 +35,6 @@ pub(crate) struct Feedback {
 	pub(crate) tone: Tone,
 	pub(crate) text: String,
 }
-
 impl Feedback {
 	pub(crate) fn new(tone: Tone, text: impl Into<String>) -> Self {
 		Self { tone, text: text.into() }

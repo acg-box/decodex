@@ -7,7 +7,7 @@ use std::{
 	},
 };
 
-use axum::{Router, routing::post};
+use axum::{Router, routing};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::Value;
 use tokio::{net::TcpListener, time};
@@ -59,10 +59,10 @@ async fn verify_storage(sandbox: &str, storage: Option<&str>) {
 	let url = format!("http://{}", listener.local_addr().expect("fixture address"));
 	let calls = Arc::new(AtomicUsize::new(0));
 	let router = Router::new()
-		.route("/api/codex/responses", post(move || async move {
+		.route("/api/codex/responses", routing::post(move || async move {
 			([("content-type","text/event-stream")],response(calls.fetch_add(1, Ordering::Relaxed)))
 		}))
-		.route("/api/codex/images/generations", post(|| async {
+		.route("/api/codex/images/generations", routing::post(|| async {
 			([("content-type","application/json")],serde_json::json!({"created":1,"background":"opaque","data":[{"b64_json":PNG,"generation_id":"gen-fixture"}]}).to_string())
 		}));
 	let backend =
@@ -71,6 +71,7 @@ async fn verify_storage(sandbox: &str, storage: Option<&str>) {
 		);
 
 	cold_settings::write_fixture_credentials(&home.path().join("auth.json"), "image-fixture");
+
 	let file = home.path().join("config.toml");
 	let mut config = format!(
 		r#"cli_auth_credentials_store="file"
@@ -98,6 +99,7 @@ enable_request_compression=false
 	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("native binary");
 	let mut session =
 		NativeSession::with_arguments(&binary, home.path(), Default::default(), &APP_SERVER_ARGS);
+
 	session
 		.client
 		.context_settings(cwd.to_str().expect("UTF-8 working folder"))
@@ -170,6 +172,7 @@ async fn generate(session: &mut NativeSession, cwd: &std::path::Path, sandbox: &
 		}
 		if method == "turn/completed" && params["turn"]["id"] == *turn {
 			assert_eq!(params["turn"]["status"], "completed");
+
 			return image.expect("completed image");
 		}
 		if method == "item/completed"

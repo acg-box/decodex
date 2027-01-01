@@ -1,27 +1,31 @@
 //! Shared resources retain their native category and exact identity. An
 //! association alone is not evidence that an agent read the document.
-use super::{Edge, Graph, Kind, Node, data::Source};
+use serde_json::Value;
+
+use crate::work::relations::{Edge, Graph, Kind, Node, data::Source};
 
 pub(super) fn append(source: &Source, graph: &mut Graph) {
 	if source.resources.is_empty() {
 		return;
 	}
+
 	for (owner, items) in &source.resources {
 		if !graph.nodes.iter().any(|n| n.key == *owner && n.row.is_some()) {
 			continue;
 		}
+
 		for resource in items {
 			let key = format!(
 				"resource:{}",
 				serde_json::to_string(&(&resource.attachment_type, &resource.identity_key))
 					.expect("string pair")
 			);
-			let payload: serde_json::Value =
-				serde_json::from_str(&resource.payload_json).unwrap_or_default();
+			let payload: Value = serde_json::from_str(&resource.payload_json).unwrap_or_default();
 			let title = payload["title"]
 				.as_str()
 				.or_else(|| payload["name"].as_str())
 				.unwrap_or(&resource.identity_key);
+
 			if !graph.nodes.iter().any(|n| n.key == key) {
 				graph.nodes.push(Node {
 					key: key.clone(),
@@ -41,6 +45,7 @@ pub(super) fn append(source: &Source, graph: &mut Graph) {
 					y: 0.,
 				});
 			}
+
 			let mut detail = format!(
 				"{}\nType: {}\nIdentity: {}\nAssociation: {}\nRecorded at: {} (Unix seconds)",
 				title,
@@ -49,9 +54,11 @@ pub(super) fn append(source: &Source, graph: &mut Graph) {
 				resource.id,
 				resource.created_at
 			);
+
 			if resource.payload_omitted {
 				detail.push_str("\nSome metadata is unavailable.");
 			}
+
 			graph.edges.push(Edge {
 				id: format!("attachment:{owner}:{}", resource.id),
 				from: owner.clone(),
@@ -64,6 +71,7 @@ pub(super) fn append(source: &Source, graph: &mut Graph) {
 			});
 		}
 	}
+
 	place_resources(graph);
 }
 

@@ -1,12 +1,7 @@
 //! Describe completed activity from the public native projection.
-use decodex_protocol::{AgentActivityAction, AgentActivityDto, AgentCollaborationDto};
 use unicode_segmentation::UnicodeSegmentation;
 
-/// Keep the first sentence in the user's language. Never manufacture a role or a translation.
-pub(crate) fn assignment_label(text: &str) -> &str {
-	let line = text.trim().lines().next().unwrap_or_default();
-	line.split_sentence_bounds().next().unwrap_or_default().trim()
-}
+use decodex_protocol::{AgentActivityAction, AgentActivityDto, AgentCollaborationDto};
 
 #[derive(PartialEq)]
 enum Operation {
@@ -23,7 +18,6 @@ enum Operation {
 	Mcp,
 	Tool,
 }
-
 impl Operation {
 	fn from_activity(activity: &AgentActivityDto) -> (Self, Option<&str>) {
 		// Old receipts without native actions keep the category of the original item.
@@ -57,6 +51,7 @@ impl Operation {
 				Some(format!("{verb} {a} and {b}")),
 			_ => None,
 		};
+
 		match (self, count) {
 			(Self::Command, 1) => named("ran").unwrap_or_else(|| "ran a command".into()),
 			(Self::Command, n) => named("ran").unwrap_or_else(|| format!("ran {n} commands")),
@@ -84,6 +79,13 @@ impl Operation {
 	}
 }
 
+/// Keep the first sentence in the user's language. Never manufacture a role or a translation.
+pub(crate) fn assignment_label(text: &str) -> &str {
+	let line = text.trim().lines().next().unwrap_or_default();
+
+	line.split_sentence_bounds().next().unwrap_or_default().trim()
+}
+
 pub(super) fn command_icon(activity: &AgentActivityDto) -> &'static str {
 	match Operation::from_activity(activity).0 {
 		Operation::Read | Operation::List => "document",
@@ -100,6 +102,7 @@ pub(super) fn activity_title(activity: &AgentActivityDto) -> &str {
 		) {
 		return &activity.label;
 	}
+
 	let show_tool = match activity.kind.as_str() {
 		// A failed call without an identified action can carry a sign-in warning,
 		// including in receipts that predate the structured action.
@@ -112,6 +115,7 @@ pub(super) fn activity_title(activity: &AgentActivityDto) -> &str {
 		"dynamicToolCall" => true,
 		_ => false,
 	};
+
 	if show_tool && !activity.detail.is_empty() { &activity.detail } else { &activity.label }
 }
 
@@ -121,12 +125,15 @@ pub(super) fn operation_summary<'a>(
 ) -> String {
 	// Keep the order in which each kind first appeared. Count events, not affected files.
 	let mut counts: Vec<(Operation, usize, [Option<&str>; 2])> = Vec::new();
+
 	for activity in activities {
 		let (operation, name) = Operation::from_activity(activity);
+
 		if let Some((_, count, names)) = counts.iter_mut().find(|(kind, ..)| *kind == operation) {
 			if *count == 1 {
 				names[1] = name;
 			}
+
 			*count += 1;
 		} else {
 			counts.push((operation, 1, [name, None]));
@@ -134,6 +141,7 @@ pub(super) fn operation_summary<'a>(
 	}
 
 	let mut summary = String::new();
+
 	for (i, (operation, count, names)) in counts.iter().enumerate() {
 		summary.push_str(match i {
 			0 if main_agent => "Main agent ",
@@ -144,9 +152,11 @@ pub(super) fn operation_summary<'a>(
 		});
 		summary.push_str(&operation.phrase(*count, *names));
 	}
+
 	if let Some(first) = summary.get_mut(..1) {
 		first.make_ascii_uppercase();
 	}
+
 	summary
 }
 
@@ -161,6 +171,7 @@ pub(super) fn subagent_label(
 	// Only a native absolute AgentPath can supply a name. Redaction text cannot.
 	let name =
 		activity.detail.strip_prefix('/')?.rsplit('/').next().filter(|name| !name.is_empty())?;
+
 	if name
 		.strip_prefix("work_")
 		.is_some_and(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -170,6 +181,7 @@ pub(super) fn subagent_label(
 
 	// Live observations can arrive before the saved collaboration item.
 	let event = collaboration.map(|call| call.tool.as_str());
+
 	Some(match (event, activity.action.as_ref()) {
 		(Some("subAgentActivity/started"), _)
 		| (None, Some(AgentActivityAction::SubagentStarted)) => format!("Started subagent {name}"),
@@ -188,7 +200,9 @@ pub(super) fn subagent_label(
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use crate::timeline::step_labels::{
+		self, AgentActivityAction, AgentActivityDto, AgentCollaborationDto,
+	};
 
 	fn activity(kind: &str, label: &str, detail: &str) -> AgentActivityDto {
 		serde_json::from_value(serde_json::json!({
@@ -208,28 +222,33 @@ mod tests {
 		let command = activity("commandExecution", "Command", "Exit code 0");
 		let browser = action("mcpToolCall", AgentActivityAction::Browser);
 		let other = activity("mcpToolCall", "Using tool", "cua_repl/js");
+
 		assert_eq!(
-			operation_summary([&page, &command, &command], true),
+			step_labels::operation_summary([&page, &command, &command], true),
 			"Main agent opened a web page and ran 2 commands"
 		);
 		assert_eq!(
-			operation_summary([&command, &browser, &command, &browser, &command], false),
+			step_labels::operation_summary(
+				[&command, &browser, &command, &browser, &command],
+				false
+			),
 			"Ran 3 commands and made 2 browser calls"
 		);
-		assert_eq!(operation_summary([&other], false), "Called an MCP tool");
+		assert_eq!(step_labels::operation_summary([&other], false), "Called an MCP tool");
 	}
 
 	#[test]
 	fn chat_history_groups_do_not_count_pages_as_chats() {
 		let read = activity("mcpToolCall", "Read chat history", "decodex/agent_read_work");
 		let other = activity("mcpToolCall", "Using tool", "other/agent_read_work");
-		assert_eq!(operation_summary([&read, &read], false), "Checked chat history");
+
+		assert_eq!(step_labels::operation_summary([&read, &read], false), "Checked chat history");
 		assert_eq!(
-			operation_summary([&read, &other], false),
+			step_labels::operation_summary([&read, &other], false),
 			"Checked chat history and called an MCP tool"
 		);
-		assert_eq!(activity_title(&read), "Read chat history");
-		assert_eq!(activity_title(&other), "other/agent_read_work");
+		assert_eq!(step_labels::activity_title(&read), "Read chat history");
+		assert_eq!(step_labels::activity_title(&other), "other/agent_read_work");
 	}
 
 	#[test]
@@ -238,20 +257,20 @@ mod tests {
 
 		call.status = "failed".into();
 
-		assert_eq!(activity_title(&call), "请登录");
+		assert_eq!(step_labels::activity_title(&call), "请登录");
 
 		call.action = Some(AgentActivityAction::McpTool);
 
-		assert_eq!(activity_title(&call), "maps/find");
+		assert_eq!(step_labels::activity_title(&call), "maps/find");
 
 		call.action = None;
 		call.status = "running".into();
 
-		assert_eq!(activity_title(&call), "maps/find");
+		assert_eq!(step_labels::activity_title(&call), "maps/find");
 
 		let unrelated = activity("commandExecution", "Using tool", "Exit code 0");
 
-		assert_eq!(activity_title(&unrelated), "Using tool");
+		assert_eq!(step_labels::activity_title(&unrelated), "Using tool");
 	}
 
 	#[test]
@@ -261,11 +280,18 @@ mod tests {
 		let diff = command(AgentActivityAction::Command("git diff".into()));
 		let cargo = command(AgentActivityAction::Read(Some("Cargo.toml".into())));
 		let lib = command(AgentActivityAction::Read(Some("lib.rs".into())));
-		assert_eq!(operation_summary([&status, &diff], false), "Ran git status and git diff");
-		assert_eq!(operation_summary([&status, &status], false), "Ran 2 commands");
-		assert_eq!(operation_summary([&status, &diff, &status], false), "Ran 3 commands");
+
 		assert_eq!(
-			operation_summary(
+			step_labels::operation_summary([&status, &diff], false),
+			"Ran git status and git diff"
+		);
+		assert_eq!(step_labels::operation_summary([&status, &status], false), "Ran 2 commands");
+		assert_eq!(
+			step_labels::operation_summary([&status, &diff, &status], false),
+			"Ran 3 commands"
+		);
+		assert_eq!(
+			step_labels::operation_summary(
 				[
 					&command(AgentActivityAction::ListFiles(Some("src".into()))),
 					&cargo,
@@ -277,7 +303,10 @@ mod tests {
 			),
 			"Listed src, read files, searched src, and ran git diff"
 		);
-		assert_eq!(operation_summary([&cargo, &lib], false), "Read Cargo.toml and lib.rs");
+		assert_eq!(
+			step_labels::operation_summary([&cargo, &lib], false),
+			"Read Cargo.toml and lib.rs"
+		);
 	}
 
 	#[test]
@@ -291,10 +320,10 @@ mod tests {
 			read.label = caption.into();
 			page.label = caption.into();
 
-			assert_eq!(command_icon(&read), "document");
-			assert_eq!(command_icon(&search), "activity-search");
+			assert_eq!(step_labels::command_icon(&read), "document");
+			assert_eq!(step_labels::command_icon(&search), "activity-search");
 			assert_eq!(
-				operation_summary([&read, &search, &page], false),
+				step_labels::operation_summary([&read, &search, &page], false),
 				"Read tides.csv, searched files, and opened a web page"
 			);
 		}
@@ -302,8 +331,11 @@ mod tests {
 		let old = activity("commandExecution", "Read another.csv", "");
 		let web = activity("webSearch", "Opening web page", "");
 
-		assert_eq!(command_icon(&old), "activity-command");
-		assert_eq!(operation_summary([&old, &web], false), "Ran a command and searched the web");
+		assert_eq!(step_labels::command_icon(&old), "activity-command");
+		assert_eq!(
+			step_labels::operation_summary([&old, &web], false),
+			"Ran a command and searched the web"
+		);
 	}
 
 	#[test]
@@ -311,17 +343,21 @@ mod tests {
 		let search = action("webSearch", AgentActivityAction::WebSearch);
 		let find = action("webSearch", AgentActivityAction::FindInPage);
 		let edit = activity("fileChange", "Editing files", "3 files");
+
 		assert_eq!(
-			operation_summary([&search, &find, &edit], false),
+			step_labels::operation_summary([&search, &find, &edit], false),
 			"Searched the web, searched for text on a page, and made a file edit"
 		);
 	}
 
 	#[test]
 	fn assignment_labels_keep_decimals_and_stop_before_the_example() {
-		assert_eq!(assignment_label("Check 2.5 m. Do not edit."), "Check 2.5 m.");
-		assert_eq!(assignment_label("核对距离。展签原文：请猜一猜！"), "核对距离。");
-		assert_eq!(assignment_label("Check opening times\nOriginal report"), "Check opening times");
+		assert_eq!(step_labels::assignment_label("Check 2.5 m. Do not edit."), "Check 2.5 m.");
+		assert_eq!(step_labels::assignment_label("核对距离。展签原文：请猜一猜！"), "核对距离。");
+		assert_eq!(
+			step_labels::assignment_label("Check opening times\nOriginal report"),
+			"Check opening times"
+		);
 	}
 
 	#[test]
@@ -331,16 +367,25 @@ mod tests {
 			"Subagent started",
 			"/root/work_b598e6364b5192692f60cf6fe36fc6c9",
 		);
-		assert_eq!(subagent_label(&generated, None).as_deref(), Some("Subagent started"));
+
+		assert_eq!(
+			step_labels::subagent_label(&generated, None).as_deref(),
+			Some("Subagent started")
+		);
 
 		let mut event =
 			activity("subAgentActivity", "Subagent started", "/root/parent/pi_baseline");
 
-		assert_eq!(subagent_label(&event, None), None);
+		assert_eq!(step_labels::subagent_label(&event, None), None);
 
 		event.label = "已完成".into();
 		event.action = Some(AgentActivityAction::SubagentStarted);
-		assert_eq!(subagent_label(&event, None).as_deref(), Some("Started subagent pi_baseline"));
+
+		assert_eq!(
+			step_labels::subagent_label(&event, None).as_deref(),
+			Some("Started subagent pi_baseline")
+		);
+
 		let call = AgentCollaborationDto {
 			model: None,
 			reasoning_effort: None,
@@ -351,13 +396,14 @@ mod tests {
 			status: "completed".into(),
 			prompt: String::new(),
 		};
+
 		assert_eq!(
-			subagent_label(&event, Some(&call)).as_deref(),
+			step_labels::subagent_label(&event, Some(&call)).as_deref(),
 			Some("Subagent pi_baseline finished its turn")
 		);
 
 		event.detail = "已隐藏名称".into();
 
-		assert_eq!(subagent_label(&event, Some(&call)), None);
+		assert_eq!(step_labels::subagent_label(&event, Some(&call)), None);
 	}
 }

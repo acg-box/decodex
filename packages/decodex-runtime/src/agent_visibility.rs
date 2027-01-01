@@ -1,6 +1,7 @@
 //! Native archive state controls the active projection, never the retained work history.
 use std::{
 	collections::{HashMap, HashSet},
+	mem,
 	sync::Arc,
 	time::{Duration, Instant},
 };
@@ -206,11 +207,14 @@ pub(crate) fn retain_active(snapshot: &mut AgentSnapshotDto, archived: &HashSet<
 	}
 
 	snapshot.pending_events.retain(|event| !inactive.contains(&event.work_item_id));
-	let mut references = std::mem::take(&mut snapshot.context_references).into_vec();
+
+	let mut references = mem::take(&mut snapshot.context_references).into_vec();
+
 	references.retain(|reference| {
 		!inactive.contains(&reference.recipient_work_id)
 			&& !inactive.contains(&reference.source_work_id)
 	});
+
 	snapshot.context_references = references.into_boxed_slice();
 
 	for workspace in &mut snapshot.projects {

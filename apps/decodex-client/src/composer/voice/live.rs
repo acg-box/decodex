@@ -5,50 +5,59 @@ use std::{
 	time::{Duration, Instant},
 };
 
-use decodex_protocol::{
-	AgentClient, AgentVoiceOptions, AgentVoicePhase, AgentVoiceRequest, ClientProfile, EntityId,
-	VoiceSdp,
-};
-use nsh_core::prelude::{batch, timer};
+use nsh_core::prelude::{self};
 
-use super::{
-	Target, Transcript,
-	exchange::Exchange,
-	preferences,
-	transport::{Command, Transport},
-	update_caption,
+use crate::{
+	Client, Section,
+	composer::voice::{
+		self, Target, Transcript,
+		exchange::Exchange,
+		preferences,
+		transport::{Command, Transport},
+	},
 };
-use crate::Client;
+use decodex_protocol::{
+	AgentClient, AgentVoiceOptions, AgentVoicePhase, AgentVoiceRequest, AgentVoiceStatus,
+	ClientProfile, EntityId, VoiceSdp,
+};
 
 const LOST: &str = "Connection lost. Voice stopped.";
 
 pub(super) fn options(client: Client, work: Option<&str>) -> Result<AgentVoiceOptions, String> {
 	let mut options = preferences::options(client, work)?;
+
 	if work.is_none() {
 		options.draft = Some(super::super::draft(client));
 	}
+
 	let existing_thread = client.snapshot.get().is_some_and(|snapshot| {
 		snapshot
 			.work_items
 			.iter()
 			.any(|item| Some(item.id.as_str()) == work && item.codex_thread_id.is_some())
 	});
+
 	if !existing_thread {
 		options.execution = Some(Box::new(super::super::execution(client)));
 	}
+
 	Ok(options)
 }
 
 pub(super) fn mute(client: Client) {
 	let state = client.composer.voice;
 	let panel = state.panel.get();
+
 	if !panel.connected {
 		return;
 	}
+
 	let muted = !panel.muted;
+
 	if state.call.with(|call| call.as_ref().is_some_and(|call| call.command(Command::Mute(muted))))
 	{
 		state.panel.update(|panel| panel.muted = muted);
+
 		state.levels.set([0.; 7]);
 	} else {
 		state.report(client, true, "Microphone control failed. Voice stopped.".into());
@@ -69,8 +78,11 @@ pub(super) async fn run(
 		target.work.clone().unwrap_or_else(|| format!("conversation-{}", crate::request_id()));
 	let work_id = EntityId::new(&work).map_err(|_| "Open a conversation before starting voice.")?;
 	let call = Transport::start_device(device).map_err(|error| error.message())?;
+
 	state.call.replace(Some(call));
+
 	let session = &target.id;
+
 	state.transcripts.with(|transcripts| {
 		transcripts.push(Transcript {
 			work: work.clone(),
@@ -80,24 +92,31 @@ pub(super) async fn run(
 			matched: BTreeSet::new(),
 		})
 	});
+
 	let mut service =
 		Exchange::new(AgentVoiceRequest::Stop { session_id: session.clone() }, move |request| {
 			let client = AgentClient::new(profile.clone());
+
 			async move { client.voice(request).await }
 		});
 	let mut signaling = false;
 	let mut next_poll = Instant::now();
 	let mut published = target.work.is_some();
 	let mut bound = published;
+
 	while current() {
 		let Some(snapshot) = client.snapshot.get() else { break };
+
 		if snapshot.archived_work_ids.contains(&work) {
 			break;
 		}
+
 		let present = snapshot.work_items.iter().any(|item| item.id == work);
+
 		if published && !present {
 			break;
 		}
+
 		published |= present;
 
 		if !poll_media(client, session, &work_id, &options, &mut service, &mut signaling)? {
@@ -110,6 +129,7 @@ pub(super) async fn run(
 			service
 				.send(|| {
 					next_poll = Instant::now() + Duration::from_millis(100);
+
 					Some(if let Some(text) = state.speech.replace(None) {
 						AgentVoiceRequest::Speak { session_id: session.clone(), text }
 					} else {
@@ -118,8 +138,10 @@ pub(super) async fn run(
 				})
 				.map_err(|_| LOST)?;
 		}
-		timer(Duration::from_millis(50)).await;
+
+		prelude::timer(Duration::from_millis(50)).await;
 	}
+
 	Ok(())
 }
 
@@ -128,19 +150,22 @@ fn poll_media(
 	session: &EntityId,
 	work_id: &EntityId,
 	options: &AgentVoiceOptions,
-	service: &mut Exchange<AgentVoiceRequest, decodex_protocol::AgentVoiceStatus>,
+	service: &mut Exchange<AgentVoiceRequest, AgentVoiceStatus>,
 	signaling: &mut bool,
 ) -> Result<bool, String> {
 	let state = client.composer.voice;
 	let mut changed = false;
+
 	for _ in 0..128 {
 		let Some(event) = state.call.with(|call| call.as_ref()?.poll()) else { break };
+
 		match event["type"].as_str() {
 			Some("offer") if !*signaling => {
 				let offer = event["sdp"]
 					.as_str()
 					.and_then(|sdp| VoiceSdp::new(sdp.into()).ok())
 					.ok_or("Could not start the audio connection.")?;
+
 				service
 					.send(|| {
 						Some(AgentVoiceRequest::Start {
@@ -151,6 +176,7 @@ fn poll_media(
 						})
 					})
 					.map_err(|_| LOST)?;
+
 				state.panel.update(|panel| panel.status = "Connecting…".into());
 				*signaling = true;
 			},
@@ -163,7 +189,7 @@ fn poll_media(
 					if let Some(call) =
 						transcripts.last_mut().filter(|call| call.session == *session)
 					{
-						update_caption(&event["event"], &mut call.rows);
+						voice::update_caption(&event["event"], &mut call.rows);
 					}
 				});
 				changed = true;
@@ -173,12 +199,14 @@ fn poll_media(
 			_ => {},
 		}
 	}
+
 	if changed {
 		state.revision.update(|revision| *revision += 1);
 	}
 	if !state.panel.get_untracked().muted {
 		state.level(state.call.with(|call| call.as_ref().map_or(0., Transport::level)));
 	}
+
 	Ok(true)
 }
 
@@ -186,24 +214,28 @@ fn poll_service(
 	client: Client,
 	work: &str,
 	bound: &mut bool,
-	service: &mut Exchange<AgentVoiceRequest, decodex_protocol::AgentVoiceStatus>,
+	service: &mut Exchange<AgentVoiceRequest, AgentVoiceStatus>,
 ) -> Result<bool, String> {
 	let state = client.composer.voice;
+
 	if let Some(response) = service.poll().map_err(|_| LOST)? {
 		match response.phase {
 			AgentVoicePhase::Connecting => {},
 			AgentVoicePhase::Ready => {
 				if !*bound {
 					*bound = true;
+
 					// Only the untouched originating editor follows a newly reserved call.
 					let follow =
-						state.current(client, true) && client.section.get() == crate::Section::Chat;
-					batch(|| {
+						state.current(client, true) && client.section.get() == Section::Chat;
+
+					prelude::batch(|| {
 						state.target.update(|target| {
 							if let Some(target) = target {
 								target.work = Some(work.to_owned());
 							}
 						});
+
 						if follow {
 							client.open(work.to_owned());
 						}
@@ -219,8 +251,10 @@ fn poll_service(
 					}) {
 						return Err(LOST.into());
 					}
+
 					state.panel.update(|panel| panel.answered = true);
 				}
+
 				if let Some(message) = response.message {
 					state.report(client, true, message.as_str().into());
 				}
@@ -229,12 +263,15 @@ fn poll_service(
 				if let Some(message) = response.message {
 					return Err(message.as_str().into());
 				}
+
 				if response.phase == AgentVoicePhase::Failed {
 					return Err(LOST.into());
 				}
+
 				return Ok(false);
 			},
 		}
 	}
+
 	Ok(true)
 }

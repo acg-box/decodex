@@ -11,6 +11,7 @@ use crate::{
 		AccountId, AgentConfig, AgentCoordinator, AgentDispatchState, AgentError, AgentHost,
 		AgentStartup, ServerEvent, Value, mpsc::Receiver,
 	},
+	work_portfolio,
 };
 use decodex_core::work::ThreadRegistration;
 use decodex_database::{AgentWorkItem, AgentWorkKind, SqliteStore};
@@ -222,9 +223,8 @@ async fn pending_creation_input(
 				event.work_item_id == root.id
 					&& event.delivered_turn_id.is_none()
 					&& event.event_kind == "followup_due"
-					&& serde_json::from_str(&event.payload).is_ok_and(|value| {
-						crate::work_portfolio::assigned_goal(event, &value).is_some()
-					})
+					&& serde_json::from_str(&event.payload)
+						.is_ok_and(|value| work_portfolio::assigned_goal(event, &value).is_some())
 			})
 			.then(AgentExecutionOverrides::default);
 	};
@@ -253,8 +253,12 @@ mod tests {
 	use crate::{
 		AgentCoordinator,
 		agent_host::initial_settings::{self, AgentDispatchState},
+		work_portfolio,
 	};
-	use decodex_core::DecodexRoot;
+	use decodex_core::{
+		DecodexRoot,
+		work::{Work, WorkCommand, WorkRequirements, WorkState},
+	};
 	use decodex_database::{EnqueueAgentEvent, SqliteStore};
 
 	#[test]
@@ -281,7 +285,6 @@ mod tests {
 
 	#[tokio::test]
 	async fn the_first_work_assignment_can_connect_without_a_chat_message() {
-		use decodex_core::work::{Work, WorkCommand, WorkRequirements, WorkState};
 		let temporary = tempfile::tempdir().unwrap();
 		let root = DecodexRoot::new(temporary.path().canonicalize().unwrap()).unwrap();
 		let store = SqliteStore::open(&root.paths()).unwrap();
@@ -305,38 +308,53 @@ mod tests {
 			assessment: None,
 		};
 		let local = WorkCommand::Create { work: Work { id: "saved".into(), ..work.clone() } };
-		assert!(!crate::work_portfolio::starts_work(&local));
+
+		assert!(!work_portfolio::starts_work(&local));
+
 		store.apply_work_command(item.id.clone(), "save".into(), local, true).await.unwrap();
+
 		assert!(initial_settings::restore_candidate(&store).await.is_none());
+
 		let start = WorkCommand::Assign { work };
-		assert!(crate::work_portfolio::starts_work(&start));
+
+		assert!(work_portfolio::starts_work(&start));
+
 		store.apply_work_command(item.id.clone(), "start".into(), start, true).await.unwrap();
+
 		drop(store);
+
 		let store = SqliteStore::open(&root.paths()).unwrap();
 		let (owner, settings) = initial_settings::restore_candidate(&store).await.unwrap();
+
 		assert_eq!(owner.id, item.id);
 		assert!(settings.is_none());
 		assert_eq!(
 			initial_settings::pending_creation_input(&store, &owner).await,
 			Some(Default::default())
 		);
+
 		let hold = |held| WorkCommand::SetHold {
 			work_id: "label".into(),
 			expected_requirements: "r1".into(),
 			held,
 		};
+
 		store.apply_work_command(item.id.clone(), "pause".into(), hold(true), true).await.unwrap();
+
 		assert!(initial_settings::restore_candidate(&store).await.is_none());
 		assert!(initial_settings::pending_creation_input(&store, &owner).await.is_none());
+
 		store
 			.apply_work_command(item.id.clone(), "resume".into(), hold(false), true)
 			.await
 			.unwrap();
+
 		let events = store.list_agent_wake_events(item.id.clone(), 100).await.unwrap();
+
 		assert_eq!(events.len(), 1);
 		assert_eq!(events[0].event_kind, "followup_due");
 		assert_eq!(
-			crate::work_portfolio::assigned_goal(
+			work_portfolio::assigned_goal(
 				&events[0],
 				&serde_json::from_str(&events[0].payload).unwrap()
 			),

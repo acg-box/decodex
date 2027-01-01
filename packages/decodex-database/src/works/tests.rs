@@ -5,20 +5,20 @@ mod reply;
 mod review;
 mod wakes;
 
-use decodex_core::work::{WorkFilter, WorkNext, WorkQuery};
 use serde_json::Value;
 use tempfile::TempDir;
 
 use crate::{
 	AgentDispatchState, AgentStoreSnapshot, AgentWorkItem, AgentWorkKind, AgentWorkStatus,
 	SqliteStore,
+	works::{WORK_PAGE_SIZE, overview},
 };
 use decodex_core::{
 	guardian::ReviewDetails,
 	work::{
 		CollaborationInstruction, CollaborationRequest, CollaborationState, Material,
 		NativeContribution, NativeWorkDelivery, ResultSource, Work, WorkAssessment, WorkCommand,
-		WorkPortfolio, WorkRequirements, WorkResult, WorkState,
+		WorkFilter, WorkNext, WorkPortfolio, WorkQuery, WorkRequirements, WorkResult, WorkState,
 	},
 };
 
@@ -150,8 +150,10 @@ async fn apply(store: &SqliteStore, actor: &str, id: &str, command: WorkCommand)
 #[tokio::test]
 async fn a_saved_goal_queues_only_the_reviewed_ready_revision_once() {
 	let (_home, store) = persistent_store();
+
 	agents(&store).await;
 	apply(&store, "sage", "save", WorkCommand::Create { work: work("venue", "sage") }).await;
+
 	let pending = || store.list_agent_wake_events("sage".into(), 10);
 	let start = |id: &str, who: &str, rev: &str, user| {
 		store.apply_work_command(
@@ -165,27 +167,36 @@ async fn a_saved_goal_queues_only_the_reviewed_ready_revision_once() {
 			user,
 		)
 	};
+
 	assert!(pending().await.unwrap().is_empty());
 	assert!(start("agent", "sage", "r1", false).await.is_err());
 	assert!(start("other", "iris", "r1", true).await.is_err());
+
 	let hold = |held| WorkCommand::SetHold {
 		work_id: "venue".into(),
 		expected_requirements: "r1".into(),
 		held,
 	};
+
 	apply(&store, "sage", "pause", hold(true)).await;
+
 	assert!(start("held", "sage", "r1", true).await.is_err());
+
 	apply(&store, "sage", "resume", hold(false)).await;
 	start("send", "sage", "r1", true).await.unwrap();
 	start("send", "sage", "r1", true).await.unwrap();
+
 	assert!(start("double", "sage", "r1", true).await.is_err());
 	assert_eq!(pending().await.unwrap().len(), 1);
 	assert_eq!(
 		store.work_page(Default::default()).await.unwrap().works[0].next,
 		WorkNext::Assigned
 	);
+
 	let mut updated = requirements("r2");
+
 	updated.goal = "Check the south entrance".into();
+
 	apply(
 		&store,
 		"sage",
@@ -197,10 +208,14 @@ async fn a_saved_goal_queues_only_the_reviewed_ready_revision_once() {
 		},
 	)
 	.await;
+
 	assert!(pending().await.unwrap().is_empty());
 	assert!(start("stale", "sage", "r1", true).await.is_err());
+
 	start("updated", "sage", "r2", true).await.unwrap();
+
 	let queued = pending().await.unwrap();
+
 	assert_eq!(queued.len(), 1);
 	assert!(queued[0].payload.contains("Check the south entrance"));
 	assert_eq!(store.work_portfolio(None).await.unwrap().works.len(), 1);
@@ -241,12 +256,16 @@ async fn assigning_the_same_work_after_restart_wakes_its_owner_only_once() {
 			.count(),
 		1
 	);
+
 	let assigned = |thread: &str| {
 		store.assigned_work_goals("sage".into(), thread.into(), ["dispatch".into()].into())
 	};
+
 	assert!(assigned("sage").await.unwrap().is_empty());
+
 	store.begin_agent_dispatch_with_events("sage".into(), vec![events[0].id]).await.unwrap();
 	store.acknowledge_agent_dispatch("sage".into(), "dispatch".into()).await.unwrap();
+
 	assert_eq!(
 		assigned("sage").await.unwrap(),
 		[("dispatch".into(), "Prepare an accessible plan".into())]
@@ -317,7 +336,7 @@ async fn agent_scope_precedes_work_and_material_page_limits() {
 	)
 	.await;
 
-	let overview = super::overview::headers(store.work_page(Default::default()).await.unwrap());
+	let overview = overview::headers(store.work_page(Default::default()).await.unwrap());
 
 	assert!(overview.summary_only && overview.has_more);
 	assert_eq!(overview.works.len(), 100);
@@ -344,11 +363,14 @@ async fn agent_scope_precedes_work_and_material_page_limits() {
 
 	// An unrelated duty must not cause a queued request to arrive on a user turn.
 	let current = store.agent_turn_work("iris".into(), &[]).await.unwrap().unwrap();
+
 	assert_eq!(current.works.len(), 1);
 	assert_eq!(current.works[0].id, "z-iris");
 	assert!(current.collaborations.is_empty());
+
 	let event = visible.collaborations[0].instruction.event_id.unwrap();
 	let delivered = store.agent_turn_work("iris".into(), &[event]).await.unwrap().unwrap();
+
 	assert_eq!(delivered.works.len(), 2);
 	assert_eq!(delivered.collaborations[0].id, "request");
 	assert!(delivered.summary_only && delivered.materials.is_empty());
@@ -358,6 +380,7 @@ async fn agent_scope_precedes_work_and_material_page_limits() {
 #[tokio::test]
 async fn a_peer_request_does_not_grant_later_requirements() {
 	let (_home, store) = persistent_store();
+
 	agents(&store).await;
 	apply(&store, "sage", "venue", WorkCommand::Create { work: work("venue", "sage") }).await;
 	apply(&store, "sage", "request", transport_request()).await;
@@ -372,8 +395,11 @@ async fn a_peer_request_does_not_grant_later_requirements() {
 		},
 	)
 	.await;
+
 	let scope = || store.agent_work_portfolio("iris".into(), Some("venue".into()));
+
 	assert!(scope().await.unwrap().works.is_empty());
+
 	apply(
 		&store,
 		"sage",
@@ -388,6 +414,7 @@ async fn a_peer_request_does_not_grant_later_requirements() {
 		},
 	)
 	.await;
+
 	assert_eq!(scope().await.unwrap().works[0].requirements.id, "r2");
 }
 
@@ -483,7 +510,9 @@ async fn results_cannot_complete_another_work_or_stale_requirements() {
 	assert_eq!(p.works.iter().find(|w| w.id == "venue").unwrap().state, WorkState::Completed);
 	assert_eq!(p.works.iter().find(|w| w.id == "budget").unwrap().state, WorkState::Open);
 	assert_eq!(p.results[0].requirements_id, "r1");
+
 	let current = store.agent_turn_work("sage".into(), &[]).await.unwrap().unwrap();
+
 	assert_eq!(current.works.len(), 1);
 	assert_eq!(current.works[0].id, "budget");
 	assert!(current.results.is_empty());
@@ -507,6 +536,7 @@ async fn busy_request_and_lost_ack_survive_restart_without_false_acceptance() {
 	assert_eq!(events.len(), 1);
 
 	assert_unadmitted_response_fails(&store).await;
+
 	assert!(store.agent_turn_work("sage".into(), &[]).await.unwrap().is_some());
 	assert!(store.agent_turn_work("iris".into(), &[]).await.unwrap().is_none());
 
@@ -525,6 +555,7 @@ async fn busy_request_and_lost_ack_survive_restart_without_false_acceptance() {
 	);
 
 	store.reconcile_agent_dispatch("iris".into(), "exact-turn".into()).await.unwrap();
+
 	assert!(store.agent_turn_work("iris".into(), &[]).await.unwrap().is_some());
 
 	apply(
@@ -546,10 +577,14 @@ async fn busy_request_and_lost_ack_survive_restart_without_false_acceptance() {
 		WorkCommand::RecordResult { result: result("routes", "venue", "r1", "iris", Some("i1")) },
 	)
 	.await;
+
 	assert!(store.agent_turn_work("iris".into(), &[]).await.unwrap().is_none());
+
 	let owner = store.agent_turn_work("sage".into(), &[]).await.unwrap().unwrap();
+
 	assert_eq!(owner.collaborations[0].state, CollaborationState::Returned);
 	assert_eq!(owner.awaiting_assessment, ["venue"]);
+
 	apply(
 		&store,
 		"sage",
@@ -571,7 +606,10 @@ async fn busy_request_and_lost_ack_survive_restart_without_false_acceptance() {
 	)
 	.await;
 	assert_repaired_request(&store.work_portfolio(None).await.unwrap());
+	check_cancel_after_lost_ack(&store).await;
+}
 
+async fn check_cancel_after_lost_ack(store: &SqliteStore) {
 	assert!(
 		store
 			.apply_work_command(
@@ -589,7 +627,7 @@ async fn busy_request_and_lost_ack_survive_restart_without_false_acceptance() {
 	);
 
 	apply(
-		&store,
+		store,
 		"sage",
 		"cancel",
 		WorkCommand::SetState {
@@ -741,9 +779,11 @@ async fn native_binding_and_completion_intents_stay_separate_after_restart() {
 	assert!(p.native_contributions[0].child_thread_id.is_none());
 	assert_eq!(p.works[0].state, WorkState::Open);
 	assert!(store.native_work_delivery("native-routes".into()).await.unwrap().is_none());
+
 	let previews = |owner: &str, thread: &str, turn: &str| {
 		store.native_assignment_previews(owner.into(), thread.into(), [turn.into()].into())
 	};
+
 	assert_eq!(
 		previews("sage", "sage", "parent-turn").await.unwrap(),
 		[(
@@ -978,27 +1018,40 @@ async fn collaboration_history_keeps_repair_cycles_and_exact_native_delivery_sou
 #[tokio::test]
 async fn local_search_finds_the_current_goal_and_file_without_exposing_private_paths() {
 	let (_home, store) = persistent_store();
+
 	agents(&store).await;
+
 	let mut goal = work("gallery", "sage");
+
 	goal.requirements.goal = format!("{} NOAA 9414290", "展签".repeat(81));
 	goal.requirements.criteria = "Explain local time".into();
+
 	apply(&store, "sage", "goal", WorkCommand::Create { work: goal }).await;
+
 	let mut record = result("bay", "gallery", "r1", "sage", None);
+
 	record.source = ResultSource::Artifact {
 		path: "/private-folder/Harbor-Label.md".into(),
 		sha256: "a".repeat(64),
 	};
+
 	apply(&store, "sage", "result", WorkCommand::RecordResult { result: record }).await;
+
 	let query = |s: &str| WorkQuery { search: s.into(), ..WorkQuery::default() };
+
 	for term in ["9414290", "harbor-label.md", "LOCAL TIME"] {
 		let page = store.work_page(query(term)).await.unwrap();
+
 		assert!(page.matches_query(&query(term)));
 		assert!(!page.matches_query(&query("absent")));
 		assert_eq!(page.works.len(), 1);
+
 		let hit = page.works[0].search_excerpt.as_deref().unwrap();
+
 		assert!(!hit.contains("private-folder"));
 		assert!(store.agent_work_page("sage".into(), query(term)).await.unwrap().works.is_empty());
 	}
+
 	assert!(store.work_page(query("private-folder")).await.unwrap().works.is_empty());
 	assert!(store.work_page(query("gallery")).await.unwrap().works[0].search_excerpt.is_none());
 }
@@ -1006,11 +1059,15 @@ async fn local_search_finds_the_current_goal_and_file_without_exposing_private_p
 #[tokio::test]
 async fn local_search_pages_current_delivery_previews_with_title_matches() {
 	let (_home, store) = persistent_store();
+
 	agents(&store).await;
-	for i in 0..super::PAGE_SIZE {
+
+	for i in 0..WORK_PAGE_SIZE {
 		let id = format!("caterer-{i}");
+
 		apply(&store, "sage", &id, WorkCommand::Create { work: work(&id, "sage") }).await;
 	}
+
 	apply(&store, "sage", "venue", WorkCommand::Create { work: work("venue", "sage") }).await;
 	apply(
 		&store,
@@ -1019,8 +1076,11 @@ async fn local_search_pages_current_delivery_previews_with_title_matches() {
 		WorkCommand::RecordResult { result: result("quote", "venue", "r1", "sage", None) },
 	)
 	.await;
+
 	let mut delivery = assessment("r1", &["quote"]);
+
 	delivery.summary = format!("The caterer confirmed lunch. {}unlisted", "席".repeat(192));
+
 	apply(
 		&store,
 		"sage",
@@ -1032,24 +1092,35 @@ async fn local_search_pages_current_delivery_previews_with_title_matches() {
 		},
 	)
 	.await;
+
 	let query = WorkQuery { search: "CATERER".into(), ..Default::default() };
 	let first = store.work_page(query.clone()).await.unwrap();
+
 	assert!(first.matches_query(&query));
 	assert!(first.next_after.is_some());
+
 	let next = WorkQuery { after: first.next_after, ..query.clone() };
 	let second = store.work_page(next.clone()).await.unwrap();
+
 	assert!(second.matches_query(&next));
 	assert!(second.next_after.is_none());
 	assert_eq!(second.works.len(), 1);
+
 	let row = &second.works[0];
+
 	assert_eq!(row.id, "venue");
 	assert_eq!(row.search_excerpt, row.delivery_preview);
 	assert!(row.search_excerpt.as_ref().unwrap().contains("caterer"));
+
 	let completed = WorkQuery { filter: WorkFilter::Completed, ..query };
+
 	assert_eq!(store.work_page(completed.clone()).await.unwrap(), second);
 	assert!(store.agent_work_page("sage".into(), completed).await.unwrap().works.is_empty());
+
 	let hidden = WorkQuery { search: "unlisted".into(), ..Default::default() };
+
 	assert!(store.work_page(hidden).await.unwrap().works.is_empty());
+
 	apply(
 		&store,
 		"sage",
@@ -1061,19 +1132,26 @@ async fn local_search_pages_current_delivery_previews_with_title_matches() {
 		},
 	)
 	.await;
+
 	assert!(store.work_page(next).await.unwrap().works.is_empty());
 }
 
 #[tokio::test]
 async fn focus_and_search_precede_paging_and_each_page_rechecks_the_viewer() {
 	let (_home, store) = persistent_store();
+
 	agents(&store).await;
+
 	for i in 0..103 {
 		let id = format!("open-{i:03}");
+
 		apply(&store, "sage", &id, WorkCommand::Create { work: work(&id, "sage") }).await;
 	}
+
 	let mut goal = work("z-festival", "sage");
+
 	goal.title = "夏季计划 München".into();
+
 	apply(&store, "sage", "festival", WorkCommand::Create { work: goal }).await;
 	apply(
 		&store,
@@ -1106,25 +1184,35 @@ async fn focus_and_search_precede_paging_and_each_page_rechecks_the_viewer() {
 		WorkCommand::RecordResult { result: result("report", "open-102", "r1", "sage", None) },
 	)
 	.await;
+
 	let first = store.work_page(Default::default()).await.unwrap();
+
 	assert_eq!(first.works.len(), 100);
 	assert_eq!(first.works[0].next, WorkNext::Paused);
 	assert_eq!(first.works[0].resume_condition.as_deref(), Some("Confirm the new venue."));
 	assert_eq!(first.works[1].next, WorkNext::Review);
 	assert_eq!(first.works[1].result_id.as_deref(), Some("report"));
+
 	let query = WorkQuery { after: first.next_after.clone(), ..Default::default() };
 	let second = store.work_page(query.clone()).await.unwrap();
+
 	assert!(second.next_after.is_none());
 	assert_eq!(second.works.len(), 4);
 	assert!(second.works.iter().all(|row| !first.works.contains(row)));
 	assert!(store.agent_work_page("iris".into(), query).await.is_err());
+
 	let search = WorkQuery { search: "计划 MÜNCHEN".into(), ..Default::default() };
+
 	assert_eq!(store.work_page(search.clone()).await.unwrap().works, [first.works[0].clone()]);
 	assert_eq!(store.agent_work_page("iris".into(), search).await.unwrap(), Default::default());
+
 	let query =
 		WorkQuery { filter: WorkFilter::Ready, search: "open-101".into(), ..Default::default() };
+
 	assert_eq!(store.work_page(query).await.unwrap().works[0].id, "open-101");
+
 	let overview = store.agent_turn_work("sage".into(), &[]).await.unwrap().unwrap();
+
 	assert_eq!(overview.awaiting_assessment, ["open-102"]);
 	assert!(overview.works.iter().all(|w| w.reason.is_none() && w.resume_condition.is_none()));
 }
@@ -1132,6 +1220,7 @@ async fn focus_and_search_precede_paging_and_each_page_rechecks_the_viewer() {
 #[tokio::test]
 async fn a_second_request_never_restores_a_revoked_material_or_a_closed_instruction() {
 	let (home, store) = persistent_store();
+
 	agents(&store).await;
 	apply(&store, "sage", "venue", WorkCommand::Create { work: work("venue", "sage") }).await;
 	apply(
@@ -1149,15 +1238,22 @@ async fn a_second_request_never_restores_a_revoked_material_or_a_closed_instruct
 		},
 	)
 	.await;
+
 	let WorkCommand::Request { mut request } = transport_request() else { unreachable!() };
+
 	request.instruction.material_ids = vec!["quote".into()];
+
 	apply(&store, "sage", "grant", WorkCommand::Request { request }).await;
+
 	let read = |store: SqliteStore| async move {
 		store.agent_work_portfolio("iris".into(), Some("venue".into())).await.unwrap()
 	};
 	let p = read(store.clone()).await;
+
 	assert_eq!(p.materials.len(), 1);
+
 	let event = p.collaborations[0].instruction.event_id.unwrap();
+
 	apply(
 		&store,
 		"sage",
@@ -1171,23 +1267,32 @@ async fn a_second_request_never_restores_a_revoked_material_or_a_closed_instruct
 	)
 	.await;
 	drop(store);
+
 	let store = SqliteStore::open_test(&home.path().join("work.db")).unwrap();
+
 	assert_eq!(
 		store.agent_work_page("iris".into(), Default::default()).await.unwrap(),
 		Default::default()
 	);
 	assert!(read(store.clone()).await.works.is_empty());
 	assert!(store.agent_turn_work("iris".into(), &[event]).await.unwrap().is_none());
+
 	let WorkCommand::Request { mut request } = transport_request() else { unreachable!() };
+
 	request.id = "seating".into();
 	request.instruction.id = "i2".into();
+
 	apply(&store, "sage", "new-grant", WorkCommand::Request { request }).await;
+
 	let p = read(store.clone()).await;
+
 	assert_eq!(p.works.len(), 1);
 	assert_eq!(p.collaborations.len(), 1);
 	assert_eq!(p.collaborations[0].id, "seating");
 	assert!(p.materials.is_empty());
+
 	let owner = store.agent_work_portfolio("sage".into(), Some("venue".into())).await.unwrap();
+
 	assert_eq!(owner.collaborations.len(), 2);
 	assert_eq!(owner.materials.len(), 1);
 }
@@ -1195,8 +1300,10 @@ async fn a_second_request_never_restores_a_revoked_material_or_a_closed_instruct
 #[tokio::test]
 async fn pausing_a_selected_assignment_fences_dispatch_and_keeps_the_external_blocker() {
 	let (_home, store) = persistent_store();
+
 	agents(&store).await;
 	apply(&store, "sage", "start", WorkCommand::Assign { work: work("venue", "sage") }).await;
+
 	let pending = || store.list_agent_wake_events("sage".into(), 10);
 	let id = pending().await.unwrap()[0].id;
 	let hold = |held| WorkCommand::SetHold {
@@ -1204,7 +1311,9 @@ async fn pausing_a_selected_assignment_fences_dispatch_and_keeps_the_external_bl
 		expected_requirements: "r1".into(),
 		held,
 	};
+
 	apply(&store, "sage", "pause", hold(true)).await;
+
 	assert!(pending().await.unwrap().is_empty());
 	assert!(store.begin_agent_dispatch_with_events("sage".into(), vec![id]).await.is_err());
 	assert!(
@@ -1213,6 +1322,7 @@ async fn pausing_a_selected_assignment_fences_dispatch_and_keeps_the_external_bl
 			.await
 			.is_err()
 	);
+
 	// An in-flight receipt can return during a pause. It cannot complete the Work.
 	apply(
 		&store,
@@ -1221,6 +1331,7 @@ async fn pausing_a_selected_assignment_fences_dispatch_and_keeps_the_external_bl
 		WorkCommand::RecordResult { result: result("booking", "venue", "r1", "sage", None) },
 	)
 	.await;
+
 	assert_eq!(
 		store.work_page(WorkQuery::default()).await.unwrap().works[0].next,
 		WorkNext::Paused
@@ -1240,8 +1351,11 @@ async fn pausing_a_selected_assignment_fences_dispatch_and_keeps_the_external_bl
 			.await
 			.is_err()
 	);
+
 	apply(&store, "sage", "resume", hold(false)).await;
+
 	assert_eq!(pending().await.unwrap()[0].id, id);
+
 	apply(
 		&store,
 		"sage",
@@ -1257,11 +1371,14 @@ async fn pausing_a_selected_assignment_fences_dispatch_and_keeps_the_external_bl
 	.await;
 	apply(&store, "sage", "pause-blocked", hold(true)).await;
 	apply(&store, "sage", "release-blocked", hold(false)).await;
+
 	let current = store.work_page(WorkQuery::default()).await.unwrap().works.remove(0);
+
 	assert_eq!(current.next, WorkNext::Blocked);
 	assert_eq!(current.reason.as_deref(), Some("Venue limit is 60"));
 	assert_eq!(current.resume_condition.as_deref(), Some("Confirm seats for 80"));
 	assert!(pending().await.unwrap().is_empty());
+
 	apply(
 		&store,
 		"sage",
@@ -1273,6 +1390,7 @@ async fn pausing_a_selected_assignment_fences_dispatch_and_keeps_the_external_bl
 		},
 	)
 	.await;
+
 	assert!(pending().await.unwrap().is_empty());
 	assert!(
 		store
@@ -1280,7 +1398,9 @@ async fn pausing_a_selected_assignment_fences_dispatch_and_keeps_the_external_bl
 			.await
 			.is_err()
 	);
+
 	let revised = store.work_page(WorkQuery::default()).await.unwrap().works.remove(0);
+
 	assert_eq!(revised.next, WorkNext::Ready);
 	assert!(revised.reason.is_none() && revised.resume_condition.is_none());
 }
@@ -1288,9 +1408,11 @@ async fn pausing_a_selected_assignment_fences_dispatch_and_keeps_the_external_bl
 #[tokio::test]
 async fn a_late_collaboration_receipt_stays_visible_without_waking_a_paused_owner() {
 	let (_home, store) = persistent_store();
+
 	agents(&store).await;
 	apply(&store, "sage", "create", WorkCommand::Create { work: work("venue", "sage") }).await;
 	apply(&store, "sage", "request", transport_request()).await;
+
 	let pending = |id: &str| store.list_agent_wake_events(id.to_owned(), 10);
 	let id = pending("iris").await.unwrap()[0].id;
 	let hold = |held| WorkCommand::SetHold {
@@ -1298,12 +1420,17 @@ async fn a_late_collaboration_receipt_stays_visible_without_waking_a_paused_owne
 		expected_requirements: "r1".into(),
 		held,
 	};
+
 	apply(&store, "sage", "pause", hold(true)).await;
+
 	assert!(pending("iris").await.unwrap().is_empty());
 	assert!(store.begin_agent_dispatch_with_events("iris".into(), vec![id]).await.is_err());
+
 	apply(&store, "sage", "resume", hold(false)).await;
+
 	store.begin_agent_dispatch_with_events("iris".into(), vec![id]).await.unwrap();
 	store.reconcile_agent_dispatch("iris".into(), "routes-turn".into()).await.unwrap();
+
 	apply(&store, "sage", "pause-again", hold(true)).await;
 	apply(
 		&store,
@@ -1312,12 +1439,18 @@ async fn a_late_collaboration_receipt_stays_visible_without_waking_a_paused_owne
 		WorkCommand::RecordResult { result: result("routes", "venue", "r1", "iris", Some("i1")) },
 	)
 	.await;
+
 	assert!(pending("sage").await.unwrap().is_empty());
 	assert_eq!(store.work_result("venue".into(), "routes".into()).await.unwrap().id, "routes");
+
 	apply(&store, "sage", "release", hold(false)).await;
+
 	let events = pending("sage").await.unwrap();
+
 	assert_eq!(events.len(), 1);
+
 	apply(&store, "sage", "pause-owner", hold(true)).await;
+
 	assert!(
 		store.begin_agent_dispatch_with_events("sage".into(), vec![events[0].id]).await.is_err()
 	);

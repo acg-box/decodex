@@ -109,6 +109,10 @@ async fn terminal_partial_output_survives_restart_and_next_turn_without_waking()
 	assert_eq!(events.iter().filter(|event| event.event_kind == "partial_output").count(), 2);
 
 	// Old native pages must not depend on the recent local event window.
+	check_evicted_fragments(&store, source).await;
+}
+
+async fn check_evicted_fragments(store: &SqliteStore, source: &str) {
 	for n in 0..40 {
 		store
 			.enqueue_agent_event(EnqueueAgentEvent {
@@ -120,14 +124,18 @@ async fn terminal_partial_output_survives_restart_and_next_turn_without_waking()
 			.await
 			.unwrap();
 	}
+
 	let (recent, _) = store.read_agent_transcript("agent".into(), None, 33).await.unwrap();
+
 	assert!(recent.iter().all(|e| e.event_kind != "partial_output"));
+
 	let metrics = store
 		.read_agent_turn_metrics("agent".into(), "thread".into(), vec!["turn".into()])
 		.await
 		.unwrap();
 	let fragments: Vec<Value> =
 		serde_json::from_str(metrics[0].unfinished_json.as_deref().unwrap()).unwrap();
+
 	assert_eq!(fragments.len(), 2);
 	assert_eq!(fragments[0]["itemId"], "answer");
 	assert_eq!(fragments[1]["itemId"], "plan");
@@ -146,10 +154,12 @@ async fn terminal_partial_output_survives_restart_and_next_turn_without_waking()
 
 	assert!(!events.iter().any(|event| event.event_kind == "partial_output"));
 	assert!(live.is_empty());
+
 	let metrics = store
 		.read_agent_turn_metrics("agent".into(), "thread".into(), vec!["turn".into()])
 		.await
 		.unwrap();
+
 	assert_eq!(metrics[0].unfinished_json.as_deref(), Some("[]"));
 }
 

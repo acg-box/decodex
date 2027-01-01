@@ -6,11 +6,15 @@ use tokio::{
 	io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader},
 	process::{Child, Command},
 	sync::mpsc::Receiver,
-	time,
+	task, time,
 };
 
-use crate::account_launch::process::refresh_tests::{
-	self, AccountBinding, Arc, Duration, Mutex, Ordering, PROVIDER, Path, Value, serde_json, str,
+use crate::{
+	account_launch::process::refresh_tests::{
+		self, AccountBinding, Arc, Duration, Mutex, Ordering, PROVIDER, Path, Value, serde_json,
+		str,
+	},
+	account_service,
 };
 use decodex_codex::app_server_client::{AppServerClient, ClientError, RequestId, ServerEvent};
 
@@ -73,9 +77,11 @@ async fn turn(
 
 				let RequestId::Number(number) = id else { panic!("native callback numeric id") };
 				let request = serde_json::json!({"id":number,"method":method,"params":params});
+
 				callbacks += 1;
+
 				let owner = binding.clone();
-				let response = tokio::task::spawn_blocking(move || {
+				let response = task::spawn_blocking(move || {
 					refresh_tests::handle(
 						&owner,
 						u64::try_from(number).expect("callback id"),
@@ -124,6 +130,7 @@ async fn turn(
 	}
 
 	dispatch.await.expect("dispatch task").expect("turn accepted");
+
 	callbacks
 }
 #[tokio::test]
@@ -146,7 +153,8 @@ async fn installed_native_401_refresh_refusal_fails_without_replaying_inference(
 async fn installed_native_refresh_withholds_the_successor_from_a_stopping_generation() {
 	for stopping in [false, true] {
 		let (_directory, binding) =
-			crate::account_service::generation_with_successor(PROVIDER, &token(2), stopping).await;
+			account_service::generation_with_successor(PROVIDER, &token(2), stopping).await;
+
 		time::timeout(Duration::from_secs(45), qualify(stopping, Some(binding)))
 			.await
 			.expect("bounded generation callback");
@@ -172,6 +180,7 @@ async fn qualify(fail: bool, generation: Option<AccountBinding>) {
 		Some(binding) => (binding, None),
 		None => {
 			let (binding, calls) = refresh_tests::binding(&refreshed, PROVIDER, fail);
+
 			(binding, Some(calls))
 		},
 	};
@@ -188,6 +197,7 @@ async fn qualify(fail: bool, generation: Option<AccountBinding>) {
 	let thread = started["thread"]["id"].as_str().expect("thread").to_owned();
 
 	assert_eq!(turn(&client, &mut events, &thread, &binding, !fail).await, 1);
+
 	if let Some(calls) = &calls {
 		assert_eq!(calls.load(Ordering::SeqCst), 1);
 	}
@@ -222,9 +232,11 @@ async fn qualify(fail: bool, generation: Option<AccountBinding>) {
 		0,
 		"valid successor needs no further callback"
 	);
+
 	if let Some(calls) = calls {
 		assert_eq!(calls.load(Ordering::SeqCst), 1);
 	}
+
 	assert_eq!(*seen.lock().expect("observations"), vec![false, true, true]);
 
 	child.kill().await.expect("stop native");

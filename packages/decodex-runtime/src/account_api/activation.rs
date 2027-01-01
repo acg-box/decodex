@@ -216,9 +216,11 @@ fn activation_request(model: &str, supports_low: bool) -> Value {
 		"tools": [], "tool_choice": "none", "parallel_tool_calls": false,
 		"store": false, "stream": true, "include": []
 	});
+
 	if supports_low {
 		request["reasoning"] = serde_json::json!({"effort":"low"});
 	}
+
 	request
 }
 
@@ -267,9 +269,12 @@ mod tests {
 	#[test]
 	fn activation_preserves_the_native_model_and_omits_unsupported_effort() {
 		let low = activation::activation_request("native-default", true);
+
 		assert_eq!(low["model"], "native-default");
 		assert_eq!(low["reasoning"]["effort"], "low");
+
 		let automatic = activation::activation_request("other", false);
+
 		assert_eq!(automatic["model"], "other");
 		assert!(automatic.get("reasoning").is_none());
 		assert!(automatic.get("service_tier").is_none());

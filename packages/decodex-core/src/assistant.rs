@@ -2,6 +2,8 @@
 /// Assistant duties retain their existing serialized contract.
 pub use crate::agent_schedule::AgentWake as AssistantWake;
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// User-selected settings for the personal Agent.
@@ -93,7 +95,7 @@ pub struct AssistantState {
 	pub conversation_ids: Vec<String>,
 	/// Context replacements within a conversation never join different chats.
 	#[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-	pub conversation_history: std::collections::BTreeMap<String, Vec<String>>,
+	pub conversation_history: BTreeMap<String, Vec<String>>,
 	/// Current user-selected settings.
 	pub settings: AssistantSettings,
 	/// Current lightweight teams.
@@ -115,7 +117,6 @@ pub struct AssistantState {
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub temporary_side_chat_ids: Vec<String>,
 }
-
 impl AssistantState {
 	/// Whether a conversation belongs to the personal Assistant.
 	pub fn is_conversation(&self, work: &str) -> bool {

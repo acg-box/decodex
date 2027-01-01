@@ -1,29 +1,300 @@
 //! Jump among questions in the loaded transcript. A single native hover
 //! surface stays mounted while the reader moves between adjacent ticks.
+
 use std::{rc::Rc, time::Instant};
 
+use nsh_base::text_view::Parser;
 use nsh_core::prelude::{
-	AccessibilityRole, AccessibilityState, Accessible, Bounds, ClaimRequest, Element, ElementRef,
-	FontWeight, HintReason, Interactive, IntoElement, Memo, MouseEvent, ParentElement, Percentage,
-	Placement, PointerEvents, Points, ResponderEvent, Signal, Styled, TouchClaim, View, cleanup,
-	computed, dynamic, effect, element_ref, next_frame, overlay, provide_context, px, rgb, rgba,
-	signal, spawn, text, use_context, view, when,
+	self, AccessibilityRole, AccessibilityState, Accessible as _, Bounds, ClaimRequest,
+	Element as _, ElementRef, FontWeight, HintReason, Interactive as _, IntoElement, Memo,
+	MouseEvent, ParentElement as _, Percentage, Placement, PointerEvents, Points, ResponderEvent,
+	Signal, Styled as _, TouchClaim, View, view,
 };
 
-use super::{Body, Key, Kind, Row, activity::Status, metrics};
 use crate::{
-	motion::extent,
-	overlay::Overlay,
-	settings::{self, accent, ink, muted, reduced_motion},
+	motion::{self, HOVER_DELAY},
+	overlay::{self, Overlay},
+	settings::{self},
+	timeline::{Body, Key, Kind, Row, activity::Status, metrics},
 };
 
 type Range = Option<(usize, usize)>;
+
+pub(super) const LATEST_CLEARANCE: f32 = LATEST_SIZE + 2. * LATEST_INSET;
+
+const LATEST_SIZE: f32 = 28.;
+const LATEST_INSET: f32 = 8.;
 
 #[derive(Clone, PartialEq)]
 pub(crate) struct Mark {
 	row: usize,
 	pub title: String,
 	reply: Option<(String, String, String)>,
+}
+
+// The inspector publishes no history of its own. Both entry points navigate
+// the very same rows, including prepended pages and expanded tool groups.
+#[derive(Clone, Copy)]
+pub(crate) struct Outline {
+	pub entries: Signal<Option<Questions>>,
+	pub current: Signal<Option<usize>>,
+}
+impl Outline {
+	pub(crate) fn reply(self) -> Option<(String, String, String)> {
+		let index = self.current.get()?;
+
+		self.entries.with(|page| page.as_ref()?.marks.get(index)?.reply.clone())
+	}
+
+	fn bind(self, questions: Memo<Questions>, current: Memo<Option<usize>>, target: ElementRef) {
+		prelude::effect(move || self.entries.set(Some(questions.get())));
+		prelude::effect(move || self.current.set(current.get()));
+		prelude::cleanup(move || {
+			if self.entries.try_get().flatten().is_some_and(|q| q.target == target) {
+				self.entries.try_set(None);
+				self.current.try_set(None);
+			}
+		});
+	}
+}
+
+#[derive(Clone, PartialEq)]
+pub(crate) struct Questions {
+	pub marks: Rc<Vec<Mark>>,
+	target: ElementRef,
+	chosen: Signal<Option<usize>>,
+}
+impl Questions {
+	pub fn jump(&self, index: usize) {
+		if let Some(mark) = self.marks.get(index) {
+			self.chosen.set(Some(index));
+			self.target.scroll_to_index(
+				mark.row as u32,
+				Percentage(0.),
+				prelude::px(0.),
+				!settings::reduced_motion(),
+			);
+		}
+	}
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Viewport {
+	pub visible: Signal<Range>,
+	pub away: Signal<bool>,
+	pub extent: Signal<f32>,
+	pub chosen: Signal<Option<usize>>,
+}
+impl Viewport {
+	pub fn new() -> Self {
+		Self {
+			visible: prelude::signal(None),
+			away: prelude::signal(false),
+			extent: prelude::signal(0.),
+			chosen: prelude::signal(None),
+		}
+	}
+}
+
+/// Mount the material only while it is visible. The working indicator owns its frame loop.
+pub(super) fn latest(
+	offset: Memo<f32>,
+	target: ElementRef,
+	viewport: Viewport,
+	busy: Memo<Option<Status>>,
+) -> impl IntoElement {
+	let working = prelude::computed(move || busy.get().is_some_and(Status::sweeps));
+	let opacity = motion::extent(move || if viewport.away.get() { 1. } else { 0. }, 200.);
+	let progress = motion::extent(move || if working.get() { 1. } else { 0. }, 200.);
+
+	// Keep the centered glass button in its own space. Let the list reclaim
+	// the space as the button fades out at the end of the conversation.
+	view().flex_none().h(move || prelude::px(LATEST_CLEARANCE * opacity.get())).child(
+		prelude::when(
+			move || opacity.get() > 0.001,
+			move || {
+				let surface = super::control("Jump to latest message")
+					.test_id("jump-to-latest")
+					.label(move || {
+						if working.get() {
+							"Working. Jump to latest message"
+						} else {
+							"Jump to latest message"
+						}
+					})
+					.translate_x(move || prelude::px(-offset.get() / 2.))
+					.absolute()
+					.self_center()
+					.bottom(prelude::px(LATEST_INSET))
+					.w(move || prelude::px(LATEST_SIZE * (1. + progress.get())))
+					.h(prelude::px(LATEST_SIZE))
+					.rounded(prelude::px(LATEST_SIZE / 2.))
+					.opacity(opacity)
+					.on_press(move || {
+						viewport.chosen.set(None);
+						target.scroll_to_end(!settings::reduced_motion());
+					});
+
+				overlay::backdrop(surface)
+					.child(prelude::when(
+						move || progress.get() > 0.001,
+						move || {
+							view()
+								.w(move || prelude::px(18. * progress.get()))
+								.overflow_hidden()
+								.opacity(progress)
+								.child(prelude::dynamic(dots))
+						},
+					))
+					.child(crate::icon("arrow-down", 14., settings::ink))
+			},
+		),
+	)
+}
+
+pub(super) fn navigation(
+	rows: Memo<Vec<Rc<Row>>>,
+	viewport: Viewport,
+	busy: Memo<Option<Status>>,
+	target: ElementRef,
+	main: bool,
+) -> impl IntoElement {
+	let questions = observe_questions(rows, viewport, target);
+	let range =
+		prelude::computed(move || questions.with(|q| highlight(&q.marks, viewport.visible.get())));
+	let current =
+		prelude::computed(move || focus(range.get(), viewport.chosen.get(), viewport.away.get()));
+
+	if main && let Some(outline) = prelude::use_context::<Outline>() {
+		outline.bind(questions, current, target);
+	}
+
+	let active = prelude::computed(move || busy.get().is_some());
+	let scrollable = prelude::computed(move || viewport.extent.get() > 0.);
+
+	prelude::dynamic(move || {
+		let items = questions.get();
+		let count = items.marks.len();
+
+		if count == 0 || (count == 1 && !scrollable.get()) {
+			return view().absolute().size(prelude::px(0.));
+		}
+
+		let anchor = prelude::element_ref();
+		let hover = prelude::signal(None::<f32>);
+		let showing = prelude::signal(false);
+		let height = prelude::signal(0_f32);
+		let dragging = prelude::signal(false);
+		let ticks = prelude::computed(move || count.min(((height.get() / 6.) as usize).max(2)));
+		let visible = prelude::computed(move || {
+			let (first, last) = range.get()?;
+
+			Some((project(first, count, ticks.get()), project(last, count, ticks.get())))
+		});
+		let selected =
+			prelude::computed(move || current.get().map(|i| project(i, count, ticks.get())));
+		let pointer = move |e: &MouseEvent| {
+			let n = ticks.get_untracked() as f32;
+			let local = e.position.y.0 * n / height.get_untracked().max(1.) - 0.5;
+
+			hover.set(Some(local.clamp(0., n - 1.)));
+		};
+		let scrub = move |event: &ResponderEvent| {
+			let offset = scrub_offset(
+				event.location.y.0,
+				height.get_untracked(),
+				viewport.extent.get_untracked(),
+			);
+
+			target.scroll_to_offset(prelude::px(offset), false);
+		};
+		let scale = view()
+			.element_ref(&anchor)
+			.test_id("conversation-history-ticks")
+			.w_full()
+			.min_h_0()
+			.h_full()
+			.max_h(prelude::px(count.max(3) as f32 * 12.))
+			.on_layout(move |bounds: &Bounds<Points>| height.set(bounds.size.height.0))
+			.on_mouse_enter(pointer)
+			.on_mouse_move(pointer)
+			.on_mouse_leave(move |_: &MouseEvent| hover.set(None))
+			// Defer the claim so a click still activates the native button.
+			.claim_touches(TouchClaim::on_move().capture().ask(|r: &ClaimRequest| {
+				if r.event.gesture.delta.y.abs() >= prelude::px(3.) {
+					r.claim();
+				}
+			}))
+			.keep_touches(true)
+			.on_responder_grant(move |e: &ResponderEvent| {
+				dragging.set(true);
+				viewport.chosen.set(None);
+
+				scrub(e);
+			})
+			.on_responder_move(scrub)
+			.on_responder_release(move |e: &ResponderEvent| {
+				scrub(e);
+
+				dragging.set(false);
+				showing.set(false);
+			})
+			.on_responder_terminate(move |_: &ResponderEvent| dragging.set(false))
+			.child(prelude::dynamic(move || {
+				draw_ticks(&items, ticks.get(), visible, selected, active, hover, showing)
+			}));
+
+		view()
+			.absolute()
+			.top(prelude::px(20.))
+			.bottom(prelude::px(20.))
+			.right(prelude::px(0.))
+			.w(prelude::px(22.))
+			.justify_center()
+			.test_id("conversation-history-rail")
+			.child(scale)
+			.child(
+				prelude::overlay()
+					.anchor(&anchor)
+					.placement(Placement::Left)
+					.margin(prelude::px(8.))
+					.offset(prelude::px(5.))
+					.hint(HOVER_DELAY)
+					.pointer_events(PointerEvents::None)
+					.on_hint_show(move |_: &HintReason| showing.set(true))
+					.on_hint_hide(move |_: &HintReason| showing.set(false))
+					.child(prelude::when(
+						move || showing.get() && !dragging.get(),
+						move || hovered_preview(ticks, hover, questions, rows),
+					)),
+			)
+	})
+}
+
+pub(crate) fn install_outline() {
+	prelude::provide_context(Outline {
+		entries: prelude::signal(None),
+		current: prelude::signal(None),
+	});
+}
+
+fn observe_questions(
+	rows: Memo<Vec<Rc<Row>>>,
+	viewport: Viewport,
+	target: ElementRef,
+) -> Memo<Questions> {
+	let questions = prelude::computed(move || Questions {
+		marks: rows.with(|items| Rc::new(marks(items))),
+		target,
+		chosen: viewport.chosen,
+	});
+
+	prelude::effect(move || {
+		questions.with(|_| ());
+		viewport.chosen.set(None);
+	});
+
+	questions
 }
 
 fn marks(rows: &[Rc<Row>]) -> Vec<Mark> {
@@ -62,9 +333,11 @@ fn marks(rows: &[Rc<Row>]) -> Vec<Mark> {
 fn excerpt(text: &str) -> String {
 	let mut chars = text.chars();
 	let mut content = chars.by_ref().take(180).collect::<String>().replace(['\n', '\r'], " ");
+
 	if chars.next().is_some() {
 		content.push('…');
 	}
+
 	content
 }
 
@@ -72,6 +345,7 @@ fn highlight(marks: &[Mark], visible: Range) -> Range {
 	let (first, last) = visible?;
 	let start = marks.partition_point(|m| m.row <= first).saturating_sub(1);
 	let end = marks.partition_point(|m| m.row <= last).checked_sub(1)?;
+
 	Some((start, end))
 }
 
@@ -95,272 +369,40 @@ fn influence(index: usize, hover: Option<f32>) -> f32 {
 	hover.map_or(0., |pos| (1. - (index as f32 - pos).abs() / 3.).max(0.).powi(2))
 }
 
-const LATEST_SIZE: f32 = 28.;
-const LATEST_INSET: f32 = 8.;
-pub(super) const LATEST_CLEARANCE: f32 = LATEST_SIZE + 2. * LATEST_INSET;
-
-/// Mount the material only while it is visible. The working indicator owns its frame loop.
-pub(super) fn latest(
-	offset: Memo<f32>,
-	target: ElementRef,
-	viewport: Viewport,
-	busy: Memo<Option<Status>>,
-) -> impl IntoElement {
-	let working = computed(move || busy.get().is_some_and(Status::sweeps));
-	let opacity = extent(move || if viewport.away.get() { 1. } else { 0. }, 200.);
-	let progress = extent(move || if working.get() { 1. } else { 0. }, 200.);
-	// Keep the centered glass button in its own space. Let the list reclaim
-	// the space as the button fades out at the end of the conversation.
-	view().flex_none().h(move || px(LATEST_CLEARANCE * opacity.get())).child(when(
-		move || opacity.get() > 0.001,
-		move || {
-			let surface = super::control("Jump to latest message")
-				.test_id("jump-to-latest")
-				.label(move || {
-					if working.get() {
-						"Working. Jump to latest message"
-					} else {
-						"Jump to latest message"
-					}
-				})
-				.translate_x(move || px(-offset.get() / 2.))
-				.absolute()
-				.self_center()
-				.bottom(px(LATEST_INSET))
-				.w(move || px(LATEST_SIZE * (1. + progress.get())))
-				.h(px(LATEST_SIZE))
-				.rounded(px(LATEST_SIZE / 2.))
-				.opacity(opacity)
-				.on_press(move || {
-					viewport.chosen.set(None);
-					target.scroll_to_end(!reduced_motion());
-				});
-			crate::overlay::backdrop(surface)
-				.child(when(
-					move || progress.get() > 0.001,
-					move || {
-						view()
-							.w(move || px(18. * progress.get()))
-							.overflow_hidden()
-							.opacity(progress)
-							.child(dynamic(dots))
-					},
-				))
-				.child(crate::icon("arrow-down", 14., ink))
-		},
-	))
-}
-
 fn dots() -> View {
-	let phase = signal(0.);
-	let reduced = reduced_motion();
+	let phase = prelude::signal(0.);
+	let reduced = settings::reduced_motion();
+
 	if !reduced {
 		let started = Instant::now();
-		spawn(async move {
+
+		prelude::spawn(async move {
 			loop {
-				let elapsed = next_frame().await.saturating_duration_since(started);
+				let elapsed = prelude::next_frame().await.saturating_duration_since(started);
+
 				phase.set(elapsed.as_secs_f32() * 4.);
 			}
 		});
 	}
-	view().flex_row().items_center().gap(px(2.)).children((0..3).map(move |index| {
-		view().flex_none().size(px(3.)).rounded_full().bg(|| rgb(accent())).opacity(move || {
-			if reduced {
-				1.
-			} else {
-				0.35 + 0.65 * ((phase.get() - index as f32 * 0.7).sin() + 1.) / 2.
-			}
-		})
+
+	view().flex_row().items_center().gap(prelude::px(2.)).children((0..3).map(move |index| {
+		view()
+			.flex_none()
+			.size(prelude::px(3.))
+			.rounded_full()
+			.bg(|| prelude::rgb(settings::accent()))
+			.opacity(move || {
+				if reduced {
+					1.
+				} else {
+					0.35 + 0.65 * ((phase.get() - index as f32 * 0.7).sin() + 1.) / 2.
+				}
+			})
 	}))
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct Viewport {
-	pub visible: Signal<Range>,
-	pub away: Signal<bool>,
-	pub extent: Signal<f32>,
-	pub chosen: Signal<Option<usize>>,
-}
-impl Viewport {
-	pub fn new() -> Self {
-		Self {
-			visible: signal(None),
-			away: signal(false),
-			extent: signal(0.),
-			chosen: signal(None),
-		}
-	}
-}
-
-// The inspector publishes no history of its own. Both entry points navigate
-// the very same rows, including prepended pages and expanded tool groups.
-#[derive(Clone, Copy)]
-pub(crate) struct Outline {
-	pub entries: Signal<Option<Questions>>,
-	pub current: Signal<Option<usize>>,
-}
-impl Outline {
-	pub(crate) fn reply(self) -> Option<(String, String, String)> {
-		let index = self.current.get()?;
-
-		self.entries.with(|page| page.as_ref()?.marks.get(index)?.reply.clone())
-	}
-
-	fn bind(self, questions: Memo<Questions>, current: Memo<Option<usize>>, target: ElementRef) {
-		effect(move || self.entries.set(Some(questions.get())));
-		effect(move || self.current.set(current.get()));
-		cleanup(move || {
-			if self.entries.try_get().flatten().is_some_and(|q| q.target == target) {
-				self.entries.try_set(None);
-				self.current.try_set(None);
-			}
-		});
-	}
-}
-
-#[derive(Clone, PartialEq)]
-pub(crate) struct Questions {
-	pub marks: Rc<Vec<Mark>>,
-	target: ElementRef,
-	chosen: Signal<Option<usize>>,
-}
-impl Questions {
-	pub fn jump(&self, index: usize) {
-		if let Some(mark) = self.marks.get(index) {
-			self.chosen.set(Some(index));
-			self.target.scroll_to_index(mark.row as u32, Percentage(0.), px(0.), !reduced_motion());
-		}
-	}
-}
-
-pub(crate) fn install_outline() {
-	provide_context(Outline { entries: signal(None), current: signal(None) });
 }
 
 fn scrub_offset(y: f32, height: f32, extent: f32) -> f32 {
 	(y / height.max(1.)).clamp(0., 1.) * extent
-}
-
-pub(super) fn navigation(
-	rows: Memo<Vec<Rc<Row>>>,
-	viewport: Viewport,
-	busy: Memo<Option<Status>>,
-	target: ElementRef,
-	main: bool,
-) -> impl IntoElement {
-	let questions = computed(move || Questions {
-		marks: rows.with(|items| Rc::new(marks(items))),
-		target,
-		chosen: viewport.chosen,
-	});
-
-	effect(move || {
-		questions.with(|_| ());
-		viewport.chosen.set(None);
-	});
-
-	let range = computed(move || questions.with(|q| highlight(&q.marks, viewport.visible.get())));
-	let current = computed(move || focus(range.get(), viewport.chosen.get(), viewport.away.get()));
-
-	if main && let Some(outline) = use_context::<Outline>() {
-		outline.bind(questions, current, target);
-	}
-	let active = computed(move || busy.get().is_some());
-	let scrollable = computed(move || viewport.extent.get() > 0.);
-	dynamic(move || {
-		let items = questions.get();
-		let count = items.marks.len();
-
-		if count == 0 || (count == 1 && !scrollable.get()) {
-			return view().absolute().size(px(0.));
-		}
-		let anchor = element_ref();
-		let hover = signal(None::<f32>);
-		let showing = signal(false);
-		let height = signal(0_f32);
-		let dragging = signal(false);
-		let ticks = computed(move || count.min(((height.get() / 6.) as usize).max(2)));
-		let visible = computed(move || {
-			let (first, last) = range.get()?;
-
-			Some((project(first, count, ticks.get()), project(last, count, ticks.get())))
-		});
-		let selected = computed(move || current.get().map(|i| project(i, count, ticks.get())));
-		let pointer = move |e: &MouseEvent| {
-			let n = ticks.get_untracked() as f32;
-			let local = e.position.y.0 * n / height.get_untracked().max(1.) - 0.5;
-
-			hover.set(Some(local.clamp(0., n - 1.)));
-		};
-		let scrub = move |event: &ResponderEvent| {
-			let offset = scrub_offset(
-				event.location.y.0,
-				height.get_untracked(),
-				viewport.extent.get_untracked(),
-			);
-
-			target.scroll_to_offset(px(offset), false);
-		};
-		let scale = view()
-			.element_ref(&anchor)
-			.test_id("conversation-history-ticks")
-			.w_full()
-			.min_h_0()
-			.h_full()
-			.max_h(px(count.max(3) as f32 * 12.))
-			.on_layout(move |bounds: &Bounds<Points>| height.set(bounds.size.height.0))
-			.on_mouse_enter(pointer)
-			.on_mouse_move(pointer)
-			.on_mouse_leave(move |_: &MouseEvent| hover.set(None))
-			// Defer the claim so a click still activates the native button.
-			.claim_touches(TouchClaim::on_move().capture().ask(|r: &ClaimRequest| {
-				if r.event.gesture.delta.y.abs() >= px(3.) {
-					r.claim();
-				}
-			}))
-			.keep_touches(true)
-			.on_responder_grant(move |e: &ResponderEvent| {
-				dragging.set(true);
-				viewport.chosen.set(None);
-
-				scrub(e);
-			})
-			.on_responder_move(scrub)
-			.on_responder_release(move |e: &ResponderEvent| {
-				scrub(e);
-
-				dragging.set(false);
-				showing.set(false);
-			})
-			.on_responder_terminate(move |_: &ResponderEvent| dragging.set(false))
-			.child(dynamic(move || {
-				draw_ticks(&items, ticks.get(), visible, selected, active, hover, showing)
-			}));
-		view()
-			.absolute()
-			.top(px(20.))
-			.bottom(px(20.))
-			.right(px(0.))
-			.w(px(22.))
-			.justify_center()
-			.test_id("conversation-history-rail")
-			.child(scale)
-			.child(
-				overlay()
-					.anchor(&anchor)
-					.placement(Placement::Left)
-					.margin(px(8.))
-					.offset(px(5.))
-					.hint(crate::motion::HOVER_DELAY)
-					.pointer_events(PointerEvents::None)
-					.on_hint_show(move |_: &HintReason| showing.set(true))
-					.on_hint_hide(move |_: &HintReason| showing.set(false))
-					.child(when(
-						move || showing.get() && !dragging.get(),
-						move || hovered_preview(ticks, hover, questions, rows),
-					)),
-			)
-	})
 }
 
 fn hovered_preview(
@@ -369,14 +411,14 @@ fn hovered_preview(
 	questions: Memo<Questions>,
 	rows: Memo<Vec<Rc<Row>>>,
 ) -> impl IntoElement {
-	let hovered = computed(move || {
+	let hovered = prelude::computed(move || {
 		let n = ticks.get();
 		let tick = (hover.get()?.round() as usize).min(n.saturating_sub(1));
 
 		Some(project(tick, n, questions.with(|q| q.marks.len())))
 	});
 
-	dynamic(move || {
+	prelude::dynamic(move || {
 		let Some(pos) = hovered.get() else { return view() };
 
 		questions.with(|q| {
@@ -414,7 +456,7 @@ fn draw_ticks(
 			.flex_1()
 			.min_h_0()
 			.items_end()
-			.pr(px(4.))
+			.pr(prelude::px(4.))
 			.justify_center()
 			.focusable(true)
 			.role(AccessibilityRole::Button)
@@ -424,22 +466,22 @@ fn draw_ticks(
 				selected: selected(),
 				..Default::default()
 			})
-			.focus_visible(|s| s.bg(|| rgba(settings::accent_fill(0x48))))
+			.focus_visible(|s| s.bg(|| prelude::rgba(settings::accent_fill(0x48))))
 			.on_press(move || {
 				showing.set(false);
 				source.jump(position);
 			})
 			.child(
 				view()
-					.w(px(6.))
-					.h(px(2.))
+					.w(prelude::px(6.))
+					.h(prelude::px(2.))
 					.rounded_full()
 					.flex_none()
 					.bg(move || {
-						rgb(if selected() || (index + 1 == n && active.get()) {
-							accent()
+						prelude::rgb(if selected() || (index + 1 == n && active.get()) {
+							settings::accent()
 						} else {
-							ink()
+							settings::ink()
 						})
 					})
 					.opacity(move || {
@@ -453,7 +495,7 @@ fn draw_ticks(
 					})
 					.origin_right()
 					.transition_all()
-					.duration(|| if reduced_motion() { 0. } else { 125_f32 })
+					.duration(|| if settings::reduced_motion() { 0. } else { 125_f32 })
 					.ease_out()
 					.scale_x(move || {
 						let base = if selected() {
@@ -476,6 +518,7 @@ fn preview(mark: &Mark, items: &[Rc<Row>]) -> View {
 	let mut steps = 0;
 	let mut result = None;
 	let mut answer = None;
+
 	for item in items {
 		match &item.body {
 			Body::Steps(group) | Body::Tools { items: group, .. } => steps += group.len(),
@@ -492,24 +535,34 @@ fn preview(mark: &Mark, items: &[Rc<Row>]) -> View {
 			},
 		}
 	}
+
 	let mut card = Overlay::Menu
 		.view()
 		.test_id("history-hover-preview")
-		.w(px(320.))
-		.p(px(10.))
-		.text_size(px(12.))
-		.line_height(px(18.))
-		.text_color(|| rgb(ink()))
-		.child(text(mark.title.clone()).number_of_lines(2).font_weight(FontWeight::MEDIUM));
+		.w(prelude::px(320.))
+		.p(prelude::px(10.))
+		.text_size(prelude::px(12.))
+		.line_height(prelude::px(18.))
+		.text_color(|| prelude::rgb(settings::ink()))
+		.child(
+			prelude::text(mark.title.clone()).number_of_lines(2).font_weight(FontWeight::MEDIUM),
+		);
+
 	if let Some(answer) = answer
 		&& !answer.text.trim().is_empty()
 	{
-		let plain =
-			nsh_base::text_view::Parser::new().markdown(&excerpt(&answer.text)).plain_text();
+		let plain = Parser::new().markdown(&excerpt(&answer.text)).plain_text();
+
 		card = card
-			.child(view().h(px(0.5)).my(px(7.)).bg(rgb(muted()).alpha(0.35)))
-			.child(text(plain).number_of_lines(3));
+			.child(
+				view()
+					.h(prelude::px(0.5))
+					.my(prelude::px(7.))
+					.bg(prelude::rgb(settings::muted()).alpha(0.35)),
+			)
+			.child(prelude::text(plain).number_of_lines(3));
 	}
+
 	card.child(metrics::preview(result, steps))
 }
 
@@ -517,12 +570,83 @@ fn preview(mark: &Mark, items: &[Rc<Row>]) -> View {
 mod tests {
 	use nsh_core::{
 		ApproxTextEngine, Core, MountItem,
-		element::Root,
+		element::{Accessible, Element, Interactive, ParentElement, Root, Styled},
 		prelude::{self, Component, EventKind, EventPayload, NoEvent, Scope},
 	};
 
-	use super::*;
-	use crate::timeline::{Item, Turn, model::Metrics};
+	use crate::timeline::{
+		Item, Turn,
+		model::Metrics,
+		rail::{
+			self, Body, IntoElement, Key, Kind, LATEST_CLEARANCE, Mark, Outline, Questions, Rc,
+			Row, Viewport, view,
+		},
+	};
+
+	struct ReadersFixture;
+	impl Component for ReadersFixture {
+		type Event = NoEvent;
+		type Props = ();
+
+		fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+			let outline =
+				Outline { entries: prelude::signal(None), current: prelude::signal(None) };
+			let step = prelude::signal(0);
+			let reader = move |id: &str| {
+				let target = prelude::element_ref();
+				let rows = [
+					message(id, "a", "q", Kind::User, None),
+					message(id, "a", "reply", Kind::Answer, Some("completed")),
+				];
+				let data = Questions {
+					target,
+					chosen: prelude::signal(None),
+					marks: Rc::new(rail::marks(&rows)),
+				};
+
+				outline.bind(
+					prelude::computed(move || data.clone()),
+					prelude::computed(|| Some(0)),
+					target,
+				);
+
+				view().element_ref(&target)
+			};
+
+			view()
+				.label("Navigate")
+				.on_press(move || step.update(|n| *n += 1))
+				.child(prelude::when(move || step.get() < 2, move || reader("first")))
+				.child(prelude::when(
+					move || (1..3).contains(&step.get()),
+					move || reader("second"),
+				))
+				.child(prelude::text(move || {
+					format!(
+						"{} {}",
+						step.get(),
+						outline.reply().map_or_else(|| "empty".to_owned(), |reply| reply.0)
+					)
+				}))
+		}
+	}
+
+	struct ReaderFixture<const AWAY: bool>;
+	impl<const AWAY: bool> Component for ReaderFixture<AWAY> {
+		type Event = NoEvent;
+		type Props = ();
+
+		fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+			let list = prelude::element_ref();
+			let viewport = Viewport::new();
+
+			viewport.away.set(AWAY);
+
+			view().flex_1().child(view().flex_1().element_ref(&list).label("Reading area")).child(
+				super::latest(prelude::computed(|| 0.), list, viewport, prelude::computed(|| None)),
+			)
+		}
+	}
 
 	fn message(thread: &str, turn: &str, id: &str, kind: Kind, status: Option<&str>) -> Rc<Row> {
 		let key = Key::Native(Turn { thread: thread.into(), turn: turn.into() }, id.into());
@@ -539,7 +663,7 @@ mod tests {
 	fn a_question_only_offers_a_finished_answer_from_its_exact_thread_and_turn() {
 		let question = |turn| message("main", turn, "q", Kind::User, None);
 		let answer = |turn, id, status| message("main", turn, id, Kind::Answer, Some(status));
-		let result = marks(&[
+		let result = rail::marks(&[
 			question("a"),
 			answer("a", "first", "completed"),
 			question("b"),
@@ -562,47 +686,10 @@ mod tests {
 
 	#[test]
 	fn replacing_then_closing_a_reader_never_leaves_an_old_action_available() {
-		struct Readers;
+		let mut core =
+			Core::new(ApproxTextEngine, prelude::size(prelude::px(480.), prelude::px(360.)));
 
-		impl Component for Readers {
-			type Event = NoEvent;
-			type Props = ();
-
-			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
-				let outline = Outline { entries: signal(None), current: signal(None) };
-				let step = signal(0);
-				let reader = move |id: &str| {
-					let target = element_ref();
-					let rows = [
-						message(id, "a", "q", Kind::User, None),
-						message(id, "a", "reply", Kind::Answer, Some("completed")),
-					];
-					let data =
-						Questions { target, chosen: signal(None), marks: Rc::new(marks(&rows)) };
-
-					outline.bind(computed(move || data.clone()), computed(|| Some(0)), target);
-
-					view().element_ref(&target)
-				};
-
-				view()
-					.label("Navigate")
-					.on_press(move || step.update(|n| *n += 1))
-					.child(when(move || step.get() < 2, move || reader("first")))
-					.child(when(move || (1..3).contains(&step.get()), move || reader("second")))
-					.child(text(move || {
-						format!(
-							"{} {}",
-							step.get(),
-							outline.reply().map_or_else(|| "empty".to_owned(), |reply| reply.0)
-						)
-					}))
-			}
-		}
-
-		let mut core = Core::new(ApproxTextEngine, prelude::size(px(480.), px(360.)));
-
-		core.mount_root(&Root::new::<Readers>(|| ()));
+		core.mount_root(&Root::new::<ReadersFixture>(|| ()));
 
 		let first = core.commit().expect("first reader");
 		let next = first
@@ -634,13 +721,13 @@ mod tests {
 	#[test]
 	fn a_dense_rail_preserves_both_ends_and_each_visible_tick_round_trips() {
 		for (count, n) in [(1, 1), (2, 2), (12, 12), (95, 24), (1_400, 62)] {
-			assert_eq!(project(0, n, count), 0);
-			assert_eq!(project(n - 1, n, count), count - 1);
+			assert_eq!(rail::project(0, n, count), 0);
+			assert_eq!(rail::project(n - 1, n, count), count - 1);
 
 			for i in 0..n {
-				let mark = project(i, n, count);
+				let mark = rail::project(i, n, count);
 
-				assert_eq!(project(mark, count, n), i);
+				assert_eq!(rail::project(mark, count, n), i);
 			}
 		}
 	}
@@ -649,34 +736,21 @@ mod tests {
 	fn focus_respects_a_clicked_question_sharing_the_last_viewport() {
 		let range = Some((5, 9));
 
-		assert_eq!(focus(None, Some(8), false), None);
-		assert_eq!(focus(range, None, true), Some(5));
-		assert_eq!(focus(range, None, false), Some(9));
-		assert_eq!(focus(range, Some(8), false), Some(8));
-		assert_eq!(focus(range, Some(3), true), Some(5));
+		assert_eq!(rail::focus(None, Some(8), false), None);
+		assert_eq!(rail::focus(range, None, true), Some(5));
+		assert_eq!(rail::focus(range, None, false), Some(9));
+		assert_eq!(rail::focus(range, Some(8), false), Some(8));
+		assert_eq!(rail::focus(range, Some(3), true), Some(5));
 	}
 
 	#[test]
 	fn the_latest_button_makes_room_only_while_visible() {
-		struct Reader<const AWAY: bool>;
-		impl<const AWAY: bool> Component for Reader<AWAY> {
-			type Event = NoEvent;
-			type Props = ();
-
-			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
-				let list = element_ref();
-				let viewport = Viewport::new();
-
-				viewport.away.set(AWAY);
-				view()
-					.flex_1()
-					.child(view().flex_1().element_ref(&list).label("Reading area"))
-					.child(super::latest(computed(|| 0.), list, viewport, computed(|| None)))
-			}
-		}
 		fn height<const AWAY: bool>() -> f32 {
-			let mut core = Core::new(ApproxTextEngine, prelude::size(px(480.), px(300.)));
-			core.mount_root(&Root::new::<Reader<AWAY>>(|| ()));
+			let mut core =
+				Core::new(ApproxTextEngine, prelude::size(prelude::px(480.), prelude::px(300.)));
+
+			core.mount_root(&Root::new::<ReaderFixture<AWAY>>(|| ()));
+
 			let batch = core.commit().expect("reading area");
 			let reader = batch
 				.items
@@ -688,6 +762,7 @@ mod tests {
 					_ => None,
 				})
 				.expect("reader");
+
 			batch
 				.items
 				.iter()
@@ -697,6 +772,7 @@ mod tests {
 				})
 				.expect("bounds")
 		}
+
 		assert_eq!(height::<false>(), 300.);
 		assert_eq!(height::<true>(), 300. - LATEST_CLEARANCE);
 	}
@@ -704,20 +780,22 @@ mod tests {
 	#[test]
 	fn tall_answers_and_multiple_visible_questions_keep_their_ticks() {
 		let questions = [2, 5, 8].map(|row| Mark { row, title: String::new(), reply: None });
-		assert_eq!(highlight(&questions, Some((0, 1))), None);
-		assert_eq!(highlight(&questions, Some((0, 3))), Some((0, 0)));
-		assert_eq!(highlight(&questions, Some((4, 7))), Some((0, 1)));
-		assert_eq!(highlight(&questions, Some((6, 7))), Some((1, 1)));
-		assert_eq!(highlight(&questions, Some((10, 15))), Some((2, 2)));
-		assert_eq!(highlight(&questions, None), None);
+
+		assert_eq!(rail::highlight(&questions, Some((0, 1))), None);
+		assert_eq!(rail::highlight(&questions, Some((0, 3))), Some((0, 0)));
+		assert_eq!(rail::highlight(&questions, Some((4, 7))), Some((0, 1)));
+		assert_eq!(rail::highlight(&questions, Some((6, 7))), Some((1, 1)));
+		assert_eq!(rail::highlight(&questions, Some((10, 15))), Some((2, 2)));
+		assert_eq!(rail::highlight(&questions, None), None);
 	}
+
 	#[test]
 	fn hover_only_magnifies_close_neighbours() {
-		assert_eq!(influence(0, None), 0.);
-		assert_eq!(influence(2, Some(2.)), 1.);
-		assert_eq!(influence(1, Some(2.)), influence(3, Some(2.)));
-		assert_eq!(influence(5, Some(2.)), 0.);
-		assert_eq!(influence(1, Some(1.5)), influence(2, Some(1.5)));
+		assert_eq!(rail::influence(0, None), 0.);
+		assert_eq!(rail::influence(2, Some(2.)), 1.);
+		assert_eq!(rail::influence(1, Some(2.)), rail::influence(3, Some(2.)));
+		assert_eq!(rail::influence(5, Some(2.)), 0.);
+		assert_eq!(rail::influence(1, Some(1.5)), rail::influence(2, Some(1.5)));
 	}
 
 	#[test]

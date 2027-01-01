@@ -66,9 +66,10 @@ use decodex_core::{
 	agent_schedule::AgentWake,
 	assistant::{AssistantCommand, AssistantSettings, RagflowConnection},
 };
-use decodex_database::{AgentMisalignment, AgentOutputUpdate};
+use decodex_database::{AgentMisalignment, AgentOutputUpdate, AgentWorkKind};
 use decodex_protocol::{
 	AgentActivityDto, AgentAsyncQuestionDto, AgentRequestedDecision, AgentTimelineContent,
+	HistoryText, WireText,
 };
 
 // Build scoped conversation fixtures without exposing a second execution API.
@@ -83,6 +84,7 @@ impl AgentCoordinator {
 		}
 
 		Self::reserve_root(&self.store, id, prompt).await?;
+
 		self.store
 			.bind_agent_root_settings(id, &serde_json::to_string(&self.config).unwrap())
 			.await?;
@@ -120,7 +122,8 @@ impl AgentCoordinator {
 	) -> Result<AgentWorkItem, AgentError> {
 		let mut item = Self::child_fixture(parent, id, prompt)?;
 
-		item.kind = decodex_database::AgentWorkKind::Task;
+		item.kind = AgentWorkKind::Task;
+
 		self.store.create_agent_work_item(item).await?;
 		self.send_fixture_input(id, prompt).await?;
 
@@ -145,6 +148,7 @@ impl AgentCoordinator {
 		key: &str,
 	) -> Result<(), AgentError> {
 		let work = self.store.get_agent_work_item(id.into()).await?;
+
 		self.answer_async_questions(
 			id,
 			work.codex_thread_id.as_deref().unwrap(),
@@ -202,16 +206,7 @@ impl FixtureFaults {
 		if request["method"] == "thread/read"
 			&& (self.deleted || history["_archive_read_unavailable"] == true)
 		{
-			let thread = request["params"]["threadId"].as_str().unwrap();
-			let message = if self.deleted {
-				format!("thread not loaded: {thread}")
-			} else {
-				"temporarily unavailable".into()
-			};
-			let reply =
-				serde_json::json!({"id":request["id"],"error":{"code":-32_600,"message":message}});
-
-			writer.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+			self.reply_unavailable(request, writer).await;
 
 			return Some(true);
 		}
@@ -318,6 +313,19 @@ impl FixtureFaults {
 		}
 
 		Self::respond_continuation(request, history, writer).await
+	}
+
+	async fn reply_unavailable(&self, request: &Value, writer: &mut WriteHalf<DuplexStream>) {
+		let thread = request["params"]["threadId"].as_str().unwrap();
+		let message = if self.deleted {
+			format!("thread not loaded: {thread}")
+		} else {
+			"temporarily unavailable".into()
+		};
+		let reply =
+			serde_json::json!({"id":request["id"],"error":{"code":-32_600,"message":message}});
+
+		writer.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
 	}
 
 	async fn respond_to_archive_peer(
@@ -639,6 +647,23 @@ fn update_fixture_turn(
 		serde_json::json!({"turn":{"id":format!("opaque turn/{turns}")}})
 	} else {
 		serde_json::json!({})
+	}
+}
+
+#[test]
+fn stale_steer_requires_a_matching_rejected_turn() {
+	let mismatch = "expected active turn id `old` but found `delivery`";
+
+	assert!(super::steer_turn_ended(-32_600, mismatch, "old"));
+	assert!(!super::steer_turn_ended(-32_600, mismatch, "other"));
+	assert!(!super::steer_turn_ended(-32_603, "no active turn to steer", "old"));
+	assert!(!super::steer_turn_ended(-32_600, "cannot steer a review turn", "old"));
+}
+
+fn page_answer(id: &str, text: Option<&str>) -> decodex_protocol::AgentQuestionAnswer {
+	decodex_protocol::AgentQuestionAnswer {
+		question_id: WireText::new(id).unwrap(),
+		answer: text.map(|s| HistoryText::new(s).unwrap()),
 	}
 }
 
@@ -1070,7 +1095,6 @@ async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agen
 	let private = serde_json::json!(["assistant_read", "assistant_manage", "assistant_memory"]);
 
 	assert_eq!(ordinary["config"]["mcp_servers.decodex"]["disabled_tools"], private);
-
 	assert!(ordinary.get("developerInstructions").is_none());
 
 	let assistant = agent
@@ -1156,6 +1180,7 @@ async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agen
 #[tokio::test]
 async fn assistant_preserves_scoped_corrections_on_renewal_without_rewriting_other_duties() {
 	let (mut agent, _sent, _directory) = fixture().await;
+
 	agent
 		.store
 		.create_assistant(AgentCoordinator::new_conversation_work("personal").unwrap())
@@ -1164,6 +1189,7 @@ async fn assistant_preserves_scoped_corrections_on_renewal_without_rewriting_oth
 	agent.enqueue_user_message("personal", "start",
 		"Always cite research sources. For gallery labels use meters, actually centimeters. Just this time, include a joke.").await.unwrap();
 	agent.wake_pending().await.unwrap();
+
 	let owner = agent.store.get_agent_work_item("personal".into()).await.unwrap();
 	let context = agent.work_tool(&owner, "work_read", &serde_json::json!({})).await.unwrap();
 	let edit = |id: &str, text: &str, replaces: Option<&str>| {
@@ -1175,6 +1201,7 @@ async fn assistant_preserves_scoped_corrections_on_renewal_without_rewriting_oth
 	let source = "Cite research sources.";
 	let old = "Use meters for gallery labels.";
 	let new = "Use centimeters for gallery labels.";
+
 	for command in [
 		edit("cite", source, None),
 		edit("units", old, None),
@@ -1184,8 +1211,11 @@ async fn assistant_preserves_scoped_corrections_on_renewal_without_rewriting_oth
 	] {
 		agent.assistant_tool(&owner, "assistant_manage", &command).await.unwrap();
 	}
+
 	let mut invalid = edit("foreign", "Apply to all projects.", None);
+
 	invalid["command"]["authority_event_id"] = serde_json::json!(-1);
+
 	for rejected in [
 		invalid,
 		edit("stale", "Use inches.", Some(old)),
@@ -1193,12 +1223,16 @@ async fn assistant_preserves_scoped_corrections_on_renewal_without_rewriting_oth
 	] {
 		assert!(agent.assistant_tool(&owner, "assistant_manage", &rejected).await.is_err());
 	}
+
 	let current = agent.work_thread_params(&owner).await.unwrap();
 	let instructions = current["developerInstructions"].as_str().unwrap();
+
 	assert!(instructions.contains(&format!("{source}\n{new}")));
 	assert_eq!(instructions.matches(new).count(), 1);
 	assert!(!instructions.contains(old) && !instructions.contains("include a joke"));
+
 	agent.assistant_tool(&owner, "assistant_manage", &edit("clear", "", Some(new))).await.unwrap();
+
 	assert_eq!(agent.store.assistant_state().await.unwrap().settings.mandate, source);
 }
 
@@ -1252,7 +1286,6 @@ async fn assistant_tools_limit_team_receipts_and_agent_details() {
 	let thread = agent.work_thread_params(&delegated).await.unwrap();
 
 	assert_eq!(thread["threadSource"], "decodex_assistant");
-
 	assert_eq!(thread["developerInstructions"], INSTRUCTIONS);
 }
 
@@ -2200,7 +2233,8 @@ async fn receipt_resolution_and_recovery_never_start_unassigned_children() {
 
 	let mut child = AgentCoordinator::child_fixture("agent", "hours", "Check hours").unwrap();
 
-	child.kind = decodex_database::AgentWorkKind::Task;
+	child.kind = AgentWorkKind::Task;
+
 	coordinator.store.create_agent_work_item(child.clone()).await.unwrap();
 
 	let update = coordinator
@@ -2701,7 +2735,9 @@ async fn agent_reopens_the_same_thread_with_only_mcp_tools() {
 		let resumes: Vec<_> = requests.iter().filter(|r| r["method"] == "thread/resume").collect();
 
 		assert_eq!(resumes.len(), 1);
+
 		let server = &resumes[0]["params"]["config"]["mcp_servers.decodex"];
+
 		assert!(server["url"].is_string());
 		assert!(
 			server["disabled_tools"]
@@ -3288,22 +3324,15 @@ async fn steer_uses_exact_running_turn_and_never_starts_a_second_turn() {
 	}
 }
 
-#[test]
-fn stale_steer_requires_a_matching_rejected_turn() {
-	let mismatch = "expected active turn id `old` but found `delivery`";
-	assert!(super::steer_turn_ended(-32_600, mismatch, "old"));
-	assert!(!super::steer_turn_ended(-32_600, mismatch, "other"));
-	assert!(!super::steer_turn_ended(-32_603, "no active turn to steer", "old"));
-	assert!(!super::steer_turn_ended(-32_600, "cannot steer a review turn", "old"));
-}
-
 #[tokio::test]
 async fn only_a_positive_missing_turn_response_can_release_automatic_steering() {
 	for mode in ["_steer_missing", "_steer_error", "_steer_disconnect"] {
 		let (mut coordinator, mut sent, _temp) =
 			fixture_with_history(serde_json::json!({(mode):true})).await;
 		let work = coordinator.start_agent("agent", "Plan the trip").await.unwrap();
+
 		while sent.try_recv().is_ok() {}
+
 		let result = coordinator
 			.steer_work(
 				"agent",
@@ -3313,6 +3342,7 @@ async fn only_a_positive_missing_turn_response_can_release_automatic_steering() 
 				&[],
 			)
 			.await;
+
 		assert_eq!(
 			matches!(result, Err(super::AgentError::SteerTurnEnded)),
 			mode == "_steer_missing"
@@ -3507,11 +3537,14 @@ async fn native_request_resolution_requires_exact_thread_and_request_identity() 
 #[tokio::test]
 async fn withheld_questions_stay_out_of_live_and_recovered_inboxes() {
 	let (mut coordinator, _sent, _directory) = fixture().await;
+
 	coordinator.start_agent("agent", "Coordinate").await.unwrap();
+
 	let hidden = serde_json::json!({
 		"type":"agentMessage","delivery":"async","id":"hidden","text":"Withheld question",
 		"questions":[{"title":"Choose","options":["A","B"]}],"moderation":{"moderated":true}
 	});
+
 	coordinator
 		.handle_event(ServerEvent::Notification {
 			method: "item/completed".into(),
@@ -3519,12 +3552,18 @@ async fn withheld_questions_stay_out_of_live_and_recovered_inboxes() {
 		})
 		.await
 		.unwrap();
+
 	assert!(coordinator.store.read_agent_async_questions("agent".into()).await.unwrap().is_empty());
+
 	let mut projection = Projection::default();
+
 	projection.observe("opaque thread/1", "opaque turn/1", &hidden).unwrap();
+
 	assert!(projection.questions.is_empty());
+
 	let turn = serde_json::json!({"items":[hidden]});
 	let (messages, _) = result_messages::collect(Some(&turn));
+
 	assert_eq!(messages[0]["text"], "");
 	assert!(messages[0].get("questions").is_none());
 }
@@ -4074,26 +4113,25 @@ async fn incomplete_async_recovery_hides_cards_until_a_later_complete_read() {
 	assert!(saw_items);
 }
 
-fn page_answer(id: &str, text: Option<&str>) -> decodex_protocol::AgentQuestionAnswer {
-	decodex_protocol::AgentQuestionAnswer {
-		question_id: decodex_protocol::WireText::new(id).unwrap(),
-		answer: text.map(|s| decodex_protocol::HistoryText::new(s).unwrap()),
-	}
-}
-
 #[tokio::test]
 async fn async_batch_writes_once_in_native_order_and_skips_only_locally() {
 	for idle in [false, true] {
 		let (mut agent, mut sent, _dir) = fixture().await;
+
 		agent.start_agent("agent", "Plan a museum visit").await.unwrap();
+
 		let (thread, turn) = ("opaque thread/1", "opaque turn/1");
 		let questions = serde_json::json!({"id":"tour","type":"agentMessage","delivery":"async","questions":[{"title":"Where?"},{"title":"When?"},{"title":"Who?"}]});
+
 		agent.observe_async_question_item(thread, turn, &questions).await.unwrap();
 		agent.observe_async_question_item(thread,turn,&serde_json::json!({"id":"other","type":"agentMessage","delivery":"async","questions":[{"title":"Where?"}]})).await.unwrap();
+
 		if idle {
 			agent.store.complete_agent_turn("agent".into(), turn.into()).await.unwrap();
 		}
+
 		while sent.try_recv().is_ok() {}
+
 		let ids = [0, 1, 2].map(|i| decodex_protocol::agent_async_question_id("tour", i));
 		let other = decodex_protocol::agent_async_question_id("other", 0);
 		let pages = [
@@ -4101,6 +4139,7 @@ async fn async_batch_writes_once_in_native_order_and_skips_only_locally() {
 			page_answer(&ids[1], None),
 			page_answer(&ids[2], Some("Families")),
 		];
+
 		for invalid in [
 			vec![pages[0].clone(), pages[0].clone()],
 			vec![pages[0].clone(), page_answer(&other, Some("Friday"))],
@@ -4108,31 +4147,42 @@ async fn async_batch_writes_once_in_native_order_and_skips_only_locally() {
 		] {
 			assert!(agent.answer_async_questions("agent", thread, &invalid, "bad").await.is_err());
 		}
+
 		assert!(
 			agent.answer_async_questions("agent", "other-thread", &pages, "bad").await.is_err()
 		);
 		assert!(sent.try_recv().is_err());
+
 		agent.answer_async_questions("agent", thread, &pages, "tour-reply").await.unwrap();
+
 		assert!(agent.answer_async_questions("agent", thread, &pages, "again").await.is_err());
+
 		let mut inputs = vec![];
+
 		while let Ok(request) = sent.try_recv() {
 			if matches!(request["method"].as_str(), Some("turn/start" | "turn/steer")) {
 				inputs.push(request);
 			}
 		}
+
 		assert_eq!(inputs.len(), 1);
 		assert_eq!(inputs[0]["method"], if idle { "turn/start" } else { "turn/steer" });
+
 		let replies = decodex_protocol::parse_agent_async_question_replies(
 			inputs[0]["params"]["input"][0]["text"].as_str().unwrap(),
 		)
 		.unwrap();
+
 		assert_eq!(replies.len(), 2);
 		assert_eq!(replies[0].question_item_id, ids[0]);
 		assert_eq!(replies[0].answer, "East hall");
 		assert_eq!(replies[1].question_item_id, ids[2]);
 		assert_eq!(replies[1].answer, "Families");
+
 		agent.observe_async_question_item(thread, turn, &questions).await.unwrap();
+
 		let remaining = agent.store.read_agent_async_questions("agent".into()).await.unwrap();
+
 		assert_eq!(remaining.len(), 1);
 		assert_eq!(remaining[0].question_id, other);
 	}
@@ -4217,14 +4267,21 @@ async fn async_answers_target_running_and_idle_workers_and_preserve_sibling_ques
 async fn uncertain_batch_fences_each_page_and_a_local_skip_cannot_hide_it() {
 	let (mut agent, mut sent, _dir) =
 		fixture_with_history(serde_json::json!({"_steer_disconnect":true})).await;
+
 	agent.start_agent("agent", "Museum time").await.unwrap();
+
 	let thread = "opaque thread/1";
 	let item = serde_json::json!({"id":"batch","type":"agentMessage","delivery":"async","questions":[{"title":"Where?"},{"title":"When?"}]});
+
 	agent.observe_async_question_item(thread, "opaque turn/1", &item).await.unwrap();
+
 	let ids = [0, 1].map(|i| decodex_protocol::agent_async_question_id("batch", i));
 	let answers = [page_answer(&ids[0], Some("Pier")), page_answer(&ids[1], Some("Monday"))];
+
 	while sent.try_recv().is_ok() {}
+
 	assert!(agent.answer_async_questions("agent", thread, &answers, "first").await.is_err());
+
 	for id in ids {
 		assert!(
 			agent.store.agent_async_answer_pending("agent".into(), vec![id.clone()]).await.unwrap()
@@ -4232,13 +4289,17 @@ async fn uncertain_batch_fences_each_page_and_a_local_skip_cannot_hide_it() {
 		assert!(agent.skip_async_question("agent", thread, &id).await.is_err());
 		assert!(agent.answer_async_question("agent", &id, "Again", "second").await.is_err());
 	}
+
 	assert_eq!(agent.store.read_agent_async_questions("agent".into()).await.unwrap().len(), 2);
+
 	let mut count = 0;
+
 	while let Ok(r) = sent.try_recv() {
 		if r["method"] == "turn/steer" {
 			count += 1;
 		}
 	}
+
 	assert_eq!(count, 1);
 }
 

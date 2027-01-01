@@ -1,8 +1,9 @@
 //! Offer only explicit, current decisions to the user. Read the original decision by
 //! identity for saved Work. Later decisions affect suggestions, never old requirements.
-use super::{SqliteStore, StoreError, error, invalid};
+use rusqlite::Connection;
+
+use crate::works::{self, SqliteStore, StoreError, WORK_PAGE_SIZE, error};
 use decodex_core::work::{RetainedMethod, WorkPortfolio};
-use rusqlite::{Connection, params};
 
 // Rank before filtering: a retirement removes an earlier Keep. Inconclusive trials have
 // no decision. A correction to this delivery requires fresh confirmation of the method.
@@ -27,6 +28,73 @@ FROM decisions d WHERE choice IN('keep','narrow') AND (?4 IS NULL OR d.id=?4)
 	)))
 ORDER BY seq DESC LIMIT ?6";
 
+impl SqliteStore {
+	/// Recent choices for one local new-goal form. No Agent tool lists these suggestions.
+	pub async fn retained_methods(
+		&self,
+		owner: String,
+		project: Option<String>,
+	) -> Result<Vec<RetainedMethod>, StoreError> {
+		self.run(move |c| {
+			let mut choices = methods(c, &owner, project.as_deref(), None, None, false)?;
+			// Leave room for the query envelope and escaped user text on the local socket.
+			let mut remaining = 192 * 1024_usize;
+
+			choices.retain(|method| {
+				let Ok(size) = serde_json::to_vec(method).map(|b| b.len()) else {
+					return false;
+				};
+				let Some(rest) = remaining.checked_sub(size) else {
+					return false;
+				};
+
+				remaining = rest;
+
+				true
+			});
+
+			Ok(choices)
+		})
+		.await
+	}
+}
+
+pub(super) fn check(
+	c: &Connection,
+	owner: &str,
+	project: Option<&str>,
+	id: &str,
+) -> Result<(), StoreError> {
+	if methods(c, owner, project, None, Some(id), false)?.is_empty() {
+		return Err(works::invalid(
+			"This method is no longer available for this owner and project. Check the original review.",
+		));
+	}
+
+	Ok(())
+}
+
+pub(super) fn read(
+	c: &Connection,
+	p: &mut WorkPortfolio,
+	actor: Option<&str>,
+) -> Result<(), StoreError> {
+	let [w] = p.works.as_slice() else { return Ok(()) };
+	let owner = &w.owner_agent_id;
+	let project = w.project_id.as_deref();
+
+	if actor.is_none() && !p.feedback.is_empty() {
+		p.retained_methods = methods(c, owner, project, Some(&w.id), None, false)?;
+	}
+	if actor.is_none_or(|a| a == owner)
+		&& let Some(id) = w.requirements.method_decision()
+	{
+		p.method_origin = methods(c, owner, project, None, Some(id), true)?.pop();
+	}
+
+	Ok(())
+}
+
 fn methods(
 	c: &Connection,
 	owner: &str,
@@ -39,12 +107,12 @@ fn methods(
 	let limit = if id.is_some() {
 		1
 	} else if work.is_some() {
-		super::PAGE_SIZE
+		WORK_PAGE_SIZE
 	} else {
 		8
 	};
 	let rows = statement
-		.query_map(params![owner, project, work, id, history, limit as i64], |r| {
+		.query_map(rusqlite::params![owner, project, work, id, history, limit as i64], |r| {
 			Ok(RetainedMethod {
 				feedback_id: r.get(0)?,
 				work_id: r.get(1)?,
@@ -59,65 +127,6 @@ fn methods(
 			})
 		})
 		.map_err(error::sqlite_error)?;
+
 	rows.collect::<Result<Vec<_>, _>>().map_err(|e| error::sqlite_error(e).into())
-}
-
-pub(super) fn check(
-	c: &Connection,
-	owner: &str,
-	project: Option<&str>,
-	id: &str,
-) -> Result<(), StoreError> {
-	if methods(c, owner, project, None, Some(id), false)?.is_empty() {
-		return Err(invalid(
-			"This method is no longer available for this owner and project. Check the original review.",
-		));
-	}
-	Ok(())
-}
-
-pub(super) fn read(
-	c: &Connection,
-	p: &mut WorkPortfolio,
-	actor: Option<&str>,
-) -> Result<(), StoreError> {
-	let [w] = p.works.as_slice() else { return Ok(()) };
-	let owner = &w.owner_agent_id;
-	let project = w.project_id.as_deref();
-	if actor.is_none() && !p.feedback.is_empty() {
-		p.retained_methods = methods(c, owner, project, Some(&w.id), None, false)?;
-	}
-	if actor.is_none_or(|a| a == owner)
-		&& let Some(id) = w.requirements.method_decision()
-	{
-		p.method_origin = methods(c, owner, project, None, Some(id), true)?.pop();
-	}
-	Ok(())
-}
-
-impl SqliteStore {
-	/// Recent choices for one local new-goal form. No Agent tool lists these suggestions.
-	pub async fn retained_methods(
-		&self,
-		owner: String,
-		project: Option<String>,
-	) -> Result<Vec<RetainedMethod>, StoreError> {
-		self.run(move |c| {
-			let mut choices = methods(c, &owner, project.as_deref(), None, None, false)?;
-			// Leave room for the query envelope and escaped user text on the local socket.
-			let mut remaining = 192 * 1024_usize;
-			choices.retain(|method| {
-				let Ok(size) = serde_json::to_vec(method).map(|b| b.len()) else {
-					return false;
-				};
-				let Some(rest) = remaining.checked_sub(size) else {
-					return false;
-				};
-				remaining = rest;
-				true
-			});
-			Ok(choices)
-		})
-		.await
-	}
 }

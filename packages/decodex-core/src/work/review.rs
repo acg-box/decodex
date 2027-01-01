@@ -1,6 +1,8 @@
 //! A personal overview is independent of private decision evidence.
 use serde::{Deserialize, Serialize};
 
+use crate::work::{WorkAssessment, WorkRequirements};
+
 /// An explicit grant for one Work header and one requirements revision.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -40,9 +42,9 @@ pub struct WorkAcceptance {
 	/// The selected Work.
 	pub work_id: String,
 	/// Requirements as they were when the outcome was delivered.
-	pub requirements: super::WorkRequirements,
+	pub requirements: WorkRequirements,
 	/// Reason for acceptance, evidence identities and any limits.
-	pub assessment: super::WorkAssessment,
+	pub assessment: WorkAssessment,
 	/// False when the owner submitted the assessment through a managed tool.
 	pub by_user: bool,
 	/// Local service receipt time.

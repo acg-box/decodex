@@ -149,6 +149,7 @@ async fn external_results_use_named_tool_context_before_the_wake_turn() {
 	);
 
 	tests::complete(&mut coordinator, "agent").await;
+
 	coordinator.enqueue_user_message("agent", "next", "Review the update").await.unwrap();
 	coordinator.wake_pending().await.unwrap();
 
@@ -428,7 +429,6 @@ async fn ordinary_chat_preserves_native_context_and_delegation_supplies_work_ide
 	let turn = requests.iter().find(|request| request["method"] == "turn/start").unwrap();
 
 	assert_eq!(turn["params"]["input"][0]["text"], "User-owned goal");
-
 	assert_eq!(turn["params"]["additionalContext"], serde_json::json!({}));
 	assert!(requests.iter().all(|r| r["method"] != "thread/inject_items"));
 

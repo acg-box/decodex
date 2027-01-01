@@ -1,14 +1,15 @@
 //! Sample the shared microphone's input level without retaining or sending audio.
-use super::audio::owner::{AudioError, Mode, Session, State};
 use std::{
 	sync::{
 		Arc,
 		atomic::{AtomicBool, Ordering},
 		mpsc::{self, Receiver, TryRecvError},
 	},
-	thread,
+	thread::{self, Builder},
 	time::{Duration, Instant},
 };
+
+use crate::composer::voice::audio::owner::{AudioError, Mode, Session, State};
 
 pub(crate) enum MicrophoneTestUpdate {
 	Level(u8),
@@ -26,7 +27,7 @@ impl LevelCapture {
 		let cancelled = Arc::new(AtomicBool::new(false));
 		let stop = cancelled.clone();
 
-		thread::Builder::new()
+		Builder::new()
 			.name("microphone-test".into())
 			.spawn(move || {
 				let mut session = match Session::start(device, Mode::Dictation, stop.clone()) {

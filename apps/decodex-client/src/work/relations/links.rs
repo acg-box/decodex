@@ -1,8 +1,12 @@
 //! Use the same visible route and caption for painting, keyboard access and pointer hits.
-use super::{
-	Camera, ConnectionLabel, Edge, Graph, Inspection, Presentation, Route, card::Rect, groups,
-};
 use std::rc::Rc;
+
+use crate::work::{
+	Record,
+	relations::{
+		Camera, ConnectionLabel, Edge, Graph, Inspection, Presentation, Route, card::Rect, groups,
+	},
+};
 
 pub(super) struct Link<'a> {
 	pub base: &'a Edge,
@@ -13,15 +17,16 @@ pub(super) struct Link<'a> {
 	pub alpha: f32,
 	pub label: Option<(ConnectionLabel, Rect)>,
 }
-
 impl Link<'_> {
 	pub fn target(&self, camera: Camera) -> Rect {
 		if let Some((_, rect)) = &self.label {
 			return *rect;
 		}
+
 		// A hierarchy route has no caption until selected. A keyboard user
 		// can still focus the line at its midpoint and open its records.
 		let (x, y) = self.route.at(0.5);
+
 		Rect {
 			x: x * camera.zoom + camera.pan.0 - 9.,
 			y: y * camera.zoom + camera.pan.1 - 9.,
@@ -34,25 +39,18 @@ impl Link<'_> {
 		if self.label.as_ref().is_some_and(|(_, rect)| rect.contains(x, y)) {
 			return Some(0);
 		}
+
 		let (x, y) = ((x - camera.pan.0) / camera.zoom, (y - camera.pan.1) / camera.zoom);
 		// Keep a five-point target for thin lines. Only rank nearby strokes,
 		// in half-point steps, against their actual painted curves.
 		let hit = |step: u8| {
 			let r = f32::from(step) * 0.5 / camera.zoom;
+
 			self.route.ink.iter().any(|c| c.intersects_bounds([x - r, y - r, x + r, y + r]))
 		};
+
 		hit(10).then(|| (1..10).find(|&step| hit(step)).unwrap_or(10))
 	}
-}
-
-pub(super) fn nearest<'a>(links: &[Link<'a>], camera: Camera, x: f32, y: f32) -> Option<&'a Edge> {
-	// Captions win over lines. On a tie prefer the last painted stroke.
-	links
-		.iter()
-		.rev()
-		.filter_map(|link| Some((link.hit_distance(camera, x, y)?, link.base)))
-		.min_by_key(|(distance, _)| *distance)
-		.map(|(_, edge)| edge)
 }
 
 impl Graph {
@@ -65,6 +63,7 @@ impl Graph {
 		connected: bool,
 	) -> Vec<Link<'_>> {
 		let focus = groups::focus(self, (!context.is_empty()).then_some(context));
+
 		self.bases()
 			.into_iter()
 			.filter_map(|base| {
@@ -77,6 +76,7 @@ impl Graph {
 					self.edges.iter().rev().find(|e| e.in_progress && e.same_pair(base)).or_else(
 						|| {
 							let target = self.nodes.iter().find(|n| n.key == base.to)?;
+
 							base.executing(target, true).then_some(base)
 						},
 					)
@@ -86,9 +86,11 @@ impl Graph {
 				let active = running.is_some();
 				let ownership =
 					base.kind.hierarchy() && (presentation == Presentation::Links || related);
+
 				if !local && !active && !ownership {
 					return None;
 				}
+
 				let fact = running
 					.or_else(|| {
 						self.edges.iter().rev().find(|e| !e.kind.hierarchy() && e.same_pair(base))
@@ -111,6 +113,7 @@ impl Graph {
 					&& presentation == Presentation::Links
 				{
 					let label = self.connection_label(base);
+
 					self.connection_label_bounds(&label, route, camera, size).map(|[x, y, _, _]| {
 						let rect = Rect {
 							x: x * camera.zoom + camera.pan.0,
@@ -118,11 +121,13 @@ impl Graph {
 							width: label.width,
 							height: ConnectionLabel::height(),
 						};
+
 						(label, rect)
 					})
 				} else {
 					None
 				};
+
 				Some(Link { base, fact, route, active, local, alpha, label })
 			})
 			.collect()
@@ -135,6 +140,7 @@ impl Graph {
 	pub(super) fn describe(&self, edge: &Edge) -> String {
 		let count = self.edges.iter().filter(|e| e.same_pair(edge)).count();
 		let (a, b) = (self.title_for(&edge.from), self.title_for(&edge.to));
+
 		if count > 1 {
 			format!("Relationship records for {a} and {b} ({count})")
 		} else {
@@ -147,6 +153,16 @@ impl Graph {
 	}
 }
 
+pub(super) fn nearest<'a>(links: &[Link<'a>], camera: Camera, x: f32, y: f32) -> Option<&'a Edge> {
+	// Captions win over lines. On a tie prefer the last painted stroke.
+	links
+		.iter()
+		.rev()
+		.filter_map(|link| Some((link.hit_distance(camera, x, y)?, link.base)))
+		.min_by_key(|(distance, _)| *distance)
+		.map(|(_, edge)| edge)
+}
+
 pub(super) fn inspect<'a>(
 	edges: &[Edge],
 	edge: &Edge,
@@ -155,12 +171,13 @@ pub(super) fn inspect<'a>(
 	let records = edges
 		.iter()
 		.filter(|e| e.same_pair(edge))
-		.map(|e| super::super::Record {
+		.map(|e| Record {
 			direction: format!("{} → {}", title(&e.from), title(&e.to)),
 			label: e.label.clone(),
 			detail: e.detail.clone(),
 			source: e.source.clone(),
 		})
 		.collect();
+
 	Inspection::Connection { from: edge.from.clone(), to: edge.to.clone(), records }
 }

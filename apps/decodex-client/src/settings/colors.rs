@@ -15,20 +15,6 @@ pub(crate) const PRESETS: [(&str, &str, &Palette, &Palette); 14] = [
 	("tokyo-night", "Tokyo Night", &TOKYO_NIGHT, &TOKYO_DAY),
 ];
 
-/// The account controls and menu use the same chart ink in every workspace theme.
-pub(crate) fn usage_chart_ink(dark: bool) -> u32 {
-	if dark { DECODEX_DARK.blue } else { DECODEX_LIGHT.status_info }
-}
-
-// Decodex uses one low-chroma blue scale from the frame to the reading surfaces.
-// Brighter blues mark actions; nearby blue-gray steps distinguish content and controls.
-// Solid controls have a separate foreground; text accents do not set button brightness.
-// Sent messages sit on the window material. Let that surface supply its
-// glass style and tint once, without a second backdrop for each list row.
-const fn message_material(color: u32) -> u32 {
-	(color << 8) | 0x80
-}
-
 const DECODEX_DARK: Palette = Palette {
 	canvas: 0x141a24,
 	shell_material: 0x181e29f8,
@@ -323,7 +309,7 @@ const GITHUB_LIGHT: Palette = Palette::light(
 	[0x8250df, 0x0969da, 0x1a7f37, shade(0x9a6700, 5), 0xcf222e],
 );
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Eq, PartialEq)]
 pub(crate) struct Palette {
 	pub(crate) canvas: u32,
 	pub(crate) shell_material: u32,
@@ -369,6 +355,7 @@ impl Palette {
 	// their color tokens so scrolling and tint changes need no extra work.
 	const fn stronger_message_fill(mut self) -> Self {
 		self.message_material = (self.message_material & !0xff) | 0xcc;
+
 		self
 	}
 
@@ -488,6 +475,11 @@ impl Palette {
 	}
 }
 
+/// The account controls and menu use the same chart ink in every workspace theme.
+pub(crate) fn usage_chart_ink(dark: bool) -> u32 {
+	if dark { DECODEX_DARK.blue } else { DECODEX_LIGHT.status_info }
+}
+
 /// Mix authored palette channels once, before character geometry is cached.
 pub(crate) const fn mix(a: u32, b: u32, percent: u32) -> u32 {
 	const fn channel(a: u32, b: u32, percent: u32, shift: u32) -> u32 {
@@ -499,6 +491,15 @@ pub(crate) const fn mix(a: u32, b: u32, percent: u32) -> u32 {
 		| channel(a, b, percent, 0)
 }
 
+// Decodex uses one low-chroma blue scale from the frame to the reading surfaces.
+// Brighter blues mark actions; nearby blue-gray steps distinguish content and controls.
+// Solid controls have a separate foreground; text accents do not set button brightness.
+// Sent messages sit on the window material. Let that surface supply its
+// glass style and tint once, without a second backdrop for each list row.
+const fn message_material(color: u32) -> u32 {
+	(color << 8) | 0x80
+}
+
 // Preserve the source hue when an editor color needs more contrast for a UI role.
 const fn shade(source: u32, percent: u32) -> u32 {
 	mix(source, 0x000000, percent)
@@ -506,18 +507,21 @@ const fn shade(source: u32, percent: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use crate::settings::colors::{self, PRESETS};
 
 	fn luminance(color: u32) -> f32 {
 		let linear = |shift: u32| {
 			let value = ((color >> shift) & 255) as f32 / 255.;
+
 			if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
 		};
+
 		0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
 	}
 
 	fn contrast(ink: u32, fill: u32) -> f32 {
 		let (a, b) = (luminance(ink), luminance(fill));
+
 		(a.max(b) + 0.05) / (a.min(b) + 0.05)
 	}
 
@@ -526,7 +530,8 @@ mod tests {
 		for (theme, _, dark, light) in PRESETS {
 			for p in [dark, light] {
 				let surface = p.composer_material;
-				let fill = mix(p.canvas, surface >> 8, (surface & 255) * 100 / 255);
+				let fill = colors::mix(p.canvas, surface >> 8, (surface & 255) * 100 / 255);
+
 				assert!(
 					contrast(p.accent, fill) >= 3.,
 					"{theme} action {:x} on {fill:x}",
@@ -547,6 +552,7 @@ mod tests {
 			for c in [dark, light] {
 				let on = c.switch_track(true);
 				let off = c.switch_track(false);
+
 				assert!(contrast(on, off) >= 2., "{name} track {on:x} {off:x}");
 				assert!(contrast(on, c.canvas) >= 3., "{name} on");
 			}
@@ -558,7 +564,9 @@ mod tests {
 		for (theme, _, dark, light) in PRESETS {
 			for colors in [dark, light] {
 				let sidebar = colors.sidebar_material >> 8;
+
 				assert!(contrast(colors.text, sidebar) >= 4.5, "{theme} sidebar");
+
 				for slot in 0..colors.navigation_bases.len() {
 					assert!(
 						contrast(colors.navigation_icon(slot), sidebar) >= 3.,
@@ -576,13 +584,15 @@ mod tests {
 						colors.control_selected_fill,
 						colors.control_selected_hover,
 					] {
-						let blended = mix(surface, fill >> 8, (fill & 255) * 100 / 255);
+						let blended = colors::mix(surface, fill >> 8, (fill & 255) * 100 / 255);
+
 						assert!(
 							contrast(colors.text, blended) >= 4.5,
 							"{theme} selection {fill:x}"
 						);
 					}
 				}
+
 				assert!(contrast(colors.on_primary, colors.primary_fill) >= 4.5, "{theme} primary");
 				assert!(
 					contrast(colors.on_primary, colors.primary_hover()) >= 4.5,

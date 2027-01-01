@@ -1,12 +1,13 @@
 //! Public activity projection from native item events. Raw arguments and output stay private.
 use serde_json::Value;
 
-use crate::agent::image_generation;
+use crate::agent::{image_generation, managed_tools};
 use decodex_protocol::{AgentActivityAction, AgentActivityDto};
 
 pub(crate) fn stored_activity(mut value: Value) -> Option<AgentActivityDto> {
 	// Older receipts included a review phase inferred from command text or file paths.
 	value.as_object_mut()?.remove("review");
+
 	serde_json::from_value(value).ok()
 }
 
@@ -28,7 +29,8 @@ pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDt
 				&& item["tool"] == "work_manage"
 				&& item["arguments"]["command"]["operation"] == "write_drafts" =>
 		{
-			let titles = super::managed_tools::writer_titles(&item["arguments"]);
+			let titles = managed_tools::writer_titles(&item["arguments"]);
+
 			if titles.is_empty() {
 				"Independent drafts".into()
 			} else if !completed {
@@ -146,9 +148,11 @@ fn work_label(item: &Value, status: &str) -> String {
 		Some("complete") => return "Delivery review".into(),
 		_ => return "Task update".into(),
 	};
+
 	if status != "completed" || item["result"]["isError"] == true {
 		return running.into();
 	}
+
 	match item["result"]["_meta"]["decodex/referenceTitle"].as_str() {
 		Some(title) => format!("{done}: {}", decodex_database::bounded_conversation_title(title)),
 		None => done.into(),
@@ -157,11 +161,13 @@ fn work_label(item: &Value, status: &str) -> String {
 
 fn chat_history_label(item: &Value, status: &str) -> String {
 	let args = &item["arguments"];
+
 	if status == "completed"
 		&& let Some(title) = item["result"]["_meta"]["decodex/referenceTitle"].as_str()
 	{
 		return format!("Read {}", decodex_database::bounded_conversation_title(title));
 	}
+
 	let (running, done) = if args["recent"] == true {
 		("Listing recent chats", "Listed recent chats")
 	} else if args.get("searchTerm").is_some() {
@@ -169,6 +175,7 @@ fn chat_history_label(item: &Value, status: &str) -> String {
 	} else {
 		("Reading chat history", "Read chat history")
 	};
+
 	match status {
 		"running" => running,
 		"completed" => done,
@@ -291,11 +298,13 @@ fn command_label(action: Option<&AgentActivityAction>, completed: bool) -> Strin
 			return if completed { format!("Ran {name}") } else { format!("Running {name}") },
 		_ => return if completed { "Command".into() } else { "Running command".into() },
 	};
+
 	target.as_deref().map_or_else(|| generic.into(), |name| format!("{verb} {name}"))
 }
 
 fn public_basename(path: &Value) -> Option<&str> {
 	let name = path.as_str()?.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next()?;
+
 	(!matches!(name, "" | "." | "..")
 		&& name.len() <= 96
 		&& name.chars().all(|c| c.is_alphanumeric() || " ._+-@()".contains(c))
@@ -309,28 +318,35 @@ fn program_name(command: &str) -> Option<&str> {
 	if command.contains(['\n', '\r', ';', '&', '|', '$', '`', '>', '<']) {
 		return None;
 	}
+
 	let executable = command.split_ascii_whitespace().next()?;
+
 	if !executable.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._+-".contains(&b)) {
 		return None;
 	}
+
 	let program = executable.rsplit('/').next()?;
+
 	if program.len() > 64
 		|| !program.as_bytes().first()?.is_ascii_alphabetic()
 		|| decodex_core::contains_credential_material(program)
 	{
 		return None;
 	}
+
 	let subcommands: &[&str] = match program {
 		"git" => &["git status", "git diff", "git log", "git show", "git fetch", "git switch"],
 		"cargo" => &["cargo build", "cargo check", "cargo test", "cargo clippy"],
 		"npm" => &["npm test", "npm run"],
 		_ => return Some(program),
 	};
+
 	for &name in subcommands {
 		if command.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with(' ')) {
 			return Some(name);
 		}
 	}
+
 	Some(program)
 }
 
@@ -361,6 +377,7 @@ fn activity_label(
 				"closeAgent" => ("Closing an agent", "Closed an agent"),
 				_ => return Some("Coordinating agents"),
 			};
+
 			match item["status"].as_str() {
 				Some("completed") if completed => done,
 				Some("interrupted") => "Agent coordination interrupted",
@@ -394,7 +411,7 @@ fn activity_label(
 
 #[cfg(test)]
 mod tests {
-	use crate::agent::{activity, timeline};
+	use crate::agent::{activity, managed_tools, timeline};
 	use decodex_protocol::{AgentActivityAction, AgentActivityDto, AgentTimelineContent};
 
 	#[test]
@@ -410,6 +427,7 @@ mod tests {
 			let item = serde_json::json!({"type":"collabAgentToolCall","id":"call","tool":tool,"status":status,"prompt":"private"});
 			let row = serde_json::json!({"turnId":"turn","item":item});
 			let event = activity::project(&row, status != "inProgress").unwrap();
+
 			assert_eq!(event.label, expected);
 			assert!(!serde_json::to_string(&event).unwrap().contains("private"));
 		}
@@ -417,21 +435,26 @@ mod tests {
 
 	#[test]
 	fn a_delivered_title_identifies_the_read_without_copying_output_or_ids() {
-		let receipt = crate::agent::managed_tools::tool_success(
+		let receipt = managed_tools::tool_success(
 			"agent_read_work",
 			serde_json::json!({"referenceTitle":"Pier guide","threadId":"private","turns":["private"]}),
 		);
+
 		assert!(!serde_json::to_string(&receipt.content).unwrap().contains("Pier guide"));
+
 		let row = serde_json::json!({"turnId":"turn","item":{"id":"call","type":"mcpToolCall",
 			"status":"completed","server":"decodex","tool":"agent_read_work","result":receipt}});
 		let event = activity::project(&row, true).unwrap();
+
 		assert_eq!(event.label, "Read Pier guide");
 		assert!(!serde_json::to_string(&event).unwrap().contains("private"));
+
 		let AgentTimelineContent::Item { activity: Some(saved), .. } =
 			timeline::ordinary(&row).unwrap()
 		else {
 			panic!("history")
 		};
+
 		assert_eq!(event, saved);
 	}
 
@@ -444,24 +467,31 @@ mod tests {
 			("review_reply", "blocked", "Needs attention"),
 			("amend_review", "", "Updated criteria"),
 		] {
-			let result = crate::agent::managed_tools::tool_success(
+			let result = managed_tools::tool_success(
 				"work_manage",
 				serde_json::json!({"referenceTitle":"Pier guide","recorded":true}),
 			);
+
 			assert!(!serde_json::to_string(&result.content).unwrap().contains("Pier guide"));
+
 			let mut row = serde_json::json!({"turnId":"turn","item":{"id":"call","type":"mcpToolCall",
 				"status":"completed","server":"decodex","tool":"work_manage","result":result,
 				"arguments":{"command":{"operation":operation,"verdict":verdict,"text":"private","referenceTitle":"private"}}}});
 			let event = activity::project(&row, true).unwrap();
+
 			assert_eq!(event.label, format!("{done}: Pier guide"));
 			assert!(!serde_json::to_string(&event).unwrap().contains("private"));
+
 			let AgentTimelineContent::Item { activity: Some(saved), .. } =
 				timeline::ordinary(&row).unwrap()
 			else {
 				panic!("history")
 			};
+
 			assert_eq!(event, saved);
+
 			row["item"]["status"] = "failed".into();
+
 			assert!(!activity::project(&row, true).unwrap().label.contains(done));
 		}
 	}
@@ -495,6 +525,7 @@ mod tests {
 				else {
 					panic!("missing chat history activity")
 				};
+
 				assert_eq!(saved, live);
 				assert_eq!(live.label, expected);
 				assert!(!serde_json::to_string(&live).unwrap().contains("private"));
@@ -535,6 +566,7 @@ mod tests {
 			let row = serde_json::json!({"turnId":"turn","item":{"type":"commandExecution","id":"item",
 				"command":"private","cwd":"/private","commandActions":actions,"exitCode":0}});
 			let completed = activity::project(&row, true).unwrap();
+
 			assert_eq!(completed.label, expected);
 			assert_eq!(completed.detail, "Exit code 0");
 			assert!(!serde_json::to_string(&completed).unwrap().contains("private"));
@@ -601,9 +633,13 @@ mod tests {
 		assert_eq!(activity.label, "Read accessibility.md");
 		assert_eq!(activity.plugin_id.as_deref(), Some("egm@egm"));
 		assert!(receipt.get("review").is_none());
+
 		receipt["review"] = serde_json::json!({"kind":"reviewer","role":"accessibility"});
+
 		assert_eq!(activity::stored_activity(receipt.clone()), Some(activity));
+
 		receipt["unexpected"] = true.into();
+
 		assert!(activity::stored_activity(receipt).is_none());
 	}
 
@@ -615,6 +651,7 @@ mod tests {
 
 		assert_eq!(running.label, "Running verify.mjs");
 		assert_eq!(running.action, Some(AgentActivityAction::Command("verify.mjs".into())));
+
 		row["item"]["status"] = "declined".into();
 		row["item"]["exitCode"] = serde_json::json!(-1);
 

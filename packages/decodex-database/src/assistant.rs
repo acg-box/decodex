@@ -1,66 +1,25 @@
 //! Assistant records reuse the indexed Inbox journal. Native actions have separate receipts.
 pub(crate) mod chats;
 pub(crate) mod review;
+
 mod speed;
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::{
-	DatabaseError, EnqueueAgentEvent, SqliteStore, StoreError, agent, agent_schedule, error,
+	DatabaseError, EnqueueAgentEvent, SqliteStore, StoreError, agent,
+	agent_schedule::{self, ASSISTANT_KIND},
+	error,
 };
 use decodex_core::assistant::{
 	AgentTeam, AssistantCommand, AssistantSettings, AssistantState, MemoryImportStatus,
 	RagflowConnection,
 };
 use speed::{MANUAL_KIND, POLICY_ID, POLICY_KIND};
-
-// Only a private setup receipt binds a new chat to the personal identity.
-// An assigned chat, a title or an ordinary user event never grants this role.
-pub(crate) fn identity(c: &Connection, actor: &str) -> Result<Option<String>, StoreError> {
-	c.query_row(
-		"SELECT a.id FROM agents a WHERE a.assistant=1 AND (a.id=?1 OR EXISTS (
-		SELECT 1 FROM agent_inbox_events m WHERE m.source_event_id=json_array('assistant_chat',?1)
-		AND m.event_kind='assistant_internal_chat' AND m.disposition='resolved'
-		AND m.work_item_id=?1 AND json_extract(m.payload,'$.identity')=a.id))",
-		[actor],
-		|r| r.get(0),
-	)
-	.optional()
-	.map_err(|e| error::sqlite_error(e).into())
-}
-
-pub(crate) fn conversations(c: &Connection, owner: &str) -> Result<Vec<String>, StoreError> {
-	c.prepare_cached("WITH personal(id) AS (
-		SELECT a.id FROM agents a WHERE a.id=?1 OR EXISTS(
-			SELECT 1 FROM agent_inbox_events m WHERE m.source_event_id=json_array('assistant_chat',a.id)
-			AND m.work_item_id=a.id AND m.event_kind='assistant_internal_chat' AND m.disposition='resolved'
-			AND json_extract(m.payload,'$.identity')=?1))
-		SELECT w.id FROM personal p JOIN agent_work_items w ON w.id=p.id
-		WHERE NOT EXISTS (SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=w.id AND e.event_kind='thread_delete_requested')
-		ORDER BY (SELECT max(id) FROM agent_inbox_events e WHERE e.work_item_id=w.id
-		AND e.event_kind IN ('user_message','assistant_internal_chat')) DESC,w.created_at_micros DESC,w.id")
-		.map_err(error::sqlite_error)?.query_map([owner],|r|r.get(0)).map_err(error::sqlite_error)?
-		.collect::<Result<_,_>>().map_err(|e|error::sqlite_error(e).into())
-}
-
-pub(crate) fn empty_conversation(
-	c: &Connection,
-	owner: &str,
-) -> Result<Option<String>, StoreError> {
-	for chat in conversations(c, owner)? {
-		if c.query_row("SELECT EXISTS(SELECT 1 FROM agent_work_items w WHERE w.id=?1
-			AND w.codex_thread_id IS NULL AND w.dispatch_state='idle' AND w.status='wait'
-			AND NOT EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=w.id
-			AND (e.disposition IS NULL OR e.event_kind='user_message'))
-			AND NOT EXISTS(SELECT 1 FROM agent_voice_calls v WHERE v.work_id=w.id AND v.closed_at_micros IS NULL))",
-			[&chat], |r|r.get::<_,bool>(0)).map_err(error::sqlite_error)? {return Ok(Some(chat));}
-	}
-	Ok(None)
-}
 
 impl SqliteStore {
 	pub async fn assistant_identity(&self, actor: String) -> Result<Option<String>, StoreError> {
@@ -72,24 +31,28 @@ impl SqliteStore {
 			let owner=c.query_row("SELECT id FROM agents WHERE assistant=1",[],|r|r.get::<_,String>(0)).optional().map_err(error::sqlite_error)?;
 			let Some(owner)=owner else {return Ok(AssistantState::default());};
 			let conversation_ids = conversations(c,&owner)?;
-			let mut conversation_history = std::collections::BTreeMap::<String,Vec<String>>::new();
+			let mut conversation_history = BTreeMap::<String,Vec<String>>::new();
 			let mut revisions = c.prepare_cached("SELECT work_id,old_thread_id FROM agent_thread_revisions
 				WHERE work_id IN (SELECT value FROM json_each(?1)) ORDER BY created_at_micros DESC,rowid DESC").map_err(error::sqlite_error)?;
 			let ids = serde_json::json!(conversation_ids).to_string();
 			let mut rows = revisions.query([&ids]).map_err(error::sqlite_error)?;
+
 			while let Some(row) = rows.next().map_err(error::sqlite_error)? {
 				conversation_history.entry(row.get(0).map_err(error::sqlite_error)?)
 					.or_default().push(row.get(1).map_err(error::sqlite_error)?);
 			}
+
 			let pending=c.query_row("SELECT EXISTS(SELECT 1 FROM agent_work_items w WHERE w.id IN (SELECT value FROM json_each(?1))
 				AND EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.source_event_id=json_array('assistant_internal_context',w.id,w.codex_thread_id)))",
 				[&ids],|r|r.get(0)).map_err(error::sqlite_error)?;
 			let mut wakes = Vec::new();
-			for chat in agent_schedule::owners(c,agent_schedule::ASSISTANT_KIND)? {
+
+			for chat in agent_schedule::owners(c,ASSISTANT_KIND)? {
 				if conversation_ids.contains(&chat) {
-					wakes.append(&mut records(c,&chat,agent_schedule::ASSISTANT_KIND)?);
+					wakes.append(&mut records(c,&chat,ASSISTANT_KIND)?);
 				}
 			}
+
 			let memory_status=memory_import_status(c,&owner)?;
 
 			Ok(AssistantState {
@@ -127,7 +90,6 @@ impl SqliteStore {
 			let tx = c
 				.transaction_with_behavior(TransactionBehavior::Immediate)
 				.map_err(error::sqlite_error)?;
-
 			let actor = owner;
 			let owner = identity(&tx, &actor)?.ok_or_else(invalid)?;
 
@@ -162,21 +124,23 @@ impl SqliteStore {
 
 			let (kind, id, value) =
 				assistant_change(&tx, &owner, &actor, &receipt, &command, user)?;
-
 			let refresh = match &command {
 				AssistantCommand::Configure { settings: next } => {
 					let current = settings(&tx, &owner)?;
+
 					next.mandate != current.mandate || next.ragflow != current.ragflow
 				},
 				AssistantCommand::SetMandate { .. } =>
 					value["mandate"] != settings(&tx, &owner)?.mandate,
 				_ => false,
 			};
+
 			if refresh {
 				for chat in conversations(&tx, &owner)? {
 					if chat != owner && agent::read_work(&tx, &chat)?.codex_thread_id.is_none() {
 						continue;
 					}
+
 					record(
 						&tx,
 						&chat,
@@ -186,9 +150,12 @@ impl SqliteStore {
 					)?;
 				}
 			}
+
 			let key = format!("{receipt}:state");
-			if kind == agent_schedule::ASSISTANT_KIND {
+
+			if kind == ASSISTANT_KIND {
 				let mut target = actor.clone();
+
 				for chat in conversations(&tx, &owner)? {
 					if chat != actor
 						&& current(&tx, &chat, kind, &id)?.is_some_and(|v| !v["value"].is_null())
@@ -196,10 +163,13 @@ impl SqliteStore {
 						if !value.is_null() {
 							return Err(StoreError::InvalidInput("Wake belongs to another chat"));
 						}
+
 						target = chat;
+
 						break;
 					}
 				}
+
 				agent_schedule::save(&tx, &target, &key, kind, &id, value)?;
 			} else {
 				let target = if matches!(command, AssistantCommand::RefreshContext) {
@@ -207,8 +177,10 @@ impl SqliteStore {
 				} else {
 					&owner
 				};
+
 				record(&tx, target, &key, kind, serde_json::json!({"id":id,"value":value}))?;
 			}
+
 			record(&tx, &actor, &receipt, "assistant_internal_command", encoded)?;
 
 			tx.commit().map_err(error::sqlite_error)?;
@@ -224,8 +196,11 @@ impl SqliteStore {
 			let tx = c
 				.transaction_with_behavior(TransactionBehavior::Immediate)
 				.map_err(error::sqlite_error)?;
+
 			agent_schedule::enqueue_due(&tx, now)?;
+
 			tx.commit().map_err(error::sqlite_error)?;
+
 			Ok(())
 		})
 		.await
@@ -467,6 +442,7 @@ impl SqliteStore {
 		// Match receipt fields: the operation key is a serialized JSON string, not a nested array.
 		self.run(move|c| {
 			let ids=serde_json::json!(conversations(c,&owner)?).to_string();
+
 			c.query_row(
 				"SELECT json_extract(e.payload,'$.terminal.threadId'),json_extract(e.payload,'$.terminal.turn.id')
 				FROM agent_inbox_events e
@@ -548,6 +524,51 @@ impl SqliteStore {
 			Ok(())
 		}).await
 	}
+}
+
+// Only a private setup receipt binds a new chat to the personal identity.
+// An assigned chat, a title or an ordinary user event never grants this role.
+pub(crate) fn identity(c: &Connection, actor: &str) -> Result<Option<String>, StoreError> {
+	c.query_row(
+		"SELECT a.id FROM agents a WHERE a.assistant=1 AND (a.id=?1 OR EXISTS (
+		SELECT 1 FROM agent_inbox_events m WHERE m.source_event_id=json_array('assistant_chat',?1)
+		AND m.event_kind='assistant_internal_chat' AND m.disposition='resolved'
+		AND m.work_item_id=?1 AND json_extract(m.payload,'$.identity')=a.id))",
+		[actor],
+		|r| r.get(0),
+	)
+	.optional()
+	.map_err(|e| error::sqlite_error(e).into())
+}
+
+pub(crate) fn conversations(c: &Connection, owner: &str) -> Result<Vec<String>, StoreError> {
+	c.prepare_cached("WITH personal(id) AS (
+		SELECT a.id FROM agents a WHERE a.id=?1 OR EXISTS(
+			SELECT 1 FROM agent_inbox_events m WHERE m.source_event_id=json_array('assistant_chat',a.id)
+			AND m.work_item_id=a.id AND m.event_kind='assistant_internal_chat' AND m.disposition='resolved'
+			AND json_extract(m.payload,'$.identity')=?1))
+		SELECT w.id FROM personal p JOIN agent_work_items w ON w.id=p.id
+		WHERE NOT EXISTS (SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=w.id AND e.event_kind='thread_delete_requested')
+		ORDER BY (SELECT max(id) FROM agent_inbox_events e WHERE e.work_item_id=w.id
+		AND e.event_kind IN ('user_message','assistant_internal_chat')) DESC,w.created_at_micros DESC,w.id")
+		.map_err(error::sqlite_error)?.query_map([owner],|r|r.get(0)).map_err(error::sqlite_error)?
+		.collect::<Result<_,_>>().map_err(|e|error::sqlite_error(e).into())
+}
+
+pub(crate) fn empty_conversation(
+	c: &Connection,
+	owner: &str,
+) -> Result<Option<String>, StoreError> {
+	for chat in conversations(c, owner)? {
+		if c.query_row("SELECT EXISTS(SELECT 1 FROM agent_work_items w WHERE w.id=?1
+			AND w.codex_thread_id IS NULL AND w.dispatch_state='idle' AND w.status='wait'
+			AND NOT EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=w.id
+			AND (e.disposition IS NULL OR e.event_kind='user_message'))
+			AND NOT EXISTS(SELECT 1 FROM agent_voice_calls v WHERE v.work_id=w.id AND v.closed_at_micros IS NULL))",
+			[&chat], |r|r.get::<_,bool>(0)).map_err(error::sqlite_error)? {return Ok(Some(chat));}
+	}
+
+	Ok(None)
 }
 
 pub(crate) fn records<T>(c: &Connection, owner: &str, kind: &str) -> Result<Vec<T>, StoreError>
@@ -644,6 +665,15 @@ pub(crate) fn restore_configuration_after_deletion(
 	)
 }
 
+pub(crate) fn current(
+	c: &Connection,
+	owner: &str,
+	kind: &str,
+	id: &str,
+) -> Result<Option<Value>, StoreError> {
+	c.query_row("SELECT payload FROM agent_inbox_events WHERE work_item_id=?1 AND event_kind=?2 AND json_extract(payload,'$.id')=?3 ORDER BY id DESC LIMIT 1",rusqlite::params![owner,kind,id],|r|r.get::<_,String>(0)).optional().map_err(error::sqlite_error)?.map(decode).transpose()
+}
+
 fn assistant_change(
 	tx: &Transaction<'_>,
 	owner: &str,
@@ -680,14 +710,17 @@ fn assistant_change(
 		},
 		AssistantCommand::SetMandate { text, replaces, authority_event_id } => {
 			let mut s = settings(tx, owner)?;
+
 			if !user {
 				authority(tx, actor, *authority_event_id)?;
+
 				if decodex_core::contains_credential_material(text) {
 					return Err(invalid());
 				}
 			}
 			if user && replaces.is_none() {
 				bounded(text, 16_384)?;
+
 				s.mandate = text.clone();
 			} else {
 				s.mandate = edit_instruction(&s.mandate, replaces.as_deref(), text)?;
@@ -706,10 +739,10 @@ fn assistant_change(
 			if !user {
 				authority(tx, actor, wake.authority_event_id)?;
 			}
-			(agent_schedule::ASSISTANT_KIND, wake.id.clone(), serde_json::json!(wake))
+
+			(ASSISTANT_KIND, wake.id.clone(), serde_json::json!(wake))
 		},
-		AssistantCommand::CancelWake { wake_id } =>
-			(agent_schedule::ASSISTANT_KIND, wake_id.clone(), Value::Null),
+		AssistantCommand::CancelWake { wake_id } => (ASSISTANT_KIND, wake_id.clone(), Value::Null),
 		AssistantCommand::RefreshContext =>
 			("assistant_internal_refresh", "refresh".into(), serde_json::json!(true)),
 		AssistantCommand::CreateAgent { .. } => return Err(invalid()),
@@ -761,10 +794,13 @@ fn edit_instruction(
 	text: &str,
 ) -> Result<String, StoreError> {
 	let text = text.trim();
+
 	if text.contains(['\r', '\n']) {
 		return Err(StoreError::InvalidInput("Save one continuing instruction at a time."));
 	}
+
 	let mut lines = current.lines().collect::<Vec<_>>();
+
 	if let Some(old) = replaces {
 		let mut found = lines.iter().enumerate().filter(|(_, line)| **line == old);
 		let (Some((index, _)), None, false) = (found.next(), found.next(), old.trim().is_empty())
@@ -773,22 +809,28 @@ fn edit_instruction(
 				"Read the current mandate and select one exact instruction to change.",
 			));
 		};
+
 		lines.remove(index);
+
 		if !text.is_empty() && !lines.contains(&text) {
 			lines.insert(index, text);
 		}
 	} else {
 		bounded(text, 16_384)?;
+
 		if !lines.contains(&text) {
 			lines.push(text);
 		}
 	}
+
 	let updated = lines.join("\n");
+
 	if updated.len() > 16_384 {
 		return Err(StoreError::InvalidInput(
 			"The mandate is full. Revise an existing instruction.",
 		));
 	}
+
 	Ok(updated)
 }
 
@@ -809,15 +851,6 @@ where
 	T: DeserializeOwned,
 {
 	serde_json::from_str(&s).map_err(|_| invalid())
-}
-
-pub(crate) fn current(
-	c: &Connection,
-	owner: &str,
-	kind: &str,
-	id: &str,
-) -> Result<Option<Value>, StoreError> {
-	c.query_row("SELECT payload FROM agent_inbox_events WHERE work_item_id=?1 AND event_kind=?2 AND json_extract(payload,'$.id')=?3 ORDER BY id DESC LIMIT 1",rusqlite::params![owner,kind,id],|r|r.get::<_,String>(0)).optional().map_err(error::sqlite_error)?.map(decode).transpose()
 }
 
 fn is_assistant(c: &Connection, id: &str) -> Result<bool, StoreError> {
@@ -905,9 +938,12 @@ mod tests {
 			SqliteStore, StoreError, error,
 		},
 	};
-	use decodex_core::assistant::{
-		AgentTeam, AssistantSpeedGrant, AssistantSpeedScope, AssistantSpeedTier, AssistantWake,
-		RagflowConnection, TeamMember,
+	use decodex_core::{
+		assistant::{
+			AgentTeam, AssistantSpeedGrant, AssistantSpeedScope, AssistantSpeedTier, AssistantWake,
+			RagflowConnection, TeamMember,
+		},
+		work::{Work, WorkCommand, WorkRequirements, WorkState},
 	};
 
 	fn idle_agent(id: &str) -> AgentWorkItem {
@@ -926,6 +962,17 @@ mod tests {
 			updated_at_micros: 1,
 		}
 	}
+
+	fn message(work: &str, key: &str) -> EnqueueAgentEvent {
+		EnqueueAgentEvent {
+			work_item_id: work.into(),
+			source_event_id: format!("{work}-{key}"),
+			event_kind: "user_message".into(),
+			payload: serde_json::json!({"source":"user","text":"Check the invitation."})
+				.to_string(),
+		}
+	}
+
 	#[tokio::test]
 	async fn assistant_setup_is_idle_atomic_and_safe_to_repeat() {
 		let dir = tempfile::tempdir().unwrap();
@@ -998,46 +1045,62 @@ mod tests {
 			other.create_assistant_chat(idle_agent("pier"))
 		);
 		let id = a.unwrap().id;
+
 		assert_eq!(b.unwrap().id, id);
+
 		let state = store.assistant_state().await.unwrap();
+
 		assert_eq!(state.agent_id.as_deref(), Some("assistant"));
 		assert_eq!(state.conversation_ids, [id.as_str(), "assistant"]);
 		assert!(store.get_agent_work_item(id.clone()).await.unwrap().codex_thread_id.is_none());
+
 		let instruction = |authority_event_id| AssistantCommand::SetMandate {
 			text: "Use a short exhibition title.".into(),
 			replaces: None,
 			authority_event_id,
 		};
+
 		assert!(
 			store
 				.apply_assistant_command(id.clone(), "other".into(), instruction(prior), false)
 				.await
 				.is_err()
 		);
+
 		store.begin_agent_thread_creation(id.clone()).await.unwrap();
 		store.acknowledge_agent_thread_creation(id.clone(), "visit".into()).await.unwrap();
+
 		let event = store.enqueue_agent_event(message(&id, "guide")).await.unwrap();
+
 		store.begin_agent_dispatch_with_events(id.clone(), vec![event.id]).await.unwrap();
 		store.acknowledge_agent_dispatch(id.clone(), "visit-turn".into()).await.unwrap();
+
 		let peers = store.assistant_chats(id.clone(), "visit-turn".into(), None).await.unwrap();
+
 		assert!(peers["old"].personal_chat && peers["old"].read_only);
 		assert!(peers["old"].revision.is_none());
 		assert!(!peers.contains_key("visit"));
+
 		store
 			.apply_assistant_command(id.clone(), "instruction".into(), instruction(event.id), false)
 			.await
 			.unwrap();
+
 		assert_eq!(
 			other.assistant_settings("assistant".into()).await.unwrap().unwrap().mandate,
 			"Use a short exhibition title."
 		);
 		assert!(store.assistant_refresh_due(id.clone(), "visit".into(), 0).await.unwrap());
 		assert!(store.assistant_refresh_due("assistant".into(), "old".into(), 0).await.unwrap());
+
 		store.complete_agent_turn(id.clone(), "visit-turn".into()).await.unwrap();
+
 		assert!(
 			store.assistant_chats(id.clone(), "visit-turn".into(), None).await.unwrap().is_empty()
 		);
+
 		store.create_agent_manager(idle_agent("ordinary")).await.unwrap();
+
 		assert!(store.assistant_settings("ordinary".into()).await.unwrap().is_none());
 		assert_eq!(store.persistent_agents().await.unwrap().len(), 2);
 	}
@@ -1045,6 +1108,7 @@ mod tests {
 	#[tokio::test]
 	async fn retiring_the_first_chat_preserves_the_other_chat_and_identity_grants() {
 		let (_dir, store, _) = setup().await;
+
 		store.create_assistant_chat(idle_agent("pier")).await.unwrap();
 		store.begin_agent_thread_creation("pier".into()).await.unwrap();
 		store.acknowledge_agent_thread_creation("pier".into(), "pier-thread".into()).await.unwrap();
@@ -1062,6 +1126,7 @@ mod tests {
 			)
 			.await
 			.unwrap();
+
 		let policy = store.assistant_state().await.unwrap().speed_policy.unwrap();
 		let now = crate::unix_micros().unwrap();
 		let wake = AssistantWake {
@@ -1074,6 +1139,7 @@ mod tests {
 			due_at_micros: Some(now + 60_000_000),
 			interval_seconds: None,
 		};
+
 		store
 			.apply_assistant_command(
 				"pier".into(),
@@ -1086,13 +1152,18 @@ mod tests {
 		store.retire_archived_agent_threads(vec!["old".into()]).await.unwrap();
 		store.request_agent_thread_deletion("assistant".into(), "old".into()).await.unwrap();
 		store.confirm_agent_thread_deletion("old".into()).await.unwrap();
+
 		let state = store.assistant_state().await.unwrap();
+
 		assert_eq!(state.speed_policy, Some(policy));
 		assert_eq!(state.wakes.len(), 1);
 		assert_eq!(state.conversation_ids[0], "pier");
 		assert_eq!(store.assistant_identity("pier".into()).await.unwrap(), state.agent_id);
+
 		store.enqueue_scheduled_agent_wakes(now + 61_000_000).await.unwrap();
+
 		let events = store.list_agent_wake_events("pier".into(), 100).await.unwrap();
+
 		assert_eq!(events.iter().filter(|e| e.event_kind == "followup_due").count(), 1);
 	}
 
@@ -1446,7 +1517,6 @@ mod tests {
 
 	#[tokio::test]
 	async fn assistant_checks_use_the_same_baseline_and_keep_their_own_authority() {
-		use decodex_core::work::{Work, WorkCommand, WorkRequirements, WorkState};
 		let (_dir, store, event) = setup().await;
 		let work = Work {
 			id: "forecast".into(),
@@ -1466,6 +1536,7 @@ mod tests {
 			assessment: None,
 		};
 		let owner = || "assistant".to_string();
+
 		store
 			.apply_work_command(
 				owner(),
@@ -1475,6 +1546,7 @@ mod tests {
 			)
 			.await
 			.unwrap();
+
 		let due = crate::unix_micros().unwrap() + 60_000_000;
 		let mut wake = AssistantWake {
 			id: "check".into(),
@@ -1486,6 +1558,7 @@ mod tests {
 			watch_thread_ids: Vec::new(),
 			watch_work_id: Some(work.id.clone()),
 		};
+
 		assert!(
 			store
 				.apply_assistant_command(
@@ -1497,7 +1570,9 @@ mod tests {
 				.await
 				.is_err()
 		);
+
 		wake.authority_event_id = event;
+
 		store
 			.apply_assistant_command(
 				owner(),
@@ -1508,8 +1583,11 @@ mod tests {
 			.await
 			.unwrap();
 		store.enqueue_scheduled_agent_wakes(due).await.unwrap();
+
 		let pending = || store.list_agent_wake_events(owner(), 20);
+
 		assert!(pending().await.unwrap().iter().all(|e| e.event_kind != "followup_due"));
+
 		store
 			.apply_work_command(
 				owner(),
@@ -1528,11 +1606,14 @@ mod tests {
 			.await
 			.unwrap();
 		store.enqueue_scheduled_agent_wakes(due + 60_000_000).await.unwrap();
+
 		let events = pending().await.unwrap();
 		let input = events.iter().find(|e| e.event_kind == "followup_due").unwrap();
 		let payload: serde_json::Value = serde_json::from_str(&input.payload).unwrap();
+
 		assert_eq!(payload["authorityEventId"], event);
 		assert_eq!(payload["watchWorkId"], "forecast");
+
 		store
 			.apply_assistant_command(
 				owner(),
@@ -1542,33 +1623,31 @@ mod tests {
 			)
 			.await
 			.unwrap();
+
 		assert!(pending().await.unwrap().iter().all(|e| e.event_kind != "followup_due"));
 	}
 
 	#[tokio::test]
 	async fn project_chats_reuse_only_their_own_project_without_write_access() {
 		let (_dir, store, _) = setup().await;
+
 		seed_chats(&store).await;
+
 		let chats = store.assistant_chats("press".into(), "draft".into(), None).await.unwrap();
+
 		assert_eq!(chats.len(), 1);
+
 		let north = &chats["north"];
+
 		assert_eq!(north.project_id.as_deref(), Some("catalog-A"));
 		assert_eq!(north.project_reader.as_deref(), Some("press"));
 		assert!(north.read_only && north.revision.is_none());
+
 		store.complete_agent_turn("press".into(), "draft".into()).await.unwrap();
+
 		assert!(
 			store.assistant_chats("press".into(), "draft".into(), None).await.unwrap().is_empty()
 		);
-	}
-
-	fn message(work: &str, key: &str) -> EnqueueAgentEvent {
-		EnqueueAgentEvent {
-			work_item_id: work.into(),
-			source_event_id: format!("{work}-{key}"),
-			event_kind: "user_message".into(),
-			payload: serde_json::json!({"source":"user","text":"Check the invitation."})
-				.to_string(),
-		}
 	}
 
 	async fn seed_chats(store: &SqliteStore) {
@@ -1584,13 +1663,17 @@ mod tests {
 		}
 		for (id, project) in [("north", "A"), ("south", "B"), ("press", "A")] {
 			let mut item = idle_agent(id);
+
 			item.status = AgentWorkStatus::Open;
+
 			store
 				.create_agent_conversation(item, message(id, "draft"), Some(project.into()))
 				.await
 				.unwrap();
 			store.bind_agent_thread(id.into(), id.into()).await.unwrap();
+
 			let inputs = store.list_agent_wake_events(id.into(), 10).await.unwrap();
+
 			store.begin_agent_dispatch_with_events(id.into(), vec![inputs[0].id]).await.unwrap();
 			store.acknowledge_agent_dispatch(id.into(), "draft".into()).await.unwrap();
 		}
@@ -1599,10 +1682,14 @@ mod tests {
 	#[tokio::test]
 	async fn chat_checks_coalesce_changes_across_projects_and_limit_each_delivery() {
 		let (dir, store, _) = setup().await;
+
 		seed_chats(&store).await;
+
 		let event = store.enqueue_agent_event(message("assistant", "check")).await.unwrap();
+
 		store.begin_agent_dispatch_with_events("assistant".into(), vec![event.id]).await.unwrap();
 		store.acknowledge_agent_dispatch("assistant".into(), "check".into()).await.unwrap();
+
 		let now = crate::unix_micros().unwrap() + 1_000_000;
 		let wake = AssistantWake {
 			id: "pier".into(),
@@ -1623,16 +1710,26 @@ mod tests {
 			)
 		};
 		let mut bad = wake.clone();
+
 		bad.watch_thread_ids.push("outside".into());
+
 		assert!(save("bad", bad).await.is_err());
+
 		save("save", wake.clone()).await.unwrap();
+
 		store.complete_agent_turn("assistant".into(), "check".into()).await.unwrap();
+
 		assert!(save("late", wake).await.is_err());
+
 		drop(store);
+
 		let store = SqliteStore::open_test(&dir.path().join("assistant.sqlite3")).unwrap();
 		let upcoming = || store.list_agent_wake_events("assistant".into(), 100);
+
 		store.enqueue_scheduled_agent_wakes(now).await.unwrap();
+
 		assert!(!upcoming().await.unwrap().iter().any(|e| e.event_kind == "followup_due"));
+
 		for (i, id) in ["north", "south"].into_iter().enumerate() {
 			store.complete_agent_turn_with_event(id.into(),"draft".into(),EnqueueAgentEvent{
 				work_item_id:id.into(),source_event_id:format!("done-{id}"),event_kind:"agent_turn_completed".into(),
@@ -1640,20 +1737,27 @@ mod tests {
 			}).await.unwrap();
 			store.enqueue_scheduled_agent_wakes(now + 60_000_000 * (i as i64 + 1)).await.unwrap();
 		}
+
 		let due: Vec<_> = upcoming()
 			.await
 			.unwrap()
 			.into_iter()
 			.filter(|e| e.event_kind == "followup_due")
 			.collect();
+
 		assert_eq!(due.len(), 1);
+
 		store.begin_agent_dispatch_with_events("assistant".into(), vec![due[0].id]).await.unwrap();
 		store.acknowledge_agent_dispatch("assistant".into(), "watch".into()).await.unwrap();
+
 		let chats = store.assistant_chats("assistant".into(), "watch".into(), None).await.unwrap();
+
 		assert_eq!(chats.keys().map(String::as_str).collect::<Vec<_>>(), ["north", "south"]);
 		assert!(chats.values().all(|chat| chat.read_only && chat.revision.is_none()));
+
 		store.complete_agent_turn("assistant".into(), "watch".into()).await.unwrap();
 		store.enqueue_scheduled_agent_wakes(now + 180_000_000).await.unwrap();
+
 		// Read-only checks cannot acknowledge their own receipts. Native turn
 		// acknowledgment retires that delivery. An unchanged poll stays quiet.
 		assert!(!upcoming().await.unwrap().iter().any(|e| e.event_kind == "followup_due"));
@@ -2017,13 +2121,17 @@ mod tests {
 
 		assert!(store.create_delegated_agent(item, changed, None).await.is_err());
 	}
+
 	#[tokio::test]
 	async fn changing_only_the_interval_preserves_the_current_context() {
 		let (_dir, store, _) = setup().await;
 		let mut settings = store.assistant_settings("assistant".into()).await.unwrap().unwrap();
+
 		assert_eq!(settings.renew_after_turns, 0);
+
 		for interval in [24, 0] {
 			settings.renew_after_turns = interval;
+
 			store
 				.apply_assistant_command(
 					"assistant".into(),
@@ -2033,6 +2141,7 @@ mod tests {
 				)
 				.await
 				.unwrap();
+
 			assert!(
 				!store
 					.assistant_refresh_due("assistant".into(), "original".into(), interval)
@@ -2045,6 +2154,7 @@ mod tests {
 	#[tokio::test]
 	async fn assistant_policy_changes_refresh_and_restart_chat_export_scope() {
 		let (_dir, store, event) = setup().await;
+
 		store
 			.save_assistant_bootstrap(
 				"assistant".into(),
@@ -2133,6 +2243,7 @@ mod tests {
 	async fn automatic_export_advances_past_reserved_turns_after_restart() {
 		for acknowledgment in [None, Some("queued")] {
 			let (dir, store, _) = setup().await;
+
 			store
 				.save_assistant_bootstrap(
 					"assistant".into(),
@@ -2141,7 +2252,6 @@ mod tests {
 				)
 				.await
 				.unwrap();
-
 			store
 				.apply_assistant_command(
 					"assistant".into(),
@@ -2219,6 +2329,7 @@ mod tests {
 	async fn automatic_memory_does_not_relearn_a_forget_turn_or_duplicate_explicit_remember() {
 		for operation in ["remember", "forget"] {
 			let (_dir, store, event) = setup().await;
+
 			store
 				.save_assistant_bootstrap(
 					"assistant".into(),
@@ -2227,7 +2338,6 @@ mod tests {
 				)
 				.await
 				.unwrap();
-
 			store
 				.apply_assistant_command(
 					"assistant".into(),

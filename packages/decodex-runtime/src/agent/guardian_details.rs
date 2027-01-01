@@ -4,7 +4,7 @@ use std::time::Duration;
 use tokio::time;
 
 use crate::agent::{AgentCoordinator, AgentError, Value};
-use decodex_codex::app_server_client::assistant_text;
+use decodex_codex::app_server_client;
 use decodex_core::guardian::ReviewDetails;
 
 impl AgentCoordinator {
@@ -86,9 +86,10 @@ impl AgentCoordinator {
 						continue;
 					}
 
-					let (Some(id), Some(text)) =
-						(item["id"].as_str(), assistant_text(item).filter(|s| !s.is_empty()))
-					else {
+					let (Some(id), Some(text)) = (
+						item["id"].as_str(),
+						app_server_client::assistant_text(item).filter(|s| !s.is_empty()),
+					) else {
 						continue;
 					};
 					// Store only exposed assistant output. Neither private reasoning nor

@@ -59,12 +59,15 @@ fn pin(channel: &str, output: &str, baseline: &str, review: &str) -> Result<(), 
 	if channel == Channel::Release {
 		lock.validate_release(&baseline)?;
 	}
+
 	lock.write(Path::new(output))?;
+
 	if lock == baseline {
 		println!("No eligible upgrade. Keeping Codex {}.", lock.version);
 	} else {
 		println!("Selected official Codex {} for qualification.", lock.version);
 	}
+
 	Ok(())
 }
 

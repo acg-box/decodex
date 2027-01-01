@@ -2,7 +2,7 @@ pub use decodex_core::CodexCapability as Capability;
 
 use std::collections::BTreeMap;
 
-use crate::{BuildId, SchemaContract};
+use crate::{BuildId, SchemaContract, app_server_client::SEARCH_PARTIAL_METHOD};
 
 trait CapabilityExt {
 	fn schema_method(self) -> Option<&'static str>;
@@ -37,7 +37,7 @@ impl SchemaContract {
 			Capability::ThreadSearch =>
 				self.advertises_request("thread/search/stream")
 					&& self.advertises_request("thread/search/stream/cancel")
-					&& self.advertises_notification(crate::app_server_client::SEARCH_PARTIAL_METHOD),
+					&& self.advertises_notification(SEARCH_PARTIAL_METHOD),
 			Capability::NativeCollaboration => self.advertises_collaboration(),
 			Capability::PaginatedHistory => self.advertises_paginated_history(),
 			_ => capability.schema_method().is_some_and(|method| self.advertises_request(method)),

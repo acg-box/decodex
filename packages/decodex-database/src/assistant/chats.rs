@@ -1,11 +1,16 @@
 //! Temporary access for a user request or a read-only change check.
 use std::collections::BTreeMap;
 
-use rusqlite::{OptionalExtension as _, Transaction, params};
+use rusqlite::{OptionalExtension as _, Row, Transaction};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::{SqliteStore, StoreError, agent_deliveries, bounded_conversation_title, error};
+use crate::{
+	SqliteStore, StoreError, agent_deliveries,
+	assistant::review::{self, PendingReview},
+	bounded_conversation_title, error,
+};
+use decodex_core::agent_schedule::AgentWake;
 
 /// Bounded state of a conversation visible to this delivery.
 #[derive(Serialize)]
@@ -39,9 +44,17 @@ pub struct AssistantChat {
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub revision: Option<String>,
 	#[serde(skip_serializing_if = "Option::is_none")]
-	pub(crate) pending_review: Option<super::review::PendingReview>,
+	pub(crate) pending_review: Option<PendingReview>,
 	#[serde(skip)]
 	pub(crate) request_id: i64,
+}
+
+struct Access {
+	event: i64,
+	personal: bool,
+	project: Option<String>,
+	reader: Option<String>,
+	watched: Option<String>,
 }
 
 impl SqliteStore {
@@ -55,6 +68,7 @@ impl SqliteStore {
 	) -> Result<BTreeMap<String, AssistantChat>, StoreError> {
 		self.run(move |c| {
 			let tx = c.transaction().map_err(error::sqlite_error)?;
+
 			current(&tx, &owner, &turn, thread.as_deref())
 		})
 		.await
@@ -102,24 +116,93 @@ pub(crate) fn return_result(
                  AND json_extract(h.payload,'$.id')=json_extract(i.payload,'$.review.watch.id')
                ORDER BY h.id DESC LIMIT 1)=json_extract(i.payload,'$.review.watch.key'))
 		 ON CONFLICT(source_event_id) DO NOTHING",
-		params![work, turn, result, crate::unix_micros()?],
+		rusqlite::params![work, turn, result, crate::unix_micros()?],
 	)
 	.map_err(error::sqlite_error)?;
+
 	Ok(())
 }
 
-struct Access {
+pub(crate) fn watch_bindings(
+	tx: &Transaction<'_>,
+	owner: &str,
+	wake: &AgentWake,
+) -> Result<Value, StoreError> {
+	let invalid = || {
+		StoreError::InvalidInput(
+			"A change check requires the current user request and active chats.",
+		)
+	};
+	let turn: String = tx
+		.query_row(
+			"SELECT delivered_turn_id FROM agent_inbox_events WHERE id=?1 AND work_item_id=?2
+		AND event_kind='user_message' AND delivered_turn_id IS NOT NULL",
+			rusqlite::params![wake.authority_event_id, owner],
+			|r| r.get(0),
+		)
+		.optional()
+		.map_err(error::sqlite_error)?
+		.ok_or_else(invalid)?;
+	let mut chats = current(tx, owner, &turn, None)?;
+	let mut selected = Vec::new();
+
+	for id in &wake.watch_thread_ids {
+		let chat = chats
+			.remove(id)
+			.filter(|c| !c.read_only && c.request_id == wake.authority_event_id)
+			.ok_or_else(invalid)?;
+
+		selected.push(serde_json::json!([id, chat.project_id]));
+	}
+
+	Ok(Value::Array(selected))
+}
+
+pub(crate) fn current(
+	tx: &Transaction<'_>,
+	owner: &str,
+	turn: &str,
+	thread: Option<&str>,
+) -> Result<BTreeMap<String, AssistantChat>, StoreError> {
+	let Some(request) = access(tx, owner, turn)? else { return Ok(BTreeMap::new()) };
+	let mut chats = visible(tx, owner, turn, thread, &request)?;
+
+	if let Some(thread) = thread
+		&& let Some(chat) = chats.get_mut(thread)
+		&& !chat.read_only
+	{
+		chat.pending_review = review::pending(tx, owner, thread, chat)?;
+
+		if chat.pending_review.is_some() {
+			chat.revision = None;
+		}
+	}
+
+	Ok(chats)
+}
+
+// A result wake can recheck one exact recipient. It does not become a direct
+// request and cannot use the history tools to discover other conversations.
+pub(super) fn can_review(
+	tx: &Transaction<'_>,
+	owner: &str,
+	thread: &str,
+	project: Option<&str>,
+	turn: &str,
 	event: i64,
-	personal: bool,
-	project: Option<String>,
-	reader: Option<String>,
-	watched: Option<String>,
+) -> Result<bool, StoreError> {
+	let request = Access { event, personal: true, project: None, reader: None, watched: None };
+
+	Ok(visible(tx, owner, turn, Some(thread), &request)?
+		.get(thread)
+		.is_some_and(|c| c.project_id.as_deref() == project && c.revision.is_some()))
 }
 
 fn access(tx: &Transaction<'_>, owner: &str, turn: &str) -> Result<Option<Access>, StoreError> {
 	// Only the exact delivered user input, or a change check with its scheduler
 	// receipt, may expand the ordinary reference scope.
 	let personal = super::identity(tx, owner)?.is_some();
+
 	tx.query_row(
 		"SELECT e.id,?3,p.native_project_id,w.codex_thread_id,
 		 CASE WHEN e.event_kind='followup_due' THEN json_extract(e.payload,'$.watchThreads') END
@@ -140,77 +223,9 @@ fn access(tx: &Transaction<'_>, owner: &str, turn: &str) -> Result<Option<Access
 		       AND h.event_kind='assistant_internal_wake' AND h.source_event_id=e.source_event_id||':advance'
 		       AND json_extract(h.payload,'$.watchThreads')=json_extract(e.payload,'$.watchThreads'))))
 		ORDER BY e.event_kind='user_message' DESC,e.id DESC LIMIT 1",
-		params![owner,turn,personal],
+		rusqlite::params![owner,turn,personal],
 		|r| Ok(Access {event:r.get(0)?,personal:r.get(1)?,project:r.get(2)?,reader:r.get(3)?,watched:r.get(4)?}),
 	).optional().map_err(|e| error::sqlite_error(e).into())
-}
-
-pub(crate) fn watch_bindings(
-	tx: &Transaction<'_>,
-	owner: &str,
-	wake: &decodex_core::agent_schedule::AgentWake,
-) -> Result<Value, StoreError> {
-	let invalid = || {
-		StoreError::InvalidInput(
-			"A change check requires the current user request and active chats.",
-		)
-	};
-	let turn: String = tx
-		.query_row(
-			"SELECT delivered_turn_id FROM agent_inbox_events WHERE id=?1 AND work_item_id=?2
-		AND event_kind='user_message' AND delivered_turn_id IS NOT NULL",
-			params![wake.authority_event_id, owner],
-			|r| r.get(0),
-		)
-		.optional()
-		.map_err(error::sqlite_error)?
-		.ok_or_else(invalid)?;
-	let mut chats = current(tx, owner, &turn, None)?;
-	let mut selected = Vec::new();
-	for id in &wake.watch_thread_ids {
-		let chat = chats
-			.remove(id)
-			.filter(|c| !c.read_only && c.request_id == wake.authority_event_id)
-			.ok_or_else(invalid)?;
-		selected.push(serde_json::json!([id, chat.project_id]));
-	}
-	Ok(Value::Array(selected))
-}
-
-pub(crate) fn current(
-	tx: &Transaction<'_>,
-	owner: &str,
-	turn: &str,
-	thread: Option<&str>,
-) -> Result<BTreeMap<String, AssistantChat>, StoreError> {
-	let Some(request) = access(tx, owner, turn)? else { return Ok(BTreeMap::new()) };
-	let mut chats = visible(tx, owner, turn, thread, &request)?;
-	if let Some(thread) = thread
-		&& let Some(chat) = chats.get_mut(thread)
-		&& !chat.read_only
-	{
-		chat.pending_review = super::review::pending(tx, owner, thread, chat)?;
-		if chat.pending_review.is_some() {
-			chat.revision = None;
-		}
-	}
-	Ok(chats)
-}
-
-// A result wake can recheck one exact recipient. It does not become a direct
-// request and cannot use the history tools to discover other conversations.
-pub(super) fn can_review(
-	tx: &Transaction<'_>,
-	owner: &str,
-	thread: &str,
-	project: Option<&str>,
-	turn: &str,
-	event: i64,
-) -> Result<bool, StoreError> {
-	let request = Access { event, personal: true, project: None, reader: None, watched: None };
-	Ok(visible(tx, owner, turn, Some(thread), &request)?
-		.get(thread)
-		.is_some_and(|c| c.project_id.as_deref() == project && c.revision.is_some()))
 }
 
 fn visible(
@@ -259,7 +274,7 @@ fn visible(
 	};
 	let mut statement = tx.prepare_cached(&sql).map_err(error::sqlite_error)?;
 	let mut rows = statement
-		.query(params![
+		.query(rusqlite::params![
 			None::<String>,
 			owner,
 			turn,
@@ -272,16 +287,19 @@ fn visible(
 		])
 		.map_err(error::sqlite_error)?;
 	let mut result = BTreeMap::new();
+
 	while let Some(row) = rows.next().map_err(error::sqlite_error)? {
 		let (key, state) = project(row, request).map_err(error::sqlite_error)?;
+
 		if result.insert(key, state).is_some() {
 			return Err(StoreError::InvalidInput("Ambiguous chat binding."));
 		}
 	}
+
 	Ok(result)
 }
 
-fn project(row: &rusqlite::Row<'_>, request: &Access) -> rusqlite::Result<(String, AssistantChat)> {
+fn project(row: &Row<'_>, request: &Access) -> rusqlite::Result<(String, AssistantChat)> {
 	let id: String = row.get(0)?;
 	let thread: String = row.get(1)?;
 	let dispatch: String = row.get(2)?;
@@ -312,6 +330,7 @@ fn project(row: &rusqlite::Row<'_>, request: &Access) -> rusqlite::Result<(Strin
 	.then(|| {
 		format!("{}-{updated}-{last}-{}", request.event, project_id.as_deref().unwrap_or_default())
 	});
+
 	Ok((
 		thread,
 		AssistantChat {

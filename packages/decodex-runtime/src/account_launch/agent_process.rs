@@ -28,10 +28,14 @@ use tokio::{
 use crate::account_launch::process::{AccountBinding, InboundFrame, SupervisedProcess};
 use decodex_codex::{
 	app_server_client::{
-		self, AppServerClient, ClientError, RATE_LIMITS_UPDATED, RequestId, ServerEvent,
+		self, AppServerClient, ClientError, MCP_PROGRESS_METHOD, RATE_LIMITS_UPDATED, RequestId,
+		SEARCH_PARTIAL_METHOD, ServerEvent,
 	},
 	schema::ACCOUNT_REFRESH_CALLBACK_METHOD,
 };
+
+pub(super) const ADVISORY_METHODS: [&str; 3] =
+	[MCP_PROGRESS_METHOD, SEARCH_PARTIAL_METHOD, RATE_LIMITS_UPDATED];
 
 const BRIDGE_CAPACITY: usize = 64;
 
@@ -162,13 +166,6 @@ struct Header<'a> {
 	#[serde(borrow)]
 	method: Option<&'a str>,
 }
-
-pub(super) const ADVISORY_METHODS: [&str; 3] = [
-	app_server_client::MCP_PROGRESS_METHOD,
-	app_server_client::SEARCH_PARTIAL_METHOD,
-	RATE_LIMITS_UPDATED,
-];
-
 impl Header<'_> {
 	fn advisory(&self) -> bool {
 		self.id.is_none() && self.method.is_some_and(|m| ADVISORY_METHODS.contains(&m))
@@ -237,6 +234,7 @@ fn pump(
 						"id":id,
 						"error":{"code":-32_601,"message":"Method is not available on the Agent connection."}
 					});
+
 					events.blocking_send(Ok(refusal)).map_err(|_| ClientError::Closed)?;
 
 					continue;
@@ -298,7 +296,6 @@ fn pump(
 				continue;
 			}
 		}
-
 		// Do not let advisory messages displace a result, request or tool boundary.
 		if header.advisory() && events.capacity() <= events.max_capacity() / 2 {
 			continue;
@@ -662,6 +659,7 @@ mod tests {
 	#[test]
 	fn streaming_search_cancels_an_exact_request_and_only_partials_are_advisory() {
 		let cancel = serde_json::json!("thread/search/stream/cancel");
+
 		for params in
 			[serde_json::json!({"requestId":19}), serde_json::json!({"requestId":"opaque"})]
 		{
@@ -674,6 +672,7 @@ mod tests {
 		] {
 			assert!(agent_process::validate_outbound_method(&cancel, &params).is_err());
 		}
+
 		assert!(agent_process::is_advisory(
 			br#"{"method":"thread/search/partial","params":{"requestId":19,"data":[]}}"#
 		));
@@ -1120,15 +1119,19 @@ mod tests {
 	#[test]
 	fn stalled_bridge_reader_preserves_the_next_frame() {
 		let (sender, stdout) = std::sync::mpsc::sync_channel(1);
+
 		sender.send(InboundFrame::fixture(br#"{"method":"turn/completed"}"#)).unwrap();
+
 		drop(sender);
 
 		let (_outgoing, commands) = mpsc::channel(1);
 		let (events, mut receiver) = mpsc::channel(1);
+
 		events.try_send(Ok(serde_json::json!({"method":"item/completed"}))).unwrap();
 
 		let pump = thread::spawn(move || {
 			let mut writer: Box<dyn Write + Send> = Box::new(io::sink());
+
 			agent_process::pump(
 				&mut writer,
 				stdout,
@@ -1142,10 +1145,13 @@ mod tests {
 				|_, _, _| panic!("not an account callback"),
 			)
 		});
+
 		thread::sleep(Duration::from_millis(20));
+
 		for method in ["item/completed", "turn/completed"] {
 			assert_eq!(receiver.blocking_recv().unwrap().unwrap()["method"], method);
 		}
+
 		assert!(matches!(pump.join().unwrap(), Err(ClientError::Closed)));
 	}
 

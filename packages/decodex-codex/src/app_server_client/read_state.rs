@@ -35,28 +35,6 @@ pub struct NativeReadState {
 	pub revision: String,
 }
 
-#[derive(Default)]
-struct DirectoryEntry {
-	order: u64,
-	unread: Option<String>,
-	title: Option<String>,
-}
-
-// Reuse the catalog entry while the service waits for a generated conversation name.
-// Never publish the prompt as a native rename or show a credential in navigation.
-fn directory_title(row: &Value) -> Option<String> {
-	let name = row["name"]
-		.as_str()
-		.map(str::trim)
-		.filter(|name| !matches!(*name, "" | "New Agent" | "Assistant" | "New conversation"));
-	let text = name.or_else(|| row["preview"].as_str())?.trim();
-	if text.is_empty() || decodex_core::contains_credential_material(text) {
-		return None;
-	}
-	let line: String = text.lines().next()?.chars().filter(|c| !c.is_control()).take(64).collect();
-	(!line.is_empty()).then_some(line)
-}
-
 // One connection observes only the bounded set of conversations in the current directory.
 // Use local request order to discard stale pages. Native revisions have no ordering.
 #[derive(Default)]
@@ -91,6 +69,13 @@ impl ReadStates {
 	pub(super) fn clear(&mut self) {
 		self.rows.clear();
 	}
+}
+
+#[derive(Default)]
+struct DirectoryEntry {
+	order: u64,
+	unread: Option<String>,
+	title: Option<String>,
 }
 
 impl AppServerClient {
@@ -134,6 +119,7 @@ impl AppServerClient {
 	pub(super) fn observe_read_states(&self, order: u64, page: &Value, ids: &[&str]) {
 		if let Ok(mut states) = self.server_requests.read_states().lock() {
 			let rows = page["data"].as_array();
+
 			for (i, &id) in ids.iter().enumerate() {
 				if let Some(entry) = states.rows.get_mut(id)
 					&& order > entry.order
@@ -142,6 +128,7 @@ impl AppServerClient {
 				{
 					entry.title = directory_title(row);
 				}
+
 				states.record(order, id, &page["readStates"][id]);
 			}
 		}
@@ -209,6 +196,24 @@ pub fn is_thread_read_state_update(value: &Value) -> bool {
 		&& value["expectedRevision"].as_str().is_some_and(valid_id)
 		&& matches!(value["operation"]["type"].as_str(), Some("read" | "unread"))
 		&& value["operation"].as_object().is_some_and(|v| v.len() == 1)
+}
+
+// Reuse the catalog entry while the service waits for a generated conversation name.
+// Never publish the prompt as a native rename or show a credential in navigation.
+fn directory_title(row: &Value) -> Option<String> {
+	let name = row["name"]
+		.as_str()
+		.map(str::trim)
+		.filter(|name| !matches!(*name, "" | "New Agent" | "Assistant" | "New conversation"));
+	let text = name.or_else(|| row["preview"].as_str())?.trim();
+
+	if text.is_empty() || decodex_core::contains_credential_material(text) {
+		return None;
+	}
+
+	let line: String = text.lines().next()?.chars().filter(|c| !c.is_control()).take(64).collect();
+
+	(!line.is_empty()).then_some(line)
 }
 
 fn valid_id(value: &str) -> bool {

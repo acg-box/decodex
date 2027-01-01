@@ -1,103 +1,111 @@
 //! Frame-driven layout changes keep a fixed inner content size during a reveal.
+use std::{pin, time::Instant};
+
+use futures_util::future::{self, Either};
 use nsh_core::{
-	element::{LayoutCurve, LayoutTransition},
+	element::{LayoutCurve, LayoutTransition, StyleRefinement},
 	prelude::{
-		Accessible, Bounds, Element, Interactive, IntoElement, Memo, ParentElement, Points, Scroll,
-		Scrollable, Signal, Styled, View, auto, computed, dynamic, effect, element_ref, next_frame,
-		px, signal, spawn, stored, view, when,
+		self, AccessibilityRole, Accessible as _, Bounds, Easing, Element as _, FluentBuilder as _,
+		Interactive as _, IntoElement, Memo, ParentElement as _, Points, Scroll, ScrollEvent,
+		Scrollable as _, Signal, Styled as _, Text, View,
 	},
 };
+
+use crate::settings;
 
 /// Hover previews wait for intent. Explicit clicks and departures take effect immediately.
 pub(crate) const HOVER_DELAY: std::time::Duration = std::time::Duration::from_millis(80);
 
-// Align by place value. Literal text, the decimal separator and equal digits
-// never travel with their neighbours. The parent exposes the complete AX label.
-fn changed_digits(before: &str, after: &str) -> Vec<(usize, Option<char>)> {
-	let mut prior = before.chars().rev().filter(char::is_ascii_digit);
-	let mut changes = Vec::new();
-	for (at, ch) in after.char_indices().rev().filter(|(_, c)| c.is_ascii_digit()) {
-		let from = prior.next();
-		if Some(ch) != from {
-			changes.push((at, from));
-		}
-	}
-	changes.reverse();
-	changes
-}
-
 pub(crate) fn reading(
 	value: impl Fn() -> String + Copy + 'static,
 	line: f32,
-	render: impl Fn(String) -> nsh_core::prelude::Text + Copy + 'static,
+	render: impl Fn(String) -> Text + Copy + 'static,
 ) -> View {
-	use nsh_core::prelude::{Easing, animated_value, font_scale};
+	let current = prelude::computed(value);
+	let previous = prelude::stored(None::<String>);
 
-	let current = computed(value);
-	let previous = stored(None::<String>);
-	view().accessibility_elements_hidden(true).overflow_hidden().child(dynamic(move || {
-		let label = current.get();
-		let mut row = view().flex_row().items_center().flex_none();
-		let prior = previous.replace(Some(label.clone()));
-		let old = prior.as_deref().filter(|_| !crate::settings::reduced_motion()).unwrap_or(&label);
-		let descending = (label.len(), label.as_str()) < (old.len(), old);
-		let travel = line * font_scale() * if descending { -1. } else { 1. };
-		// One native track moves the outgoing and incoming glyphs in lockstep.
-		let offset = (old != label).then(|| {
-			let y = animated_value(travel);
-			y.timing(0., 260., Easing::EaseInOut);
-			y
-		});
-		let roll = |from: Option<&str>, to: &str, offset| {
-			let mut pair = view().relative().flex_none().bind_translate_y(&offset);
-			if let Some(from) = from {
-				pair = pair.child(render(from.into()).absolute().right(px(0.)).top(px(-travel)));
-			}
-			pair.child(render(to.into()))
-		};
-		if let Some(y) = offset
-			&& (label == "—" || old == "—")
-		{
-			return row.child(roll(Some(old), &label, y));
-		}
-		// Give every digit the same neighbours at rest and in motion. Splitting
-		// only the moving run changes CoreText kerning by a physical pixel.
-		let mut changes = changed_digits(old, &label).into_iter().peekable();
-		let mut start = 0;
-		for (at, ch) in label.char_indices().filter(|(_, c)| c.is_ascii_digit()) {
-			if at > start {
-				// CoreText omits trailing whitespace when sizing a separate run.
-				let literal = &label[start..at];
-				let gap = if literal.ends_with(' ') { 3. * font_scale() } else { 0. };
-				row = row.child(render(literal.trim_end().into()).mr(px(gap)));
-			}
-			start = at + 1;
+	prelude::view().accessibility_elements_hidden(true).overflow_hidden().child(prelude::dynamic(
+		move || {
+			let label = current.get();
+			let mut row = prelude::view().flex_row().items_center().flex_none();
+			let prior = previous.replace(Some(label.clone()));
+			let old = prior.as_deref().filter(|_| !settings::reduced_motion()).unwrap_or(&label);
+			let descending = (label.len(), label.as_str()) < (old.len(), old);
+			let travel = line * prelude::font_scale() * if descending { -1. } else { 1. };
+			// One native track moves the outgoing and incoming glyphs in lockstep.
+			let offset = (old != label).then(|| {
+				let y = prelude::animated_value(travel);
+
+				y.timing(0., 260., Easing::EaseInOut);
+
+				y
+			});
+			let roll = |from: Option<&str>, to: &str, offset| {
+				let mut pair = prelude::view().relative().flex_none().bind_translate_y(&offset);
+
+				if let Some(from) = from {
+					pair = pair.child(
+						render(from.into())
+							.absolute()
+							.right(prelude::px(0.))
+							.top(prelude::px(-travel)),
+					);
+				}
+
+				pair.child(render(to.into()))
+			};
+
 			if let Some(y) = offset
-				&& let Some((_, from)) = changes.next_if(|&(i, _)| i == at)
+				&& (label == "—" || old == "—")
 			{
-				let from = from.map(|digit| digit.to_string());
-				row = row.child(roll(from.as_deref(), &label[at..start], y));
-			} else {
-				row = row.child(render(ch.to_string()));
+				return row.child(roll(Some(old), &label, y));
 			}
-		}
-		if start < label.len() {
-			row = row.child(render(label[start..].into()));
-		}
-		row
-	}))
+
+			// Give every digit the same neighbours at rest and in motion. Splitting
+			// only the moving run changes CoreText kerning by a physical pixel.
+			let mut changes = changed_digits(old, &label).into_iter().peekable();
+			let mut start = 0;
+
+			for (at, ch) in label.char_indices().filter(|(_, c)| c.is_ascii_digit()) {
+				if at > start {
+					// CoreText omits trailing whitespace when sizing a separate run.
+					let literal = &label[start..at];
+					let gap = if literal.ends_with(' ') { 3. * prelude::font_scale() } else { 0. };
+
+					row = row.child(render(literal.trim_end().into()).mr(prelude::px(gap)));
+				}
+
+				start = at + 1;
+
+				if let Some(y) = offset
+					&& let Some((_, from)) = changes.next_if(|&(i, _)| i == at)
+				{
+					let from = from.map(|digit| digit.to_string());
+
+					row = row.child(roll(from.as_deref(), &label[at..start], y));
+				} else {
+					row = row.child(render(ch.to_string()));
+				}
+			}
+
+			if start < label.len() {
+				row = row.child(render(label[start..].into()));
+			}
+
+			row
+		},
+	))
 }
 
 /// NSH interpolates physical mouse wheel steps. Trackpad deltas keep native momentum.
 pub(crate) fn scroll() -> Scroll {
-	nsh_core::prelude::scroll().smooth_wheel(crate::settings::smooth_wheel)
+	prelude::scroll().smooth_wheel(crate::settings::smooth_wheel)
 }
 
 /// The reader owns its position across a trip into a detail view.
 pub(crate) fn reading_scroll(position: Signal<Points>) -> Scroll {
-	use nsh_core::prelude::{ScrollEvent, point};
 	scroll()
-		.content_offset(point(px(0.), position.get_untracked()))
+		.content_offset(prelude::point(prelude::px(0.), position.get_untracked()))
 		.on_scroll(move |event: &ScrollEvent| position.set(event.offset.y))
 }
 
@@ -108,27 +116,31 @@ pub(crate) fn disclosure(
 ) -> View {
 	let fraction = extent(move || if open.get() { 1. } else { 0. }, 200.);
 	let visible = move || fraction.get().max(closing.map_or(0., |phase| 1. - phase.get()));
-	let mounted = computed(move || open.get() || visible() > 0.);
-	let region = element_ref();
-	let previous = stored(fraction.get_untracked());
-	effect(move || {
+	let mounted = prelude::computed(move || open.get() || visible() > 0.);
+	let region = prelude::element_ref();
+	let previous = prelude::stored(fraction.get_untracked());
+
+	prelude::effect(move || {
 		let current = fraction.get();
+
 		if current > previous.replace(current) {
 			// A scoped reveal tells the list to hold the clicked header, even
 			// at the end. The measured clip already interpolates each frame.
 			region.animate_layout(LayoutTransition::new(LayoutCurve::Linear, 0.));
 		}
 	});
-	clip(visible, when(mounted, body)).element_ref(&region)
+
+	clip(visible, prelude::when(mounted, body)).element_ref(&region)
 }
 
 // Keep the reveal mask only while it conceals content. Once a row settles,
 // a button attached to selected text may extend above the row's first line.
 pub(crate) fn reveal_mask(moving: impl Fn() -> bool + 'static) -> View {
-	let clipped = computed(moving);
-	view().state_inline_style(move || {
+	let clipped = prelude::computed(moving);
+
+	prelude::view().state_inline_style(move || {
 		if clipped.get() {
-			nsh_core::element::StyleRefinement::default().overflow_hidden().into()
+			StyleRefinement::default().overflow_hidden().into()
 		} else {
 			Default::default()
 		}
@@ -136,15 +148,22 @@ pub(crate) fn reveal_mask(moving: impl Fn() -> bool + 'static) -> View {
 }
 
 pub(crate) fn clip(fraction: impl Fn() -> f32 + Copy + 'static, body: impl IntoElement) -> View {
-	let natural = signal(0_f32);
+	let natural = prelude::signal(0_f32);
+
 	reveal_mask(move || fraction() < 1.)
 		.w_full()
 		.min_w_0()
 		.flex_none()
-		.h(move || if fraction() >= 1. { auto() } else { px(natural.get() * fraction()).into() })
+		.h(move || {
+			if fraction() >= 1. {
+				prelude::auto()
+			} else {
+				prelude::px(natural.get() * fraction()).into()
+			}
+		})
 		.opacity(fraction)
 		.child(
-			view()
+			prelude::view()
 				.w_full()
 				.min_w_0()
 				.flex_none()
@@ -171,8 +190,40 @@ pub(crate) fn dimension(
 	animate(target, duration, interpolate)
 }
 
+pub(crate) fn loading(label: &'static str, color: u32) -> View {
+	prelude::view()
+		.role(AccessibilityRole::Status)
+		.label(label)
+		.size(prelude::px(13.))
+		.rounded_full()
+		.border(prelude::px(1.6))
+		.border_color(prelude::rgb(color))
+		.border_r_color(prelude::rgba(0))
+		.when(!prelude::reduce_motion(), |spinner| spinner.animate_spin())
+}
+
+// Align by place value. Literal text, the decimal separator and equal digits
+// never travel with their neighbours. The parent exposes the complete AX label.
+fn changed_digits(before: &str, after: &str) -> Vec<(usize, Option<char>)> {
+	let mut prior = before.chars().rev().filter(char::is_ascii_digit);
+	let mut changes = Vec::new();
+
+	for (at, ch) in after.char_indices().rev().filter(|(_, c)| c.is_ascii_digit()) {
+		let from = prior.next();
+
+		if Some(ch) != from {
+			changes.push((at, from));
+		}
+	}
+
+	changes.reverse();
+
+	changes
+}
+
 fn panel_width(from: f32, to: f32, t: f32) -> f32 {
 	let progress = if t < 0.5 { 2. * t * t } else { 1. - 2. * (1. - t).powi(2) };
+
 	from + (to - from) * progress
 }
 
@@ -183,35 +234,47 @@ fn animate(
 	duration: impl Fn() -> f32 + 'static,
 	curve: fn(f32, f32, f32) -> f32,
 ) -> Signal<f32> {
-	let target = computed(target);
-	let current = signal(target.get_untracked());
-	let duration = computed(duration);
-	effect(move || {
+	let target = prelude::computed(target);
+	let current = prelude::signal(target.get_untracked());
+	let duration = prelude::computed(duration);
+
+	prelude::effect(move || {
 		let to = target.get();
 		let from = current.get_untracked();
-		let seconds = if crate::settings::reduced_motion() { 0. } else { duration.get() / 1000. };
+		let seconds = if settings::reduced_motion() { 0. } else { duration.get() / 1_000. };
+
 		if seconds == 0. || from == to {
 			current.set(to);
+
 			return;
 		}
-		let start = std::time::Instant::now();
-		spawn(async move {
+
+		let start = Instant::now();
+
+		prelude::spawn(async move {
 			// macOS can stop sending display frames to a covered window. A single
 			// deadline also finishes the transition before the next interaction.
 			// A reversal disposes this effect, cancelling both waits together.
-			use futures_util::future::{Either, select};
-			let finish = nsh_core::prelude::timer(std::time::Duration::from_secs_f32(seconds));
-			let mut finish = std::pin::pin!(finish);
-			while let Either::Left((now, _)) = select(next_frame(), finish.as_mut()).await {
+
+			let finish = prelude::timer(std::time::Duration::from_secs_f32(seconds));
+			let mut finish = pin::pin!(finish);
+
+			while let Either::Left((now, _)) =
+				future::select(prelude::next_frame(), finish.as_mut()).await
+			{
 				let elapsed = now.saturating_duration_since(start).as_secs_f32();
+
 				if elapsed >= seconds {
 					break;
 				}
+
 				current.set(curve(from, to, elapsed / seconds));
 			}
+
 			current.set(to);
 		});
 	});
+
 	current
 }
 
@@ -219,24 +282,18 @@ fn interpolate(from: f32, to: f32, t: f32) -> f32 {
 	to + (from - to) * (1. - t).powi(3)
 }
 
-pub(crate) fn loading(label: &'static str, color: u32) -> View {
-	use nsh_core::prelude::{
-		AccessibilityRole, Accessible, FluentBuilder, reduce_motion, rgb, rgba,
-	};
-	view()
-		.role(AccessibilityRole::Status)
-		.label(label)
-		.size(px(13.))
-		.rounded_full()
-		.border(px(1.6))
-		.border_color(rgb(color))
-		.border_r_color(rgba(0))
-		.when(!reduce_motion(), |spinner| spinner.animate_spin())
-}
-
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use nsh_core::{
+		ApproxTextEngine, Core, MountItem,
+		element::{Environment, Root},
+		prelude::{
+			self, AccessibilityRole, Accessible as _, EventKind, EventPayload, Interactive as _,
+			IntoElement, ParentElement as _, component, text,
+		},
+	};
+
+	use crate::motion::{self};
 
 	#[test]
 	fn rolling_values_keep_the_common_digits_and_all_units_still() {
@@ -249,24 +306,24 @@ mod tests {
 
 	#[test]
 	fn native_numeric_transitions_pair_successive_readings_and_honor_reduced_motion() {
-		use nsh_core::{
-			ApproxTextEngine, Core, MountItem,
-			element::{Environment, Root},
-			prelude::*,
-		};
 		#[component]
 		fn Meter() -> impl IntoElement {
-			let count = signal(0);
-			view()
+			let count = prelude::signal(0);
+
+			prelude::view()
 				.label("Meter")
 				.role(AccessibilityRole::Button)
 				.on_press(move || count.update(|n| *n += 1))
 				.child(super::reading(move || count.get().to_string(), 16., text))
 		}
+
 		for reduced in [false, true] {
-			let mut core = Core::new(ApproxTextEngine, size(px(128.), px(48.)));
+			let mut core =
+				Core::new(ApproxTextEngine, prelude::size(prelude::px(128.), prelude::px(48.)));
+
 			core.set_environment(Environment { reduce_motion: reduced, ..Default::default() });
 			core.mount_root(&Root::of::<Meter>());
+
 			let button = core
 				.commit()
 				.unwrap()
@@ -279,9 +336,12 @@ mod tests {
 					_ => None,
 				})
 				.unwrap();
+
 			for _ in 0..2 {
 				assert!(core.component_event(button, EventKind::Press, &EventPayload::None));
+
 				let next = core.commit().unwrap();
+
 				assert_eq!(
 					next.items.iter().any(|item| matches!(
 						item, MountItem::AnimationBindings { bindings, .. } if !bindings.is_empty()
@@ -294,15 +354,17 @@ mod tests {
 
 	#[test]
 	fn panel_starts_and_finishes_at_the_same_speed() {
-		assert_eq!(panel_width(40., 240., 0.25), 65.);
-		assert_eq!(panel_width(40., 240., 0.5), 140.);
-		assert_eq!(panel_width(40., 240., 0.75), 215.);
+		assert_eq!(motion::panel_width(40., 240., 0.25), 65.);
+		assert_eq!(motion::panel_width(40., 240., 0.5), 140.);
+		assert_eq!(motion::panel_width(40., 240., 0.75), 215.);
 	}
+
 	#[test]
 	fn a_reversal_uses_the_visible_edge() {
-		let edge = interpolate(40., 240., 0.5);
+		let edge = motion::interpolate(40., 240., 0.5);
+
 		assert_eq!(edge, 215.);
-		assert_eq!(interpolate(edge, 40., 0.), edge);
-		assert_eq!(interpolate(edge, 40., 1.), 40.);
+		assert_eq!(motion::interpolate(edge, 40., 0.), edge);
+		assert_eq!(motion::interpolate(edge, 40., 1.), 40.);
 	}
 }

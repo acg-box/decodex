@@ -9,11 +9,15 @@ use tokio::{
 };
 
 #[cfg(test)] use crate::account_launch::process::RunnerCapacity;
-use crate::account_launch::process::{
-	AccountBinding, AccountId, Arc, AttestedAppServerLaunch, AttestedProcessChild, Duration,
-	Ordering, OsStr, Path, ProcessGenerationAccountBinding, env, fs,
-	native_control_tests::{self, SyntheticVault},
-	serde_json,
+use crate::account_launch::{
+	activation_policy,
+	agent_process::native_tests::effort,
+	process::{
+		AccountBinding, AccountId, Arc, AttestedAppServerLaunch, AttestedProcessChild, Duration,
+		Ordering, OsStr, Path, ProcessGenerationAccountBinding, env, fs,
+		native_control_tests::{self, SyntheticVault},
+		serde_json,
+	},
 };
 use decodex_core::{
 	AccountOperationId, AccountProvider, CredentialBinding, CredentialFingerprint,
@@ -71,12 +75,9 @@ async fn installed_native_activation_policy_uses_selected_workspace_and_fails_cl
 
 	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("fixture backend");
 	let address = listener.local_addr().expect("backend address");
-
 	let catalog = codex_home.join("catalog.json");
-	let model = crate::account_launch::agent_process::native_tests::effort::fixture_model(
-		"activation-default",
-		"medium",
-	);
+	let model = effort::fixture_model("activation-default", "medium");
+
 	fs::write(&catalog, serde_json::json!({"models":[model]}).to_string())
 		.expect("fixture catalog");
 	// Keep Statsig's unrelated POST out of the read-only routing fixture.
@@ -101,11 +102,12 @@ async fn installed_native_activation_policy_uses_selected_workspace_and_fails_cl
 				.and_then(|()| child.read_activation_policy());
 
 			if result.is_ok() {
-				let selected =
-					crate::account_launch::activation_policy::activation_model(&mut child)
-						.expect("selected workspace has a visible OpenAI model");
+				let selected = activation_policy::activation_model(&mut child)
+					.expect("selected workspace has a visible OpenAI model");
+
 				assert_eq!(selected.model.as_str(), "activation-default");
 			}
+
 			child.shutdown().expect("confirmed native cleanup");
 
 			if scenario == 1 {

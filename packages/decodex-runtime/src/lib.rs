@@ -52,7 +52,6 @@ mod bootstrap;
 mod conversation;
 mod dictation;
 mod host_credentials;
-#[cfg(test)] mod layerfs_fixture;
 mod mcp_login;
 mod native_agents;
 mod native_board;
@@ -133,3 +132,5 @@ impl ServiceComposition {
 		bootstrap::bootstrap(root).await
 	}
 }
+
+#[cfg(test)] mod layerfs_fixture;

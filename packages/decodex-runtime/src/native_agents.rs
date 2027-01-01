@@ -22,6 +22,7 @@ pub(crate) fn observation(item: &Value) -> Option<NativeAgentDto> {
 	// Codex V2 can leave the thread preview empty. The public task path
 	// still identifies the assignment even when the helper has a random nickname.
 	let mut task = clean(item["preview"].as_str().unwrap_or(""), 320);
+
 	if task.trim().is_empty()
 		&& let Some(path) = spawn["agent_path"].as_str().and_then(|s| s.strip_prefix("/root/"))
 		&& let Some(name) = path.rsplit('/').next()
@@ -32,6 +33,7 @@ pub(crate) fn observation(item: &Value) -> Option<NativeAgentDto> {
 	{
 		task = clean(name, 120).replace('_', " ");
 	}
+
 	Some(NativeAgentDto {
 		model: native_setting(item, "model"),
 		reasoning_effort: native_setting(item, "reasoningEffort"),
@@ -48,6 +50,29 @@ pub(crate) fn observation(item: &Value) -> Option<NativeAgentDto> {
 		task,
 		status: observed_status(item),
 	})
+}
+
+// Preserve native waiting flags instead of presenting every active thread as executing.
+pub(crate) fn observed_status(item: &Value) -> String {
+	let state = item.pointer("/status/type").and_then(Value::as_str).unwrap_or("unknown");
+
+	if state == "active" {
+		if let Some(flags) = item.pointer("/status/activeFlags").and_then(Value::as_array) {
+			for flag in ["waitingOnApproval", "waitingOnUserInput"] {
+				if flags.iter().any(|v| v.as_str() == Some(flag)) {
+					return flag.into();
+				}
+			}
+
+			if !flags.is_empty() {
+				return "unknown".into();
+			}
+		} else {
+			return "unknown".into();
+		}
+	}
+
+	clean(state, 32)
 }
 
 pub(crate) async fn read(
@@ -169,29 +194,6 @@ fn native_setting(value: &Value, key: &str) -> Option<String> {
 		.as_str()
 		.filter(|text| !text.is_empty() && !decodex_core::contains_credential_material(text))
 		.map(|text| clean(text, 160))
-}
-
-// Preserve native waiting flags instead of presenting every active thread as executing.
-pub(crate) fn observed_status(item: &Value) -> String {
-	let state = item.pointer("/status/type").and_then(Value::as_str).unwrap_or("unknown");
-
-	if state == "active" {
-		if let Some(flags) = item.pointer("/status/activeFlags").and_then(Value::as_array) {
-			for flag in ["waitingOnApproval", "waitingOnUserInput"] {
-				if flags.iter().any(|v| v.as_str() == Some(flag)) {
-					return flag.into();
-				}
-			}
-
-			if !flags.is_empty() {
-				return "unknown".into();
-			}
-		} else {
-			return "unknown".into();
-		}
-	}
-
-	clean(state, 32)
 }
 
 fn clean(text: &str, limit: usize) -> String {
@@ -466,11 +468,15 @@ mod observation_tests {
 		item["preview"] = Value::String("x".repeat(400));
 
 		assert_eq!(native_agents::observation(&item).unwrap().task.len(), 320);
+
 		item["preview"] = Value::String(String::new());
 		item["source"]["subAgent"]["thread_spawn"]["agent_path"] = "/root/mars_moons".into();
+
 		assert_eq!(native_agents::observation(&item).unwrap().task, "mars moons");
+
 		item["source"]["subAgent"]["thread_spawn"]["agent_path"] =
 			"/root/work_0123456789abcdef0123456789abcdef".into();
+
 		assert!(native_agents::observation(&item).unwrap().task.is_empty());
 
 		item["parentThreadId"] = Value::String("other".into());

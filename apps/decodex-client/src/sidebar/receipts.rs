@@ -2,13 +2,13 @@
 //! clears only that handoff. The native unread mark requires an explicit user action.
 use std::collections::{BTreeMap, HashSet};
 
+use nsh_core::prelude::{self, Memo, Signal};
+
+use crate::{Client, Section, settings};
 use decodex_protocol::{
 	AgentDispatchStateDto, AgentHistoryResult, AgentSnapshotDto, AgentWorkItemDto,
 	AgentWorkStatusDto, ClientProfile, EntityId,
 };
-use nsh_core::prelude::{Memo, Signal, computed, effect, signal};
-
-use crate::{Client, Section, settings::preference};
 
 type Seen = BTreeMap<String, String>;
 
@@ -16,6 +16,138 @@ type Seen = BTreeMap<String, String>;
 pub(super) struct Receipts {
 	results: Memo<HashSet<String>>,
 	reopened: Signal<u64>,
+}
+impl Receipts {
+	pub fn observe(
+		client: Client,
+		source: Memo<Option<(ClientProfile, Option<EntityId>)>>,
+	) -> Self {
+		let seen = prelude::signal(None);
+		let reopened = prelude::signal(0_u64);
+		let scope = prelude::computed(move || {
+			source
+				.get()
+				.map(|(profile, _)| format!("DecodexHandoffs-{}", profile.draft_scope_key()))
+		});
+
+		prelude::effect(move || {
+			let Some(key) = scope.get() else {
+				seen.set(None);
+
+				return;
+			};
+			let Some(s) = client.snapshot.get_untracked() else {
+				return;
+			};
+			let saved = settings::preference(&key, None)
+				.and_then(|data| serde_json::from_str::<Seen>(&data).ok());
+			// Seed historical completions only on first use, as in the original client.
+			let receipts = saved.unwrap_or_else(|| {
+				let initial = baseline(&s);
+
+				save(&key, &initial);
+
+				initial
+			});
+
+			seen.set(Some(receipts));
+		});
+
+		// Capture only when the user opens the conversation, never on a stream update.
+		let pending = prelude::signal(None);
+
+		prelude::effect(move || {
+			let _ = reopened.get();
+			let target = (|| {
+				let key = scope.get()?;
+
+				if client.section.get() != Section::Chat || !client.visible.get() {
+					return None;
+				}
+
+				let id = client.selected.get()?;
+				let s = client.snapshot.get_untracked()?;
+				let w = s.work_items.iter().find(|w| w.id == id)?;
+
+				seen.with_untracked(|items| {
+					items.as_ref().is_some_and(|items| unread(items, &s, w))
+				})
+				.then(|| (key, id, receipt(w)))
+			})();
+
+			pending.set(target);
+		});
+		prelude::effect(move || {
+			let Some((key, id, revision)) = pending.get() else {
+				return;
+			};
+
+			if client.selected.get().as_ref() != Some(&id) || scope.get().as_ref() != Some(&key) {
+				return;
+			}
+
+			let Some(s) = client.snapshot.get() else {
+				return;
+			};
+			let Some(work) = s.work_items.iter().find(|w| w.id == id) else {
+				return;
+			};
+
+			if !completed(work) || receipt(work) != revision {
+				pending.set(None);
+
+				return;
+			}
+
+			let loaded = matches!(
+				client.history.get().as_deref(),
+				Some(AgentHistoryResult::Available { .. })
+			) || client.timeline.with(|pages| {
+				pages.iter().any(|page| Some(&page.thread_id) == work.codex_thread_id.as_ref())
+			});
+
+			if !loaded {
+				return;
+			}
+
+			seen.update(|items| {
+				if let Some(items) = items {
+					let active: HashSet<_> = s.work_items.iter().map(|w| w.id.as_str()).collect();
+
+					items.retain(|id, _| active.contains(id.as_str()));
+					items.insert(id, revision);
+
+					save(&key, items);
+				}
+			});
+
+			pending.set(None);
+		});
+
+		let results = prelude::computed(move || {
+			let Some(s) = client.snapshot.get() else { return HashSet::new() };
+
+			seen.with(|stored| {
+				let Some(stored) = stored.as_ref() else { return HashSet::new() };
+
+				s.work_items
+					.iter()
+					.filter(|work| unread(stored, &s, work))
+					.map(|work| work.id.clone())
+					.collect()
+			})
+		});
+
+		Self { results, reopened }
+	}
+
+	pub fn result_ready(self, id: &str) -> bool {
+		self.results.with(|ids| ids.contains(id))
+	}
+
+	pub fn reopen(self) {
+		self.reopened.update(|count| *count = count.wrapping_add(1));
+	}
 }
 
 fn receipt(work: &AgentWorkItemDto) -> String {
@@ -48,129 +180,21 @@ fn unread(seen: &Seen, s: &AgentSnapshotDto, w: &AgentWorkItemDto) -> bool {
 
 fn save(key: &str, seen: &Seen) {
 	if let Ok(data) = serde_json::to_string(seen) {
-		preference(key, Some(&data));
-	}
-}
-
-impl Receipts {
-	pub fn observe(
-		client: Client,
-		source: Memo<Option<(ClientProfile, Option<EntityId>)>>,
-	) -> Self {
-		let seen = signal(None);
-		let reopened = signal(0u64);
-		let scope = computed(move || {
-			source
-				.get()
-				.map(|(profile, _)| format!("DecodexHandoffs-{}", profile.draft_scope_key()))
-		});
-		effect(move || {
-			let Some(key) = scope.get() else {
-				seen.set(None);
-				return;
-			};
-			let Some(s) = client.snapshot.get_untracked() else {
-				return;
-			};
-			let saved =
-				preference(&key, None).and_then(|data| serde_json::from_str::<Seen>(&data).ok());
-			// Seed historical completions only on first use, as in the original client.
-			let receipts = saved.unwrap_or_else(|| {
-				let initial = baseline(&s);
-				save(&key, &initial);
-				initial
-			});
-			seen.set(Some(receipts));
-		});
-		// Capture only when the user opens the conversation, never on a stream update.
-		let pending = signal(None);
-		effect(move || {
-			let _ = reopened.get();
-			let target = (|| {
-				let key = scope.get()?;
-				if client.section.get() != Section::Chat || !client.visible.get() {
-					return None;
-				}
-				let id = client.selected.get()?;
-				let s = client.snapshot.get_untracked()?;
-				let w = s.work_items.iter().find(|w| w.id == id)?;
-				seen.with_untracked(|items| {
-					items.as_ref().is_some_and(|items| unread(items, &s, w))
-				})
-				.then(|| (key, id, receipt(w)))
-			})();
-			pending.set(target);
-		});
-		effect(move || {
-			let Some((key, id, revision)) = pending.get() else {
-				return;
-			};
-			if client.selected.get().as_ref() != Some(&id) || scope.get().as_ref() != Some(&key) {
-				return;
-			}
-			let Some(s) = client.snapshot.get() else {
-				return;
-			};
-			let Some(work) = s.work_items.iter().find(|w| w.id == id) else {
-				return;
-			};
-			if !completed(work) || receipt(work) != revision {
-				pending.set(None);
-				return;
-			}
-			let loaded = matches!(
-				client.history.get().as_deref(),
-				Some(AgentHistoryResult::Available { .. })
-			) || client.timeline.with(|pages| {
-				pages.iter().any(|page| Some(&page.thread_id) == work.codex_thread_id.as_ref())
-			});
-			if !loaded {
-				return;
-			}
-			seen.update(|items| {
-				if let Some(items) = items {
-					let active: HashSet<_> = s.work_items.iter().map(|w| w.id.as_str()).collect();
-					items.retain(|id, _| active.contains(id.as_str()));
-					items.insert(id, revision);
-					save(&key, items);
-				}
-			});
-			pending.set(None);
-		});
-		let results = computed(move || {
-			let Some(s) = client.snapshot.get() else { return HashSet::new() };
-			seen.with(|stored| {
-				let Some(stored) = stored.as_ref() else { return HashSet::new() };
-				s.work_items
-					.iter()
-					.filter(|work| unread(stored, &s, work))
-					.map(|work| work.id.clone())
-					.collect()
-			})
-		});
-		Self { results, reopened }
-	}
-
-	pub fn result_ready(self, id: &str) -> bool {
-		self.results.with(|ids| ids.contains(id))
-	}
-
-	pub fn reopen(self) {
-		self.reopened.update(|count| *count = count.wrapping_add(1));
+		settings::preference(key, Some(&data));
 	}
 }
 
 #[cfg(test)]
 mod tests {
-	use super::{
-		super::model::{Chat, tests::fixture},
-		AgentWorkStatusDto, baseline, receipt, unread,
+	use crate::sidebar::{
+		model::{Chat, tests},
+		receipts::{self, AgentWorkStatusDto},
 	};
 	use decodex_protocol::{AgentDispatchStateDto, EntityId};
 
 	#[test]
 	fn native_read_hints_are_limited_to_visible_roots_on_a_ready_source() {
-		let mut s = fixture();
+		let mut s = tests::fixture();
 
 		s.runtime_source = Some(EntityId::new("source").unwrap());
 		s.work_items[4].parent_goal_id = Some("venue".into());
@@ -197,12 +221,12 @@ mod tests {
 
 	#[test]
 	fn native_unread_is_independent_of_work_handoffs_and_keeps_attention_priority() {
-		let mut s = fixture();
+		let mut s = tests::fixture();
 		let row = |s: &super::AgentSnapshotDto| Chat::saved(s, &s.work_items[2], None);
 
 		s.runtime_source = Some(EntityId::new("source").unwrap());
 
-		let mut seen = baseline(&s);
+		let mut seen = receipts::baseline(&s);
 
 		assert_eq!(row(&s).indicator(), "Open");
 
@@ -210,7 +234,7 @@ mod tests {
 
 		assert!(s.is_valid());
 		assert_eq!(row(&s).indicator(), "Unread");
-		assert!(!unread(&seen, &s, &s.work_items[2]));
+		assert!(!receipts::unread(&seen, &s, &s.work_items[2]));
 
 		s.work_items[2].dispatch_state = AgentDispatchStateDto::Running;
 
@@ -225,7 +249,7 @@ mod tests {
 
 		s.unread_threads.clear();
 
-		assert!(unread(&seen, &s, &s.work_items[2]));
+		assert!(receipts::unread(&seen, &s, &s.work_items[2]));
 
 		s.unread_threads.insert("thread-venue".into(), "new".into());
 
@@ -235,9 +259,9 @@ mod tests {
 
 		assert_eq!(ready.indicator(), "Result ready");
 
-		seen.insert("venue".into(), receipt(&s.work_items[2]));
+		seen.insert("venue".into(), receipts::receipt(&s.work_items[2]));
 
-		assert!(!unread(&seen, &s, &s.work_items[2]));
+		assert!(!receipts::unread(&seen, &s, &s.work_items[2]));
 		assert_eq!(row(&s).indicator(), "Unread");
 
 		s.runtime_source = None;
@@ -258,16 +282,26 @@ mod tests {
 
 	#[test]
 	fn old_receipts_never_clear_a_new_result_or_a_rebound_thread() {
-		let mut s = fixture();
+		let mut s = tests::fixture();
+
 		s.work_items[2].status = AgentWorkStatusDto::Resolved;
-		let mut seen = baseline(&s);
-		assert!(!unread(&seen, &s, &s.work_items[2]));
+
+		let mut seen = receipts::baseline(&s);
+
+		assert!(!receipts::unread(&seen, &s, &s.work_items[2]));
+
 		s.work_items[2].updated_at_micros += 1;
-		assert!(unread(&seen, &s, &s.work_items[2]));
-		seen.insert("venue".into(), receipt(&s.work_items[2]));
+
+		assert!(receipts::unread(&seen, &s, &s.work_items[2]));
+
+		seen.insert("venue".into(), receipts::receipt(&s.work_items[2]));
+
 		s.work_items[2].codex_thread_id = Some("replacement".into());
-		assert!(unread(&seen, &s, &s.work_items[2]));
+
+		assert!(receipts::unread(&seen, &s, &s.work_items[2]));
+
 		s.connection_initializing = true;
-		assert!(!unread(&seen, &s, &s.work_items[2]));
+
+		assert!(!receipts::unread(&seen, &s, &s.work_items[2]));
 	}
 }

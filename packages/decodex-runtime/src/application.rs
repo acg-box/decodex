@@ -14,6 +14,7 @@ use std::{
 	borrow::Cow,
 	collections::{BTreeSet, HashMap},
 	future::{self, Future},
+	mem,
 	num::NonZeroU32,
 	pin::Pin,
 	sync::{
@@ -47,7 +48,8 @@ use crate::{
 		AccountService, CodexAccountSwitchFailure, CodexAccountSwitchResult,
 		CodexAuthProjectionInspection,
 	},
-	agent, agent_app_ui_receipt, agent_detail, agent_guardian,
+	agent::{self, AgentCoordinator, timeline::metrics},
+	agent_app_ui_receipt, agent_detail, agent_guardian,
 	agent_host::AgentHostError,
 	agent_live_settings,
 	agent_recap::Recaps,
@@ -71,6 +73,7 @@ use decodex_core::{
 	AccountSelectionRecovery, AccountState, Availability, BlobHash, BlobStore, ConversationId,
 	HistoryItemKind, ItemStatus, PossibleSideEffects, ProductState, ResetCardConsumeOutcome,
 	ResetCardDescriptor, ResetCardTimestamp, RuntimeSessionState, TurnId, TurnRole,
+	work::WorkNoticeKind,
 };
 use decodex_database::{
 	AccountAdministrationOutcome, AccountCommandKind, AccountCommandReceiptClaim,
@@ -94,14 +97,14 @@ use decodex_protocol::{
 	AccountRoutingControlDto, AccountSelectionModeDto, AccountSelectionRecoveryDto,
 	AccountUnsettledOperationDto, AccountsResult, AgentActivityDetailCursor,
 	AgentAppExposureResult, AgentAppUiCallReview, AgentAppUiReceiptResult, AgentAppUiResult,
-	AgentArchiveResult, AgentAsyncQuestionDto, AgentAutomationHistoryResult,
+	AgentArchiveResult, AgentAsyncQuestionDto, AgentAttachmentDto, AgentAutomationHistoryResult,
 	AgentCapabilitiesResult, AgentContextSettingsResult, AgentDispatchStateDto,
 	AgentGuardianDetailResult, AgentHookSettingsState, AgentInputReceiptsResult, AgentInstallState,
 	AgentIntegrationsResult, AgentLiveMessageKind, AgentLiveReviewerState, AgentMediaRequest,
 	AgentMediaResult, AgentMemoryResult, AgentMisalignmentDto, AgentModelSelectionState,
 	AgentModelSettingsResult, AgentNativeGoalResult, AgentOutputResult, AgentPendingAppUiCall,
-	AgentPendingEventDto, AgentPermissionState, AgentReadStateResult, AgentRequestText,
-	AgentResourcesResult, AgentSampleStatus, AgentScheduledFollowupResult,
+	AgentPendingEventDto, AgentPermissionState, AgentQuestionTargetDto, AgentReadStateResult,
+	AgentRequestText, AgentResourcesResult, AgentSampleStatus, AgentScheduledFollowupResult,
 	AgentSearchSettingsResult, AgentSkillsResult, AgentSkillsTarget, AgentSnapshotDto,
 	AgentSteerIdentity, AgentSteerReceiptResult, AgentTaskReferenceDto, AgentTimelineResult,
 	AgentTranscriptRequest, AgentTranscriptResult, AgentTurnUsageDto, AgentUsageDto,
@@ -2786,6 +2789,7 @@ impl ServiceApplication {
 				}),
 			_ => unreachable!("model catalog query dispatched above"),
 		};
+
 		// Decorate only a completed read. Pricing metadata never enters native settings or a turn.
 		if let Some(agent) = &self.agent
 			&& let QueryResultPayload::InitialModelCatalog(InitialModelCatalogResult::Available {
@@ -2799,6 +2803,7 @@ impl ServiceApplication {
 		{
 			agent.speed_rates.snapshot().await.annotate(models);
 		}
+
 		result
 	}
 
@@ -4709,12 +4714,11 @@ fn agent_user_message_text(value: &serde_json::Value) -> String {
 	if let Some(files) = value.pointer("/options/attachments").and_then(serde_json::Value::as_array)
 	{
 		for file in files.iter().take(16) {
-			if let Ok(file) =
-				serde_json::from_value::<decodex_protocol::AgentAttachmentDto>(file.clone())
-			{
+			if let Ok(file) = serde_json::from_value::<AgentAttachmentDto>(file.clone()) {
 				if !text.is_empty() {
 					text.push_str("\n\n");
 				}
+
 				text.push_str("Attached: ");
 				text.push_str(&file.display_name());
 			}
@@ -4722,6 +4726,7 @@ fn agent_user_message_text(value: &serde_json::Value) -> String {
 	}
 
 	append_task_reference_labels(&mut text, value);
+
 	text
 }
 
@@ -4962,10 +4967,12 @@ fn agent_history_event_display(
 			"voice_assistant" => ("assistant", agent_user_message_text(value)),
 
 			"followup_due" => {
-				let goal = crate::work_portfolio::assigned_goal(event, value)?;
+				let goal = work_portfolio::assigned_goal(event, value)?;
+
 				if event.disposition.is_some() || event.delivered_turn_id.is_some() {
 					return None;
 				}
+
 				("work_assignment", goal.to_owned())
 			},
 			"work_instruction" => ("instruction", value["text"].as_str().unwrap_or("").to_owned()),
@@ -5079,11 +5086,13 @@ fn render_agent_history(
 		}
 
 		let mut entry = agent_history_entry(&event, &value, kind, text);
+
 		if kind == "user"
 			&& !shortened
 			&& let Some(raw) = value["text"].as_str()
 		{
 			let pairs = decodex_protocol::agent_answer_pairs(raw, &entry.text);
+
 			if !pairs.is_empty()
 				&& let Ok(bytes) = serde_json::to_vec(&pairs)
 				&& bytes.len() + 16 <= remaining
@@ -5092,6 +5101,7 @@ fn render_agent_history(
 				entry.answers = pairs;
 			}
 		}
+
 		entries.push(entry);
 
 		if remaining == 0 {
@@ -5122,7 +5132,6 @@ fn append_task_reference_labels(text: &mut String, value: &serde_json::Value) {
 	if references.is_empty() {
 		return;
 	}
-
 	if !text.is_empty() {
 		text.push_str("\n\n");
 	}
@@ -5242,16 +5251,15 @@ fn agent_history_usage(value: &serde_json::Value) -> Option<AgentTurnUsageDto> {
 		serde_json::from_value::<AgentTurnUsageDto>(value.get("usage")?.clone())
 			.ok()
 			.filter(|u| u.input_tokens <= i64::MAX as u64 && u.output_tokens <= i64::MAX as u64)?;
+
 	if let Some(observation) = value
 		.pointer("/threadReadback/tokenUsage")
 		.and_then(|usage| serde_json::from_value(usage.clone()).ok())
 		.filter(ThreadTokenUsage::is_valid)
 	{
-		agent::timeline::metrics::add_observation(
-			usage.details.get_or_insert_default(),
-			&observation,
-		);
+		metrics::add_observation(usage.details.get_or_insert_default(), &observation);
 	}
+
 	Some(usage)
 }
 
@@ -5590,21 +5598,25 @@ fn valid_agent_snapshot(snapshot: &mut AgentSnapshotDto) -> bool {
 	if !snapshot.assignment_previews.is_empty() || !snapshot.active_chat_requests.is_empty() {
 		snapshot.assignment_previews.clear();
 		snapshot.active_chat_requests.clear();
+
 		if snapshot.is_valid() {
 			return true;
 		}
 	}
+
 	let notices = &mut snapshot.work_status.notices;
-	if let Some(delivery) =
-		notices.iter().position(|n| n.kind == decodex_core::work::WorkNoticeKind::Delivery)
-	{
+
+	if let Some(delivery) = notices.iter().position(|n| n.kind == WorkNoticeKind::Delivery) {
 		notices.truncate(delivery);
+
 		if snapshot.is_valid() {
 			return true;
 		}
 	}
+
 	if !snapshot.pending_questions.is_empty() {
 		snapshot.pending_questions.clear();
+
 		if snapshot.is_valid() {
 			return true;
 		}
@@ -5612,7 +5624,9 @@ fn valid_agent_snapshot(snapshot: &mut AgentSnapshotDto) -> bool {
 	if snapshot.work_status.notices.is_empty() {
 		return false;
 	}
+
 	snapshot.work_status.notices.clear();
+
 	snapshot.is_valid()
 }
 
@@ -5676,6 +5690,29 @@ fn snapshot_work_item(item: AgentWorkItem, managers: &[String]) -> AgentWorkItem
 		next_check_at_micros: item.next_check_at_micros,
 		created_at_micros: item.created_at_micros,
 		updated_at_micros: item.updated_at_micros,
+	}
+}
+
+fn snapshot_pending_event(event: AgentInboxEvent) -> AgentPendingEventDto {
+	// Forward only Codex's own scheduling flag. A missing or malformed flag
+	// must not suppress a request, and no prompt belongs in the snapshot.
+	let is_blocking = if event.event_kind == "user_input_pending" {
+		serde_json::from_str::<serde_json::Value>(&event.payload)
+			.ok()
+			.filter(|p| p["method"] == "item/tool/requestUserInput")
+			.and_then(|p| p["params"]["isBlocking"].as_bool())
+	} else {
+		None
+	};
+
+	AgentPendingEventDto {
+		is_blocking,
+		id: event.id,
+		source_event_id: event.source_event_id,
+		work_item_id: event.work_item_id,
+		event_kind: event.event_kind,
+		created_at_micros: event.created_at_micros,
+		delivery_claimed: event.delivered_turn_id.is_some(),
 	}
 }
 
@@ -6135,28 +6172,6 @@ async fn query_agent_usage(store: &SqliteStore, id: &str) -> Option<AgentUsageDt
 	serde_json::from_value(usage).ok()
 }
 
-fn snapshot_pending_event(event: AgentInboxEvent) -> AgentPendingEventDto {
-	// Forward only Codex's own scheduling flag. A missing or malformed flag
-	// must not suppress a request, and no prompt belongs in the snapshot.
-	let is_blocking = if event.event_kind == "user_input_pending" {
-		serde_json::from_str::<serde_json::Value>(&event.payload)
-			.ok()
-			.filter(|p| p["method"] == "item/tool/requestUserInput")
-			.and_then(|p| p["params"]["isBlocking"].as_bool())
-	} else {
-		None
-	};
-	AgentPendingEventDto {
-		is_blocking,
-		id: event.id,
-		source_event_id: event.source_event_id,
-		work_item_id: event.work_item_id,
-		event_kind: event.event_kind,
-		created_at_micros: event.created_at_micros,
-		delivery_claimed: event.delivered_turn_id.is_some(),
-	}
-}
-
 async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSnapshotResult {
 	let ProductStore::Available(store) = store else {
 		return decodex_protocol::AgentSnapshotResult::Unavailable;
@@ -6217,8 +6232,10 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 	else {
 		return decodex_protocol::AgentSnapshotResult::Unavailable;
 	};
-	work_status.draft_revision = crate::agent::AgentCoordinator::draft_revision();
-	let notices = std::mem::take(&mut work_status.notices);
+
+	work_status.draft_revision = AgentCoordinator::draft_revision();
+
+	let notices = mem::take(&mut work_status.notices);
 	let mut snapshot = AgentSnapshotDto {
 		agents: Box::new(agents),
 		assistant: match store.assistant_state().await {
@@ -6261,9 +6278,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 	snapshot.active_chat_requests = active_chat_requests;
 	*snapshot.pending_questions = (*pending_questions)
 		.into_iter()
-		.map(|(work, (id, arrived_live))| {
-			(work, decodex_protocol::AgentQuestionTargetDto { id, arrived_live })
-		})
+		.map(|(work, (id, arrived_live))| (work, AgentQuestionTargetDto { id, arrived_live }))
 		.collect();
 
 	project_started_conversations(store, snapshot).await
@@ -6320,6 +6335,7 @@ mod task_reference_display_tests {
 			"attachments":[{"path":"/private/.decodex/attachments/12345678-1234-4321-8123-123456789abc-roadmap.png","image":true}],
 			"taskReferences":[{"workId":"hidden","threadId":"topic","title":"Summer travel"}]
 		}});
+
 		assert_eq!(
 			super::agent_user_message_text(&payload),
 			"Attached: roadmap.png\n\n@Summer travel"
@@ -6546,6 +6562,7 @@ mod tests {
 		AccountOperationPhase, AccountOperationStatus, AccountProvider, AccountQuotaDisposition,
 		AccountQuotaWindow, AccountQuotaWindowObservation, AccountRecord, AccountState,
 		ConversationId, DecodexRoot, ProviderIdentity, RuntimeSessionState,
+		work::{WorkNotice, WorkNoticeKind},
 	};
 	use decodex_database::{
 		AccountLifecycleRejection, AccountProfileDailyUsage, AccountProfileSnapshot,
@@ -7123,6 +7140,51 @@ mod tests {
 		assert_eq!(application::decode_account_command_receipt(encoded), Ok(Err(error)));
 	}
 
+	#[test]
+	fn agent_history_keeps_turn_totals_and_last_call_details_from_the_same_receipt() {
+		let mut receipt = serde_json::json!({
+			"usage": {"input_tokens": 2_200, "output_tokens": 540, "details": {
+				"responses": 2,
+				"spend": {"usd_micros": 750, "estimated": true, "partial": false, "explanation": ""}
+			}},
+			"threadReadback": {"tokenUsage": {
+				"last": {"totalTokens": 1_200, "inputTokens": 1_000, "cachedInputTokens": 500,
+					"outputTokens": 200, "reasoningOutputTokens": 0},
+				"total": {"totalTokens": 9_000, "inputTokens": 8_000, "cachedInputTokens": 4_500,
+					"outputTokens": 1_000, "reasoningOutputTokens": 230}
+			}}
+		});
+		let usage = super::agent_history_usage(&receipt).unwrap();
+
+		assert_eq!((usage.input_tokens, usage.output_tokens), (2_200, 540));
+
+		let details = usage.details.unwrap();
+
+		assert_eq!((details.last_input, details.cached_input), (Some(1_000), Some(500)));
+		assert_eq!((details.last_output, details.reasoning_output), (Some(200), Some(0)));
+		assert_eq!(details.responses, Some(2));
+		assert_eq!(details.spend.unwrap().usd_micros, 750);
+
+		for field in ["input_tokens", "output_tokens"] {
+			let mut oversized = receipt.clone();
+
+			oversized["usage"][field] = serde_json::json!(i64::MAX as u64 + 1);
+
+			assert!(super::agent_history_usage(&oversized).is_none());
+		}
+
+		receipt["threadReadback"]["tokenUsage"] = serde_json::Value::Null;
+
+		let usage = super::agent_history_usage(&receipt).unwrap();
+
+		assert_eq!((usage.input_tokens, usage.output_tokens), (2_200, 540));
+
+		let details = usage.details.unwrap();
+
+		assert_eq!(details.cached_input, None);
+		assert_eq!(details.responses, Some(2));
+	}
+
 	#[tokio::test]
 	async fn side_chat_titles_follow_the_same_numbering_in_active_and_archived_views() {
 		let directory = tempfile::tempdir().unwrap();
@@ -7403,7 +7465,7 @@ mod tests {
 		assert!(!snapshot.is_valid());
 		assert!(super::valid_agent_snapshot(&mut snapshot));
 		assert_eq!(snapshot, base);
-		use decodex_core::work::{WorkNotice, WorkNoticeKind};
+
 		snapshot.work_status.notices.push(WorkNotice {
 			kind: WorkNoticeKind::Decision,
 			target: "venue".into(),
@@ -7415,6 +7477,7 @@ mod tests {
 			"reviewer".into(),
 			decodex_protocol::AgentQuestionTargetDto { id: "question".into(), arrived_live: true },
 		);
+
 		assert!(!snapshot.is_valid());
 		assert!(super::valid_agent_snapshot(&mut snapshot));
 		assert_eq!(snapshot, base);
@@ -7758,42 +7821,6 @@ mod tests {
 		agent_query_work(&store, "empty").await;
 
 		assert!(super::query_agent_usage(&store, "empty").await.is_none());
-	}
-
-	#[test]
-	fn agent_history_keeps_turn_totals_and_last_call_details_from_the_same_receipt() {
-		let mut receipt = serde_json::json!({
-			"usage": {"input_tokens": 2200, "output_tokens": 540, "details": {
-				"responses": 2,
-				"spend": {"usd_micros": 750, "estimated": true, "partial": false, "explanation": ""}
-			}},
-			"threadReadback": {"tokenUsage": {
-				"last": {"totalTokens": 1200, "inputTokens": 1000, "cachedInputTokens": 500,
-					"outputTokens": 200, "reasoningOutputTokens": 0},
-				"total": {"totalTokens": 9000, "inputTokens": 8000, "cachedInputTokens": 4500,
-					"outputTokens": 1000, "reasoningOutputTokens": 230}
-			}}
-		});
-		let usage = super::agent_history_usage(&receipt).unwrap();
-		assert_eq!((usage.input_tokens, usage.output_tokens), (2200, 540));
-		let details = usage.details.unwrap();
-		assert_eq!((details.last_input, details.cached_input), (Some(1000), Some(500)));
-		assert_eq!((details.last_output, details.reasoning_output), (Some(200), Some(0)));
-		assert_eq!(details.responses, Some(2));
-		assert_eq!(details.spend.unwrap().usd_micros, 750);
-
-		for field in ["input_tokens", "output_tokens"] {
-			let mut oversized = receipt.clone();
-			oversized["usage"][field] = serde_json::json!(i64::MAX as u64 + 1);
-			assert!(super::agent_history_usage(&oversized).is_none());
-		}
-
-		receipt["threadReadback"]["tokenUsage"] = serde_json::Value::Null;
-		let usage = super::agent_history_usage(&receipt).unwrap();
-		assert_eq!((usage.input_tokens, usage.output_tokens), (2200, 540));
-		let details = usage.details.unwrap();
-		assert_eq!(details.cached_input, None);
-		assert_eq!(details.responses, Some(2));
 	}
 
 	#[tokio::test]
@@ -8867,6 +8894,7 @@ mod tests {
 				.unwrap();
 			let result = super::query_agent_request(owner, event.id).await;
 			let header = super::snapshot_pending_event(event);
+
 			assert_eq!(header.is_blocking, blocking.as_bool());
 			assert!(!serde_json::to_string(&header).unwrap().contains("questions"));
 

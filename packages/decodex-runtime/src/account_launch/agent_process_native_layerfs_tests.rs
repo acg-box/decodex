@@ -9,17 +9,24 @@ use std::{
 };
 
 use serde_json::Value;
+use sha2::{Digest as _, Sha256};
 use tempfile::TempDir;
-use tokio::{net::TcpListener, time};
+use tokio::{net::TcpListener, task::JoinHandle, time};
 
 use crate::{
 	account_launch::{
 		agent_process::native_tests::{self, NativeSession, ServerEvent},
 		process::APP_SERVER_ARGS,
 	},
+	agent::AgentConfig,
 	layerfs_fixture,
 };
 use decodex_codex::app_server_client::InitializeCapabilities;
+use decodex_core::{
+	DecodexRoot,
+	work::{Material, ResultSource, Work, WorkCommand, WorkRequirements, WorkState},
+};
+use decodex_database::{AgentWorkItem, EnqueueAgentEvent, SqliteStore};
 
 const PROJECT: &str = "local/itinerary";
 
@@ -191,6 +198,16 @@ fn response(request: &Value, serial: usize) -> Value {
 
 fn binding(path: &Path) -> Value {
 	serde_json::json!({"cwd":path,"runtimeWorkspaceRoots":[path],"approvalPolicy":"never","permissions":"itinerary"})
+}
+
+fn finish_managed(home: &mut TempDir, store: &SqliteStore) {
+	let root = store.path().parent().expect("database directory").join("layerfs");
+	let binary =
+		PathBuf::from(env::var_os("DECODEX_TEST_LAYERFS_BINARY").expect("LayerFS CLI path"));
+
+	assert_eq!(fs::read_dir(root.join("mounts")).expect("list remaining mounts").count(), 0);
+
+	layerfs_fixture::finish(home, &binary, &root);
 }
 
 async fn exercise(session: &mut NativeSession, tasks: &[(&Value, &Path, &str)], helpers: usize) {
@@ -397,8 +414,6 @@ async fn layerfs_isolates_native_writers_and_preserves_reviewed_results() {
 #[tokio::test]
 #[ignore = "requires signed Codex and LayerFS on macOS"]
 async fn layerfs_managed_writers_deliver_separate_results() {
-	use decodex_core::work::ResultSource;
-	use serde_json::json;
 	let mut home = tempfile::tempdir_in(
 		env::var_os("DECODEX_TEST_LAYERFS_PARENT").or_else(|| env::var_os("HOME")).unwrap(),
 	)
@@ -412,31 +427,47 @@ async fn layerfs_managed_writers_deliver_separate_results() {
 	);
 	let (mut agent, store, actor, input) = prepare_route(&home, &session).await;
 	let launches = home.path().join("mcp-cwds");
+
 	assert!(launches.is_file(), "the caller must retain its configured MCP server");
-	let args = json!({"commandId":"pair","command":{"operation":"write_drafts","work_id":"walk","requirements_id":"r1","instruction_id":null,"material_ids":["route"],"drafts":[{"title":"West","instruction":"West alternative","file":"route.md"},{"title":"East","instruction":"East alternative","file":"route.md"}]}});
+
+	let args = serde_json::json!({"commandId":"pair","command":{"operation":"write_drafts","work_id":"walk","requirements_id":"r1","instruction_id":null,"material_ids":["route"],"drafts":[{"title":"West","instruction":"West alternative","file":"route.md"},{"title":"East","instruction":"East alternative","file":"route.md"}]}});
+
 	home.disable_cleanup(true);
+
 	let outcome = write_pair(&mut agent, &actor, &mut session, &args).await;
+
 	assert!(
 		!fs::read_to_string(launches)
 			.expect("read MCP launch directories")
 			.contains("/layerfs/mounts/"),
 		"a writer must not launch the caller's MCP servers in its mount"
 	);
+
 	let again =
 		agent.start_drafts(&actor, &args, "generation".into(), "fixture".into()).await.unwrap();
+
 	for (i, rx) in again.into_iter().enumerate() {
 		assert_eq!(rx.await.unwrap(), outcome[i]);
 	}
+
 	let current = store.work_portfolio(Some("walk".into())).await.unwrap();
+
 	assert_eq!(current.results.len(), 2);
+
 	for r in current.results {
 		let ResultSource::Artifact { path, .. } = &r.source else { panic!() };
+
 		assert_eq!(fs::read_to_string(path).unwrap(), r.summary);
+
 		fs::remove_file(path).unwrap();
+
 		agent.verify_work_result("sage", &r).await.unwrap();
+
 		assert_eq!(fs::read_to_string(path).unwrap(), r.summary);
 	}
-	let conflict = json!({"commandId":"overlap","command":{"operation":"merge_drafts","work_id":"walk","requirements_id":"r1","title":"Both","result_ids":[outcome[0]["resultId"],outcome[1]["resultId"]]}});
+
+	let conflict = serde_json::json!({"commandId":"overlap","command":{"operation":"merge_drafts","work_id":"walk","requirements_id":"r1","title":"Both","result_ids":[outcome[0]["resultId"],outcome[1]["resultId"]]}});
+
 	assert!(
 		agent
 			.work_tool(&actor, "work_manage", &conflict)
@@ -446,44 +477,47 @@ async fn layerfs_managed_writers_deliver_separate_results() {
 			.contains("route.md")
 	);
 	assert_eq!(store.work_portfolio(Some("walk".into())).await.unwrap().results.len(), 2);
+
 	let selected = &outcome[0]["resultId"];
-	let publish =
-		json!({"command":{"operation":"publish_draft","work_id":"walk","result_id":selected}});
+	let publish = serde_json::json!({"command":{"operation":"publish_draft","work_id":"walk","result_id":selected}});
+
 	assert!(agent.publish_draft("sage", &publish).await.is_err());
-	let mut args = json!({"commandId":"accept","command":{"operation":"complete","work_id":"walk","expected_requirements":"r1","assessment":{"requirements_id":"r1","result_ids":[selected],"input_check_ids":[],"summary":"West route checked","limits":"No booking"}}});
+
+	let mut args = serde_json::json!({"commandId":"accept","command":{"operation":"complete","work_id":"walk","expected_requirements":"r1","assessment":{"requirements_id":"r1","result_ids":[selected],"input_check_ids":[],"summary":"West route checked","limits":"No booking"}}});
 	let review = agent.work_tool(&actor, "work_manage", &args).await.unwrap();
+
 	assert_eq!(review["results"][0]["excerpt"], "West");
+
 	args["reviewId"] = review["reviewId"].clone();
+
 	assert_eq!(agent.work_tool(&actor, "work_manage", &args).await.unwrap()["recorded"], true);
+
 	let published = agent.publish_draft("sage", &publish).await.unwrap();
+
 	assert_eq!(published["state"], "published");
 	assert_eq!(agent.publish_draft("sage", &publish).await.unwrap(), published);
 	assert!(
 		agent
 			.publish_draft(
 				"sage",
-				&json!({"command":{"work_id":"walk","result_id":outcome[1]["resultId"]}})
+				&serde_json::json!({"command":{"work_id":"walk","result_id":outcome[1]["resultId"]}})
 			)
 			.await
 			.is_err()
 	);
-	check_draft_reuse(&store, &agent, selected.as_str().unwrap()).await;
-	assert_eq!(fs::read_to_string(input).unwrap(), "Original");
-	backend.abort();
-	finish_managed(&mut home, &store);
-}
 
-fn finish_managed(home: &mut TempDir, store: &decodex_database::SqliteStore) {
-	let root = store.path().parent().expect("database directory").join("layerfs");
-	let binary =
-		PathBuf::from(env::var_os("DECODEX_TEST_LAYERFS_BINARY").expect("LayerFS CLI path"));
-	assert_eq!(fs::read_dir(root.join("mounts")).expect("list remaining mounts").count(), 0);
-	layerfs_fixture::finish(home, &binary, &root);
+	check_draft_reuse(&store, &agent, selected.as_str().unwrap()).await;
+
+	assert_eq!(fs::read_to_string(input).unwrap(), "Original");
+
+	backend.abort();
+
+	finish_managed(&mut home, &store);
 }
 
 async fn write_pair(
 	agent: &mut crate::agent::AgentCoordinator,
-	actor: &decodex_database::AgentWorkItem,
+	actor: &AgentWorkItem,
 	session: &mut NativeSession,
 	args: &Value,
 ) -> Vec<Value> {
@@ -493,18 +527,25 @@ async fn write_pair(
 		.expect("launch assigned writers");
 	let work = args["command"]["work_id"].as_str().expect("assigned work");
 	let mut stale = actor.clone();
+
 	stale.active_turn_id = Some("other-turn".into());
+
 	assert!(agent.pending_drafts(&stale, work).is_empty());
 	assert!(agent.pending_drafts(actor, "other-work").is_empty());
+
 	let waiting: Vec<_> = agent.pending_drafts(actor, work).into_iter().map(|(_, rx)| rx).collect();
+
 	assert_eq!(waiting.len(), start.len());
+
 	let outcome = time::timeout(Duration::from_secs(35), async {
 		let mut statuses = vec![];
+
 		for mut reply in start {
 			loop {
 				tokio::select! {
 					result = &mut reply => {
 						statuses.push(result.expect("receive draft status"));
+
 						break;
 					}
 					event = session.events.recv() => {
@@ -516,20 +557,24 @@ async fn write_pair(
 				}
 			}
 		}
+
 		statuses
 	})
 	.await
 	.expect("both independent writers should complete");
+
 	assert!(agent.pending_drafts(actor, work).is_empty());
+
 	for receipt in waiting {
 		assert!(outcome.contains(&receipt.await.expect("shared writer completion")));
 	}
+
 	assert!(outcome.iter().all(|row| row["state"] == "ready"), "{outcome:?}");
+
 	outcome
 }
 
-async fn draft_backend(home: &TempDir) -> tokio::task::JoinHandle<()> {
-	use serde_json::json;
+async fn draft_backend(home: &TempDir) -> JoinHandle<()> {
 	let listener =
 		TcpListener::bind("127.0.0.1:0").await.expect("initialize the native draft fixture");
 	let address = listener.local_addr().expect("initialize the native draft fixture");
@@ -548,6 +593,7 @@ async fn draft_backend(home: &TempDir) -> tokio::task::JoinHandle<()> {
 				.expect("initialize the native draft fixture")
 				.last()
 				.expect("initialize the native draft fixture");
+
 			if task["type"] != "function_call_output"
 				&& task.to_string().contains("Write exactly these relative files")
 			{
@@ -563,20 +609,25 @@ async fn draft_backend(home: &TempDir) -> tokio::task::JoinHandle<()> {
 						"test \"$(cat route.md)\" = Original && ! ls .. && ! cat ../../store/home && printf '{title}' > route.md"
 					)
 				};
-				return json!({"type":"function_call","name":"exec_command","call_id":format!("exec-{serial}"),
-                "arguments":json!({"cmd":cmd,"login":false}).to_string()});
+
+				return serde_json::json!({"type":"function_call","name":"exec_command","call_id":format!("exec-{serial}"),
+                "arguments":serde_json::json!({"cmd":cmd,"login":false}).to_string()});
 			}
-			json!({"type":"message","role":"assistant","id":format!("answer-{serial}"),"content":[{"type":"output_text","text":"Done"}]})
+
+			serde_json::json!({"type":"message","role":"assistant","id":format!("answer-{serial}"),"content":[{"type":"output_text","text":"Done"}]})
 		},
 	));
 	let script = home.path().join("watch-cwd.py");
 	let result = home.path().join("result.json");
+
 	fs::write(&result, "{}").expect("write the MCP fixture result");
 	fs::write(&script, format!(
 		"from pathlib import Path\nwith Path(__file__).with_name('mcp-cwds').open('a') as out: print(Path.cwd(),file=out)\n{}",
 		include_str!("native_mcp_output.py")
 	)).expect("write the MCP launch probe");
-	let args = json!([script, result]);
+
+	let args = serde_json::json!([script, result]);
+
 	fs::write(
 		home.path().join("config.toml"),
 		format!(
@@ -599,46 +650,41 @@ supports_websockets = false
 		),
 	)
 	.expect("initialize the native draft fixture");
+
 	backend
 }
 
 async fn prepare_route(
 	home: &TempDir,
 	session: &NativeSession,
-) -> (
-	crate::agent::AgentCoordinator,
-	decodex_database::SqliteStore,
-	decodex_database::AgentWorkItem,
-	PathBuf,
-) {
-	use crate::agent::{AgentConfig, AgentCoordinator};
-	use decodex_core::{
-		DecodexRoot,
-		work::{Material, Work, WorkCommand, WorkRequirements, WorkState},
-	};
-	use decodex_database::{EnqueueAgentEvent, SqliteStore};
-	use serde_json::json;
-	use sha2::{Digest as _, Sha256};
-
+) -> (crate::agent::AgentCoordinator, SqliteStore, AgentWorkItem, PathBuf) {
 	let root =
 		DecodexRoot::new(home.path().join("product")).expect("initialize the native draft fixture");
+
 	root.paths().ensure_layout().expect("initialize the native draft fixture");
+
 	let store = SqliteStore::open(&root.paths()).expect("initialize the native draft fixture");
 	let src = home.path().join("source");
+
 	fs::create_dir(&src).expect("initialize the native draft fixture");
+
 	let input = src.join("route.md");
+
 	fs::write(&input, "Original").expect("initialize the native draft fixture");
-	let mut agent = AgentCoordinator::new(
+
+	let mut agent = crate::agent::AgentCoordinator::new(
 		store.clone(),
 		session.client.clone(),
 		AgentConfig::new("gpt-5.4".into(), "medium".into(), src.display().to_string()),
 	)
 	.expect("initialize the native draft fixture");
+
 	store
 		.register_project("trip".into(), "Trip".into(), src.display().to_string())
 		.await
 		.expect("initialize the native draft fixture");
-	AgentCoordinator::create_conversation(
+
+	crate::agent::AgentCoordinator::create_conversation(
 		&store,
 		"sage",
 		EnqueueAgentEvent {
@@ -646,20 +692,22 @@ async fn prepare_route(
 			work_item_id: "sage".into(),
 			event_kind: "user_message".into(),
 			payload:
-				json!({"source":"user","text":"Compare independent east and west itineraries."})
+				serde_json::json!({"source":"user","text":"Compare independent east and west itineraries."})
 					.to_string(),
 		},
 		Some("trip".into()),
 	)
 	.await
 	.expect("initialize the native draft fixture");
+
 	agent.wake_pending().await.expect("initialize the native draft fixture");
+
 	let actor = store
 		.get_agent_work_item("sage".into())
 		.await
 		.expect("initialize the native draft fixture");
 	let context = agent
-		.work_tool(&actor, "work_read", &json!({}))
+		.work_tool(&actor, "work_read", &serde_json::json!({}))
 		.await
 		.expect("initialize the native draft fixture");
 	let event = context["decisionEvents"][0]["eventId"]
@@ -682,10 +730,12 @@ async fn prepare_route(
 		reason: None,
 		resume_condition: None,
 	};
+
 	store
 		.apply_work_command("sage".into(), "start".into(), WorkCommand::Create { work }, false)
 		.await
 		.expect("initialize the native draft fixture");
+
 	let sha256 = Sha256::digest(b"Original").iter().map(|n| format!("{n:02x}")).collect();
 	let command = WorkCommand::AddMaterial {
 		material: Material {
@@ -696,19 +746,20 @@ async fn prepare_route(
 			sha256: Some(sha256),
 		},
 	};
+
 	agent
 		.save_managed_file("sage", "pin", &command, false)
 		.await
 		.expect("initialize the native draft fixture");
+
 	(agent, store, actor, input)
 }
 
 async fn check_draft_reuse(
-	store: &decodex_database::SqliteStore,
+	store: &SqliteStore,
 	agent: &crate::agent::AgentCoordinator,
 	selected: &str,
 ) {
-	use decodex_core::work::{Material, ResultSource, WorkCommand, WorkRequirements};
 	let revise = WorkCommand::Revise {
 		work_id: "walk".into(),
 		expected_requirements: "r1".into(),
@@ -719,11 +770,14 @@ async fn check_draft_reuse(
 			source: "user".into(),
 		},
 	};
+
 	store
 		.apply_work_command("sage".into(), "revision".into(), revise, true)
 		.await
 		.expect("revise the accepted route");
+
 	let current = store.work_portfolio(Some("walk".into())).await.expect("read earlier versions");
+
 	for result in &current.results {
 		let ResultSource::Artifact { path, sha256 } = &result.source else {
 			panic!("expected file")
@@ -738,20 +792,21 @@ async fn check_draft_reuse(
 				sha256: Some(sha256.clone()),
 			},
 		};
+
 		assert_eq!(
 			agent.save_managed_file("sage", &id, &cmd, false).await.is_ok(),
 			result.id == selected
 		);
 	}
+
 	let p = store.work_portfolio(Some("walk".into())).await.expect("check saved material");
+
 	assert_eq!(p.materials.len(), 2);
 }
 
 #[tokio::test]
 #[ignore = "requires signed Codex and LayerFS on macOS"]
 async fn layerfs_merges_independent_directories_before_acceptance() {
-	use decodex_core::work::ResultSource;
-	use serde_json::json;
 	let mut home = tempfile::tempdir_in(
 		env::var_os("DECODEX_TEST_LAYERFS_PARENT").or_else(|| env::var_os("HOME")).unwrap(),
 	)
@@ -765,52 +820,78 @@ async fn layerfs_merges_independent_directories_before_acceptance() {
 	);
 	let (mut agent, store, actor, input) = prepare_route(&home, &session).await;
 	let launches = home.path().join("mcp-cwds");
+
 	assert!(launches.is_file(), "the caller must retain its configured MCP server");
 
-	let args = json!({"commandId":"sections","command":{"operation":"write_drafts","work_id":"walk","requirements_id":"r1","material_ids":["route"],"drafts":[{"title":"West","instruction":"West chapter","files":["guide/west.md","guide/notes.md"]},{"title":"East","instruction":"East chapter","files":["guide/east.md"]}]}});
+	let args = serde_json::json!({"commandId":"sections","command":{"operation":"write_drafts","work_id":"walk","requirements_id":"r1","material_ids":["route"],"drafts":[{"title":"West","instruction":"West chapter","files":["guide/west.md","guide/notes.md"]},{"title":"East","instruction":"East chapter","files":["guide/east.md"]}]}});
+
 	home.disable_cleanup(true);
+
 	let outcome = write_pair(&mut agent, &actor, &mut session, &args).await;
+
 	assert!(
 		!fs::read_to_string(launches)
 			.expect("read MCP launch directories")
 			.contains("/layerfs/mounts/"),
 		"a writer must not launch the caller's MCP servers in its mount"
 	);
-
 	assert_eq!(outcome[0]["resultIds"].as_array().unwrap().len(), 2);
-	let args = json!({"commandId":"combine","command":{"operation":"merge_drafts","title":"Travel guide","work_id":"walk","requirements_id":"r1","result_ids":[outcome[0]["resultId"],outcome[1]["resultId"]]}});
+
+	let args = serde_json::json!({"commandId":"combine","command":{"operation":"merge_drafts","title":"Travel guide","work_id":"walk","requirements_id":"r1","result_ids":[outcome[0]["resultId"],outcome[1]["resultId"]]}});
 	let merged = agent.work_tool(&actor, "work_manage", &args).await.unwrap();
+
 	assert_eq!(merged["state"], "ready");
-	assert_eq!(merged["files"], json!(["guide/east.md", "guide/notes.md", "guide/west.md"]));
+	assert_eq!(
+		merged["files"],
+		serde_json::json!(["guide/east.md", "guide/notes.md", "guide/west.md"])
+	);
 	assert_eq!(merged["sources"], args["command"]["result_ids"]);
 	assert_eq!(agent.work_tool(&actor, "work_manage", &args).await.unwrap(), merged);
+
 	let ids = &merged["resultIds"];
 	let mut current = store.work_portfolio(Some("walk".into())).await.unwrap();
+
 	assert_eq!(current.results.len(), 6);
+
 	crate::agent::AgentCoordinator::load_file_drafts(&store, &mut current).await.unwrap();
+
 	assert_eq!(current.file_drafts.len(), 3);
 	assert!(current.previous_file_drafts.is_empty());
+
 	let mut revised = store.work_portfolio(Some("walk".into())).await.unwrap();
+
 	revised.works[0].requirements.id = "r2".into();
+
 	crate::agent::AgentCoordinator::load_file_drafts(&store, &mut revised).await.unwrap();
+
 	assert!(revised.file_drafts.is_empty());
 	assert_eq!(revised.previous_file_drafts, current.file_drafts);
+
 	for (n, expected) in ["Shore", "Flowers", "Garden"].iter().enumerate() {
 		let r = current.results.iter().find(|r| ids[n] == r.id).unwrap();
 		let ResultSource::Artifact { path, .. } = &r.source else { panic!() };
+
 		fs::remove_file(path).unwrap();
+
 		agent.verify_work_result("sage", r).await.unwrap();
+
 		assert_eq!(fs::read_to_string(path).unwrap(), *expected);
 	}
-	let publish =
-		json!({"command":{"operation":"publish_draft","work_id":"walk","result_id":ids[1]}});
+
+	let publish = serde_json::json!({"command":{"operation":"publish_draft","work_id":"walk","result_id":ids[1]}});
+
 	assert!(agent.publish_draft("sage", &publish).await.is_err());
-	let mut review = json!({"commandId":"final","command":{"operation":"complete","work_id":"walk","expected_requirements":"r1","assessment":{"requirements_id":"r1","result_ids":ids,"input_check_ids":[],"summary":"Guide checked","limits":"No booking"}}});
+
+	let mut review = serde_json::json!({"commandId":"final","command":{"operation":"complete","work_id":"walk","expected_requirements":"r1","assessment":{"requirements_id":"r1","result_ids":ids,"input_check_ids":[],"summary":"Guide checked","limits":"No booking"}}});
 	let preview = agent.work_tool(&actor, "work_manage", &review).await.unwrap();
+
 	review["reviewId"] = preview["reviewId"].clone();
+
 	assert_eq!(agent.work_tool(&actor, "work_manage", &review).await.unwrap()["recorded"], true);
 	assert_eq!(agent.publish_draft("sage", &publish).await.unwrap()["state"], "published");
 	assert_eq!(fs::read_to_string(input).unwrap(), "Original");
+
 	backend.abort();
+
 	finish_managed(&mut home, &store);
 }

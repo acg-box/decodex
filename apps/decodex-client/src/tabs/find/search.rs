@@ -1,15 +1,19 @@
 //! Search visible native messages without resuming a thread. A continuation belongs to one
 //! search term, its options and the original connection. Loaded actions remain searchable locally.
-use super::{Client, Find, caption, control, muted};
+use std::{rc::Rc, time::Duration};
+
+use nsh_core::prelude::{
+	self, Interactive as _, IntoElement, ParentElement as _, Signal, Styled as _,
+};
+
+use crate::{
+	settings, tabs,
+	tabs::find::{Client, Find},
+};
 use decodex_protocol::{
 	AgentClient, ClientProfile, ConversationMatch, ConversationMatches, ConversationSearchOptions,
 	EntityId, WireText,
 };
-use nsh_core::prelude::{
-	Interactive, IntoElement, ParentElement, Signal, Styled, computed, dynamic, px, resource,
-	timer, view,
-};
-use std::{rc::Rc, time::Duration};
 
 #[derive(Clone, Default)]
 pub(super) struct Messages {
@@ -19,7 +23,6 @@ pub(super) struct Messages {
 	pub failed: bool,
 	attempt: u64,
 }
-
 impl Messages {
 	// Reopening the same query from the palette must request the first page again.
 	pub(super) fn reopen(&self) -> Self {
@@ -29,8 +32,10 @@ impl Messages {
 	fn finish(&mut self, result: Option<ConversationMatches>) {
 		self.loading = false;
 		self.failed = result.is_none();
+
 		if let Some(page) = result {
 			self.data.extend(page.data.into_iter().map(Rc::new));
+
 			self.cursor = page.next_cursor;
 		}
 	}
@@ -47,16 +52,19 @@ struct Search {
 }
 
 pub(super) fn observe(client: Client, state: Signal<Find>) {
-	let scope = computed(move || {
+	let scope = prelude::computed(move || {
 		let profile = client.profile.get()?;
 		let runtime = client.snapshot.with(|value| value.as_ref()?.runtime_source.clone())?;
 		let selection = super::selection(client);
+
 		state.with(|s| {
 			let target = s.target.as_ref()?;
 			let term = s.text.trim();
+
 			if term.is_empty() || term.len() > 512 || selection.as_ref() != Some(target) {
 				return None;
 			}
+
 			Some(Search {
 				profile,
 				runtime,
@@ -67,18 +75,21 @@ pub(super) fn observe(client: Client, state: Signal<Find>) {
 			})
 		})
 	});
-	let attempt = computed(move || state.with(|s| s.messages.attempt));
+	let attempt = prelude::computed(move || state.with(|s| s.messages.attempt));
 	// NSH disposes of the last request (including its debounce timer) before each new load.
 	// Explicit pagination and retries alone can reuse the cursor.
-	let previous = nsh_core::prelude::stored(None::<Search>);
-	resource(
+	let previous = prelude::stored(None::<Search>);
+
+	prelude::resource(
 		move || {
 			let search = scope.get();
 			let step = attempt.get();
 			let changed = previous.replace(search.clone()) != search;
+
 			if changed {
 				state.update(|s| s.messages = Messages { attempt: step, ..Default::default() });
 			}
+
 			Some((search, changed, step))
 		},
 		move |(search, first, step), _| async move {
@@ -88,16 +99,19 @@ pub(super) fn observe(client: Client, state: Signal<Find>) {
 				scope.get_untracked().as_ref() == Some(&current) && attempt.get_untracked() == step
 			};
 			let cursor = state.with_untracked(|s| s.messages.cursor.clone());
+
 			state.update(|s| {
 				s.messages.loading = true;
 				s.messages.failed = false;
 			});
+
 			if first {
-				timer(Duration::from_millis(180)).await;
+				prelude::timer(Duration::from_millis(180)).await;
 			}
 			if !is_current() {
 				return Ok(());
 			}
+
 			let result = crate::background(async move {
 				AgentClient::new(search.profile)
 					.search_conversation_with_options(
@@ -113,37 +127,46 @@ pub(super) fn observe(client: Client, state: Signal<Find>) {
 			.ok()
 			.and_then(Result::ok)
 			.flatten();
+
 			if is_current() {
 				state.update(|s| s.messages.finish(result));
 			}
+
 			Ok(())
 		},
 	);
 }
 
 pub(super) fn controls(state: Signal<Find>) -> impl IntoElement {
-	let status = computed(move || {
+	let status = prelude::computed(move || {
 		state.with(|s| (s.messages.failed, s.messages.cursor.is_some(), s.messages.loading))
 	});
-	dynamic(move || {
+
+	prelude::dynamic(move || {
 		let (failed, more, loading) = status.get();
-		let mut line = view().flex_row().gap(px(6.)).items_center().min_w_0();
+		let mut line = prelude::view().flex_row().gap(prelude::px(6.)).items_center().min_w_0();
+
 		if (!failed && !more) || loading {
 			return line;
 		}
+
 		let (label, id) = if failed {
-			line = line.child(caption("Message search unavailable.", 11.5, muted()).truncate());
+			line = line.child(
+				tabs::caption("Message search unavailable.", 11.5, settings::muted()).truncate(),
+			);
+
 			("Retry", "find-retry")
 		} else {
 			("More matches", "find-more")
 		};
+
 		line.child(
-			control(label)
+			tabs::control(label)
 				.test_id(id)
-				.h(px(24.))
-				.px(px(6.))
+				.h(prelude::px(24.))
+				.px(prelude::px(6.))
 				.flex_none()
-				.child(caption(label, 11.5, muted()))
+				.child(tabs::caption(label, 11.5, settings::muted()))
 				.on_press(move || {
 					state.update(|s| s.messages.attempt = s.messages.attempt.wrapping_add(1))
 				}),
@@ -153,11 +176,15 @@ pub(super) fn controls(state: Signal<Find>) -> impl IntoElement {
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use crate::tabs::find::search::{
+		ConversationMatch, ConversationMatches, EntityId, Messages, WireText,
+	};
+
 	#[test]
 	fn unavailable_page_keeps_the_exact_cursor_and_existing_matches_for_retry() {
 		let mut messages = Messages::default();
 		let cursor = WireText::new("cursor-for-this-thread").unwrap();
+
 		messages.finish(Some(ConversationMatches {
 			data: vec![ConversationMatch {
 				thread_id: EntityId::new("source").unwrap(),
@@ -168,10 +195,13 @@ mod tests {
 			next_cursor: Some(cursor.clone()),
 		}));
 		messages.finish(None);
+
 		assert!(messages.failed);
 		assert_eq!(messages.cursor, Some(cursor));
 		assert_eq!(messages.data.len(), 1);
+
 		messages.finish(Some(ConversationMatches { data: vec![], next_cursor: None }));
+
 		assert!(messages.cursor.is_none());
 		assert!(!messages.failed);
 		assert_eq!(messages.data[0].snippet, "Examples");

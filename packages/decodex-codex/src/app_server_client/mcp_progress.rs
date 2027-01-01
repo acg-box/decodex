@@ -5,14 +5,13 @@ use serde_json::Value;
 
 use crate::app_server_client::{AppServerClient, MAX_BUFFERED_EVENTS, ServerEvent};
 
+type Call = (String, String, String);
+
 /// Best-effort progress is separate from authoritative tool and turn boundaries.
 pub const MCP_PROGRESS_METHOD: &str = "item/mcpToolCall/progress";
 
-type Call = (String, String, String);
-
 #[derive(Default)]
 pub(super) struct McpProgress(Mutex<HashMap<Call, Option<String>>>);
-
 impl McpProgress {
 	pub(super) fn clear(&self) {
 		if let Ok(mut calls) = self.0.lock() {
@@ -59,6 +58,7 @@ impl McpProgress {
 
 	pub(super) fn update(&self, params: &Value) {
 		let Some(key) = identity(params, &params["itemId"]) else { return };
+
 		if let Some(raw) = params["message"].as_str() {
 			self.report(key, raw);
 		}

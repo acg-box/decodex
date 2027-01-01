@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 use rusqlite::{Connection, OptionalExtension as _};
 
 use crate::{
+	AgentAsyncQuestion,
 	agent::{self, AgentInboxEvent, SqliteStore, StoreError, error},
-	agent_questions::{CURRENT, async_question, pending},
+	agent_questions::{self, CURRENT},
 };
 
 pub struct AgentCollaborationRecord {
@@ -30,7 +31,7 @@ pub struct PeerExchange {
 
 pub struct AgentCollaborationQuestion {
 	pub work: String,
-	pub question: crate::AgentAsyncQuestion,
+	pub question: AgentAsyncQuestion,
 	pub pending: bool,
 	pub answer: Option<AgentInboxEvent>,
 	pub answer_outcome: Option<String>,
@@ -46,23 +47,26 @@ impl SqliteStore {
 
 		self.run(move |connection| {
 			let tx = connection.transaction().map_err(error::sqlite_error)?;
-			let pending = pending();
+			let pending = agent_questions::pending();
 			let sql = format!("SELECT q.work_id,q.thread_id,q.turn_id,q.item_id,q.question_id,q.question_json,q.arrived_live,
 				({pending}) AS pending {CURRENT} AND q.work_id IN (SELECT value FROM json_each(?1))
 				ORDER BY pending DESC,q.created_at_micros DESC,q.rowid DESC LIMIT 101");
 			let mut rows = tx.prepare_cached(&sql).map_err(error::sqlite_error)?
 				.query_map([visible], |row| Ok(AgentCollaborationQuestion {
 					work: row.get(0)?,
-					question: async_question(row, 1)?,
+					question: agent_questions::async_question(row, 1)?,
 					pending: row.get(7)?,
 					answer: None,
 					answer_outcome: None,
 				})).map_err(error::sqlite_error)?
 				.collect::<Result<Vec<_>,_>>().map_err(error::sqlite_error)?;
+
 			for row in &mut rows {
 				reply(&tx, row)?;
 			}
+
 			tx.commit().map_err(error::sqlite_error)?;
+
 			Ok(rows)
 		}).await
 	}
@@ -149,10 +153,10 @@ pub(super) fn assignment_previews(
 
 	for row in rows {
 		let (thread, text, origin) = row.map_err(error::sqlite_error)?;
+
 		if let Some(turn) = origin {
 			active_chat_requests.insert(thread.clone(), turn);
 		}
-
 		if let Some(preview) = decodex_core::assignment_preview(&text) {
 			previews.insert(thread, preview);
 		}

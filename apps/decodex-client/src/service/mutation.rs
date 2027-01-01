@@ -1,11 +1,10 @@
 //! Dispatch exactly once. Only a positive, matching receipt can resolve a lost reply.
+use crate::service::{Event, actor};
 use decodex_protocol::{
 	AgentActionDto, AgentArchiveResult, AgentClient, AgentCommandResponse, AgentSnapshotDto,
-	AgentSteerIdentity, AgentSteerReceiptResult, AttachedBranchesResult, CommandError, EntityId,
-	IdempotencyKey, PromptForkBoundary, PromptForkPhase, WireText,
+	AgentSteerIdentity, AgentSteerReceiptResult, AttachedBranchesResult, CommandError,
+	DesktopMessage, EntityId, IdempotencyKey, PromptForkBoundary, PromptForkPhase, WireText,
 };
-
-use super::{Event, actor};
 
 pub(super) enum Receipt {
 	Message(EntityId),
@@ -14,7 +13,6 @@ pub(super) enum Receipt {
 	SideChat { source: EntityId, thread: WireText, target: EntityId },
 	None,
 }
-
 impl Receipt {
 	pub(super) fn capture(
 		action: &AgentActionDto,
@@ -49,6 +47,7 @@ impl Receipt {
 				else {
 					return Self::None;
 				};
+
 				Self::Steer {
 					may_queue: next_turn_thread.as_ref() == Some(&thread_id),
 					identity: AgentSteerIdentity {
@@ -64,12 +63,13 @@ impl Receipt {
 	}
 
 	// The active turn may have ended before we reconnect. Use the original thread and turn.
-	pub(super) fn saved(message: &decodex_protocol::DesktopMessage, key: &IdempotencyKey) -> Self {
+	pub(super) fn saved(message: &DesktopMessage, key: &IdempotencyKey) -> Self {
 		match &message.action {
 			AgentActionDto::SendConfigured { root_id, .. }
 			| AgentActionDto::NewConversation { work_id: root_id, .. } => Self::Message(root_id.clone()),
 			AgentActionDto::Steer { work_id, turn_id, next_turn_thread, .. } => {
 				let Some(thread_id) = message.thread_id.clone() else { return Self::None };
+
 				Self::Steer {
 					may_queue: next_turn_thread.as_ref() == Some(&thread_id),
 					identity: AgentSteerIdentity {
@@ -99,6 +99,7 @@ impl Receipt {
 				{
 					return Some(identity.work_id);
 				}
+
 				match client.steer_receipt(identity).await.ok()? {
 					AgentSteerReceiptResult::Confirmed { identity } => Some(identity.work_id),
 					_ => None,
@@ -110,6 +111,7 @@ impl Receipt {
 				else {
 					return None;
 				};
+
 				branches
 					.iter()
 					.any(|b| {
@@ -136,6 +138,7 @@ pub(super) async fn execute(
 	receipt: Receipt,
 ) -> Event {
 	let key = id.as_str().to_owned();
+
 	match client.execute(action, id.clone()).await {
 		Ok(AgentCommandResponse::Accepted { work_id }) =>
 			Event::Accepted { key, work: work_id.as_str().to_owned() },
@@ -146,6 +149,7 @@ pub(super) async fn execute(
 			if let Some(work_id) = receipt.confirmed(client, id).await {
 				return Event::Accepted { key, work: work_id.as_str().to_owned() };
 			}
+
 			Event::Unknown {
 				key,
 				message: "The service may have accepted the request. Check recent activity before trying again to avoid a duplicate.".into(),

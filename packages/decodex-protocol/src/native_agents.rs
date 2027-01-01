@@ -22,7 +22,6 @@ pub struct NativeAgentDto {
 	/// Native configured or latest saved effort; this is not per-turn telemetry.
 	pub reasoning_effort: Option<String>,
 }
-
 impl NativeAgentDto {
 	/// The service and all desktop views use the same owner-scoped display
 	/// slot. The slot number is never a thread identifier.

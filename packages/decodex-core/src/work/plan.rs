@@ -1,7 +1,8 @@
 //! A proposed workflow is private to its owner and the local user until confirmed.
 //! Its dependencies connect durable outcomes. They do not mirror native tool calls.
-use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+
+use serde::{Deserialize, Serialize};
 
 /// A proposed plan in a local list. Only an exact review reads its instructions.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -18,7 +19,6 @@ pub struct PlanSummary {
 	/// Number of proposed outcomes.
 	pub outcomes: usize,
 }
-
 impl PlanSummary {
 	/// The selected header must still describe the full proposal before review.
 	pub fn matches(&self, draft: &PlanProposal) -> bool {
@@ -60,13 +60,13 @@ pub struct WorkPlan {
 	/// Providers precede their consumers. The order alone creates no dependencies.
 	pub steps: Vec<PlanStep>,
 }
-
 impl WorkPlan {
 	/// Validate once at submission and again at the local protocol boundary.
 	pub fn validate(&self) -> Result<(), &'static str> {
 		let text = |s: &str, max| !s.trim().is_empty() && s.len() <= max;
+
 		if !text(&self.title, 120)
-			|| !text(&self.source, 1024)
+			|| !text(&self.source, 1_024)
 			|| self.project_id.as_deref().is_some_and(|s| !text(s, 512))
 		{
 			return Err("Give the plan a title and cite the original request.");
@@ -74,20 +74,24 @@ impl WorkPlan {
 		if !(2..=16).contains(&self.steps.len()) {
 			return Err("A plan needs 2 to 16 outcomes. Use one Work for a single outcome.");
 		}
+
 		let mut earlier = HashSet::new();
+
 		for step in &self.steps {
 			if !text(&step.key, 64)
 				|| step.key.trim() != step.key
 				|| earlier.contains(step.key.as_str())
 				|| !text(&step.title, 120)
-				|| !text(&step.goal, 2048)
-				|| !text(&step.criteria, 2048)
+				|| !text(&step.goal, 2_048)
+				|| !text(&step.criteria, 2_048)
 			{
 				return Err(
 					"Give each outcome a unique key, a short title, a goal and completion criteria.",
 				);
 			}
+
 			let mut inputs = HashSet::new();
+
 			if step
 				.depends_on
 				.iter()
@@ -97,8 +101,10 @@ impl WorkPlan {
 					"List each required input once. Put each provider before its consumers.",
 				);
 			}
+
 			earlier.insert(step.key.as_str());
 		}
+
 		Ok(())
 	}
 }

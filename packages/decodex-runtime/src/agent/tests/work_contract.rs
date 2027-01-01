@@ -3,7 +3,10 @@ use std::{fs, iter, path::Path};
 
 use sha2::{Digest as _, Sha256};
 
-use crate::agent::tests::{self, AgentCoordinator, AgentError, Value};
+use crate::{
+	agent::tests::{self, AgentCoordinator, AgentError, EnqueueAgentEvent, Value},
+	work_portfolio,
+};
 use decodex_core::work::{
 	Material, NativeContribution, ResultSource, Work, WorkAssessment, WorkCommand,
 	WorkRequirements, WorkResult, WorkState,
@@ -36,7 +39,7 @@ async fn first_user_message_can_start_work_and_closed_work_does_not_reactivate_i
 	AgentCoordinator::create_conversation(
 		&agent.store,
 		"sage",
-		tests::EnqueueAgentEvent {
+		EnqueueAgentEvent {
 			source_event_id: "first".into(),
 			work_item_id: "sage".into(),
 			event_kind: "user_message".into(),
@@ -47,6 +50,7 @@ async fn first_user_message_can_start_work_and_closed_work_does_not_reactivate_i
 	)
 	.await
 	.unwrap();
+
 	agent.wake_pending().await.unwrap();
 
 	let first =
@@ -77,6 +81,7 @@ async fn first_user_message_can_start_work_and_closed_work_does_not_reactivate_i
 	let created = manage(&mut agent, "create", WorkCommand::Create { work }).await.unwrap();
 
 	assert!(created["completion"].is_string());
+
 	for key in ["nativePrompt", "nativeTaskName", "nativeSpawnInstructions"] {
 		assert!(created.get(key).is_none());
 	}
@@ -99,12 +104,12 @@ async fn first_user_message_can_start_work_and_closed_work_does_not_reactivate_i
 	.unwrap();
 
 	assert_eq!(prepared["nativePrompt"], contribution.native_prompt());
-
 	assert_eq!(prepared["nativeTaskName"], contribution.native_task_name());
 	assert!(prepared["nativeSpawnInstructions"].is_string());
 
 	for input in ["Continue", "Report your progress"] {
 		tests::complete(&mut agent, "sage").await;
+
 		agent.enqueue_user_message("sage", input, input).await.unwrap();
 		agent.wake_pending().await.unwrap();
 
@@ -319,15 +324,21 @@ async fn qualify_result_isolation(agent: &mut AgentCoordinator, home: &Path, fil
 			reference: path.display().to_string(),
 			sha256: Some(digest),
 		};
+
 		manage(agent, "input", WorkCommand::AddMaterial { material }).await.unwrap();
+
 		let saved = agent.store.work_portfolio(Some("venue".into())).await.unwrap();
+
 		assert_ne!(Path::new(&saved.materials[0].reference), path);
+
 		fs::remove_file(&saved.materials[0].reference).unwrap();
-		crate::work_portfolio::read(&agent.store, "venue", None, 0).await;
+		work_portfolio::read(&agent.store, "venue", None, 0).await;
+
 		assert_eq!(
 			fs::read_to_string(&saved.materials[0].reference).unwrap(),
 			"Public venue evidence"
 		);
+
 		let mut foreign = result.clone();
 		let ResultSource::Artifact { path: reference_path, .. } = &mut foreign.source else {
 			unreachable!()
@@ -361,6 +372,7 @@ async fn qualify_result_isolation(agent: &mut AgentCoordinator, home: &Path, fil
 				.is_err()
 		);
 	}
+
 	assert!(
 		manage(
 			agent,
@@ -401,26 +413,35 @@ async fn review_venue(agent: &mut AgentCoordinator, home: &Path, files: bool) {
 	};
 	let id = "complete-venue";
 	let review = manage(agent, id, command.clone()).await.unwrap();
+
 	assert_eq!(review["recorded"], false);
 	assert_eq!(review["goal"], "Research venue");
 	assert_eq!(review["results"][0]["excerpt"], "Public venue evidence");
 	assert_eq!(review["results"][0]["resultId"], "venue-result");
 	assert!(review["reviewId"].is_string());
+
 	let caller = agent.store.get_agent_work_item("sage".into()).await.unwrap();
 	let mut confirm =
 		serde_json::json!({"commandId":id,"command":command,"reviewId":review["reviewId"]});
 	let path = home.join("venue.txt");
+
 	fs::write(&path, "Unreviewed file").unwrap();
+
 	if files {
 		let original =
 			agent.store.work_result("venue".into(), "venue-result".into()).await.unwrap();
 		let ResultSource::Artifact { path: export, .. } = &original.source else { unreachable!() };
+
 		assert_ne!(Path::new(export), path);
 		assert_eq!(fs::read_to_string(export).unwrap(), "Public venue evidence");
+
 		fs::remove_file(export).unwrap();
+
 		agent.verify_work_result("sage", &original).await.unwrap();
+
 		assert_eq!(fs::read_to_string(export).unwrap(), "Public venue evidence");
 	}
+
 	agent
 		.store
 		.apply_work_command(
@@ -436,7 +457,9 @@ async fn review_venue(agent: &mut AgentCoordinator, home: &Path, files: bool) {
 		)
 		.await
 		.unwrap();
+
 	assert!(agent.work_tool(&caller, "work_manage", &confirm).await.is_err());
+
 	agent
 		.store
 		.apply_work_command(
@@ -452,17 +475,23 @@ async fn review_venue(agent: &mut AgentCoordinator, home: &Path, files: bool) {
 		)
 		.await
 		.unwrap();
+
 	let updated = agent.work_tool(&caller, "work_manage", &confirm).await.unwrap();
+
 	assert_eq!(updated["recorded"], false);
 	assert_eq!(updated["changed"], true);
 	assert_eq!(updated["decisions"][0]["answer"], "May");
 	assert_ne!(review["reviewId"], updated["reviewId"]);
 	assert!(agent.store.work_portfolio(Some("venue".into())).await.unwrap().acceptances.is_empty());
+
 	confirm["reviewId"] = updated["reviewId"].clone();
 	confirm["command"]["assessment"]["summary"] =
 		"The May options meet the cost and capacity criteria.".into();
+
 	assert_eq!(agent.work_tool(&caller, "work_manage", &confirm).await.unwrap()["recorded"], true);
+
 	fs::remove_file(path).unwrap();
+
 	assert_eq!(agent.work_tool(&caller, "work_manage", &confirm).await.unwrap()["recorded"], true);
 	assert_eq!(
 		agent.store.work_portfolio(Some("venue".into())).await.unwrap().acceptances.len(),

@@ -1,5 +1,38 @@
 //! Durable Agent work and inbox facts. The caller owns planning and judgment.
 
+mod archive;
+mod capacity;
+mod collaboration;
+mod delegation;
+mod deletion;
+mod drafts;
+mod registration;
+mod steer;
+
+pub(crate) use self::{
+	capacity::cancel_pending as cancel_pending_capacity, registration::retire_stale_instructions,
+};
+
+pub use self::{
+	capacity::AgentCapacityRetry,
+	collaboration::{AgentCollaborationQuestion, AgentCollaborationRecord},
+};
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rusqlite::{Connection, Error, OptionalExtension as _, Row, Transaction, TransactionBehavior};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{
+	AgentLiveOutput, AgentTurnExecution, DatabaseError, Project, SqliteStore, StoreError,
+	agent_fork, agent_models, agent_native_turns, agent_output, agent_permissions,
+	agent_prompt_edit, agent_prompt_inputs, agent_questions, agent_request_payload,
+	agent_task_references, agent_titles, agent_turn_execution,
+	assistant::{self, chats},
+	error, projects,
+};
+
 // The queue, the dispatch transaction and a subsequent turn read must agree. A user
 // can pause Work between selection and dispatch. Unrelated follow-ups have arbitrary text.
 const CURRENT_WORK_EVENT: &str = r#"
@@ -35,55 +68,6 @@ const CURRENT_WORK_EVENT: &str = r#"
             AND coalesce(json_extract(e.payload,'$.instructionId'),i.id)=i.id AND q.state<>'closed'
         ) ELSE 0 END
         ELSE 1 END"#;
-
-mod archive;
-mod capacity;
-mod collaboration;
-mod delegation;
-mod deletion;
-mod drafts;
-mod registration;
-mod steer;
-
-pub(crate) use self::{
-	capacity::cancel_pending as cancel_pending_capacity, registration::retire_stale_instructions,
-};
-
-pub use self::{
-	capacity::AgentCapacityRetry,
-	collaboration::{AgentCollaborationQuestion, AgentCollaborationRecord},
-};
-
-use std::collections::{BTreeMap, BTreeSet};
-
-use rusqlite::{Connection, Error, OptionalExtension as _, Row, Transaction, TransactionBehavior};
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-
-use crate::{
-	AgentLiveOutput, AgentTurnExecution, DatabaseError, Project, SqliteStore, StoreError,
-	agent_fork, agent_models, agent_native_turns, agent_output, agent_permissions,
-	agent_prompt_edit, agent_prompt_inputs, agent_questions, agent_request_payload,
-	agent_task_references, agent_titles, agent_turn_execution, assistant, error, projects,
-};
-
-// Only a saved process owner or a real pending first execution can open the shared connection.
-// Independent native conversations and Live-only threads do not each own a process.
-fn connection_roots() -> String {
-	format!(
-		r#"
-	FROM agent_work_items w LEFT JOIN agent_root_settings s ON s.root_id=w.id
-	WHERE w.parent_goal_id IS NULL
-	AND NOT EXISTS (SELECT 1 FROM runtime_command_receipts d WHERE d.operation='native_thread_deleted'
-	                AND json_extract(d.response_json,'$.threadId')=w.codex_thread_id)
-	AND (s.root_id IS NOT NULL OR (w.codex_thread_id IS NULL AND
-		(w.dispatch_state <> 'idle' OR EXISTS (SELECT 1 FROM agent_inbox_events e
-		 WHERE e.work_item_id=w.id AND e.disposition IS NULL AND e.delivered_turn_id IS NULL
-		 AND (e.event_kind IN ('user_message','assistant_instruction')
-		   OR (e.event_kind='followup_due' AND instr(e.source_event_id,'["work_assigned",')=1
-		       AND {CURRENT_WORK_EVENT}))))))"#
-	)
-}
 
 /// Recovery checks have separate lifecycles; model refresh does not block chat input.
 #[derive(Clone, Copy)]
@@ -432,7 +416,7 @@ impl SqliteStore {
 			let mut active_chat_requests = Box::new(BTreeMap::new());
 			let assignment_previews =
 				collaboration::assignment_previews(&transaction, &mut active_chat_requests)?;
-			let pending_questions = Box::new(crate::agent_questions::targets(&transaction)?);
+			let pending_questions = Box::new(agent_questions::targets(&transaction)?);
 			let (side_chat_sources, temporary_side_chats) =
 				agent_fork::side_chat_sources(&transaction)?;
 
@@ -499,6 +483,7 @@ impl SqliteStore {
 		{
 			return Err(StoreError::InvalidInput("Expected an empty Assistant chat"));
 		}
+
 		self.create_agent_work_record(item, true, None, None, CreationRole::AssistantChat).await
 	}
 
@@ -591,9 +576,11 @@ impl SqliteStore {
 			let identity = if matches!(role, CreationRole::AssistantChat) {
 				let owner = transaction.query_row("SELECT id FROM agents WHERE assistant=1", [], |r|r.get::<_,String>(0))
 					.optional().map_err(error::sqlite_error)?.ok_or(StoreError::InvalidInput("Set up the Assistant first"))?;
+
 				if let Some(id) = assistant::empty_conversation(&transaction, &owner)? {
 					return read_work(&transaction, &id);
 				}
+
 				Some(owner)
 			} else { None };
 
@@ -657,7 +644,6 @@ impl SqliteStore {
             } else if initial_input.is_none() {
                 transaction.execute("INSERT INTO project_agents(agent_id,project_id) SELECT ?1,project_id FROM project_agents WHERE agent_id=?2",rusqlite::params![item.id,item.parent_goal_id]).map_err(error::sqlite_error)?;
             }
-
 			if let Some(input) = initial_input {
 				insert_event(&transaction, input, false)?;
 			}
@@ -890,12 +876,14 @@ impl SqliteStore {
             if !event_ids.is_empty() {
                 let sql=format!("SELECT EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.id=?1 AND {CURRENT_WORK_EVENT})");
                 let mut eligible=transaction.prepare(&sql).map_err(error::sqlite_error)?;
+
                 for event_id in &event_ids {
                     if !eligible.query_row([event_id],|r| r.get::<_,bool>(0)).map_err(error::sqlite_error)? {
                         return Err(DatabaseError::Conflict.into());
                     }
                 }
             }
+
 			for event_id in event_ids {
 				let changed = transaction.execute("WITH RECURSIVE owned(id) AS (
 					SELECT ?2 UNION SELECT child.id FROM agent_work_items child JOIN owned ON child.parent_goal_id = owned.id WHERE owned.id=?2 OR NOT EXISTS(SELECT 1 FROM agent_managers WHERE work_id=owned.id))
@@ -1143,7 +1131,7 @@ impl SqliteStore {
 			let event = if event.event_kind == "agent_turn_completed" && event.disposition.is_none() {
 				transaction.execute("UPDATE agent_inbox_events SET disposition = 'resolved', disposition_note = 'Agent turn receipt recorded; work judgment is unchanged.', disposed_at_micros = max(created_at_micros, ?2) WHERE id = ?1", rusqlite::params![event.id, crate::unix_micros()?]).map_err(error::sqlite_error)?;
 
-				assistant::chats::return_result(&transaction, &id, &turn_id, event.id)?;
+				chats::return_result(&transaction, &id, &turn_id, event.id)?;
 
 				read_event(&transaction, event.id)?
 			} else { event };
@@ -1533,7 +1521,6 @@ impl SqliteStore {
 			{
 				return Err(DatabaseError::Conflict.into());
 			}
-
 			// thread/start has no input. Only turn/start can claim the message, and it
 			// requires a bound thread. Release this creation fence only on explicit retry.
 			if thread.is_none() && owner.dispatch_state == AgentDispatchState::Unknown {
@@ -1542,6 +1529,7 @@ impl SqliteStore {
 				{
 					return Err(DatabaseError::Conflict.into());
 				}
+
 				let changed = tx.execute(
 					"UPDATE agent_work_items SET dispatch_state='idle',status='open',
 					 next_check_at_micros=NULL,updated_at_micros=max(updated_at_micros,?2)
@@ -1550,10 +1538,13 @@ impl SqliteStore {
 					 WHERE work_item_id=?1 AND (delivered_turn_id IS NOT NULL OR delivery_work_item_id IS NOT NULL))",
 					rusqlite::params![work,crate::unix_micros()?],
 				).map_err(error::sqlite_error)?;
+
 				if changed != 1 {
 					return Err(DatabaseError::Conflict.into());
 				}
+
 				tx.commit().map_err(error::sqlite_error)?;
+
 				return Ok(());
 			}
 			if event.disposition != Some(AgentDisposition::UserDecision) {
@@ -1649,7 +1640,9 @@ impl SqliteStore {
 	) -> Result<Vec<AgentInboxEvent>, StoreError> {
 		bounded(&receiver, 512)?;
 		bounded(&turn_id, 512)?;
+
 		let limit = page_limit(limit)?;
+
 		self.run(move |connection| {
 			connection
 				.prepare(&format!(
@@ -2042,6 +2035,24 @@ pub(crate) fn insert_event(
 	}
 
 	Ok(event)
+}
+
+// Only a saved process owner or a real pending first execution can open the shared connection.
+// Independent native conversations and Live-only threads do not each own a process.
+fn connection_roots() -> String {
+	format!(
+		r#"
+	FROM agent_work_items w LEFT JOIN agent_root_settings s ON s.root_id=w.id
+	WHERE w.parent_goal_id IS NULL
+	AND NOT EXISTS (SELECT 1 FROM runtime_command_receipts d WHERE d.operation='native_thread_deleted'
+	                AND json_extract(d.response_json,'$.threadId')=w.codex_thread_id)
+	AND (s.root_id IS NOT NULL OR (w.codex_thread_id IS NULL AND
+		(w.dispatch_state <> 'idle' OR EXISTS (SELECT 1 FROM agent_inbox_events e
+		 WHERE e.work_item_id=w.id AND e.disposition IS NULL AND e.delivered_turn_id IS NULL
+		 AND (e.event_kind IN ('user_message','assistant_instruction')
+		   OR (e.event_kind='followup_due' AND instr(e.source_event_id,'["work_assigned",')=1
+		       AND {CURRENT_WORK_EVENT}))))))"#
+	)
 }
 
 // A reconciled turn has the same admission evidence as a live acknowledgment.

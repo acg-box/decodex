@@ -29,6 +29,7 @@ pub(crate) fn wait_for_idle(binary: &Path, root: &Path) -> bool {
 		let Ok(host) = serde_json::from_slice::<Value>(&out.stdout) else {
 			return false;
 		};
+
 		if out.status.success()
 			&& host["workspaces"] == serde_json::json!([])
 			&& host["daemons"].as_array().is_some_and(|daemons| {
@@ -36,12 +37,15 @@ pub(crate) fn wait_for_idle(binary: &Path, root: &Path) -> bool {
 			}) {
 			return true;
 		}
+
 		thread::sleep(Duration::from_millis(100));
 	}
+
 	false
 }
 
 pub(crate) fn finish(home: &mut TempDir, binary: &Path, root: &Path) {
 	assert!(wait_for_idle(binary, root), "LayerFS still owns {}", root.display());
+
 	home.disable_cleanup(false);
 }

@@ -1,7 +1,11 @@
 //! A local view of authorized outcomes. No thread contents or execution identities.
-use super::{InputState, PlanProposal, PlanSummary, WORK_PAGE_SIZE, WorkPage, WorkQuery};
-use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+
+use serde::{Deserialize, Serialize};
+
+use crate::work::{
+	InputState, PlanProposal, PlanStart, PlanSummary, WORK_PAGE_SIZE, WorkPage, WorkQuery,
+};
 
 /// Bound unusually dense pages independently of the number of outcomes.
 pub const WORK_MAP_LINK_LIMIT: usize = WORK_PAGE_SIZE * 2;
@@ -20,7 +24,6 @@ pub enum WorkScope {
 	/// One proposed, saved or started plan. Only the local user can select a plan.
 	Plan(String),
 }
-
 impl WorkScope {
 	/// Only an explicit project selection assigns new Work to a project.
 	pub fn project_id(&self) -> Option<&str> {
@@ -40,7 +43,6 @@ pub struct WorkMapQuery {
 	/// Last visible Work on the preceding page.
 	pub after: Option<String>,
 }
-
 impl WorkMapQuery {
 	/// Reuse the Work list's project and continuation constraints.
 	pub fn list(&self) -> WorkQuery {
@@ -83,7 +85,7 @@ pub struct WorkDependency {
 pub struct WorkMap {
 	/// Instructions appear only when the local user opens one saved plan.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub start: Option<super::PlanStart>,
+	pub start: Option<PlanStart>,
 	/// Pending drafts on the first page only. They are not active Work.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub proposals: Vec<PlanSummary>,
@@ -97,7 +99,6 @@ pub struct WorkMap {
 	/// At least one link crosses this page or exceeds the display limit.
 	pub more_links: bool,
 }
-
 impl WorkMap {
 	/// Reject mismatched pages, duplicate links and targets outside this selection.
 	pub fn matches_query(&self, query: &WorkMapQuery) -> bool {
@@ -107,7 +108,9 @@ impl WorkMap {
 		{
 			return false;
 		}
+
 		let mut drafts = HashSet::new();
+
 		if let Some(draft) = &self.draft
 			&& (!matches!(&query.scope, WorkScope::Plan(id) if id == &draft.id)
 				|| !self.page.works.is_empty()
@@ -118,6 +121,7 @@ impl WorkMap {
 		{
 			return false;
 		}
+
 		if self.proposals.len() > WORK_PAGE_SIZE
 			|| (!self.proposals.is_empty() && query.after.is_some())
 			|| self.proposals.iter().any(|p| {
@@ -141,18 +145,23 @@ impl WorkMap {
 			}) {
 			return false;
 		}
+
 		let mut ids = HashSet::new();
+
 		for row in &self.page.works {
 			if matches!(&query.scope, WorkScope::Owner(id) if &row.owner_agent_id != id) {
 				return false;
 			}
+
 			ids.insert(&row.id);
 		}
+
 		if let WorkScope::Plan(id) = &query.scope {
 			let Some(first) = self.page.works.first() else {
 				return self.start.is_none() && self.links.is_empty() && !self.more_links;
 			};
 			let Some(label) = &first.plan else { return false };
+
 			if &label.id != id
 				|| self.page.works.len() > 16
 				|| self.page.works.iter().any(|w| {
@@ -164,6 +173,7 @@ impl WorkMap {
 			{
 				return false;
 			}
+
 			if let Some(start) = &self.start {
 				let mut expected: HashSet<_> = self
 					.page
@@ -174,6 +184,7 @@ impl WorkMap {
 					})
 					.map(|c| &c.id)
 					.collect();
+
 				if start.revision <= 0
 					|| start.assignments.len() != expected.len()
 					|| start.assignments.iter().any(|a| {
@@ -187,7 +198,9 @@ impl WorkMap {
 		} else if self.start.is_some() {
 			return false;
 		}
+
 		let mut pairs = HashSet::new();
+
 		self.links.iter().all(|edge| {
 			edge.input_work_id != edge.work_id
 				&& ids.contains(&edge.input_work_id)

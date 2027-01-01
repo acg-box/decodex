@@ -6,9 +6,9 @@ use std::{
 };
 
 use nsh_core::prelude::{self, ElementRef};
+use serde_json::Value;
 
-use super::scenario::Usage;
-use crate::{Client, settings, workspace};
+use crate::{Client, settings, workspace, workspace::benchmark::scenario::Usage};
 
 thread_local! {
 	static ACTIVE: RefCell<Option<Trace>> = const { RefCell::new(None) };
@@ -66,10 +66,11 @@ impl Trace {
 			updates: Vec::with_capacity(1_600),
 			frames: Vec::with_capacity(1_600),
 		}));
+
 		Ok(())
 	}
 
-	fn take() -> Result<serde_json::Value, &'static str> {
+	fn take() -> Result<Value, &'static str> {
 		let trace = ACTIVE.take().ok_or("No active trace.")?;
 		let usage = trace.start.finish().map_err(|_| "Cannot read process usage.")?;
 
@@ -81,13 +82,17 @@ impl Trace {
 		}))
 	}
 
-	fn finish(name: &str, zoom: Option<serde_json::Value>) -> Result<(), &'static str> {
+	fn finish(name: &str, zoom: Option<Value>) -> Result<(), &'static str> {
 		let mut pass = Self::take()?;
+
 		pass["name"] = name.into();
+
 		if let Some(zoom) = zoom {
 			pass["zoom"] = zoom;
 		}
+
 		println!("REFRESH {pass}");
+
 		Ok(())
 	}
 }
@@ -121,7 +126,9 @@ pub(super) async fn run(client: Client) -> Result<(), &'static str> {
 	// Observe both animations passively. Requesting frames here would distort idle behavior.
 	for (source, name) in [(Probe::Actors, "graph"), (Probe::Working, "working")] {
 		prelude::timer(Duration::from_secs(1)).await;
+
 		let zoom = (source == Probe::Actors).then(Trace::take).transpose()?;
+
 		Trace::begin(source)?;
 		prelude::timer(Duration::from_secs(4)).await;
 		Trace::finish(name, zoom)?;

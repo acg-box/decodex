@@ -1,8 +1,31 @@
 //! Durable async question projection and committed reply tombstones.
-use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior};
+use std::collections::BTreeMap;
+
+use rusqlite::{OptionalExtension as _, Row, Transaction, TransactionBehavior};
 use serde_json::Value;
 
 use crate::{SqliteStore, StoreError, error};
+
+pub(crate) const CURRENT: &str = "
+    FROM agent_async_questions q JOIN agent_work_items w
+        ON w.id=q.work_id AND w.codex_thread_id=q.thread_id
+    WHERE NOT EXISTS(SELECT 1 FROM agent_async_recovery r
+        WHERE r.work_id=q.work_id AND r.thread_id=q.thread_id)";
+
+// History, Agent messages and the sidebar must agree about expired, answered and
+// skipped questions. This predicate runs against the current binding of q to w.
+const UNANSWERED: &str = "
+    NOT EXISTS(SELECT 1 FROM agent_async_answers a WHERE a.work_id=q.work_id
+        AND a.thread_id=q.thread_id AND a.question_id IN (q.question_id,q.item_id))
+    AND NOT EXISTS(SELECT 1 FROM agent_async_skips s WHERE s.work_id=q.work_id
+        AND s.thread_id=q.thread_id AND s.question_id=q.question_id)";
+// Successful turns can still need a reply. A new prompt retires unanswered
+// questions separately, including on history reconstruction.
+const EXPIRED: &str = "EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=q.work_id
+        AND e.event_kind IN ('agent_turn_completed','worker_turn_completed','capacity_retry')
+        AND json_extract(e.payload,'$.terminal.threadId')=q.thread_id
+        AND json_extract(e.payload,'$.terminal.turn.id')=q.turn_id
+        AND json_extract(e.payload,'$.terminal.turn.status') IN ('interrupted','failed'))";
 
 #[derive(Clone, Debug)]
 pub struct AgentAsyncQuestion {
@@ -13,64 +36,6 @@ pub struct AgentAsyncQuestion {
 	pub item_id: String,
 	pub question_id: String,
 	pub question_json: String,
-}
-
-pub(crate) fn async_question(
-	row: &rusqlite::Row<'_>,
-	start: usize,
-) -> rusqlite::Result<AgentAsyncQuestion> {
-	Ok(AgentAsyncQuestion {
-		thread_id: row.get(start)?,
-		turn_id: row.get(start + 1)?,
-		item_id: row.get(start + 2)?,
-		question_id: row.get(start + 3)?,
-		question_json: row.get(start + 4)?,
-		arrived_live: row.get(start + 5)?,
-	})
-}
-
-// History, Agent messages and the sidebar must agree about expired, answered and
-// skipped questions. This predicate runs against the current binding of q to w.
-const UNANSWERED: &str = "
-    NOT EXISTS(SELECT 1 FROM agent_async_answers a WHERE a.work_id=q.work_id
-        AND a.thread_id=q.thread_id AND a.question_id IN (q.question_id,q.item_id))
-    AND NOT EXISTS(SELECT 1 FROM agent_async_skips s WHERE s.work_id=q.work_id
-        AND s.thread_id=q.thread_id AND s.question_id=q.question_id)";
-
-// Successful turns can still need a reply. A new prompt retires unanswered
-// questions separately, including on history reconstruction.
-const EXPIRED: &str = "EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=q.work_id
-        AND e.event_kind IN ('agent_turn_completed','worker_turn_completed','capacity_retry')
-        AND json_extract(e.payload,'$.terminal.threadId')=q.thread_id
-        AND json_extract(e.payload,'$.terminal.turn.id')=q.turn_id
-        AND json_extract(e.payload,'$.terminal.turn.status') IN ('interrupted','failed'))";
-
-pub(crate) fn pending() -> String {
-	format!("w.status<>'resolved' AND {UNANSWERED} AND NOT {EXPIRED}")
-}
-
-pub(crate) const CURRENT: &str = "
-    FROM agent_async_questions q JOIN agent_work_items w
-        ON w.id=q.work_id AND w.codex_thread_id=q.thread_id
-    WHERE NOT EXISTS(SELECT 1 FROM agent_async_recovery r
-        WHERE r.work_id=q.work_id AND r.thread_id=q.thread_id)";
-
-/// The first question the conversation can present. Never copy a prompt or its options.
-pub(crate) fn targets(
-	tx: &Transaction<'_>,
-) -> Result<std::collections::BTreeMap<String, (String, bool)>, StoreError> {
-	let pending = pending();
-	let sql = format!("SELECT work_id,question_id,arrived_live FROM (
-        SELECT q.work_id,q.question_id,q.arrived_live,
-            row_number() OVER (PARTITION BY q.work_id ORDER BY q.created_at_micros,q.rowid) AS position
-        {CURRENT} AND {pending}
-    ) WHERE position=1");
-	tx.prepare_cached(&sql)
-		.map_err(error::sqlite_error)?
-		.query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))
-		.map_err(error::sqlite_error)?
-		.collect::<Result<_, _>>()
-		.map_err(|e| error::sqlite_error(e).into())
 }
 
 impl SqliteStore {
@@ -297,6 +262,7 @@ impl SqliteStore {
 		if questions.is_empty() || questions.len() > 32 {
 			return Ok(false);
 		}
+
 		self.run(move |connection| {
             let tx=connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(error::sqlite_error)?;
             let sql=format!("SELECT count(*)=json_array_length(?3) AND count(DISTINCT q.item_id)=1
@@ -309,13 +275,18 @@ impl SqliteStore {
                     AND q.question_id IN (SELECT value FROM json_each(e.payload,'$.asyncQuestionId')))");
             let eligible:bool=tx.query_row(&sql,rusqlite::params![work,thread,serde_json::json!(questions).to_string()],|row|row.get(0))
                 .map_err(error::sqlite_error)?;
+
             if !eligible {return Ok(false);}
+
             let now=crate::unix_micros()?;
+
             for question in questions {
                 tx.execute("INSERT OR IGNORE INTO agent_async_skips VALUES(?1,?2,?3,?4)",
                     rusqlite::params![work,thread,question,now]).map_err(error::sqlite_error)?;
             }
+
             tx.commit().map_err(error::sqlite_error)?;
+
             Ok(true)
         }).await
 	}
@@ -329,6 +300,7 @@ impl SqliteStore {
 			let pending = pending();
 			let sql = format!("SELECT q.thread_id,q.turn_id,q.item_id,q.question_id,q.question_json,q.arrived_live
 				{CURRENT} AND q.work_id=?1 AND {pending} ORDER BY q.created_at_micros,q.rowid LIMIT 33");
+
 			connection.prepare_cached(&sql).map_err(error::sqlite_error)?
 				.query_map([work], |row| async_question(row, 0))
 				.map_err(error::sqlite_error)?
@@ -358,6 +330,40 @@ impl SqliteStore {
 		})
 		.await
 	}
+}
+
+pub(crate) fn async_question(row: &Row<'_>, start: usize) -> rusqlite::Result<AgentAsyncQuestion> {
+	Ok(AgentAsyncQuestion {
+		thread_id: row.get(start)?,
+		turn_id: row.get(start + 1)?,
+		item_id: row.get(start + 2)?,
+		question_id: row.get(start + 3)?,
+		question_json: row.get(start + 4)?,
+		arrived_live: row.get(start + 5)?,
+	})
+}
+
+pub(crate) fn pending() -> String {
+	format!("w.status<>'resolved' AND {UNANSWERED} AND NOT {EXPIRED}")
+}
+
+/// The first question the conversation can present. Never copy a prompt or its options.
+pub(crate) fn targets(
+	tx: &Transaction<'_>,
+) -> Result<BTreeMap<String, (String, bool)>, StoreError> {
+	let pending = pending();
+	let sql = format!("SELECT work_id,question_id,arrived_live FROM (
+        SELECT q.work_id,q.question_id,q.arrived_live,
+            row_number() OVER (PARTITION BY q.work_id ORDER BY q.created_at_micros,q.rowid) AS position
+        {CURRENT} AND {pending}
+    ) WHERE position=1");
+
+	tx.prepare_cached(&sql)
+		.map_err(error::sqlite_error)?
+		.query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))
+		.map_err(error::sqlite_error)?
+		.collect::<Result<_, _>>()
+		.map_err(|e| error::sqlite_error(e).into())
 }
 
 /// Retain tombstones so replay cannot revive questions retired by a new prompt.
