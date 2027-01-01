@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:29563d253401cb150a9cc3d4946f00f07f8899aef652cdc638a01b6077c578be",
+  "pageVersion": "sha256:f75991f4a6b61cffd4b946c7a44c52f0dd7494c89cda7e6a9d6a6d9aa5b56ece",
   "claims": [
     {
       "id": "claim_2dd4ad01dd984b80a22d9cb9c9bfd397",
@@ -809,15 +809,15 @@
       "statement": "The locked HTTPS graph selects rustls 0.23.49, rustls-webpki 0.103.17 and webpki-root-certs 1.0.12. Account refresh and component downloads use reqwest clients. The selected dependencies include certificate-distrust updates.",
       "evidence": [
         {
-          "resource": "repo://Cargo.lock#L3488-L3493",
+          "resource": "repo://Cargo.lock#L3489-L3494",
           "version": "repo-lines-v1:sha256:cbeabe5b3334c9595a38ccb3d8418f11cc803f23c2e50ad831c2bcdc5c49537e:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjE1M2E1MGIxMzFjOGMzMzc2NmY5YTY2NTg2MTBlNjhhZjU1Mzk5ZjhjNmI2OTgxOGYxYjYyY2NkMGE3ZDgwZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYWQ5NWY1ZTllZGUwMTgxNjA0M2MwNzk3YWNlOGRhMmFjNGU5OWE4YTZhNjEwZmE5ODU3MGVmMzRiOTM1NjEwOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTIyM2YwYWI0MjRhMjNjYjExZDdhN2UzN2JlNzM4OWIwZmIxYzE2MzNkODIxNzZlMDg4NWIzYjczY2I3MmYyNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWU0ODk1ZDQ0M2JlMGY3ODdiMmNmNjUxMDVmMjNkYjFmZDBjOWVjMzdhNTAzNmNjZTMzODU2ZjI4NGY0NjA2ZiJ9"
         },
         {
-          "resource": "repo://Cargo.lock#L3552-L3556",
+          "resource": "repo://Cargo.lock#L3553-L3557",
           "version": "repo-lines-v1:sha256:7b945fe2824f7fd16a0ca44f0e4278e130faaf0bda4b47640185a3c80e831df2:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjE1M2E1MGIxMzFjOGMzMzc2NmY5YTY2NTg2MTBlNjhhZjU1Mzk5ZjhjNmI2OTgxOGYxYjYyY2NkMGE3ZDgwZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNWVmMzQzMGY5NjU4YTk2ZmNkY2U0NzcyY2UwZjg1YTBiZjBjNGI2ZmZhZDQ0Mzk3MzM5NDcyYWNkYWRjYTY4YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjgxNGNiYzFhMzcxOTExMTNiNzE2OTI2YjBjMTMwYmUzYzI1YTZjNWQwNjVjOTNlMmVmYWQ4NmI4ZGUxMjE0MCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjVkZDcwMWU1NzljMjU4OGQyMDhkY2VhN2Q5YzAxOTk2ZWFiZTI2NWM2ZmZkOGViYThmNjkzZDU3NzgxYjhlZSJ9"
         },
         {
-          "resource": "repo://Cargo.lock#L4798-L4802",
+          "resource": "repo://Cargo.lock#L4799-L4803",
           "version": "repo-lines-v1:sha256:83ba6cc33a8a7c13c1d3ddc75ff753dff635f968011dbc03c6efbe9d33a6a54f:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjE1M2E1MGIxMzFjOGMzMzc2NmY5YTY2NTg2MTBlNjhhZjU1Mzk5ZjhjNmI2OTgxOGYxYjYyY2NkMGE3ZDgwZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzAzZjgwODQ1NDYxMDE3ZmZhZGRmZDcxM2VlYmVjYzdiNTI0ZDgwODE2NTA3NDIyZjBjZjIwNDY0MWEzZTEyZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOWVhZGM0MzJjNzM0NjYwMTA2ZTM5Nzg2NzQ1ODc4NWNmMmRjYmU3MGRkMGM3MWVlZDAyOTNmYjQ0YWEwMTNjZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDMwY2RhOWQ1ZjUwNWY5NTEyMjZiNDdmMTdhZjE5YjdiMzk5MDY2MTU3ZDgxMTViNDFmMWNjOWQwYzczMmM1MiJ9"
         },
         {
@@ -867,7 +867,7 @@
           "version": "repo-lines-v1:sha256:339f7a0472d2880a7071aa578d96cb06299f60a45c9bdfc09a8e733cd175d87e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxNTNhNTBiMTMxYzhjMzM3NjZmOWE2NjU4NjEwZTY4YWY1NTM5OWY4YzZiNjk4MThmMWI2MmNjZDBhN2Q4MGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjViYmJhMjY3MTg0NjE3OGE4NjhiZTFiODg3ZGIyNWRjZGQ4MDU1MzI4YWFkZThhN2EyMGRlZTYwM2M3MzcyYmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYxYmE0OGQ1YTBlZDE2YjExMWNjZDI5YzEwZGI0MDg3NDRlMjRlNWZiNmIxMjE2MWEzOGViYmFmOTI1ZmYzZGIifQ"
         },
         {
-          "resource": "repo://Cargo.lock#L4807-L4832",
+          "resource": "repo://Cargo.lock#L4808-L4833",
           "version": "repo-lines-v1:sha256:fe0b837bf3bea1ef8b4b5d482b0acfaedf482a6613d817e357d4e8b0a5bea76f:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxNTNhNTBiMTMxYzhjMzM3NjZmOWE2NjU4NjEwZTY4YWY1NTM5OWY4YzZiNjk4MThmMWI2MmNjZDBhN2Q4MGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM5ZTZkM2ZhZTA3ZDQwZjI1OWE0M2Q3ZDA4YWY0MDhkODJiMTQzMjgzYzNjM2FmNmYxZTU4ZmRkZDc3N2Y0ZDQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ0Y2Q3ZjEzYzVmZTYzMzY3NTVhZjkzNTNhZDY0M2ZlNDk0YTQ1YTVlMDlmYzNjMWNkZjIzYjFjOTM5YTY1NGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI4NTFmMTBlMTFlOGI1NjUwZjI3YmVmN2U3NWI3ZjY2NzUwNDIxYmNhZDYzOWU2N2FhYTg4MDZmZjEwZWQwYjIifQ"
         },
         {
@@ -2191,8 +2191,8 @@
       "statement": "Historical host preview checks cannot establish pointer behavior in NSH or the final destination after a redirect.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/timeline/rich_text.rs#L296-L373",
-          "version": "repo-lines-v1:sha256:ab7a787dc655b381bf1bab0018df0bd721691a54afbcbccabcbcffe9b8944d09:eyJzZWxlY3RlZExpbmVDb3VudCI6NzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjliZjA4OTBhYmJhYTI2M2NjYjg2OTUxNDAzYTc4ZTNhYTM0M2U0M2UzODkyOWEwMjJhM2Y5ZjZlY2NlMzcxYmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ5MTdmOGU3ZWE4ZGYwZTBkNmJlOTI1OWRjYWZmN2JhODdhMDBlMjRhNzJhZmUwNjAwODlhMjc3N2M2Mjg5MjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAwZDIyMzRkMzhmNjk0MjRhYTBmYzM2OWFiMWFiNjIyMzBmZGRhNzU5YzU1ZTk4ZjcwN2QxYzVjOTcxOGU4YzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyZWZhZWUxMTU3YWY1Y2VhYzhhNDRhNWMxMGYxOTVmODllOGU4ZGI1ZjI3MDAzZWE4OWFiMDc2NDljMjZmY2EifQ"
+          "resource": "repo://apps/decodex-client/src/timeline/rich_text.rs#L313-L380",
+          "version": "repo-lines-v1:sha256:a3332e7c7b88abfadaae58291ca85e43a409e2a4ac1cc2b14b723259a6edacfc:eyJzZWxlY3RlZExpbmVDb3VudCI6NjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA1NjhiMzI2Y2Q4NDY3MjA2YmE2OTFlZWFkYWY1MTdmZmRhNGM0MmUxMWZlMjI0N2RhNjM0YTQ4ODQ0ZGI0ZTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZhMmEzYjc2ZTEyY2UxNTM3OWQwNWYyODY5ZGM0ODMyZGU3NTg5MDUzYjQ5YmZmMjM3ZTQyNWM3MjM3ODAxNTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI0MjdlZTViNzQ5NGIwODNiN2M1Yzc4MzI1OTk5NjBmNzJhMjZkNDFkMDZhMzI3YmI5ZmQ4MGUzYzRhN2JhOTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFlMjUxOTM4MzZjYjhmYTVkZTA2Yjk2NDRlMzBhM2JlM2I4YjQ4OWEwZTg1OGY5MjdlN2MzNzY0Y2I4NzZkNjMifQ"
         },
         {
           "resource": "repo://automations/upstream/retained-contracts.json#L4-L8",
@@ -2519,6 +2519,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2027-01-01T08:54:53.877Z"
+    "at": "2027-01-01T11:45:34.955Z"
   }
 }
