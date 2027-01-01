@@ -5,7 +5,7 @@ description: "Ownership of ordinary tasks, workspace commands and native executi
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-01T06:41:39.431Z
+    at: 2027-01-01T19:18:25.562Z
 sources:
   - id: openwiki-source-bb5257de7915f0d5811a3668
     resource: repo://packages/decodex-runtime/src/agent_host.rs

@@ -5,7 +5,7 @@ description: "Source, native fixture, signed desktop, installation and physical 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-01T11:45:34.955Z
+    at: 2027-01-01T19:18:25.562Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -31,14 +31,10 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/find/context.rs
   - id: openwiki-source-6cff318b5b56d90e89d4c014
     resource: repo://apps/decodex-client/src/timeline/rich_text.rs
-  - id: openwiki-source-471604eaa6ea219a765af16a
-    resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
     resource: repo://apps/decodex-client/src/work/evidence.rs
-  - id: openwiki-source-4901f461c0c4082c91c7cb5b
-    resource: repo://apps/decodex-client/src/work/keep.rs
-  - id: openwiki-source-9ae6e89df547eb5a4aad9f27
-    resource: repo://apps/decodex-client/src/work/list.rs
+  - id: openwiki-source-bda336dd60fd8a79b9eba391
+    resource: repo://apps/decodex-client/src/work/feedback/methods.rs
   - id: openwiki-source-6de6a0e6f206034e40aaa90f
     resource: repo://apps/decodex-client/src/work/overview/tests.rs
   - id: openwiki-source-3da233401a69fd828c4fb012
@@ -99,6 +95,8 @@ sources:
     resource: repo://packages/decodex-database/src/usage_evidence_tests.rs
   - id: openwiki-source-e62e92136873fcb7705ebcaf
     resource: repo://packages/decodex-database/src/works/tests.rs
+  - id: openwiki-source-ca1c3e5a88804445acce18ce
+    resource: repo://packages/decodex-database/src/works/tests/feedback.rs
   - id: openwiki-source-bdb1bc6a60130d64f5d13dfb
     resource: repo://packages/decodex-database/src/works/tests/reply.rs
   - id: openwiki-source-d7e2b7d13f0d430136988121

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:cf26c915d89f65c99e2a7eef962dc175d519ff147b887a1368fad352c0c2e41d",
+  "pageVersion": "sha256:ff920156ccb12917a4f6b4c7ba0188f4661009c8de22f4c1b24ea007230e20cb",
   "claims": [
     {
       "id": "claim_2f6b8023d1e14609a8651e8f3b964dc7",
@@ -11,7 +11,7 @@
           "version": "repo-lines-v1:sha256:a1fcafda2adbb60c83bead60a8f112114458e8558a7ae9b7ec77e266cb6e6144:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQzM2ZjNzkwMGU0ZWE4OGY5MzQwMzc0M2JmN2VmNmU2ODFhMjg5OGMzNGUxNWE3MDJhMGJhYTA0ZWU4MWI0NjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUzNDliYTNkMTBjOGI5OWQzNjA0MjM1MzA4NDk1MzRhZGRmZWZmN2NiNWIzMWVlNzQzZTAxZmIwYWQxNzMyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRiM2UzMDdiNDM0MTE2OWY2ODY0MGZmYTQ5NTAwZTI4MmFiODY0MDM2Y2UzNzY2OGVhZmNiNjYzMzU4ZjFmYmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJlODJkNGM2MDA2ZTIyOTQzMTM5NjEzY2Y3OWI2Y2M4YjMzMzc1OWM3MjRjMzk1ZGE1NWRmNTU4N2NmYWVmNTgifQ"
         },
         {
-          "resource": "repo://packages/decodex-protocol/src/client.rs#L3571-L3610",
+          "resource": "repo://packages/decodex-protocol/src/client.rs#L3584-L3623",
           "version": "repo-lines-v1:sha256:0b84d8265ca2c7f0677d62e705834d0e9132362cc2031603f320808dd3f049d5:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJlZGY1NTkyYmU5MjZjNzY4NTk2ZjZkOTA2ZjgzYzEwYzcxMTI2ODIyOTg1N2U4OWI5ZmM0YjUzNWI3YzUyNjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhhMjcyOWUyY2I5MTNhNjZkYmI3MzAxOGY3N2NmMjEzNmJlMTUyMGJlMGMxNjA5ODY5ZDhjYzliOGY0NjAzMGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQxOWMzNzZhYmM0MjIxZjE3ZTg4ZWIyZWIwODgzMmZmYTk1ZTEyMjM3M2RjZjZkYTViZThkNDE4YWEwYWRjNzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIyYmRlNWRjZDY1NmE3ZDMzM2RhMjMwZjhlMzFjNGM0OGQ1YjQxYjNiYjk0YmQ2ZGJlZjFjYTQ4YzUwOGIxZGEifQ"
         },
         {
@@ -51,12 +51,12 @@
       "statement": "Browser and device login use the service-issued session for subsequent status and cancellation.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/accounts/login.rs#L8-L47",
-          "version": "repo-lines-v1:sha256:2969470e2ca24163d880a85930a50471809f51f7f1f03795aaff9789436f8908:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE0NTBkYTFiNmExNGZmOWFmODhiZDBiYWQ0MmE4MDliNmE5MDQ3ZmQwNGM5ZTU5NTRhODcwY2QyN2NiNjkyNTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUzOWNjZDA0MzllOTJhNjhjOGIzMWRkZTczYmI1Nzg2NDEyNmZkOGNkZmE0ZGI4OTA1YzNjZjU1MDViMTMyZjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhmNjc4NGYxMDQ5YzkyZjZjODI0MWNiNjU0YjhlYzcyM2FiZGM3Y2I5ZDZjN2RjYTI4YzQ5YTlmN2FhMTk4NzAifQ"
+          "resource": "repo://apps/decodex-client/src/accounts/login.rs#L53-L139",
+          "version": "repo-lines-v1:sha256:c2acc2302d1911280168beec1e6eb782c7c9fb6fb6d991a606628b80e7c37756:eyJzZWxlY3RlZExpbmVDb3VudCI6ODcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdhNTc3YzhlYzZjN2I1ODVhZTg4ZjNkMTk3NTIwNjNhZTNiYzEzYjA2MWY0ZGVjZGU1NjdmYzk4MzgxMmEwM2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxYTFiODJjNWQ3NzA5NTAzODU1MDY1YzZkZjMzNzEwMWFkZjcyMmNiZDY2ZjY3OTM2OGRkMzk2NzFlZTllMGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyOTY0MDc5YzNjNWM4MTUyMGVmMzNhMmI5ZDJlMTVhMWI4NGQ3MjgwZGI4NTkwZGNkNjU3NDdlM2UwMTJhNDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImViMDE2M2U3MDEyODhlMzQ3MTJmZGZkOTNjMzUwZDUwYWIyM2Q5MTkxYTM3MmI3ZDMxOGQyYzI3OGM4ZjQzZDkifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/accounts/login.rs#L81-L156",
-          "version": "repo-lines-v1:sha256:595a43a8a75aed672ec6f47881b1557d12f4c9b09d4aea7bbc7033b5ea6b3e75:eyJzZWxlY3RlZExpbmVDb3VudCI6NzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdhNTc3YzhlYzZjN2I1ODVhZTg4ZjNkMTk3NTIwNjNhZTNiYzEzYjA2MWY0ZGVjZGU1NjdmYzk4MzgxMmEwM2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFhMTlmNjdiODExYjAxN2UyOTU3MDRkMDgzOTk0YTcyOGRiN2M2YWU3MGZmM2M0YzJlZTFkNmUyMmMwMjFjZmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcyZTczMzY2MzcxYWRkMTg3NzQ1ZTgyNmY1NWY4MGEwYzFjMWQ1ZDg1MThmNGRmNjY3NDcxODA5MzU2ZDk5OTkifQ"
+          "resource": "repo://apps/decodex-client/src/accounts/login.rs#L8-L50",
+          "version": "repo-lines-v1:sha256:4f742344cc3b1ef618a2e6fa2120caa59c4919cc4af278611a661a1c7cb41085:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNkYzgxODk2NWFlZjBjYmZkODY4NWIzY2VmZmYwMGRkNDk2NjZjZmJjNzkzNTQ2MGIzZjJlNmQ5NDhjMGEyNDIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcxZDUyZDlkYTAxNzk2NWI0ZmZhZjJiNTliZGZmY2RjZTZhZTcyMTRkOTFjODg3NDEyYThmNTMyMmY1ZjRjMjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI1ZTk4YWVmYTNiODcxZGNiZTExMWFkMGM1ODIyZGM2NWRlODJmN2IzMzRlMzZlMjQzMWE1NzA5NTRmNzEzYjQifQ"
         }
       ]
     },
@@ -65,7 +65,7 @@
       "statement": "Each sign-in starts a dedicated Codex process with a new home. The service verifies the executable and protocol, checks the reported home and confirms file storage with `config/read`. It rejects a shared home or a keyring override before requesting authorization. For browser sign-in, it checks loopback port 1455 first. If that port is in use, the service stops before Codex can cancel another login. When adding an account, the user can choose a device code.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/accounts/login.rs#L172-L205",
+          "resource": "repo://apps/decodex-client/src/accounts/login.rs#L221-L254",
           "version": "repo-lines-v1:sha256:5b36b1dc0526ea51da4a1827489098187dc168f0c5ed5cf56d27392f6771ec6c:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjljNGZlYjUxYWI5NWFhM2JiYWUzM2ZlOWUzNDg1ODRiMDY3Y2MwOWZmMWU4ZGNjYzU2ZmJmMDdlMDE3MTVkNmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJiYWU1MDE0MTkzNzA0ZGU1NmQyMWJkZTZiYmE0MTIzZGRmMjQ1MDljOGFlMThlZWU2ZjY1ZjdiMTgyMzVjYTIifQ"
         },
         {
@@ -125,6 +125,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2027-01-01T06:41:39.431Z"
+    "at": "2027-01-01T19:18:25.562Z"
   }
 }
