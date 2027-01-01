@@ -1,4 +1,4 @@
-//! NSH 0.11 fits every tray image into 18 pt. The hand-fitted status bar
+//! NSH fits every tray image into 18 pt. The hand-fitted status bar
 //! template needs a 22 pt canvas at both display scales. Keep only the
 //! status item on the AppKit thread. NSH owns the popup and navigation.
 use std::cell::RefCell;
